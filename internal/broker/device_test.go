@@ -621,9 +621,11 @@ type standInBroker struct {
 	acks       int
 	holds      int
 	closes     []string
-	events     []string // the device's event lines
-	registers  []string // "<role> <raw payload>" for each PUSH_REGISTER (item 2ww)
-	refusePush bool     // answer a device's PUSH_REGISTER with a nonfatal ERROR
+	events     []string      // the device's event lines
+	registers  []string      // "<role> <raw payload>" for each PUSH_REGISTER (item 2ww)
+	refusePush bool          // answer a device's PUSH_REGISTER with a nonfatal ERROR
+	ackHold    chan struct{} // past ackPass agent ACKs, the rest wait until it is closed
+	ackPass    int
 }
 
 type standInEnd struct {
@@ -962,7 +964,18 @@ func (b *standInBroker) serve(ws *websocket.Conn) {
 				b.acks, b.worstAck = b.acks+1, max(b.worstAck, time.Since(sent))
 				delete(b.forwarded, ack.MessageID)
 			}
+			hold := b.ackHold
+			if role == "agent" && hold != nil {
+				if b.ackPass > 0 {
+					b.ackPass, hold = b.ackPass-1, nil
+				}
+			} else {
+				hold = nil
+			}
 			b.mu.Unlock()
+			if hold != nil {
+				<-hold
+			}
 			if name, to := b.other(role); to != nil {
 				b.write(name, to, raw)
 			}
@@ -1135,13 +1148,27 @@ func TestASendFromInsideReceivedCompletes2wp(t *testing.T) {
 		<-release
 		return []byte("answer me")
 	}
-	_, _, device = linkThroughStandIn(t, handle, func(plaintext []byte) {
+	var b *standInBroker
+	b, _, device = linkThroughStandIn(t, handle, func(plaintext []byte) {
 		if string(plaintext) == "answer me" {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			replied <- device.Send(ctx, []byte("the reply"))
 		}
 	})
+	// The desktop's reader acknowledges while its handler runs (item 309), so the
+	// window fills as on a slow link: the broker holds every ACK after the first.
+	acks := make(chan struct{})
+	b.mu.Lock()
+	b.ackHold, b.ackPass = acks, 1
+	b.mu.Unlock()
+	defer func() {
+		select {
+		case <-acks:
+		default:
+			close(acks)
+		}
+	}()
 	for index := 0; index <= deliveryIntentLimit; index++ {
 		if err := device.Send(context.Background(), []byte(map[bool]string{true: "first", false: "fill"}[index == 0])); err != nil {
 			t.Fatal(err)
@@ -1150,6 +1177,7 @@ func TestASendFromInsideReceivedCompletes2wp(t *testing.T) {
 	if got := device.Counters().Unacknowledged; got != deliveryIntentLimit {
 		t.Fatalf("unacknowledged %d, want %d", got, deliveryIntentLimit)
 	}
+	close(acks)
 	close(release)
 	select {
 	case err := <-replied:

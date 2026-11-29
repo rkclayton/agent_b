@@ -415,3 +415,66 @@ func TestASecondLaunchReadsTheProjectionInsteadOfTheJournal2m5(t *testing.T) {
 		t.Fatalf("a journal that grew was served from a stale projection: %d messages, last %q", len(got), got[len(got)-1].Content)
 	}
 }
+
+// 30k check 5b: a chat whose stream the last process cut off (an update, a close mid-run)
+// keeps its stored projection; the next start reads it and projects only what was added,
+// instead of rebuilding the chat from byte 0.
+func TestACutOffStreamDoesNotRebuildItsChatFromTheStart30k(t *testing.T) {
+	writers, err := events.NewWriters(filepath.Join(t.TempDir(), "logs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writers.Close()
+	path := filepath.Join(writers.ChatDir(), "s1.jsonl")
+	var journal []byte
+	seq := int64(0)
+	add := func(target *[]byte, event events.Event) {
+		seq++
+		event.Seq = seq
+		line, _ := json.Marshal(event)
+		*target = append(append(*target, line...), '\n')
+	}
+	add(&journal, events.New(events.SessionCreated, "s1", "", map[string]any{"session": map[string]any{"id": "s1", "label": "one", "created_at": time.Now().UTC().Format(time.RFC3339Nano), "run": map[string]any{"status": "idle"}}}))
+	add(&journal, events.New(events.RunStarted, "s1", "r1", map[string]any{"run_id": "r1"}))
+	add(&journal, events.New(events.MessageAppended, "s1", "r1", map[string]any{"message": map[string]any{"id": "m1", "role": "assistant", "content": strings.Repeat("an answer ", 500)}}))
+	add(&journal, events.New(events.RunStopped, "s1", "r1", map[string]any{"reason": "done"}))
+	add(&journal, events.New(events.RunStarted, "s1", "r2", map[string]any{"run_id": "r2"}))
+	// A record as an older version wrote it: a field this version's event does not carry.
+	// Rewriting the journal drops it, which moves every later byte.
+	journal = []byte(strings.Replace(string(journal), `{"seq":1,`, `{"seq":1,"written_by":"an older version",`, 1))
+	if err := os.WriteFile(path, journal, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	slimRetainedChats(writers, []string{path})
+	if _, _, hits, err := restoreProjections(writers, []string{path}); err != nil || hits != 0 {
+		t.Fatalf("first start: hits=%d err=%v", hits, err)
+	}
+	var flight []byte
+	for index := 0; index < 3; index++ {
+		add(&flight, events.New(events.ModelDelta, "s1", "r2", map[string]any{"kind": "content", "text": "cut off "}))
+	}
+	pending := events.PendingChatPath(writers.ChatDir(), "s1")
+	if err := os.WriteFile(pending, flight, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	slimRetainedChats(writers, []string{path})
+	sessions, _, hits, err := restoreProjections(writers, []string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("30k restart after a cut-off stream: 1 chat, %d read from the projection cache, %d projected from the journal", hits, 1-hits)
+	if hits != 1 {
+		t.Fatal("the chat was rebuilt from the start of its journal")
+	}
+	whole, err := projection.NewCache().ProjectFile(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := sessions["s1"]
+	if restored.Run.Status != whole.Run.Status || len(restored.Chat) != len(whole.Chat) || restored.Activity.Stream == nil != (whole.Activity.Stream == nil) {
+		t.Fatalf("the carried-forward chat differs from the whole journal's: run=%s/%s chat=%d/%d", restored.Run.Status, whole.Run.Status, len(restored.Chat), len(whole.Chat))
+	}
+	if _, err := os.Stat(pending); !os.IsNotExist(err) {
+		t.Fatalf("the flight file was left: %v", err)
+	}
+}

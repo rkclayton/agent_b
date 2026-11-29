@@ -717,3 +717,25 @@ func TestNativeSwapWaitsForTransientSharingHandle(t *testing.T) {
 		t.Fatalf("swap bytes=%q attempts=%d err=%v", data, attempts, err)
 	}
 }
+
+// 30k: an update started from About passes --quiet --reopen-window. Before this, the app
+// was started again only if the installer had to stop a running copy; the app closes
+// itself first, so the new version came up with no window, or not at all.
+func TestAppStartedUpdateAlwaysReopensItsWindow30k(t *testing.T) {
+	for _, step := range []struct {
+		name                     string
+		quiet, reopen, stopped   bool
+		wantRelaunch, wantWindow bool
+	}{
+		{"by hand", false, false, false, true, true},
+		{"from About, the app had already closed", true, true, false, true, true},
+		{"from About, a copy was stopped", true, true, true, true, true},
+		{"quiet, a copy was stopped", true, false, true, true, false},
+		{"quiet, nothing was running", true, false, false, false, false},
+	} {
+		relaunch, window := installRelaunch(step.quiet, step.reopen, step.stopped)
+		if relaunch != step.wantRelaunch || window != step.wantWindow {
+			t.Errorf("%s: relaunch=%t window=%t, want %t %t", step.name, relaunch, window, step.wantRelaunch, step.wantWindow)
+		}
+	}
+}

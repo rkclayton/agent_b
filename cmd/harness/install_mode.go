@@ -165,7 +165,12 @@ func runInstall(options installOptions, args []string) (result int) {
 		return 0
 	}
 	defer unlock()
-	log := openInstallLog(dataRoot, options.quiet)
+	// 30k: an update he started from the app has closed its window by now; if it fails,
+	// the box is the only place he can see why. A test never gets one: its roots are not
+	// the canonical ones, or it turned the window off.
+	application := installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers))
+	appStarted := options.reopenWindow && canonicalInstallRoot(application) && os.Getenv("AGENT_B_INSTALL_NO_BROWSER") == "" && os.Getenv("AGENTB_NO_BROWSER") == ""
+	log := openInstallLog(dataRoot, options.quiet && !appStarted)
 	defer log.close()
 	_ = os.Remove(installProgressPath(dataRoot))
 	appendProgress(dataRoot, installProgress{Phase: "preflight", Text: "Installing Agent_b " + buildinfo.Current().Tag, From: currentDisplayVersion(installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers)))})
@@ -287,11 +292,7 @@ func runInstall(options installOptions, args []string) (result int) {
 	if !nativeInstall {
 		relaunch = installRelaunchRequired(log.location())
 	}
-	// Item 2x0: an install he ran by hand ends with the app open in its window,
-	// fresh or over the top; one that started nothing looked like nothing happened.
-	if !options.quiet {
-		relaunch, options.reopenWindow = true, true
-	}
+	relaunch, options.reopenWindow = installRelaunch(options.quiet, options.reopenWindow, relaunch)
 	close(installDone)
 	<-followed
 	if entries, err := readInstallProgress(dataRoot); err == nil && len(entries) > 0 {
@@ -592,6 +593,10 @@ func launchNativeInstalled(application, data, configuration, sessionID string, w
 	for time.Now().Before(deadline) {
 		if serving, ready := verifiedExistingInstance(data, application, false); ready && serving == pid {
 			appendInstalledDecision(data, fmt.Sprintf("Agent_b is ready (PID %d answering on port %s); started as process %d.", pid, installedPort(configuration), pid))
+			// 30k: when the window was asked for, answering is not done; the window is.
+			if window && !waitForVisibleWindow(pid, created, installedWindowTimeout) {
+				return fmt.Errorf("Agent_b started as process %d but its window did not open within %d seconds", pid, int(installedWindowTimeout/time.Second))
+			}
 			return nil
 		}
 		if !processRunning(pid, created) {
@@ -852,4 +857,33 @@ func canonicalInstallRoot(applicationRoot string) bool {
 		}
 	}
 	return false
+}
+
+// installRelaunch says whether the install ends by starting Agent_b and whether it opens
+// its window. An install he ran by hand ends with the app open in its window, fresh or
+// over the top (item 2x0). An update he started from the app says so with --reopen-window
+// and ends the same way, whatever the installer found running: by the time it looks, the
+// app has usually closed itself, so "a copy had to be stopped" is not his intent (30k).
+// A quiet install that did not ask for the window keeps the old rule.
+func installRelaunch(quiet, reopenWindow, stoppedRunning bool) (relaunch, window bool) {
+	if !quiet || reopenWindow {
+		return true, true
+	}
+	return stoppedRunning, false
+}
+
+// installedWindowTimeout bounds how long an update he started waits, after the new
+// version answers, to see its window (30k).
+const installedWindowTimeout = 15 * time.Second
+
+func waitForVisibleWindow(pid int, created int64, limit time.Duration) bool {
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
+		if visibleWindowOf(pid) {
+			return true
+		}
+		if !processRunning(pid, created) {
+			return false
+		}
+	}
+	return visibleWindowOf(pid)
 }

@@ -382,6 +382,13 @@ func slimRetainedChats(writers *events.Writers, paths []string, eligible ...func
 			if _, pendingErr := os.Stat(pending); os.IsNotExist(pendingErr) {
 				continue
 			}
+			// A slim journal and a stream the last process left unfinished: append it
+			// rather than rewrite the journal, so its stored projection still holds (30k).
+			if _, err := projection.AppendFlight(path, pending); err == nil {
+				continue
+			} else {
+				log.Printf("startup journal %s: the unfinished stream was not appended (%v); slimming it", filepath.Base(path), err)
+			}
 		}
 		processed++
 		changed, err := projection.SlimJournal(path, pending, eligible...)

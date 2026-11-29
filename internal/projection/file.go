@@ -239,3 +239,46 @@ func sessionID(records []Record) string {
 	}
 	return ""
 }
+
+// AppendFlight carries a stream that was cut off — the deltas a stopped process left in
+// its flight file — into a journal that is already slim, by appending them, as the slim
+// pass would keep them (an unfinished run's deltas, diagnostics stripped). The journal's
+// earlier bytes are not rewritten, so the projection stored for them stays usable and the
+// next start projects only these records instead of the whole journal (30k).
+func AppendFlight(path, pending string) (bool, error) {
+	recovered, _, err := ReadFile(pending, 0)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var encoded []byte
+	for _, record := range recovered {
+		if record.Event.Type != events.ModelDelta {
+			return false, fmt.Errorf("flight file holds a %s record", record.Event.Type)
+		}
+		line, err := json.Marshal(stripDiagnostic(record.Event))
+		if err != nil {
+			return false, err
+		}
+		encoded = append(append(encoded, line...), '\n')
+	}
+	if len(encoded) > 0 {
+		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			return false, err
+		}
+		_, err = file.Write(encoded)
+		if syncErr := file.Sync(); err == nil {
+			err = syncErr
+		}
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+	return len(encoded) > 0, os.Remove(pending)
+}

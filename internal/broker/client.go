@@ -427,16 +427,19 @@ func (c *Client) Run(ctx context.Context) error {
 			return ctx.Err()
 		case <-c.wait(backoff):
 		}
-		backoff = nextReconnectBackoff(backoff, false)
+		backoff = nextReconnectBackoff(backoff, fatal)
 	}
 	return ctx.Err()
 }
 
-func nextReconnectBackoff(previous time.Duration, established bool) time.Duration {
-	if established {
-		return time.Second
+// nextReconnectBackoff doubles the wait after a failed attempt: to 60 s while the broker
+// refuses fatally (item 2wq), and to 8 s otherwise, so a dropped link or a failed dial is
+// tried again within seconds of the network coming back (item 30e).
+func nextReconnectBackoff(previous time.Duration, refused bool) time.Duration {
+	if refused {
+		return min(previous*2, 60*time.Second)
 	}
-	return min(previous*2, 60*time.Second)
+	return min(previous*2, 8*time.Second)
 }
 
 func (c *Client) once(ctx context.Context) (result error) {
@@ -446,7 +449,7 @@ func (c *Client) once(ctx context.Context) (result error) {
 		return c.handshakeError("dial", dialStarted, err)
 	}
 	defer func() {
-		c.dropSession(linkCloseReason(result, ctx))
+		c.dropSession(linkCloseReason(result, ctx), linkRefusalCode(result))
 		c.mu.Lock()
 		c.transport = nil
 		c.mu.Unlock()
@@ -746,6 +749,9 @@ func linkCloseReason(err error, ctx context.Context) string {
 		case "revoked", "not_paired":
 			return "user"
 		}
+		if problem.Fatal {
+			return "refused"
+		}
 	}
 	if err == nil {
 		return "other"
@@ -755,6 +761,23 @@ func linkCloseReason(err error, ctx context.Context) string {
 		return "peer_closed"
 	}
 	return "network"
+}
+
+// brokerRefusalCodes is the closed set `refused` may carry (docs/telemetry-trace.md,
+// link.session); any other code is left out.
+var brokerRefusalCodes = map[string]bool{"unsupported_version": true, "malformed": true,
+	"frame_too_large": true, "unexpected_frame": true, "auth_failed": true, "not_paired": true,
+	"revoked": true, "offline": true, "rate_limited": true, "internal": true, "old_epoch": true,
+	"wrong_session": true, "counter_invalid": true, "queue_full": true, "delivery_expired": true,
+	"push_provider": true}
+
+// linkRefusalCode is the broker's code when it ended the link with a fatal refusal.
+func linkRefusalCode(err error) string {
+	var problem *Problem
+	if errors.As(err, &problem) && problem.Fatal && brokerRefusalCodes[problem.Code] {
+		return problem.Code
+	}
+	return ""
 }
 
 func ackPercentile50(stats *linkSessionStats) int64 {
@@ -774,7 +797,7 @@ func ackPercentile50(stats *linkSessionStats) int64 {
 	return stats.ackMaxMS
 }
 
-func (c *Client) dropSession(reason string) {
+func (c *Client) dropSession(reason, code string) {
 	c.mu.Lock()
 	stats := c.link
 	c.link = nil
@@ -806,12 +829,16 @@ func (c *Client) dropSession(reason string) {
 	if age < 0 {
 		age = 0
 	}
-	c.observe("link.session", map[string]any{
+	event := map[string]any{
 		"role": "agent", "sent": stats.sent, "acked": stats.acked,
 		"unacked": stats.sent - stats.acked, "received": stats.received,
 		"received_unacked": int64(0), "ack_p50_ms": ackPercentile50(stats),
 		"ack_max_ms": stats.ackMaxMS, "age_s": int64(age / time.Second), "close": reason,
-	})
+	}
+	if reason == "refused" && code != "" {
+		event["code"] = code
+	}
+	c.observe("link.session", event)
 }
 
 func (c *Client) startConnected(ctx context.Context) context.CancelFunc {
@@ -871,7 +898,7 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 			if !peer.Connected {
 				reason = "peer_closed"
 			}
-			c.dropSession(reason)
+			c.dropSession(reason, "")
 			c.setState("holding", nil)
 			if !peer.Connected {
 				continue

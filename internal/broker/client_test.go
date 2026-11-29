@@ -113,6 +113,40 @@ func TestClosedAgentLinkReportsItsDeliveryCounts2xl(t *testing.T) {
 	}
 }
 
+// 30e: the broker ending the PC's link with a fatal refusal is recorded as `refused` with
+// its code, not as the far end closing.
+func TestBrokerRefusalOfTheLinkIsRecordedWithItsCode30e(t *testing.T) {
+	agent, device, pairing := testPair(t)
+	standIn := newScriptedBroker(t, agent, device, pairing)
+	client := NewClient(agent, pairing, func(context.Context) (Transport, error) { return standIn, nil }, nil)
+	reported := make(chan map[string]any, 4)
+	client.OnTelemetry(func(kind string, fields map[string]any) {
+		if kind == "link.session" {
+			reported <- fields
+		}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = client.Run(ctx) }()
+	standIn.handshake(t)
+	waitConnected(t, client)
+	standIn.push(FrameError, ErrorPayload{Code: "rate_limited", Detail: "slow down", Fatal: true})
+	select {
+	case fields := <-reported:
+		if fields["close"] != "refused" || fields["code"] != "rate_limited" {
+			t.Fatalf("link.session = %#v, want close=refused code=rate_limited", fields)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the refused link emitted no link.session")
+	}
+	if got := linkCloseReason(&Problem{Code: "rate_limited", Fatal: true}, context.Background()); got != "refused" {
+		t.Fatalf("close word = %s", got)
+	}
+	if got := linkRefusalCode(&Problem{Code: "not_a_documented_code", Fatal: true}); got != "" {
+		t.Fatalf("an undocumented code was carried: %q", got)
+	}
+}
+
 func TestHelloFailureReportsHandshakeStep2xl(t *testing.T) {
 	agent, _, pairing := testPair(t)
 	standIn := newScriptedBroker(t, agent, Identity{}, pairing)
@@ -880,17 +914,18 @@ func TestNonfatalHandshakeErrorKeepsBackoff2rb(t *testing.T) {
 
 func TestReconnectBackoffStartsOverAfterEstablishedSession2un(t *testing.T) {
 	backoff := time.Second
-	for range 10 {
-		backoff = nextReconnectBackoff(backoff, true)
-		if backoff != time.Second {
-			t.Fatalf("established-session backoff=%s", backoff)
-		}
-	}
-	backoff = time.Second
 	for _, want := range []time.Duration{2, 4, 8, 16, 32, 60, 60, 60, 60, 60} { // 2wq: doubling to 60 s
-		backoff = nextReconnectBackoff(backoff, false)
+		backoff = nextReconnectBackoff(backoff, true)
 		if backoff != want*time.Second {
 			t.Fatalf("consecutive-refusal backoff=%s want=%s", backoff, want*time.Second)
+		}
+	}
+	// 30e: a dropped link or failed dial is retried within seconds, never minutes.
+	backoff = time.Second
+	for _, want := range []time.Duration{2, 4, 8, 8, 8, 8, 8, 8, 8, 8} {
+		backoff = nextReconnectBackoff(backoff, false)
+		if backoff != want*time.Second {
+			t.Fatalf("transient-failure backoff=%s want=%s", backoff, want*time.Second)
 		}
 	}
 }

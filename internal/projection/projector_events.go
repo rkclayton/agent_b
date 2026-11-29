@@ -37,7 +37,10 @@ func prepareProjection(previous Snapshot, record Record) (Snapshot, map[string]a
 }
 
 func finishProjection(next Snapshot, record Record, data map[string]any, live bool) Snapshot {
-	appendNotice := chatNotice(record.Event.Type) || (record.Event.Type == events.CycleDetected && stringValue(data["stage"]) == "steer")
+	if next.Run.Status != "paused" {
+		next.Run.PausedFor = ""
+	}
+	appendNotice :=chatNotice(record.Event.Type) || (record.Event.Type == events.CycleDetected && stringValue(data["stage"]) == "steer")
 	if record.Event.Type == events.ProjectInstructions && len(stringSlice(data["files"])) == 0 {
 		appendNotice = false
 	}
@@ -271,6 +274,13 @@ func projectToolToggled(next Snapshot, data map[string]any) Snapshot {
 func projectApprovalRequired(next Snapshot, record Record) Snapshot {
 	next.Activity.StateStartedAt = eventMillis(record.Event)
 	next.Run.Status = "paused"
+	next.Run.PausedFor = "approval"
+	switch stringValue(eventMap(record.Event.Data)["kind"]) {
+	case "question":
+		next.Run.PausedFor = "answer"
+	case "credential":
+		next.Run.PausedFor = "credential"
+	}
 	event := stripDiagnostic(record.Event)
 	next.PendingApproval = &ChatEntry{Type: "notice", Key: "event:" + strconv.FormatInt(record.Event.Seq, 10), RunID: record.Event.RunID, Event: &event}
 	return next
@@ -506,6 +516,7 @@ func projectStage(next Snapshot, record Record, data map[string]any) Snapshot {
 	if stage == "wait_user" && boolValue(data["credential_setup"]) && next.PendingApproval == nil && next.Run.Status != "stopping" {
 		if state == "enter" {
 			next.Run.Status = "paused"
+			next.Run.PausedFor = "credential"
 		} else if next.Run.Status == "paused" {
 			next.Run.Status = "running"
 		}

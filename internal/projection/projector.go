@@ -41,6 +41,9 @@ type Run struct {
 	// for "waiting for model · behind <role>".
 	WaitingBehind          string `json:"waiting_behind,omitempty"`
 	WaitingBehindSessionID string `json:"waiting_behind_session_id,omitempty"`
+	// PausedFor says why a paused run waits: "approval", "credential" or "answer"
+	// (docs/app-message-v1.md); empty unless Status is "paused".
+	PausedFor string `json:"paused_for,omitempty"`
 }
 
 type Tool struct {

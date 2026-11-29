@@ -812,7 +812,8 @@
       "turn": 0,
       "queue_position": 0,
       "partial": "",
-      "last_stop_reason": ""
+      "last_stop_reason": "",
+      "paused_for": "approval"
      }
     },
     {

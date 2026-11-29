@@ -2039,3 +2039,28 @@ test("the jump arrow sits centred above the message box at every size 30b", asyn
   }
   console.log("30b arrow " + JSON.stringify(measured));
 });
+
+test("the run time sits beside its label in every kind of chat 30g", async ({ browser }, testInfo) => {
+  const rows = [
+    { type: "agent", key: "complete", run_id: "run", text: "The fixture is complete.", done: true },
+    { type: "notice", key: "stop", run_id: "run", event: { type: "run.stopped", data: { reason: "done", time: { total_ms: 14000 } } } },
+  ];
+  const measured = [];
+  for (const width of [304, 1280, 1920]) {
+    for (const readOnly of [false, true]) {
+      const fixture = await thinkingFixture(browser, width);
+      await fixture.emit(rows, true, readOnly ? { read_only_history: true, runnable: false } : {});
+      const row = fixture.page.locator(".chat-work-row", { hasText: "Run time" }).first();
+      await expect(row).toBeVisible();
+      const gap = await row.evaluate(node => {
+        const phrase = node.querySelector(".chat-work-phrase").getBoundingClientRect(), time = node.querySelector(".chat-work-time").getBoundingClientRect();
+        return { gap: time.left - phrase.right, rule: parseFloat(getComputedStyle(node).columnGap) };
+      });
+      measured.push({ width, readOnly, ...gap });
+      await fixture.page.screenshot({ path: testInfo.outputPath(`run-time-${width}-${readOnly ? "read-only" : "ordinary"}.png`) });
+      await fixture.context.close();
+    }
+  }
+  await writeFile(testInfo.outputPath("run-time-gap.json"), JSON.stringify(measured, null, 2));
+  expect(measured.filter(row => Math.abs(row.gap - row.rule) > 1), JSON.stringify(measured)).toEqual([]);
+});

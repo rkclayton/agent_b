@@ -1497,3 +1497,185 @@ func TestLiveLinkOutlivesALongRequest309(t *testing.T) {
 		t.Fatalf("the link closed during a %v request: connects=%d %v", hold, connects, closes)
 	}
 }
+
+// Item 30e: a join of 32 MiB, handed to the client as fast as the caller can, in the 1 MiB
+// units the PC sends (internal/web appWireMax). The PC's own client refuses none, the broker
+// closes nothing for rate, and the phone receives every unit.
+func TestLiveThirtyTwoMiBJoinIsNeverRefused30e(t *testing.T) {
+	address := liveAddress(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	agent, device, pairingID, pairingHex := livePair(t, ctx, address)
+	var mu sync.Mutex
+	var recorded []string
+	var refusedLocally atomic.Int64
+	client := NewClient(agent, Pairing{PairingID: pairingID, DeviceKeyID: device.KeyID(), DeviceSigning: device.SigningPublic(), DeviceAgreement: device.AgreementPublic()},
+		Dial(address), func(_, _ []byte) []byte { return nil })
+	client.OnSessionEvent(func(message string) { mu.Lock(); recorded = append(recorded, message); mu.Unlock() })
+	const units = 32
+	unit := []byte(`{"v":1,"kind":"event","data":{"type":"fixture","pad":"` + strings.Repeat("x", 1<<20-64) + `"}}`)
+	var once sync.Once
+	// The listener holds for its session's life, as the PC's event listener does.
+	client.OnConnected(func(session context.Context) {
+		once.Do(func() {
+			for range units {
+				if err := client.Deliver(unit); err != nil {
+					t.Logf("the PC's client refused a unit: %v", err)
+					refusedLocally.Add(1)
+				}
+			}
+		})
+		<-session.Done()
+	})
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() { _ = client.Run(run) }()
+	phone := connectPhone(t, ctx, address, device, pairingHex, pairingID, agent.SigningPublic(), agent.KeyID())
+	started := time.Now()
+	for phone.count("event") < units {
+		if time.Since(started) > 90*time.Second {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	stop()
+	mu.Lock()
+	defer mu.Unlock()
+	refusals, connects := []string{}, 0
+	for _, message := range recorded {
+		if strings.HasPrefix(message, "ERROR code=") {
+			refusals = append(refusals, message)
+		}
+		if message == "connected" {
+			connects++
+		}
+	}
+	t.Logf("30e join: %d of %d MiB units drawn in %v; refused by the PC's client=%d; broker refusals=%v; PC connects=%d",
+		phone.count("event"), units, time.Since(started).Round(10*time.Millisecond), refusedLocally.Load(), refusals, connects)
+	if phone.count("event") != units || refusedLocally.Load() != 0 || len(refusals) != 0 || connects != 1 {
+		t.Fatal("the 32 MiB join did not arrive whole on one unrefused link")
+	}
+}
+
+// cuttableProxy stands between the PC and the broker so a test can cut the network: Cut
+// drops every connection and refuses new ones until Restore.
+type cuttableProxy struct {
+	t        *testing.T
+	target   string
+	listener net.Listener
+	address  string
+	mu       sync.Mutex
+	open     []net.Conn
+}
+
+func newCuttableProxy(t *testing.T, brokerAddress string) *cuttableProxy {
+	parsed, err := connectURL(brokerAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := hostOf(parsed)
+	if !strings.Contains(host, ":") {
+		t.Skipf("the broker address %q names no port to proxy", brokerAddress)
+	}
+	p := &cuttableProxy{t: t, target: host}
+	p.Restore()
+	p.address = "ws://" + p.listener.Addr().String() + "/v1/connect"
+	t.Cleanup(p.Cut)
+	return p
+}
+
+func (p *cuttableProxy) Restore() {
+	listen := "127.0.0.1:0"
+	if p.listener != nil {
+		listen = p.listener.Addr().String()
+	}
+	listener, err := net.Listen("tcp", listen)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	p.mu.Lock()
+	p.listener = listener
+	p.mu.Unlock()
+	go func() {
+		for {
+			inbound, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			outbound, err := net.Dial("tcp", p.target)
+			if err != nil {
+				_ = inbound.Close()
+				continue
+			}
+			p.mu.Lock()
+			p.open = append(p.open, inbound, outbound)
+			p.mu.Unlock()
+			go func() { _, _ = io.Copy(outbound, inbound); _ = outbound.Close() }()
+			go func() { _, _ = io.Copy(inbound, outbound); _ = inbound.Close() }()
+		}
+	}()
+}
+
+func (p *cuttableProxy) Cut() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_ = p.listener.Close()
+	for _, connection := range p.open {
+		_ = connection.Close()
+	}
+	p.open = nil
+}
+
+// Item 30e check 5: the network is cut for 40 s, once while the PC is idle and once while
+// it runs a long request; each time the PC is connected again within 10 s of the network
+// coming back.
+func TestLiveCutLinkReconnectsWithinTenSeconds30e(t *testing.T) {
+	address := liveAddress(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	defer cancel()
+	agent, device, pairingID, pairingHex := livePair(t, ctx, address)
+	proxy := newCuttableProxy(t, address)
+	connected := make(chan time.Time, 16)
+	client := NewClient(agent, Pairing{PairingID: pairingID, DeviceKeyID: device.KeyID(), DeviceSigning: device.SigningPublic(), DeviceAgreement: device.AgreementPublic()},
+		Dial(proxy.address), func(_, plaintext []byte) []byte {
+			var request struct {
+				ID string `json:"id"`
+			}
+			_ = json.Unmarshal(plaintext, &request)
+			time.Sleep(70 * time.Second)
+			return []byte(fmt.Sprintf(`{"v":1,"kind":"response","id":%q,"status":200,"body":{}}`, request.ID))
+		})
+	client.OnSessionEvent(func(message string) {
+		if message == "connected" {
+			connected <- time.Now()
+		}
+	})
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() { _ = client.Run(run) }()
+	select {
+	case <-connected:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the PC never connected")
+	}
+	for _, busy := range []bool{false, true} {
+		if busy {
+			phone := connectPhone(t, ctx, address, device, pairingHex, pairingID, agent.SigningPublic(), agent.KeyID())
+			phone.send(t, "model.start", `{}`)
+			time.Sleep(2 * time.Second)
+		}
+		proxy.Cut()
+		time.Sleep(40 * time.Second)
+		restored := time.Now()
+		proxy.Restore()
+		select {
+		case at := <-connected:
+			t.Logf("30e cut (busy=%t): connected again %v after the network came back", busy, at.Sub(restored).Round(10*time.Millisecond))
+			if at.Sub(restored) > 10*time.Second {
+				t.Fatalf("busy=%t: reconnected %v after the network came back", busy, at.Sub(restored))
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("busy=%t: not connected again within 10 s of the network coming back", busy)
+		}
+	}
+}

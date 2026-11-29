@@ -207,3 +207,39 @@ func TestAnUnansweredCardStaysInTheChatAsUnanswered2q2(t *testing.T) {
 		t.Fatalf("the refused card must stay, marked unanswered: pending=%+v chat=%+v", state.PendingApproval, state.Chat)
 	}
 }
+
+// Item 30g: a paused run says why it waits, in one fixed word a phone can show, and the
+// word goes when the run is no longer paused.
+func TestPausedRunSaysWhyItWaits30g(t *testing.T) {
+	for _, step := range []struct {
+		name string
+		kind string
+		data map[string]any
+		want string
+	}{
+		{"tool approval", events.ApprovalRequired, map[string]any{"call_id": "c1", "name": "shell", "kind": "shell"}, "approval"},
+		{"question", events.ApprovalRequired, map[string]any{"call_id": "c2", "name": "ask", "kind": "question"}, "answer"},
+		{"credential approval", events.ApprovalRequired, map[string]any{"call_id": "c3", "name": "credential", "kind": "credential"}, "credential"},
+		{"credential setup", events.Stage, map[string]any{"stage": "wait_user", "state": "enter", "credential_setup": true}, "credential"},
+	} {
+		state := Empty("session")
+		for index, event := range []events.Event{
+			events.New(events.RunStarted, "session", "r1", map[string]any{"run_id": "r1"}),
+			events.New(step.kind, "session", "r1", step.data),
+			events.New(events.RunStopped, "session", "r1", map[string]any{"reason": "done"}),
+		} {
+			event.Seq = int64(index + 1)
+			var err error
+			state, _, err = Next(state, Record{Cursor: Cursor{Generation: "pause.events", Offset: int64(index + 1)}, Event: event})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if index == 1 && (state.Run.Status != "paused" || state.Run.PausedFor != step.want) {
+				t.Fatalf("%s: run=%+v, want paused for %q", step.name, state.Run, step.want)
+			}
+		}
+		if state.Run.PausedFor != "" {
+			t.Fatalf("%s: a stopped run still says paused_for=%q", step.name, state.Run.PausedFor)
+		}
+	}
+}

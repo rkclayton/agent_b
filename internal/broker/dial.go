@@ -111,6 +111,10 @@ func hostOf(endpoint string) string {
 // connection until the second turns (item 2wo).
 const SendFrameRate = 200
 
+// SendByteRate is the most data a connection writes in a second, a quarter of the broker's
+// 16 MiB, which it refuses fatally: bursts after a stall stay under it (item 309).
+const SendByteRate = 4 << 20
+
 // The frames waiting for the writer are bounded by count and, for data, by bytes, the
 // same bounds the agent's retained deliveries have; past them Send waits.
 const maxQueuedFrames, maxQueuedBytes = maxPendingDeliveries, maxPendingBytes
@@ -126,6 +130,43 @@ type socketTransport struct {
 	mu            sync.Mutex
 	err           error
 	queuedBytes   int
+	generation    uint64 // advanced by DropData
+}
+
+var errDroppedSession = errors.New("broker: the frame's session was dropped")
+
+func (t *socketTransport) Generation() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.generation
+}
+
+// DropData discards the data frames not yet written and advances the generation, so a frame
+// sealed for the session that ended is never queued after it.
+func (t *socketTransport) DropData() (dropped [][]byte) {
+	t.mu.Lock()
+	t.generation++
+	for drained := false; !drained; {
+		select {
+		case frame := <-t.data:
+			t.queuedBytes -= len(frame)
+			dropped = append(dropped, frame)
+		default:
+			drained = true
+		}
+	}
+	t.mu.Unlock()
+	select {
+	case t.drained <- struct{}{}:
+	default:
+	}
+	return dropped
+}
+
+func (t *socketTransport) Send(frame []byte) error { return t.send(frame, false, 0) }
+
+func (t *socketTransport) SendFor(generation uint64, frame []byte) error {
+	return t.send(frame, true, generation)
 }
 
 func newSocketTransport(connection *websocket.Conn) *socketTransport {
@@ -134,17 +175,27 @@ func newSocketTransport(connection *websocket.Conn) *socketTransport {
 	return t
 }
 
-func (t *socketTransport) Send(frame []byte) error {
-	queue := t.data
+func (t *socketTransport) send(frame []byte, checked bool, generation uint64) error {
 	if len(frame) > 1 && (frame[1] == FrameAck || frame[1] == FramePong) {
-		queue = t.control
+		select {
+		case t.control <- frame:
+			return nil
+		case <-t.done:
+			return t.failure()
+		}
 	}
-	for queue == t.data {
+	// Data is queued under mu, so DropData never misses a frame of the session it drops.
+	for {
 		t.mu.Lock()
-		if t.queuedBytes == 0 || t.queuedBytes+len(frame) <= maxQueuedBytes {
-			t.queuedBytes += len(frame)
+		if checked && generation != t.generation {
 			t.mu.Unlock()
-			break
+			return errDroppedSession
+		}
+		if len(t.data) < cap(t.data) && (t.queuedBytes == 0 || t.queuedBytes+len(frame) <= maxQueuedBytes) {
+			t.queuedBytes += len(frame)
+			t.data <- frame
+			t.mu.Unlock()
+			return nil
 		}
 		t.mu.Unlock()
 		select {
@@ -152,12 +203,6 @@ func (t *socketTransport) Send(frame []byte) error {
 		case <-t.done:
 			return t.failure()
 		}
-	}
-	select {
-	case queue <- frame:
-		return nil
-	case <-t.done:
-		return t.failure()
 	}
 }
 
@@ -170,6 +215,8 @@ func (t *socketTransport) failure() error {
 func (t *socketTransport) write() {
 	pace := time.NewTicker(time.Second / SendFrameRate)
 	defer pace.Stop()
+	var window time.Time
+	spent := 0
 	for {
 		var frame []byte
 		data := false
@@ -183,6 +230,26 @@ func (t *socketTransport) write() {
 			case <-t.done:
 				return
 			}
+		}
+		if data {
+			if time.Since(window) >= time.Second {
+				window, spent = time.Now(), 0
+			}
+			// Past the byte budget, data waits for the next second; ACK and PONG do not.
+			for spent > 0 && spent+len(frame) > SendByteRate {
+				select {
+				case control := <-t.control:
+					if err := websocket.Message.Send(t.connection, control); err != nil {
+						t.end(err)
+						return
+					}
+				case <-time.After(time.Until(window.Add(time.Second))):
+					window, spent = time.Now(), 0
+				case <-t.done:
+					return
+				}
+			}
+			spent += len(frame)
 		}
 		if err := websocket.Message.Send(t.connection, frame); err != nil {
 			t.end(err)

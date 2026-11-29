@@ -1001,6 +1001,19 @@ func (p *connectedPhone) receive(t *testing.T) {
 // request sends one request unit and returns the response naming its id.
 func (p *connectedPhone) request(t *testing.T, route, body string, wantStatus int) map[string]any {
 	t.Helper()
+	id := p.send(t, route, body)
+	response := p.wait(t, "the response to "+route, func(unit map[string]any) bool {
+		return unit["kind"] == "response" && unit["id"] == id
+	})
+	if status, _ := response["status"].(float64); int(status) != wantStatus {
+		t.Fatalf("route %s answered %v, want %d: %v", route, response["status"], wantStatus, response["body"])
+	}
+	return response
+}
+
+// send seals one request to the desktop and returns its id without waiting.
+func (p *connectedPhone) send(t *testing.T, route, body string) string {
+	t.Helper()
 	id := make([]byte, 16)
 	if _, err := rand.Read(id); err != nil {
 		t.Fatal(err)
@@ -1020,13 +1033,7 @@ func (p *connectedPhone) request(t *testing.T, route, body string, wantStatus in
 		SenderKeyID: hex.EncodeToString(p.device.KeyID()), RecipientKeyID: hex.EncodeToString(p.agentKey), Epoch: 0, Counter: p.counter,
 		PlaintextBytes: len(unit), Ciphertext: base64.RawURLEncoding.EncodeToString(ciphertext)})
 	p.counter++
-	response := p.wait(t, "the response to "+route, func(unit map[string]any) bool {
-		return unit["kind"] == "response" && unit["id"] == hex.EncodeToString(id)
-	})
-	if status, _ := response["status"].(float64); int(status) != wantStatus {
-		t.Fatalf("route %s answered %v, want %d: %v", route, response["status"], wantStatus, response["body"])
-	}
-	return response
+	return hex.EncodeToString(id)
 }
 
 func (p *connectedPhone) wait(t *testing.T, what string, match func(map[string]any) bool) map[string]any {
@@ -1340,5 +1347,153 @@ func (p *connectedPhone) waitIdle(t *testing.T, sessionID string, want int) int 
 		} else if time.Now().After(deadline) {
 			t.Fatalf("chat %s's run never returned to idle", sessionID)
 		}
+	}
+}
+
+// livePair pairs two fresh identities through the broker and closes the pairing links.
+func livePair(t *testing.T, ctx context.Context, address string) (agent, device Identity, pairingID []byte, pairingHex string) {
+	t.Helper()
+	agent, device = newLiveIdentity(t), newLiveIdentity(t)
+	pairAgent, pairDevice := dialLive(t, ctx, address, "agent", agent), dialLive(t, ctx, address, "device", device)
+	code, raw, err := NewPairingCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairAgent.send(t, FramePairBegin, pairBeginPayload{Role: "agent", CodeHash: hex.EncodeToString(CodeHash(raw)),
+		Ed25519: base64.RawURLEncoding.EncodeToString(agent.SigningPublic()), X25519: base64.RawURLEncoding.EncodeToString(agent.AgreementPublic())})
+	pairAgent.waitFor(t, FramePairWaiting, 20*time.Second)
+	pairDevice.send(t, FramePairBegin, map[string]string{"role": "device", "code": code,
+		"ed25519_public": base64.RawURLEncoding.EncodeToString(device.SigningPublic()), "x25519_public": base64.RawURLEncoding.EncodeToString(device.AgreementPublic())})
+	var peer PairPeerPayload
+	if err := DecodeInto(pairAgent.waitFor(t, FramePairPeer, 20*time.Second).Payload, &peer); err != nil {
+		t.Fatal(err)
+	}
+	pairDevice.waitFor(t, FramePairPeer, 20*time.Second)
+	pairingID = mustDecodeHex(t, peer.PairingID)
+	teardown := trackLivePairing(t, address, "agent", agent, pairingID)
+	t.Cleanup(teardown.cleanup)
+	transcript := TranscriptHash(pairingID, agent.SigningPublic(), agent.AgreementPublic(), device.SigningPublic(), device.AgreementPublic())
+	for _, side := range []struct {
+		endpoint *liveEndpoint
+		identity Identity
+	}{{pairAgent, agent}, {pairDevice, device}} {
+		side.endpoint.send(t, FramePairConfirm, pairConfirmPayload{PairingID: peer.PairingID, TranscriptHash: hex.EncodeToString(transcript),
+			Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(ed25519.NewKeyFromSeed(side.identity.SigningSeed), transcript))})
+	}
+	pairAgent.waitFor(t, FramePairComplete, 20*time.Second)
+	pairDevice.waitFor(t, FramePairComplete, 20*time.Second)
+	_ = pairAgent.transport.Close(1000, "paired")
+	_ = pairDevice.transport.Close(1000, "paired")
+	return agent, device, pairingID, peer.PairingID
+}
+
+// Item 309: the phone goes and comes back five times while the PC streams a run. The
+// broker refuses a PC frame bound to a session it replaced by closing the PC's link, so
+// every refusal is an ERROR the PC client records and a reconnect it makes.
+func TestLivePhoneReconnectMidRunRefusesNoPCFrame309(t *testing.T) {
+	address := liveAddress(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	agent, device, pairingID, pairingHex := livePair(t, ctx, address)
+	var mu sync.Mutex
+	var recorded []string
+	var sent atomic.Int64
+	client := NewClient(agent, Pairing{PairingID: pairingID, DeviceKeyID: device.KeyID(), DeviceSigning: device.SigningPublic(), DeviceAgreement: device.AgreementPublic()},
+		Dial(address), func(_, _ []byte) []byte { return nil })
+	client.OnSessionEvent(func(message string) { mu.Lock(); recorded = append(recorded, message); mu.Unlock() })
+	unit := []byte(`{"v":1,"kind":"event","data":{"type":"fixture","pad":"` + strings.Repeat("x", 2<<20) + `"}}`)
+	client.OnConnected(func(session context.Context) {
+		for session.Err() == nil && client.Deliver(unit) == nil {
+			sent.Add(1)
+		}
+	})
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() { _ = client.Run(run) }()
+	for round := range 6 {
+		phone := connectPhone(t, ctx, address, device, pairingHex, pairingID, agent.SigningPublic(), agent.KeyID())
+		for deadline := time.Now().Add(30 * time.Second); phone.count("event") < 3; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("round %d: %d units arrived", round, phone.count("event"))
+			}
+		}
+		_ = phone.endpoint.transport.Close(1000, "the phone goes mid-run")
+	}
+	stop()
+	mu.Lock()
+	defer mu.Unlock()
+	// queue_full is the broker's bound on intents for an offline phone; it closes nothing
+	// and sendRefused offers those again in the next session (item 2wr). It is counted.
+	refused, queueFull, connects := []string{}, 0, 0
+	for _, message := range recorded {
+		if strings.HasPrefix(message, "ERROR code=queue_full") {
+			queueFull++
+		} else if strings.HasPrefix(message, "ERROR code=") {
+			refused = append(refused, message)
+		}
+		if message == "connected" {
+			connects++
+		}
+	}
+	t.Logf("309 replay: sent=%d PC connects=%d queue_full=%d refusals=%v", sent.Load(), connects, queueFull, refused)
+	if len(refused) != 0 || connects != 1 {
+		t.Fatalf("the broker refused %d PC frames and the PC connected %d times: %v", len(refused), connects, refused)
+	}
+}
+
+// Item 309: one request keeps the PC busy past the broker's 90-second read deadline
+// and nothing else is sent; the link stays up and the answer arrives. AGENTB_LINK_SOAK
+// sets how long the request holds (default 150s; the 30-minute run sets 30m).
+func TestLiveLinkOutlivesALongRequest309(t *testing.T) {
+	address := liveAddress(t)
+	hold := 150 * time.Second
+	if soak, err := time.ParseDuration(os.Getenv("AGENTB_LINK_SOAK")); err == nil {
+		hold = soak
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), hold+3*time.Minute)
+	defer cancel()
+	agent, device, pairingID, pairingHex := livePair(t, ctx, address)
+	var mu sync.Mutex
+	var recorded []string
+	client := NewClient(agent, Pairing{PairingID: pairingID, DeviceKeyID: device.KeyID(), DeviceSigning: device.SigningPublic(), DeviceAgreement: device.AgreementPublic()},
+		Dial(address), func(_, plaintext []byte) []byte {
+			var request struct {
+				ID string `json:"id"`
+			}
+			_ = json.Unmarshal(plaintext, &request)
+			time.Sleep(hold)
+			return []byte(fmt.Sprintf(`{"v":1,"kind":"response","id":%q,"status":200,"body":{}}`, request.ID))
+		})
+	client.OnSessionEvent(func(message string) { mu.Lock(); recorded = append(recorded, message); mu.Unlock() })
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() { _ = client.Run(run) }()
+	phone := connectPhone(t, ctx, address, device, pairingHex, pairingID, agent.SigningPublic(), agent.KeyID())
+	started, id := time.Now(), phone.send(t, "model.start", `{}`)
+	for answered := false; !answered; time.Sleep(time.Second) {
+		if time.Since(started) > hold+time.Minute {
+			t.Fatalf("no answer after %v", time.Since(started).Round(time.Second))
+		}
+		phone.mu.Lock()
+		for _, unit := range phone.units {
+			answered = answered || unit["kind"] == "response" && unit["id"] == id
+		}
+		phone.mu.Unlock()
+	}
+	stop()
+	mu.Lock()
+	defer mu.Unlock()
+	connects, closes := 0, []string{}
+	for _, message := range recorded {
+		if message == "connected" {
+			connects++
+		}
+		if strings.HasPrefix(message, "disconnected") || strings.HasPrefix(message, "ERROR code=") || message == "PEER received connected=false" {
+			closes = append(closes, message)
+		}
+	}
+	t.Logf("309 long request: held %v, answered after %v, PC connects=%d closes=%v", hold, time.Since(started).Round(time.Second), connects, closes)
+	if connects != 1 || len(closes) != 0 {
+		t.Fatalf("the link closed during a %v request: connects=%d %v", hold, connects, closes)
 	}
 }

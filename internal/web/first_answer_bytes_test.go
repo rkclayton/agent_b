@@ -306,3 +306,122 @@ func measuredServer(t *testing.T, chats, entries int) *Server {
 	}
 	return server
 }
+
+// Item 309: about 100 MB of chats. A phone's join, and its rejoin after a long run it
+// missed, are each under 1 MiB, and the PC never goes quiet while it builds them.
+func TestPhoneJoinOfHundredMegabytesIsBounded309(t *testing.T) {
+	server := measuredServer(t, 50, 0)
+	tool := func(chat, index int, size int) {
+		id := fmt.Sprintf("chat-%d", chat)
+		call := fmt.Sprintf("call-%d-%d", chat, index)
+		server.bus.Publish(events.New(events.ToolCallEvent, id, "run", map[string]any{"call_id": call, "name": "read_file", "args": map[string]any{"path": "fixture.txt"}}))
+		server.bus.Publish(events.New(events.ToolResult, id, "run", map[string]any{"call_id": call, "name": "read_file", "ok": true, "preview": strings.Repeat("p", size), "ms": 1}))
+		server.bus.Publish(events.New(events.MessageAppended, id, "run", map[string]any{"message": events.Message{ID: call, Role: "tool", ToolCallID: call, Content: strings.Repeat("z", size)}}))
+	}
+	for chat := range 50 {
+		for index := range 4 {
+			tool(chat, index, 256<<10)
+		}
+	}
+	join := func(what string, resume map[string]projection.Snapshot) {
+		t.Helper()
+		device := &recordingDevice{}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		started := time.Now()
+		go func() { server.streamUnitsToDeviceResuming(ctx, device, resume); close(done) }()
+		for last := -1; ; time.Sleep(200 * time.Millisecond) {
+			device.mu.Lock()
+			count := len(device.units)
+			device.mu.Unlock()
+			if count == last {
+				break
+			}
+			last = count
+		}
+		cancel()
+		<-done
+		device.mu.Lock()
+		defer device.mu.Unlock()
+		bytes, silence, previous := map[string]int{}, time.Duration(0), started
+		total := 0
+		for index, unit := range device.units {
+			encoded, _ := appCanonical(unit)
+			bytes[fmt.Sprint(unit["kind"])] += len(encoded)
+			total += len(encoded)
+			silence, previous = max(silence, device.at[index].Sub(previous)), device.at[index]
+		}
+		t.Logf("309 %s: units=%d bytes=%d by kind=%v longest silence=%v", what, len(device.units), total, bytes, silence.Round(time.Millisecond))
+		if total > 1<<20 {
+			t.Errorf("%s sent %d bytes, want <= %d", what, total, 1<<20)
+		}
+		if bytes["snapshot"] == 0 && bytes["patch"] == 0 {
+			t.Errorf("%s drew no chat", what)
+		}
+	}
+	resume := map[string]projection.Snapshot{}
+	join("join", resume)
+	for index := range 40 {
+		tool(0, 100+index, 512<<10)
+	}
+	join("rejoin after a 40 MB run", resume)
+}
+
+// Item 309: a phone holds one incomplete unit and resyncs on a gap, so a large answer and
+// a large streamed patch, sent at once, never interleave their parts.
+func TestPartsOfTwoUnitsNeverInterleave309(t *testing.T) {
+	server := measuredServer(t, 1, 0)
+	recorded, live := &recordingDevice{}, newPhoneStreamState()
+	device := slowDevice{recorded} // a part takes time on a real link
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		server.streamUnitsToDeviceOpening(ctx, device, map[string]projection.Snapshot{}, live)
+		close(done)
+	}()
+	time.Sleep(200 * time.Millisecond)
+	pad := strings.Repeat("y", 9<<20)
+	answer := []byte(`{"v":1,"kind":"response","id":"big","status":200,"body":{"pad":"` + pad + `"}}`)
+	for round := range 3 {
+		server.bus.Publish(events.New(events.MessageAppended, "chat-0", "run", map[string]any{"message": events.Message{ID: fmt.Sprint("m", round), Role: "tool", ToolCallID: "c", Content: pad}}))
+		for start := len(recorded.units); ; time.Sleep(time.Millisecond) {
+			recorded.mu.Lock()
+			grew := len(recorded.units) > start
+			recorded.mu.Unlock()
+			if grew {
+				break
+			}
+		}
+		deliverPhoneAnswer(device, server, "big", answer, live) // while the patch's parts go
+		time.Sleep(time.Second)
+	}
+	time.Sleep(time.Second)
+	cancel()
+	<-done
+	recorded.mu.Lock()
+	defer recorded.mu.Unlock()
+	parts, gaps := 0, 0
+	for index, unit := range recorded.units {
+		if unit["kind"] != "part" {
+			continue
+		}
+		parts++
+		if at, _ := unit["index"].(float64); at > 0 {
+			previous := recorded.units[index-1]
+			if previous["unit_id"] != unit["unit_id"] || previous["index"].(float64) != at-1 {
+				gaps++
+			}
+		}
+	}
+	t.Logf("309 interleave: units=%d parts=%d gaps=%d", len(recorded.units), parts, gaps)
+	if parts == 0 || gaps != 0 {
+		t.Fatalf("parts=%d, %d arrived after another unit's part", parts, gaps)
+	}
+}
+
+type slowDevice struct{ *recordingDevice }
+
+func (d slowDevice) Deliver(plaintext []byte) error {
+	time.Sleep(5 * time.Millisecond)
+	return d.recordingDevice.Deliver(plaintext)
+}

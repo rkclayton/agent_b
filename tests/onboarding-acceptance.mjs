@@ -174,11 +174,14 @@ try {
   state = await waitJSON(`${baseURL}/api/state`);
   assert.equal(state.config.connections?.length, 2);
   assert.equal(state.config.agents?.[0]?.b, "setup-model");
-  assert.equal(state.config.agents?.[0]?.c, "setup-model-2");
+  // The agent's second and third slots were removed with in-product planning (rel-1.62.269);
+  // the second tested connection is kept as its own connection.
+  assert.equal(state.config.connections?.[1]?.id, "setup-model-2");
+  assert.equal(state.config.agents?.[0]?.c, undefined);
   assert.equal(state.config.agents?.[0]?.d || "", "");
   assert.equal(Object.keys(state.sessions || {}).length, 1);
   assert.deepEqual(pageErrors, []);
-  process.stdout.write(`PASS: three-screen Setup saved the server window, assigned tested connections b then c, and reached a working chat (${requestCount} fake requests)\n`);
+  process.stdout.write(`PASS: three-screen Setup saved the server window, kept both tested connections with the first as b, and reached a working chat (${requestCount} fake requests)\n`);
 } catch (error) {
   if (args.evidence && browser) {
     for (const page of browser.contexts().flatMap((context) => context.pages())) {

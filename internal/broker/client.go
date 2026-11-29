@@ -45,6 +45,14 @@ type Transport interface {
 // Dialer opens one. A live dialer speaks WebSocket to wss://<broker>/v1/connect.
 type Dialer func(ctx context.Context) (Transport, error)
 
+// generational is a transport that discards the unsent data frames of a dropped session, so
+// none reaches the broker after it replaced that session (item 309).
+type generational interface {
+	Generation() uint64
+	DropData() [][]byte // the frames it discarded
+	SendFor(generation uint64, frame []byte) error
+}
+
 // Pairing is what a completed pairing leaves behind: the ids and the peer's public
 // keys. It is what the client needs to establish a session, and it is stored by the
 // caller, never by this package.
@@ -92,6 +100,8 @@ type Client struct {
 	mu           sync.Mutex
 	status       Status
 	session      *Session
+	generation   uint64   // the transport generation this session's frames are queued under
+	dropped      []string // retained deliveries whose frames DropData discarded, oldest first
 	transport    Transport
 	sendCount    uint64
 	epoch        uint32
@@ -693,6 +703,9 @@ func (c *Client) establish(ctx context.Context, transport Transport) error {
 	}
 	c.mu.Lock()
 	c.session = session
+	if queue, ok := transport.(generational); ok {
+		c.generation = queue.Generation()
+	}
 	c.sendCount = 1 // the sealed finish was counter 0
 	c.epoch = 0
 	c.link = &linkSessionStats{started: c.now(), sentAt: map[string]time.Time{}}
@@ -768,7 +781,21 @@ func (c *Client) dropSession(reason string) {
 	c.session = nil
 	c.status.SessionID = ""
 	c.room.Broadcast()
+	transport := c.transport
 	c.mu.Unlock()
+	if queue, ok := transport.(generational); ok {
+		// They never reached the broker, so no RESEND will ask for them: the next
+		// session offers them again (resendDropped).
+		dropped := queue.DropData()
+		c.mu.Lock()
+		for _, frame := range dropped {
+			var carried CiphertextFrame
+			if decoded, err := Decode(frame); err == nil && decoded.Type == FrameCiphertext && DecodeInto(decoded.Payload, &carried) == nil && c.pending[carried.MessageID] != nil && len(c.dropped) < maxPendingDeliveries {
+				c.dropped = append(c.dropped, carried.MessageID)
+			}
+		}
+		c.mu.Unlock()
+	}
 	if stats == nil {
 		return
 	}
@@ -807,6 +834,15 @@ func (c *Client) startConnected(ctx context.Context) context.CancelFunc {
 // serve handles one documented behaviour per frame and rejects unknown frames.
 func (c *Client) serve(ctx context.Context, transport Transport) error {
 	var stopSession context.CancelFunc
+	// Requests run in order off the reader, so the reader answers the broker's
+	// keepalive however long one takes (item 309).
+	work := make(chan func(), deliveryIntentLimit)
+	defer close(work)
+	go func() {
+		for job := range work {
+			job()
+		}
+	}()
 	defer func() {
 		if stopSession != nil {
 			stopSession()
@@ -857,6 +893,9 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 					c.recordEvent("PEER connected=false ignored: it came before this handshake's SESSION_READY")
 				}
 			}
+			if err := c.resendDropped(transport); err != nil {
+				return err
+			}
 			c.setState("phone connected", nil)
 			c.recordEvent("session ready")
 			c.sendRefused(transport)
@@ -864,7 +903,7 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 				stopSession = c.startConnected(ctx)
 			}
 		case FrameCiphertext:
-			if err := c.deliver(frame, transport); err != nil {
+			if err := c.deliver(frame, transport, work); err != nil {
 				return err
 			}
 		case FrameAck:
@@ -975,7 +1014,7 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 }
 
 // deliver opens one application message, executes it at most once, and answers.
-func (c *Client) deliver(frame Frame, transport Transport) error {
+func (c *Client) deliver(frame Frame, transport Transport, work chan<- func()) error {
 	var payload CiphertextFrame
 	if err := DecodeInto(frame.Payload, &payload); err != nil {
 		return err
@@ -1019,20 +1058,25 @@ func (c *Client) deliver(frame Frame, transport Transport) error {
 	}
 
 	// DEDUPLICATED AT THE EXECUTION BOUNDARY. A retried request never
-	// executes twice; the answer it produced the first time is sent again.
-	c.mu.Lock()
-	answer, already := c.handled[payload.MessageID]
-	c.mu.Unlock()
-	if !already {
-		answer = c.handle(messageID, plaintext)
+	// executes twice; the answer it produced the first time is sent again. The
+	// worker runs requests in arrival order, so a retry is checked after its first.
+	work <- func() {
 		c.mu.Lock()
-		c.rememberHandled(payload.MessageID, answer)
+		answer, already := c.handled[payload.MessageID]
 		c.mu.Unlock()
+		if !already {
+			answer = c.handle(messageID, plaintext)
+			c.mu.Lock()
+			c.rememberHandled(payload.MessageID, answer)
+			c.mu.Unlock()
+		}
+		if len(answer) > 0 {
+			if err := c.Send(messageID, answer, transport); err != nil {
+				log.Printf("broker: an answer was not sent: %v", err)
+			}
+		}
 	}
-	if len(answer) == 0 {
-		return nil
-	}
-	return c.Send(messageID, answer, transport)
+	return nil
 }
 
 func (c *Client) rememberHandled(id string, answer []byte) {
@@ -1053,6 +1097,7 @@ func (c *Client) Send(messageID, plaintext []byte, transport Transport) error {
 	session := c.session
 	counter := c.sendCount
 	epoch := c.epoch
+	generation := c.generation
 	c.mu.Unlock()
 	if session == nil {
 		return errors.New("broker: no session")
@@ -1095,7 +1140,12 @@ func (c *Client) Send(messageID, plaintext []byte, transport Transport) error {
 	if err != nil {
 		return err
 	}
-	if err := transport.Send(out); err != nil {
+	if queue, ok := transport.(generational); ok {
+		err = queue.SendFor(generation, out)
+	} else {
+		err = transport.Send(out)
+	}
+	if err != nil {
 		return err
 	}
 	c.mu.Lock()
@@ -1129,6 +1179,28 @@ func (c *Client) resend(messageID string, transport Transport) error {
 		return err
 	}
 	return c.Send(raw, delivery.Plaintext, transport)
+}
+
+// resendDropped offers again, under the session just made and before anything new, each
+// retained delivery whose frame was discarded with the last session.
+func (c *Client) resendDropped(transport Transport) error {
+	c.mu.Lock()
+	ids := c.dropped
+	c.dropped = nil
+	c.mu.Unlock()
+	for _, id := range ids {
+		c.mu.Lock()
+		delivery := c.pending[id]
+		c.mu.Unlock()
+		raw, err := hex.DecodeString(id)
+		if delivery == nil || err != nil {
+			continue
+		}
+		if err := c.Send(raw, delivery.Plaintext, transport); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Resync is what an endpoint does after a broker restart: the volatile delivery intents

@@ -865,6 +865,11 @@ if (args.journey && !["scheduled-work", "skills", "chat-management", "chat-folde
     assert.deepEqual(await readdir(repo), ["AGENT_B.md"]);
     record("repository-registration-preserves-files");
     await repository.click();
+    // The new chat is selected once its create answers; the composer was already visible.
+    await page.waitForFunction((before) => {
+      const id = document.querySelector(".chat-list-row.selected")?.getAttribute("data-session");
+      return Boolean(id) && id !== before;
+    }, sessionID, { timeout: 15000 });
     await page.locator("#chat-task").waitFor({ state: "visible" });
     const selected = await page.locator(".chat-list-row.selected").getAttribute("data-session");
     const current = (await state()).sessions[selected];

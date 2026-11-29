@@ -135,6 +135,9 @@ var deviceSessionlessEvents = []string{
 // a few hundred rows where a PC keeps thousands; chat.list.page sends the rest.
 const deviceListPage = 200
 
+// deviceTailBytes is the most journal a rejoin replays as patches (item 309).
+const deviceTailBytes = 256 << 10
+
 type deviceListRow struct {
 	id string
 	at time.Time
@@ -486,15 +489,33 @@ type deviceSink interface {
 	Deliver(plaintext []byte) error
 }
 
-// handlerSink sends an answer's parts from the handler, which runs on the client's
-// reader: Deliver's wait for an ACK would wait on that reader (item 2wq).
+// handlerSink sends an answer's parts from the handler without waiting for an ACK (item 2wq).
 type handlerSink struct{ client *broker.Client }
 
 func (s handlerSink) Deliver(plaintext []byte) error { return s.client.DeliverNow(plaintext) }
 
+// appWireMax is what one PC unit or part may be on the wire: a 90-second broker read
+// deadline is then met on a slow uplink. The document's split rule takes any budget.
+const appWireMax = 1 << 20
+
+// sendParts sends one unit's parts with no other unit's parts between them: a phone holds
+// one incomplete unit and resyncs on a gap (item 309).
+func (p *phoneStreamState) sendParts(client deviceSink, parts [][]byte) error {
+	if p != nil {
+		p.units.Lock()
+		defer p.units.Unlock()
+	}
+	for _, part := range parts {
+		if err := client.Deliver(part); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func deliverPhoneAnswer(client deviceSink, server *Server, requestID string, answer []byte, live *phoneStreamState) []byte {
 	prepared := live.preparedAnswer()
-	parts, err := appSplit(answer, appUnitMax)
+	parts, err := appSplit(answer, appWireMax)
 	if err != nil {
 		if prepared {
 			live.cancelPrepared()
@@ -504,14 +525,12 @@ func deliverPhoneAnswer(client deviceSink, server *Server, requestID string, ans
 	if len(parts) == 1 && !prepared {
 		return answer
 	}
-	for _, part := range parts {
-		if err = client.Deliver(part); err != nil {
-			if prepared {
-				live.cancelPrepared()
-			}
-			log.Printf("broker: request %q response delivery failed: %v", requestID, err)
-			return server.appProblem(requestID, 503, "response delivery failed: "+err.Error())
+	if err = live.sendParts(client, parts); err != nil {
+		if prepared {
+			live.cancelPrepared()
 		}
+		log.Printf("broker: request %q response delivery failed: %v", requestID, err)
+		return server.appProblem(requestID, 503, "response delivery failed: "+err.Error())
 	}
 	if prepared {
 		live.activate()
@@ -521,6 +540,7 @@ func deliverPhoneAnswer(client deviceSink, server *Server, requestID string, ans
 
 type phoneStreamState struct {
 	mu       sync.Mutex
+	units    sync.Mutex // held across one unit's parts
 	epoch    uint64
 	mode     byte // zero: released phone; one: answer in progress; two: one live chat
 	session  string
@@ -651,12 +671,8 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		sent += int64(len(encoded))
 		if err == nil {
 			var parts [][]byte
-			if parts, err = appSplit(encoded, appUnitMax); err == nil {
-				for _, part := range parts {
-					if err = client.Deliver(part); err != nil {
-						break
-					}
-				}
+			if parts, err = appSplit(encoded, appWireMax); err == nil {
+				err = live.sendParts(client, parts)
 			}
 		}
 		if err != nil {
@@ -719,6 +735,10 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 			activities[id] = snapshot.LastActivity
 			bounded := s.firstScreenSessions(map[string]projection.Snapshot{id: snapshot}, "-")[id]
 			previous, reconnect := resume[id]
+			// a tail longer than deviceTailBytes of journal is sent as the bounded snapshot (item 309).
+			if reconnect && previous.Cursor.Generation == bounded.Cursor.Generation && previous.Cursor.Offset <= bounded.Cursor.Offset && bounded.Cursor.Offset-previous.Cursor.Offset > deviceTailBytes {
+				reconnect = false
+			}
 			if reconnect && previous.Cursor.Generation == bounded.Cursor.Generation && previous.Cursor.Offset <= bounded.Cursor.Offset {
 				if current, missed, tailErr := projection.ProjectTailPatches(cursors[id].Path, previous.Cursor.Offset, previous); tailErr == nil {
 					for _, patch := range missed {

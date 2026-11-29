@@ -1475,10 +1475,10 @@ if (realModel) {
   await browser.wait(`document.querySelector('#settings-page') && !document.querySelector('#settings-page').hidden`, "Settings open from the chat");
   assert.equal(await clickText(".settings-nav button", "Activity"), true);
   await page.locator("#activity-panel").waitFor({ state: "visible" });
-  await page.locator("#panel-lifetime").waitFor({ state: "visible" });
   // Item 2fl: with runs on record, the lifetime numbers are drawn within a
   // second of opening the section, without waiting for an unrelated redraw.
-  await browser.wait(`document.querySelector('#panel-stats')?.childElementCount > 0 && !document.querySelector('#panel-stats')?.innerText.includes('No lifetime activity')`, "lifetime numbers within a second", 1000);
+  // d8c5c46 (v1.60.112) draws them as the Average run and Overall tables.
+  await browser.wait(`!document.querySelector('#panel-stats')?.hidden && document.querySelector('#activity-overall')?.childElementCount > 0`, "lifetime numbers within a second", 1000);
   const chatToPanelMS = performance.now() - chatToPanelStarted;
   const repoEntry = page.locator('.settings-nav [data-id="repos"]');
   assert.equal(await repoEntry.count(), 1);
@@ -1492,16 +1492,14 @@ if (realModel) {
   assert.deepEqual(panelGeometry.windows, chatGeometry.windows, JSON.stringify({ chatGeometry, panelGeometry }));
   assert.deepEqual({ ...panelGeometry.connection, x: chatGeometry.connection.x }, chatGeometry.connection, JSON.stringify({ chatGeometry, panelGeometry }));
   assert.equal(chatGeometry.connection.x - panelGeometry.connection.x, 0);
-	// Agents holds the configurable half. web_search and delegate are file-only, but remain
-	// observable as two additional Activity rows (item 30d removed powershell_session).
-  const activityCounts = await page.locator("#panel-tool-counters tr").count();
+	// Agents holds the configurable tools; Activity no longer lists tools one by one (d8c5c46).
   assert.equal(await clickText(".settings-nav button", "Profiles"), true);
   await page.locator("#agents-panel").waitFor({ state: "visible" });
   const toolHalves = await page.evaluate(() => ({
     toggles: document.querySelectorAll('#panel-tools input[type="checkbox"]').length,
     agent: !!document.querySelector("#panel-agent option"),
   }));
-	assert.ok(toolHalves.toggles >= 12 && activityCounts === toolHalves.toggles + 2, JSON.stringify({ ...toolHalves, counts: activityCounts }));
+	assert.ok(toolHalves.toggles >= 12, JSON.stringify(toolHalves));
   assert.equal(toolHalves.agent, true);
   await page.getByTitle("Close").click();
   await page.locator('.chat-list-row.selected').hover();

@@ -2598,13 +2598,14 @@ if (realModel) {
 	assert.equal(jumpGeometry.text, "↓");
 	assert.equal(jumpGeometry.name, "Jump to latest");
 	assert.equal(jumpGeometry.title, "Jump to latest");
-	assert.ok(jumpGeometry.jump.width >= 32 && jumpGeometry.jump.height >= 32, JSON.stringify(jumpGeometry));
-	assert.ok(jumpGeometry.contentRight - jumpGeometry.jump.right >= 0 && jumpGeometry.contentRight - jumpGeometry.jump.right <= 16, JSON.stringify(jumpGeometry));
+	// item 30b: small and centred on the transcript, above the message box.
+	assert.ok(jumpGeometry.jump.width >= 24 && jumpGeometry.jump.height >= 24 && jumpGeometry.jump.width <= 28, JSON.stringify(jumpGeometry));
+	assert.ok(Math.abs((jumpGeometry.jump.left + jumpGeometry.jump.right) / 2 - (jumpGeometry.log.left + jumpGeometry.contentRight) / 2) <= 2, JSON.stringify(jumpGeometry));
 	assert.ok(jumpGeometry.jump.bottom <= jumpGeometry.composer.top, JSON.stringify(jumpGeometry));
 	await page.screenshot({ path: join(args.evidence, "rel-1.46.0-w4-jump-arrow.png") });
 	await page.evaluate(() => { const jump = document.querySelector(".chat-jump"); jump.style.removeProperty("display"); jump.click(); });
 	await browser.wait(`document.querySelector('.chat-jump').hidden`, "jump arrow returns to latest and hides");
-	record("jump-arrow-right-edge-and-behaviour");
+	record("jump-arrow-centred-and-behaviour");
 	events = await sessionEvents(sessionID);
 	const beforeUIError = events.at(-1)?.seq || 0;
 	await browser.evaluate(`(() => { console.error('acceptance UI relay'); return true; })()`);

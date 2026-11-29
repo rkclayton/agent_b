@@ -58,14 +58,16 @@ test("jump to latest only changes when the reader leaves or reaches the bottom 3
       new MutationObserver((changes) => jumpChanges.push(...changes.map((item, index) => index + 1 < changes.length ? changes[index + 1].oldValue !== null : node.hidden)))
         .observe(node, { attributes: true, attributeOldValue: true, attributeFilter: ["hidden"] });
     });
-    await log.evaluate((node) => { node.scrollTop = 0; });
+    const logBox = await log.boundingBox();
+    await page.mouse.move(logBox.x + logBox.width / 2, logBox.y + logBox.height / 2);
+    await page.mouse.wheel(0, -100000); // he scrolls away (item 30b: only his scrolling moves it)
     for (let index = 1; index <= 5; index++) await chunk(index);
     await expect(arrow).toBeVisible();
     expect(await page.evaluate(() => jumpChanges)).toEqual([false]);
     await arrow.click();
     await expect(arrow).toBeHidden();
     await log.locator(".chat-work-summary-toggle").dispatchEvent("click");
-    await log.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+    await page.mouse.wheel(0, 100000); // he scrolls to the very bottom
     await page.evaluate(() => new Promise(requestAnimationFrame));
     await page.evaluate(() => { jumpChanges.length = 0; });
     for (let index = 6; index <= 9; index++) await chunk(index);
@@ -1919,4 +1921,121 @@ test('numbered list baseline and three sizes 2yi',async({page,browser})=>{
  }
  if(!baseline)for(const width of [304,1280,1920]){const f=await thinkingFixture(browser,width);await f.emit([{type:'agent',key:'list',text:Array.from({length:11},(_,i)=>`${i+1}. Item ${i+1}`).join('\n'),done:true}],true);await f.page.locator('#chat-log ol li').last().scrollIntoViewIfNeeded();expect(auditLayoutSnapshot(await f.page.evaluate(collectLayoutSnapshot,'#chat-log'))).toEqual([]);await f.page.screenshot({path:`${folder}/app-${width}.png`});await f.context.close();}
 
+});
+
+test("the jump arrow answers to his scrolling only 30b", async ({ browser }) => {
+  test.setTimeout(150000);
+  const fixture = await thinkingFixture(browser);
+  const { page } = fixture;
+  const log = page.locator("#chat-log"), arrow = log.locator(".chat-jump");
+  const history = Array.from({ length: 36 }, (_, index) => ({ type: "user", key: `previous-${index}`, text: `Fixture message ${index}` }));
+  const extra = [];
+  const chunk = (index) => {
+    if (index % 3 === 0) extra.push({ type: "tool", key: `read-${index}`, run_id: "run", name: "read_file", args: { path: `fixture-${index}.txt` }, result: { ok: true, ms: 20 } });
+    if (index % 7 === 0) extra.push({ type: "notice", key: `retry-${index}`, run_id: "run", event: { type: "model.retry", data: { attempt: 1, reason: "fixture" } } });
+    return fixture.emit([...history, ...extra, { type: "agent", key: "reply", run_id: "run", text: `Fixture reply fragment ${index}. `.repeat(60 + index % 5) }]);
+  };
+  const watch = () => arrow.evaluate((node) => {
+    globalThis.jumpChanges = [];
+    new MutationObserver(() => jumpChanges.push(node.hidden ? "hide" : "show")).observe(node, { attributes: true, attributeFilter: ["hidden"] });
+  });
+  const atBottom = () => log.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop <= 2);
+  try {
+    await page.evaluate(() => {
+      const emit = globalThis.thoughtEvents.emit.bind(globalThis.thoughtEvents);
+      globalThis.thoughtEvents.emit = (data) => { globalThis.fixtureLast = data; return emit(data); };
+    });
+    await chunk(0);
+    await watch();
+    for (let index = 1; index <= 15; index++) await chunk(index);
+    // A real stream lands every few milliseconds: three seconds at one update per 8 ms.
+    await page.evaluate(async (rows) => {
+      for (let tick = 0; tick < 375; tick++) {
+        const last = globalThis.fixtureLast;
+        if (!last) break;
+        last.sessions.thought.chat = [...rows, { type: "agent", key: "reply", run_id: "run", text: "Fast fragment. ".repeat(tick + 1) }];
+        last.sessions.thought.cursor.offset++;
+        globalThis.thoughtEvents.emit(last);
+        await new Promise((done) => setTimeout(done, 8));
+      }
+    }, [{ type: "user", key: "request", text: "Inspect the fixture." }, ...history, ...extra]);
+    await page.waitForTimeout(300);
+    const following = await page.evaluate(() => jumpChanges.slice());
+    expect(await atBottom()).toBe(true);
+    const box = await log.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -120);
+    await expect(arrow).toBeVisible();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await page.evaluate(() => { jumpChanges.length = 0; });
+    const offset = await log.evaluate((node) => node.scrollTop);
+    const started = Date.now();
+    for (let index = 16; Date.now() - started < 60000; index++) await chunk(index);
+    const scrolledUp = await page.evaluate(() => jumpChanges.slice());
+    console.log(`30b following show/hide=${JSON.stringify(following)} scrolled-up show/hide=${JSON.stringify(scrolledUp)} offset ${offset} -> ${await log.evaluate((node) => node.scrollTop)}`);
+    expect(following).toEqual([]);
+    expect(scrolledUp).toEqual([]);
+    expect(await log.evaluate((node) => node.scrollTop)).toBe(offset);
+    // A redraw that shrinks the transcript under him moves nothing he chose: the arrow
+    // stays, and the content that grows after it does not pull him down.
+    await page.evaluate(() => { jumpChanges.length = 0; });
+    extra.length = 0;
+    await fixture.emit([...history.slice(0, 30), { type: "agent", key: "reply", run_id: "run", text: "Short." }]);
+    history.splice(30);
+    for (let index = 0; index < 3; index++) await chunk(3000 + index);
+    const shrunk = await page.evaluate(() => jumpChanges.slice());
+    console.log(`30b after a shrinking redraw show/hide=${JSON.stringify(shrunk)} at bottom=${await atBottom()}`);
+    expect(shrunk).toEqual([]);
+    await expect(arrow).toBeVisible();
+    await arrow.click();
+    await expect(arrow).toBeHidden();
+    expect(await atBottom()).toBe(true);
+    for (let index = 0; index < 4; index++) await chunk(1000 + index);
+    expect(await atBottom()).toBe(true);
+    await expect(arrow).toBeHidden();
+    await page.mouse.wheel(0, -120);
+    await expect(arrow).toBeVisible();
+    await page.mouse.wheel(0, 100000);
+    await expect(arrow).toBeHidden();
+    await chunk(2000);
+    expect(await atBottom()).toBe(true);
+  } finally {
+    await fixture.context.close();
+  }
+});
+
+test("the jump arrow sits centred above the message box at every size 30b", async ({ browser }) => {
+  test.setTimeout(150000);
+  const folder = "logs/evidence/rel-1.62.271/arrow";
+  await mkdir(folder, { recursive: true });
+  const history = Array.from({ length: 36 }, (_, index) => ({ type: "user", key: `previous-${index}`, text: `Fixture message ${index}` }));
+  const measured = [];
+  for (const width of [304, 1280, 1920]) {
+    for (const size of [11, 18]) {
+      const fixture = await thinkingFixture(browser, width);
+      const { page } = fixture;
+      try {
+        await page.evaluate((size) => document.documentElement.style.setProperty("--chat-size", `${size}px`), size);
+        await fixture.emit([...history, { type: "agent", key: "reply", run_id: "run", text: "Fixture reply." }]);
+        const log = page.locator("#chat-log"), arrow = log.locator(".chat-jump");
+        const box = await log.boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.wheel(0, -600);
+        await expect(arrow).toBeVisible();
+        const geometry = await page.evaluate(() => {
+          const jump = document.querySelector(".chat-jump").getBoundingClientRect(), log = document.querySelector("#chat-log"), area = log.getBoundingClientRect();
+          const input = document.querySelector(".chat-input-wrap").getBoundingClientRect();
+          return { centre: (jump.left + jump.right) / 2, logCentre: area.left + log.clientLeft + log.clientWidth / 2, bottom: jump.bottom, inputTop: input.top, width: jump.width, opacity: Number(getComputedStyle(document.querySelector(".chat-jump")).opacity) };
+        });
+        measured.push({ width, size, offset: Math.round((geometry.centre - geometry.logCentre) * 10) / 10, clearance: Math.round(geometry.inputTop - geometry.bottom), arrow: geometry.width, opacity: geometry.opacity });
+        await page.screenshot({ path: `${folder}/arrow-${width}-${size}px.png` });
+        expect(Math.abs(geometry.centre - geometry.logCentre)).toBeLessThanOrEqual(2);
+        expect(geometry.bottom).toBeLessThanOrEqual(geometry.inputTop);
+        expect(geometry.opacity).toBeLessThan(1);
+      } finally {
+        await fixture.context.close();
+      }
+    }
+  }
+  console.log("30b arrow " + JSON.stringify(measured));
 });

@@ -309,16 +309,14 @@ function showsLatest(session) {
   return !session || Number(session.history_end || session.history_total || 0) >= Number(session.history_total || 0);
 }
 
+// One state, changed only by him (item 30b): following keeps the newest content in
+// view and shows no arrow; not following never moves the transcript and shows it.
 function syncJumpAfterLayout() {
-  if (showsLatest(store.sessions[selectedID()]) && follow && !readingDetail) log.scrollTop = log.scrollHeight;
+  const pinned = () => { if (showsLatest(store.sessions[selectedID()]) && follow && !readingDetail) log.scrollTop = log.scrollHeight; };
+  pinned();
+  setProperty(jumpButton, "hidden", follow);
   if (jumpFrame) return;
-  jumpFrame = requestAnimationFrame(() => {
-    jumpFrame = 0;
-    if (!jumpButton.isConnected) return;
-    const latest = showsLatest(store.sessions[selectedID()]);
-    const roomBelow = log.scrollHeight - log.clientHeight - log.scrollTop > 24;
-    setProperty(jumpButton, "hidden", latest && !roomBelow);
-  });
+  jumpFrame = requestAnimationFrame(() => { jumpFrame = 0; pinned(); });
 }
 
 function renderLog(session) {
@@ -1995,12 +1993,23 @@ log.addEventListener("click", (event) => {
   readingDetail = true;
   follow = false;
 }, true);
-for (const type of ["wheel", "touchmove"]) log.addEventListener(type, () => { readingDetail = false; }, { passive: true });
+// A scroll is his when his wheel, touch, keys or a held pointer (the scrollbar) caused
+// it; one a row, a notice or a redraw caused changes nothing (item 30b).
+let scrollInputUntil = 0, pointerHeld = false;
+const scrollInput = () => { scrollInputUntil = performance.now() + 400; };
+for (const type of ["wheel", "touchmove"]) log.addEventListener(type, (event) => {
+  readingDetail = false;
+  scrollInput();
+  // Already at the very bottom, a scroll down fires no scroll event: it still resumes.
+  if (event.deltaY > 0 && log.scrollHeight - log.clientHeight - log.scrollTop <= 24) { follow = true; syncJumpAfterLayout(); }
+}, { passive: true });
 log.addEventListener("keydown", (event) => {
-  if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"].includes(event.key)) readingDetail = false;
+  if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)) { readingDetail = false; scrollInput(); }
 });
+log.addEventListener("pointerdown", () => { pointerHeld = true; });
+window.addEventListener("pointerup", () => { if (pointerHeld) { pointerHeld = false; scrollInput(); } });
 log.addEventListener("scroll", () => {
-  follow = !readingDetail && log.scrollHeight - log.clientHeight - log.scrollTop <= 24;
+  if (pointerHeld || performance.now() < scrollInputUntil) follow = !readingDetail && log.scrollHeight - log.clientHeight - log.scrollTop <= 24;
   syncJumpAfterLayout();
 	const session = store.sessions[selectedID()];
 	if (log.scrollTop <= 24 && Number(session?.history_start || 0) > 0 && !loadingEarlier) {

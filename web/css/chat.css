@@ -822,17 +822,23 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   text-align: left;
   font: var(--ct)/var(--lead) var(--mono);
 }
+/* Item 30b: centred just above the message box, small and translucent; the negative
+   top margin gives back its line so showing it moves no row. */
 .chat-jump {
   position: sticky;
-  float: right;
-  bottom: 8px;
-  width: 32px;
-  min-height: 32px;
-  margin: 8px;
+  z-index: 1;
+  display: block;
+  bottom: 6px;
+  width: 24px;
+  min-height: 24px;
+  margin: -24px auto 0;
   padding: 0;
   color: var(--ink);
+  opacity: .6;
   user-select: none;
 }
+.chat-jump:hover, .chat-jump:focus-visible { opacity: 1; }
+.chat-jump[hidden] { display: none; }
 .chat-composer {
   display: grid;
   gap: 0;
@@ -930,9 +936,6 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-work-time:empty { display: none; }
 .chat-work-fold.finished .chat-work-time { flex: none; margin-left: 0; }
 .chat-response:not(.thought-only-response) .chat-work-fold.finished > .chat-work-rows, .chat-work-group > .chat-work-detail { padding-inline-start: calc(var(--ct) * .7); }
-@media (max-width: 360px) {
-  .chat-log:has(> .chat-jump:not([hidden])) .chat-work-row { max-width: calc(100% - 36px); }
-}
 .chat-work-summary { gap: calc(var(--ct) / 2); min-height: var(--work-leading); padding: 0; }
 .chat-work-status, .chat-work-narration { padding: 0; }
 .chat-work-detail, .chat-response .thinking-body, .chat-response .tool-detail, .chat-live-status .thinking-body {

@@ -66,9 +66,11 @@ test("compaction states what was stubbed and marks file-write calls 2tv", () => 
 	assert.match(state, /stubbed \? "elided"/);
 });
 
-test("Jump to latest is one accessible down-arrow at the transcript edge", () => {
+test("Jump to latest is one accessible down-arrow centred above the message box", () => {
   assert.match(chat, /jumpButton\.textContent = "↓";\s*jumpButton\.ariaLabel = "Jump to latest";\s*jumpButton\.title = "Jump to latest";/);
-  assert.match(css, /\.chat-jump\s*\{[^}]*float:\s*right[^}]*bottom:\s*8px[^}]*width:\s*32px[^}]*min-height:\s*32px[^}]*padding:\s*0/s);
+  // item 30b: centred, small and translucent; shown exactly when not following.
+  assert.match(css, /\.chat-jump\s*\{[^}]*position:\s*sticky[^}]*bottom:\s*6px[^}]*width:\s*24px[^}]*min-height:\s*24px[^}]*margin:\s*-24px auto 0[^}]*opacity:\s*\.6/s);
+  assert.match(chat, /setProperty\(jumpButton, "hidden", follow\)/);
   assert.match(chat, /follow = !readingDetail && log\.scrollHeight - log\.clientHeight - log\.scrollTop <= 24/);
   assert.match(chat, /jumpButton\.onclick = \(\) => \{\s*readingDetail = false;\s*follow = true;[\s\S]*!showsLatest\(session\)\) void loadSessionHistory\(session\.id, false\);[\s\S]*else renderLog\(session\)/);
   assert.match(chat, /function showsLatest\(session\)[\s\S]{0,180}history_end[\s\S]{0,100}>= Number\(session\.history_total/);

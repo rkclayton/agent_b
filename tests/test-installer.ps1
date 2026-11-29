@@ -973,11 +973,10 @@ try {
     if ($chatSource -match 'chat-clear-conversation|chat-attachment-controls') {
         throw 'Installed Chat view still contains removed Clear or attachment-pane chrome.'
     }
-    # Item 2mf: there is no page SWITCH any more. The Plan keeps its own kind and its
-    # own URL - item 2ni moved where it is REACHED FROM, not what it is - so the
-    # installed build is still checked for the surface and its href.
-    foreach ($required in @('PLAN_KIND = "plan"', 'href: "/plan"')) {
-        if ($surfacesSource -notmatch [regex]::Escape($required)) { throw "Installed application is missing the Plan surface: $required." }
+    # Item 2mf: there is no page SWITCH any more. In-product planning was removed
+    # (rel-1.62.269), so the installed build ships no Plan surface and no link to it.
+    foreach ($removed in @('PLAN_KIND = "plan"', 'href: "/plan"')) {
+        if ($surfacesSource -match [regex]::Escape($removed)) { throw "Installed application still ships the removed Plan surface: $removed." }
     }
     # Plan remains in Settings and no removed tab-strip implementation ships.
     if ($shellSource -match 'agent-tab-wrap-surface|agent-tabs') {
@@ -1003,11 +1002,12 @@ try {
     # Item 2sy: Settings stays in the chat document, with its Plan entry retained;
     # the panel's X and dimmed-chat backdrop share its in-place close path.
     # Item 2w6 renamed the entry Repos and dropped its nav chip; the literals here had not moved (item 2x1).
-    if ($settingsScript -notmatch '\["plan", "Repos"\]' -or
+    # rel-1.62.269 gave the Repos entry its own id with in-product planning removed.
+    if ($settingsScript -notmatch '\["repos", "Repos"\]' -or
         $settingsScript -notmatch 'backdrop\.addEventListener\("click"' -or
         $settingsScript -notmatch 'data-action="close"[^>]+title="Close"' -or
         $settingsScript -match 'consoleLaunch') {
-        throw 'Installed application does not preserve the Plan entry or Settings in-place navigation.'
+        throw 'Installed application does not preserve the Repos entry or Settings in-place navigation.'
     }
     $manifestPath = Join-Path $testApplication 'web\app.webmanifest'
     if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {

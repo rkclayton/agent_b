@@ -852,14 +852,12 @@ func canonicalTerminalReason(reason string) string {
 		return "model-error"
 	case "tool_errors":
 		return "tool-errors"
-	// these four are DECLARED reasons that fell through to
+	// these are DECLARED reasons that fell through to
 	// "harness-error", which is a wrong answer rather than a missing one. A run
-	// the user's mailbox stopped, or that stopped because the model repeated
-	// itself, or that could not start because its connection is not runnable, is
-	// not a defect in the harness -- and calling it one sends anybody reading the
-	// accounting looking for a bug that is not there.
-	case "mailbox_stop":
-		return "stopped-by-mailbox"
+	// that stopped because the model repeated itself, or that could not start
+	// because its connection is not runnable, is not a defect in the harness --
+	// and calling it one sends anybody reading the accounting looking for a bug
+	// that is not there.
 	case "cron_shutdown":
 		return "application-closed"
 	case "cycle":

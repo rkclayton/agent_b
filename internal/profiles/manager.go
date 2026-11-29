@@ -52,7 +52,7 @@ type Manager struct {
 }
 
 var profileDirectories = []string{"attachments", "chats", "logs", "memory", "reflection", "scratch", "skills", "stats"}
-var profileFiles = []string{"INBOX.md", "OUTBOX.md", "STATE.md", "workspace-state.json"}
+var profileFiles = []string{"workspace-state.json"}
 
 func Open(dataRoot, configPath string, cfg *config.Config) (*Manager, bool, error) {
 	manager := &Manager{dataRoot: dataRoot, configPath: configPath, cfg: cfg}

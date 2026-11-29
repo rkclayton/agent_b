@@ -89,7 +89,7 @@ func TestASmallRunThatEndedBadlyStillReflects2ls(t *testing.T) {
 	}
 	// The negative control: the ordinary reasons ARE skippable, or the clause
 	// above would be vacuous and the floor would never skip anything.
-	for _, reason := range []string{"done", "user_stop", "cancellation_requested", "mailbox_stop"} {
+	for _, reason := range []string{"done", "user_stop", "cancellation_requested"} {
 		if skip, _ := server.belowReflectionFloor(map[string]any{
 			"reason": reason, "model_calls": 1, "tool_calls": 0,
 		}); !skip {

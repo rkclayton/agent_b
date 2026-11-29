@@ -573,9 +573,9 @@ func TestApprovalModeDefaultsWhenAbsentOrEmpty(t *testing.T) {
 	}
 }
 
-func TestOperatorFilesDefaultOffWithThirtyDayRetention(t *testing.T) {
+func TestOperatorFilesDefaultThirtyDayRetention(t *testing.T) {
 	cfg := Defaults(t.TempDir())
-	if cfg.OperatorFiles.AllowMailboxApprovals || cfg.OperatorFiles.LogRetentionDays != 30 {
+	if cfg.OperatorFiles.LogRetentionDays != 30 {
 		t.Fatalf("operator files defaults = %+v", cfg.OperatorFiles)
 	}
 	cfg.OperatorFiles.LogRetentionDays = 3651

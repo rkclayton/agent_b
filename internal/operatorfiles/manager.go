@@ -1,7 +1,6 @@
 package operatorfiles
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"log"
@@ -16,31 +15,14 @@ import (
 	"harness/internal/chatstore"
 	"harness/internal/config"
 	"harness/internal/events"
-	"harness/internal/session"
 	workspaceinfo "harness/internal/workspace"
 )
-
-const (
-	InboxMaxBytes  = 4 << 10
-	InboxMaxLines  = 40
-	OutboxMaxLines = 200
-)
-
-type Action struct {
-	Stop     bool
-	Revision string
-	Delay    time.Duration
-	Decision string
-}
 
 type Status struct {
 	Root             string   `json:"root"`
 	AttachmentsPath  string   `json:"attachments_path"`
 	AttachmentFiles  int      `json:"attachment_files"`
 	AttachmentBytes  int64    `json:"attachment_bytes"`
-	InboxPath        string   `json:"inbox_path"`
-	OutboxPath       string   `json:"outbox_path"`
-	StatePath        string   `json:"state_path"`
 	InstructionDir   string   `json:"instruction_dir,omitempty"`
 	InstructionFile  string   `json:"instruction_file,omitempty"`
 	InstructionFound []string `json:"instruction_found"`
@@ -52,249 +34,31 @@ type Manager struct {
 	publish      func(events.Event)
 	now          func() time.Time
 	mu           sync.Mutex
-	runStarted   map[string]time.Time
 }
 
 func New(root, logDir string, cfg func() config.Config) *Manager {
-	return &Manager{root: filepath.Clean(root), logDir: filepath.Clean(logDir), cfg: cfg, now: time.Now, runStarted: map[string]time.Time{}}
+	return &Manager{root: filepath.Clean(root), logDir: filepath.Clean(logDir), cfg: cfg, now: time.Now}
 }
 
 func (m *Manager) SetEventPublisher(publish func(events.Event)) { m.publish = publish }
 func (m *Manager) SetRoot(root, logDir string) {
 	m.mu.Lock()
 	m.root, m.logDir = filepath.Clean(root), filepath.Clean(logDir)
-	m.runStarted = map[string]time.Time{}
 	m.mu.Unlock()
 }
 
 func (m *Manager) Root() string            { return m.root }
-func (m *Manager) InboxPath() string       { return filepath.Join(m.root, "INBOX.md") }
-func (m *Manager) OutboxPath() string      { return filepath.Join(m.root, "OUTBOX.md") }
-func (m *Manager) StatePath() string       { return filepath.Join(m.root, "STATE.md") }
 func (m *Manager) AttachmentsPath() string { return filepath.Join(m.root, "attachments") }
 
 func (m *Manager) Ensure() error {
 	if err := os.MkdirAll(m.AttachmentsPath(), 0o700); err != nil {
 		return fmt.Errorf("create user attachments: %w", err)
 	}
-	for _, path := range []string{m.InboxPath(), m.OutboxPath()} {
-		file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-		if err != nil {
-			return err
-		}
-		if err := file.Close(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (m *Manager) CheckInbox(sessionID string, approvalPending bool) (Action, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	data, err := os.ReadFile(m.InboxPath())
-	if os.IsNotExist(err) {
-		return Action{}, nil
-	}
-	if err != nil {
-		return Action{}, err
-	}
-	if len(data) == 0 {
-		return Action{}, nil
-	}
-	lines := splitLines(string(data))
-	if len(data) > InboxMaxBytes || len(lines) > InboxMaxLines {
-		_ = m.appendOutboxLocked(sessionID, "needs you: INBOX.md exceeds 40 lines / 4 KB and was left unread")
-		return Action{}, fmt.Errorf("INBOX.md exceeds 40 lines / 4 KB")
-	}
-	first := strings.TrimSpace(lines[0])
-	if first == "" {
-		return Action{}, m.clearInboxLocked()
-	}
-	payload := strings.TrimSpace(strings.Join(lines[1:], "\n"))
-	upper := strings.ToUpper(first)
-	action := Action{}
-	switch {
-	case upper == "STOP":
-		action.Stop = true
-		_ = m.appendOutboxLocked(sessionID, "stopped: STOP read from INBOX.md")
-	case strings.HasPrefix(upper, "REVISE:"):
-		action.Revision = strings.TrimSpace(first[len("REVISE:"):])
-		if payload != "" {
-			action.Revision = strings.TrimSpace(action.Revision + "\n" + payload)
-		}
-		_ = m.appendOutboxLocked(sessionID, "pause: revision read from INBOX.md")
-	case strings.HasPrefix(upper, "DELAY:"):
-		value := strings.TrimSpace(first[len("DELAY:"):])
-		delay, parseErr := time.ParseDuration(value)
-		if parseErr != nil || delay < 0 || delay > 24*time.Hour {
-			return Action{}, fmt.Errorf("DELAY must be a duration from 0 through 24h")
-		}
-		action.Delay = delay
-		_ = m.appendOutboxLocked(sessionID, "pause: delaying "+delay.String()+" from INBOX.md")
-	case approvalPending && mailboxDecision(first) != "":
-		if !m.cfg().OperatorFiles.AllowMailboxApprovals {
-			_ = m.appendOutboxLocked(sessionID, "needs you: mailbox approval ignored because Allow approvals from the mailbox is off")
-		} else {
-			action.Decision = mailboxDecision(first)
-			_ = m.appendOutboxLocked(sessionID, "done: approval answer read from INBOX.md")
-		}
-	default:
-		note := first
-		if payload != "" {
-			note += " " + strings.Join(strings.Fields(payload), " ")
-		}
-		action.Revision = note
-		_ = m.appendOutboxLocked(sessionID, "done: noted from INBOX.md — "+oneLine(note))
-	}
-	if err := m.clearInboxLocked(); err != nil {
-		return Action{}, err
-	}
-	return action, nil
-}
-
-func mailboxDecision(value string) string {
-	value = strings.TrimSpace(value)
-	upper := strings.ToUpper(value)
-	for _, prefix := range []string{"ANSWER:", "APPROVE:"} {
-		if strings.HasPrefix(upper, prefix) {
-			value = strings.TrimSpace(value[len(prefix):])
-			break
-		}
-	}
-	value = strings.ToLower(strings.ReplaceAll(value, " ", "_"))
-	switch value {
-	case "yes", "approve", "once":
-		return "once"
-	case "session", "chat", "for_this_chat":
-		return "session"
-	case "no", "deny":
-		return "deny"
-	case "continue", "stop":
-		return value
-	default:
-		return ""
-	}
-}
-
-func (m *Manager) clearInboxLocked() error {
-	temporary, err := os.CreateTemp(m.root, ".INBOX-*.tmp")
-	if err != nil {
-		return err
-	}
-	temporaryPath := temporary.Name()
-	if err := temporary.Chmod(0o600); err != nil {
-		_ = temporary.Close()
-		_ = os.Remove(temporaryPath)
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		_ = os.Remove(temporaryPath)
-		return err
-	}
-	if err := os.Rename(temporaryPath, m.InboxPath()); err != nil {
-		_ = os.Remove(temporaryPath)
-		return err
-	}
-	return nil
-}
-
-func (m *Manager) AppendOutbox(sessionID, sentence string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.appendOutboxLocked(sessionID, sentence)
-}
-
-func (m *Manager) appendOutboxLocked(sessionID, sentence string) error {
-	path := m.OutboxPath()
-	count, err := lineCount(path)
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if count >= OutboxMaxLines {
-		stamp := m.now().UTC().Format("20060102T150405.000000000Z")
-		if err := os.Rename(path, filepath.Join(m.root, "OUTBOX-"+stamp+".md")); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-	}
-	line := fmt.Sprintf("%s | %s | %s", m.now().UTC().Format(time.RFC3339), valueOr(sessionID, "-"), oneLine(sentence))
-	return appendLine(path, line)
-}
-
-func (m *Manager) HandleEvent(event events.Event, snapshot *session.Snapshot) {
-	if event.SessionID == "" {
-		return
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	now := m.now()
-	switch event.Type {
-	case events.RunStarted:
-		m.runStarted[event.SessionID] = now
-		_ = m.writeStateLocked(event, snapshot, "running", "")
-	case events.ModelRequest:
-		_ = m.writeStateLocked(event, snapshot, "running", "")
-	case events.ApprovalRequired:
-		_ = m.appendOutboxLocked(event.SessionID, "needs you: approval is waiting in "+labelOf(snapshot, event.SessionID))
-		_ = m.writeStateLocked(event, snapshot, "waiting for you", "approval")
-	case events.ModelUnreachable:
-		_ = m.appendOutboxLocked(event.SessionID, "pause: model is unreachable for "+labelOf(snapshot, event.SessionID))
-		_ = m.writeStateLocked(event, snapshot, "paused", "model")
-	case events.RunStopped:
-		reason := eventString(event.Data, "reason")
-		kind := "stopped"
-		if reason == "done" {
-			kind = "done"
-		}
-		_ = m.appendOutboxLocked(event.SessionID, kind+": "+labelOf(snapshot, event.SessionID)+" ("+valueOr(reason, "unknown")+")")
-		_ = m.writeStateLocked(event, snapshot, "idle", "")
-		delete(m.runStarted, event.SessionID)
-	}
-}
-
-func (m *Manager) ReadyToTest(sessionID, detail string) error {
-	return m.AppendOutbox(sessionID, "ready to test: "+oneLine(detail))
-}
-
-func (m *Manager) writeStateLocked(event events.Event, snapshot *session.Snapshot, state, waiting string) error {
-	started := m.runStarted[event.SessionID]
-	elapsed := time.Duration(0)
-	if !started.IsZero() {
-		elapsed = m.now().Sub(started).Round(time.Second)
-	}
-	turn := 0
-	if snapshot != nil {
-		turn = snapshot.Run.Turn
-	}
-	content := fmt.Sprintf("# Agent_b state\nupdated: %s\nstatus: %s\nchat: %s\nitem: turn %d\nelapsed: %s\nwaiting: %s\n", m.now().UTC().Format(time.RFC3339), state, labelOf(snapshot, event.SessionID), turn, elapsed, valueOr(waiting, "nothing"))
-	temporary, err := os.CreateTemp(m.root, ".STATE-*.tmp")
-	if err != nil {
-		return err
-	}
-	path := temporary.Name()
-	if _, err := temporary.WriteString(content); err != nil {
-		_ = temporary.Close()
-		_ = os.Remove(path)
-		return err
-	}
-	if err := temporary.Sync(); err != nil {
-		_ = temporary.Close()
-		_ = os.Remove(path)
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		_ = os.Remove(path)
-		return err
-	}
-	if err := os.Rename(path, m.StatePath()); err != nil {
-		_ = os.Remove(path)
-		return err
-	}
 	return nil
 }
 
 func (m *Manager) Status(dir string) (Status, error) {
-	result := Status{Root: m.root, AttachmentsPath: m.AttachmentsPath(), InboxPath: m.InboxPath(), OutboxPath: m.OutboxPath(), StatePath: m.StatePath(), InstructionDir: dir, InstructionFound: []string{}}
+	result := Status{Root: m.root, AttachmentsPath: m.AttachmentsPath(), InstructionDir: dir, InstructionFound: []string{}}
 	entries, err := os.ReadDir(m.AttachmentsPath())
 	if err != nil && !os.IsNotExist(err) {
 		return result, err
@@ -489,65 +253,7 @@ func (m *Manager) RunRetention(ctx context.Context) {
 	}
 }
 
-func splitLines(value string) []string {
-	value = strings.ReplaceAll(value, "\r\n", "\n")
-	value = strings.TrimSuffix(value, "\n")
-	if value == "" {
-		return []string{}
-	}
-	return strings.Split(value, "\n")
-}
-
-func lineCount(path string) (int, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return 0, err
-	}
-	defer file.Close()
-	count := 0
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		count++
-	}
-	return count, scanner.Err()
-}
-
-func appendLine(path, line string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, writeErr := file.WriteString(strings.TrimRight(line, "\r\n") + "\n")
-	if closeErr := file.Close(); writeErr == nil {
-		writeErr = closeErr
-	}
-	return writeErr
-}
-
 func oneLine(value string) string { return strings.Join(strings.Fields(value), " ") }
-func valueOr(value, fallback string) string {
-	if strings.TrimSpace(value) == "" {
-		return fallback
-	}
-	return value
-}
-func labelOf(snapshot *session.Snapshot, fallback string) string {
-	if snapshot != nil && snapshot.Label != "" {
-		return snapshot.Label
-	}
-	return fallback
-}
-func eventString(data any, key string) string {
-	if values, ok := data.(map[string]any); ok {
-		if value, ok := values[key].(string); ok {
-			return value
-		}
-	}
-	return ""
-}
 func regular(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()
@@ -664,9 +370,7 @@ func (m *Manager) MigrateSkillDrafts(profileRoot, operatorRoot string) (int, int
 		if len(left) > 0 {
 			parts = append(parts, "left "+strings.Join(left, "; "))
 		}
-		if err := m.AppendOutbox("", "done: skill drafts — "+strings.Join(parts, "; ")); err != nil {
-			return len(moved), len(left), err
-		}
+		log.Printf("skill drafts: %s", strings.Join(parts, "; "))
 	}
 	if err := os.WriteFile(marker, []byte("skill drafts migrated by item 2xo\n"), 0o600); err != nil {
 		return len(moved), len(left), err

@@ -56,7 +56,7 @@ var scopes = map[string]Scope{
 	"signing":        ScopeMachine,
 	"updates":        ScopeMachine, // which build this computer runs
 	"telemetry":      ScopeMachine, // the install id identifies an install
-	"operator_files": ScopeMachine, // the mailbox lives in the data root
+	"operator_files": ScopeMachine, // log retention is the install's
 	"approval":       ScopeMachine, // what may run unattended is a safety decision
 	"credentials":    ScopeMachine, // consent to use this machine's stored credentials
 	"tools":          ScopeMachine, // limits and guards on what tools may do

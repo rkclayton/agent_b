@@ -18,6 +18,7 @@ import (
 	"harness/internal/config"
 	"harness/internal/credential"
 	"harness/internal/events"
+	"harness/internal/operatorfiles"
 	"harness/internal/session"
 	toolpkg "harness/internal/tools"
 )
@@ -892,33 +893,89 @@ func TestBoundaryOnlyRunStopsAtSixthRepeatedLoopKey2x7(t *testing.T) {
 	}
 }
 
-func TestPendingApprovalCanBeAnsweredFromMailboxCallback(t *testing.T) {
-	bus := events.NewBus()
-	eventsCh, unsubscribe := bus.Subscribe()
-	defer unsubscribe()
-	cfg := config.Defaults(t.TempDir())
-	gate := NewGate(bus, func() config.Config { return cfg })
-	gate.SetMailboxDecision(func(sessionID string) (string, error) {
-		if sessionID != "session" {
-			t.Fatalf("session=%q", sessionID)
+// Item 30o: a profile folder from an earlier version still holds INBOX.md (a STOP and an
+// approval answer), OUTBOX.md and STATE.md, and its settings have mailbox approvals on.
+// The install loads clean and drops the key, the folder's own work runs, a run is not
+// stopped, a waiting card is answered only from the chat, and the three files are
+// byte-identical afterwards.
+func TestEarlierMailboxFilesAreLeftAloneAndHaveNoEffect30o(t *testing.T) {
+	profile := t.TempDir()
+	legacy := map[string]string{
+		"INBOX.md":  "STOP\nANSWER: session\n",
+		"OUTBOX.md": "2026-01-01T00:00:00Z | s1 | done: an earlier sentence\n",
+		"STATE.md":  "# Agent_b state\nstatus: running\n",
+	}
+	for name, body := range legacy {
+		if err := os.WriteFile(filepath.Join(profile, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
 		}
-		return "session", nil
-	})
-	s := &session.Session{ID: "session", Run: session.RunState{Status: "running"}}
+	}
+	raw, _ := json.Marshal(config.Defaults(profile))
+	var shaped map[string]any
+	if err := json.Unmarshal(raw, &shaped); err != nil {
+		t.Fatal(err)
+	}
+	shaped["operator_files"] = map[string]any{"allow_mailbox_approvals": true, "log_retention_days": 30}
+	configPath := filepath.Join(profile, "harness.json")
+	raw, _ = json.Marshal(shaped)
+	if err := os.WriteFile(configPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, _, _, err := config.Load(configPath)
+	if err != nil || len(loaded.LoadNotices) != 0 {
+		t.Fatalf("an install with mailbox approvals on did not load clean: %v %v", err, loaded.LoadNotices)
+	}
+	if err := loaded.Save(configPath); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := os.ReadFile(configPath); strings.Contains(string(saved), "allow_mailbox_approvals") {
+		t.Fatalf("the mailbox key survived a save")
+	}
+	files := operatorfiles.New(profile, filepath.Join(profile, "logs"), func() config.Config { return *loaded })
+	if err := files.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := files.Status(""); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := files.MigrateSkillDrafts(profile, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+
+	requests := 0
+	runner, item, closeServer := backstopFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "done"}, "finish_reason": "stop"}}})
+	}, func(*config.Config) {})
+	defer closeServer()
+	item.Workspace = profile
+	if reason, detail, _ := runner.Run(context.Background(), item, "r1"); reason != "done" || requests != 1 {
+		t.Fatalf("the run read the old inbox: reason=%q detail=%q requests=%d", reason, detail, requests)
+	}
+
+	waiting := &session.Session{ID: "card", Workspace: profile, Run: session.RunState{Status: "running"}}
 	done := make(chan string, 1)
 	go func() {
-		decision, _ := gate.WaitBoundaryDecision(context.Background(), s, "run", "mailbox-call", "read_file.operator_override", map[string]any{})
+		decision, _ := runner.gate.WaitBoundaryDecision(context.Background(), waiting, "run", "legacy-call", "read_file.operator_override", map[string]any{})
 		done <- decision
 	}()
-	if event := <-eventsCh; event.Type != events.ApprovalRequired {
-		t.Fatalf("first=%s", event.Type)
-	}
 	select {
 	case decision := <-done:
-		if decision != "session" {
-			t.Fatalf("decision=%q", decision)
+		t.Fatalf("the card was answered from the old inbox: %q", decision)
+	case <-time.After(1500 * time.Millisecond):
+	}
+	if err := runner.gate.Decide(waiting.ID, "legacy-call", "deny"); err != nil {
+		t.Fatal(err)
+	}
+	if decision := <-done; decision != "deny" {
+		t.Fatalf("the chat's answer did not resume the card: %q", decision)
+	}
+	for name, body := range legacy {
+		if data, err := os.ReadFile(filepath.Join(profile, name)); err != nil || string(data) != body {
+			t.Fatalf("%s changed: %q %v", name, data, err)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("mailbox answer did not resume approval")
+	}
+	if matches, _ := filepath.Glob(filepath.Join(profile, "OUTBOX-*.md")); len(matches) != 0 {
+		t.Fatalf("an outbox rotation appeared: %v", matches)
 	}
 }

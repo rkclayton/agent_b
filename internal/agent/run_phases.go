@@ -145,7 +145,7 @@ var runAgainOutcome = runOutcome{again: true}
 // test reads them here and refuses an x.stop("…") whose reason is not in the table. Reasons
 // that arrive computed — wall_clock and the aborted_mid_ ones from contextStop, the reply_empty
 // ones, announced_action_and_stopped — the test reads from their own returns.
-var runStopReasons = []string{"workspace_not_runnable", "mailbox_stop", "connection_not_runnable", "done", "model_unreachable", "model_error", "context_exhausted", "length", "malformed_turn", "cycle"}
+var runStopReasons = []string{"workspace_not_runnable", "connection_not_runnable", "done", "model_unreachable", "model_error", "context_exhausted", "length", "malformed_turn", "cycle"}
 
 func (x *runState) stop(reason, detail string, turns int) runOutcome {
 	return runOutcome{stop: true, reason: reason, detail: detail, turns: turns}
@@ -221,12 +221,6 @@ func (x *runState) start() runOutcome {
 	x.deliveryReady = true
 	x.shellReady = true
 	x.fileReady = true
-	if stop, detail := r.applyMailboxBoundary(x.ctx, x.s, x.runID, false); stop {
-		if x.ctx.Err() != nil {
-			return x.stop(x.contextStop(0, detail))
-		}
-		return x.stop("mailbox_stop", detail, 0)
-	}
 	var ok bool
 	x.connection, ok = r.currentConnection(x.s)
 	if !ok {
@@ -272,12 +266,6 @@ func (x *runState) turnBoundary() runOutcome {
 	var windowErr error
 	if x.ctx.Err() != nil {
 		return x.stop(x.contextStop(x.turn, "cancellation requested"))
-	}
-	if stop, detail := r.applyMailboxBoundary(x.ctx, x.s, x.runID, false); stop {
-		if x.ctx.Err() != nil {
-			return x.stop(x.contextStop(x.turn, detail))
-		}
-		return x.stop("mailbox_stop", detail, x.turn)
 	}
 	if r.takeQueued != nil {
 		r.takeQueued(x.s, x.runID)

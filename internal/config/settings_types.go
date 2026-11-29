@@ -130,8 +130,7 @@ type Deliver struct {
 }
 
 type OperatorFiles struct {
-	AllowMailboxApprovals bool `json:"allow_mailbox_approvals"`
-	LogRetentionDays      int  `json:"log_retention_days"`
+	LogRetentionDays int `json:"log_retention_days"`
 }
 
 type Notifications struct {

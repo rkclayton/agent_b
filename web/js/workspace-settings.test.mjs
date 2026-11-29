@@ -22,14 +22,12 @@ test("Settings has no Workspace tab and Security retains folder policy controls"
   assert.match(settings, /\/api\/workspaces\/policy-revoke/);
 });
 
-test("Settings Security owns operator attachments mailbox approvals retention and Adopt", () => {
+test("Settings Security owns operator attachments retention and Adopt", () => {
 	assert.match(settings, /row\("attachments"/);
 	assert.match(settings, /data-action="empty-operator-attachments"/);
 	// Item 2l4: the label stays "Empty"; the popover names what will be emptied.
 	assert.match(settings, /data-action="empty-operator-attachments"[^>]*data-confirm=/);
 	assert.doesNotMatch(settings, /Confirm empty/);
-	assert.match(settings, /operator_files\.allow_mailbox_approvals/);
-	assert.match(settings, /Whoever can write to your synced folder can then grant the agent your identity/);
 	assert.match(settings, /operator_files\.log_retention_days/);
 	assert.match(settings, /Adopt repository instructions/);
 	assert.match(settings, /Also remove AGENTS\.md \/ CLAUDE\.md/);

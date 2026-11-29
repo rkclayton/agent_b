@@ -58,7 +58,6 @@ type Gate struct {
 	pendingBySession map[string]string
 	bus              *events.Bus
 	cfg              func() config.Config
-	mailboxDecision  func(string) (string, error)
 	// the scheduler's hooks. A run waiting on a card gives up its
 	// model slot (released) and takes one back once answered (reacquire).
 	released     func(sessionID, runID string)
@@ -118,8 +117,7 @@ func (g *Gate) WaitCredential(ctx context.Context, s *session.Session, runID, ca
 func NewGate(bus *events.Bus, cfg func() config.Config) *Gate {
 	return &Gate{waiting: map[string]*approvalWait{}, pendingBySession: map[string]string{}, bus: bus, cfg: cfg}
 }
-func (g *Gate) SetMailboxDecision(fn func(string) (string, error)) { g.mailboxDecision = fn }
-func (g *Gate) SetStandingGrantStore(path string)                  { g.standingPath = path }
+func (g *Gate) SetStandingGrantStore(path string) { g.standingPath = path }
 func (g *Gate) setModelHooks(released func(string, string), reacquire func(context.Context, string, string) error) {
 	g.released, g.reacquire = released, reacquire
 }
@@ -301,13 +299,6 @@ func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, cal
 		g.released(s.ID, runID)
 	}
 	var signal approvalSignal
-	var ticker *time.Ticker
-	var mailbox <-chan time.Time
-	if g.mailboxDecision != nil {
-		ticker = time.NewTicker(500 * time.Millisecond)
-		defer ticker.Stop()
-		mailbox = ticker.C
-	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -322,19 +313,6 @@ func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, cal
 				return "dismissed", ctx.Err()
 			}
 		case signal = <-wait.decision:
-		case <-mailbox:
-			decision, err := g.mailboxDecision(s.ID)
-			if err != nil {
-				g.bus.Publish(events.New(events.Error, s.ID, runID, map[string]any{"where": "mailbox", "message": err.Error()}))
-			}
-			if decision == "" {
-				continue
-			}
-			if err := g.Decide(s.ID, callID, decision); err != nil {
-				g.bus.Publish(events.New(events.Error, s.ID, runID, map[string]any{"where": "mailbox", "message": err.Error()}))
-				continue
-			}
-			continue
 		}
 		break
 	}

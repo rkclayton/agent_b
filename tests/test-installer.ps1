@@ -1493,10 +1493,8 @@ Write-MatrixProof 'PROOF the check catches it: a shortcut aimed straight at Agen
         -not $_.FullName.StartsWith((Join-Path $profileRoot 'logs') + '\', [StringComparison]::OrdinalIgnoreCase) -and
         -not $_.FullName.StartsWith((Join-Path $profileRoot 'stats') + '\', [StringComparison]::OrdinalIgnoreCase) -and
         -not $_.FullName.Equals($configPath, [StringComparison]::OrdinalIgnoreCase) -and
-        -not $_.FullName.Equals((Join-Path $testData 'STATE.md'), [StringComparison]::OrdinalIgnoreCase) -and
         -not $_.FullName.Equals((Join-Path $testData 'agent_b-run.json'), [StringComparison]::OrdinalIgnoreCase) -and
         -not $_.FullName.Equals((Join-Path $testData 'autostart-disabled'), [StringComparison]::OrdinalIgnoreCase) -and
-        -not $_.FullName.Equals((Join-Path $profileRoot 'STATE.md'), [StringComparison]::OrdinalIgnoreCase) -and
         -not $_.FullName.Equals((Join-Path $profileRoot 'agent_b-run.json'), [StringComparison]::OrdinalIgnoreCase) -and
         -not $_.FullName.Equals((Join-Path $testData 'install-progress.jsonl'), [StringComparison]::OrdinalIgnoreCase)
     } | ForEach-Object {

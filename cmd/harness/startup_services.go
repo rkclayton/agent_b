@@ -186,17 +186,6 @@ func (a *harnessApp) wireServices() {
 	operatorContext, cancelOperatorFiles := context.WithCancel(context.Background())
 	a.cleanup(cancelOperatorFiles)
 	go a.operatorFiles.RunRetention(operatorContext)
-	operatorEvents := a.bus.Listen(operatorContext, "file retention")
-	go func() {
-		for event := range operatorEvents {
-			var snapshot *session.Snapshot
-			if item, ok := a.registry.Get(event.SessionID); ok {
-				value := item.Snapshot()
-				snapshot = &value
-			}
-			a.operatorFiles.HandleEvent(event, snapshot)
-		}
-	}()
 	a.statsManager = stats.New(a.profileRoot, a.registry, a.bus)
 	a.web.SetStats(a.statsManager)
 	renderer, err := agent.LoadTemplate(filepath.Join(a.paths.Application, "prompts", "system.md"))

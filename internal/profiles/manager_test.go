@@ -18,7 +18,7 @@ func TestOpenMigratesProfileDataAndLeavesSharedState(t *testing.T) {
 	if err := cfg.Save(configPath); err != nil {
 		t.Fatal(err)
 	}
-	for _, relative := range []string{"chats/chat.jsonl", "logs/bootstrap.log", "memory/workspace.md", "plans/p1/plan.md", "stats/ledger.json", "attachments/a.txt", "INBOX.md"} {
+	for _, relative := range []string{"chats/chat.jsonl", "logs/bootstrap.log", "memory/workspace.md", "plans/p1/plan.md", "stats/ledger.json", "attachments/a.txt", "workspace-state.json"} {
 		path := filepath.Join(root, relative)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -38,7 +38,7 @@ func TestOpenMigratesProfileDataAndLeavesSharedState(t *testing.T) {
 	if !migrated || manager.Active() == "" {
 		t.Fatalf("migrated=%t active=%q", migrated, manager.Active())
 	}
-	for _, relative := range []string{"chats/chat.jsonl", "logs/bootstrap.log", "memory/workspace.md", "stats/ledger.json", "attachments/a.txt", "INBOX.md", settingsFile} {
+	for _, relative := range []string{"chats/chat.jsonl", "logs/bootstrap.log", "memory/workspace.md", "stats/ledger.json", "attachments/a.txt", "workspace-state.json", settingsFile} {
 		if _, err := os.Stat(filepath.Join(manager.Root(manager.Active()), relative)); err != nil {
 			t.Fatalf("profile path %s: %v", relative, err)
 		}

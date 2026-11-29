@@ -261,7 +261,7 @@ try {
     connections: [connection], services: {}, agents: [{ name: "Eval", b: connection.id, toolset }],
     run: { max_turns: 10000, cycle_window: 8, max_concurrent: 1, queue_depth: 0 },
     approval: { mode: "boundary-only" }, deliver: { mode: "chips", exchange_folder: path.join(disposableRoot, "exchange") },
-    operator_files: { allow_mailbox_approvals: false, log_retention_days: 30 },
+    operator_files: { log_retention_days: 30 },
     context: { soft_pct: 0.75, summary_pct: 0.85, accounting: "auto" }, memory: { enabled: false, dir: path.join(dataRoot, "memory"), max_tokens: 1500 },
     tools: sourceConfig.tools, shell: { ...sourceConfig.shell, service_account: { ...sourceConfig.shell?.service_account, enabled: false }, operator_context: false },
     signing: { thumbprint: "", timestamp_url: "http://timestamp.digicert.com" },

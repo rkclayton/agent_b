@@ -165,18 +165,6 @@ func (a *harnessApp) wireTools() {
 	cronDone := make(chan struct{})
 	a.cleanup(func() { cancelCron(); <-cronDone })
 	go func() { defer close(cronDone); a.cronManager.Run(cronContext) }()
-	a.runner.SetMailboxBoundary(func(_ context.Context, sessionID string, approvalPending bool) agent.BoundaryAction {
-		action, err := a.operatorFiles.CheckInbox(sessionID, approvalPending)
-		return agent.BoundaryAction{Stop: action.Stop, Revision: action.Revision, Delay: action.Delay, Err: err}
-	})
-	a.runner.Gate().SetMailboxDecision(func(sessionID string) (string, error) {
-		action, err := a.operatorFiles.CheckInbox(sessionID, true)
-		if action.Stop {
-			a.scheduler.Stop(sessionID, false)
-			return "deny", err
-		}
-		return action.Decision, err
-	})
 	a.web.SetRuntime(a.scheduler, a.runner, a.renderer)
 	capacityContext, cancelCapacity := context.WithCancel(context.Background())
 	a.cleanup(cancelCapacity)

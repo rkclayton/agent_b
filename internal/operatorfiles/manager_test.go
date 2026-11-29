@@ -14,7 +14,6 @@ import (
 	"harness/internal/chatstore"
 	"harness/internal/config"
 	"harness/internal/events"
-	"harness/internal/session"
 )
 
 func testManager(t *testing.T) (*Manager, *config.Config) {
@@ -27,140 +26,6 @@ func testManager(t *testing.T) (*Manager, *config.Config) {
 		t.Fatal(err)
 	}
 	return manager, &cfg
-}
-
-func writeInbox(t *testing.T, manager *Manager, value string) {
-	t.Helper()
-	if err := os.WriteFile(manager.InboxPath(), []byte(value), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestInboxVerbsDelayAndNote(t *testing.T) {
-	manager, _ := testManager(t)
-	writeInbox(t, manager, "REVISE: use the smaller patch\nand keep tests\n")
-	action, err := manager.CheckInbox("s1", false)
-	if err != nil || action.Revision != "use the smaller patch\nand keep tests" {
-		t.Fatalf("revision=%q err=%v", action.Revision, err)
-	}
-	writeInbox(t, manager, "TASK: add the export golden\n")
-	if action, err := manager.CheckInbox("s1", false); err != nil || action.Revision != "TASK: add the export golden" {
-		t.Fatalf("legacy verb became a note: %+v %v", action, err)
-	}
-	if _, err := os.Stat(filepath.Join(manager.Root(), "PLAN.md")); !os.IsNotExist(err) {
-		t.Fatalf("the old verb created a file: %v", err)
-	}
-	writeInbox(t, manager, "DELAY: 250ms\n")
-	action, err = manager.CheckInbox("s1", false)
-	if err != nil || action.Delay != 250*time.Millisecond {
-		t.Fatalf("delay=%s err=%v", action.Delay, err)
-	}
-	writeInbox(t, manager, "Remember the release screenshot\n")
-	action, err = manager.CheckInbox("s1", false)
-	if err != nil || action.Revision != "Remember the release screenshot" {
-		t.Fatalf("note=%q err=%v", action.Revision, err)
-	}
-	writeInbox(t, manager, "ANSWER: operator_mode\n")
-	if action, err := manager.CheckInbox("s1", true); err != nil || action.Decision != "" {
-		t.Fatalf("retired decision=%q err=%v", action.Decision, err)
-	}
-	writeInbox(t, manager, "ANSWER: run\n")
-	if action, err := manager.CheckInbox("s1", true); err != nil || action.Decision != "" {
-		t.Fatalf("hidden run decision=%q err=%v", action.Decision, err)
-	}
-	writeInbox(t, manager, "STOP\n")
-	action, err = manager.CheckInbox("s1", false)
-	if err != nil || !action.Stop {
-		t.Fatalf("stop=%t err=%v", action.Stop, err)
-	}
-	cleared, _ := os.ReadFile(manager.InboxPath())
-	if len(cleared) != 0 {
-		t.Fatalf("INBOX was not cleared: %q", cleared)
-	}
-}
-
-func TestInboxCapabilityTierAndCap(t *testing.T) {
-	manager, cfg := testManager(t)
-	writeInbox(t, manager, "ANSWER: session\n")
-	action, err := manager.CheckInbox("s1", true)
-	if err != nil || action.Decision != "" {
-		t.Fatalf("off decision=%q err=%v", action.Decision, err)
-	}
-	cfg.OperatorFiles.AllowMailboxApprovals = true
-	writeInbox(t, manager, "ANSWER: for this chat\n")
-	action, err = manager.CheckInbox("s1", true)
-	if err != nil || action.Decision != "session" {
-		t.Fatalf("on decision=%q err=%v", action.Decision, err)
-	}
-	oversized := strings.Repeat("x", InboxMaxBytes+1)
-	writeInbox(t, manager, oversized)
-	if _, err := manager.CheckInbox("s1", false); err == nil {
-		t.Fatal("oversized INBOX was accepted")
-	}
-	retained, _ := os.ReadFile(manager.InboxPath())
-	if string(retained) != oversized {
-		t.Fatal("oversized INBOX was changed")
-	}
-}
-
-func TestOutboxRotatesAtTwoHundredLines(t *testing.T) {
-	manager, _ := testManager(t)
-	manager.now = func() time.Time { return time.Date(2026, 9, 8, 1, 2, 3, 4, time.UTC) }
-	for index := 0; index < OutboxMaxLines+1; index++ {
-		if err := manager.AppendOutbox("s1", "done: item"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if count, err := lineCount(manager.OutboxPath()); err != nil || count != 1 {
-		t.Fatalf("active lines=%d err=%v", count, err)
-	}
-	matches, _ := filepath.Glob(filepath.Join(manager.Root(), "OUTBOX-*.md"))
-	if len(matches) != 1 {
-		t.Fatalf("rotations=%v", matches)
-	}
-	if count, err := lineCount(matches[0]); err != nil || count != OutboxMaxLines {
-		t.Fatalf("rotated lines=%d err=%v", count, err)
-	}
-}
-
-func TestOutboxUsesHumanEventVocabulary(t *testing.T) {
-	manager, _ := testManager(t)
-	snapshot := &session.Snapshot{ID: "s1", Label: "Release check"}
-	manager.HandleEvent(events.New(events.ModelUnreachable, "s1", "r1", map[string]any{}), snapshot)
-	manager.HandleEvent(events.New(events.ApprovalRequired, "s1", "r1", map[string]any{}), snapshot)
-	manager.HandleEvent(events.New(events.RunStopped, "s1", "r1", map[string]any{"reason": "done"}), snapshot)
-	manager.HandleEvent(events.New(events.RunStopped, "s1", "r2", map[string]any{"reason": "safe"}), snapshot)
-	data, err := os.ReadFile(manager.OutboxPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"pause:", "needs you:", "done:", "stopped:"} {
-		if !strings.Contains(string(data), want) {
-			t.Fatalf("OUTBOX missing %q:\n%s", want, data)
-		}
-	}
-}
-
-func TestStateIsAtomicallyReplacedAtRunAndTurnBoundaries(t *testing.T) {
-	manager, _ := testManager(t)
-	now := time.Date(2026, 9, 8, 1, 2, 3, 0, time.UTC)
-	manager.now = func() time.Time { return now }
-	snapshot := &session.Snapshot{ID: "s1", Label: "Fix tests", Run: session.RunState{Turn: 2}}
-	manager.HandleEvent(events.New(events.RunStarted, "s1", "r1", map[string]any{}), snapshot)
-	now = now.Add(3 * time.Second)
-	manager.HandleEvent(events.New(events.ModelRequest, "s1", "r1", map[string]any{"turn": 2}), snapshot)
-	data, err := os.ReadFile(manager.StatePath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"status: running", "chat: Fix tests", "item: turn 2", "elapsed: 3s", "waiting: nothing"} {
-		if !strings.Contains(string(data), want) {
-			t.Fatalf("STATE missing %q:\n%s", want, data)
-		}
-	}
-	if temporary, _ := filepath.Glob(filepath.Join(manager.Root(), ".STATE-*.tmp")); len(temporary) != 0 {
-		t.Fatalf("temporary files remain: %v", temporary)
-	}
 }
 
 func TestAdoptIsNonDestructiveByDefaultAndCleanupIsExplicit(t *testing.T) {
@@ -354,6 +219,10 @@ func TestSkillDraftMigrationMovesOnceAndReportsCollisions2xo(t *testing.T) {
 	write(filepath.Join(chatA, "skill-proposals", "a"))
 	write(filepath.Join(chatB, "skill-proposals", "b"))
 	write(filepath.Join(operatorRoot, "skills", "b"))
+	var output bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&output)
+	defer log.SetOutput(previous)
 	moved, left, err := manager.MigrateSkillDrafts(profile, operatorRoot)
 	if err != nil || moved != 1 || left != 1 {
 		t.Fatalf("moved=%d left=%d err=%v", moved, left, err)
@@ -367,24 +236,22 @@ func TestSkillDraftMigrationMovesOnceAndReportsCollisions2xo(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(chatB, "skill-proposals", "b", "SKILL.md")); err != nil {
 		t.Fatalf("collision moved: %v", err)
 	}
-	outbox, _ := os.ReadFile(manager.OutboxPath())
-	if !strings.Contains(string(outbox), filepath.Join(operatorRoot, "skills", "a")) || !strings.Contains(string(outbox), filepath.Join(chatB, "skill-proposals", "b")) {
-		t.Fatalf("outbox=%q", outbox)
+	record := output.String()
+	if !strings.Contains(record, filepath.Join(operatorRoot, "skills", "a")) || !strings.Contains(record, filepath.Join(chatB, "skill-proposals", "b")) {
+		t.Fatalf("log=%q", record)
 	}
-	before := string(outbox)
 	if moved, left, err := manager.MigrateSkillDrafts(profile, operatorRoot); err != nil || moved != 0 || left != 0 {
 		t.Fatalf("second start=%d/%d %v", moved, left, err)
 	}
-	after, _ := os.ReadFile(manager.OutboxPath())
-	if string(after) != before {
-		t.Fatalf("second start wrote outbox: %q", after)
+	if output.String() != record {
+		t.Fatalf("second start logged again: %q", output.String())
 	}
 	emptyProfile, emptyOperatorRoot := t.TempDir(), t.TempDir()
 	emptyManager := New(emptyProfile, filepath.Join(emptyProfile, "logs"), func() config.Config { return config.Defaults(t.TempDir()) })
 	if moved, left, err := emptyManager.MigrateSkillDrafts(emptyProfile, emptyOperatorRoot); err != nil || moved != 0 || left != 0 {
 		t.Fatalf("empty profile=%d/%d %v", moved, left, err)
 	}
-	if _, err := os.Stat(emptyManager.OutboxPath()); !os.IsNotExist(err) {
-		t.Fatalf("empty profile wrote outbox: %v", err)
+	if output.String() != record {
+		t.Fatalf("empty profile logged: %q", output.String())
 	}
 }

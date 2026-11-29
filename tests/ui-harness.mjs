@@ -60,7 +60,7 @@ function configFor({ appPort, modelPort, data, workspace, agents = [], connectio
     run: { max_turns: 4, cycle_window: 8, max_concurrent: 1, queue_depth: 0 },
     approval: { mode: "boundary-only" },
     deliver: { mode: "chips", exchange_folder: join(data, "exchange") },
-    operator_files: { allow_mailbox_approvals: false, log_retention_days: 30 },
+    operator_files: { log_retention_days: 30 },
     context: { soft_pct: .75, summary_pct: .95, accounting: "estimated" },
     memory: { enabled: memoryEnabled, dir: join(data, "memory"), max_tokens: 1500 },
     tools: { read_file: { default_limit: 16384, max_limit: 65536 }, attachments: { max_bytes: 8388608 }, list_dir: { max_entries: 300, ignore: [".git"] }, grep: { max_matches: 50, max_line_chars: 200 }, shell: { operator_commands: [] }, fetch: { timeout_s: 20, max_bytes: 2097152, max_redirects: 5, default_limit: 16384, max_limit: 65536, allow_domains: [], deny_domains: [], allow_internal_hosts: [] }, find_files: { skip_roots: [] } },

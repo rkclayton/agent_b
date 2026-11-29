@@ -133,7 +133,6 @@ type Runner struct {
 	policyChatGrants   map[string]map[string]bool
 	flights            *flightBook
 	renameSession      func(string, string, string) error
-	mailboxBoundary    func(context.Context, string, bool) BoundaryAction
 	modelUnreachable   func(string, string)
 	modelAnswered      func(string)
 	managedModel       func(context.Context, *config.Connection, string, string) (func(), error)
@@ -161,13 +160,6 @@ type SkillHost interface {
 	Index(string) string
 	Proposal(context.Context, *session.Session, string) (string, error)
 	Read(string, string)
-}
-
-type BoundaryAction struct {
-	Stop     bool
-	Revision string
-	Delay    time.Duration
-	Err      error
 }
 
 const minimumOutputFloor = 4096
@@ -240,11 +232,8 @@ func (r *Runner) SetDeliverer(fn func(*session.Session, string, []delivery.Sourc
 	r.deliver = fn
 }
 func (r *Runner) SetSessionRenamer(fn func(string, string, string) error) { r.renameSession = fn }
-func (r *Runner) SetMailboxBoundary(fn func(context.Context, string, bool) BoundaryAction) {
-	r.mailboxBoundary = fn
-}
-func (r *Runner) SetModelUnreachable(fn func(string, string)) { r.modelUnreachable = fn }
-func (r *Runner) SetModelAnswered(fn func(string))            { r.modelAnswered = fn }
+func (r *Runner) SetModelUnreachable(fn func(string, string))             { r.modelUnreachable = fn }
+func (r *Runner) SetModelAnswered(fn func(string))                        { r.modelAnswered = fn }
 func (r *Runner) SetManagedModel(fn func(context.Context, *config.Connection, string, string) (func(), error)) {
 	r.managedModel = fn
 }
@@ -530,34 +519,6 @@ func workspaceFileChanges(root string, before map[string]workspaceFileState) map
 		out[key] = delivery.Source{Path: state.Path, Bytes: state.Size}
 	}
 	return out
-}
-
-func (r *Runner) applyMailboxBoundary(ctx context.Context, s *session.Session, runID string, approvalPending bool) (bool, string) {
-	if r.mailboxBoundary == nil || s.Role == "e" {
-		return false, ""
-	}
-	action := r.mailboxBoundary(ctx, s.ID, approvalPending)
-	if action.Err != nil {
-		r.bus.Publish(events.New(events.Error, s.ID, runID, map[string]any{"where": "mailbox", "message": action.Err.Error()}))
-	}
-	if action.Stop {
-		return true, "STOP read from INBOX.md"
-	}
-	if action.Revision != "" {
-		if _, err := r.AddUser(ctx, s, action.Revision); err != nil {
-			r.bus.Publish(events.New(events.Error, s.ID, runID, map[string]any{"where": "mailbox", "message": err.Error()}))
-		}
-	}
-	if action.Delay > 0 {
-		timer := time.NewTimer(action.Delay)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			return true, ctx.Err().Error()
-		case <-timer.C:
-		}
-	}
-	return false, ""
 }
 
 func producedFileMetadata(s *session.Session, name string, args map[string]any) map[string]any {

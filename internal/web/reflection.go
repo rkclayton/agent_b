@@ -188,7 +188,7 @@ func (s *Server) belowReflectionFloor(data map[string]any) (bool, map[string]any
 // is a run somebody may want to read about.
 func ordinaryStopReason(reason string) bool {
 	switch reason {
-	case "done", "user_stop", "cancellation_requested", "mailbox_stop":
+	case "done", "user_stop", "cancellation_requested":
 		return true
 	}
 	return false

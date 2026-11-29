@@ -529,13 +529,6 @@ retained.
 Fetched text is one such untrusted source. The envelope does not follow content into a later `remember` call automatically,
 so review durable notes derived from fetched material with the same care as the original page.
 
-`INBOX.md` is a pull-only operator channel under the operator-owned data root. `STOP`, notes, `TASK:`, and bounded delays cannot grant identity.
-Approval answers are ignored unless **Allow approvals from the mailbox** is enabled;
-changing that setting through HTTP requires the same verified local-operator process check as the shell identity controls, and the default is off. When enabled,
-whoever can write the synced operator folder can answer a pending card and therefore grant the non-elevated operator identity within that card's existing scope.
-Folder access and sync-account security are consequently the boundary for mailbox answers; the 40-line / 4-KB cap and verb parser are input hygiene,
-not containment.
-
 The native installer first signals the installed process's scoped stop event and keeps the 15-second graceful wait.
 If that process remains, it may terminate only the process whose nonzero creation time matches the run marker and whose image is the installed Agent_b.exe.
 It retains that verified process handle through termination and a bounded exit wait; it never terminates by name or process tree.

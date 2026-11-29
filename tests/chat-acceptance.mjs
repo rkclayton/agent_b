@@ -318,17 +318,6 @@ const fakeHandler = async (request, response) => {
   if (user.includes("acceptance: sent while stopping")) return stream(response, { content: "Held message answered." });
   if (user.includes("acceptance: resume after stop")) return stream(response, { content: "Resumed after the stop." });
   if (user.includes("acceptance: stop")) return;
-	if (user.includes("acceptance: inbox stop") && !hasToolAfterLatestUser(body)) {
-		// v1.2.2/W3: the stop is written as soon as this request arrives, and at
-		// half a second it raced this tool call - the transcript kept a Steps row
-		// in some runs and not in others, which moved every capture taken after
-		// it. Holding the call lets the mailbox stop always land first, which is
-		// what the case is about; if the stop is ever missed, the call still
-		// comes and the case still fails.
-		await sleep(2500);
-		return stream(response, { tool_calls: [{ index: 0, id: "inbox-list", type: "function", function: { name: "list_dir", arguments: JSON.stringify({ path: ".", depth: 1 }) } }] }, "tool_calls");
-	}
-	if (user.includes("acceptance: inbox stop")) return stream(response, { content: "INBOX STOP was missed." });
   if (user.includes("acceptance: queue leader")) {
     await new Promise((resolve) => { releaseQueue = resolve; response.on("close", resolve); });
     return stream(response, { content: "Queue leader completed." });
@@ -704,7 +693,7 @@ const config = {
   // The exchange folder is its own tree, as on an install (item 2fo: inside the
   // workspace it made the hardening check refuse, and Settings logged a 500).
   deliver: { mode: "chips", exchange_folder: join(args.data, "..", "exchange") }, context: { soft_pct: .75, summary_pct: .85, accounting: "auto" }, memory: { enabled: false, dir: join(args.data, "memory"), max_tokens: 1500 },
-	operator_files: { allow_mailbox_approvals: false, log_retention_days: 30 },
+	operator_files: { log_retention_days: 30 },
   tools: { read_file: { default_limit: 16384, max_limit: 65536 }, attachments: { max_bytes: 8388608 }, list_dir: { max_entries: 300, ignore: [".git"] }, grep: { max_matches: 50, max_line_chars: 200 }, shell: { operator_commands: [gitPath] }, fetch: { timeout_s: 20, max_bytes: 2097152, max_redirects: 5, default_limit: 16384, max_limit: 65536, allow_domains: [], deny_domains: [], allow_internal_hosts: cronOnly ? ["127.0.0.1"] : [] }, find_files: { skip_roots: [] } },
   shell: { command: ["powershell", "-NoProfile", "-NonInteractive", "-Command"], timeout_s: 60, max_timeout_s: 600, max_output_lines_head: 60, max_output_lines_tail: 40, operator_context: false, operator_context_idle_timeout_minutes: 20, service_account: { enabled: false, account: "agentb-svc", domain: "." }, deny: [] },
   signing: { thumbprint: "", timestamp_url: "http://timestamp.digicert.com" }
@@ -2534,7 +2523,6 @@ if (realModel) {
   for (const text of ["attachments", "Empty", "log retention (days)"]) assert.ok(folderSettings.includes(text), `Security settings missing ${text}`);
   assert.equal(folderSettings.includes("Adopt repository instructions"), false);
   assert.equal(await page.locator('[data-path="operator_files.log_retention_days"]').inputValue(), "30");
-  assert.equal(await browser.evaluate(`document.querySelector('[data-path="operator_files.allow_mailbox_approvals"]')?.getAttribute('aria-checked')`), "false");
   assert.equal(await readFile(join(bound, "AGENTS.md"), "utf8"), "Use the acceptance rules.\n");
   record("scratch-operator-files");
   // Item 2fn: every Settings row, in every section, says what it does on hover.
@@ -2675,17 +2663,6 @@ if (realModel) {
   const afterStopUsers = events.filter((event) => event.seq > stoppedMidTool.seq && event.type === "message.appended" && event.data.message?.role === "user").map((event) => event.data.message.content);
   assert.deepEqual(afterStopUsers, ["acceptance: resume after stop"]);
   record("stop-mid-tool-returns-unsent-message");
-
-	events = await sessionEvents(sessionID);
-	const beforeInboxStop = events.at(-1)?.seq || 0;
-	await setTask("acceptance: inbox stop");
-	await waitEvent(sessionID, (event) => event.type === "model.request" && event.seq > beforeInboxStop, "inbox-stop model request");
-	await writeFile(join(profileData, "INBOX.md"), "STOP\n");
-	await waitEvent(sessionID, (event) => event.type === "run.stopped" && event.seq > beforeInboxStop && event.data.reason === "mailbox_stop", "INBOX STOP", 15000);
-	assert.equal(await readFile(join(profileData, "INBOX.md"), "utf8"), "");
-	await waitFileContains(join(profileData, "OUTBOX.md"), "stopped: STOP read from INBOX.md");
-	assert.ok((await browserText("#chat-log")).includes("acceptance: inbox stop"));
-	record("inbox-stop-mid-run");
 
 	events = await sessionEvents(sessionID);
 	const beforeQueueLeader = events.at(-1)?.seq || 0;

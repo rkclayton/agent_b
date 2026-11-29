@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -62,24 +63,24 @@ func applyDefaults(c *Config) {
 	beforeTodoAsk := FullToolset()[:15]
 	beforeProcess := FullToolset()[:17]
 	beforeCode := FullToolset()[:18]
-	beforePowerShell := FullToolset()[:19]
 	for index := range c.Agents {
-		if equalStrings(c.Agents[index].Toolset, beforePowerShell) {
-			c.Agents[index].Toolset = append(append([]string(nil), beforePowerShell...), "powershell_session")
-		} else if equalStrings(c.Agents[index].Toolset, beforeCode) {
-			c.Agents[index].Toolset = append(append([]string(nil), beforeCode...), "code", "powershell_session")
+		// Item 30d removed persistent PowerShell: a toolset that named it drops it.
+		c.Agents[index].Toolset = slices.DeleteFunc(c.Agents[index].Toolset, func(name string) bool { return name == "powershell_session" })
+		if equalStrings(c.Agents[index].Toolset, beforeCode) {
+			c.Agents[index].Toolset = append(append([]string(nil), beforeCode...), "code")
 		} else if equalStrings(c.Agents[index].Toolset, beforeProcess) {
-			c.Agents[index].Toolset = append(append([]string(nil), beforeProcess...), "process", "code", "powershell_session")
+			c.Agents[index].Toolset = append(append([]string(nil), beforeProcess...), "process", "code")
 		} else if equalStrings(c.Agents[index].Toolset, legacyFull) {
-			c.Agents[index].Toolset = append(append([]string(nil), legacyFull...), "delegate", "cronjob", "image", "todo", "ask", "process", "code", "powershell_session")
+			c.Agents[index].Toolset = append(append([]string(nil), legacyFull...), "delegate", "cronjob", "image", "todo", "ask", "process", "code")
 		} else if equalStrings(c.Agents[index].Toolset, previousFull) {
-			c.Agents[index].Toolset = append(append([]string(nil), previousFull...), "cronjob", "image", "todo", "ask", "process", "code", "powershell_session")
+			c.Agents[index].Toolset = append(append([]string(nil), previousFull...), "cronjob", "image", "todo", "ask", "process", "code")
 		} else if equalStrings(c.Agents[index].Toolset, priorCurrent) {
-			c.Agents[index].Toolset = append(append([]string(nil), priorCurrent...), "image", "todo", "ask", "process", "code", "powershell_session")
+			c.Agents[index].Toolset = append(append([]string(nil), priorCurrent...), "image", "todo", "ask", "process", "code")
 		} else if equalStrings(c.Agents[index].Toolset, beforeTodoAsk) {
-			c.Agents[index].Toolset = append(append([]string(nil), beforeTodoAsk...), "todo", "ask", "process", "code", "powershell_session")
+			c.Agents[index].Toolset = append(append([]string(nil), beforeTodoAsk...), "todo", "ask", "process", "code")
 		}
 	}
+	c.Hooks = slices.DeleteFunc(c.Hooks, func(hook Hook) bool { return hook.Tool == "powershell_session" })
 	if c.ConfigVersion == 0 {
 		c.ConfigVersion = CurrentConfigVersion
 	}

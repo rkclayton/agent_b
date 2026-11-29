@@ -25,3 +25,7 @@ First add a Google credential for the exact origin `https://gmail.googleapis.com
 ```
 
 The ledger skill uses only `messages.list` and `messages.get`. The `GET` allowlist makes every modifying Gmail endpoint unavailable to it.
+
+## How the agent reaches Microsoft
+
+The agent reaches Microsoft one way: a service call to a Microsoft address, which Agent_b signs with the saved sign-in for that address. Agent_b attaches the token; the model and scripts never receive it. One-off PowerShell through `shell` and `run_script` runs as the agent's Windows account, and no stored value is placed in it. Persistent PowerShell sessions were removed (item 30d).

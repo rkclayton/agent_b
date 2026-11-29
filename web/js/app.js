@@ -72,7 +72,6 @@ activityProfile.addEventListener("change", () => {
 // the table delegates rather than binding a listener per render.
 roleTable.addEventListener("change", (event) => {
   if (event.target instanceof HTMLSelectElement && event.target.dataset.role) void changeAgentConnection(event.target.value, event.target.dataset.role);
-  else if (event.target instanceof HTMLSelectElement && event.target.dataset.field === "powershell") void editAgent("powershell");
   else if (event.target instanceof HTMLInputElement && event.target.dataset.field === "private") void editAgent("private");
 });
 roleTable.addEventListener("focusout", (event) => {
@@ -278,9 +277,7 @@ function renderAgentConnection(agent) {
     effort.append(choice);
   }
   const thinkingControl = node("span", "profile-thinking-control"); thinkingControl.append(thinking); if (agent.thinking) thinkingControl.append(effort);
-  const powershell = document.createElement("select"); powershell.dataset.field = "powershell";
-  powershell.append(option("", "Off", !agent.powershell), option("read", "Read only", agent.powershell === "read"), option("full", "Full", agent.powershell === "full"));
-  const rows = [field("name", name, "name"), field("thinking", thinkingControl, "thinking"), field("persistent PowerShell", powershell, "powershell"), field("opening prompt", prompt, "prompt")];
+  const rows = [field("name", name, "name"), field("thinking", thinkingControl, "thinking"), field("opening prompt", prompt, "prompt")];
   if (!builtIn) {
     const privateToggle = document.createElement("input"); privateToggle.type = "checkbox"; privateToggle.checked = !!agent.private; privateToggle.dataset.field = "private";
     privateToggle.title = "this agent only writes to its own memory but can still read shared";
@@ -315,8 +312,6 @@ async function editAgent(action, value = "") {
     body = { action: "update", id: selectedAgent, prompt };
   } else if (action === "private") {
     body = { action: "update", id: selectedAgent, private: !!read("private")?.checked };
-  } else if (action === "powershell") {
-    body = { action: "update", id: selectedAgent, powershell: read("powershell")?.value || "" };
   } else if (action === "add") {
     const name = await requestText("Agent name"); if (!name) return;
     body = { action: "add", name };
@@ -360,7 +355,7 @@ function renderTools(agent) {
   }
 	const enabled = new Set(agent.toolset || []);
 	// web_search is configured only in harness.json for this release.
-	const configurable = (store.tools || []).filter((tool) => !["web_search", "delegate", "powershell_session"].includes(tool.name));
+	const configurable = (store.tools || []).filter((tool) => !["web_search", "delegate"].includes(tool.name));
 	const configurableEnabled = configurable.filter((tool) => enabled.has(tool.name));
 	document.getElementById("panel-tools-count").textContent = `${configurableEnabled.length} tools active`;
 	root.replaceChildren(...configurable.map((tool) => {

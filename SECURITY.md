@@ -255,7 +255,6 @@ Secret credentials and interactive sign-in are managed only from the operator's 
 a chat and a paired phone are each refused. A missing or unusable credential can pause the call while the operator visits Settings. Connector execution cannot start an interactive flow. A built-in Microsoft sign-in can request separate tokens for its supported Microsoft resources while reusing its protected account and refresh session. A non-rendered service response is size-bounded before its atomic workspace name becomes visible;
 a response containing the attached credential is refused and deleted, and the model sees only file metadata.
 
-Persistent PowerShell is the operator-authorized exception for a profile whose mode is Read only or Full. At session open, Agent_b may hand the named bootstrap credentials directly to that hidden PowerShell process through its stdin pipe; the bootstrap, token and key are not journaled or returned to the model. That process runs under the same service-account or operator identity seam as `shell`, so the OS account, ACLs and outbound firewall remain the boundary. A bootstrap chooses the module and destination that consume its token: connector origin pinning does not apply inside PowerShell, and a token for one resource is not converted for another. Off, the default, does not register the tool for that profile.
 
 An MCP connector proposal may carry a server-published Entra tenant, public client ID, and scopes. Those values are not credentials or tokens.
 The local approval card displays them with the exact credential name and destination origin;
@@ -556,7 +555,7 @@ Stored SSH logins (operator 2026-11-16, item 2yd) use the existing user-DPAPI va
 
 The askpass client also verifies the pipe server's executable identity and connects with identification-only impersonation quality of service; a substituted server cannot impersonate the client.
 
-Stored-credential consent (operator 2026-11-16, item 2ye) reuses the approval gate before vault reads, provider metadata/token acquisition, cached MCP headers, persistent PowerShell credentials and SSH prompt answers. Chat grants stay in memory, never snapshots or standing-grant files. The separate model-connection and service-account stores bypass this tool-use seam. Credentials remain encrypted by the existing Windows user boundary; consent does not isolate them from other code running as that user.
+Stored-credential consent (operator 2026-11-16, item 2ye) reuses the approval gate before vault reads, provider metadata/token acquisition, cached MCP headers and SSH prompt answers. Chat grants stay in memory, never snapshots or standing-grant files. The separate model-connection and service-account stores bypass this tool-use seam. Credentials remain encrypted by the existing Windows user boundary; consent does not isolate them from other code running as that user.
 
 The fetch browser’s retained profile is an ordinary folder under the active profile’s data root, readable by the operator’s own tools under the existing Windows identity and ACL boundary (operator, 2026-11-16, item 2yj).
 

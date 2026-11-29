@@ -1492,8 +1492,8 @@ if (realModel) {
   assert.deepEqual(panelGeometry.windows, chatGeometry.windows, JSON.stringify({ chatGeometry, panelGeometry }));
   assert.deepEqual({ ...panelGeometry.connection, x: chatGeometry.connection.x }, chatGeometry.connection, JSON.stringify({ chatGeometry, panelGeometry }));
   assert.equal(chatGeometry.connection.x - panelGeometry.connection.x, 0);
-	// Agents holds the configurable half. web_search, delegate, and item 2xj's
-	// powershell_session are file-only, but remain observable as three additional Activity rows.
+	// Agents holds the configurable half. web_search and delegate are file-only, but remain
+	// observable as two additional Activity rows (item 30d removed powershell_session).
   const activityCounts = await page.locator("#panel-tool-counters tr").count();
   assert.equal(await clickText(".settings-nav button", "Profiles"), true);
   await page.locator("#agents-panel").waitFor({ state: "visible" });
@@ -1501,7 +1501,7 @@ if (realModel) {
     toggles: document.querySelectorAll('#panel-tools input[type="checkbox"]').length,
     agent: !!document.querySelector("#panel-agent option"),
   }));
-	assert.ok(toolHalves.toggles >= 12 && activityCounts === toolHalves.toggles + 3, JSON.stringify({ ...toolHalves, counts: activityCounts }));
+	assert.ok(toolHalves.toggles >= 12 && activityCounts === toolHalves.toggles + 2, JSON.stringify({ ...toolHalves, counts: activityCounts }));
   assert.equal(toolHalves.agent, true);
   await page.getByTitle("Close").click();
   await page.locator('.chat-list-row.selected').hover();

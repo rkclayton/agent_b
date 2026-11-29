@@ -4,6 +4,10 @@ Sign in from **Settings → Security → Credentials → Add → Sign-in → Mic
 
 A chat that shows **Credential needed** opens the relevant Settings form. The same service call continues after the operator signs in. The chat and the tool cannot start or complete sign-in.
 
+## How the agent reaches Microsoft
+
+The agent reaches Microsoft one way: a service call to a Microsoft address, which Agent_b signs with the saved sign-in for that address. Agent_b attaches the token; the model and scripts never receive it. One-off PowerShell through `shell` and `run_script` runs as the agent's Windows account, and no stored value is placed in it. Persistent PowerShell sessions were removed (item 30d).
+
 ## Use a custom public client
 
 Create an app registration in the tenant that owns the target API:

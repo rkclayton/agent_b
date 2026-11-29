@@ -375,8 +375,6 @@ func (r *Registry) createLocked(label, agentID, workspace string, enabled map[st
 			tools[name] = true
 		}
 	}
-	tools["powershell_session"] = agent.PowerShell == "read" || agent.PowerShell == "full"
-	tools["powershell_session:full"] = agent.PowerShell == "full"
 	var activePolicy, pendingPolicy *workspaceinfo.PolicyState
 	if setup.Policy.Path != "" {
 		copy := setup.Policy

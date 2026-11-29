@@ -988,11 +988,12 @@ func TestAttachmentConfigIsAdditiveCurrentSchema(t *testing.T) {
 	}
 }
 
-// Items 2s3, 2rj, and 2sj: each new tool follows every established configurable tool.
+// Items 2s3, 2rj, and 2sj: each new tool follows every established configurable tool. Item 30d
+// removed the last one, powershell_session; every other tool keeps its position.
 func TestFullToolsetContractKeepsExistingOrderThenProcess(t *testing.T) {
-	want := "read_file,list_dir,write_file,edit_file,search,shell,remember,recall,fetch_url,web_search,run_script,call_service,delegate,cronjob,image,todo,ask,process,code,powershell_session"
+	want := "read_file,list_dir,write_file,edit_file,search,shell,remember,recall,fetch_url,web_search,run_script,call_service,delegate,cronjob,image,todo,ask,process,code"
 	got := FullToolset()
-	if len(got) != 20 || strings.Join(got, ",") != want {
+	if len(got) != 19 || strings.Join(got, ",") != want {
 		t.Fatalf("full toolset=%v", got)
 	}
 }
@@ -1008,6 +1009,45 @@ func TestApplyDefaultsAddsDelegateOnlyToThePreviousFullToolset(t *testing.T) {
 	if got := strings.Join(cfg.Agents[1].Toolset, ","); got != "read_file" {
 		t.Fatalf("limited toolset widened=%s", got)
 	}
+}
+
+// Item 30d: a configuration saved while persistent PowerShell existed loads without an
+// error; its mode, its toolset entry and a hook on its tool are dropped.
+func TestRemovedPersistentPowerShellLoadsClean30d(t *testing.T) {
+	cfg := Defaults(t.TempDir())
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shaped map[string]any
+	if err := json.Unmarshal(raw, &shaped); err != nil {
+		t.Fatal(err)
+	}
+	agents := shaped["agents"].([]any)
+	agent := agents[0].(map[string]any)
+	agent["powershell"] = "full"
+	agent["toolset"] = append(append([]any{}, toAny(FullToolset())...), "powershell_session")
+	shaped["hooks"] = []any{map[string]any{"event": "before_tool", "tool": "powershell_session", "command": "fixture"}}
+	path := filepath.Join(t.TempDir(), "harness.json")
+	raw, _ = json.Marshal(shaped)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, _, _, err := Load(path)
+	if err != nil {
+		t.Fatalf("an install that had persistent PowerShell on did not load: %v", err)
+	}
+	if got := strings.Join(loaded.Agents[0].Toolset, ","); got != strings.Join(FullToolset(), ",") || len(loaded.Hooks) != 0 {
+		t.Fatalf("toolset=%s hooks=%d", got, len(loaded.Hooks))
+	}
+}
+
+func toAny(values []string) []any {
+	out := make([]any, len(values))
+	for index, value := range values {
+		out[index] = value
+	}
+	return out
 }
 
 func TestPreMergeToolsetIsReadAsSearch(t *testing.T) {

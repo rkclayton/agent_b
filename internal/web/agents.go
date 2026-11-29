@@ -9,16 +9,15 @@ import (
 )
 
 type agentRequest struct {
-	Action     string    `json:"action"`
-	ID         string    `json:"id"`
-	SourceID   string    `json:"source_id"`
-	Name       *string   `json:"name"`
-	Prompt     *string   `json:"prompt"`
-	Tools      *[]string `json:"tools"`
-	Private    *bool     `json:"private"`
-	Thinking   *bool     `json:"thinking"`
-	Effort     *string   `json:"effort"`
-	PowerShell *string   `json:"powershell"`
+	Action   string    `json:"action"`
+	ID       string    `json:"id"`
+	SourceID string    `json:"source_id"`
+	Name     *string   `json:"name"`
+	Prompt   *string   `json:"prompt"`
+	Tools    *[]string `json:"tools"`
+	Private  *bool     `json:"private"`
+	Thinking *bool     `json:"thinking"`
+	Effort   *string   `json:"effort"`
 }
 
 func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +69,6 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 		next.Name = name
 		if body.Action == "add" {
 			next.Thinking = true
-			next.PowerShell = ""
 		}
 		next.B, next.Model = "", ""
 		s.cfg.Agents = append(s.cfg.Agents, next)
@@ -89,9 +87,6 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.Effort != nil {
 			s.cfg.Agents[index].Effort = strings.TrimSpace(*body.Effort)
-		}
-		if body.PowerShell != nil {
-			s.cfg.Agents[index].PowerShell = strings.TrimSpace(*body.PowerShell)
 		}
 		if !builtIn {
 			if body.Name != nil && name == "" {

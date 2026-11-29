@@ -136,6 +136,14 @@ Dropped: `model.delta`, `model.progress`, `model.request`, `model.response`,
 the whole conversation as a client reads it, and are the two most important
 names on this list.
 
+### Retired
+
+`item.done`, `item.stuck`, `plan.done` and `c.job` are retired. They belonged to
+the planning surfaces the product no longer has; no client emits them, and they stay
+on the dropped list above only so that an old journal replays without a surprise. The
+intake may drop them, and this document defines no vector for them, so the release
+preflight never posts one.
+
 ## Redaction
 
 Applied to every string field before it leaves, as a belt against a class name

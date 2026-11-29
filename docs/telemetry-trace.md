@@ -396,6 +396,21 @@ below carries those counts when a session closes.
 {"type":"link.health","at":"2026-10-04T21:00:05Z","connects":3,"drops":{"eof":2},"reconnect_ms":{"p50":1200,"p95":4100},"refused":{"queue_full":1},"pushes":{"accepted":4},"join_bytes":67108864}
 ```
 
+Four more additive fields say how big a join was, who went quiet and what was in
+flight when the far end left. Like the extensions below, they are admitted before
+any client emits them and do not authorize an emitter change. All are optional.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `join_parts` | object, optional | the largest join of the hour split by part: `list`, `snapshots`, `patches`, each bytes, bucketed as `join_bytes`, 0 to 1,073,741,824 |
+| `silence_s` | int, optional | the longest time this end went without sending a frame while connected, seconds, 0 to 86,400 |
+| `queue_full` | int, optional | how many frames the broker refused as `queue_full`, 0 to 100,000 |
+| `inflight_bytes` | int, optional | the most data this end had sent and not had acknowledged when the far end left, bytes, bucketed as `join_bytes`, 0 to 16,777,216 |
+
+```json vector:link.health
+{"type":"link.health","at":"2026-10-04T21:00:05Z","connects":3,"drops":{"eof":1},"reconnect_ms":{"p50":1200,"p95":4100},"refused":{"queue_full":2},"pushes":{"accepted":4},"join_bytes":67108864,"join_parts":{"list":65536,"snapshots":33554432,"patches":33554432},"silence_s":12,"queue_full":2,"inflight_bytes":2097152}
+```
+
 The additive link extensions below are admitted by the broker before any client
 emits them. They do not authorize an emitter change. Both count maps accept the
 union of existing drop words, `link.session.close` words, `link.handshake.error`
@@ -405,6 +420,18 @@ Counts are nonnegative integers; each map has at most one entry per fixed word.
 
 ```json vector:link.health
 {"type":"link.health","at":"2026-10-04T21:00:05Z","connects":3,"drops":{"server_closed":1,"dns":2,"protocol":1},"reconnect_ms":{"p50":1200,"p95":4100},"refused":{"refused":1,"auth_failed":1},"pushes":{"accepted":4},"join_bytes":67108864}
+```
+
+### `chat.resync`
+
+One event when a device throws away what it held of a chat and asks for it again.
+`cause` is exactly one of `session` (a new link session began), `gap` (a patch
+did not follow the cursor it held) or `part_gap` (a split unit arrived with a part
+missing or out of order). Nothing else is carried: no chat id, no cursor, no size.
+It is admitted before any client emits it and does not authorize an emitter change.
+
+```json vector:chat.resync
+{"type":"chat.resync","at":"2026-10-04T21:00:05Z","cause":"gap"}
 ```
 
 ### `link.session`
@@ -695,8 +722,9 @@ dropped by the allow-list in `internal/telemetry` before it can.
 | `app.start` | `listen_ms`, `window_ms`, `first_answer_ms`, `previous_exit` |
 | `app.lifecycle` | `phase`, `previous_exit`, `cause`, `uptime_s` |
 | `page.health` | `state_bytes`, `state_ms`, `page_load_ms`, `longest_freeze_ms`, `js_errors` |
-| `link.health` | `connects`, `drops`, `reconnect_ms`, `refused`, `pushes`, `join_bytes` |
+| `link.health` | `connects`, `drops`, `reconnect_ms`, `refused`, `pushes`, `join_bytes`, `join_parts`, `silence_s`, `queue_full`, `inflight_bytes` |
 | `link.session` | `role`, `sent`, `acked`, `unacked`, `received`, `received_unacked`, `ack_p50_ms`, `ack_max_ms`, `age_s`, `close`, `wake_to_connect_ms`, `state`, `code` |
+| `chat.resync` | `cause` |
 | `link.handshake` | `step`, `elapsed_ms`, `outcome`, `error`, `code`, `attempt`, `backoff_ms` |
 | `link.replaced` | `role`, `age_s`, `second` |
 | `install` | `step`, `class`, `from`, `to` |

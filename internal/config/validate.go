@@ -345,7 +345,7 @@ func (c Config) validateTools() error {
 		}
 		seenSearchEngines[engine] = true
 	}
-	for _, host := range append(append(append([]string{}, c.Tools.Fetch.AllowDomains...), c.Tools.Fetch.DenyDomains...), c.Tools.Fetch.AllowInternalHosts...) {
+	for _, host := range append(append([]string{}, c.Tools.Fetch.AllowDomains...), c.Tools.Fetch.DenyDomains...) {
 		if !validFetchHost(host) {
 			return fmt.Errorf("tools.fetch: domain-list entries must be hostnames or IP addresses without schemes, ports, paths, or wildcards")
 		}

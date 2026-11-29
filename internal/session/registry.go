@@ -446,13 +446,10 @@ func NetworkBoundary(settings config.Config) string {
 	if len(settings.Shell.AllowedModelRanges) > 0 {
 		reachable += ", plus the user-configured ranges " + strings.Join(settings.Shell.AllowedModelRanges, ", ")
 	}
-	fetch := "public addresses and exact tools.fetch.allow_internal_hosts entries"
 	if settings.Shell.AllowLocalNetwork && len(settings.Shell.ConfirmedLocalSubnets) > 0 {
-		subnets := strings.Join(settings.Shell.ConfirmedLocalSubnets, ", ")
-		reachable += ", plus the user-confirmed LAN subnets " + subnets
-		fetch += ", plus the user-confirmed LAN subnets " + subnets
+		reachable += ", plus the user-confirmed LAN subnets " + strings.Join(settings.Shell.ConfirmedLocalSubnets, ", ")
 	}
-	return "Network boundary: service-context shell may reach " + reachable + "; fetch_url may reach " + fetch + " and always refuses link-local, cloud metadata, and this Agent_b listener; when another target is needed, offer Run as you for approval under the user's non-elevated identity."
+	return "Network boundary: service-context shell may reach " + reachable + "; fetch_url may reach any address this PC reaches except this Agent_b listener; when another target is needed, offer Run as you for approval under the user's non-elevated identity."
 }
 
 // MediaCapabilities is captured when a chat opens so its capability claims

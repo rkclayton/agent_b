@@ -221,7 +221,7 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
 - `remember {note,scope,replaces?}` writes user, repository, or environment memory as below. Within the existing count and layer-size bounds, the note's words do not change whether it is saved or recalled.
   The user memory file follows the operator across profiles. Profiles memory can move existing profile-local user notes. A private custom agent reads shared and private memory, with new writes going to its private file.
   Neither tool accepts a path and neither is widened by operator mode.
-- `fetch_url {url?|urls?:[up to 5],offset?,limit?,mode?:feed|article|raw,via?:browser}` performs policy-checked public HTTP(S) GETs with no model-supplied headers, cookies,
+- `fetch_url {url?|urls?:[up to 5],offset?,limit?,mode?:feed|article|raw,via?:browser}` performs policy-checked HTTP(S) GETs to any address this PC reaches, except the Agent_b listener, with no model-supplied headers, cookies,
   or credentials and returns every page in its own untrusted UTF-8-safe byte-window envelope. `urls` runs concurrently. HTML defaults to `article`;
   `raw` returns the former whole-document text window. `feed` deterministically parses RSS/Atom items in document order; `article` selects identifiable HTML main content, drops boilerplate,
   and explicitly falls back to the default window when no main root exists. Extraction metadata reports the mode, dropped count, and fallback state.
@@ -229,7 +229,7 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
   When `allow_domains` is empty, `deny_domains` refuses listed hosts and subdomains before DNS or request dispatch;
   a nonempty `allow_domains` remains authoritative and supersedes that default deny list.
   The result and event metadata report URL/status/source and window fields. When `more` is true the returned `next_offset` is passed back as `offset`.
-- `web_search {query,kind?:web|news|paper,limit?:1..25,site?,recent?:day|week|month,deep?:0..5}` fans out anonymously through the same DNS/IP, domain, redirect, size, timeout, and Chrome-shaped uTLS/HTTP/2 path as `fetch_url`.
+- `web_search {query,kind?:web|news|paper,limit?:1..25,site?,recent?:day|week|month,deep?:0..5}` fans out anonymously through the same domain, redirect, size, timeout, and Chrome-shaped uTLS/HTTP/2 path as `fetch_url`.
   It returns engine-provided titles, URLs, and snippets in the same untrusted result class; `deep` concurrently appends bounded article windows beneath the top results.
   It names engines that answered or were unavailable/benched, merges normalized URLs, and ranks agreement before source rank.
   Paper search queries OpenAlex, Semantic Scholar, arXiv, and PubMed Central without keys and includes bibliography, DOI, and open-access full-text URL when supplied.

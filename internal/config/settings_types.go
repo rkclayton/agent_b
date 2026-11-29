@@ -257,14 +257,13 @@ type FindFilesTool struct {
 	SkipRoots []string `json:"skip_roots"`
 }
 type FetchTool struct {
-	TimeoutS           int      `json:"timeout_s"`
-	MaxBytes           int64    `json:"max_bytes"`
-	MaxRedirects       int      `json:"max_redirects"`
-	DefaultLimit       int      `json:"default_limit"`
-	MaxLimit           int      `json:"max_limit"`
-	AllowDomains       []string `json:"allow_domains"`
-	DenyDomains        []string `json:"deny_domains"`
-	AllowInternalHosts []string `json:"allow_internal_hosts"`
+	TimeoutS     int      `json:"timeout_s"`
+	MaxBytes     int64    `json:"max_bytes"`
+	MaxRedirects int      `json:"max_redirects"`
+	DefaultLimit int      `json:"default_limit"`
+	MaxLimit     int      `json:"max_limit"`
+	AllowDomains []string `json:"allow_domains"`
+	DenyDomains  []string `json:"deny_domains"`
 }
 type WebSearchTool struct {
 	Enabled              bool     `json:"enabled"`

@@ -282,9 +282,9 @@ Enabling it is a deliberate widening of the OS boundary: the HTTP request must c
 interactive Windows session, the operator must confirm detected RFC1918 IPv4 subnets,
 Apply protection subtracts only those prefixes from the service identity's Block rule,
 and a SID-scoped outbound ICMPv4 echo rule is limited to the same prefixes. Disabling and applying restores the configured boundary and removes that echo rule.
-`fetch_url` follows the same confirmed-prefix decision while retaining DNS and redirect rechecks. Link-local addresses, `169.254.169.254`,
-and the Agent_b listener remain refused with the switch on. A device on an allowed LAN can therefore receive connections and malicious fetched content can reach
-LAN HTTP services; fetched bytes remain explicitly untrusted, and neither condition grants filesystem or operator identity.
+The switch governs the service identity only: `fetch_url` and the web tools run in the Agent_b process and reach any address this PC reaches (item 30p).
+A device on an allowed LAN can therefore receive connections, and fetched content can steer requests to LAN HTTP services;
+fetched bytes remain explicitly untrusted, and neither condition grants filesystem or operator identity.
 
 Chat file downloads are read-only operations performed by the Agent_b server process as the non-elevated operator.
 They expose only regular files that the shared file-tool jail resolves beneath the selected session workspace; this jail remains an application guard,
@@ -489,12 +489,12 @@ Native launch readiness verifies the recorded process incarnation, its executabl
 Release candidates are signed and timestamped by the ordinary operator release process after the one-time key-container ACL grant;
 the per-user updater installer does not sign.
 
-The `fetch_url` and `web_search` tools are the governed public-network paths. Both perform GET-only, cookie-free requests with no model-supplied headers,
-recheck every redirect and resolved address, deny loopback/private/link-local destinations unless the exact host is configured in
-`tools.fetch.allow_internal_hosts`, cap time and bytes, and label returned text as untrusted in both model context and the timeline.
+The `fetch_url` and `web_search` tools are the governed network paths. Both perform GET-only, cookie-free requests with no model-supplied headers,
+connect to any address this PC reaches — its own network included — except the Agent_b listener, recheck every redirect,
+cap time and bytes, and label returned text as untrusted in both model context and the timeline.
 `web_search` uses the same client and returns only engine-provided result metadata; fetching page content remains `fetch_url`'s job.
 Their browser-shaped TLS ClientHello improves compatibility; it does not impersonate a signed-in browser or make fetched instructions trustworthy.
-DNS/IP validation and domain allowlists reduce SSRF exposure but are application guards, not a network sandbox;
+Domain allowlists are application guards, not a network sandbox;
 `tools.fetch.allow_domains` and `tools.fetch.deny_domains` are empty by default, and either can be filled for an untrusted workload. On a hardened Windows host,
 the service-account firewall blocks public network access from `shell`;
 these two tools run in the Agent_b process and are therefore the sanctioned service-context paths. Operator mode deliberately removes that firewall enforcement,
@@ -519,7 +519,7 @@ then `AGENTS.md`, then `CLAUDE.md` at each selected root and reads only the firs
 That text is prompt content, never executable policy. A root `.agentb/policy.json` is honored only after the operator approves its exact SHA-256,
 which is stored under the operator-owned data/memory root rather than in the repository;
 model file tools refuse writes beneath `.agentb/` under the named repo-policy immutability rule. Repository policy may loosen listed session defaults,
-but it can never control this list: **operator mode, elevation, signing, allow_internal_hosts, services allowlist**.
+but it can never control this list: **operator mode, elevation, signing, services allowlist**.
 Windows ACLs and the service account remain the security boundary; the root selector is an ergonomic guard, not containment.
 
 A note derived from untrusted content can persist across sessions.

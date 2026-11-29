@@ -51,7 +51,6 @@ func TestBrowserReadsDrivesAndCapturesScriptedPage2qt(t *testing.T) {
 		t.Fatal(err)
 	}
 	fetchConfig := config.Defaults(workspace).Tools.Fetch
-	fetchConfig.AllowInternalHosts = []string{"127.0.0.1"}
 	fetched := tools.NewFetch(fetchConfig).CallDetailed(ctx, &session.Session{}, map[string]any{"url": server.URL})
 	if fetched.Err != nil || strings.Contains(fetched.Content, "script-only text") {
 		t.Fatalf("fetch_url content=%q err=%v", fetched.Content, fetched.Err)
@@ -502,7 +501,6 @@ func TestFetchUsesKeptBrowser2yj(t *testing.T) {
 	b := &keptBrowser{root: root}
 	defer b.Close()
 	cfg := config.Defaults(root).Tools.Fetch
-	cfg.AllowInternalHosts = []string{"127.0.0.1"}
 	f := tools.NewFetch(cfg)
 	f.SetBrowser(b.Fetch)
 	for _, want := range []string{"first visitor", "returning visitor"} {

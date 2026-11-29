@@ -471,7 +471,6 @@ func TestFetchDeniedHostReturnsPolicyWithoutLocationRule(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg := fetchTestConfig()
-	cfg.AllowInternalHosts = nil
 	cfg.DenyDomains = []string{"127.0.0.1"}
 	item := &session.Session{ToolsEnabled: map[string]bool{"fetch_url": true}}
 	outcome := New(NewFetch(cfg)).CallDetailed(context.Background(), item, "fetch_url", map[string]any{"url": server.URL})
@@ -501,7 +500,7 @@ func TestFetchDeniedHostReturnsPolicyWithoutLocationRule(t *testing.T) {
 
 func TestFetchRegistryClassifiesRefusalsAsUntrustedFetchedResults(t *testing.T) {
 	cfg := fetchTestConfig()
-	cfg.AllowInternalHosts = nil
+	cfg.DenyDomains = []string{"127.0.0.1"}
 	registry := New(NewFetch(cfg))
 	item := &session.Session{ToolsEnabled: map[string]bool{"fetch_url": true}}
 	outcome := registry.CallDetailed(context.Background(), item, "fetch_url", map[string]any{"url": "http://127.0.0.1/"})
@@ -510,56 +509,18 @@ func TestFetchRegistryClassifiesRefusalsAsUntrustedFetchedResults(t *testing.T) 
 	}
 }
 
-func TestFetchSSRFGuardAndSpecificInternalException(t *testing.T) {
-	cfg := fetchTestConfig()
-	cfg.AllowInternalHosts = nil
-	detail := NewFetch(cfg).CallDetailed(context.Background(), &session.Session{}, map[string]any{"url": "http://127.0.0.1/"})
-	if detail.Err == nil || !strings.Contains(detail.Err.Error(), "SSRF guard") {
-		t.Fatalf("SSRF err=%v", detail.Err)
-	}
-	if err := validateFetchTarget(mustURL(t, "http://127.0.0.1/"), fetchTestConfig()); err != nil {
-		t.Fatalf("specific internal exception refused: %v", err)
-	}
-	for _, raw := range []string{strings.Join([]string{"10", "0", "0", "1"}, "."), strings.Join([]string{"172", "16", "0", "1"}, "."), "192.168.1.10", "169.254.1.1", "100.64.0.10", "::1", "fd00::1", "fe80::1"} {
-		if !blockedFetchIP(net.ParseIP(raw)) {
-			t.Errorf("private address %s was not blocked", raw)
-		}
-	}
-}
-
-func TestFetchLANPolicyKeepsPermanentRefusals(t *testing.T) {
+func TestFetchRefusesTheAppsOwnListener(t *testing.T) {
 	cfg := config.Defaults(t.TempDir())
-	cfg.Shell.AllowLocalNetwork = true
-	cfg.Shell.ConfirmedLocalSubnets = []string{"192.168.1.0/24"}
+	cfg.Listen = "127.0.0.1:8790"
 	fetch := NewFetch(cfg.Tools.Fetch)
 	fetch.Configure(cfg)
-	prefixes := fetch.localNetworkPrefixes()
-	if err := validateFetchTarget(mustURL(t, "http://192.168.1.10/"), cfg.Tools.Fetch, prefixes); err != nil {
-		t.Fatalf("confirmed LAN refused: %v", err)
-	}
-	for _, raw := range []string{"http://127.0.0.1:8790/", "http://169.254.1.1/", "http://169.254.169.254/"} {
-		var err error
-		if strings.Contains(raw, ":8790") {
-			cfg.Listen = "127.0.0.1:8790"
-			fetch.Configure(cfg)
-			err = fetch.validateTarget(mustURL(t, raw), cfg.Tools.Fetch)
-		} else {
-			err = validateFetchTarget(mustURL(t, raw), cfg.Tools.Fetch, prefixes)
-		}
-		if err == nil {
-			t.Fatalf("permanent refusal accepted: %s", raw)
-		}
-	}
-	cfg.Tools.Fetch.AllowInternalHosts = []string{"169.254.1.1", "169.254.169.254"}
-	for _, raw := range []string{"http://169.254.1.1/", "http://169.254.169.254/"} {
-		if err := validateFetchTarget(mustURL(t, raw), cfg.Tools.Fetch, prefixes); err == nil || !strings.Contains(err.Error(), "always refuses") {
-			t.Fatalf("internal-host exception bypassed permanent refusal: %s err=%v", raw, err)
-		}
+	if err := fetch.validateTarget(mustURL(t, "http://127.0.0.1:8790/"), cfg.Tools.Fetch); err == nil {
+		t.Fatal("the Agent_b listener was accepted")
 	}
 }
 
 func fetchTestConfig() config.FetchTool {
-	return config.FetchTool{TimeoutS: 5, MaxBytes: 1 << 20, MaxRedirects: 3, DefaultLimit: 16 << 10, MaxLimit: 64 << 10, AllowDomains: []string{}, AllowInternalHosts: []string{"127.0.0.1"}}
+	return config.FetchTool{TimeoutS: 5, MaxBytes: 1 << 20, MaxRedirects: 3, DefaultLimit: 16 << 10, MaxLimit: 64 << 10, AllowDomains: []string{}}
 }
 
 func envelopePayload(t *testing.T, envelope string) string {
@@ -595,5 +556,30 @@ func TestAPageNestedTooDeepStillReturnsItsText(t *testing.T) {
 		if err != nil || !strings.Contains(text, "Deep text & more") || strings.Contains(text, "ignored") || !strings.Contains(text, "too deeply to parse") {
 			t.Fatalf("%s: %q %v", name, text, err)
 		}
+	}
+}
+
+// 30p: fetch_url reaches what the PC reaches. A private, a link-local and the
+// metadata address are dialled through the test seam to a stand-in page; a
+// loopback page is reached through the ordinary dialer with default settings.
+func TestFetchReachesPrivateAndLinkLocalAddresses30p(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "stand-in page") }))
+	defer server.Close()
+	standIn := server.Listener.Addr().String()
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+	cfg := config.Defaults(t.TempDir()).Tools.Fetch
+	for _, host := range []string{"10.0.0.5", "192.168.1.10", "169.254.1.1", "169.254.169.254", "[fe80::1]"} {
+		fetch := NewFetch(cfg)
+		fetch.dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, standIn)
+		}
+		detail := fetch.CallDetailed(context.Background(), &session.Session{}, map[string]any{"url": fmt.Sprintf("http://%s:%d/", host, port)})
+		if detail.Err != nil || !strings.Contains(detail.Content, "stand-in page") {
+			t.Errorf("%s: err=%v content=%q", host, detail.Err, detail.Content)
+		}
+	}
+	detail := NewFetch(cfg).CallDetailed(context.Background(), &session.Session{}, map[string]any{"url": server.URL})
+	if detail.Err != nil || !strings.Contains(detail.Content, "stand-in page") {
+		t.Errorf("loopback: err=%v content=%q", detail.Err, detail.Content)
 	}
 }

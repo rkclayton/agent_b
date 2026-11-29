@@ -30,8 +30,7 @@
       "default_limit": 16384,
       "max_limit": 65536,
       "allow_domains": [],
-      "deny_domains": [],
-      "allow_internal_hosts": []
+      "deny_domains": []
     },
     "web_search": {
       "enabled": true,

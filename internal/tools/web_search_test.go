@@ -33,7 +33,7 @@ func (a fixedSearchAdapter) Parse([]byte, string, int) ([]webSearchHit, error) {
 }
 
 func webSearchTestConfig(names ...string) (config.FetchTool, config.WebSearchTool) {
-	return config.FetchTool{TimeoutS: 2, MaxBytes: 1 << 20, MaxRedirects: 3, DefaultLimit: 16 << 10, MaxLimit: 64 << 10, AllowInternalHosts: []string{"127.0.0.1"}}, config.WebSearchTool{Enabled: true, Engines: names, PerEngineTimeoutS: 1, BenchDurationMinutes: 10}
+	return config.FetchTool{TimeoutS: 2, MaxBytes: 1 << 20, MaxRedirects: 3, DefaultLimit: 16 << 10, MaxLimit: 64 << 10}, config.WebSearchTool{Enabled: true, Engines: names, PerEngineTimeoutS: 1, BenchDurationMinutes: 10}
 }
 
 func TestWebSearchParallelMergeAndUntrustedEnvelope(t *testing.T) {
@@ -100,23 +100,6 @@ func TestWebSearchPerEngineTimeoutDegrades(t *testing.T) {
 	detail := tool.CallDetailed(context.Background(), &session.Session{}, map[string]any{"query": "context"})
 	if detail.Err == nil || !strings.Contains(detail.Err.Error(), "no search engine") || !strings.Contains(detail.Content, "engines_unavailable") {
 		t.Fatalf("timeout detail=%+v", detail)
-	}
-}
-
-func TestWebSearchRefusesRedirectToPrivateAddress(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Location", "http://169.254.169.254/latest/meta-data")
-		w.WriteHeader(http.StatusFound)
-	}))
-	defer server.Close()
-	fetchCfg, searchCfg := webSearchTestConfig("redirect")
-	fetch := NewFetch(fetchCfg)
-	tool := newWebSearch(fetch, searchCfg, nil, false)
-	client := fetch.client(fetchCfg)
-	defer client.CloseIdleConnections()
-	_, err := tool.searchOne(context.Background(), client, fetchCfg, fixedSearchAdapter{name: "redirect", url: server.URL}, server.URL, 5)
-	if err == nil || !strings.Contains(err.Error(), "always refuses") {
-		t.Fatalf("private redirect err=%v", err)
 	}
 }
 

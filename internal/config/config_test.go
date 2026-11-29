@@ -898,7 +898,7 @@ func TestFetchDefaultsAndAllowListValidation(t *testing.T) {
 	if cfg.Tools.Fetch.TimeoutS != 20 || cfg.Tools.Fetch.MaxBytes != 2<<20 || cfg.Tools.Fetch.MaxRedirects != 5 {
 		t.Fatalf("fetch defaults = %+v", cfg.Tools.Fetch)
 	}
-	if len(cfg.Tools.Fetch.AllowDomains) != 0 || len(cfg.Tools.Fetch.AllowInternalHosts) != 0 {
+	if len(cfg.Tools.Fetch.AllowDomains) != 0 {
 		t.Fatalf("fetch allow lists should default empty: %+v", cfg.Tools.Fetch)
 	}
 	full := Defaults(t.TempDir())
@@ -906,10 +906,22 @@ func TestFetchDefaultsAndAllowListValidation(t *testing.T) {
 	if err := full.Validate(); err == nil {
 		t.Fatal("fetch allow-list entry with scheme was accepted")
 	}
-	full = Defaults(t.TempDir())
-	full.Tools.Fetch.AllowInternalHosts = []string{"::1"}
-	if err := full.Validate(); err != nil {
-		t.Fatalf("IPv6 internal host refused: %v", err)
+	// 30p: a saved tools.fetch.allow_internal_hosts loads without error and is dropped on save.
+	path := filepath.Join(t.TempDir(), "harness.json")
+	data, _ := json.Marshal(Defaults(filepath.Join(filepath.Dir(path), "workspace")))
+	data = bytes.Replace(data, []byte(`"deny_domains":[]`), []byte(`"deny_domains":[],"allow_internal_hosts":["10.0.0.5"]`), 1)
+	if err := os.WriteFile(path, data, 0o600); err != nil || !bytes.Contains(data, []byte("allow_internal_hosts")) {
+		t.Fatalf("write err=%v", err)
+	}
+	loaded, _, _, err := Load(path)
+	if err != nil {
+		t.Fatalf("saved allow_internal_hosts refused: %v", err)
+	}
+	if err = loaded.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := os.ReadFile(path); bytes.Contains(saved, []byte("allow_internal_hosts")) {
+		t.Fatalf("removed allow_internal_hosts survived save: %s", saved)
 	}
 }
 

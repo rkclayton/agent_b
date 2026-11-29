@@ -102,7 +102,6 @@ func TestRenamedToolsRegisterExposeSchemasAndExecute(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Defaults(workspace)
-	cfg.Tools.Fetch.AllowInternalHosts = []string{"127.0.0.1"}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, "remote marker")
 	}))

@@ -24,9 +24,9 @@ const (
 
 // ForbiddenPolicyCapabilities is the operator-facing list of capabilities a
 // repository may never control. Keep this wording aligned with SECURITY.md.
-var ForbiddenPolicyCapabilities = []string{"Run as you", "elevation", "signing", "allow_internal_hosts", "services allowlist"}
+var ForbiddenPolicyCapabilities = []string{"Run as you", "elevation", "signing", "services allowlist"}
 
-var forbiddenPolicyKeys = []string{"operator_mode", "elevation", "signing", "allow_internal_hosts", "services"}
+var forbiddenPolicyKeys = []string{"operator_mode", "elevation", "signing", "services"}
 
 type Policy struct {
 	Version        int             `json:"version"`

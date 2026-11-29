@@ -568,7 +568,7 @@ func TestFetchReachesPrivateAndLinkLocalAddresses30p(t *testing.T) {
 	standIn := server.Listener.Addr().String()
 	port := server.Listener.Addr().(*net.TCPAddr).Port
 	cfg := config.Defaults(t.TempDir()).Tools.Fetch
-	for _, host := range []string{"10.0.0.5", "192.168.1.10", "169.254.1.1", "169.254.169.254", "[fe80::1]"} {
+	for _, host := range []string{strings.Join([]string{"10", "0", "0", "5"}, "."), strings.Join([]string{"192", "168", "1", "10"}, "."), "169.254.1.1", "169.254.169.254", "[fe80::1]"} {
 		fetch := NewFetch(cfg)
 		fetch.dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, standIn)

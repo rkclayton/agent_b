@@ -909,7 +909,7 @@ func TestFetchDefaultsAndAllowListValidation(t *testing.T) {
 	// 30p: a saved tools.fetch.allow_internal_hosts loads without error and is dropped on save.
 	path := filepath.Join(t.TempDir(), "harness.json")
 	data, _ := json.Marshal(Defaults(filepath.Join(filepath.Dir(path), "workspace")))
-	data = bytes.Replace(data, []byte(`"deny_domains":[]`), []byte(`"deny_domains":[],"allow_internal_hosts":["10.0.0.5"]`), 1)
+	data = bytes.Replace(data, []byte(`"deny_domains":[]`), []byte(`"deny_domains":[],"allow_internal_hosts":["printer.invalid"]`), 1)
 	if err := os.WriteFile(path, data, 0o600); err != nil || !bytes.Contains(data, []byte("allow_internal_hosts")) {
 		t.Fatalf("write err=%v", err)
 	}

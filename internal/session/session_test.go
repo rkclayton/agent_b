@@ -567,3 +567,33 @@ func TestProjectTouchOnlyAnnouncesLoadedInstructions307(t *testing.T) {
 		}
 	}
 }
+
+// Item 30j: a phone's message reopens a chat the PC had closed. The PC page, still holding
+// the chat as closed, asks to reopen it when he clicks it; that must open it, not refuse.
+func TestReopeningAChatAPhoneAlreadyReopenedSucceeds30j(t *testing.T) {
+	logs, source := t.TempDir(), t.TempDir()
+	writers, err := events.NewWriters(logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writers.Close()
+	connection := &config.Connection{ID: "main", Context: config.Context{NCtx: 32768, ReserveOutput: 8192}, Capabilities: config.Capabilities{Streaming: true, ToolCalls: true, OverflowBehavior: "error"}}
+	cfg := config.Defaults(source)
+	registry := NewRegistry(events.NewBus(), writers, func(id string) (*config.Connection, bool) { return connection, id == connection.ID }, 40, func() config.Config { return cfg })
+	item, err := registry.Create("", connection.ID, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Close(item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.BeginSubmission(item.ID, true); err != nil { // the phone's message
+		t.Fatal(err)
+	}
+	if err := registry.Reopen(item.ID); err != nil { // his click, from a page that saw it closed
+		t.Fatalf("reopening a chat that is already open was refused: %v", err)
+	}
+	if item.IsClosed() {
+		t.Fatal("the chat is still closed")
+	}
+}

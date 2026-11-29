@@ -1082,9 +1082,11 @@ func (r *Registry) Reopen(id string) error {
 		return fmt.Errorf("session not found")
 	}
 	s.mu.Lock()
+	// Already open — a phone's message reopened it, or another window did — is what the
+	// caller wanted; a page that still saw it closed opens it rather than failing (30j).
 	if !s.Closed {
 		s.mu.Unlock()
-		return fmt.Errorf("session is already open")
+		return nil
 	}
 	s.Closed = false
 	s.mu.Unlock()

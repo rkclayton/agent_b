@@ -649,3 +649,47 @@ test("a Send before the first snapshot goes into the chat the link names 2x2", a
     await context.close();
   }
 });
+
+test("a chat whose run a phone started opens from the list and the Chats window while it streams 30j", async ({ browser }) => {
+  const base = { schema_version:1, complete:true, agent_id:"agent_b", role:"b", connection_id:"fixture", b_connection:"fixture", tools:[], messages:[], budget:{}, activity:{completed_stages:[]}, timeline:[], runnable:true, closed:false, run:{status:"idle"} };
+  const at = (minutes) => new Date(Date.UTC(2026,10,29,12,0,0) - minutes*60000).toISOString();
+  const live = (id, text) => [{ type:"user", key:`${id}-ask`, text:"Fixture request" }, { type:"agent", key:`${id}-reply`, run_id:`${id}-run`, text, done:false }];
+  const sessions = {
+    // The page last saw this chat closed; the phone's message reopened it and its run streams.
+    phone: { ...base, id:"phone", label:"Phone chat", origin:"phone", owner:"phone", closed:true, run:{status:"running", run_id:"phone-run"}, activity:{stage:"call_model", stage_state:"enter", started_at:Date.now()}, chat:live("phone", "Phone reply arriving"), created_at:at(1), last_activity:at(1) },
+    second: { ...base, id:"second", label:"Second run", run:{status:"running", run_id:"second-run"}, activity:{stage:"call_model", stage_state:"enter", started_at:Date.now()}, chat:live("second", "Second reply arriving"), created_at:at(2), last_activity:at(2) },
+    waiting: { ...base, id:"waiting", label:"Waiting chat", run:{status:"paused", run_id:"waiting-run", paused_for:"approval"}, chat:live("waiting", "Waiting for a decision"), created_at:at(3), last_activity:at(3) },
+    other: { ...base, id:"other", label:"Other chat", chat:[{ type:"user", key:"other-ask", text:"An earlier question" }], created_at:at(4), last_activity:at(4) },
+  };
+  const tree = { folders:[], chats:Object.values(sessions).map((s) => ({ id:s.id, name:s.label, folder:"", pinned:false, last_activity:s.last_activity })) };
+  const snapshot = () => ({ sessions, connections:[{id:"fixture"}], config:{agents:[{name:"agent_b",b:"fixture"}],connections:[{id:"fixture"}]}, flow:{stages:[],edges:[]}, tools:[], plans:[], profiles:{active:"",names:[]}, build:{} });
+  const context = await browser.newContext({ viewport:{ width:1280, height:860 } });
+  await context.addInitScript(({ data }) => { sessionStorage.setItem("agentb.selection", JSON.stringify({ agent_id:"agent_b", session_id:"other", surface:{ kind:"chat", key:"other" } })); class Events { constructor() { this.listeners = new Map; setTimeout(() => { const e = { data:JSON.stringify({ type:"snapshot", data }) }; for (const f of this.listeners.get("snapshot") || []) f(e); }); } addEventListener(t, f) { this.listeners.set(t, [...(this.listeners.get(t) || []), f]); } close() {} } globalThis.EventSource = Events; globalThis.chrome = { webview:{} }; }, { data:snapshot() });
+  const reopened = [];
+  const page = await context.newPage();
+  await page.route("**/*", async (route) => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.pathname === "/chat") return route.fulfill({ contentType:"text/html", body:indexHTML });
+    if (url.pathname === "/api/state") return route.fulfill({ contentType:"application/json", body:JSON.stringify(snapshot()) });
+    if (url.pathname === "/api/chats/tree") return route.fulfill({ contentType:"application/json", body:JSON.stringify(tree) });
+    const reopen = url.pathname.match(/^\/api\/sessions\/([^/]+)\/reopen$/);
+    // The server answers 200 for a chat that is already open (30j).
+    if (reopen) { reopened.push(reopen[1]); sessions[reopen[1]].closed = false; return route.fulfill({ contentType:"application/json", body:JSON.stringify({ session_id:reopen[1] }) }); }
+    if (url.pathname.startsWith("/api/")) return route.fulfill({ contentType:"application/json", body:"{}" });
+    return route.fulfill({ path:webRoot + url.pathname.replace(/^\/static\/(~[^/]+\/)?/, "") });
+  });
+  await page.goto("http://localhost:59999/chat?setup=skip&session=other", { waitUntil:"domcontentloaded" });
+  const log = page.locator("#chat-log");
+  await expect(log).toContainText("An earlier question");
+  const opensWithin = async (open, text) => { const started = Date.now(); await open(); await expect(log).toContainText(text, { timeout:1000 }); return Date.now() - started; };
+  const timings = {};
+  timings.listPhone = await opensWithin(() => page.locator('.chat-list-row[data-session="phone"] .chat-list-name').click(), "Phone reply arriving");
+  timings.listOther = await opensWithin(() => page.locator('.chat-list-row[data-session="other"] .chat-list-name').click(), "An earlier question");
+  timings.listSecond = await opensWithin(() => page.locator('.chat-list-row[data-session="second"] .chat-list-name').click(), "Second reply arriving");
+  timings.listWaiting = await opensWithin(() => page.locator('.chat-list-row[data-session="waiting"] .chat-list-name').click(), "Waiting for a decision");
+  sessions.phone.closed = true; // seen closed again by a page that missed the reopen
+  timings.windowPhone = await opensWithin(async () => { await page.locator(".chat-list-search").click(); await page.locator('.chats-window .chats-window-name', { hasText:"Phone chat" }).click(); }, "Phone reply arriving");
+  console.log(`30j open timings ms ${JSON.stringify(timings)}; reopen asks ${JSON.stringify(reopened)}`);
+  for (const [way, ms] of Object.entries(timings)) expect(ms, way).toBeLessThan(1000);
+  await context.close();
+});

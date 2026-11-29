@@ -657,12 +657,30 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 		return detail
 	}
 
-	window, err := readServiceWindow(response.Body, offset, limit)
+	// The bytes around the window are kept too, so a stored value its edges cut is
+	// still found and covered (item 30c).
+	secrets := []string{authorization, token}
+	for name, values := range credentialHeaders {
+		secrets = append(secrets, values...)
+		for _, value := range values {
+			if _, secret, err := bearerAuthorization(value); err == nil && strings.EqualFold(name, "Authorization") {
+				secrets = append(secrets, secret)
+			}
+		}
+	}
+	pad := 0
+	for _, secret := range secrets {
+		pad = max(pad, len(secret)-1)
+	}
+	around := &capturedRange{reader: response.Body, from: max(0, offset-1-pad), to: offset - 1 + limit + utf8.UTFMax + pad}
+	window, err := readServiceWindow(around, offset, limit)
 	if err != nil {
 		detail.Err = err
 		return detail
 	}
-	cleanBody := redactServiceCredential(window.Content, authorization, token)
+	_, _ = io.CopyN(io.Discard, around, int64(pad))
+	cleanBody := coverCutSecrets(window.Content, around.kept, offset-1-around.from, secrets)
+	cleanBody = redactServiceCredential(cleanBody, authorization, token)
 	for name, values := range credentialHeaders {
 		for _, value := range values {
 			cleanBody = strings.ReplaceAll(cleanBody, value, "[redacted]")
@@ -1426,6 +1444,55 @@ func selectedServiceHeaders(headers http.Header) map[string]string {
 		}
 	}
 	return selected
+}
+
+// capturedRange keeps the bytes it passes whose position falls in [from, to).
+type capturedRange struct {
+	reader   io.Reader
+	pos      int
+	from, to int
+	kept     []byte
+}
+
+func (c *capturedRange) Read(p []byte) (int, error) {
+	n, err := c.reader.Read(p)
+	for index := max(0, c.from-c.pos); index < n && c.pos+index < c.to; index++ {
+		c.kept = append(c.kept, p[index])
+	}
+	c.pos += n
+	return n, err
+}
+
+// coverCutSecrets replaces, inside a window that starts at `at` within around, every
+// byte of a secret found in around — including one the window's edges cut.
+func coverCutSecrets(window string, around []byte, at int, secrets []string) string {
+	masked := make([]bool, len(window))
+	for _, secret := range secrets {
+		for start := 0; secret != "" && start < len(around); {
+			found := bytes.Index(around[start:], []byte(secret))
+			if found < 0 {
+				break
+			}
+			found += start
+			for index := max(found, at); index < min(found+len(secret), at+len(window)); index++ {
+				masked[index-at] = true
+			}
+			start = found + 1
+		}
+	}
+	var out strings.Builder
+	for index := 0; index < len(window); {
+		if !masked[index] {
+			out.WriteByte(window[index])
+			index++
+			continue
+		}
+		out.WriteString("[redacted]")
+		for index < len(window) && masked[index] {
+			index++
+		}
+	}
+	return out.String()
 }
 
 func redactServiceCredential(value, authorization, token string) string {

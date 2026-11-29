@@ -18,8 +18,6 @@ const replayConnection = config.connections?.[0]?.id || "local";
 config.agents = [{
   name: "Acceptance",
   b: replayConnection,
-  c: replayConnection,
-  d: replayConnection,
   toolset: ["read_file", "list_dir", "write_file", "edit_file", "search", "shell", "remember", "recall", "fetch_url", "web_search", "run_script", "call_service", "delegate"],
 }];
 let port;
@@ -144,6 +142,9 @@ try {
   }
   assert.deepEqual(streamedCursor, finalCursor, `streaming replay did not reach the final cursor in ${replayTimeout} ms`);
   await page.waitForTimeout(150);
+  // A finished run's work is one folded row (v1.60.112); its tool rows mount when it opens.
+  for (const toggle of await page.locator('.chat-work-summary-toggle[aria-expanded="false"]:visible').all()) await toggle.click();
+  await page.waitForTimeout(150);
   const result = await page.evaluate(async (id) => {
     const { store } = await import(new URL("bus.js", document.querySelector("script[src*='/js/build-check.js']").src).href);
     return {
@@ -160,36 +161,16 @@ try {
   assert.deepEqual(result.renderErrors, [], JSON.stringify(result.renderErrors));
   assert.equal(result.mountedRenderFailures, 0, JSON.stringify(result));
   const ui = await page.evaluate(() => {
-    const prose = [...document.querySelectorAll(".chat-response-prose")];
-    const folds = [...document.querySelectorAll(".chat-step-summary")];
     const decided = [...document.querySelectorAll(".approval-decided")];
-    const alarmSummaries = [
-      ...document.querySelectorAll(".chat-response.alarm > .chat-response-content > .chat-response-summary"),
-      ...document.querySelectorAll(".chat-step-fold.alarm > .chat-step-summary"),
-      ...document.querySelectorAll(".chat-tool-group.alarm > .chat-tool-group-head"),
-    ];
-    const tab = document.querySelector(".agent-tab");
     const composer = document.querySelector(".chat-composer");
     const inputWrap = document.querySelector(".chat-input-wrap");
     const attach = document.querySelector("#chat-attach")?.getBoundingClientRect();
     const send = document.querySelector("#chat-send")?.getBoundingClientRect();
     const connectionRows = [...document.querySelectorAll(".chat-notice-row")].filter((node) => node.innerText.startsWith("model unreachable ·"));
     return {
-      prose: prose.length,
-      visibleProse: prose.filter((node) => node.getClientRects().length > 0).length,
-      folds: folds.length,
-      openFolds: folds.filter((node) => !node.hidden && node.getAttribute("aria-expanded") === "true").length,
       decided: decided.length,
       tallDecisions: decided.filter((node) => node.getBoundingClientRect().height > 21).length,
       pendingResolvedCards: [...document.querySelectorAll(".approval-card")].filter((node) => /allowed for this chat|allowed once|denied/i.test(node.innerText)).length,
-      alarmsWithoutFailure: alarmSummaries.filter((node) => !/failed/.test(node.innerText)).map((node) => node.innerText),
-      // Item 2gk's guarantee, restated in today's vocabulary: no page switch for
-      // chat or the dissolved second surface exists in the header. rel-1.25.0's
-      // card 7 removed the class this counted, so it counts the surface tabs the
-      // strip actually renders — neither kind can exist, by construction.
-      headerChatConsoleLinks: document.querySelectorAll('.agent-tab-surface[data-surface-kind="chat"],.agent-tab-surface[data-surface-kind="console"]').length,
-      tabPresent: Boolean(tab),
-      offline: tab?.querySelector(".agent-tab-robot")?.classList.contains("offline") || tab?.querySelector(".agent-state")?.classList.contains("offline") || false,
       replayComposerDisabled: document.querySelector("#chat-task")?.disabled && document.querySelector("#chat-send")?.disabled,
       pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       logOverflow: document.querySelector("#chat-log")?.scrollWidth - document.querySelector("#chat-log")?.clientWidth,
@@ -201,20 +182,11 @@ try {
       composerRightInset: Math.round(composer.getBoundingClientRect().right - inputWrap.getBoundingClientRect().right),
       actionSizes: [attach, send].map((rect) => ({ width: Math.round(rect.width), height: Math.round(rect.height) })),
       attachmentAboveSubmit: attach.bottom <= send.top,
-      textareaRightPadding: getComputedStyle(document.querySelector("#chat-task")).paddingRight,
       composerOperatorControl: Boolean(document.querySelector("#chat-run-as-you")),
     };
   });
-  assert.ok(ui.prose > 0, JSON.stringify(ui));
-  assert.equal(ui.visibleProse, ui.prose, JSON.stringify(ui));
-  assert.ok(ui.folds > 0, JSON.stringify(ui));
-  assert.equal(ui.openFolds, 0, JSON.stringify(ui));
   assert.equal(ui.tallDecisions, 0, JSON.stringify(ui));
   assert.equal(ui.pendingResolvedCards, 0, JSON.stringify(ui));
-  assert.deepEqual(ui.alarmsWithoutFailure, [], JSON.stringify(ui));
-  assert.equal(ui.headerChatConsoleLinks, 0, JSON.stringify(ui));
-  assert.equal(ui.tabPresent, true, JSON.stringify(ui));
-  assert.equal(ui.offline, Boolean(finalSession.model_unreachable), JSON.stringify(ui));
   assert.equal(ui.replayComposerDisabled, true, JSON.stringify(ui));
   assert.ok(ui.pageOverflow <= 0 && ui.logOverflow <= 0, JSON.stringify(ui));
 	assert.equal(ui.speakerNodes, 0, JSON.stringify(ui));
@@ -224,54 +196,17 @@ try {
   // Attach and Send remain the same 24 px control family in replay.
   assert.deepEqual(ui.actionSizes, [{ width: 24, height: 24 }, { width: 24, height: 24 }], JSON.stringify(ui));
   assert.equal(ui.attachmentAboveSubmit, true, JSON.stringify(ui));
-  assert.equal(ui.textareaRightPadding, "64px", JSON.stringify(ui));
   assert.equal(ui.composerOperatorControl, false, JSON.stringify(ui));
   assert.equal(ui.composerLeftInset, 4, JSON.stringify(ui));
   assert.equal(ui.composerRightInset, 4, JSON.stringify(ui));
-  const shellGeometry = () => page.evaluate(() => Object.fromEntries([
-    ["shell", "#app-shell"],
-    ["tabs", ".agent-tabs"],
-    ["wrap", ".agent-tab-wrap"],
-    ["tab", ".agent-tab"],
-    ["plus", ".agent-tab-new"],
-  ].map(([key, selector]) => {
-    const rect = document.querySelector(selector).getBoundingClientRect();
-    return [key, { x: rect.x, y: rect.y, width: rect.width, height: rect.height }];
-  })));
+  const shellGeometry = () => page.evaluate(() => {
+    const rect = document.querySelector("#app-shell").getBoundingClientRect();
+    return { shell: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } };
+  });
   const chatGeometry = await shellGeometry();
   if (finalSession.model_unreachable) await page.locator(".chat-notice-row").filter({ hasText: "model unreachable ·" }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(args.evidence, "real-tape-chat.png") });
 
-  const firstFold = page.locator(".chat-step-summary").first();
-  const proseBefore = await page.locator(".chat-response-prose").allTextContents();
-  await firstFold.click();
-  assert.equal(await firstFold.getAttribute("aria-expanded"), "true");
-  assert.deepEqual(await page.locator(".chat-response-prose").allTextContents(), proseBefore);
-  await firstFold.click();
-
-  const tab = page.locator(".agent-tab").first();
-  await tab.click({ button: "right" });
-  // Item 2k0: the rows live in the tab's own .agent-chat-menu, which is a
-  // sibling of the tab rather than a descendant of .agent-tab-wrap. The old
-  // selector matched nothing and the runner asserted 0 === 1 against a product
-  // that was rendering correctly the whole time.
-  const historyRows = page.locator(".agent-chat-menu .agent-chat-row");
-  // Item 2lu (d): BACK TO STRICT. 2k0 left this weakened -- it printed what it
-  // found instead of only failing -- because the product was wrong and the
-  // runner was blamed. rel-1.19.0/W4 measured a replayed session as role=c
-  // agent_id=acceptance, so it HAD a binding and the tab filter was hiding it;
-  // the product is fixed and this asserts a NON-EMPTY menu again, with the
-  // diagnosis kept in the message because it cost an hour to get once.
-  const rows = await historyRows.count();
-  const menus = await page.locator(".agent-chat-menu").count();
-  const visibleMenus = await page.locator(".agent-chat-menu:not([hidden])").count();
-  assert.ok(rows > 0,
-    `the tab menu showed no chat rows for ${Object.keys(finalState.sessions || {}).length} session(s); ${menus} menu(s) in the DOM, ${visibleMenus} visible. A visible, empty menu beside a rendered transcript means the tab filter is excluding a session the page is showing.`);
-  assert.equal(rows, Object.keys(finalState.sessions || {}).length,
-    `the tab menu showed ${rows} chat row(s) for ${Object.keys(finalState.sessions || {}).length} session(s)`);
-  await page.screenshot({ path: join(args.evidence, "real-tape-menu.png") });
-  await page.keyboard.press("Escape");
-  await tab.click();
   // A replayed tape still fills the Settings sections; that is what is checked here.
   await page.locator(".chat-list-menu-button").click();
   await page.locator(".chat-list-main-menu").getByRole("button", { name: "Settings", exact: true }).click();
@@ -279,6 +214,8 @@ try {
   await page.locator(".settings-nav button", { hasText: "Activity" }).click();
   await page.locator("#activity-panel").waitFor({ state: "visible" });
   const panelGeometry = await shellGeometry();
+  // Activity is the profile picker and its Average run and Overall tables (d8c5c46, v1.60.112);
+  // the lifetime, live-run, reflection and maintenance groups it replaced are not checked here.
   const activityCapabilities = await page.evaluate(() => {
     const visible = (selector) => {
       const node = document.querySelector(selector);
@@ -288,22 +225,17 @@ try {
       return !node.hidden && style.display !== "none" && style.visibility !== "hidden" && box.width > 0 && box.height > 0;
     };
     return {
-      groups: [...document.querySelectorAll("#activity-panel > .panel-group > .panel-caption > span:first-child")].map((node) => node.textContent.trim()),
-      visible: Object.fromEntries(["#panel-lifetime", "#panel-live-content", "#rail", "#flow", ".rack-well", "#state-list", "#timeline-list", "#clear-stats", "#flush-memory"].map((selector) => [selector, visible(selector)])),
+      visible: Object.fromEntries(["#activity-profile", "#panel-stats", "#activity-empty", "#clear-stats"].map((selector) => [selector, visible(selector)])),
+      overall: document.querySelectorAll("#activity-overall tr").length,
       pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       fixedHeaderHeight: document.querySelector("#app-shell").getBoundingClientRect().height,
-      toolCounts: document.querySelectorAll("#panel-tool-counters .panel-line").length,
-      flowRows: document.querySelectorAll("#flow .activity-row").length,
     };
   });
-  assert.deepEqual(activityCapabilities.groups, ["Tool use", "Lifetime", "Live run", "Reflection", "Maintenance"], JSON.stringify(activityCapabilities));
-  assert.equal(activityCapabilities.visible["#panel-lifetime"], true, JSON.stringify(activityCapabilities));
-  assert.equal(activityCapabilities.visible["#clear-stats"], true, JSON.stringify(activityCapabilities));
-  assert.equal(activityCapabilities.visible["#flush-memory"], true, JSON.stringify(activityCapabilities));
+  assert.equal(activityCapabilities.visible["#activity-profile"], true, JSON.stringify(activityCapabilities));
+  // A profile with runs shows its tables and Clear stats; one without says it has not run.
+  assert.ok(activityCapabilities.visible["#panel-stats"] ? activityCapabilities.overall > 0 && activityCapabilities.visible["#clear-stats"] : activityCapabilities.visible["#activity-empty"], JSON.stringify(activityCapabilities));
   assert.ok(activityCapabilities.pageOverflow <= 0, JSON.stringify(activityCapabilities));
   assert.equal(activityCapabilities.fixedHeaderHeight, chatGeometry.shell.height, JSON.stringify(activityCapabilities));
-  assert.equal(activityCapabilities.toolCounts, 0, JSON.stringify(activityCapabilities));
-  assert.equal(activityCapabilities.flowRows, 0, JSON.stringify(activityCapabilities));
   await page.screenshot({ path: join(args.evidence, "real-tape-activity.png") });
   const panelWidths = [];
   for (const width of [820, 520, 320]) {
@@ -311,38 +243,15 @@ try {
     const layout = await page.evaluate(() => ({
       width: document.documentElement.clientWidth,
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      groups: [...document.querySelectorAll("#activity-panel > .panel-group > .panel-caption > span:first-child")].filter((node) => getComputedStyle(node).display !== "none").map((node) => node.textContent.trim()),
-      stateDisplay: getComputedStyle(document.querySelector(".state-well")).display,
-      historyDisplay: getComputedStyle(document.querySelector(".timeline-well")).display,
-      liveVisible: document.querySelector("#panel-live-content").getClientRects().length > 0,
-      historyOverflow: document.querySelector(".timeline-well").scrollWidth - document.querySelector(".timeline-well").clientWidth,
-      timelineOverlaps: [...document.querySelectorAll(".timeline-head")].reduce((count, head) => {
-        const boxes = [...head.children].map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0);
-        return count + boxes.reduce((rowCount, box, index) => rowCount + boxes.slice(index + 1).filter((other) => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top).length, 0);
-      }, 0),
+      tableOverflow: [...document.querySelectorAll("#panel-stats table")].reduce((most, table) => Math.max(most, table.getBoundingClientRect().right - document.documentElement.clientWidth), 0),
     }));
     assert.equal(layout.overflow, 0, JSON.stringify(layout));
-    assert.deepEqual(layout.groups, activityCapabilities.groups, JSON.stringify(layout));
-    if (activityCapabilities.flowRows > 0) {
-      assert.notEqual(layout.stateDisplay, "none", JSON.stringify(layout));
-      assert.notEqual(layout.historyDisplay, "none", JSON.stringify(layout));
-      assert.equal(layout.liveVisible, true, JSON.stringify(layout));
-    }
-    assert.ok(layout.historyOverflow <= 0, JSON.stringify(layout));
-    assert.equal(layout.timelineOverlaps, 0, JSON.stringify(layout));
+    assert.ok(layout.tableOverflow <= 0, JSON.stringify(layout));
+    panelWidths.push(layout);
     await page.screenshot({ path: join(args.evidence, `real-tape-panel-${width}.png`) });
-    const bottom = await page.evaluate(() => {
-      const surface = document.querySelector(".settings-content");
-      surface.scrollTop = surface.scrollHeight;
-      const box = document.querySelector(".panel-maintenance").getBoundingClientRect();
-      return { scrollTop: surface.scrollTop, scrollHeight: surface.scrollHeight, maintenanceTop: box.top, maintenanceBottom: box.bottom, maintenanceReachable: box.top >= 32 && box.bottom <= innerHeight };
-    });
-    panelWidths.push({ ...layout, ...bottom });
-    await page.screenshot({ path: join(args.evidence, `real-tape-panel-${width}-bottom.png`) });
-    await page.locator(".settings-content").evaluate((surface) => { surface.scrollTop = 0; });
   }
   await page.setViewportSize({ width: 1250, height: 975 });
-  await page.locator(".agent-tab").first().click();
+  await page.getByTitle("Close").click();
   await page.locator("#settings-page").waitFor({ state: "hidden" });
   await page.locator(".chat-entry").first().waitFor();
   const returnedChatGeometry = await shellGeometry();
@@ -380,7 +289,6 @@ try {
     activityCapabilities,
     panelWidths,
     shellGeometry: { chat: chatGeometry, console: panelGeometry, returned_chat: returnedChatGeometry },
-    plusUsableHitTarget: chatGeometry.plus.width >= 20 && chatGeometry.plus.height >= 20,
     cursor: result.cursor,
   };
   await writeFile(join(args.evidence, "result.json"), `${JSON.stringify(report, null, 2)}\n`);

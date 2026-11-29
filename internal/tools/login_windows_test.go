@@ -290,6 +290,7 @@ func TestShellStoredLogin2yd(t *testing.T) {
 			var observed strings.Builder
 			ctx = tools.WithOutputObserver(ctx, func(line string) { observed.WriteString(line) })
 			item := &session.Session{ID: "chat", Workspace: root, ToolsEnabled: map[string]bool{"shell": true}, Run: session.RunState{Status: "running"}}
+			var asks atomic.Int32
 			if strings.HasPrefix(scenario, "consent-") {
 				gateConfig := config.Defaults(root)
 				gateConfig.Credentials.AskBeforeUse = true
@@ -298,6 +299,10 @@ func TestShellStoredLogin2yd(t *testing.T) {
 				defer unsub()
 				gate := agent.NewGate(bus, func() config.Config { return gateConfig })
 				ctx = tools.WithCredentialApproval(ctx, func(wait context.Context, entry credential.Entry, to string) error {
+					// 30i: with ask-before-use on, one login asks once, before its password is read.
+					if asks.Add(1) > 1 && scenario == "consent-once" {
+						t.Error("one login asked more than once")
+					}
 					return gate.WaitCredential(wait, item, "run", "call", entry, to, command)
 				})
 				go func() {
@@ -339,6 +344,9 @@ func TestShellStoredLogin2yd(t *testing.T) {
 				if !outcome.OK {
 					t.Fatalf("retry after chat approval: %s", outcome.Content)
 				}
+			}
+			if scenario == "consent-once" && (asks.Load() != 1 || vault.SecretReads() == 0) {
+				t.Fatalf("consent-once: asked %d times, password reads %d", asks.Load(), vault.SecretReads())
 			}
 			if scenario == "consent-deny" && (!strings.Contains(outcome.Content, "credential example-login not approved") || vault.SecretReads() != 0) {
 				t.Fatalf("denial read or missing: %s", outcome.Content)

@@ -6,7 +6,6 @@ import (
 	"log"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"harness/internal/chatstore"
 	"harness/internal/credential"
@@ -31,12 +30,10 @@ func (a *harnessApp) onProfileChanged(nextRoot string) error {
 		_ = nextWriters.Close()
 		return openErr
 	}
-	a.web.StopReflection()
 	a.memoryManager.SetBaseDir(nextRoot)
 	nextWorkspaceManager := workspaceinfo.New(a.memoryManager.Dir(), a.memoryManager.Path)
 	if switchErr := a.registry.SwitchProfile(nextWriters, a.memoryManager.Load, a.memoryManager.LoadAgent, nextWorkspaceManager, nextRoot); switchErr != nil {
 		_ = nextWriters.Close()
-		a.web.StartReflection(24 * time.Hour)
 		a.web.ApplyTelemetry()
 		return switchErr
 	}
@@ -102,7 +99,6 @@ func (a *harnessApp) onProfileChanged(nextRoot string) error {
 	if err := a.cronManager.SetProfileRoot(nextRoot); err != nil {
 		return err
 	}
-	a.web.StartReflection(24 * time.Hour)
 	a.web.ApplyTelemetry()
 	return nil
 }

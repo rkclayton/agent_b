@@ -33,7 +33,6 @@ type Config struct {
 	Notifications   Notifications           `json:"notifications"`
 	Updates         Updates                 `json:"updates"`
 	Telemetry       Telemetry               `json:"telemetry"`
-	Reflection      Reflection              `json:"reflection"`
 	Skills          map[string]SkillSetting `json:"skills"`
 	// ONE KEY. Empty is off and nothing dials; a URL is the broker this
 	// AgentB reaches its phone through. Everything else about the broker — the
@@ -196,40 +195,6 @@ func allowed(value string, values []string) bool {
 // Updates controls the one passive release check. AutoCheck defaults on even
 // for older configuration files that predate this object; an explicit false is
 // preserved by the custom unmarshaller.
-// reflection's floor, visible and adjustable.
-//
-// A run below BOTH counts does not trigger reflection. The numbers come from
-// the measurement of this machine's own journals -- seven of eleven runs
-// made two model calls or fewer, and reflection doubled the cost of a one-call
-// run -- and they are configuration rather than constants precisely because a
-// number derived from one machine's distribution should not be something the
-// operator cannot see or move.
-//
-// Zero on either count disables that half of the floor. Zero on both means
-// reflection runs on everything, which is the behaviour before this item.
-type ReflectionFloor struct {
-	ModelCalls  int `json:"model_calls"`
-	ToolCalls   int `json:"tool_calls"`
-	initialized bool
-}
-
-// defaultReflectionFloor is 2iy's decision sheet: three model calls or one tool
-// call, whichever is reached first.
-func defaultReflectionFloor() ReflectionFloor {
-	return ReflectionFloor{ModelCalls: 3, ToolCalls: 1, initialized: true}
-}
-
-func (f *ReflectionFloor) UnmarshalJSON(data []byte) error {
-	type plain ReflectionFloor
-	value := plain(defaultReflectionFloor())
-	if err := json.Unmarshal(data, &value); err != nil {
-		return err
-	}
-	*f = ReflectionFloor(value)
-	f.initialized = true
-	return nil
-}
-
 // diagnostic telemetry. Three keys and no more.
 //
 // An empty Endpoint selects telemetry.DefaultEndpoint at runtime. Keeping the
@@ -252,29 +217,6 @@ func (t *Telemetry) UnmarshalJSON(data []byte) error {
 	}
 	*t = Telemetry(value)
 	t.initialized = true
-	return nil
-}
-
-// Reflection is what reflection reads from configuration. adds the
-// floor; nothing else about reflection is configurable and this does not change
-// that.
-type Reflection struct {
-	Floor       ReflectionFloor `json:"floor"`
-	initialized bool
-}
-
-func defaultReflection() Reflection {
-	return Reflection{Floor: defaultReflectionFloor(), initialized: true}
-}
-
-func (r *Reflection) UnmarshalJSON(data []byte) error {
-	type plain Reflection
-	value := plain(defaultReflection())
-	if err := json.Unmarshal(data, &value); err != nil {
-		return err
-	}
-	*r = Reflection(value)
-	r.initialized = true
 	return nil
 }
 

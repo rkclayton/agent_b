@@ -11,7 +11,7 @@ const globals = new Set([
   "fetch", "getComputedStyle", "matchMedia", "parseFloat", "parseInt", "prompt", "queueMicrotask", "requestAnimationFrame",
   "setInterval", "setTimeout", "structuredClone",
   "about", "acceptNode", "async", "await", "cancelAnimationFrame", "classify", "decorate", "encodeURI", "fetcher", "inline", "isBridge",
-  "list", "missing", "models", "newChat", "not", "observed", "reconcile", "reflectionNoteAction", "refused", "reload", "request", "return",
+  "list", "missing", "models", "newChat", "not", "observed", "reconcile", "refused", "reload", "request", "return",
   "run", "setPage", "settings", "suppress", "toggle", "view",
 ]);
 const keywords = new Set(["catch", "for", "if", "switch", "while"]);

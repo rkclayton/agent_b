@@ -553,7 +553,7 @@ test("Chats keeps profile reading approval context delete and General Advanced 2
 		await sizeSaved.promise;
 		await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.chat.text_size).toBe(16);
 
-		const configured = { run: { cycle_window: 7, queue_depth: 3, max_concurrent: 2 }, reflection: { floor: { model_calls: 5, tool_calls: 4 } }, chat: { hidden_surfaces: ["plan"], typeface: "Absent Font Fixture" } };
+		const configured = { run: { cycle_window: 7, queue_depth: 3, max_concurrent: 2 }, chat: { hidden_surfaces: ["plan"], typeface: "Absent Font Fixture" } };
 		const patched = await page.request.post(`${harness.base}/api/config`, { headers: mutationHeaders, data: configured });
 		expect(patched.ok()).toBe(true);
 		await expect(page.locator('[data-menu-path="chat.typeface"]')).toContainText("Absent Font Fixture · missing");
@@ -627,7 +627,7 @@ test("Chats keeps profile reading approval context delete and General Advanced 2
 	await page.locator('button[data-action="config-choice"][data-path="chat.text_color"][data-value="pink"]').click();
 	await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.chat.text_color).toBe("pink");
 	const preserved = (await (await page.request.get(`${harness.base}/api/state`)).json()).config;
-	expect({ cycle: preserved.run.cycle_window, queue: preserved.run.queue_depth, concurrent: preserved.run.max_concurrent, model: preserved.reflection.floor.model_calls, tool: preserved.reflection.floor.tool_calls }).toEqual({ cycle: 7, queue: 3, concurrent: 2, model: 5, tool: 4 });
+	expect({ cycle: preserved.run.cycle_window, queue: preserved.run.queue_depth, concurrent: preserved.run.max_concurrent }).toEqual({ cycle: 7, queue: 3, concurrent: 2 });
 	await expect(page.locator('.settings-nav [data-id="plan"]')).toBeVisible();
 
 	await page.locator("[data-profile-select]").selectOption(second);

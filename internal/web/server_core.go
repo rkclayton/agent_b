@@ -89,7 +89,6 @@ type Server struct {
 	detectLocal        func(context.Context, string) (any, error)
 	workspaceState     *workspaceinfo.Manager
 	memoryState        *memory.Manager
-	reflection         *reflectionState
 	speech             speechProbe
 	speechCommand      func(context.Context, string, ...string) *exec.Cmd
 	modelInstaller     *modelinstall.Manager
@@ -166,8 +165,8 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 	return server
 }
 
-// Close ends the background work New and SetRegistry start, and telemetry and reflection
-// when they run, waiting for each, so nothing writes into the data root after it returns.
+// Close ends the background work New and SetRegistry start, and telemetry when it
+// runs, waiting for each, so nothing writes into the data root after it returns.
 // A test's cleanup calls it before its folder is removed (item 2wr).
 func (s *Server) Close() {
 	if s.modelInstaller != nil {
@@ -183,7 +182,6 @@ func (s *Server) Close() {
 	s.telemetry.mu.Lock()
 	s.stopTelemetryLocked()
 	s.telemetry.mu.Unlock()
-	s.StopReflection()
 }
 
 func removeLegacyPhoneAccess(root string) error {
@@ -443,7 +441,6 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/browser-data", s.replayGuard(s.browserDataEndpoint))
 	mux.HandleFunc("/api/broker", s.replayGuard(s.brokerAction))
 	mux.HandleFunc("/api/local-detection", s.localDetection)
-	mux.HandleFunc("/api/reflection", s.replayGuard(s.reflectionEndpoint))
 	mux.HandleFunc("/api/files/", s.file)
 	mux.HandleFunc("/api/open-folder", s.openFileFolder)
 	mux.HandleFunc("/api/open-file", s.openDeliveredFile)
@@ -470,12 +467,6 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/workspaces/", s.replayGuard(s.workspaceAction))
 	mux.HandleFunc("/api/agent-memory/remove", s.replayGuard(s.agentMemoryRemove))
 	mux.HandleFunc("/api/agent-memory/shared", s.replayGuard(s.agentMemoryShared))
-	// the rows the Activity page builds from, and the two actions the
-	// delete route did not have. Removal stays exactly where it was.
-	mux.HandleFunc("/api/reflection-notes", s.replayGuard(s.reflectionNotes))
-	mux.HandleFunc("/api/reflection-notes/confirm", s.replayGuard(s.reflectionNoteAction))
-	mux.HandleFunc("/api/reflection-notes/restore", s.replayGuard(s.reflectionNoteAction))
-	mux.HandleFunc("/api/reflection-notes/remove", s.replayGuard(s.reflectionNoteRemove))
 	mux.HandleFunc("/api/standing-grants", s.replayGuard(s.standingGrants))
 	mux.HandleFunc("/api/connections", s.connections)
 	mux.HandleFunc("/api/connections/", s.replayGuard(s.connection))

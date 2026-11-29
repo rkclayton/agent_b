@@ -166,15 +166,15 @@ func TestACorrectionDifferingOnlyInCaseOrSpacingIsNotWrittenTwice(t *testing.T) 
 	baseDir := t.TempDir()
 	manager := testManager(t, baseDir, baseDir)
 
-	first := "The installer refuses a workspace whose leaf it does not know " + ReflectionSuffix(ReflectionUnconfirmed, "r1")
+	first := "The installer refuses a workspace whose leaf it does not know [scope: user, run: r1]"
 	if _, duplicate, err := manager.NoteAgent("coder", first); err != nil || duplicate {
 		t.Fatalf("the first write was refused: duplicate=%v err=%v", duplicate, err)
 	}
 	for _, variant := range []string{
-		"the installer refuses a workspace whose leaf it does not know " + ReflectionSuffix(ReflectionUnconfirmed, "r1"),
-		"The  installer   refuses a workspace  whose leaf it does not know " + ReflectionSuffix(ReflectionUnconfirmed, "r1"),
+		"the installer refuses a workspace whose leaf it does not know [scope: user, run: r1]",
+		"The  installer   refuses a workspace  whose leaf it does not know [scope: user, run: r1]",
 		// And a different run saying the same thing is still the same thing.
-		"The installer refuses a workspace whose leaf it does not know " + ReflectionSuffix(ReflectionUnconfirmed, "r9"),
+		"The installer refuses a workspace whose leaf it does not know [scope: user, run: r9]",
 	} {
 		_, duplicate, err := manager.NoteAgent("coder", variant)
 		if err != nil {
@@ -192,64 +192,11 @@ func TestACorrectionDifferingOnlyInCaseOrSpacingIsNotWrittenTwice(t *testing.T) 
 		t.Fatalf("the layer holds %d notes: %v", len(notes), notes)
 	}
 	// (b): the provenance is provenance, not part of the note's words.
-	if notes[0].Reflection != ReflectionUnconfirmed || notes[0].Run != "r1" {
+	if notes[0].Scope != "user" || notes[0].Run != "r1" {
 		t.Errorf("provenance was not parsed: %+v", notes[0])
 	}
-	if strings.Contains(notes[0].Text, "reflection") || strings.Contains(notes[0].Text, "[") {
+	if strings.Contains(notes[0].Text, "scope") || strings.Contains(notes[0].Text, "[") {
 		t.Errorf("the marker is inside the note's words: %q", notes[0].Text)
-	}
-}
-
-// Item 2mw (a): CONFIRMING REMOVES THE UNCONFIRMED MARKER AND DATES THE AGREEMENT,
-// and what the next request loads no longer carries the word.
-func TestConfirmingAReflectionNoteTakesTheWordUnconfirmedOutOfThePrompt(t *testing.T) {
-	baseDir := t.TempDir()
-	manager := testManager(t, baseDir, baseDir)
-	note := "PowerShell 7 is the shell here " + ReflectionSuffix(ReflectionUnconfirmed, "r4")
-	if _, _, err := manager.NoteAgent("coder", note); err != nil {
-		t.Fatal(err)
-	}
-	before, _, err := manager.LoadAgent(context.Background(), "coder", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(before, ReflectionUnconfirmed) {
-		t.Fatalf("the unconfirmed note did not reach the prompt: %q", before)
-	}
-
-	confirmed, err := manager.ConfirmAgent("coder", "PowerShell 7 is the shell here", "")
-	if err != nil || !confirmed {
-		t.Fatalf("confirm reported %v, %v", confirmed, err)
-	}
-	after, _, err := manager.LoadAgent(context.Background(), "coder", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(after, ReflectionUnconfirmed) {
-		t.Errorf("the prompt still carries the word unconfirmed: %q", after)
-	}
-	if !strings.Contains(after, "PowerShell 7 is the shell here") {
-		t.Errorf("confirming lost the note: %q", after)
-	}
-	notes, err := manager.Notes(manager.SharedPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(notes) != 1 || !strings.HasPrefix(notes[0].Reflection, ReflectionConfirmed) {
-		t.Fatalf("the note is not confirmed: %+v", notes)
-	}
-	// The run survives confirmation: it is a fact about when the machine noticed.
-	if notes[0].Run != "r4" {
-		t.Errorf("confirming lost the run: %+v", notes[0])
-	}
-
-	// Editing is the same operation with the operator's words.
-	if edited, err := manager.ConfirmAgent("coder", "PowerShell 7 is the shell here", "PowerShell 7 is the shell, and 5.1 is rewritten"); err != nil || !edited {
-		t.Fatalf("edit reported %v, %v", edited, err)
-	}
-	notes, _ = manager.Notes(manager.SharedPath())
-	if len(notes) != 1 || notes[0].Text != "PowerShell 7 is the shell, and 5.1 is rewritten" {
-		t.Fatalf("the edit did not take: %+v", notes)
 	}
 }
 
@@ -259,7 +206,7 @@ func TestConfirmingAReflectionNoteTakesTheWordUnconfirmedOutOfThePrompt(t *testi
 func TestADeletedNoteIsRestorableWithinTheStatedPeriod(t *testing.T) {
 	baseDir := t.TempDir()
 	manager := testManager(t, baseDir, baseDir)
-	note := "the exchange folder is read flat " + ReflectionSuffix(ReflectionUnconfirmed, "r7")
+	note := "the exchange folder is read flat [scope: user, run: r7]"
 	if _, _, err := manager.NoteAgent("coder", note); err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +253,7 @@ func TestADeletedNoteIsRestorableWithinTheStatedPeriod(t *testing.T) {
 func TestTheMachineLayerIsItsOwnGroupAndLoadsLikeTheOthers(t *testing.T) {
 	baseDir := t.TempDir()
 	manager := testManager(t, baseDir, baseDir)
-	if _, _, err := manager.NoteMachine("the interpreters live under Program Files " + ReflectionSuffix(ReflectionUnconfirmed, "r2")); err != nil {
+	if _, _, err := manager.notePath(manager.MachinePath(), "the interpreters live under Program Files [scope: user, run: r2]"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := manager.NoteAgent("coder", "the operator prefers short reports"); err != nil {
@@ -343,7 +290,7 @@ func TestANoteIsDeletedByItsWordsEvenThoughTheLineCarriesProvenance(t *testing.T
 	baseDir := t.TempDir()
 	manager := testManager(t, baseDir, baseDir)
 	path := manager.MachinePath()
-	if _, _, err := manager.NoteMachine("PowerShell 7 is the shell here " + ReflectionSuffix(ReflectionUnconfirmed, "r14")); err != nil {
+	if _, _, err := manager.notePath(manager.MachinePath(), "PowerShell 7 is the shell here [scope: user, run: r14]"); err != nil {
 		t.Fatal(err)
 	}
 	// The words alone, exactly as a row's dataset carries them.
@@ -359,7 +306,7 @@ func TestANoteIsDeletedByItsWordsEvenThoughTheLineCarriesProvenance(t *testing.T
 	if err != nil || len(restorable) != 1 {
 		t.Fatalf("the removed note is not restorable: %+v %v", restorable, err)
 	}
-	if restorable[0].Reflection != ReflectionUnconfirmed || restorable[0].Run != "r14" {
+	if restorable[0].Scope != "user" || restorable[0].Run != "r14" {
 		t.Errorf("the tombstone lost the provenance: %+v", restorable[0])
 	}
 	if restored, err := manager.RestoreNote(path, "PowerShell 7 is the shell here"); err != nil || !restored {
@@ -383,7 +330,7 @@ func TestALayerThatOnlyHasATombstoneIsStillListed(t *testing.T) {
 	baseDir := t.TempDir()
 	manager := testManager(t, baseDir, baseDir)
 	path := manager.MachinePath()
-	if _, _, err := manager.NoteMachine("the only fact here " + ReflectionSuffix(ReflectionUnconfirmed, "r1")); err != nil {
+	if _, _, err := manager.notePath(manager.MachinePath(), "the only fact here [scope: user, run: r1]"); err != nil {
 		t.Fatal(err)
 	}
 	if removed, err := manager.RemoveNote(path, "the only fact here"); err != nil || !removed {

@@ -2,7 +2,7 @@
 //
 // It is the ENGINE without the app: the same configuration, the same
 // connections and credentials, the same tools and the same jail, and none of
-// the web server, the window, reflection, the updater, signing or
+// the web server, the window, the updater, signing or
 // notifications. That last claim is asserted by a test over `go list -deps`
 // rather than trusted, because an import added in six months' time would
 // otherwise undo it silently.

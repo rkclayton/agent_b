@@ -33,16 +33,6 @@ With the service split disabled this exposes any file content the non-elevated o
 the service account's ACLs remain the boundary and an access denial may be retried only through the existing operator decision.
 Repository policy remains protected under both identities. Registration with an enabled service identity fails if Windows refuses to grant access to the exact repository.
 
-**Reflection reads what the model read (item 17-i, v1.1.0; `internal/reflection`).** Reflection's summary is written by the model from a transcript that can
-contain text the operator did not write — a fetched page, a search snippet, a file's contents, a tool result. That summary is stored,
-shown on Settings -> Activity, and can produce a memory note, which is durable prompt material for every later run in that folder. So:
-a run that used `fetch_url`, `web_search`, or `call_service`, or whose result the tool layer marked untrusted, produces **no** memory note at all;
-every note reflection does write is prefixed `[reflection, unconfirmed]` so a reader knows nobody confirmed it; a pass writes at most six;
-and each is published as `memory.noted` so dropping a chat's memory drops these too.
-The structure extractor runs a repository's own toolchain, so its environment is pinned (`GOTOOLCHAIN=local`, `GOPROXY=off`, `GOFLAGS=-mod=readonly`,
-`GOWORK=off`, `GOBIN=`; `CARGO_NET_OFFLINE=true`, `RUSTUP_TOOLCHAIN=`, `RUSTC=`) rather than inherited,
-so a hostile `go.mod` or `rust-toolchain.toml` cannot choose the binary that runs; files over 1 MiB are not read, and at most 4,000 are walked.
-
 **The shell's interpreter (item 2gb, v1.0.1; `internal/tools/shell_dialect.go`,
 `internal/tools/interpreter.go`).** The shell tool and `run_script powershell` run PowerShell 7 when it is installed machine-wide
 (`%ProgramFiles%\PowerShell\7\pwsh.exe`, or the ProgramW6432 and 32-bit equivalents), and otherwise the configured Windows PowerShell.

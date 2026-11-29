@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"harness/internal/config"
 	"harness/internal/events"
@@ -155,5 +156,141 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 	fresh := call(http.MethodPost, "/api/sessions", map[string]any{"agent_id": "main"})
 	if fresh.Code != http.StatusCreated || bytes.Contains(fresh.Body.Bytes(), []byte("transient ping output")) {
 		t.Fatalf("fresh session retained removed agent memory: %d %s", fresh.Code, fresh.Body.String())
+	}
+}
+
+// Item 30q: an install the after-run pass ran on. Its store file is left alone and never
+// opened, the notes it wrote load and list byte-for-byte and delete like any note, its
+// saved settings load without an error and are not written back, and its routes are gone.
+func TestAnUpgradedInstallKeepsTheAfterRunPassesNotesAndLeavesItsStore30q(t *testing.T) {
+	root, data, logs := t.TempDir(), t.TempDir(), t.TempDir()
+	cfg := config.Defaults(filepath.Join(root, "default"))
+	cfg.Connections = []config.Connection{runnableTestConnection("main")}
+	cfg.Agents = []config.Agent{{Name: "Main", B: "main", Toolset: config.FullToolset()}}
+	configPath := filepath.Join(data, "harness.json")
+	if err := cfg.Save(configPath); err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]any
+	raw, _ := os.ReadFile(configPath)
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	saved["reflection"] = map[string]any{"floor": map[string]any{"model_calls": 5, "tool_calls": 4}}
+	raw, _ = json.MarshalIndent(saved, "", "  ")
+	if err := os.WriteFile(configPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, _, _, err := config.LoadWithRoots(configPath, filepath.Join(root, "absent.json"), data)
+	if err != nil {
+		t.Fatalf("saved settings with the pass's keys did not load: %v", err)
+	}
+	if err := loaded.Save(configPath); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := os.ReadFile(configPath); bytes.Contains(again, []byte(`"reflection"`)) {
+		t.Fatalf("the pass's settings were written back: %s", again)
+	}
+
+	store := filepath.Join(data, "reflection", "reflection.db")
+	if err := os.MkdirAll(filepath.Dir(store), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	storeBytes := append([]byte("SQLite format 3\x00"), bytes.Repeat([]byte{0x5a}, 4080)...)
+	if err := os.WriteFile(store, storeBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(store, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	tagged := "2026-09-27 the installer rejects a workspace whose leaf it does not know [reflection: unconfirmed, run: r12]"
+	confirmed := "2026-09-28 PowerShell 7 is the shell here [reflection: confirmed 2026-09-29, run: r14]"
+	ordinary := "2026-09-30 an ordinary note [scope: user, run: r3]"
+	shared := "- " + tagged + "\n- " + confirmed + "\n- " + ordinary + "\n"
+	machine := "- 2026-09-27 the interpreters live under Program Files [reflection: unconfirmed, run: r2]\n"
+	if err := os.MkdirAll(filepath.Join(data, "memory"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "memory", "user.md"), []byte(shared), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "memory", "machine.md"), []byte(machine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	bus := events.NewBus()
+	writers, err := events.NewWriters(logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writers.Close()
+	server := newTestServer(t, loaded, configPath, root, RuntimeRoots{Data: data, Workspace: loaded.Workspace}, bus)
+	memories := memory.New(data, server.ConfigSnapshot, func(context.Context, string, string) (int, error) { return 0, nil })
+	if got := memories.SharedPath(); got != filepath.Join(data, "memory", "user.md") {
+		t.Fatalf("the shared layer is %q", got)
+	}
+	workspaces := workspaceinfo.New(data, memories.Path)
+	registry := session.NewRegistry(bus, writers, server.Connection, 40, server.ConfigSnapshot)
+	registry.SetMemoryLoader(memories.Load)
+	registry.SetAgentMemoryLoader(memories.LoadAgent)
+	registry.SetMachineMemoryLoader(memories.LoadMachine)
+	registry.SetWorkspaceManager(workspaces)
+	server.SetRegistry(registry)
+	server.SetWorkspaceState(workspaces, memories)
+	call := func(method, path string, body any) *httptest.ResponseRecorder {
+		var encoded []byte
+		if body != nil {
+			encoded, _ = json.Marshal(body)
+		}
+		request := httptest.NewRequest(method, path, bytes.NewReader(encoded))
+		request.Header.Set("Content-Type", "application/json")
+		authorizeMutation(request, server)
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, request)
+		return response
+	}
+	for _, gone := range []string{"/api/reflection", "/api/reflection-notes"} {
+		if answer := call(http.MethodGet, gone, nil); answer.Code != http.StatusNotFound {
+			t.Errorf("%s still answers: %d %s", gone, answer.Code, answer.Body.String())
+		}
+	}
+	created := call(http.MethodPost, "/api/sessions", map[string]any{"agent_id": "main"})
+	var response struct {
+		Session session.Snapshot `json:"session"`
+	}
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &response) != nil {
+		t.Fatalf("create %d %s", created.Code, created.Body.String())
+	}
+	// Listed exactly as written: the page builds its rows from these lines.
+	for _, line := range []string{tagged, confirmed, ordinary} {
+		if !strings.Contains(response.Session.AgentMemoryContent, "- "+line+"\n") && !strings.HasSuffix(response.Session.AgentMemoryContent, "- "+line) {
+			t.Errorf("the memory listing does not hold %q: %q", line, response.Session.AgentMemoryContent)
+		}
+	}
+	if body, _ := os.ReadFile(filepath.Join(data, "memory", "user.md")); string(body) != shared {
+		t.Fatalf("starting changed the shared layer: %q", body)
+	}
+	if body, _ := os.ReadFile(filepath.Join(data, "memory", "machine.md")); string(body) != machine {
+		t.Fatalf("starting changed the machine layer: %q", body)
+	}
+	// Deletable the way any note is: the route the page's Remove button calls.
+	note := strings.TrimPrefix(tagged, "2026-09-27 ")
+	removed := call(http.MethodPost, "/api/agent-memory/remove", map[string]any{"agent_id": "main", "note": note, "confirm": true})
+	if removed.Code != http.StatusOK || !bytes.Contains(removed.Body.Bytes(), []byte(`"removed":true`)) {
+		t.Fatalf("remove %d %s", removed.Code, removed.Body.String())
+	}
+	if body, _ := os.ReadFile(filepath.Join(data, "memory", "user.md")); string(body) != "- "+confirmed+"\n- "+ordinary+"\n" {
+		t.Fatalf("removing one note changed the others: %q", body)
+	}
+	server.Close()
+	if body, err := os.ReadFile(store); err != nil || !bytes.Equal(body, storeBytes) {
+		t.Fatalf("the store file changed: %v", err)
+	}
+	if info, err := os.Stat(store); err != nil || !info.ModTime().Equal(stamp) {
+		t.Fatalf("the store file was touched: %v %v", info.ModTime(), err)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(store)); len(entries) != 1 {
+		t.Fatalf("something was written beside the store: %v", entries)
 	}
 }

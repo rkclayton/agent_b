@@ -20,7 +20,6 @@ import (
 func TestAgentbLinksTheEngineAndNotTheApp2iz(t *testing.T) {
 	excluded := []string{
 		"harness/internal/web",
-		"harness/internal/reflection",
 		"harness/internal/updater",
 		"harness/internal/signing",
 		"harness/internal/notifications",

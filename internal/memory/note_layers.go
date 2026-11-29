@@ -12,48 +12,10 @@ import (
 	"harness/internal/events"
 )
 
-// REFLECTION'S NOTES BECOME THE OPERATOR'S.
-//
-// The mechanism already ran. Reflection recorded one summary per run and wrote one
-// memory note per stated correction, and there it stopped: nothing confirmed a note,
-// so every correction it ever found stayed "unconfirmed" forever and carried that word
-// into every prompt that loaded it. There was no undo, no date, and no record of which
-// run produced it.
-//
-// (b) PROVENANCE ON THE NOTE ITSELF, IN THE FORM THE LOADER ALREADY PARSES. Reflection
-// wrote the marker as a PREFIX. parseNote's provenance pattern is anchored to the END
-// of the line, so it never saw that marker: the bracket was part of the note's own
-// words. It travelled into every prompt, it defeated the duplicate check (two notes
-// differing only in provenance looked different), and it named no run. The marker now
-// joins the trailing form the parser already reads:
-//
-//	- 2026-09-27 the installer rejects a workspace whose leaf it does not know [reflection: unconfirmed, run: r12]
-//
-// The date is not invented here: notePath has always written the leading day.
-
-// The two states a reflection note can be in. Confirming does not delete and rewrite
-// from scratch; it changes this one word, so the note keeps its date and its run.
-const (
-	ReflectionUnconfirmed = "unconfirmed"
-	ReflectionConfirmed   = "confirmed"
-)
-
-// TombstoneRetention is (c)'s STATED PERIOD. A note the operator deletes, or confirms
-// and then regrets, is kept this long and can be restored from the page that removed
-// it. Thirty days matches the operator-files log retention already in the
+// TombstoneRetention is (c)'s STATED PERIOD. A note the operator deletes is kept this
+// long and can be restored. Thirty days matches the operator-files log retention already in the
 // configuration, so there is one answer to how long this installation keeps things.
 const TombstoneRetention = 30 * 24 * time.Hour
-
-// ReflectionSuffix is the provenance a reflection note carries. An empty run id is
-// omitted rather than written with no value, because an empty field reads as a fault
-// when it is only an older note.
-func ReflectionSuffix(state, runID string) string {
-	fields := []string{"reflection: " + state}
-	if strings.TrimSpace(runID) != "" {
-		fields = append(fields, "run: "+strings.TrimSpace(runID))
-	}
-	return "[" + strings.Join(fields, ", ") + "]"
-}
 
 // ParseNoteLine reads one stored line into its parts. It exists so a caller outside
 // this package can check what the LOADER will see, rather than re-implementing the
@@ -89,12 +51,6 @@ func (m *Manager) LoadMachine(ctx context.Context, connectionID string) (string,
 
 // ReadMachine reads it back verbatim.
 func (m *Manager) ReadMachine() (string, error) { return m.readPath(m.MachinePath()) }
-
-// NoteMachine writes one. (e) says this layer is written ONLY by reflection, which
-// holds because the remember tool writes by scope and this is not one of its scopes.
-func (m *Manager) NoteMachine(note string) (string, bool, error) {
-	return m.notePath(m.MachinePath(), note)
-}
 
 // MachineNotes lists the layer.
 func (m *Manager) MachineNotes() ([]Note, error) { return m.Notes(m.MachinePath()) }
@@ -225,73 +181,17 @@ func (m *Manager) takeTombstone(tomb, text string) (string, error) {
 	return found, nil
 }
 
-// ConfirmNote is (a): confirming REWRITES the note without the unconfirmed marker and
-// records the day it was confirmed. An editReplacement replaces the note's words with
-// the operator's, which is the same operation with one more change. The line keeps its
-// original date and its run id, because those are facts about when the machine noticed
-// the thing, not about when the operator agreed with it.
-func (m *Manager) ConfirmNote(path, text, editReplacement string) (bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	lines := strings.Split(strings.TrimRight(normalize(string(data)), "\n"), "\n")
-	changed := false
-	for index, line := range lines {
-		if changed || strings.TrimSpace(line) == "" {
-			continue
-		}
-		note := parseNote(line)
-		if !SameNote(note.Text, text) {
-			continue
-		}
-		words := note.Text
-		if strings.TrimSpace(editReplacement) != "" {
-			words = strings.TrimSpace(editReplacement)
-		}
-		fields := []string{"reflection: " + ReflectionConfirmed + " " + time.Now().UTC().Format("2006-01-02")}
-		if note.Run != "" {
-			fields = append(fields, "run: "+note.Run)
-		}
-		date := note.Date
-		if date == "" {
-			date = time.Now().UTC().Format("2006-01-02")
-		}
-		lines[index] = fmt.Sprintf("- %s %s [%s]", date, words, strings.Join(fields, ", "))
-		changed = true
-	}
-	if !changed {
-		return false, nil
-	}
-	temporary := path + ".tmp"
-	if err := os.WriteFile(temporary, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-		return false, err
-	}
-	return true, os.Rename(temporary, path)
-}
-
-// The controls act on a LAYER BY PATH, because reflection writes its notes to the
-// FOLDER layer (one file per workspace) while the pre-existing removal route is the
-// agent layer's. Keying on the path means one implementation serves every layer, and
-// these three wrappers are what the agent layer's own tests exercise.
+// The controls act on a LAYER BY PATH, so one implementation serves every layer;
+// these two wrappers are what the agent layer's own tests exercise.
 func (m *Manager) RemovedAgent(agentID string) ([]Note, error) {
 	return m.RemovedNotes(m.TargetPath(agentID))
 }
 func (m *Manager) RestoreAgent(agentID, text string) (bool, error) {
 	return m.RestoreNote(m.TargetPath(agentID), text)
 }
-func (m *Manager) ConfirmAgent(agentID, text, editReplacement string) (bool, error) {
-	return m.ConfirmNote(m.TargetPath(agentID), text, editReplacement)
-}
 
-// RemoveNote is exact-note removal for any layer, named by its path. The agent layer
-// already had this; the folder layer, which is where reflection actually writes, did
-// not. Both go through DropSessionWrites, so both leave a tombstone.
+// RemoveNote is exact-note removal for any layer, named by its path. It goes through
+// DropSessionWrites, so it leaves a tombstone.
 func (m *Manager) RemoveNote(path, note string) (bool, error) {
 	// The caller names the note's WORDS, because that is what a row shows. The stored
 	// line also carries its provenance, and DropSessionWrites matches byte-exactly, so

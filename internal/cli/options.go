@@ -1,9 +1,8 @@
 // Package cli is the terminal front end for the engine: argument parsing, the
 // stream renderer, and approvals answered at a prompt.
 //
-// It links the ENGINE only. No web server, no window, no reflection,
-// no updater, no signing, no notifications. That is not a convention here — the
-// linkage is asserted by a test over `go list -deps`, so the independence is
+// It links the ENGINE only. No web server, no window, no updater, no signing,
+// no notifications. That is not a convention here — the linkage is asserted by a test over `go list -deps`, so the independence is
 // enforced rather than hoped.
 package cli
 

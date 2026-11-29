@@ -611,7 +611,7 @@ function controlKey(node) {
 // moves scope moves in both places, and settings-scope.test.mjs derives the
 // second list from the first and fails when they disagree.
 //
-// These three, and why: Chats carries chat, run, context and reflection (it
+// These three, and why: Chats carries chat, run and context (it
 // composes the Run and Context pages into itself); Agents carries agents;
 // Notifications carries notifications. The first list shipped named
 // "sessions" and "memory" instead -- two entries of the content map that are NOT

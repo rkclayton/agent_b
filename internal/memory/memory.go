@@ -518,7 +518,7 @@ type Write struct {
 var ErrNoteNotFound = errors.New("the note to replace was not found")
 var ErrScopeMismatch = errors.New("replacement scope mismatch")
 
-// WriteNote preserves the original API for reflection and import callers.
+// WriteNote preserves the original API for import callers.
 func (m *Manager) WriteNote(path string, write Write) (bool, error) {
 	duplicate, _, err := m.WriteNoteResult(path, write)
 	return duplicate, err
@@ -694,9 +694,6 @@ type Note struct {
 	Run             string `json:"run,omitempty"`
 	Turn            int    `json:"turn,omitempty"`
 	UntrustedInTurn bool   `json:"untrusted_in_turn,omitempty"`
-	// reflection's own state, "unconfirmed" or "confirmed <date>",
-	// read from the same trailing provenance the other fields come from.
-	Reflection string `json:"reflection,omitempty"`
 }
 
 // Notes reads a layer back. the Settings view lists them with
@@ -754,8 +751,6 @@ func parseNote(line string) Note {
 				}
 			case "untrusted-in-turn":
 				note.UntrustedInTurn = value == "yes"
-			case "reflection":
-				note.Reflection = value
 			}
 		}
 	}
@@ -783,8 +778,7 @@ func (m *Manager) notePath(path, note string) (string, bool, error) {
 		}
 		// DEDUPE BEFORE WRITING, on meaning rather than on bytes. This
 		// compared the remainder of the line against the incoming note, so differing
-		// whitespace wrote a second copy of the same correction — and, while
-		// reflection's marker was a prefix, a note whose provenance changed looked new.
+		// whitespace wrote a second copy of the same correction.
 		if SameNote(line, note) {
 			return path, true, nil
 		}

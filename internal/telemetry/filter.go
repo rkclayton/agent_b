@@ -47,14 +47,10 @@ var allowList = map[string]Classification{
 		"total_ms", "model_ms", "tool_ms", "waiting_ms", "compaction_ms",
 		"prompt_ms", "generation_ms",
 		"retries", "compactions", "empty_replies", "repeated_calls",
-		// the two counts the reflection floor reads are the two
-		// counts telemetry sends. They are COUNTS -- how many model calls, how
+		// the run's two counts. They are COUNTS -- how many model calls, how
 		// many tool results -- and carry no tool name, no model name and no
 		// argument content, which is what makes them sendable under 2jg's
 		// contract at all.
-		//
-		// They come from the same map the floor read, so a disagreement between
-		// what the floor did and what telemetry reported is not possible.
 		"model_calls", "tool_calls",
 		"model_class",
 	),
@@ -134,9 +130,6 @@ var allowList = map[string]Classification{
 	// projection.patch and snapshot are the same material: the whole conversation
 	// as a client reads it. Dropped, emphatically.
 	"projection.patch": dropped, "snapshot": dropped,
-	// the accounting line. Dropped: it is two counts about one of the
-	// operator's own runs and nothing outside this machine needs it.
-	"reflection.skipped": dropped,
 	// the recorder reads it; the name is the model's own word.
 	"tool.unoffered": dropped,
 }

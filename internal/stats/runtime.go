@@ -64,16 +64,15 @@ type RunOutcome struct {
 	Compactions   int     `json:"compactions"`
 	EmptyReplies  int     `json:"empty_replies"`
 	RepeatedCalls int     `json:"repeated_calls"`
-	// the floor's two counts.
+	// the run's two counts.
 	//
-	// asked whether the run loop can know both at the moment
-	// reflection triggers, and the answer was that NEITHER was on the event and
-	// BOTH were already being counted here — this fold sums every model.response
-	// duration and every tool.result's milliseconds, so it has seen both all
-	// along and simply did not say so. Publishing them is these two integers.
+	// NEITHER was on the event and BOTH were already being counted here —
+	// this fold sums every model.response duration and every tool.result's
+	// milliseconds, so it has seen both all along and simply did not say so.
+	// Publishing them is these two integers.
 	//
 	// They are not the same as "turns": a turn that retries makes two model
-	// calls, and the floor is about work done rather than turns taken.
+	// calls.
 	ModelCalls int `json:"model_calls"`
 	ToolCalls  int `json:"tool_calls"`
 }

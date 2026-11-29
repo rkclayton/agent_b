@@ -104,10 +104,6 @@ const (
 	UpdateChanged              = "update.changed"
 	Speech                     = "speech"
 	AttachmentOCRProgress      = "attachment.ocr_progress"
-	// ReflectionSkipped records a run the floor kept reflection off
-	// (c)). It carries the two counts, so the saving is auditable and a
-	// wrongly-skipped run is findable rather than merely absent.
-	ReflectionSkipped = "reflection.skipped"
 	// a tool call the model named but was never offered, recorded
 	// before the guard drops it, with nothing but the turn and the name.
 	ToolUnoffered = "tool.unoffered"

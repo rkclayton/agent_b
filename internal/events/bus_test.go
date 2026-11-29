@@ -213,7 +213,7 @@ func TestNamedListenersRecoverAfterOverflow2um(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	streams := map[string]<-chan Event{}
-	for _, name := range []string{"terminal", "scheduled runs", "file retention", "worker", "notifications", "activity totals", "connection health", "reflection", "telemetry"} {
+	for _, name := range []string{"terminal", "scheduled runs", "file retention", "worker", "notifications", "activity totals", "connection health", "telemetry"} {
 		streams[name] = bus.Listen(ctx, name)
 	}
 	for index := 0; index < 1000; index++ {

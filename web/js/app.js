@@ -6,7 +6,6 @@ import { renderState } from "./state.js";
 import { renderTimeline } from "./timeline.js";
 import { createMessageDropController } from "./message-drop.js";
 import { createApprovalCard } from "./approval.js";
-import { loadReflection, loadReflectionNotes, wireReflectionNotes } from "./reflection.js";
 import { activitySummary, agentKey, compactionFigures } from "./panel-lifetime.js";
 import { renderStopState } from "./stop-state.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
@@ -109,15 +108,6 @@ subscribe((_state, event) => {
     return;
   }
   if (mounted && (["snapshot", "config.changed"].includes(event.type) || (event.type === "projection.patch" && patchEndedRun(event.data)))) void refreshLedger(false);
-  // the reflection section is read-only text; it is fetched on the
-  // first snapshot and again after a run ends, when a new summary may exist.
-  if (mounted && (event.type === "snapshot" || (event.type === "projection.patch" && patchEndedRun(event.data)))) {
-    void loadReflection();
-    // the rows refresh on the same events the overview does, and the
-    // delegate is wired once.
-    wireReflectionNotes();
-    void loadReflectionNotes();
-  }
   scheduleRender();
 });
 

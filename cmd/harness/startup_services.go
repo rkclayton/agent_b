@@ -7,7 +7,6 @@ import (
 	"log"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"harness/internal/agent"
 	"harness/internal/buildinfo"
@@ -74,7 +73,7 @@ func (a *harnessApp) openJournal() {
 }
 
 // wireServices builds memory, the session registry, notifications, the operator's files,
-// reflection, startup telemetry, stats and the prompt templates.
+// startup telemetry, stats and the prompt templates.
 func (a *harnessApp) wireServices() {
 	a.memoryManager = memory.New(a.profileRoot, a.web.ConfigSnapshot, func(ctx context.Context, connectionID, text string) (int, error) {
 		connection, ok := a.web.Connection(connectionID)
@@ -167,9 +166,6 @@ func (a *harnessApp) wireServices() {
 		log.Printf("apply log retention: %v", err)
 	}
 	a.web.SetOperatorFiles(a.operatorFiles)
-	// reflection runs after a run closes and on a daily tick. It
-	// subscribes to the bus, so it is never in a run's path.
-	a.web.StartReflection(24 * time.Hour)
 	a.web.ApplyTelemetry()
 	a.web.StartUpdater()
 	startupApp = a.web.App()
@@ -182,7 +178,6 @@ func (a *harnessApp) wireServices() {
 			}
 		}
 	}
-	a.cleanup(a.web.StopReflection)
 	operatorContext, cancelOperatorFiles := context.WithCancel(context.Background())
 	a.cleanup(cancelOperatorFiles)
 	go a.operatorFiles.RunRetention(operatorContext)

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -108,5 +109,98 @@ func TestMessageReopensAClosedChatInTheSameRequest2rd(t *testing.T) {
 	}
 }
 
-// Item 2q0 CHECK 1: a repository whose INBOX.md holds a planner's queue is registered and
-// its chat opens idle with one line; no drafting request reaches the model.
+// Item 30q: the model is called only when a run asks. Ten finished runs of every size
+// (one call, tool calls, a wall-clock limit, a model error) and an idle stretch: the
+// stand-in sees exactly the runs' own requests and none more. Chat naming is a separate
+// call (chat_first_name.go) and is kept out by a name the user set. Red first: with the
+// pass started as the launch started it, the wall-clock run drew one request more.
+func TestOnlyRunsCallTheModel30q(t *testing.T) {
+	var requests atomic.Int32
+	stream := func(w http.ResponseWriter, delta map[string]any, finish string) {
+		encoded, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": delta, "finish_reason": finish}}, "usage": map[string]any{"prompt_tokens": 20, "completion_tokens": 5}})
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", encoded)
+	}
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		var body struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content any    `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		want, results := 0, 0
+		text := ""
+		for _, message := range body.Messages {
+			if message.Role == "tool" {
+				results++
+			}
+			if content, ok := message.Content.(string); ok && message.Role == "user" {
+				text = content
+			}
+		}
+		fmt.Sscanf(text, "tools %d", &want)
+		switch {
+		case strings.HasPrefix(text, "fail"):
+			http.Error(w, `{"error":{"message":"bad request"}}`, http.StatusBadRequest)
+		case strings.HasPrefix(text, "slow"):
+			time.Sleep(1500 * time.Millisecond)
+			stream(w, map[string]any{"content": "late"}, "stop")
+		case results < want:
+			arguments := fmt.Sprintf(`{"path":"f%d.txt"}`, results+1)
+			stream(w, map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": fmt.Sprintf("c%d", results+1), "type": "function", "function": map[string]any{"name": "read_file", "arguments": arguments}}}}, "tool_calls")
+		default:
+			stream(w, map[string]any{"content": "Done."}, "stop")
+		}
+	}))
+	t.Cleanup(model.Close)
+	server, registry, scheduler, _ := messageReplayFixture(t, func(repo string) {
+		for index := 1; index <= 3; index++ {
+			if err := os.WriteFile(filepath.Join(repo, fmt.Sprintf("f%d.txt", index)), []byte(fmt.Sprintf("file %d", index)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	server.mu.Lock()
+	server.cfg.Connections[0].BaseURL, server.cfg.Run.MaxWallClockSeconds = model.URL, 1
+	server.mu.Unlock()
+	runs := []struct {
+		text string
+		own  int32
+	}{
+		{"short one", 1}, {"short two", 1}, {"short three", 1},
+		{"tools 1 a", 2}, {"tools 1 b", 2}, {"tools 2 a", 3}, {"tools 2 b", 3}, {"tools 3", 4},
+		{"slow, ended by the wall clock", 1}, {"fail with a model error", 1},
+	}
+	own := int32(0)
+	for _, run := range runs {
+		item, err := registry.Create("count", "build", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := registry.Rename(item.ID, "named by the user"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := scheduler.Submit(context.Background(), item.ID, run.text); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+		for deadline := time.Now().Add(10 * time.Second); scheduler.Active(item.ID) && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if scheduler.Active(item.ID) {
+			t.Fatalf("run %q did not finish", run.text)
+		}
+		own += run.own
+		// What a finished run leaves behind: anything that arrives now no run asked for.
+		time.Sleep(400 * time.Millisecond)
+		if got := requests.Load(); got != own {
+			t.Fatalf("after %q the model had %d requests; the runs made %d", run.text, got, own)
+		}
+	}
+	time.Sleep(time.Second)
+	if got := requests.Load(); got != own {
+		t.Fatalf("after an idle stretch the model had %d requests; the runs made %d", got, own)
+	}
+}

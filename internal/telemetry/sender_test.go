@@ -318,9 +318,8 @@ func TestEachInstallIDIsNewAndWellFormed2jg(t *testing.T) {
 	}
 }
 
-// Item 2lx: the two counts the reflection floor reads are the two counts
-// telemetry sends — and (d) is the whole justification: they are COUNTS and
-// nothing more.
+// Item 2lx: the run's two counts are sent — and (d) is the whole
+// justification: they are COUNTS and nothing more.
 func TestTheTwoCountsAreSentAndCarryNothingElse2lx(t *testing.T) {
 	sink := &capture{}
 	sender, _ := newSender(t, sink)

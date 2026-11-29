@@ -363,7 +363,6 @@ test("every console child started by the product is no-window 2pp", async () => 
   const checks = [
     ["internal/signing/manager_windows.go", /exec\.CommandContext[\s\S]{0,300}quietproc\.Quiet\(command\)/],
     ["internal/detection/detection.go", /exec\.CommandContext[\s\S]{0,300}quietproc\.Quiet\(command\)/],
-    ["internal/reflection/structure.go", /exec\.CommandContext[\s\S]{0,300}quietproc\.Quiet\(command\)/],
     ["internal/web/speech.go", /quietproc\.Quiet\(exec\.CommandContext[\s\S]*quietproc\.Quiet\(command\)/],
     ["internal/tools/call_service.go", /exec\.CommandContext[\s\S]{0,300}quietproc\.Quiet\(command\)/],
     ["internal/tools/proc_windows.go", /CREATE_NEW_PROCESS_GROUP \| createNoWindow[\s\S]{0,300}HideWindow: true/],

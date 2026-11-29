@@ -183,12 +183,12 @@ func TestAPatchIsSplitByScope2ly(t *testing.T) {
 	profile, machine := ProfileScopedPatch(map[string]any{
 		"chat.typeface":                 "atkinson",
 		"run.queue_depth":               6,
-		"reflection.floor.model_calls":  3,
+		"memory.max_tokens":             900,
 		"listen":                        "127.0.0.1:8790",
 		"shell.service_account.enabled": true,
 		"updates.auto_check":            false,
 	})
-	wantProfile := []string{"chat.typeface", "reflection.floor.model_calls", "run.queue_depth"}
+	wantProfile := []string{"chat.typeface", "memory.max_tokens", "run.queue_depth"}
 	wantMachine := []string{"listen", "shell.service_account.enabled", "updates.auto_check"}
 	if got := sortedKeys(profile); !reflect.DeepEqual(got, wantProfile) {
 		t.Errorf("profile half: %v, want %v", got, wantProfile)

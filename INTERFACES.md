@@ -68,29 +68,14 @@ All requests use JSON and the connection's request timeout. Standard sampling, m
 and usage fields are always OpenAI-shaped. `top_k`, `min_p`, `repeat_penalty`, `cache_prompt`, `return_progress`,
 and `chat_template_kwargs` are sent only when the probed server is llama.cpp.
 Reasoning controls never send an effort outside the connection's probed `valid_efforts`.
-Streaming tool-call arguments may arrive whole or as indexed fragments and are accumulated by index. **Reflection (item 17-i, v1.1.0;
-`internal/reflection`).** A pass runs after a chat's run closes and on a daily tick, driven by a subscription to the event bus: it is never in a run's path,
-and nothing it does changes a run's outcome. It records one summary per run — files read and written from the JSONL,
-and the model's own account of what changed and what is open — in SQLite at `<data-root>/reflection/reflection.db`; summaries are kept 30 days,
-the newest 60 overviews per plan and 30 reports. The summary call uses the aux connection when one is configured and the run's own connection otherwise,
-saying which; a failed call records the failure on the row and nothing else. Structure extraction reports its tier (1: the toolchain's own resolver,
-run offline with a pinned environment; 2: a generic import table; 3: the filesystem), never modifies the repository and never reaches the network.
-`GET /api/reflection` returns the latest overview and tool-candidate report as text for Settings -> Activity; it is read-only.
-Reflection's durable outputs are one memory note per stated correction, written through the ordinary memory path, never from a run that read untrusted content,
-bounded per pass and published as `memory.noted` so the existing drop path can revoke it; plans are **proposed in the overview,
-never registered** — registration stays the operator's through the existing card. Item 2mw:
-the note carries its provenance as the TRAILING field the loader already parses, `[reflection: unconfirmed, run: <id>]`,
-and not as a prefix — a prefix sat inside the note's own words,
-so it travelled into every prompt as text and two notes differing only in provenance looked different.
-Confirming rewrites that field to `confirmed <date>` and keeps the note's date and run; editing does the same with the operator's words.
+Streaming tool-call arguments may arrive whole or as indexed fragments and are accumulated by index. **No after-run pass (item 30q).**
+Nothing calls the model after a run closes or on a timer, and no memory note is written but by `remember` in a run;
+a store an earlier version left at `<profile>/reflection/reflection.db` is never opened. A note's provenance is the TRAILING bracketed field
+the loader parses, and notes an earlier version tagged there load, list and delete like any other.
 A note is refused as a duplicate when it matches an existing one after case folding and whitespace collapsing, not only byte-exactly.
-A removed note is written to a tombstone beside its layer, `<layer>-removed.md`, stamped with the day of removal and kept 30 days,
-from which it can be restored; the removal itself is still exact-note.
-`GET /api/reflection-notes` returns every reflection-authored note across the layers as `{notes,total,removed,retention_days,max_tokens}`,
-each row naming its layer kind and its layer FILE; `POST /api/reflection-notes/confirm` `{file,note,edit?}`,
-`/restore` `{file,note}` and `/remove` `{file,note,confirm}` act on one note,
-and the file name is validated against the memory directory so no other path can be named. **A third memory layer, `machine`** (`<memory-dir>/machine.md`),
-holds facts about the host rather than about a folder or an agent, is written only by reflection,
+A removed note is written to a tombstone beside its layer, `<layer>-removed.md`, stamped with the day of removal and kept 30 days;
+the removal itself is still exact-note. **A third memory layer, `machine`** (`<memory-dir>/machine.md`),
+holds facts about the host rather than about a folder or an agent, is written by no tool,
 and is available through `recall` beside the other two. Saved note text is never injected into the system prompt; the folder layer contributes only
 `This folder has <n> saved notes; recall reads them.` **The file cap is `memory.max_tokens`, 16384 by default, applied per layer:** every new note is saved,
 then oldest notes are dropped until the file fits; `remember` reports the dropped count. `recall` with no arguments returns every retained note newest first and the ordinary
@@ -678,7 +663,7 @@ or after the broker's five-minute lifetime. A RESEND for a message no longer hel
 after a nonfatal `queue_full` the agent sends the refused message again, same message id, under the next session, a second after its READY.
 Frames of the old session and PEER during a handshake do not end it; SESSION_INIT to SESSION_READY is bounded at 5 s, then abandoned with one
 event line and the reconnect backoff; a fatal refusal backs off 1 s doubling to 60 s. `web.Server.Close` stops the background work `New` and
-`SetRegistry` start, plus telemetry and reflection when they run; every `internal/web` test server closes in its cleanup.
+`SetRegistry` start, plus telemetry when it runs; every `internal/web` test server closes in its cleanup.
 The live transport has one writer per connection, paced to `SendFrameRate` (200 frames a second, under the broker's 240); ACK and PONG go first,
 so whoever reads the link never waits on a write, and Send waits only when the bounded queue is full.
 TCP, TLS and WebSocket upgrade share a 15 s dial deadline, shortened by the caller's context. Every receive has a 90 s idle deadline,

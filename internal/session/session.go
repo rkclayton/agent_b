@@ -138,8 +138,7 @@ type Session struct {
 	MemoryPath        string
 	AgentMemoryBlock  string
 	// the machine layer — facts about this box rather than about a
-	// folder or about the agent. Loaded like the agent layer and written only by
-	// reflection.
+	// folder or about the agent. Loaded like the agent layer; no tool writes it.
 	MachineMemoryBlock   string
 	MachineMemoryPath    string
 	AgentMemoryPath      string

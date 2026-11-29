@@ -1,12 +1,9 @@
 package config
 
 import (
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 type SamplingPair struct{ Thinking, Nonthinking Sampling }
@@ -329,45 +326,6 @@ func (s *ShellServiceAccount) UnmarshalJSON(data []byte) error {
 	*s = ShellServiceAccount(value)
 	s.initialized = true
 	return nil
-}
-
-type Sandbox struct {
-	Enabled     bool `json:"enabled"`
-	initialized bool
-}
-
-func (s *Sandbox) UnmarshalJSON(data []byte) error {
-	var legacy struct {
-		Enabled    *bool           `json:"enabled"`
-		Workspaces map[string]bool `json:"workspaces"`
-	}
-	if err := json.Unmarshal(data, &legacy); err != nil {
-		return err
-	}
-	s.initialized = true
-	if legacy.Enabled != nil {
-		s.Enabled = *legacy.Enabled
-		return nil
-	}
-	if legacy.Workspaces == nil {
-		return nil
-	}
-	for _, enabled := range legacy.Workspaces {
-		if enabled {
-			s.Enabled = true
-			break
-		}
-	}
-	return nil
-}
-
-func (c Config) SandboxTarget(sessionID string, mounts []string) (string, bool) {
-	if !c.Sandbox.Enabled {
-		return "", false
-	}
-	identity := strings.ToLower(strings.TrimSpace(sessionID)) + "\x00" + strings.Join(mounts, "\x00")
-	digest := sha256.Sum256([]byte(identity))
-	return fmt.Sprintf("agentb-%x", digest[:6]), true
 }
 
 type Signing struct {

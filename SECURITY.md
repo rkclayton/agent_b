@@ -75,14 +75,6 @@ wider than the folders the command named.
 `tools.find_files.skip_roots` avoids recursively enumerating known protected Windows and Defender trees under either identity; it is behavioral hygiene,
 not access control, and Windows ACLs remain authoritative.
 
-The install-global Docker Sandbox switch defaults off. When `sbx` is ready, the operator can turn it on;
-`shell` and `run_script bash` then use a sandbox whose host mounts are the chat's working folder. Docker's local daemon and OAuth authentication are bound to the operator's OS-user session,
-so these calls run under the operator's Docker session, not `agentb-svc`, and are outside the service account's SID-scoped firewall rule.
-Agent_b raises the existing **Run as you** identity decision before such execution. The microVM is the sandbox boundary;
-every supplied host mount is deliberately read-write. An absent or signed-out `sbx` keeps the switch off and exposes the reason.
-If an enabled sandbox stops being available, Agent_b saves the switch off before ordinary `shell` falls back to its normal host identity and puts that change at
-the start of the result; `run_script bash` refuses because it has no host fallback.
-
 In the operator's words of 2026-10-11 03:03, the loop should be “mature,
 predictable” and should “get rid of the guard rails and things that are out of the ordinary.” Commands formerly caught by file-routing, execution-policy,
 script-host, system-binary, signing and certificate-store rules now run like any other command inside the folder.

@@ -109,9 +109,6 @@ function shell(active) {
 		operator_context: store.config.shell?.operator_context ?? store.shell_identity?.operator_context,
 	});
 	const lanEnabled = !!store.config.shell?.allow_local_network;
-	const sandboxEnabled = !!store.config.sandbox?.enabled;
-	const sandboxStatus = store.sandbox || {};
-	const sandboxState = sandboxStatus.available ? "ready" : (sandboxStatus.reason || "Docker Sandbox is unavailable");
 	const trustedFolders = Array.isArray(store.config.shell?.trusted_folders) ? store.config.shell.trusted_folders : [];
 	const trustedRows = trustedFolders.map((entry, index) => { const path = String(entry.path || ""), valid = /^(?:[a-z]:[\\/]|\\\\|\/)/i.test(path); return `<tr><td><span id="trusted-folder-${index}" class="allowed-directory-path" contenteditable="plaintext-only" role="textbox" aria-label="Allowed directory" title="${attr(path)}">${html(path)}</span>${valid ? "" : '<span class="allowed-directory-invalid">not a path</span>'}</td><td>${html((entry.added_at || "").slice(0, 10))} · ${entry.source === "card" ? "card" : "Settings"}</td><td><button type="button" data-action="trusted-folder-change" data-id="${index}">Change</button><button type="button" data-action="trusted-folder-delete" data-id="${index}">Delete</button></td></tr>`; }).join("");
 	const confirmedSubnets = new Set(store.config.shell?.confirmed_local_subnets || []);
@@ -158,8 +155,6 @@ function shell(active) {
 	  ${row("actions", `<div class="settings-actions"><button type="button" data-action="setup-service-account" ${setupDisabled ? "disabled" : ""}>${setupLabel}</button></div>`)}
 	${feedback(hardeningMessage, hardeningAlarm)}
 	</details>
-	${toggle("sandbox.enabled", "Docker Sandbox", sandboxEnabled, "Install-wide: routes shell and bash through Docker Sandbox.")}
-	${row("Docker status", `<span class="account-status"><span class="lamp ${sandboxStatus.available ? "live" : ""}"></span>${html(sandboxState)}</span>`)}
     `;
 }
 

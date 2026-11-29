@@ -962,7 +962,7 @@ func (r *Runner) connectorCardArgs(ctx context.Context, cfg config.Config, event
 	return nil
 }
 
-// operatorOverride offers a call the sandbox refused to the operator's identity, and reruns it
+// operatorOverride offers a refused call to the operator's identity, and reruns it
 // once as the operator when he allows it.
 func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID, callID, name, path string, args map[string]any, cfg config.Config, shellStart bool, outcome tools.CallOutcome) tools.CallOutcome {
 	command, _ := args["command"].(string)
@@ -1003,8 +1003,7 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 	// With no service identity, the outside-folder card: its "Yes,
 	// for this chat" holds for this chat's outside-folder calls in this posture.
 	// The identity grants below apply only with the service identity on, so
-	// storing them here left a grant that woke up if the posture changed. The
-	// sandbox card keeps its own handling.
+	// storing them here left a grant that woke up if the posture changed.
 	overrideDecision := "deny"
 	var overrideErr error
 	if outsideCard && r.hasPolicyChatGrant(s.ID, outsideFolderChatGrant) {
@@ -1066,7 +1065,7 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 			scope := map[string]string{"approve": "just once", "once": "just once", "session": "for this chat", "folder": "folder trusted", "folder not kept": "just once; the folder could not be kept as trusted"}[outsideScope]
 			note = "outside-folder access allowed (" + scope + ")"
 		}
-		outcome.Metadata = withHarnessNote(mergeResultMetadata(outcome.Metadata, sandboxResultMetadata(cfg, s, name, args)), note)
+		outcome.Metadata = withHarnessNote(outcome.Metadata, note)
 		return outcome
 	}
 	// A shell or script that started as the operator and returned a non-zero
@@ -1138,19 +1137,6 @@ func withHarnessNote(metadata map[string]any, note string) map[string]any {
 	}
 	next["harness_note"] = note
 	return next
-}
-
-func sandboxResultMetadata(cfg config.Config, s *session.Session, name string, args map[string]any) map[string]any {
-	if name != "shell" {
-		language, _ := args["language"].(string)
-		if name != "run_script" || !strings.EqualFold(strings.TrimSpace(language), "bash") {
-			return nil
-		}
-	}
-	if target, ok := cfg.SandboxTarget(s.ID, s.SandboxMounts()); ok {
-		return map[string]any{"target": "sandbox " + target}
-	}
-	return nil
 }
 
 func repoRunGrantMatches(defaults []string, args map[string]any) bool {

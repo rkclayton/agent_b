@@ -76,14 +76,6 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 		return CallDetail{Err: errors.New("command is required")}
 	}
 	cfg := p.shell.config()
-	sandboxID, sandboxStatus, sandboxed, notice, disableErr := p.shell.sandboxExecution(s)
-	if disableErr != nil {
-		return CallDetail{Err: disableErr}
-	}
-	if sandboxed && !operator && !cfg.OperatorContext {
-		reason := "sandbox execution uses the user's Docker session, outside the agentb-svc identity and firewall boundary"
-		return CallDetail{Content: reason, OperatorOverrideReason: reason, Metadata: map[string]any{"target": "sandbox " + sandboxID}}
-	}
 	if denied := deniedCommand(command, cfg.Deny); denied != "" {
 		return CallDetail{Err: fmt.Errorf("command blocked by deny list entry %q", denied)}
 	}
@@ -120,16 +112,10 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 	id := fmt.Sprintf("p%d", p.next)
 	p.mu.Unlock()
 	output := newProcessWindow(processOutputLimit)
-	var proc runningShellProcess
-	var err error
-	if sandboxed {
-		proc, err = startHarnessBackgroundProcess(sandboxStatus.Executable, []string{sandboxID, "bash", "-lc", command}, s.Workspace, output)
-	} else {
-		host := shellHostFor(cfg)
-		executed := shellCommandForHost(host, command)
-		argv := append(append([]string(nil), cfg.Command[1:]...), executed)
-		proc, _, err = p.shell.startBackground(cfg, s.Workspace, argv, output, operator)
-	}
+	host := shellHostFor(cfg)
+	executed := shellCommandForHost(host, command)
+	argv := append(append([]string(nil), cfg.Command[1:]...), executed)
+	proc, _, err := p.shell.startBackground(cfg, s.Workspace, argv, output, operator)
 	if err != nil {
 		var required *operatorOverrideRequired
 		if errors.As(err, &required) {
@@ -142,11 +128,7 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 	p.items[id] = item
 	p.mu.Unlock()
 	go func() { item.exit, item.err = proc.Wait(); close(item.done) }()
-	content := "started " + id
-	if notice != "" {
-		content = notice + "\n" + content
-	}
-	return CallDetail{Content: content, OperatorContext: operator || cfg.OperatorContext}
+	return CallDetail{Content: "started " + id, OperatorContext: operator || cfg.OperatorContext}
 }
 
 func (p *Process) control(s *session.Session, args map[string]any, action string) (string, error) {

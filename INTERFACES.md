@@ -290,8 +290,6 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
 
 ## Events
 
-- Sandboxed `shell` and `run_script bash` results carry `target:"sandbox <id>"` in both the model-visible result and `tool.result` metadata;
-  Settings -> Activity shows the target on the tool row. `operator_context:true` records that the call used the operator's Docker session.
 - `tool.result` may carry `harness_note` (item 2eo): what the harness did around the call — an operator-identity override that succeeded, was denied, failed,
   or was canceled. It is never part of the result content the model reads (which is exactly what the tool returned);
   Chat draws it as its own `harness · <note>` line above the tool row. The byte-window, line-window and context-clamp headers remain in the content.
@@ -546,13 +544,7 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
   a newer operator event supersedes an older in-flight reconciliation response. `shell.operator_context` is runtime-only and is never persisted on;
   changes to it or `shell.service_account` require a loopback request whose actual client process has the Agent_b operator's Windows SID and is not Agent_b or
   its descendant. `shell.operator_context_idle_timeout_minutes` is changed only in the protected configuration file while Agent_b is stopped.
-- `sandbox.enabled` is one install-global switch, defaults off, and replaces the removed per-folder map.
-  Loading a legacy map sets it on when any entry was on only while `sbx` can start.
-  A ready sandbox is named deterministically for the session and sorted mount set,
-  then receives the chat's working folder.
-  An absent or signed-out `sbx` keeps the stored switch off and exposes the reason in state. If an enabled sandbox stops,
-  the switch is saved off before ordinary shell falls back and the result begins with that disclosure;
-  `run_script` bash refuses because it has no host fallback. The registry is nineteen tools; `delegate` follows the twelve-tool 2ho order,
+- The registry is nineteen tools; `delegate` follows the twelve-tool 2ho order,
   `cronjob` follows `delegate`, `image` follows it, `todo` then `ask` follow, then `process` and `code`.
 - `POST /api/shell-credential {action:store,password}` writes a user-scoped DPAPI blob; `{action:test}` attempts a no-op service-account process;
   `{action:clear}` removes it. Responses and events expose status only, never the password.
@@ -616,7 +608,7 @@ Enter to send, Shift+Enter for a newline, and Escape to clear the draft. Every i
   file tools impersonate that account and Windows ACLs decide reach. With it disabled, file tools use the non-elevated operator's OS reach;
   plan ownership and repository-policy immutability remain enforced in both postures.
 - Tool order is `read_file`, `list_dir`, `write_file`, `edit_file`, `search`, `shell`, `remember`, `recall`, `fetch_url`, `web_search`, `run_script`,
-  `call_service`, `delegate`, `cronjob`, `image`, `todo`, `ask`, `process`, `code`. `process {action,...}` starts a command immediately, lists it, reads its one-mebibyte rolling output window by byte offset, writes stdin, waits, or kills its tree. It uses `shell`'s identity, approval, deny-list, sandbox, and working-folder decisions; at most four run in a chat, and every process is killed at run or app end. `read_file`, `fetch_url`, and `call_service` use one-based response byte offsets and limits;
+  `call_service`, `delegate`, `cronjob`, `image`, `todo`, `ask`, `process`, `code`. `process {action,...}` starts a command immediately, lists it, reads its one-mebibyte rolling output window by byte offset, writes stdin, waits, or kills its tree. It uses `shell`'s identity, approval, deny-list, and working-folder decisions; at most four run in a chat, and every process is killed at run or app end. `read_file`, `fetch_url`, and `call_service` use one-based response byte offsets and limits;
   their model-visible descriptions tell callers to pass a returned `next_offset` as `offset`. Before any tool result is appended,
   the room remaining before the output reserve is divided among every result still in that call batch.
   A result larger than its share is cut to a UTF-8-safe head and tail, remains successful or failed as the tool reported it, and names the byte size,
@@ -653,8 +645,7 @@ Enter to send, Shift+Enter for a newline, and Escape to clear the draft. Every i
 `background_color` is a machine-scoped setting: `graphite` (default), `black`, `midnight`, `deep-sea`, `forest`, `wine`, or `umber`. It applies immediately to the window ground and derived fills, survives restart and profile changes, and an unknown stored value loads as Graphite. Text and status colours are independent.
 
 - `connections[].capabilities.vision` is `reads images`, `accepts images but does not read them`, or `rejected`;
-  automatic native image routing requires the first value. `sandbox.workspaces` is an object whose absolute-path keys explicitly select Docker Sandbox
-  execution. Both keys are present in `harness.example.json` and are additive under the current schema.
+  automatic native image routing requires the first value. It is additive under the current schema.
 
 Every parsed key appears in `harness.example.json`; connector entries are
 `services.<name>.{kind,base_url,auth,allowed_methods,timeout_s,max_body_kb,require_confirmation,openapi}`;

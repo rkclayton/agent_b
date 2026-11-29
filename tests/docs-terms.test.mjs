@@ -365,7 +365,6 @@ test("every console child started by the product is no-window 2pp", async () => 
     ["internal/detection/detection.go", /exec\.CommandContext[\s\S]{0,300}quietproc\.Quiet\(command\)/],
     ["internal/reflection/structure.go", /exec\.CommandContext[\s\S]{0,300}quietproc\.Quiet\(command\)/],
     ["internal/web/speech.go", /quietproc\.Quiet\(exec\.CommandContext[\s\S]*quietproc\.Quiet\(command\)/],
-    ["internal/tools/sandbox.go", /quietproc\.Quiet\(exec\.CommandContext/],
     ["internal/tools/call_service.go", /exec\.CommandContext[\s\S]{0,300}quietproc\.Quiet\(command\)/],
     ["internal/tools/proc_windows.go", /CREATE_NEW_PROCESS_GROUP \| createNoWindow[\s\S]{0,300}HideWindow: true/],
     ["internal/modelinstall/start_windows.go", /CreationFlags: 0x08000000, HideWindow: true/],

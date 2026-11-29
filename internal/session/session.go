@@ -352,12 +352,6 @@ func (s *Session) ReleaseGeneratedImages(count int) {
 	s.mu.Unlock()
 }
 
-func (s *Session) SandboxMounts() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return []string{filepath.Clean(s.Workspace)}
-}
-
 func pathWithin(root, candidate string) bool {
 	return PathWithin(root, candidate)
 }

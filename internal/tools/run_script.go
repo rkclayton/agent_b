@@ -24,17 +24,11 @@ func (t *RunScript) Description() string {
 		}
 	}
 	languages := "powershell for multi-line " + dialect + " (chain operators are not rewritten in script source; use `if`), or python/node for host interpreter source"
-	if t != nil && t.shell != nil && t.shell.SandboxStatus().Available {
-		languages += ", or bash in Docker Sandbox"
-	}
 	return "Run source from standard input without creating a script file. Use " + languages + "; script files are not created or executed."
 }
 
 func (t *RunScript) Schema() map[string]any {
 	languages := []string{"powershell", "python", "node"}
-	if t != nil && t.shell != nil && t.shell.SandboxStatus().Available {
-		languages = append(languages, "bash")
-	}
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -69,30 +63,6 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 	}
 	if denied := deniedCommand(source, cfg.Deny); denied != "" {
 		return CallDetail{Err: fmt.Errorf("source blocked by deny list entry %q", denied)}
-	}
-	if strings.EqualFold(strings.TrimSpace(language), "bash") {
-		sandboxID, sandboxStatus, sandboxed, notice, disableErr := t.shell.sandboxExecution(item)
-		if disableErr != nil {
-			return CallDetail{Err: disableErr}
-		}
-		if notice != "" {
-			return CallDetail{Err: fmt.Errorf("%s; bash was not run", notice)}
-		}
-		if !sandboxed {
-			return CallDetail{Err: fmt.Errorf("bash requires the global Docker Sandbox setting")}
-		}
-		if !forceOperator && !cfg.OperatorContext {
-			reason := "sandbox execution uses the user's Docker session, outside the agentb-svc identity and firewall boundary"
-			return CallDetail{Content: reason, OperatorOverrideReason: reason, Metadata: map[string]any{"target": "sandbox " + sandboxID}}
-		}
-		timeout := number(args["timeout_s"], cfg.TimeoutS)
-		if timeout <= 0 {
-			timeout = cfg.TimeoutS
-		}
-		if timeout > cfg.MaxTimeoutS {
-			timeout = cfg.MaxTimeoutS
-		}
-		return t.shell.callSandbox(ctx, item, sandboxStatus.Executable, sandboxID, []string{"-i", sandboxID, "bash", "-s"}, []byte(source), timeout, cfg)
 	}
 	var executable string
 	var argv []string

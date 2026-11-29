@@ -53,7 +53,6 @@ var scopes = map[string]Scope{
 	"services":       ScopeMachine,
 	"hooks":          ScopeMachine, // operator commands are machine authority
 	"shell":          ScopeMachine, // the service identity and its boundary
-	"sandbox":        ScopeMachine, // a security posture, not a preference
 	"signing":        ScopeMachine,
 	"updates":        ScopeMachine, // which build this computer runs
 	"telemetry":      ScopeMachine, // the install id identifies an install

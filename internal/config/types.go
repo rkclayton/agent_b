@@ -28,7 +28,6 @@ type Config struct {
 	Memory          Memory                  `json:"memory"`
 	Tools           Tools                   `json:"tools"`
 	Shell           Shell                   `json:"shell"`
-	Sandbox         Sandbox                 `json:"sandbox"`
 	Deliver         Deliver                 `json:"deliver"`
 	OperatorFiles   OperatorFiles           `json:"operator_files"`
 	Notifications   Notifications           `json:"notifications"`

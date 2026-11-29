@@ -162,20 +162,6 @@ async function capture(exe, evidence) {
           await page.locator("#panel-tools-fold > summary").click();
           await page.locator("#panel-tools .panel-tool-line").first().waitFor({ state: "visible" });
           await captureState(page, pageName, "tools-open", size);
-        } else if (pageName === "Security") {
-          // one step in the page: the sheet may redraw this row while Playwright waits for it to settle (item 2x3).
-          await page.locator('[data-path="sandbox.enabled"]').waitFor();
-          await page.evaluate(() => document.querySelector('[data-path="sandbox.enabled"]').scrollIntoView({ block: "nearest" }));
-          await captureState(page, pageName, "sandbox-unavailable", size, true);
-          await page.evaluate(async () => {
-            const busURL = performance.getEntriesByType("resource").map((entry) => entry.name).find((name) => name.endsWith("/js/bus.js"));
-            if (!busURL) throw new Error("loaded bus module was not found");
-            const { store, reduce } = await import(busURL);
-            store.sandbox = { available: true, reason: "ready under the user's Docker session" };
-            reduce({ type: "config.changed", data: { config: { ...store.config, sandbox: { enabled: true } } } });
-          });
-          await page.locator('[data-path="sandbox.enabled"][aria-checked="true"]:not(:disabled)').waitFor();
-          await captureState(page, pageName, "sandbox-available", size, true);
         } else await captureState(page, pageName, "rest", size);
       }
       // Item 2x3: the chat's own tool list ("Current session") has no entry in the nav,

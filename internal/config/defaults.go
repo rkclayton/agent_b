@@ -44,7 +44,6 @@ func Defaults(workspace string) Config {
 		Listen:          "127.0.0.1:8790", Workspace: abs, LogDir: "logs",
 		Connections: []Connection{connection}, Agents: []Agent{{Name: "agent_b", Toolset: FullToolset(), Thinking: true}},
 		Services: map[string]Service{}, Hooks: []Hook{},
-		Sandbox: Sandbox{Enabled: false, initialized: true},
 		Run:     RunConfig{MaxWallClockSeconds: DefaultMaxWallClockSeconds, CycleWindow: 5, MaxConcurrent: 4}, Cron: Cron{MaxRunMinutes: 20}, Approval: Approval{Mode: ApprovalModeBoundaryOnly}, Context: GlobalContext{SoftPct: .80, SummaryPct: .90, Accounting: "auto"}, Memory: Memory{Enabled: true, Dir: "memory", MaxTokens: 16384}, Deliver: defaultDeliver(), OperatorFiles: OperatorFiles{LogRetentionDays: 30}, Notifications: defaultNotifications(), Updates: defaultUpdates(), Telemetry: defaultTelemetry(), Reflection: defaultReflection(),
 		Tools:   Tools{ReadFile: ReadFileTool{DefaultLimit: 16 << 10, MaxLimit: 64 << 10}, Attachments: AttachmentTool{MaxBytes: 256 << 20, InlineMaxBytes: 2 << 20}, ListDir: ListDirTool{MaxEntries: 300, Ignore: []string{".git", "node_modules", "__pycache__", "vendor", "bin", "obj", "dist", ".venv"}}, Grep: GrepTool{MaxMatches: 50, MaxLineChars: 200}, Shell: ShellTool{OperatorCommands: []string{"git"}}, Fetch: FetchTool{TimeoutS: 20, MaxBytes: 2 << 20, MaxRedirects: 5, DefaultLimit: 32 << 10, MaxLimit: 256 << 10, AllowDomains: []string{}, DenyDomains: []string{}, AllowInternalHosts: []string{}}, WebSearch: WebSearchTool{Enabled: true, Engines: []string{"duckduckgo_html", "duckduckgo_lite", "bing", "brave", "wikipedia", "github", "hacker_news", "arxiv", "stackexchange", "pkg_go_dev", "npm"}, PerEngineTimeoutS: 8, BenchDurationMinutes: 30, initialized: true}, FindFiles: FindFilesTool{SkipRoots: []string{"Windows", "$Recycle.Bin", "System Volume Information", `ProgramData\Microsoft\Windows Defender*`, `Program Files\Windows Defender*`}}, Diagnostics: map[string][]string{".go": {"gopls"}, ".ts": {"typescript-language-server", "--stdio"}, ".tsx": {"typescript-language-server", "--stdio"}, ".js": {"typescript-language-server", "--stdio"}, ".jsx": {"typescript-language-server", "--stdio"}, ".py": {"pyright-langserver", "--stdio"}, ".cs": {"OmniSharp", "-lsp"}, ".rs": {"rust-analyzer"}}},
 		Shell:   Shell{Command: []string{"powershell", "-NoProfile", "-NonInteractive", "-Command"}, TimeoutS: 60, MaxTimeoutS: 600, MaxOutputLinesHead: 60, MaxOutputLinesTail: 40, OperatorContextIdleTimeoutMinutes: 20, Deny: []string{"rm -rf /", "format ", "diskpart", "shutdown", "Remove-Item -Recurse -Force C:\\"}, ServiceAccount: ShellServiceAccount{Enabled: false, Account: "agentb-svc", Domain: ".", initialized: true}},
@@ -124,9 +123,6 @@ func applyDefaults(c *Config) {
 	}
 	if c.Services == nil {
 		c.Services = map[string]Service{}
-	}
-	if !c.Sandbox.initialized {
-		c.Sandbox = d.Sandbox
 	}
 	// Setup treats an explicitly empty connection catalog as an array. Keep
 	// that public JSON shape stable even when a PowerShell JSON round trip or

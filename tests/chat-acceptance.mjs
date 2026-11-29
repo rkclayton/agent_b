@@ -2529,14 +2529,14 @@ if (realModel) {
   await openSettings();
   await browser.wait(`!document.querySelector('#settings-page').hidden`, "Settings open");
   assert.equal(await clickText(".settings-nav button", "Security"), true);
-  await browser.wait(`!document.querySelector('#settings-page').hidden && document.querySelector('.settings-content')?.innerText.includes('Docker Sandbox')`, "operator-file and sandbox Security settings");
+  await browser.wait(`!document.querySelector('#settings-page').hidden && document.querySelector('.settings-content')?.innerText.includes('log retention (days)')`, "operator-file Security settings");
   const folderSettings = await browserText(".settings-content");
-  for (const text of ["attachments", "Empty", "log retention (days)", "Docker Sandbox"]) assert.ok(folderSettings.includes(text), `Security settings missing ${text}`);
+  for (const text of ["attachments", "Empty", "log retention (days)"]) assert.ok(folderSettings.includes(text), `Security settings missing ${text}`);
   assert.equal(folderSettings.includes("Adopt repository instructions"), false);
   assert.equal(await page.locator('[data-path="operator_files.log_retention_days"]').inputValue(), "30");
   assert.equal(await browser.evaluate(`document.querySelector('[data-path="operator_files.allow_mailbox_approvals"]')?.getAttribute('aria-checked')`), "false");
   assert.equal(await readFile(join(bound, "AGENTS.md"), "utf8"), "Use the acceptance rules.\n");
-  record("scratch-operator-files-and-global-sandbox");
+  record("scratch-operator-files");
   // Item 2fn: every Settings row, in every section, says what it does on hover.
   const settingsSections = await page.locator(".settings-nav button").allInnerTexts();
   const rowsWithoutHover = [];

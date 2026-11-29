@@ -373,11 +373,8 @@ func (s *Shell) Configure(value config.Config) {
 	if absolute, err := filepath.Abs(workspace); err == nil {
 		workspace = absolute
 	}
-	sandboxStatus := probeSandboxStatus()
 	s.mu.Lock()
 	s.cfg = value.Shell
-	s.sandbox = value.Sandbox
-	s.sandboxStatus = sandboxStatus
 	s.operatorCommands = append([]string(nil), value.Tools.Shell.OperatorCommands...)
 	s.workspace = workspace
 	s.mu.Unlock()

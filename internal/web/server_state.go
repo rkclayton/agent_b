@@ -184,13 +184,11 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 	shellDescription := describedShell.Description()
 	credentialStatus := credential.Status{}
 	identityStatus := tools.ShellIdentityStatus{}
-	sandboxStatus := tools.SandboxStatus{Reason: "sandbox runtime is unavailable"}
 	if s.credential != nil {
 		credentialStatus = s.credential.Status()
 	}
 	if s.shell != nil {
 		identityStatus = s.shell.IdentityStatus()
-		sandboxStatus = s.shell.SandboxStatus()
 	}
 	updateState := any(map[string]any{"enabled": false})
 	if s.updater != nil {
@@ -219,7 +217,7 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 		"connection_health":        s.connectionHealthState(),
 		"model_states":             s.modelStates(),
 		"signature":                s.signingState(),
-		"shell_credential":         credentialStatus, "shell_identity": identityStatus, "sandbox": sandboxStatus,
+		"shell_credential":         credentialStatus, "shell_identity": identityStatus,
 		"serving_facts": servingFacts(filepath.Join(s.roots.Application, "SERVING.md")),
 		"flow":          map[string]any{"stages": events.Stages, "edges": [][2]string{{"assemble", "call_model"}, {"call_model", "parse"}, {"parse", "dispatch"}, {"dispatch", "execute"}, {"execute", "append"}, {"append", "assemble"}}},
 		"tools": toolInventory(map[string]string{

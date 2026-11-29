@@ -37,12 +37,7 @@ test("Settings Security owns operator attachments mailbox approvals retention an
 	assert.match(settings, /\/api\/operator-files/);
 });
 
-test("Security has one install-wide Docker Sandbox switch and no per-folder control", () => {
-  assert.match(settings, /toggle\("sandbox\.enabled", "Docker Sandbox"/);
-  // The explanation is hover text on the subheading and the switch now, not a
-  // visible paragraph. The words are kept, not weakened.
-  assert.match(settings, /Install-wide: routes shell and bash through Docker Sandbox/);
+test("Security has no Docker switch or status 30n", () => {
+  assert.doesNotMatch(settings, /Docker|sbx|store\.sandbox|config\.sandbox/);
   assert.doesNotMatch(security, /inert/);
-  assert.doesNotMatch(settings, /data-action="sandbox-workspace-toggle"/);
-  assert.doesNotMatch(settings, /sandbox\.workspaces/);
 });

@@ -13,9 +13,9 @@ const context = () => ({
     config: {
       profiles: { active: "one", names: ["one", "two"] },
       shell: { trusted_folders: [{ path: "C:\\work", added_at: "2026-10-12T00:00:00Z", source: "settings" }] },
-      approval: { unattended: true }, sandbox: {},
+      approval: { unattended: true },
     },
-    shell_credential: {}, shell_identity: {}, sandbox: {},
+    shell_credential: {}, shell_identity: {},
   },
   expanded: new Set(), armed: new Set(), drafts: new Map(), errors: new Map(), actionDrafts: new Map(), standingGrants: [{ id: "host:x", kind: "host", subject: "x" }],
   row, subhead, html: String, attr: String, toggle: () => "", text: () => "", copyRow: row,
@@ -38,7 +38,6 @@ test("Security removes unattended and standing grants, tables Allowed Directorie
   const heads = [...page.matchAll(/settings-subhead[^>]*>([^<]+)</g)].map((match) => match[1]);
   assert.deepEqual(heads.slice(0, 5), ["Run as you", "Allowed Directories", "Phone", "Credentials", "Experimental"]);
   assert.equal(heads.at(-1), "Experimental");
-  assert.ok(page.indexOf("Service identity") < page.indexOf("Docker Sandbox"));
 });
 
 test("Allowed Directories draws paths as text and marks a non-path 2vj", () => {

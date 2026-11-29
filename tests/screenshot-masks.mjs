@@ -30,7 +30,6 @@ export const LIVE_VALUES = [
   // width, even onto the next line: this mask alone runs from the GUID to the
   // end of its text, each line to the right edge of the element holding it.
   { name: "acceptance-folder", reason: "each run's temporary folder name carries a fresh GUID", selector: "body", pattern: String.raw`Agent_b-chat-acceptance-[0-9a-f]{1,32}`, restOfText: true },
-  { name: "sandbox-name", reason: "the shell's sandbox is named per run", selector: "body", pattern: String.raw`sandbox agentb-[0-9a-f]+` },
   // v1.3.0 (2gk): the Jump-to-latest pill is sticky at the transcript's bottom
   // right and appears only while the transcript is scrolled off its latest
   // line. Whether it is depends on the transcript's HEIGHT, and moving the

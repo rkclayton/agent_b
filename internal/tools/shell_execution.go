@@ -33,7 +33,7 @@ func outputObserver(ctx context.Context) func(string) {
 	return observer
 }
 
-// Shell executes commands without a workspace jail or OS sandbox. The workspace is
+// Shell executes commands without a workspace jail or OS containment. The workspace is
 // only its initial working directory; identity, approval, timeout, and deny-list
 // controls do not make it workspace-confined.
 type Shell struct {
@@ -41,10 +41,6 @@ type Shell struct {
 	cfg                config.Shell
 	operatorCommands   []string
 	workspace          string
-	sandbox            config.Sandbox
-	sandboxStatus      SandboxStatus
-	sandboxCreateMu    sync.Mutex
-	sandboxUnavailable func(string) error
 	fileCoordinator    *FileCoordinator
 	credential         shellCredentialReader
 	loginVault         *credential.Vault
@@ -102,37 +98,10 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 	window := toolWindow(item)
 	cfg.MaxOutputLinesHead = config.ContextToolLimit(cfg.MaxOutputLinesHead, 60, window)
 	cfg.MaxOutputLinesTail = config.ContextToolLimit(cfg.MaxOutputLinesTail, 40, window)
-	sandboxNotice := ""
-	defer func() {
-		detail.OperatorContext = cfg.OperatorContext && !forceOperator
-		if sandboxNotice != "" && detail.Err == nil {
-			detail.Content = sandboxNotice + "\n" + detail.Content
-		}
-	}()
+	defer func() { detail.OperatorContext = cfg.OperatorContext && !forceOperator }()
 	command, ok := args["command"].(string)
 	if !ok || strings.TrimSpace(command) == "" {
 		return CallDetail{Err: fmt.Errorf("command is required")}
-	}
-	sandboxID, sandboxStatus, sandboxed, sandboxNotice, disableErr := s.sandboxExecution(item)
-	if disableErr != nil {
-		return CallDetail{Err: disableErr}
-	}
-	if sandboxed && !forceOperator && !cfg.OperatorContext {
-		reason := "sandbox execution uses the user's Docker session, outside the agentb-svc identity and firewall boundary"
-		return CallDetail{Content: reason, OperatorOverrideReason: reason, Metadata: map[string]any{"target": "sandbox " + sandboxID}}
-	}
-	if sandboxed {
-		if denied := deniedCommand(command, cfg.Deny); denied != "" {
-			return CallDetail{Err: fmt.Errorf("command blocked by deny list entry %q", denied), Metadata: map[string]any{"target": "sandbox " + sandboxID}}
-		}
-		timeout := number(args["timeout_s"], cfg.TimeoutS)
-		if timeout <= 0 {
-			timeout = cfg.TimeoutS
-		}
-		if timeout > cfg.MaxTimeoutS {
-			timeout = cfg.MaxTimeoutS
-		}
-		return s.callSandbox(ctx, item, sandboxStatus.Executable, sandboxID, []string{sandboxID, "bash", "-lc", command}, nil, timeout, cfg)
 	}
 	if denied := deniedCommand(command, cfg.Deny); denied != "" {
 		return CallDetail{Err: fmt.Errorf("command blocked by deny list entry %q", denied)}

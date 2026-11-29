@@ -69,7 +69,6 @@ test("every control that carried a paragraph still exists", () => {
   const security = source["settings-security.js"];
   for (const control of [
     'data-action="operator-context"',
-    'toggle("sandbox.enabled", "Docker Sandbox"',
     'data-action="local-network-toggle"',
     'data-local-subnet',
   ]) {

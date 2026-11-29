@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -337,6 +338,52 @@ func TestShellServiceAccountDisabledDoesNotRaiseIdentityAlarm(t *testing.T) {
 	}
 	if !strings.Contains(result, "disabled-ok") || called || shell.IdentityStatus().Fallback || shell.IdentityStatus().OperatorApprovalRequired {
 		t.Fatalf("result=%q called=%v status=%+v", result, called, shell.IdentityStatus())
+	}
+}
+
+// Item 30n: an install saved with Docker Sandbox on, and with the older per-folder map,
+// loads without an error or a notice, drops both keys, and its next command runs on the host.
+func TestSavedSandboxKeysAreDroppedAndShellRunsOnHost30n(t *testing.T) {
+	root := t.TempDir()
+	raw, err := json.Marshal(config.Defaults(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shaped map[string]any
+	if err := json.Unmarshal(raw, &shaped); err != nil {
+		t.Fatal(err)
+	}
+	shaped["sandbox"] = map[string]any{"enabled": true, "workspaces": map[string]any{root: true}}
+	path := filepath.Join(root, "harness.json")
+	raw, _ = json.Marshal(shaped)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, _, _, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("an install that had the sandbox on did not load: %v", err)
+	}
+	if len(loaded.LoadNotices) != 0 {
+		t.Fatalf("an install that had the sandbox on loaded with notices: %v", loaded.LoadNotices)
+	}
+	if err := loaded.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := os.ReadFile(path); strings.Contains(string(saved), `"sandbox"`) {
+		t.Fatalf("the sandbox keys survived a save: %s", saved)
+	}
+	command := "printf host-ok"
+	if runtime.GOOS == "windows" {
+		command = "Write-Output host-ok"
+	} else {
+		loaded.Shell.Command = []string{"sh", "-c"}
+	}
+	shell := NewShell(loaded.Shell)
+	shell.Configure(*loaded)
+	item := &session.Session{ID: "upgrade", Workspace: root, ToolsEnabled: map[string]bool{"shell": true}}
+	outcome := New(shell).CallDetailed(context.Background(), item, "shell", map[string]any{"command": command})
+	if !outcome.OK || !strings.Contains(outcome.Content, "host-ok") || outcome.OperatorOverrideReason != "" || outcome.Metadata["target"] != nil {
+		t.Fatalf("the first command after the upgrade did not run on the host: %+v", outcome)
 	}
 }
 

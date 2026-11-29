@@ -53,7 +53,7 @@ func TestTypographyIsPerProfile2ly(t *testing.T) {
 	}
 	// And the security posture is not, because a second operator on this machine
 	// does not get to turn off the boundary for everyone.
-	for _, key := range []string{"shell", "sandbox", "signing", "approval", "listen", "updates", "telemetry"} {
+	for _, key := range []string{"shell", "signing", "approval", "listen", "updates", "telemetry"} {
 		if scope, _ := ScopeOf(key); scope != ScopeMachine {
 			t.Errorf("%q is per-profile; it is a property of the machine", key)
 		}

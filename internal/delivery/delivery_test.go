@@ -61,24 +61,29 @@ func TestExchangeCopyCollisionAndSHA256Dedupe(t *testing.T) {
 	}
 }
 
-func TestChipsModeLogsRunWithoutCreatingExchangeFolder(t *testing.T) {
-	workspace := t.TempDir()
-	exchange := filepath.Join(t.TempDir(), "not-created")
-	cfg := config.Defaults(workspace)
-	cfg.Deliver.Mode = config.DeliverModeChips
-	cfg.Deliver.ExchangeFolder = exchange
-	bus := events.NewBus()
-	stream, unsubscribe := bus.Subscribe()
-	defer unsubscribe()
-	result := New(bus, func() config.Config { return cfg }).Deliver(&session.Session{ID: "main", Workspace: workspace}, "r1", nil)
-	if result.Mode != config.DeliverModeChips || len(result.Items) != 0 {
-		t.Fatalf("result=%+v", result)
-	}
-	if _, err := os.Stat(exchange); !os.IsNotExist(err) {
-		t.Fatalf("chips mode created exchange folder: %v", err)
-	}
-	if event := <-stream; event.Type != events.FilesDelivered || event.RunID != "r1" {
-		t.Fatalf("event=%+v", event)
+func TestNoFilesProducesNoDeliveryEventOrExchangeFolder(t *testing.T) {
+	for _, mode := range []string{config.DeliverModeChips, config.DeliverModeFolder, config.DeliverModeBoth} {
+		t.Run(mode, func(t *testing.T) {
+			workspace := t.TempDir()
+			exchange := filepath.Join(t.TempDir(), "not-created")
+			cfg := config.Defaults(workspace)
+			cfg.Deliver.Mode, cfg.Deliver.ExchangeFolder = mode, exchange
+			bus := events.NewBus()
+			stream, unsubscribe := bus.Subscribe()
+			defer unsubscribe()
+			result := New(bus, func() config.Config { return cfg }).Deliver(&session.Session{ID: "main", Workspace: workspace}, "r1", nil)
+			if result.Mode != mode || len(result.Items) != 0 {
+				t.Fatalf("result=%+v", result)
+			}
+			select {
+			case event := <-stream:
+				t.Fatalf("empty run emitted %+v", event)
+			default:
+			}
+			if _, err := os.Stat(exchange); !os.IsNotExist(err) {
+				t.Fatalf("empty run created exchange folder: %v", err)
+			}
+		})
 	}
 }
 

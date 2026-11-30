@@ -1117,7 +1117,14 @@ func TestProductPhoneCasesMatchVectors(t *testing.T) {
 		{"files-delivered-empty", nil},
 		{"files-delivered-mixed", []delivery.Source{{Path: "fixture.txt"}, {Path: "directory"}}},
 	} {
-		manager.Deliver(&session.Session{ID: "s1", Workspace: workspace}, "r1", example.sources)
+		result := manager.Deliver(&session.Session{ID: "s1", Workspace: workspace}, "r1", example.sources)
+		if len(example.sources) == 0 {
+			// Older journals carry this shape. Delivery no longer publishes it.
+			result.ExchangeFolder = "exchange"
+			event := events.Event{Seq: 1, TS: timestamp, SessionID: "s1", RunID: "r1", Type: events.FilesDelivered, Data: result}
+			add(example.name, map[string]any{"v": 1, "kind": "event", "data": event})
+			continue
+		}
 		delivered := false
 		for len(stream) > 0 {
 			event := <-stream

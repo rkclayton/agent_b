@@ -148,6 +148,8 @@ test("turn summaries use the drawn action sentence and fold later kinds into ste
 
   const sales = [thought("t1", 10), thought("t2", 10), thought("t3", 10), tool("r1", "read_file"), tool("r2", "read_file"), tool("run", "run_script"), { type: "notice", key: "delivery", event: { type: "files.delivered", data: { items: [{}] } } }];
   assert.equal(responseSummarySentence(responseSummary(sales)), "Thought 3 times, read 2 files, ran a script, and shared a file");
+  const emptyDelivery = { type: "notice", key: "empty-delivery", event: { type: "files.delivered", data: { items: [] } } };
+  assert.equal(responseSummarySentence(responseSummary([...sales, emptyDelivery])), "Thought 3 times, read 2 files, ran a script, and shared a file");
 
   const busy = [...Array.from({ length: 6 }, (_, i) => tool(`r${i}`, "read_file")), ...Array.from({ length: 3 }, (_, i) => tool(`w${i}`, "write_file")), ...Array.from({ length: 4 }, (_, i) => tool(`s${i}`, "shell")), ...Array.from({ length: 4 }, (_, i) => tool(`a${i}`, "ask")), ...Array.from({ length: 5 }, (_, i) => tool(`f${i}`, "fetch_url"))];
   assert.equal(responseSummarySentence(responseSummary(busy)), "Read 6 files, created 3 files, ran 4 commands, and 9 more steps");

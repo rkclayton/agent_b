@@ -47,6 +47,9 @@ func New(bus *events.Bus, cfg func() config.Config) *Manager {
 func (m *Manager) Deliver(s *session.Session, runID string, sources []Source) Result {
 	cfg := m.cfg()
 	result := Result{Mode: cfg.Deliver.Mode, Items: []Item{}}
+	if len(sources) == 0 {
+		return result
+	}
 	if cfg.Deliver.Mode == config.DeliverModeFolder || cfg.Deliver.Mode == config.DeliverModeBoth {
 		folder, err := cfg.ResolvedExchangeFolder()
 		if err != nil {
@@ -65,7 +68,7 @@ func (m *Manager) Deliver(s *session.Session, runID string, sources []Source) Re
 			}
 		}
 	}
-	if m.bus != nil {
+	if m.bus != nil && len(result.Items) > 0 {
 		m.bus.Publish(events.New(events.FilesDelivered, s.ID, runID, result))
 	}
 	return result

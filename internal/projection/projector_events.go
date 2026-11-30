@@ -40,7 +40,7 @@ func finishProjection(next Snapshot, record Record, data map[string]any, live bo
 	if next.Run.Status != "paused" {
 		next.Run.PausedFor = ""
 	}
-	appendNotice :=chatNotice(record.Event.Type) || (record.Event.Type == events.CycleDetected && stringValue(data["stage"]) == "steer")
+	appendNotice := chatNotice(record.Event.Type) || (record.Event.Type == events.CycleDetected && stringValue(data["stage"]) == "steer")
 	if record.Event.Type == events.ProjectInstructions && len(stringSlice(data["files"])) == 0 {
 		appendNotice = false
 	}
@@ -386,6 +386,9 @@ func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Sn
 	}
 	if _, ok := data["memory_content"]; ok {
 		next.MemoryContent = stringValue(data["memory_content"])
+	}
+	if value, ok := data["agent_memory_content"]; ok {
+		next.AgentMemoryContent = stringValue(value)
 	}
 	if value := stringValue(data["owner"]); value != "" {
 		next.Owner = value

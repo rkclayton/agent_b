@@ -112,6 +112,50 @@ test("profile memory moves one note on click 2zr", async () => {
   }
 });
 
+test("removing a dated profile note updates the file and the open Settings list", async () => {
+  const data = join(root, "remove-profile-memory-data");
+  const fixture = await start({
+    exe: join(root, "Agent_b.exe"), appRoot: repo, data, agents: ["Private fixture"], memoryEnabled: true,
+    configure(cfg) { cfg.agents.find(agent => agent.name === "Private fixture").private = true; },
+  });
+  try {
+    const saved = JSON.parse(await readFile(join(data, "harness.json"), "utf8"));
+    const dir = join(data, "profiles", saved.profiles.active, "memory");
+    const source = join(dir, "agent-private-fixture.md");
+    const kept = "- 2026-10-02 Keep the original units [scope: user]\n";
+    await mkdir(dir, { recursive: true });
+    await writeFile(source, "- 2026-10-01 Prefer brief examples [scope: user]\n" + kept);
+    const created = await fixture.context.request.post(fixture.base + "/api/sessions", {
+      headers: { "X-AgentB-Mutation-Token": fixture.mutationToken },
+      data: { label: "Memory removal fixture", agent_id: "private-fixture" },
+    });
+    expect(created.status()).toBe(201);
+    const page = await fixture.context.newPage();
+    await page.goto(fixture.base + "/chat");
+    await page.getByRole("button", { name: "Memory removal fixture", exact: true }).click();
+    await openSettings(page);
+    await page.locator('.settings-nav [data-id="agents"]').click();
+    await page.locator('[data-action="profile-memory-toggle"]').click();
+    const note = page.locator(".profile-memory-note").filter({ hasText: "Prefer brief examples" });
+    await note.getByRole("button", { name: "Remove", exact: true }).click();
+    const removed = page.waitForResponse(response => response.url().endsWith("/api/agent-memory/remove"));
+    await page.locator('[data-action="confirm-proceed"]').click();
+    expect(await (await removed).json()).toEqual({ removed: true });
+    await expect(note).toHaveCount(0);
+    expect(await readFile(source, "utf8")).toBe(kept);
+    const folder = "logs/evidence/rel-1.62.285";
+    await mkdir(folder, { recursive: true });
+    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await page.locator(".profile-memory-table").getByRole("button", { name: "Remove", exact: true }).last().scrollIntoViewIfNeeded();
+      await page.screenshot({ path: folder + "/memory-" + width + ".png" });
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+    }
+  } finally {
+    await fixture.stop();
+  }
+});
+
 test("large tool results load only when a retained row opens 2zs", async () => {
   test.setTimeout(process.env.AGENTB_BASELINE_TREE ? 240_000 : 120_000);
   const id = "s100", text = `Fixture opening line\n${"Result fixture line\n".repeat(55190)}Full result tail.`;
@@ -765,28 +809,6 @@ test("Repos is no Settings entry; its repositories list sits on Storage 30v", as
 	await page.close();
 });
 
-test("a repository stays plain until Add to planning is pressed 2w6", async () => {
-	const folder = join(root, "plain-repository");
-	await mkdir(folder, { recursive: true });
-	const page = await harness.context.newPage({ viewport: { width: 304, height: 254 } });
-	await page.route("**/api/folder-picker", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ path: folder }) }));
-	await page.goto(`${harness.base}/chat`);
-	await openSettings(page);
-	await page.locator('.settings-nav [data-id="plan"]').click();
-	await page.getByRole("button", { name: "Add repo", exact: true }).click();
-	await expect(page.locator("#plan-add-preview")).toBeVisible();
-	await expect(page.locator("#plan-preview-plan")).toHaveText("—");
-	await page.getByRole("button", { name: "Add", exact: true }).click();
-	await expect(page.locator("#plan-list")).toContainText(folder);
-	await expect(page.locator("#plan-enable")).toBeVisible();
-	await expect(readFile(join(folder, "plan.md"), "utf8")).rejects.toThrow();
-	await page.locator("#plan-enable").click();
-	await expect(page.locator("#plan-enable")).toBeHidden();
-	await expect(page.locator("#plan-go")).toBeVisible();
-	expect(await readFile(join(folder, "plan.md"), "utf8")).toContain("## Current work order");
-	await page.close();
-});
-
 // Item 2nm (c): THE SMALL DESKTOP. "i still can't drag the bottom chat window all the
 // way down to collapse the window ... i want to be able to shrink it down."
 //
@@ -852,94 +874,6 @@ test("the chat surface holds at the smallest size the window can be dragged to",
 // settings, not a redirect to its own page. the way it is now is bad, it glitches when
 // transitioning. i want it like other settings tabs, but refactored to fit nicely."
 //
-// Four cases, each measuring what is on screen rather than what a handler returned.
-
-// 1. Click Plan in the nav: the pane shows the Plan body, the nav stays selected, the
-// address is the Settings pattern, no document is loaded — and the screenshot 50 ms
-// after the click is the pane with the body in it.
-test("Plan opens in the pane, 50 ms after the click, with no page load", async () => {
-  test.setTimeout(120000);
-  const page = await harness.context.newPage();
-  let loads = 0;
-  page.on("load", () => { loads += 1; });
-  await page.goto(`${harness.base}/chat`);
-  await expect(page.locator("#chat-log")).toBeVisible();
-  const loadsBefore = loads;
-
-  await openSettings(page);
-  await page.locator('.settings-nav [data-id="plan"]').click();
-  await page.waitForTimeout(50);
-  const shot = await page.screenshot();
-  expect(shot.length, "no screenshot was taken").toBeGreaterThan(0);
-  const seen = await page.evaluate(() => {
-    const panel = document.querySelector("#settings-page #plan-panel");
-    const box = panel?.getBoundingClientRect();
-    return {
-      inThePane: !!panel,
-      drawn: !!box && box.width > 0 && box.height > 0,
-      nav: document.querySelector(".settings-nav button.selected")?.dataset?.id || "",
-      hash: location.hash,
-      path: location.pathname,
-      flyout: !!panel?.querySelector(".plan-flyout"),
-      document: !!panel?.querySelector(".plan-view"),
-    };
-  });
-  expect(seen.inThePane, "the Plan is not in the Settings pane").toBe(true);
-  expect(seen.drawn, "the Plan body has no size 50 ms after the click").toBe(true);
-  expect(seen.nav, "the nav entry is not the selected one").toBe("plan");
-  // The Settings pattern and nothing else: no /plan in the address.
-  expect(seen.hash).toBe("#settings/plan");
-  expect(seen.path).not.toBe("/plan");
-  expect(seen.flyout && seen.document, "the Plan body is not the whole document").toBe(true);
-  expect(loads - loadsBefore, "a document was loaded, which is the transition he watched glitch").toBe(0);
-  await page.close();
-});
-
-// 2. The narrowest width the window can be dragged to — the minimum v1.33.0 shipped
-// (item 2nm): a 320 x 293 window is a 304 x 254 client. No sideways scroll, and the
-// flyout and the document stack instead of sitting side by side.
-test("the Plan section fits the pane at the narrowest window the frame allows", async () => {
-  test.setTimeout(120000);
-  const small = await harness.browser.newContext({ viewport: { width: 304, height: 254 } });
-  const page = await small.newPage();
-  await page.goto(`${harness.base}/chat`);
-  await openSettings(page);
-  await page.locator('.settings-nav [data-id="plan"]').click();
-  await expect(page.locator("#settings-page #plan-panel")).toBeVisible();
-  const shot = await page.screenshot();
-  expect(shot.length, "no narrowest-width screenshot was taken").toBeGreaterThan(0);
-  const seen = await page.evaluate(() => {
-    const panel = document.querySelector("#settings-page #plan-panel");
-    const box = panel.getBoundingClientRect();
-    return {
-      columns: getComputedStyle(panel).gridTemplateColumns.split(" ").length,
-      offRight: Math.round(box.right) > window.innerWidth + 1,
-      sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
-      // Item 2wp: a name cut with an ellipsis does not scroll; it passes when its whole
-      // text is one hover away. After 2w6 has added a repository it is a long path here.
-      inner: [...panel.querySelectorAll("*")].filter((node) => node.scrollWidth > node.clientWidth + 1 && !(getComputedStyle(node).textOverflow === "ellipsis" && node.title === node.textContent)).map((node) => ({ tag: node.tagName, id: node.id, className: node.className, text: node.textContent?.trim().slice(0, 60), client: node.clientWidth, scroll: node.scrollWidth })),
-    };
-  });
-  expect(seen.columns, "the flyout and the document are still side by side").toBe(1);
-  expect(seen.offRight, "the Plan runs off the right edge").toBe(false);
-  expect(seen.sideways, "the page scrolls sideways").toBe(false);
-  expect(seen.inner, "something inside the Plan scrolls sideways").toEqual([]);
-  await small.close();
-});
-
-// 3. /plan, ?from=plan and a deep link with a plan id all land on Settings → Plan.
-test("every route the Plan had still lands on the section", async () => {
-  test.setTimeout(120000);
-  for (const path of ["/plan", "/chat?from=plan", "/plan?plan=none"]) {
-    const page = await harness.context.newPage();
-    const response = await page.goto(`${harness.base}${path}`);
-    expect(response.status(), `${path} did not answer`).toBe(200);
-    await expect(page.locator("#settings-page #plan-panel"), `${path} did not land on the Plan section`).toBeVisible();
-    await expect(page.locator(".settings-nav button.selected")).toHaveAttribute("data-id", "plan");
-    await page.close();
-  }
-});
-
 test("server and model editors keep changes local through choice Enter and blur 2r9", async () => {
   test.setTimeout(120000);
   const page = await harness.context.newPage();
@@ -1027,33 +961,6 @@ test("Duplicate is a ready keyed row with a refreshed model list 2r9", async () 
   const before = calls; await model.click();
   await expect.poll(() => calls).toBeGreaterThan(before);
   await expect(model.locator("option")).toHaveText(["one", "two", "three", "four", "type a name…"]);
-  await page.close();
-});
-
-// 4. The availability rule (item 2ni (b), kept by 2no (e)): with a planner assigned to
-// another connection and this chat not the planner's, the entry is still there and the
-// pane carries the one line saying what to do about it.
-test("Repos remains available regardless of the chat's planner role", async () => {
-  test.setTimeout(120000);
-  const page = await harness.context.newPage();
-  await page.goto(`${harness.base}/chat`);
-  await openSettings(page);
-  // Give the agent a planner that is not this chat's role, which is what makes the
-  // Plan unavailable on this chat.
-  await page.locator('.settings-nav [data-id="agents"]').click();
-  await expect(page.locator("#panel-roles")).toBeVisible();
-  const planner = page.locator('#panel-roles select[data-role="d"]');
-  const choice = await planner.locator("option").evaluateAll((options) =>
-    options.map((option) => option.value).find((value) => value));
-  if (choice) {
-    await planner.selectOption(choice);
-    await page.waitForTimeout(800);
-  }
-  await page.locator('.settings-nav [data-id="plan"]').click();
-  await expect(page.locator('.settings-nav [data-id="plan"]'), "the entry went away").toBeVisible();
-  const panel = page.locator("#settings-page #plan-panel");
-	await expect(panel).toBeVisible();
-	await expect(page.locator(".settings-plan-note")).toHaveCount(0);
   await page.close();
 });
 

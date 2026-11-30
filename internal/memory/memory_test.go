@@ -200,51 +200,24 @@ func TestACorrectionDifferingOnlyInCaseOrSpacingIsNotWrittenTwice(t *testing.T) 
 	}
 }
 
-// Item 2mw (c): A DELETED NOTE IS RESTORABLE, for a stated period, from the same page
-// that removed it. The removal itself is unchanged - it still goes through the exact
-// note route - and the undo reads the tombstone beside the layer.
-func TestADeletedNoteIsRestorableWithinTheStatedPeriod(t *testing.T) {
-	baseDir := t.TempDir()
-	manager := testManager(t, baseDir, baseDir)
-	note := "the exchange folder is read flat [scope: user, run: r7]"
-	if _, _, err := manager.NoteAgent("coder", note); err != nil {
-		t.Fatal(err)
+func TestRemoveDatedAgentNotePreservesOtherNotes(t *testing.T) {
+	root := t.TempDir()
+	manager := testManager(t, root, root)
+	first := "Prefer brief examples [scope: user]"
+	second := "Keep the original units [scope: user]"
+	for _, note := range []string{first, second} {
+		if _, _, err := manager.NoteAgent("fixture", note); err != nil {
+			t.Fatal(err)
+		}
 	}
-	removed, err := manager.RemoveAgent("coder", note)
+	date := time.Now().UTC().Format("2006-01-02")
+	removed, err := manager.RemoveAgent("fixture", date+" "+first)
 	if err != nil || !removed {
-		t.Fatalf("remove reported %v, %v", removed, err)
+		t.Fatalf("remove = %v, %v", removed, err)
 	}
-	if body, _ := manager.ReadAgent("coder"); strings.Contains(body, "read flat") {
-		t.Fatalf("the note was not removed: %q", body)
-	}
-
-	restorable, err := manager.RemovedAgent("coder")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(restorable) != 1 || !strings.Contains(restorable[0].Text, "read flat") {
-		t.Fatalf("the removed note is not restorable: %+v", restorable)
-	}
-	if restored, err := manager.RestoreAgent("coder", "the exchange folder is read flat"); err != nil || !restored {
-		t.Fatalf("restore reported %v, %v", restored, err)
-	}
-	if body, _ := manager.ReadAgent("coder"); !strings.Contains(body, "read flat") {
-		t.Fatalf("the note did not come back: %q", body)
-	}
-	// It leaves the tombstone, so it cannot be restored into the layer twice.
-	if again, err := manager.RemovedAgent("coder"); err != nil || len(again) != 0 {
-		t.Fatalf("the tombstone still holds the restored note: %+v %v", again, err)
-	}
-
-	// And a tombstone entry older than the stated period is gone. The date is the
-	// day of the removal, which is what the retention is measured from.
-	tomb := tombstonePath(manager.AgentPath("coder"))
-	stale := time.Now().UTC().Add(-TombstoneRetention - 48*time.Hour).Format("2006-01-02")
-	if err := os.WriteFile(tomb, []byte("- "+stale+" a belief from long ago\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if expired, err := manager.RemovedAgent("coder"); err != nil || len(expired) != 0 {
-		t.Fatalf("an entry past the retention is still offered: %+v %v", expired, err)
+	body, err := manager.ReadAgent("fixture")
+	if err != nil || strings.Contains(body, first) || !strings.Contains(body, second) {
+		t.Fatalf("remaining notes = %q, %v", body, err)
 	}
 }
 
@@ -278,90 +251,6 @@ func TestTheMachineLayerIsItsOwnGroupAndLoadsLikeTheOthers(t *testing.T) {
 	}
 	if notes, err := manager.MachineNotes(); err != nil || len(notes) != 1 || notes[0].Run != "r2" {
 		t.Fatalf("the machine layer does not list with its provenance: %+v %v", notes, err)
-	}
-}
-
-// Item 2mw (a): DELETE BY THE NOTE'S WORDS, which is all a row has. The stored line
-// also carries its provenance and the removal matches byte-exactly, so passing the
-// words straight through matched nothing and the control silently did nothing. Found
-// by driving the route end to end rather than by a unit test, which is why this one
-// exists.
-func TestANoteIsDeletedByItsWordsEvenThoughTheLineCarriesProvenance(t *testing.T) {
-	baseDir := t.TempDir()
-	manager := testManager(t, baseDir, baseDir)
-	path := manager.MachinePath()
-	if _, _, err := manager.notePath(manager.MachinePath(), "PowerShell 7 is the shell here [scope: user, run: r14]"); err != nil {
-		t.Fatal(err)
-	}
-	// The words alone, exactly as a row's dataset carries them.
-	removed, err := manager.RemoveNote(path, "PowerShell 7 is the shell here")
-	if err != nil || !removed {
-		t.Fatalf("delete by words reported %v, %v", removed, err)
-	}
-	if notes, _ := manager.MachineNotes(); len(notes) != 0 {
-		t.Fatalf("the note is still there: %+v", notes)
-	}
-	// And it is restorable by its words too, with the provenance intact.
-	restorable, err := manager.RemovedNotes(path)
-	if err != nil || len(restorable) != 1 {
-		t.Fatalf("the removed note is not restorable: %+v %v", restorable, err)
-	}
-	if restorable[0].Scope != "user" || restorable[0].Run != "r14" {
-		t.Errorf("the tombstone lost the provenance: %+v", restorable[0])
-	}
-	if restored, err := manager.RestoreNote(path, "PowerShell 7 is the shell here"); err != nil || !restored {
-		t.Fatalf("restore by words reported %v, %v", restored, err)
-	}
-	notes, _ := manager.MachineNotes()
-	if len(notes) != 1 || notes[0].Run != "r14" {
-		t.Fatalf("the note did not come back whole: %+v", notes)
-	}
-	// A note that is not there is not an error, because another window may have acted.
-	if removed, err := manager.RemoveNote(path, "something nobody ever wrote"); err != nil || removed {
-		t.Errorf("removing an absent note reported %v, %v", removed, err)
-	}
-}
-
-// Item 2mw (c): A LAYER WHOSE LAST NOTE WAS DELETED STILL OFFERS THE UNDO. Removing
-// the last note deletes the layer file, so a listing that only looked at live files
-// lost the tombstone with it and the restore control disappeared along with the note
-// it would have brought back. Found by driving the route, not by a unit test.
-func TestALayerThatOnlyHasATombstoneIsStillListed(t *testing.T) {
-	baseDir := t.TempDir()
-	manager := testManager(t, baseDir, baseDir)
-	path := manager.MachinePath()
-	if _, _, err := manager.notePath(manager.MachinePath(), "the only fact here [scope: user, run: r1]"); err != nil {
-		t.Fatal(err)
-	}
-	if removed, err := manager.RemoveNote(path, "the only fact here"); err != nil || !removed {
-		t.Fatalf("remove reported %v, %v", removed, err)
-	}
-	// The layer file is gone, which is the pre-existing behaviour and stays.
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("the emptied layer file is still there: %v", err)
-	}
-	layers, err := manager.Layers()
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, layer := range layers {
-		if layer.Kind == "machine" {
-			found = true
-			if layer.File != "machine.md" {
-				t.Errorf("the layer is named %q", layer.File)
-			}
-		}
-		// A tombstone is never itself a layer.
-		if strings.HasSuffix(layer.File, "-removed.md") {
-			t.Errorf("a tombstone was listed as a layer: %q", layer.File)
-		}
-	}
-	if !found {
-		t.Fatalf("the layer with only a tombstone is not listed: %+v", layers)
-	}
-	if restorable, err := manager.RemovedNotes(path); err != nil || len(restorable) != 1 {
-		t.Fatalf("the undo is not offered: %+v %v", restorable, err)
 	}
 }
 

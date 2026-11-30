@@ -646,8 +646,13 @@ func (r *Registry) RemoveAgentMemoryNote(agentID, note string) {
 				kept = append(kept, line)
 			}
 		}
-		s.AgentMemoryBlock = strings.Join(kept, "\n")
+		content := strings.Join(kept, "\n")
+		changed := content != s.AgentMemoryBlock
+		s.AgentMemoryBlock = content
 		s.mu.Unlock()
+		if changed {
+			r.bus.Publish(events.New(events.SessionUpdated, s.ID, "", map[string]any{"agent_memory_content": content}))
+		}
 	}
 }
 func (r *Registry) Get(id string) (*Session, bool) {

@@ -8,8 +8,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"harness/internal/events"
 )
 
 // TombstoneRetention is (c)'s STATED PERIOD. A note the operator deletes is kept this
@@ -113,124 +111,6 @@ func livingTombstones(tomb string) []string {
 		kept = append(kept, line)
 	}
 	return kept
-}
-
-// RemovedNotes lists what is restorable for one layer, newest first, with the day each
-// was removed as its date.
-func (m *Manager) RemovedNotes(path string) ([]Note, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	lines := livingTombstones(tombstonePath(path))
-	out := make([]Note, 0, len(lines))
-	for _, line := range lines {
-		out = append(out, parseNote(line))
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Date > out[j].Date })
-	return out, nil
-}
-
-// RestoreNote is (c)'s undo: the note goes back into the layer it came from and
-// leaves the tombstone. Its original date is gone, because the tombstone records the
-// day of the removal and not of the writing, so it returns dated today rather than
-// carrying an invented older date.
-func (m *Manager) RestoreNote(path, text string) (bool, error) {
-	tomb := tombstonePath(path)
-	found, err := m.takeTombstone(tomb, text)
-	if err != nil || found == "" {
-		return false, err
-	}
-	// Written through the ordinary path, so the note comes back subject to the same
-	// duplicate rule as any other. Already present by another route is a success.
-	if _, _, err := m.notePath(path, found); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-// takeTombstone removes one entry from a tombstone and returns its words.
-func (m *Manager) takeTombstone(tomb, text string) (string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	lines := livingTombstones(tomb)
-	kept := make([]string, 0, len(lines))
-	found := ""
-	for _, line := range lines {
-		if found == "" && SameNote(line, text) {
-			// The whole stored note, provenance included: a restore returns what was
-			// removed, not a reconstruction of its words.
-			found = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- "))
-			if date := parseNote(line).Date; date != "" {
-				found = strings.TrimSpace(strings.TrimPrefix(found, date))
-			}
-			continue
-		}
-		kept = append(kept, line)
-	}
-	if found == "" {
-		return "", nil
-	}
-	if len(kept) == 0 {
-		if err := os.Remove(tomb); err != nil && !os.IsNotExist(err) {
-			return "", err
-		}
-		return found, nil
-	}
-	if err := os.WriteFile(tomb, []byte(strings.Join(kept, "\n")+"\n"), 0o600); err != nil {
-		return "", err
-	}
-	return found, nil
-}
-
-// The controls act on a LAYER BY PATH, so one implementation serves every layer;
-// these two wrappers are what the agent layer's own tests exercise.
-func (m *Manager) RemovedAgent(agentID string) ([]Note, error) {
-	return m.RemovedNotes(m.TargetPath(agentID))
-}
-func (m *Manager) RestoreAgent(agentID, text string) (bool, error) {
-	return m.RestoreNote(m.TargetPath(agentID), text)
-}
-
-// RemoveNote is exact-note removal for any layer, named by its path. It goes through
-// DropSessionWrites, so it leaves a tombstone.
-func (m *Manager) RemoveNote(path, note string) (bool, error) {
-	// The caller names the note's WORDS, because that is what a row shows. The stored
-	// line also carries its provenance, and DropSessionWrites matches byte-exactly, so
-	// the words are resolved to the stored line first. Without this the delete control
-	// silently did nothing: it matched a line that does not exist.
-	stored, err := m.storedLineFor(path, note)
-	if err != nil || stored == "" {
-		return false, err
-	}
-	count, err := m.DropSessionWrites([]events.MemoryWrite{{Path: path, Note: stored, Target: "folder"}})
-	return count > 0, err
-}
-
-// storedLineFor finds the note in a layer whose words match, and returns the stored
-// note as DropSessionWrites compares it: the line without its leading date.
-func (m *Manager) storedLineFor(path, note string) (string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	for _, line := range strings.Split(normalize(string(data)), "\n") {
-		plain := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- "))
-		if plain == "" {
-			continue
-		}
-		if !SameNote(line, note) {
-			continue
-		}
-		if date := parseNote(line).Date; date != "" {
-			plain = strings.TrimSpace(strings.TrimPrefix(plain, date))
-		}
-		return plain, nil
-	}
-	return "", nil
 }
 
 // Layer is one memory file: which kind it is, the bare file name that names it, and

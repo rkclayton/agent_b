@@ -365,6 +365,11 @@ func (m *Manager) RenameAgent(from, to string) error {
 	return err
 }
 func (m *Manager) RemoveAgent(agentID, note string) (bool, error) {
+	// Settings names the stored line, including its date and provenance.
+	note = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(note), "- "))
+	if date := parseNote("- " + note).Date; date != "" {
+		note = strings.TrimSpace(strings.TrimPrefix(note, date))
+	}
 	target := m.TargetPath(agentID)
 	writes := []events.MemoryWrite{{Path: target, Note: note, Target: "agent", AgentID: agentID}}
 	if local := m.ProfileNotesPath(); target == m.SharedPath() && local != target {

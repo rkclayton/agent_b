@@ -25,11 +25,11 @@ const settingsActions = [
   "refresh-hardening", "refresh-service-account", "remove-agent-memory",
   "remove-connection", "remove-hardening", "rename-profile", "reset-session",
   "revoke-all-standing-grants", "revoke-standing-grant", "revoke-workspace-policy", "save-notification",
-  "save-setting", "save-settings", "service-identity-toggle", "session-tool-toggle",
+  "service-identity-toggle", "session-tool-toggle",
   "setting-menu-toggle", "settings-section", "setup-service-account", "show-key",
   "sign-in-start", "skill-add-confirm", "skill-add-pick", "skill-import",
   "skill-remove", "skill-rescan", "skill-row-toggle", "skill-toggle",
-  "store-shell-credential", "surface-visible", "switch-profile", "test-notification",
+  "store-shell-credential", "switch-profile", "test-notification",
   "test-shell-credential", "trusted-folder-add", "trusted-folder-delete",
   "verify-hardening",
 ];

@@ -1998,6 +1998,8 @@ if (realModel) {
   })()`);
   await openStepFoldIfDrawn();
   await page.waitForFunction(() => document.querySelectorAll('[data-entry-key^="compact:"]').length === 4);
+  for (const key of ["compact:one", "compact:two"]) await page.locator('[data-entry-key="' + key + '"] .tool-tick').click();
+  await page.locator('[data-entry-key="compact:notice"] summary').click();
   const compactedToolFixture = await page.evaluate(() => ({
     text: document.querySelector('#chat-log')?.innerText || '',
     failures: document.querySelectorAll('.chat-render-failure').length,

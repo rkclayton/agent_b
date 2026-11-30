@@ -1662,6 +1662,9 @@
 .setting-row .settings-actions {
   margin-top: 0;
 }
+.setting-row .notification-actions { flex-wrap: wrap; justify-content: flex-start; max-width: 100%; }
+.notification-actions > button { flex: none; white-space: nowrap; }
+.settings-content .notification-actions #discord-webhook-url { width: min(100%, 32ch); }
 .setting-row .credential-login-fields { flex-wrap: wrap; justify-content: flex-start; max-width: 100%; }
 .setting-row:has(.credential-login-fields) { grid-template-columns: max-content minmax(0, 1fr); align-items: start; }
 .setting-row:has(.credential-login-fields) > label { padding-top: 5px; }
@@ -1868,9 +1871,6 @@
      by the later one and quietly did nothing. */
   .setting-row > div {
     justify-content: flex-start;
-  }
-  .setting-row .notification-actions {
-    flex-wrap: wrap;
   }
   .setting-row:has([data-action="broker-pair"]) > div {
     flex-wrap: wrap;

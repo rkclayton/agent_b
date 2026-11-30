@@ -2,8 +2,9 @@ let context;
 
 export function renderNotificationsPage(pageContext) {
 	context = pageContext;
-	const { notificationStatus, notificationBusy, notificationMessage, notificationAlarm, row, subhead, html, store = { config: {} } } = context;
+	const { notificationStatus, notificationBusy, notificationEditing, notificationMessage, notificationAlarm, row, subhead, html, store = { config: {} } } = context;
 	const configured = !!notificationStatus?.configured;
+	const webhook = configured && !notificationEditing ? "<span>set</span>" : '<input id="discord-webhook-url" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/…" aria-label="Discord webhook URL">';
 	const phone = notificationStatus?.phone || "not paired";
 	const config = store.config?.notifications || {};
 	const switchFor = (path, on) => `<button type="button" class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on ? "true" : "false"}" data-action="config-toggle" data-path="${path}" data-value="${!on}"><span></span></button>`;
@@ -17,15 +18,16 @@ export function renderNotificationsPage(pageContext) {
 		${row("state", `<span>${html(phone === "ready" ? "on · ready" : `off · ${phone}`)}</span>`)}
 		${row("test", `<button type="button" data-action="test-notification" data-id="phone" ${notificationBusy ? "disabled" : ""}>Send test</button>`)}
 		${subhead("Discord")}
-		${row("webhook", `<input id="discord-webhook-url" type="password" autocomplete="off" placeholder="${configured ? "•••• set" : "https://discord.com/api/webhooks/…"}" aria-label="Discord webhook URL">`, notificationAlarm ? "invalid" : "")}
-		${row("actions", `<div class="settings-actions notification-actions">
+		${row("webhook", `<div class="settings-actions notification-actions">
+			${webhook}
+			${configured ? `<button type="button" data-action="change-notification" aria-expanded="${!!notificationEditing}" ${notificationBusy ? "disabled" : ""}>Change</button>` : ""}
 			<button type="button" data-action="test-notification" data-id="discord" ${notificationBusy ? "disabled" : ""}>Send test</button>
-			<button type="button" data-action="clear-notification" ${notificationBusy || !configured ? "disabled" : ""}>Remove</button>
-		</div>`)}
+			<button type="button" data-action="clear-notification" data-confirm="the Discord webhook" ${notificationBusy || !configured ? "disabled" : ""}>Remove</button>
+		</div>`, notificationAlarm ? "invalid" : "")}
 		${notificationMessage ? `<p class="settings-note ${notificationAlarm ? "alarm" : ""}">${html(notificationMessage)}</p>` : ""}`;
 }
 import { actionTable } from "./settings-action-table.js";
 
 export const notificationActions = actionTable([
-  "test-notification", "clear-notification",
+  "test-notification", "change-notification", "clear-notification",
 ]);

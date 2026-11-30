@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderNotificationsPage } from "./settings-notifications.js";
 
-function render(status, message = "") {
+function render(status, message = "", notificationEditing = false) {
 	return renderNotificationsPage({
 		notificationStatus: status,
 		notificationBusy: false,
+		notificationEditing,
 		notificationMessage: message,
 		notificationAlarm: false,
 		html: (value) => String(value),
@@ -18,9 +19,11 @@ function render(status, message = "") {
 
 test("Notifications exposes desktop event switches and the existing webhook controls", () => {
 	const html = render({ configured: true, host: "discord.com", desktop: true, phone: "ready" });
-	assert.match(html, /Discord webhook URL/);
+	assert.match(html, /data-action="change-notification"/);
+	assert.match(html, /data-confirm="the Discord webhook"/);
+	assert.doesNotMatch(html, /Discord webhook URL/);
 	assert.match(html, />Send test</);
-	assert.match(html, /type="password"/);
+	assert.match(render({ configured: true }, "", true), /type="password"[^>]*aria-label="Discord webhook URL"/);
 	assert.equal((html.match(/role="switch"/g) || []).length, 4);
 	assert.match(html, /data-path="notifications\.desktop"/);
 	assert.match(html, /notifications\.desktop_needs_you/);

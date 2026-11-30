@@ -887,6 +887,23 @@ test("Phone shows all four wire states and follows presence without a reload", a
 		await page.screenshot({ path: join(evidence, file), fullPage: true });
 	}
 	await expect(page.locator(".account-status").filter({ hasText: "last phone message 2026-09-29T22:31:00Z" }).first()).toBeVisible();
+	let revocations = 0;
+	await page.route("**/api/broker", route => {
+		expect(route.request().postDataJSON()).toEqual({ action: "revoke" });
+		revocations++;
+		status = { state: "not paired" };
+		return route.fulfill({ json: {} });
+	});
+	const unpair = page.getByRole("button", { name: "Unpair", exact: true });
+	const confirmation = page.locator(".confirm-popover");
+	await unpair.click();
+	await expect(confirmation).toHaveCount(1);
+	await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+	expect(revocations).toBe(0);
+	await unpair.click();
+	await confirmation.getByRole("button", { name: "Unpair", exact: true }).click();
+	await expect(unpair).toHaveCount(0);
+	expect(revocations).toBe(1);
 	await page.close();
 });
 
@@ -1485,6 +1502,58 @@ test("30v twelve pages place each control once and save from the new page", asyn
   } finally { await f.stop(); }
 });
 
+test("326 Discord changes and removes the configured webhook", async () => {
+  const page = await harness.context.newPage();
+  const requests = [];
+  let configured = true;
+  try {
+    await page.route("**/api/notifications", route => {
+      const response = () => ({ configured, desktop: true, phone: "not paired" });
+      if (route.request().method() === "GET") return route.fulfill({ json: response() });
+      const request = route.request().postDataJSON();
+      requests.push(request);
+      configured = request.action !== "clear";
+      return route.fulfill({ json: { notifications: response() } });
+    });
+    await page.goto(harness.base + "/chat?setup=skip");
+    await toggleSettings(page);
+    await page.locator('.settings-nav [data-id="notifications"]').click();
+    const change = page.getByRole("button", { name: "Change", exact: true });
+    const remove = page.locator('[data-action="clear-notification"]');
+    const input = page.locator("#discord-webhook-url");
+    await expect(change).toBeVisible();
+    await expect(input).toHaveCount(0);
+    for (const [width, height] of [[304, 254], [390, 844], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await change.scrollIntoViewIfNeeded();
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath("discord-set-" + width + ".png") });
+    }
+    await change.click();
+    await expect(input).toHaveValue("");
+    const url = "https://discord.com/api/webhooks/fixture";
+    await input.fill(url);
+    await input.press("Enter");
+    await expect.poll(() => requests).toEqual([{ action: "save", url }]);
+    await expect(input).toHaveCount(0);
+    const confirmation = page.locator(".confirm-popover");
+    await remove.click();
+    await expect(confirmation).toHaveCount(1);
+    await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+    expect(requests).toHaveLength(1);
+    await remove.click();
+    await confirmation.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect.poll(() => requests.map(request => request.action)).toEqual(["save", "clear"]);
+    await expect(remove).toBeDisabled();
+    for (const [width, height] of [[304, 254], [390, 844], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await input.scrollIntoViewIfNeeded();
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath("notifications-" + width + ".png") });
+    }
+  } finally { await page.close(); }
+});
+
 test("30w preferences commit and server forms save or cancel before the write", async () => {
   test.setTimeout(90_000);
   const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "data-30w") });
@@ -1564,6 +1633,9 @@ test("30w connector, credential and folder editors keep changes local until Save
     await page.locator("#credential-secret").fill("fixture-key-value");
     await action("credential-add").click();
     await expect(page.locator('[data-credential-name="fixture-key"]')).toHaveCount(1);
+    const metadata = await page.request.get(f.base + "/api/credentials", { headers: { "X-AgentB-Mutation-Token": f.mutationToken } });
+    expect(metadata.ok()).toBe(true);
+    expect(await metadata.text()).not.toContain("fixture-key-value");
     await action("credential-edit").click();
     await expect(page.locator("#credential-origin")).toHaveValue("https://api.example.test:443");
     await expect(page.locator("#credential-secret")).toHaveValue("");

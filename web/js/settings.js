@@ -77,6 +77,7 @@ let hardeningMessage = "";
 let hardeningAlarm = false;
 let notificationStatus = { configured: false, host: "" };
 let notificationBusy = false;
+let notificationEditing = false;
 let notificationMessage = "";
 let notificationAlarm = false, signInStart = { loaded: false, enabled: false, busy: false, error: "" };
 let settingsSaving = false;
@@ -597,7 +598,7 @@ function settingsPageContext(active) {
     credentialList, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage,
     serviceAccountMessage, serviceAccountAlarm, hardeningStatus, hardeningBusy, hardeningMessage,
     hardeningAlarm, connectionList, agentProfiles: () => store.config.agents || [],
-    notificationStatus, notificationBusy, notificationMessage, notificationAlarm, signInStart,
+    notificationStatus, notificationBusy, notificationEditing, notificationMessage, notificationAlarm, signInStart,
     row, subhead, field, text, number, numberControl, textarea, secret, toggle, choices, selectSetting, approvalChoices, menuSetting,
     fontFamilies: () => fontFamilies,
     copyRow, currentValue, issue, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView, errorMarkup,
@@ -1668,6 +1669,12 @@ async function runAction(event, button, action, id) {
 	if (action === "verify-hardening") return hardeningAction("verify");
 	if (action === "refresh-hardening") return refreshHardeningStatus();
 	if (action === "save-notification") return notificationAction("save");
+	if (action === "change-notification") {
+		notificationEditing = !notificationEditing;
+		render();
+		if (notificationEditing) sheet.querySelector("#discord-webhook-url")?.focus();
+		return;
+	}
 	if (action === "test-notification") return notificationAction("test", id);
 	if (action === "clear-notification") return notificationAction("clear");
 	if (action === "install-update") return installUpdate();
@@ -1917,6 +1924,7 @@ async function notificationAction(action, way = "", url = "") {
 	try {
 		const result = await api("/api/notifications", action === "save" ? { action, url } : { action, way });
 		notificationStatus = result.notifications || notificationStatus;
+		if (action !== "test") notificationEditing = false;
 		notificationMessage = action === "test" ? Object.entries(result.answers || {}).map(([way, answer]) => `${way} · ${answer}`).join(" · ") : action === "clear" ? "Discord notifications disabled." : "Discord webhook saved.";
 	} catch (error) {
 		notificationMessage = error.message;

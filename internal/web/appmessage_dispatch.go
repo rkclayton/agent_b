@@ -307,7 +307,7 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 			SessionID string `json:"session_id"`
 		}
 		if err := json.Unmarshal(body, &session); err == nil && session.SessionID != "" {
-			path += "?session=" + session.SessionID
+			path += "?session=" + url.QueryEscape(session.SessionID)
 			if live != nil {
 				holdSession, holdEpoch = session.SessionID, live.begin(session.SessionID)
 				defer live.abortUnlessPrepared(holdEpoch)
@@ -364,12 +364,11 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 	if s.projector == nil || s.writers == nil {
 		return s.appProblem(request.ID, http.StatusNotFound, "chat not found")
 	}
-	current, found := s.projector.CurrentChat(sessionID, true)
-	sessions := map[string]projection.Snapshot{sessionID: current}
-	source, durable := s.writers.SessionCursors()[sessionID]
-	if !found || !durable {
+	current, source, found := s.openProjectedChat(sessionID)
+	if !found {
 		return s.appProblem(request.ID, http.StatusNotFound, "chat not found")
 	}
+	sessions := map[string]projection.Snapshot{sessionID: current}
 	s.decorateChatList(sessions)
 	bounded := s.firstScreenSessions(map[string]projection.Snapshot{sessionID: sessions[sessionID]}, sessionID)[sessionID]
 	var have *projection.Cursor

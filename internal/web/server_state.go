@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"harness/internal/config"
 	"maps"
@@ -266,6 +267,32 @@ var deviceStateKeys = []string{
 	"total",       // how many chats the PC keeps (2wy)
 }
 
+// openProjectedChat projects only the requested chat when a restart has left
+// its operational journal ready but no browser or phone has subscribed yet.
+func (s *Server) openProjectedChat(id string) (projection.Snapshot, events.LogCursor, bool) {
+	source, found := s.writers.SessionCursor(id)
+	if !found {
+		return projection.Snapshot{}, source, false
+	}
+	if current, ok := s.projector.CurrentChat(id, true); ok {
+		return current, source, true
+	}
+	snapshots, err := s.projector.Snapshot(map[string]events.LogCursor{id: source})
+	if err != nil {
+		stage, reason := "decode", "invalid_record"
+		var pathErr *os.PathError
+		if errors.Is(err, os.ErrNotExist) {
+			stage, reason = "read", "missing"
+		} else if errors.As(err, &pathErr) {
+			stage, reason = "read", "unreadable"
+		}
+		s.queueRunTelemetry(events.ChatRestoreFailed, map[string]any{"stage": stage, "reason": reason})
+		return projection.Snapshot{}, source, false
+	}
+	current, found := snapshots[id]
+	return current, source, found
+}
+
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		method(w)
@@ -285,6 +312,11 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		snapshot = s.snapshotWithSessions(s.firstScreenSessions(s.replay.Sessions, selected), true)
 	} else if s.projector != nil && s.writers != nil {
 		sessions := s.projector.CurrentList(selected)
+		if _, present := sessions[selected]; selected != "" && selected != "-" && !present {
+			if chat, _, ok := s.openProjectedChat(selected); ok {
+				sessions[selected] = chat
+			}
+		}
 		total = len(sessions)
 		if phone {
 			s.decorateChatList(sessions)

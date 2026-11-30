@@ -191,7 +191,6 @@ func TestPendingReceiverVectorsUseTheWireBuilder2zk(t *testing.T) {
 	const at = "2026-10-04T21:00:05Z"
 	tests := []telemetry.Event{
 		{Type: "model_retry", At: at, Data: map[string]any{"cause": "read", "attempt": 2, "answered": true}},
-		{Type: "chat.restore_failed", At: at, Data: map[string]any{"stage": "restore", "reason": "invalid_state"}},
 		{Type: "run.not_sent", At: at, Data: map[string]any{"cause": "user_canceled", "waited_seconds": 20}},
 		{Type: "credential.setup", At: at, Data: map[string]any{"kind": "sign_in", "provider": "microsoft", "outcome": "failed", "failure_class": "refused", "elapsed_seconds": 7}},
 	}

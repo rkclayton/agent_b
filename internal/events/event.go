@@ -26,6 +26,7 @@ const (
 	// SessionRestoreFailed records a retained chat that did not come back at
 	// startup. Its journal is left on disk untouched.
 	SessionRestoreFailed = "session.restore_failed"
+	ChatRestoreFailed    = "chat.restore_failed"
 	ChatDeleted          = "chat.deleted"
 	ChatListSnapshot     = "chat.list.snapshot"
 	ChatListPatch        = "chat.list.patch"

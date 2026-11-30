@@ -526,6 +526,58 @@ func TestPhoneRenameAndDeleteUseTheDesktopHandlers2qk(t *testing.T) {
 	}
 }
 
+func TestPhoneCanOpenRetainedChatBeforeAnyProjectionIsLoaded(t *testing.T) {
+	server := measuredServer(t, 3, 5)
+	selected := "chat-1"
+	want := server.projector.CurrentSnapshot()[selected]
+	request := 0
+	open := func(route, id string) appResponseUnit {
+		request++
+		return dispatch(t, server, fmt.Sprintf(`{"v":1,"kind":"request","id":"read-%d","route":%q,"body":{"session_id":%q}}`, request, route, id))
+	}
+	for _, route := range []string{"resync", "chat.open"} {
+		t.Run(route, func(t *testing.T) {
+			server.SetProjection(projection.NewStore(), server.writers)
+			answer := open(route, selected)
+			var payload struct {
+				Sessions map[string]projection.Snapshot
+				Snapshot projection.Snapshot
+			}
+			if err := json.Unmarshal(answer.Body, &payload); err != nil {
+				t.Fatal(err)
+			}
+			chat := payload.Snapshot
+			if route == "resync" {
+				chat = payload.Sessions[selected]
+			}
+			if answer.Status != http.StatusOK || chat.ID != selected || len(chat.Chat) != len(want.Chat) || len(chat.Messages) != len(want.Messages) {
+				t.Errorf("status=%d session keys=%v selected=%q chat rows=%d body keys=%v", answer.Status, slices.Sorted(maps.Keys(payload.Sessions)), chat.ID, len(chat.Chat), jsonObjectKeys(answer.Body))
+			}
+			if got := server.projector.CurrentList("-"); len(got) > 1 {
+				t.Errorf("opening one chat initialized %d", len(got))
+			}
+		})
+	}
+	if _, err := server.writers.DeleteSession(selected); err != nil {
+		t.Fatal(err)
+	}
+	server.projector.Delete(selected)
+	for _, id := range []string{selected, "unknown"} {
+		if got := open("chat.open", id); got.Status != http.StatusNotFound {
+			t.Errorf("chat.open(%s) status = %d, want 404", id, got.Status)
+		}
+		if got := open("resync", id); got.Status != http.StatusOK || strings.Contains(string(got.Body), `"`+id+`":`) {
+			t.Errorf("resync(%s) status = %d, or an absent chat was returned", id, got.Status)
+		}
+	}
+}
+
+func jsonObjectKeys(body []byte) []string {
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(body, &fields)
+	return slices.Sorted(maps.Keys(fields))
+}
+
 func TestChatOpenAnswersOnlyWhatThePhoneLacks2rf(t *testing.T) {
 	server := measuredServer(t, 1, 100)
 	before := server.projector.CurrentSnapshot()["chat-0"]

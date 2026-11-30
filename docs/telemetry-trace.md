@@ -200,8 +200,8 @@ sending after the intake admits this event.
 
 ### `chat.restore_failed`
 
-One record when a saved chat fails to restore and the local restore callback
-reports it. `stage` is `read`, `decode`, or `restore`. `reason` is `missing`,
+One record when restoring a saved chat fails. This includes a deferred
+projection read when a client opens an existing chat. `stage` is `read`, `decode`, or `restore`. `reason` is `missing`,
 `unreadable`, `invalid_record`, `invalid_state`, or `other`. The client begins
 sending after the intake admits this event.
 

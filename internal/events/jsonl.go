@@ -671,6 +671,13 @@ func (w *Writers) closePending(id string) {
 	_ = os.Remove(PendingChatPath(w.chatDir, id))
 }
 
+func (w *Writers) SessionCursor(id string) (LogCursor, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	path, found := w.paths[id]
+	return LogCursor{Generation: filepath.Base(path), Offset: w.sizes[id], Path: path}, found
+}
+
 func (w *Writers) SessionCursors() map[string]LogCursor {
 	w.mu.Lock()
 	defer w.mu.Unlock()

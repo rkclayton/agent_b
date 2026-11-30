@@ -28,7 +28,7 @@ const store = {
 
 test("Skills is profile-scoped and protects shipped skills 2u7", () => {
   const page = renderSkillsPage({ ...helpers, store, skillAgent: "agent_b" });
-  assert.match(page, /<th>Skill<\/th><th>Description<\/th><th>On<\/th>/);
+  assert.match(page, /<th>Skill<\/th><th>What it is for<\/th><th>On<\/th>/);
   assert.match(page, /option value="agent_b" selected/);
   assert.match(page, /data-id="shipped"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-id="shipped"/);
   assert.doesNotMatch(page.match(/<tr[^>]*>[\s\S]*?shipped[\s\S]*?<\/tr>/)?.[0] || "", />Remove</);
@@ -41,10 +41,10 @@ test("Skills is profile-scoped and protects shipped skills 2u7", () => {
   assert.match(review, /data-id="added"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-id="added"/);
 });
 
-test("Profiles shows badges and sends changes to Skills without skill controls 2u7", () => {
+test("Profiles shows a skill count and sends changes to Skills without skill controls 2u7", () => {
   const page = renderProfilesPage({ ...helpers, store, errors: new Map() });
-  assert.match(page, /skill-badge">shipped/);
-  assert.match(page, /data-id="skills" data-skill-profile="agent_b">change in Skills/);
+  assert.match(page, /<span>1 on<\/span>/);
+  assert.match(page, /data-id="skills" data-skill-profile="agent_b">Open Skills/);
   assert.doesNotMatch(page, /skill-toggle|skill-add-pick|Hermes/i);
 });
 

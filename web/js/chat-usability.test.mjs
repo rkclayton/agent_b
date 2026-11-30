@@ -259,12 +259,12 @@ test("No-agent and empty Repos states are explicit and Console links to active t
   assert.match(settings, />No repositories yet\.<\/p>/);
   // Item 2iq (b): the tools link became the summary of the fold that now holds
   // the toggles, because they have no other home and stay on Agents behind it.
-  assert.match(consoleHTML, /id="panel-tools-count"[^>]*>0 tools active<\/span>/);
+  assert.match(consoleHTML, /id="panel-tools-count"[^>]*>0 of 0 on<\/span>/);
 });
 
 test("file-configured and profile-owned tools have no duplicate Settings controls", () => {
 	assert.match(app, /\["web_search", "delegate"\]\.includes\(tool\.name\)/);
-	assert.match(app, /root\.replaceChildren\(\.\.\.configurable\.map/);
+	assert.match(app, /body\.replaceChildren\(\.\.\.configurable\.map/);
 	assert.match(app, /getElementById\(`activity-\$\{kind\}`\)\.replaceChildren\(\.\.\.\(current\?\.\[kind\] \|\| \[\]\)\.map/);
 });
 

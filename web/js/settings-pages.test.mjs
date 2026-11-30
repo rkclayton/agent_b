@@ -78,7 +78,7 @@ test("button-owned text survives a Settings redraw", () => {
   const profiles = fs.readFileSync(new URL("settings-profiles.js", import.meta.url), "utf8");
   assert.match(controller, /actionDrafts\.set\(event\.target\.id, event\.target\.value\)/);
   assert.match(controller, /for \(const \[id, value\] of actionDrafts\)/);
-  assert.match(profiles, /change in Skills/);
+  assert.match(profiles, /Open Skills/);
 });
 
 test("Attachment ingest shows the editable disk limit with no sentence on it 30v", () => {
@@ -113,7 +113,7 @@ test("Memory moves note metadata into the headed table", () => {
 test("Profiles leaves skill management to the Skills page", () => {
 	const context = pageContext();
 	const page = renderProfilesPage(context);
-	assert.match(page, /change in Skills/);
+	assert.match(page, /Open Skills/);
 	assert.doesNotMatch(page, /skill-toggle|skill-import|Import from Hermes/);
 });
 

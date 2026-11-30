@@ -117,8 +117,7 @@ function shell(page, context) {
     const valid = /^(?:[a-z]:[\\/]|\\\\|\/)/i.test(path);
     return `<tr><td><span id="trusted-folder-${index}" class="allowed-directory-path" title="${attr(path)}">${html(path)}</span>${valid ? "" : '<span class="allowed-directory-invalid">not a path</span>'}</td><td>${added}</td><td><button type="button" data-action="trusted-folder-change" data-id="${attr(path)}">Edit</button><button type="button" data-action="trusted-folder-delete" data-id="${attr(path)}" data-confirm="this folder">Delete</button></td></tr>`;
   }).join("");
-  const newFolder = context.trustedFolderEditor === "" ? folderEditor("", "—")
-    : `<tr><td colspan="3"><button type="button" data-action="trusted-folder-add">Add folder</button></td></tr>`;
+  const newFolder = context.trustedFolderEditor === "" ? folderEditor("", "—") : "";
 	const confirmedSubnets = new Set(store.config.shell?.confirmed_local_subnets || []);
 	const detectedSubnets = hardeningStatus.detected_local_subnets || [];
 	const subnetChoices = detectedSubnets.length
@@ -135,8 +134,8 @@ function shell(page, context) {
 	const serviceStepLines = serviceAccountSteps.map((line) => `<p class="account-status">${html(line)}</p>`).join("");
   const parts = {
 	permissions: () => `${row("run as me", `<button type="button" class="settings-operator-status" data-action="operator-context" aria-pressed="${operatorView.active}" aria-label="${attr(operatorView.label)}"><img src="${operatorView.src}" srcset="${operatorView.srcset}" width="24" height="24" alt=""><span>${operatorView.active ? "Stop running everything as me" : "Run everything as me for 20 minutes"}</span></button>`)}
-	${subhead("Allowed folders")}
-	<table class="allowed-directories"><thead><tr><th>Directory</th><th>Added</th><th></th></tr></thead><tbody>${trustedRows}${newFolder}</tbody></table>
+	<div class="settings-table-title">${subhead("Allowed folders")}<button type="button" data-action="trusted-folder-add" ${context.trustedFolderEditor != null ? "disabled" : ""}>Add folder</button></div>
+	<table class="allowed-directories"><thead><tr><th>Folder</th><th>Added</th><th></th></tr></thead><tbody>${trustedRows}${newFolder}</tbody></table>
 	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}
 	${standingGrantRows()}`,
 	phone: () => brokerRows(),
@@ -170,7 +169,7 @@ function shell(page, context) {
 // stored — never the value, which this page cannot read back either.
 function credentialRows() {
   const entries = Array.isArray(credentialList) ? credentialList : [];
-  const listed = entries.length ? `<table class="credential-table"><thead><tr><th>Name</th><th>Kind</th><th>Used for</th><th>State</th><th>Actions</th></tr></thead><tbody>${entries.map((entry) => {
+  const listed = entries.length ? `<table class="credential-table"><thead><tr><th>Name</th><th>Kind</th><th>Used at</th><th>State</th><th>Actions</th></tr></thead><tbody>${entries.map((entry) => {
     const signIn = entry.kind === "entra" || entry.kind === "google";
     const kind = signIn ? "sign-in" : entry.kind;
     const provider = entry.kind === "google" ? "Google" : "Microsoft";

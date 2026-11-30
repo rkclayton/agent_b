@@ -66,7 +66,7 @@
            what a role is. The agent picker stays above it because a role belongs
            to an agent; everything else that used to sit here is in the table or
            in the More fold below, each named in the report for veto. -->
-      <div class="panel-selector"><label for="panel-agent">Agent</label><select id="panel-agent"></select><span id="panel-agent-binding"></span></div>
+      <div class="panel-selector"><label for="panel-agent">Agent</label><select id="panel-agent"></select><span id="panel-agent-binding"></span><div id="panel-agent-actions" class="settings-actions"></div></div>
       <div id="panel-roles" class="panel-roles"></div>
     </section>
     <section id="panel-tools-panel" class="panel-pane panel-group" aria-labelledby="panel-tools-title">
@@ -75,8 +75,8 @@
            than being moved somewhere they do not belong or deleted. The finding
            is in the report. -->
       <details id="panel-tools-fold">
-        <summary><span id="panel-tools-title">Tools</span><span><span id="panel-tools-count">0 tools active</span> · toggle · name</span></summary>
-        <div id="panel-tools" class="panel-lines"></div>
+        <summary><span id="panel-tools-title">Tools</span><span id="panel-tools-count">0 of 0 on</span></summary>
+        <table id="panel-tools"><thead><tr><th>Tool</th><th>On</th></tr></thead><tbody></tbody></table>
       </details>
     </section>
   </div>

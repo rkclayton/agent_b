@@ -84,6 +84,8 @@ function connections(pageContext) {
     if (!group) { group = { key, connections: [] }; groups.push(group); }
     group.connections.push(connection);
   }
+  const editorLabel = () => `<span class="connection-edit-label" aria-hidden="true">Edit</span>`;
+  const value = (text, className = "") => `<span role="cell" class="${className}">${html(text)}</span>`;
   const rows = groups.map((group) => {
     const serverOpen = expanded.has(`server:${group.key}`);
     const first = group.connections[0];
@@ -126,17 +128,19 @@ function connections(pageContext) {
       const isOpen = expanded.has(connection.id);
       const feedback = probeMessages.get(connection.id);
       const modelHealth = connectionHealth(store, connection.id);
-      const model = String(connection.model || "").trim().split(/[\\/]/).pop() || "no model";
+      const model = String(connection.model || "").trim() || "no model";
       const profile = connection.agent_profile || "agent_b";
+      const context = connection.context?.n_ctx || store.connection_health?.[connection.id]?.window || connection.capabilities?.n_ctx;
+      const capacity = Number(connection.max_concurrent) || 0;
       const refusal = errors.get(`connections.${connection.id}`) || "";
       const editor = isOpen ? `<section class="connection-editor model-editor" aria-label="${attr(connection.label)} model settings"><div class="connection-fields">${connectionFields(connection, connectionReason(connection), feedback, true)}${connectionFormActions("connection", connection.id)}</div></section>` : "";
-      return `<div class="connection-row model-row ${isOpen ? "selected" : ""} ${refusal ? "refused" : ""}" data-action="connection-toggle" data-id="${attr(connection.id)}" role="button" tabindex="0" aria-expanded="${isOpen}">
-        <span class="connection-summary"><span class="lamp ${modelHealth.lamp}"></span><span>${html(connection.label)}</span><span class="connection-url">${html(model)} · ${html(profile)}</span><span class="connection-state">${html(modelHealth.word)}</span></span>
-        <span class="connection-actions"><button type="button" class="row-action" data-action="duplicate-connection" data-id="${attr(connection.id)}" aria-label="Duplicate ${attr(connection.label)}" title="Duplicate ${attr(connection.label)}">${connectionIcons.duplicate}</button><button type="button" class="row-action" data-action="remove-connection" data-id="${attr(connection.id)}" data-confirm="${attr(connection.label)}" aria-label="Delete ${attr(connection.label)}" title="Delete ${attr(connection.label)}">${connectionIcons.trash}</button></span>
+      return `<div class="connection-row model-row ${isOpen ? "selected" : ""} ${refusal ? "refused" : ""}" data-action="connection-toggle" data-id="${attr(connection.id)}" role="row" tabindex="0" aria-expanded="${isOpen}">
+        <span class="connection-summary" role="presentation"><span role="cell" class="connection-name"><span class="lamp ${modelHealth.lamp}"></span>${html(connection.label)}</span>${value(model, "connection-url")}${value(context ? count(context) : "", "connection-context-view")}${value(profile, "connection-agent-view")}${value(capacity ? count(capacity) : "", "connection-capacity-view")}${value(modelHealth.word, "connection-state")}<span role="cell">${editorLabel()}</span></span>
+        <span class="connection-actions" role="cell"><button type="button" class="row-action" data-action="duplicate-connection" data-id="${attr(connection.id)}" aria-label="Duplicate ${attr(connection.label)}" title="Duplicate ${attr(connection.label)}">${connectionIcons.duplicate}</button><button type="button" class="row-action" data-action="remove-connection" data-id="${attr(connection.id)}" data-confirm="${attr(connection.label)}" aria-label="Delete ${attr(connection.label)}" title="Delete ${attr(connection.label)}">${connectionIcons.trash}</button></span>
         ${refusal ? errorMarkup(refusal, `connection:${connection.id}:refusal`, "connection-refusal alarm") : ""}${!isOpen ? failedTestLine(feedback, connection.id) : ""}</div>${editor}`;
     }).join("");
     const managedAction = managed ? `<button type="button" data-action="model-${["running","loading"].includes(managed.state) ? "stop" : "start"}" data-id="${attr(first.id)}">${["running","loading"].includes(managed.state) ? "Stop" : "Start"}</button>` : "";
-    return `<div class="connection-row server-row ${serverOpen ? "selected" : ""} ${serverRefusal ? "refused" : ""}" ${managed ? `data-managed-model="${attr(first.id)}"` : ""} data-action="server-toggle" data-id="${attr(group.key)}" role="button" tabindex="0" aria-expanded="${serverOpen}"><span class="connection-summary"><span class="lamp ${managed ? managed.state === "running" ? "ready" : managed.state === "loading" ? "amber" : managed.state === "failed" ? "alarm" : "" : health.lamp}"></span><strong>${html(address)}</strong><span class="connection-url">${group.connections.length} model${group.connections.length === 1 ? "" : "s"}</span><span class="connection-state">${html(managed ? managed.state === "failed" ? "did not start" : managed.state : health.word)}</span></span>${managedAction}${serverRefusal ? errorMarkup(serverRefusal, `server:${group.key}:refusal`, "connection-refusal alarm") : ""}</div>${serverEditor}${models}<button type="button" class="connection-add-model" data-action="add-server-model" data-id="${attr(first.id)}">+ Add model</button>`;
+    return `<div class="connection-row server-row ${serverOpen ? "selected" : ""} ${serverRefusal ? "refused" : ""}" ${managed ? `data-managed-model="${attr(first.id)}"` : ""} data-action="server-toggle" data-id="${attr(group.key)}" role="row" tabindex="0" aria-expanded="${serverOpen}"><span class="connection-summary" role="presentation"><span role="cell" class="connection-name"><span class="lamp ${managed ? managed.state === "running" ? "ready" : managed.state === "loading" ? "amber" : managed.state === "failed" ? "alarm" : "" : health.lamp}"></span>${group.connections.length} model${group.connections.length === 1 ? "" : "s"}</span><span role="cell" class="connection-url"><strong>${html(address)}</strong></span>${value("")}${value("")}${value("")}${value(managed ? managed.state === "failed" ? "did not start" : managed.state : health.word, "connection-state")}<span role="cell">${editorLabel()}</span></span>${managedAction}${serverRefusal ? errorMarkup(serverRefusal, `server:${group.key}:refusal`, "connection-refusal alarm") : ""}</div>${serverEditor}${models}<button type="button" class="connection-add-model" data-action="add-server-model" data-id="${attr(first.id)}">+ Add model</button>`;
   }).join("");
   const connectionPath = "images.connection";
   const modelPath = "images.model";
@@ -148,7 +152,12 @@ function connections(pageContext) {
   const modelOptions = [`<option value="" ${selectedModel ? "" : "selected"}>server default</option>`]
     .concat((imageConnection?.models || []).map((item) => `<option value="${attr(item.model)}" ${selectedModel === item.model ? "selected" : ""}>${html(item.model)}</option>`));
   const imageRow = row("images", `<span class="choice-row"><select class="setting-input" data-path="${connectionPath}" data-kind="text">${connectionOptions.join("")}</select><select class="setting-input" data-path="${modelPath}" data-kind="text">${modelOptions.join("")}</select></span>`);
-  return `${row("actions", '<div class="settings-actions settings-connections-actions"><button type="button" data-action="open-setup">Open setup guide</button><button type="button" data-action="add-connection">Add server</button></div>')}${newConnectionForm(pageContext)}${subhead("Servers")}<div class="connection-list">${rows || '<p class="settings-note inline">No connections configured.</p>'}</div>${imageRow}`;
+  return `<div class="settings-table-title">${subhead("Servers")}<div class="settings-actions settings-connections-actions"><button type="button" data-action="add-connection">Add server</button><button type="button" data-action="open-setup">Open setup guide</button></div></div>
+    ${newConnectionForm(pageContext)}
+    <div class="connection-list models-table" role="treegrid" aria-label="Servers and models">
+      <div class="connection-table-head" role="row">${["Name", "Address / model", "Context", "Agent", "Runs at once", "State", ""].map((label) => `<span role="columnheader">${label}</span>`).join("")}</div>
+      ${rows || '<p class="settings-note inline">No connections configured.</p>'}
+    </div>${imageRow}`;
 }
 
 

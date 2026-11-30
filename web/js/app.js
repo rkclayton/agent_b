@@ -77,7 +77,7 @@ roleTable.addEventListener("focusout", (event) => {
   const field = event.target instanceof HTMLElement ? event.target.dataset.field : "";
   if (field === "name" || field === "prompt") void editAgent(field);
 });
-roleTable.addEventListener("click", (event) => {
+roleTable.parentElement.addEventListener("click", (event) => {
   const action = event.target instanceof HTMLElement ? event.target.dataset.action : "";
   if (action) void editAgent(action, event.target.dataset.value || "");
 });
@@ -247,7 +247,8 @@ function renderAgentConnection(agent) {
   // picker must still offer every configured connection so the operator can
   // move a role away from one that is about to be removed.
   const connections = store.config.connections?.length ? store.config.connections : store.connections || [];
-  if (!agent) { roleTable.replaceChildren(); return; }
+  const actions = document.getElementById("panel-agent-actions");
+  if (!agent) { roleTable.replaceChildren(); actions.replaceChildren(); return; }
   const builtIn = selectedAgent === "agent_b";
   const field = (label, control, errorKey = "") => {
     const row = node("label", "panel-role-row"); row.append(text(label, "panel-role-name"), control);
@@ -273,11 +274,10 @@ function renderAgentConnection(agent) {
     privateToggle.title = "this agent only writes to its own memory but can still read shared";
     rows.push(field("private", privateToggle, "private"));
   }
-  const actions = node("div", "panel-role-row settings-actions");
+  actions.replaceChildren();
   for (const [action, label] of [["add", "Add"], ["duplicate", "Duplicate"], ["delete", "Delete"]]) {
     const control = button(label, label); control.dataset.action = action; control.disabled = store.replay || (builtIn && action === "delete"); actions.append(control);
   }
-  rows.push(actions);
   roleTable.replaceChildren(...rows);
 }
 
@@ -339,25 +339,32 @@ async function cancelAgentConnectionChange() {
 
 function renderTools(agent) {
   const root = document.getElementById("panel-tools");
-  if (!agent) {
-    root.innerHTML = store.loaded ? '<p class="panel-empty">No agent selected.</p>' : "";
-    return;
-  }
-	const enabled = new Set(agent.toolset || []);
-	// web_search is configured only in harness.json for this release.
-	const configurable = (store.tools || []).filter((tool) => !["web_search", "delegate"].includes(tool.name));
-	const configurableEnabled = configurable.filter((tool) => enabled.has(tool.name));
-	document.getElementById("panel-tools-count").textContent = `${configurableEnabled.length} tools active`;
-	root.replaceChildren(...configurable.map((tool) => {
-		const row = node("details", "panel-tool-line");
-		row.title = tool.description || tool.name;
-		const summary = document.createElement("summary");
+  const body = root.tBodies[0];
+  if (!agent) { root.hidden = true; body.replaceChildren(); return; }
+  root.hidden = false;
+  const enabled = new Set(agent.toolset || []);
+  const configurable = (store.tools || []).filter((tool) => !["web_search", "delegate"].includes(tool.name));
+  const configurableEnabled = configurable.filter((tool) => enabled.has(tool.name));
+  document.getElementById("panel-tools-count").textContent = `${configurableEnabled.length} of ${configurable.length} on`;
+  body.replaceChildren(...configurable.map((tool) => {
+    const row = node("tr", "panel-tool-line");
+    const name = node("td");
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = tool.name;
+    const description = node("div", "panel-tool-description");
+    description.textContent = tool.description || "";
+    details.append(summary, description);
+    name.append(details);
+    const state = node("td");
     const toggle = document.createElement("input");
-		toggle.type = "checkbox"; toggle.checked = enabled.has(tool.name); toggle.dataset.tool = tool.name; toggle.disabled = store.replay || selectedAgent === "agent_b";
-		summary.append(toggle, text(tool.name));
-		const description = node("div", "panel-tool-description");
-		description.textContent = tool.description || "";
-		row.append(summary, description);
+    toggle.type = "checkbox";
+    toggle.checked = enabled.has(tool.name);
+    toggle.dataset.tool = tool.name;
+    toggle.setAttribute("aria-label", tool.name);
+    toggle.disabled = store.replay || selectedAgent === "agent_b";
+    state.append(toggle);
+    row.append(name, state);
     return row;
   }));
 }

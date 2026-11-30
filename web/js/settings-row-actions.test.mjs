@@ -18,7 +18,7 @@ test("each connection row carries duplicate and delete at its right, and no inpu
   // div: item 2nc (a) puts a refusal line between the two, and an end marker that
   // assumed they were adjacent silently swallowed the editor's markup with it.
   const source = sources["settings-connections.js"];
-  const start = source.indexOf('<span class="connection-actions"><button');
+  const start = source.indexOf('<span class="connection-actions" role="cell"><button');
   // And the end marker is the actions span's OWN close on its own line: item 2nn (c)
   // puts a span inside the Test control, so the first "</span>" after the start is
   // now that one and a slice ending there stops before three of the four controls.

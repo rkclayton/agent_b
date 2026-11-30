@@ -485,6 +485,22 @@ refusal. Only `refused` may add optional `code`, from this closed broker code se
 `old_epoch`, `wrong_session`, `counter_invalid`, `queue_full`, `delivery_expired`,
 `push_provider`. Unknown codes are omitted; a broker's detail text is never sent.
 
+Three optional counters describe the observations of this end during the
+reported peer session. Each is an integer from 0 to 100,000.
+
+| Field | Counts |
+|---|---|
+| queued_or_offline | Broker QUEUED frames (0x22) and explicit offline refusals received. A message accepted by the application's own queue does not increment this count. |
+| peer_absent | PEER notices received with connected=false. |
+| peer_handshakes | Peer-session handshakes this end started or answered, including the one that set up the reported peer session. |
+
+These counters carry no ids, frame text, or payload bytes. The proposal
+becomes a release-preflight vector after the intake admits the counters.
+
+```json proposed-vector:link.session
+{"type":"link.session","at":"2026-10-04T21:00:05Z","role":"agent","sent":3,"acked":1,"unacked":2,"received":1,"received_unacked":0,"ack_p50_ms":42,"ack_max_ms":42,"age_s":18,"close":"peer_closed","queued_or_offline":2,"peer_absent":1,"peer_handshakes":1}
+```
+
 ```json vector:link.session
 {"type":"link.session","at":"2026-10-04T21:00:05Z","role":"agent","sent":3,"acked":1,"unacked":2,"received":1,"received_unacked":0,"ack_p50_ms":42,"ack_max_ms":42,"age_s":18,"close":"network"}
 ```
@@ -769,7 +785,7 @@ dropped by the allow-list in `internal/telemetry` before it can.
 | `app.lifecycle` | `phase`, `previous_exit`, `cause`, `uptime_s` |
 | `page.health` | `state_bytes`, `state_ms`, `page_load_ms`, `longest_freeze_ms`, `js_errors` |
 | `link.health` | `connects`, `drops`, `reconnect_ms`, `refused`, `pushes`, `join_bytes`, `join_parts`, `silence_s`, `queue_full`, `inflight_bytes` |
-| `link.session` | `role`, `sent`, `acked`, `unacked`, `received`, `received_unacked`, `ack_p50_ms`, `ack_max_ms`, `age_s`, `close`, `wake_to_connect_ms`, `state`, `code` |
+| `link.session` | `role`, `sent`, `acked`, `unacked`, `received`, `received_unacked`, `ack_p50_ms`, `ack_max_ms`, `age_s`, `close`, `wake_to_connect_ms`, `state`, `code`, `queued_or_offline`, `peer_absent`, `peer_handshakes` |
 | `chat.resync` | `cause` |
 | `link.handshake` | `step`, `elapsed_ms`, `outcome`, `error`, `code`, `attempt`, `backoff_ms` |
 | `link.replaced` | `role`, `age_s`, `second` |

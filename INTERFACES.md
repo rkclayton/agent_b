@@ -747,7 +747,7 @@ is strictly append-only and shared across ownership transfers; only the current 
 and gaps/non-owner writes are 409. A take requires `after_seq` equal to the owner's durable sequence and an idle owner,
 durably changes ownership before its response, and makes the requester the only writer.
 The framing version stays 1 because an unknown route is never tunnelled and is answered 501, making additions compatible.
-Every other session-lifecycle route stays refused; the additional exposure — a stolen paired phone can place its own mirrored chats and attachment bytes on disk
+The 2026-11-30 closed app-message routes also cover close, reopen, archive, unarchive, archived list, delete-all with confirmation, search, attachment upload, and a delivered item by recorded chat, run and index. The paired phone may answer questions and approve a pending folder card. Global Run as you remains local. Routes outside the app-message table stay refused; the additional exposure — a stolen paired phone can place its own mirrored chats and attachment bytes on disk
 and request ownership of an already mirrored chat — is stated in the app-message document.
 
 Item 2s6 supersedes the earlier `chat.create` restriction in this section:

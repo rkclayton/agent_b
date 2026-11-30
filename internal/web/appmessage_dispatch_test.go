@@ -523,11 +523,155 @@ func TestPhoneRenameAndDeleteUseTheDesktopHandlers2qk(t *testing.T) {
 		data, _ := unit["data"].(map[string]any)
 		return unit["kind"] == "event" && data["type"] == events.ChatDeleted && strings.Contains(fmt.Sprint(data["data"]), body.Session.ID)
 	})
-	for _, route := range []string{"chat.move", "chat.close", "chat.reopen", "chat.archive", "config"} {
+	for _, route := range []string{"chat.move", "config"} {
 		response := dispatch(t, server, `{"v":1,"kind":"request","id":"no","route":"`+route+`","body":{}}`)
 		if response.Status != http.StatusNotImplemented {
 			t.Errorf("route %q = %d, want 501", route, response.Status)
 		}
+	}
+}
+
+func TestPairedChatParityUsesTheExistingHandlers(t *testing.T) {
+	server, registry, writers, _, _, root := consoleServer(t)
+	defer writers.Close()
+	server.bus.SetSink(nil)
+	server.bus.SetDurableSink(writers.WriteRecord, server.projector.Apply, server.projector.MarkStale)
+	item, err := registry.Create("Parities", server.ConfigSnapshot().DefaultAgentID(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.projector.Snapshot(writers.SessionCursors()); err != nil {
+		t.Fatal(err)
+	}
+	sequence := 0
+	send := func(route string, body any, want int) appResponseUnit {
+		t.Helper()
+		sequence++
+		encoded, _ := json.Marshal(body)
+		answer := dispatch(t, server, fmt.Sprintf(`{"v":1,"kind":"request","id":"parity-%d","route":%q,"body":%s}`, sequence, route, encoded))
+		if answer.Status != want {
+			t.Errorf("%s = %d, want %d; %s", route, answer.Status, want, answer.Body)
+		}
+		return answer
+	}
+	runner := agent.NewRunner(server.bus, tools.New(), nil, server.Connection, server.ConfigSnapshot)
+	server.SetRuntime(nil, runner, nil)
+	cards, unsubscribe := server.bus.Subscribe()
+	defer unsubscribe()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	checkCard := func(callID, decision, answer, want string, wait func() (string, error)) {
+		t.Helper()
+		result := make(chan string, 1)
+		go func() {
+			value, err := wait()
+			if err != nil {
+				result <- err.Error()
+				return
+			}
+			result <- value
+		}()
+		for {
+			select {
+			case event := <-cards:
+				if event.Type != events.ApprovalRequired {
+					continue
+				}
+				send("approve", map[string]string{"session_id": item.ID, "call_id": callID, "decision": decision, "answer": answer}, 200)
+				if got := <-result; got != want {
+					t.Errorf("approval result = %q, want %q", got, want)
+				}
+				return
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+	}
+	checkCard("question", "answered", "One", "One", func() (string, error) {
+		return runner.Gate().WaitQuestion(ctx, item, "r1", "question", "Which example?", []string{"One", "Two"})
+	})
+	checkCard("outside", "folder", "", "folder", func() (string, error) {
+		return runner.Gate().WaitBoundaryDecision(ctx, item, "r1", "outside", "shell.operator_override", map[string]any{"outside_folders": []string{"fixture"}})
+	})
+	send("approve", map[string]string{"session_id": item.ID, "call_id": "outside", "decision": "operator_mode"}, 403)
+	item.SetRun(session.RunState{Status: "idle"})
+	id := map[string]string{"session_id": item.ID}
+	send("chat.close", id, 200)
+	if !item.IsClosed() {
+		t.Error("the phone did not close the chat")
+	}
+	send("chat.reopen", id, 200)
+	if item.IsClosed() {
+		t.Error("the phone did not reopen the chat")
+	}
+	send("chat.archive", id, 200)
+	if !server.archivedChatIDs()[item.ID] {
+		t.Error("the phone did not archive the chat")
+	}
+	archived := send("chat.archived", map[string]any{}, 200)
+	if !bytes.Contains(archived.Body, []byte("Parities")) || bytes.Contains(archived.Body, []byte(`"root"`)) {
+		t.Errorf("archived answer = %s", archived.Body)
+	}
+	send("chat.unarchive", id, 200)
+	if server.archivedChatIDs()[item.ID] {
+		t.Error("the phone did not restore the archive")
+	}
+	server.bus.Publish(events.New(events.MessageAppended, item.ID, "r1", map[string]any{"message": events.Message{ID: "m1", Role: "user", Content: "fixture search"}}))
+	search := send("chat.search", map[string]string{"query": "fixture search"}, 200)
+	if !bytes.Contains(search.Body, []byte("fixture search")) {
+		t.Errorf("search answer = %s", search.Body)
+	}
+	upload := send("chat.attachment.upload", map[string]string{"session_id": item.ID, "name": "note.txt", "content": "Zml4dHVyZQ"}, 200)
+	if !bytes.Contains(upload.Body, []byte(`"sha256"`)) {
+		t.Errorf("upload answer = %s", upload.Body)
+	}
+	send("chat.attachment.upload", map[string]string{"session_id": item.ID, "name": "../note.txt", "content": "Zml4dHVyZQ"}, 400)
+
+	output := filepath.Join(root, "exchange")
+	if err := os.MkdirAll(output, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	server.cfg.Deliver.ExchangeFolder = output
+	data := []byte("fixture")
+	if err := os.WriteFile(filepath.Join(output, "note.txt"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server.bus.Publish(events.New(events.FilesDelivered, item.ID, "r1", delivery.Result{ExchangeFolder: output, Items: []delivery.Item{
+		{ExchangePath: "note.txt", Status: "copied", Bytes: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))},
+	}}))
+	file := send("chat.file", map[string]any{"session_id": item.ID, "run_id": "r1", "item": 0}, 200)
+	if !bytes.Contains(file.Body, []byte("Zml4dHVyZQ")) {
+		t.Errorf("file answer = %s", file.Body)
+	}
+	other, err := registry.Create("Other", server.ConfigSnapshot().DefaultAgentID(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	send("chat.file", map[string]any{"session_id": other.ID, "run_id": "r1", "item": 0}, 404)
+	const mirror = "fixture-mirror"
+	send("chat.mirror", map[string]any{"chat_id": mirror, "origin": "phone", "owner": "phone", "seq": 1,
+		"event": mirroredEvent(mirror, events.SessionCreated, map[string]any{"session": mirroredSeed(t, server, mirror)})}, 200)
+	send("chat.mirror", map[string]any{"chat_id": mirror, "origin": "phone", "owner": "phone", "seq": 2,
+		"event": map[string]any{"type": events.FilesDelivered, "run_id": "r1", "data": delivery.Result{ExchangeFolder: output, Items: []delivery.Item{
+			{ExchangePath: "note.txt", Status: "copied", Bytes: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))},
+		}}}}, 200)
+	send("chat.file", map[string]any{"session_id": mirror, "run_id": "r1", "item": 0}, 404)
+	server.bus.Publish(events.New(events.FilesDelivered, item.ID, "oversize", delivery.Result{ExchangeFolder: output, Items: []delivery.Item{
+		{ExchangePath: "note.txt", Status: "copied", Bytes: phoneFileLimit + 1},
+	}}))
+	send("chat.file", map[string]any{"session_id": item.ID, "run_id": "oversize", "item": 0}, 413)
+	if err := os.WriteFile(filepath.Join(output, "note.txt"), []byte("changed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	send("chat.file", map[string]any{"session_id": item.ID, "run_id": "r1", "item": 0}, 404)
+	send("chat.file", map[string]any{"session_id": item.ID, "run_id": "r1", "item": 0, "path": "note.txt"}, 400)
+	for _, route := range []string{"config", "updates", "shell-credential", "service-account", "hardening", "workspaces", "standing-grants", "chat.move", "operator-context"} {
+		send(route, map[string]any{}, 501)
+	}
+	send("chat.delete.all", map[string]bool{"confirm": false}, 400)
+	send("chat.delete.all", map[string]bool{"confirm": true}, 200)
+	if _, found := registry.Get(item.ID); found {
+		t.Error("the phone did not delete the fixture")
 	}
 }
 

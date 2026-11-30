@@ -39,7 +39,7 @@ func (s *Server) chatSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	entries, err := s.chatState.storeSnapshot().Scan()
 	if err != nil {
-		writeError(w, 500, err.Error(), "chats")
+		writeChatActionError(w, r, 500, err)
 		return
 	}
 	for _, entry := range entries {
@@ -48,7 +48,7 @@ func (s *Server) chatSearch(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if searchErr != nil {
-			writeError(w, 500, searchErr.Error(), "chats")
+			writeChatActionError(w, r, 500, searchErr)
 			return
 		}
 		if !found {
@@ -107,7 +107,11 @@ func chatMatchLine(content, query string) string {
 
 func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
-		s.writeChatTree(w)
+		if pairedDeviceAuthenticated(r) {
+			s.writePhoneArchivedChats(w)
+		} else {
+			s.writeChatTree(w)
+		}
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -161,19 +165,31 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusConflict, err.Error(), "chats")
+		writeChatActionError(w, r, http.StatusConflict, err)
 		return
 	}
 	entries, err := store.Scan()
 	if err != nil {
-		writeError(w, 500, err.Error(), "chats")
+		writeChatActionError(w, r, 500, err)
 		return
 	}
 	s.registry.ReconcileChatHomes(entries)
 	if changed != nil {
 		s.bus.Publish(events.New(events.ChatListPatch, "", "", changed))
 	}
+	if pairedDeviceAuthenticated(r) {
+		writeJSON(w, http.StatusOK, map[string]any{"session_id": body.ID, "archived": body.Action == "archive"})
+		return
+	}
 	s.writeChatTree(w)
+}
+
+func writeChatActionError(w http.ResponseWriter, r *http.Request, status int, err error) {
+	if pairedDeviceAuthenticated(r) {
+		writeError(w, status, "could not complete the chat action", "chats")
+		return
+	}
+	writeError(w, status, err.Error(), "chats")
 }
 
 func (s *Server) relativeChatPath(path string) string {
@@ -308,6 +324,28 @@ func turnActivity(event events.Event) string {
 		return event.TS
 	}
 	return ""
+}
+
+func (s *Server) writePhoneArchivedChats(w http.ResponseWriter) {
+	chats := []map[string]string{}
+	if store := s.chatState.storeSnapshot(); store != nil {
+		entries, err := store.Scan()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not list archived chats", "chats")
+			return
+		}
+		for _, entry := range entries {
+			if entry.Metadata.ArchivedAt.IsZero() {
+				continue
+			}
+			activity := entry.Metadata.LastActivity
+			if activity.IsZero() {
+				activity = entry.Metadata.Created
+			}
+			chats = append(chats, map[string]string{"id": entry.Metadata.ID, "name": entry.Metadata.Label, "last_activity": activity.UTC().Format(time.RFC3339Nano)})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"chats": chats})
 }
 
 func (s *Server) writeChatTree(w http.ResponseWriter) {

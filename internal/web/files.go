@@ -1,7 +1,11 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"os"
@@ -10,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 
+	"harness/internal/delivery"
+	"harness/internal/events"
 	"harness/internal/tools"
 )
 
@@ -184,4 +190,88 @@ func openContainingFolder(path string) error {
 		return fmt.Errorf("open containing folder: %w", err)
 	}
 	return command.Process.Release()
+}
+
+func (s *Server) readPhoneDelivery(request appRequestUnit) []byte {
+	var asked struct {
+		SessionID string `json:"session_id"`
+		RunID     string `json:"run_id"`
+		Item      *int   `json:"item"`
+	}
+	if !decodePhoneFields(request.Body, &asked) || !phoneChatID(asked.SessionID) || !phoneChatID(asked.RunID) || asked.Item == nil || *asked.Item < 0 {
+		return s.appProblem(request.ID, http.StatusBadRequest, "file fetch requires a chat, run and item index")
+	}
+	missing := func() []byte { return s.appProblem(request.ID, http.StatusNotFound, "delivered item is unavailable") }
+	if s.registry == nil || s.writers == nil || s.projector == nil {
+		return missing()
+	}
+	chat, found := s.registry.Get(asked.SessionID)
+	// A phone can append arbitrary history to its mirrors. Those records
+	// carry no authority to read a PC file.
+	if !found || chat.Origin == "phone" {
+		return missing()
+	}
+	snapshot, found := s.projector.CurrentChat(asked.SessionID, false)
+	if !found {
+		snapshot, _, found = s.openProjectedChat(asked.SessionID)
+		if !found {
+			return missing()
+		}
+	}
+	var result delivery.Result
+	for i := len(snapshot.Timeline) - 1; i >= 0; i-- {
+		event := snapshot.Timeline[i]
+		if event.Type == events.FilesDelivered && event.RunID == asked.RunID {
+			raw, err := json.Marshal(event.Data)
+			if err != nil || json.Unmarshal(raw, &result) != nil {
+				return missing()
+			}
+			break
+		}
+	}
+	if *asked.Item >= len(result.Items) {
+		return missing()
+	}
+	item := result.Items[*asked.Item]
+	name := item.ExchangePath
+	exchange, err := s.ConfigSnapshot().ResolvedExchangeFolder()
+	if err != nil || result.ExchangeFolder != exchange || !phoneFileName(name) || (item.Status != "copied" && item.Status != "identical") {
+		return missing()
+	}
+	tooLarge := func() []byte {
+		return s.appProblem(request.ID, http.StatusRequestEntityTooLarge, "delivered item exceeds the download limit")
+	}
+	if item.Bytes > phoneFileLimit {
+		return tooLarge()
+	}
+	root, err := os.OpenRoot(exchange)
+	if err != nil {
+		return missing()
+	}
+	defer root.Close()
+	file, err := root.Open(name)
+	if err != nil {
+		return missing()
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return missing()
+	}
+	if info.Size() > phoneFileLimit {
+		return tooLarge()
+	}
+	content, err := io.ReadAll(io.LimitReader(file, phoneFileLimit+1))
+	if err != nil {
+		return missing()
+	}
+	if len(content) > phoneFileLimit {
+		return tooLarge()
+	}
+	if int64(len(content)) != item.Bytes || fmt.Sprintf("%x", sha256.Sum256(content)) != item.SHA256 {
+		return missing()
+	}
+	return s.appResponse(request.ID, http.StatusOK, map[string]any{
+		"name": name, "bytes": item.Bytes, "sha256": item.SHA256, "content": base64.RawURLEncoding.EncodeToString(content),
+	})
 }

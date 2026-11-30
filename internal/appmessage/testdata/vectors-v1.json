@@ -28,7 +28,16 @@
     "chat.list.page",
     "skill.author",
     "model.start",
-    "model.stop"
+    "model.stop",
+    "chat.close",
+    "chat.reopen",
+    "chat.archive",
+    "chat.unarchive",
+    "chat.archived",
+    "chat.delete.all",
+    "chat.search",
+    "chat.file",
+    "chat.attachment.upload"
   ],
   "vectors": [
     {
@@ -1223,6 +1232,171 @@
       "bytes": "{\"body\":{\"session_id\":\"s1\",\"snapshot\":{\"activity\":{\"active_tool\":\"\",\"alarm_tool\":\"\",\"compaction_serial\":0,\"completed_stages\":[],\"dispatch_alarm\":false,\"stage\":\"\",\"stage_state\":\"\"},\"agent_id\":\"\",\"agent_memory_content\":\"\",\"agent_memory_path\":\"\",\"agent_name\":\"\",\"b_connection\":\"\",\"budget\":{\"cached_last\":null,\"categories\":null,\"ceiling\":0,\"drift\":0,\"estimated\":false,\"estimated_categories\":null,\"mode\":\"\",\"n_ctx\":0,\"reserve\":0,\"tool_marginal_tokens\":null,\"tool_schema_tokens\":null,\"used_est\":0,\"used_measured\":0},\"chat\":[],\"closed\":false,\"compaction_completion_tokens\":0,\"compaction_count\":0,\"compaction_model_calls\":0,\"compaction_prompt_tokens\":0,\"compaction_token_delta\":0,\"complete\":true,\"connection_id\":\"\",\"created_at\":\"2026-11-29T12:00:00Z\",\"cursor\":{\"generation\":\"fixture.events\",\"offset\":360},\"folder\":\"\",\"id\":\"s1\",\"label\":\"Renamed fixture\",\"log_path\":\"\",\"memory_content\":\"\",\"memory_path\":\"\",\"messages\":null,\"model_turns\":0,\"not_runnable_reason\":\"\",\"project_content\":\"\",\"project_files\":null,\"project_notes\":null,\"queued_messages\":0,\"role\":\"b\",\"run\":{\"last_stop_reason\":\"\",\"partial\":\"\",\"queue_position\":0,\"run_id\":\"\",\"status\":\"idle\",\"turn\":0},\"runnable\":false,\"schema_version\":1,\"timeline\":[{\"data\":{\"session\":{\"created_at\":\"2026-11-29T12:00:00Z\",\"id\":\"s1\",\"label\":\"Open fixture\",\"messages\":[],\"run\":{\"status\":\"idle\"},\"tools\":[]}},\"run_id\":\"\",\"seq\":1,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"session.created\"},{\"data\":{\"label\":\"Renamed fixture\"},\"run_id\":\"\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"session.renamed\"}],\"tools\":null,\"workspace\":\"\",\"workspace_dir\":\"\",\"workspace_missing\":false}},\"id\":\"chat-open-stale-generation\",\"kind\":\"response\",\"status\":200,\"v\":1}",
       "byte_length": 1701,
       "sha256": "76e420803af7e44ab5c1a596a09f2ba4f320cf7e3774fb94a2b1d3fc4e9b6037"
+    },
+    {
+      "name": "chat-close",
+      "note": "Paired phone chat request added 2026-11-30.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "parity-1",
+        "route": "chat.close",
+        "body": {
+          "session_id": "s1"
+        }
+      },
+      "bytes": "{\"body\":{\"session_id\":\"s1\"},\"id\":\"parity-1\",\"kind\":\"request\",\"route\":\"chat.close\",\"v\":1}",
+      "byte_length": 88,
+      "sha256": "01c33547f9847e62263b7e0f07f48aa046c14851046a3509a64af2b0583404db"
+    },
+    {
+      "name": "chat-reopen",
+      "note": "Paired phone chat request added 2026-11-30.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "parity-2",
+        "route": "chat.reopen",
+        "body": {
+          "session_id": "s1"
+        }
+      },
+      "bytes": "{\"body\":{\"session_id\":\"s1\"},\"id\":\"parity-2\",\"kind\":\"request\",\"route\":\"chat.reopen\",\"v\":1}",
+      "byte_length": 89,
+      "sha256": "00d88479f24310968310a3bb7d870cd93a5ca06bb21346798c17e71d79bcb2da"
+    },
+    {
+      "name": "chat-archive",
+      "note": "Paired phone chat request added 2026-11-30.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "parity-3",
+        "route": "chat.archive",
+        "body": {
+          "session_id": "s1"
+        }
+      },
+      "bytes": "{\"body\":{\"session_id\":\"s1\"},\"id\":\"parity-3\",\"kind\":\"request\",\"route\":\"chat.archive\",\"v\":1}",
+      "byte_length": 90,
+      "sha256": "34c9d7d1ba8dbf0c6f6362e7e2f7b95b4a96ca0a88477f1ed757a4e7af346389"
+    },
+    {
+      "name": "chat-unarchive",
+      "note": "Paired phone chat request added 2026-11-30.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "parity-4",
+        "route": "chat.unarchive",
+        "body": {
+          "session_id": "s1"
+        }
+      },
+      "bytes": "{\"body\":{\"session_id\":\"s1\"},\"id\":\"parity-4\",\"kind\":\"request\",\"route\":\"chat.unarchive\",\"v\":1}",
+      "byte_length": 92,
+      "sha256": "c5eef2b8d29df9f564fa9cc32336c6ff37fb8e959c82af7d5f09e150b198ddbd"
+    },
+    {
+      "name": "chat-archived",
+      "note": "Paired phone chat request added 2026-11-30.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "parity-5",
+        "route": "chat.archived",
+        "body": {}
+      },
+      "bytes": "{\"body\":{},\"id\":\"parity-5\",\"kind\":\"request\",\"route\":\"chat.archived\",\"v\":1}",
+      "byte_length": 74,
+      "sha256": "d962fdc6e3046e20afb4bf535265b80682fdc89185fafb951ff415c5425709b0"
+    },
+    {
+      "name": "chat-delete-all",
+      "note": "Paired phone chat request added 2026-11-30.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "parity-6",
+        "route": "chat.delete.all",
+        "body": {
+          "confirm": true
+        }
+      },
+      "bytes": "{\"body\":{\"confirm\":true},\"id\":\"parity-6\",\"kind\":\"request\",\"route\":\"chat.delete.all\",\"v\":1}",
+      "byte_length": 90,
+      "sha256": "99bbb429ca4de26544a69bb909ad6cb5849b3c805b1b9a632204d37057e32030"
+    },
+    {
+      "name": "chat-search",
+      "note": "Paired phone chat request added 2026-11-30.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "parity-7",
+        "route": "chat.search",
+        "body": {
+          "query": "fixture"
+        }
+      },
+      "bytes": "{\"body\":{\"query\":\"fixture\"},\"id\":\"parity-7\",\"kind\":\"request\",\"route\":\"chat.search\",\"v\":1}",
+      "byte_length": 89,
+      "sha256": "d2dedf96afb633fbaa131df599482c5d58f70996bb8fcfc7d547b0d7ce49160c"
+    },
+    {
+      "name": "chat-file",
+      "note": "Paired phone chat request added 2026-11-30.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "parity-8",
+        "route": "chat.file",
+        "body": {
+          "session_id": "s1",
+          "run_id": "r1",
+          "item": 0
+        }
+      },
+      "bytes": "{\"body\":{\"item\":0,\"run_id\":\"r1\",\"session_id\":\"s1\"},\"id\":\"parity-8\",\"kind\":\"request\",\"route\":\"chat.file\",\"v\":1}",
+      "byte_length": 110,
+      "sha256": "6b2f23e4ecfa9d215215365d8b33942ba3ca61620f076d08daccda74d2f32a14"
+    },
+    {
+      "name": "chat-attachment-upload",
+      "note": "Paired phone chat request added 2026-11-30.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "parity-9",
+        "route": "chat.attachment.upload",
+        "body": {
+          "session_id": "s1",
+          "name": "note.txt",
+          "content": "Zml4dHVyZQ"
+        }
+      },
+      "bytes": "{\"body\":{\"content\":\"Zml4dHVyZQ\",\"name\":\"note.txt\",\"session_id\":\"s1\"},\"id\":\"parity-9\",\"kind\":\"request\",\"route\":\"chat.attachment.upload\",\"v\":1}",
+      "byte_length": 141,
+      "sha256": "16d70c7c03a61b6eb378eeaff2aae4d428b46a9e374fc275265ca69d2cd6fa8f"
+    },
+    {
+      "name": "approve-answer",
+      "note": "Paired phone chat request added 2026-11-30.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "parity-10",
+        "route": "approve",
+        "body": {
+          "session_id": "s1",
+          "call_id": "c1",
+          "decision": "answered",
+          "answer": "One"
+        }
+      },
+      "bytes": "{\"body\":{\"answer\":\"One\",\"call_id\":\"c1\",\"decision\":\"answered\",\"session_id\":\"s1\"},\"id\":\"parity-10\",\"kind\":\"request\",\"route\":\"approve\",\"v\":1}",
+      "byte_length": 138,
+      "sha256": "db40ac800e26a6f21dce66941de0d3b088f4f56e4e974ce3f0fb760f6e359db4"
     }
   ],
   "split": {

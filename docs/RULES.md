@@ -90,6 +90,10 @@ This page describes the build of 2026-11-30.
 | Built-in skill replacement | A replace or a skill proposal names an included skill. | `cannot be replaced` | always | operator 2026-11-29, item 30s |
 | Skill proposal | A proposed skill folder has no valid SKILL.md or cannot be read. | `skill proposal refused` | always | planner 2026-11-29, kept by operator |
 | Delegate helper | The writing helper cannot start. | `writing helper refused` | always | not asked for; found 2026-11-29 |
+| **Paired chat requests** |  |  |  |  |
+| Chat action fields | A paired chat action contains an unexpected field, a path, invalid encoding or lacks its required confirmation or identifiers. | 400 | app-message v1 | operator 2026-11-29 and 2026-11-30 |
+| Delivered item unavailable | The item lacks a matching PC-origin delivery record or the exchange copy is missing or changed. | 404 | app-message v1 | operator 2026-11-29 |
+| Paired file size | A download exceeds 4 MiB or an upload exceeds the lower of 4 MiB and the desktop attachment limit. | 413 | attachment settings and broker framing | operator 2026-11-29 |
 
 ## 3 A RESULT IS CHANGED
 

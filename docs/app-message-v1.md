@@ -166,7 +166,7 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `model.start` | `POST /api/model/start` | `{connection_id}` — start the installed managed model |
 | `model.stop` | `POST /api/model/stop` | `{connection_id}` — stop the installed managed model |
 | `stop` | `POST /api/stop` | `{session_id?,all?}` |
-| `approve` | `POST /api/approve` | `{session_id,call_id,decision}` |
+| `approve` | `POST /api/approve` | `{session_id,call_id,decision,answer?}` — answer added 2026-11-30 |
 | `tool` | `POST /api/tools/{name}` | `{name,enabled}` and `agent_id` or `session_id` |
 | `state` | `GET /api/state` | `{}` |
 | `resync` | `GET /api/state` for one session | `{session_id}` |
@@ -179,8 +179,37 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `chat.mirror.take` | transfer ownership to the requesting peer | `{chat_id,after_seq}` — added 2026-09-30 |
 | `chat.rename` | `POST /api/sessions/{session_id}` | `{session_id,label}` — added 2026-10-05 |
 | `chat.delete` | `DELETE /api/sessions/{session_id}` | `{session_id}` — added 2026-10-05 |
+| `chat.close` | POST /api/sessions/{session_id}/close | `{session_id}` — 200 {session_id}, added 2026-11-30 |
+| `chat.reopen` | POST /api/sessions/{session_id}/reopen | `{session_id}` — 200 {session_id}, added 2026-11-30 |
+| `chat.archive` | POST /api/chats/tree | `{session_id}` — 200 {session_id,archived:true}, added 2026-11-30 |
+| `chat.unarchive` | POST /api/chats/tree | `{session_id}` — 200 {session_id,archived:false}, added 2026-11-30 |
+| `chat.archived` | GET /api/chats/tree | `{}` — 200 {chats:[{id,name,last_activity}]}, added 2026-11-30 |
+| `chat.delete.all` | POST /api/chats/delete-all | `{confirm:true}` — 200 {deleted}, added 2026-11-30 |
+| `chat.search` | GET /api/chats/search | `{query}` — 200 {matches}, added 2026-11-30 |
+| `chat.file` | one recorded exchange delivery | `{session_id,run_id,item}` — 200 {name,bytes,sha256,content}, added 2026-11-30 |
+| `chat.attachment.upload` | POST /api/attachments | `{session_id,name,content}` — 200 attachment receipt {path,bytes,sha256,...}, added 2026-11-30 |
 
 `tool` carries the path segment as a `name` field for the same reason: the route set is closed.
+
+For a question card, `approve` passes its nonempty `answer` through
+the existing answer handler. The `folder` approval decision is now
+available to a paired device. Revoking the pairing ends its authority.
+
+`chat.file` takes a zero-based item index from that chat's recorded
+`files.delivered` event for the specified run. Successful copied or
+identical exchange items in PC-owned delivery journals can be read by index.
+Missing, changed, cross-chat and phone-origin items return 404. Files above 4 MiB return 413. The response is base64url
+without padding. Neither the request nor the answer carries a resolved host path.
+
+An attachment upload carries unpadded base64url and one file name with no
+directory. Its decoded limit is the smaller of the desktop attachment limit and
+4 MiB, so the request fits the broker's existing encrypted frame. Oversize
+returns 413. The standard desktop attachment handler chooses the chat-local
+receipt path, which a later message may reference together with its byte size
+and digest. These routes reject unknown body fields with 400. Older desktops
+answer 501 for route names they have not published. The archived list returns
+only archived chat identities, names and last activity, without disk roots.
+
 
 `skill.author` answers `{id,fields:[{name,type,unit?,examples,everywhere}]}` or `{id,error}` on the
 same broker session. `type` is `number`, `text`, or `date`; `examples` has one value per input text.
@@ -331,28 +360,24 @@ including, explicitly:
   frame is not such a request and cannot become one.
 - `POST /api/update` — no install is startable from a device.
 - `POST /api/host-window` and `/api/repositories`,
-  every session-lifecycle route EXCEPT the creation, rename, and delete routes named above — close,
-  reopen, move, archive and the rest remain refused. `message` needs no reopen route: sending to a
-  retained closed chat reopens it and accepts the message in that one request — `/api/notifications`,
-  `/api/operator-files`, `/api/workspaces` and its policy routes, `/api/standing-grants`.
+  folder move and any session-lifecycle route outside the table,
+  notifications, operator files except a named delivered item, workspaces and
+  their policy routes, and standing-grant management.
 - Anything reached by a path rather than a name: there is no generic passthrough, and `route` is
   matched against the closed set above by exact string equality.
 
-A stolen paired phone can therefore send a message, stop a run, answer an approval card, toggle a
-tool for the next request, read state, **create a chat**, mirror its own chats and their attachment
-bytes onto this machine, and request ownership of an already mirrored chat. It cannot change the
-  machine, install anything, register a repository, close, move or archive a chat, or reach a credential.
-
-**The exposure `chat.create` adds, stated plainly:** a stolen paired phone can see the safe
-Connection sheet and open empty chats, as many as it likes, on any listed connection. That can incur
-model cost, costs disk and clutters the chat list,
-and it is visible — every one appears on the desktop like any other chat. It reaches no new data:
-a new chat starts empty, and reading anything still requires `state` or `resync`, which the phone
-already had. Revocation remains the answer, and it is immediate.
-
-**The exposure `chat.rename` and `chat.delete` add, stated plainly:** a stolen paired phone can
-rename or permanently delete any PC chat it can identify, with exactly the desktop's effects. It
-still cannot choose a folder or exercise another lifecycle action. Revocation remains immediate.
+A stolen paired phone can send messages, answer questions and approval cards,
+toggle tools, stop runs, see safe connection and chat state, and create, rename,
+close, reopen, archive, unarchive, search or permanently delete chats. It can
+delete all chats with confirmation, allow a folder when a pending approval asks,
+upload chat attachments and read recorded delivered items by their identifiers.
+It can also mirror and take ownership of already mirrored chats. These actions
+were authorized by the operator on 2026-11-29 and 2026-11-30. Pairing revocation
+is immediate. The phone gates folder approvals and Delete all behind its app
+passcode until the phone locks. Its design also gates chat-scoped Run as me
+behind that passcode. The desktop currently has only a global Run as you
+switch, which remains local. The phone passcode is enforced by the phone app.
+The PC enforces pairing, the closed route set and the existing request checks.
 
 ## What the desktop does today (item 2o7)
 

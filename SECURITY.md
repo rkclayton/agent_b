@@ -439,10 +439,16 @@ and a restrictive Content Security Policy is sent. The native frameless window's
 maximize and close actions use the same guarded loopback boundary and are unavailable when no native host exists.
 Moving the listener off loopback exposes an endpoint that can run shell commands and requires a real TLS/authentication design.
 
-Item 2qk deliberately gives a broker-paired phone two more operator powers: it may rename or permanently delete an identified PC chat.
-The dispatcher exposes only the named `chat.rename` and `chat.delete` routes, validates their closed bodies, and invokes the same handlers as the local page;
-it exposes no generic path, folder move, archive, close, reopen, credential, configuration, or machine-state route.
-A stolen paired phone can therefore destroy chat history. Revoking the pairing remains the boundary and immediate remedy.
+A paired phone may perform the named chat lifecycle, search, and approval actions
+listed by app-message v1, including a pending folder approval and confirmed
+Delete all (operator, 2026-11-29 and 2026-11-30). Its passcode gate for those
+two actions lives in the phone app. Pairing remains the PC's authority, and a
+stolen pairing retains those powers until it is revoked. The phone can upload a
+file through the standard attachment handler or read a bounded exchange copy
+by the recorded chat, run and delivery item. The PC verifies the exchange file's
+recorded digest and requires a PC-origin journal for byte access. It rejects supplied paths and
+keeps global Run as you, machine configuration, workspace management, credential
+access and standing-grant management on their existing local routes.
 
 Connector add, edit, and remove proposals always use the existing operator approval card, even when generic approvals are off.
 Rejection and validation failure write nothing; approval saves through the harness configuration owner and hot-reloads `call_service`.

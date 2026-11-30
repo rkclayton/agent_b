@@ -155,17 +155,13 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	if body.Decision == "folder" && pairedDeviceAuthenticated(r) {
-		writeError(w, http.StatusForbidden, "trusted folders require the local page", "decision")
-		return
-	}
 	if s.runner == nil {
 		writeError(w, 409, "runtime unavailable", "call_id")
 		return
 	}
 	var before func()
 	if body.Decision == "operator_mode" {
-		if err := s.operatorOwnedRequest(r); err != nil {
+		if pairedDeviceAuthenticated(r) || s.operatorOwnedRequest(r) != nil {
 			writeError(w, http.StatusForbidden, "Run as you can be enabled only by a local process owned by the Windows account that launched Agent_b", "decision")
 			return
 		}

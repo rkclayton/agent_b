@@ -1,14 +1,18 @@
 package web
 
 import (
+	"bytes"
 	"container/list"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -47,24 +51,33 @@ var appMessageRoutes = map[string]struct {
 	method string
 	path   string
 }{
-	"message":           {http.MethodPost, "/api/message"},
-	"stop":              {http.MethodPost, "/api/stop"},
-	"approve":           {http.MethodPost, "/api/approve"},
-	"tool":              {http.MethodPost, "/api/tools/"},
-	"state":             {http.MethodGet, "/api/state"},
-	"resync":            {http.MethodGet, "/api/state"},
-	"chat.create":       {http.MethodPost, "/api/sessions"},
-	"chat.open":         {http.MethodPost, ""},
-	"chat.rename":       {http.MethodPost, "/api/sessions/"},
-	"chat.delete":       {http.MethodDelete, "/api/sessions/"},
-	"chat.history":      {http.MethodGet, "/api/sessions/"},
-	"chat.list.page":    {http.MethodPost, ""},
-	"chat.mirror":       {http.MethodPost, ""},
-	"chat.mirror.since": {http.MethodPost, ""},
-	"chat.mirror.take":  {http.MethodPost, ""},
-	"skill.author":      {http.MethodPost, ""},
-	"model.start":       {http.MethodPost, "/api/model/start"},
-	"model.stop":        {http.MethodPost, "/api/model/stop"},
+	"message":                {http.MethodPost, "/api/message"},
+	"stop":                   {http.MethodPost, "/api/stop"},
+	"approve":                {http.MethodPost, "/api/approve"},
+	"tool":                   {http.MethodPost, "/api/tools/"},
+	"state":                  {http.MethodGet, "/api/state"},
+	"resync":                 {http.MethodGet, "/api/state"},
+	"chat.create":            {http.MethodPost, "/api/sessions"},
+	"chat.open":              {http.MethodPost, ""},
+	"chat.rename":            {http.MethodPost, "/api/sessions/"},
+	"chat.delete":            {http.MethodDelete, "/api/sessions/"},
+	"chat.close":             {http.MethodPost, "/api/sessions/"},
+	"chat.reopen":            {http.MethodPost, "/api/sessions/"},
+	"chat.archive":           {http.MethodPost, "/api/chats/tree"},
+	"chat.unarchive":         {http.MethodPost, "/api/chats/tree"},
+	"chat.archived":          {http.MethodGet, "/api/chats/tree"},
+	"chat.delete.all":        {http.MethodPost, "/api/chats/delete-all"},
+	"chat.search":            {http.MethodGet, "/api/chats/search"},
+	"chat.file":              {http.MethodPost, ""},
+	"chat.attachment.upload": {http.MethodPost, "/api/attachments"},
+	"chat.history":           {http.MethodGet, "/api/sessions/"},
+	"chat.list.page":         {http.MethodPost, ""},
+	"chat.mirror":            {http.MethodPost, ""},
+	"chat.mirror.since":      {http.MethodPost, ""},
+	"chat.mirror.take":       {http.MethodPost, ""},
+	"skill.author":           {http.MethodPost, ""},
+	"model.start":            {http.MethodPost, "/api/model/start"},
+	"model.stop":             {http.MethodPost, "/api/model/stop"},
 }
 
 type appRequestUnit struct {
@@ -227,6 +240,49 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 	path := route.path
 	holdEpoch, holdSession := uint64(0), ""
 	switch request.Route {
+	case "chat.close", "chat.reopen", "chat.archive", "chat.unarchive":
+		var asked struct {
+			SessionID string `json:"session_id"`
+		}
+		if !decodePhoneFields(body, &asked) || !phoneChatID(asked.SessionID) {
+			return s.appProblem(request.ID, http.StatusBadRequest, "a chat action requires only session_id")
+		}
+		switch request.Route {
+		case "chat.close", "chat.reopen":
+			path += url.PathEscape(asked.SessionID) + "/" + strings.TrimPrefix(request.Route, "chat.")
+			body = nil
+		case "chat.archive", "chat.unarchive":
+			action := "archive"
+			if request.Route == "chat.unarchive" {
+				action = "restore"
+			}
+			body, _ = json.Marshal(map[string]string{"action": action, "id": asked.SessionID})
+		}
+	case "chat.archived":
+		if !decodePhoneFields(body, &struct{}{}) {
+			return s.appProblem(request.ID, http.StatusBadRequest, "an archived list request carries an empty object")
+		}
+		body = nil
+	case "chat.delete.all":
+		var asked struct {
+			Confirm bool `json:"confirm"`
+		}
+		if !decodePhoneFields(body, &asked) || !asked.Confirm {
+			return s.appProblem(request.ID, http.StatusBadRequest, "Delete all requires an explicit confirmation")
+		}
+	case "chat.search":
+		var asked struct {
+			Query string `json:"query"`
+		}
+		if !decodePhoneFields(body, &asked) {
+			return s.appProblem(request.ID, http.StatusBadRequest, "chat search requires only query")
+		}
+		path += "?q=" + url.QueryEscape(asked.Query)
+		body = nil
+	case "chat.file":
+		return s.readPhoneDelivery(request)
+	case "chat.attachment.upload":
+		return s.uploadPhoneAttachment(deviceID, request, path)
 	case "tool":
 		// The path segment arrives as a field for the same reason the route set is
 		// closed: a device never composes a path.
@@ -444,6 +500,66 @@ func (s *Server) serveAsPhone(deviceID string, request appRequestUnit, method, p
 	}
 	httpRequest := httptest.NewRequest(method, path, reader)
 	httpRequest.Header.Set("Content-Type", "application/json")
+	return s.servePhoneRequest(deviceID, request, httpRequest)
+}
+
+func decodePhoneFields(body json.RawMessage, value any) bool {
+	if strings.TrimSpace(string(body)) == "null" {
+		return false
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(value) == nil
+}
+
+func phoneChatID(id string) bool {
+	return strings.TrimSpace(id) != "" && id != "." && id != ".." && !strings.ContainsAny(id, "/\\?#%")
+}
+
+const phoneFileLimit = 4 << 20
+
+func phoneFileName(name string) bool {
+	return filepath.IsLocal(name) && name != "." && !strings.ContainsAny(name, "/\\:\x00\r\n")
+}
+
+func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, path string) []byte {
+	var asked struct {
+		SessionID string  `json:"session_id"`
+		Name      string  `json:"name"`
+		Content   *string `json:"content"`
+	}
+	if !decodePhoneFields(request.Body, &asked) || !phoneChatID(asked.SessionID) || !phoneFileName(asked.Name) || asked.Content == nil {
+		return s.appProblem(request.ID, http.StatusBadRequest, "attachment upload requires a chat, simple file name and content")
+	}
+	maxBytes := min(int64(phoneFileLimit), s.ConfigSnapshot().Tools.Attachments.MaxBytes)
+	if int64(base64.RawURLEncoding.DecodedLen(len(*asked.Content))) > maxBytes {
+		return s.appProblem(request.ID, http.StatusRequestEntityTooLarge, "attachment exceeds the upload limit")
+	}
+	content, err := base64.RawURLEncoding.Strict().DecodeString(*asked.Content)
+	if err != nil {
+		return s.appProblem(request.ID, http.StatusBadRequest, "invalid attachment encoding")
+	}
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	if err := form.WriteField("session_id", asked.SessionID); err != nil {
+		return s.appProblem(request.ID, 500, "could not prepare attachment upload")
+	}
+	file, err := form.CreateFormFile("file", asked.Name)
+	if err != nil {
+		return s.appProblem(request.ID, 500, "could not prepare attachment upload")
+	}
+	if _, err = file.Write(content); err != nil {
+		return s.appProblem(request.ID, 500, "could not prepare attachment upload")
+	}
+	if err = form.Close(); err != nil {
+		return s.appProblem(request.ID, 500, "could not prepare attachment upload")
+	}
+	httpRequest := httptest.NewRequest(http.MethodPost, path, &body)
+	httpRequest.Header.Set("Content-Type", form.FormDataContentType())
+	return s.servePhoneRequest(deviceID, request, httpRequest)
+}
+
+func (s *Server) servePhoneRequest(deviceID string, request appRequestUnit, httpRequest *http.Request) []byte {
 	// The broker-paired phone's identity. No mutation token: a device never learns one.
 	httpRequest = httpRequest.WithContext(context.WithValue(httpRequest.Context(), pairedDeviceContextKey{}, deviceID))
 	if request.Route == "message" {

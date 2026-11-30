@@ -77,7 +77,7 @@ func (a *harnessApp) onProfileChanged(nextRoot string) error {
 	} else {
 		return readErr
 	}
-	restored, floor, restoreErr := restoreRetainedChats(a.writers, a.registry, a.bus, 0)
+	restored, floor, restoreErr := restoreRetainedChats(a.writers, a.registry, a.bus, 0, a.projector)
 	if restoreErr != nil {
 		return restoreErr
 	}
@@ -139,7 +139,7 @@ func (a *harnessApp) restoreAtStartup() {
 	a.phases.mark("before restore")
 	// restoreRetainedChats computes the id floor from the same projection it
 	// restores.
-	restored, floor, restoreErr := restoreRetainedChats(a.writers, a.registry, a.bus, 0)
+	restored, floor, restoreErr := restoreRetainedChats(a.writers, a.registry, a.bus, 0, a.projector)
 	if restoreErr != nil {
 		startupFatal(restoreErr)
 	}

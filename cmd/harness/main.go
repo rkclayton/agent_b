@@ -220,6 +220,12 @@ func notificationFixtureURL() string {
 // A miss is never an error: the chat is projected exactly as it always was. Nothing
 // under chats/ is read for anything but projection and nothing there is written.
 func restoreProjections(writers *events.Writers, paths []string, reportFailure ...func(string, error)) (map[string]projection.Snapshot, string, int, error) {
+	sessions, cacheDir, hits, err := readRetainedProjections(writers, paths, reportFailure...)
+	projection.PruneCachedSnapshots(cacheDir, paths)
+	return sessions, cacheDir, hits, err
+}
+
+func readRetainedProjections(writers *events.Writers, paths []string, reportFailure ...func(string, error)) (map[string]projection.Snapshot, string, int, error) {
 	cacheDir := writers.ProjectionCacheDir()
 	sessions := make(map[string]projection.Snapshot, len(paths))
 	cache := projection.NewCache()
@@ -228,14 +234,7 @@ func restoreProjections(writers *events.Writers, paths []string, reportFailure .
 		if projection.UnchangedRestoreFailure(cacheDir, path) {
 			continue
 		}
-		id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-		if snapshot, ok := projection.LoadCachedSnapshot(cacheDir, path); ok && snapshot.ID != "" {
-			snapshot.ID = id
-			sessions[id] = snapshot
-			hits++
-			continue
-		}
-		snapshot, err := cache.ProjectFile(path, 0)
+		snapshot, cached, err := readRetainedProjection(cacheDir, cache, path)
 		if err != nil {
 			if len(reportFailure) > 0 {
 				reportFailure[0](path, err)
@@ -243,26 +242,40 @@ func restoreProjections(writers *events.Writers, paths []string, reportFailure .
 			}
 			return nil, cacheDir, hits, fmt.Errorf("load retained chats: %w", err)
 		}
-		snapshot.ID = id
-		snapshot.LogPath = path
-		sessions[id] = snapshot
-		projected := int64(0)
-		if info, statErr := os.Stat(path); statErr == nil {
-			projected = info.Size()
-		}
-		if storeErr := projection.StoreCachedSnapshot(cacheDir, path, snapshot, projected); storeErr != nil {
-			// The product starts whether or not it can cache. Saying so once is
-			// better than a silent slow launch every time.
-			log.Printf("projection cache not written for %s: %v", id, storeErr)
+		sessions[snapshot.ID] = snapshot
+		if cached {
+			hits++
 		}
 	}
-	projection.PruneCachedSnapshots(cacheDir, paths)
 	return sessions, cacheDir, hits, nil
+}
+
+func readRetainedProjection(cacheDir string, cache *projection.Cache, path string) (projection.Snapshot, bool, error) {
+	id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	if snapshot, ok := projection.LoadCachedSnapshot(cacheDir, path); ok && snapshot.ID != "" {
+		snapshot.ID = id
+		return snapshot, true, nil
+	}
+	snapshot, err := cache.ProjectFile(path, 0)
+	if err != nil {
+		return projection.Snapshot{}, false, err
+	}
+	snapshot.ID, snapshot.LogPath = id, path
+	if info, err := os.Stat(path); err == nil {
+		if err := projection.StoreCachedSnapshot(cacheDir, path, snapshot, info.Size()); err != nil {
+			log.Printf("projection cache not written for %s: %v", id, err)
+		}
+	}
+	return snapshot, false, nil
+}
+
+func logChatListCacheFailure(id string, err error) {
+	log.Printf("chat list cache not written for %s: %v", id, err)
 }
 
 // restoreRetainedChats restores every retained chat and returns the id floor
 // past everything it holds, including ids it re-minted.
-func restoreRetainedChats(writers *events.Writers, registry *session.Registry, bus *events.Bus, floor int64) ([]*session.Session, int64, error) {
+func restoreRetainedChats(writers *events.Writers, registry *session.Registry, bus *events.Bus, floor int64, live ...*projection.Store) ([]*session.Session, int64, error) {
 	paths, err := writers.DurableChatPaths()
 	if err != nil {
 		return nil, floor, err
@@ -304,7 +317,21 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 		log.Printf("retained chat %s was not restored and was left on disk: %v", id, err)
 		bus.Publish(events.New(events.SessionRestoreFailed, id, "", map[string]any{"session_id": id, "error": err.Error()}))
 	}
-	sessions, _, hits, err := restoreProjections(writers, paths, reportFailure)
+	eager := paths
+	deferred := make(map[string]cachedChatListRecord)
+	if len(live) != 0 && live[0] != nil && hadDurable {
+		eager = make([]string, 0, len(paths))
+		for _, path := range paths {
+			if record, ok := readRetainedList(writers, path); ok {
+				floor = max(floor, record.Floor)
+				deferred[path] = record
+				continue
+			}
+			eager = append(eager, path)
+		}
+	}
+	sessions, cacheDir, hits, err := readRetainedProjections(writers, eager, reportFailure)
+	projection.PruneCachedSnapshots(cacheDir, paths)
 	if err != nil {
 		return nil, floor, err
 	}
@@ -325,72 +352,83 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 	sort.Strings(ids)
 	result := make([]*session.Session, 0, len(ids))
 	for _, id := range ids {
-		operational := replay.Sessions[id]
-		// The operational session has no projected transcript or event timeline.
-		// Both remain available to restore the view and recover interrupted runs.
-		operational.Chat, operational.Timeline = nil, nil
-		encoded, marshalErr := json.Marshal(operational)
-		if marshalErr != nil {
-			return nil, floor, marshalErr
-		}
-		var saved session.Snapshot
-		if unmarshalErr := json.Unmarshal(encoded, &saved); unmarshalErr != nil {
-			return nil, floor, unmarshalErr
-		}
-		// A RUN THE PROCESS DIED IN IS CLOSED HERE, and the item
-		// asked me to verify this already happened. It did not. The projector
-		// takes `run.status` from `run.started` and `run.stopped`, so a journal
-		// that stops on a `model.delta` — which is exactly what the user's
-		// chat s34 does, run r643 started at 08:09:04 and 6,544 deltas in when
-		// the drag killed the process — projects as STILL RUNNING, and stayed
-		// that way on every later start. A chat that claims to be thinking
-		// forever is worse than one that says it was cut.
-		saved.Run = closeRunCutByProcessDeath(saved.Run, replay.Sessions[id].Timeline)
-		// A journal that starts with no creation record takes its first record's time, at every
-		// restore and with no write to it; the restore's own record then carries it (30u).
-		derived := ""
-		if _, parseErr := time.Parse(time.RFC3339Nano, saved.CreatedAt); parseErr != nil {
-			if kind, first := firstJournalRecord(replay.Sessions[id].LogPath); kind != events.SessionCreated && first != "" {
-				derived = first
-				saved.CreatedAt, saved.Scratch = derived, saved.Scratch || saved.WorkspaceDir+saved.Workspace == ""
-			}
-		}
-		// anchored by rule 3: results older than the newest
-		// user message the journal names — surviving or folded — come back as
-		// their elision stubs; the JSONL keeps the bytes.
-		saved.Messages = contextmgr.StubResultsBefore(saved.Messages, newestRunUserMessage(replay.Sessions[id].Timeline), config.Defaults("").Tools.ReadFile.DefaultLimit)
-		// rule 7: a repeated id gets a new one once, with a journal note.
-		var reminted []contextmgr.Remint
-		saved.Messages, reminted, floor = contextmgr.RemintDuplicateIDs(saved.Messages, floor)
-		item, restoreErr := registry.RestoreWithTranscript(saved, replay.Sessions[id].Chat)
+		snapshot := replay.Sessions[id]
+		item, nextFloor, derived, restoreErr := restoreProjectedChat(registry, bus, snapshot, floor)
+		floor = nextFloor
 		if restoreErr != nil {
-			// one chat that cannot be restored is not a
-			// reason to refuse to start. It used to return here and the caller
-			// called log.Fatal, so a single retained chat naming an agent the
-			// operator had since renamed or removed took the whole application
-			// down and every other chat with it. The chat is left on disk
-			// untouched — the journal is the record and nothing deletes it —
-			// and its loss is said out loud rather than swallowed.
-			reportFailure(replay.Sessions[id].LogPath, restoreErr)
+			reportFailure(snapshot.LogPath, restoreErr)
 			continue
 		}
 		if derived != "" {
 			repairs = append(repairs, fmt.Sprintf("chat %s had no creation time and takes its first record's %s", id, derived))
 		}
-		if len(reminted) > 0 {
-			changes := make([]any, 0, len(reminted))
-			for _, change := range reminted {
-				changes = append(changes, map[string]any{"index": change.Index, "from": change.From, "to": change.To})
+		if len(live) != 0 && hadDurable {
+			if err := writeRetainedList(writers, snapshot); err != nil {
+				logChatListCacheFailure(id, err)
 			}
-			bus.Publish(events.New(events.MessagesReminted, item.ID, "", map[string]any{"reminted": changes}))
 		}
 		result = append(result, item)
 	}
 	if len(repairs) > 0 {
 		log.Printf("startup repair: %s", strings.Join(repairs, "; "))
 	}
+	for path, record := range deferred {
+		registerDeferredChat(writers, registry, bus, live[0], path, record, floor, reportFailure)
+	}
 	startupTimer.mark("register restored sessions")
 	return result, floor, nil
+}
+
+func restoreProjectedChat(registry *session.Registry, bus *events.Bus, snapshot projection.Snapshot, floor int64) (*session.Session, int64, string, error) {
+	operational := snapshot
+	// The operational session has no projected transcript or event timeline.
+	// Both remain available to restore the view and recover interrupted runs.
+	operational.Chat, operational.Timeline = nil, nil
+	encoded, marshalErr := json.Marshal(operational)
+	if marshalErr != nil {
+		return nil, floor, "", marshalErr
+	}
+	var saved session.Snapshot
+	if unmarshalErr := json.Unmarshal(encoded, &saved); unmarshalErr != nil {
+		return nil, floor, "", unmarshalErr
+	}
+	// A RUN THE PROCESS DIED IN IS CLOSED HERE, and the item
+	// asked me to verify this already happened. It did not. The projector
+	// takes `run.status` from `run.started` and `run.stopped`, so a journal
+	// that stops on a `model.delta` — which is exactly what the user's
+	// chat s34 does, run r643 started at 08:09:04 and 6,544 deltas in when
+	// the drag killed the process — projects as STILL RUNNING, and stayed
+	// that way on every later start. A chat that claims to be thinking
+	// forever is worse than one that says it was cut.
+	saved.Run = closeRunCutByProcessDeath(saved.Run, snapshot.Timeline)
+	// A journal that starts with no creation record takes its first record's time, at every
+	// restore and with no write to it; the restore's own record then carries it (30u).
+	derived := ""
+	if _, parseErr := time.Parse(time.RFC3339Nano, saved.CreatedAt); parseErr != nil {
+		if kind, first := firstJournalRecord(snapshot.LogPath); kind != events.SessionCreated && first != "" {
+			derived = first
+			saved.CreatedAt, saved.Scratch = derived, saved.Scratch || saved.WorkspaceDir+saved.Workspace == ""
+		}
+	}
+	// anchored by rule 3: results older than the newest
+	// user message the journal names — surviving or folded — come back as
+	// their elision stubs; the JSONL keeps the bytes.
+	saved.Messages = contextmgr.StubResultsBefore(saved.Messages, newestRunUserMessage(snapshot.Timeline), config.Defaults("").Tools.ReadFile.DefaultLimit)
+	// rule 7: a repeated id gets a new one once, with a journal note.
+	var reminted []contextmgr.Remint
+	saved.Messages, reminted, floor = contextmgr.RemintDuplicateIDs(saved.Messages, floor)
+	item, restoreErr := registry.RestoreWithTranscript(saved, snapshot.Chat)
+	if restoreErr != nil {
+		return nil, floor, "", restoreErr
+	}
+	if len(reminted) > 0 {
+		changes := make([]any, 0, len(reminted))
+		for _, change := range reminted {
+			changes = append(changes, map[string]any{"index": change.Index, "from": change.From, "to": change.To})
+		}
+		bus.Publish(events.New(events.MessagesReminted, item.ID, "", map[string]any{"reminted": changes}))
+	}
+	return item, floor, derived, nil
 }
 
 // repairRetainedChats mends, once, the two records that failed to restore at

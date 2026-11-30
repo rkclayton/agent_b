@@ -17,6 +17,7 @@ type Store struct {
 	states      map[string]Snapshot
 	sources     map[string]events.LogCursor
 	initialized map[string]bool
+	deferred    map[string]bool
 	stale       map[string]string
 	subscribers map[int]chan Patch
 	next        int
@@ -25,8 +26,34 @@ type Store struct {
 func NewStore() *Store {
 	return &Store{
 		cache: NewCache(), states: map[string]Snapshot{}, sources: map[string]events.LogCursor{},
-		initialized: map[string]bool{}, stale: map[string]string{}, subscribers: map[int]chan Patch{},
+		initialized: map[string]bool{}, deferred: map[string]bool{}, stale: map[string]string{}, subscribers: map[int]chan Patch{},
 	}
+}
+
+func (s *Store) SeedChatList(state Snapshot) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.states[state.ID], s.initialized[state.ID], s.deferred[state.ID] = state, true, true
+}
+
+func (s *Store) DefaultChatID() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.defaultChatIDLocked()
+}
+
+func (s *Store) defaultChatIDLocked() string {
+	selected := ""
+	for id, state := range s.states {
+		if !s.initialized[id] || state.Closed {
+			continue
+		}
+		current := s.states[selected]
+		if selected == "" || state.CreatedAt > current.CreatedAt || (state.CreatedAt == current.CreatedAt && id < selected) {
+			selected = id
+		}
+	}
+	return selected
 }
 
 func (s *Store) Apply(event events.Event, cursor events.LogCursor) {
@@ -36,6 +63,7 @@ func (s *Store) Apply(event events.Event, cursor events.LogCursor) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sources[event.SessionID] = cursor
+	delete(s.deferred, event.SessionID)
 	if !s.initialized[event.SessionID] {
 		if len(s.subscribers) == 0 || event.Type != events.SessionCreated {
 			return
@@ -136,15 +164,7 @@ func (s *Store) currentSnapshot(selected string, list bool) map[string]Snapshot 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if list && selected == "" {
-		for id, state := range s.states {
-			if !s.initialized[id] || state.Closed {
-				continue
-			}
-			current := s.states[selected]
-			if selected == "" || state.CreatedAt > current.CreatedAt || (state.CreatedAt == current.CreatedAt && id < selected) {
-				selected = id
-			}
-		}
+		selected = s.defaultChatIDLocked()
 	}
 	result := make(map[string]Snapshot, len(s.states))
 	for id, state := range s.states {
@@ -168,7 +188,7 @@ func (s *Store) CurrentChat(id string, history bool) (Snapshot, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	state := s.states[id]
-	if !s.initialized[id] {
+	if !s.initialized[id] || (history && s.deferred[id]) {
 		return Snapshot{}, false
 	}
 	if reason := s.stale[id]; reason != "" {
@@ -181,7 +201,7 @@ func (s *Store) CurrentChat(id string, history bool) (Snapshot, bool) {
 }
 
 func listSnapshot(state Snapshot) Snapshot {
-	state.HistoryTotal = len(state.Chat)
+	state.HistoryTotal = max(state.HistoryTotal, len(state.Chat))
 	state.Chat, state.Messages = nil, nil
 	// The immutable timeline remains available to derive last activity.
 	return state
@@ -232,6 +252,7 @@ func (s *Store) Delete(sessionID string) {
 	delete(s.states, sessionID)
 	delete(s.sources, sessionID)
 	delete(s.initialized, sessionID)
+	delete(s.deferred, sessionID)
 	delete(s.stale, sessionID)
 	s.cache.Clear()
 	s.mu.Unlock()
@@ -284,6 +305,11 @@ func (s *Store) snapshotLocked(sources map[string]events.LogCursor, list bool) (
 		}
 	}
 	result := map[string]Snapshot{}
+	if list {
+		for id := range s.deferred {
+			result[id] = listSnapshot(s.states[id])
+		}
+	}
 	ids := make([]string, 0, len(sources))
 	for id := range sources {
 		ids = append(ids, id)

@@ -381,6 +381,140 @@ func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 	}
 }
 
+func TestIdleRetainedChatsDeferOperationalRestore328(t *testing.T) {
+	root := t.TempDir()
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/v1/chat/completions" {
+			http.NotFound(w, req)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Phone reply.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer model.Close()
+	cfg := config.Defaults(root)
+	cfg.Connections[0].BaseURL, cfg.Connections[0].Model = model.URL, "fixture"
+	cfg.Connections[0].Capabilities.Streaming, cfg.Connections[0].Capabilities.ToolCalls = true, true
+	cfg.Connections[0].Context.NCtx = 32768
+	cfg.Context.Accounting = "estimated"
+	settings := func() config.Config { return cfg }
+	connection := func(id string) (*config.Connection, bool) { return cfg.Connection(id) }
+	logs := filepath.Join(root, "logs")
+	open := func() (*events.Writers, *events.Bus, *session.Registry, *projection.Store) {
+		writers, err := events.NewWriters(logs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bus, projector := events.NewBus(), projection.NewStore()
+		bus.SetDurableSink(retainedSink(writers), projector.Apply, projector.MarkStale)
+		registry := session.NewRegistry(bus, writers, connection, 0, settings)
+		registry.SetProfileRoot(root)
+		return writers, bus, registry, projector
+	}
+	writers, bus, registry, projector := open()
+	for run := 1; run <= 4; run++ {
+		item, err := registry.Create(fmt.Sprintf("fixture %d", run), cfg.DefaultAgentID(), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		message := events.Message{ID: fmt.Sprintf("m-%d", 4000+run), Role: "user", Content: fmt.Sprintf("Retained ask %d", run)}
+		item.Append(message)
+		bus.Publish(events.New(events.MessageAppended, item.ID, "", map[string]any{"message": message}))
+	}
+	if err := writers.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	writers, bus, registry, projector = open()
+	backfill, _, err := restoreRetainedChats(writers, registry, bus, 0, projector)
+	if err != nil || len(backfill) != 4 {
+		t.Fatalf("legacy backfill: %d, %v", len(backfill), err)
+	}
+	queued := backfill[0].ID
+	bus.Publish(events.New(events.MessageQueued, queued, "", map[string]any{"message_id": backfill[0].MessagesCopy()[0].ID, "position": 1}))
+	if err := writers.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	writers, bus, registry, projector = open()
+	defer writers.Close()
+	restored, floor, err := restoreRetainedChats(writers, registry, bus, 0, projector)
+	if err != nil || len(restored) != 1 || restored[0].ID != queued || floor < 4004 {
+		t.Fatalf("startup must recover only changed queued chat %s, got %d, floor %d, error %v", queued, len(restored), floor, err)
+	}
+	if got := len(registry.ListEntries()); got != 4 {
+		t.Fatalf("metadata has %d chats", got)
+	}
+	list, _, stop, err := projector.SubscribeList(projector.Sources())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	if len(list) != 4 || len(registry.List()) != 1 {
+		t.Fatalf("listing projected %d chats and loaded %d", len(list), len(registry.List()))
+	}
+
+	var remaining []string
+	for _, row := range registry.ListEntries() {
+		if row.ID != queued {
+			remaining = append(remaining, row.ID)
+		}
+	}
+	web := webserver.New(&cfg, filepath.Join(root, "harness.json"), "", webserver.RuntimeRoots{Data: root, Profile: root, Workspace: root}, bus)
+	defer web.Close()
+	web.SetRegistry(registry)
+	web.SetProjection(projector, writers)
+	promptPath := filepath.Join(root, "prompt.txt")
+	if err := os.WriteFile(promptPath, []byte("Fixture instructions. {{tools}}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := agent.LoadTemplate(promptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := agent.NewRunner(bus, tools.New(tools.NewShell(cfg.Shell)), prompt, connection, settings)
+	scheduler := agent.NewScheduler(runner, registry, bus, settings)
+	runner.ReserveIDs(floor)
+	scheduler.ReserveIDs(floor)
+	if got := scheduler.RestoreQueue(restored[0]); got != 1 {
+		t.Fatalf("restored queue has %d messages", got)
+	}
+	web.SetRuntime(scheduler, runner, prompt)
+	dispatch := func(id, route, sessionID string) []byte {
+		body := map[string]string{"session_id": sessionID}
+		if route == "message" {
+			body["text"] = "Send to a deferred chat."
+		}
+		unit, err := json.Marshal(map[string]any{"v": 1, "kind": "request", "id": id, "route": route, "body": body})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return web.DispatchAppMessage("fixture", unit)
+	}
+	openAnswer := dispatch("open", "chat.open", remaining[0])
+	if !bytes.Contains(openAnswer, []byte("\"status\":200")) || !bytes.Contains(openAnswer, []byte("Retained ask")) || len(registry.List()) != 2 {
+		t.Fatalf("phone open did not hydrate only the selected chat: %s", openAnswer)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	stream := bus.Listen(ctx, "deferred submit fixture")
+	reply := dispatch("send", "message", remaining[1])
+	if !bytes.Contains(reply, []byte("\"status\":200")) && !bytes.Contains(reply, []byte("\"status\":202")) {
+		t.Fatalf("phone submit did not find the deferred chat: %s", reply)
+	}
+	for event := range stream {
+		if event.SessionID == remaining[1] && event.Type == events.RunStopped {
+			item, _ := registry.Get(remaining[1])
+			messages := item.MessagesCopy()
+			if len(messages) < 3 || messages[len(messages)-1].Content != "Phone reply." || len(registry.List()) != 3 {
+				t.Fatalf("phone submit did not append the reply to the selected history: %+v", messages)
+			}
+			return
+		}
+	}
+	t.Fatal("deferred phone submit did not finish")
+}
+
 func TestAnUnchangedInvalidChatIsReportedOnce2zf(t *testing.T) {
 	logs := filepath.Join(t.TempDir(), "logs")
 	cfg := config.Defaults(t.TempDir())

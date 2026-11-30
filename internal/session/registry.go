@@ -20,7 +20,15 @@ import (
 	workspaceinfo "harness/internal/workspace"
 )
 
+type deferredChat struct {
+	entry ListEntry
+	load  func()
+	once  sync.Once
+}
+
 type Registry struct {
+	profileGate sync.RWMutex
+	deferred    map[string]*deferredChat
 	mu          sync.Mutex
 	sessions    map[string]*Session
 	next        int
@@ -45,7 +53,7 @@ type Registry struct {
 }
 
 func NewRegistry(bus *events.Bus, writers *events.Writers, connections func(string) (*config.Connection, bool), _ int, settings func() config.Config) *Registry {
-	return &Registry{sessions: map[string]*Session{}, reserved: map[string]bool{}, next: 2, connections: connections, bus: bus, writers: writers, config: settings}
+	return &Registry{deferred: map[string]*deferredChat{}, sessions: map[string]*Session{}, reserved: map[string]bool{}, next: 2, connections: connections, bus: bus, writers: writers, config: settings}
 }
 func (r *Registry) SetMemoryLoader(loader func(context.Context, string, string) (string, string, error)) {
 	r.memory = loader
@@ -62,6 +70,8 @@ func (r *Registry) SetWorkspaceManager(manager *workspaceinfo.Manager) { r.works
 // scheduler and runner retain this registry pointer, so changing profiles does
 // not restart the process or leave either component writing to the old root.
 func (r *Registry) SwitchProfile(writers *events.Writers, memory, agentMemory func(context.Context, string, string) (string, string, error), manager *workspaceinfo.Manager, profileRoot string) error {
+	r.profileGate.Lock()
+	defer r.profileGate.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, item := range r.sessions {
@@ -71,6 +81,7 @@ func (r *Registry) SwitchProfile(writers *events.Writers, memory, agentMemory fu
 		}
 	}
 	r.sessions = map[string]*Session{}
+	r.deferred = map[string]*deferredChat{}
 	r.reserved = map[string]bool{}
 	r.next = 2
 	r.writers = writers
@@ -655,11 +666,42 @@ func (r *Registry) RemoveAgentMemoryNote(agentID, note string) {
 		}
 	}
 }
-func (r *Registry) Get(id string) (*Session, bool) {
+func (r *Registry) DeferChat(entry ListEntry, load func()) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s, ok := r.sessions[id]
-	return s, ok
+	r.deferred[entry.ID] = &deferredChat{entry: entry, load: load}
+}
+
+func (r *Registry) Has(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sessions[id] != nil || r.deferred[id] != nil
+}
+
+func (r *Registry) Get(id string) (*Session, bool) {
+	r.mu.Lock()
+	item, deferred := r.sessions[id], r.deferred[id]
+	r.mu.Unlock()
+	if item != nil || deferred == nil {
+		return item, item != nil
+	}
+	r.profileGate.RLock()
+	defer r.profileGate.RUnlock()
+	r.mu.Lock()
+	current := r.deferred[id]
+	r.mu.Unlock()
+	if current == deferred {
+		deferred.once.Do(func() {
+			deferred.load()
+			r.mu.Lock()
+			delete(r.deferred, id)
+			r.mu.Unlock()
+		})
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	item = r.sessions[id]
+	return item, item != nil
 }
 
 // ApplyMirrored keeps the operational session in step with externally journalled
@@ -805,11 +847,22 @@ func (r *Registry) List() []*Session {
 
 // ListEntries reads just the registry fields needed to list or locate a chat.
 func (r *Registry) ListEntries() []ListEntry {
-	items := r.List()
-	entries := make([]ListEntry, 0, len(items))
+	r.mu.Lock()
+	items := make([]*Session, 0, len(r.sessions))
+	entries := make([]ListEntry, 0, len(r.sessions)+len(r.deferred))
+	for _, item := range r.sessions {
+		items = append(items, item)
+	}
+	for id, item := range r.deferred {
+		if r.sessions[id] == nil {
+			entries = append(entries, item.entry)
+		}
+	}
+	r.mu.Unlock()
 	for _, item := range items {
 		entries = append(entries, item.listEntry())
 	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
 	return entries
 }
 

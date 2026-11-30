@@ -28,7 +28,7 @@ func (s *Server) snapshot() map[string]any {
 		return s.snapshotWithSessions(s.firstScreenSessions(s.replay.Sessions, ""), true)
 	}
 	if s.projector != nil && s.writers != nil {
-		sessions := s.projector.CurrentList("")
+		sessions := s.currentChatList("")
 		s.decorateChatList(sessions)
 		return s.snapshotWithSessions(s.firstScreenSessions(sessions, ""), false)
 	}
@@ -171,7 +171,7 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 	if values, ok := sessions.(map[string]projection.Snapshot); ok {
 		if !replay && s.registry != nil {
 			for id := range values {
-				if _, found := s.registry.Get(id); !found {
+				if !s.registry.Has(id) {
 					delete(values, id)
 				}
 			}
@@ -270,6 +270,9 @@ var deviceStateKeys = []string{
 // openProjectedChat projects only the requested chat when a restart has left
 // its operational journal ready but no browser or phone has subscribed yet.
 func (s *Server) openProjectedChat(id string) (projection.Snapshot, events.LogCursor, bool) {
+	if s.registry != nil {
+		_, _ = s.registry.Get(id)
+	}
 	source, found := s.writers.SessionCursor(id)
 	if !found {
 		return projection.Snapshot{}, source, false
@@ -293,6 +296,16 @@ func (s *Server) openProjectedChat(id string) (projection.Snapshot, events.LogCu
 	return current, source, found
 }
 
+func (s *Server) currentChatList(selected string) map[string]projection.Snapshot {
+	if selected == "" {
+		selected = s.projector.DefaultChatID()
+	}
+	if selected != "" && selected != "-" && s.registry != nil {
+		_, _ = s.registry.Get(selected)
+	}
+	return s.projector.CurrentList(selected)
+}
+
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		method(w)
@@ -311,7 +324,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	if s.replay != nil {
 		snapshot = s.snapshotWithSessions(s.firstScreenSessions(s.replay.Sessions, selected), true)
 	} else if s.projector != nil && s.writers != nil {
-		sessions := s.projector.CurrentList(selected)
+		sessions := s.currentChatList(selected)
 		if _, present := sessions[selected]; selected != "" && selected != "-" && !present {
 			if chat, _, ok := s.openProjectedChat(selected); ok {
 				sessions[selected] = chat

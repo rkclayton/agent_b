@@ -262,7 +262,7 @@ func PruneCachedSnapshots(dir string, journals []string) {
 		if entry.IsDir() {
 			continue
 		}
-		name := strings.ToLower(strings.TrimSuffix(strings.TrimSuffix(entry.Name(), ".slim"), ".failed"))
+		name := strings.ToLower(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(entry.Name(), ".part"), ".slim"), ".failed"), ".list"))
 		if strings.HasSuffix(name, ".json") && !keep[name] {
 			_ = os.Remove(filepath.Join(dir, entry.Name()))
 		}

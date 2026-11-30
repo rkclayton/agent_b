@@ -69,8 +69,9 @@ the first time it must.
 A released device's view through the broker remains its view over the tailnet — the same join snapshots and every later patch — except that the join's snapshots are bounded as the next paragraph says. After a device uses `chat.open`, the rules below narrow that connection to the newest opened chat while preserving the same cursor semantics.
 
 A paused run's `run` also carries `paused_for`, one fixed word for why it waits: `approval` (approval of a
-tool call), `credential` (a credential to approve or enter) or `answer` (an answer to a
+tool call, including outside-folder approval), `credential` (a credential to approve or enter) or `answer` (an answer to a
 question). It is absent when the run is not paused, and a device that does not know it ignores it.
+While paused, `activity.worked_ms` gives the accumulated active time before the pause in milliseconds, with zero omitted. It stays fixed until the run resumes.
 
 Each chat snapshot also carries `folder` (the slash-separated path below the PC's Chats root, or
 `""` at the root) and `last_activity` (RFC3339Nano, the time its newest projected chat entry was

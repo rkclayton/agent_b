@@ -60,6 +60,10 @@ export function runTimeBuckets(time) {
   ].filter((bucket) => bucket.ms > 0);
 }
 
+export function activeRunMS(time) {
+  return Math.max(0, Number(time?.total_ms || 0) - Number(time?.waiting_ms || 0));
+}
+
 // runTimeSentence renders the line. It returns an empty text when run.stopped
 // carries no time at all, which is every run journalled before this item existed
 // — an old run says nothing rather than saying zero.
@@ -69,6 +73,7 @@ export function runTimeSentence(data) {
   const total = Number(time.total_ms);
   if (!Number.isFinite(total) || total <= 0) return { text: "", title: "" };
 
+  const active = activeRunMS(time);
   const tail = [
     count(data.retries, "retry", "retries"),
     count(data.compactions, "summary", "summaries"),
@@ -76,17 +81,17 @@ export function runTimeSentence(data) {
     count(data.repeated_calls, "repeated call", "repeated calls"),
   ].filter(Boolean);
 
-  if (total < detailFloorMS) {
-    const brief = `Took ${clock(total)}.`;
+  if (active < detailFloorMS) {
+    const brief = `Took ${clock(active)}.`;
     return { text: tail.length ? `${brief} ${sentenceCase(tail.join(", "))}.` : brief, title: runTimeHover(data) };
   }
 
   const shares = runTimeBuckets(time)
-    .filter((bucket) => bucket.ms / total >= minimumShare)
+    .filter((bucket) => bucket.key !== "waiting_ms" && bucket.ms / active >= minimumShare)
     .sort((a, b) => b.ms - a.ms)
     .map((bucket) => bucket.words(time));
 
-  let text = `Took ${clock(total)}`;
+  let text = `Took ${clock(active)}`;
   if (shares.length) text += ` — ${shares.join(", ")}`;
   text += tail.length ? `; ${tail.join(", ")}.` : ".";
   return { text, title: runTimeHover(data) };

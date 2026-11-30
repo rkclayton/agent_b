@@ -60,9 +60,9 @@ test("2ji: the per-connection row shows lifetime and the last twenty side by sid
 
   assert.equal(byLabel["runs measured"].life, "22");
   assert.equal(byLabel["runs measured"].last, "20");
-  // The median is a real median: twenty runs at 100 s and two at 1 s.
-  assert.equal(byLabel["median run"].life, "1.7 min");
-  assert.equal(byLabel["median run"].last, "1.7 min");
+  // All twenty retained runs took 20 s of active work each.
+  assert.equal(byLabel["median work"].life, "20.0 s");
+  assert.equal(byLabel["median work"].last, "20.0 s");
   // Three percentages, in the order the item names them.
   assert.equal(byLabel["model / tools / waiting %"].last, "20/0/80");
   assert.equal(byLabel["empty replies / run"].last, "100.0%");
@@ -95,4 +95,11 @@ test("2ji: the recent side sums the window and the lifetime side sums everything
   assert.equal(runProfile(counters, false).median, 2_000);
   assert.equal(runProfile(counters, true).runs, 1);
   assert.equal(runProfile(counters, true).median, 3_000);
+});
+
+test("Activity excludes the wait from the recent and lifetime active medians", () => {
+  const counters = { run_time_ms: [80_000], run_waiting_ms: 60_000,
+    recent_runs: [{ total_ms: 80_000, waiting_ms: 60_000 }] };
+  assert.equal(runProfile(counters, true).median, 20_000);
+  assert.equal(runProfile(counters, false).median, 20_000);
 });

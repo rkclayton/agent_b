@@ -1,3 +1,4 @@
+import { activeRunMS } from "./run-summary.js";
 export function agentKey(agent) {
   const name = String(agent?.name || "").trim().toLowerCase();
   return name === "agent_b" ? name : name.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -133,7 +134,7 @@ export function runProfile(counters = {}, recent = false) {
     }), { total: 0, model: 0, tool: 0, waiting: 0, calls: 0, failures: 0, empty: 0, repeated: 0 });
     return {
       runs: runs.length,
-      median: median(runs.map((run) => run.total_ms)),
+      median: median(runs.map(activeRunMS)),
       wall: totals.total,
       model: totals.model, tool: totals.tool, waiting: totals.waiting,
       toolCalls: totals.calls, toolFailures: totals.failures,
@@ -142,9 +143,10 @@ export function runProfile(counters = {}, recent = false) {
   }
   const times = counters.run_time_ms || [];
   const tools = Object.values(counters.tools || {});
+  const worked = counters.run_work_ms || (counters.run_waiting_ms > 0 ? (counters.recent_runs || []).map(activeRunMS) : times);
   return {
     runs: times.length,
-    median: median(times),
+    median: median(worked),
     wall: times.reduce((sum, value) => sum + Number(value || 0), 0),
     model: Number(counters.run_model_ms || 0),
     tool: Number(counters.run_tool_ms || 0),
@@ -177,7 +179,7 @@ export function runProfileRows(counters = {}) {
   const pair = (label, read, seat) => [label, read(life), read(recent), seat];
   return [
     pair("runs measured", (p) => String(p.runs), 5),
-    pair("median run", (p) => (p.median === null ? "—" : duration(p.median)), 9),
+    pair("median work", (p) => (p.median === null ? "—" : duration(p.median)), 9),
     // The per cent signs are dropped: the label says these are shares, and with
     // them the row wrapped over three lines in Activity's narrow columns.
     pair("model / tools / waiting %", (p) => `${share(p.model, p.wall)}/${share(p.tool, p.wall)}/${share(p.waiting, p.wall)}`, 11),

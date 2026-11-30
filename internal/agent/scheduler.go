@@ -282,7 +282,7 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 	s.active[entry.s.ID] = active
 	entry.s.SetRun(session.RunState{Status: "running", RunID: entry.runID})
 	runCfg := s.cfg().Run
-	s.bus.Publish(events.New(events.RunStarted, entry.s.ID, entry.runID, map[string]any{"run_id": entry.runID, "user_message_id": entry.userMessageID, "backstops": map[string]any{"wall_clock_seconds": runCfg.MaxWallClockSeconds}}))
+	s.bus.Publish(events.New(events.RunStarted, entry.s.ID, entry.runID, map[string]any{"run_id": entry.runID, "user_message_id": entry.userMessageID, "work_clock": true, "backstops": map[string]any{"wall_clock_seconds": runCfg.MaxWallClockSeconds}}))
 	entry.s.ResetBoundaryHits()
 	go func() {
 		reason, detail, turns := s.runner.runWithRetries(ctx, entry.s, entry.runID, &active.modelRetries)

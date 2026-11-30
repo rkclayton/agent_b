@@ -68,6 +68,7 @@ type Activity struct {
 	CompactionReason string            `json:"compaction_reason,omitempty"`
 	Delegate         *DelegateActivity `json:"delegate,omitempty"`
 	StartedAt        int64             `json:"started_at,omitempty"`
+	WorkedMS         int64             `json:"worked_ms,omitempty"`
 	StateStartedAt   int64             `json:"state_started_at,omitempty"`
 	ToolStartedAt    int64             `json:"tool_started_at,omitempty"`
 	ToolTarget       string            `json:"tool_target,omitempty"`
@@ -141,6 +142,9 @@ type ChatEntry struct {
 // Snapshot is the serializable session projection. Complete is false when the log has no
 // session.created seed, so callers cannot mistake guessed defaults for reconstructed state.
 type Snapshot struct {
+	workClock         bool
+	waitStartedAt     int64
+	waitedMS          int64
 	SchemaVersion     int                        `json:"schema_version"`
 	Cursor            Cursor                     `json:"cursor"`
 	Complete          bool                       `json:"complete"`

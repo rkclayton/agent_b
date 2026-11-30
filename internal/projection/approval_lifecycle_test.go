@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"harness/internal/events"
 )
@@ -241,5 +242,43 @@ func TestPausedRunSaysWhyItWaits30g(t *testing.T) {
 		if state.Run.PausedFor != "" {
 			t.Fatalf("%s: a stopped run still says paused_for=%q", step.name, state.Run.PausedFor)
 		}
+	}
+}
+
+func TestPauseKeepsAccumulatedWorkTime323(t *testing.T) {
+	for _, card := range []struct{ name, kind, reason string }{
+		{"read_file.operator_override", "file", "approval"},
+		{"write_file", "tool", "approval"},
+		{"ask", "question", "answer"},
+		{"credential", "credential", "credential"},
+	} {
+		t.Run(card.name, func(t *testing.T) {
+			state := Empty("session")
+			base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			var offset int64
+			apply := func(seconds int, kind string, data map[string]any) {
+				t.Helper()
+				offset++
+				event := events.Event{Seq: offset, TS: base.Add(time.Duration(seconds) * time.Second).Format(time.RFC3339Nano),
+					SessionID: "session", RunID: "run", Type: kind, Data: data}
+				var err error
+				state, _, err = Next(state, Record{Cursor: Cursor{Generation: "pause.events", Offset: offset}, Event: event})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			apply(0, events.RunStarted, map[string]any{"work_clock": true})
+			approval := map[string]any{"call_id": "card", "name": card.name, "kind": card.kind}
+			apply(10, events.ApprovalRequired, approval)
+			apply(60, events.ToolProgress, map[string]any{"line": "fixture"})
+			if state.Run.Status != "paused" || state.Run.PausedFor != card.reason || state.Activity.WorkedMS != 10000 {
+				t.Fatalf("paused state: %s / %s / %d ms", state.Run.Status, state.Run.PausedFor, state.Activity.WorkedMS)
+			}
+			apply(70, events.ApprovalDecided, map[string]any{"call_id": "card", "decision": "approve"})
+			apply(80, events.ApprovalRequired, approval)
+			if state.Activity.WorkedMS != 20000 {
+				t.Fatalf("second pause worked = %d ms", state.Activity.WorkedMS)
+			}
+		})
 	}
 }

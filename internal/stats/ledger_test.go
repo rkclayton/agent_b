@@ -211,3 +211,20 @@ func TestTheRecentWindowKeepsTheLastTwenty2ji(t *testing.T) {
 		t.Errorf("lifetime kept %d run times, want %d", len(counters.RunTimeMS), RecentRunWindow+5)
 	}
 }
+
+func TestWorkSamplesStayBoundedAndExcludeWait323(t *testing.T) {
+	var counters Counters
+	data := map[string]any{"time": map[string]any{"total_ms": 80000, "waiting_ms": 60000}}
+	for range runWorkSampleLimit + 16 {
+		recordRun(&counters, data, nil, "")
+	}
+	if got := len(counters.RunWorkMS); got != runWorkSampleLimit {
+		t.Fatalf("work samples = %d", got)
+	}
+	for _, work := range counters.RunWorkMS {
+		if work != 20000 {
+			t.Fatalf("work sample = %d", work)
+		}
+	}
+	t.Logf("retained %d samples (%d bytes of integer data)", len(counters.RunWorkMS), len(counters.RunWorkMS)*8)
+}

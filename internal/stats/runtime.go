@@ -124,7 +124,7 @@ var observedKinds = map[string]bool{
 	"model.response": true, "model.retry": true,
 	"tool.call": true, "tool.result": true,
 	"compaction": true, "compaction.summary": true,
-	"approval.required": true, "approval.decided": true,
+	"approval.required": true, "approval.decided": true, "stage": true,
 }
 
 // Observes reports whether Observe reads anything from this event type.
@@ -173,7 +173,7 @@ func InstallRunTally(bus *events.Bus) *RunTally {
 // where it returns the fields to merge into that event's data and forgets the
 // run.
 func (t *RunTally) Observe(kind, sessionID, runID, ts string, data map[string]any) map[string]any {
-	if runID == "" {
+	if runID == "" || kind == events.Stage && data["credential_setup"] != true {
 		return nil
 	}
 	t.mu.Lock()
@@ -230,6 +230,16 @@ func (t *RunTally) Observe(kind, sessionID, runID, ts string, data map[string]an
 		entry.out.Compactions++
 	case "compaction.summary":
 		entry.out.Time.CompactionMS += int64Value(data["duration_ms"])
+	case events.Stage:
+		if setup, _ := data["credential_setup"].(bool); setup && data["stage"] == "wait_user" {
+			const key = "\x00credential_setup"
+			if data["state"] == "enter" && !at.IsZero() {
+				entry.openCards[key] = at
+			} else if opened, ok := entry.openCards[key]; ok && data["state"] == "exit" {
+				entry.cardWindow = append(entry.cardWindow, span{opened, at})
+				delete(entry.openCards, key)
+			}
+		}
 	case "approval.required":
 		if id := stringField(data["call_id"]); id != "" && !at.IsZero() {
 			entry.openCards[id] = at

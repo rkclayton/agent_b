@@ -4,7 +4,9 @@ const pausedWords = { credential: "credential needed", answer: "waiting for your
 export function liveActivityText(session, now = Date.now(), waitingFor = "") {
   const status = session?.run?.status;
   const activity = session?.activity || {};
-  const elapsed = formatElapsed(activity.state_started_at || activity.tool_started_at || activity.started_at, now);
+  const elapsed = status === "paused"
+    ? formatClock(activity.worked_ms)
+    : formatElapsed(activity.state_started_at || activity.tool_started_at || activity.started_at, now);
   const withElapsed = (text) => `${text} · ${elapsed}`;
   const why = pausedWords[session?.run?.paused_for] || "waiting for you";
   if (session?.pending_approval || session?.pending_repo_policy) {
@@ -15,7 +17,7 @@ export function liveActivityText(session, now = Date.now(), waitingFor = "") {
   if (status === "queued" && waitingFor) return withElapsed(`waiting for ${waitingFor}`);
   if (status === "queued") return withElapsed(session.run.waiting_behind ? `queued — behind ${session.run.waiting_behind}` : "queued — waiting for a model slot");
   if (status === "stopping") return withElapsed("stopping the run");
-  if (status === "paused" && activity.stage === "wait_user" && activity.stage_state === "enter") return withElapsed(why);
+  if (status === "paused") return withElapsed(why);
   if (activity.active_tool === "delegate" && activity.delegate?.status === "running") {
     const child = activity.delegate;
     const step = child.tool ? `running ${child.tool}${child.target ? ` ${child.target}` : ""}` : child.stage === "call_model" ? "thinking" : child.stage || "starting";
@@ -93,7 +95,11 @@ function formatBytes(value) {
   return bytes < 1000 ? `${bytes} B` : `${(bytes / 1000).toFixed(bytes < 10000 ? 1 : 0)} kB`;
 }
 function formatElapsed(start, end) {
-  const seconds = Math.max(0, Math.floor((Number(end || start || 0) - Number(start || end || 0)) / 1000));
+  return formatClock(Number(end || start || 0) - Number(start || end || 0));
+}
+
+function formatClock(milliseconds) {
+  const seconds = Math.max(0, Math.floor(Number(milliseconds || 0) / 1000));
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
 }
 

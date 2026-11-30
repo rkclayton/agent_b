@@ -329,14 +329,12 @@ func TestASeededDisagreementFails(t *testing.T) {
 // Items 2my, 2ow, 2qc, 2qk and 2wy: the explicitly published chat routes do not widen
 // the rest of the lifecycle surface.
 //
-// The route set is a security statement, so the thing worth testing is not that
-// The route names are the authority: adding rename and delete must not quietly bring
-// close, move, archive, or a generic session path with them.
+// The exact published names are the authority, including the chat controls in item 321.
 func TestOnlyPublishedChatRoutesWereAddedAndTheRestStayRefused2my(t *testing.T) {
 	file, document := load(t)
 
 	// The closed set, exactly.
-	want := []string{"message", "stop", "approve", "tool", "state", "resync", "chat.create", "chat.history", "chat.mirror", "chat.mirror.since", "chat.mirror.take", "chat.rename", "chat.delete", "chat.open", "chat.list.page", "skill.author", "model.start", "model.stop"}
+	want := []string{"message", "stop", "approve", "tool", "state", "resync", "chat.create", "chat.history", "chat.mirror", "chat.mirror.since", "chat.mirror.take", "chat.rename", "chat.delete", "chat.open", "chat.list.page", "skill.author", "model.start", "model.stop", "chat.close", "chat.reopen", "chat.archive", "chat.unarchive", "chat.archived", "chat.delete.all", "chat.search", "chat.file", "chat.attachment.upload"}
 	if len(file.Routes) != len(want) {
 		t.Fatalf("the route set is %v, want %v", file.Routes, want)
 	}
@@ -360,11 +358,11 @@ func TestOnlyPublishedChatRoutesWereAddedAndTheRestStayRefused2my(t *testing.T) 
 	// (c): the lifecycle routes other than those named are still refused, and the exposure is
 	// stated rather than left for a reader to infer.
 	for _, wanted := range []string{
-		"every session-lifecycle route EXCEPT",
-		"reopen, move, archive",
-		"The exposure `chat.create` adds",
-		"The exposure `chat.rename` and `chat.delete` add",
-		"open empty chats",
+		"folder move and any session-lifecycle route outside the table",
+		"standing-grant management",
+		"there is no generic passthrough",
+		"close, reopen, archive, unarchive, search or permanently delete chats",
+		"delete all chats with confirmation",
 	} {
 		if !strings.Contains(document, wanted) {
 			t.Errorf("the document does not say %q", wanted)

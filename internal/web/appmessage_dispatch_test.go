@@ -1216,6 +1216,19 @@ func TestProductPhoneCasesMatchVectors(t *testing.T) {
 		}
 		add("paused-"+example.reason, map[string]any{"v": 1, "kind": "patch", "data": patch})
 	}
+	required, closeCard := card(shellCard)
+	closeCard()
+	required.TS = "2026-11-29T12:00:10Z"
+	started := events.Event{Seq: 1, TS: timestamp, SessionID: "s1", RunID: "r1", Type: events.RunStarted, Data: map[string]any{"run_id": "r1", "work_clock": true}}
+	state, _, err := projection.Next(projection.Empty("s1"), projection.Record{Cursor: projection.Cursor{Generation: "fixture.events", Offset: 1}, Event: started})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, patch, err := projection.Next(state, projection.Record{Cursor: projection.Cursor{Generation: "fixture.events", Offset: 2}, Event: required})
+	if err != nil || state.Run.Status != "paused" || state.Run.PausedFor != "approval" || state.Activity.WorkedMS != 10000 {
+		t.Fatalf("boundary pause: run=%+v worked=%d err=%v", state.Run, state.Activity.WorkedMS, err)
+	}
+	add("paused-boundary-approval", map[string]any{"v": 1, "kind": "patch", "data": patch})
 	for _, example := range []struct {
 		kind      string
 		decisions []string

@@ -98,6 +98,42 @@ test("jump to latest only changes when the reader leaves or reaches the bottom 3
   }
 });
 
+test("323 holds the pause timer and shows only worked time", async ({ browser }, testInfo) => {
+  const fixture = await thinkingFixture(browser);
+  const { page } = fixture;
+  const showChat = () => page.evaluate(() => {
+    document.body.classList.remove("chat-list-visible");
+    document.body.classList.add("chat-list-hidden");
+    document.querySelector(".chat-list-panel").hidden = true;
+  });
+  try {
+    for (const width of [304, 1280, 1920]) {
+      await page.setViewportSize({ width, height: width === 304 ? 254 : width === 1280 ? 860 : 1080 });
+      const now = Date.now();
+      const approval = { type: "notice", key: "pause", run_id: "run", event: { type: "approval.required",
+        data: { call_id: "outside", kind: "tool", name: "read_file", boundary_escape: true } } };
+      const tool = { type: "tool", key: "read", run_id: "run", name: "read_file", args: { path: "fixture.txt" }, result: { ok: true, ms: 2000 } };
+      await fixture.emit([approval], false, { run: { status: "paused", paused_for: "approval", run_id: "run" },
+        pending_approval: approval, activity: { started_at: now - 70_000, state_started_at: now - 60_000, worked_ms: 10_000 } });
+      if (width === 304) await showChat();
+      await expect(page.locator("#chat-notice .chat-notice-text")).toContainText(/waiting for you.* · 10s$/);
+      await page.screenshot({ path: testInfo.outputPath("paused-" + width + ".png") });
+      await fixture.emit([tool, { type: "agent", key: "reply", run_id: "run", text: "Finished.", done: true },
+        { type: "notice", key: "stop", run_id: "run", event: { type: "run.stopped", data: {
+          reason: "done", time: { total_ms: 80000, waiting_ms: 60000, model_ms: 18000, tool_ms: 2000 } } } }],
+        true, { pending_approval: null, run: { status: "idle", last_run_id: "run" } });
+      if (width === 304) await showChat();
+      await expect(page.locator(".chat-work-summary-toggle")).toContainText("Worked 20.0 s");
+      await page.locator(".chat-work-summary-toggle").scrollIntoViewIfNeeded();
+      const failures = await page.evaluate(collectLayoutSnapshot, "body").then(auditLayoutSnapshot);
+      expect(failures.filter(({ element }) => element.includes("Worked"))).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath("finished-" + width + ".png") });
+    }
+  } finally {
+    await fixture.context.close();
+  }
+});
+
 test("answered questions are one work row 302", async ({ browser }, testInfo) => {
   const fixture = await thinkingFixture(browser);
   const { page } = fixture;

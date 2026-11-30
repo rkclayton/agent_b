@@ -37,7 +37,15 @@ func prepareProjection(previous Snapshot, record Record) (Snapshot, map[string]a
 }
 
 func finishProjection(next Snapshot, record Record, data map[string]any, live bool) Snapshot {
+	if next.workClock && next.Run.Status == "paused" && next.waitStartedAt == 0 && next.Activity.StartedAt != 0 {
+		next.waitStartedAt = eventMillis(record.Event)
+		next.Activity.WorkedMS = max(0, next.waitStartedAt-next.Activity.StartedAt-next.waitedMS)
+	}
 	if next.Run.Status != "paused" {
+		if next.waitStartedAt != 0 {
+			next.waitedMS += max(0, eventMillis(record.Event)-next.waitStartedAt)
+			next.waitStartedAt, next.Activity.WorkedMS = 0, 0
+		}
 		next.Run.PausedFor = ""
 	}
 	appendNotice := chatNotice(record.Event.Type) || (record.Event.Type == events.CycleDetected && stringValue(data["stage"]) == "steer")
@@ -472,6 +480,8 @@ func projectSessionReset(next Snapshot, data map[string]any) Snapshot {
 }
 
 func projectRunStarted(next Snapshot, record Record, data map[string]any) Snapshot {
+	next.workClock = boolValue(data["work_clock"])
+	next.waitedMS, next.waitStartedAt, next.Activity.WorkedMS = 0, 0, 0
 	next.Activity.StartedAt = eventMillis(record.Event)
 	next.Activity.StateStartedAt = next.Activity.StartedAt
 	next.Run.Status = "running"

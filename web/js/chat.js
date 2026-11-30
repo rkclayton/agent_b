@@ -12,7 +12,7 @@ import { attachmentChipFile, attachmentMetadata, exchangeFiles, exchangeUpload, 
 import { attachmentReadability } from "./attachment-readability.js";
 import { agentAuthor, isRunning, openSessions } from "./chat-lifecycle.js";
 import { renderSendStop } from "./stop-state.js";
-import { runTimeSentence } from "./run-summary.js";
+import { activeRunMS, runTimeSentence } from "./run-summary.js";
 import { classifyResponseBlocks, finishedWorkKey, finishedWorkSentence, hasVisibleChatContent, itemFailed, responseBlocks, responseHasOnlyThoughts, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
@@ -461,6 +461,9 @@ function groupResponses(entries) {
       response = null;
       continue;
     }
+    if (response && entry.event?.type === "run.stopped" && entry.run_id === response.run_id) {
+      response.time = entry.event.data?.time;
+    }
     // A server-authored notice may carry only its words. At a response boundary
     // it is a transcript notice in its own right; between response steps it
     // stays with those steps and uses the same renderer there.
@@ -637,7 +640,7 @@ function renderResponse(session, entry) {
     return block.steps.length ? [{ ...block, key: `${block.key}:steps`, prose: null, interstitial: false }] : [];
   });
   for (const block of work) usedBlocks.add(block.key);
-  const nodes = work.length ? [renderFinishedWork(session, view, entry.key, entry.run_id, work, { active, defaultOpen: active && directThoughts, directThoughts })] : [];
+  const nodes = work.length ? [renderFinishedWork(session, view, entry.key, entry.run_id, work, { active, defaultOpen: active && directThoughts, directThoughts, time: entry.time })] : [];
   if (final) nodes.push(renderResponseBlock(session, view, { ...final, steps: [] }, active, { final: !active }));
   reconcileChildren(view.rows, nodes);
   for (const key of view.blocks.keys()) if (!usedBlocks.has(key)) view.blocks.delete(key);
@@ -645,7 +648,7 @@ function renderResponse(session, entry) {
   return view.row;
 }
 
-function renderFinishedWork(session, view, responseKey, runID, blocks, { active = false, defaultOpen = false, directThoughts = false } = {}) {
+function renderFinishedWork(session, view, responseKey, runID, blocks, { active = false, defaultOpen = false, directThoughts = false, time } = {}) {
   const key = `${responseKey}:worked`;
   if (!view.work) {
     const root = document.createElement("div");
@@ -677,8 +680,9 @@ function renderFinishedWork(session, view, responseKey, runID, blocks, { active 
   const changed = new Set(items.flatMap((item) => item?.type === "tool" && ["write_file", "edit_file"].includes(item.name) && item.result?.ok === true ? [item.args?.path] : item?.name === "delegate" ? (item.result?.delegate?.applied || []) : []).filter(Boolean));
   const remaining = Number.isInteger(view.work.remaining) ? view.work.remaining : changed.size;
   const actions = active ? responseSummarySentence(summary) : finishedWorkSentence(summary, { compact: true, narrow: narrowWorkHead.matches });
-  const prefix = active || !actions ? actions : `Worked ${formatDuration(summary.duration) || "0 s"} · ${actions}`;
-  const title = prefix && !active ? `Worked ${formatDuration(summary.duration) || "0 s"} · ${finishedWorkSentence(summary)}` : prefix;
+  const duration = time?.total_ms > 0 ? activeRunMS(time) : summary.duration;
+  const prefix = active || !actions ? actions : `Worked ${formatDuration(duration) || "0 s"} · ${actions}`;
+  const title = prefix && !active ? `Worked ${formatDuration(duration) || "0 s"} · ${finishedWorkSentence(summary)}` : prefix;
   setAttribute(view.work.summaryToggle, "title", title);
   setProperty(view.work.head, "hidden", directThoughts || !prefix);
   if (changed.size) {
@@ -1236,7 +1240,7 @@ function noticeDisclosure(content, entry) {
   }[type];
   const phrase = short || content.firstChild?.textContent?.trim() || content.textContent.trim();
   const view = createWorkDisclosure();
-  updateWorkDisclosure(view, `${phrase}${failed && !/\bfailed\b/i.test(phrase) ? " · failed" : ""}`, formatDuration(data.ms || data.duration_ms || data.time?.total_ms), alarm);
+  updateWorkDisclosure(view, `${phrase}${failed && !/\bfailed\b/i.test(phrase) ? " · failed" : ""}`, formatDuration(data.ms || data.duration_ms || activeRunMS(data.time)), alarm);
   view.detail.append(content);
   return view.root;
 }

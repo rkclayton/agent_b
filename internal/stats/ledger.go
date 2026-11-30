@@ -52,6 +52,7 @@ type Counters struct {
 	// The three time sums are what the run.stopped event reported, which
 	// (a) put there -- so Activity, the chat line and the eval harness read the
 	// same numbers from the same place and cannot disagree.
+	RunWorkMS     []int64 `json:"run_work_ms,omitempty"`
 	RunTimeMS     []int64 `json:"run_time_ms,omitempty"`
 	RunModelMS    int64   `json:"run_model_ms,omitempty"`
 	RunToolMS     int64   `json:"run_tool_ms,omitempty"`
@@ -69,6 +70,7 @@ type Counters struct {
 
 // RecentRunWindow is the "last 20 runs" names.
 const RecentRunWindow = 20
+const runWorkSampleLimit = 4096
 
 // RunRecord is one finished run, reduced to what the row needs. A run whose event
 // carried no wall clock is not recorded at all, rather than recorded as zeros --
@@ -297,6 +299,15 @@ func recordRun(c *Counters, d map[string]any, r *run, at string) {
 	}
 	if r != nil {
 		record.ToolCalls, record.ToolFailures = r.toolCalls, r.toolFailures
+	}
+	if len(c.RunWorkMS) == 0 {
+		for _, old := range c.RecentRuns {
+			c.RunWorkMS = append(c.RunWorkMS, max(0, old.TotalMS-old.WaitingMS))
+		}
+	}
+	c.RunWorkMS = append(c.RunWorkMS, max(0, total-record.WaitingMS))
+	if len(c.RunWorkMS) > runWorkSampleLimit {
+		c.RunWorkMS = c.RunWorkMS[len(c.RunWorkMS)-runWorkSampleLimit:]
 	}
 	c.RunTimeMS = append(c.RunTimeMS, total)
 	c.RunModelMS += record.ModelMS

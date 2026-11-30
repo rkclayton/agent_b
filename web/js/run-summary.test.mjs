@@ -21,7 +21,7 @@ test("2ji: the stop line reads as a sentence, largest share first", () => {
   });
   assert.equal(
     text,
-    "Took 2 min 10 s — the model 1 min 40 s (mostly writing), tools 18 s, waiting on you 12 s; one retry.",
+    "Took 1 min 58 s — the model 1 min 40 s (mostly writing), tools 18 s; one retry.",
   );
 });
 
@@ -38,7 +38,7 @@ test("2ji: nothing under five per cent is mentioned", () => {
   const { text } = runTimeSentence({
     time: { total_ms: 100_000, model_ms: 95_000, tool_ms: 1_000, waiting_ms: 4_000 },
   });
-  assert.equal(text, "Took 1 min 40 s — the model 1 min 35 s.");
+  assert.equal(text, "Took 1 min 36 s — the model 1 min 35 s.");
   assert.ok(!text.includes("tools"), "a one per cent bucket is noise");
   assert.ok(!text.includes("waiting"), "a four per cent bucket is noise");
 });
@@ -83,4 +83,9 @@ test("2ji: an hour-long run reads in hours and minutes", () => {
   assert.match(text, /^Took 1 h 10 min — /);
   assert.match(text, /the model 35 min, summarising the conversation 30 min/);
   assert.match(text, /; 11 summaries\.$/);
+});
+
+test("a finished run keeps the card wait out of its worked time", () => {
+  const time = { total_ms: 80_000, waiting_ms: 60_000, model_ms: 18_000, tool_ms: 2_000 };
+  assert.match(runTimeSentence({ time }).text, /^Took 20 s/);
 });

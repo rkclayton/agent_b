@@ -91,3 +91,20 @@ test("an accelerated replay of long waits stays truthful at every sampled second
     assert.doesNotMatch(text, /0 tokens/);
   }
 });
+
+test("a one-minute pause preserves the ten seconds already worked", () => {
+  for (const [name, reason, kind] of [
+    ["read_file.operator_override", "approval", "tool"],
+    ["write_file", "approval", "tool"],
+    ["ask", "answer", "question"],
+    ["credential", "credential", "credential"],
+  ]) {
+    const paused = {
+      run: { status: "paused", paused_for: reason },
+      activity: { started_at: 1_000, state_started_at: 11_000, worked_ms: 10_000 },
+      pending_approval: { event: { type: "approval.required", data: { name, kind } } },
+    };
+    assert.match(liveActivityText(paused, 11_000), / · 10s$/);
+    assert.equal(liveActivityText(paused, 71_000), liveActivityText(paused, 11_000));
+  }
+});

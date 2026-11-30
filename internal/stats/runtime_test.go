@@ -370,3 +370,18 @@ func TestNamedTypesOffTheLiveBusAreRead2ji(t *testing.T) {
 		t.Fatalf("empty replies %d, want 1 -- a tool-calling turn is not an empty reply", got)
 	}
 }
+
+func TestCredentialSetupExcludesItsWaitFromWork323(t *testing.T) {
+	tally := NewRunTally()
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	at := func(seconds int, kind string, data map[string]any) map[string]any {
+		return tally.Observe(kind, "session", "run", base.Add(time.Duration(seconds)*time.Second).Format(time.RFC3339), data)
+	}
+	at(0, "run.started", nil)
+	at(10, "stage", map[string]any{"stage": "wait_user", "state": "enter", "credential_setup": true})
+	at(70, "stage", map[string]any{"stage": "wait_user", "state": "exit", "credential_setup": true})
+	timeFields := at(80, "run.stopped", nil)["time"].(map[string]any)
+	if total, waiting := int64Value(timeFields["total_ms"]), int64Value(timeFields["waiting_ms"]); total != 80000 || waiting != 60000 {
+		t.Fatalf("total=%d ms waiting=%d ms", total, waiting)
+	}
+}

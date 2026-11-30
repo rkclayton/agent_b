@@ -111,12 +111,11 @@ func (s *Server) profileRunActive() bool {
 	if s.registry == nil {
 		return false
 	}
-	for _, item := range s.registry.List() {
-		snapshot := item.Snapshot()
-		if snapshot.QueuedMessages > 0 {
+	for _, item := range s.registry.ListEntries() {
+		if item.QueuedMessages > 0 {
 			return true
 		}
-		switch snapshot.Run.Status {
+		switch item.Status {
 		case "queued", "running", "paused", "stopping":
 			return true
 		}

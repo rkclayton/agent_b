@@ -358,21 +358,25 @@ func (s *Server) deleteAllChats(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "confirmation is required", "confirm")
 		return
 	}
-	items := s.registry.List()
+	items := s.registry.ListEntries()
 	for _, item := range items {
 		if item.IsRunning() {
-			writeError(w, http.StatusConflict, item.Snapshot().Label+" is running", "chat")
+			writeError(w, http.StatusConflict, item.Label+" is running", "chat")
 			return
 		}
 	}
 	for _, item := range items {
-		if !item.IsClosed() {
+		chat, found := s.registry.Get(item.ID)
+		if !found {
+			continue
+		}
+		if !chat.IsClosed() {
 			if err := s.registry.Close(item.ID); err != nil {
 				writeError(w, 409, err.Error(), "chat")
 				return
 			}
 		}
-		if _, err := s.deleteChat(item); err != nil {
+		if _, err := s.deleteChat(chat); err != nil {
 			writeError(w, 409, err.Error(), "chat")
 			return
 		}

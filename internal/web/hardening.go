@@ -88,7 +88,7 @@ func (s *Server) hostHardening(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Action == "apply" {
 		if s.registry != nil {
-			for _, item := range s.registry.List() {
+			for _, item := range s.registry.ListEntries() {
 				if item.IsRunning() {
 					fail(http.StatusConflict, "stop all Agent_b runs before applying host protections", "sessions")
 					return

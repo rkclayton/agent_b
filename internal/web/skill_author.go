@@ -123,14 +123,16 @@ func (s *Server) skillAuthorSession(agentID string) (*session.Session, error) {
 	if s.registry == nil {
 		return nil, fmt.Errorf("chat runtime unavailable")
 	}
-	for _, item := range s.registry.List() {
-		if item.Snapshot().Label == skillAuthorChatLabel {
-			if item.IsClosed() {
+	for _, item := range s.registry.ListEntries() {
+		if item.Label == skillAuthorChatLabel {
+			if item.Closed {
 				if err := s.registry.Reopen(item.ID); err != nil {
 					return nil, err
 				}
 			}
-			return item, nil
+			if chat, found := s.registry.Get(item.ID); found {
+				return chat, nil
+			}
 		}
 	}
 	return s.registry.CreateOperatorRole(skillAuthorChatLabel, agentID, "", "b")

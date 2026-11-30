@@ -103,7 +103,7 @@ func (s *Store) Snapshot(sources map[string]events.LogCursor) (map[string]Snapsh
 	s.mu.RUnlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.snapshotLocked(sources)
+	return s.snapshotLocked(sources, false)
 }
 
 // Sources returns the last durably appended boundary already folded into the
@@ -123,8 +123,29 @@ func (s *Store) Sources() map[string]events.LogCursor {
 // member of that cut came from a completed durable append; a concurrently
 // appended event appears wholly in this answer or wholly in the next one.
 func (s *Store) CurrentSnapshot() map[string]Snapshot {
+	return s.currentSnapshot("", false)
+}
+
+// CurrentList copies chat bodies only for the selected chat. An empty selection
+// opens the newest active chat, and "-" requests list rows alone.
+func (s *Store) CurrentList(selected string) map[string]Snapshot {
+	return s.currentSnapshot(selected, true)
+}
+
+func (s *Store) currentSnapshot(selected string, list bool) map[string]Snapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if list && selected == "" {
+		for id, state := range s.states {
+			if !s.initialized[id] || state.Closed {
+				continue
+			}
+			current := s.states[selected]
+			if selected == "" || state.CreatedAt > current.CreatedAt || (state.CreatedAt == current.CreatedAt && id < selected) {
+				selected = id
+			}
+		}
+	}
 	result := make(map[string]Snapshot, len(s.states))
 	for id, state := range s.states {
 		if !s.initialized[id] {
@@ -133,9 +154,37 @@ func (s *Store) CurrentSnapshot() map[string]Snapshot {
 		if reason := s.stale[id]; reason != "" {
 			state.Stale, state.StaleReason = true, reason
 		}
-		result[id] = SnapshotForRead(state)
+		if list && id != selected {
+			result[id] = listSnapshot(state)
+		} else {
+			result[id] = SnapshotForRead(state)
+		}
 	}
 	return result
+}
+
+// CurrentChat takes one current projection, with or without its chat bodies.
+func (s *Store) CurrentChat(id string, history bool) (Snapshot, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	state := s.states[id]
+	if !s.initialized[id] {
+		return Snapshot{}, false
+	}
+	if reason := s.stale[id]; reason != "" {
+		state.Stale, state.StaleReason = true, reason
+	}
+	if history {
+		return SnapshotForRead(state), true
+	}
+	return listSnapshot(state), true
+}
+
+func listSnapshot(state Snapshot) Snapshot {
+	state.HistoryTotal = len(state.Chat)
+	state.Chat, state.Messages = nil, nil
+	// The immutable timeline remains available to derive last activity.
+	return state
 }
 
 func (s *Store) ToolResult(sessionID, key string) (ChatEntry, bool) {
@@ -192,12 +241,21 @@ func (s *Store) Delete(sessionID string) {
 // the captured durable offsets are projected. Apply blocks until the snapshot is ready,
 // so every later patch is strictly after its cursor.
 func (s *Store) SubscribeSnapshot(sources map[string]events.LogCursor) (map[string]Snapshot, <-chan Patch, func(), error) {
+	return s.subscribeSnapshot(sources, false)
+}
+
+// SubscribeList captures the same patch boundary as SubscribeSnapshot.
+func (s *Store) SubscribeList(sources map[string]events.LogCursor) (map[string]Snapshot, <-chan Patch, func(), error) {
+	return s.subscribeSnapshot(sources, true)
+}
+
+func (s *Store) subscribeSnapshot(sources map[string]events.LogCursor, list bool) (map[string]Snapshot, <-chan Patch, func(), error) {
 	s.mu.Lock()
 	id := s.next
 	s.next++
 	ch := make(chan Patch, 128)
 	s.subscribers[id] = ch
-	values, err := s.snapshotLocked(sources)
+	values, err := s.snapshotLocked(sources, list)
 	if err != nil {
 		delete(s.subscribers, id)
 		close(ch)
@@ -218,7 +276,7 @@ func (s *Store) SubscribeSnapshot(sources map[string]events.LogCursor) (map[stri
 	}, nil
 }
 
-func (s *Store) snapshotLocked(sources map[string]events.LogCursor) (map[string]Snapshot, error) {
+func (s *Store) snapshotLocked(sources map[string]events.LogCursor, list bool) (map[string]Snapshot, error) {
 	for id, source := range sources {
 		known := s.sources[id]
 		if known.Generation != source.Generation || known.Offset < source.Offset {
@@ -255,9 +313,13 @@ func (s *Store) snapshotLocked(sources map[string]events.LogCursor) (map[string]
 				s.states[id] = state
 			}
 		}
-		result[id] = state
+		if list {
+			result[id] = listSnapshot(state)
+		} else {
+			result[id] = SnapshotForRead(state)
+		}
 	}
-	return cloneSnapshots(result), nil
+	return result, nil
 }
 
 func (s *Store) broadcastLocked(patch Patch) {
@@ -275,14 +337,6 @@ func (s *Store) broadcastLocked(patch Patch) {
 
 func fromLogCursor(value events.LogCursor) Cursor {
 	return Cursor{Generation: value.Generation, Offset: value.Offset}
-}
-
-func cloneSnapshots(values map[string]Snapshot) map[string]Snapshot {
-	result := make(map[string]Snapshot, len(values))
-	for id, value := range values {
-		result[id] = SnapshotForRead(value)
-	}
-	return result
 }
 
 // SnapshotForRead isolates the only live-mutable projection collection while

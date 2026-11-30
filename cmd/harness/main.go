@@ -325,7 +325,11 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 	sort.Strings(ids)
 	result := make([]*session.Session, 0, len(ids))
 	for _, id := range ids {
-		encoded, marshalErr := json.Marshal(replay.Sessions[id])
+		operational := replay.Sessions[id]
+		// The operational session has no projected transcript or event timeline.
+		// Both remain available to restore the view and recover interrupted runs.
+		operational.Chat, operational.Timeline = nil, nil
+		encoded, marshalErr := json.Marshal(operational)
 		if marshalErr != nil {
 			return nil, floor, marshalErr
 		}

@@ -402,10 +402,36 @@ func clonePolicyState(value *workspaceinfo.PolicyState) *workspaceinfo.PolicySta
 	copy := *value
 	return &copy
 }
+
+// ListEntry contains the state used by registry-wide readers.
+type ListEntry struct {
+	ID, Label, AgentID, Workspace string
+	Status                        string
+	QueuedMessages                int
+	Closed                        bool
+}
+
+func (s *Session) listEntry() ListEntry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return ListEntry{
+		ID: s.ID, Label: s.Label, AgentID: s.AgentID, Workspace: s.Workspace,
+		Status: s.Run.Status, QueuedMessages: s.queuedMessages, Closed: s.Closed,
+	}
+}
+
+func (entry ListEntry) IsRunning() bool {
+	return runInProgress(entry.Status)
+}
+
 func (s *Session) IsRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.Run.Status == "running" || s.Run.Status == "queued" || s.Run.Status == "paused" || s.Run.Status == "stopping" || s.Run.Status == "held"
+	return runInProgress(s.Run.Status)
+}
+
+func runInProgress(status string) bool {
+	return status == "running" || status == "queued" || status == "paused" || status == "stopping" || status == "held"
 }
 func (s *Session) IsClosed() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.Closed }
 func (s *Session) Close() error {

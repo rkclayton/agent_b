@@ -696,7 +696,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		tick.Stop()
 		ticked = nil
 		if resume != nil {
-			if current, ok := s.projector.CurrentSnapshot()[patch.SessionID]; ok {
+			if current, ok := s.projector.CurrentChat(patch.SessionID, false); ok {
 				resume[patch.SessionID] = s.firstScreenSessions(map[string]projection.Snapshot{patch.SessionID: current}, "-")[patch.SessionID]
 			}
 		}
@@ -717,7 +717,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 	}
 	if s.projector != nil && s.writers != nil {
 		cursors := s.writers.SessionCursors()
-		sessions, subscribed, unsubscribe, err := s.projector.SubscribeSnapshot(cursors)
+		sessions, subscribed, unsubscribe, err := s.projector.SubscribeList(cursors)
 		if err != nil {
 			log.Printf("broker: the projection could not be subscribed: %v", err)
 			return
@@ -777,7 +777,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 			if !ok {
 				return
 			}
-			current, found := s.projector.CurrentSnapshot()[patch.SessionID]
+			current, found := s.projector.CurrentChat(patch.SessionID, false)
 			// a chat the device's list lacks arrives as a row before its patch.
 			if lacked := found && !listed.isArchived(patch.SessionID) && listed.add(patch.SessionID); lacked || found && !listed.isArchived(patch.SessionID) && live != nil && live.opened() {
 				if row := phoneChatListPatch(current, patch, lacked); row != nil {
@@ -815,7 +815,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				}
 			}
 			if resume != nil && !batched {
-				if current, ok := s.projector.CurrentSnapshot()[patch.SessionID]; ok {
+				if found {
 					resume[patch.SessionID] = s.firstScreenSessions(map[string]projection.Snapshot{patch.SessionID: current}, "-")[patch.SessionID]
 				}
 			}
@@ -832,7 +832,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				continue
 			} else if event.Type == events.ChatListPatch && change["operation"] == "restore" {
 				id, _ := change["session_id"].(string)
-				if current, found := s.projector.CurrentSnapshot()[id]; found {
+				if current, found := s.projector.CurrentChat(id, false); found {
 					placed := s.deviceListRow(listed, current)
 					row := phoneChatListPatch(placed, projection.Patch{}, true)
 					send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", row)})

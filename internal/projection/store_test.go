@@ -55,6 +55,27 @@ func TestSnapshotReadViewKeepsBytesAndAtomicLiveEvents2pr(t *testing.T) {
 	group.Wait()
 }
 
+func TestListRetainsHistoryCountsWithoutCopyingChatBodies(t *testing.T) {
+	store := NewStore()
+	for _, id := range []string{"one", "two"} {
+		state := Empty(id)
+		state.Chat = []ChatEntry{{Text: id}}
+		state.Messages = []events.Message{{Content: id}}
+		store.states[id], store.initialized[id] = state, true
+	}
+	rows := store.CurrentList("two")
+	if rows["one"].Chat != nil || rows["one"].Messages != nil || rows["one"].HistoryTotal != 1 {
+		t.Fatalf("first row carried history or lost its count: %+v", rows["one"])
+	}
+	if state := rows["two"]; len(state.Chat) != 1 || state.Chat[0].Text != "two" {
+		t.Fatalf("selected chat lost its history: %+v", state)
+	}
+	rows["two"].Chat[0].Text = "changed by caller"
+	if full, _ := store.CurrentChat("two", true); full.Chat[0].Text != "two" {
+		t.Fatal("selected read shares mutable chat with the projection")
+	}
+}
+
 func TestStoreCutsSnapshotBeforeLaterProjectionPatches(t *testing.T) {
 	writers, err := events.NewWriters(filepath.Join(t.TempDir(), "logs"))
 	if err != nil {

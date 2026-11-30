@@ -244,7 +244,7 @@ func (s *Server) workspaceAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.registry.ClearWorkspaceMemory(body.Dir)
-		for _, item := range s.registry.List() {
+		for _, item := range s.registry.ListEntries() {
 			if strings.EqualFold(filepath.Clean(item.Workspace), filepath.Clean(body.Dir)) {
 				s.bus.Publish(events.New(events.MemoryCleared, item.ID, "", map[string]any{"dir": body.Dir}))
 			}
@@ -290,7 +290,7 @@ func (s *Server) workspaceAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.registry.RevokeRepoPolicy(body.Dir)
-		for _, item := range s.registry.List() {
+		for _, item := range s.registry.ListEntries() {
 			if strings.EqualFold(filepath.Clean(item.Workspace), filepath.Clean(body.Dir)) {
 				s.bus.Publish(events.New(events.PolicyRevoked, item.ID, "", map[string]any{"dir": body.Dir}))
 			}
@@ -387,7 +387,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		if s.replay != nil {
 			value, ok = s.replay.Sessions[id]
 		} else if s.projector != nil {
-			value, ok = s.projector.CurrentSnapshot()[id]
+			value, ok = s.projector.CurrentChat(id, true)
 		}
 		if !ok {
 			writeError(w, http.StatusNotFound, "session not found", "session_id")

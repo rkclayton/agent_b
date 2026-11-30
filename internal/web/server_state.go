@@ -27,7 +27,7 @@ func (s *Server) snapshot() map[string]any {
 		return s.snapshotWithSessions(s.firstScreenSessions(s.replay.Sessions, ""), true)
 	}
 	if s.projector != nil && s.writers != nil {
-		sessions := s.projector.CurrentSnapshot()
+		sessions := s.projector.CurrentList("")
 		s.decorateChatList(sessions)
 		return s.snapshotWithSessions(s.firstScreenSessions(sessions, ""), false)
 	}
@@ -136,17 +136,17 @@ func (s *Server) firstScreenSessions(sessions map[string]projection.Snapshot, se
 	if selected == "" {
 		for id, candidate := range sessions {
 			current, found := sessions[selected]
-			if !candidate.Closed && (!found || candidate.CreatedAt > current.CreatedAt) {
+			if !candidate.Closed && (!found || candidate.CreatedAt > current.CreatedAt || (candidate.CreatedAt == current.CreatedAt && id < selected)) {
 				selected = id
 			}
 		}
 	}
 	result := make(map[string]projection.Snapshot, len(sessions))
 	for id, value := range sessions {
-		value.HistoryTotal = len(value.Chat)
+		value.HistoryTotal = max(value.HistoryTotal, len(value.Chat))
 		value.HistoryStart = value.HistoryTotal
 		value.HistoryEnd = value.HistoryTotal
-		if id == selected {
+		if id == selected && value.HistoryTotal == len(value.Chat) {
 			value.HistoryStart = max(0, len(value.Chat)-firstScreenEntries)
 			value.Chat = value.Chat[value.HistoryStart:]
 			value.Messages = value.Messages[max(0, len(value.Messages)-firstScreenEntries):]
@@ -284,7 +284,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	if s.replay != nil {
 		snapshot = s.snapshotWithSessions(s.firstScreenSessions(s.replay.Sessions, selected), true)
 	} else if s.projector != nil && s.writers != nil {
-		sessions := s.projector.CurrentSnapshot()
+		sessions := s.projector.CurrentList(selected)
 		total = len(sessions)
 		if phone {
 			s.decorateChatList(sessions)
@@ -460,7 +460,7 @@ func (s *Server) sse(w http.ResponseWriter, r *http.Request) {
 func (s *Server) projectionSSE(w http.ResponseWriter, r *http.Request, flusher http.Flusher) {
 	raw, unsubscribeRaw := s.bus.Subscribe()
 	defer unsubscribeRaw()
-	sessions, patches, unsubscribeProjection, err := s.projector.SubscribeSnapshot(s.projector.Sources())
+	sessions, patches, unsubscribeProjection, err := s.projector.SubscribeList(s.projector.Sources())
 	if err != nil {
 		s.writeFrame(w, events.New(events.Error, "", "", map[string]any{"where": "projection", "message": err.Error()}))
 		flusher.Flush()
@@ -483,7 +483,7 @@ func (s *Server) projectionSSE(w http.ResponseWriter, r *http.Request, flusher h
 				return
 			}
 			s.writeFrame(w, events.New(events.ProjectionPatch, patch.SessionID, "", patch))
-			if current, found := s.projector.CurrentSnapshot()[patch.SessionID]; found {
+			if current, found := s.projector.CurrentChat(patch.SessionID, false); found {
 				activity := latestTurnActivityPatch(current, patch)
 				if activity != "" && activity != activities[patch.SessionID] {
 					s.writeFrame(w, events.New(events.ChatListPatch, "", "", map[string]any{"operation": "activity", "session_id": patch.SessionID, "last_activity": activity}))

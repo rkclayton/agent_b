@@ -301,7 +301,7 @@ func (s *Server) serviceIdentityChangeBlocked() bool {
 	if s.registry == nil {
 		return false
 	}
-	for _, item := range s.registry.List() {
+	for _, item := range s.registry.ListEntries() {
 		if item.IsRunning() {
 			return true
 		}

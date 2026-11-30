@@ -364,8 +364,8 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 	if s.projector == nil || s.writers == nil {
 		return s.appProblem(request.ID, http.StatusNotFound, "chat not found")
 	}
-	sessions := s.projector.CurrentSnapshot()
-	current, found := sessions[sessionID]
+	current, found := s.projector.CurrentChat(sessionID, true)
+	sessions := map[string]projection.Snapshot{sessionID: current}
 	source, durable := s.writers.SessionCursors()[sessionID]
 	if !found || !durable {
 		return s.appProblem(request.ID, http.StatusNotFound, "chat not found")
@@ -422,7 +422,7 @@ func (s *Server) dispatchChatListPage(request appRequestUnit, live *phoneStreamS
 	}
 	sessions := map[string]projection.Snapshot{}
 	if s.projector != nil {
-		sessions = s.projector.CurrentSnapshot()
+		sessions = s.projector.CurrentList("-")
 		s.decorateChatList(sessions)
 		s.omitArchivedChats(sessions)
 	}

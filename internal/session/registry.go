@@ -65,8 +65,8 @@ func (r *Registry) SwitchProfile(writers *events.Writers, memory, agentMemory fu
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, item := range r.sessions {
-		snapshot := item.Snapshot()
-		if snapshot.QueuedMessages > 0 || snapshot.Run.Status == "running" || snapshot.Run.Status == "queued" || snapshot.Run.Status == "paused" || snapshot.Run.Status == "stopping" {
+		entry := item.listEntry()
+		if entry.QueuedMessages > 0 || (entry.IsRunning() && entry.Status != "held") {
 			return fmt.Errorf("stop the run first")
 		}
 	}
@@ -796,6 +796,16 @@ func (r *Registry) List() []*Session {
 	}
 	sort.Slice(values, func(i, j int) bool { return values[i].ID < values[j].ID })
 	return values
+}
+
+// ListEntries reads just the registry fields needed to list or locate a chat.
+func (r *Registry) ListEntries() []ListEntry {
+	items := r.List()
+	entries := make([]ListEntry, 0, len(items))
+	for _, item := range items {
+		entries = append(entries, item.listEntry())
+	}
+	return entries
 }
 
 // ReconcileChatHomes follows chat.json identities after Explorer moves them.

@@ -134,7 +134,7 @@ func (s *Server) publishOperatorContext(enabled bool, reason, expiresAt string) 
 	if s.registry == nil {
 		return
 	}
-	for _, item := range s.registry.List() {
+	for _, item := range s.registry.ListEntries() {
 		s.bus.Publish(events.New(events.OperatorContext, item.ID, "", data))
 	}
 }

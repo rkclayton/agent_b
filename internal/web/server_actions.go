@@ -206,6 +206,8 @@ func (s *Server) standingGrants(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"revoked": body.ID})
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{"standing_grants": s.runner.Gate().StandingGrants()})
 	default:
 		method(w)
 	}

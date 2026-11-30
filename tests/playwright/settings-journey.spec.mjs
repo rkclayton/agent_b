@@ -1448,3 +1448,41 @@ test("30v twelve pages place each control once and save from the new page", asyn
     await expect.poll(() => sent).toEqual(expect.arrayContaining([{ action: "save", url: "https://discord.com/api/webhooks/fixture" }, expect.objectContaining({ action: "pair" }), "/api/stats/second-fixture"]));
   } finally { await f.stop(); }
 });
+
+// Item 30x: Permissions lists the stored grants of the current profile; Revoke asks once and
+// removes one from the store, Revoke all empties it. The grants are written to the profile's
+// store file as the prompt's "always" writes them; the Go test makes them through the prompt.
+test("30x Always allowed lists, revokes one and revokes all", async () => {
+  test.setTimeout(180_000);
+  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "data-30x") });
+  const evidence = join(repo, "logs/evidence/rel-1.62.277/30x"), store = join(f.dataRoot, "standing-grants.json");
+  await mkdir(evidence, { recursive: true });
+  const grants = [["connector", "tickets"], ["folder", "C:\\work\\notes"], ["host", "api.example.com"]].map(([kind, subject]) => ({ id: `${kind}:${subject}`, kind, subject }));
+  await writeFile(store, JSON.stringify({ [(await f.getState()).profiles.active]: Object.fromEntries(grants.map((g) => [g.id, g])) }));
+  const page = await f.context.newPage({ viewport: { width: 1280, height: 860 } });
+  const rows = page.locator(".standing-grants tbody tr");
+  try {
+    await page.goto(`${f.base}/chat?setup=skip`); await toggleSettings(page);
+    await page.locator('.settings-nav [data-id="permissions"]').click();
+    await expect(rows).toHaveCount(3);
+    expect(await rows.evaluateAll((nodes) => nodes.map((n) => [...n.cells].slice(0, 2).map((c) => c.textContent)))).toEqual(grants.map((g) => [g.kind, g.subject]));
+    for (const [width, height] of [[1280, 860], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await page.locator(".standing-grants").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(evidence, `permissions-${width}.png`) });
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.locator(`[data-action="revoke-standing-grant"][data-id="host:api.example.com"]`).click();
+    await expect(page.locator(".confirm-popover")).toContainText("host api.example.com");
+    await page.locator(".confirm-popover .confirm").click();
+    await expect(rows).toHaveCount(2);
+    expect(await readFile(store, "utf8")).not.toContain("api.example.com");
+    await page.locator('[data-action="revoke-all-standing-grants"]').click();
+    await page.locator(".confirm-popover .confirm").click();
+    await expect(page.locator(".settings-content")).toContainText("Nothing is always allowed.");
+    await expect(rows).toHaveCount(0);
+    expect(Object.values(JSON.parse(await readFile(store, "utf8"))).every((profile) => !Object.keys(profile || {}).length)).toBe(true);
+    await page.screenshot({ path: join(evidence, "permissions-empty-1280.png") });
+  } finally { await f.stop(); }
+});

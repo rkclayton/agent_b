@@ -305,6 +305,8 @@ export function openSettings(section = "") {
 	refreshNotificationStatus(); refreshSignInStart();
   refreshWorkspaceState();
   refreshOperatorFileState();
+  // a grant pressed in a chat since the last snapshot is listed on Permissions (item 30x).
+  void api("/api/standing-grants", undefined, "GET").then((body) => { store.standing_grants = body.standing_grants || []; if (open) render(); }).catch(() => {});
   void refreshBrokerStatus().then(() => { if (open) render(); });
   watchBrokerPairing();
   void refreshCredentials().then(() => { if (open) render(); });
@@ -1219,9 +1221,10 @@ async function runAction(event, button, action, id) {
 		catch (error) { errors.set("profiles", error.message); }
 		return render();
 	}
-	if (action === "revoke-standing-grant") {
-		const key=`standing-grant:${id}`; if(!armed.has(key)){armed.add(key);return render()} armed.delete(key);
-		try { await api("/api/standing-grants",{id}); reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); } catch(error) { errors.set("shell",error.message); render(); }
+	if (action === "revoke-standing-grant" || action === "revoke-all-standing-grants") {
+		const key=`standing-grant:${id || "*"}`; if(!armed.has(key)){armed.add(key);return render()} armed.delete(key);
+		const ids = id ? [id] : (store.standing_grants || []).map((grant) => grant.id);
+		try { for (const grant of ids) await api("/api/standing-grants",{id:grant}); reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); } catch(error) { errors.set("shell",error.message); render(); }
 		return;
 	}
 	if (action.startsWith("trusted-folder-")) {

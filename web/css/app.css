@@ -2142,16 +2142,17 @@
 .activity-call-bar { display: inline-block; height: 6px; max-width: 64px; background: var(--signal); }
 .figures-table td:last-child { text-align: right; }
 .activity-section th { padding-top: 10px; color: var(--ink); font-weight: 500; }
-.profile-memory-table, .allowed-directories { width: max-content; max-width: 100%; border-collapse: collapse; font: 12px/18px var(--mono); }
+.profile-memory-table, .allowed-directories, .standing-grants { width: max-content; max-width: 100%; border-collapse: collapse; font: 12px/18px var(--mono); }
 .profile-memory-table[hidden] { display: none; }
 .profile-memory-block { display: grid; grid-template-columns: minmax(0, 1fr); }
 .profile-memory-table { margin: 4px 0 8px 170px; }
-.profile-memory-table th, .profile-memory-table td, .allowed-directories th, .allowed-directories td { padding: 4px 8px; border-top: 1px solid var(--line); text-align: left; }
-.profile-memory-table th, .allowed-directories th { color: var(--mute); font-weight: 400; }
+.profile-memory-table th, .profile-memory-table td, .allowed-directories th, .allowed-directories td, .standing-grants th, .standing-grants td { padding: 4px 8px; border-top: 1px solid var(--line); text-align: left; }
+.profile-memory-table th, .allowed-directories th, .standing-grants th { color: var(--mute); font-weight: 400; }
 .memory-note-text { max-width: 42ch; overflow: hidden; padding: 0; background: transparent; color: var(--ink); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .profile-memory-note.open .memory-note-text { max-width: none; white-space: normal; }
 .profile-memory-table:has(.profile-memory-move) { margin-left: 0; }
 .profile-memory-move td { overflow-wrap: anywhere; }
+.standing-grants td { overflow-wrap: anywhere; } .standing-grants-head button { margin-left: 8px; }
 .profile-memory-move button { white-space: nowrap; }
 @media (max-width: 550px) {
   .profile-memory-table:not([hidden]):has(.profile-memory-move) { display: block; width: 100%; }

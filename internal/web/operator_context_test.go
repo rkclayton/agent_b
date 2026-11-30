@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -472,3 +473,120 @@ func TestRunAsYouRevokeRequiresVerifiedOperator(t *testing.T) {
 		t.Fatalf("verified status=%d body=%s", response.Code, response.Body)
 	}
 }
+
+// Item 30x: grants pressed on the prompt are listed in state at once, Revoke removes one
+// from the store so the same call asks again, Revoke all empties the list, and a second
+// profile's grants are not listed under the first.
+func TestAlwaysAllowedListsRevokesAndStaysPerProfile30x(t *testing.T) {
+	server, _, _ := operatorTestServer(t)
+	runner := agent.NewRunner(server.bus, tools.New(), nil, server.Connection, server.ConfigSnapshot)
+	server.SetRuntime(nil, runner, nil)
+	store := filepath.Join(t.TempDir(), "standing-grants.json")
+	runner.Gate().SetStandingGrantStore(store)
+	s := &session.Session{ID: "session", Run: session.RunState{Status: "running"}}
+	eventCh, unsubscribe := server.bus.Subscribe()
+	defer unsubscribe()
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(method, path, strings.NewReader(body))
+		authorizeMutation(request, server)
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, response.Code, response.Body)
+		}
+		return response
+	}
+	listed := func() (rows []string) {
+		var state struct {
+			StandingGrants []agent.StandingGrant `json:"standing_grants"`
+		}
+		_ = json.Unmarshal(call(http.MethodGet, "/api/state", "").Body.Bytes(), &state)
+		for _, grant := range state.StandingGrants {
+			rows = append(rows, grant.Kind+" "+grant.Subject)
+		}
+		return rows
+	}
+	n := 0
+	// ask runs one call; it reports whether the prompt was raised, answering it with decision.
+	ask := func(name string, args map[string]any, decision string) bool {
+		n++
+		id := "call-" + strings.Repeat("x", n)
+		done := make(chan string, 1)
+		go func() {
+			value, _ := runner.Gate().WaitPolicyDecision(context.Background(), s, "run", id, name, args)
+			done <- value
+		}()
+		select {
+		case value := <-done:
+			return value != "approve"
+		case event := <-eventCh:
+			if event.Type != "approval.required" {
+				t.Fatalf("event=%s", event.Type)
+			}
+			t.Logf("journal: %s %s %v", event.Type, name, event.Data.(map[string]any)["standing_grant"])
+			call(http.MethodPost, "/api/approve", `{"session_id":"session","call_id":"`+id+`","decision":"`+decision+`"}`)
+			<-done
+			<-eventCh
+			return true
+		case <-time.After(2 * time.Second):
+			t.Fatal("no decision and no prompt")
+		}
+		return false
+	}
+	calls := []struct {
+		name string
+		args map[string]any
+	}{
+		{"call_service", map[string]any{"connector": map[string]any{"entry": map[string]any{"name": "tickets"}}}},
+		{"write_file", map[string]any{"path": filepath.Join(filepath.Dir(store), "notes")}},
+		{"fetch_url", map[string]any{"url": "https://api.example.com/v1/items"}},
+	}
+	for i, c := range calls {
+		if !ask(c.name, c.args, "approve") || len(listed()) != i+1 {
+			t.Fatalf("grant %d not listed at once: %v", i, listed())
+		}
+	}
+	if rows := listed(); strings.Join(rows, "|") != "connector tickets|folder "+filepath.Join(filepath.Dir(store), "notes")+"|host api.example.com" {
+		t.Fatalf("rows=%v", rows)
+	}
+	for _, c := range calls {
+		if ask(c.name, c.args, "deny") {
+			t.Fatal("a granted call asked again")
+		}
+	}
+	call(http.MethodPost, "/api/standing-grants", `{"id":"host:api.example.com"}`)
+	data, _ := os.ReadFile(store)
+	if len(listed()) != 2 || strings.Contains(string(data), "api.example.com") || !ask(calls[2].name, calls[2].args, "deny") {
+		t.Fatalf("revoke one: rows=%v store=%s", listed(), data)
+	}
+	server.mu.Lock()
+	first := server.cfg.Profiles.Active
+	server.cfg.Profiles.Active = "Second"
+	server.mu.Unlock()
+	if len(listed()) != 0 || !ask(calls[0].name, calls[0].args, "approve") || len(listed()) != 1 {
+		t.Fatalf("second profile rows=%v", listed())
+	}
+	server.mu.Lock()
+	server.cfg.Profiles.Active = first
+	server.mu.Unlock()
+	var body struct {
+		StandingGrants []agent.StandingGrant `json:"standing_grants"`
+	}
+	_ = json.Unmarshal(call(http.MethodGet, "/api/standing-grants", "").Body.Bytes(), &body)
+	if len(body.StandingGrants) != 2 || len(listed()) != 2 {
+		t.Fatalf("first profile shows another's grants: %v", listed())
+	}
+	for _, grant := range body.StandingGrants {
+		call(http.MethodPost, "/api/standing-grants", `{"id":`+strconvQuote(grant.ID)+`}`)
+	}
+	if len(listed()) != 0 {
+		t.Fatalf("revoke all left %v", listed())
+	}
+	for _, c := range calls {
+		if !ask(c.name, c.args, "deny") {
+			t.Fatalf("%s did not ask again after revoke all", c.name)
+		}
+	}
+}
+
+func strconvQuote(value string) string { data, _ := json.Marshal(value); return string(data) }

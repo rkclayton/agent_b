@@ -24,7 +24,7 @@ const settingsActions = [
   "profile-memory-note-toggle", "profile-memory-toggle", "recommended-connection",
   "refresh-hardening", "refresh-service-account", "remove-agent-memory",
   "remove-connection", "remove-hardening", "rename-profile", "reset-session",
-  "revoke-standing-grant", "revoke-workspace-policy", "save-notification",
+  "revoke-all-standing-grants", "revoke-standing-grant", "revoke-workspace-policy", "save-notification",
   "save-setting", "save-settings", "service-identity-toggle", "session-tool-toggle",
   "setting-menu-toggle", "settings-section", "setup-service-account", "show-key",
   "sign-in-start", "skill-add-confirm", "skill-add-pick", "skill-import",

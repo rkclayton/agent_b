@@ -126,7 +126,8 @@ function shell(page) {
 	permissions: () => `${row("run as me", `<button type="button" class="settings-operator-status" data-action="operator-context" aria-pressed="${operatorView.active}" aria-label="${attr(operatorView.label)}"><img src="${operatorView.src}" srcset="${operatorView.srcset}" width="24" height="24" alt=""><span>${operatorView.active ? "Stop running everything as me" : "Run everything as me for 20 minutes"}</span></button>`)}
 	${subhead("Allowed folders")}
 	<table class="allowed-directories"><thead><tr><th>Directory</th><th>Added</th><th></th></tr></thead><tbody>${trustedRows}<tr><td><input id="trusted-folder-new" placeholder="C:\\folder" aria-label="Add allowed directory"></td><td>—</td><td><button type="button" data-action="trusted-folder-add">Add</button></td></tr></tbody></table>
-	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}`,
+	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}
+	${standingGrantRows()}`,
 	phone: () => brokerRows(),
 	credentials: () => credentialRows() + connectors(),
 	advanced: () => `${subhead("Experimental")}
@@ -294,7 +295,7 @@ import { actionTable } from "./settings-action-table.js";
 
 export const securityActions = actionTable([
   "browser-data-ask", "browser-data-cancel", "browser-data-clear",
-  "revoke-standing-grant", "trusted-folder-add", "trusted-folder-change",
+  "revoke-standing-grant", "revoke-all-standing-grants", "trusted-folder-add", "trusted-folder-change",
   "trusted-folder-delete", "operator-context", "local-network-toggle",
   "open-setup", "session-tool-toggle", "store-shell-credential",
   "test-shell-credential", "clear-shell-credential", "setup-service-account",
@@ -304,3 +305,10 @@ export const securityActions = actionTable([
   "credential-device-code", "credential-sign-out", "credential-remove",
   "apply-hardening", "verify-hardening", "refresh-hardening", "remove-hardening",
 ]);
+
+// Item 30x: every "Always allow this exact scope" of the current profile, each revocable.
+function standingGrantRows() {
+	const rows = standingGrants.map((grant) => `<tr><td>${html(grant.kind)}</td><td>${html(grant.subject)}</td><td><button type="button" data-action="revoke-standing-grant" data-id="${attr(grant.id)}" data-confirm="${attr(`${grant.kind} ${grant.subject}`)}">Revoke</button></td></tr>`).join("");
+	const all = rows ? `<button type="button" data-action="revoke-all-standing-grants" data-confirm="everything always allowed">Revoke all</button>` : "";
+	return `<div class="settings-subhead standing-grants-head">Always allowed${all}</div>${rows ? `<table class="standing-grants"><thead><tr><th>Kind</th><th>What</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="settings-chip-empty">Nothing is always allowed.</p>'}`;
+}

@@ -36,10 +36,10 @@ test("Profiles keeps notes behind a closed four-column memory table and removes 
 
 test("Security removes unattended and standing grants, tables Allowed Directories, and ends in Experimental 2tz", () => {
   const page = securityPages(context());
-  assert.doesNotMatch(page, /Unattended|Standing grants|revoke-standing-grant/);
+  assert.doesNotMatch(page, /Unattended|Standing grants/);
   assert.match(page, /Allowed folders[\s\S]*<th>Directory<\/th>[\s\S]*<th>Added<\/th>/);
   const heads = [...page.matchAll(/settings-subhead[^>]*>([^<]+)</g)].map((match) => match[1]);
-  assert.deepEqual(heads, ["Allowed folders", "Credentials", "Connectors", "Paired phone", "Experimental"]);
+  assert.deepEqual(heads, ["Allowed folders", "Always allowed", "Credentials", "Connectors", "Paired phone", "Experimental"]);
   assert.equal(heads.at(-1), "Experimental");
 });
 

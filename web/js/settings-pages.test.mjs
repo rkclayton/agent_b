@@ -214,7 +214,6 @@ test("Security restores the service identity toggle and names a locked Repair de
 	assert.match(page, /account locked out · wait, then Repair/);
 	assert.match(page, /Repair unavailable — account locked out/);
 	assert.match(page, /data-action="setup-service-account" disabled/);
-	assert.doesNotMatch(page, /data-action="revoke-standing-grant"/);
 });
 
 test("Phone draws exactly one section: broker pairing titled Paired phone 2pl", () => {
@@ -694,4 +693,18 @@ test("connection editor keeps server controls and leaves thinking to agent profi
     "no findings", "Save", "Duplicate", "+ Add model", "images", "chat's connection", "server default", "Connectors", "No connectors configured.",
   ]);
   assert.deepEqual(textNodes.filter((node) => !allowed.has(node)), [], `non-label/value/state/error text: ${textNodes.join(" | ")}`);
+});
+
+// Item 30x: Permissions lists every standing grant of the current profile with Revoke, and Revoke all.
+test("Permissions lists what is always allowed with Revoke and Revoke all 30x", () => {
+  const context = pageContext();
+  context.standingGrants = [{ id: "connector:tickets", kind: "connector", subject: "tickets" }, { id: "folder:C:\work", kind: "folder", subject: "C:\work" }, { id: "host:api.example.com", kind: "host", subject: "api.example.com" }];
+  const page = renderSecurityPage("permissions", null, context);
+  assert.match(page, /settings-subhead[^"]*">Always allowed<button type="button" data-action="revoke-all-standing-grants"[^>]*>Revoke all</);
+  const rows = [...page.matchAll(/<tr><td>(\w+)<\/td><td>([^<]+)<\/td><td><button type="button" data-action="revoke-standing-grant" data-id="([^"]+)"[^>]*>Revoke</g)].map((m) => m.slice(1));
+  assert.deepEqual(rows, context.standingGrants.map((g) => [g.kind, g.subject, g.id]));
+  context.standingGrants = [];
+  const empty = renderSecurityPage("permissions", null, context);
+  assert.match(empty, /Nothing is always allowed\./);
+  assert.doesNotMatch(empty, /revoke-all-standing-grants|revoke-standing-grant/);
 });

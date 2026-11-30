@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,12 +21,16 @@ import (
 	"testing"
 	"time"
 
+	"harness/internal/agent"
 	"harness/internal/chatstore"
 	"harness/internal/config"
+	"harness/internal/credential"
+	"harness/internal/delivery"
 	"harness/internal/events"
 	"harness/internal/llm"
 	"harness/internal/projection"
 	"harness/internal/session"
+	"harness/internal/tools"
 )
 
 // Item 2kq (c): the dispatcher serves the SAME handlers the local page calls, as the
@@ -983,6 +988,211 @@ func TestTheEncoderReproducesEveryVector2o7(t *testing.T) {
 	for index, part := range fresh {
 		if len(part) > file.Split.UnitMax {
 			t.Errorf("part %d is %d bytes, over %d", index, len(part), file.Split.UnitMax)
+		}
+	}
+}
+
+func TestProductPhoneCasesMatchVectors(t *testing.T) {
+	const timestamp = "2026-11-29T12:00:00Z"
+	type generatedVector struct {
+		appVector
+		ByteLength int    `json:"byte_length"`
+		SHA256     string `json:"sha256"`
+	}
+	var generated []generatedVector
+	add := func(name string, value any) {
+		t.Helper()
+		wire, err := appCanonical(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		generated = append(generated, generatedVector{
+			appVector:  appVector{Name: name, Decoded: wire, Bytes: string(wire)},
+			ByteLength: len(wire), SHA256: fmt.Sprintf("%x", sha256.Sum256(wire)),
+		})
+	}
+
+	server := dispatchServer(t)
+	cfg := server.ConfigSnapshot()
+	cfg.Approval.Mode, cfg.Credentials.AskBeforeUse = config.ApprovalModeAll, true
+	runner := agent.NewRunner(server.bus, tools.New(), nil, server.Connection, func() config.Config { return cfg })
+	server.runner = runner
+	gate := runner.Gate()
+	stream, stop := server.bus.Subscribe()
+	defer stop()
+	item := &session.Session{ID: "s1"}
+	card := func(task func(context.Context)) (events.Event, func()) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		done := make(chan struct{})
+		cleanup := func() { cancel(); <-done }
+		go func() { defer close(done); task(ctx) }()
+		for {
+			select {
+			case event := <-stream:
+				if event.Type == events.ApprovalRequired {
+					event.TS, event.Seq = timestamp, 2
+					return event, cleanup
+				}
+			case <-ctx.Done():
+				cleanup()
+				t.Fatal("approval card did not arrive")
+			}
+		}
+	}
+	credentialCard := func(ctx context.Context) {
+		_ = gate.WaitCredential(ctx, item, "r1", "c1", credential.Entry{Name: "fixture", Kind: "api_key"}, "https://example.org", "call_service")
+	}
+	shellCard := func(ctx context.Context) {
+		_, _ = gate.WaitBoundaryDecision(ctx, item, "r1", "c1", "shell.operator_override", map[string]any{"outside_folders": []string{"fixture"}})
+	}
+	cycleCard := func(ctx context.Context) {
+		_, _ = gate.WaitCycleDecision(ctx, item, "r1", "c1", map[string]any{})
+	}
+	for _, example := range []struct {
+		reason string
+		wait   func(context.Context)
+	}{
+		{"approval", shellCard},
+		{"answer", func(ctx context.Context) {
+			_, _ = gate.WaitQuestion(ctx, item, "r1", "c1", "Which example?", []string{"One", "Two"})
+		}},
+		{"credential", credentialCard},
+	} {
+		required, closeCard := card(example.wait)
+		closeCard()
+		started := events.Event{Seq: 1, TS: timestamp, SessionID: "s1", RunID: "r1", Type: events.RunStarted, Data: map[string]any{"run_id": "r1"}}
+		state, _, err := projection.Next(projection.Empty("s1"), projection.Record{Cursor: projection.Cursor{Generation: "fixture.events", Offset: 1}, Event: started})
+		if err != nil {
+			t.Fatal(err)
+		}
+		state, patch, err := projection.Next(state, projection.Record{Cursor: projection.Cursor{Generation: "fixture.events", Offset: 2}, Event: required})
+		if err != nil || state.Run.PausedFor != example.reason {
+			t.Fatalf("paused_for = %q, err = %v", state.Run.PausedFor, err)
+		}
+		add("paused-"+example.reason, map[string]any{"v": 1, "kind": "patch", "data": patch})
+	}
+	for _, example := range []struct {
+		kind      string
+		decisions []string
+		wait      func(context.Context)
+	}{
+		{"tool", []string{"approve", "once", "run", "session", "folder", "operator_mode", "deny"}, shellCard},
+		{"credential", []string{"session", "once", "deny"}, credentialCard},
+		{"cycle", []string{"continue", "stop"}, cycleCard},
+	} {
+		for _, word := range example.decisions {
+			item = &session.Session{ID: "s1"}
+			required, closeCard := card(example.wait)
+			callID := required.Data.(map[string]any)["call_id"].(string)
+			err := gate.Decide("s1", callID, word)
+			closeCard()
+			if err != nil {
+				t.Fatalf("%s decision %s: %v", example.kind, word, err)
+			}
+			name := "approve-" + example.kind + "-" + word
+			body, _ := json.Marshal(map[string]string{"session_id": "s1", "call_id": callID, "decision": word})
+			add(name, appRequestUnit{V: 1, Kind: "request", ID: name, Route: "approve", Body: body})
+		}
+	}
+	bad := dispatch(t, server, `{"v":1,"kind":"request","id":"bad-decision","route":"approve","body":{"session_id":"s1","call_id":"c1","decision":"allow"}}`)
+	if bad.Status != http.StatusBadRequest || !strings.Contains(string(bad.Body), "decision must be approve, once, run, session, folder, operator_mode, or deny") {
+		t.Fatalf("bad approval response = %d %s", bad.Status, bad.Body)
+	}
+	add("approve-refused-word", bad)
+
+	workspace, exchange := t.TempDir(), t.TempDir()
+	cfg.Deliver.Mode, cfg.Deliver.ExchangeFolder = config.DeliverModeFolder, exchange
+	manager := delivery.New(server.bus, func() config.Config { return cfg })
+	if err := os.WriteFile(filepath.Join(workspace, "fixture.txt"), []byte("fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(workspace, "directory"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, example := range []struct {
+		name    string
+		sources []delivery.Source
+	}{
+		{"files-delivered-empty", nil},
+		{"files-delivered-mixed", []delivery.Source{{Path: "fixture.txt"}, {Path: "directory"}}},
+	} {
+		manager.Deliver(&session.Session{ID: "s1", Workspace: workspace}, "r1", example.sources)
+		for {
+			event := <-stream
+			if event.Type != events.FilesDelivered {
+				continue
+			}
+			data := event.Data.(delivery.Result)
+			data.ExchangeFolder = "exchange"
+			for i := range data.Items {
+				if data.Items[i].DeliveredPath != "" {
+					data.Items[i].DeliveredPath = "exchange/" + data.Items[i].ExchangePath
+				}
+			}
+			event.TS, event.Seq, event.Data = timestamp, 1, data
+			add(example.name, map[string]any{"v": 1, "kind": "event", "data": event})
+			break
+		}
+	}
+
+	server = measuredServer(t, 0, 0)
+	id := "s1"
+	if _, err := server.writers.OpenSession(id); err != nil {
+		t.Fatal(err)
+	}
+	write := func(seq int64, kind string, data map[string]any) events.LogCursor {
+		t.Helper()
+		event := events.Event{Seq: seq, TS: timestamp, SessionID: id, Type: kind, Data: data}
+		cursor, err := server.writers.WriteRecord(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		server.projector.Apply(event, cursor)
+		return cursor
+	}
+	start := write(1, events.SessionCreated, map[string]any{"session": map[string]any{
+		"id": id, "label": "Open fixture", "created_at": timestamp, "run": map[string]any{"status": "idle"},
+		"tools": []any{}, "messages": []any{},
+	}})
+	write(2, events.SessionRenamed, map[string]any{"label": "Renamed fixture"})
+	for _, example := range []struct {
+		name, key string
+		have      *projection.Cursor
+	}{
+		{"chat-open-snapshot", "snapshot", nil},
+		{"chat-open-patches", "patches", &projection.Cursor{Generation: start.Generation, Offset: start.Offset}},
+		{"chat-open-stale-generation", "snapshot", &projection.Cursor{Generation: "previous.events", Offset: start.Offset}},
+	} {
+		body := map[string]any{"session_id": id}
+		if example.have != nil {
+			body["have"] = example.have
+		}
+		encoded, _ := json.Marshal(body)
+		response := dispatch(t, server, fmt.Sprintf(`{"v":1,"kind":"request","id":%q,"route":"chat.open","body":%s}`, example.name, encoded))
+		if response.Status != http.StatusOK || !json.Valid(response.Body) || !strings.Contains(string(response.Body), `"`+example.key+`":`) {
+			t.Fatalf("%s = %d %s", example.name, response.Status, response.Body)
+		}
+		response.Body = bytes.ReplaceAll(response.Body, []byte(start.Generation), []byte("fixture.events"))
+		add(example.name, response)
+	}
+	if output := os.Getenv("AGENTB_WRITE_PHONE_VECTORS"); output != "" {
+		body, err := json.MarshalIndent(generated, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(output, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	existing := map[string]string{}
+	for _, vector := range loadAppVectors(t).Vectors {
+		existing[vector.Name] = vector.Bytes
+	}
+	for _, vector := range generated {
+		if existing[vector.Name] != vector.Bytes {
+			t.Errorf("%s differs from the product bytes", vector.Name)
 		}
 	}
 }

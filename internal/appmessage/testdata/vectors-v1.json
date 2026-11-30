@@ -272,6 +272,957 @@
       "bytes": "{\"data\":{\"cursor\":{\"generation\":\"s1-1577836800000000000\",\"offset\":4352},\"operations\":[{\"op\":\"upsert\",\"path\":\"/chat/message:m1\",\"value\":{\"key\":\"message:m1\",\"request_id\":\"0123456789abcdef0123456789abcdef\",\"text\":\"fixture\",\"type\":\"user\"}}],\"previous_cursor\":{\"generation\":\"s1-1577836800000000000\",\"offset\":4096},\"schema_version\":1,\"session_id\":\"s1\"},\"kind\":\"patch\",\"v\":1}",
       "byte_length": 368,
       "sha256": "bd71e46b0c25385ae72d3f5b856970e734102e3ac529c6671b8ee1eab065c21b"
+    },
+    {
+      "name": "paused-approval",
+      "decoded": {
+        "data": {
+          "cursor": {
+            "generation": "fixture.events",
+            "offset": 2
+          },
+          "operations": [
+            {
+              "op": "replace",
+              "path": "/run",
+              "value": {
+                "last_stop_reason": "",
+                "partial": "",
+                "paused_for": "approval",
+                "queue_position": 0,
+                "run_id": "r1",
+                "status": "paused",
+                "turn": 0
+              }
+            },
+            {
+              "op": "append",
+              "path": "/chat",
+              "value": {
+                "event": {
+                  "data": {
+                    "args": {
+                      "outside_folders": [
+                        "fixture"
+                      ]
+                    },
+                    "boundary_escape": true,
+                    "call_id": "c1",
+                    "human": {
+                      "actions": [
+                        "Yes, for this chat",
+                        "Just once",
+                        "No"
+                      ],
+                      "happened": "shell.operator_override needs your approval before it can continue.",
+                      "harness_action": "The harness paused before running the action; declining leaves the affected resource unchanged.",
+                      "question": "Allow this action?"
+                    },
+                    "name": "shell.operator_override"
+                  },
+                  "run_id": "r1",
+                  "seq": 2,
+                  "session_id": "s1",
+                  "ts": "2026-11-29T12:00:00Z",
+                  "type": "approval.required"
+                },
+                "key": "event:2",
+                "run_id": "r1",
+                "type": "notice"
+              }
+            },
+            {
+              "op": "replace",
+              "path": "/pending_approval",
+              "value": {
+                "event": {
+                  "data": {
+                    "args": {
+                      "outside_folders": [
+                        "fixture"
+                      ]
+                    },
+                    "boundary_escape": true,
+                    "call_id": "c1",
+                    "human": {
+                      "actions": [
+                        "Yes, for this chat",
+                        "Just once",
+                        "No"
+                      ],
+                      "happened": "shell.operator_override needs your approval before it can continue.",
+                      "harness_action": "The harness paused before running the action; declining leaves the affected resource unchanged.",
+                      "question": "Allow this action?"
+                    },
+                    "name": "shell.operator_override"
+                  },
+                  "run_id": "r1",
+                  "seq": 2,
+                  "session_id": "s1",
+                  "ts": "2026-11-29T12:00:00Z",
+                  "type": "approval.required"
+                },
+                "key": "event:2",
+                "run_id": "r1",
+                "type": "notice"
+              }
+            },
+            {
+              "op": "append",
+              "path": "/timeline",
+              "value": {
+                "data": {
+                  "args": {
+                    "outside_folders": [
+                      "fixture"
+                    ]
+                  },
+                  "boundary_escape": true,
+                  "call_id": "c1",
+                  "human": {
+                    "actions": [
+                      "Yes, for this chat",
+                      "Just once",
+                      "No"
+                    ],
+                    "happened": "shell.operator_override needs your approval before it can continue.",
+                    "harness_action": "The harness paused before running the action; declining leaves the affected resource unchanged.",
+                    "question": "Allow this action?"
+                  },
+                  "name": "shell.operator_override"
+                },
+                "run_id": "r1",
+                "seq": 2,
+                "session_id": "s1",
+                "ts": "2026-11-29T12:00:00Z",
+                "type": "approval.required"
+              }
+            }
+          ],
+          "previous_cursor": {
+            "generation": "fixture.events",
+            "offset": 1
+          },
+          "schema_version": 1,
+          "session_id": "s1"
+        },
+        "kind": "patch",
+        "v": 1
+      },
+      "bytes": "{\"data\":{\"cursor\":{\"generation\":\"fixture.events\",\"offset\":2},\"operations\":[{\"op\":\"replace\",\"path\":\"/run\",\"value\":{\"last_stop_reason\":\"\",\"partial\":\"\",\"paused_for\":\"approval\",\"queue_position\":0,\"run_id\":\"r1\",\"status\":\"paused\",\"turn\":0}},{\"op\":\"append\",\"path\":\"/chat\",\"value\":{\"event\":{\"data\":{\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Yes, for this chat\",\"Just once\",\"No\"],\"happened\":\"shell.operator_override needs your approval before it can continue.\",\"harness_action\":\"The harness paused before running the action; declining leaves the affected resource unchanged.\",\"question\":\"Allow this action?\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"replace\",\"path\":\"/pending_approval\",\"value\":{\"event\":{\"data\":{\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Yes, for this chat\",\"Just once\",\"No\"],\"happened\":\"shell.operator_override needs your approval before it can continue.\",\"harness_action\":\"The harness paused before running the action; declining leaves the affected resource unchanged.\",\"question\":\"Allow this action?\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"append\",\"path\":\"/timeline\",\"value\":{\"data\":{\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Yes, for this chat\",\"Just once\",\"No\"],\"happened\":\"shell.operator_override needs your approval before it can continue.\",\"harness_action\":\"The harness paused before running the action; declining leaves the affected resource unchanged.\",\"question\":\"Allow this action?\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"}}],\"previous_cursor\":{\"generation\":\"fixture.events\",\"offset\":1},\"schema_version\":1,\"session_id\":\"s1\"},\"kind\":\"patch\",\"v\":1}",
+      "byte_length": 2114,
+      "sha256": "095e052d39669e6d39039fd8800adb2487eab0f000fc239e443be8ff3250688f"
+    },
+    {
+      "name": "paused-answer",
+      "decoded": {
+        "data": {
+          "cursor": {
+            "generation": "fixture.events",
+            "offset": 2
+          },
+          "operations": [
+            {
+              "op": "replace",
+              "path": "/run",
+              "value": {
+                "last_stop_reason": "",
+                "partial": "",
+                "paused_for": "answer",
+                "queue_position": 0,
+                "run_id": "r1",
+                "status": "paused",
+                "turn": 0
+              }
+            },
+            {
+              "op": "append",
+              "path": "/chat",
+              "value": {
+                "event": {
+                  "data": {
+                    "boundary_escape": false,
+                    "call_id": "c1",
+                    "choices": [
+                      "One",
+                      "Two"
+                    ],
+                    "human": {
+                      "happened": "Which example?",
+                      "harness_action": "The harness paused the run until you answer."
+                    },
+                    "kind": "question",
+                    "name": "ask",
+                    "question": "Which example?"
+                  },
+                  "run_id": "r1",
+                  "seq": 2,
+                  "session_id": "s1",
+                  "ts": "2026-11-29T12:00:00Z",
+                  "type": "approval.required"
+                },
+                "key": "event:2",
+                "run_id": "r1",
+                "type": "notice"
+              }
+            },
+            {
+              "op": "replace",
+              "path": "/pending_approval",
+              "value": {
+                "event": {
+                  "data": {
+                    "boundary_escape": false,
+                    "call_id": "c1",
+                    "choices": [
+                      "One",
+                      "Two"
+                    ],
+                    "human": {
+                      "happened": "Which example?",
+                      "harness_action": "The harness paused the run until you answer."
+                    },
+                    "kind": "question",
+                    "name": "ask",
+                    "question": "Which example?"
+                  },
+                  "run_id": "r1",
+                  "seq": 2,
+                  "session_id": "s1",
+                  "ts": "2026-11-29T12:00:00Z",
+                  "type": "approval.required"
+                },
+                "key": "event:2",
+                "run_id": "r1",
+                "type": "notice"
+              }
+            },
+            {
+              "op": "append",
+              "path": "/timeline",
+              "value": {
+                "data": {
+                  "boundary_escape": false,
+                  "call_id": "c1",
+                  "choices": [
+                    "One",
+                    "Two"
+                  ],
+                  "human": {
+                    "happened": "Which example?",
+                    "harness_action": "The harness paused the run until you answer."
+                  },
+                  "kind": "question",
+                  "name": "ask",
+                  "question": "Which example?"
+                },
+                "run_id": "r1",
+                "seq": 2,
+                "session_id": "s1",
+                "ts": "2026-11-29T12:00:00Z",
+                "type": "approval.required"
+              }
+            }
+          ],
+          "previous_cursor": {
+            "generation": "fixture.events",
+            "offset": 1
+          },
+          "schema_version": 1,
+          "session_id": "s1"
+        },
+        "kind": "patch",
+        "v": 1
+      },
+      "bytes": "{\"data\":{\"cursor\":{\"generation\":\"fixture.events\",\"offset\":2},\"operations\":[{\"op\":\"replace\",\"path\":\"/run\",\"value\":{\"last_stop_reason\":\"\",\"partial\":\"\",\"paused_for\":\"answer\",\"queue_position\":0,\"run_id\":\"r1\",\"status\":\"paused\",\"turn\":0}},{\"op\":\"append\",\"path\":\"/chat\",\"value\":{\"event\":{\"data\":{\"boundary_escape\":false,\"call_id\":\"c1\",\"choices\":[\"One\",\"Two\"],\"human\":{\"happened\":\"Which example?\",\"harness_action\":\"The harness paused the run until you answer.\"},\"kind\":\"question\",\"name\":\"ask\",\"question\":\"Which example?\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"replace\",\"path\":\"/pending_approval\",\"value\":{\"event\":{\"data\":{\"boundary_escape\":false,\"call_id\":\"c1\",\"choices\":[\"One\",\"Two\"],\"human\":{\"happened\":\"Which example?\",\"harness_action\":\"The harness paused the run until you answer.\"},\"kind\":\"question\",\"name\":\"ask\",\"question\":\"Which example?\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"append\",\"path\":\"/timeline\",\"value\":{\"data\":{\"boundary_escape\":false,\"call_id\":\"c1\",\"choices\":[\"One\",\"Two\"],\"human\":{\"happened\":\"Which example?\",\"harness_action\":\"The harness paused the run until you answer.\"},\"kind\":\"question\",\"name\":\"ask\",\"question\":\"Which example?\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"}}],\"previous_cursor\":{\"generation\":\"fixture.events\",\"offset\":1},\"schema_version\":1,\"session_id\":\"s1\"},\"kind\":\"patch\",\"v\":1}",
+      "byte_length": 1590,
+      "sha256": "1558a30c01726e93812b7e4e6db41ba311cd85420b63bd4a281018f4ca6208f1"
+    },
+    {
+      "name": "paused-credential",
+      "decoded": {
+        "data": {
+          "cursor": {
+            "generation": "fixture.events",
+            "offset": 2
+          },
+          "operations": [
+            {
+              "op": "replace",
+              "path": "/run",
+              "value": {
+                "last_stop_reason": "",
+                "partial": "",
+                "paused_for": "credential",
+                "queue_position": 0,
+                "run_id": "r1",
+                "status": "paused",
+                "turn": 0
+              }
+            },
+            {
+              "op": "append",
+              "path": "/chat",
+              "value": {
+                "event": {
+                  "data": {
+                    "args": {
+                      "call": "call_service",
+                      "credential": "fixture",
+                      "credential_kind": "api_key",
+                      "destination": "https://example.org"
+                    },
+                    "boundary_escape": false,
+                    "call_id": "c1",
+                    "kind": "credential",
+                    "name": "credential"
+                  },
+                  "run_id": "r1",
+                  "seq": 2,
+                  "session_id": "s1",
+                  "ts": "2026-11-29T12:00:00Z",
+                  "type": "approval.required"
+                },
+                "key": "event:2",
+                "run_id": "r1",
+                "type": "notice"
+              }
+            },
+            {
+              "op": "replace",
+              "path": "/pending_approval",
+              "value": {
+                "event": {
+                  "data": {
+                    "args": {
+                      "call": "call_service",
+                      "credential": "fixture",
+                      "credential_kind": "api_key",
+                      "destination": "https://example.org"
+                    },
+                    "boundary_escape": false,
+                    "call_id": "c1",
+                    "kind": "credential",
+                    "name": "credential"
+                  },
+                  "run_id": "r1",
+                  "seq": 2,
+                  "session_id": "s1",
+                  "ts": "2026-11-29T12:00:00Z",
+                  "type": "approval.required"
+                },
+                "key": "event:2",
+                "run_id": "r1",
+                "type": "notice"
+              }
+            },
+            {
+              "op": "append",
+              "path": "/timeline",
+              "value": {
+                "data": {
+                  "args": {
+                    "call": "call_service",
+                    "credential": "fixture",
+                    "credential_kind": "api_key",
+                    "destination": "https://example.org"
+                  },
+                  "boundary_escape": false,
+                  "call_id": "c1",
+                  "kind": "credential",
+                  "name": "credential"
+                },
+                "run_id": "r1",
+                "seq": 2,
+                "session_id": "s1",
+                "ts": "2026-11-29T12:00:00Z",
+                "type": "approval.required"
+              }
+            }
+          ],
+          "previous_cursor": {
+            "generation": "fixture.events",
+            "offset": 1
+          },
+          "schema_version": 1,
+          "session_id": "s1"
+        },
+        "kind": "patch",
+        "v": 1
+      },
+      "bytes": "{\"data\":{\"cursor\":{\"generation\":\"fixture.events\",\"offset\":2},\"operations\":[{\"op\":\"replace\",\"path\":\"/run\",\"value\":{\"last_stop_reason\":\"\",\"partial\":\"\",\"paused_for\":\"credential\",\"queue_position\":0,\"run_id\":\"r1\",\"status\":\"paused\",\"turn\":0}},{\"op\":\"append\",\"path\":\"/chat\",\"value\":{\"event\":{\"data\":{\"args\":{\"call\":\"call_service\",\"credential\":\"fixture\",\"credential_kind\":\"api_key\",\"destination\":\"https://example.org\"},\"boundary_escape\":false,\"call_id\":\"c1\",\"kind\":\"credential\",\"name\":\"credential\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"replace\",\"path\":\"/pending_approval\",\"value\":{\"event\":{\"data\":{\"args\":{\"call\":\"call_service\",\"credential\":\"fixture\",\"credential_kind\":\"api_key\",\"destination\":\"https://example.org\"},\"boundary_escape\":false,\"call_id\":\"c1\",\"kind\":\"credential\",\"name\":\"credential\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"append\",\"path\":\"/timeline\",\"value\":{\"data\":{\"args\":{\"call\":\"call_service\",\"credential\":\"fixture\",\"credential_kind\":\"api_key\",\"destination\":\"https://example.org\"},\"boundary_escape\":false,\"call_id\":\"c1\",\"kind\":\"credential\",\"name\":\"credential\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"}}],\"previous_cursor\":{\"generation\":\"fixture.events\",\"offset\":1},\"schema_version\":1,\"session_id\":\"s1\"},\"kind\":\"patch\",\"v\":1}",
+      "byte_length": 1513,
+      "sha256": "7e77d93bd16697d799e1d21cfb1fe2dad2480485a61ca871e4cc54f9c3d273ac"
+    },
+    {
+      "name": "approve-tool-approve",
+      "decoded": {
+        "body": {
+          "call_id": "c1",
+          "decision": "approve",
+          "session_id": "s1"
+        },
+        "id": "approve-tool-approve",
+        "kind": "request",
+        "route": "approve",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"call_id\":\"c1\",\"decision\":\"approve\",\"session_id\":\"s1\"},\"id\":\"approve-tool-approve\",\"kind\":\"request\",\"route\":\"approve\",\"v\":1}",
+      "byte_length": 133,
+      "sha256": "de7af399d799cafbd1a88ffd2b88b066966647934fe2c95572cdcdea043671cd"
+    },
+    {
+      "name": "approve-tool-once",
+      "decoded": {
+        "body": {
+          "call_id": "c1",
+          "decision": "once",
+          "session_id": "s1"
+        },
+        "id": "approve-tool-once",
+        "kind": "request",
+        "route": "approve",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"call_id\":\"c1\",\"decision\":\"once\",\"session_id\":\"s1\"},\"id\":\"approve-tool-once\",\"kind\":\"request\",\"route\":\"approve\",\"v\":1}",
+      "byte_length": 127,
+      "sha256": "ecd9f1b048c69b02c0ca033255e581928a5e6ef6f59762220dc092bb37e539bf"
+    },
+    {
+      "name": "approve-tool-run",
+      "decoded": {
+        "body": {
+          "call_id": "c1",
+          "decision": "run",
+          "session_id": "s1"
+        },
+        "id": "approve-tool-run",
+        "kind": "request",
+        "route": "approve",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"call_id\":\"c1\",\"decision\":\"run\",\"session_id\":\"s1\"},\"id\":\"approve-tool-run\",\"kind\":\"request\",\"route\":\"approve\",\"v\":1}",
+      "byte_length": 125,
+      "sha256": "688cc0c594a9149a9227b05c3f32a91c822e94bd93bb6e3bc93557f270bf7ab5"
+    },
+    {
+      "name": "approve-tool-session",
+      "decoded": {
+        "body": {
+          "call_id": "c1",
+          "decision": "session",
+          "session_id": "s1"
+        },
+        "id": "approve-tool-session",
+        "kind": "request",
+        "route": "approve",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"call_id\":\"c1\",\"decision\":\"session\",\"session_id\":\"s1\"},\"id\":\"approve-tool-session\",\"kind\":\"request\",\"route\":\"approve\",\"v\":1}",
+      "byte_length": 133,
+      "sha256": "cfaa5b990bbe720788030b3aca20a4b437ef5756c306f7dc1694eaaf064d1a22"
+    },
+    {
+      "name": "approve-tool-folder",
+      "decoded": {
+        "body": {
+          "call_id": "c1",
+          "decision": "folder",
+          "session_id": "s1"
+        },
+        "id": "approve-tool-folder",
+        "kind": "request",
+        "route": "approve",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"call_id\":\"c1\",\"decision\":\"folder\",\"session_id\":\"s1\"},\"id\":\"approve-tool-folder\",\"kind\":\"request\",\"route\":\"approve\",\"v\":1}",
+      "byte_length": 131,
+      "sha256": "9b526cf01ff8e36a19c8b179307d05ad9da5b80b44b9635bc5edd9bfd985f5b0"
+    },
+    {
+      "name": "approve-tool-operator_mode",
+      "decoded": {
+        "body": {
+          "call_id": "c1",
+          "decision": "operator_mode",
+          "session_id": "s1"
+        },
+        "id": "approve-tool-operator_mode",
+        "kind": "request",
+        "route": "approve",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"call_id\":\"c1\",\"decision\":\"operator_mode\",\"session_id\":\"s1\"},\"id\":\"approve-tool-operator_mode\",\"kind\":\"request\",\"route\":\"approve\",\"v\":1}",
+      "byte_length": 145,
+      "sha256": "7c57a9a49353df5ad1f6a97eaf12ada0954fb32543ae41d207a280df44d8078e"
+    },
+    {
+      "name": "approve-tool-deny",
+      "decoded": {
+        "body": {
+          "call_id": "c1",
+          "decision": "deny",
+          "session_id": "s1"
+        },
+        "id": "approve-tool-deny",
+        "kind": "request",
+        "route": "approve",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"call_id\":\"c1\",\"decision\":\"deny\",\"session_id\":\"s1\"},\"id\":\"approve-tool-deny\",\"kind\":\"request\",\"route\":\"approve\",\"v\":1}",
+      "byte_length": 127,
+      "sha256": "5c4741477c302bdf9833e343926006ca78544c748c12e7e11268c55fd0f570ee"
+    },
+    {
+      "name": "approve-credential-session",
+      "decoded": {
+        "body": {
+          "call_id": "c1",
+          "decision": "session",
+          "session_id": "s1"
+        },
+        "id": "approve-credential-session",
+        "kind": "request",
+        "route": "approve",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"call_id\":\"c1\",\"decision\":\"session\",\"session_id\":\"s1\"},\"id\":\"approve-credential-session\",\"kind\":\"request\",\"route\":\"approve\",\"v\":1}",
+      "byte_length": 139,
+      "sha256": "b17a17d7935d71253a88cd22ce04e71931cd42cd1f0587acd81de02f77598f24"
+    },
+    {
+      "name": "approve-credential-once",
+      "decoded": {
+        "body": {
+          "call_id": "c1",
+          "decision": "once",
+          "session_id": "s1"
+        },
+        "id": "approve-credential-once",
+        "kind": "request",
+        "route": "approve",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"call_id\":\"c1\",\"decision\":\"once\",\"session_id\":\"s1\"},\"id\":\"approve-credential-once\",\"kind\":\"request\",\"route\":\"approve\",\"v\":1}",
+      "byte_length": 133,
+      "sha256": "07c91e36e1d0da42e18927d42e3824e71161b2b78de8c849810882a1a1d656ea"
+    },
+    {
+      "name": "approve-credential-deny",
+      "decoded": {
+        "body": {
+          "call_id": "c1",
+          "decision": "deny",
+          "session_id": "s1"
+        },
+        "id": "approve-credential-deny",
+        "kind": "request",
+        "route": "approve",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"call_id\":\"c1\",\"decision\":\"deny\",\"session_id\":\"s1\"},\"id\":\"approve-credential-deny\",\"kind\":\"request\",\"route\":\"approve\",\"v\":1}",
+      "byte_length": 133,
+      "sha256": "d83d889320e7b6b2ef7c0c42f4465224f6e0543169424370a3bb71cba3c03227"
+    },
+    {
+      "name": "approve-cycle-continue",
+      "decoded": {
+        "body": {
+          "call_id": "c1",
+          "decision": "continue",
+          "session_id": "s1"
+        },
+        "id": "approve-cycle-continue",
+        "kind": "request",
+        "route": "approve",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"call_id\":\"c1\",\"decision\":\"continue\",\"session_id\":\"s1\"},\"id\":\"approve-cycle-continue\",\"kind\":\"request\",\"route\":\"approve\",\"v\":1}",
+      "byte_length": 136,
+      "sha256": "5471d12f6121a9d63f827503e2c335b625805947f0a3e2dcdf221d5d630e9ea3"
+    },
+    {
+      "name": "approve-cycle-stop",
+      "decoded": {
+        "body": {
+          "call_id": "c1",
+          "decision": "stop",
+          "session_id": "s1"
+        },
+        "id": "approve-cycle-stop",
+        "kind": "request",
+        "route": "approve",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"call_id\":\"c1\",\"decision\":\"stop\",\"session_id\":\"s1\"},\"id\":\"approve-cycle-stop\",\"kind\":\"request\",\"route\":\"approve\",\"v\":1}",
+      "byte_length": 128,
+      "sha256": "ff204fbeb277480e99485a18464d50103a97eb544076994edf393a75590a802b"
+    },
+    {
+      "name": "approve-refused-word",
+      "decoded": {
+        "body": {
+          "error": "decision must be approve, once, run, session, folder, operator_mode, or deny",
+          "field": "call_id"
+        },
+        "id": "bad-decision",
+        "kind": "response",
+        "status": 400,
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"error\":\"decision must be approve, once, run, session, folder, operator_mode, or deny\",\"field\":\"call_id\"},\"id\":\"bad-decision\",\"kind\":\"response\",\"status\":400,\"v\":1}",
+      "byte_length": 172,
+      "sha256": "630cb951e826255a971a4b78d16dc76cd70df882579ae38bf0e43f0bdf6cf3e6"
+    },
+    {
+      "name": "files-delivered-empty",
+      "decoded": {
+        "data": {
+          "data": {
+            "exchange_folder": "exchange",
+            "items": [],
+            "mode": "folder"
+          },
+          "run_id": "r1",
+          "seq": 1,
+          "session_id": "s1",
+          "ts": "2026-11-29T12:00:00Z",
+          "type": "files.delivered"
+        },
+        "kind": "event",
+        "v": 1
+      },
+      "bytes": "{\"data\":{\"data\":{\"exchange_folder\":\"exchange\",\"items\":[],\"mode\":\"folder\"},\"run_id\":\"r1\",\"seq\":1,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"files.delivered\"},\"kind\":\"event\",\"v\":1}",
+      "byte_length": 189,
+      "sha256": "a9ff9ff32cedc956150938abe118ebcb47d8be6725014dbc69c7e75520409dbf"
+    },
+    {
+      "name": "files-delivered-mixed",
+      "decoded": {
+        "data": {
+          "data": {
+            "exchange_folder": "exchange",
+            "items": [
+              {
+                "bytes": 8,
+                "delivered_path": "exchange/fixture.txt",
+                "exchange_path": "fixture.txt",
+                "sha256": "e80b71cd14d3cbd65f4173abcbfcf01a545dbca32a72d575108b553a648cc96f",
+                "source_path": "fixture.txt",
+                "status": "copied"
+              },
+              {
+                "error": "source is not a regular file",
+                "source_path": "directory",
+                "status": "failed"
+              }
+            ],
+            "mode": "folder"
+          },
+          "run_id": "r1",
+          "seq": 1,
+          "session_id": "s1",
+          "ts": "2026-11-29T12:00:00Z",
+          "type": "files.delivered"
+        },
+        "kind": "event",
+        "v": 1
+      },
+      "bytes": "{\"data\":{\"data\":{\"exchange_folder\":\"exchange\",\"items\":[{\"bytes\":8,\"delivered_path\":\"exchange/fixture.txt\",\"exchange_path\":\"fixture.txt\",\"sha256\":\"e80b71cd14d3cbd65f4173abcbfcf01a545dbca32a72d575108b553a648cc96f\",\"source_path\":\"fixture.txt\",\"status\":\"copied\"},{\"error\":\"source is not a regular file\",\"source_path\":\"directory\",\"status\":\"failed\"}],\"mode\":\"folder\"},\"run_id\":\"r1\",\"seq\":1,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"files.delivered\"},\"kind\":\"event\",\"v\":1}",
+      "byte_length": 477,
+      "sha256": "efdcd48862981ade429604d3cea2b6acfd0902b917af2190f1bdc8f6e5f2d228"
+    },
+    {
+      "name": "chat-open-snapshot",
+      "decoded": {
+        "body": {
+          "session_id": "s1",
+          "snapshot": {
+            "activity": {
+              "active_tool": "",
+              "alarm_tool": "",
+              "compaction_serial": 0,
+              "completed_stages": [],
+              "dispatch_alarm": false,
+              "stage": "",
+              "stage_state": ""
+            },
+            "agent_id": "",
+            "agent_memory_content": "",
+            "agent_memory_path": "",
+            "agent_name": "",
+            "b_connection": "",
+            "budget": {
+              "cached_last": null,
+              "categories": null,
+              "ceiling": 0,
+              "drift": 0,
+              "estimated": false,
+              "estimated_categories": null,
+              "mode": "",
+              "n_ctx": 0,
+              "reserve": 0,
+              "tool_marginal_tokens": null,
+              "tool_schema_tokens": null,
+              "used_est": 0,
+              "used_measured": 0
+            },
+            "chat": [],
+            "closed": false,
+            "compaction_completion_tokens": 0,
+            "compaction_count": 0,
+            "compaction_model_calls": 0,
+            "compaction_prompt_tokens": 0,
+            "compaction_token_delta": 0,
+            "complete": true,
+            "connection_id": "",
+            "created_at": "2026-11-29T12:00:00Z",
+            "cursor": {
+              "generation": "fixture.events",
+              "offset": 360
+            },
+            "folder": "",
+            "id": "s1",
+            "label": "Renamed fixture",
+            "log_path": "",
+            "memory_content": "",
+            "memory_path": "",
+            "messages": null,
+            "model_turns": 0,
+            "not_runnable_reason": "",
+            "project_content": "",
+            "project_files": null,
+            "project_notes": null,
+            "queued_messages": 0,
+            "role": "b",
+            "run": {
+              "last_stop_reason": "",
+              "partial": "",
+              "queue_position": 0,
+              "run_id": "",
+              "status": "idle",
+              "turn": 0
+            },
+            "runnable": false,
+            "schema_version": 1,
+            "timeline": [
+              {
+                "data": {
+                  "session": {
+                    "created_at": "2026-11-29T12:00:00Z",
+                    "id": "s1",
+                    "label": "Open fixture",
+                    "messages": [],
+                    "run": {
+                      "status": "idle"
+                    },
+                    "tools": []
+                  }
+                },
+                "run_id": "",
+                "seq": 1,
+                "session_id": "s1",
+                "ts": "2026-11-29T12:00:00Z",
+                "type": "session.created"
+              },
+              {
+                "data": {
+                  "label": "Renamed fixture"
+                },
+                "run_id": "",
+                "seq": 2,
+                "session_id": "s1",
+                "ts": "2026-11-29T12:00:00Z",
+                "type": "session.renamed"
+              }
+            ],
+            "tools": null,
+            "workspace": "",
+            "workspace_dir": "",
+            "workspace_missing": false
+          }
+        },
+        "id": "chat-open-snapshot",
+        "kind": "response",
+        "status": 200,
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"session_id\":\"s1\",\"snapshot\":{\"activity\":{\"active_tool\":\"\",\"alarm_tool\":\"\",\"compaction_serial\":0,\"completed_stages\":[],\"dispatch_alarm\":false,\"stage\":\"\",\"stage_state\":\"\"},\"agent_id\":\"\",\"agent_memory_content\":\"\",\"agent_memory_path\":\"\",\"agent_name\":\"\",\"b_connection\":\"\",\"budget\":{\"cached_last\":null,\"categories\":null,\"ceiling\":0,\"drift\":0,\"estimated\":false,\"estimated_categories\":null,\"mode\":\"\",\"n_ctx\":0,\"reserve\":0,\"tool_marginal_tokens\":null,\"tool_schema_tokens\":null,\"used_est\":0,\"used_measured\":0},\"chat\":[],\"closed\":false,\"compaction_completion_tokens\":0,\"compaction_count\":0,\"compaction_model_calls\":0,\"compaction_prompt_tokens\":0,\"compaction_token_delta\":0,\"complete\":true,\"connection_id\":\"\",\"created_at\":\"2026-11-29T12:00:00Z\",\"cursor\":{\"generation\":\"fixture.events\",\"offset\":360},\"folder\":\"\",\"id\":\"s1\",\"label\":\"Renamed fixture\",\"log_path\":\"\",\"memory_content\":\"\",\"memory_path\":\"\",\"messages\":null,\"model_turns\":0,\"not_runnable_reason\":\"\",\"project_content\":\"\",\"project_files\":null,\"project_notes\":null,\"queued_messages\":0,\"role\":\"b\",\"run\":{\"last_stop_reason\":\"\",\"partial\":\"\",\"queue_position\":0,\"run_id\":\"\",\"status\":\"idle\",\"turn\":0},\"runnable\":false,\"schema_version\":1,\"timeline\":[{\"data\":{\"session\":{\"created_at\":\"2026-11-29T12:00:00Z\",\"id\":\"s1\",\"label\":\"Open fixture\",\"messages\":[],\"run\":{\"status\":\"idle\"},\"tools\":[]}},\"run_id\":\"\",\"seq\":1,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"session.created\"},{\"data\":{\"label\":\"Renamed fixture\"},\"run_id\":\"\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"session.renamed\"}],\"tools\":null,\"workspace\":\"\",\"workspace_dir\":\"\",\"workspace_missing\":false}},\"id\":\"chat-open-snapshot\",\"kind\":\"response\",\"status\":200,\"v\":1}",
+      "byte_length": 1693,
+      "sha256": "d79d676d473ed0267b1d92b66ab22c748f7a22b6dd0beb2e5b2f2aed6cf529df"
+    },
+    {
+      "name": "chat-open-patches",
+      "decoded": {
+        "body": {
+          "cursor": {
+            "generation": "fixture.events",
+            "offset": 360
+          },
+          "patches": [
+            {
+              "cursor": {
+                "generation": "fixture.events",
+                "offset": 360
+              },
+              "operations": [
+                {
+                  "op": "replace",
+                  "path": "/label",
+                  "value": "Renamed fixture"
+                },
+                {
+                  "op": "append",
+                  "path": "/timeline",
+                  "value": {
+                    "data": {
+                      "label": "Renamed fixture"
+                    },
+                    "run_id": "",
+                    "seq": 2,
+                    "session_id": "s1",
+                    "ts": "2026-11-29T12:00:00Z",
+                    "type": "session.renamed"
+                  }
+                }
+              ],
+              "previous_cursor": {
+                "generation": "fixture.events",
+                "offset": 232
+              },
+              "schema_version": 1,
+              "session_id": "s1"
+            }
+          ],
+          "session_id": "s1"
+        },
+        "id": "chat-open-patches",
+        "kind": "response",
+        "status": 200,
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"cursor\":{\"generation\":\"fixture.events\",\"offset\":360},\"patches\":[{\"cursor\":{\"generation\":\"fixture.events\",\"offset\":360},\"operations\":[{\"op\":\"replace\",\"path\":\"/label\",\"value\":\"Renamed fixture\"},{\"op\":\"append\",\"path\":\"/timeline\",\"value\":{\"data\":{\"label\":\"Renamed fixture\"},\"run_id\":\"\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"session.renamed\"}}],\"previous_cursor\":{\"generation\":\"fixture.events\",\"offset\":232},\"schema_version\":1,\"session_id\":\"s1\"}],\"session_id\":\"s1\"},\"id\":\"chat-open-patches\",\"kind\":\"response\",\"status\":200,\"v\":1}",
+      "byte_length": 557,
+      "sha256": "0ab8a506c3cf6025b223437edef8d120557b0539a3274f2d3011fcec16713bfa"
+    },
+    {
+      "name": "chat-open-stale-generation",
+      "decoded": {
+        "body": {
+          "session_id": "s1",
+          "snapshot": {
+            "activity": {
+              "active_tool": "",
+              "alarm_tool": "",
+              "compaction_serial": 0,
+              "completed_stages": [],
+              "dispatch_alarm": false,
+              "stage": "",
+              "stage_state": ""
+            },
+            "agent_id": "",
+            "agent_memory_content": "",
+            "agent_memory_path": "",
+            "agent_name": "",
+            "b_connection": "",
+            "budget": {
+              "cached_last": null,
+              "categories": null,
+              "ceiling": 0,
+              "drift": 0,
+              "estimated": false,
+              "estimated_categories": null,
+              "mode": "",
+              "n_ctx": 0,
+              "reserve": 0,
+              "tool_marginal_tokens": null,
+              "tool_schema_tokens": null,
+              "used_est": 0,
+              "used_measured": 0
+            },
+            "chat": [],
+            "closed": false,
+            "compaction_completion_tokens": 0,
+            "compaction_count": 0,
+            "compaction_model_calls": 0,
+            "compaction_prompt_tokens": 0,
+            "compaction_token_delta": 0,
+            "complete": true,
+            "connection_id": "",
+            "created_at": "2026-11-29T12:00:00Z",
+            "cursor": {
+              "generation": "fixture.events",
+              "offset": 360
+            },
+            "folder": "",
+            "id": "s1",
+            "label": "Renamed fixture",
+            "log_path": "",
+            "memory_content": "",
+            "memory_path": "",
+            "messages": null,
+            "model_turns": 0,
+            "not_runnable_reason": "",
+            "project_content": "",
+            "project_files": null,
+            "project_notes": null,
+            "queued_messages": 0,
+            "role": "b",
+            "run": {
+              "last_stop_reason": "",
+              "partial": "",
+              "queue_position": 0,
+              "run_id": "",
+              "status": "idle",
+              "turn": 0
+            },
+            "runnable": false,
+            "schema_version": 1,
+            "timeline": [
+              {
+                "data": {
+                  "session": {
+                    "created_at": "2026-11-29T12:00:00Z",
+                    "id": "s1",
+                    "label": "Open fixture",
+                    "messages": [],
+                    "run": {
+                      "status": "idle"
+                    },
+                    "tools": []
+                  }
+                },
+                "run_id": "",
+                "seq": 1,
+                "session_id": "s1",
+                "ts": "2026-11-29T12:00:00Z",
+                "type": "session.created"
+              },
+              {
+                "data": {
+                  "label": "Renamed fixture"
+                },
+                "run_id": "",
+                "seq": 2,
+                "session_id": "s1",
+                "ts": "2026-11-29T12:00:00Z",
+                "type": "session.renamed"
+              }
+            ],
+            "tools": null,
+            "workspace": "",
+            "workspace_dir": "",
+            "workspace_missing": false
+          }
+        },
+        "id": "chat-open-stale-generation",
+        "kind": "response",
+        "status": 200,
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"session_id\":\"s1\",\"snapshot\":{\"activity\":{\"active_tool\":\"\",\"alarm_tool\":\"\",\"compaction_serial\":0,\"completed_stages\":[],\"dispatch_alarm\":false,\"stage\":\"\",\"stage_state\":\"\"},\"agent_id\":\"\",\"agent_memory_content\":\"\",\"agent_memory_path\":\"\",\"agent_name\":\"\",\"b_connection\":\"\",\"budget\":{\"cached_last\":null,\"categories\":null,\"ceiling\":0,\"drift\":0,\"estimated\":false,\"estimated_categories\":null,\"mode\":\"\",\"n_ctx\":0,\"reserve\":0,\"tool_marginal_tokens\":null,\"tool_schema_tokens\":null,\"used_est\":0,\"used_measured\":0},\"chat\":[],\"closed\":false,\"compaction_completion_tokens\":0,\"compaction_count\":0,\"compaction_model_calls\":0,\"compaction_prompt_tokens\":0,\"compaction_token_delta\":0,\"complete\":true,\"connection_id\":\"\",\"created_at\":\"2026-11-29T12:00:00Z\",\"cursor\":{\"generation\":\"fixture.events\",\"offset\":360},\"folder\":\"\",\"id\":\"s1\",\"label\":\"Renamed fixture\",\"log_path\":\"\",\"memory_content\":\"\",\"memory_path\":\"\",\"messages\":null,\"model_turns\":0,\"not_runnable_reason\":\"\",\"project_content\":\"\",\"project_files\":null,\"project_notes\":null,\"queued_messages\":0,\"role\":\"b\",\"run\":{\"last_stop_reason\":\"\",\"partial\":\"\",\"queue_position\":0,\"run_id\":\"\",\"status\":\"idle\",\"turn\":0},\"runnable\":false,\"schema_version\":1,\"timeline\":[{\"data\":{\"session\":{\"created_at\":\"2026-11-29T12:00:00Z\",\"id\":\"s1\",\"label\":\"Open fixture\",\"messages\":[],\"run\":{\"status\":\"idle\"},\"tools\":[]}},\"run_id\":\"\",\"seq\":1,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"session.created\"},{\"data\":{\"label\":\"Renamed fixture\"},\"run_id\":\"\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"session.renamed\"}],\"tools\":null,\"workspace\":\"\",\"workspace_dir\":\"\",\"workspace_missing\":false}},\"id\":\"chat-open-stale-generation\",\"kind\":\"response\",\"status\":200,\"v\":1}",
+      "byte_length": 1701,
+      "sha256": "76e420803af7e44ab5c1a596a09f2ba4f320cf7e3774fb94a2b1d3fc4e9b6037"
     }
   ],
   "split": {

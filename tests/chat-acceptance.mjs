@@ -583,9 +583,6 @@ async function openPanel(section, sessionID) {
 }
 
 
-// Item 2ip (b): open Activity's run detail if it is folded, and wait until the
-// apparatus is actually laid out. Idle is the default state now, so every
-// measurement of the live-run wells goes through here.
 async function settleSession(id, what) {
   const deadline = Date.now() + 60000;
   let previous = "";
@@ -1697,7 +1694,7 @@ if (realModel) {
   assert.equal((await state()).sessions[sessionID].run.result_label, "mixed");
   record("panel-run-result-and-label");
   await page.locator("#activity-profile").waitFor({ state: "visible" });
-  await page.locator("#activity-overall tr").filter({ hasText: "runs / briefs" }).waitFor({ state: "visible" });
+  await page.locator("#activity-overall").getByRole("rowheader", { name: "runs", exact: true }).waitFor({ state: "visible" });
   const activityLayout = await page.evaluate(() => {
     const rows = [...document.querySelector("#activity-overall").rows].map((row) => row.getBoundingClientRect());
     return { count: rows.length, overlap: rows.some((row, index) => index > 0 && row.top < rows[index - 1].bottom - 1) };
@@ -1750,12 +1747,11 @@ if (realModel) {
   await wizard.locator('[data-field="address"]').evaluate((node) => node.blur());
   await captureWithMasks(wizard, join(baselineDirectory, "setup-connection.png"));
   await wizard.close();
-  // Item 2no: /plan is the same document now, and it lands on Settings > Plan. The
-  // shell is the chat's, because there is one; what the capture is of is the Plan
-  // section in the Settings pane, which is where the Plan lives.
-  await page.goto(`http://127.0.0.1:${appPort}/plan?session=${sessionID}`);
+  // Repositories are under Storage in the same chat document.
+  await openSettings();
+  assert.equal(await clickText(".settings-nav button", "Storage"), true);
   await page.locator("#settings-page .repository-settings").waitFor({ state: "visible" });
-  await captureWithMasks(page, join(baselineDirectory, "plan.png"));
+  await captureWithMasks(page, join(baselineDirectory, "settings-storage.png"));
   await page.goto(`http://127.0.0.1:${appPort}/chat?session=${sessionID}`);
   await page.locator("#chat-task").waitFor({ state: "visible" });
 
@@ -2495,9 +2491,9 @@ if (realModel) {
   await openSettings();
   await browser.wait(`!document.querySelector('#settings-page').hidden`, "Settings open");
   assert.equal(await clickText(".settings-nav button", "Storage"), true);
-  await browser.wait(`!document.querySelector('#settings-page').hidden && document.querySelector('.settings-content')?.innerText.includes('log retention (days)')`, "operator-file Storage settings");
+  await browser.wait(`!document.querySelector('#settings-page').hidden && document.querySelector('.settings-content')?.querySelector('[data-path="operator_files.log_retention_days"]')`, "operator-file Storage settings");
   const folderSettings = await browserText(".settings-content");
-  for (const text of ["attachments", "Empty", "log retention (days)"]) assert.ok(folderSettings.includes(text), `Security settings missing ${text}`);
+  for (const text of ["Attachments", "Empty", "Logs"]) assert.ok(folderSettings.includes(text), `Storage settings missing ${text}`);
   assert.equal(folderSettings.includes("Adopt repository instructions"), false);
   assert.equal(await page.locator('[data-path="operator_files.log_retention_days"]').inputValue(), "30");
   assert.equal(await readFile(join(bound, "AGENTS.md"), "utf8"), "Use the acceptance rules.\n");

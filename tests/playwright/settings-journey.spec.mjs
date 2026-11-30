@@ -357,6 +357,7 @@ test.describe("setup wizard 2xz", () => {
 
 	for (const outcome of ["cancel", "success", "unverified", "declined", "cancelled", "failed", "restart", "runtime"]) test(`2z4 dependency consent ${outcome}`, async () => {
 		const page = await wizardHarness.context.newPage(); let downloads = 0, phase = "dependency_missing";
+		let releasePoll; const captureReady = new Promise(done => { releasePoll = done; });
 		const missing = "The local model needs the Microsoft Visual C++ runtime, which is not on this PC.";
 		const lines = {runtime:"Runtime failed (runtime not loadable). Check model-install.log, then Retry with Install. Runtime exit: 0xC0000135. Missing DLL: absentxx.dll.",unverified:"The download could not be verified as Microsoft's and was not run.", restart:"The Visual C++ runtime is installed. Restart this PC, then press Retry."};
 		const failed = "The Visual C++ runtime was not installed. Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe, then press Retry.";
@@ -376,13 +377,13 @@ test.describe("setup wizard 2xz", () => {
 		};
 		try {
 			await page.route("**/api/local-detection",route=>route.fulfill({json:{system_memory_bytes:8*1024**3,gpus:[]}}));
-			await page.route("**/api/model-install",async route=>{const body=route.request().method()==="POST"?route.request().postDataJSON():{};if(body.action==="dependency-confirm")return route.fulfill({json:{confirmation:"fixture-confirm"}});if(body.action==="dependency-install"){expect(body.confirmation).toBe("fixture-confirm");downloads++;phase=outcome==="success"?"dependency_install":outcome==="runtime"?"failed":outcome==="cancelled"?"dependency_declined":"dependency_"+outcome;}const line=phase==="dependency_missing"?missing:phase==="dependency_install"?"Installing the Visual C++ runtime…":lines[outcome]||failed;return route.fulfill({json:{catalog:{models:[{id:"fixture",label:"Fixture",min_gib:1,artifact:{bytes:1024}}]},state:{running:phase==="dependency_install",phase,text:line,error:phase==="dependency_install"?"":line}}});});
+			await page.route("**/api/model-install",async route=>{const body=route.request().method()==="POST"?route.request().postDataJSON():{};if(body.action==="dependency-confirm")return route.fulfill({json:{confirmation:"fixture-confirm"}});if(body.action==="dependency-install"){expect(body.confirmation).toBe("fixture-confirm");downloads++;phase=outcome==="success"?"dependency_install":outcome==="runtime"?"failed":outcome==="cancelled"?"dependency_declined":"dependency_"+outcome;}if (phase === "dependency_install" && route.request().method() === "GET") await captureReady; const line=phase==="dependency_missing"?missing:phase==="dependency_install"?"Installing the Visual C++ runtime…":lines[outcome]||failed;return route.fulfill({json:{catalog:{models:[{id:"fixture",label:"Fixture",min_gib:1,artifact:{bytes:1024}}]},state:{running:phase==="dependency_install",phase,text:line,error:phase==="dependency_install"?"":line}}});});
 			await openSetup(page);await page.getByRole("button",{name:"Install",exact:true}).click();
 			await expect(page.getByRole("alert")).toHaveText(missing);await expect(page.getByRole("button",{name:"Install it",exact:true})).toBeVisible();expect(downloads).toBe(0);await capture("missing");
 			await page.getByRole("button",{name:"Install it",exact:true}).click();await expect(page.getByText("Download and install it from Microsoft? Windows will ask for permission.",{exact:true})).toBeVisible();await capture("confirm");
 			await page.getByRole("button",{name:outcome==="cancel"?"Cancel":"Install",exact:true}).click();
 			if(outcome==="cancel"){await expect(page.getByRole("button",{name:"Install it",exact:true})).toBeVisible();expect(downloads).toBe(0);}else{await expect(page.locator(".setup-install-error")).toHaveText(outcome==="success"?"Installing the Visual C++ runtime…":lines[outcome]||failed);expect(downloads).toBe(1);await capture("outcome");}
-		} finally {await page.close();}
+		} finally {releasePoll(); await page.close();}
 	});
 
 	test("2xz CHECK 2 connects, saves the reported window, finishes and answers", async () => {
@@ -767,7 +768,7 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   await expect(page.locator(".model-row")).toHaveCount(rowsBefore);
 });
 
-test("Entra credentials show account controls and configuration without defaults", async () => {
+test("Entra credentials show account controls and blank tenant overrides", async () => {
 	const page = await harness.context.newPage();
 	await page.route("**/api/credentials", async (route) => route.fulfill({
 		status: 200,
@@ -777,12 +778,16 @@ test("Entra credentials show account controls and configuration without defaults
 	await page.goto(`${harness.base}/chat`);
 	await toggleSettings(page);
 	await page.locator('.settings-nav [data-id="credentials"]').click();
-	await expect(page.getByText("signed in as someone@example.org")).toBeVisible();
+	await expect(page.getByText("Signed in", { exact: true })).toHaveAttribute("title", "someone@example.org");
 	await expect(page.locator('[data-action="credential-sign-in"][data-id="work-api"]')).toHaveText("Switch account");
 	await expect(page.locator('[data-action="credential-device-code"][data-id="work-api"]')).toBeVisible();
 	await expect(page.locator('[data-action="credential-sign-out"][data-id="work-api"]')).toBeVisible();
-	await page.getByText("Add signed-in credential").click();
-	for (const selector of ["#credential-entra-name", "#credential-entra-origin", "#credential-tenant", "#credential-client-id", "#credential-scopes"]) {
+	await page.locator('[data-action="credential-open-add"]').click();
+	await page.locator("#credential-kind").selectOption("sign-in");
+	await expect(page.locator("#credential-entra-name")).toHaveValue("microsoft");
+	await expect(page.locator("#credential-entra-origin")).toHaveValue("https://graph.microsoft.com");
+	await page.locator('[data-settings-advanced="credential"] summary').click();
+	for (const selector of ["#credential-tenant", "#credential-client-id", "#credential-scopes"]) {
 		await expect(page.locator(selector)).toHaveValue("");
 	}
 	const evidence = join(repo, "candidate", "rel-1.44.0-w7-entra", "settings-credentials.png");
@@ -799,10 +804,11 @@ test("Google credentials expose browser sign-in without device code 2xh", async 
 	}));
 	await page.goto(`${harness.base}/chat`);
 	await toggleSettings(page); await page.locator('.settings-nav [data-id="credentials"]').click();
-	await expect(page.getByText("signed in as someone@example.org")).toBeVisible();
+	await expect(page.getByText("Signed in", { exact: true })).toHaveAttribute("title", "someone@example.org");
 	await expect(page.locator('[data-action="credential-sign-in"][data-id="google-mail"]')).toHaveText("Switch account");
 	await expect(page.locator('[data-action="credential-device-code"][data-id="google-mail"]')).toHaveCount(0);
-	await page.getByText("Add signed-in credential").click();
+	await page.locator('[data-action="credential-open-add"]').click();
+	await page.locator("#credential-kind").selectOption("sign-in");
 	await page.locator("#credential-provider").selectOption("google");
 	for (const selector of ["#credential-google-name", "#credential-google-origin", "#credential-google-client-id", "#credential-google-client-secret", "#credential-google-scopes"]) await expect(page.locator(selector)).toBeVisible();
 	const evidence = join(repo, "logs", "evidence", "rel-1.62.191", "captures"); await mkdir(evidence, { recursive: true });

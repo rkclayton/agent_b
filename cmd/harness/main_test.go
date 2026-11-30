@@ -24,8 +24,10 @@ import (
 	"harness/internal/credential"
 	"harness/internal/cron"
 	"harness/internal/events"
+	"harness/internal/projection"
 	"harness/internal/session"
 	"harness/internal/tools"
+	webserver "harness/internal/web"
 )
 
 type recordedHostWindowActions struct{ action func(string, string) bool }
@@ -51,6 +53,8 @@ func scheduledFixture(t *testing.T, modelURL string) (*scheduledRuns, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = writers.Close() })
+	projector := projection.NewStore()
+	bus.SetDurableSink(retainedSink(writers), projector.Apply, projector.MarkStale)
 	registry := session.NewRegistry(bus, writers, connection, 0, settings)
 	registry.SetProfileRoot(root)
 	promptPath := filepath.Join(root, "prompt.txt")
@@ -62,7 +66,12 @@ func scheduledFixture(t *testing.T, modelURL string) (*scheduledRuns, string) {
 		t.Fatal(err)
 	}
 	runner := agent.NewRunner(bus, tools.New(tools.NewShell(cfg.Shell)), prompt, connection, settings)
-	return &scheduledRuns{profile: root, cfg: settings, registry: registry, scheduler: agent.NewScheduler(runner, registry, bus, settings), bus: bus}, root
+	scheduler := agent.NewScheduler(runner, registry, bus, settings)
+	web := webserver.New(&cfg, filepath.Join(root, "harness.json"), "", webserver.RuntimeRoots{Data: root, Profile: root, Workspace: root}, bus)
+	web.SetRegistry(registry)
+	web.SetProjection(projector, writers)
+	t.Cleanup(web.Close)
+	return &scheduledRuns{profile: root, cfg: settings, registry: registry, scheduler: scheduler, bus: bus, web: web}, root
 }
 
 func TestScheduledModelWaitAndShutdownReplay2zj(t *testing.T) {
@@ -265,6 +274,110 @@ func TestScheduledShellStartsInTheCollisionResolvedFolder2zj(t *testing.T) {
 	result, err := os.ReadFile(filepath.Join(item.Snapshot().Workspace, "fixture-output"))
 	if err != nil || strings.TrimSpace(string(result)) != "ready" {
 		t.Fatalf("shell fixture=%q err=%v", result, err)
+	}
+}
+
+func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
+	var requests atomic.Int32
+	modelInputs := make(chan string, 3)
+	answers := []string{"First answer", "[SILENT] Second answer", "Third answer"}
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/v1/chat/completions" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		var body struct {
+			Messages []struct{ Role, Content string }
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		var user []string
+		for _, message := range body.Messages {
+			if message.Role == "user" {
+				user = append(user, message.Content)
+			}
+		}
+		index := int(requests.Add(1)) - 1
+		if index >= len(answers) {
+			t.Error("unexpected completion request")
+			return
+		}
+		modelInputs <- strings.Join(user, "\n--- next message ---\n")
+		content, _ := json.Marshal(answers[index])
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%s},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", content)
+	}))
+	defer model.Close()
+	runs, root := scheduledFixture(t, model.URL)
+	skill := filepath.Join(root, "skills", "fixture", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(skill), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const embedded = "A private fixture skill instruction."
+	if err := os.WriteFile(skill, []byte("---\nname: fixture\ndescription: Local fixture.\n---\n"+embedded), 0600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	manager := cron.New(root, func() time.Time { return now }, runs.run)
+	manager.SetHooks(nil, runs.finish)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	job, err := manager.Apply(ctx, cron.Args{Action: "create", Name: "Fixture job", Schedule: "every 12h", Prompt: "Daily fixture prompt.", Skills: []string{"fixture"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, answer := range answers {
+		now = now.Add(time.Second)
+		if _, err := manager.Apply(ctx, cron.Args{Action: "run", JobID: job.Job.ID}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case input := <-modelInputs:
+			if !strings.Contains(input, embedded) || !strings.Contains(input, "SKILL.md: "+filepath.ToSlash(skill)) || !strings.HasSuffix(input, "Daily fixture prompt.") || strings.Contains(input, "--- next message ---") {
+				t.Errorf("run %d model input = %q", index+1, input)
+			}
+		default:
+			t.Fatalf("run %d model never got the ask", index+1)
+		}
+		items := runs.registry.List()
+		var shown []string
+		for _, item := range items {
+			body, err := os.ReadFile(filepath.Join(root, "chats", item.ID+".jsonl"))
+			if err != nil || bytes.Contains(body, []byte(embedded)) || bytes.Contains(body, []byte("SKILL.md:")) {
+				t.Errorf("run %d: retained journal exposed the scheduled prompt or could not be read: %v", index+1, err)
+			}
+			for _, message := range item.MessagesCopy() {
+				if message.Role == "user" {
+					shown = append(shown, message.Content)
+				}
+			}
+		}
+		folders, err := os.ReadDir(filepath.Join(root, "chats", "Scheduled"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		outputs, err := os.ReadDir(filepath.Join(root, "cron", "output", job.Job.ID))
+		if err != nil || len(outputs) != index+1 {
+			t.Fatalf("run %d saved output: %v, %v", index+1, outputs, err)
+		}
+		saved, err := os.ReadFile(filepath.Join(root, "cron", "output", job.Job.ID, outputs[index].Name()))
+		if err != nil || strings.TrimSpace(string(saved)) != answer {
+			t.Errorf("run %d saved answer = %q, %v", index+1, saved, err)
+		}
+		t.Logf("run %d: chats=%d, folders=%d, outputs=%d, shown=%q", index+1, len(items), len(folders), len(outputs), shown)
+		if index == 1 && (len(items) != 1 || len(folders) != 1) {
+			t.Error("silent run left its own chat or folder")
+		}
+		for _, ask := range shown {
+			if ask != "Fixture job\n\nDaily fixture prompt." {
+				t.Errorf("run %d shown ask = %q", index+1, ask)
+			}
+		}
+		if index == 1 && len(shown) != 1 {
+			t.Error("silent run changed the chat")
+		}
 	}
 }
 

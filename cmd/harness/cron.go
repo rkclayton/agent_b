@@ -66,7 +66,7 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 	}
 	prompt.WriteString(job.Prompt)
 	stream := r.bus.Listen(ctx, "scheduled runs")
-	result, err := r.scheduler.SubmitAttachmentsFrom(ctx, item.ID, prompt.String(), nil, "scheduled")
+	result, err := r.scheduler.SubmitScheduled(ctx, item.ID, prompt.String(), job.Name+"\n\n"+job.Prompt)
 	if err != nil {
 		return cron.Result{Failed: true, Failure: err.Error()}
 	}

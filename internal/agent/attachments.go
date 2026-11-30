@@ -35,8 +35,12 @@ func renderedUserText(connection *config.Connection, s *session.Session, message
 // or PDF is then named, not re-sent, and the line says how to see it again.
 func renderedUserTextAt(connection *config.Connection, s *session.Session, message events.Message, inline bool) string {
 	lines := make([]string, 0, len(message.Attachments)+1)
-	if message.Content != "" {
-		lines = append(lines, message.Content)
+	content := message.Content
+	if s.Origin == "scheduled" {
+		content = s.ScheduledPrompt(message)
+	}
+	if content != "" {
+		lines = append(lines, content)
 	}
 	for _, item := range message.Attachments {
 		if item.Outcome != "" {

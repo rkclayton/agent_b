@@ -164,6 +164,8 @@ type Session struct {
 	credentialIdleSince  time.Time
 	credentialIdleGap    time.Duration
 	mu                   sync.Mutex
+	scheduledMessageID   string
+	scheduledPrompt      string
 }
 
 // every card this run would have raised while unattended.
@@ -859,6 +861,31 @@ func (s *Session) EnsureWorkspace() (ok bool, reason string, changed bool) {
 	s.mu.Unlock()
 	return false, reason, changed
 }
+
+// KeepScheduledPrompt holds the current job's model input outside every snapshot and journal.
+func (s *Session) KeepScheduledPrompt(id, prompt string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.scheduledMessageID, s.scheduledPrompt = id, prompt
+}
+
+func (s *Session) ScheduledPrompt(message events.Message) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.scheduledMessageID != "" && s.scheduledMessageID == message.ID {
+		return s.scheduledPrompt
+	}
+	return message.Content
+}
+
+func (s *Session) ClearScheduledPrompt(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.scheduledMessageID == id {
+		s.scheduledMessageID, s.scheduledPrompt = "", ""
+	}
+}
+
 func (s *Session) MessagesCopy() []events.Message {
 	s.mu.Lock()
 	defer s.mu.Unlock()

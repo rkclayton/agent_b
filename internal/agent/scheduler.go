@@ -170,16 +170,20 @@ func (s *Scheduler) SubmitAttachments(ctx context.Context, sessionID, text strin
 	return s.SubmitAttachmentsFrom(ctx, sessionID, text, attachments, "")
 }
 func (s *Scheduler) SubmitAttachmentsFrom(ctx context.Context, sessionID, text string, attachments []events.Attachment, source string) (SubmitResult, error) {
-	return s.submitAttachmentsFrom(ctx, sessionID, text, attachments, source, false, "")
+	return s.submitAttachmentsFrom(ctx, sessionID, text, "", attachments, source, false, "")
 }
 func (s *Scheduler) SubmitAttachmentsFromReopening(ctx context.Context, sessionID, text string, attachments []events.Attachment, source string, requestIDs ...string) (SubmitResult, error) {
 	requestID := ""
 	if len(requestIDs) > 0 {
 		requestID = requestIDs[0]
 	}
-	return s.submitAttachmentsFrom(ctx, sessionID, text, attachments, source, true, requestID)
+	return s.submitAttachmentsFrom(ctx, sessionID, text, "", attachments, source, true, requestID)
 }
-func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text string, attachments []events.Attachment, source string, reopen bool, requestID string) (SubmitResult, error) {
+func (s *Scheduler) SubmitScheduled(ctx context.Context, sessionID, prompt, shown string) (SubmitResult, error) {
+	return s.submitAttachmentsFrom(ctx, sessionID, prompt, shown, nil, "scheduled", false, "")
+}
+
+func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, shown string, attachments []events.Attachment, source string, reopen bool, requestID string) (SubmitResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	item, err := s.registry.BeginSubmission(sessionID, reopen)
@@ -190,15 +194,26 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text s
 	if requestID != "" && s.registry.SubmittedRequest(sessionID, requestID) {
 		return SubmitResult{}, nil
 	}
+	appendUser := func() (events.Message, error) {
+		message, err := s.runner.QueueUserAttachments(ctx, item, text, attachments, requestID)
+		if err != nil {
+			return events.Message{}, err
+		}
+		if shown != "" {
+			item.KeepScheduledPrompt(message.ID, message.Content)
+			message.Content = shown
+		}
+		s.runner.AppendUser(item, message)
+		return message, nil
+	}
 	if s.unreachable[sessionID] {
 		if position := identicalPendingPosition(s.pending[sessionID], text); requestID == "" && position > 0 {
 			return SubmitResult{Queued: true, Position: position}, nil
 		}
-		message, err := s.runner.QueueUserAttachments(ctx, item, text, attachments, requestID)
+		message, err := appendUser()
 		if err != nil {
 			return SubmitResult{}, err
 		}
-		s.runner.AppendUser(item, message)
 		s.pending[sessionID] = append(s.pending[sessionID], queuedRun{s: item, userMessageID: message.ID, userMessage: message, source: source})
 		position := len(s.pending[sessionID])
 		item.SetQueuedMessages(position)
@@ -217,11 +232,10 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text s
 		if depth > 0 && len(s.pending[sessionID]) >= depth {
 			return SubmitResult{}, fmt.Errorf("queue full")
 		}
-		message, err := s.runner.QueueUserAttachments(ctx, item, text, attachments, requestID)
+		message, err := appendUser()
 		if err != nil {
 			return SubmitResult{}, err
 		}
-		s.runner.AppendUser(item, message)
 		s.pending[sessionID] = append(s.pending[sessionID], queuedRun{s: item, userMessageID: message.ID, userMessage: message, source: source})
 		position := len(s.pending[sessionID])
 		item.SetQueuedMessages(position)
@@ -234,7 +248,7 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text s
 	if len(s.pending[sessionID]) > 0 {
 		s.returnPendingLocked(sessionID)
 	}
-	message, err := s.runner.AddUserAttachments(ctx, item, text, attachments, requestID)
+	message, err := appendUser()
 	if err != nil {
 		return SubmitResult{}, err
 	}
@@ -289,6 +303,9 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 		// the stop lists every card refused on this run.
 		if hits := entry.s.BoundaryHits(); len(hits) > 0 {
 			detail = strings.TrimSpace(detail + "\n" + strings.Join(hits, "\n"))
+		}
+		if entry.source == "scheduled" {
+			entry.s.ClearScheduledPrompt(entry.userMessageID)
 		}
 		s.finish(entry, reason, detail, turns)
 		close(active.done)

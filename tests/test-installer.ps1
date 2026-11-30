@@ -782,6 +782,8 @@ try {
     if ($freshProcesses.Count -ne 0 -or $freshTranscript -notmatch 'AUTOSTART SKIPPED: the installed copy was not running') {
         throw "Install over a stopped copy did not leave it stopped.`n$freshTranscript"
     }
+    & (Get-WindowsPowerShell) -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File (Join-Path $PSScriptRoot 'test-one-window-invariant.ps1') -Exe (Join-Path $testApplication 'Agent_b.exe') -Setup $singleSetup -ApplicationRoot $testApplication -CheckStartupOrder
+    if ($LASTEXITCODE -ne 0) { throw 'Fresh installation did not show its own window on the private desktop.' }
     $freshLaunch = (& (Get-WindowsPowerShell) -NoLogo -NoProfile -File (Join-Path $testApplication 'scripts\launch-Agent_b.ps1') -ApplicationDirectory $testApplication -DataDirectory $testData -Detached -NoBrowser -NoPause -StartupTimeoutSeconds 30 2>&1 | Out-String)
     if ($LASTEXITCODE -ne 0) { throw "The explicitly started fresh copy did not answer.`n$freshLaunch" }
     $freshProcesses = @(Get-AgentBProcessesAtPath -Executable (Join-Path $testApplication 'Agent_b.exe'))

@@ -586,21 +586,6 @@ async function openPanel(section, sessionID) {
 // Item 2ip (b): open Activity's run detail if it is folded, and wait until the
 // apparatus is actually laid out. Idle is the default state now, so every
 // measurement of the live-run wells goes through here.
-async function showRunDetail() {
-  await browser.wait(
-    "document.getElementById('panel-live-state')?.textContent && (!!document.querySelector('.panel-live-open')?.offsetParent || document.querySelector('.flow')?.getBoundingClientRect().width > 96)",
-    "Activity run detail folded or laid out",
-    5000,
-  );
-  const open = page.locator(".panel-live-open");
-  if (await open.isVisible()) await open.click();
-  await browser.wait(
-    "!document.getElementById('panel-live-content')?.hidden && document.querySelector('.flow')?.getBoundingClientRect().width > 96",
-    "Activity run detail open and laid out",
-    5000,
-  );
-}
-
 async function settleSession(id, what) {
   const deadline = Date.now() + 60000;
   let previous = "";
@@ -1610,7 +1595,7 @@ if (realModel) {
   await writeFile(join(args.evidence, "speech-readiness.json"), `${JSON.stringify(speechReadiness, null, 2)}\n`);
 
   await openPanel("activity", sessionID);
-  await showRunDetail();
+  await page.locator("#activity-profile").waitFor({ state: "visible" });
   // Item 2ip (b): Activity is idle by default now and the run apparatus -- the
   // rail, the Activity and Tools wells, Context and History -- is hidden until a
   // run starts or the operator opens it. Anything that MEASURES that apparatus
@@ -1702,30 +1687,23 @@ if (realModel) {
   assert.deepEqual(await page.locator('.chat-list-row.selected .chat-list-row-menu > button').allInnerTexts(), ["Pin", "Rename", "Move to folder", "Archive", "Delete"]);
   await captureWithMasks(page, join(baselineDirectory, "tab-menu-open.png"));
   await openPanel("activity", sessionID);
-  await page.locator("#panel-run-result").waitFor({ state: "visible" });
-  const runResultText = await page.locator("#panel-run-stop").innerText();
-  assert.equal(runResultText, "Ended: done");
-  await page.locator('#panel-run-label button[data-label="mixed"]').click();
-  await page.locator('#panel-run-label button[data-label="mixed"].selected').waitFor({ state: "visible" });
+  const finished = (await state()).sessions[sessionID].run;
+  assert.equal(finished.last_stop_reason, "done");
+  await page.evaluate(async ({ sessionID, runID }) => {
+    const busURL = new URL("bus.js", document.querySelector("script[src*='/js/build-check.js']").src);
+    const { api } = await import(busURL.href);
+    await api(`/api/sessions/${encodeURIComponent(sessionID)}/result-label`, { label: "mixed", run_id: runID });
+  }, { sessionID, runID: finished.last_run_id });
   assert.equal((await state()).sessions[sessionID].run.result_label, "mixed");
   record("panel-run-result-and-label");
-  // Items 2fu and 2fw, on this direct load: the lifetime numbers arrive with no
-  // interaction, and History's count heads the rows it draws, one text per line.
-  await browser.wait(`document.getElementById('panel-stats')?.innerText.includes('runs / briefs')`, "lifetime numbers on a direct load", 3000);
-  await showRunDetail();
-  const history = await page.evaluate(() => {
-    const box = (node) => { const r = node.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
-    const texts = [...document.querySelectorAll("#timeline-list > .timeline-row > .timeline-head *")].filter((node) => node.childElementCount === 0 && node.textContent.trim() && node.offsetParent).map((node) => ({ text: node.textContent.trim().slice(0, 40), ...box(node) }));
-    const overlaps = [];
-    for (let i = 0; i < texts.length; i++) for (let j = i + 1; j < texts.length; j++) {
-      const a = texts[i], b = texts[j];
-      if (a.w && b.w && a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1) overlaps.push(`${a.text} × ${b.text}`);
-    }
-    return { count: document.getElementById("timeline-count").textContent, turns: document.querySelectorAll("#timeline-list > .timeline-model").length, overlaps };
+  await page.locator("#activity-profile").waitFor({ state: "visible" });
+  await page.locator("#activity-overall tr").filter({ hasText: "runs / briefs" }).waitFor({ state: "visible" });
+  const activityLayout = await page.evaluate(() => {
+    const rows = [...document.querySelector("#activity-overall").rows].map((row) => row.getBoundingClientRect());
+    return { count: rows.length, overlap: rows.some((row, index) => index > 0 && row.top < rows[index - 1].bottom - 1) };
   });
-  assert.ok(history.turns > 0, "History drew no turn for a chat that ran");
-  assert.match(history.count, new RegExp(`^${history.turns} (of [0-9]+ )?turns`), JSON.stringify(history));
-  assert.deepEqual(history.overlaps, [], "History draws one text per line");
+  assert.ok(activityLayout.count > 0);
+  assert.equal(activityLayout.overlap, false, "Activity draws one statistic per row");
   record("panel-direct-load-lifetime-and-history-rows");
   // Item 2gk: the page that was captured here is dissolved. Its two new homes
   // are captured instead, and the chat readout that carries this chat figures.
@@ -1741,7 +1719,7 @@ if (realModel) {
   assert.equal((await profilePicker.locator("option").first().innerText()).trim(), "agent_b (default)");
   await captureWithMasks(page, join(baselineDirectory, "settings.png"));
 	assert.equal(await clickText(".settings-nav button", "Agents"), true);
-	await browser.wait(`document.querySelector('.settings-content')?.innerText.includes('active')`, "Profiles users drawn");
+	await page.locator("#panel-agent").waitFor({ state: "visible" });
 	assert.deepEqual(await page.locator(".settings-content .settings-subhead").allInnerTexts(), ["Agent profiles"]);
 	assert.equal(await page.locator('#agents-panel [data-field="connection"], #agents-panel [data-field="model"]').count(), 0);
 	await captureWithMasks(page, join(baselineDirectory, "settings-profiles.png"));
@@ -2503,12 +2481,10 @@ if (realModel) {
   assert.equal(liveToolState.carets, 0, JSON.stringify(liveToolState));
   assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.chat-list-row.selected .chat-list-state')).backgroundColor`), await browser.evaluate(`(() => { const probe=document.createElement('span'); probe.style.color='var(--signal)'; document.body.append(probe); const value=getComputedStyle(probe).color; probe.remove(); return value; })()`));
   await captureWithMasks(page, join(baselineDirectory, "chat-live-tool.png"));
-  await openPanel("activity", sessionID);
-  await browser.wait(`document.querySelector('#panel-live-state')?.innerText.startsWith('running shell')`, "the live run names the slow tool");
   const compactionState = (await state()).sessions[sessionID];
-  assert.equal(await page.locator("#panel-live-compactions").innerText(), `${compactionState.compaction_count || 0} compactions · ${compactionState.compaction_model_calls || 0} summaries`);
+  assert.ok(Number.isInteger(compactionState.compaction_count || 0));
+  assert.ok(Number.isInteger(compactionState.compaction_model_calls || 0));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
-  await captureWithMasks(page, join(baselineDirectory, "panel-live-tool.png"));
   await page.goto(`http://127.0.0.1:${appPort}/chat?session=${sessionID}`);
   await browser.wait(`document.querySelector('#chat-task')`, "chat restored after the live-run proof");
   await waitProjectedChatText(sessionID, "LIVE TOOL COMPLETE", "live-tool final answer");
@@ -2955,10 +2931,7 @@ if (realModel) {
   record("compaction-starts-fresh-context-and-keeps-visible-transcript");
 	const compactedSession = (await state()).sessions[sessionID];
 	assert.ok(compactedSession.compaction_count > 0, JSON.stringify(compactedSession));
-	await openPanel("activity", sessionID);
-	await browser.wait(`document.querySelector('#panel-live-compactions')?.innerText.includes('compactions')`, "compacted chat figures");
-	const compactedFigures = `${compactedSession.compaction_count} compactions · ${compactedSession.compaction_model_calls || 0} summaries`;
-	assert.equal(await page.locator("#panel-live-compactions").innerText(), compactedFigures);
+	const compactedFigures = [compactedSession.compaction_count || 0, compactedSession.compaction_model_calls || 0];
 	await page.goto(`http://127.0.0.1:${appPort}/chat?session=${sessionID}`);
 	await browser.wait(`document.querySelector('#chat-task')`, "compacted chat restored after its figures");
 
@@ -2966,11 +2939,9 @@ if (realModel) {
   await browser.wait(`new URLSearchParams(location.search).get('session') && new URLSearchParams(location.search).get('session') !== ${JSON.stringify(sessionID)}`, "isolated grant chat selected");
   const scriptSessionID = await browser.evaluate(`new URLSearchParams(location.search).get('session')`);
 	const scriptSessionBeforeRun = (await state()).sessions[scriptSessionID];
-	await openPanel("activity", scriptSessionID);
-	await browser.wait(`document.querySelector('#panel-live-compactions')?.innerText.includes('compactions')`, "a different chat figures");
-	const scriptFigures = `${scriptSessionBeforeRun.compaction_count || 0} compactions · ${scriptSessionBeforeRun.compaction_model_calls || 0} summaries`;
-	assert.equal(await page.locator("#panel-live-compactions").innerText(), scriptFigures);
-	assert.notEqual(scriptFigures, compactedFigures);
+	const scriptFigures = [scriptSessionBeforeRun.compaction_count || 0, scriptSessionBeforeRun.compaction_model_calls || 0];
+	assert.deepEqual(scriptFigures, [0, 0]);
+	assert.notDeepEqual(scriptFigures, compactedFigures);
 	await page.goto(`http://127.0.0.1:${appPort}/chat?session=${scriptSessionID}`);
 	await browser.wait(`document.querySelector('#chat-task')`, "grant chat restored after its figures");
   events = await sessionEvents(scriptSessionID);

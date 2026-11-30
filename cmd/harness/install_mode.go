@@ -87,6 +87,23 @@ func phaseFor(line string) string {
 	return ""
 }
 
+func installStepText(phase string) string {
+	switch phase {
+	case "checking the candidate", "preflight":
+		return "Verifying the update"
+	case "stopping the running application":
+		return "Closing the previous version"
+	case "copying the application", "starting":
+		return "Installing the update"
+	case "finishing":
+		return "Finishing the update"
+	case "restarting":
+		return "Opening Agent_b"
+	default:
+		return "Preparing the update"
+	}
+}
+
 func windowsPowerShell() string {
 	return filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 }
@@ -169,9 +186,15 @@ func runInstall(options installOptions, args []string) (result int) {
 	// the box is the only place he can see why. A test never gets one: its roots are not
 	// the canonical ones, or it turned the window off.
 	application := installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers))
-	appStarted := options.reopenWindow && canonicalInstallRoot(application) && os.Getenv("AGENT_B_INSTALL_NO_BROWSER") == "" && os.Getenv("AGENTB_NO_BROWSER") == ""
+	appStarted := options.reopenWindow && !installerFlagPresent(args, "TestMode") && !installerFlagPresent(args, "NativeTestMode") && !installerFlagPresent(args, "WhatIf") && canonicalInstallRoot(application) && os.Getenv("AGENT_B_INSTALL_NO_BROWSER") == "" && os.Getenv("AGENTB_NO_BROWSER") == ""
 	log := openInstallLog(dataRoot, options.quiet && !appStarted)
 	defer log.close()
+	setStatus, stopStatus := func(string) {}, func() {}
+	if appStarted {
+		setStatus, stopStatus = showInstallStatus("Verifying the update")
+		log.beforeFailure = stopStatus
+		defer stopStatus()
+	}
 	_ = os.Remove(installProgressPath(dataRoot))
 	appendProgress(dataRoot, installProgress{Phase: "preflight", Text: "Installing Agent_b " + buildinfo.Current().Tag, From: currentDisplayVersion(installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers)))})
 	defer func() {
@@ -277,6 +300,7 @@ func runInstall(options installOptions, args []string) (result int) {
 			if err == nil && len(entries) > 0 {
 				if phase := entries[len(entries)-1].Phase; phase != "" && phase != lastPhase {
 					lastPhase = phase
+					setStatus(installStepText(phase))
 					marker.Phase = phase
 					_ = writeInstallMarker(dataRoot, marker)
 				}
@@ -320,11 +344,13 @@ func runInstall(options installOptions, args []string) (result int) {
 			return 0
 		}
 		if relaunch {
+			setStatus(installStepText("restarting"))
 			appendProgress(dataRoot, installProgress{Phase: "restarting", Text: "Starting Agent_b " + marker.Version})
 			if err := launchInstalledAgent(applicationRoot, operatorDataRoot, options.reopenSession, options.reopenWindow, nativeInstall, log); err != nil {
 				appendProgress(dataRoot, installProgress{Phase: "restarting", Text: fmt.Sprintf("Agent_b %s was installed but failed to start: %v. Transcript: %s", marker.Version, err, log.location()), Done: true})
 				return log.fail("Agent_b was installed but failed to start: %v", err)
 			}
+			stopStatus()
 		}
 		leftInPlace, err := completeInstallMigration(applicationRoot, operatorDataRoot, installerFlagPresent(args, "TestMode"), log)
 		if err != nil {
@@ -364,7 +390,8 @@ func runInstall(options installOptions, args []string) (result int) {
 	if nativeInstall && waitErr != nil {
 		log.printf("INSTALLATION FAILED: %v", waitErr)
 	}
-	if !options.quiet {
+	if !options.quiet || appStarted {
+		stopStatus()
 		showInstallFailure("Agent_b install failed", failureText)
 	}
 	return code

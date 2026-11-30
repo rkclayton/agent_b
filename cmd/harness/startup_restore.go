@@ -106,6 +106,7 @@ func (a *harnessApp) onProfileChanged(nextRoot string) error {
 // restoreAtStartup cleans a first run's leftover chat folders, or restores the retained chats
 // and their queued messages.
 func (a *harnessApp) restoreAtStartup() {
+	recordWindowFate("startup: reading retained chats")
 	if len(a.cfg.Connections) == 0 {
 		paths, cleanupErr := a.writers.DurableChatPaths()
 		if cleanupErr != nil {

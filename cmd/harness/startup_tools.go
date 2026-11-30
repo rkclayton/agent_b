@@ -161,13 +161,16 @@ func (a *harnessApp) wireTools() {
 	a.scheduled = &scheduledRuns{profile: a.profileRoot, cfg: a.web.ConfigSnapshot, registry: a.registry, scheduler: a.scheduler, bus: a.bus, web: a.web}
 	a.cronManager.SetRunner(a.scheduled.run)
 	a.cronManager.SetHooks(nil, a.scheduled.finish)
-	cronContext, cancelCron := context.WithCancel(context.Background())
-	cronDone := make(chan struct{})
-	a.cleanup(func() { cancelCron(); <-cronDone })
-	go func() { defer close(cronDone); a.cronManager.Run(cronContext) }()
 	a.web.SetRuntime(a.scheduler, a.runner, a.renderer)
 	capacityContext, cancelCapacity := context.WithCancel(context.Background())
 	a.cleanup(cancelCapacity)
 	a.scheduler.EnableCapacityLearning(capacityContext)
 	a.web.StartConnectionHealth(context.Background())
+}
+
+func (a *harnessApp) startCron() {
+	cronContext, cancelCron := context.WithCancel(context.Background())
+	cronDone := make(chan struct{})
+	a.cleanup(func() { cancelCron(); <-cronDone })
+	go func() { defer close(cronDone); a.cronManager.Run(cronContext) }()
 }

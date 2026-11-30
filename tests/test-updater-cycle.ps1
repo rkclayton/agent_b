@@ -226,6 +226,8 @@ try {
             throw "UPDATER SEQUENCE FAILED: the outcome names $($updateState.outcome.version), not $ToVersion"
         }
         Write-Host "PROOF the reopened page can say what happened: the About row reads 'updated to $($updateState.outcome.version)' at $($updateState.outcome.at) from the installer's own finish, with $(@($updateState.outcome.warnings).Count) note(s)"
+        & (Get-WindowsPowerShell) -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File (Join-Path $PSScriptRoot 'test-one-window-invariant.ps1') -Exe $replayExe -Setup $ToSetup -ApplicationRoot $replayApplication -CheckStartupOrder
+        if ($LASTEXITCODE -ne 0) { throw 'UPDATER SEQUENCE FAILED: the installed build did not show a window on the private desktop' }
     } finally {
         if ($reopened -and -not $reopened.HasExited) { Stop-Process -Id $reopened.Id -Force -ErrorAction SilentlyContinue }
     }

@@ -207,6 +207,34 @@ func TestScheduledFinalFailurePublishesOneNotice2zj(t *testing.T) {
 	}
 }
 
+func TestStartupServesTheWindowBeforeChatStateIsReady(t *testing.T) {
+	ready := make(chan struct{})
+	handler := startupHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}), ready)
+	for _, path := range []string{"/chat", "/static/js/build-check.js", "/api/browser-session"} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("%s returned %d before restore", path, w.Code)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/api/state", nil)
+	handler.ServeHTTP(w, r.WithContext(ctx))
+	if w.Code == http.StatusNoContent {
+		t.Fatal("state reached the application handler before restore")
+	}
+	close(ready)
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("state returned %d after restore", w.Code)
+	}
+}
+
 func TestScheduledShellStartsInTheCollisionResolvedFolder2zj(t *testing.T) {
 	if _, err := exec.LookPath("pwsh"); err != nil && runtime.GOOS != "windows" {
 		t.Skip("PowerShell is required for the shell fixture")

@@ -4,7 +4,9 @@ param(
     [Parameter(Mandatory = $true)][string]$Setup,
     [Parameter(Mandatory = $true)][string]$ApplicationRoot,
     [string]$RepositoryExe,
-    [string]$RepositoryRoot
+    [string]$RepositoryRoot,
+    [switch]$CheckStartupOrder,
+    [string]$EvidenceDirectory
 )
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($RepositoryExe)) { $RepositoryExe = $Exe }
@@ -91,22 +93,38 @@ function Invoke-OneWindowCase([string]$CaseExe, [string]$CaseRoot, [string]$Labe
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
     do {
         $script:windows = [Collections.Generic.List[string]]::new()
+        $script:hostOwner = 0
         $callback = [AgentBInvariant.Desktop+EnumDesktopProc]{ param($window,$unused)
             if ([AgentBInvariant.Desktop]::IsWindowVisible($window)) {
                 $name = [Text.StringBuilder]::new(128); $title = [Text.StringBuilder]::new(512)
                 [void][AgentBInvariant.Desktop]::GetClassName($window,$name,$name.Capacity)
                 [void][AgentBInvariant.Desktop]::GetWindowText($window,$title,$title.Capacity)
                 $script:windows.Add($name.ToString() + ':' + $title.ToString())
+                if ($name.ToString() -eq 'Agent_b-host-window') {
+                    [uint32]$owner = 0
+                    [void][AgentBInvariant.Desktop]::GetWindowThreadProcessId($window,[ref]$owner)
+                    $script:hostOwner = $owner
+                }
             }; return $true
         }
         [void][AgentBInvariant.Desktop]::EnumDesktopWindows($desktop,$callback,[IntPtr]::Zero)
         $windows = @($script:windows)
         $unexpected = @($windows | Where-Object { $_ -notlike 'Agent_b-host-window:*' })
         if ($unexpected.Count) { throw "$Label signing-check/child window: $($unexpected -join ', ')" }
-        if ($windows -like 'Agent_b-host-window:*') { $hostSeen = $true }
+        if ($script:hostOwner -eq $process.pid) { $hostSeen = $true }
         Start-Sleep -Milliseconds 20
     } while ([DateTime]::UtcNow -lt $deadline)
-    if (-not $hostSeen) { throw "$Label never showed Agent_b-host-window" }
+    if (-not $hostSeen) { throw "$Label process $($process.pid) never showed Agent_b-host-window on the private desktop" }
+    if ($CheckStartupOrder) {
+        $launcherPath = Join-Path $data 'logs\launcher.log'
+        if (!(Test-Path -LiteralPath $launcherPath)) { throw "$Label produced no launcher transcript" }
+        $lines = Get-Content -LiteralPath $launcherPath
+        $visible = [Array]::FindIndex([string[]]$lines,[Predicate[string]]{param($line) $line -like '*window visible before retained chat restore*'})
+        $read = [Array]::FindIndex([string[]]$lines,[Predicate[string]]{param($line) $line -like '*startup: reading retained chats*'})
+        $ready = [Array]::FindIndex([string[]]$lines,[Predicate[string]]{param($line) $line -like '*startup: chat list ready*'})
+        if ($visible -lt 0 -or $read -le $visible -or $ready -le $read) { throw "$Label did not prove window before chat restore" }
+        Write-Host "$Label startup order: $($lines[$visible]) | $($lines[$read]) | $($lines[$ready])"
+    }
     [AgentBInvariant.Desktop]::TerminateJobObject($job, 0) | Out-Null
     Start-Sleep -Milliseconds 250
     $script:windows = [Collections.Generic.List[string]]::new()
@@ -118,6 +136,15 @@ function Invoke-OneWindowCase([string]$CaseExe, [string]$CaseRoot, [string]$Labe
     if ($process.process -ne [IntPtr]::Zero) { [AgentBInvariant.Desktop]::WaitForSingleObject($process.process, 15000) | Out-Null; [AgentBInvariant.Desktop]::CloseHandle($process.process) | Out-Null }
     if ($job -ne [IntPtr]::Zero) { [AgentBInvariant.Desktop]::CloseHandle($job) | Out-Null }
     [AgentBInvariant.Desktop]::CloseDesktop($desktop) | Out-Null
+    if ($EvidenceDirectory) {
+        $null = New-Item -ItemType Directory -Path $EvidenceDirectory -Force
+        foreach ($file in @('launcher.log','launcher-errors.log')) {
+            $source = Join-Path (Join-Path $data 'logs') $file
+            if (Test-Path -LiteralPath $source) {
+                Copy-Item -LiteralPath $source -Destination (Join-Path $EvidenceDirectory $file)
+            }
+        }
+    }
     if (Test-Path -LiteralPath $root) { Wait-RemoveOneWindowRoot -Path $root -AllowedRoot $temp }
     }
 }

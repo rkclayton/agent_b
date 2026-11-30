@@ -28,7 +28,8 @@ type installLog struct {
 	// from the installer suite it would block that run until somebody clicked
 	// it, on the operator's own desktop. The box is for the operator who
 	// double-clicked something and got nothing; it is never for a test.
-	quiet bool
+	quiet         bool
+	beforeFailure func()
 }
 
 // openInstallLog creates the log before anything else happens. If the data root
@@ -85,6 +86,9 @@ func (l *installLog) fail(format string, args ...any) int {
 	reason := fmt.Sprintf(format, args...)
 	l.printf("install FAILED: %s. Log: %s", strings.TrimSuffix(reason, "."), l.location())
 	if !l.quiet {
+		if l.beforeFailure != nil {
+			l.beforeFailure()
+		}
 		showInstallFailure("Agent_b install failed", reason+"\n\nLog: "+l.location())
 	}
 	return 1

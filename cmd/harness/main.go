@@ -72,9 +72,12 @@ func main() {
 	a.wireServices()
 	a.wireTools()
 	a.web.SetProfileChanged(a.onProfileChanged)
-	a.restoreAtStartup()
-	publishPendingSigning(a.paths.Data, a.registry, a.bus)
-	if err := serve(a.cfg, a.web.Handler(), newLifetime(a.paths.Data, time.Now), a.paths.Application, a.web.BrowserBootstrapToken()); err != nil {
+	initialize := func() {
+		a.restoreAtStartup()
+		a.startCron()
+		publishPendingSigning(a.paths.Data, a.registry, a.bus)
+	}
+	if err := serve(a.cfg, a.web.Handler(), newLifetime(a.paths.Data, time.Now), a.paths.Application, a.web.BrowserBootstrapToken(), initialize); err != nil {
 		startupFatal(err)
 	}
 }
@@ -729,9 +732,15 @@ func stopHTTPServer(server *http.Server, cancelRequests context.CancelFunc) erro
 
 // serve binds, then records the process lifetime (when life is non-nil) from
 // the moment the listener exists until the server stops, whatever stops it.
-func serve(cfg *config.Config, handler http.Handler, life *lifetime, applicationRoot, browserBootstrap string) error {
+func serve(cfg *config.Config, handler http.Handler, life *lifetime, applicationRoot, browserBootstrap string, initialize ...func()) error {
 	requestContext, cancelRequests := context.WithCancel(context.Background())
 	defer cancelRequests()
+	ready := make(chan struct{})
+	if len(initialize) > 0 {
+		handler = startupHandler(handler, ready)
+	} else {
+		close(ready)
+	}
 	httpServer := &http.Server{
 		Addr: cfg.Listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return requestContext },
@@ -767,7 +776,9 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 	errors := make(chan error, 1)
 	go func() {
 		log.Printf("Agent_b listening on http://%s", cfg.Listen)
-		startupTimer.report()
+		if len(initialize) == 0 {
+			startupTimer.report()
+		}
 		if startupApp != nil && startupTimer != nil {
 			exit := "clean"
 			if previousCrashed {
@@ -779,6 +790,24 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 		}
 		errors <- httpServer.Serve(listener)
 	}()
+	if len(initialize) > 0 {
+		go func() {
+			defer close(ready)
+			if hostWindowMode {
+				deadline := time.Now().Add(installedWindowTimeout)
+				for !visibleWindowOf(os.Getpid()) && time.Now().Before(deadline) && requestContext.Err() == nil {
+					time.Sleep(25 * time.Millisecond)
+				}
+				if visibleWindowOf(os.Getpid()) {
+					recordWindowFate("startup: window visible before retained chat restore")
+				}
+			}
+			initialize[0]()
+			startupTimer.report()
+			recordWindowFate("startup: chat list ready")
+		}()
+		defer func() { <-ready }()
+	}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	select {
@@ -814,6 +843,19 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 		stopped("the HTTP server closed")
 		return nil
 	}
+}
+
+func startupHandler(handler http.Handler, ready <-chan struct{}) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/browser-session" {
+			select {
+			case <-ready:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		handler.ServeHTTP(w, r)
+	})
 }
 
 type servingFacts struct {

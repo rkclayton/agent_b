@@ -141,7 +141,7 @@ Count each condition independently once per run. The same run can qualify
 under multiple conditions, so their totals can overlap. Emit values in the
 order given below, without duplicates. An empty array represents no condition.
 The split is independent of the trace rate limit. The client starts sending
-the field after the intake admits it.
+the field after the intake admits it. The proposed vectors below become release-preflight vectors at that point.
 
 | Condition | Trigger |
 |---|---|
@@ -156,19 +156,19 @@ the field after the intake admits it.
 {"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":2,"tool_calls":3,"max_fill_pct":41,"loop":true,"stop_reason":"done","ttft_ms":410,"reasoning_tokens":1193,"compactions":1,"approval_wait_seconds":0,"wall_seconds":45}
 ```
 
-```json vector:run.summary
+```json proposed-vector:run.summary
 {"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":2,"tool_calls":3,"max_fill_pct":41,"loop":false,"stop_reason":"aborted_mid_tool","reasoning_tokens":1193,"compactions":1,"approval_wait_seconds":0,"wall_seconds":45,"struggling":["stop"]}
 ```
-```json vector:run.summary
+```json proposed-vector:run.summary
 {"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":2,"tool_calls":3,"max_fill_pct":41,"loop":false,"stop_reason":"done","reasoning_tokens":1193,"compactions":1,"approval_wait_seconds":0,"wall_seconds":45,"struggling":["refusal"]}
 ```
-```json vector:run.summary
+```json proposed-vector:run.summary
 {"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":2,"tool_calls":3,"max_fill_pct":41,"loop":false,"stop_reason":"done","reasoning_tokens":1193,"compactions":1,"approval_wait_seconds":0,"wall_seconds":45,"struggling":["parse"]}
 ```
-```json vector:run.summary
+```json proposed-vector:run.summary
 {"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":2,"tool_calls":3,"max_fill_pct":41,"loop":false,"stop_reason":"done","reasoning_tokens":1193,"compactions":1,"approval_wait_seconds":0,"wall_seconds":45,"struggling":["unoffered"]}
 ```
-```json vector:run.summary
+```json proposed-vector:run.summary
 {"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":2,"tool_calls":3,"max_fill_pct":41,"loop":false,"stop_reason":"done","reasoning_tokens":1193,"compactions":1,"approval_wait_seconds":0,"wall_seconds":45,"struggling":["tool_errors"]}
 ```
 
@@ -450,7 +450,7 @@ using the specific known cause rather than also counting its fallback class.
 Counts are nonnegative integers; each map has at most one entry per fixed word.
 
 ```json vector:link.health
-{"type":"link.health","at":"2026-10-04T21:00:05Z","connects":3,"drops":{"server_closed":1,"dns":2,"protocol":1},"reconnect_ms":{"p50":1200,"p95":4100},"refused":{"refused":1,"auth_failed":1},"pushes":{"accepted":4},"join_bytes":67108864}
+{"type":"link.health","at":"2026-10-04T21:00:05Z","connects":3,"drops":{"server_closed":1,"dns":2,"protocol":1},"reconnect_ms":{"p50":1200,"p95":4100},"refused":{"refused":1,"auth_failed":1,"queue_full":2},"pushes":{"accepted":4},"join_bytes":67108864,"join_parts":{"list":65536,"snapshots":33554432,"patches":33554432},"silence_s":12,"queue_full":2}
 ```
 
 ### `chat.resync`

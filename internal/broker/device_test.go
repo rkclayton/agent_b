@@ -17,6 +17,58 @@ import (
 	"golang.org/x/net/websocket"
 )
 
+func TestSocketMeasuresTimeBetweenWrittenFrames(t *testing.T) {
+	received := make(chan int, 2)
+	server := httptest.NewServer(websocket.Handler(func(connection *websocket.Conn) {
+		for range 2 {
+			var frame []byte
+			if err := websocket.Message.Receive(connection, &frame); err != nil {
+				return
+			}
+			received <- len(frame)
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	transport, err := Dial(server.URL)(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer transport.Close(1000, "done")
+	socket := transport.(*socketTransport)
+	gaps := make(chan time.Duration, 4)
+	socket.mu.Lock()
+	socket.silence, socket.lastWrite = func(gap time.Duration) { gaps <- gap }, time.Now()
+	socket.mu.Unlock()
+	write := func() {
+		t.Helper()
+		if err := transport.Send([]byte{1, FramePong}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case size := <-received:
+			if size != 2 {
+				t.Fatalf("loopback read %d bytes", size)
+			}
+		case <-ctx.Done():
+			t.Fatal("loopback did not receive the frame")
+		}
+	}
+	write()
+	time.Sleep(1150 * time.Millisecond)
+	write()
+	select {
+	case gap := <-gaps:
+		if gap < time.Second || gap >= 3*time.Second {
+			t.Fatalf("measured write gap %v", gap)
+		}
+		t.Logf("measured a %v gap across two actual frame writes", gap)
+	case <-ctx.Done():
+		t.Fatal("the writer did not report the gap")
+	}
+}
+
 type failingDeviceTransport struct {
 	Transport
 	kind byte

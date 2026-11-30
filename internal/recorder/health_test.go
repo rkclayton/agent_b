@@ -446,7 +446,9 @@ func appSession(t *testing.T) (*App, map[string]map[string]any) {
 	publish(events.ApprovalRequired, "s1", map[string]any{"call_id": "c1", "name": "shell.operator_override"})
 	publish(events.ApprovalDecided, "s1", map[string]any{"call_id": "c1", "decision": "folder"})
 	app.Link("connected")
-	app.NoteJoin(35_100_000)
+	app.NoteJoin(35_100_000, 24_000, 33_000_000, 2_076_000)
+	app.NoteJoin(32<<20, 32<<20, 0, 0)
+	app.NoteWriteSilence(12*time.Second + 999*time.Millisecond)
 	app.Link("disconnected reason=read: unexpected EOF ZEBRA")
 	clock = clock.Add(1200 * time.Millisecond)
 	app.Link("connected")
@@ -480,6 +482,15 @@ func TestTheAppAroundTheRunsIsReported2q7(t *testing.T) {
 		}
 	}
 	link := got[events.LinkHealth]
+	if parts, ok := link["join_parts"].(map[string]int64); !ok || parts["list"] != 32768 || parts["snapshots"] != 33554432 || parts["patches"] != 2097152 {
+		t.Errorf("join_parts = %v", link["join_parts"])
+	}
+	if link["silence_s"] != 12 {
+		t.Errorf("silence_s = %v, want 12", link["silence_s"])
+	}
+	if link["queue_full"] != 1 {
+		t.Errorf("queue_full = %v, want 1", link["queue_full"])
+	}
 	if link["drops"].(map[string]int)["eof"] != 1 || link["refused"].(map[string]int)["queue_full"] != 1 || link["pushes"].(map[string]int)["accepted"] != 1 || link["reconnect_ms"].(map[string]int)["p50"] != 1200 {
 		t.Errorf("link.health = %v", link)
 	}

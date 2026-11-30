@@ -130,6 +130,8 @@ type socketTransport struct {
 	mu            sync.Mutex
 	err           error
 	queuedBytes   int
+	lastWrite     time.Time
+	silence       func(time.Duration)
 	generation    uint64 // advanced by DropData
 }
 
@@ -239,7 +241,7 @@ func (t *socketTransport) write() {
 			for spent > 0 && spent+len(frame) > SendByteRate {
 				select {
 				case control := <-t.control:
-					if err := websocket.Message.Send(t.connection, control); err != nil {
+					if err := t.writeFrame(control); err != nil {
 						t.end(err)
 						return
 					}
@@ -251,7 +253,7 @@ func (t *socketTransport) write() {
 			}
 			spent += len(frame)
 		}
-		if err := websocket.Message.Send(t.connection, frame); err != nil {
+		if err := t.writeFrame(frame); err != nil {
 			t.end(err)
 			return
 		}
@@ -272,13 +274,35 @@ func (t *socketTransport) write() {
 	}
 }
 
+func (t *socketTransport) writeFrame(frame []byte) error {
+	if err := websocket.Message.Send(t.connection, frame); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	observe, gap := t.silence, time.Duration(0)
+	if observe != nil {
+		now := time.Now()
+		gap, t.lastWrite = now.Sub(t.lastWrite), now
+	}
+	t.mu.Unlock()
+	if gap >= time.Second {
+		observe(gap)
+	}
+	return nil
+}
+
 func (t *socketTransport) end(err error) {
 	t.once.Do(func() {
 		t.mu.Lock()
 		t.err = err
+		observe, gap := t.silence, time.Since(t.lastWrite)
+		t.silence = nil
 		t.mu.Unlock()
 		close(t.done)
 		_ = t.connection.Close()
+		if observe != nil {
+			observe(gap)
+		}
 	})
 }
 

@@ -74,6 +74,7 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		c.recordSession(pairing, message)
 		server.app.Link(message) // its shape only
 	})
+	client.OnWriteSilence(server.app.NoteWriteSilence)
 	client.OnTelemetry(func(kind string, fields map[string]any) {
 		server.queueRunTelemetry(kind, fields)
 	})
@@ -665,10 +666,10 @@ func (s *Server) streamUnitsToDeviceOpening(ctx context.Context, client deviceSi
 func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink, resume map[string]projection.Snapshot, live *phoneStreamState) {
 	raw, dropped, unsubscribeRaw := s.bus.ListenUntilDrop("phone")
 	defer unsubscribeRaw()
-	var sent int64
+	var sent, list, snapshots, joinPatches int64
+	joining := true
 	deliver := func(unit map[string]any) int {
 		encoded, err := appCanonical(unit)
-		sent += int64(len(encoded))
 		if err == nil {
 			var parts [][]byte
 			if parts, err = appSplit(encoded, appWireMax); err == nil {
@@ -677,6 +678,17 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		}
 		if err != nil {
 			log.Printf("broker: a %v unit was not sent: %v", unit["kind"], err)
+		} else if joining {
+			size := int64(len(encoded))
+			sent += size
+			switch unit["kind"] {
+			case "event":
+				list += size
+			case "snapshot":
+				snapshots += size
+			case "patch":
+				joinPatches += size
+			}
 		}
 		return len(encoded)
 	}
@@ -758,10 +770,11 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		}
 		// what one phone join sent (2pv measured 35.1 MB).
 		if s.app != nil {
-			s.app.NoteJoin(sent)
+			s.app.NoteJoin(sent, list, snapshots, joinPatches)
 		}
 		patches = subscribed
 	}
+	joining = false
 	for _, state := range s.modelStates() {
 		send(map[string]any{"v": 1, "kind": "event", "data": events.New("model.state", "", "", state)})
 	}

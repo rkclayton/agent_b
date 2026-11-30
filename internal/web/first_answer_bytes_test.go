@@ -352,6 +352,18 @@ func TestPhoneJoinOfHundredMegabytesIsBounded309(t *testing.T) {
 			silence, previous = max(silence, device.at[index].Sub(previous)), device.at[index]
 		}
 		t.Logf("309 %s: units=%d bytes=%d by kind=%v longest silence=%v", what, len(device.units), total, bytes, silence.Round(time.Millisecond))
+		var health map[string]any
+		server.app.SetSink(func(kind string, fields map[string]any) {
+			if kind == events.LinkHealth {
+				health = fields
+			}
+		})
+		server.app.SendNow()
+		parts, ok := health["join_parts"].(map[string]int64)
+		if !ok || parts["list"] <= 0 || parts["snapshots"] != recorder.Bucket(int64(bytes["snapshot"])) || parts["patches"] != recorder.Bucket(int64(bytes["patch"])) {
+			t.Errorf("join parts = %v, wire by kind = %v", parts, bytes)
+		}
+		t.Logf("link.health for %s: %v", what, health)
 		if total > 1<<20 {
 			t.Errorf("%s sent %d bytes, want <= %d", what, total, 1<<20)
 		}

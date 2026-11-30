@@ -128,6 +128,7 @@ type Client struct {
 	refused   func(code, detail string)
 	event     func(string)
 	telemetry func(string, map[string]any)
+	silence   func(time.Duration)
 	link      *linkSessionStats
 }
 
@@ -176,6 +177,9 @@ func (c *Client) OnHolding(holding func(context.Context)) { c.holding = holding 
 func (c *Client) OnConnected(connected func(context.Context)) { c.connected = connected }
 
 func (c *Client) OnSessionEvent(event func(string)) { c.event = event }
+
+// OnWriteSilence reports gaps between successful WebSocket frame writes.
+func (c *Client) OnWriteSilence(observe func(time.Duration)) { c.silence = observe }
 
 // OnTelemetry receives only the two content-free link records documented in
 // docs/telemetry-trace.md. The host decides whether telemetry is enabled.
@@ -447,6 +451,11 @@ func (c *Client) once(ctx context.Context) (result error) {
 	transport, err := c.dial(ctx)
 	if err != nil {
 		return c.handshakeError("dial", dialStarted, err)
+	}
+	if socket, ok := transport.(*socketTransport); ok && c.silence != nil {
+		socket.mu.Lock()
+		socket.silence, socket.lastWrite = c.silence, time.Now()
+		socket.mu.Unlock()
 	}
 	defer func() {
 		c.dropSession(linkCloseReason(result, ctx), linkRefusalCode(result))

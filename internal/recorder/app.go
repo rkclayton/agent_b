@@ -55,6 +55,9 @@ type App struct {
 	refused    map[string]int
 	pushes     map[string]int
 	joinBytes  int64
+	joinParts  map[string]int64
+	silenceS   int
+	queueFull  int
 	counts     map[string]int
 	tools      map[string]int
 	attachment map[string]int
@@ -82,6 +85,7 @@ func (a *App) reset() {
 	a.stateBytes, a.stateMS, a.pageLoad, a.freeze = 0, nil, nil, 0
 	a.jsErrors, a.drops, a.refused, a.pushes = map[jsError]int{}, map[string]int{}, map[string]int{}, map[string]int{}
 	a.connects, a.reconnect, a.joinBytes = 0, nil, 0
+	a.joinParts, a.silenceS, a.queueFull = nil, 0, 0
 	a.counts, a.tools, a.attachment, a.settings, a.approvals = map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}
 	a.installs = nil
 	if a.asked == nil {
@@ -162,9 +166,21 @@ func (a *App) NotePage(freezeMS int, pages map[string]int) {
 }
 
 // NoteJoin is (c): what one phone join sent.
-func (a *App) NoteJoin(bytes int64) {
+func (a *App) NoteJoin(bytes, list, snapshots, patches int64) {
 	a.mu.Lock()
-	a.joinBytes = max(a.joinBytes, bytes)
+	defer a.mu.Unlock()
+	if a.joinParts == nil || bytes > a.joinBytes {
+		a.joinBytes = bytes
+		a.joinParts = map[string]int64{
+			"list": Bucket(min(list, 1<<30)), "snapshots": Bucket(min(snapshots, 1<<30)),
+			"patches": Bucket(min(patches, 1<<30)),
+		}
+	}
+}
+
+func (a *App) NoteWriteSilence(gap time.Duration) {
+	a.mu.Lock()
+	a.silenceS = max(a.silenceS, min(int(gap/time.Second), 86400))
 	a.mu.Unlock()
 }
 
@@ -201,8 +217,14 @@ func (a *App) Link(message string) {
 		a.drops[class]++
 		a.droppedAt = now
 	default:
-		if match := refusalCode.FindStringSubmatch(message); match != nil && len(a.refused) < maxErrorKinds {
-			a.refused[match[1]]++
+		if match := refusalCode.FindStringSubmatch(message); match != nil {
+			code := match[1]
+			if code == "queue_full" && a.queueFull < 100000 {
+				a.queueFull++
+			}
+			if _, present := a.refused[code]; present || len(a.refused) < maxErrorKinds {
+				a.refused[code]++
+			}
 		} else if match := pushAnswer.FindStringSubmatch(message); match != nil && len(a.pushes) < maxErrorKinds {
 			a.pushes[match[1]]++
 		}
@@ -368,8 +390,17 @@ func (a *App) Flush() []emitted {
 		page["page_load_ms"] = spread(a.pageLoad, false)
 	}
 	out = append(out, emitted{events.PageHealth, page})
-	if a.connects+len(a.drops)+len(a.refused)+len(a.pushes) > 0 || a.joinBytes > 0 {
+	if a.connects+len(a.drops)+len(a.refused)+len(a.pushes) > 0 || a.joinParts != nil || a.silenceS > 0 || a.queueFull > 0 {
 		link := map[string]any{"connects": a.connects, "drops": a.drops, "refused": a.refused, "pushes": a.pushes, "join_bytes": Bucket(a.joinBytes)}
+		if a.joinParts != nil {
+			link["join_parts"] = a.joinParts
+		}
+		if a.silenceS > 0 {
+			link["silence_s"] = a.silenceS
+		}
+		if a.queueFull > 0 {
+			link["queue_full"] = a.queueFull
+		}
 		if len(a.reconnect) > 0 {
 			link["reconnect_ms"] = spread(a.reconnect, false)
 		}

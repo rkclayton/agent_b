@@ -31,6 +31,9 @@ func testSession(t *testing.T, writers *Writers, id string) string {
 func TestChatHistoryStreamsOneHundredMegabytes2qh(t *testing.T) {
 	writers := testWriters(t, t.TempDir())
 	t.Cleanup(func() { _ = writers.Close() })
+	if err := writers.Write(New(SessionCreated, "large-chat", "", map[string]any{})); err != nil {
+		t.Fatal(err)
+	}
 	body := strings.Repeat("x", 64*1024)
 	for index := 0; index < 1600; index++ {
 		content := body
@@ -230,6 +233,9 @@ func TestRequestLookupW02yo(t *testing.T) {
 	w := testWriters(t, t.TempDir())
 	defer w.Close()
 	testSession(t, w, "main")
+	if err := w.Write(New(SessionCreated, "main", "", map[string]any{})); err != nil {
+		t.Fatal(err)
+	}
 	for n := 0; n < 10000; n++ {
 		if err := w.Write(New(MessageAppended, "main", "", map[string]any{"message": Message{ID: fmt.Sprint("m", n), Role: "user", Content: fmt.Sprint("fixture ", n), Category: "history"}})); err != nil {
 			t.Fatal(err)
@@ -248,6 +254,9 @@ func TestSubmittedRequestIndex2yo(t *testing.T) {
 	root := t.TempDir()
 	w := testWriters(t, root)
 	testSession(t, w, "main")
+	if err := w.Write(New(SessionCreated, "main", "", map[string]any{})); err != nil {
+		t.Fatal(err)
+	}
 	for n := 0; n < 10000; n++ {
 		if err := w.Write(New(MessageAppended, "main", "", map[string]any{"message": Message{ID: fmt.Sprint("m", n), RequestID: fmt.Sprintf("%032x", n), Role: "user", Content: "fixture", Category: "history"}})); err != nil {
 			t.Fatal(err)
@@ -270,5 +279,27 @@ func TestSubmittedRequestIndex2yo(t *testing.T) {
 			w = testWriters(t, root)
 			testSession(t, w, "main")
 		}
+	}
+}
+
+// Item 30u: a late event for a chat with no journal starts none; only the record
+// that creates a chat does, and later events append to it.
+func TestDurableJournalStartsOnlyAtSessionCreated30u(t *testing.T) {
+	writers := testWriters(t, filepath.Join(t.TempDir(), "logs"))
+	defer writers.Close()
+	journal := filepath.Join(writers.ChatDir(), "s4.jsonl")
+	if err := writers.Write(New(MessageAppended, "s4", "r1", map[string]any{"message": map[string]any{"id": "m-1"}})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(journal); !os.IsNotExist(err) {
+		t.Fatalf("a late event started a journal: %v", err)
+	}
+	for _, kind := range []string{SessionCreated, MessageAppended} {
+		if err := writers.Write(New(kind, "s4", "", map[string]any{})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if data, err := os.ReadFile(journal); err != nil || strings.Count(string(data), "\n") != 2 || !strings.Contains(strings.SplitN(string(data), "\n", 2)[0], SessionCreated) {
+		t.Fatalf("journal %q: %v", data, err)
 	}
 }

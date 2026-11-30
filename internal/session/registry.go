@@ -91,6 +91,27 @@ func (r *Registry) ReserveChatIDs(ids []string) {
 		}
 	}
 }
+
+// AllocateChatID takes the next chat id the way a new chat does (item 30u).
+func (r *Registry) AllocateChatID() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	id := r.nextChatIDLocked()
+	r.reserved[id] = true
+	return id
+}
+
+// nextChatIDLocked skips an id an old scratch folder still holds: reusing it put
+// one id in two places, and the chat was not restored at the next launch (30u).
+func (r *Registry) nextChatIDLocked() string {
+	for {
+		id := fmt.Sprintf("s%d", r.next)
+		r.next++
+		if _, err := os.Lstat(filepath.Join(r.scratchRoot, id)); !r.reserved[id] && (r.scratchRoot == "" || os.IsNotExist(err)) {
+			return id
+		}
+	}
+}
 func (r *Registry) SetDataRoot(root string) { r.dataRoot = root }
 
 func (r *Registry) SetProfileRoot(root string) {
@@ -319,13 +340,7 @@ func (r *Registry) createLocked(label, agentID, workspace string, enabled map[st
 	connectionID = connection.ID
 	id := "main"
 	if createdBy == "scheduled" || len(r.sessions) > 0 || r.reserved[id] {
-		for {
-			id = fmt.Sprintf("s%d", r.next)
-			r.next++
-			if !r.reserved[id] {
-				break
-			}
-		}
+		id = r.nextChatIDLocked()
 	}
 	r.reserved[id] = true
 	createdAt := time.Now().UTC()

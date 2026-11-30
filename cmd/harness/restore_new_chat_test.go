@@ -2,11 +2,16 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"harness/internal/agent"
+	"harness/internal/chatstore"
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/projection"
@@ -153,6 +158,134 @@ func TestNewChatAfterRestartCarriesNothingFromARetainedChat(t *testing.T) {
 		budget, _ := event.Data.(events.Budget)
 		if budget.Categories["files"] != 0 || budget.Categories["results"] != 0 || budget.Categories["summary"] != 0 {
 			t.Fatalf("new chat budget carries retained context: %+v", budget.Categories)
+		}
+	}
+}
+
+// Item 30u: a chat id held by both an old scratch folder and a visible chat, and
+// a journal with no creation record, are each repaired once at launch: three
+// openable chats, every record kept, every journal byte kept, and a second
+// launch says nothing.
+func TestStartupRepairsTwoPlacesAndMissingCreationOnce30u(t *testing.T) {
+	for _, scratchNewer := range []bool{false, true} {
+		root := t.TempDir()
+		cfg := config.Defaults(filepath.Join(root, "workspace"))
+		connection := &cfg.Connections[0]
+		connections := func(id string) (*config.Connection, bool) { return connection, id == connection.ID }
+		chats, scratch := filepath.Join(root, "chats"), filepath.Join(root, "scratch", "s2")
+		created := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+		line := func(event events.Event) string { encoded, _ := json.Marshal(event); return string(encoded) + "\n" }
+		appended := func(id, ts, text string) string {
+			event := events.New(events.MessageAppended, id, "r1", map[string]any{"message": events.Message{ID: id + "-" + text, Role: "user", Category: "history", Content: text}})
+			event.TS = ts
+			return line(event)
+		}
+		seed := events.New(events.SessionCreated, "s2", "", map[string]any{"session": map[string]any{"id": "s2", "label": "Two places", "created_at": created.Format(time.RFC3339Nano), "scratch": true, "run": map[string]any{"status": "idle"}}})
+		journals := map[string]string{
+			"s1": appended("s1", "2026-02-01T10:00:00.000Z", "first") + appended("s1", "2026-02-01T10:05:00.000Z", "second"),
+			"s2": line(seed) + appended("s2", "2026-03-04T05:07:00.000Z", "visible"),
+		}
+		for _, dir := range []string{filepath.Join(chats, "Two places"), scratch} {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := chatstore.WriteMetadata(filepath.Join(chats, "Two places"), chatstore.Metadata{ID: "s2", Created: created, Label: "Two places"}); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(chats, "Two places", "visible.txt"), []byte("visible"), 0o600)
+		_ = os.WriteFile(filepath.Join(scratch, "old.txt"), []byte("old"), 0o600)
+		scratchTime := created.Add(-time.Hour)
+		if scratchNewer {
+			scratchTime = created.Add(time.Hour)
+		}
+		if err := os.Chtimes(scratch, scratchTime, scratchTime); err != nil {
+			t.Fatal(err)
+		}
+		cacheDir := ""
+		for id, content := range journals {
+			path := filepath.Join(chats, id+".jsonl")
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cacheDir = filepath.Join(root, "cache", "projection")
+			_ = projection.RecordRestoreFailure(cacheDir, path)
+		}
+		launch := func() (map[string]*session.Session, string) {
+			var output strings.Builder
+			log.SetOutput(&output)
+			defer log.SetOutput(os.Stderr)
+			writers, err := events.NewWriters(filepath.Join(root, "logs"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer writers.Close()
+			if writers.ProjectionCacheDir() != cacheDir {
+				t.Fatalf("cache dir %s, want %s", writers.ProjectionCacheDir(), cacheDir)
+			}
+			bus := events.NewBus()
+			bus.SetDurableSink(retainedSink(writers), nil, nil)
+			registry := session.NewRegistry(bus, writers, connections, 40, func() config.Config { return cfg })
+			registry.SetProfileRoot(root)
+			restored, _, err := restoreRetainedChats(writers, registry, bus, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			byID := map[string]*session.Session{}
+			for _, item := range restored {
+				byID[item.ID] = item
+			}
+			return byID, output.String()
+		}
+		first, output := launch()
+		if strings.Contains(output, "was not restored") || strings.Count(output, "startup repair:") != 1 {
+			t.Fatalf("newer=%v first launch log:\n%s", scratchNewer, output)
+		}
+		t.Logf("newer=%v launch log: %s", scratchNewer, output[strings.Index(output, "startup repair:"):])
+		if len(first) != 3 || first["s1"] == nil || first["s2"] == nil {
+			t.Fatalf("newer=%v restored %d chats: %v", scratchNewer, len(first), first)
+		}
+		if got := first["s1"].Snapshot(); !strings.HasPrefix(got.CreatedAt, "2026-02-01T10:00:00") || len(got.Messages) != 2 {
+			t.Fatalf("s1 created %s with %d messages", got.CreatedAt, len(got.Messages))
+		}
+		var other *session.Session
+		for id, item := range first {
+			if id != "s1" && id != "s2" {
+				other = item
+			}
+		}
+		keeper, older := first["s2"], other
+		if scratchNewer {
+			if len(keeper.Snapshot().Messages) != 1 || len(older.Snapshot().Messages) != 1 {
+				t.Fatalf("the copied chat lost its messages: s2 %d, %s %d", len(keeper.Snapshot().Messages), older.ID, len(older.Snapshot().Messages))
+			}
+			keeper, older = other, first["s2"]
+		} else if len(keeper.Snapshot().Messages) != 1 {
+			t.Fatalf("s2 has %d messages", len(keeper.Snapshot().Messages))
+		}
+		if data, err := os.ReadFile(filepath.Join(keeper.Workspace, "visible.txt")); err != nil || string(data) != "visible" {
+			t.Fatalf("newer=%v visible folder %s: %v", scratchNewer, keeper.Workspace, err)
+		}
+		if data, err := os.ReadFile(filepath.Join(older.Workspace, "old.txt")); err != nil || string(data) != "old" {
+			t.Fatalf("newer=%v old folder %s: %v", scratchNewer, older.Workspace, err)
+		}
+		if _, err := os.Stat(scratch); !os.IsNotExist(err) {
+			t.Fatalf("scratch folder still at the old path: %v", err)
+		}
+		for id, content := range journals {
+			data, err := os.ReadFile(filepath.Join(chats, id+".jsonl"))
+			if err != nil || len(data) < len(content) || string(data[:len(content)]) != content {
+				t.Fatalf("journal %s lost bytes: %d -> %d (%v)", id, len(content), len(data), err)
+			}
+		}
+		second, output := launch()
+		if strings.Contains(output, "was not restored") || strings.Contains(output, "startup repair:") || len(second) != 3 {
+			t.Fatalf("newer=%v second launch restored %d:\n%s", scratchNewer, len(second), output)
+		}
+		for id, item := range first {
+			if again := second[id]; again == nil || len(again.Snapshot().Messages) != len(item.Snapshot().Messages) || again.Workspace != item.Workspace {
+				t.Fatalf("newer=%v chat %s changed on the second launch", scratchNewer, id)
+			}
 		}
 	}
 }

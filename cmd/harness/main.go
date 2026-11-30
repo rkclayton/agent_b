@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -282,6 +283,7 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 		relative, _ := filepath.Rel(writers.ChatDir(), path)
 		log.Printf("startup chat cleanup kept %s: contains files not written by Agent_b", relative)
 	}
+	paths, repairs := repairRetainedChats(writers, registry, paths)
 	if !hadDurable {
 		paths, err = writers.LatestOperationalSessionPaths()
 		if err != nil {
@@ -337,6 +339,15 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 		// that way on every later start. A chat that claims to be thinking
 		// forever is worse than one that says it was cut.
 		saved.Run = closeRunCutByProcessDeath(saved.Run, replay.Sessions[id].Timeline)
+		// A journal that starts with no creation record takes its first record's time, at every
+		// restore and with no write to it; the restore's own record then carries it (30u).
+		derived := ""
+		if _, parseErr := time.Parse(time.RFC3339Nano, saved.CreatedAt); parseErr != nil {
+			if kind, first := firstJournalRecord(replay.Sessions[id].LogPath); kind != events.SessionCreated && first != "" {
+				derived = first
+				saved.CreatedAt, saved.Scratch = derived, saved.Scratch || saved.WorkspaceDir+saved.Workspace == ""
+			}
+		}
 		// anchored by rule 3: results older than the newest
 		// user message the journal names — surviving or folded — come back as
 		// their elision stubs; the JSONL keeps the bytes.
@@ -356,6 +367,9 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 			reportFailure(replay.Sessions[id].LogPath, restoreErr)
 			continue
 		}
+		if derived != "" {
+			repairs = append(repairs, fmt.Sprintf("chat %s had no creation time and takes its first record's %s", id, derived))
+		}
 		if len(reminted) > 0 {
 			changes := make([]any, 0, len(reminted))
 			for _, change := range reminted {
@@ -365,8 +379,128 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 		}
 		result = append(result, item)
 	}
+	if len(repairs) > 0 {
+		log.Printf("startup repair: %s", strings.Join(repairs, "; "))
+	}
 	startupTimer.mark("register restored sessions")
 	return result, floor, nil
+}
+
+// repairRetainedChats mends, once, the two records that failed to restore at
+// every launch (item 30u). It moves or renames folders and copies or starts
+// journals; it never edits or deletes one. A journal with no creation record has
+// its remembered failure forgotten, and the restore supplies the time.
+func repairRetainedChats(writers *events.Writers, registry *session.Registry, paths []string) ([]string, []string) {
+	chats, cache, repairs := writers.ChatDir(), writers.ProjectionCacheDir(), []string(nil)
+	var entries []chatstore.Entry
+	for _, path := range paths {
+		id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+		if projection.UnchangedRestoreFailure(cache, path) {
+			if kind, _ := firstJournalRecord(path); kind != events.SessionCreated {
+				_ = projection.ClearRestoreFailure(cache, path)
+			}
+		}
+		legacy := filepath.Join(filepath.Dir(chats), "scratch", id)
+		info, err := os.Lstat(legacy)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		if entries == nil {
+			if entries, err = chatstore.New(chats).Scan(); err != nil {
+				log.Printf("startup repair skipped: %v", err)
+				return paths, repairs
+			}
+		}
+		var visible *chatstore.Entry
+		for index := range entries {
+			if entries[index].Metadata.ID == id {
+				visible = &entries[index]
+			}
+		}
+		if visible == nil {
+			continue
+		}
+		// NEWER is the later creation time: the visible folder's chat.json, and the
+		// old folder's own chat.json when it has one, else its modification time.
+		older, created, fresh := legacy, info.ModTime().UTC(), registry.AllocateChatID()
+		if metadata, metaErr := chatstore.ReadMetadata(legacy); metaErr == nil {
+			created = metadata.Created
+		}
+		freshPath := filepath.Join(chats, fresh+".jsonl")
+		if created.After(visible.Metadata.Created) {
+			// The old folder is newer and keeps the id; the visible one becomes the new
+			// chat with a byte copy of the journal it was bound to.
+			older = visible.Path
+			metadata := visible.Metadata
+			metadata.ID = fresh
+			err = copyNewFile(path, freshPath)
+			if err == nil {
+				err = chatstore.WriteMetadata(visible.Path, metadata)
+			}
+		} else {
+			name, nameErr := chatstore.AvailableName(chats, visible.Metadata.Label)
+			destination := filepath.Join(chats, name)
+			if err = nameErr; err == nil {
+				err = os.Rename(legacy, destination)
+			}
+			if err == nil {
+				older = destination
+				err = chatstore.WriteMetadata(destination, chatstore.Metadata{ID: fresh, Created: created, Label: visible.Metadata.Label})
+			}
+			if err == nil {
+				seed, _ := json.Marshal(events.New(events.SessionCreated, fresh, "", map[string]any{"session": map[string]any{"id": fresh, "label": visible.Metadata.Label, "created_at": created.Format(time.RFC3339Nano), "scratch": true, "run": map[string]any{"status": "idle"}}}))
+				err = writeNewFile(freshPath, append(seed, '\n'))
+			}
+		}
+		if err != nil {
+			log.Printf("startup repair of chat %s left it as it was: %v", id, err)
+			continue
+		}
+		_ = projection.ClearRestoreFailure(cache, path)
+		paths = append(paths, freshPath)
+		relative, _ := filepath.Rel(filepath.Dir(chats), older)
+		repairs = append(repairs, fmt.Sprintf("chat %s was in two places; the newer keeps %s and %s is now chat %s", id, id, relative, fresh))
+	}
+	return paths, repairs
+}
+
+// firstJournalRecord gives a journal's first record type and its first valid time.
+func firstJournalRecord(path string) (string, string) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", ""
+	}
+	defer file.Close()
+	decoder, kind := json.NewDecoder(file), ""
+	for {
+		var record struct{ Type, TS string }
+		if decoder.Decode(&record) != nil {
+			return kind, ""
+		}
+		if kind == "" {
+			kind = record.Type
+		}
+		if stamp, err := time.Parse(time.RFC3339Nano, record.TS); err == nil {
+			return kind, stamp.UTC().Format(time.RFC3339Nano)
+		}
+	}
+}
+
+func copyNewFile(source, destination string) error {
+	data, err := os.ReadFile(source)
+	if err != nil {
+		return err
+	}
+	return writeNewFile(destination, data)
+}
+
+func writeNewFile(path string, data []byte) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	return errors.Join(err, file.Close())
 }
 
 func slimRetainedChats(writers *events.Writers, paths []string, eligible ...func(projection.Snapshot) bool) int {

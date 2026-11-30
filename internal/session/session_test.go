@@ -597,3 +597,32 @@ func TestReopeningAChatAPhoneAlreadyReopenedSucceeds30j(t *testing.T) {
 		t.Fatal("the chat is still closed")
 	}
 }
+
+// Item 30u: an old scratch folder still holding an id keeps that id from being
+// issued again, or one id ends up in two places and is not restored.
+func TestOldScratchFolderIDIsNeverIssued30u(t *testing.T) {
+	logs, data := t.TempDir(), t.TempDir()
+	writers, err := events.NewWriters(logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writers.Close()
+	connection := &config.Connection{ID: "main", Context: config.Context{NCtx: 32768, ReserveOutput: 8192}, Capabilities: config.Capabilities{Streaming: true, ToolCalls: true, OverflowBehavior: "error"}}
+	cfg := config.Defaults(data)
+	registry := NewRegistry(events.NewBus(), writers, func(id string) (*config.Connection, bool) { return connection, id == connection.ID }, 40, func() config.Config { return cfg })
+	registry.SetProfileRoot(data)
+	if err := os.MkdirAll(filepath.Join(data, "scratch", "s2"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{registry.AllocateChatID(): true}
+	for index := 0; index < 2; index++ {
+		item, err := registry.Create("", connection.ID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[item.ID] = true
+	}
+	if ids["s2"] || len(ids) != 3 {
+		t.Fatalf("issued ids %v", ids)
+	}
+}

@@ -345,15 +345,25 @@ func (w *Writers) LatestOperationalSessionPaths() ([]string, error) {
 	return result, nil
 }
 
-func (w *Writers) durableChatLocked(id string) (*os.File, error) {
+// durableChatLocked creates a journal only for the record that creates its chat.
+// A late event for a deleted or never-created chat used to start a journal with
+// no session.created, which no launch could restore (item 30u); it now stays on
+// the operational tape alone.
+func (w *Writers) durableChatLocked(id string, create bool) (*os.File, error) {
 	if filepath.Base(id) != id || id == "." || id == "" {
 		return nil, fmt.Errorf("invalid session id %q", id)
 	}
 	if file := w.chats[id]; file != nil {
 		return file, nil
 	}
-	file, err := os.OpenFile(filepath.Join(w.chatDir, id+".jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
+	flags := os.O_APPEND | os.O_WRONLY
+	if create {
+		flags |= os.O_CREATE
+	}
+	file, err := os.OpenFile(filepath.Join(w.chatDir, id+".jsonl"), flags, 0o600)
+	if !create && os.IsNotExist(err) {
+		return nil, nil
+	} else if err != nil {
 		return nil, err
 	}
 	w.chats[id] = file
@@ -591,7 +601,7 @@ func (w *Writers) writeRecord(event, retained Event) (LogCursor, error) {
 	line := append(data, '\n')
 	var chat *os.File
 	if event.SessionID != "" && retained.Type != "" && event.Type != SessionRestoreFailed {
-		chat, err = w.durableChatLocked(event.SessionID)
+		chat, err = w.durableChatLocked(event.SessionID, event.Type == SessionCreated)
 		if err != nil {
 			return LogCursor{}, err
 		}

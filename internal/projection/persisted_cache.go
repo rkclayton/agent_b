@@ -79,6 +79,14 @@ func UnchangedRestoreFailure(dir, journal string) bool {
 	return err == nil && signature == string(recorded)
 }
 
+// ClearRestoreFailure forgets a recorded failure so a repaired journal is read again.
+func ClearRestoreFailure(dir, journal string) error {
+	if err := os.Remove(CacheEntryPath(dir, journal) + ".failed"); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 func RecordRestoreFailure(dir, journal string) error {
 	signature := restoreFingerprint(journal)
 	if signature == "" {

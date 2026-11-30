@@ -32,6 +32,9 @@ func recallWithRecord(t *testing.T, messages ...string) (*Remember, *Recall, *se
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = writers.Close() })
+	if err := writers.Write(events.New(events.SessionCreated, "chat-1", "", map[string]any{})); err != nil {
+		t.Fatal(err)
+	}
 	for index, content := range messages {
 		message := events.Message{ID: fmt.Sprintf("m%d", index+1), Role: "tool", Category: "files", Name: "read_file", Content: content}
 		if err := writers.Write(events.New(events.MessageAppended, "chat-1", "run", map[string]any{"message": message})); err != nil {

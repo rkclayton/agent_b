@@ -1003,11 +1003,12 @@ try {
     # the panel's X and dimmed-chat backdrop share its in-place close path.
     # Item 2w6 renamed the entry Repos and dropped its nav chip; the literals here had not moved (item 2x1).
     # rel-1.62.269 gave the Repos entry its own id with in-product planning removed.
-    if ($settingsScript -notmatch '\["repos", "Repos"\]' -or
+    # Item 30v (v1.60.118) moved the repositories list onto Storage, one of twelve pages.
+    if ($settingsScript -notmatch '\["storage", "Storage"\]' -or
         $settingsScript -notmatch 'backdrop\.addEventListener\("click"' -or
         $settingsScript -notmatch 'data-action="close"[^>]+title="Close"' -or
         $settingsScript -match 'consoleLaunch') {
-        throw 'Installed application does not preserve the Repos entry or Settings in-place navigation.'
+        throw 'Installed application does not preserve the Storage entry or Settings in-place navigation.'
     }
     $manifestPath = Join-Path $testApplication 'web\app.webmanifest'
     if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {

@@ -13,6 +13,7 @@ import { runProfileRows } from "./panel-lifetime.js";
 
 const counters = (runs, ms) => ({
   run_time_ms: Array.from({ length: runs }, () => ms),
+  run_work_ms: Array.from({ length: runs }, () => Math.round(ms * .9)),
   run_model_ms: Math.round(ms * runs * 0.6),
   run_tool_ms: Math.round(ms * runs * 0.3),
   run_waiting_ms: Math.round(ms * runs * 0.1),
@@ -33,7 +34,7 @@ test("a row's seat is the same whatever the measurement says", () => {
     assert.equal(seat, otherSeat, `${label}: the seat moved with the value`);
     assert.ok(Number.isInteger(seat) && seat > 0, `${label}: no seat declared`);
     // The point of the seat: the values DO differ, and the width does not.
-    if (label === "median run") assert.notEqual(life, otherLife, "the fixture did not actually change the measurement");
+    if (label === "median work") assert.notEqual(life, otherLife, "the fixture did not actually change the measurement");
   }
 });
 
@@ -42,7 +43,7 @@ test("every seat holds the widest form its row can produce", () => {
   // formatter can emit must fit in the seat it declared.
   const widest = {
     "runs measured": "99999",
-    "median run": "21600.0 s",
+    "median work": "21600.0 s",
     "model / tools / waiting %": "100/100/100",
     "empty replies / run": "100.0%",
     "tool errors": "100.0%",

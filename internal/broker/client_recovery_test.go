@@ -28,7 +28,8 @@ func TestHeldLinkSilenceAndBrokerPings2yt(t *testing.T) {
 			t.Parallel()
 			b := newStandIn(t)
 			b.deadline = time.Hour
-			a, d := linkThrough(t, b, echo, func([]byte) {})
+			var deviceReady time.Time
+			a, d := linkThrough(t, b, echo, func([]byte) {}, func(*DeviceClient) { deviceReady = time.Now() })
 			t.Cleanup(func() {
 				a.mu.Lock()
 				tr := a.transport
@@ -56,6 +57,10 @@ func TestHeldLinkSilenceAndBrokerPings2yt(t *testing.T) {
 				}
 			}()
 			start := time.Now()
+			if role == "device" {
+				// The device starts its silence timer when its session callback returns.
+				start = deviceReady
+			}
 			for {
 				d.mu.Lock()
 				connected := d.link != nil

@@ -569,3 +569,21 @@ func TestFileUndoStoreBoundsAnd512KiBWriteCost2rk(t *testing.T) {
 	}
 	t.Logf("keeping one 512 KiB preimage took %s; 21 complete writes took %s; retained runs=%d bytes=%d", snapshotDuration, duration, len(runs), bytes)
 }
+
+// Item 30r: PLAN.md in a chat's folder is an ordinary file to write and edit.
+func TestChatWritesPlanFileLikeAnyOtherFile30r(t *testing.T) {
+	root := t.TempDir()
+	edit, write, _, _ := testTools(root)
+	item := testSession(root, "a", "A")
+	for _, path := range []string{"PLAN.md", filepath.Join(root, "plan.md")} {
+		if _, err := write.Call(context.Background(), item, map[string]any{"path": path, "content": "# plan\n"}); err != nil {
+			t.Fatalf("write %q: %v", path, err)
+		}
+	}
+	if _, err := edit.Call(context.Background(), item, map[string]any{"path": "PLAN.md", "old_string": "# plan", "new_string": "# done"}); err != nil {
+		t.Fatalf("edit: %v", err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(root, "PLAN.md")); string(data) != "# done\n" {
+		t.Fatalf("PLAN.md=%q", data)
+	}
+}

@@ -17,7 +17,9 @@ import (
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/profiles"
+	"harness/internal/quietproc"
 	"harness/internal/session"
+	"harness/internal/skills"
 	"harness/internal/tools"
 )
 
@@ -467,25 +469,20 @@ func TestReplacingSkillPreservesEveryProfileSwitchAndIncludedCannotReplace2u7(t 
 	}
 }
 
-func TestHermesPreviewAndImport2nd(t *testing.T) {
-	root, source := t.TempDir(), filepath.Join(t.TempDir(), "hermes")
-	planted := "secret-" + strings.Repeat("x", 17)
-	plantedTwo := "secret-" + strings.Repeat("y", 17)
+// Item 30r upgrade replay: a skill the removed Hermes import wrote — its folder
+// under the profile's skills, its manifest beside them and its setting saved as
+// imported from a folder — is still listed, loads and runs its script.
+func TestSkillFromRemovedImportStillListedAndRuns30r(t *testing.T) {
+	root := t.TempDir()
 	profile := filepath.Join(root, "profile")
-	for _, dir := range []string{"memories", "skills/writing/Report Kit/scripts", "skills/clean/portable", "cron", "sessions"} {
-		if err := os.MkdirAll(filepath.Join(source, filepath.FromSlash(dir)), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
+	destination := filepath.Join(profile, "skills", "report-kit")
 	files := map[string]string{
-		"SOUL.md": "persona must stay here", "memories/MEMORY.md": "remember ~/.hermes/library", "memories/USER.md": "user uses $HERMES_HOME/work",
-		"skills/writing/Report Kit/SKILL.md":        "---\nname: Report Kit\ndescription: Builds reports.\nmetadata:\n  hermes:\nrequired_environment_variables:\n  - REPORT_KEY\n---\nUse skill_view(report-kit), then memory(note).\n",
-		"skills/writing/Report Kit/scripts/run.ps1": "Write-Output 'stub-ok'; Write-Output 'HERMES_HOME/assets'", ".env": "FIRST_KEY=" + planted + "\nSECOND_KEY=" + plantedTwo + "\n",
-		"skills/clean/portable/SKILL.md": "---\nname: portable\ndescription: Portable fixture.\n---\nRead the request.\n",
-		"config.yaml":                    "model: fixture", "auth.json": "{}",
+		"skills/report-kit/SKILL.md":        "---\nname: report-kit\ndescription: Builds reports.\n---\nRun scripts/run.ps1.\n",
+		"skills/report-kit/scripts/run.ps1": "Write-Output 'stub-ok'",
+		".hermes-import.json":               `{"files":{"skills/report-kit/SKILL.md":{"source":"a","destination":"b"}}}` + "\n",
 	}
 	for name, body := range files {
-		path := filepath.Join(source, filepath.FromSlash(name))
+		path := filepath.Join(profile, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -494,75 +491,29 @@ func TestHermesPreviewAndImport2nd(t *testing.T) {
 		}
 	}
 	cfg := config.Defaults(root)
+	cfg.Agents[0].Skills = map[string]config.SkillSetting{"report-kit": {Enabled: true, Source: "imported from folder"}}
 	server := newTestServer(t, &cfg, filepath.Join(root, "harness.json"), t.TempDir(), RuntimeRoots{Data: root, Profile: profile}, events.NewBus())
-	call := func(action string, include []string) *httptest.ResponseRecorder {
-		body, _ := json.Marshal(map[string]any{"action": action, "path": source, "include": include})
-		response := httptest.NewRecorder()
-		server.skillsEndpoint(response, httptest.NewRequest(http.MethodPost, "/api/skills", strings.NewReader(string(body))))
-		return response
+	response := httptest.NewRecorder()
+	server.skillsEndpoint(response, httptest.NewRequest(http.MethodPost, "/api/skills", strings.NewReader(`{"action":"rescan"}`)))
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"name":"report-kit"`) {
+		t.Fatalf("rescan=%d %s", response.Code, response.Body.String())
 	}
-	preview := call("hermes-preview", nil)
-	if preview.Code != 200 || strings.Contains(preview.Body.String(), planted) || strings.Contains(preview.Body.String(), plantedTwo) {
-		t.Fatalf("preview=%d %s", preview.Code, preview.Body.String())
+	listed := false
+	for _, item := range server.skillState() {
+		listed = listed || (item.Name == "report-kit" && item.Enabled)
 	}
-	for _, text := range []string{"SOUL.md", "not imported", "MEMORY.md", "USER.md", "report-kit", "FIRST_KEY", "SECOND_KEY", "cron", "sessions"} {
-		if !strings.Contains(preview.Body.String(), text) {
-			t.Errorf("preview misses %q: %s", text, preview.Body.String())
-		}
+	if !listed || !strings.Contains(server.Index(cfg.DefaultAgentID()), "report-kit | Builds reports.") {
+		t.Fatalf("skill not listed on: %+v index=%s", server.skillState(), server.Index(cfg.DefaultAgentID()))
 	}
-	if entries, _ := os.ReadDir(profile); len(entries) != 0 {
-		t.Fatalf("preview wrote profile: %v", entries)
-	}
-	imported := call("hermes-import", []string{"memory:MEMORY.md", "memory:USER.md", "skill:portable", "skill:report-kit"})
-	if imported.Code != 200 || strings.Contains(imported.Body.String(), planted) || strings.Contains(imported.Body.String(), plantedTwo) {
-		t.Fatalf("import=%d %s", imported.Code, imported.Body.String())
-	}
-	destination := filepath.Join(profile, "skills", "report-kit")
-	skill, err := os.ReadFile(filepath.Join(destination, "SKILL.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(skill), "~/.hermes") || strings.Contains(string(skill), "HERMES_HOME") || !strings.Contains(string(skill), "name: report-kit") {
-		t.Fatalf("skill was not portable: %s", skill)
-	}
-	if setting := cfg.Agents[0].Skills["report-kit"]; setting.Enabled || !strings.Contains(strings.Join(strings.Fields(imported.Body.String()), " "), "memory") {
-		t.Fatalf("setting=%+v report=%s", setting, imported.Body.String())
-	}
-	if !cfg.Agents[0].Skills["portable"].Enabled || !strings.Contains(server.Index(cfg.DefaultAgentID()), "portable | Portable fixture.") {
-		t.Fatalf("portable skill did not arrive on: %+v index=%s", cfg.Agents[0].Skills["portable"], server.Index(cfg.DefaultAgentID()))
-	}
-	memoryPath := filepath.Join(profile, "memory", "agent-"+cfg.DefaultAgentID()+".md")
-	memoryBody, err := os.ReadFile(memoryPath)
-	if err != nil || strings.Contains(string(memoryBody), "HERMES_HOME") || !strings.Contains(string(memoryBody), "imported from Hermes") {
-		t.Fatalf("memory=%q err=%v", memoryBody, err)
-	}
-	renamed := source + "-renamed"
-	if err := os.Rename(source, renamed); err != nil {
-		t.Fatal(err)
+	if body, _, _, err := skills.Load(filepath.Join(profile, "skills"), filepath.Join(profile, "skill-state"), "report-kit"); err != nil || !strings.Contains(body, "Run scripts/run.ps1.") {
+		t.Fatalf("load=%q err=%v", body, err)
 	}
 	if runtime.GOOS == "windows" {
-		run := exec.Command("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-File", filepath.Join(destination, "scripts", "run.ps1"))
+		run := quietproc.Quiet(exec.Command("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-File", filepath.Join(destination, "scripts", "run.ps1")))
 		run.Dir = destination
-		output, err := run.CombinedOutput()
-		if err != nil || !strings.Contains(string(output), "stub-ok") || strings.Contains(string(output), "HERMES_HOME") {
-			t.Fatalf("stub=%q err=%v", output, err)
+		if output, err := run.CombinedOutput(); err != nil || !strings.Contains(string(output), "stub-ok") {
+			t.Fatalf("script=%q err=%v", output, err)
 		}
-	}
-	if err := os.Rename(renamed, source); err != nil {
-		t.Fatal(err)
-	}
-	before := append([]byte(nil), skill...)
-	if err := os.WriteFile(filepath.Join(destination, "SKILL.md"), append(before, []byte("\noperator edit\n")...), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	again := call("hermes-import", []string{"memory:MEMORY.md", "memory:USER.md", "skill:portable", "skill:report-kit"})
-	after, _ := os.ReadFile(filepath.Join(destination, "SKILL.md"))
-	if again.Code != 200 || !strings.Contains(again.Body.String(), "nothing changed") || !strings.Contains(string(after), "operator edit") {
-		t.Fatalf("again=%d %s skill=%s", again.Code, again.Body.String(), after)
-	}
-	sourceEnv, _ := os.ReadFile(filepath.Join(source, ".env"))
-	if string(sourceEnv) != files[".env"] {
-		t.Fatal("source secret file changed")
 	}
 }
 

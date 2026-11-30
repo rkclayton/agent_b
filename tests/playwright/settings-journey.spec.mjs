@@ -178,21 +178,10 @@ test("2z5 background survives restart and unknown values fall back", async () =>
 });
 let root;
 let harness;
-let hermesHome;
 
 test.beforeAll(async () => {
 	test.setTimeout(120_000);
   root = await mkdtemp(join(tmpdir(), "agentb-settings-journey-"));
-	hermesHome = join(root, "hermes");
-	await mkdir(join(hermesHome, "memories"), { recursive: true });
-	await mkdir(join(hermesHome, "skills", "writing", "portable"), { recursive: true });
-	await mkdir(join(hermesHome, "cron"), { recursive: true });
-	await mkdir(join(hermesHome, "sessions"), { recursive: true });
-	await writeFile(join(hermesHome, "SOUL.md"), "fixture persona");
-	await writeFile(join(hermesHome, "memories", "MEMORY.md"), "fixture memory");
-	await writeFile(join(hermesHome, "memories", "USER.md"), "fixture user");
-	await writeFile(join(hermesHome, "skills", "writing", "portable", "SKILL.md"), "---\nname: portable\ndescription: Portable preview fixture.\n---\nRead the request.\n");
-	await writeFile(join(hermesHome, ".env"), "FIRST_KEY=\nSECOND_KEY=\n");
   const exe = join(root, "Agent_b.exe");
   await run(join(repo, ".tools", "go", "bin", "go.exe"), ["build", "-o", exe, "./cmd/harness"], { cwd: repo, windowsHide: true });
   harness = await start({ exe, appRoot: repo, data: join(root, "data"), modelIDs: ["journey-model", "second-model"], streamDelayMs: 800 });
@@ -439,22 +428,6 @@ test.describe("setup wizard 2xz", () => {
 		const bad = await wizardHarness.context.newPage(); await bad.route("**/api/connections/setup-model/models", (route) => route.fulfill({ json: { models: [], message: "fixture has no model" } })); await openSetup(bad); await bad.getByRole("button", { name: "Connect" }).click(); await expect(bad.getByText("No model is loaded on that server.", { exact: true })).toBeVisible(); await capture(bad, "failed"); await bad.close();
 		const doneServer = await standIn({ window: 32768 }); const done = await wizardHarness.context.newPage(); await openSetup(done); await connect(done, doneServer.url); await done.getByRole("button", { name: "Next" }).click(); await capture(done, "ready"); await done.close(); await doneServer.close();
 	});
-});
-
-test("generic skill-folder add shows the complete Hermes-layout preview before writing", async () => {
-	const page = await harness.context.newPage();
-	await page.goto(`${harness.base}/chat`);
-	await toggleSettings(page);
-	await page.locator('.settings-nav [data-id="skills"]').click();
-	await page.route("**/api/folder-picker", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ path: hermesHome }) }));
-	await page.getByRole("button", { name: "Add skill", exact: true }).click();
-	await expect(page.locator(".skill-add-preview")).toBeVisible();
-	for (const name of ["MEMORY.md", "USER.md", "portable", "FIRST_KEY", "SECOND_KEY"]) await expect(page.locator("#settings-page")).toContainText(name);
-	for (const omitted of ["SOUL.md", "cron", "sessions"]) await expect(page.locator("#settings-page")).not.toContainText(omitted);
-	await expect(page.getByRole("button", { name: "Add", exact: true })).toBeVisible();
-	const evidence = join(repo, "logs", "evidence", "rel-1.58.0"); await mkdir(evidence, { recursive: true });
-	await page.screenshot({ path: join(evidence, "hermes-preview.png"), fullPage: true });
-	await page.close();
 });
 
 test.afterAll(async () => {

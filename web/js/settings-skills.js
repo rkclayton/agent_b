@@ -35,6 +35,5 @@ import { actionTable } from "./settings-action-table.js";
 
 export const skillActions = actionTable([
   "skill-toggle", "skill-row-toggle", "skill-add-pick", "skill-add-confirm",
-  "skill-remove", "skill-import", "skill-rescan", "hermes-preview",
-  "hermes-toggle", "hermes-confirm",
+  "skill-remove", "skill-import", "skill-rescan",
 ]);

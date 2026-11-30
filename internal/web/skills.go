@@ -16,7 +16,6 @@ import (
 
 	"harness/internal/config"
 	"harness/internal/events"
-	"harness/internal/hermes"
 	"harness/internal/session"
 	"harness/internal/skills"
 )
@@ -100,7 +99,6 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 	settings := s.agentSkillSettingsLocked(request.AgentID)
 	var err error
 	var response any
-	var hermesTelemetry map[string]any
 	persist, publish := true, true
 	switch request.Action {
 	case "enable":
@@ -178,19 +176,6 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 			for _, id := range request.Include {
 				wanted[id] = true
 			}
-			if hermesPreview, previewErr := hermes.PreviewHome(request.Path); previewErr == nil {
-				ids := []string{}
-				for _, row := range hermesPreview.Rows {
-					if wanted[row.ID] && (row.Kind == "memory" || row.Kind == "secret") {
-						ids = append(ids, row.ID)
-					}
-				}
-				if len(ids) > 0 {
-					var report hermes.Report
-					report, err = hermes.Import(request.Path, s.profileRoot(), request.AgentID, s.cfg.Memory.MaxTokens, ids)
-					response = report
-				}
-			}
 			for _, item := range preview.Rows {
 				if err != nil || item.Kind != "skill" || !wanted[item.ID] {
 					continue
@@ -212,40 +197,14 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-	case "hermes-preview":
-		persist, publish = false, false
-		request.Path = normalizeHermesPath(request.Path)
-		response, err = hermes.PreviewHome(request.Path)
-	case "hermes-import":
-		request.Path = normalizeHermesPath(request.Path)
-		var report hermes.Report
-		report, err = hermes.Import(request.Path, s.profileRoot(), s.cfg.DefaultAgentID(), s.cfg.Memory.MaxTokens, request.Include)
-		result := hermesImportResult(err)
-		hermesTelemetry = map[string]any{"skills": len(report.Skills), "memory_files": report.MemoryFiles, "secret_names": report.SecretNames, "result": result}
-		if err == nil {
-			for _, item := range report.Skills {
-				if item.Changed {
-					value := settings[item.Name]
-					value.Enabled, value.Source = item.Enabled, "imported from folder"
-					settings[item.Name] = value
-				}
-			}
-			response = report
-		}
 	default:
-		err = errors.New("skill action must be enable, import, replace, remove, rescan, preview-folder, import-many, hermes-preview or hermes-import")
+		err = errors.New("skill action must be enable, import, replace, remove, rescan, preview-folder or import-many")
 	}
 	if err == nil && persist {
 		err = s.saveProfileConfig(*s.cfg)
 	}
 	masked := s.cfg.Masked()
 	s.mu.Unlock()
-	if hermesTelemetry != nil {
-		if err != nil && hermesTelemetry["result"] == "ok" {
-			hermesTelemetry["result"] = "failed"
-		}
-		s.queueRunTelemetry(events.ImportHermes, hermesTelemetry)
-	}
 	if err != nil {
 		writeError(w, 400, err.Error(), "skills")
 		return
@@ -254,29 +213,7 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 	if publish {
 		s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked, "skills": state}))
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "skills": state, "hermes": response})
-}
-
-func hermesImportResult(err error) string {
-	if err == nil {
-		return "ok"
-	}
-	for _, marker := range []string{"was not found", "does not look like", "exceeds", "symbolic link", "outside the profile"} {
-		if strings.Contains(err.Error(), marker) {
-			return "refused"
-		}
-	}
-	return "failed"
-}
-
-func normalizeHermesPath(value string) string {
-	value = normalizeSkillImportPath(value)
-	if value == "~" || strings.HasPrefix(value, "~/") || strings.HasPrefix(value, `~\`) {
-		if home, err := os.UserHomeDir(); err == nil {
-			value = filepath.Join(home, strings.TrimLeft(value[1:], `/\`))
-		}
-	}
-	return filepath.Clean(value)
+	writeJSON(w, 200, map[string]any{"ok": true, "skills": state, "preview": response})
 }
 
 func normalizeSkillImportPath(value string) string {
@@ -377,14 +314,6 @@ func (s *Server) discoverSkillFolder(root string) (skillFolderPreview, error) {
 	})
 	if err != nil {
 		return skillFolderPreview{}, err
-	}
-	if preview, previewErr := hermes.PreviewHome(root); previewErr == nil {
-		for _, row := range preview.Rows {
-			if seen[row.ID] || (row.Kind != "memory" && row.Kind != "secret") {
-				continue
-			}
-			result.Rows = append(result.Rows, skillFolderRow{ID: row.ID, Kind: row.Kind, Name: row.Name, Description: row.Detail, Valid: row.Selectable, Included: row.Included})
-		}
 	}
 	if len(result.Rows) == 0 {
 		result.Rows = append(result.Rows, skillFolderRow{ID: "invalid", Kind: "invalid", Name: filepath.Base(root), Reason: "SKILL.md is missing"})

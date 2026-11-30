@@ -65,7 +65,7 @@ try {
       if (id === 'plan' || id === 'skills') {
         await page.route('**/api/folder-picker', route => route.fulfill({ json: { path: 'C:\\work\\acme' } }));
         if (id === 'plan') { await page.route('**/api/plans', route => route.request().method() === 'POST' ? route.fulfill({ json: { folder: 'C:\\work\\acme', repository: { root: 'C:\\work\\acme', branch: 'main' }, plan: 'plan.md', agents: 'AGENTS.md' } }) : route.continue()); await page.locator('#plan-add').click(); await page.locator('#plan-add-preview').waitFor(); }
-        else { await page.route('**/api/skills', route => route.request().method() === 'POST' ? route.fulfill({ json: { hermes: { rows: [{ id: 'fixture', name: 'Fixture skill', description: 'Stand-in skill.', valid: true, files: 1 }] } } }) : route.continue()); await page.locator('[data-action="skill-add-pick"]').click(); await page.locator('.skill-add-preview').waitFor(); }
+        else { await page.route('**/api/skills', route => route.request().method() === 'POST' ? route.fulfill({ json: { preview: { rows: [{ id: 'fixture', name: 'Fixture skill', description: 'Stand-in skill.', valid: true, files: 1 }] } } }) : route.continue()); await page.locator('[data-action="skill-add-pick"]').click(); await page.locator('.skill-add-preview').waitFor(); }
         await capture(page, `${id}-add-preview`, `${id} > Add (stand-in picker and preview)`);
       }
       if (id === 'shell') { await page.locator('#credential-provider').selectOption('google', { force: true }); await capture(page, 'security-google', 'Security > Add signed-in credential > Google'); }

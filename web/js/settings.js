@@ -141,7 +141,7 @@ export function initSettings(entry = {}) {
 		if (open) void leaveSettingsForChat().finally(() => event.detail?.after?.());
 	});
   document.addEventListener("keydown", (event) => {
-		if (open && event.key === "Enter" && !event.shiftKey && event.target.matches('input.setting-input[data-path], textarea.setting-input[data-path], #discord-webhook-url') && !event.target.closest(".connection-editor")) {
+		if (open && event.key === "Enter" && !event.shiftKey && sheet.contains(event.target) && event.target.matches('input.setting-input[data-path], textarea.setting-input[data-path], input[data-field], textarea[data-field], #discord-webhook-url') && !event.target.closest(".connection-editor")) {
 			event.preventDefault();
 			event.target.blur();
 			return;

@@ -1442,7 +1442,11 @@ test("30v twelve pages place each control once and save from the new page", asyn
     await page.route("**/api/notifications", (route) => route.request().method() === "POST" ? (sent.push(route.request().postDataJSON()), route.fulfill({ json: { notifications: { configured: true } } })) : route.continue());
     await page.route("**/api/broker", (route) => route.request().method() === "POST" ? (sent.push(route.request().postDataJSON()), route.fulfill({ json: {} })) : route.continue());
     await page.route("**/api/stats/**", (route) => (sent.push(new URL(route.request().url()).pathname), route.fulfill({ json: { agent: {}, connections: {} } })));
-    await go("notifications"); await page.locator("#discord-webhook-url").fill("https://discord.com/api/webhooks/fixture"); await page.locator("#discord-webhook-url").press("Enter");
+    await go("notifications");
+    const desktopBefore = (await config()).notifications?.desktop;
+    await page.locator('[data-path="notifications.desktop"]').click();
+    await expect.poll(async () => (await config()).notifications?.desktop).toBe(!desktopBefore);
+    await page.locator("#discord-webhook-url").fill("https://discord.com/api/webhooks/fixture"); await page.locator("#discord-webhook-url").press("Enter");
     await go("phone"); await page.locator('[data-action="broker-pair"]').click();
     await go("activity"); await page.locator("#activity-profile").selectOption("second-fixture");
     await expect.poll(() => sent).toEqual(expect.arrayContaining([{ action: "save", url: "https://discord.com/api/webhooks/fixture" }, expect.objectContaining({ action: "pair" }), "/api/stats/second-fixture"]));

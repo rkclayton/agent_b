@@ -6,9 +6,9 @@ export function renderNotificationsPage(pageContext) {
 	const configured = !!notificationStatus?.configured;
 	const phone = notificationStatus?.phone || "not paired";
 	const config = store.config?.notifications || {};
-	const switchFor = (path, on) => `<button type="button" class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on ? "true" : "false"}" data-path="${path}"><span></span></button>`;
+	const switchFor = (path, on) => `<button type="button" class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on ? "true" : "false"}" data-action="config-toggle" data-path="${path}" data-value="${!on}"><span></span></button>`;
 	return `${subhead("Windows desktop")}
-		${row("on", switchFor("notifications.desktop", !!notificationStatus?.desktop))}
+		${row("on", switchFor("notifications.desktop", config.desktop ?? !!notificationStatus?.desktop))}
 		${row("needs you", switchFor("notifications.desktop_needs_you", config.desktop_needs_you !== false))}
 		${row("finished", switchFor("notifications.desktop_finished", config.desktop_finished !== false))}
 		${row("scheduled results", switchFor("notifications.desktop_scheduled", config.desktop_scheduled !== false))}

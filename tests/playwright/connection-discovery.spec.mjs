@@ -727,8 +727,8 @@ test("a refused saved value marks that field only 2po", async () => {
   await page.locator('[data-action="server-toggle"]').first().click();
   await page.route("**/api/config", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "That address is refused after Save.", field: "connections.ui.base_url" }) }));
   await page.locator('[data-server-field="base_url"]').fill("http://127.0.0.1:2");
-  await page.locator('[data-server-field="base_url"]').press("Enter");
-  await expect(page.locator('.server-row .connection-refusal')).toHaveText("That address is refused after Save.");
+  await page.locator('[data-action="edit-server-save"]').click();
+  await expect(page.locator('.server-editor .field-error')).toContainText("That address is refused after Save.");
   await expect(page.locator(".model-row .connection-refusal")).toHaveCount(0);
   await page.close();
 });
@@ -940,7 +940,7 @@ test("every route the Plan had still lands on the section", async () => {
   }
 });
 
-test("connection fields apply on choice Enter and blur with no Save step 2r9", async () => {
+test("server and model editors keep changes local through choice Enter and blur 2r9", async () => {
   test.setTimeout(120000);
   const page = await harness.context.newPage();
 	const restored = await page.request.post(`${harness.base}/api/config`, {
@@ -957,24 +957,28 @@ test("connection fields apply on choice Enter and blur with no Save step 2r9", a
   const picker = page.locator('[data-path="connections.ui.model"]');
   const chosenModel = "alpha-model";
   await expect(picker.locator('option[value="alpha-model"]')).toHaveCount(1);
-  const modelSaved = page.waitForResponse((response) => response.url().endsWith("/api/config") && response.request().method() === "POST");
+  const before = await state();
   await picker.selectOption(chosenModel);
-  await modelSaved;
-  await expect.poll(async () => (await state()).model).toBe(chosenModel);
-  await page.locator('[data-path="connections.ui.label"]').fill("UI renamed"); await page.locator('[data-path="connections.ui.label"]').press("Enter");
-  await expect.poll(async () => (await state()).label).toBe("UI renamed");
-  await page.locator('[data-action="server-toggle"]').first().click();
+  await page.locator('[data-path="connections.ui.label"]').fill("UI renamed");
+  await page.locator('[data-path="connections.ui.label"]').press("Enter");
   await page.locator(".connection-defaults > summary").click();
+  const imagesBefore = Boolean(before.reads_images);
+  await page.locator('[data-action="config-toggle"][data-path="connections.ui.reads_images"]').click();
+  expect(await state()).toMatchObject({ model: before.model, label: before.label, reads_images: imagesBefore });
+  await page.locator('[data-action="edit-connection-save"]').click();
+  await expect.poll(async () => await state()).toMatchObject({ model: chosenModel, label: "UI renamed", reads_images: !imagesBefore });
+
+  await page.locator('[data-action="server-toggle"]').first().click();
   await page.locator(".server-defaults > summary").click();
-  await page.locator('[data-server-field="request_timeout_s"]').fill("3"); await page.locator('[data-server-field="request_timeout_s"]').blur();
+  await page.locator('[data-server-field="request_timeout_s"]').fill("3");
+  await page.locator('[data-server-field="request_timeout_s"]').blur();
+  expect((await state()).request_timeout_s).toBe(before.request_timeout_s);
+  await page.locator('[data-action="edit-server-save"]').click();
   await expect.poll(async () => (await state()).request_timeout_s).toBe(3);
-  const imagesBefore = Boolean((await state()).reads_images);
-  const imagesSaved = page.waitForResponse((response) => response.url().endsWith("/api/config") && response.request().method() === "POST");
-  await page.locator('[data-action="config-toggle"][data-path="connections.ui.reads_images"]').click({ force: true });
-  await imagesSaved;
-  await expect.poll(async () => (await state()).reads_images).toBe(!imagesBefore);
-  await page.locator('[data-server-field="request_timeout_s"]').fill("-1"); await page.locator('[data-server-field="request_timeout_s"]').evaluate((node) => node.blur());
-  await expect(page.locator('.server-row .connection-refusal')).toContainText("must be positive");
+  await page.locator('[data-action="server-toggle"]').first().click();
+  await page.locator('[data-server-field="request_timeout_s"]').fill("-1");
+  await page.locator('[data-action="edit-server-save"]').click();
+  await expect(page.locator('.server-editor .field-error')).toContainText("must be positive");
   expect((await state()).request_timeout_s).toBe(3);
   await expect(page.locator('[data-action="save-connection"], .setting-save')).toHaveCount(0);
   await expect(page.locator("#settings-page")).not.toContainText(/unsaved/i);
@@ -985,16 +989,20 @@ test("connection fields apply on choice Enter and blur with no Save step 2r9", a
   await page.close();
 });
 
-test("one in-place editor and Recommended persist without another action 2r9", async () => {
+test("one in-place editor proposes Recommended values until Save 2r9", async () => {
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat#settings/models`);
   await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   expect(await page.locator('.connection-row[data-id="ui"]').evaluate((row) => row.nextElementSibling?.classList.contains("connection-editor"))).toBe(true);
   await page.route("**/api/connections/ui/recommended", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ values: { "context.n_ctx": 48000, "reads_images": false }, sources: { "context.n_ctx": "server", "reads_images": "Eval" } }) }));
   await page.locator(".connection-defaults > summary").click();
+  const current = async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.connections.find((item) => item.id === "ui").context.n_ctx;
+  const before = await current();
   await page.locator('[data-action="recommended-connection"][data-id="ui"]').click();
+  await expect(page.locator(".connection-editor")).toContainText("Proposed: context size, reads images");
+  expect(await current()).toBe(before);
+  await page.locator('[data-action="edit-connection-save"]').click();
   await expect.poll(async () => ((await (await page.request.get(`${harness.base}/api/state`)).json()).config.connections.find((item) => item.id === "ui").context.n_ctx)).toBe(48000);
-  await expect(page.locator(".connection-editor")).toContainText("changed: context size, reads images");
   await page.close();
 });
 
@@ -1133,8 +1141,8 @@ test("connection runs-at-once saves, clears, and stays whole at both widths 2v4"
   await page.locator(".connection-defaults > summary").click();
   const field = page.locator('[data-path="connections.ui.max_concurrent"]');
   await field.fill("2");
-  await field.blur();
-  await expect(field.locator("xpath=following-sibling::*[contains(@class,'setting-applied')]")).toBeVisible();
+  await page.locator('[data-action="edit-connection-save"]').click();
+  await expect(page.locator("[data-save-status]")).toHaveText("Saved");
   await page.goto(`${harness.base}/chat`);
   await openSettings(page);
   await page.locator('[data-action="connection-toggle"]').first().click();
@@ -1147,8 +1155,8 @@ test("connection runs-at-once saves, clears, and stays whole at both widths 2v4"
     await page.screenshot({ path: join(captures, `runs-at-once-${width}.png`) });
   }
   await field.fill("");
-  await field.blur();
-  await expect(field.locator("xpath=following-sibling::*[contains(@class,'setting-applied')]")).toBeVisible();
+  await page.locator('[data-action="edit-connection-save"]').click();
+  await expect(page.locator("[data-save-status]")).toHaveText("Saved");
   await page.goto(`${harness.base}/chat`);
   await openSettings(page);
   await page.locator('[data-action="connection-toggle"]').first().click();

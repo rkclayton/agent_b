@@ -449,6 +449,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/chat-mirror/take", s.replayGuard(s.takeMirrorHTTP))
 	mux.HandleFunc("/api/exchange-files", s.exchangeFiles)
 	mux.HandleFunc("/api/operator-attachments", s.operatorAttachments)
+	mux.HandleFunc("/api/storage-usage", s.storageUsage)
 	mux.HandleFunc("/api/operator-files", s.replayGuard(s.operatorFileState))
 	mux.HandleFunc("/api/ui-errors", s.replayGuard(s.uiError))
 	mux.HandleFunc("/api/page-health", s.replayGuard(s.pageHealth))
@@ -604,7 +605,7 @@ func (s *Server) browserSessionGuard(next http.Handler) http.Handler {
 		// the credential listing joins the protected reads. It carries no
 		// value, but it names what is stored and where it may go, and only the operator's
 		// own page may see that.
-		protectedRead := r.Method == http.MethodGet && (r.URL.Path == "/api/state" || r.URL.Path == "/api/events" || r.URL.Path == "/api/credentials" || r.URL.Path == "/api/browser-data")
+		protectedRead := r.Method == http.MethodGet && (r.URL.Path == "/api/state" || r.URL.Path == "/api/events" || r.URL.Path == "/api/credentials" || r.URL.Path == "/api/browser-data" || r.URL.Path == "/api/storage-usage")
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
 		if (protectedRead || mutation) && r.URL.Path != "/api/browser-session" {
 			cookie, err := r.Cookie(browserSessionCookie)

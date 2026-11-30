@@ -522,6 +522,7 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
   a Windows SID becomes `<sid>`, and log lines are not subject to telemetry's 200-character cut. Settings → About offers it as one download.
 - `GET /api/config`; `POST /api/config` deep-merges keys and server entries by immutable `id`, validates, saves, and publishes `config.changed`.
 - `POST /api/connectors` accepts `{operation,entry:{name,kind?,url?,auth?,allowed_methods?}}` from local Settings. Add, edit and remove use the connector writer and return masked configuration. Edits preserve the existing limits and imported operation list. The Settings route accepts stored credential names and supports keeping the current authentication on an edit.
+- `GET /api/storage-usage` returns `{chat_bytes,log_bytes}` to the local Settings browser session. It reads file metadata on demand and excludes linked file targets. Attachments and browser-data sizes keep their existing endpoints.
   The masked API-key sentinel means unchanged. Validation errors are 400 `{error,field}`.
   The shared Console/Chat operator header control posts `shell.operator_context` alone without a confirmation dialog and renders only observed `shell.identity`
   / `operator.context` state. Every transition is a session-visible, replayable log entry;

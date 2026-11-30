@@ -254,15 +254,15 @@ test("2ym browser data reads once, confirms inline, clears and captures", async 
     const browserRoot = join(fresh.dataRoot, ...(active ? ["profiles", active] : []), "browser");
     const state = JSON.parse(await readFile(join(browserRoot, "state.json"), "utf8"));
     await toggleSettings(page); await page.locator('.settings-nav [data-id="storage"]').click();
-    const row = page.locator(".setting-row").filter({ has: page.locator("label").filter({ hasText: /^browser data$/ }) });
-    await expect(row).toContainText(/\d+ MB/);
+    const row = page.locator(".storage-table tbody tr").filter({ has: page.getByRole("rowheader", { name: "Browser data" }) });
+    await expect(row).toContainText(/[\d,]+ bytes/);
     const captures = join(repo, "logs/evidence/rel-1.62.224/captures"); await mkdir(captures, { recursive: true });
     const capture = async state => { for (const [width,height] of [[304,720],[1280,860],[1920,1080]]) { await page.setViewportSize({width,height}); await expect(async () => { await row.scrollIntoViewIfNeeded(); }).toPass(); expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".settings-content"))).toEqual([]); expect(await row.evaluate(el => { const r=el.getBoundingClientRect(); return [...el.querySelectorAll("button, .browser-data-actions > span")].every(child => { const c=child.getBoundingClientRect(); return c.left>=r.left && c.right<=r.right+1; }); })).toBe(true); await expect(async () => { await row.screenshot({path:join(captures,`${state}-${width}.png`)}); }).toPass(); } };
     await capture("size"); const size = await row.textContent();
-    await row.getByRole("button", {name:"Clear",exact:true}).click(); await expect(row).toContainText("Clear browser data?"); await capture("confirm");
-    await row.getByRole("button", {name:"Cancel",exact:true}).click(); await expect(row).toHaveText(size);
+    await row.getByRole("button", {name:"Clear",exact:true}).click(); await expect(page.locator(".confirm-popover")).toContainText("Clear browser data?"); await capture("confirm");
+    await page.locator(".confirm-popover").getByRole("button", {name:"Cancel",exact:true}).click(); await expect(row).toHaveText(size);
     await access(join(browserRoot,"profile")); process.kill(state.PID,0);
-    await row.getByRole("button", {name:"Clear",exact:true}).click(); await row.getByRole("button", {name:"Clear",exact:true}).click();
+    await row.getByRole("button", {name:"Clear",exact:true}).click(); await page.locator(".confirm-popover").getByRole("button", {name:"Clear",exact:true}).click();
     await expect(row).toContainText("empty"); await capture("empty"); await expect(access(join(browserRoot,"profile"))).rejects.toThrow(); expect(() => process.kill(state.PID,0)).toThrow(); expect(reads).toBe(1);
   } finally { await fresh.stop(); site.closeAllConnections?.(); await new Promise(done => site.close(done)); }
 });
@@ -1601,6 +1601,56 @@ test("30w a skill preview saves only on confirmation", async () => {
     await expect(page.locator(".confirm-popover")).toHaveCount(1);
     await action("confirm-cancel").click();
     await expect(row).toHaveCount(1);
+  } finally { await f.stop(); }
+});
+
+test("30z Storage measures on entry and Advanced restores automatic limits on clear", async () => {
+  const dir = join(root, "storage-30z");
+  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: dir });
+  const page = await f.context.newPage();
+  const section = (id) => page.locator(`.settings-nav [data-id="${id}"]`).click();
+  const usage = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/storage-usage") usage.push(request.method()); });
+  try {
+    const state = await f.getState();
+    const attachmentResponse = await page.request.get(`${f.base}/api/operator-files`);
+    const attachmentRoot = resolve((await attachmentResponse.json()).attachments_path);
+    const chatRoot = resolve(state.chat_root);
+    const logRoot = join(f.dataRoot, "logs");
+    for (const [label, path] of Object.entries({ attachmentRoot, chatRoot, logRoot })) {
+      expect(path.toLowerCase().startsWith(resolve(f.dataRoot).toLowerCase()), label).toBe(true);
+    }
+    await mkdir(logRoot, { recursive: true });
+    await mkdir(chatRoot, { recursive: true });
+    await writeFile(join(attachmentRoot, "fixture.txt"), "abcde");
+    await writeFile(join(logRoot, "fixture-storage.log"), "log proof");
+    await writeFile(join(chatRoot, "fixture-storage.txt"), "chat proof");
+    await page.goto(`${f.base}/chat?setup=skip`);
+    await toggleSettings(page);
+    await section("advanced");
+    expect(usage).toEqual([]);
+    const field = page.locator('[data-path="shell.timeout_s"]');
+    const fieldRow = field.locator("xpath=ancestor::div[contains(@class,'setting-row')]");
+    await expect(field).toHaveValue("");
+    await expect(fieldRow.locator(".control-note")).toHaveText("60");
+    await field.fill("71");
+    await field.press("Enter");
+    await expect.poll(async () => (await f.getState()).config.shell.timeout_s).toBe(71);
+    await expect(fieldRow.locator(".control-note")).toHaveCount(0);
+    await field.fill("");
+    await field.press("Enter");
+    await expect.poll(async () => (await f.getState()).config.shell.timeout_s).toBe(60);
+    await expect(fieldRow.locator(".control-note")).toHaveText("60");
+    await section("storage");
+    const row = (label) => page.locator(".storage-table tbody tr").filter({ has: page.getByRole("rowheader", { name: label, exact: true }) });
+    await expect(row("Attachments")).toContainText("5 bytes");
+    await expect(row("Chats")).toContainText(/[\d,]+ bytes/);
+    await expect(row("Logs")).toContainText(/[\d,]+ bytes/);
+    expect(usage).toEqual(["GET"]);
+    await row("Attachments").getByRole("button", { name: "Empty" }).click();
+    await page.locator(".confirm-popover").getByRole("button", { name: "Empty" }).click();
+    await expect(row("Attachments")).toContainText("0 bytes");
+    await expect(access(join(attachmentRoot, "fixture.txt"))).rejects.toThrow();
   } finally { await f.stop(); }
 });
 

@@ -56,6 +56,7 @@ let brokerStatus = {};
 // value, because the endpoint that answers it has none to give.
 let credentialList = [];
 let browserDataBytes = null;
+let storageUsage = null;
 let newConnection = null, connectionFormBusy = false;
 let trustedFolderEditor = null;
 let connectorEditor = null, connectorBusy = false;
@@ -165,6 +166,7 @@ export function initSettings(entry = {}) {
     }
   });
   sheet.addEventListener("click", click);
+  window.addEventListener("resize", () => { if (confirmPending) placeConfirmPopover(false); });
   sheet.addEventListener("focusin", (event) => {
     if (event.target.matches("select")) protectedSelect = event.target;
     if (!restoringSettingsFocus && event.target.matches("[data-credential-last]")) {
@@ -285,7 +287,6 @@ export function initSettings(entry = {}) {
       refreshServiceAccountStatus();
       refreshHardeningStatus();
 	  refreshNotificationStatus();
-	  refreshOperatorFileState();
     }
   });
 }
@@ -316,13 +317,12 @@ export function openSettings(section = "") {
 	refreshHardeningStatus();
 	refreshNotificationStatus(); refreshSignInStart();
   refreshWorkspaceState();
-  refreshOperatorFileState();
   // a grant pressed in a chat since the last snapshot is listed on Permissions (item 30x).
   void api("/api/standing-grants", undefined, "GET").then((body) => { store.standing_grants = body.standing_grants || []; if (open) render(); }).catch(() => {});
   void refreshBrokerStatus().then(() => { if (open) render(); });
   watchBrokerPairing();
   void refreshCredentials().then(() => { if (open) render(); });
-  if (activeSection === "storage") void refreshBrowserData();
+  if (activeSection === "storage") void refreshStorage();
   requestAnimationFrame(() => {
     const selected = sheet.querySelector(".settings-nav button.selected");
     selected?.scrollIntoView({ block: "nearest", inline: "start" });
@@ -536,20 +536,20 @@ async function refreshFonts(refresh) {
 //
 // The position is taken AFTER the render, from the control's own live rectangle, in
 // the scroller's coordinates. Nothing is captured that a layout can invalidate.
-function placeConfirmPopover() {
+function placeConfirmPopover(register = true) {
   const popover = sheet.querySelector(".confirm-popover");
   if (!popover || !confirmPending) return;
   const selector = `[data-action="${confirmPending.action}"]${confirmPending.id ? `[data-id="${CSS.escape(confirmPending.id)}"]` : ""}`;
   const control = sheet.querySelector(selector);
   const scroller = sheet.querySelector(".settings-content");
   if (!control || !scroller) return;
-  registerMenu(popover, { anchor: control, onClose: () => { cancelConfirmation(false); popover.remove(); } });
+  if (register) registerMenu(popover, { anchor: control, onClose: () => { cancelConfirmation(false); popover.remove(); } });
   const box = control.getBoundingClientRect();
   const host = scroller.getBoundingClientRect();
   const top = box.bottom - host.top + scroller.scrollTop + 6;
-  const left = box.right - host.left + scroller.scrollLeft - POPOVER_WIDTH;
+  const left = box.right - host.left + scroller.scrollLeft - popover.offsetWidth;
   popover.style.top = `${Math.round(Math.max(0, top))}px`;
-  popover.style.left = `${Math.round(Math.max(8, left))}px`;
+  popover.style.setProperty("--confirm-left", `${Math.round(left)}px`);
 }
 
 // the two panels are MOVED between their source holder and the open
@@ -594,7 +594,7 @@ function settingsPageContext(active) {
     active, store, selectedAgent: document.getElementById("panel-agent")?.value, expanded, advancedConnections, drafts, errors, probeMessages, typedModels, newConnection, connectionFormBusy, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, operatorFileState, standingGrants: store.standing_grants || [], actionDrafts, skillAgent, skillPreview, shareableNotes,
     shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
     brokerStatus, brokerMessage, brokerAlarm,
-    credentialList, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes,
+    credentialList, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage,
     serviceAccountMessage, serviceAccountAlarm, hardeningStatus, hardeningBusy, hardeningMessage,
     hardeningAlarm, connectionList, agentProfiles: () => store.config.agents || [],
     notificationStatus, notificationBusy, notificationMessage, notificationAlarm, signInStart,
@@ -943,7 +943,7 @@ const removalActions = {
   "model-remove": "Remove",
   "trusted-folder-delete": "Delete",
   "credential-sign-out": "Sign out",
-  "clear-notification": "Disable",
+  "clear-notification": "Remove",
   "remove-connection": "Delete",
   "skill-remove": "Remove",
   "remove-agent-memory": "Remove",
@@ -951,7 +951,7 @@ const removalActions = {
   "revoke-all-standing-grants": "Revoke",
   "revoke-workspace-policy": "Revoke",
   "empty-operator-attachments": "Empty",
-  "broker-revoke": "Revoke",
+  "broker-revoke": "Unpair",
   "credential-remove": "Remove",
   "connector-remove": "Remove",
   "remove-hardening": "Remove",
@@ -980,7 +980,7 @@ async function click(event) {
   const question = action === "delete-all-chats"
     ? `Delete all ${chatCount} chat${chatCount === 1 ? "" : "s"}? Memory notes and files stay.`
     : `${label} ${removalQuestion(button)}?`;
-  confirmPending = { action, id: id || "", label, question, rect: rectOf(button) };
+  confirmPending = { action, id: id || "", label, question };
   render();
 }
 
@@ -988,27 +988,6 @@ async function click(event) {
 function removalQuestion(button) {
   const label = button.dataset.confirm || button.getAttribute("aria-label") || button.title || button.textContent || "";
   return String(label).replace(/^(Confirm|Delete|Remove|Clear|Empty|Revoke|Unpair|Sign out|Disable|Close|Reset)\s*/i, "").trim() || "this";
-}
-
-// THE POPOVER ANCHORS TO ITS CONTROL, in the settings scroller's own
-// coordinate space rather than the viewport's. It was fixed to the viewport and its
-// position captured once, so scrolling the sheet left the question floating away from
-// the control that raised it. The rect is the scroller's content space now, and it is
-// clamped so the popover cannot land outside the sheet.
-const POPOVER_WIDTH = 232;
-function rectOf(button) {
-  const box = button.getBoundingClientRect();
-  const scroller = sheet.querySelector(".settings-content");
-  if (!scroller) return { top: box.bottom, left: box.left, right: box.right };
-  const host = scroller.getBoundingClientRect();
-  const top = box.bottom - host.top + scroller.scrollTop;
-  const right = box.right - host.left + scroller.scrollLeft;
-  const widest = Math.max(POPOVER_WIDTH + 16, scroller.scrollWidth);
-  return {
-    top: Math.max(0, top),
-    left: box.left - host.left + scroller.scrollLeft,
-    right: Math.min(right, widest - 8),
-  };
 }
 
 function cancelConfirmation(redraw = true) {
@@ -1031,8 +1010,8 @@ function proceedWithConfirmation() {
 // page, no dialog that takes over the view.
 function confirmPopover() {
   if (!confirmPending) return "";
-  const { rect, question, label } = confirmPending;
-  return `<div class="confirm-popover" role="dialog" aria-modal="false" aria-label="Confirm" style="top:${Math.round(rect.top + 6)}px; left:${Math.round(Math.max(8, rect.right - 232))}px">
+  const { question, label } = confirmPending;
+  return `<div class="confirm-popover" role="dialog" aria-modal="false" aria-label="Confirm">
       <p>${html(question)}</p>
       <div class="confirm-actions"><button type="button" data-action="confirm-cancel">Cancel</button><button type="button" class="confirm" data-action="confirm-proceed">${html(label)}</button></div>
     </div>`;
@@ -1075,18 +1054,22 @@ async function runAction(event, button, action, id) {
 	if (action === "close-error-details") { errorPanel = ""; return render(); }
 	if (action === "close") return void leaveSettingsForChat();
 	if (action === "delete-all-chats") {
-		try { await api("/api/chats/delete-all", { confirm: true }); reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") }); leaveSettingsForChat(); }
+		try {
+      await api("/api/chats/delete-all", { confirm: true });
+      reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
+      await refreshStorageUsage();
+    }
 		catch (error) { errors.set("chat_root", error.message); render(); }
 		return;
 	}
   if (action === "browser-data-clear") {
-    try { browserDataBytes = (await api("/api/browser-data", {})).bytes; }
-    catch (error) { credentialMessage = error.message; credentialAlarm = true; }
+    try { browserDataBytes = (await api("/api/browser-data", {})).bytes; errors.delete("browser-data"); }
+    catch (error) { errors.set("browser-data", error.message); }
     render(); return;
   }
   if (action === "settings-section") {
     activeSection = id;
-    if (id === "storage") void refreshBrowserData();
+    if (id === "storage") void refreshStorage();
     if (id === "skills") skillAgent = button.dataset.skillProfile || skillAgent || store.sessions?.[store.active]?.agent_id || "";
     notePage(id);
     history.replaceState(null, "", `#settings/${activeSection}`);
@@ -1768,9 +1751,29 @@ async function refreshCredentials() {
 	catch (error) { credentialList = []; credentialMessage = error.message; credentialAlarm = true; }
 }
 
+async function refreshStorage() {
+  await Promise.all([refreshStorageUsage(), refreshBrowserData(), refreshOperatorFileState()]);
+}
+
+async function refreshStorageUsage() {
+  try {
+    storageUsage = await api("/api/storage-usage", undefined, "GET");
+    errors.delete("storage");
+  } catch (error) {
+    storageUsage = null;
+    errors.set("storage", error.message);
+  }
+  if (open && activeSection === "storage") render();
+}
+
 async function refreshBrowserData() {
-  try { browserDataBytes = (await api("/api/browser-data", undefined, "GET")).bytes; }
-  catch (error) { credentialMessage = error.message; credentialAlarm = true; }
+  try {
+    browserDataBytes = (await api("/api/browser-data", undefined, "GET")).bytes;
+    errors.delete("browser-data");
+  } catch (error) {
+    browserDataBytes = null;
+    errors.set("browser-data", error.message);
+  }
   if (open && activeSection === "storage") render();
 }
 
@@ -2174,6 +2177,7 @@ function draftValue(raw, kind = "text") {
   if (kind.startsWith("automatic:")) return String(raw).trim() === "" ? Number(kind.slice(10)) : Number(raw);
   if (kind === "number") return Number(raw);
   if (kind === "percent") return Number(raw) / 100;
+  if (kind === "automatic-summary") return String(raw).trim() === "" ? .90 : Number(raw) / 100;
   if (kind === "list") return String(raw).split(",").map((value) => value.trim()).filter(Boolean);
   if (kind === "command") return String(raw).trim().split(/\s+/).filter(Boolean);
   return raw;
@@ -2230,6 +2234,7 @@ async function saveSettings(pathPrefix, keepDrafts = false) {
     // Apply the response only when no authoritative config update has arrived.
     if (store.config === configBeforeSave) reduce({ type: "config.changed", data: { config: result } });
     settingsSaveMessage = "Saved";
+    if (changedPaths.includes("operator_files.log_retention_days") && open && activeSection === "storage") void refreshStorageUsage();
     if (changedPaths.some((path) => path === "shell.service_account.account" || path === "shell.service_account.domain"))
       await refreshServiceAccountStatus();
   } catch (error) {

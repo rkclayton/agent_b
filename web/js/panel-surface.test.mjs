@@ -70,8 +70,8 @@ test("thinking is a prominent agent-profile switch and not a connection switch 2
 test("Agent profile controls gain wrapped height before narrow layouts can clip them", () => {
   // Item 2l7: the narrow layout gives these rows a FLOOR, not a fixed height, so a
   // row is as tall as what it holds and nothing inside it has to scroll.
-  assert.match(styles, /@media \(max-width: 820px\)[\s\S]*\.panel-agent-group \{ min-height:56px; grid-template-rows:36px auto; \}/);
-  assert.match(styles, /@media \(max-width: 520px\)[\s\S]*\.panel-agent-group \{ min-height:88px; grid-template-rows:36px auto; \}/);
+  assert.match(styles, /@media \(max-width: 820px\)[\s\S]*\.panel-agent-group \{ min-height:56px; grid-template-rows:auto auto; \}/);
+  assert.match(styles, /@media \(max-width: 520px\)[\s\S]*\.panel-agent-group \{ min-height:88px; grid-template-rows:auto auto; \}/);
 });
 
 test("Console pins the current approval and shows waiting for you in state colour", () => {

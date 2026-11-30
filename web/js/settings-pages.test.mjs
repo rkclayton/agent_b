@@ -60,7 +60,7 @@ test("Storage shows the running-chat refusal beside Delete 2vp", () => {
   const context = pageContext();
   context.store.sessions = { busy: { id: "busy" } };
   context.errors.set("chat_root", "Busy chat is running");
-  assert.match(renderWorkspacePage("storage", context), /settings-group-error field-error[^>]*>Busy chat is running[\s\S]*data-action="delete-all-chats"/);
+  assert.match(renderWorkspacePage("storage", context), /field-error[^>]*>Busy chat is running[\s\S]*data-action="delete-all-chats"/);
 });
 
 test("Connections offers the saved runs-at-once override and learned default 2v4", () => {
@@ -85,7 +85,7 @@ test("Attachment ingest shows the editable disk limit with no sentence on it 30v
   const context = pageContext();
   context.store.config.tools = { attachments: { max_bytes: 268435456 } };
   context.number = (path, label, value, _min, _allowEmpty, _suffix, _disabled, _kind, hint) => `${path}|${label}|${value}|${hint}`;
-  assert.match(renderGeneralPage("tools", null, context), /tools\.attachments\.max_bytes\|max upload bytes\|268435456\|undefined/);
+  assert.match(renderGeneralPage("tools", null, context), /tools\.attachments\.max_bytes\|max upload bytes\|\|undefined/);
 });
 
 test("Profiles lists agent-layer memory with a named remove action", () => {
@@ -473,7 +473,7 @@ test("a refused removal expands its row, and a successful one clears the refusal
 // it stays with its control however far the sheet is scrolled.
 test("the confirmation popover is anchored in the scroller's space and clamped", () => {
 	const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
-	const anchor = controller.slice(controller.indexOf("const POPOVER_WIDTH"), controller.indexOf("function cancelConfirmation"));
+	const anchor = controller.slice(controller.indexOf("function placeConfirmPopover"), controller.indexOf("function returnAdoptedPanels"));
 	assert.match(anchor, /scroller\.scrollTop/, "the anchor ignores the sheet's scroll");
 	assert.match(anchor, /getBoundingClientRect\(\)/);
 	assert.match(anchor, /Math\.max\(0, top\)/, "the anchor is not clamped");
@@ -481,6 +481,7 @@ test("the confirmation popover is anchored in the scroller's space and clamped",
 	const popover = css.slice(css.indexOf(".confirm-popover {"), css.indexOf(".confirm-popover p"));
 	assert.match(popover, /position: absolute/, "the popover is still fixed to the viewport");
 	assert.doesNotMatch(popover, /position: fixed/);
+	assert.match(popover, /left: clamp\(8px, var\(--confirm-left, 8px\), max\(8px, calc\(100% - 240px\)\)\)/);
 	// And it is rendered inside the scroller, which is what makes absolute mean that.
 	assert.match(controller, /settings-content" tabindex="-1">\$\{group\(label, content\[activeSection\]\(\), activeSection\)\}\$\{confirmPopover\(\)\}/);
 });
@@ -649,7 +650,7 @@ test("Context reports the server value without replacing the saved value and hid
 
 test("Context exposes the one live compaction line 2tv", () => {
   const rendered = renderContextPage(null, pageContext());
-  assert.match(rendered, /summary threshold \(%\)/);
+  assert.match(rendered, /summarise at \(%\)/);
   assert.doesNotMatch(rendered, /soft threshold/);
 });
 

@@ -1259,6 +1259,7 @@
 }
 .settings-content .setting-row input,
 .settings-content .allowed-directories input,
+.settings-content .storage-table input,
 .settings-content .setting-row textarea,
 .settings-content .setting-row select {
   width: 100%;
@@ -1383,6 +1384,19 @@
 }
 .settings-advanced[open] summary {
   color: var(--ink);
+}
+.storage-table { width: max-content; max-width: 100%; border-collapse: collapse; }
+.storage-table th, .storage-table td { text-align: left; padding: var(--s1) var(--s2); border-top: 1px solid var(--line); }
+.storage-table th { font-weight: 400; }
+.storage-table thead { color: var(--mute); }
+.settings-content .storage-table input { width: 8ch; max-width: 100%; }
+@media (max-width: 520px) {
+  .storage-table, .storage-table tbody { display: block; width: 100%; }
+  .storage-table thead { display: none; }
+  .storage-table tr { display: grid; grid-template-columns: minmax(10ch, 1fr) minmax(0, 1fr) max-content; align-items: center; border-top: 1px solid var(--line); }
+  .storage-table th, .storage-table td { padding-inline: var(--s1); border: 0; overflow-wrap: anywhere; }
+  .storage-table td:empty { display: none; }
+  .storage-table button { white-space: nowrap; }
 }
 .settings-table-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .settings-table-title .settings-subhead { margin-right: var(--s2); }
@@ -2370,6 +2384,10 @@
   padding: var(--s2);
   display: grid;
   gap: var(--s2);
+}
+.settings-content .confirm-popover {
+  width: min(232px, calc(100% - 16px));
+  left: clamp(8px, var(--confirm-left, 8px), max(8px, calc(100% - 240px)));
 }
 .confirm-popover p { margin: 0; color: var(--ink); font-size: 12px; line-height: 16px; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 6px; }

@@ -29,6 +29,38 @@ func operatorFileServer(t *testing.T) (*Server, *operatorfiles.Manager) {
 	return server, manager
 }
 
+func TestStorageUsageReportsPrivateFileSizesOnly(t *testing.T) {
+	server, manager := operatorFileServer(t)
+	for name, body := range map[string]string{
+		"chats/fixture/chat.jsonl": "hello",
+		"chats/fixture/notes.txt":  "123",
+		"logs/nested/app.log":      "123456789",
+		"attachments/note.txt":     "separate area",
+	} {
+		path := filepath.Join(manager.Root(), filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := server.Handler()
+	r := httptest.NewRequest(http.MethodGet, "/api/storage-usage", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("without browser session: %d", w.Code)
+	}
+	authorizeMutation(r, server)
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	var sizes map[string]int64
+	if err := json.Unmarshal(w.Body.Bytes(), &sizes); err != nil || w.Code != http.StatusOK || len(sizes) != 2 || sizes["chat_bytes"] != 8 || sizes["log_bytes"] != 9 {
+		t.Fatalf("storage usage: status=%d sizes=%v err=%v", w.Code, sizes, err)
+	}
+}
+
 func TestOperatorFileStatusAndConfirmedAttachmentEmpty(t *testing.T) {
 	server, manager := operatorFileServer(t)
 	attachment := filepath.Join(manager.AttachmentsPath(), "note.txt")

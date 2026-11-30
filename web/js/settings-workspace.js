@@ -1,6 +1,6 @@
-let store, workspaceState, operatorFileState, row, subhead, number, currentValue, html, attr, errors, errorMarkup, browserDataBytes;
+let store, workspaceState, operatorFileState, subhead, html, attr, errors, errorMarkup, browserDataBytes, storageUsage, drafts;
 function useSettingsContext(context) {
-  ({ store, workspaceState, operatorFileState, row, subhead, number, currentValue, html, attr, errors, errorMarkup, browserDataBytes } = context);
+  ({ store, workspaceState, operatorFileState, subhead, html, attr, errors, errorMarkup, browserDataBytes, storageUsage, drafts } = context);
 }
 
 function folders() {
@@ -13,23 +13,30 @@ function folders() {
 }
 
 function operatorFilesFolder() {
-	const bytes=Number(operatorFileState.attachment_bytes||0).toLocaleString("en-US");
-	const files=Number(operatorFileState.attachment_files||0);
-	const emptyKey="operator-attachments:empty";
-	const dir=store.sessions[store.active]?.workspace||store.config.workspace||"";
-	const found=operatorFileState.instruction_found||[];
-	const adoptable=!found.includes("AGENT_B.md")&&found.some((name)=>name==="AGENTS.md"||name==="CLAUDE.md");
-	const adopt=adoptable?`${subhead("Adopt repository instructions")}
-		<label class="settings-check warning"><input id="adopt-instruction-cleanup" type="checkbox"> Also remove AGENTS.md / CLAUDE.md</label>
-		<button type="button" data-action="adopt-instructions" data-id="${attr(dir)}">Adopt</button>`:"";
-	const chatCount=Object.keys(store.sessions||{}).length, deleteError=errors.get("chat_root");
-	const browserData=browserDataBytes==null?"":row("browser data",`<span class="settings-actions browser-data-actions">${browserDataBytes===0?'<span class="account-status">empty</span>':`<span class="mono account-status">${Math.ceil(browserDataBytes/1048576)} MB</span><button type="button" data-action="browser-data-clear" data-confirm="browser data">Clear</button>`}</span>`);
-	return `${subhead("On this PC")}${deleteError?errorMarkup(deleteError,"group:chat_root","settings-group-error field-error"):""}
-		${row("chats",`<span class="account-status">${chatCount}</span><button type="button" class="delete-all-chats" data-action="delete-all-chats" data-confirm="all chats" ${chatCount?"":"disabled"}>Delete all chats</button>`)}
-		${row("attachments",`<span class="path" title="${attr(operatorFileState.attachments_path||"")}">${files} files · ${bytes} bytes</span><button type="button" data-action="empty-operator-attachments" data-confirm="${attr(files)} attached files" ${files?"":"disabled"}>Empty</button>`)}
-		${browserData}
-		${number("operator_files.log_retention_days","log retention (days)",store.config.operator_files?.log_retention_days||30,"1",false,"",false,"number")}
-		${adopt}`;
+  const bytes = (value) => Number.isSafeInteger(value) ? `${value.toLocaleString("en-US")} bytes` : "—";
+  const files = Number(operatorFileState.attachment_files || 0);
+  const dir = store.sessions[store.active]?.workspace || store.config.workspace || "";
+  const found = operatorFileState.instruction_found || [];
+  const adoptable = !found.includes("AGENT_B.md") && found.some((name) => name === "AGENTS.md" || name === "CLAUDE.md");
+  const adopt = adoptable ? `${subhead("Adopt repository instructions")}
+    <label class="settings-check warning"><input id="adopt-instruction-cleanup" type="checkbox"> Also remove AGENTS.md / CLAUDE.md</label>
+    <button type="button" data-action="adopt-instructions" data-id="${attr(dir)}">Adopt</button>` : "";
+  const chatCount = Object.keys(store.sessions || {}).length;
+  const retentionPath = "operator_files.log_retention_days";
+  const retention = drafts?.get(retentionPath) ?? store.config.operator_files?.log_retention_days ?? 30;
+  const errorsShown = ["chat_root", "storage", "browser-data", "workspace"]
+    .map((key) => errors.get(key) ? errorMarkup(errors.get(key), `storage:${key}`) : "").join("");
+  const browserAction = browserDataBytes > 0 ? '<button type="button" data-action="browser-data-clear" data-confirm="browser data">Clear</button>' : "";
+  return `${subhead("On this PC")}${errorsShown}
+    <table class="storage-table">
+      <thead><tr><th>What</th><th>Size</th><th>Keep</th><th></th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Chats</th><td>${chatCount} · ${bytes(storageUsage?.chat_bytes)}</td><td></td><td><button type="button" class="delete-all-chats" data-action="delete-all-chats" data-confirm="all chats" ${chatCount ? "" : "disabled"}>Delete all</button></td></tr>
+        <tr><th scope="row">Attachments</th><td>${bytes(operatorFileState.attachment_bytes)}</td><td></td><td><button type="button" data-action="empty-operator-attachments" data-confirm="${files} attached files" ${files ? "" : "disabled"}>Empty</button></td></tr>
+        <tr><th scope="row">Browser data</th><td>${browserDataBytes === 0 ? "empty" : bytes(browserDataBytes)}</td><td></td><td>${browserAction}</td></tr>
+        <tr><th scope="row">Logs</th><td>${bytes(storageUsage?.log_bytes)}</td><td><input class="setting-input number" type="number" step="1" data-path="${retentionPath}" data-kind="number" value="${attr(retention)}" aria-label="Log retention in days"> days${errors.get(retentionPath) ? errorMarkup(errors.get(retentionPath), "storage:retention") : ""}</td><td></td></tr>
+      </tbody>
+    </table>${adopt}`;
 }
 
 function relativeDate(value) { if(!value)return "never"; const date=new Date(value); return Number.isNaN(date.valueOf())?value:date.toLocaleString(); }

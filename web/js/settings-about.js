@@ -1,6 +1,6 @@
-let store, row, toggle, html, signInStart;
+let store, row, toggle, html, signInStart, subhead;
 function useSettingsContext(context) {
-  ({ store, row, toggle, html, signInStart } = context);
+  ({ store, row, toggle, html, signInStart, subhead = () => "" } = context);
 }
 // The toggle remains the only control; the destination host is a value beside it, not a setting.
 function telemetry() {
@@ -86,14 +86,15 @@ function about() {
     : "";
   const checked = update.checked_at ? new Date(update.checked_at).toLocaleString() : "never";
   const started = store.server_started_at ? new Date(store.server_started_at).toLocaleString() : "unknown", signInEnabled = !!signInStart?.enabled, signInError = signInStart?.error || "", signInSwitch = `<button type="button" role="switch" aria-checked="${signInEnabled}" aria-label="Start when I sign in" class="switch ${signInEnabled ? "on" : ""}" data-action="sign-in-start" ${signInStart?.busy || !signInStart?.loaded ? "disabled" : ""}></button>`;
-  return `${row("version", `<code class="settings-build-text">${html(`${tag} · ${commit}${build.dirty ? " · dirty" : ""} · ${signatureWord}`)}</code>`)}
+  return `${subhead("This install")}${row("version", `<code class="settings-build-text">${html(`${tag} · ${commit}${build.dirty ? " · dirty" : ""} · ${signatureWord}`)}</code>`)}
     ${row("server", `<span class="settings-server-value">server started <time class="settings-server-started">${html(started)}</time>, ${html(tag)}</span>`)}
+    ${row("Start when I sign in", `${signInSwitch}${signInError ? `<span class="settings-update-note">${html(signInError)}</span>` : ""}`, signInError ? "invalid" : "")}
+    ${subhead("Updates")}
     ${toggle("updates.auto_check", "check for updates", store.config.updates?.auto_check !== false)}
     ${row("checked", `<span>checked <time class="settings-update-checked">${html(checked)}</time></span><button type="button" data-action="check-update" ${update.checking ? "disabled" : ""}>${update.checking ? "Checking…" : "Check now"}</button>`, update.error ? "invalid" : "")}
     ${row("update", `<span${waiting ? ` data-update-wait="1" data-update-line="${attrOf(status)}" data-update-processed="${Number(update.processed || 0)}" data-update-total="${Number(update.total || 0)}"` : ""}>${html(status)}</span>${outcomeLine && update.available ? `<span class="settings-update-note">${html(outcomeLine)}</span>` : ""}${noteMarkup}${installAction}`, (update.error || outcome?.ok === false || outcome?.running) ? "invalid" : "")}
-    ${row("Start when I sign in", `${signInSwitch}${signInError ? `<span class="settings-update-note">${html(signInError)}</span>` : ""}`, signInError ? "invalid" : "")}
-    ${row("diagnostics", `<button type="button" data-action="export-diagnostics">Export diagnostics</button>`)}
-    ${telemetry()}`;
+    ${subhead("Diagnostics")}${telemetry()}
+    ${row("", `<button type="button" data-action="export-diagnostics">Export diagnostics</button>`)}`;
 }
 export function renderAboutPage(context) {
   useSettingsContext(context);

@@ -6,6 +6,8 @@ function useSettingsContext(context) {
 function context(active) {
   const connection = connectionList().find((x) => x.id === active?.connection_id);
   const choice = store.config.context?.accounting || "auto";
+  const summary = Math.round((store.config.context?.summary_pct ?? .90) * 100);
+  const automatic = summary === 90;
   let actual = "estimated — no active connection";
   if (connection) {
     actual = choice === "estimated"
@@ -16,7 +18,7 @@ function context(active) {
   }
   const facts = store.serving_facts || {};
   const blocked = ["yes", "partial"].includes(facts.tokenize_blocks_on_slot);
-  return `${subhead("Context")}<div data-context-advanced>${number("context.summary_pct", "summary threshold (%)", Math.round((store.config.context?.summary_pct || 0) * 100), "1", false, "", false, "percent")}</div>
+  return `${subhead("Context")}<div data-context-advanced>${number("context.summary_pct", "summarise at (%)", automatic ? "" : summary, "1", false, automatic ? "90%" : "", false, "automatic-summary")}</div>
     ${choices("context.accounting", "accounting", ["auto", "exact", "estimated"], choice, `<span class="control-note">${html(actual)}</span>`)}
     ${blocked ? `<p class="settings-note">/tokenize measured ${html(facts.tokenize_busy_ms || "?")} ms busy and may occupy the generation slot</p>` : ""}
     ${row("reserve", `<output>${active?.budget?.reserve ?? 0}</output>`)}

@@ -285,7 +285,7 @@ function brokerRows() {
 	].filter(Boolean).join(" · ");
 	const pairingLogHref = status.log_path ? encodeURI(`file:///${status.log_path.replaceAll("\\", "/")}`) : "";
 	const paired = status.paired_device
-		? `${html(status.paired_device)}<button type="button" data-action="broker-revoke" data-confirm="the paired phone">Revoke</button>`
+		? `${html(status.paired_device)}<button type="button" data-action="broker-revoke" data-confirm="the paired phone">Unpair</button>`
 		: "none paired";
 	return `${subhead("Paired phone")}
 	${row("connection", `<span class="account-status"><span class="lamp ${lamp}"></span>${html(state)}${status.broker_build ? ` · build ${html(status.broker_build)}` : ""}${connectionEvidence ? `<small>${connectionEvidence}</small>` : ""}</span>`)}

@@ -56,6 +56,27 @@ func (s *Server) operatorAttachments(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"folder": root, "files": files})
 }
 
+func (s *Server) storageUsage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		method(w)
+		return
+	}
+	if pairedDeviceAuthenticated(r) {
+		writeError(w, http.StatusForbidden, "storage usage is available in local Settings", "storage")
+		return
+	}
+	if s.operatorFiles == nil {
+		writeError(w, http.StatusNotImplemented, "storage usage is unavailable", "storage")
+		return
+	}
+	chats, logs, err := s.operatorFiles.StorageUsage(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Chat or log sizes could not be read", "storage")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"chat_bytes": chats, "log_bytes": logs})
+}
+
 func (s *Server) operatorFileState(w http.ResponseWriter, r *http.Request) {
 	if s.operatorFiles == nil {
 		writeError(w, http.StatusNotImplemented, "the files folder is unavailable", "operator_files")

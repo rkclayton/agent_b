@@ -3,6 +3,7 @@ package operatorfiles
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -55,6 +56,47 @@ func (m *Manager) Ensure() error {
 		return fmt.Errorf("create user attachments: %w", err)
 	}
 	return nil
+}
+
+// StorageUsage reads only file metadata, on demand from the Storage page.
+func (m *Manager) StorageUsage(ctx context.Context) (chatBytes, logBytes int64, err error) {
+	m.mu.Lock()
+	chats, logs := filepath.Join(m.root, "chats"), m.logDir
+	m.mu.Unlock()
+	if chatBytes, err = storageBytes(ctx, chats); err != nil {
+		return 0, 0, fmt.Errorf("measure chats: %w", err)
+	}
+	if logBytes, err = storageBytes(ctx, logs); err != nil {
+		return 0, 0, fmt.Errorf("measure logs: %w", err)
+	}
+	return chatBytes, logBytes, nil
+}
+
+func storageBytes(ctx context.Context, root string) (int64, error) {
+	var total int64
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if os.IsNotExist(walkErr) {
+			return nil
+		}
+		if walkErr != nil || !entry.Type().IsRegular() {
+			return walkErr
+		}
+		info, err := entry.Info()
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode().IsRegular() {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total, err
 }
 
 func (m *Manager) Status(dir string) (Status, error) {

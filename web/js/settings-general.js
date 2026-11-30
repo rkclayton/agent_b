@@ -90,9 +90,9 @@ function limits(active) {
  ["memory.max_tokens","max tokens",16384,false]
  ];
  return `${subhead("Tool limits")}<div data-general-advanced>`+fields.map(([path,label,base,dynamic])=>{
- const saved=path.split('.').reduce((value,key)=>value?.[key],store.config),automatic=dynamic&&(!saved||Number(saved)===base);
- const computed=Math.floor(base*Math.max(1,window/32768));
- return number(path,label,automatic?'':saved??base,'1',false,dynamic?'blank: automatic ('+computed+' at this context)':'',false,dynamic?'automatic:'+base:'number');
+ const saved=path.split('.').reduce((value,key)=>value?.[key],store.config),automatic = saved == null || Number(saved) === base;
+ const computed = dynamic ? Math.floor(base * Math.max(1, window / 32768)) : base;
+ return number(path,label,automatic?'':saved??base,'1',false,automatic ? computed.toLocaleString("en-US") : "", false, "automatic:"+base);
  }).join('')+'</div>';
 }
 

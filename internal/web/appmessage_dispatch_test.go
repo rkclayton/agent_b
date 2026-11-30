@@ -1118,7 +1118,8 @@ func TestProductPhoneCasesMatchVectors(t *testing.T) {
 		{"files-delivered-mixed", []delivery.Source{{Path: "fixture.txt"}, {Path: "directory"}}},
 	} {
 		manager.Deliver(&session.Session{ID: "s1", Workspace: workspace}, "r1", example.sources)
-		for {
+		delivered := false
+		for len(stream) > 0 {
 			event := <-stream
 			if event.Type != events.FilesDelivered {
 				continue
@@ -1132,7 +1133,11 @@ func TestProductPhoneCasesMatchVectors(t *testing.T) {
 			}
 			event.TS, event.Seq, event.Data = timestamp, 1, data
 			add(example.name, map[string]any{"v": 1, "kind": "event", "data": event})
+			delivered = true
 			break
+		}
+		if !delivered {
+			t.Fatalf("%s: delivery manager emitted no event", example.name)
 		}
 	}
 

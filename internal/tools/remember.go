@@ -12,25 +12,8 @@ import (
 	"harness/internal/session"
 )
 
-// remember rarely, scoped, replacing, within a budget.
-//
-// The tool used to take a note and a target and append. Four things are wrong
-// with that and this fixes them at the tool rather than in the prompt, because
-// a rule the prompt asks for is a rule the model may or may not follow, and a
-// rule the tool enforces is a rule:
-//
-//   - an UNSCOPED note is refused: "user", "repository" or "environment" is the
-//     model saying what kind of fact this is, and it decides which layer holds
-//     it rather than a default doing so silently;
-//   - a note may REPLACE one it names, in the same write, so superseding a
-//     belief is one action instead of an append and a stale line;
-//   - TWO WRITES PER RUN, enforced here. The third is refused with what to do
-//     instead;
-//
-// the layer has a BUDGET on the file. trimmed on the way in and
-//
-//	asked the model to consolidate, so the file grew forever and nobody met
-//	the limit. The write is refused now and the harness never trims.
+// Remember saves a scoped note within the memory layer's file budget.
+// A note may name an existing entry to replace in the same write.
 type Remember struct {
 	memory *memory.Manager
 	bus    *events.Bus

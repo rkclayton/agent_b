@@ -57,7 +57,7 @@ to the second.
 | `total_ms`, `model_ms`, `tool_ms`, `waiting_ms`, `compaction_ms` | int | item 2ji's buckets |
 | `prompt_ms`, `generation_ms` | int, **optional** | absent when the server reported no timings — **absent, never zero** |
 | `retries`, `compactions`, `empty_replies`, `repeated_calls` | int | |
-| `model_calls`, `tool_calls` | int | how many model calls the run made and how many tool results came back — the two counts the reflection floor reads, and nothing about what any of them were |
+| `model_calls`, `tool_calls` | int | how many model calls the run made and how many tool results came back |
 | `model_class` | string | `local` or `remote`; never the model name, endpoint or connection id |
 
 ### `tool.result`
@@ -132,7 +132,7 @@ Dropped: `model.delta`, `model.progress`, `model.request`, `model.response`,
 `navigation.document_completed`, `notification.failed`, `notification.changed`,
 `scheduled.finished`, `credential.needed`,
 `update.changed`, `speech`, `attachment.ocr_progress`,
-`agent.connection_change`, `reflection.skipped`, `tool.unoffered`, and `projection.patch` and `snapshot` — which carry
+`agent.connection_change`, `tool.unoffered`, and `projection.patch` and `snapshot` — which carry
 the whole conversation as a client reads it, and are the two most important
 names on this list.
 

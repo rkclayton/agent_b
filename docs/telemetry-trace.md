@@ -42,11 +42,10 @@ encoded once and appended. A chat's runs are deleted with the chat.
 
 ## `trace` — a struggling run
 
-With anonymous diagnostics on, one trace is sent automatically when a run
-exhausts context, records two tool errors, calls an unoffered
-tool, is refused by the model server, or is stopped by the person. Clean runs
-send none. With diagnostics off, no trace leaves. At most six traces leave in a
-rolling hour. Each trace is at most **48 KiB** and carries that run only.
+With anonymous diagnostics on, a qualifying run may send a trace when it stops.
+The five qualifying conditions are listed under run.summary. With diagnostics
+off, no trace leaves. At most six traces leave in a rolling hour. Each trace
+is at most **48 KiB** and carries that run only.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -136,9 +135,41 @@ and 2 KiB. `connection.state` and `update` are built once per change.
 | `compactions` | int | compactions in the run |
 | `approval_wait_seconds` | int | seconds spent waiting on approval cards |
 | `wall_seconds` | int | the run's length |
+| `struggling` | array of fixed strings, optional | conditions that qualify this run for a trace. Omit for clients that have not adopted the split. |
+
+Count each condition independently once per run. The same run can qualify
+under multiple conditions, so their totals can overlap. Emit values in the
+order given below, without duplicates. An empty array represents no condition.
+The split is independent of the trace rate limit. The client starts sending
+the field after the intake admits it.
+
+| Condition | Trigger |
+|---|---|
+| `stop` | The stop reason differs from `done`. |
+| `refusal` | The model server refused a request during the run. |
+| `parse` | A tool call was unparseable. |
+| `unoffered` | The model called a tool it was not offered. |
+| `tool_errors` | At least two tool calls failed, including commands that exited unsuccessfully. |
+
 
 ```json vector:run.summary
 {"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":2,"tool_calls":3,"max_fill_pct":41,"loop":true,"stop_reason":"done","ttft_ms":410,"reasoning_tokens":1193,"compactions":1,"approval_wait_seconds":0,"wall_seconds":45}
+```
+
+```json vector:run.summary
+{"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":2,"tool_calls":3,"max_fill_pct":41,"loop":false,"stop_reason":"aborted_mid_tool","reasoning_tokens":1193,"compactions":1,"approval_wait_seconds":0,"wall_seconds":45,"struggling":["stop"]}
+```
+```json vector:run.summary
+{"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":2,"tool_calls":3,"max_fill_pct":41,"loop":false,"stop_reason":"done","reasoning_tokens":1193,"compactions":1,"approval_wait_seconds":0,"wall_seconds":45,"struggling":["refusal"]}
+```
+```json vector:run.summary
+{"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":2,"tool_calls":3,"max_fill_pct":41,"loop":false,"stop_reason":"done","reasoning_tokens":1193,"compactions":1,"approval_wait_seconds":0,"wall_seconds":45,"struggling":["parse"]}
+```
+```json vector:run.summary
+{"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":2,"tool_calls":3,"max_fill_pct":41,"loop":false,"stop_reason":"done","reasoning_tokens":1193,"compactions":1,"approval_wait_seconds":0,"wall_seconds":45,"struggling":["unoffered"]}
+```
+```json vector:run.summary
+{"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":2,"tool_calls":3,"max_fill_pct":41,"loop":false,"stop_reason":"done","reasoning_tokens":1193,"compactions":1,"approval_wait_seconds":0,"wall_seconds":45,"struggling":["tool_errors"]}
 ```
 
 ### `scheduled.outcome`

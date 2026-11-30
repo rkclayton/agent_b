@@ -3,7 +3,7 @@
 This page lists every rule that can end a run, refuse a call, or change a result.
 A rule that is not on this page does not exist; the build enforces the list, and adding a row requires the operator's word named in that row.
 Read each row as its exact trigger, visible words, setting, and authority.
-This page describes the build of 2026-11-29.
+This page describes the build of 2026-11-30.
 
 ## 1 THE RUN ENDS
 
@@ -38,30 +38,45 @@ This page describes the build of 2026-11-29.
 | **Your approval** |  |  |  |  |
 | Elevated application start | Agent_b starts with an elevated Administrator token. | SECURITY: Agent_b refuses to run with an elevated Administrator token; local administrators can launch it normally by double-clicking start-Agent_b.cmd in File Explorer (do not use Run as administrator) | always | item 2as |
 | User override unavailable | A tool has no implementation for running as the signed-in user. | `error: tool %s has no user-identity override` | always | built-in |
-| You decline | You answer No on a call's approval card, a Run as you rule, or a delegate helper's changes. | `error: call denied by user`, `Run as you command rule`, `helper changes were not applied` | each card | planner 2026-11-29, kept by operator |
-| Service account denied | The service account is denied a path or command; you are offered Run as you, and a No is noted on the result. | `service account was denied permission`, `override was offered and denied by the user` | Security, service identity | planner 2026-11-29, kept by operator |
-| Unattended boundary | A scheduled or unattended run reaches a call that would ask you; it is denied without asking. | `[!] boundary: ` | always | planner 2026-11-29, kept by operator |
-| Hook refuses | A `before_tool` hook exits 2; the call does not run. | `error: hook refused ` | hooks | planner 2026-11-29, kept by operator |
+| You decline | You answer No on a call approval card. | `error: call denied by user` | each card | not asked for; found 2026-11-29 |
+| Run as you declined | You deny a command that matches a Run as you rule. | `Run as you command rule` | Security → Run as you | not asked for; found 2026-11-29 |
+| Delegate changes declined | You decline the writing helper’s changes. | `helper changes were not applied` | delegate approval card | not asked for; found 2026-11-29 |
+| Service account denied | The service account is denied a path or command. An applicable Run as you override can be offered. | `service account was denied permission` | Security → service identity | not asked for; found 2026-11-29 |
+| Service identity unavailable | A call requires service identity and it has not been set up. | `error: service identity not set up` | Security → service identity | not asked for; found 2026-11-29 |
+| Identity override declined | You deny the offered Run as you override. | `override was offered and denied by the user` | override card | not asked for; found 2026-11-29 |
+| Unattended boundary | A scheduled or unattended run reaches a call that would ask you; it is denied without asking. | `[!] boundary: ` | always | not asked for; found 2026-11-29 |
+| Hook refuses | A `before_tool` hook exits 2; the call does not run. | `error: hook refused ` | hooks | not asked for; found 2026-11-29 |
 | **Your folders and files** |  |  |  |  |
 | Project choice required | A repository note could belong to more than one active project. | `error: repository note refused: name one project: ` | always | built-in |
 | Project missing | A repository note has no active project. | `error: repository note refused: no project is in scope` | always | built-in |
 | Tool unavailable | The requested tool is absent or disabled for this agent. | `error: tool %s is not available` | Settings → profiles → tools | built-in |
 | Credential store files | A built-in file tool targets a reserved credential storage filename or finds one during traversal; traversal omits those entries. | `credential store rule: file tools cannot access stored credential files` | always, built-in file tools | operator, item 306 |
-| Folder policy | A file tool writes `.agentb/` in the folder. | `repo-policy immutability rule: model file tools cannot write .agentb/` | always | planner 2026-11-29, kept by operator |
-| Outside the folder | A new file outside the folder; a binary file read or edited; an unsafe zip member; a path that is not a regular file. | `a write outside the folder is refused`, `binary file refused`, `zip member refused`, `undo snapshot refused non-file` | always | planner 2026-11-29, kept by operator |
-| Stale write | The file changed since the model read it. | `changed since you read it`, `re-read before editing.` | always | planner 2026-11-29, kept by operator |
+| Folder policy | A file tool writes `.agentb/` in the folder. | `repo-policy immutability rule: model file tools cannot write .agentb/` | always | not asked for; found 2026-11-29 |
+| Outside the folder | A call crosses the chat’s folder boundary. An existing path can raise an approval card; a command awaiting approval does not start. | `path is outside the folder`, `command was not started` | the chat’s folder; folder approval | not asked for; found 2026-11-29 |
+| New file outside the folder | A model file tool attempts to create a file outside the chat’s folder. | `a write outside the folder is refused` | the chat’s folder | not asked for; found 2026-11-29 |
+| Binary file | A text read or edit targets a binary file. | `binary file refused` | read_file, edit_file | not asked for; found 2026-11-29 |
+| Unsafe archive member | A read targets a zip member that cannot be safely addressed. | `zip member refused` | read_file | not asked for; found 2026-11-29 |
+| Undo needs a regular file | Taking an undo snapshot targets something other than a regular file. | `undo snapshot refused non-file` | file undo | not asked for; found 2026-11-29 |
+| Stale write | The file changed since the model read it. | `changed since you read it`, `re-read before editing.` | always | not asked for; found 2026-11-29 |
 | **Commands** |  |  |  |  |
-| Deny list | A command, script or tool server names a denied command. | `blocked by deny list` | shell → deny | planner 2026-11-29, kept by operator |
-| Interpreter | python or node runs only as you; an interpreter that is missing or a Store stub is not started. | `runs only as you; needs Run as you`, `is not installed on this host, or is not on PATH`, `a Microsoft Store alias stub cannot be used` | Security, Run as you | planner 2026-11-29, kept by operator |
+| Deny list | A command, script or tool server names a denied command. | `blocked by deny list` | shell → deny | not asked for; found 2026-11-29 |
+| Interpreter | python or node runs only as you; an interpreter that is missing or a Store stub is not started. | `runs only as you; needs Run as you`, `is not installed on this host, or is not on PATH`, `a Microsoft Store alias stub cannot be used` | Security, Run as you | not asked for; found 2026-11-29 |
 | Command limits | A command passes its time limit; a fifth process starts in one chat. | `timed out after %ds; partial output:`, `at most 4 processes may run in one chat` | shell → timeout_s, max_timeout_s | planner 2026-11-29, kept by operator |
 | **The web** |  |  |  |  |
 | Unsupported content | `fetch_url` gets content that is neither text, HTML, JSON, XML nor PDF. | `binary or unsupported content type refused` | always | operator 2026-11-29, item 30s |
 | TLS pin mismatch | `fetch_url` reaches a host whose certificate matches none it presented earlier in this process. | `pin verification failed for` | always, until Agent_b restarts | operator 2026-11-29, item 30s |
-| Fetch target | The URL names this app's listener, carries user information, is outside `allow_domains` or in `deny_domains`, or redirects too often. | `refused the Agent_b listener`, `URL user information is not allowed`, `is not in tools.fetch.allow_domains`, `is in tools.fetch.deny_domains`, `redirect limit exceeded` | tools → fetch | planner 2026-11-29, kept by operator |
+| Application listener | A fetch or service call targets the app’s own listener. | `refused the Agent_b listener` | the app listener | not asked for; found 2026-11-29 |
+| URL user information | A fetch URL includes user information. | `URL user information is not allowed` | fetch_url | not asked for; found 2026-11-29 |
+| Fetch domains | A fetch target is outside the configured allow list or on the deny list. | `is not in tools.fetch.allow_domains`, `is in tools.fetch.deny_domains` | tools → fetch | not asked for; found 2026-11-29 |
+| Fetch redirects | A redirect exceeds the configured maximum or its new URL fails the fetch checks. | `redirect limit exceeded` or the same target refusal | tools → fetch → max_redirects | not asked for; found 2026-11-29 |
 | **Services and credentials** |  |  |  |  |
 | Credential over plain HTTP | A stored credential's address, or a service holding one, is not https. | `a credential goes only to https` | Security, Credentials | operator 2026-11-29, item 30s |
-| Credential origin | A request or redirect goes to another origin than the credential's. | `so it was not attached`, `the redirect was not followed` | Security, Credentials | planner 2026-11-29, kept by operator |
-| Service request | A method outside the allowed methods, a path outside the base URL, a caller-set Authorization header, or an operation its imported document does not carry or no longer matches. | `refused by the allowed methods rule`, `path escape outside configured base_url refused`, `Authorization is always configured by the service`, `so its operations are refused`, `the document declares no operation named` | Settings → connectors | planner 2026-11-29, kept by operator |
+| Credential origin | A request or redirect goes to another origin than the credential's. | `so it was not attached`, `the redirect was not followed` | Security, Credentials | not asked for; found 2026-11-29 |
+| Service methods | A request names a method the connector does not allow. | `refused by the allowed methods rule` | Settings → connectors | not asked for; found 2026-11-29 |
+| Service path | The request path would escape the connector’s base URL. | `path escape outside configured base_url refused` | Settings → connectors | not asked for; found 2026-11-29 |
+| Service Authorization | A tool call tries to provide its own Authorization header. | `Authorization is always configured by the service` | Settings → connectors | not asked for; found 2026-11-29 |
+| Changed service document | The approved imported document is unreadable or has changed since approval. | `so its operations are refused` | Settings → connectors | not asked for; found 2026-11-29 |
+| Undeclared service input | The call names an operation or passes a parameter the approved document does not offer. | `the document declares no operation named`, `takes no parameter` | Settings → connectors | not asked for; found 2026-11-29 |
 | Stored credential consent | Ask before use is on and a model tool would acquire or reuse a stored key, signed-in account or login without a current approval. No answer or No reads no secret; unattended jobs use their existing refusal. Chat grants expire after the saved idle hours (0 never), close or restart. Up to 4096 grants per chat are retained; at capacity the error offers Just once and preserves all existing grants. | Use a stored credential?; credential name not approved | Security, Credentials: ask before use / ask again after idle | operator 2026-11-16, item 2ye |
 | Credential setup | A call needs a key, login or sign-in that cannot be used. The operator can complete setup in Settings. | Credential needed | Security, Credentials | operator 2026-11-20, items 2zh and 2zi |
 | Stored SSH password once | The verified SSH child repeats its password prompt after receiving a stored login. | stored login for user@host `was refused` | stored login | operator 2026-11-16, item 2yd |
@@ -71,10 +86,10 @@ This page describes the build of 2026-11-29.
 | **Memory and skills** |  |  |  |  |
 | Scope invalid | A saved note names a scope outside the offered choices. | `error: scope %q is not one of user, repository or environment` | always | operator 2026-10-08 |
 | Scope required | A saved note omits its scope. | `error: scope is required: user, repository, or environment` | always | operator 2026-10-08 |
-| Memory read-only | The command-line `agentb` runs without `--memory`. | `error: memory is read-only in this run` | `--memory` | planner 2026-11-29, kept by operator |
+| Memory read-only | The command-line `agentb` runs without `--memory`. | `error: memory is read-only in this run` | `--memory` | not asked for; found 2026-11-29 |
 | Built-in skill replacement | A replace or a skill proposal names an included skill. | `cannot be replaced` | always | operator 2026-11-29, item 30s |
 | Skill proposal | A proposed skill folder has no valid SKILL.md or cannot be read. | `skill proposal refused` | always | planner 2026-11-29, kept by operator |
-| Delegate helper | The writing helper cannot start. | `writing helper refused` | always | planner 2026-11-29, kept by operator |
+| Delegate helper | The writing helper cannot start. | `writing helper refused` | always | not asked for; found 2026-11-29 |
 
 ## 3 A RESULT IS CHANGED
 
@@ -86,12 +101,17 @@ This page describes the build of 2026-11-29.
 | Result save failed | A tool result exceeds the remaining model context and saving its full text fails. | `[tool result cut: %d bytes; saving the full output failed: %v]` | connection context | built-in |
 | Server size refusal | The server refuses a request for its byte size, message count or context window. The run ends without changing limits, compacting or retrying for that refusal. | The server's own sentence, verbatim, followed by the estimated prompt size and requested reply size. | connection context | operator 2026-11-17, items 2ys and 2zx |
 | Results pruned at the line | At the compaction line, older tool results are at least half of the changeable context; each becomes one line, and the summary runs only if that is not enough. | `[%s result removed at compaction, %d tokens; recall reads it]` | connection context | operator 2026-10-22 |
-| Answer cut off | An answer that reached its length or ceiling is kept, marked. | `[truncated]` | connection context | planner 2026-11-29, kept by operator |
+| Older results on restore | A retained result predates the latest user message anchored by a run. The restored context holds a stub while the journal retains the original. | `[elided: %s %s, %d tokens]` | retained-chat restore | not asked for; found 2026-11-29 |
+| Answer cut off | An answer that reached its length or ceiling is kept, marked. | `[truncated]` | connection context | not asked for; found 2026-11-29 |
 | **Tool output** |  |  |  |  |
-| Output bounded | Command output keeps its first and last lines; a listing, search or symbol list keeps its first entries; an edit's diagnostic keeps 2,048 characters; a hook's output keeps 2,000. | `lines omitted`, `more entries]`, `[truncated: %d of %d paths shown]`, `matches shown]`, `[… cut …]`, `[hook output; cut to 2,000 characters]` | shell → max_output_lines_head/tail; list_dir, grep | planner 2026-11-29, kept by operator |
+| Command output | Capture reaches 1 MiB, or output exceeds the configured head and tail line allowance. | `output bytes omitted at the 1 MiB capture bound`, `lines omitted` | shell → output line limits; fixed capture bound | not asked for; found 2026-11-29 |
+| Listing and search output | A directory listing, glob, grep or symbol list exceeds its entry allowance. | `more entries]`, `[truncated: %d of %d paths shown]`, `matches shown]` | the respective tool’s limits | not asked for; found 2026-11-29 |
+| Edit diagnostic | An edit diagnostic is longer than 2,048 characters. | `[… cut …]` | edit_file | not asked for; found 2026-11-29 |
+| Hook output | An after_tool hook returns more than 2,000 characters. | `[hook output; cut to 2,000 characters]` | hooks | not asked for; found 2026-11-29 |
 | **The web** |  |  |  |  |
 | Search engine benched | A search engine is temporarily skipped after its recorded failures or rate limit. | `engines_benched: %s` | Settings → tools → web search | operator 2026-09-28 |
-| Fetch body | A page body is cut at the byte limit; a paywall or a 403 page is replaced by a note. | `paywall: `, `HTTP status 403; retry with via: browser` | tools → fetch → max_bytes | planner 2026-11-29, kept by operator |
+| Fetch byte limit | The response body exceeds the configured byte limit. | `source_truncated: ` is true | tools → fetch → max_bytes | not asked for; found 2026-11-29 |
+| Fetch paywall or 403 | A non-success response looks like a paywall, or returns 403. | `paywall: `, `HTTP status 403; retry with via: browser` | fetch_url | not asked for; found 2026-11-29 |
 
 ## WHAT IS NOT A RULE
 

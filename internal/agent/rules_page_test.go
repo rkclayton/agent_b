@@ -25,6 +25,12 @@ var notARule = map[string]string{
 	"%s operator-identity override denied: session=%s call=%s command=%q path=%q": "log line",
 }
 
+// These runtime messages do not match the general refusal marker.
+var additionalRules = []string{
+	"path is outside the folder", "command was not started", "takes no parameter",
+	"output bytes omitted at the 1 MiB capture bound", "source_truncated: ", "error: service identity not set up",
+}
+
 // outsideCode: codes on the page raised by a dependency, with the file that must still use it.
 var outsideCode = map[string][2]string{"pin verification failed for": {"internal/tools/fetch.go", "github.com/Noooste/azuretls-client"}}
 
@@ -32,7 +38,7 @@ func TestRulesPageMatchesRuntime2vg(t *testing.T) {
 	root := filepath.Join("..", "..")
 	page := ruleRead(t, filepath.Join(root, "docs", "RULES.md"))
 	runEnds, codes, problems := rulesPageCodes(page)
-	paths := []string{filepath.Join(root, "internal", "context", "one_rule.go"), filepath.Join(root, "internal", "web", "skills.go"), filepath.Join(root, "cmd", "agentb", "main.go")}
+	paths := []string{filepath.Join(root, "internal", "context", "one_rule.go"), filepath.Join(root, "internal", "context", "compact.go"), filepath.Join(root, "internal", "web", "skills.go"), filepath.Join(root, "cmd", "agentb", "main.go")}
 	for _, dir := range []string{"agent", "tools", "credential"} {
 		entries, err := os.ReadDir(filepath.Join(root, "internal", dir))
 		if err != nil {
@@ -57,7 +63,7 @@ func TestRulesPageMatchesRuntime2vg(t *testing.T) {
 			switch {
 			case strings.Contains(slash, "/tools/") && strings.HasPrefix(value, "error: "):
 				exact[value] = "call refusal"
-			case strings.Contains(value, "[tool result cut") || strings.Contains(value, "result removed at compaction") || strings.HasPrefix(value, "engines_benched:"):
+			case strings.Contains(value, "[tool result cut") || strings.Contains(value, "result removed at compaction") || strings.HasPrefix(value, "engines_benched:") || strings.HasPrefix(value, "[elided:"):
 				exact[strings.TrimSpace(value)] = "result change"
 			}
 			if refusalMarker.MatchString(value) && len(value) < 400 {
@@ -80,6 +86,11 @@ func TestRulesPageMatchesRuntime2vg(t *testing.T) {
 	for value, kind := range exact {
 		if !codes[value] {
 			problems = append(problems, kind+" without a row: "+strconv.Quote(value))
+		}
+	}
+	for _, code := range additionalRules {
+		if !codes[code] {
+			problems = append(problems, "rule without a row: "+strconv.Quote(code))
 		}
 	}
 	// Every refusal-shaped literal carries a code from a row.

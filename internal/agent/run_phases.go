@@ -37,7 +37,6 @@ type runState struct {
 	lengthSeen, malformedToolRetried, answeredThisRun  bool
 	announcedActionContinued, autoContinue             bool
 	truncatedToolRetry, retryInstruction               string
-	refusedTurn                                        int
 	attachmentsAsTextTurn                              int
 	accountingRepairTried, templateRetryTried          bool
 	fallbackActive                                     bool
@@ -94,7 +93,7 @@ type runToolResult struct {
 }
 
 func (r *Runner) runInPhases(ctx context.Context, s *session.Session, runID string, modelRetries *atomic.Int32) (reason string, detail string, turns int) {
-	x := &runState{r: r, ctx: ctx, s: s, runID: runID, refusedTurn: -1, publishFinalBudget: true, modelRetries: modelRetries, hooks: append([]config.Hook(nil), r.cfg().Hooks...)}
+	x := &runState{r: r, ctx: ctx, s: s, runID: runID, publishFinalBudget: true, modelRetries: modelRetries, hooks: append([]config.Hook(nil), r.cfg().Hooks...)}
 	defer func() {
 		r.runHooks(context.Background(), s, runID, x.hooks, hookInput{event: "run_end", stopReason: reason})
 	}()
@@ -249,11 +248,6 @@ func (x *runState) start() runOutcome {
 	x.malformedToolRetried = false
 	x.answeredThisRun = false
 	x.announcedActionContinued, x.autoContinue = false, false
-	// a read_file window refused on two consecutive turns ends the
-	// read; from then on the model answers from what it has read, without
-	// tools. refusedTurn is the turn of the latest refusal (-1: none since the
-	// last window that fit). The elide between the two turns has had its chance.
-	x.refusedTurn = -1
 	x.accountingRepairTried = false
 	x.templateRetryTried = false
 	x.guards = newRunGuards(x.runCfg.CycleWindow).withLoopKey(x.r.tools.LoopKey)
@@ -961,15 +955,6 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 			item.content, item.ok, item.metadata, resultTokens = r.fitWindowResult(
 				x.ctx, x.s, x.connection, item.call.Name, item.args, item.content, item.ok, item.metadata, resultTokens, allowance, item.operatorContext,
 			)
-			if _, batch := item.args["windows"]; item.call.Name == "read_file" && !batch {
-				if tooLarge, _ := item.metadata["result_too_large"].(bool); tooLarge {
-					if x.refusedTurn != x.turn {
-						x.refusedTurn = x.turn
-					}
-				} else if item.ok {
-					x.refusedTurn = -1
-				}
-			}
 			if remainingResultTokens >= 0 {
 				remainingResultTokens = max(0, remainingResultTokens-resultTokens)
 			}

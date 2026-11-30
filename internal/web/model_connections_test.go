@@ -49,6 +49,45 @@ func TestApprovedConnectorMutationValidatesPersistsAndRemoves(t *testing.T) {
 	}
 }
 
+func TestSettingsConnectorRequiresBrowserAndPreservesHiddenFields(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	cfg.Services = map[string]config.Service{"fixture-service": {
+		Kind: "mcp", BaseURL: "https://api.example.test", Auth: "none",
+		AllowedMethods: []string{"POST"}, TimeoutS: 42, MaxBodyKB: 32, RequireConfirmation: true,
+	}}
+	server := newTestServer(t, &cfg, filepath.Join(root, "harness.json"), root, RuntimeRoots{Application: root, Data: root, Workspace: cfg.Workspace}, events.NewBus())
+	handler := server.Handler()
+	request := func(body string, authorized bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/api/connectors", strings.NewReader(body))
+		if authorized {
+			authorizeMutation(r, server)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	edit := `{"operation":"edit","entry":{"name":"fixture-service","kind":"mcp","url":"https://api.example.test/v1","auth":"none"}}`
+	if w := request(edit, false); w.Code != http.StatusUnauthorized {
+		t.Fatalf("unapproved browser status = %d", w.Code)
+	}
+	if w := request(edit, true); w.Code != http.StatusOK {
+		t.Fatalf("edit status = %d: %s", w.Code, w.Body)
+	}
+	got := server.ConfigSnapshot().Services["fixture-service"]
+	if got.BaseURL != "https://api.example.test/v1" || got.Auth != "none" ||
+		got.TimeoutS != 42 || got.MaxBodyKB != 32 || !got.RequireConfirmation {
+		t.Fatalf("edited connector = %+v", got)
+	}
+	refused := `{"operation":"edit","entry":{"name":"fixture-service","kind":"mcp","url":"https://api.example.test","auth":"exec:helper headers"}}`
+	if w := request(refused, true); w.Code != http.StatusBadRequest {
+		t.Fatalf("editor accepted helper auth: %d", w.Code)
+	}
+	if got := server.ConfigSnapshot().Services["fixture-service"]; got.BaseURL != "https://api.example.test/v1" || got.Auth != "none" {
+		t.Fatalf("refused edit changed connector: %+v", got)
+	}
+}
+
 func TestApprovedMCPConnectorCanStorePublishedEntraDefinition(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("the production credential vault uses Windows DPAPI")

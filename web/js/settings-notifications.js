@@ -19,7 +19,6 @@ export function renderNotificationsPage(pageContext) {
 		${subhead("Discord")}
 		${row("webhook URL", `<input id="discord-webhook-url" type="password" autocomplete="off" placeholder="${configured ? "•••• set" : "https://discord.com/api/webhooks/…"}" aria-label="Discord webhook URL">`, notificationAlarm ? "invalid" : "")}
 		${row("actions", `<div class="settings-actions notification-actions">
-			<button type="button" data-action="save-notification" ${notificationBusy ? "disabled" : ""}>Save URL</button>
 			<button type="button" data-action="test-notification" data-id="discord" ${notificationBusy ? "disabled" : ""}>Send test</button>
 			<button type="button" data-action="clear-notification" ${notificationBusy || !configured ? "disabled" : ""}>Disable</button>
 		</div>`)}
@@ -28,5 +27,5 @@ export function renderNotificationsPage(pageContext) {
 import { actionTable } from "./settings-action-table.js";
 
 export const notificationActions = actionTable([
-  "save-notification", "test-notification", "clear-notification",
+  "test-notification", "clear-notification",
 ]);

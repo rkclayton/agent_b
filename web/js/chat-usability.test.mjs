@@ -246,9 +246,9 @@ test("an unprovisioned refusal offers setup or the timed operator window", () =>
   assert.match(chat, /api\("\/api\/config", \{ shell: \{ operator_context: true \} \}\)/);
 });
 
-test("Chat navigation owns Escape and the Settings save-or-discard guard", () => {
+test("Chat navigation owns Escape and Settings commits its active field on leaving", () => {
 	assert.match(shell, /event\.key === "Escape" && page !== "chat"/);
-	assert.match(settings, /Save unsaved settings before returning to Chat\?/);
+	assert.match(settings, /sheet.contains\(document.activeElement\)\) document.activeElement.blur\(\);/);
 	assert.match(settings, /openedFrom = "";\s*closeSettings\("chat"\)/);
 	assert.match(shell, /after: \(\) => openSide\("agent_b", session\.id, "chat"\)/);
 });

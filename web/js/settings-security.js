@@ -10,7 +10,8 @@ let credentialAdvanced = false;
 let credentialDevice = {};
 let credentialProvider = "entra";
 let credentialKind = "";
-let store, armed, drafts, errors, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountMessage, serviceAccountAlarm, serviceAccountSteps, hardeningStatus, hardeningBusy, hardeningMessage, hardeningAlarm, standingGrants, connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView;
+let credentialEditName = "";
+let store, drafts, errors, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountMessage, serviceAccountAlarm, serviceAccountSteps, hardeningStatus, hardeningBusy, hardeningMessage, hardeningAlarm, standingGrants, connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView;
 function useSettingsContext(context) {
   serviceAccountLog = context.serviceAccountLog || "";
   brokerStatus = context.brokerStatus || {};
@@ -24,10 +25,11 @@ function useSettingsContext(context) {
   credentialDevice = context.credentialDevice || {};
   credentialProvider = context.credentialProvider === "google" ? "google" : "entra";
   credentialKind = context.credentialKind || "";
-  ({ store, armed, drafts, errors, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountMessage, serviceAccountAlarm, serviceAccountSteps = [], hardeningStatus, hardeningBusy, hardeningMessage, hardeningAlarm, standingGrants = [], connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView } = context);
+  credentialEditName = context.credentialEditName || "";
+  ({ store, drafts, errors, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountMessage, serviceAccountAlarm, serviceAccountSteps = [], hardeningStatus, hardeningBusy, hardeningMessage, hardeningAlarm, standingGrants = [], connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView } = context);
 }
 
-function shell(page) {
+function shell(page, context) {
 	const service = store.config.shell?.service_account || {};
 	const credential = store.shell_credential || {};
 	const stored = credential.stored
@@ -107,7 +109,16 @@ function shell(page) {
 	});
 	const lanEnabled = !!store.config.shell?.allow_local_network;
 	const trustedFolders = Array.isArray(store.config.shell?.trusted_folders) ? store.config.shell.trusted_folders : [];
-	const trustedRows = trustedFolders.map((entry, index) => { const path = String(entry.path || ""), valid = /^(?:[a-z]:[\\/]|\\\\|\/)/i.test(path); return `<tr><td><span id="trusted-folder-${index}" class="allowed-directory-path" contenteditable="plaintext-only" role="textbox" aria-label="Allowed directory" title="${attr(path)}">${html(path)}</span>${valid ? "" : '<span class="allowed-directory-invalid">not a path</span>'}</td><td>${html((entry.added_at || "").slice(0, 10))} · ${entry.source === "card" ? "card" : "Settings"}</td><td><button type="button" data-action="trusted-folder-change" data-id="${index}">Change</button><button type="button" data-action="trusted-folder-delete" data-id="${index}">Delete</button></td></tr>`; }).join("");
+  const folderEditor = (path, added) => `<tr><td><input id="trusted-folder-path" aria-label="Allowed directory" value="${attr(path)}"></td><td>${added}</td><td><button type="button" data-action="trusted-folder-save">Save</button><button type="button" data-action="trusted-folder-cancel">Cancel</button></td></tr>`;
+  const trustedRows = trustedFolders.map((entry, index) => {
+    const path = String(entry.path || "");
+    const added = `${html((entry.added_at || "").slice(0, 10))} · ${entry.source === "card" ? "card" : "Settings"}`;
+    if (context.trustedFolderEditor === path) return folderEditor(path, added);
+    const valid = /^(?:[a-z]:[\\/]|\\\\|\/)/i.test(path);
+    return `<tr><td><span id="trusted-folder-${index}" class="allowed-directory-path" title="${attr(path)}">${html(path)}</span>${valid ? "" : '<span class="allowed-directory-invalid">not a path</span>'}</td><td>${added}</td><td><button type="button" data-action="trusted-folder-change" data-id="${attr(path)}">Edit</button><button type="button" data-action="trusted-folder-delete" data-id="${attr(path)}" data-confirm="this folder">Delete</button></td></tr>`;
+  }).join("");
+  const newFolder = context.trustedFolderEditor === "" ? folderEditor("", "—")
+    : `<tr><td colspan="3"><button type="button" data-action="trusted-folder-add">Add folder</button></td></tr>`;
 	const confirmedSubnets = new Set(store.config.shell?.confirmed_local_subnets || []);
 	const detectedSubnets = hardeningStatus.detected_local_subnets || [];
 	const subnetChoices = detectedSubnets.length
@@ -125,11 +136,11 @@ function shell(page) {
   const parts = {
 	permissions: () => `${row("run as me", `<button type="button" class="settings-operator-status" data-action="operator-context" aria-pressed="${operatorView.active}" aria-label="${attr(operatorView.label)}"><img src="${operatorView.src}" srcset="${operatorView.srcset}" width="24" height="24" alt=""><span>${operatorView.active ? "Stop running everything as me" : "Run everything as me for 20 minutes"}</span></button>`)}
 	${subhead("Allowed folders")}
-	<table class="allowed-directories"><thead><tr><th>Directory</th><th>Added</th><th></th></tr></thead><tbody>${trustedRows}<tr><td><input id="trusted-folder-new" placeholder="C:\\folder" aria-label="Add allowed directory"></td><td>—</td><td><button type="button" data-action="trusted-folder-add">Add</button></td></tr></tbody></table>
+	<table class="allowed-directories"><thead><tr><th>Directory</th><th>Added</th><th></th></tr></thead><tbody>${trustedRows}${newFolder}</tbody></table>
 	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}
 	${standingGrantRows()}`,
 	phone: () => brokerRows(),
-	credentials: () => credentialRows() + connectors(),
+	credentials: () => credentialRows() + connectors(context),
 	advanced: () => `${subhead("Experimental")}
 	${row("service identity", `<button type="button" role="switch" aria-checked="${identityOn}" aria-label="Service identity" class="switch ${identityOn ? "on" : ""}" data-action="service-identity-toggle" ${serviceAccountBusy ? "disabled" : ""}></button><span class="account-status">${serviceAccountBusy ? "Turning on — Windows will ask once" : identityOn ? "on" : "off"}</span>`)}
 	${feedback(serviceAccountMessage, serviceAccountAlarm)}
@@ -168,7 +179,7 @@ function credentialRows() {
     const action = (verb, label) => `<button type="button" data-action="credential-${verb}" data-id="${attr(entry.name)}">${label}</button>`;
     const device = entry.kind === "entra" && credentialDevice.name === entry.name && credentialDevice.user_code
       ? `<a href="${attr(credentialDevice.verification_url)}" target="_blank" rel="noreferrer">${html(credentialDevice.user_code)}</a>` : "";
-    return `<tr data-credential-name="${attr(entry.name)}"><td>${html(entry.name)}</td><td>${html(kind)}${signIn ? ` · ${provider}` : ""}</td><td>${html(origins)}</td><td title="${attr(entry.account || "")}">${state}</td><td><span class="settings-actions">${signIn ? action("sign-in", entry.account ? "Switch account" : "Sign in with browser") : ""}${entry.kind === "entra" ? action("device-code", "Use a device code") : ""}${entry.account ? action("sign-out", "Sign out") : ""}${action("remove", "Remove")}${device}</span></td></tr>`;
+    return `<tr data-credential-name="${attr(entry.name)}"><td>${html(entry.name)}</td><td>${html(kind)}${signIn ? ` · ${provider}` : ""}</td><td>${html(origins)}</td><td title="${attr(entry.account || "")}">${state}</td><td><span class="settings-actions">${signIn ? action("sign-in", entry.account ? "Switch account" : "Sign in with browser") : ""}${entry.kind === "entra" ? action("device-code", "Use a device code") : ""}${entry.account ? action("sign-out", "Sign out") : ""}${credentialKind ? "" : action("edit", "Edit")}${action("remove", "Remove")}${device}</span></td></tr>`;
   }).join("")}</tbody></table>` : "";
   return `<section id="credential-settings">${subhead("Credentials")}
   ${toggle("credentials.ask_before_use", "ask before use", !!store.config.credentials?.ask_before_use)}
@@ -179,19 +190,54 @@ function credentialRows() {
   </section>`;
 }
 
-// Connectors are listed on Credentials, under the credentials they use (item 30v).
-function connectors() {
-  const rows = Object.entries(store.config?.services || {}).sort(([left], [right]) => left.localeCompare(right)).map(([name, connector]) => {
-    const methods = Array.isArray(connector.allowed_methods) ? connector.allowed_methods.join(", ") : "";
-    return `<div class="connection-row connector-row" data-connector="${attr(name)}"><span class="connection-summary"><span class="lamp"></span><span>${html(name)}</span><span class="connection-url">${html(connector.base_url || "")} · ${html(methods || "no methods")}</span><span class="connection-state"></span></span></div>`;
-  }).join("");
-  return `${subhead("Connectors")}<div class="connection-list connector-list">${rows || '<p class="settings-note inline">No connectors configured.</p>'}</div>`;
+function connectors({ connectorEditor, connectorBusy, actionDrafts }) {
+  const services = store.config?.services || {};
+  const form = connectorEditor;
+  const service = services[form?.name] || {};
+  const selectedKind = actionDrafts?.get("connector-kind") || service.kind || (form?.name ? "http" : "mcp");
+  const disabled = connectorBusy ? "disabled" : "";
+  const editorOpen = form ? "disabled" : disabled;
+  const authLabel = (auth) => {
+    const named = /^(?:stored|entra|google):(.+)$/.exec(auth || "");
+    return named ? named[1] : auth && auth !== "none" ? "Configured" : "None";
+  };
+  const rows = Object.entries(services).sort(([left], [right]) => left.localeCompare(right)).map(([name, item]) => `<tr>
+    <td>${html(name)}</td><td>${html(item.kind || "http")}</td><td><span class="connection-url">${html(item.base_url)}</span></td>
+    <td>${html(authLabel(item.auth))}</td>
+    <td><span class="settings-actions"><button type="button" data-action="connector-edit" data-id="${attr(name)}" ${editorOpen}>Edit</button><button type="button" data-action="connector-remove" data-id="${attr(name)}" data-confirm="connector ${attr(name)}" ${editorOpen}>Remove</button></span></td>
+  </tr>`).join("");
+  const table = rows ? `<table class="credential-table"><thead><tr><th>Name</th><th>Kind</th><th>Address</th><th>Credential</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+    : '<p class="settings-note inline">No connectors configured.</p>';
+  const list = subhead("Connectors") + table;
+  if (!form) return list + `<button type="button" data-action="connector-add" ${disabled}>Add</button>${feedback(errors.get("services"), true)}`;
+  const field = (key, label, value, readonly = false) => `<label>${label}<input id="connector-${key}" value="${attr(value)}" ${readonly ? "readonly" : ""}></label>`;
+  let selectedAuth = service.auth || "none";
+  const authOptions = new Map([["none", "None"]]);
+  for (const entry of credentialList) {
+    if (entry.kind === "login") continue;
+    const kind = entry.kind === "key" ? "stored" : entry.kind;
+    authOptions.set(`${kind}:${entry.name}`, entry.name);
+  }
+  if (!authOptions.has(selectedAuth)) {
+    selectedAuth = "current";
+    authOptions.set(selectedAuth, "Current credential");
+  }
+  const option = (value, label, selected) => `<option value="${attr(value)}" ${value === selected ? "selected" : ""}>${html(label)}</option>`;
+  return list + `<div class="credential-form">
+    ${field("name", "Name", form.name, !!form.name)}
+    <label>Kind<select id="connector-kind">${["mcp", "http"].map((kind) => option(kind, kind, selectedKind)).join("")}</select></label>
+    ${field("url", "Address", service.base_url || "")}
+    <label>Credential<select id="connector-auth">${[...authOptions].map(([value, label]) => option(value, label, selectedAuth)).join("")}</select></label>
+    ${selectedKind === "http" ? field("methods", "HTTP methods", (service.allowed_methods || []).join(", ")) : ""}
+    <div class="settings-actions"><button type="button" data-action="connector-save" ${disabled}>Save</button><button type="button" data-action="connector-cancel" ${disabled}>Cancel</button></div>
+    ${feedback(form.error, true)}
+  </div>`;
 }
 
 function credentialForm() {
   const invalid = (field) => credentialErrorField === field ? ' aria-invalid="true" aria-describedby="credential-input-error"' : "";
   const error = (field) => credentialErrorField === field ? `<span class="alarm credential-field-note" role="alert" id="credential-input-error">${html(credentialMessage)}</span>` : "";
-  const input = (id, label, field, type = "text", value = "", last = false) => `<label>${label}<input id="${id}" type="${type}" autocomplete="${type === "password" ? "new-password" : "off"}" spellcheck="false" value="${attr(value)}"${invalid(field)}${last ? " data-credential-last" : ""}>${error(field)}</label>`;
+  const input = (id, label, field, type = "text", value = "", last = false) => `<label>${label}<input id="${id}" type="${type}" autocomplete="${type === "password" ? "new-password" : "off"}" spellcheck="false" value="${attr(value)}"${field === "name" && credentialEditName ? " readonly" : ""}${invalid(field)}${last ? " data-credential-last" : ""}>${error(field)}</label>`;
   const addresses = (id, placeholder) => `<label>Addresses<textarea rows="2" id="${id}" placeholder="${placeholder}" spellcheck="false"${invalid("origin")}></textarea>${error("origin")}</label>`;
   const save = (action, words = "Save") => `<div class="settings-actions"><button type="button" data-action="${action}">${words}</button><button type="button" data-action="credential-cancel-add">Cancel</button></div>`;
   const advance = (content) => `<details class="settings-advanced" data-settings-advanced="credential" ${["header", "tenant", "client_id", "scopes"].includes(credentialErrorField) || credentialAdvanced ? "open" : ""}><summary>Advanced</summary>${content}</details>`;
@@ -202,14 +248,14 @@ function credentialForm() {
   } else if (credentialKind === "login") {
     fields = input("credential-login-name", "Name", "name") + addresses("credential-login-origins", "user@host:22") + input("credential-login-password", "Password", "secret", "password", "", true) + save("credential-login-add");
   } else if (credentialKind === "sign-in") {
-    const provider = `<label>Provider<select id="credential-provider"><option value="entra"${credentialProvider === "entra" ? " selected" : ""}>Microsoft</option><option value="google"${credentialProvider === "google" ? " selected" : ""}>Google</option></select></label>`;
+    const provider = `<label>Provider<select id="credential-provider" ${credentialEditName ? "disabled" : ""}><option value="entra"${credentialProvider === "entra" ? " selected" : ""}>Microsoft</option><option value="google"${credentialProvider === "google" ? " selected" : ""}>Google</option></select></label>`;
     fields = credentialProvider === "entra" ? provider +
       input("credential-entra-name", "Name", "name", "text", "microsoft") + input("credential-entra-origin", "Address", "origin", "text", "https://graph.microsoft.com", true) +
       save("credential-entra-add", "Sign in with browser") + advance(input("credential-tenant", "Tenant", "tenant") + input("credential-client-id", "Client ID", "client_id") + input("credential-scopes", "Scopes", "scopes"))
       : provider + input("credential-google-name", "Name", "name") + input("credential-google-origin", "Address", "origin") +
       input("credential-google-client-id", "Client ID", "client_id") + input("credential-google-client-secret", "Client secret", "secret", "password") + input("credential-google-scopes", "Scopes", "scopes", "text", "", true) + save("credential-google-add");
   }
-  return `<div class="credential-form"><label>Kind<select id="credential-kind">${option("choose", "Choose…")}${option("sign-in", "Sign-in")}${option("key", "Key")}${option("login", "Login")}</select></label>${fields || '<button type="button" data-action="credential-cancel-add">Cancel</button>'}</div>`;
+  return `<div class="credential-form"><label>Kind<select id="credential-kind" ${credentialEditName ? "disabled" : ""}>${option("choose", "Choose…")}${option("sign-in", "Sign-in")}${option("key", "Key")}${option("login", "Login")}</select></label>${fields || '<button type="button" data-action="credential-cancel-add">Cancel</button>'}</div>`;
 }
 
 // PAIRING AND STATUS WHERE THE OPERATOR LOOKS. Away from home the
@@ -289,19 +335,19 @@ function sessionControls(active) {
 
 export function renderSecurityPage(page, active, context) {
   useSettingsContext(context);
-  return page === "session" ? sessionControls(active) : shell(page);
+  return page === "session" ? sessionControls(active) : shell(page, context);
 }
 import { actionTable } from "./settings-action-table.js";
 
 export const securityActions = actionTable([
-  "browser-data-ask", "browser-data-cancel", "browser-data-clear",
+  "browser-data-clear", "connector-add", "connector-edit", "connector-save", "connector-cancel", "connector-remove",
   "revoke-standing-grant", "revoke-all-standing-grants", "trusted-folder-add", "trusted-folder-change",
-  "trusted-folder-delete", "operator-context", "local-network-toggle",
+  "trusted-folder-delete", "trusted-folder-save", "trusted-folder-cancel", "operator-context", "local-network-toggle",
   "open-setup", "session-tool-toggle", "store-shell-credential",
   "test-shell-credential", "clear-shell-credential", "setup-service-account",
   "service-identity-toggle", "disable-service-account", "refresh-service-account",
   "broker-pair", "broker-confirm", "broker-revoke", "broker-cancel",
-  "credential-open-add", "credential-cancel-add", "credential-add", "credential-login-add", "credential-entra-add", "credential-google-add", "credential-sign-in",
+  "credential-open-add", "credential-edit", "credential-cancel-add", "credential-add", "credential-login-add", "credential-entra-add", "credential-google-add", "credential-sign-in",
   "credential-device-code", "credential-sign-out", "credential-remove",
   "apply-hardening", "verify-hardening", "refresh-hardening", "remove-hardening",
 ]);

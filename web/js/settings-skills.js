@@ -27,13 +27,12 @@ export function renderSkillsPage(context) {
   const previewItems = preview?.rows || [];
   const previewRows = previewItems.map((item) => `<tr class="${item.valid ? "" : "invalid"}"><td>${item.valid ? `<input type="checkbox" data-skill-preview-id="${attr(item.id)}" ${item.included !== false ? "checked" : ""} ${item.shipped ? "disabled" : ""}>` : "—"}</td><td><span class="skill-badge">${html(item.name)}</span></td><td>${html(item.description || item.reason || "invalid")}${item.files ? ` · ${item.files} files` : ""}${item.shipped ? " · included; cannot replace" : item.existing ? " · Replace" : ""}</td></tr>`).join("");
   const eligible = previewItems.filter((item) => item.valid && !item.shipped);
-  const addLabel = eligible.length === 1 && eligible[0].existing ? "Replace" : "Add";
-  const previewBlock = preview ? `<table class="skill-add-preview"><tbody>${previewRows}</tbody></table>${eligible.length ? `<button type="button" data-action="skill-add-confirm">${addLabel}</button>` : ""}` : "";
+  const previewBlock = preview ? `<table class="skill-add-preview"><tbody>${previewRows}</tbody></table>${eligible.length ? `<button type="button" data-action="skill-add-confirm">Save</button>` : ""}<button type="button" data-action="skill-add-cancel">Cancel</button>` : "";
   return `${profile}<table class="skills-table"><thead><tr><th>Skill</th><th>Description</th><th>On</th><th></th></tr></thead><tbody>${rows}</tbody></table><div class="setting-row"><label>add</label><div><button type="button" data-action="skill-add-pick">Add skill</button></div></div>${previewBlock}`;
 }
 import { actionTable } from "./settings-action-table.js";
 
 export const skillActions = actionTable([
-  "skill-toggle", "skill-row-toggle", "skill-add-pick", "skill-add-confirm",
+  "skill-toggle", "skill-row-toggle", "skill-add-pick", "skill-add-confirm", "skill-add-cancel",
   "skill-remove", "skill-import", "skill-rescan",
 ]);

@@ -115,9 +115,10 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost && strings.HasSuffix(tail, "/duplicate") {
 		sourceID := strings.TrimSuffix(tail, "/duplicate")
 		var body struct {
-			ID         string `json:"id"`
-			Label      string `json:"label"`
-			EmptyModel bool   `json:"empty_model"`
+			ID         string  `json:"id"`
+			Label      string  `json:"label"`
+			EmptyModel bool    `json:"empty_model"`
+			Model      *string `json:"model"`
 		}
 		if !decode(w, r, &body) {
 			return
@@ -144,7 +145,9 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		}
 		duplicate.ID = strings.TrimSpace(body.ID)
 		duplicate.Label = strings.TrimSpace(body.Label)
-		if body.EmptyModel {
+		if body.Model != nil {
+			duplicate.Model = strings.TrimSpace(*body.Model)
+		} else if body.EmptyModel {
 			duplicate.Model = ""
 		}
 		next.Connections = append(next.Connections, *duplicate)
@@ -950,15 +953,86 @@ func serviceIdentityDisableOnly(patch map[string]any) bool {
 	return ok && !enabled
 }
 
-// ApplyConnector is reachable only after the browser-resolved approval gate.
-// The public config endpoint retains its browser-session and mutation-token checks.
+// settingsConnector uses the browser's authenticated mutation route and the
+// same validation and credential binding as an approved connector proposal.
+func (s *Server) settingsConnector(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		method(w)
+		return
+	}
+	if pairedDeviceAuthenticated(r) {
+		writeError(w, http.StatusForbidden, "connector changes are available in local Settings", "services")
+		return
+	}
+	var body struct {
+		Operation string         `json:"operation"`
+		Entry     map[string]any `json:"entry"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := rejectSettingsConnectorFields(body.Entry); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error(), "services")
+		return
+	}
+	auth, _ := body.Entry["auth"].(string)
+	keepAuth := body.Operation == "edit" && auth == "current"
+	if keepAuth {
+		body.Entry["auth"] = "none"
+	} else if body.Operation != "remove" && auth != "none" &&
+		!strings.HasPrefix(auth, "stored:") && !strings.HasPrefix(auth, "entra:") && !strings.HasPrefix(auth, "google:") {
+		writeError(w, http.StatusBadRequest, "select a stored credential", "services.auth")
+		return
+	}
+	change, _, err := tools.ParseConnectorChange(map[string]any{"connector": map[string]any{"operation": body.Operation, "entry": body.Entry}})
+	if err == nil {
+		err = s.applyConnector(change, true, keepAuth)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error(), "services")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.ConfigSnapshot().Masked())
+}
+
+func rejectSettingsConnectorFields(entry map[string]any) error {
+	for field := range entry {
+		switch field {
+		case "name", "kind", "url", "auth", "allowed_methods":
+		default:
+			return fmt.Errorf("connector.entry.%s is not editable in Settings", field)
+		}
+	}
+	return nil
+}
+
+// ApplyConnector is the writer for a connector proposal approved in the browser.
 func (s *Server) ApplyConnector(change tools.ConnectorChange) error {
+	return s.applyConnector(change, false, false)
+}
+
+func (s *Server) applyConnector(change tools.ConnectorChange, settingsEdit, keepAuth bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := *s.cfg
 	next.Services = make(map[string]config.Service, len(s.cfg.Services)+1)
 	for name, service := range s.cfg.Services {
 		next.Services[name] = service
+	}
+	if previous, present := next.Services[change.Name]; settingsEdit && change.Operation == "edit" && present {
+		change.Service.TimeoutS = previous.TimeoutS
+		change.Service.MaxBodyKB = previous.MaxBodyKB
+		change.Service.RequireConfirmation = previous.RequireConfirmation
+		if keepAuth {
+			if change.Service.BaseURL != previous.BaseURL {
+				return fmt.Errorf("select a stored credential before changing the connector address")
+			}
+			change.Service.Auth = previous.Auth
+		}
+		if previous.OpenAPI != nil && (change.Service.Kind != previous.Kind || change.Service.BaseURL != previous.BaseURL) {
+			return fmt.Errorf("edit the imported connector through its approval to change its kind or address")
+		}
+		change.Service.OpenAPI = previous.OpenAPI
 	}
 	// and (4) of its W0: the approved document is kept as a SNAPSHOT under
 	// the operator data root, beside the connection credentials — never in the repository

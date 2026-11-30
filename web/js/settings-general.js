@@ -1,6 +1,6 @@
-let store, subhead, armed, connectionList, row, text, number, toggle, copyRow, issue, connectionReason, html, attr, errorMarkup, errors;
+let store, subhead, connectionList, row, text, number, toggle, copyRow, issue, connectionReason, html, attr, errorMarkup, errors;
 function useSettingsContext(context) {
-  ({ store, subhead, armed, connectionList, row, text, number, toggle, copyRow, issue, connectionReason, html, attr, errorMarkup, errors } = context);
+  ({ store, subhead, connectionList, row, text, number, toggle, copyRow, issue, connectionReason, html, attr, errorMarkup, errors } = context);
 }
 
 function sessions() {
@@ -104,6 +104,6 @@ import { actionTable } from "./settings-action-table.js";
 
 export const generalActions = actionTable([
   "setting-menu-toggle", "error-details", "close-error-details", "close",
-  "save-setting", "settings-section", "save-settings", "config-toggle",
+  "settings-section", "config-toggle",
   "config-choice", "copy",
 ]);

@@ -62,12 +62,13 @@ test("Test stays primary and Eval and Recommended remain adjacent under Advanced
   assert.match(source, /<details class="connection-defaults"[^]*\$\{advancedActions\}/);
 });
 
-test("connection fields commit without a Save control and model selection commits its connection", () => {
-  assert.doesNotMatch(all, /data-action="save-connection"/);
-  assert.match(sources["settings.js"], /async function saveConnection\(id\) \{\s*const prefix = `connections\.\$\{id\}\.`;/);
-  assert.match(sources["settings.js"], /if \(await saveSettings\(prefix\)\)/, "the row save does not scope its write to that connection");
-  assert.match(sources["settings.js"], /fillFromPickedModel\(id, event\.target\.value\);\s*await saveConnection\(id\);/);
-  assert.match(sources["settings.js"], /path\.startsWith\("connections\."\)[\s\S]{0,320}setTimeout\(\(\) => void applySetting\(path\), 0\)/);
+test("server and model editors commit only on their form Save", () => {
+  assert.match(all, /data-action="edit-\$\{kind\}-save"/);
+  assert.match(all, /data-action="edit-\$\{kind\}-cancel"/);
+  assert.match(sources["settings.js"], /action === "edit-connection-save" && !await saveSettings\(paths, true\)/);
+  assert.match(sources["settings.js"], /action === "edit-connection-cancel"\) discardConnectionDrafts\(paths\)/);
+  assert.match(sources["settings.js"], /fillFromPickedModel\(id, event\.target\.value\);\s*render\(\)/);
+  assert.match(sources["settings.js"], /input.closest\("\.connection-editor"\) \|\| proposedFields.has\(path\)\) return;/);
 });
 
 // Item 2l4 (a) and (d). Not one remove control rewrites its own label any more, and
@@ -87,10 +88,10 @@ test("confirmation is one small anchored popover that cancels cleanly", () => {
   const settings = sources["settings.js"];
   assert.match(settings, /function confirmPopover\(\) \{/);
   assert.match(settings, /class="confirm-popover" role="dialog" aria-modal="false"/, "the popover takes over the view");
-  assert.match(settings, /<p>Remove \$\{html\(question\)\}\?<\/p>/, "the popover does not name what will be removed");
+  assert.match(settings, /<p>\$\{html\(question\)\}<\/p>/, "the popover does not name what will be removed");
   assert.match(settings, /data-action="confirm-cancel"/);
   assert.match(settings, /data-action="confirm-proceed"/);
   assert.match(settings, /if \(event\.key === "Escape" && open && confirmPending\) \{ cancelConfirmation\(\); return; \}/);
 	assert.match(settings, /registerMenu\(popover, \{ anchor: control, onClose: \(\) => \{ cancelConfirmation\(false\); popover\.remove\(\); \} \}\)/, "a press outside removes the popover without rebuilding the pressed control before its click");
-	assert.match(settings, /function cancelConfirmation\(redraw = true\) \{[\s\S]{0,160}armed\.clear\(\);/, "cancel does not leave things as they were");
+	assert.match(settings, /function cancelConfirmation\(redraw = true\) \{[\s\S]{0,160}confirmPending = null;/, "cancel does not leave things as they were");
 });

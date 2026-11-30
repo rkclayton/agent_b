@@ -1,6 +1,6 @@
-let store, armed, workspaceState, operatorFileState, row, subhead, number, currentValue, html, attr, errors, errorMarkup, browserDataBytes, browserDataConfirm;
+let store, workspaceState, operatorFileState, row, subhead, number, currentValue, html, attr, errors, errorMarkup, browserDataBytes;
 function useSettingsContext(context) {
-  ({ store, armed, workspaceState, operatorFileState, row, subhead, number, currentValue, html, attr, errors, errorMarkup, browserDataBytes, browserDataConfirm } = context);
+  ({ store, workspaceState, operatorFileState, row, subhead, number, currentValue, html, attr, errors, errorMarkup, browserDataBytes } = context);
 }
 
 function folders() {
@@ -23,9 +23,9 @@ function operatorFilesFolder() {
 		<label class="settings-check warning"><input id="adopt-instruction-cleanup" type="checkbox"> Also remove AGENTS.md / CLAUDE.md</label>
 		<button type="button" data-action="adopt-instructions" data-id="${attr(dir)}">Adopt</button>`:"";
 	const chatCount=Object.keys(store.sessions||{}).length, deleteError=errors.get("chat_root");
-	const browserData=browserDataBytes==null?"":row("browser data",`<span class="settings-actions browser-data-actions">${browserDataConfirm?'<span>Clear browser data?</span><button type="button" class="alarm" data-action="browser-data-clear">Clear</button><button type="button" data-action="browser-data-cancel">Cancel</button>':browserDataBytes===0?'<span class="account-status">empty</span>':`<span class="mono account-status">${Math.ceil(browserDataBytes/1048576)} MB</span><button type="button" data-action="browser-data-ask">Clear</button>`}</span>`);
+	const browserData=browserDataBytes==null?"":row("browser data",`<span class="settings-actions browser-data-actions">${browserDataBytes===0?'<span class="account-status">empty</span>':`<span class="mono account-status">${Math.ceil(browserDataBytes/1048576)} MB</span><button type="button" data-action="browser-data-clear" data-confirm="browser data">Clear</button>`}</span>`);
 	return `${subhead("On this PC")}${deleteError?errorMarkup(deleteError,"group:chat_root","settings-group-error field-error"):""}
-		${row("chats",`<span class="account-status">${chatCount}</span><button type="button" class="delete-all-chats" data-action="delete-all-chats" ${chatCount?"":"disabled"}>Delete all chats</button>`)}
+		${row("chats",`<span class="account-status">${chatCount}</span><button type="button" class="delete-all-chats" data-action="delete-all-chats" data-confirm="all chats" ${chatCount?"":"disabled"}>Delete all chats</button>`)}
 		${row("attachments",`<span class="path" title="${attr(operatorFileState.attachments_path||"")}">${files} files · ${bytes} bytes</span><button type="button" data-action="empty-operator-attachments" data-confirm="${attr(files)} attached files" ${files?"":"disabled"}>Empty</button>`)}
 		${browserData}
 		${number("operator_files.log_retention_days","log retention (days)",store.config.operator_files?.log_retention_days||30,"1",false,"",false,"number")}

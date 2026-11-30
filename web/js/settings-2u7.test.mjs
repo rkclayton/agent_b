@@ -65,15 +65,17 @@ test("Add preview names replacement and disables included replacement 2u7", () =
   assert.match(page, /broken[\s\S]*SKILL.md is missing/);
 });
 
-test("A lone stored skill offers Replace and an invalid folder offers no action 2u7", () => {
+test("A replacement asks for Save and an invalid skill cannot be saved 2u7", () => {
   const replacement = renderSkillsPage({ ...helpers, store, skillAgent: "agent_b", skillPreview: { rows: [
     { id: "skill:added", name: "added", description: "New copy", valid: true, included: true, existing: true },
   ] } });
-  assert.match(replacement, /data-action="skill-add-confirm">Replace</);
+  assert.match(replacement, / · Replace[\s\S]*data-action="skill-add-confirm">Save</);
+  assert.match(replacement, /data-action="skill-add-cancel">Cancel</);
   const invalid = renderSkillsPage({ ...helpers, store, skillAgent: "agent_b", skillPreview: { rows: [
     { id: "invalid", name: "broken", valid: false, reason: "SKILL.md is missing" },
   ] } });
   assert.doesNotMatch(invalid, /data-action="skill-add-confirm"/);
+  assert.match(invalid, /data-action="skill-add-cancel">Cancel</);
 });
 
 test("Long descriptions stay in the row and invalid skills have no switch 2u7", () => {

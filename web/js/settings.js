@@ -18,15 +18,14 @@ import { agentKey } from "./panel-lifetime.js";
 import { mountPanels, unmountPanels } from "./app.js";
 import { mountRepositories } from "./repositories.js";
 import { registerMenu } from "./menu-behavior.js";
-import { requestConfirmation } from "./menu-behavior.js";
 
 const sheet = document.getElementById("settings-page");
 const backdrop = document.getElementById("settings-backdrop");
 const expanded = new Set();
 const advancedConnections = new Set();
-const armed = new Set();
 const drafts = new Map();
 const draftKinds = new Map();
+const serverDraftPaths = new Set();
 const errors = new Map();
 let shareableNotes = [];
 const detailTexts = new Map();
@@ -56,7 +55,10 @@ let brokerStatus = {};
 // the credential listing. It carries names, origins and dates and never a
 // value, because the endpoint that answers it has none to give.
 let credentialList = [];
-let browserDataBytes = null, browserDataConfirm = false;
+let browserDataBytes = null;
+let newConnection = null, connectionFormBusy = false;
+let trustedFolderEditor = null;
+let connectorEditor = null, connectorBusy = false;
 let credentialMessage = "";
 let credentialAlarm = false;
 let credentialErrorField = "";
@@ -64,6 +66,7 @@ let revealCredentialError = false;
 let credentialDevice = {};
 let credentialProvider = "entra";
 let credentialKind = "";
+let credentialEditName = "";
 let brokerMessage = "";
 let brokerAlarm = false;
 let serviceAccountAlarm = false;
@@ -77,11 +80,12 @@ let notificationMessage = "";
 let notificationAlarm = false, signInStart = { loaded: false, enabled: false, busy: false, error: "" };
 let settingsSaving = false;
 let settingsSaveDone = Promise.resolve();
-let settingsSaveMessage = "All changes saved";
+let settingsSaveMessage = "Saved";
 let settingsSaveAlarm = false;
 let activeSection = "models";
 let protectedSelect = null;
-let deferredSelectRender = false;
+let deferredSettingsRender = false;
+let pressedControl = null;
 let restoringSettingsFocus = false;
 let fontFamilies = ["IBM Plex Sans", "Atkinson Hyperlegible", "OpenDyslexic"];
 let fontsLoaded = false;
@@ -123,6 +127,7 @@ export function initSettings(entry = {}) {
   document.addEventListener("settings.open", (event) => {
     const needed = event.detail?.credential;
     if (!needed) return openSettings(event.detail?.section);
+    credentialEditName = "";
     credentialKind = ["key", "login"].includes(needed.kind) ? needed.kind : "sign-in";
     credentialProvider = needed.kind === "google" ? "google" : "entra";
     const prefix = credentialKind === "key" ? "credential" : credentialKind === "login" ? "credential-login" : `credential-${credentialProvider}`;
@@ -136,7 +141,7 @@ export function initSettings(entry = {}) {
 		if (open) void leaveSettingsForChat().finally(() => event.detail?.after?.());
 	});
   document.addEventListener("keydown", (event) => {
-		if (open && event.key === "Enter" && event.target.matches('.setting-input[data-path^="connections."],.setting-input[data-server-field]')) {
+		if (open && event.key === "Enter" && !event.shiftKey && event.target.matches('input.setting-input[data-path], textarea.setting-input[data-path], #discord-webhook-url') && !event.target.closest(".connection-editor")) {
 			event.preventDefault();
 			event.target.blur();
 			return;
@@ -158,10 +163,6 @@ export function initSettings(entry = {}) {
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }
-    if (open && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-      event.preventDefault();
-      saveSettings();
-    }
   });
   sheet.addEventListener("click", click);
   sheet.addEventListener("focusin", (event) => {
@@ -175,30 +176,40 @@ export function initSettings(entry = {}) {
   sheet.addEventListener("focusout", blur);
   sheet.addEventListener("change", change);
   sheet.addEventListener("pointerdown", (event) => {
+    pressedControl = event.target.closest("button[data-action]");
 		if (event.target.matches("select")) protectedSelect = event.target;
 		if (!event.target.matches('.setting-input[data-path$=".model"]')) return;
 		void listConnectionModels(event.target.dataset.path.split(".")[1]);
 	});
+  for (const name of ["pointerup", "pointercancel"]) {
+    document.addEventListener(name, () => {
+      const pressed = pressedControl;
+      if (!pressed) return;
+      requestAnimationFrame(() => {
+        if (pressedControl !== pressed) return;
+        pressedControl = null;
+        if (open && deferredSettingsRender) render();
+      });
+    }, true);
+  }
   sheet.addEventListener("toggle", (event) => {
     if (!event.target.matches("details[data-connection-advanced], details[data-settings-advanced]")) return;
     const key = event.target.dataset.connectionAdvanced || event.target.dataset.settingsAdvanced;
     event.target.open ? advancedConnections.add(key) : advancedConnections.delete(key);
   }, true);
   sheet.addEventListener("input", (event) => {
-    if (event.target.id && event.target.matches('input:not([type="password"]):not(.setting-input[data-path]), textarea:not(.setting-input[data-path])')) {
+    if (event.target.id && event.target.matches('input:not([type="password"]):not(.setting-input[data-path]), textarea:not(.setting-input[data-path]), select[id^="connector-"]')) {
       actionDrafts.set(event.target.id, event.target.value);
     }
     if (event.target.matches(".setting-input[data-path]")) {
       const path = event.target.dataset.path;
       drafts.set(path, event.target.value);
       draftKinds.set(path, event.target.dataset.kind || "text");
-      // typing is not committing. The draft is held so the field
-      // keeps what is typed, and blur applies it; a setting that waits for an
-      // explicit save says so now, and the rest say nothing until they apply.
       appliedSettings.delete(path);
-      settingsSaveMessage = needsExplicitSave(path) ? "Unsaved — use the save beside the setting" : "";
+      proposedFields.delete(path);
+      settingsSaveMessage = "";
       settingsSaveAlarm = false;
-      refreshSaveControls();
+      refreshSaveStatus();
     }
     if (event.target.matches(".setting-input[data-server-field]")) {
       const field = event.target.dataset.serverField;
@@ -206,10 +217,11 @@ export function initSettings(entry = {}) {
         const path = `connections.${id}.${field}`;
         drafts.set(path, event.target.value);
         draftKinds.set(path, event.target.dataset.kind || "text");
+        serverDraftPaths.add(path);
       }
       settingsSaveMessage = "";
       settingsSaveAlarm = false;
-      refreshSaveControls();
+      refreshSaveStatus();
     }
   });
   subscribe((_state, event) => {
@@ -321,8 +333,15 @@ export function openSettings(section = "") {
 
 export function closeSettings(surface = "chat") {
   if (!open) return;
+  discardConnectionDrafts([...drafts.keys()].filter((path) => path.startsWith("connections.") && (serverDraftPaths.has(path) || !path.endsWith(".stop_when_idle_minutes"))));
   const returnFocus = lastFocus;
   open = false;
+  cancelConfirmation(false);
+  pressedControl = null;
+  if (!connectionFormBusy) clearNewConnection();
+  if (!connectorBusy) clearConnectorEditor();
+  trustedFolderEditor = null;
+  actionDrafts.delete("trusted-folder-path");
   if (brokerWatch) {
     clearInterval(brokerWatch);
     brokerWatch = null;
@@ -356,24 +375,17 @@ function setChatInert(value) {
 }
 
 async function leaveSettingsForChat() {
-	// The question is save-or-discard, not stay-or-leave: either answer honors
-	// the requested Chat navigation. A failed save is already rendered by the
-	// settings save path and does not trap the operator on this surface.
-	// nothing else can be lost by navigating away, because nothing else is
-	// pending — every other setting applied when it was set.
-	if (pendingExplicitSaves().length && (globalThis.confirm?.("Save unsaved settings before returning to Chat?") ?? false)) {
-		for (const path of pendingExplicitSaves()) await saveSettings(path);
-	}
-	openedFrom = "";
-	closeSettings("chat");
+  if (sheet.contains(document.activeElement)) document.activeElement.blur();
+  openedFrom = "";
+  closeSettings("chat");
 }
 
 function render(force = false) {
-  if (!force && protectedSelect === document.activeElement && sheet.contains(protectedSelect)) {
-    deferredSelectRender = true;
+  if (!force && (sheet.contains(pressedControl) || (protectedSelect === document.activeElement && sheet.contains(protectedSelect)))) {
+    deferredSettingsRender = true;
     return;
   }
-  deferredSelectRender = false;
+  deferredSettingsRender = false;
   const active = store.sessions[store.active];
   const scrollTop = sheet.querySelector(".settings-content")?.scrollTop || 0;
   const focusedInput = document.activeElement?.matches("input.setting-input, textarea.setting-input") ? document.activeElement : null;
@@ -494,7 +506,7 @@ function render(force = false) {
   // a Save control is only ever as live as the drafts, and the
   // markup is written before this render knows them, so the same refresh that
   // typing calls runs here too.
-  refreshSaveControls();
+  refreshSaveStatus();
   placeConfirmPopover();
   navigationSurfaceReady("settings", store);
 }
@@ -579,10 +591,10 @@ function adoptPanels() {
 
 function settingsPageContext(active) {
   return {
-    active, store, expanded, advancedConnections, armed, drafts, errors, probeMessages, typedModels, workspaceState, operatorFileState, standingGrants: store.standing_grants || [], actionDrafts, skillAgent, skillPreview, shareableNotes,
+    active, store, expanded, advancedConnections, drafts, errors, probeMessages, typedModels, newConnection, connectionFormBusy, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, operatorFileState, standingGrants: store.standing_grants || [], actionDrafts, skillAgent, skillPreview, shareableNotes,
     shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
     brokerStatus, brokerMessage, brokerAlarm,
-    credentialList, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, browserDataBytes, browserDataConfirm,
+    credentialList, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes,
     serviceAccountMessage, serviceAccountAlarm, hardeningStatus, hardeningBusy, hardeningMessage,
     hardeningAlarm, connectionList, agentProfiles: () => store.config.agents || [],
     notificationStatus, notificationBusy, notificationMessage, notificationAlarm, signInStart,
@@ -592,18 +604,13 @@ function settingsPageContext(active) {
   };
 }
 
-// There is no sheet-wide or per-connection Save to refresh. The status line says
-// what the last commit did; only fields that require a complete value keep their
-// own explicit Save control.
-function refreshSaveControls() {
+function refreshSaveStatus() {
   const status = sheet.querySelector("[data-save-status]");
   if (status) {
     status.textContent = settingsSaveMessage;
     status.classList.toggle("alarm", settingsSaveAlarm);
   }
-  for (const control of sheet.querySelectorAll("[data-action=\"save-setting\"][data-save-path]")) {
-    control.disabled = !drafts.has(control.dataset.savePath);
-  }
+
 }
 function controlKey(node) {
   if (!node || !sheet.contains(node)) return "";
@@ -755,7 +762,7 @@ function applyProposedValues(id, discovered) {
     draftKinds.set(prefix + "label", "text");
     proposedFields.add(prefix + "label");
   }
-  if (proposedFields.size) settingsSaveMessage = "Proposed values are unsaved — review and Save";
+  if (proposedFields.size) settingsSaveMessage = "Review proposed values";
 }
 
 function applyRecommendedValues(id, answer) {
@@ -782,13 +789,8 @@ const appliedSettings = new Map();
 const actionDrafts = new Map();
 // one anchored confirmation for every remove control. The operator:
 // "the delete function the confirm is goofy dont change buttons like that in the
-// same place, little pop up is fine very minimalistic." The two-click protocol the
-// handlers already use is unchanged — the popover IS the second click — so every
-// control that arms gets this behaviour without its handler being touched.
+// same place, little pop up is fine very minimalistic."
 let confirmPending = null;
-// uses the same floppy for a connection's save; one glyph, one meaning.
-const saveGlyph = "<svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M2 2h9l3 3v9H2V2Zm2 1v4h6V3H4Zm1 7h6v3H5v-3Z\"/></svg>";
-
 function current(path, fallback) {
   return drafts.has(path) ? drafts.get(path) : fallback ?? "";
 }
@@ -816,23 +818,6 @@ function errorMarkup(message, key, className = "field-error") {
   return `<p class="${attr(className)}">${html(firstSentence(full))} <button type="button" class="error-details-link" data-action="error-details" data-detail-key="${attr(key)}">details</button></p>`;
 }
 
-// the settings that need a COMPLETE value before they mean
-// anything keep an explicit save. A half-typed path is a different location, and a
-// half-typed comma list silently narrows or widens a guard. Everything else in the
-// inventory is a bounded number, a toggle or a choice from a fixed list, and applies
-// the moment it is set. Connection values ride [[2l5]]'s per-connection save.
-const explicitSavePaths = new Set(["memory.dir", "tools.list_dir.ignore", "tools.shell.operator_commands", "shell.deny"]);
-function needsExplicitSave(path) {
-  return explicitSavePaths.has(path);
-}
-function pendingExplicitSaves() {
-  return [...drafts.keys()].filter(needsExplicitSave);
-}
-
-// applySetting writes one setting the moment it is committed — blur, toggle or
-// selection, never per keystroke. An invalid value does not apply: the server says
-// which field and why, that sits beside the field, and the stored value is left
-// alone because nothing else was sent.
 // opening Edit or adding a connection lists the server's models in the
 // background from the address as typed; the picker fills when they arrive. A server
 // that cannot list leaves the typed-name field, with no failure shown.
@@ -851,20 +836,22 @@ async function listConnectionModels(id) {
 	}
 }
 
-async function saveConnection(id) {
-  const prefix = `connections.${id}.`;
-  if (![...drafts.keys()].some((path) => path.startsWith(prefix))) return;
-  if (await saveSettings(prefix)) settingsSaveMessage = "";
-  if (open) render();
+function discardConnectionDrafts(paths) {
+  for (const path of paths) {
+    serverDraftPaths.delete(path);
+    drafts.delete(path);
+    draftKinds.delete(path);
+    proposedFields.delete(path);
+    errors.delete(path);
+  }
 }
 
 async function applySetting(path) {
   if (!drafts.has(path)) return;
   appliedSettings.delete(path);
-  const ok = await saveSettings(path);
+  const ok = await saveSettings([path]);
   if (ok) {
     appliedSettings.set(path, Date.now());
-    settingsSaveMessage = "";
 		const match = /^connections\.([A-Za-z0-9-]+)\.(base_url|api_key)$/.exec(path);
 		if (match) void listConnectionModels(match[1]);
   }
@@ -873,13 +860,8 @@ async function applySetting(path) {
 
 function field(path, label, control, alarm = false) {
   const problem = issue(path);
-  // the row shows it took effect. (c): a setting that waits for an explicit
-  // save says so, with the save beside it rather than across the whole sheet.
-  const state = problem ? "" : appliedSettings.has(path)
-    ? '<span class="setting-applied" aria-live="polite">applied</span>'
-    : needsExplicitSave(path) && drafts.has(path)
-      ? `<button type="button" class="setting-save" data-action="save-setting" data-save-path="${attr(path)}" title="Save this setting" aria-label="Save this setting">${saveGlyph}</button>`
-      : "";
+  const state = !problem && appliedSettings.has(path)
+    ? '<span class="setting-applied" aria-live="polite">applied</span>' : "";
   const note = fieldNotes.get(path) ? `<p class="settings-note">${html(fieldNotes.get(path))}</p>` : "";
   return `${row(label, control + state, alarm || problem ? "invalid" : "")}${problem ? errorMarkup(problem, `field:${path}`) : note}`;
 }
@@ -955,38 +937,57 @@ function copyRow(label, value) {
   return row(label, `<span class="copy-value"><code title="${attr(value)}">${html(value || "—")}</code><button type="button" data-action="copy" data-value="${attr(value)}">copy</button></span>`);
 }
 
+const removalActions = {
+  "delete-all-chats": "Delete",
+  "browser-data-clear": "Clear",
+  "model-remove": "Remove",
+  "trusted-folder-delete": "Delete",
+  "credential-sign-out": "Sign out",
+  "clear-notification": "Disable",
+  "remove-connection": "Delete",
+  "skill-remove": "Remove",
+  "remove-agent-memory": "Remove",
+  "revoke-standing-grant": "Revoke",
+  "revoke-all-standing-grants": "Revoke",
+  "revoke-workspace-policy": "Revoke",
+  "empty-operator-attachments": "Empty",
+  "broker-revoke": "Revoke",
+  "credential-remove": "Remove",
+  "connector-remove": "Remove",
+  "remove-hardening": "Remove",
+  "close-session": "Close",
+  "reset-session": "Reset",
+};
+
 async function click(event) {
   const button = event.target.closest("[data-action]");
   if (!button) return;
+  pressedControl = null;
+  if (deferredSettingsRender) requestAnimationFrame(() => { if (open && deferredSettingsRender) render(); });
   const action = button.dataset.action;
   const id = button.dataset.id;
   if (action === "confirm-cancel") return void cancelConfirmation();
   if (action === "confirm-proceed") return void proceedWithConfirmation();
-  // a control that arms does not rewrite itself; it raises the popover.
-  // Anything already confirming is answered, not re-armed.
-  const armedBefore = armed.size;
-  const wasPending = confirmPending;
-  const pendingView = { question: removalQuestion(button), rect: rectOf(button) };
-  if (wasPending && wasPending.action === action && wasPending.id === (id || "")) confirmPending = null;
-  const settle = () => {
-    if (!wasPending && armed.size > armedBefore) {
-      confirmPending = { action, id: id || "", ...pendingView };
-      render();
-    }
-  };
-  try {
-    const result = dispatchAction(event, button, action, id);
-    if (result && typeof result.then === "function") await result;
-  } finally {
-    settle();
+  if (confirmPending) {
+    const same = confirmPending.action === action && confirmPending.id === (id || "");
+    cancelConfirmation(false);
+    sheet.querySelector(".confirm-popover")?.remove();
+    if (same) return;
   }
-  return;
+  if (!Object.hasOwn(removalActions, action)) return dispatchAction(event, button, action, id);
+  const label = removalActions[action];
+  const chatCount = action === "delete-all-chats" ? Object.keys(store.sessions || {}).length : 0;
+  const question = action === "delete-all-chats"
+    ? `Delete all ${chatCount} chat${chatCount === 1 ? "" : "s"}? Memory notes and files stay.`
+    : `${label} ${removalQuestion(button)}?`;
+  confirmPending = { action, id: id || "", label, question, rect: rectOf(button) };
+  render();
 }
 
 // removalQuestion says what will be removed, in the words the control already uses.
 function removalQuestion(button) {
   const label = button.dataset.confirm || button.getAttribute("aria-label") || button.title || button.textContent || "";
-  return String(label).replace(/^Confirm\s+/i, "").trim() || "this";
+  return String(label).replace(/^(Confirm|Delete|Remove|Clear|Empty|Revoke|Unpair|Sign out|Disable|Close|Reset)\s*/i, "").trim() || "this";
 }
 
 // THE POPOVER ANCHORS TO ITS CONTROL, in the settings scroller's own
@@ -1012,8 +1013,6 @@ function rectOf(button) {
 
 function cancelConfirmation(redraw = true) {
   if (!confirmPending) return;
-  // cancel leaves everything as it was, including the arming.
-  armed.clear();
   confirmPending = null;
   if (redraw) render();
 }
@@ -1024,18 +1023,18 @@ function proceedWithConfirmation() {
   const selector = `[data-action="${pending.action}"]${pending.id ? `[data-id="${CSS.escape(pending.id)}"]` : ""}`;
   const button = sheet.querySelector(selector);
   confirmPending = null;
-  if (button) button.click();
-  else { armed.clear(); render(); }
+  sheet.querySelector(".confirm-popover")?.remove();
+  if (button) void dispatchAction(null, button, pending.action, pending.id);
 }
 
 // The popover: what will be removed, confirm, cancel. Nothing else, no dimmed
 // page, no dialog that takes over the view.
 function confirmPopover() {
   if (!confirmPending) return "";
-  const { rect, question } = confirmPending;
+  const { rect, question, label } = confirmPending;
   return `<div class="confirm-popover" role="dialog" aria-modal="false" aria-label="Confirm" style="top:${Math.round(rect.top + 6)}px; left:${Math.round(Math.max(8, rect.right - 232))}px">
-      <p>Remove ${html(question)}?</p>
-      <div class="confirm-actions"><button type="button" data-action="confirm-cancel">Cancel</button><button type="button" class="confirm" data-action="confirm-proceed">Remove</button></div>
+      <p>${html(question)}</p>
+      <div class="confirm-actions"><button type="button" data-action="confirm-cancel">Cancel</button><button type="button" class="confirm" data-action="confirm-proceed">${html(label)}</button></div>
     </div>`;
 }
 
@@ -1076,23 +1075,17 @@ async function runAction(event, button, action, id) {
 	if (action === "close-error-details") { errorPanel = ""; return render(); }
 	if (action === "close") return void leaveSettingsForChat();
 	if (action === "delete-all-chats") {
-		const count = Object.keys(store.sessions || {}).length;
-		if (!await requestConfirmation(`Delete all ${count} chat${count === 1 ? "" : "s"}? Memory notes and files stay.`, { confirmLabel: "Delete", danger: true })) return;
 		try { await api("/api/chats/delete-all", { confirm: true }); reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") }); leaveSettingsForChat(); }
 		catch (error) { errors.set("chat_root", error.message); render(); }
 		return;
 	}
-  // the save that belongs to one setting, beside it.
-  if (action === "save-setting") return void applySetting(button.dataset.savePath);
-  if (action === "browser-data-ask" || action === "browser-data-cancel") { browserDataConfirm = action === "browser-data-ask"; render(); return; }
   if (action === "browser-data-clear") {
-    try { browserDataBytes = (await api("/api/browser-data", {})).bytes; browserDataConfirm = false; }
+    try { browserDataBytes = (await api("/api/browser-data", {})).bytes; }
     catch (error) { credentialMessage = error.message; credentialAlarm = true; }
     render(); return;
   }
   if (action === "settings-section") {
     activeSection = id;
-    browserDataConfirm = false;
     if (id === "storage") void refreshBrowserData();
     if (id === "skills") skillAgent = button.dataset.skillProfile || skillAgent || store.sessions?.[store.active]?.agent_id || "";
     notePage(id);
@@ -1100,6 +1093,34 @@ async function runAction(event, button, action, id) {
 		render();
 		sheet.querySelector(".settings-content")?.scrollTo({ top: 0, left: 0 });
 		return;
+  }
+  if (action === "edit-connection-save" || action === "edit-connection-cancel") {
+    const editor = button.closest(".connection-editor");
+    if (!editor || settingsSaving) return;
+    const prefix = `connections.${id}.`;
+    const paths = [...drafts.keys()].filter((path) => path.startsWith(prefix) && !serverDraftPaths.has(path));
+    if (action === "edit-connection-save" && !await saveSettings(paths, true)) return;
+    if (action === "edit-connection-cancel") discardConnectionDrafts(paths);
+    expanded.delete(id);
+    return render();
+  }
+  if (action === "edit-server-save" || action === "edit-server-cancel") {
+    const editor = button.closest(".server-editor");
+    if (!editor || settingsSaving) return;
+    const paths = [...editor.querySelectorAll("[data-server-field]")].flatMap((input) =>
+      input.dataset.serverIds.split(",").map((connectionID) => `connections.${connectionID}.${input.dataset.serverField}`));
+    if (action === "edit-server-save") {
+      const idle = editor.querySelector('[data-server-field="stop_when_idle_minutes"]');
+      if (idle && (!idle.value.trim() || !Number.isInteger(Number(idle.value)) || Number(idle.value) < 0)) {
+        errors.set(`servers.${id}`, "Enter a whole number of minutes, 0 or more");
+        return render();
+      }
+      if (!await saveSettings(paths, true)) return;
+    }
+    errors.delete(`servers.${id}`);
+    if (action === "edit-server-cancel") discardConnectionDrafts(paths);
+    expanded.delete(`server:${id}`);
+    return render();
   }
   if (action === "connection-toggle") {
     const wasOpen = expanded.has(id);
@@ -1170,7 +1191,6 @@ async function runAction(event, button, action, id) {
 		}
 		return render();
   }
-  if (action === "save-settings") return saveSettings();
   if (action === "create-profile") {
     const name = sheet.querySelector("#new-profile-name")?.value || "";
     try { await api("/api/profiles", { action: "create", name }); actionDrafts.delete("new-profile-name"); reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") }); }
@@ -1198,12 +1218,16 @@ async function runAction(event, button, action, id) {
 		try { const picked=await api("/api/folder-picker",{initial:""}); skillPreviewPath=picked.path; const result=await api("/api/skills",{action:"preview-folder",path:picked.path,agent_id:skillAgent}); skillPreview=result.preview; }
 		catch(error){errors.set("skills",error.message)} return render();
 	}
+	if (action === "skill-add-cancel") {
+		skillPreview = null;
+		skillPreviewPath = "";
+		return render();
+	}
 	if (action === "skill-add-confirm") {
-		try { const include=[...sheet.querySelectorAll("[data-skill-preview-id]:checked")].map((item)=>item.dataset.skillPreviewId); await api("/api/skills",{action:"import-many",path:skillPreviewPath,include,agent_id:skillAgent}); skillPreview=null; reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); }
+		try { const include=[...sheet.querySelectorAll("[data-skill-preview-id]:checked")].map((item)=>item.dataset.skillPreviewId); await api("/api/skills",{action:"import-many",path:skillPreviewPath,include,agent_id:skillAgent}); skillPreview=null; skillPreviewPath=""; reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); }
 		catch(error){errors.set("skills",error.message)} return render();
 	}
 	if (action === "skill-remove") {
-		const key=`skill-remove:${id}`; if(!armed.has(key)){armed.add(key);return render()} armed.delete(key);
 		try { await api("/api/skills",{action:"remove",name:id,agent_id:button.dataset.agentId || skillAgent}); reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); }
 		catch(error){errors.set("skills",error.message)} return render();
 	}
@@ -1213,33 +1237,61 @@ async function runAction(event, button, action, id) {
 		return render();
 	}
 	if (action === "remove-agent-memory") {
-		const key = `agent-memory:${id}`;
-		if (!armed.has(key)) { armed.add(key); return render(); }
-		armed.delete(key);
 		const active = store.sessions[store.active];
 		try { await api("/api/agent-memory/remove", { agent_id: active?.agent_id || "", note: id, confirm: true }); reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") }); }
 		catch (error) { errors.set("profiles", error.message); }
 		return render();
 	}
 	if (action === "revoke-standing-grant" || action === "revoke-all-standing-grants") {
-		const key=`standing-grant:${id || "*"}`; if(!armed.has(key)){armed.add(key);return render()} armed.delete(key);
 		const ids = id ? [id] : (store.standing_grants || []).map((grant) => grant.id);
 		try { for (const grant of ids) await api("/api/standing-grants",{id:grant}); reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); } catch(error) { errors.set("shell",error.message); render(); }
 		return;
 	}
-	if (action.startsWith("trusted-folder-")) {
-		const folders = [...(store.config.shell?.trusted_folders || [])];
-		if (action === "trusted-folder-delete") folders.splice(Number(id), 1);
-		else {
-			const input = sheet.querySelector(action === "trusted-folder-add" ? "#trusted-folder-new" : `#trusted-folder-${CSS.escape(id)}`);
-			const path = (input?.value || input?.textContent || "").trim(); if (!path) return;
-			const entry = { path, added_at: new Date().toISOString(), source: "settings" };
-			if (action === "trusted-folder-add") folders.push(entry); else folders[Number(id)] = entry;
-		}
-		try { const config = await api("/api/config", {shell:{trusted_folders:folders}}); reduce({type:"config.changed",data:{config}}); }
-		catch (error) { errors.set("shell.trusted_folders", error.message); }
-		for (const key of [...actionDrafts.keys()]) if (key.startsWith("trusted-folder-")) actionDrafts.delete(key);
-		return render();
+  if (action.startsWith("trusted-folder-")) {
+    const folders = [...(store.config.shell?.trusted_folders || [])];
+    if (action === "trusted-folder-add" || action === "trusted-folder-change") {
+      if (trustedFolderEditor !== null) return;
+      trustedFolderEditor = action === "trusted-folder-add" ? "" : id;
+      errors.delete("shell.trusted_folders");
+      render();
+      sheet.querySelector("#trusted-folder-path")?.focus();
+      return;
+    }
+    if (action === "trusted-folder-cancel") {
+      trustedFolderEditor = null;
+      actionDrafts.delete("trusted-folder-path");
+      errors.delete("shell.trusted_folders");
+      return render();
+    }
+    if (action === "trusted-folder-delete") {
+      const index = folders.findIndex((entry) => entry.path === id);
+      if (index < 0) return;
+      folders.splice(index, 1);
+    } else {
+      if (trustedFolderEditor === null) return;
+      const path = sheet.querySelector("#trusted-folder-path")?.value?.trim();
+      if (!path) return;
+      const entry = { path, added_at: new Date().toISOString(), source: "settings" };
+      if (trustedFolderEditor === "") folders.push(entry);
+      else {
+        const index = folders.findIndex((saved) => saved.path === trustedFolderEditor);
+        if (index < 0) {
+          trustedFolderEditor = null;
+          actionDrafts.delete("trusted-folder-path");
+          errors.set("shell.trusted_folders", "The folder was removed");
+          return render();
+        }
+        folders[index] = entry;
+      }
+    }
+    try {
+      const config = await api("/api/config", { shell: { trusted_folders: folders } });
+      trustedFolderEditor = null;
+      actionDrafts.delete("trusted-folder-path");
+      errors.delete("shell.trusted_folders");
+      reduce({ type: "config.changed", data: { config } });
+    } catch (error) { errors.set("shell.trusted_folders", error.message); }
+    return render();
   }
   if (action === "operator-context") {
     const enabled = !(store.config.shell?.operator_context ?? store.shell_identity?.operator_context);
@@ -1266,8 +1318,6 @@ async function runAction(event, button, action, id) {
   if (action === "model-start" || action === "model-stop" || action === "model-remove") {
     try {
       if (action === "model-remove") {
-        const size = (Number(store.model_states?.[id]?.bytes || 0) / 1024 ** 3).toFixed(1);
-        if (!await requestConfirmation(`Remove model and free ${size} GB?`, {confirmLabel:"Remove",danger:true})) return;
         await api(`/api/model-install?remove=${encodeURIComponent(id)}`, undefined, "DELETE");
         delete store.model_states[id];
       } else {
@@ -1281,16 +1331,11 @@ async function runAction(event, button, action, id) {
   if (action === "config-toggle" || action === "config-choice") {
     const path = button.dataset.path;
     const value = action === "config-toggle" ? button.dataset.value === "true" : button.dataset.value;
+    proposedFields.delete(path);
     drafts.set(path, value);
     draftKinds.set(path, action === "config-toggle" ? "boolean" : "text");
     settingsSaveAlarm = false;
-    // a toggle or a selection IS the commit — there is nothing more
-    // to type, so it applies now.
-    if (needsExplicitSave(path)) {
-      settingsSaveMessage = "Unsaved — use the save beside the setting";
-      return render();
-    }
-    render();
+    if (button.closest(".connection-editor")) return render();
     return void applySetting(path);
   }
   if (action === "probe") {
@@ -1355,27 +1400,31 @@ async function runAction(event, button, action, id) {
     try {
       const answer = await api(`/api/connections/${encodeURIComponent(id)}/recommended`, {});
 			const changed = applyRecommendedValues(id, answer);
-			if (await saveSettings(`connections.${id}.`)) {
-				probeMessages.set(id, { ...(probeMessages.get(id) || {}), message: `changed: ${changed.join(", ")}`, alarm: false });
-			}
+			probeMessages.set(id, { ...(probeMessages.get(id) || {}), message: `Proposed: ${changed.join(", ")}`, alarm: false });
     } catch (error) { probeMessages.set(id, { ...(probeMessages.get(id) || {}), message: error.message, alarm: true }); }
     return render();
   }
-  if (action === "add-connection") return addConnection();
-  if (action === "add-server-model") return addServerModel(id);
+  if (action === "add-connection" || action === "add-server-model") {
+    if (connectionFormBusy || newConnection) return;
+    newConnection = { source: id || "", error: "" };
+    render();
+    sheet.querySelector("#new-connection-name")?.focus();
+    return;
+  }
+  if (action === "save-new-connection") return saveNewConnection();
+  if (action === "cancel-new-connection") {
+    if (!connectionFormBusy) clearNewConnection();
+    return render();
+  }
   if (action === "duplicate-connection") return duplicateConnection(id);
   if (action === "remove-connection") return removeConnection(id);
   if (action === "new-session") return newSession();
   if (action === "close-session") return closeSession(id);
   if (action === "reset-session") return resetSession(id);
   if (action === "revoke-workspace-policy") {
-		const key=`policy:${id}`; if(!armed.has(key)){armed.add(key);return render()} armed.delete(key);
 		try{await api("/api/workspaces/policy-revoke",{dir:id});await refreshWorkspaceState();reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")})}catch(error){errors.set("workspace",error.message);render()} return;
 	}
   if (action === "empty-operator-attachments") {
-	const key="operator-attachments:empty";
-	if(!armed.has(key)){armed.add(key);return render()}
-	armed.delete(key);
 	try{await api("/api/operator-files",{action:"empty_attachments",confirm:true});await refreshOperatorFileState()}
 	catch(error){errors.set("workspace",error.message);render()}
 	return;
@@ -1442,8 +1491,6 @@ async function runAction(event, button, action, id) {
 	// each one is an action rather than a setting, because none of them is a value.
 	if (action === "broker-pair" || action === "broker-confirm" || action === "broker-revoke" || action === "broker-cancel") {
 		const verb = { "broker-pair": "pair", "broker-confirm": "confirm", "broker-revoke": "revoke", "broker-cancel": "cancel" }[action];
-		if (verb === "revoke" && !armed.has("broker:revoke")) { armed.add("broker:revoke"); return render(); }
-		armed.delete("broker:revoke");
 		brokerMessage = verb === "pair" ? "asking the broker for a pairing code…" : "";
 		brokerAlarm = false;
 		render();
@@ -1461,15 +1508,63 @@ async function runAction(event, button, action, id) {
 		if (verb === "pair" || verb === "confirm") watchBrokerPairing();
 		return render();
 	}
-	// The masked value stays in the field until Save succeeds or Cancel closes the form.
-	if (action === "credential-open-add" || action === "credential-cancel-add") {
-		credentialKind = action === "credential-open-add" ? "choose" : "";
+  if (action === "connector-add" || action === "connector-edit") {
+    if (connectorEditor || connectorBusy) return;
+    connectorEditor = { name: id || "", error: "" };
+    render();
+    sheet.querySelector(id ? "#connector-url" : "#connector-name")?.focus();
+    return;
+  }
+  if (action === "connector-cancel") {
+    if (!connectorBusy) clearConnectorEditor();
+    return render();
+  }
+  if (action === "connector-save" || action === "connector-remove") {
+    if (connectorBusy) return;
+    const removal = action === "connector-remove";
+    const form = connectorEditor;
+    if (removal ? !!form : !form) return;
+    const value = (field) => sheet.querySelector("#connector-" + field)?.value || "";
+    const entry = removal ? { name: id } : {
+      name: form.name || value("name").trim(),
+      kind: value("kind"),
+      url: value("url").trim(),
+      auth: value("auth"),
+      allowed_methods: value("methods").split(/[,\s]+/).filter(Boolean),
+    };
+    connectorBusy = true;
+    try {
+      const operation = removal ? "remove" : form.name ? "edit" : "add";
+      const config = await api("/api/connectors", { operation, entry });
+      clearConnectorEditor();
+      errors.delete("services");
+      reduce({ type: "config.changed", data: { config } });
+    } catch (error) {
+      if (form) form.error = error.message;
+      else errors.set("services", error.message);
+    } finally {
+      connectorBusy = false;
+      if (open) render();
+    }
+    return;
+  }
+	if (action === "credential-open-add" || action === "credential-cancel-add" || action === "credential-edit") {
+		for (const key of actionDrafts.keys()) if (key.startsWith("credential-")) actionDrafts.delete(key);
+		advancedConnections.delete("credential");
 		credentialMessage = "";
 		credentialAlarm = false;
 		credentialErrorField = "";
-		if (!credentialKind) {
-			for (const id of actionDrafts.keys()) if (id.startsWith("credential-")) actionDrafts.delete(id);
-			advancedConnections.delete("credential");
+		const entry = action === "credential-edit" ? credentialList.find((value) => value.name === id) : null;
+		if (action === "credential-edit" && !entry) return;
+		credentialEditName = entry?.name || "";
+		credentialKind = action === "credential-cancel-add" ? "" : entry?.kind === "key" || entry?.kind === "login" ? entry.kind : entry ? "sign-in" : "choose";
+		if (entry) {
+			credentialProvider = entry.kind === "google" ? "google" : "entra";
+			const prefix = credentialKind === "key" ? "credential" : credentialKind === "login" ? "credential-login" : `credential-${credentialProvider}`;
+			const origins = entry.origins?.length ? entry.origins.join("\n") : entry.origin || "";
+			actionDrafts.set(`${prefix}-name`, entry.name);
+			actionDrafts.set(`${prefix}-${credentialKind === "login" ? "origins" : "origin"}`, origins);
+			if (credentialKind === "key" && entry.header) actionDrafts.set("credential-header", entry.header);
 		}
 		return render();
 	}
@@ -1490,6 +1585,7 @@ async function runAction(event, button, action, id) {
 			}
 			credentialMessage = "stored";
 			credentialKind = "";
+			credentialEditName = "";
 			credentialErrorField = "";
 		} catch (error) {
 			showCredentialInputError(error);
@@ -1504,6 +1600,7 @@ async function runAction(event, button, action, id) {
 			for (const id of ["name","origins","password"]) {const input=sheet.querySelector(`#credential-login-${id}`);if(input) input.value="";actionDrafts.delete(`credential-login-${id}`);}
 			credentialMessage="stored";
 			credentialKind="";
+			credentialEditName = "";
 			credentialErrorField = "";
 		} catch(error) {showCredentialInputError(error);}
 		return render();
@@ -1526,6 +1623,7 @@ async function runAction(event, button, action, id) {
 			}
 			credentialMessage = microsoft ? "Signed in" : "Entra credential added — sign in when ready";
 			credentialKind = "";
+			credentialEditName = "";
 			credentialErrorField = "";
 		} catch (error) {
 			showCredentialInputError(error);
@@ -1545,6 +1643,7 @@ async function runAction(event, button, action, id) {
 			}
 			credentialMessage = "Google credential added — sign in when ready";
 			credentialKind = "";
+			credentialEditName = "";
 			credentialErrorField = "";
 		} catch (error) { showCredentialInputError(error); }
 		return render();
@@ -1572,8 +1671,6 @@ async function runAction(event, button, action, id) {
 		return render();
 	}
 	if (action === "credential-remove") {
-		if (!armed.has("credential:" + id)) { armed.add("credential:" + id); return render(); }
-		armed.delete("credential:" + id);
 		try {
 			credentialList = (await api("/api/credentials", { action: "remove", name: id })).credentials || [];
 			credentialMessage = "removed";
@@ -1618,11 +1715,6 @@ async function runAction(event, button, action, id) {
 		return;
 	}
 	if (action === "remove-hardening") {
-		if (!armed.has("hardening:remove")) {
-			armed.add("hardening:remove");
-			return render();
-		}
-		armed.delete("hardening:remove");
 		return hardeningAction("remove");
 	}
   if (action === "copy") {
@@ -1812,16 +1904,15 @@ async function refreshNotificationStatus() {
 	if (open && activeSection === "notifications") render();
 }
 
-async function notificationAction(action, way = "") {
+async function notificationAction(action, way = "", url = "") {
 	const input = sheet.querySelector("#discord-webhook-url");
-	const value = input?.value || "";
 	notificationBusy = true;
 	notificationAlarm = false;
 	notificationMessage = action === "test" ? "Sending test…" : "Saving…";
 	if (input) input.value = "";
 	render();
 	try {
-		const result = await api("/api/notifications", action === "save" ? { action, url: value } : { action, way });
+		const result = await api("/api/notifications", action === "save" ? { action, url } : { action, way });
 		notificationStatus = result.notifications || notificationStatus;
 		notificationMessage = action === "test" ? Object.entries(result.answers || {}).map(([way, answer]) => `${way} · ${answer}`).join(" · ") : action === "clear" ? "Discord notifications disabled." : "Discord webhook saved.";
 	} catch (error) {
@@ -1940,27 +2031,12 @@ async function blur(event) {
   const input = event.target;
   if (protectedSelect === input) {
     protectedSelect = null;
-    if (deferredSelectRender) requestAnimationFrame(() => { if (open && deferredSelectRender) render(); });
+    if (deferredSettingsRender) requestAnimationFrame(() => { if (open && deferredSettingsRender) render(); });
   }
-  if (input.matches(".setting-input[data-server-field]")) {
-    if (input.dataset.kind === "secret" && !input.value) return;
-    const ids = String(input.dataset.serverIds || "").split(",").filter(Boolean);
-    const field = input.dataset.serverField;
-    if (field === "stop_when_idle_minutes" && (!input.value.trim() || !Number.isInteger(Number(input.value)) || Number(input.value) < 0)) {
-      errors.set(`servers.${input.dataset.serverKey}`, "Enter a whole number of minutes, 0 or more"); render(); return;
-    }
-    const paths = ids.map((id) => `connections.${id}.${field}`);
-    // Input already records the draft. A redraw can move focus from a fresh
-    // copy of the same field; that is not a second edit and must not write the
-    // rendered value over the operator's pending draft.
-    if (!paths.some((path) => drafts.has(path))) return;
-    const ok = await saveSettings(paths);
-    if (!ok) {
-      const message = paths.map((path) => errors.get(path)).find(Boolean) || errors.get("config") || "Save failed";
-      for (const path of paths) errors.delete(path);
-      errors.set(`servers.${input.dataset.serverKey}`, message);
-      render();
-    } else errors.delete(`servers.${input.dataset.serverKey}`);
+  if (input.matches("#discord-webhook-url") && input.value && !notificationBusy) {
+    const value = input.value;
+    input.value = "";
+    setTimeout(() => void notificationAction("save", "", value), 0);
     return;
   }
   if (input.matches(".setting-input[data-path]")) {
@@ -1970,16 +2046,8 @@ async function blur(event) {
 	if (path.endsWith(".stop_when_idle_minutes") && (!input.value.trim() || !Number.isInteger(Number(input.value)) || Number(input.value) < 0)) {
 	  errors.set(path,"Enter a whole number of minutes, 0 or more"); render(); return;
 	}
-    settingsSaveAlarm = false;
-    if (needsExplicitSave(path)) {
-      settingsSaveMessage = "Unsaved — use the save beside the setting";
-      refreshSaveControls();
-		} else if (path.startsWith("connections.")) {
-			// A pointer moving from a field to Test, Eval, Recommended, Advanced or a
-			// row action blurs before its click is dispatched. Let that click land on
-			// the existing control before the successful save redraws the editor.
-			setTimeout(() => void applySetting(path), 0);
-		} else await applySetting(path);
+    if (input.matches("select") || input.closest(".connection-editor") || proposedFields.has(path)) return;
+    setTimeout(() => void applySetting(path), 0);
   }
   if (input.matches("[data-session-label]")) {
     try {
@@ -1993,6 +2061,10 @@ async function blur(event) {
 
 async function change(event) {
   if (protectedSelect === event.target) protectedSelect = null;
+  if (event.target.matches("#connector-kind")) {
+    actionDrafts.set("connector-kind", event.target.value);
+    return render();
+  }
   if (event.target.matches("#credential-kind")) {
     credentialErrorField = "";
     credentialAlarm = false;
@@ -2060,7 +2132,27 @@ async function change(event) {
 		drafts.set(path, event.target.value);
 		draftKinds.set(path, "text");
     fillFromPickedModel(id, event.target.value);
-		await saveConnection(id);
+    render();
+    return;
+  }
+  if (event.target.matches("select.setting-input[data-path]")) {
+    const { path, kind } = event.target.dataset;
+    drafts.set(path, event.target.value);
+    draftKinds.set(path, kind || "text");
+    proposedFields.delete(path);
+    if (event.target.closest(".connection-editor")) render();
+    else await applySetting(path);
+    return;
+  }
+  if (event.target.matches("select.setting-input[data-server-field]")) {
+    const { serverIds, serverField, kind } = event.target.dataset;
+    for (const connectionID of serverIds.split(",")) {
+      const path = `connections.${connectionID}.${serverField}`;
+      drafts.set(path, event.target.value);
+      draftKinds.set(path, kind || "text");
+      serverDraftPaths.add(path);
+    }
+    return;
   }
   const select = event.target.closest("[data-session-connection]");
   if (!select) return;
@@ -2102,12 +2194,13 @@ function combinedPatch(entries) {
   return result;
 }
 
-async function saveSettings(pathPrefix = "") {
+async function saveSettings(pathPrefix, keepDrafts = false) {
   if (settingsSaving) {
 		await settingsSaveDone;
-		return saveSettings(pathPrefix);
+		return saveSettings(pathPrefix, keepDrafts);
 	}
-  const entries = [...drafts.entries()].filter(([path]) => !pathPrefix || (Array.isArray(pathPrefix) ? pathPrefix.includes(path) : path.startsWith(pathPrefix)));
+  const entries = [...drafts.entries()].filter(([path]) =>
+    Array.isArray(pathPrefix) ? pathPrefix.includes(path) : path.startsWith(pathPrefix));
   if (!entries.length) return true;
   const changedPaths = entries.map(([path]) => path);
   const configBeforeSave = store.config;
@@ -2116,7 +2209,7 @@ async function saveSettings(pathPrefix = "") {
   settingsSaveDone = new Promise((resolve) => { finishSave = resolve; });
   settingsSaveMessage = "Saving changes…";
   settingsSaveAlarm = false;
-  refreshSaveControls();
+  refreshSaveStatus();
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
@@ -2124,7 +2217,10 @@ async function saveSettings(pathPrefix = "") {
     try { result = await api("/api/config", combinedPatch(entries), "POST", { signal: controller.signal }); }
     catch (error) { if (controller.signal.aborted) { const timeout = new Error("no answer"); timeout.field = "config"; throw timeout; } throw error; }
     finally { clearTimeout(timer); }
-    for (const path of changedPaths) {
+    for (const [path, saved] of entries) {
+      if (!Object.is(drafts.get(path), saved)) continue;
+      proposedFields.delete(path);
+      serverDraftPaths.delete(path);
       drafts.delete(path);
       draftKinds.delete(path);
       errors.delete(path);
@@ -2132,14 +2228,17 @@ async function saveSettings(pathPrefix = "") {
     // The event stream can apply a newer config while this response is in flight.
     // Apply the response only when no authoritative config update has arrived.
     if (store.config === configBeforeSave) reduce({ type: "config.changed", data: { config: result } });
-    settingsSaveMessage = drafts.size ? `${drafts.size} unsaved change${drafts.size === 1 ? "" : "s"} remain` : "All changes saved";
+    settingsSaveMessage = "Saved";
     if (changedPaths.some((path) => path === "shell.service_account.account" || path === "shell.service_account.domain"))
       await refreshServiceAccountStatus();
   } catch (error) {
     // an exact field refusal belongs only under that field. The row is
     // expanded so the field is visible; group failures have their own section seat.
-    // Drafts stay untouched, so a refused save keeps everything he typed.
-    errors.set(error.field || "config", error.message);
+    if (!keepDrafts) {
+      discardConnectionDrafts(entries.filter(([path, refused]) => Object.is(drafts.get(path), refused)).map(([path]) => path));
+    }
+    const field = changedPaths.includes(error.field) ? error.field : changedPaths[0];
+    errors.set(field, error.message);
     const connection = /^connections\.([A-Za-z0-9-]+)\./.exec(error.field || "")?.[1];
     if (connection) {
       expanded.add(connection);
@@ -2163,26 +2262,47 @@ function assign(target, parts, value) {
   });
 }
 
-async function addConnection() {
-  const id = uniqueID("server");
-  expanded.clear();
-  expanded.add(id);
+function clearConnectorEditor() {
+  connectorEditor = null;
+  for (const key of actionDrafts.keys()) {
+    if (key.startsWith("connector-")) actionDrafts.delete(key);
+  }
+}
+
+function clearNewConnection() {
+  newConnection = null;
+  for (const key of actionDrafts.keys()) {
+    if (key.startsWith("new-connection-")) actionDrafts.delete(key);
+  }
+}
+
+async function saveNewConnection() {
+  if (!newConnection || connectionFormBusy) return;
+  const form = newConnection;
+  const value = (field) => sheet.querySelector("#new-connection-" + field)?.value || "";
+  const source = connectionList().find((item) => item.id === form.source);
+  if (form.source && !source) { form.error = "The server was removed"; return render(); }
+  const id = uniqueID(source ? `${source.id}-model` : "server");
+  const label = value("name").trim();
+  const model = value("model").trim();
+  const base_url = value("address").trim();
+  const api_key = value("key");
+  connectionFormBusy = true;
+  form.error = "";
+  render();
   try {
-    // a new connection carries NO address and NO model. The old
-    // defaults were a guess and a placeholder: 127.0.0.1:8000 is not where his server
-    // is, and the literal "model" reached save and was refused elsewhere with wording
-    // he could not act on. Empty fields with placeholders say what to do instead.
-    const result = await api("/api/config", { connections: [{ id, label: id, base_url: "", model: "" }] });
-    const added = (result.connections || []).find((connection) => connection.id === id);
-    if (added) expanded.add(`server:${added.server_group || `${String(added.base_url || "").trim()}\u0000${added.credential || added.api_key || ""}`}`);
-    probeMessages.set(id, { message: "Added and saved — edit, then Test", alarm: false });
+    const result = source
+      ? await api(`/api/connections/${encodeURIComponent(source.id)}/duplicate`, { id, label, model })
+      : await api("/api/config", { connections: [{ id, label, model, base_url, api_key }] });
+    clearNewConnection();
+    settingsSaveMessage = "Saved";
+    settingsSaveAlarm = false;
     reduce({ type: "config.changed", data: { config: result } });
   } catch (error) {
-    expanded.delete(id);
-    errors.set("connections", error.message);
-    settingsSaveMessage = "Add failed";
-    settingsSaveAlarm = true;
-    render();
+    form.error = error.message;
+  } finally {
+    connectionFormBusy = false;
+    if (open) render();
   }
 }
 
@@ -2203,23 +2323,6 @@ async function duplicateConnection(id) {
 	}
 }
 
-async function addServerModel(id) {
-  const source = connectionList().find((connection) => connection.id === id);
-  if (!source) return;
-  const copyID = uniqueID(`${id}-model`);
-  try {
-    const result = await api(`/api/connections/${encodeURIComponent(id)}/duplicate`, { id: copyID, label: `${source.label} model`, empty_model: true });
-    reduce({ type: "config.changed", data: { config: result } });
-    expanded.add(copyID);
-    typedModels.add(copyID);
-    render();
-    requestAnimationFrame(() => sheet.querySelector(`[data-path="connections.${CSS.escape(copyID)}.model"]`)?.focus());
-  } catch (error) {
-    errors.set(`connections.${id}`, error.message);
-    render();
-  }
-}
-
 function uniqueID(base) {
   let id = base;
   let suffix = 2;
@@ -2228,15 +2331,10 @@ function uniqueID(base) {
 }
 
 async function removeConnection(id) {
-  const key = `connection:${id}`;
-  if (!armed.has(key)) {
-    armed.add(key);
-    return render();
-  }
   try {
     await api(`/api/connections/${encodeURIComponent(id)}`, undefined, "DELETE");
     errors.delete(`connections.${id}`);
-    armed.delete(key);
+    discardConnectionDrafts([...drafts.keys()].filter((path) => path.startsWith(`connections.${id}.`)));
   } catch (error) {
     // USE THE FIELD THE SERVER SENT. It is what lets the refusal
     // land on the row that was clicked; a handler that discards it is how the
@@ -2248,7 +2346,6 @@ async function removeConnection(id) {
     // on it. An unchanged screen is not one of them.
     errors.set(error.field || `connections.${id}`, error.message);
     expanded.add(id);
-    armed.delete(key);
     render();
   }
 }
@@ -2271,14 +2368,8 @@ async function newSession() {
 
 async function closeSession(id) {
   const item = store.sessions[id];
-  const key = `session:${id}`;
-  if (item?.run.status !== "idle" && !armed.has(key)) {
-    armed.add(key);
-    return render();
-  }
   try {
-    await api(`/api/sessions/${encodeURIComponent(id)}${armed.has(key) ? "?force=1" : ""}`, undefined, "DELETE");
-    armed.delete(key);
+    await api(`/api/sessions/${encodeURIComponent(id)}${item?.run.status === "idle" ? "" : "?force=1"}`, undefined, "DELETE");
   } catch (error) {
     errors.set(`session.${id}`, error.message);
     render();
@@ -2286,14 +2377,8 @@ async function closeSession(id) {
 }
 
 async function resetSession(id) {
-  const key = `reset:${id}`;
-  if (!armed.has(key)) {
-    armed.add(key);
-    return render();
-  }
   try {
     await api(`/api/sessions/${encodeURIComponent(id)}/reset${store.sessions[id]?.run.status === "idle" ? "" : "?force=1"}`, {});
-    armed.delete(key);
   } catch (error) {
     errors.set(`session.${id}`, error.message);
     render();

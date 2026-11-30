@@ -35,6 +35,31 @@ const toggleSettings = async (page) => {
 	await page.locator(".chat-list-main-menu").getByRole("button", { name: "Settings", exact: true }).click();
 };
 
+async function addServerFixture(page, { address = "", model = "", name = "" } = {}) {
+  const before = new Set(await page.locator(".model-row").evaluateAll((rows) => rows.map((row) => row.dataset.id)));
+  await page.locator('[data-action="add-connection"]').click();
+  await page.locator("#new-connection-name").fill(name);
+  await page.locator("#new-connection-address").fill(address);
+  await page.locator("#new-connection-model").fill(model);
+  await page.locator('[data-action="save-new-connection"]').click();
+  await expect(page.locator(".model-row")).toHaveCount(before.size + 1);
+  return (await page.locator(".model-row").evaluateAll((rows) => rows.map((row) => row.dataset.id))).find((id) => !before.has(id));
+}
+
+async function openServerFixture(page, id) {
+  const group = await page.evaluate(async (id) => {
+    const config = await (await fetch("/api/config")).json();
+    return config.connections.find((item) => item.id === id).server_group;
+  }, id);
+  const server = page.locator(`[data-action="server-toggle"][data-id="${group}"]`);
+  if (await server.getAttribute("aria-expanded") !== "true") await server.click();
+}
+
+async function openModelFixture(page, id) {
+  const model = page.locator(`[data-action="connection-toggle"][data-id="${id}"]`);
+  if (await model.getAttribute("aria-expanded") !== "true") await model.click();
+}
+
 test("Activity fits a profile with 40 connections and 60 tools 2zv", async () => {
   test.setTimeout(90_000);
   const fixture = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "activity-data"), agents: ["Second fixture"] });
@@ -659,37 +684,17 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   await page.locator('.settings-nav [data-id="models"]').click();
   const rowsBefore = await page.locator(".model-row").count();
 
-  // 2. Add a connection. The row appears and its editor is open.
-  await page.locator('[data-action="add-connection"]').click();
+  // Save the complete server form, then reopen its model editor for Test.
+  const id = await addServerFixture(page, {
+    address: `http://127.0.0.1:${harness.modelPort}`, model: "second-model", name: "second-model",
+  });
   await expect(page.locator(".model-row")).toHaveCount(rowsBefore + 1);
+  await openModelFixture(page, id);
+  await openServerFixture(page, id);
   const editor = page.locator(".model-editor");
   const serverEditor = page.locator(".server-editor");
-  await expect(editor).toBeVisible();
-  const path = await editor.locator("[data-path$='.model']").getAttribute("data-path");
-  const id = path.split(".")[1];
-	const typeDraft = (locator, value) => locator.evaluate((node, next) => {
-		node.value = next;
-		node.dispatchEvent(new Event("input", { bubbles: true }));
-	}, value);
-
-  // 3. TYPE A HOST. He types where his server is; the port he typed is the one
-  // discovery tries first (item 2nb (a)).
-  await typeDraft(serverEditor.locator('[data-server-field="base_url"]'), `http://127.0.0.1:${harness.modelPort}`);
-
-	// 4. Name the model this connection should test. Model-list discovery has its own
-	// focused journey; this end-to-end journey also covers a manually typed name.
-	const model = page.locator(`[data-path="connections.${id}.model"]`);
-	await expect(editor.locator(`[data-path="connections.${id}.label"]`)).toHaveValue(id);
-
-	// 5. Name the connection and its model explicitly.
-	await typeDraft(model, "second-model");
-	await editor.locator(`[data-path="connections.${id}.label"]`).evaluate((node) => {
-		node.value = "second-model";
-		node.dispatchEvent(new Event("input", { bubbles: true }));
-		node.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-	});
-	await expect(editor.locator(`[data-path="connections.${id}.label"]`)).toHaveValue("second-model");
-	await expect.poll(async () => (await harness.getState()).config.connections.find((connection) => connection.id === id)?.label, { timeout: 60000 }).toBe("second-model");
+  await expect(editor.locator(`[data-path="connections.${id}.label"]`)).toHaveValue("second-model");
+  await expect.poll(async () => (await harness.getState()).config.connections.find((connection) => connection.id === id)?.label).toBe("second-model");
 
 	// Test checks the selected connection without changing its draft fields.
 	// The loaded page can receive a fresh snapshot between pointerdown and click,
@@ -703,7 +708,7 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   const key = serverEditor.locator('[data-server-field="api_key"]');
   await expect(key).toHaveAttribute("type", "password");
   await key.fill("journey-secret-value");
-  await key.press("Enter");
+  await serverEditor.locator('[data-action="edit-server-save"]').click();
   await expect(page.locator('[data-action="save-connection"]')).toHaveCount(0);
   await page.locator('.settings-nav [data-id="about"]').click();
   await page.locator('.settings-nav [data-id="models"]').click();
@@ -830,7 +835,7 @@ test("adding an already covered directory says which parent allows it 2vj", asyn
 		await page.screenshot({ path: join(evidence, `before-${width}.png`), fullPage: true });
 		await page.locator('[id^="trusted-folder-"]:not(#trusted-folder-new)').evaluateAll((nodes) => nodes.forEach((node) => { const span = document.createElement("span"); span.textContent = node.value; span.id = node.id; span.className = "allowed-directory-path"; span.contentEditable = "plaintext-only"; span.setAttribute("role", "textbox"); span.setAttribute("aria-label", "Allowed directory"); span.title = node.value; node.replaceWith(span); }));
 	}
-	await page.locator("#trusted-folder-new").fill(`${parent}\\child`); await page.locator('[data-action="trusted-folder-add"]').click();
+	await page.locator('[data-action="trusted-folder-add"]').click(); await page.locator("#trusted-folder-path").fill(`${parent}\\child`); await page.locator('[data-action="trusted-folder-save"]').click();
 	await expect(page.locator(".settings-feedback", { hasText: `already allowed by ${parent}` })).toBeVisible();
 	await expect(page.locator(".allowed-directory-path")).toHaveCount(3);
 	await page.close();
@@ -915,7 +920,7 @@ test("the confirmation popover stays with its control on a scrolled sheet", asyn
   await page.setViewportSize({ width: 1250, height: 600 });
   for (let index = 0; index < 10; index++) {
     const before = await page.locator(".model-row").count();
-    await page.locator('[data-action="add-connection"]').click();
+    await addServerFixture(page, { name: `Fixture ${index}` });
     await expect(page.locator(".model-row")).toHaveCount(before + 1);
   }
   // Scrolled by the control the operator would be reaching for, and read back in the
@@ -976,13 +981,13 @@ test("a rename alone saves, with no Test and no refusal", async () => {
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
   await page.locator('.settings-nav [data-id="models"]').click();
-  await page.locator('[data-action="add-connection"]').click();
+  const id = await addServerFixture(page);
+  await openModelFixture(page, id);
   const editor = page.locator(".model-editor");
-  const id = (await editor.locator("[data-path$='.model']").getAttribute("data-path")).split(".")[1];
   posts.length = 0;
 
   await editor.locator(`[data-path="connections.${id}.label"]`).fill("renamed by hand");
-  await editor.locator(`[data-path="connections.${id}.label"]`).evaluate((node) => node.blur());
+  await editor.locator('[data-action="edit-connection-save"]').click();
   await expect(page.locator('[data-action="save-connection"]')).toHaveCount(0);
   await expect(page.locator(`.connection-row[data-id="${id}"] .connection-summary`)).toContainText("renamed by hand");
   await expect(page.locator(".connection-refusal")).toHaveCount(0);
@@ -1001,10 +1006,8 @@ test("the bar is on screen 100 ms after Test, and the bare word is not", async (
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
   await page.locator('.settings-nav [data-id="models"]').click();
-  await page.locator('[data-action="add-connection"]').click();
-  const editor = page.locator(".model-editor");
-  const id = (await editor.locator("[data-path$='.model']").getAttribute("data-path")).split(".")[1];
-  await page.locator('.server-editor [data-server-field="base_url"]').fill("192.0.2.1:8080");
+  const id = await addServerFixture(page, { address: "192.0.2.1:8080" });
+  await openModelFixture(page, id);
 
   await page.locator(`.connection-editor [data-action="probe"][data-id="${id}"]`).click();
   await page.waitForTimeout(100);
@@ -1043,14 +1046,9 @@ test("the probe verdict is a dated fact and Test names what it sent and got 2wb"
   await page.screenshot({ path: join(repo, "test-results", "2wb-verdict.png") });
   await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   await expect(page.locator(".connection-editor")).toHaveCount(0);
-  await page.locator('[data-action="add-connection"]').click();
+  const id = await addServerFixture(page, { address: `http://127.0.0.1:${harness.modelPort}` });
+  await openModelFixture(page, id);
   const editor = page.locator(".model-editor");
-  const id = (await editor.locator("[data-path$='.model']").getAttribute("data-path")).split(".")[1];
-  const address = page.locator('.server-editor [data-server-field="base_url"]');
-  const addressSaved = page.waitForResponse((response) => response.url().endsWith("/api/config") && response.request().method() === "POST");
-  await address.fill(`http://127.0.0.1:${harness.modelPort}`);
-  await address.evaluate((node) => node.blur());
-  await addressSaved;
   const modelsListed = page.waitForResponse((response) => response.url().endsWith(`/api/connections/${id}/models`));
   await editor.locator(`[data-path="connections.${id}.model"]`).click();
   await modelsListed;
@@ -1061,8 +1059,9 @@ test("the probe verdict is a dated fact and Test names what it sent and got 2wb"
   }
   await model.fill("second-model");
   const modelSaved = page.waitForResponse((response) => response.url().endsWith("/api/config") && response.request().method() === "POST");
-  await model.press("Enter");
+  await editor.locator('[data-action="edit-connection-save"]').click();
   await modelSaved;
+  await openModelFixture(page, id);
   const tested = page.waitForResponse((response) => response.url().endsWith(`/api/connections/${id}/probe`));
   await page.locator(`.connection-editor [data-action="probe"][data-id="${id}"]`).click();
   await tested;
@@ -1078,9 +1077,9 @@ test("the model sheet keeps required fields above Test and derived controls unde
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
   await page.locator('.settings-nav [data-id="models"]').click();
-  await page.locator('[data-action="add-connection"]').click();
+  const id = await addServerFixture(page);
+  await openModelFixture(page, id);
   const editor = page.locator(".model-editor");
-  const id = (await editor.locator("[data-path$='.model']").getAttribute("data-path")).split(".")[1];
 
 	const labels = async () => (await editor.locator(":scope > .connection-fields > .connection-primary > .setting-row > label").allTextContents()).filter(Boolean);
 	expect(await labels()).toEqual(["name", "agent profile", "model", "context size"]);
@@ -1128,13 +1127,17 @@ test("servers group their models and add one without repeating server fields 2y4
   for (const [name, width, height] of [["narrow", 304, 700], ["medium", 1280, 800], ["wide", 1920, 1080]]) { await page.setViewportSize({ width, height }); expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]); await page.screenshot({ path: join(evidence, `2y4-server-open-${name}.png`) }); }
   const address = server.locator('[data-server-field="base_url"]');
   const original = await address.inputValue();
-  await address.fill("http://127.0.0.1:19090"); await address.press("Enter");
+  await address.fill("http://127.0.0.1:19090"); await server.locator('[data-action="edit-server-save"]').click();
   await expect.poll(async () => (await harness.getState()).config.connections.filter((item) => ["ui", "ui-second"].includes(item.id)).map((item) => item.base_url)).toEqual(["http://127.0.0.1:19090", "http://127.0.0.1:19090"]);
-  await expect(page.locator("[data-save-status]")).toContainText("All changes saved");
+  await expect(page.locator("[data-save-status]")).toHaveText("Saved");
   network.length = 0;
   await page.locator('.connection-add-model[data-id="ui"]').evaluate((node) => node.click());
-  await expect.poll(() => page.evaluate(() => document.activeElement?.dataset?.path || "")).toMatch(/^connections\.[^.]+\.model$/);
-  const addedID = (await page.evaluate(() => document.activeElement.dataset.path)).split(".")[1];
+  await expect(page.locator("#new-connection-model")).toBeVisible();
+  expect((await harness.getState()).config.connections).toHaveLength(3);
+  await page.locator("#new-connection-name").fill("Fixture model");
+  await page.locator('[data-action="save-new-connection"]').click();
+  await expect(page.locator(".model-row")).toHaveCount(4);
+  const addedID = (await harness.getState()).config.connections.find((item) => item.label === "Fixture model").id;
   const added = (await harness.getState()).config.connections.find((item) => item.id === addedID);
   expect(added).toMatchObject({ base_url: "http://127.0.0.1:19090", model: "" });
   expect(network, "Add model contacted a model server").toEqual([]);
@@ -1159,14 +1162,9 @@ test("the model he picks is the one the field shows, through Test and through Sa
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
   await page.locator('.settings-nav [data-id="models"]').click();
-  await page.locator('[data-action="add-connection"]').click();
-	const editor = page.locator(".model-editor");
-	const id = (await editor.locator("[data-path$='.model']").getAttribute("data-path")).split(".")[1];
-	const address = page.locator('.server-editor [data-server-field="base_url"]');
-	const addressSaved = page.waitForResponse((response) => response.url().endsWith("/api/config") && response.request().method() === "POST");
-	await address.fill(`127.0.0.1:${harness.modelPort}`);
-	await address.evaluate((node) => node.blur());
-	await addressSaved;
+  const id = await addServerFixture(page, { address: `http://127.0.0.1:${harness.modelPort}` });
+  await openModelFixture(page, id);
+  const editor = page.locator(".model-editor");
 	const modelsListed = page.waitForResponse((response) => response.url().endsWith(`/api/connections/${id}/models`));
 	await editor.locator(`[data-path="connections.${id}.model"]`).click();
 	await modelsListed;
@@ -1178,17 +1176,16 @@ test("the model he picks is the one the field shows, through Test and through Sa
 	}
 	await model.fill("second-model");
   await expect(model, "the field forgot the pick as soon as it was made").toHaveValue("second-model");
-  const modelSaved = page.waitForResponse((response) => response.url().endsWith("/api/config") && response.request().method() === "POST");
-  await model.evaluate((node) => node.blur());
-  await modelSaved;
-
   // Test again: the field still shows what he picked, not what is saved.
   const tested = page.waitForResponse((response) => response.url().endsWith(`/api/connections/${id}/probe`));
   await page.locator(`.connection-editor [data-action="probe"][data-id="${id}"]`).click({ force: true });
   await tested;
   await expect(model, "Test drew the saved model over his pick").toHaveValue("second-model");
 
-  // Save wrote it, and the field still shows it afterwards.
+  // Save writes the draft and reopening the form shows the new value.
+  await editor.locator('[data-action="edit-connection-save"]').click();
+  await expect(editor).toHaveCount(0);
+  await openModelFixture(page, id);
   await expect(page.locator('[data-action="save-connection"]')).toHaveCount(0);
   await expect(model).toHaveValue("second-model");
   const saved = await page.evaluate(async () => (await (await fetch("/api/config")).json()).connections);
@@ -1197,13 +1194,14 @@ test("the model he picks is the one the field shows, through Test and through Sa
   await page.close();
 });
 
-test("a held settings save releases the page with its draft still unsaved", async () => {
+test("a held preference save times out and restores the saved value", async () => {
   test.setTimeout(30000);
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
   await page.locator('.settings-nav [data-id="appearance"]').click();
   const before = (await (await page.request.get(`${harness.base}/api/state`)).json()).config.chat.typeface;
+  const currentLabel = (await page.locator('[data-menu-path="chat.typeface"]').innerText()).trim();
   const draft = before === "Arial" ? "Verdana" : "Arial";
   let release;
   const held = new Promise((resolve) => { release = resolve; });
@@ -1212,7 +1210,7 @@ test("a held settings save releases the page with its draft still unsaved", asyn
   await page.locator(`button[data-action="config-choice"][data-path="chat.typeface"][data-value="${draft}"]`).click();
   await expect(page.locator("[data-save-status]")).toContainText("Saving changes");
   await expect(page.locator("[data-save-status]")).toContainText("no answer", { timeout: 11000 });
-  await expect(page.locator('[data-menu-path="chat.typeface"]')).toContainText(draft);
+  await expect(page.locator('[data-menu-path="chat.typeface"]')).toContainText(currentLabel);
   expect((await (await page.request.get(`${harness.base}/api/state`)).json()).config.chat.typeface).toBe(before);
   await page.locator('.settings-nav [data-id="about"]').click();
   await expect(page.locator(".settings-build-text")).toBeVisible();
@@ -1230,9 +1228,10 @@ test("a refused save keeps the drafts and marks only its field", async () => {
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
   await page.locator('.settings-nav [data-id="models"]').click();
-  await page.locator('[data-action="add-connection"]').click();
+  const id = await addServerFixture(page);
+  await openModelFixture(page, id);
+  await openServerFixture(page, id);
   const editor = page.locator(".model-editor");
-  const id = (await editor.locator("[data-path$='.model']").getAttribute("data-path")).split(".")[1];
   await editor.locator(`[data-path="connections.${id}.label"]`).fill("renamed while refused");
   await page.locator('.server-editor [data-server-field="base_url"]').fill("127.0.0.1:9");
 
@@ -1252,6 +1251,7 @@ test("a refused save keeps the drafts and marks only its field", async () => {
     node.dispatchEvent(new Event("input", { bubbles: true }));
     node.dispatchEvent(new Event("change", { bubbles: true }));
   }, id);
+  await editor.locator('[data-action="edit-connection-save"]').click();
   const modelField = editor.locator(`[data-path="connections.${id}.model"]`);
   await expect(modelField.locator("xpath=ancestor::div[contains(@class,'setting-row')]")).toHaveClass(/invalid/);
   await expect(editor.locator(".field-error")).toContainText("model is empty");
@@ -1417,14 +1417,14 @@ test("30v twelve pages place each control once and save from the new page", asyn
       expect(seen.lines, id).toBeLessThanOrEqual(1);
       for (const key of seen.keys) placed.set(key, [...(placed.get(key) || []), id]);
     }
-    const moved = { permissions: "approval.mode operator-context trusted-folder-new trusted-folder-add", credentials: "credentials.ask_before_use credential-open-add", phone: "broker-pair",
+    const moved = { permissions: "approval.mode operator-context trusted-folder-add", credentials: "credentials.ask_before_use credential-open-add", phone: "broker-pair",
       appearance: "chat.text_size chat.typeface chat.text_color background_color", storage: "delete-all-chats empty-operator-attachments operator_files.log_retention_days",
       advanced: "context.summary_pct context.accounting tools.read_file.default_limit tools.read_file.max_limit tools.list_dir.max_entries tools.grep.max_matches shell.max_output_lines_head shell.max_output_lines_tail tools.attachments.max_bytes tools.grep.max_line_chars shell.timeout_s shell.max_timeout_s memory.max_tokens service-identity-toggle hardening-connection local-network-toggle setup-service-account" };
     for (const [id, keys] of Object.entries(moved)) for (const key of keys.split(" ")) expect(placed.get(key), key).toEqual([id]);
     expect([...placed].filter(([key, pages]) => pages.length > 1 && !["copy", "show-key"].includes(key))).toEqual([]);
 
     const saves = [
-      ["models", async () => { await page.locator('[data-action="connection-toggle"][data-id="ui"]').click(); await page.locator('[data-path="connections.ui.label"]').fill("UI renamed"); await page.locator('[data-path="connections.ui.label"]').blur(); }, async (c) => c.connections.find((x) => x.id === "ui").label === "UI renamed"],
+      ["models", async () => { await page.locator('[data-action="connection-toggle"][data-id="ui"]').click(); await page.locator('[data-path="connections.ui.label"]').fill("UI renamed"); await page.locator('[data-action="edit-connection-save"]').click(); }, async (c) => c.connections.find((x) => x.id === "ui").label === "UI renamed"],
       ["agents", async () => page.locator('[data-action="thinking"]').click(), async (c, before) => c.agents[0].thinking === !before.agents[0].thinking],
       ["permissions", async () => { await page.locator('[data-menu-path="approval.mode"]').click(); await page.locator('[data-path="approval.mode"][data-value="mutating"]').click(); }, async (c) => c.approval.mode === "mutating"],
       ["credentials", async () => page.locator('[data-path="credentials.ask_before_use"]').click(), async (c) => c.credentials?.ask_before_use === true],
@@ -1442,10 +1442,161 @@ test("30v twelve pages place each control once and save from the new page", asyn
     await page.route("**/api/notifications", (route) => route.request().method() === "POST" ? (sent.push(route.request().postDataJSON()), route.fulfill({ json: { notifications: { configured: true } } })) : route.continue());
     await page.route("**/api/broker", (route) => route.request().method() === "POST" ? (sent.push(route.request().postDataJSON()), route.fulfill({ json: {} })) : route.continue());
     await page.route("**/api/stats/**", (route) => (sent.push(new URL(route.request().url()).pathname), route.fulfill({ json: { agent: {}, connections: {} } })));
-    await go("notifications"); await page.locator("#discord-webhook-url").fill("https://discord.com/api/webhooks/fixture"); await page.locator('[data-action="save-notification"]').click();
+    await go("notifications"); await page.locator("#discord-webhook-url").fill("https://discord.com/api/webhooks/fixture"); await page.locator("#discord-webhook-url").press("Enter");
     await go("phone"); await page.locator('[data-action="broker-pair"]').click();
     await go("activity"); await page.locator("#activity-profile").selectOption("second-fixture");
     await expect.poll(() => sent).toEqual(expect.arrayContaining([{ action: "save", url: "https://discord.com/api/webhooks/fixture" }, expect.objectContaining({ action: "pair" }), "/api/stats/second-fixture"]));
+  } finally { await f.stop(); }
+});
+
+test("30w preferences commit and server forms save or cancel before the write", async () => {
+  test.setTimeout(90_000);
+  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "data-30w") });
+  const page = await f.context.newPage({ viewport: { width: 1280, height: 860 } });
+  const section = (id) => page.locator(`.settings-nav [data-id="${id}"]`).click();
+  const button = (action) => page.locator(`#settings-page [data-action="${action}"]`);
+  const connectionCount = async () => (await f.getState()).config.connections.length;
+  try {
+    await page.goto(`${f.base}/chat?setup=skip`);
+    await toggleSettings(page);
+    await section("appearance");
+    const size = page.locator('[data-path="chat.text_size"]');
+    const startingSize = (await f.getState()).config.chat.text_size;
+    await size.fill(startingSize === 16 ? "18" : "16");
+    const target = Number(await size.inputValue());
+    expect((await f.getState()).config.chat.text_size).toBe(startingSize);
+    await size.press("Enter");
+    await expect.poll(async () => (await f.getState()).config.chat.text_size).toBe(target);
+    await expect(page.locator("[data-save-status]")).toHaveText("Saved");
+
+    await section("models");
+    const total = await connectionCount();
+    await button("add-connection").click();
+    await page.locator("#new-connection-name").fill("Fixture server");
+    await page.locator("#new-connection-address").fill(`http://127.0.0.1:${f.modelPort}/v1`);
+    await page.locator("#new-connection-model").fill("fixture-model");
+    expect(await connectionCount()).toBe(total);
+    await button("cancel-new-connection").click();
+    expect(await connectionCount()).toBe(total);
+    await button("add-connection").click();
+    await expect(page.locator("#new-connection-name")).toHaveValue("");
+    await page.locator("#new-connection-name").fill("Fixture server");
+    await page.locator("#new-connection-address").fill(`http://127.0.0.1:${f.modelPort}/v1`);
+    await page.locator("#new-connection-model").fill("fixture-model");
+    await button("save-new-connection").click();
+    await expect.poll(connectionCount).toBe(total + 1);
+    const saved = (await f.getState()).config.connections.find((connection) => connection.label === "Fixture server");
+    const remove = page.locator(`[data-action="remove-connection"][data-id="${saved.id}"]`);
+    await remove.click();
+    await expect(page.locator(".confirm-popover")).toHaveCount(1);
+    await expect(remove).toHaveAttribute("aria-label", "Delete Fixture server");
+    await button("confirm-cancel").click();
+    expect(await connectionCount()).toBe(total + 1);
+    await remove.click();
+    await button("confirm-proceed").click();
+    await expect.poll(connectionCount).toBe(total);
+    await expect(page.locator(".confirm-popover")).toHaveCount(0);
+    await expect(page.locator("#settings-page")).not.toContainText(/unsaved/i);
+  } finally { await f.stop(); }
+});
+
+test("30w connector, credential and folder editors keep changes local until Save", async () => {
+  test.setTimeout(90_000);
+  const dir = join(root, "editors-30w");
+  const allowed = join(dir, "allowed");
+  await mkdir(allowed, { recursive: true });
+  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: dir });
+  const page = await f.context.newPage({ viewport: { width: 1280, height: 860 } });
+  const section = (id) => page.locator(`.settings-nav [data-id="${id}"]`).click();
+  const action = (name) => page.locator(`#settings-page [data-action="${name}"]`);
+  const state = async () => (await f.getState()).config;
+  try {
+    await page.goto(`${f.base}/chat?setup=skip`);
+    await toggleSettings(page);
+    await section("credentials");
+    await action("credential-open-add").click();
+    await page.locator("#credential-kind").selectOption("key");
+    await page.locator("#credential-name").fill("fixture-key");
+    await page.locator("#credential-origin").fill("https://api.example.test");
+    await page.locator("#credential-secret").fill("fixture-key-value");
+    await action("credential-cancel-add").click();
+    await expect(page.locator('[data-credential-name="fixture-key"]')).toHaveCount(0);
+    await action("credential-open-add").click();
+    await page.locator("#credential-kind").selectOption("key");
+    await page.locator("#credential-name").fill("fixture-key");
+    await page.locator("#credential-origin").fill("https://api.example.test");
+    await page.locator("#credential-secret").fill("fixture-key-value");
+    await action("credential-add").click();
+    await expect(page.locator('[data-credential-name="fixture-key"]')).toHaveCount(1);
+    await action("credential-edit").click();
+    await expect(page.locator("#credential-origin")).toHaveValue("https://api.example.test:443");
+    await expect(page.locator("#credential-secret")).toHaveValue("");
+    await action("credential-cancel-add").click();
+
+    await action("connector-add").click();
+    await page.locator("#connector-name").fill("fixture-service");
+    await page.locator("#connector-url").fill("https://api.example.test");
+    await page.locator("#connector-auth").selectOption("stored:fixture-key");
+    expect((await state()).services?.["fixture-service"]).toBeUndefined();
+    await action("connector-cancel").click();
+    expect((await state()).services?.["fixture-service"]).toBeUndefined();
+    await action("connector-add").click();
+    await page.locator("#connector-name").fill("fixture-service");
+    await page.locator("#connector-url").fill("https://api.example.test");
+    await page.locator("#connector-auth").selectOption("stored:fixture-key");
+    await action("connector-save").click();
+    await expect.poll(async () => (await state()).services?.["fixture-service"]?.auth).toBe("stored:fixture-key");
+    await action("connector-edit").click();
+    await expect(page.locator("#connector-url")).toHaveValue("https://api.example.test");
+    await expect(page.locator("#connector-auth")).toHaveValue("stored:fixture-key");
+    await action("connector-cancel").click();
+
+    await section("permissions");
+    await action("trusted-folder-add").click();
+    await page.locator("#trusted-folder-path").fill(allowed);
+    await action("trusted-folder-cancel").click();
+    expect((await state()).shell.trusted_folders || []).toEqual([]);
+    await action("trusted-folder-add").click();
+    await page.locator("#trusted-folder-path").fill(allowed);
+    await action("trusted-folder-save").click();
+    await expect.poll(async () => (await state()).shell.trusted_folders?.length).toBe(1);
+    await action("trusted-folder-change").click();
+    await expect(page.locator("#trusted-folder-path")).toHaveValue(allowed);
+    await action("trusted-folder-cancel").click();
+    await action("trusted-folder-delete").click();
+    await expect(page.locator(".confirm-popover")).toHaveCount(1);
+    await action("confirm-cancel").click();
+    expect((await state()).shell.trusted_folders).toHaveLength(1);
+  } finally { await f.stop(); }
+});
+
+test("30w a skill preview saves only on confirmation", async () => {
+  const dir = join(root, "skill-form-30w");
+  const source = join(dir, "import", "fixture-skill");
+  await mkdir(source, { recursive: true });
+  await writeFile(join(source, "SKILL.md"), "---\nname: fixture-skill\ndescription: A fixture skill.\n---\nTest instructions.\n");
+  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: dir });
+  const page = await f.context.newPage();
+  const action = (name) => page.locator(`#settings-page [data-action="${name}"]`);
+  try {
+    await page.route("**/api/folder-picker", (route) => route.fulfill({ json: { path: source } }));
+    await page.goto(`${f.base}/chat?setup=skip`);
+    await toggleSettings(page);
+    await page.locator('.settings-nav [data-id="skills"]').click();
+    const row = page.locator(".skill-table-row").filter({ hasText: "fixture-skill" });
+    await action("skill-add-pick").click();
+    await expect(page.locator(".skill-add-preview")).toContainText("fixture-skill");
+    await expect(row).toHaveCount(0);
+    await action("skill-add-cancel").click();
+    await expect(page.locator(".skill-add-preview")).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+    await action("skill-add-pick").click();
+    await action("skill-add-confirm").click();
+    await expect(row).toHaveCount(1);
+    await row.locator('[data-action="skill-remove"]').click();
+    await expect(page.locator(".confirm-popover")).toHaveCount(1);
+    await action("confirm-cancel").click();
+    await expect(row).toHaveCount(1);
   } finally { await f.stop(); }
 });
 

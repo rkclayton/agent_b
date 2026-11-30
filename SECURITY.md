@@ -446,6 +446,7 @@ A stolen paired phone can therefore destroy chat history. Revoking the pairing r
 
 Connector add, edit, and remove proposals always use the existing operator approval card, even when generic approvals are off.
 Rejection and validation failure write nothing; approval saves through the harness configuration owner and hot-reloads `call_service`.
+The operator's Settings Save and confirmed Remove use the same connector writer through `POST /api/connectors`. The route requires the local browser session and mutation token, refuses paired devices, and accepts stored credential references or no authentication. Existing helper authentication is retained only for the current address. Imported operation lists and limits survive Settings edits.
 A connector stores only `none`, an environment-variable name, or an operator-context credential-helper command—never a pasted token.
 A proposal may also import an OpenAPI document: the harness fetches it once over https (or reads a file the operator named by full path),
 the same card shows the operations it would enable and what the document declares about its own authentication,

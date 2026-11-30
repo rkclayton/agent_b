@@ -119,13 +119,7 @@ earlierButton.onclick = () => {
 	const session = store.sessions[selectedID()];
 	if (session) void loadSessionHistory(session.id, true);
 };
-const jumpButton = document.createElement("button");
-jumpButton.type = "button";
-jumpButton.className = "chat-jump";
-jumpButton.textContent = "↓";
-jumpButton.ariaLabel = "Jump to latest";
-jumpButton.title = "Jump to latest";
-jumpButton.hidden = true;
+const jumpButton = document.getElementById("chat-jump");
 jumpButton.onclick = () => {
   readingDetail = false;
   follow = true;
@@ -394,11 +388,11 @@ function renderLog(session) {
     nodes.push(earlierButton);
   }
   for (const [index, entry] of entries.slice(start, end).entries()) nodes.push(renderEntrySafely(session, entry, start + index));
-  nodes.push(jumpButton);
-  finishLogRender(nodes);
+  finishLogRender(nodes, true);
 }
 
-function finishLogRender(nodes) {
+function finishLogRender(nodes, hasHistory = false) {
+  jumpButton.toggleAttribute("data-no-history", !hasHistory);
   const session = store.sessions[selectedID()];
   if (statusLine && (isRunning(session) || !statusLine.hidden)) nodes.push(statusLine);
   reconcileChildren(log, nodes);

@@ -822,24 +822,26 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   text-align: left;
   font: var(--ct)/var(--lead) var(--mono);
 }
-/* Item 30b: centred just above the message box, small and translucent; the negative
-   top margin gives back its line so showing it moves no row. */
-.chat-jump {
-  position: sticky;
+/* The composer anchors the arrow independently of the transcript scrollbar. */
+.chat-composer .chat-jump {
+  position: absolute;
   z-index: 1;
-  display: block;
-  bottom: 6px;
+  display: grid;
+  place-items: center;
+  inset: auto 0 calc(100% + 6px);
   width: 24px;
   min-height: 24px;
-  margin: -24px auto 0;
+  margin: 0 auto;
   padding: 0;
   color: var(--ink);
   opacity: .6;
   user-select: none;
 }
+.chat-jump svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .chat-jump:hover, .chat-jump:focus-visible { opacity: 1; }
-.chat-jump[hidden] { display: none; }
+.chat-composer .chat-jump:is([hidden], [data-no-history]) { display: none; }
 .chat-composer {
+  position: relative;
   display: grid;
   gap: 0;
   padding: 0 4px 6px;

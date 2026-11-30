@@ -2548,17 +2548,17 @@ if (realModel) {
 	await browser.wait(`document.querySelector('#chat-task')`, "chat restored after settings");
 	await browser.wait(`document.querySelector('.chat-list-row.selected')?.dataset.session === ${JSON.stringify(sessionID)} && document.querySelector('#chat-task') && !document.querySelector('#chat-task').disabled && document.querySelector('.chat-jump')`, "UI error relay session projection ready");
 	const jumpGeometry = await page.evaluate(() => {
-		const jump = document.querySelector(".chat-jump"), log = document.querySelector("#chat-log"), composer = document.querySelector("#chat-composer");
-		jump.hidden = false; jump.style.setProperty("display", "block", "important");
+		const jump = document.querySelector(".chat-jump"), composer = document.querySelector("#chat-composer");
+		jump.hidden = false; jump.style.setProperty("display", "grid", "important");
 		const box = (node) => { const value = node.getBoundingClientRect(); return { left: value.left, right: value.right, top: value.top, bottom: value.bottom, width: value.width, height: value.height }; };
-		return { jump: box(jump), log: box(log), composer: box(composer), contentRight: box(log).left + log.clientWidth, text: jump.textContent, name: jump.ariaLabel, title: jump.title };
+		return { jump: box(jump), glyph: box(jump.querySelector("svg")), input: box(document.querySelector("#chat-task")), composer: box(composer), name: jump.ariaLabel, title: jump.title };
 	});
-	assert.equal(jumpGeometry.text, "↓");
 	assert.equal(jumpGeometry.name, "Jump to latest");
 	assert.equal(jumpGeometry.title, "Jump to latest");
-	// item 30b: small and centred on the transcript, above the message box.
+	// Item 30b: small and centred above the message box.
 	assert.ok(jumpGeometry.jump.width >= 24 && jumpGeometry.jump.height >= 24 && jumpGeometry.jump.width <= 28, JSON.stringify(jumpGeometry));
-	assert.ok(Math.abs((jumpGeometry.jump.left + jumpGeometry.jump.right) / 2 - (jumpGeometry.log.left + jumpGeometry.contentRight) / 2) <= 2, JSON.stringify(jumpGeometry));
+	assert.ok(Math.abs((jumpGeometry.jump.left + jumpGeometry.jump.right - jumpGeometry.input.left - jumpGeometry.input.right) / 2) <= 1, JSON.stringify(jumpGeometry));
+	assert.ok(Math.abs((jumpGeometry.jump.top + jumpGeometry.jump.bottom - jumpGeometry.glyph.top - jumpGeometry.glyph.bottom) / 2) <= 0.5, JSON.stringify(jumpGeometry));
 	assert.ok(jumpGeometry.jump.bottom <= jumpGeometry.composer.top, JSON.stringify(jumpGeometry));
 	await page.screenshot({ path: join(args.evidence, "rel-1.46.0-w4-jump-arrow.png") });
 	await page.evaluate(() => { const jump = document.querySelector(".chat-jump"); jump.style.removeProperty("display"); jump.click(); });

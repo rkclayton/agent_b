@@ -46,7 +46,7 @@ const fixtureThought = { type: "agent", key: "reason", run_id: "run", reasoning:
 test("jump to latest only changes when the reader leaves or reaches the bottom 302", async ({ browser }) => {
   const fixture = await thinkingFixture(browser);
   const { page } = fixture;
-  const log = page.locator("#chat-log"), arrow = log.locator(".chat-jump");
+  const log = page.locator("#chat-log"), arrow = page.locator(".chat-jump");
   const history = Array.from({ length: 36 }, (_, index) => ({ type: "user", key: `previous-${index}`, text: `Fixture message ${index}` }));
   const tool = { type: "tool", key: "read", run_id: "run", name: "read_file", args: { path: "fixture.txt" }, result: { ok: true, ms: 20 } };
   const chunk = (index) => fixture.emit([...history, tool, { type: "agent", key: "reply", run_id: "run", text: `Fixture reply fragment ${index}.` }]);
@@ -64,9 +64,29 @@ test("jump to latest only changes when the reader leaves or reaches the bottom 3
     for (let index = 1; index <= 5; index++) await chunk(index);
     await expect(arrow).toBeVisible();
     expect(await page.evaluate(() => jumpChanges)).toEqual([false]);
+    for (const width of [800, 1920, 1280]) {
+      await page.setViewportSize({ width, height: 860 });
+      await chunk(width);
+      const offsets = await arrow.evaluate(button => {
+        const card = button.getBoundingClientRect();
+        const input = document.querySelector("#chat-task").getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        const glyph = (button.querySelector("svg") || range).getBoundingClientRect();
+        return {
+          card: card.left + card.width / 2 - input.left - input.width / 2,
+          glyphX: glyph.left + glyph.width / 2 - card.left - card.width / 2,
+          glyphY: glyph.top + glyph.height / 2 - card.top - card.height / 2,
+        };
+      });
+      expect(Math.abs(offsets.card)).toBeLessThanOrEqual(1);
+      expect(Math.abs(offsets.glyphX)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(offsets.glyphY)).toBeLessThanOrEqual(0.5);
+    }
     await arrow.click();
     await expect(arrow).toBeHidden();
     await log.locator(".chat-work-summary-toggle").dispatchEvent("click");
+    await page.mouse.move(logBox.x + logBox.width / 2, logBox.y + logBox.height / 2);
     await page.mouse.wheel(0, 100000); // he scrolls to the very bottom
     await page.evaluate(() => new Promise(requestAnimationFrame));
     await page.evaluate(() => { jumpChanges.length = 0; });

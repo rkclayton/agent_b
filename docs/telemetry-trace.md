@@ -486,7 +486,10 @@ or `peer`; `elapsed_ms` is the elapsed time in that step. Legacy events without
 
 New failed events require `error`, `attempt` and `backoff_ms`. Successful events
 carry none of those fields or `code`. `error` describes the cause; `step` says
-where it happened, so a dial failure can now distinguish DNS from connection failure.
+where it happened. For a failed event with `step: dial`, `error` is one of
+`dns`, `refused`, `timeout`, `tls`, or `other`. Use `refused` for a
+connection refused by the endpoint; it has no broker `code`. A legacy failure
+with no `error` still counts as a dial failure with no class.
 
 Neither event ever carries content, an address, a token, a pairing code, or a
 full identifier; where an implementation needs an identifier for local
@@ -500,6 +503,18 @@ correlation, it may use a prefix only.
 ```
 ```json vector:link.handshake
 {"type":"link.handshake","at":"2026-10-04T21:00:05Z","step":"dial","elapsed_ms":15000,"outcome":"failed","error":"timeout","attempt":999,"backoff_ms":30000}
+```
+```json vector:link.handshake
+{"type":"link.handshake","at":"2026-10-04T21:00:05Z","step":"dial","elapsed_ms":120,"outcome":"failed","error":"dns","attempt":1,"backoff_ms":1000}
+```
+```json vector:link.handshake
+{"type":"link.handshake","at":"2026-10-04T21:00:05Z","step":"dial","elapsed_ms":12,"outcome":"failed","error":"refused","attempt":1,"backoff_ms":1000}
+```
+```json vector:link.handshake
+{"type":"link.handshake","at":"2026-10-04T21:00:05Z","step":"dial","elapsed_ms":104,"outcome":"failed","error":"tls","attempt":1,"backoff_ms":1000}
+```
+```json vector:link.handshake
+{"type":"link.handshake","at":"2026-10-04T21:00:05Z","step":"dial","elapsed_ms":210,"outcome":"failed","error":"other","attempt":1,"backoff_ms":1000}
 ```
 ```json vector:link.handshake
 {"type":"link.handshake","at":"2026-10-04T21:00:05Z","step":"hello","elapsed_ms":240,"outcome":"failed","error":"refused","code":"auth_failed","attempt":1,"backoff_ms":0}

@@ -267,6 +267,28 @@ test("2ym browser data reads once, confirms inline, clears and captures", async 
   } finally { await fresh.stop(); site.closeAllConnections?.(); await new Promise(done => site.close(done)); }
 });
 
+test("325 browser-data refresh reports beside its Storage row", async () => {
+  const page = await harness.context.newPage();
+  const message = "Could not read browser data.";
+  try {
+    await page.route("**/api/browser-data", route => route.fulfill({ status: 500, json: { error: message } }));
+    await page.goto(harness.base + "/chat?setup=skip");
+    await toggleSettings(page);
+    await page.locator('.settings-nav [data-id="storage"]').click();
+    const row = page.getByRole("row", { name: /Browser data/ });
+    await expect(row.getByText(message, { exact: true })).toBeVisible();
+    await expect(page.getByText(message, { exact: true })).toHaveCount(1);
+    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await row.scrollIntoViewIfNeeded();
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath("browser-data-error-" + width + ".png") });
+    }
+    await page.locator('.settings-nav [data-id="credentials"]').click();
+    await expect(page.getByText(message, { exact: true })).toHaveCount(0);
+  } finally { await page.close(); }
+});
+
 test.describe("setup wizard 2xz", () => {
 	let wizardRoot;
 	let wizardHarness;
@@ -1449,9 +1471,13 @@ test("30v twelve pages place each control once and save from the new page", asyn
     await page.route("**/api/broker", (route) => route.request().method() === "POST" ? (sent.push(route.request().postDataJSON()), route.fulfill({ json: {} })) : route.continue());
     await page.route("**/api/stats/**", (route) => (sent.push(new URL(route.request().url()).pathname), route.fulfill({ json: { agent: {}, connections: {} } })));
     await go("notifications");
-    const desktopBefore = (await config()).notifications?.desktop;
-    await page.locator('[data-path="notifications.desktop"]').click();
-    await expect.poll(async () => (await config()).notifications?.desktop).toBe(!desktopBefore);
+    for (const key of ["desktop", "desktop_needs_you", "desktop_finished", "desktop_scheduled"]) {
+      const control = page.locator('[data-path="notifications.' + key + '"]');
+      const before = (await config()).notifications[key];
+      await control.click();
+      await expect.poll(async () => (await config()).notifications[key], key).toBe(!before);
+      await expect(control).toHaveAttribute("aria-checked", String(!before));
+    }
     await page.locator("#discord-webhook-url").fill("https://discord.com/api/webhooks/fixture"); await page.locator("#discord-webhook-url").press("Enter");
     await go("phone"); await page.locator('[data-action="broker-pair"]').click();
     await go("activity"); await page.locator("#activity-profile").selectOption("second-fixture");

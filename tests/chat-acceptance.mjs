@@ -1913,58 +1913,9 @@ if (realModel) {
   assert.equal(await toolButtonHandle.evaluate((node) => node.__agentbMutationCount), 0, "expanded tool button mutated during the active event stream");
   await toolButtonHandle.click();
   assert.equal(await toolButtonHandle.getAttribute("aria-expanded"), "true", "tool-tick did not expand from a trusted mid-stream click");
-  const toolRoot = toolButton.locator("..");
-  const collapseArrow = toolRoot.locator("button.collapse-arrow");
-  await collapseArrow.waitFor({ state: "visible" });
   await captureWithMasks(page, join(baselineDirectory, "chat-mid-run.png"));
-  await toolRoot.evaluate((root) => { root.style.minHeight = "1200px"; root.style.marginBottom = "1200px"; });
-  const arrowBeforeScroll = await collapseArrow.boundingBox();
-  assert.ok(arrowBeforeScroll, "collapse arrow must have a visible box after expansion");
-  const scrollBeforePin = await page.evaluate(() => document.querySelector("#chat-log").scrollTop);
-  await page.evaluate(() => { document.querySelector("#chat-log").scrollTop += 600; });
-  await browser.wait(`(() => { const node = document.querySelector('[data-entry-key*="menu-stream-0"] .collapse-arrow'), log = document.querySelector('#chat-log'); return log?.scrollTop > ${scrollBeforePin} && Math.abs(node?.getBoundingClientRect().top - (log.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(node).top))) < 2; })()`, "collapse arrow pinned after transcript scroll");
-  const arrowPinned = await collapseArrow.boundingBox();
-  // Item 2er: wait for the scroll to land rather than a fixed 50 ms.
-  const scrollBeforeTrack = await page.evaluate(() => document.querySelector("#chat-log").scrollTop);
-  await page.evaluate(() => { document.querySelector("#chat-log").scrollTop += 200; });
-  await page.waitForFunction((before) => document.querySelector("#chat-log").scrollTop > before, scrollBeforeTrack);
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const arrowDuringScroll = await collapseArrow.boundingBox();
-  const arrowTrackingState = await collapseArrow.evaluate((node) => {
-    const log = document.querySelector("#chat-log");
-    const section = node.parentElement;
-    const style = getComputedStyle(node);
-    return { scrollTop: log?.scrollTop, log: log?.getBoundingClientRect().toJSON(), section: section?.getBoundingClientRect().toJSON(), position: style.position, top: style.top, float: style.cssFloat };
-  });
-  assert.ok(arrowPinned && arrowDuringScroll && Math.abs(arrowDuringScroll.y - arrowPinned.y) < 8, `collapse arrow must track while its section remains on screen: ${JSON.stringify({ arrowBeforeScroll, arrowPinned, arrowDuringScroll, arrowTrackingState })}`);
-  await page.mouse.wheel(0, 5000);
-	// A synthetic wheel is delivered to whatever happens to sit under the pointer.
-	// After the sticky arrow tracks to the top edge that can be chrome rather than
-	// #chat-log, leaving this acceptance arm at the same scrollTop forever. Finish
-	// the intended boundary deterministically: the assertion below still proves the
-	// arrow leaves with its section when the transcript reaches its end.
-	await page.evaluate(() => {
-		const log = document.querySelector("#chat-log");
-		if (log) log.scrollTop = log.scrollHeight;
-	});
-  await browser.wait(`(() => { const node = document.querySelector('[data-entry-key*="menu-stream-0"] .collapse-arrow'), box = node?.getBoundingClientRect(); return !node || node.hidden || !box || box.bottom < 0 || box.top > innerHeight; })()`, "collapse arrow left with its section", 10000);
-  const arrowAfterSection = await collapseArrow.boundingBox();
-  // Item 2gk (v1.3.0): this bound used to be the literal 975, which was the
-  // viewport height of the day minus the band the readout occupied above the
-  // composer. The readout has moved into the status strip, so #chat-log is
-  // taller and 975 is no longer the edge of anything. The check is the same
-  // check -- the arrow left with its section -- measured instead of guessed,
-  // and it is the predicate the waitForFunction above already uses.
-  const viewportHeight = await page.evaluate(() => window.innerHeight);
-  assert.ok(
-    !arrowAfterSection || arrowAfterSection.y + arrowAfterSection.height < 0 || arrowAfterSection.y > viewportHeight,
-    `collapse arrow must leave the viewport with its section: ${JSON.stringify({ arrowAfterSection, viewportHeight })}`);
-  await toolRoot.evaluate((root) => { root.style.minHeight = ""; root.style.marginBottom = ""; });
-  await toolButton.scrollIntoViewIfNeeded();
-  await collapseArrow.evaluate((node) => node.click());
-  await page.waitForFunction(() => document.querySelector('[data-entry-key*="menu-stream-0"] button.tool-tick')?.getAttribute("aria-expanded") === "false", undefined, { timeout: 10000 });
-  assert.equal(await toolButton.getAttribute("aria-expanded"), "false", "collapse arrow must collapse its own tool section");
-  await collapseArrow.waitFor({ state: "hidden" });
+  await toolButton.click();
+  assert.equal(await toolButton.getAttribute("aria-expanded"), "false", "clicking the same tool closes its detail during a run");
   record("tool-tick-node-lifecycle-active-run");
   // Both failing reads are waited for before the stop, so the transcript this
   // run leaves behind holds two failed calls in every run rather than one or
@@ -2007,7 +1958,7 @@ if (realModel) {
     bus.setSelection('agent_b', ${JSON.stringify(sessionID)});
     await new Promise(resolve => setTimeout(resolve, 120));
     // Item 2w2 (v1.60.88): the finished head is the reply's one work head (item 2x4).
-    const summary = [...document.querySelectorAll('.chat-response')].at(-1)?.querySelector('.chat-work-summary');
+    const summary = [...document.querySelectorAll('.chat-response')].at(-1)?.querySelector('.chat-work-summary-toggle');
     return { collapsed: summary?.innerText || '' };
   })()`);
   await openStepFoldIfDrawn();
@@ -2122,7 +2073,7 @@ if (realModel) {
     // Item 2w2 (v1.60.88): one head over one flat list; the tool group and its
     // second level left with the per-turn folds (item 2x4).
     const response = [...document.querySelectorAll('.chat-response')].at(-1);
-    return { collapsed: response?.querySelector('.chat-work-summary')?.innerText || '', collapsedRows: response?.querySelectorAll('.chat-work-rows > *').length ?? -1 };
+    return { collapsed: response?.querySelector('.chat-work-summary-toggle')?.innerText || '', collapsedRows: response?.querySelectorAll('.chat-work-rows > *').length ?? -1 };
   })()`);
   await openStepFoldIfDrawn();
   const groupingOpen = await page.evaluate(() => {
@@ -2143,7 +2094,7 @@ if (realModel) {
       text: document.querySelector('#chat-log')?.innerText || ''
   }));
   // the recorded steps took 4 + 3 + 5 + 7 + 6 ms; collapsed, nothing below the head.
-  assert.match(groupingInitial.collapsed, /^Worked 25 ms · \d+ steps?\s*▸$/);
+  assert.equal(groupingInitial.collapsed, "Worked 25 ms · read 3 files, thought 2 times");
   assert.equal(groupingInitial.collapsedRows, 0);
   // open: the five recorded rows, in the order they were recorded, each a row of the one list.
   assert.deepEqual(groupingOpen.keys, ["group:read-1", "thought:group:thin", "group:read-2", "thought:group:long", "group:read-3"]);
@@ -2171,32 +2122,18 @@ if (realModel) {
     return true;
   })()`);
   await openStepFoldIfDrawn();
-  // Item 2w2 (v1.60.88): an earlier reply's list stays open and one level deep, so its
-  // arrows are on the page too; this journey counts its own reply's (item 2x4).
-  for (const toolTick of await page.locator(".chat-response").last().locator(".tool-tick").all()) await toolTick.click();
-  const twoArrowFixture = await page.evaluate(() => {
-    const nodes = [...[...document.querySelectorAll('.chat-response')].at(-1).querySelectorAll('button.collapse-arrow')].filter(node => !node.hidden);
-    return {
-      arrows: nodes.map(node => ({
-        arrow: node.getBoundingClientRect().toJSON(),
-        section: node.parentElement.getBoundingClientRect().toJSON(),
-        position: getComputedStyle(node).position,
-        opacity: getComputedStyle(node).opacity
-      })),
-      horizontalOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth
-    };
-  });
-  assert.equal(twoArrowFixture.arrows.length, 2, JSON.stringify(twoArrowFixture));
-  for (const band of twoArrowFixture.arrows) {
-    assert.equal(band.position, "sticky");
-    assert.equal(band.opacity, "0.35");
-    assert.ok(band.arrow.top >= band.section.top && band.arrow.bottom <= band.section.bottom, `collapse arrow escaped its section band: ${JSON.stringify(band)}`);
-  }
-  assert.equal(twoArrowFixture.horizontalOverflow, false);
-  await captureWithMasks(page, join(baselineDirectory, "chat-two-expanded-arrows.png"));
-  record("two-expanded-sections-two-bounded-arrows");
+  const tools = await page.locator(".chat-response").last().locator(".tool-tick").all();
+  assert.equal(tools.length, 2);
+  for (const tool of tools) await tool.click();
+  for (const tool of tools) assert.equal(await tool.getAttribute("aria-expanded"), "true");
+  await captureWithMasks(page, join(baselineDirectory, "chat-two-expanded-sections.png"));
+  await tools[0].click();
+  assert.equal(await tools[0].getAttribute("aria-expanded"), "false");
+  assert.equal(await tools[1].getAttribute("aria-expanded"), "true");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false);
+  record("two-tool-sections-expand-independently");
   await browser.evaluate(`(async () => { const bus = await import(new URL("bus.js", document.querySelector("script[src*='/js/build-check.js']").src).href); bus.reduce({ type: 'snapshot', data: await fetch('/api/state', { cache: 'no-store' }).then(response => response.json()) }); return true; })()`);
-  await browser.wait(`document.querySelector('#chat-log') && !document.querySelector('#chat-log').innerText.includes('two independent sections')`, "two-arrow fixture restored");
+  await browser.wait(`document.querySelector('#chat-log') && !document.querySelector('#chat-log').innerText.includes('two independent sections')`, "expanded-tool fixture restored");
 
   await settleSession(sessionID, "a transcript fixture");
   // Item 2er: the delivered file must exist where the chip's probe looks, the
@@ -2292,13 +2229,13 @@ if (realModel) {
     const response = [...document.querySelectorAll('.chat-response')].at(-1);
     return {
       prose: [...response.querySelectorAll('.chat-response-prose')].map(node => node.innerText),
-      worked: response.querySelector('.chat-work-summary')?.innerText || '',
+      worked: response.querySelector('.chat-work-summary-toggle')?.innerText || '',
       rows: response.querySelectorAll('.chat-work-rows > *').length
     };
   });
   assert.deepEqual(initial.prose, []);
   // two tool turns; the recorded steps took 4 + 5 + 3 ms.
-  assert.match(initial.worked, /^Worked 12 ms · 2 steps\s*▸$/);
+  assert.equal(initial.worked, "Worked 12 ms · read a file, ran a command, used search_text");
   assert.equal(initial.rows, 0);
   await page.locator(".chat-response").last().locator(".chat-work-summary-toggle").click();
   const expandedProse = await page.evaluate((head) => {

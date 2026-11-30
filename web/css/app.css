@@ -1388,6 +1388,7 @@
 .storage-table { width: max-content; max-width: 100%; border-collapse: collapse; }
 .storage-table th, .storage-table td { text-align: left; padding: var(--s1) var(--s2); border-top: 1px solid var(--line); }
 .storage-table th { font-weight: 400; }
+.storage-table td > .field-error { margin: var(--s1) 0 0; }
 .storage-table thead { color: var(--mute); }
 .settings-content .storage-table input { width: 8ch; max-width: 100%; }
 @media (max-width: 520px) {

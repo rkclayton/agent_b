@@ -4,6 +4,9 @@ import test from "node:test";
 import { renderProfilesPage } from "./settings-profiles.js";
 import { renderSecurityPage } from "./settings-security.js";
 
+// The Security page became Permissions, Credentials, Phone and Advanced (item 30v).
+const securityPages = (context) => ["permissions", "credentials", "phone", "advanced"].map((page) => renderSecurityPage(page, null, context)).join("");
+
 const row = (label, control) => `<div class="setting-row"><label>${label}</label><div>${control}</div></div>`;
 const subhead = (label) => `<div class="settings-subhead">${label}</div>`;
 const context = () => ({
@@ -32,17 +35,17 @@ test("Profiles keeps notes behind a closed four-column memory table and removes 
 });
 
 test("Security removes unattended and standing grants, tables Allowed Directories, and ends in Experimental 2tz", () => {
-  const page = renderSecurityPage("shell", null, context());
+  const page = securityPages(context());
   assert.doesNotMatch(page, /Unattended|Standing grants|revoke-standing-grant/);
-  assert.match(page, /Allowed Directories[\s\S]*<th>Directory<\/th>[\s\S]*<th>Added<\/th>/);
+  assert.match(page, /Allowed folders[\s\S]*<th>Directory<\/th>[\s\S]*<th>Added<\/th>/);
   const heads = [...page.matchAll(/settings-subhead[^>]*>([^<]+)</g)].map((match) => match[1]);
-  assert.deepEqual(heads.slice(0, 5), ["Run as you", "Allowed Directories", "Phone", "Credentials", "Experimental"]);
+  assert.deepEqual(heads, ["Allowed folders", "Credentials", "Connectors", "Paired phone", "Experimental"]);
   assert.equal(heads.at(-1), "Experimental");
 });
 
 test("Allowed Directories draws paths as text and marks a non-path 2vj", () => {
   const value = context(); value.store.config.shell.trusted_folders.push({ path: "not-a-path", source: "settings" });
-  const page = renderSecurityPage("shell", null, value);
+  const page = securityPages(value);
   assert.match(page, /class="allowed-directory-path"[^>]*title="C:\\work"[^>]*>C:\\work<\/span>/);
   assert.match(page, /not-a-path[\s\S]*not a path/);
   assert.doesNotMatch(page, /id="trusted-folder-0"[^>]*<input/);

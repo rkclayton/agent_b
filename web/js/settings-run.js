@@ -1,10 +1,10 @@
-let store, approvalChoices;
+let store, approvalChoices, subhead;
 function useSettingsContext(context) {
-  ({ store, approvalChoices } = context);
+  ({ store, approvalChoices, subhead } = context);
 }
 
 function run() {
-  return approvalChoices(store.config.approval?.mode, "Choose when tool calls need approval.");
+  return subhead("Asking") + approvalChoices(store.config.approval?.mode);
 }
 
 

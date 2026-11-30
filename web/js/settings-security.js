@@ -3,7 +3,6 @@ let brokerStatus = {};
 let brokerMessage = "";
 let brokerAlarm = false;
 let credentialList = [];
-let browserDataBytes = null, browserDataConfirm = false;
 let credentialMessage = "";
 let credentialAlarm = false;
 let credentialErrorField = "";
@@ -18,8 +17,6 @@ function useSettingsContext(context) {
   brokerMessage = context.brokerMessage || "";
   brokerAlarm = !!context.brokerAlarm;
   credentialList = context.credentialList || [];
-  browserDataBytes = context.browserDataBytes;
-  browserDataConfirm = !!context.browserDataConfirm;
   credentialMessage = context.credentialMessage || "";
   credentialAlarm = !!context.credentialAlarm;
   credentialErrorField = context.credentialErrorField || "";
@@ -30,7 +27,7 @@ function useSettingsContext(context) {
   ({ store, armed, drafts, errors, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountMessage, serviceAccountAlarm, serviceAccountSteps = [], hardeningStatus, hardeningBusy, hardeningMessage, hardeningAlarm, standingGrants = [], connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView } = context);
 }
 
-function shell(active) {
+function shell(page) {
 	const service = store.config.shell?.service_account || {};
 	const credential = store.shell_credential || {};
 	const stored = credential.stored
@@ -125,37 +122,34 @@ function shell(active) {
 	const identityAlarm = (identityOn || serviceAccountBusy) && serviceAccountStatus.loaded && serviceAccountStatus.state !== "ready";
 	const serviceLogHref = serviceAccountLog ? encodeURI(`file:///${serviceAccountLog.replaceAll("\\", "/")}`) : "";
 	const serviceStepLines = serviceAccountSteps.map((line) => `<p class="account-status">${html(line)}</p>`).join("");
-  return `${subhead("Run as you", "Run everything as you for 20 minutes. This is the one line that stays visible because misreading it is dangerous.")}
-	${row("identity", `<button type="button" class="settings-operator-status" data-action="operator-context" aria-pressed="${operatorView.active}" aria-label="${attr(operatorView.label)}"><img src="${operatorView.src}" srcset="${operatorView.srcset}" width="24" height="24" alt=""><span>${operatorView.active ? "Stop running everything as me" : "Run everything as me for 20 minutes"}</span></button>`, "", "Runs every tool as you, without the service account's limits, for 20 minutes or until you stop it.")}
-	<p class="settings-note">This defeats the service-account OS boundary for every tool in every chat until it expires.</p>
-	${subhead("Allowed Directories", "A directory and its descendants skip outside-folder prompts.")}
+  const parts = {
+	permissions: () => `${row("run as me", `<button type="button" class="settings-operator-status" data-action="operator-context" aria-pressed="${operatorView.active}" aria-label="${attr(operatorView.label)}"><img src="${operatorView.src}" srcset="${operatorView.srcset}" width="24" height="24" alt=""><span>${operatorView.active ? "Stop running everything as me" : "Run everything as me for 20 minutes"}</span></button>`)}
+	${subhead("Allowed folders")}
 	<table class="allowed-directories"><thead><tr><th>Directory</th><th>Added</th><th></th></tr></thead><tbody>${trustedRows}<tr><td><input id="trusted-folder-new" placeholder="C:\\folder" aria-label="Add allowed directory"></td><td>—</td><td><button type="button" data-action="trusted-folder-add">Add</button></td></tr></tbody></table>
-	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}
-	${brokerRows()}
-	${credentialRows()}
-	${subhead("Experimental", "")}
-	<div class="experimental-label" title="Use the restricted Windows account for tools.">Service identity</div>
-	${row("Service identity", `<button type="button" role="switch" aria-checked="${identityOn}" aria-label="Service identity" class="switch ${identityOn ? "on" : ""}" data-action="service-identity-toggle" ${serviceAccountBusy ? "disabled" : ""}></button><span class="account-status">${serviceAccountBusy ? "Turning on — Windows will ask once" : identityOn ? "on" : "off"}</span>`, "", "Off: tools run as the account that launched Agent_b. On: Agent_b runs tools as its own restricted Windows account.")}
+	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}`,
+	phone: () => brokerRows(),
+	credentials: () => credentialRows() + connectors(),
+	advanced: () => `${subhead("Experimental")}
+	${row("service identity", `<button type="button" role="switch" aria-checked="${identityOn}" aria-label="Service identity" class="switch ${identityOn ? "on" : ""}" data-action="service-identity-toggle" ${serviceAccountBusy ? "disabled" : ""}></button><span class="account-status">${serviceAccountBusy ? "Turning on — Windows will ask once" : identityOn ? "on" : "off"}</span>`)}
 	${feedback(serviceAccountMessage, serviceAccountAlarm)}
 	${serviceAccountStatus.execution_policy_message ? `<p class="settings-feedback alarm" role="status">${html(serviceAccountStatus.execution_policy_message)}</p>` : ""}
 	${serviceStepLines}
 	${serviceAccountMessage && serviceAccountLog ? `<p class="account-status"><a href="${attr(serviceLogHref)}">open log</a> · ${html(serviceAccountLog)}</p>` : ""}
 	<details class="settings-advanced"${setupOpen ? " open" : ""}>
 	  <summary>Set up service identity</summary>
-	  <p class="settings-note">Agent_b generates and stores the password. One Windows approval creates or repairs the account, folder access and outbound policy, then tests the credential before enabling it.</p>
 	  ${store.shell_identity?.notice ? `<p class="settings-feedback alarm" role="status">${html(store.shell_identity.notice)}</p>` : ""}
 	  ${row("account", `<span class="account-status"><span class="lamp ${serviceAccountStatus.state === "ready" ? "live" : identityAlarm ? "alarm" : ""}"></span>${html(accountState)}</span>`)}
 	  ${row("credential", `<span class="account-status">${html(stored)}</span>`)}
-	  <div class="settings-minor-head" title="Folder access and outbound policy applied to the service identity.">Host protections</div>
+	  <div class="settings-minor-head">Host protections</div>
 	  ${row("protections", `<span class="account-status"><span class="lamp ${protectionReady ? "live" : hardeningStatus.loaded ? "alarm" : ""}"></span>${html(protectionState)}</span>`)}
 	  ${driftLines ? `<ul class="settings-drift">${driftLines}</ul>` : ""}
 	  ${row("model route", `<select id="hardening-connection" aria-label="Model route for host protections">${hardeningConnections()}</select>`)}
 	  ${row("Allow my local network", `<button type="button" role="switch" aria-checked="${lanEnabled}" aria-label="Allow my local network" class="switch ${lanEnabled ? "on" : ""}" data-action="local-network-toggle"></button><span class="settings-subnets" data-local-subnets>${subnetChoices}</span>`)}
-	  <p class="settings-note">Local access is limited to loopback and the configured model server; link-local, cloud metadata and Agent_b's own listener remain refused.</p>
 	  ${row("actions", `<div class="settings-actions"><button type="button" data-action="setup-service-account" ${setupDisabled ? "disabled" : ""}>${setupLabel}</button></div>`)}
 	${feedback(hardeningMessage, hardeningAlarm)}
-	</details>
-    `;
+	</details>`,
+  };
+  return parts[page]?.() || "";
 }
 
 // TRUSTED MANAGEMENT, in the one place the operator already trusts. A
@@ -176,13 +170,21 @@ function credentialRows() {
     return `<tr data-credential-name="${attr(entry.name)}"><td>${html(entry.name)}</td><td>${html(kind)}${signIn ? ` · ${provider}` : ""}</td><td>${html(origins)}</td><td title="${attr(entry.account || "")}">${state}</td><td><span class="settings-actions">${signIn ? action("sign-in", entry.account ? "Switch account" : "Sign in with browser") : ""}${entry.kind === "entra" ? action("device-code", "Use a device code") : ""}${entry.account ? action("sign-out", "Sign out") : ""}${action("remove", "Remove")}${device}</span></td></tr>`;
   }).join("")}</tbody></table>` : "";
   return `<section id="credential-settings">${subhead("Credentials")}
-  ${toggle("credentials.ask_before_use", "ask before use", !!store.config.credentials?.ask_before_use, "The agent cannot use anything stored here until you approve it in the chat — once, or for that chat.")}
+  ${toggle("credentials.ask_before_use", "ask before use", !!store.config.credentials?.ask_before_use)}
   ${store.config.credentials?.ask_before_use ? row("ask again after idle", `<input class="setting-input number" type="number" min="0" step="1" data-path="credentials.idle_hours" data-kind="number" value="${attr(store.config.credentials?.idle_hours ?? 4)}"><span class="control-note">hours · 0 = never</span>`) : ""}
   ${listed}
   ${credentialKind ? credentialForm() : '<button type="button" data-action="credential-open-add">Add</button>'}
   ${credentialErrorField ? "" : feedback(credentialMessage, credentialAlarm)}
-  ${browserDataBytes == null ? "" : row("browser data", `<span class="settings-actions browser-data-actions">${browserDataConfirm ? '<span>Clear browser data?</span><button type="button" class="alarm" data-action="browser-data-clear">Clear</button><button type="button" data-action="browser-data-cancel">Cancel</button>' : browserDataBytes === 0 ? '<span class="account-status">empty</span>' : `<span class="mono account-status">${Math.ceil(browserDataBytes / 1048576)} MB</span><button type="button" data-action="browser-data-ask">Clear</button>`}</span>`, "", "Sign-ins, cookies and history the built-in browser keeps. Clear removes them.")}
   </section>`;
+}
+
+// Connectors are listed on Credentials, under the credentials they use (item 30v).
+function connectors() {
+  const rows = Object.entries(store.config?.services || {}).sort(([left], [right]) => left.localeCompare(right)).map(([name, connector]) => {
+    const methods = Array.isArray(connector.allowed_methods) ? connector.allowed_methods.join(", ") : "";
+    return `<div class="connection-row connector-row" data-connector="${attr(name)}"><span class="connection-summary"><span class="lamp"></span><span>${html(name)}</span><span class="connection-url">${html(connector.base_url || "")} · ${html(methods || "no methods")}</span><span class="connection-state"></span></span></div>`;
+  }).join("");
+  return `${subhead("Connectors")}<div class="connection-list connector-list">${rows || '<p class="settings-note inline">No connectors configured.</p>'}</div>`;
 }
 
 function credentialForm() {
@@ -195,7 +197,7 @@ function credentialForm() {
   const option = (value, label) => `<option value="${value}"${credentialKind === value ? " selected" : ""}>${label}</option>`;
   let fields = "";
   if (credentialKind === "key") {
-    fields = input("credential-name", "Name", "name") + addresses("credential-origin", "https://api.example.test") + input("credential-secret", "Key", "secret", "password", "", true) + save("credential-add") + advance(input("credential-header", "Header", "header") + '<small class="control-note">Request header for the key. Blank sends Authorization: Bearer &lt;key&gt;.</small>');
+    fields = input("credential-name", "Name", "name") + addresses("credential-origin", "https://api.example.test") + input("credential-secret", "Key", "secret", "password", "", true) + save("credential-add") + advance(input("credential-header", "Header", "header"));
   } else if (credentialKind === "login") {
     fields = input("credential-login-name", "Name", "name") + addresses("credential-login-origins", "user@host:22") + input("credential-login-password", "Password", "secret", "password", "", true) + save("credential-login-add");
   } else if (credentialKind === "sign-in") {
@@ -239,7 +241,7 @@ function brokerRows() {
 	const paired = status.paired_device
 		? `${html(status.paired_device)}<button type="button" data-action="broker-revoke" data-confirm="the paired phone">Revoke</button>`
 		: "none paired";
-	return `${subhead("Phone", "One phone, paired through the broker. It carries ciphertext and can read none of it; the fingerprint below is how you check that for yourself.")}
+	return `${subhead("Paired phone")}
 	${row("connection", `<span class="account-status"><span class="lamp ${lamp}"></span>${html(state)}${status.broker_build ? ` · build ${html(status.broker_build)}` : ""}${connectionEvidence ? `<small>${connectionEvidence}</small>` : ""}</span>`)}
 	${row("pairing", offer.code
 		// THE QR IS THE PAIRING DISPLAY. "this code is waaay too long its
@@ -251,8 +253,8 @@ function brokerRows() {
 		// is this row's own button, reading differently while a pairing is under way.
 		? `<span class="pairing-offer">${offer.qr ? `<img class="pairing-qr" src="${attr(offer.qr)}" width="220" height="220" alt="Pairing QR code">` : ""}<span class="account-status mono pairing-code">${html(offer.code)}</span><button type="button" data-action="broker-cancel">Cancel</button></span>`
 		: `<span class="account-status">${status.paired_device ? "paired" : "not paired"}</span><button type="button" data-action="broker-pair">Pair a phone</button>`,
-		"", "Point the phone's camera at this and tap Pair. It works once.")}
-	${offer.fingerprint ? row("fingerprint", `<span class="account-status mono">${html(offer.fingerprint)}</span><button type="button" data-action="broker-confirm">They match</button>`, "", "Compare all ten groups with the phone before confirming.") : ""}
+		)}
+	${offer.fingerprint ? row("fingerprint", `<span class="account-status mono">${html(offer.fingerprint)}</span><button type="button" data-action="broker-confirm">They match</button>`) : ""}
 	${row("device", `<span class="account-status">${paired}</span>`)}
 	${status.log_path ? `<p class="account-status pairing-log"><a href="${attr(pairingLogHref)}">open pairing log</a> · ${html(status.log_path)}</p>` : ""}
 	${feedback(brokerMessage, brokerAlarm)}`;
@@ -280,13 +282,13 @@ function sessionControls(active) {
       <button type="button" data-action="reset-session" data-id="${attr(active.id)}" data-confirm="this conversation">Clear conversation</button>
     </div>
 
-    ${copyRow("JSONL", active.log_path || "", "The file this chat's full record is written to; copy copies its path.")}`;
+    ${copyRow("JSONL", active.log_path || "")}`;
 }
 
 
 export function renderSecurityPage(page, active, context) {
   useSettingsContext(context);
-  return page === "session" ? sessionControls(active) : shell(active);
+  return page === "session" ? sessionControls(active) : shell(page);
 }
 import { actionTable } from "./settings-action-table.js";
 

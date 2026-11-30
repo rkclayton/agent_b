@@ -578,7 +578,7 @@ async function openPanel(section, sessionID) {
   await page.locator("#chat-task").waitFor({ state: "visible" });
   await openSettings();
   await browser.wait(`document.querySelector('#settings-page') && !document.querySelector('#settings-page').hidden`, `Settings ${section}`);
-  assert.equal(await clickText(".settings-nav button", section === "agents" ? "Profiles" : "Activity"), true);
+  assert.equal(await clickText(".settings-nav button", section === "agents" ? "Agents" : "Activity"), true);
   await page.locator(`#${section}-panel`).waitFor({ state: "visible" });
 }
 
@@ -846,7 +846,7 @@ if (args.journey && !["scheduled-work", "skills", "chat-management", "chat-folde
     await mkdir(repo, { recursive: true });
     await writeFile(join(repo, "AGENT_B.md"), "Use the fixture convention.\n");
     await openSettings();
-    await page.locator('.settings-nav [data-id="repos"]').click();
+    await page.locator('.settings-nav [data-id="storage"]').click();
     await page.route("**/api/folder-picker", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ path: repo }) }));
     await page.locator("[data-repository-add]").click();
     const repository = page.locator(".repository-settings").getByRole("button", { name: repo, exact: true });
@@ -871,7 +871,7 @@ if (args.journey && !["scheduled-work", "skills", "chat-management", "chat-folde
     await page.unroute("**/api/folder-picker");
   } else if (name === "settings-pages" || name === "connections") {
     await openSettings();
-    const section = name === "connections" ? "connections" : "about";
+    const section = name === "connections" ? "models" : "about";
     await page.locator(`.settings-nav [data-id="${section}"]`).click();
     await page.locator("#settings-page").waitFor({ state: "visible" });
   } else if (name === "run-lifecycle") {
@@ -1031,7 +1031,7 @@ if (cronOnly) {
 	const absentStart = absentEvents.findLastIndex((event) => event.type === "message.appended" && JSON.stringify(event.data).includes("acceptance: ledger no gmail"));
 	assert.equal(absentEvents.slice(absentStart).filter((event) => event.type === "tool.result" && event.data?.name === "call_service").length, 0);
 	await openSettings();
-	await page.locator('.settings-nav [data-id="connections"]').click();
+	await page.locator('.settings-nav [data-id="models"]').click();
 	const gmailConnector = page.locator('[data-connector="gmail"]');
 	await gmailConnector.waitFor({ state: "visible" });
 	assert.match(await gmailConnector.innerText(), /gmail[\s\S]*GET/);
@@ -1192,7 +1192,7 @@ if (realModel) {
     await explorerRow.waitFor({ state: "visible" });
     assert.equal(await explorerRow.locator(`[data-session="${migrated.id}"]`).count(), 1, "moved chat missing from menu folder");
     await openSettings();
-    assert.equal(await clickText(".settings-nav button", "Chats"), true);
+    assert.equal(await clickText(".settings-nav button", "Storage"), true);
     await page.locator(".delete-all-chats").click();
     await page.locator(".confirm-popover").getByRole("button", { name: "Delete", exact: true }).click();
     for (let attempt = 0; attempt < 200 && Object.keys((await state()).sessions).length; attempt++) await sleep(50);
@@ -1288,7 +1288,7 @@ if (realModel) {
 		const bulkBusy = (await json(`http://127.0.0.1:${appPort}/api/sessions`, { method: "POST", headers: { "Content-Type": "application/json", "X-AgentB-Mutation-Token": (await state()).mutation_token }, body: JSON.stringify({ agent_id: "agent_b" }) })).session;
 		const beforeBulk = await state(), bulkCount = Object.keys(beforeBulk.sessions).length;
 		const bulkKept = join(beforeBulk.sessions[bulkBusy.id].workspace_dir, "bulk-kept.txt"); await writeFile(bulkKept, "keep");
-		await page.goto(`http://127.0.0.1:${appPort}/chat?session=${bulkBusy.id}`); await openSettings(); assert.equal(await clickText(".settings-nav button", "Chats"), true);
+		await page.goto(`http://127.0.0.1:${appPort}/chat?session=${bulkBusy.id}`); await openSettings(); assert.equal(await clickText(".settings-nav button", "Storage"), true);
 		await json(`http://127.0.0.1:${appPort}/api/message`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: bulkBusy.id, text: "acceptance: bulk hold" }) });
 		for (let attempt = 0; attempt < 100 && (await state()).sessions[bulkBusy.id].run.status !== "running"; attempt++) await sleep(10);
 		assert.equal((await state()).sessions[bulkBusy.id].run.status, "running");
@@ -1469,12 +1469,13 @@ if (realModel) {
   // d8c5c46 (v1.60.112) draws them as the Average run and Overall tables.
   await browser.wait(`!document.querySelector('#panel-stats')?.hidden && document.querySelector('#activity-overall')?.childElementCount > 0`, "lifetime numbers within a second", 1000);
   const chatToPanelMS = performance.now() - chatToPanelStarted;
-  const repoEntry = page.locator('.settings-nav [data-id="repos"]');
+  const repoEntry = page.locator('.settings-nav [data-id="storage"]');
   assert.equal(await repoEntry.count(), 1);
   assert.equal(await repoEntry.locator("img.shell-page-chip").count(), 0);
+  assert.equal(await page.locator('.settings-nav [data-id="repos"]').count(), 0);
   assert.deepEqual(
     (await page.locator(".settings-nav button").allInnerTexts()).map((line) => line.trim()).slice(0, 3),
-    ["Activity", "Repos", "Connections"],
+    ["Models", "Agents", "Skills"],
   );
   const panelGeometry = await captureShellGeometry();
   assert.deepEqual(panelGeometry.shell, chatGeometry.shell, JSON.stringify({ chatGeometry, panelGeometry }));
@@ -1482,7 +1483,7 @@ if (realModel) {
   assert.deepEqual({ ...panelGeometry.connection, x: chatGeometry.connection.x }, chatGeometry.connection, JSON.stringify({ chatGeometry, panelGeometry }));
   assert.equal(chatGeometry.connection.x - panelGeometry.connection.x, 0);
 	// Agents holds the configurable tools; Activity no longer lists tools one by one (d8c5c46).
-  assert.equal(await clickText(".settings-nav button", "Profiles"), true);
+  assert.equal(await clickText(".settings-nav button", "Agents"), true);
   await page.locator("#agents-panel").waitFor({ state: "visible" });
   const toolHalves = await page.evaluate(() => ({
     toggles: document.querySelectorAll('#panel-tools input[type="checkbox"]').length,
@@ -1665,7 +1666,7 @@ if (realModel) {
   const chatIdleScreenshot = await captureWithMasks(page, join(baselineDirectory, "chat-idle.png"));
   await openSettings();
   await page.locator("#settings-page").waitFor({ state: "visible" });
-  await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.locator('.settings-nav [data-id="models"]').click();
   const connectionState = page.locator('.connection-row[data-action="connection-toggle"][data-id="acceptance"] .connection-state');
   const connectionEditor = page.locator('.connection-editor [data-action="probe"][data-id="acceptance"]');
   if (!await connectionEditor.isVisible()) await page.locator('[data-action="connection-toggle"][data-id="acceptance"]').click();
@@ -1729,17 +1730,17 @@ if (realModel) {
   // Item 2gk: the page that was captured here is dissolved. Its two new homes
   // are captured instead, and the chat readout that carries this chat figures.
   await captureWithMasks(page, join(baselineDirectory, "settings-activity.png"));
-  assert.equal(await clickText(".settings-nav button", "Profiles"), true);
+  assert.equal(await clickText(".settings-nav button", "Agents"), true);
   await page.locator("#agents-panel").waitFor({ state: "visible" });
   await captureWithMasks(page, join(baselineDirectory, "settings-agents.png"));
-  assert.equal(await clickText(".settings-nav button", "Connections"), true);
+  assert.equal(await clickText(".settings-nav button", "Models"), true);
   await browser.wait(`document.querySelector('.settings-content')?.innerText.length > 0`, "Connections drawn");
   await page.locator('[data-action="connection-toggle"]').first().click();
   const profilePicker = page.locator('select[data-path$=".agent_profile"]').first();
   await profilePicker.waitFor({ state: "visible" });
   assert.equal((await profilePicker.locator("option").first().innerText()).trim(), "agent_b (default)");
   await captureWithMasks(page, join(baselineDirectory, "settings.png"));
-	assert.equal(await clickText(".settings-nav button", "Profiles"), true);
+	assert.equal(await clickText(".settings-nav button", "Agents"), true);
 	await browser.wait(`document.querySelector('.settings-content')?.innerText.includes('active')`, "Profiles users drawn");
 	assert.deepEqual(await page.locator(".settings-content .settings-subhead").allInnerTexts(), ["Agent profiles"]);
 	assert.equal(await page.locator('#agents-panel [data-field="connection"], #agents-panel [data-field="model"]').count(), 0);
@@ -2517,45 +2518,40 @@ if (realModel) {
 	await browser.wait(`location.pathname==='/chat' && document.querySelector('#settings-page') && !document.querySelector('.shell-settings')`, "the Settings sheet and gear-free strip on the chat");
   await openSettings();
   await browser.wait(`!document.querySelector('#settings-page').hidden`, "Settings open");
-  assert.equal(await clickText(".settings-nav button", "Security"), true);
-  await browser.wait(`!document.querySelector('#settings-page').hidden && document.querySelector('.settings-content')?.innerText.includes('log retention (days)')`, "operator-file Security settings");
+  assert.equal(await clickText(".settings-nav button", "Storage"), true);
+  await browser.wait(`!document.querySelector('#settings-page').hidden && document.querySelector('.settings-content')?.innerText.includes('log retention (days)')`, "operator-file Storage settings");
   const folderSettings = await browserText(".settings-content");
   for (const text of ["attachments", "Empty", "log retention (days)"]) assert.ok(folderSettings.includes(text), `Security settings missing ${text}`);
   assert.equal(folderSettings.includes("Adopt repository instructions"), false);
   assert.equal(await page.locator('[data-path="operator_files.log_retention_days"]').inputValue(), "30");
   assert.equal(await readFile(join(bound, "AGENTS.md"), "utf8"), "Use the acceptance rules.\n");
   record("scratch-operator-files");
-  // Item 2fn: every Settings row, in every section, says what it does on hover.
+  // Item 30v reverses 2fn: no Settings row, in any section, carries a sentence, on hover or not.
   const settingsSections = await page.locator(".settings-nav button").allInnerTexts();
   const rowsWithoutHover = [];
   let settingsRows = 0;
   for (const section of settingsSections) {
-    // Item 2ni: the Plan's entry opens its own DOCUMENT, so it draws no rows in this
-    // sheet and clicking it here would leave Settings mid-enumeration. It is proved
-    // on its own below, including the way back.
-    if (section.trim() === "Repos") continue;
     assert.equal(await clickText(".settings-nav button", section), true);
     await sleep(150);
     const rows = await browser.evaluate(`[...document.querySelectorAll('.settings-content .setting-row')].map((row) => ({ label: row.querySelector('label')?.textContent.trim() || '', title: (row.getAttribute('title') || '').trim() }))`);
     settingsRows += rows.length;
-    for (const row of rows) if (!row.title) rowsWithoutHover.push(`${section}: ${row.label}`);
+    for (const row of rows) if (row.title) rowsWithoutHover.push(`${section}: ${row.label}`);
   }
   assert.ok(settingsRows >= 30, `Settings rows enumerated: ${settingsRows}`);
-  assert.deepEqual(rowsWithoutHover, [], "every Settings row carries hover text");
-  record("settings-every-row-has-hover-text");
-  assert.deepEqual(settingsSections.map((name) => name.trim()).slice(0, 3), ["Activity", "Repos", "Connections"]);
-  assert.equal(await page.locator('.settings-nav [data-id="repos"] img.shell-page-chip').count(), 0);
-  assert.equal(await clickText(".settings-nav button", "Repos"), true);
-  await browser.wait(`location.hash === '#settings/repos' && document.querySelector('#settings-page .repository-settings')`, "Repos draws in the Settings pane");
-  await browser.wait(`location.pathname !== '/plan'`, "Repos stays in Settings");
-  await browser.wait(`document.querySelector('#settings-page [data-action="close"]')?.title === 'Close'`, "the Settings X is ready while Repos is open");
+  assert.deepEqual(rowsWithoutHover, [], "no Settings row carries hover text");
+  record("settings-rows-carry-no-hover-text");
+  assert.deepEqual(settingsSections.map((name) => name.trim()).slice(0, 3), ["Models", "Agents", "Skills"]);
+  assert.equal(await page.locator('.settings-nav [data-id="storage"] img.shell-page-chip').count(), 0);
+  assert.equal(await clickText(".settings-nav button", "Storage"), true);
+  await browser.wait(`location.hash === '#settings/storage' && document.querySelector('#settings-page .repository-settings')`, "Storage draws the repositories in the Settings pane");
+  await browser.wait(`document.querySelector('#settings-page [data-action="close"]')?.title === 'Close'`, "the Settings X is ready while Storage is open");
   await page.getByTitle("Close").click();
-  await browser.wait(`location.pathname === '/chat' && document.querySelector('#chat-task')`, "closing the sheet on Repos returns to the chat");
+  await browser.wait(`location.pathname === '/chat' && document.querySelector('#chat-task')`, "closing the sheet on Storage returns to the chat");
   assert.equal(await page.locator('.agent-tab-wrap-surface').count(), 0);
-  record("settings-repos-section-opens-and-closes");
+  record("settings-storage-repositories-open-and-close");
   await openSettings();
-  await browser.wait(`document.querySelector('#settings-page') && !document.querySelector('#settings-page').hidden`, "Settings reopened after Repos");
-  assert.equal(await clickText(".settings-nav button", "Security"), true);
+  await browser.wait(`document.querySelector('#settings-page') && !document.querySelector('#settings-page').hidden`, "Settings reopened after Storage");
+  assert.equal(await clickText(".settings-nav button", "Permissions"), true);
   await browser.wait(`document.querySelector('.settings-operator-status[data-action="operator-context"]')`, "Settings operator toggle");
   const operatorBefore = await browser.evaluate(`document.querySelector('.settings-operator-status').getAttribute('aria-pressed')`);
   await page.locator(".settings-operator-status").click();
@@ -2996,7 +2992,7 @@ if (realModel) {
 	await browser.wait(`location.pathname==='/chat' && document.querySelector('#settings-page') && !document.querySelector('.shell-settings')`, "the Settings sheet and gear-free strip before Empty");
 	await openSettings();
 	await browser.wait(`document.querySelector('#settings-page') && !document.querySelector('#settings-page').hidden`, "Settings open before Empty");
-	assert.equal(await clickText(".settings-nav button", "Security"), true);
+	assert.equal(await clickText(".settings-nav button", "Storage"), true);
 	await browser.wait(`!document.querySelector('#settings-page').hidden && [...document.querySelectorAll('.settings-content button')].some(item=>item.textContent.trim()==='Empty')`, "attachments Empty action");
 	assert.equal(await clickText(".settings-content button", "Empty"), true);
 	// Item 2l4: the Empty button keeps its label; the confirmation is a small

@@ -57,7 +57,7 @@ test("runs at once shows its measured default 2zq", async () => {
   });
   try {
   const page = await fixture.context.newPage({ viewport: { width: 1280, height: 860 } });
-  await page.goto(`${fixture.base}/chat#settings/connections`);
+  await page.goto(`${fixture.base}/chat#settings/models`);
   await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   await page.locator('[data-connection-advanced="ui"] > summary').click();
   const row = page.locator('[data-path="connections.ui.max_concurrent"]').locator("xpath=ancestor::*[contains(@class,'setting-row')][1]");
@@ -87,7 +87,7 @@ test("profile memory moves one note on click 2zr", async () => {
     await mkdir(dir, { recursive: true });
     await writeFile(source, `${note}\n${other}\n`);
     const page = await fixture.context.newPage({ viewport: { width: 1280, height: 860 } });
-    await page.goto(`${fixture.base}/chat#settings/profiles`);
+    await page.goto(`${fixture.base}/chat#settings/agents`);
     await page.locator('[data-action="profile-memory-toggle"]').click();
     const row = page.getByRole("row").filter({ hasText: "Prefer brief examples" });
     const action = row.getByRole("button", { name: "Move to shared" });
@@ -183,9 +183,9 @@ test("large tool results load only when a retained row opens 2zs", async () => {
 test("stored credential consent switch and idle hours persist 2ye", async () => {
  const page=await harness.context.newPage({viewport:{width:1280,height:860}});
  await page.route('**/api/broker/status',route=>route.fulfill({json:{state:'not paired',log_path:'C:\\Data\\logs\\pairing.log'}}));
- await page.goto(`${harness.base}/chat`);await openSettings(page);await page.locator('.settings-nav [data-id="shell"]').click();
+ await page.goto(`${harness.base}/chat`);await openSettings(page);await page.locator('.settings-nav [data-id="credentials"]').click();
  const toggle=page.locator('[data-path="credentials.ask_before_use"]');await expect(toggle).toHaveAttribute('aria-checked','false');await expect(page.locator('[data-path="credentials.idle_hours"]')).toHaveCount(0);
- await toggle.click();await expect(page.locator('[data-path="credentials.idle_hours"]')).toHaveValue('4');await page.locator('[data-path="credentials.idle_hours"]').fill('0');await page.locator('[data-path="credentials.idle_hours"]').blur();await page.reload();await page.locator('.settings-nav [data-id="shell"]').click();await expect(page.locator('[data-path="credentials.idle_hours"]')).toHaveValue('0');
+ await toggle.click();await expect(page.locator('[data-path="credentials.idle_hours"]')).toHaveValue('4');await page.locator('[data-path="credentials.idle_hours"]').fill('0');await page.locator('[data-path="credentials.idle_hours"]').blur();await page.reload();await page.locator('.settings-nav [data-id="credentials"]').click();await expect(page.locator('[data-path="credentials.idle_hours"]')).toHaveValue('0');
  const folder='logs/evidence/rel-1.62.216/captures';await mkdir(folder,{recursive:true});
  for(const width of [304,1280,1920]){await page.setViewportSize({width,height:width===304?254:width===1280?860:1080});await toggle.scrollIntoViewIfNeeded();await page.screenshot({path:`${folder}/settings-${width}.png`});const findings=auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'.settings-content'));await writeFile(`${folder}/settings-${width}.json`,JSON.stringify(findings));expect(findings).toEqual([]);}
  await toggle.click();await expect(page.locator('[data-path="credentials.idle_hours"]')).toHaveCount(0);await page.close();
@@ -195,7 +195,7 @@ test("stored login uses the existing Credentials row 2yd", async () => {
   test.setTimeout(120_000);
   const page=await harness.context.newPage({viewport:{width:1280,height:860}});
   await page.route('**/api/broker/status',route=>route.fulfill({json:{state:'not paired',log_path:'C:\\Data\\logs\\pairing.log'}}));
-  await page.goto(`${harness.base}/chat`);await openSettings(page);await page.locator('.settings-nav [data-id="shell"]').click();
+  await page.goto(`${harness.base}/chat`);await openSettings(page);await page.locator('.settings-nav [data-id="credentials"]').click();
   await expect(page.locator('#credential-login-password')).toHaveAttribute('type','password');
   await page.locator('#credential-login-name').fill('example-login');await page.locator('#credential-login-user').fill('someone');await page.locator('#credential-login-host').fill('example.org');await page.locator('#credential-login-password').fill('planted-login-secret');
   let sent;await page.route('**/api/credentials',route=>{sent=route.request().postDataJSON();return route.fulfill({json:{credentials:[{name:'example-login',kind:'login',origin:'someone@example.org:22',stored_at:'2026-11-16'}]}})});
@@ -215,7 +215,7 @@ test("the Profiles editor has no persistent PowerShell row 30d", async () => {
     const page = await harness.context.newPage({ viewport: { width, height: width === 304 ? 254 : width === 1920 ? 1080 : 860 } });
     await page.goto(`${harness.base}/chat`);
     await openSettings(page);
-    await page.locator('.settings-nav [data-id="profiles"]').click();
+    await page.locator('.settings-nav [data-id="agents"]').click();
     await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
     await expect(page.locator('[data-field="powershell"]')).toHaveCount(0);
     await expect(page.getByText(/persistent PowerShell/i)).toHaveCount(0);
@@ -228,14 +228,14 @@ test("custom profile thinking applies alone and a refusal sits beside its switch
   const page = await harness.context.newPage({ viewport: { width: 1280, height: 860 } });
   await page.goto(`${harness.base}/chat`);
   await openSettings(page);
-  await page.locator('.settings-nav [data-id="profiles"]').click();
+  await page.locator('.settings-nav [data-id="agents"]').click();
   await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
   const thinking = page.locator('[data-action="thinking"]');
   await expect(thinking).toHaveAttribute("aria-checked", "true");
   await thinking.click();
   await expect(thinking).toHaveAttribute("aria-checked", "false");
   await page.reload();
-  await page.locator('.settings-nav [data-id="profiles"]').click();
+  await page.locator('.settings-nav [data-id="agents"]').click();
   await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
   await expect(page.locator('[data-action="thinking"]')).toHaveAttribute("aria-checked", "false");
   await page.route("**/api/agents", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "profile update refused", field: "thinking" }) }));
@@ -245,35 +245,35 @@ test("custom profile thinking applies alone and a refusal sits beside its switch
 });
 
 test("derived connection controls stay under Advanced 2yg",async()=>{
- const page=await harness.context.newPage();await page.goto(`${harness.base}/chat#settings/connections`);await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+ const page=await harness.context.newPage();await page.goto(`${harness.base}/chat#settings/models`);await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
  for(const selector of ['[data-path$="context.n_ctx"]','[data-path$="reads_images"]','[data-action="measure-connection"]','[data-action="recommended-connection"]']){await expect(page.locator('.connection-primary').locator(selector)).toHaveCount(0);await expect(page.locator('.connection-defaults').locator(selector)).toHaveCount(1);}
  await expect(page.locator('.connection-defaults')).not.toHaveAttribute('open');await page.close();
 });
-test("General and Context numbers use existing Advanced folds 2yg",async()=>{
- const page=await harness.context.newPage();await page.goto(`${harness.base}/chat#settings/chats`);
- const general=page.locator('[data-general-advanced]');await expect(general).toBeAttached();await expect(general).not.toHaveAttribute('open');await expect(general.locator('input[type="number"]')).toHaveCount(11);await expect(page.locator('[data-path="run.max_concurrent"]')).toHaveCount(0);
+test("General and Context numbers sit open on the Advanced page 2yg 30v",async()=>{
+ const page=await harness.context.newPage();await page.goto(`${harness.base}/chat#settings/advanced`);
+ const general=page.locator('[data-general-advanced]');await expect(general).toBeVisible();await expect(general.locator('input[type="number"]')).toHaveCount(11);await expect(page.locator('[data-path="run.max_concurrent"]')).toHaveCount(0);
  await expect(page.locator('[data-context-advanced] [data-path="context.summary_pct"]')).toHaveCount(1);
- await general.locator('summary').click();const bytes=general.locator('[data-path="tools.read_file.default_limit"]');await expect(bytes).toHaveValue('');const overridden=page.waitForResponse(r=>r.url().endsWith('/api/config')&&r.request().method()==='POST');await bytes.fill('12345');await bytes.blur();expect((await overridden).status()).toBe(200);await expect(bytes.locator('xpath=ancestor::div[contains(@class,"setting-row")]').locator('.setting-applied')).toBeVisible();await expect(bytes).toHaveValue('12345');await expect(general).toHaveAttribute('open');const saved=page.waitForResponse(r=>r.url().endsWith('/api/config')&&r.request().method()==='POST');await bytes.fill('');await bytes.blur();expect((await saved).status()).toBe(200);await expect(bytes).toHaveValue('');await expect(general).toHaveAttribute('open');await page.reload();await openSettings(page);await page.locator('.settings-nav [data-id="chats"]').click();await expect(bytes).toHaveValue('');await general.locator('summary').click();await page.close();
+ const bytes=general.locator('[data-path="tools.read_file.default_limit"]');await expect(bytes).toHaveValue('');const overridden=page.waitForResponse(r=>r.url().endsWith('/api/config')&&r.request().method()==='POST');await bytes.fill('12345');await bytes.blur();expect((await overridden).status()).toBe(200);await expect(bytes.locator('xpath=ancestor::div[contains(@class,"setting-row")]').locator('.setting-applied')).toBeVisible();await expect(bytes).toHaveValue('12345');const saved=page.waitForResponse(r=>r.url().endsWith('/api/config')&&r.request().method()==='POST');await bytes.fill('');await bytes.blur();expect((await saved).status()).toBe(200);await expect(bytes).toHaveValue('');await page.reload();await openSettings(page);await page.locator('.settings-nav [data-id="advanced"]').click();await expect(bytes).toHaveValue('');await page.close();
 });
 
 test("unknown server context stays in the base connection 2yg",async()=>{
  const other=await start({exe:join(root,'Agent_b.exe'),appRoot:repo,data:join(root,'unknown-context'),contextSize:0,reportedContext:0});
- try {const page=await other.context.newPage();await page.goto(`${other.base}/chat#settings/connections`);await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();await expect(page.locator('.connection-primary [data-path$="context.n_ctx"]')).toBeVisible();await expect(page.locator('.connection-primary')).toContainText('context unknown');}finally{await other.stop();}
+ try {const page=await other.context.newPage();await page.goto(`${other.base}/chat#settings/models`);await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();await expect(page.locator('.connection-primary [data-path$="context.n_ctx"]')).toBeVisible();await expect(page.locator('.connection-primary')).toContainText('context unknown');}finally{await other.stop();}
 });
 
 test("settings folds measured at three sizes 2yg",async()=>{
  test.setTimeout(120000);const page=await harness.context.newPage();const folder='logs/evidence/rel-1.62.218/captures';await mkdir(folder,{recursive:true});
  for(const width of [304,1280,1920]){await page.setViewportSize({width,height:width===304?254:width===1280?860:1080});
- await page.goto(`${harness.base}/chat#settings/connections`);await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+ await page.goto(`${harness.base}/chat#settings/models`);await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
  const advanced=page.locator('.connection-defaults');if(await advanced.getAttribute('open')!==null)await advanced.locator('summary').click();
  for(const state of ['closed','open']){if(state==='open')await advanced.locator('summary').click();await (state==='open'?page.locator('[data-path$="context.n_ctx"]'):page.locator('[data-path$=".label"]')).scrollIntoViewIfNeeded();expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'.settings-content'))).toEqual([]);await page.screenshot({path:`${folder}/connection-${state}-${width}.png`});}
- await page.goto(`${harness.base}/chat#settings/chats`);
- for(const name of ['general','context']){const fold=page.locator(`[data-${name}-advanced]`);if(await fold.getAttribute('open')!==null)await fold.locator('summary').click();for(const state of ['closed','open']){if(state==='open')await fold.locator('summary').click();await fold.locator('summary').evaluate(el=>el.scrollIntoView({block:'start'}));expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'.settings-content'))).toEqual([]);await page.screenshot({path:`${folder}/${name}-${state}-${width}.png`});}}
+ await page.goto(`${harness.base}/chat#settings/advanced`);
+ for(const name of ['general','context']){const block=page.locator(`[data-${name}-advanced]`);await block.evaluate(el=>el.scrollIntoView({block:'start'}));expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'.settings-content'))).toEqual([]);await page.screenshot({path:`${folder}/${name}-${width}.png`});}
  }await page.close();
 });
 
 test("connection has no output reserve setting 2yf",async()=>{
- const page=await harness.context.newPage();await page.goto(`${harness.base}/chat#settings/connections`);await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();await page.locator('.connection-defaults > summary').click();
+ const page=await harness.context.newPage();await page.goto(`${harness.base}/chat#settings/models`);await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();await page.locator('.connection-defaults > summary').click();
  await expect(page.locator('[data-path$=".context.reserve_output"]')).toHaveCount(0);
  const folder=join(repo,'logs','evidence','rel-1.62.217','captures');await mkdir(folder,{recursive:true});
  for(const width of [304,1280,1920]){await page.setViewportSize({width,height:width===304?254:width===1920?1080:860});if(width===304) await page.locator('[data-path$="reasoning.max_tokens"]').scrollIntoViewIfNeeded();expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'.settings-content'))).toEqual([]);await page.screenshot({path:join(folder,`editor-${width}.png`)});}await page.close();
@@ -286,7 +286,7 @@ test("thinking effort lives on the profile and the connection keeps only its adv
   page.on('request', request => { if(request.url().endsWith('/api/agents') && request.method()==='POST' && request.postDataJSON()?.name==='Private fixture') unchangedNameSaves++; });
   await page.goto(`${harness.base}/chat`);
   await openSettings(page);
-  await page.locator('.settings-nav [data-id="profiles"]').click();
+  await page.locator('.settings-nav [data-id="agents"]').click();
   await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
   await expect(page.locator('[data-field="name"]')).toHaveValue("Private fixture");
   if (await page.locator('[data-action="thinking"]').getAttribute("aria-checked") === "false") {
@@ -294,7 +294,7 @@ test("thinking effort lives on the profile and the connection keeps only its adv
     await page.locator('[data-action="thinking"]').click();
     expect((await enabled).status()).toBe(200);
     await page.reload();
-    await page.locator('.settings-nav [data-id="profiles"]').click();
+    await page.locator('.settings-nav [data-id="agents"]').click();
     await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
     await expect(page.locator('[data-field="name"]')).toHaveValue("Private fixture");
   }
@@ -303,7 +303,7 @@ test("thinking effort lives on the profile and the connection keeps only its adv
   await effort.getByRole("button", { name: "low", exact: true }).evaluate((node) => node.click());
   await expect(effort.getByRole("button", { name: "low", exact: true })).toHaveClass(/selected/);
   await page.reload();
-  await page.locator('.settings-nav [data-id="profiles"]').click();
+  await page.locator('.settings-nav [data-id="agents"]').click();
   await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
   await expect(page.locator('[data-field="name"]')).toHaveValue("Private fixture");
   await expect(page.locator('.profile-effort').getByRole("button", { name: "low", exact: true })).toHaveClass(/selected/);
@@ -312,7 +312,7 @@ test("thinking effort lives on the profile and the connection keeps only its adv
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.waitForTimeout(500);
   await page.screenshot({ path: join(repo, "logs", "evidence", "rel-1.62.205", "captures", "profile-thinking-off-1280x860.png") });
-  await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.locator('.settings-nav [data-id="models"]').click();
   await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   await expect(page.locator(".connection-defaults > summary")).toHaveText("Advanced");
   expect(await page.evaluate(() => document.querySelector(".connection-defaults").textContent.includes("effort"))).toBe(false);
@@ -323,7 +323,7 @@ test("thinking effort lives on the profile and the connection keeps only its adv
 test("the connection row is its only head and profile fields save on blur 2y2", async () => {
   test.setTimeout(120_000);
   const page = await harness.context.newPage({ viewport: { width: 1280, height: 860 } });
-  await page.goto(`${harness.base}/chat#settings/connections`);
+  await page.goto(`${harness.base}/chat#settings/models`);
   await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   await expect(page.locator(".connection-list").first().locator(".lamp")).toHaveCount(2);
   await expect(page.locator(".connection-editor-head")).toHaveCount(0);
@@ -337,7 +337,7 @@ test("the connection row is its only head and profile fields save on blur 2y2", 
   }
   await page.locator(".connection-defaults > summary").click();
   await expect(page.locator(".connection-capabilities")).toContainText("probe: rejected");
-  await page.locator('.settings-nav [data-id="profiles"]').click();
+  await page.locator('.settings-nav [data-id="agents"]').click();
   await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
   await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
   const nameSaved = page.waitForResponse((response) => response.url().endsWith("/api/agents") && response.request().method() === "POST");
@@ -349,7 +349,7 @@ test("the connection row is its only head and profile fields save on blur 2y2", 
   await page.evaluate(() => { const field = document.querySelector('[data-field="prompt"]'); field.value = "Begin with the task."; field.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
   expect((await promptSaved).status()).toBe(200);
   await page.reload();
-  await page.locator('.settings-nav [data-id="profiles"]').click();
+  await page.locator('.settings-nav [data-id="agents"]').click();
   await page.locator('#panel-agent').selectOption({ label: "Renamed fixture" });
   await expect(page.locator('[data-field="prompt"]')).toHaveValue("Begin with the task.");
   await page.route("**/api/agents", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "name is already used", field: "name" }) }));
@@ -363,7 +363,7 @@ test("the images row has two picks and saves them 2s3", async () => {
   const captures = join(repo, "logs", "evidence", "rel-1.62.51", "captures");
   await mkdir(captures, { recursive: true });
   const page = await harness.context.newPage();
-  await page.goto(`${harness.base}/chat#settings/connections`);
+  await page.goto(`${harness.base}/chat#settings/models`);
   const connection = page.locator('[data-path="images.connection"]');
   const model = page.locator('[data-path="images.model"]');
   await expect(connection.locator("option")).toHaveText(["chat's connection", "UI"]);
@@ -391,7 +391,7 @@ test("the images row has two picks and saves them 2s3", async () => {
 
 test("Advanced offers one fallback dropdown of the other connections 2ro", async () => {
 	const evidence = join(repo, "logs", "evidence", "rel-1.62.41", "captures"); await mkdir(evidence, { recursive: true });
-	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat#settings/connections`);
+	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat#settings/models`);
 	await page.locator('[data-action="duplicate-connection"][data-id="ui"]').click(); await expect(page.locator('[data-action="connection-toggle"]')).toHaveCount(2);
 	await page.locator('[data-action="connection-toggle"][data-id="ui"]').click(); await page.locator('[data-connection-advanced="ui"] > summary').click(); const fallback = page.locator('[data-path="connections.ui.fallback"]');
 	await expect(fallback.locator("option")).toHaveText(["none", "UI copy"]);
@@ -413,7 +413,7 @@ test("Setup checks a typed model while Connections keeps its independent picker 
   await expect(setup.getByText("No model is loaded on that server.", { exact: true })).toBeVisible();
 
   const settings = await harness.context.newPage();
-  await settings.goto(`${harness.base}/chat?from=setup#settings/connections`);
+  await settings.goto(`${harness.base}/chat?from=setup#settings/models`);
   await settings.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   await expect(settings.locator('[data-path="connections.ui.model"] option')).toHaveText(["alpha-model", "beta-model", "type a name…"]);
   const before = await hash(join(harness.dataRoot, "harness.json"));
@@ -475,7 +475,7 @@ test("Settings Context shows the server recommendation without changing the fiel
 	await mkdir(join(repo, "test-results"), { recursive: true });
 	for (const [name, saved, expected] of [["saved", 65536, "blank: what the server reports (32768)"], ["empty", 0, "blank: what the server reports (32768)"]]) {
 		const page = await harness.context.newPage();
-		await page.goto(`${harness.base}/chat#settings/connections`);
+		await page.goto(`${harness.base}/chat#settings/models`);
 		await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
 		await page.locator(".connection-defaults > summary").click();
 		await page.locator('[data-path="connections.ui.context.n_ctx"]').fill(saved ? String(saved) : ""); await page.locator('[data-path="connections.ui.context.n_ctx"]').press("Enter");
@@ -488,7 +488,7 @@ test("Settings Context shows the server recommendation without changing the fiel
 test("a failed model list keeps the saved model and names the reason 2r7", async () => {
 	const page = await harness.context.newPage();
 	await page.route("**/api/connections/ui/models", (route) => route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "model list unavailable" }) }));
-	await page.goto(`${harness.base}/chat#settings/connections`);
+	await page.goto(`${harness.base}/chat#settings/models`);
 	await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
 	await expect(page.locator('[data-path="connections.ui.model"] option')).toHaveText(["absent-model", "type a name…"]);
 	await expect(page.locator(".connection-primary .settings-note.alarm")).toHaveText("model list not read — model list unavailable");
@@ -504,7 +504,7 @@ test("Eval and Recommended stay adjacent under Advanced at wide and narrow sizes
     "Qwen3.8-27B-UD-Q3_K_XL",
   ];
   await page.route("**/api/connections/ui/models", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ models }) }));
-  await page.goto(`${harness.base}/chat#settings/connections`);
+  await page.goto(`${harness.base}/chat#settings/models`);
   await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   await expect(page.locator('[data-path="connections.ui.model"] option')).toContainText([...models, "type a name…"]);
   const measured = await page.locator(".connection-editor").evaluate((editor) => {
@@ -536,7 +536,7 @@ test("Eval and Recommended stay adjacent under Advanced at wide and narrow sizes
 
   const narrow = await harness.browser.newContext({ viewport: { width: 304, height: 700 } });
   const small = await narrow.newPage();
-  await small.goto(`${harness.base}/chat#settings/connections`);
+  await small.goto(`${harness.base}/chat#settings/models`);
   await small.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   await expect(small.locator(".connection-primary-actions button")).toHaveText(["Test"]);
   await small.locator(".connection-defaults > summary").click();
@@ -561,7 +561,7 @@ test("2qx base editor and closed Advanced fit wide and narrow", async () => {
   for (const width of [1400, 304]) {
     const context = await harness.browser.newContext({ viewport: { width, height: width === 304 ? 700 : 900 } });
     const page = await context.newPage();
-    await page.goto(`${harness.base}/chat#settings/connections`);
+    await page.goto(`${harness.base}/chat#settings/models`);
     await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
     const editor = page.locator(".connection-editor");
     const visibleLabels = editor.locator(':scope > .connection-fields > .connection-primary > .setting-row > label');
@@ -587,7 +587,7 @@ test("2qx base editor and closed Advanced fit wide and narrow", async () => {
 test("a duplicate keeps the stored key and Show hides it again 2qn", async () => {
   test.setTimeout(60000);
   const page = await harness.context.newPage();
-  await page.goto(`${harness.base}/chat#settings/connections`);
+  await page.goto(`${harness.base}/chat#settings/models`);
   await page.locator('[data-action="server-toggle"]').first().click();
   const key = page.locator('[data-server-field="api_key"]');
   await key.fill("planted-key-2qn");
@@ -653,8 +653,8 @@ test("Security shows one Phone section and retired browser phone routes are abse
 	const page = await harness.context.newPage();
 	await page.goto(`${harness.base}/chat`);
 	await openSettings(page);
-	await page.locator('.settings-nav [data-id="shell"]').click();
-	const phoneHeading = page.locator(".settings-subhead", { hasText: /^Phone$/ });
+	await page.locator('.settings-nav [data-id="phone"]').click();
+	const phoneHeading = page.locator(".settings-subhead", { hasText: /^Paired phone$/ });
 	await expect(phoneHeading).toHaveCount(1);
 	await expect(page.getByText("Phone access", { exact: true })).toHaveCount(0);
 	await expect(page.getByText("Phone away from home", { exact: true })).toHaveCount(0);
@@ -668,7 +668,7 @@ test("Security shows one Phone section and retired browser phone routes are abse
 
 test("a failed connection Test stays one line and opens exact details in this window 2po", async () => {
   const page = await harness.context.newPage();
-  await page.goto(`${harness.base}/chat#settings/connections`);
+  await page.goto(`${harness.base}/chat#settings/models`);
   await expect(page.locator("#settings-page")).toBeVisible();
   await expect(page.locator(".field-error, .connection-refusal, .connection-test-failure")).toHaveCount(0);
   await page.locator('[data-action="server-toggle"]').first().click();
@@ -698,7 +698,7 @@ test("a failed connection Test stays one line and opens exact details in this wi
 
 test("a refused connection Test keeps today's exact full text 2po", async () => {
   const page = await harness.context.newPage();
-  await page.goto(`${harness.base}/chat#settings/connections`);
+  await page.goto(`${harness.base}/chat#settings/models`);
   await page.locator('[data-action="server-toggle"]').first().click();
   await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   await page.locator('[data-server-field="base_url"]').fill("http://127.0.0.1:1");
@@ -723,7 +723,7 @@ test("a refused connection Test keeps today's exact full text 2po", async () => 
 
 test("a refused saved value marks that field only 2po", async () => {
   const page = await harness.context.newPage();
-  await page.goto(`${harness.base}/chat#settings/connections`);
+  await page.goto(`${harness.base}/chat#settings/models`);
   await page.locator('[data-action="server-toggle"]').first().click();
   await page.route("**/api/config", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "That address is refused after Save.", field: "connections.ui.base_url" }) }));
   await page.locator('[data-server-field="base_url"]').fill("http://127.0.0.1:2");
@@ -738,7 +738,7 @@ test("a refused saved value marks that field only 2po", async () => {
 // under settings, as its own top level item please implement." Everything here is
 // read from the running app, because the point of the item is where the entry sits
 // and what the strip looks like without it.
-test("Repos is a top-level Settings section, not a tab, and is always present", async () => {
+test("Repos is no Settings entry; its repositories list sits on Storage 30v", async () => {
 	const page = await harness.context.newPage();
 	await page.goto(`${harness.base}/chat`);
 	await expect(page.locator("#chat-log")).toBeVisible();
@@ -750,24 +750,18 @@ test("Repos is a top-level Settings section, not a tab, and is always present", 
 	await expect(page.locator(".chat-list-row[data-session]").first()).toHaveCount(1);
 	await expect(page.locator(".agent-tabs, .agent-tab-wrap")).toHaveCount(0);
 
-	// One plain top-level entry, second, after Activity.
+	// Item 30v: no Repos entry; the repositories list it held is on Storage.
 	await openSettings(page);
-	const nav = page.locator(".settings-nav button");
-	await expect(nav.nth(1)).toHaveAttribute("data-id", "plan");
-	await expect(nav.nth(1)).toHaveText(/Repos/);
-	await expect(page.locator('.settings-nav [data-id="plan"] img.shell-page-chip')).toHaveCount(0);
+	await expect(page.locator('.settings-nav [data-id="repos"], .settings-nav img.shell-page-chip')).toHaveCount(0);
+	await page.locator('.settings-nav [data-id="storage"]').click();
+	await expect(page.locator(".settings-content .repository-settings [data-repository-add]")).toBeVisible();
 
-	// The entry exists whatever the planner situation is; what changes is what it
-	// shows. On this chat there is no separate planner, so it opens the page.
-	await expect(page.locator('.settings-nav [data-id="plan"]')).toBeVisible();
-
-	// Item 2sb: Chats no longer exposes a Plan visibility switch. A stored old
-	// preference cannot remove the entry, and the Plan address still answers.
-	await page.locator('.settings-nav [data-id="chats"]').click();
+	// Item 308 removed the Plan: no entry, no visibility switch, and its address is gone.
+	await expect(page.locator('.settings-nav [data-id="plan"]')).toHaveCount(0);
+	await page.locator('.settings-nav [data-id="appearance"]').click();
 	await expect(page.locator('[data-action="surface-visible"][data-surface="plan"]')).toHaveCount(0);
-	await expect(page.locator('.settings-nav [data-id="plan"]')).toBeVisible();
 	const direct = await page.request.get(`${harness.base}/plan`);
-	expect(direct.status(), "the Plan's own address stopped answering").toBe(200);
+	expect(direct.status(), "the retired Plan address answers").toBe(404);
 	await page.close();
 });
 
@@ -954,7 +948,7 @@ test("connection fields apply on choice Enter and blur with no Save step 2r9", a
 		headers: { "X-AgentB-Mutation-Token": harness.mutationToken },
 	});
 	expect(restored.ok()).toBe(true);
-  await page.goto(`${harness.base}/chat#settings/connections`);
+  await page.goto(`${harness.base}/chat#settings/models`);
   const modelList = page.waitForResponse((response) => response.url().endsWith("/api/connections/ui/models"));
   await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   await modelList;
@@ -971,6 +965,7 @@ test("connection fields apply on choice Enter and blur with no Save step 2r9", a
   await expect.poll(async () => (await state()).label).toBe("UI renamed");
   await page.locator('[data-action="server-toggle"]').first().click();
   await page.locator(".connection-defaults > summary").click();
+  await page.locator(".server-defaults > summary").click();
   await page.locator('[data-server-field="request_timeout_s"]').fill("3"); await page.locator('[data-server-field="request_timeout_s"]').blur();
   await expect.poll(async () => (await state()).request_timeout_s).toBe(3);
   const imagesBefore = Boolean((await state()).reads_images);
@@ -992,7 +987,7 @@ test("connection fields apply on choice Enter and blur with no Save step 2r9", a
 
 test("one in-place editor and Recommended persist without another action 2r9", async () => {
   const page = await harness.context.newPage();
-  await page.goto(`${harness.base}/chat#settings/connections`);
+  await page.goto(`${harness.base}/chat#settings/models`);
   await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   expect(await page.locator('.connection-row[data-id="ui"]').evaluate((row) => row.nextElementSibling?.classList.contains("connection-editor"))).toBe(true);
   await page.route("**/api/connections/ui/recommended", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ values: { "context.n_ctx": 48000, "reads_images": false }, sources: { "context.n_ctx": "server", "reads_images": "Eval" } }) }));
@@ -1007,7 +1002,7 @@ test("Duplicate is a ready keyed row with a refreshed model list 2r9", async () 
   const page = await harness.context.newPage();
   let models = ["one", "two", "three"], calls = 0;
   await page.route("**/api/connections/*/models", (route) => { calls++; return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ models, model_defaults: {} }) }); });
-  await page.goto(`${harness.base}/chat#settings/connections`);
+  await page.goto(`${harness.base}/chat#settings/models`);
   await page.locator('[data-action="server-toggle"]').first().click();
   const key = page.locator('[data-server-field="api_key"]');
   const keyed = page.waitForResponse((response) => response.url().endsWith("/api/config") && response.request().method() === "POST");
@@ -1037,7 +1032,7 @@ test("Repos remains available regardless of the chat's planner role", async () =
   await openSettings(page);
   // Give the agent a planner that is not this chat's role, which is what makes the
   // Plan unavailable on this chat.
-  await page.locator('.settings-nav [data-id="profiles"]').click();
+  await page.locator('.settings-nav [data-id="agents"]').click();
   await expect(page.locator("#panel-roles")).toBeVisible();
   const planner = page.locator('#panel-roles select[data-role="d"]');
   const choice = await planner.locator("option").evaluateAll((options) =>
@@ -1060,7 +1055,7 @@ test("Profiles and Connections share fields, whole numbers, switches, and stable
   for (const viewport of [{ width: 304, height: 254 }, { width: 1280, height: 860 }, { width: 1920, height: 1080 }]) {
     const page = await harness.context.newPage({ viewport });
     await page.goto(`${harness.base}/chat`); await openSettings(page);
-    await page.locator('.settings-nav [data-id="profiles"]').click();
+    await page.locator('.settings-nav [data-id="agents"]').click();
     const agentMetrics = async () => ({
       labels: await page.locator('.settings-content .panel-role-name').evaluateAll(styles),
       fields: await page.locator('.settings-content .panel-role-row > input:not([type="checkbox"]), .settings-content .panel-role-row > select, .settings-content .panel-role-row > textarea').evaluateAll(styles),
@@ -1080,13 +1075,13 @@ test("Profiles and Connections share fields, whole numbers, switches, and stable
     await expect(page.locator('.settings-content [data-field="private"]')).toBeVisible();
     await settle(page);
     const added = await stableAgentMetrics();
-    await page.locator('.settings-nav [data-id="shell"]').click();
+    await page.locator('.settings-nav [data-id="credentials"]').click();
     const settingsSwitch = page.locator('.settings-content button.switch').first();
     const switchPaint = async (node) => { const value = getComputedStyle(node), track = getComputedStyle(node, '::before'); return { background: value.backgroundColor, width: value.width, height: value.height, track: [track.width, track.height, track.top] }; };
     await settingsSwitch.hover();
     await settle(page);
     const settingsPaint = await settingsSwitch.evaluate(switchPaint);
-    await page.locator('.settings-nav [data-id="connections"]').click();
+    await page.locator('.settings-nav [data-id="models"]').click();
     await page.locator('[data-action="connection-toggle"]').first().click();
     await settle(page);
     const reference = await page.locator('.connection-primary .setting-row > label').first().evaluate((node) => { const value=getComputedStyle(node); return { background:value.backgroundColor,color:value.color,border:value.border,family:value.fontFamily,size:value.fontSize,height:value.lineHeight,weight:value.fontWeight }; });
@@ -1133,7 +1128,7 @@ test("connection runs-at-once saves, clears, and stays whole at both widths 2v4"
   const captures = join(repo, "logs", "evidence", "rel-1.62.117", "captures");
   await mkdir(captures, { recursive: true });
   const page = await harness.context.newPage({ viewport: { width: 1280, height: 860 } });
-  await page.goto(`${harness.base}/chat#settings/connections`);
+  await page.goto(`${harness.base}/chat#settings/models`);
   await page.locator('[data-action="connection-toggle"]').first().click();
   await page.locator(".connection-defaults > summary").click();
   const field = page.locator('[data-path="connections.ui.max_concurrent"]');
@@ -1165,12 +1160,13 @@ test("connection runs-at-once saves, clears, and stays whole at both widths 2v4"
 test("local command editor stays private and remote rows have no fields 2yb", async () => {
   const page=await harness.context.newPage({viewport:{width:1280,height:860}});
   await page.addInitScript(()=>{const Original=EventSource;window.fixtureSources=[];window.EventSource=class extends Original{constructor(...args){super(...args);window.fixtureSources.push(this)}}});
-  await page.goto(`${harness.base}/chat`);await openSettings(page);await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.goto(`${harness.base}/chat`);await openSettings(page);await page.locator('.settings-nav [data-id="models"]').click();
   await expect(page.locator('.server-row .connection-state').first()).not.toHaveText('checking');
   await page.evaluate(()=>window.fixtureSources.forEach(source=>source.close()));
   await page.evaluate(async()=>{const {store,reduce}=await import(performance.getEntriesByType('resource').find(e=>/\/bus\.js(?:\?|$)/.test(e.name)).name);const base=store.config.connections[0];reduce({type:'config.changed',data:{config:{...store.config,connections:[{...base,id:'custom',base_url:'http://localhost:8080',local_server:true,server_group:'local',start_command_set:false},{...base,id:'remote',base_url:'https://example.test',local_server:false,server_group:'remote'}]}}});});
   await expect(page.locator('[data-action="model-start"]')).toHaveCount(0);
   await page.locator('[data-action="server-toggle"][data-id="local"]').click();
+  await page.locator('.server-defaults > summary').click();
   await expect(page.locator('[data-server-field="start_command"]')).toBeVisible();await expect(page.locator('[data-server-field="stop_command"]')).toBeVisible();
   await expect(page.locator('[data-server-field="stop_when_idle_minutes"]')).toHaveCount(0);
   await page.locator('[data-action="server-toggle"][data-id="remote"]').click();
@@ -1217,7 +1213,7 @@ test("installed model controls show all states and confirm removal size 2ya", as
     const page = await fresh.context.newPage({ viewport: { width: 1280, height: 860 } });
     await page.goto(`${fresh.base}/chat`);
     await openSettings(page);
-    await page.locator('.settings-nav [data-id="connections"]').click();
+    await page.locator('.settings-nav [data-id="models"]').click();
     // The server supplies the connection on every snapshot. Wait for the first
     // one before injecting model states, which this fixture drives in the page.
     await page.waitForFunction(async () => {

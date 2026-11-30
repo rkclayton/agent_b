@@ -156,7 +156,7 @@ test("credential fields survive a Settings refresh and a refused save 300", asyn
         ? route.fulfill({ json: { credentials: [{ kind: "key", name: request.name, origins: request.origins }] } })
         : route.fulfill({ status: 400, json: { field: "name", error: "Enter a name." } });
     });
-    await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "shell" } })));
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "credentials" } })));
     const section = page.locator("#credential-settings");
     await section.getByRole("button", { name: "Add", exact: true }).click();
     const kind = section.locator("#credential-kind"), key = section.locator("#credential-secret");

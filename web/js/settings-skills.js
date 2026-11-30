@@ -11,7 +11,7 @@ export function renderSkillsPage(context) {
   const selected = context.skillAgent || agentID(agents[0]);
   const agent = agents.find((item) => agentID(item) === selected) || agents[0] || {};
   const settings = agent.skills || {};
-  const profile = `<div class="setting-row" title="Agent profile whose skills are shown."><label>profile</label><div><select data-skills-profile>${agents.map((item) => `<option value="${attr(agentID(item))}" ${agentID(item) === selected ? "selected" : ""}>${html(item.name)}</option>`).join("")}</select></div></div>`;
+  const profile = `<div class="setting-row"><label>profile</label><div><select data-skills-profile>${agents.map((item) => `<option value="${attr(agentID(item))}" ${agentID(item) === selected ? "selected" : ""}>${html(item.name)}</option>`).join("")}</select></div></div>`;
   const rows = (store.skills || []).map((skill) => {
     const open = expanded.has(`skill:${skill.name}`);
     const on = settings[skill.name]?.enabled ?? skill.enabled;
@@ -29,7 +29,7 @@ export function renderSkillsPage(context) {
   const eligible = previewItems.filter((item) => item.valid && !item.shipped);
   const addLabel = eligible.length === 1 && eligible[0].existing ? "Replace" : "Add";
   const previewBlock = preview ? `<table class="skill-add-preview"><tbody>${previewRows}</tbody></table>${eligible.length ? `<button type="button" data-action="skill-add-confirm">${addLabel}</button>` : ""}` : "";
-  return `${profile}<table class="skills-table"><thead><tr><th>Skill</th><th>Description</th><th>On</th><th></th></tr></thead><tbody>${rows}</tbody></table><div class="setting-row" title="Choose a skill folder or a folder containing skills."><label>add</label><div><button type="button" data-action="skill-add-pick">Add skill</button></div></div>${previewBlock}`;
+  return `${profile}<table class="skills-table"><thead><tr><th>Skill</th><th>Description</th><th>On</th><th></th></tr></thead><tbody>${rows}</tbody></table><div class="setting-row"><label>add</label><div><button type="button" data-action="skill-add-pick">Add skill</button></div></div>${previewBlock}`;
 }
 import { actionTable } from "./settings-action-table.js";
 

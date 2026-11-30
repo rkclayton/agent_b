@@ -26,7 +26,7 @@ test("About renders anonymous diagnostics as an ordinary labelled row 2tx", () =
   const page = renderAboutPage(context);
   assert.match(page, /<label>anonymous diagnostics<\/label>/);
   assert.doesNotMatch(page, /Only diagnostic data is sent/);
-  assert.match(page, /title="[^"]*counts, durations and error classes/);
+  assert.doesNotMatch(page, /counts, durations and error classes/);
 });
 
 test("Notifications separates desktop phone and Discord and exposes each desktop event group 2tx", () => {

@@ -61,7 +61,7 @@ try {
     if (-not $status -or $status.execution_policy_message -ne $wording) { throw 'The running app did not expose the policy wording in Settings status.' }
     if ($EvidenceDirectory) {
         $null = New-Item -ItemType Directory -Path $EvidenceDirectory -Force
-        & node (Join-Path $PSScriptRoot 'capture-policy-settings.mjs') "http://127.0.0.1:$port/chat?setup=skip#settings/shell" (Join-Path $EvidenceDirectory 'policy-blocked-settings.png') $wording | Out-Null
+        & node (Join-Path $PSScriptRoot 'capture-policy-settings.mjs') "http://127.0.0.1:$port/chat?setup=skip#settings/advanced" (Join-Path $EvidenceDirectory 'policy-blocked-settings.png') $wording | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Headless Settings capture exited $LASTEXITCODE." }
     }
 

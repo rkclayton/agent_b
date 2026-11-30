@@ -346,7 +346,7 @@ function renderLog(session) {
     const line = document.createElement("span");
     if (noAgent) {
       line.append("No agent connected — add one in ");
-      const settings = document.createElement("a"); settings.textContent = "Settings"; settings.href = "/#settings/connections";
+      const settings = document.createElement("a"); settings.textContent = "Settings"; settings.href = "/#settings/models";
       line.append(settings);
     } else {
       const launch = document.createElement("button"); launch.type = "button"; launch.textContent = "New chat"; launch.onclick = () => shell?.newChat();

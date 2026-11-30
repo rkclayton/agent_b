@@ -10,31 +10,22 @@ const modules = [
 
 const source = Object.fromEntries(modules);
 
-test("subhead explanations stay in hover detail and row hints remain attached to controls", () => {
-  // The helpers that carry it.
-  assert.match(source["settings.js"], /function row\(label, control, extra = "", hint = ""\)/);
-  assert.match(source["settings.js"], /function subhead\(label, hint = ""\)/);
-  assert.match(source["settings.js"], /function field\(path, label, control, alarm = false, hint = ""\)/);
-  for (const helper of ["toggle", "text", "number", "secret", "choices", "textarea", "approvalChoices"]) {
-    assert.match(source["settings.js"], new RegExp(`function ${helper}\\([^)]*hint = ""\\)`), `${helper} cannot carry hover text`);
+test("rows and subheads carry no explanatory sentence, not even on hover 30v", () => {
+  assert.match(source["settings.js"], /function row\(label, control, extra = ""\) \{\s*return `<div class="setting-row \$\{extra\}"><label>/);
+  assert.match(source["settings.js"], /function subhead\(label\) \{\s*return `<div class="settings-subhead">\$\{html\(label\)\}<\/div>`/);
+  for (const helper of ["field", "toggle", "text", "number", "secret", "choices", "textarea", "approvalChoices", "copyRow"]) {
+    assert.doesNotMatch(source["settings.js"], new RegExp(`function ${helper}\\([^)]*hint`), `${helper} still carries hover text`);
   }
-  // Row-specific and subsection hints stay attached without another sentence at rest.
-  assert.match(source["settings.js"], /const hover = hint === false \? "" : \(hint \|\| `\$\{label\} setting\.`\)/);
-  assert.match(source["settings.js"], /\$\{hover \? ` title="\$\{attr\(hover\)\}"` : ""\}/);
-  assert.match(source["settings.js"], /class="settings-subhead"\$\{hint \? ` title="\$\{attr\(hint\)\}"` : ""\}>\$\{html\(label\)\}<\/div>/);
+  assert.doesNotMatch(source["settings.js"], /`\$\{label\} setting\.`/);
   assert.doesNotMatch(source["settings.js"], /class="settings-subhead-note"/);
 });
 
-test("the descriptor budget: Security keeps the dangerous line and the two authorized boundary explanations", () => {
+test("the descriptor budget: no explanation under any Security row 30v", () => {
   const security = source["settings-security.js"];
   const prose = [...security.matchAll(/<p class="settings-note">([\s\S]*?)<\/p>/g)].map((m) => m[1]);
-	// Three deliberate lines, plus the "No active session." empty state, which is a
-	// state readout rather than an explanation.
+	// Only the "No active session." empty state, which is a state readout.
 	const explanatory = prose.filter((line) => !/No active session/.test(line));
-	assert.equal(explanatory.length, 3, `expected three visible explanations, got:\n${explanatory.join("\n")}`);
-	assert.match(explanatory[0], /defeats the service-account OS boundary/);
-	assert.match(explanatory[1], /tests the credential before enabling/);
-	assert.match(explanatory[2], /loopback and the configured model server/);
+	assert.deepEqual(explanatory, []);
 });
 
 test("no Settings section carries a paragraph a control could carry instead", () => {
@@ -74,7 +65,7 @@ test("every control that carried a paragraph still exists", () => {
   ]) {
     assert.ok(security.includes(control), `Security lost ${control}`);
   }
-  assert.match(source["settings-run.js"], /approvalChoices\(store\.config\.approval\?\.mode, "Choose when tool calls need approval\."\)/);
+  assert.match(source["settings-run.js"], /approvalChoices\(store\.config\.approval\?\.mode\)/);
   assert.match(source["settings-connections.js"], /probe_mode.{0,40}\["full", "minimal", "off"\], connection\.probe_mode, false/);
   assert.doesNotMatch(source["settings.js"], /settings-delivery|renderDeliveryPage/);
 });

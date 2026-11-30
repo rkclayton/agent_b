@@ -24,7 +24,7 @@ const scopesSource = read("../../internal/config/scopes.go");
 const indirect = {
   // The Profiles page adopts a panel rather than rendering a settings page, and the
   // panel writes config.agents (each agent's connection assignment).
-  profiles: "agents",
+  agents: "agents",
   // The Notifications page saves a DPAPI credential, and the profile's
   // notifications.discord_credential is the NAME it saves under -- so which
   // webhook the page is editing follows the profile even though the page never

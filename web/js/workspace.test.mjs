@@ -38,8 +38,8 @@ test("view modules preserve state while unmounted and the bus owns one stream", 
 // The panels are mounted by the sheet that adopts them, not by a route. Moving
 // one out of the inert background also makes its controls interactive again.
 test("Settings mounts adopted panels, clears inert, and moves them home again", () => {
-  assert.match(settings, /\["profiles", "Profiles"\]/);
-  assert.match(settings, /\["activity", "Activity"\]/);
+  assert.match(settings, /\["agents", "Agents"\]/);
+  assert.match(settings, /\["activity", "Activity"/);
   assert.match(settings, /mountPanels\(\)/);
   assert.match(settings, /unmountPanels\(\)/);
   assert.match(settings, /function returnAdoptedPanels/);

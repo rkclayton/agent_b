@@ -69,8 +69,9 @@ func TestSharedShellIsServedOnEveryRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(settingsSource), `["repos", "Repos"]`) {
-		t.Fatalf("Repos must be an entry in the Settings nav")
+	// Item 30v: Repos is no longer a Settings entry; its repositories list sits on Storage.
+	if strings.Contains(string(settingsSource), `["repos", "Repos"]`) || !strings.Contains(string(settingsSource), `["storage", "Storage"]`) {
+		t.Fatalf("Repos must not be a Settings entry, and Storage must be")
 	}
 	if strings.Contains(string(settingsSource), `["rules", "Rules"]`) {
 		t.Fatalf("Rules must remain a document, not a Settings entry")

@@ -230,9 +230,9 @@ test("the transcript-tail status owns queue operator pending and unreachable sta
   assert.match(css, /\.chat-resize-handle \{ height:4px; min-height:4px; cursor:row-resize/);
 });
 
-test("Operator mode lives only in Settings Security and states the defeated boundary", () => {
+test("Operator mode lives only in Settings Permissions as one row 30v", () => {
   assert.match(settings, /Run everything as me for 20 minutes/);
-  assert.match(settings, /defeats the service-account OS boundary for every tool in every chat/);
+  assert.match(settings, /row\("run as me", /);
   assert.match(settings, /data-action="operator-context"/);
   assert.match(settings, /"shell\.identity",\s*"operator\.context",\s*"shell\.credential"/);
   assert.match(settings, /const enabled = !\(store\.config\.shell\?\.operator_context \?\? store\.shell_identity\?\.operator_context\);[\s\S]*api\("\/api\/config", \{shell:\{operator_context:enabled\}\}\)/);
@@ -441,19 +441,17 @@ test("both shipped faces are declared against files that exist", async () => {
   }
 });
 
-test("Chats is the minimal ordered profile reading approval context delete surface 2sb", () => {
+test("Chats split into Appearance, Permissions, Advanced and Storage in the design's order 2sb 30v", () => {
   const settingsMain = settings.slice(settings.indexOf("function group("));
   assert.match(settingsMain, /data-profile-select/);
   assert.match(settingsMain, /api\("\/api\/profiles", \{ action: "switch", name: event\.target\.value \}\)/);
   assert.match(settings, /function navSections\(\) \{ return sectionLabels; \}/);
   assert.doesNotMatch(chatsPage, /root path|show Plan|repeat limit|queue depth|max concurrent|reflection floor/i);
-  const order = [
-    chatsPage.indexOf('subhead("Reading")'),
-    chatsPage.indexOf("${renderRunPage(context)}"),
-    chatsPage.indexOf('subhead("Context")'),
-    chatsPage.indexOf('subhead("Delete")'),
-  ];
-  assert.ok(order.every((at) => at >= 0) && order.every((at, index) => index === 0 || at > order[index - 1]), `Chats order ${order}`);
+  assert.ok(chatsPage.indexOf('subhead("Chat text")') >= 0 && chatsPage.indexOf('subhead("Window")') > chatsPage.indexOf('subhead("Chat text")'));
+  assert.doesNotMatch(chatsPage, /renderRunPage|renderContextPage|data-action="delete-all-chats"/);
+  assert.match(settings, /permissions: \(\) => renderRunPage\(/);
+  assert.match(settings, /advanced: \(\) => renderContextPage\(/);
+  assert.match(settings, /storage: \(\) => renderWorkspacePage\("storage"/);
   assert.match(settings, /menuSetting\("approval\.mode", "approval mode"/);
   assert.match(settings, /<strong\$\{appearance\(option\)\}>\$\{html\(option\.label\)\}<\/strong>\$\{option\.detail/);
 });

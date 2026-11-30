@@ -10,6 +10,9 @@ import { renderGeneralPage } from "./settings-general.js";
 import { renderProfilesPage } from "./settings-profiles.js";
 import { renderRunPage } from "./settings-run.js";
 import { renderSecurityPage } from "./settings-security.js";
+
+// The Security page became Permissions, Credentials, Phone and Advanced (item 30v).
+const securityPages = (context) => ["permissions", "credentials", "phone", "advanced"].map((page) => renderSecurityPage(page, null, context)).join("");
 import { renderWorkspacePage } from "./settings-workspace.js";
 
 const blank = () => "";
@@ -44,20 +47,20 @@ function pageContext() {
 test("every Settings page renderer accepts the controller context", () => {
   const context = pageContext();
   const pages = [
-    renderConnectionsPage(context), renderContextPage(null, context), renderRunPage(context), renderChatsPage(null, context),
-    renderAboutPage(context), renderWorkspacePage(context),
-    renderSecurityPage("shell", null, context), renderGeneralPage("sessions", null, context),
+    renderConnectionsPage(context), renderContextPage(null, context), renderRunPage(context), renderChatsPage(context),
+    renderAboutPage(context), renderWorkspacePage("storage", context) + renderWorkspacePage("folders", context),
+    securityPages(context), renderGeneralPage("sessions", null, context),
     renderGeneralPage("tools", null, context), renderGeneralPage("memory", null, context),
   ];
   assert.equal(pages.length, 10);
   for (const page of pages) assert.equal(typeof page, "string");
 });
 
-test("Chats shows the running-chat refusal beside Delete 2vp", () => {
+test("Storage shows the running-chat refusal beside Delete 2vp", () => {
   const context = pageContext();
   context.store.sessions = { busy: { id: "busy" } };
   context.errors.set("chat_root", "Busy chat is running");
-  assert.match(renderChatsPage(null, context), /settings-group-error field-error[^>]*>Busy chat is running/);
+  assert.match(renderWorkspacePage("storage", context), /settings-group-error field-error[^>]*>Busy chat is running[\s\S]*data-action="delete-all-chats"/);
 });
 
 test("Connections offers the saved runs-at-once override and learned default 2v4", () => {
@@ -78,11 +81,11 @@ test("button-owned text survives a Settings redraw", () => {
   assert.match(profiles, /change in Skills/);
 });
 
-test("Attachment ingest shows the editable disk limit and its reason", () => {
+test("Attachment ingest shows the editable disk limit with no sentence on it 30v", () => {
   const context = pageContext();
   context.store.config.tools = { attachments: { max_bytes: 268435456 } };
   context.number = (path, label, value, _min, _allowEmpty, _suffix, _disabled, _kind, hint) => `${path}|${label}|${value}|${hint}`;
-  assert.match(renderGeneralPage("tools", null, context), /tools\.attachments\.max_bytes\|max upload bytes\|268435456\|disk; not a prompt limit/);
+  assert.match(renderGeneralPage("tools", null, context), /tools\.attachments\.max_bytes\|max upload bytes\|268435456\|undefined/);
 });
 
 test("Profiles lists agent-layer memory with a named remove action", () => {
@@ -125,8 +128,8 @@ test("Profiles and Security keep their existing controls inside narrow Settings 
 test("all rendered Settings rows have one direct label and one control cell", () => {
   const context = pageContext();
   const pages = [
-    renderConnectionsPage(context), renderContextPage(null, context), renderRunPage(context), renderChatsPage(null, context),
-    renderAboutPage(context), renderWorkspacePage(context), renderSecurityPage("shell", null, context),
+    renderConnectionsPage(context), renderContextPage(null, context), renderRunPage(context), renderChatsPage(context),
+    renderAboutPage(context), renderWorkspacePage("storage", context) + renderWorkspacePage("folders", context), securityPages(context),
     renderGeneralPage("sessions", null, context), renderGeneralPage("tools", null, context), renderGeneralPage("memory", null, context),
   ];
   for (const page of pages) {
@@ -136,10 +139,11 @@ test("all rendered Settings rows have one direct label and one control cell", ()
   }
 });
 
-test("Settings navigation has Skills directly after Profiles", () => {
+test("Settings navigation is twelve pages in four groups in the design's order 30v", () => {
   const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
-  const labels = [...controller.matchAll(/\["(?:activity|repos|connections|profiles|skills|chats|notifications|shell|about)", "([^"]+)"\]/g)].map((match) => match[1]);
-  assert.deepEqual(labels, ["Activity", "Repos", "Connections", "Profiles", "Skills", "Chats", "Notifications", "Security", "About"]);
+  const block = /const sectionLabels = \[([\s\S]*?)\];/.exec(controller)[1];
+  const entries = [...block.matchAll(/\["([a-z]+)", "([^"]+)"(?:, "([^"]+)")?\]/g)].map(([, , name, group]) => group ? `${group}: ${name}` : name);
+  assert.deepEqual(entries, ["Agent: Models", "Agents", "Skills", "Safety: Permissions", "Credentials", "App: Appearance", "Notifications", "Phone", "Storage", "System: Activity", "Advanced", "About"]);
 });
 
 test("Delivery has no Settings page while file configuration remains supported", () => {
@@ -162,10 +166,10 @@ test("Security renders the LAN switch and detected confirmation list", () => {
 	context.store.config.shell.allow_local_network = false;
 	context.hardeningStatus.detected_local_subnets = ["192.168.1.0/24"];
 	context.row = (label, value, _extra, hint) => `${label}:${value}${hint ? ` title=${hint}` : ""}`;
-	const page = renderSecurityPage("shell", null, context);
+	const page = securityPages(context);
 	assert.match(page, /Allow my local network/);
 	assert.match(page, /192\.168\.1\.0\/24/);
-	assert.match(page, /link-local, cloud metadata and Agent_b's own listener remain refused/i);
+	assert.doesNotMatch(page, /remain refused/i);
 	// The subnets ride the switch's own row rather than a block beneath it.
 });
 
@@ -181,7 +185,7 @@ test("Security names each service identity state and offers only Set up or Repai
 		context.serviceAccountStatus = { loaded: true, supported: true, administrator: false, ...status };
 		context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
 		context.selectedHardeningConnectionID = () => "local";
-		assert.match(renderSecurityPage("shell", null, context), expected);
+		assert.match(securityPages(context), expected);
 	}
 });
 
@@ -191,7 +195,7 @@ test("Security says when Windows policy blocks service identity setup", () => {
 		loaded: true, supported: true, exists: false, state: "missing",
 		execution_policy_message: "Windows policy on this machine disables PowerShell scripts (AllSigned, set by MachinePolicy); the service identity cannot be set up here",
 	};
-	assert.match(renderSecurityPage("shell", null, context), /Windows policy on this machine disables PowerShell scripts \(AllSigned, set by MachinePolicy\); the service identity cannot be set up here/);
+	assert.match(securityPages(context), /Windows policy on this machine disables PowerShell scripts \(AllSigned, set by MachinePolicy\); the service identity cannot be set up here/);
 });
 
 test("Security restores the service identity toggle and names a locked Repair dead end", () => {
@@ -201,7 +205,7 @@ test("Security restores the service identity toggle and names a locked Repair de
 	context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
 	context.selectedHardeningConnectionID = () => "local";
 	context.standingGrants = [{ id: "folder:C:\\work", kind: "folder", subject: "C:\\work" }];
-	const page = renderSecurityPage("shell", null, context);
+	const page = securityPages(context);
 	// Item 2np (a): the toggle is no longer a Save draft — it is the setup, and it acts
 	// at once. Saving it was refused by the server with a pointer to "its Security setup
 	// flow", which is the message the operator met when he simply turned it on.
@@ -213,11 +217,12 @@ test("Security restores the service identity toggle and names a locked Repair de
 	assert.doesNotMatch(page, /data-action="revoke-standing-grant"/);
 });
 
-test("Security draws exactly one phone section: broker pairing titled Phone 2pl", () => {
+test("Phone draws exactly one section: broker pairing titled Paired phone 2pl", () => {
 	const context = pageContext();
 	context.brokerStatus = { state: "holding", paired_device: "Phone" };
-	const security = renderSecurityPage("shell", null, context);
-	assert.equal([...security.matchAll(/settings-subhead[^>]*>Phone</g)].length, 1);
+	const security = securityPages(context);
+	assert.equal([...security.matchAll(/settings-subhead[^>]*>Paired phone</g)].length, 1);
+	assert.match(renderSecurityPage("phone", null, context), /data-action="broker-revoke"/);
 	assert.doesNotMatch(security, /Phone access|away from home|phone-enrol|phone-revoke|phone-push-toggle/i);
 	for (const action of ["broker-pair", "broker-revoke"]) assert.match(security, new RegExp(`data-action="${action}"`));
 });
@@ -304,7 +309,7 @@ test("600-character errors stay one sentence on every Settings page that paints 
   context.store.sessions.s1 = { id: "s1", label: "one", workspace: "C:\\fixture", connection_id: "held", run: { status: "idle" } };
   for (const [name, page] of [
     ["Connections", renderConnectionsPage(context)], ["Sessions", renderGeneralPage("sessions", null, context)],
-    ["Tools", renderGeneralPage("tools", null, context)], ["Security/Folders", renderWorkspacePage(context)],
+    ["Tools", renderGeneralPage("tools", null, context)], ["Security/Folders", renderWorkspacePage("storage", context) + renderWorkspacePage("folders", context)],
   ]) {
     assert.match(page, /First sentence\. <button[^>]+>details<\/button>/, name);
     assert.doesNotMatch(page, /diagnostic words diagnostic words/, name);
@@ -499,7 +504,7 @@ test("identity off with the account present is not an error", () => {
   context.store.config.shell.service_account = { enabled: false, account: "agentb-svc" };
   context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
   context.selectedHardeningConnectionID = () => "local";
-  const page = renderSecurityPage("shell", null, context);
+  const page = securityPages(context);
   assert.match(page, /account exists · identity off/, "the account row still says the account is not created");
   assert.doesNotMatch(page, /account not created/);
   // (d): nothing red, and the setup panel is closed.
@@ -518,7 +523,7 @@ test("every service identity state has its own words", () => {
     context.store.config.shell.service_account = { enabled: state === "ready", account: "agentb-svc" };
     context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
     context.selectedHardeningConnectionID = () => "local";
-    const page = renderSecurityPage("shell", null, context);
+    const page = securityPages(context);
     const line = /agentb-svc[^<]*/.exec(page)?.[0] ?? (state === "unsupported" ? "available only on Windows" : "");
     assert.ok(line.trim(), `${state} renders no account line`);
     assert.doesNotMatch(line, /undefined/, `${state} renders a placeholder`);
@@ -540,7 +545,7 @@ test("the toggle is the setup and its failure is one sentence in one place", () 
   context.serviceAccountLog = "C:\\path\\service-identity.log";
   context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
   context.selectedHardeningConnectionID = () => "local";
-  const page = renderSecurityPage("shell", null, context);
+  const page = securityPages(context);
   // It acts at once; it is not a Save draft with a path.
   assert.match(page, /data-action="service-identity-toggle"/);
   assert.doesNotMatch(page, /data-path="shell\.service_account\.enabled"/);
@@ -569,7 +574,7 @@ test("service identity shows truthful per-step outcomes and an openable log link
   ];
   context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
   context.selectedHardeningConnectionID = () => "local";
-  const page = renderSecurityPage("shell", null, context);
+  const page = securityPages(context);
   for (const line of context.serviceAccountSteps) assert.match(page, new RegExp(line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.match(page, /<a[^>]+href="file:\/\/\/C:\/Temp\/service-identity\.log"[^>]*>open log<\/a>/i);
   assert.doesNotMatch(page, /network[^<]*applied[^<]*exit 1/i);
@@ -578,7 +583,7 @@ test("service identity shows truthful per-step outcomes and an openable log link
 test("a broker refusal shows its code and detail with the pairing log link", () => {
   const context = pageContext();
   context.brokerStatus = { state: "not paired", last_error: "refused by the broker — malformed: pairing_id", log_path: "C:\\Data\\logs\\pairing.log" };
-  const page = renderSecurityPage("shell", null, context);
+  const page = securityPages(context);
   assert.match(page, /refused by the broker — malformed: pairing_id/);
   assert.match(page, /<a[^>]+href="file:\/\/\/C:\/Data\/logs\/pairing\.log"[^>]*>open pairing log<\/a>/i);
 });
@@ -591,7 +596,7 @@ test("no service identity message names a control the section does not render", 
   context.store.config.shell.service_account = { enabled: false, account: "agentb-svc" };
   context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
   context.selectedHardeningConnectionID = () => "local";
-  const rendered = renderSecurityPage("shell", null, context);
+  const rendered = securityPages(context);
   const controls = new Set([...rendered.matchAll(/data-action="([a-z-]+)"/g)].map((match) => match[1]));
   assert.ok(controls.has("service-identity-toggle") && controls.has("setup-service-account"), [...controls].join(", "));
   // The words the server can send, read from the source rather than imagined.

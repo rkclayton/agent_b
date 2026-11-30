@@ -18,8 +18,8 @@ test("Settings carries no broker field and no broker address", () => {
   assert.match(security, /pairing-qr/);
 });
 
-test("the section says what it is for without naming an address", () => {
-  const phone = security.slice(security.indexOf('subhead("Phone"'));
-  assert.match(phone, /One phone/);
+test("the section is named without naming an address", () => {
+  const phone = security.slice(security.indexOf('subhead("Paired phone"'));
+  assert.match(phone, /^subhead\("Paired phone"\)/);
   assert.doesNotMatch(phone.slice(0, 2000), /agentb\.app/, "the subhead names the broker's host");
 });

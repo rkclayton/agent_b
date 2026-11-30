@@ -1186,8 +1186,19 @@
 }
 .settings-nav {
   padding: 20px 12px;
+  overflow-y: auto;
   border-right: 1px solid rgba(112, 125, 139, 0.28);
 }
+.settings-nav-group {
+  display: block;
+  padding: 16px 12px 4px;
+  color: var(--mute);
+  font: 500 10px/16px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.settings-nav-group:first-child { padding-top: 0; }
+.settings-page-line { margin: 0 0 12px; color: var(--mute); }
 .settings-nav button {
   width: 100%;
   min-height: 34px;
@@ -1445,6 +1456,7 @@
 .skill-row > label strong { color: var(--ink); margin-bottom: 2px; }
 .connection-evaluation,
 .connection-defaults,
+.server-defaults,
 .connection-primary { grid-column: 1 / -1; }
 .connection-primary .setting-input[data-path$=".label"] { width: min(24ch, 100%); }
 .connection-primary .setting-input[data-path$=".base_url"] { width: min(40ch, 100%); }
@@ -1632,6 +1644,9 @@
 .credential-table th:nth-child(3) { width: 30%; }
 .credential-table th:last-child { width: 26%; }
 .credential-table .settings-actions, .credential-form .settings-actions { flex-wrap: wrap; gap: var(--s1); justify-content: flex-start; }
+.credential-form .settings-actions { gap: var(--s2); }
+.setting-row > div:has(> [data-action="check-update"]) { flex-wrap: wrap; }
+.setting-row > div > [data-action="check-update"] { white-space: nowrap; }
 .credential-table button, .credential-form button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .credential-form { display: grid; gap: var(--s2); width: min(30rem, 100%); margin: var(--s2) 0; }
 .credential-form label { display: grid; grid-template-columns: minmax(8ch, max-content) minmax(0, 1fr); align-items: center; gap: var(--s2); color: var(--mute); min-width: 0; }
@@ -1788,6 +1803,13 @@
     flex: none;
     white-space: nowrap;
   }
+  .settings-nav-group {
+    display: flex;
+    flex: none;
+    align-items: center;
+    padding: 0 4px 0 12px;
+  }
+  .settings-nav-group:first-child { padding-left: 4px; }
   .settings-content {
     padding: 16px 12px 32px;
   }
@@ -2148,6 +2170,7 @@
 .skill-table-row.invalid .skill-badge, .skill-add-preview tr.invalid .skill-badge { color: var(--alarm); border-color: var(--alarm); }
 .skill-description { display: block; max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skill-table-row.open .skill-description { max-width: none; white-space: normal; }
+@media (max-width: 720px) { .skills-table td:nth-child(2) { width: 100%; max-width: 0; } }
 .skill-detail { color: var(--mute); }
 .skill-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 /* a measured value sits in a seat as wide as its widest form.
@@ -2511,6 +2534,5 @@
 .settings-content .setting-row [data-path="credentials.idle_hours"] { width:64px; flex:0 0 64px; }
 .setting-row:has([data-path="credentials.idle_hours"]) > div { flex-wrap:wrap; }
 
-.setting-row:has(.browser-data-actions) { grid-template-columns:max-content minmax(0,1fr); }
 .setting-row .browser-data-actions { flex-wrap:wrap; justify-content:flex-start; max-width:100%; }
 .browser-data-actions button.alarm { color:var(--alarm); }

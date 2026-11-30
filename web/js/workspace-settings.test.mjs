@@ -22,7 +22,7 @@ test("Settings has no Workspace tab and Security retains folder policy controls"
   assert.match(settings, /\/api\/workspaces\/policy-revoke/);
 });
 
-test("Settings Security owns operator attachments retention and Adopt", () => {
+test("Settings Storage owns operator attachments retention and Adopt 30v", () => {
 	assert.match(settings, /row\("attachments"/);
 	assert.match(settings, /data-action="empty-operator-attachments"/);
 	// Item 2l4: the label stays "Empty"; the popover names what will be emptied.
@@ -31,7 +31,7 @@ test("Settings Security owns operator attachments retention and Adopt", () => {
 	assert.match(settings, /operator_files\.log_retention_days/);
 	assert.match(settings, /Adopt repository instructions/);
 	assert.match(settings, /Also remove AGENTS\.md \/ CLAUDE\.md/);
-	assert.match(settings, /Cleanup is destructive and is off by default/);
+	assert.match(settings, /<label class="settings-check warning"><input id="adopt-instruction-cleanup" type="checkbox">/);
 	assert.match(settings, /\/api\/operator-files/);
 });
 

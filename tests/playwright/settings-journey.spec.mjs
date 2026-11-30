@@ -124,13 +124,13 @@ test("2z5 background menu follows text colour", async () => {
 	const page=await harness.context.newPage();
 	try {
 		await page.goto(harness.base+"/chat?setup=skip");await toggleSettings(page);
-		await page.locator('.settings-nav [data-id="chats"]').click();
+		await page.locator('.settings-nav [data-id="appearance"]').click();
 		const ground=page.locator('[data-menu-path="background_color"]');
 		await expect(ground).toBeVisible();
 		expect(await ground.evaluate(node=>getComputedStyle(node).color)).toBe("rgb(232, 238, 244)");
 		const paths=await page.locator('.settings-content [data-menu-path]').evaluateAll(nodes=>nodes.map(n=>n.dataset.menuPath));
 		expect(paths.indexOf("background_color")).toBe(paths.indexOf("chat.text_color")+1);
-		await expect(ground.locator('xpath=ancestor::*[@title][1]')).toHaveAttribute("title","Choose the window background colour.");
+		await expect(ground.locator('xpath=ancestor::div[contains(@class,"setting-row")]')).not.toHaveAttribute("title");
 		await ground.click();await expect(ground.locator('xpath=following-sibling::*').locator('strong')).toHaveText(["Graphite","Black","Midnight","Deep sea","Forest","Wine","Umber"]);
 	} finally {await page.close();}
 });
@@ -142,14 +142,14 @@ test("2z5 background surfaces and texture measurements", async () => {
 	try {
 		await page.goto(harness.base+"/chat?setup=skip");await page.locator('#chat-task').fill("Example message");await page.locator('#chat-send').click();await expect(page.locator('#chat-log')).toContainText("ui harness reply");
 		for(const theme of themes){
-			await page.setViewportSize({width:1280,height:860});await toggleSettings(page);await page.locator('.settings-nav [data-id="chats"]').click();
+			await page.setViewportSize({width:1280,height:860});await toggleSettings(page);await page.locator('.settings-nav [data-id="appearance"]').click();
 			if(!baseline){await page.locator('[data-menu-path="background_color"]').click();await page.locator(`[data-path="background_color"][data-value="${theme}"]`).click();await expect.poll(async()=>(await harness.getState()).config.background_color).toBe(theme);}
 			await toggleSettings(page);
 			for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
 				await page.setViewportSize({width,height});
 				for(const surface of ["chat","list","settings"]){
 					if(surface==="list")await page.keyboard.press("Control+k");
-					if(surface==="settings"){await page.locator('.chats-window-close').click();await toggleSettings(page);await page.locator('.settings-nav [data-id="chats"]').click();}
+					if(surface==="settings"){await page.locator('.chats-window-close').click();await toggleSettings(page);await page.locator('.settings-nav [data-id="appearance"]').click();}
 					const selector=surface==="settings"?".settings-content":surface==="list"?".chats-window":"#chat-log";
 					const snapshot=await page.evaluate(collectLayoutSnapshot,selector),failures=auditLayoutSnapshot(snapshot);
 					const colours=await page.evaluate(()=>{const s=getComputedStyle(document.documentElement);return Object.fromEntries(["--bezel","--well","--raised-fill","--raised-fill-deep","--ink","--mute","--signal","--trace","--alarm","--accent-plan"].map(k=>[k,s.getPropertyValue(k).trim()]));});
@@ -168,7 +168,7 @@ test("2z5 background survives restart and unknown values fall back", async () =>
 	const options={exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"background-restart")};
 	let fresh=await start(options);
 	try {
-		const page=await fresh.context.newPage();await page.goto(fresh.base+"/chat?setup=skip");await toggleSettings(page);await page.locator('.settings-nav [data-id="chats"]').click();
+		const page=await fresh.context.newPage();await page.goto(fresh.base+"/chat?setup=skip");await toggleSettings(page);await page.locator('.settings-nav [data-id="appearance"]').click();
 		await page.locator('[data-menu-path="background_color"]').click();await page.locator('[data-path="background_color"][data-value="wine"]').click();await expect.poll(async()=>(await fresh.getState()).config.background_color).toBe("wine");
 		await fresh.stop();fresh=await start({...options,reuseConfig:true});
 		const restarted=await fresh.context.newPage();await restarted.goto(fresh.base+"/chat?setup=skip");await expect.poll(()=>restarted.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue("--bezel").trim())).toBe("#170D12");
@@ -228,7 +228,7 @@ test("2ym browser data reads once, confirms inline, clears and captures", async 
     const active = (await fresh.getState()).config.profiles?.active;
     const browserRoot = join(fresh.dataRoot, ...(active ? ["profiles", active] : []), "browser");
     const state = JSON.parse(await readFile(join(browserRoot, "state.json"), "utf8"));
-    await toggleSettings(page); await page.locator('.settings-nav [data-id="shell"]').click();
+    await toggleSettings(page); await page.locator('.settings-nav [data-id="storage"]').click();
     const row = page.locator(".setting-row").filter({ has: page.locator("label").filter({ hasText: /^browser data$/ }) });
     await expect(row).toContainText(/\d+ MB/);
     const captures = join(repo, "logs/evidence/rel-1.62.224/captures"); await mkdir(captures, { recursive: true });
@@ -402,7 +402,7 @@ test.describe("setup wizard 2xz", () => {
 	test("2xz CHECK 6 closes every screen and cancels a download", async () => {
 		const model = await standIn({ window: 32768 });
 		for (const screen of [1, 2, 3]) {
-			const page = await wizardHarness.context.newPage(); await openSetup(page); if (screen > 1) await connect(page, model.url); if (screen > 2) await page.getByRole("button", { name: "Next" }).click(); await page.getByTitle("Close setup").click(); await page.waitForURL(/\/chat\?setup=skip/); await expect(page.locator("#chat-task")).toBeVisible(); await page.goto(`${wizardHarness.base}/chat#settings/connections`); await expect(page.getByRole("button", { name: "Open setup guide" })).toBeVisible(); await page.close();
+			const page = await wizardHarness.context.newPage(); await openSetup(page); if (screen > 1) await connect(page, model.url); if (screen > 2) await page.getByRole("button", { name: "Next" }).click(); await page.getByTitle("Close setup").click(); await page.waitForURL(/\/chat\?setup=skip/); await expect(page.locator("#chat-task")).toBeVisible(); await page.goto(`${wizardHarness.base}/chat#settings/models`); await expect(page.getByRole("button", { name: "Open setup guide" })).toBeVisible(); await page.close();
 		}
 		const page = await wizardHarness.context.newPage(); let cancelled = false;
 		await page.route("**/api/local-detection", (route) => route.fulfill({ json: { system_memory_bytes: 16 * 2 ** 30, gpus: [], accelerators: {} } }));
@@ -414,7 +414,7 @@ test.describe("setup wizard 2xz", () => {
 		const model = await standIn({ window: 32768 }); const page = await wizardHarness.context.newPage();
 		try {
 			await openSetup(page); await expect(page.locator("body")).not.toContainText(/Skip|Later|Open Chat|Evaluation Harness|separate Windows account/); await connect(page, model.url); await page.getByRole("button", { name: "Next" }).click(); await expect(page.getByRole("heading", { name: "Agent_b is ready" })).toBeVisible(); await expect(page.locator(".setup-main button.setup-primary")).toHaveText("Finish");
-			await page.goto(`${wizardHarness.base}/chat#settings/connections`); await page.locator('.model-row[data-id="ui"]').click(); await page.locator('.connection-defaults > summary').click(); await expect(page.getByRole("button", { name: "Eval", exact: true }).first()).toBeVisible(); await page.locator('.settings-nav [data-id="shell"]').click(); await expect(page.locator(".settings-content")).toContainText("Experimental");
+			await page.goto(`${wizardHarness.base}/chat#settings/models`); await page.locator('.model-row[data-id="ui"]').click(); await page.locator('.connection-defaults > summary').click(); await expect(page.getByRole("button", { name: "Eval", exact: true }).first()).toBeVisible(); await page.locator('.settings-nav [data-id="advanced"]').click(); await expect(page.locator(".settings-content")).toContainText("Experimental");
 		} finally { await page.close(); await model.close(); }
 	});
 
@@ -472,13 +472,13 @@ test("only the dimmed chat closes Settings; the strip does not 2sy", async () =>
 	await page.locator("#settings-backdrop").click({ position: { x: 4, y: 4 } }); await expect(page.locator("#settings-page")).toBeHidden(); await page.close();
 });
 
-test("Chats keeps profile reading approval context delete and General Advanced 2sb", async () => {
+test("Appearance and Permissions keep profile reading and approval after the split 2sb 30v", async () => {
 	test.setTimeout(120_000);
 	const page = await harness.context.newPage();
 	await page.goto(`${harness.base}/chat`);
-	await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "chats" } })));
+	await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "appearance" } })));
 	const initial = await (await page.request.get(`${harness.base}/api/state`)).json();
-	if ((initial.profiles?.names || []).length <= 1) for (const section of ["chats", "profiles", "notifications"]) {
+	if ((initial.profiles?.names || []).length <= 1) for (const section of ["appearance", "agents", "notifications", "models", "advanced"]) {
 		await page.locator(`.settings-nav [data-id="${section}"]`).click();
 		await expect(page.locator("[data-profile-select]")).toHaveCount(0);
 	}
@@ -492,17 +492,17 @@ test("Chats keeps profile reading approval context delete and General Advanced 2
 		expect(created.ok(), `${created.status()} ${await created.text()}`).toBe(true);
 	}
 	await page.reload();
-	await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "chats" } })));
-	for (const section of ["chats", "profiles", "notifications"]) {
+	await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "appearance" } })));
+	for (const section of ["appearance", "agents", "notifications", "models", "advanced"]) {
 		await page.locator(`.settings-nav [data-id="${section}"]`).click();
 		await expect(page.locator("[data-profile-select]")).toHaveCount(1);
 	}
-	await page.locator('.settings-nav [data-id="chats"]').click();
+	await page.locator('.settings-nav [data-id="appearance"]').click();
 	await expect(page.locator("[data-profile-select]")).toHaveValue(original);
-	await expect(page.locator('.settings-nav [data-id="plan"]')).toBeVisible();
+	await expect(page.locator('.settings-nav [data-id="plan"]')).toHaveCount(0);
 	const text = (await page.locator(".settings-content").innerText()).toLowerCase();
 	for (const absent of ["root path", "tabs", "repeat limit", "queue depth", "reflection floor", "max concurrent", "cycle window"]) expect(text).not.toContain(absent);
-	expect(await page.locator(".settings-subhead").allTextContents()).toEqual(["Reading", "Context", "Delete", "General"]);
+	expect(await page.locator(".settings-subhead").allTextContents()).toEqual(["Chat text", "Window"]);
 	await expect(page.locator(".settings-subhead-note")).toHaveCount(0);
 	const size = page.locator('[data-path="chat.text_size"]');
 	for (const invalid of ["8", "33"]) {
@@ -587,6 +587,7 @@ test("Chats keeps profile reading approval context delete and General Advanced 2
 		}
 	}
 	await page.setViewportSize({ width: 1280, height: 860 });
+	await page.locator('.settings-nav [data-id="permissions"]').click();
 	await page.locator('[data-menu-path="approval.mode"]').click();
 	await expect(page.locator('.approval-menu .setting-menu [role="option"]')).toHaveCount(3);
 	await expect(page.locator('.approval-menu .setting-menu [role="option"] span')).toHaveCount(3);
@@ -596,12 +597,13 @@ test("Chats keeps profile reading approval context delete and General Advanced 2
 		await page.locator(`button[data-action="config-choice"][data-path="approval.mode"][data-value="${mode}"]`).click();
 		await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.approval.mode).toBe(mode);
 	}
+	await page.locator('.settings-nav [data-id="appearance"]').click();
 	await page.locator('[data-menu-path="chat.text_color"]').click();
 	await page.locator('button[data-action="config-choice"][data-path="chat.text_color"][data-value="pink"]').click();
 	await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.chat.text_color).toBe("pink");
 	const preserved = (await (await page.request.get(`${harness.base}/api/state`)).json()).config;
 	expect({ cycle: preserved.run.cycle_window, queue: preserved.run.queue_depth, concurrent: preserved.run.max_concurrent }).toEqual({ cycle: 7, queue: 3, concurrent: 2 });
-	await expect(page.locator('.settings-nav [data-id="plan"]')).toBeVisible();
+	await expect(page.locator('.settings-nav [data-id="plan"]')).toHaveCount(0);
 
 	await page.locator("[data-profile-select]").selectOption(second);
 	await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).profiles.active).toBe(second);
@@ -639,7 +641,7 @@ test("a live run keeps drawing beneath Settings 2sy", async () => {
 test("the setup document uses an X, lands on chat, and reopens from Settings 2sy", async () => {
 	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat`); await toggleSettings(page); await page.locator('[data-action="open-setup"]').click();
 	await expect(page).toHaveURL(/\/setup\?from=settings/); await expect(page.locator(".setup-x")).toHaveText("×"); await expect(page.locator(".setup-x")).toHaveAttribute("title", "Close setup"); await expect(page.locator("body")).not.toContainText("⚙");
-	await page.locator(".setup-x").click(); await expect(page).toHaveURL(/\/chat\?setup=skip/); await expect(page.locator("#chat-task")).toBeVisible(); await toggleSettings(page); await page.locator('.settings-nav [data-id="connections"]').click(); await expect(page.locator('[data-action="open-setup"]')).toBeVisible(); await page.close();
+	await page.locator(".setup-x").click(); await expect(page).toHaveURL(/\/chat\?setup=skip/); await expect(page.locator("#chat-task")).toBeVisible(); await toggleSettings(page); await page.locator('.settings-nav [data-id="models"]').click(); await expect(page.locator('[data-action="open-setup"]')).toBeVisible(); await page.close();
 });
 
 test("the settings journey: type a host, pick a model, Test, save, chat, delete, remove", async () => {
@@ -654,7 +656,7 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   // 1. Open Settings and its Connections section, on screen.
   await toggleSettings(page);
   await expect(page.locator("#settings-page")).toBeVisible();
-  await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.locator('.settings-nav [data-id="models"]').click();
   const rowsBefore = await page.locator(".model-row").count();
 
   // 2. Add a connection. The row appears and its editor is open.
@@ -704,7 +706,7 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   await key.press("Enter");
   await expect(page.locator('[data-action="save-connection"]')).toHaveCount(0);
   await page.locator('.settings-nav [data-id="about"]').click();
-  await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.locator('.settings-nav [data-id="models"]').click();
   // The editor opens when its row is clicked; clicking an already-open one would
   // collapse it, which is the state this step needs to be in.
   if (!await page.locator('[data-server-field="api_key"]').count()) {
@@ -731,7 +733,7 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   // 2ry W0: replay the reported sequence in the disposable harness before the
   // held-response case below: switch, answer, Settings > Chats, choose a face.
   await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="chats"]').click();
+  await page.locator('.settings-nav [data-id="appearance"]').click();
   await page.locator('[data-menu-path="chat.typeface"]').click();
   await page.locator('button[data-action="config-choice"][data-path="chat.typeface"][data-value="Arial"]').click();
   await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.chat.typeface).toBe("Arial");
@@ -750,7 +752,7 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   // 10. Remove the connection, through the anchored confirmation (item 2l4), and
   // watch the row go.
   await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.locator('.settings-nav [data-id="models"]').click();
   await page.locator(`.connection-row [data-action="remove-connection"][data-id="${id}"]`).click();
   const popover = page.locator(".confirm-popover");
   await expect(popover).toBeVisible();
@@ -769,7 +771,7 @@ test("Entra credentials show account controls and configuration without defaults
 	}));
 	await page.goto(`${harness.base}/chat`);
 	await toggleSettings(page);
-	await page.locator('.settings-nav [data-id="shell"]').click();
+	await page.locator('.settings-nav [data-id="credentials"]').click();
 	await expect(page.getByText("signed in as someone@example.org")).toBeVisible();
 	await expect(page.locator('[data-action="credential-sign-in"][data-id="work-api"]')).toHaveText("Switch account");
 	await expect(page.locator('[data-action="credential-device-code"][data-id="work-api"]')).toBeVisible();
@@ -791,7 +793,7 @@ test("Google credentials expose browser sign-in without device code 2xh", async 
 		body: JSON.stringify({ credentials: [{ name: "google-mail", kind: "google", origin: "https://gmail.googleapis.com:443", stored_at: "2026-11-02T00:00:00Z", account: "someone@example.org", sign_in_needed: false }] }),
 	}));
 	await page.goto(`${harness.base}/chat`);
-	await toggleSettings(page); await page.locator('.settings-nav [data-id="shell"]').click();
+	await toggleSettings(page); await page.locator('.settings-nav [data-id="credentials"]').click();
 	await expect(page.getByText("signed in as someone@example.org")).toBeVisible();
 	await expect(page.locator('[data-action="credential-sign-in"][data-id="google-mail"]')).toHaveText("Switch account");
 	await expect(page.locator('[data-action="credential-device-code"][data-id="google-mail"]')).toHaveCount(0);
@@ -816,7 +818,7 @@ test("adding an already covered directory says which parent allows it 2vj", asyn
 	const long = "C:\\fixture\\a-very-long-directory-name-that-must-end-in-an-ellipsis-at-the-cell-edge";
 	const seeded = await page.request.post(`${harness.base}/api/config`, { headers: { "X-AgentB-Mutation-Token": token }, data: { shell: { trusted_folders: [{ path: parent, source: "settings" }, { path: long, source: "settings" }, { path: "not-a-path", source: "settings" }] } } });
 	expect(seeded.ok(), await seeded.text()).toBe(true);
-	await toggleSettings(page); await page.locator('.settings-nav [data-id="shell"]').click();
+	await toggleSettings(page); await page.locator('.settings-nav [data-id="permissions"]').click();
 	const evidence = join(repo, "logs", "evidence", "rel-1.62.127", "captures"); await mkdir(evidence, { recursive: true });
 	for (const width of [1280, 1024]) {
 		await page.setViewportSize({ width, height: 860 });
@@ -842,7 +844,7 @@ test("Phone shows all four wire states and follows presence without a reload", a
 	await mkdir(evidence, { recursive: true });
 	await page.goto(`${harness.base}/chat`);
 	await toggleSettings(page);
-	await page.locator('.settings-nav [data-id="shell"]').click();
+	await page.locator('.settings-nav [data-id="phone"]').click();
 
 	const cases = [[{ state: "not paired" }, "NOT PAIRED", "not-paired.png"], [{ state: "broker unreachable", paired_device: "phone", next_attempt_at: "2026-09-29T22:30:00Z", ended_reason: "network: dial refused" }, "PAIRED — BROKER UNREACHABLE", "broker-unreachable.png"], [{ state: "holding", paired_device: "phone" }, "PAIRED — HOLDING, PHONE NOT CONNECTED", "holding.png"], [{ state: "phone connected", paired_device: "phone", last_message_at: "2026-09-29T22:31:00Z" }, "PAIRED — PHONE CONNECTED", "phone-connected.png"]];
 	for (const [next, label, file] of cases) {
@@ -897,7 +899,7 @@ test("service identity remains under Settings Experimental at three widths 2tf",
 			await page.screenshot({ path: join(evidence, `service-identity-settings-${size.width}.png`), fullPage: true });
 		}
 	};
-	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat`); await toggleSettings(page); await page.locator('.settings-nav [data-id="shell"]').click(); await expect(page.locator(".settings-content")).toContainText("Experimental"); await expect(page.getByRole("switch", { name: "Service identity" })).toBeVisible(); await capture(page); await page.close();
+	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat`); await toggleSettings(page); await page.locator('.settings-nav [data-id="advanced"]').click(); await expect(page.locator(".settings-content")).toContainText("Experimental"); await expect(page.getByRole("switch", { name: "Service identity" })).toBeVisible(); await capture(page); await page.close();
 });
 
 // Item 2nc (c), carried into the journey: the confirmation belongs to its control, and
@@ -908,7 +910,7 @@ test("the confirmation popover stays with its control on a scrolled sheet", asyn
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.locator('.settings-nav [data-id="models"]').click();
   // Enough rows that the sheet scrolls.
   await page.setViewportSize({ width: 1250, height: 600 });
   for (let index = 0; index < 10; index++) {
@@ -951,7 +953,7 @@ test("the confirmation popover stays with its control on a scrolled sheet", asyn
   await page.locator(".settings-head").click(); await expect(popover).toHaveCount(0);
   await page.locator('.connection-row [data-action="remove-connection"]').last().click(); await page.locator('.settings-nav [data-id="about"]').click();
   await expect(popover).toHaveCount(0); await expect(page.locator('.settings-nav [data-id="about"]')).toHaveClass(/selected/);
-  await page.locator('.settings-nav [data-id="connections"]').click(); await page.locator('.connection-row [data-action="remove-connection"]').last().click();
+  await page.locator('.settings-nav [data-id="models"]').click(); await page.locator('.connection-row [data-action="remove-connection"]').last().click();
   await page.keyboard.press("Escape"); await expect(popover).toHaveCount(0);
   await page.locator('.connection-row [data-action="remove-connection"]').last().click(); await page.locator(".shell-session-title").click();
   await expect(popover).toHaveCount(0); await expect(page.locator(".shell-connection-menu")).toBeVisible(); await page.keyboard.press("Escape");
@@ -973,7 +975,7 @@ test("a rename alone saves, with no Test and no refusal", async () => {
   page.on("request", (request) => { if (request.method() === "POST" || request.method() === "PATCH") posts.push(request.url()); });
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.locator('.settings-nav [data-id="models"]').click();
   await page.locator('[data-action="add-connection"]').click();
   const editor = page.locator(".model-editor");
   const id = (await editor.locator("[data-path$='.model']").getAttribute("data-path")).split(".")[1];
@@ -998,7 +1000,7 @@ test("the bar is on screen 100 ms after Test, and the bare word is not", async (
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.locator('.settings-nav [data-id="models"]').click();
   await page.locator('[data-action="add-connection"]').click();
   const editor = page.locator(".model-editor");
   const id = (await editor.locator("[data-path$='.model']").getAttribute("data-path")).split(".")[1];
@@ -1034,7 +1036,7 @@ test("the probe verdict is a dated fact and Test names what it sent and got 2wb"
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.locator('.settings-nav [data-id="models"]').click();
   await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   await page.locator('.connection-defaults > summary').click();
   await expect(page.locator(".connection-capabilities li").filter({ hasText: "probe: rejected" })).toHaveText(/^probe: rejected · \d{4}-\d{2}-\d{2}$/);
@@ -1075,7 +1077,7 @@ test("the model sheet keeps required fields above Test and derived controls unde
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.locator('.settings-nav [data-id="models"]').click();
   await page.locator('[data-action="add-connection"]').click();
   const editor = page.locator(".model-editor");
   const id = (await editor.locator("[data-path$='.model']").getAttribute("data-path")).split(".")[1];
@@ -1110,7 +1112,7 @@ test("servers group their models and add one without repeating server fields 2y4
     bus.reduce({ type: "snapshot", data: await bus.api("/api/state", undefined, "GET") });
   });
   await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.locator('.settings-nav [data-id="models"]').click();
   await expect(page.locator(".server-row")).toHaveCount(2);
   await expect(page.locator(".model-row")).toHaveCount(3);
   await expect(page.locator(".server-row").first()).toContainText("2 models");
@@ -1156,7 +1158,7 @@ test("the model he picks is the one the field shows, through Test and through Sa
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.locator('.settings-nav [data-id="models"]').click();
   await page.locator('[data-action="add-connection"]').click();
 	const editor = page.locator(".model-editor");
 	const id = (await editor.locator("[data-path$='.model']").getAttribute("data-path")).split(".")[1];
@@ -1200,7 +1202,7 @@ test("a held settings save releases the page with its draft still unsaved", asyn
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="chats"]').click();
+  await page.locator('.settings-nav [data-id="appearance"]').click();
   const before = (await (await page.request.get(`${harness.base}/api/state`)).json()).config.chat.typeface;
   const draft = before === "Arial" ? "Verdana" : "Arial";
   let release;
@@ -1227,7 +1229,7 @@ test("a refused save keeps the drafts and marks only its field", async () => {
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="connections"]').click();
+  await page.locator('.settings-nav [data-id="models"]').click();
   await page.locator('[data-action="add-connection"]').click();
   const editor = page.locator(".model-editor");
   const id = (await editor.locator("[data-path$='.model']").getAttribute("data-path")).split(".")[1];
@@ -1390,4 +1392,59 @@ test("2z9 a waiting chat can be read, edited and taken back", async () => {
     expect(fresh.modelRequests.filter(request => request.stream).length).toBe(1);
     expect((await fresh.getState()).config.connections[0].max_concurrent).toBe(1);
   } finally { await fresh.stop(); }
+});
+
+// Item 30v: twelve pages in four groups; every moved control is on its one new page, no
+// row carries a sentence, and one setting on each page saves from there as it did before.
+test("30v twelve pages place each control once and save from the new page", async () => {
+  test.setTimeout(180_000);
+  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "data-30v"), agents: ["Second fixture"] });
+  const page = await f.context.newPage({ viewport: { width: 1280, height: 860 } });
+  const config = async () => (await f.getState()).config;
+  const go = async (id) => { await page.locator(`.settings-nav [data-id="${id}"]`).click(); await expect(page.locator(".settings-nav .selected")).toHaveAttribute("data-id", id); };
+  try {
+    await page.goto(`${f.base}/chat?setup=skip`); await toggleSettings(page);
+    expect(await page.locator(".settings-nav > *").evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()))).toEqual(["Agent", "Models", "Agents", "Skills", "Safety", "Permissions", "Credentials", "App", "Appearance", "Notifications", "Phone", "Storage", "System", "Activity", "Advanced", "About"]);
+    const placed = new Map();
+    for (const id of await page.locator(".settings-nav button").evaluateAll((nodes) => nodes.map((n) => n.dataset.id))) {
+      await go(id);
+      const seen = await page.locator(".settings-content").evaluate((content) => ({
+        keys: [...new Set([...content.querySelectorAll("button, input, select, textarea")].filter((n) => !n.closest(".setting-menu")).map((n) => n.dataset.path || n.dataset.menuPath || n.dataset.serverField || n.dataset.action || n.id || n.getAttribute("aria-label")).filter(Boolean))],
+        hovers: content.querySelectorAll(".setting-row[title], .settings-subhead[title]").length,
+        lines: content.querySelectorAll(".settings-group > h2 ~ p.settings-page-line").length,
+      }));
+      expect(seen.hovers, id).toBe(0);
+      expect(seen.lines, id).toBeLessThanOrEqual(1);
+      for (const key of seen.keys) placed.set(key, [...(placed.get(key) || []), id]);
+    }
+    const moved = { permissions: "approval.mode operator-context trusted-folder-new trusted-folder-add", credentials: "credentials.ask_before_use credential-open-add", phone: "broker-pair",
+      appearance: "chat.text_size chat.typeface chat.text_color background_color", storage: "delete-all-chats empty-operator-attachments operator_files.log_retention_days",
+      advanced: "context.summary_pct context.accounting tools.read_file.default_limit tools.read_file.max_limit tools.list_dir.max_entries tools.grep.max_matches shell.max_output_lines_head shell.max_output_lines_tail tools.attachments.max_bytes tools.grep.max_line_chars shell.timeout_s shell.max_timeout_s memory.max_tokens service-identity-toggle hardening-connection local-network-toggle setup-service-account" };
+    for (const [id, keys] of Object.entries(moved)) for (const key of keys.split(" ")) expect(placed.get(key), key).toEqual([id]);
+    expect([...placed].filter(([key, pages]) => pages.length > 1 && !["copy", "show-key"].includes(key))).toEqual([]);
+
+    const saves = [
+      ["models", async () => { await page.locator('[data-action="connection-toggle"][data-id="ui"]').click(); await page.locator('[data-path="connections.ui.label"]').fill("UI renamed"); await page.locator('[data-path="connections.ui.label"]').blur(); }, async (c) => c.connections.find((x) => x.id === "ui").label === "UI renamed"],
+      ["agents", async () => page.locator('[data-action="thinking"]').click(), async (c, before) => c.agents[0].thinking === !before.agents[0].thinking],
+      ["permissions", async () => { await page.locator('[data-menu-path="approval.mode"]').click(); await page.locator('[data-path="approval.mode"][data-value="mutating"]').click(); }, async (c) => c.approval.mode === "mutating"],
+      ["credentials", async () => page.locator('[data-path="credentials.ask_before_use"]').click(), async (c) => c.credentials?.ask_before_use === true],
+      ["appearance", async () => { await page.locator('[data-path="chat.text_size"]').fill("15"); await page.locator('[data-path="chat.text_size"]').blur(); }, async (c) => c.chat.text_size === 15],
+      ["storage", async () => { await page.locator('[data-path="operator_files.log_retention_days"]').fill("31"); await page.locator('[data-path="operator_files.log_retention_days"]').blur(); }, async (c) => c.operator_files.log_retention_days === 31],
+      ["advanced", async () => { await page.locator('[data-path="shell.timeout_s"]').fill("61"); await page.locator('[data-path="shell.timeout_s"]').blur(); }, async (c) => c.shell.timeout_s === 61],
+      ["about", async () => page.locator('[data-path="updates.auto_check"]').click(), async (c) => c.updates.auto_check === false],
+    ];
+    for (const [id, act, check] of saves) { const before = await config(); await go(id); await act(); await expect.poll(async () => check(await config(), before), id).toBe(true); }
+    await go("skills");
+    const skill = page.locator('[data-action="skill-toggle"]').first(), name = await skill.getAttribute("data-id"), was = await skill.getAttribute("aria-checked");
+    await skill.click(); await expect(page.locator(`[data-action="skill-toggle"][data-id="${name}"]`)).not.toHaveAttribute("aria-checked", was);
+    await page.reload(); await go("skills"); await expect(page.locator(`[data-action="skill-toggle"][data-id="${name}"]`)).not.toHaveAttribute("aria-checked", was);
+    const sent = [];
+    await page.route("**/api/notifications", (route) => route.request().method() === "POST" ? (sent.push(route.request().postDataJSON()), route.fulfill({ json: { notifications: { configured: true } } })) : route.continue());
+    await page.route("**/api/broker", (route) => route.request().method() === "POST" ? (sent.push(route.request().postDataJSON()), route.fulfill({ json: {} })) : route.continue());
+    await page.route("**/api/stats/**", (route) => (sent.push(new URL(route.request().url()).pathname), route.fulfill({ json: { agent: {}, connections: {} } })));
+    await go("notifications"); await page.locator("#discord-webhook-url").fill("https://discord.com/api/webhooks/fixture"); await page.locator('[data-action="save-notification"]').click();
+    await go("phone"); await page.locator('[data-action="broker-pair"]').click();
+    await go("activity"); await page.locator("#activity-profile").selectOption("second-fixture");
+    await expect.poll(() => sent).toEqual(expect.arrayContaining([{ action: "save", url: "https://discord.com/api/webhooks/fixture" }, expect.objectContaining({ action: "pair" }), "/api/stats/second-fixture"]));
+  } finally { await f.stop(); }
 });

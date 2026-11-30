@@ -59,11 +59,6 @@ function failedTestLine(discovery, id) {
 
 function connections() {
   const connections = connectionList();
-  const connectors = Object.entries(store.config?.services || {}).sort(([left], [right]) => left.localeCompare(right));
-  const connectorRows = connectors.map(([name, connector]) => {
-    const methods = Array.isArray(connector.allowed_methods) ? connector.allowed_methods.join(", ") : "";
-    return `<div class="connection-row connector-row" data-connector="${attr(name)}"><span class="connection-summary"><span class="lamp"></span><span>${html(name)}</span><span class="connection-url">${html(connector.base_url || "")} · ${html(methods || "no methods")}</span><span class="connection-state"></span></span></div>`;
-  }).join("");
   const groups = [];
   for (const connection of connections) {
     const key = connection.server_group || `${String(connection.base_url || "").trim()}\u0000${connection.credential || connection.api_key || ""}`;
@@ -101,8 +96,9 @@ function connections() {
       <div class="setting-row"><label>address</label><input class="setting-input" data-server-key="${attr(group.key)}" data-server-ids="${attr(ids)}" data-server-field="base_url" data-kind="text" value="${attr(serverValue("base_url"))}"></div>
       <div class="setting-row"><label>key</label><input class="setting-input" type="password" data-server-key="${attr(group.key)}" data-server-ids="${attr(ids)}" data-server-field="api_key" data-kind="secret" value="" placeholder="${first.api_key ? "stored" : ""}"></div>
       <div class="setting-row"><label>protocol</label><select class="setting-input" data-server-key="${attr(group.key)}" data-server-ids="${attr(ids)}" data-server-field="protocol" data-kind="text">${["chat-completions", "anthropic-messages", "openai-responses"].map((value) => `<option value="${value}" ${serverProtocol === value ? "selected" : ""}>${value}</option>`).join("")}</select></div>
+      <details class="server-defaults" data-connection-advanced="${attr(`server:${group.key}`)}" ${advancedConnections.has(`server:${group.key}`) ? "open" : ""}><summary>Advanced</summary>
       <div class="setting-row"><label>timeout</label><input class="setting-input number" type="number" step="1" data-server-key="${attr(group.key)}" data-server-ids="${attr(ids)}" data-server-field="request_timeout_s" data-kind="number" value="${attr(serverValue("request_timeout_s"))}"></div>
-      ${commandFields}
+      ${commandFields}</details>
     </div></section>` : "";
     const models = group.connections.map((connection) => {
       const isOpen = expanded.has(connection.id);
@@ -130,8 +126,9 @@ function connections() {
   const modelOptions = [`<option value="" ${selectedModel ? "" : "selected"}>server default</option>`]
     .concat((imageConnection?.models || []).map((item) => `<option value="${attr(item.model)}" ${selectedModel === item.model ? "selected" : ""}>${html(item.model)}</option>`));
   const imageRow = row("images", `<span class="choice-row"><select class="setting-input" data-path="${connectionPath}" data-kind="text">${connectionOptions.join("")}</select><select class="setting-input" data-path="${modelPath}" data-kind="text">${modelOptions.join("")}</select></span>`);
-  return `${row("actions", '<div class="settings-actions settings-connections-actions"><button type="button" data-action="open-setup">Open setup guide</button><button type="button" data-action="add-connection">Add server</button></div>')}${subhead("Connections")}<div class="connection-list">${rows || '<p class="settings-note inline">No connections configured.</p>'}</div>${imageRow}${subhead("Connectors")}<div class="connection-list connector-list">${connectorRows || '<p class="settings-note inline">No connectors configured.</p>'}</div>`;
+  return `${row("actions", '<div class="settings-actions settings-connections-actions"><button type="button" data-action="open-setup">Open setup guide</button><button type="button" data-action="add-connection">Add server</button></div>')}${subhead("Servers")}<div class="connection-list">${rows || '<p class="settings-note inline">No connections configured.</p>'}</div>${imageRow}`;
 }
+
 
 // One line on the existing findings row: each memory layer's current size
 // against its budget, so the operator sees a layer filling up before the

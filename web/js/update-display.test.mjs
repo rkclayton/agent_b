@@ -23,7 +23,7 @@ test("About exposes attach-aware timestamps, release note, and operator actions"
     html: (value) => String(value),
   });
   assert.match(html, /updates\.auto_check/);
-  assert.match(html, /api\.github\.com/);
+  assert.doesNotMatch(html, /api\.github\.com/);
   assert.match(html, /v1\.5\.0 available · Distribution release/);
 	assert.match(html, /server started .*v1\.4\.0/);
 	assert.match(html, /checked /);

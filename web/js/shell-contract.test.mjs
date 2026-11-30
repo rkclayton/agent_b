@@ -97,9 +97,9 @@ test("shared shell slot order is stable in Chat", () => {
 // Item 2ni: it moved again, and for the last time — into the Settings nav as its own
 // top-level entry. Same three files, same 12px, same class; the strip no longer
 // draws it at all, and the entry's name is the accessible name.
-test("Repos is a plain Settings entry with no graphic head", () => {
+test("Settings entries carry no graphic head and Repos is gone 30v", () => {
   assert.doesNotMatch(settings, /class="shell-page-chip"|plan-mark-nav/);
-  assert.match(settings, /\["repos", "Repos"\]/);
+  assert.doesNotMatch(settings, /\["repos", "Repos"\]/);
   assert.doesNotMatch(shell, /shell-page-chip/);
   assert.doesNotMatch(shell, /node\("nav", "shell-pages"\)/);
   assert.doesNotMatch(shell, /\[\["plan", "\/plan"\]\]/);

@@ -34,7 +34,7 @@ const entry = (() => {
   const search = new URLSearchParams(location.search);
   const requested = location.hash.match(/^#settings(?:\/([a-z-]+))?$/);
   return {
-    settings: requested ? (requested[1] || "connections") : "",
+    settings: requested ? (requested[1] || "models") : "",
     // The view to return to when Settings closes. Inside this one document, Settings
     // closes onto the chat beneath it.
     from: "",

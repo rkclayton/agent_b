@@ -24,12 +24,12 @@ export function renderProfilesPage(context) {
     return `<tr class="profile-memory-move"><td>${html(date)}</td><td>${html(name)}</td><td>${html(note)}</td><td><button type="button" data-action="move-agent-memory" data-id="${index}">Move to shared</button></td></tr>`;
   }).join("");
   const memoryOpen = expanded.has("profile-memory");
-  const memory = `<div class="profile-memory-block"><div class="setting-row profile-memory-row" title="Agent memory notes."><label>memory</label><div><span>${notes.length}</span><button type="button" data-action="profile-memory-toggle" aria-expanded="${memoryOpen}">${memoryOpen ? "Close" : "Open"}</button></div></div><table class="profile-memory-table" ${memoryOpen ? "" : "hidden"}><thead><tr><th>Date</th><th>Kind</th><th>Note</th><th>${moveRows ? "Action" : "Remove"}</th></tr></thead><tbody>${moveRows}${memoryRows}</tbody></table></div>`;
+  const memory = `<div class="profile-memory-block"><div class="setting-row profile-memory-row"><label>memory</label><div><span>${notes.length}</span><button type="button" data-action="profile-memory-toggle" aria-expanded="${memoryOpen}">${memoryOpen ? "Close" : "Open"}</button></div></div><table class="profile-memory-table" ${memoryOpen ? "" : "hidden"}><thead><tr><th>Date</th><th>Kind</th><th>Note</th><th>${moveRows ? "Action" : "Remove"}</th></tr></thead><tbody>${moveRows}${memoryRows}</tbody></table></div>`;
   const agentID = activeSession?.agent_id || profileAgentID(store.config?.agents?.[0]);
   const agent = (store.config?.agents || []).find((item) => profileAgentID(item) === agentID) || {};
   const enabled = agent.skills || {};
   const badges = (store.skills || []).filter((skill) => skill.valid && (enabled[skill.name]?.enabled ?? skill.enabled)).map((skill) => `<span class="skill-badge">${html(skill.name)}</span>`).join("");
-  const skills = `<div class="setting-row profile-skills-row" title="Skills enabled for this agent profile."><label>skills</label><div><span class="skill-badges">${badges || "none"}</span><button type="button" data-action="settings-section" data-id="skills" data-skill-profile="${attr(agentID)}">change in Skills</button></div></div>`;
+  const skills = `<div class="setting-row profile-skills-row"><label>skills</label><div><span class="skill-badges">${badges || "none"}</span><button type="button" data-action="settings-section" data-id="skills" data-skill-profile="${attr(agentID)}">change in Skills</button></div></div>`;
   return `${subhead("Agent profiles")}<div data-adopt="agents-panel"></div>${skills}${memory}`;
 }
 import { actionTable } from "./settings-action-table.js";

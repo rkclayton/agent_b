@@ -8,7 +8,7 @@ try {
   await page.goto(url);
   if (page.url().includes("/setup")) await page.locator(".setup-close").click();
   await page.waitForURL(/\/chat/);
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "shell" } })));
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "advanced" } })));
   const policyLine = page.getByText(wording, { exact: true });
   try {
     await policyLine.waitFor({ timeout: 10_000 });

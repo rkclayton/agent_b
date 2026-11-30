@@ -7,9 +7,9 @@ import test from "node:test";
 // need the toggle thats it". Item 2ov later adds only the destination host to the disclaimer.
 const about = readFileSync(new URL("./settings-about.js", import.meta.url), "utf8");
 
-test("About carries one concise toggle with the destination in its hover detail", () => {
+test("About carries one toggle with the destination host beside it 30v", () => {
   assert.match(about, /toggle\("telemetry\.enabled", "anonymous diagnostics"/);
-  assert.match(about, /Sends counts, durations and error classes to \$\{destination\}; never chats, files or prompts\./);
+  assert.match(about, /<span class="control-note">to \$\{html\(destination\)\}<\/span>/);
   assert.doesNotMatch(about, /class="settings-subhead-note"/);
   for (const gone of ["what was sent", "telemetry_sent", "settings-telemetry-batch", "settings-telemetry-list", "settings-telemetry-empty", "no receiver configured"]) {
     assert.doesNotMatch(about, new RegExp(gone.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `Settings still shows ${gone}`);
@@ -24,15 +24,15 @@ test("nothing in the page reads sent batches", () => {
   }
 });
 
-test("About passes the default and configured destination hosts to the toggle detail", async () => {
+test("About passes the default and configured destination hosts beside the toggle", async () => {
   const { renderAboutPage } = await import("./settings-about.js");
   const details = [];
   const context = { store: { config: { telemetry: {} }, build: {}, signature: {} }, row: (_label, value) => value, toggle: (_key, _label, _on, detail) => { details.push(detail); return "toggle"; }, html: String, signInStart: {} };
   renderAboutPage(context);
-  assert.match(details.pop(), /to broker\.agentb\.app;/);
+  assert.match(details.pop(), />to broker\.agentb\.app</);
   context.store.config.telemetry.endpoint = "https://collector.example.test:8443/intake";
   renderAboutPage(context);
-  assert.match(details.pop(), /to collector\.example\.test:8443;/);
+  assert.match(details.pop(), />to collector\.example\.test:8443</);
 });
 
 test("the unused telemetry styles go with the rows", () => {

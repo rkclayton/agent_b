@@ -6,6 +6,8 @@ import { connectionActions, connectionFailureSentence, renderConnectionsPage, up
 import { aboutActions, renderAboutPage } from "./settings-about.js";
 import { chatActions, renderChatsPage } from "./settings-chats.js";
 import { generalActions, renderGeneralPage } from "./settings-general.js";
+import { renderContextPage } from "./settings-context.js";
+import { renderRunPage } from "./settings-run.js";
 import { notificationActions, renderNotificationsPage } from "./settings-notifications.js";
 import { profileActions, renderProfilesPage } from "./settings-profiles.js";
 import { renderSkillsPage, skillActions } from "./settings-skills.js";
@@ -77,7 +79,7 @@ let settingsSaving = false;
 let settingsSaveDone = Promise.resolve();
 let settingsSaveMessage = "All changes saved";
 let settingsSaveAlarm = false;
-let activeSection = "connections";
+let activeSection = "models";
 let protectedSelect = null;
 let deferredSelectRender = false;
 let restoringSettingsFocus = false;
@@ -95,20 +97,22 @@ let workspaceState = [];
 let operatorFileState = { attachment_files: 0, attachment_bytes: 0, instruction_found: [] };
 const connectionList = () => Array.isArray(store.connections) ? store.connections : [];
 
-// Agents and Activity are where the page that used to stand on its
-// own now lives. They come first because they are what the operator opened
-// that page to read.
+// Twelve pages in four groups, in the order of the approved design (item 30v). The
+// third entry starts a group and names it.
 const sectionLabels = [
-  ["activity", "Activity"],
-  ["repos", "Repos"],
-  ["connections", "Connections"],
-  ["profiles", "Profiles"],
-  ["skills", "Skills"],
-  ["chats", "Chats"],
-  ["notifications", "Notifications"],
-  ["shell", "Security"],
-  ["about", "About"],
+  ["models", "Models", "Agent"], ["agents", "Agents"], ["skills", "Skills"],
+  ["permissions", "Permissions", "Safety"], ["credentials", "Credentials"],
+  ["appearance", "Appearance", "App"], ["notifications", "Notifications"], ["phone", "Phone"], ["storage", "Storage"],
+  ["activity", "Activity", "System"], ["advanced", "Advanced"], ["about", "About"],
 ];
+// The one line a page carries under its title, where the design gives one.
+const sectionLines = {
+  permissions: "What the agent may do without asking.",
+  credentials: "The agent uses these by name and never sees the secret.",
+  advanced: "Leave blank and the app works it out. The value in grey is what it is using now.",
+};
+// Addresses and callers that still name a page by its earlier id.
+const sectionAliases = { connections: "models", profiles: "agents", users: "agents", chats: "appearance", shell: "permissions", security: "permissions", repos: "storage" };
 
 // `entry` is what the address asked for, read once by
 // workspace.js before the shell rewrote it. `entry.from` is the view another
@@ -124,7 +128,7 @@ export function initSettings(entry = {}) {
     const prefix = credentialKind === "key" ? "credential" : credentialKind === "login" ? "credential-login" : `credential-${credentialProvider}`;
     if (needed.name) actionDrafts.set(`${prefix}-name`, needed.name);
     actionDrafts.set(`${prefix}-${credentialKind === "login" ? "origins" : "origin"}`, needed.origin || "");
-    openSettings("shell");
+    openSettings("credentials");
     requestAnimationFrame(() => sheet.querySelector("#credential-settings")?.scrollIntoView({ block: "start" }));
   });
   // Choosing a chat from the left list while Settings is open shows that chat.
@@ -281,7 +285,7 @@ export function openSettings(section = "") {
     probeMessages.clear();
     errorPanel = "";
   }
-  if (section === "agents" || section === "users") section = "profiles";
+  section = sectionAliases[section] || section;
   if (sectionLabels.some(([id]) => id === section)) activeSection = section;
   notePage(activeSection);
   open = true;
@@ -304,7 +308,7 @@ export function openSettings(section = "") {
   void refreshBrokerStatus().then(() => { if (open) render(); });
   watchBrokerPairing();
   void refreshCredentials().then(() => { if (open) render(); });
-  if (activeSection === "shell") void refreshBrowserData();
+  if (activeSection === "storage") void refreshBrowserData();
   requestAnimationFrame(() => {
     const selected = sheet.querySelector(".settings-nav button.selected");
     selected?.scrollIntoView({ block: "nearest", inline: "start" });
@@ -386,16 +390,19 @@ function render(force = false) {
     // there and this body is only what is shown when it cannot. The availability rule
     // that used to decide whether the tab existed decides that and nothing else: the
     // entry is always here.
-    repos: () => repositorySection(),
-    connections: () => renderConnectionsPage(settingsPageContext(active)),
-    profiles: () => renderProfilesPage(settingsPageContext(active)),
+    models: () => renderConnectionsPage(settingsPageContext(active)),
+    agents: () => renderProfilesPage(settingsPageContext(active)),
     skills: () => renderSkillsPage(settingsPageContext(active)),
     sessions: () => renderGeneralPage("sessions", active, settingsPageContext(active)),
     tools: () => renderGeneralPage("tools", active, settingsPageContext(active)),
     memory: () => renderGeneralPage("memory", active, settingsPageContext(active)),
-    chats: () => renderChatsPage(active, settingsPageContext(active)),
+    permissions: () => renderRunPage(settingsPageContext(active)) + renderSecurityPage("permissions", active, settingsPageContext(active)) + renderWorkspacePage("folders", settingsPageContext(active)),
+    credentials: () => renderSecurityPage("credentials", active, settingsPageContext(active)),
+    appearance: () => renderChatsPage(settingsPageContext(active)),
     notifications: () => renderNotificationsPage(settingsPageContext(active)),
-    shell: () => renderSecurityPage("shell", active, settingsPageContext(active)) + renderWorkspacePage(settingsPageContext(active)),
+    phone: () => renderSecurityPage("phone", active, settingsPageContext(active)),
+    storage: () => renderWorkspacePage("storage", settingsPageContext(active)) + repositorySection(),
+    advanced: () => renderContextPage(active, settingsPageContext(active)) + renderGeneralPage("limits", active, settingsPageContext(active)) + renderSecurityPage("advanced", active, settingsPageContext(active)),
     about: () => renderAboutPage(settingsPageContext(active)),
     session: () => renderSecurityPage("session", active, settingsPageContext(active)),
   };
@@ -411,7 +418,7 @@ function render(force = false) {
     </header>
     <div class="settings-layout">
       <nav class="settings-nav" aria-label="Settings sections">
-        ${navSections().map(([id, name]) => `<button type="button" class="${id === activeSection ? "selected" : ""}" data-action="settings-section" data-id="${id}" aria-current="${id === activeSection ? "page" : "false"}">${name}</button>`).join("")}
+        ${navSections().map(([id, name, heading]) => `${heading ? `<span class="settings-nav-group">${heading}</span>` : ""}<button type="button" class="${id === activeSection ? "selected" : ""}" data-action="settings-section" data-id="${id}" aria-current="${id === activeSection ? "page" : "false"}">${name}</button>`).join("")}
       </nav>
       <div class="settings-content" tabindex="-1">${group(label, content[activeSection](), activeSection)}${confirmPopover()}${errorPanelMarkup()}</div>
     </div>`;
@@ -432,7 +439,7 @@ function render(force = false) {
   for (const node of sheet.querySelectorAll("[data-setting-face]")) node.style.fontFamily = `"${node.dataset.settingFace}", sans-serif`;
   for (const node of sheet.querySelectorAll("[data-setting-colour]")) node.style.color = node.dataset.settingColour;
   let focusNode = [...sheet.querySelectorAll("button, input, textarea, select, summary")]
-    .find((node) => controlKey(node) === focusKey);
+    .find((node) => focusKey && controlKey(node) === focusKey);
   // Retain the input itself: number fields do not expose selectionStart, and
   // rebuilding one between Select All and Delete loses its selection.
   if (focusedInput && focusNode && focusedInput.value === focusNode.value) {
@@ -451,7 +458,7 @@ function render(force = false) {
     const anchor = menu.previousElementSibling;
     settingMenus.set(anchor, registerMenu(menu, { anchor, onClose: () => anchor.setAttribute("aria-expanded", "false") }));
   }
-  if (activeSection === "chats" && !fontsLoaded) void refreshFonts(false);
+  if (activeSection === "appearance" && !fontsLoaded) void refreshFonts(false);
   // THE BAR, NOT THE WORD. Test showed the bare text "testing" on the
   // control and, unless the walk happened to emit events, nothing else — "there are
   // still no loading bars. i hit test and it just says testing and goes back to that
@@ -496,7 +503,7 @@ async function refreshFonts(refresh) {
     const answer = await api(`/api/fonts${refresh ? "?refresh=1" : ""}`, undefined, "GET");
     if (Array.isArray(answer?.families) && answer.families.length) fontFamilies = answer.families;
     fontsLoaded = true;
-    if (open && activeSection === "chats") {
+    if (open && activeSection === "appearance") {
       render();
       if (reopen) {
         const anchor = sheet.querySelector('[data-menu-path="chat.typeface"]');
@@ -618,7 +625,7 @@ function controlKey(node) {
 // in sectionLabels and so cannot be the active section at all -- and left Agents
 // and Notifications, which an operator reaches from the nav, saying nothing. The
 // test was written second and found it.
-export const perProfileSections = new Set(["chats", "connections", "profiles", "notifications"]);
+export const perProfileSections = new Set(["models", "agents", "appearance", "notifications", "advanced"]);
 
 // separate d connection is configured at all. It decides what the section SHOWS.
 // probePhaseLine turns one discovery attempt into the phase the operator is waiting
@@ -634,7 +641,7 @@ function probePhaseLine(data) {
 }
 
 function repositorySection() {
-  return '<section class="repository-settings"><input type="search" aria-label="Search repositories" placeholder="search"> <button type="button" data-repository-add>Add repo</button><p role="status"></p><table><thead><tr><th>Path</th></tr></thead><tbody></tbody></table><p data-repository-empty hidden>No repositories yet.</p></section>';
+  return '<div class="settings-subhead">Repositories</div><section class="repository-settings"><input type="search" aria-label="Search repositories" placeholder="search"> <button type="button" data-repository-add>Add repo</button><p role="status"></p><table><thead><tr><th>Path</th></tr></thead><tbody></tbody></table><p data-repository-empty hidden>No repositories yet.</p></section>';
 }
 
 // from Settings > Chats. The availability rule never removes an entry (2ni (b));
@@ -646,35 +653,35 @@ function group(name, content, section = "") {
   const scoped = perProfileSections.has(section) && (profiles.names || []).length > 1
     ? `<div class="setting-row settings-profile-row"><label>profile</label><div><select class="setting-input" data-profile-select>${profiles.names.map((name) => `<option value="${attr(name)}" ${name === profiles.active ? "selected" : ""}>${html(name)}</option>`).join("")}</select></div></div>`
     : "";
-  const groupKeys = section === "connections" ? ["connections"]
-    : section === "profiles" ? ["profiles"]
+  const groupKeys = section === "models" ? ["connections"]
+    : section === "agents" ? ["profiles"]
       : perProfileSections.has(section) ? ["config", "profiles"]
-      : section === "shell" ? "shell shell.trusted_folders".split(" ")
+      : section === "permissions" ? "shell shell.trusted_folders".split(" ")
         : ["config"];
   const groupErrors = groupKeys.map((key) => errorMarkup(errors.get(key), `group:${key}`, "settings-group-error field-error")).join("");
-  return `<section class="settings-group"><h2>${name}</h2>${scoped}${groupErrors}${content}</section>`;
+  const line = sectionLines[section] ? `<p class="settings-page-line">${sectionLines[section]}</p>` : "";
+  return `<section class="settings-group"><h2>${name}</h2>${line}${scoped}${groupErrors}${content}</section>`;
 }
 
 async function refreshWorkspaceState() {
 	try { workspaceState=await api("/api/workspaces",undefined,"GET") } catch { workspaceState=[] }
-	if(open&&activeSection==="shell")render();
+	if(open&&activeSection==="permissions")render();
 }
 
 async function refreshOperatorFileState() {
 	const dir=store.sessions[store.active]?.workspace||store.config.workspace||"";
 	try { operatorFileState=await api(`/api/operator-files?dir=${encodeURIComponent(dir)}`,undefined,"GET") }
 	catch { operatorFileState={attachment_files:0,attachment_bytes:0,instruction_found:[]} }
-	if(open&&activeSection==="shell")render();
+	if(open&&activeSection==="storage")render();
 }
 
-function row(label, control, extra = "", hint = "") {
-  const hover = hint === false ? "" : (hint || `${label} setting.`);
-  return `<div class="setting-row ${extra}"${hover ? ` title="${attr(hover)}"` : ""}><label>${html(label)}</label><div>${control}</div></div>`;
+// No sentence rides on a row or a heading, not even on hover (item 30v).
+function row(label, control, extra = "") {
+  return `<div class="setting-row ${extra}"><label>${html(label)}</label><div>${control}</div></div>`;
 }
 
-// A subsection heading carries the paragraph that used to sit under it.
-function subhead(label, hint = "") {
-  return `<div class="settings-subhead"${hint ? ` title="${attr(hint)}"` : ""}>${html(label)}</div>`;
+function subhead(label) {
+  return `<div class="settings-subhead">${html(label)}</div>`;
 }
 
 // the one action proposes what it learned as SOFT values
@@ -862,7 +869,7 @@ async function applySetting(path) {
   if (open) render();
 }
 
-function field(path, label, control, alarm = false, hint = "") {
+function field(path, label, control, alarm = false) {
   const problem = issue(path);
   // the row shows it took effect. (c): a setting that waits for an explicit
   // save says so, with the save beside it rather than across the whole sheet.
@@ -872,24 +879,24 @@ function field(path, label, control, alarm = false, hint = "") {
       ? `<button type="button" class="setting-save" data-action="save-setting" data-save-path="${attr(path)}" title="Save this setting" aria-label="Save this setting">${saveGlyph}</button>`
       : "";
   const note = fieldNotes.get(path) ? `<p class="settings-note">${html(fieldNotes.get(path))}</p>` : "";
-  return `${row(label, control + state, alarm || problem ? "invalid" : "", hint)}${problem ? errorMarkup(problem, `field:${path}`) : note}`;
+  return `${row(label, control + state, alarm || problem ? "invalid" : "")}${problem ? errorMarkup(problem, `field:${path}`) : note}`;
 }
 
-function text(path, label, value, kind = "text", hint = "") {
-  return field(path, label, `<input class="setting-input" data-path="${attr(path)}" data-kind="${kind}" value="${attr(current(path, value))}">`, false, hint);
+function text(path, label, value, kind = "text") {
+  return field(path, label, `<input class="setting-input" data-path="${attr(path)}" data-kind="${kind}" value="${attr(current(path, value))}">`);
 }
 
-function number(path, label, value, step = "1", disabled = false, note = "", alarm = false, kind = "number", hint = "") {
+function number(path, label, value, step = "1", disabled = false, note = "", alarm = false, kind = "number") {
   const control = `${numberControl(path, value, step, disabled, kind)}${note ? `<span class="control-note">${html(note)}</span>` : ""}`;
-  return field(path, label, control, alarm, hint);
+  return field(path, label, control, alarm);
 }
 
 function numberControl(path, value, step = "1", disabled = false, kind = "number") {
   return `<input class="setting-input number" type="number" step="${step}" data-path="${attr(path)}" data-kind="${kind}" value="${attr(current(path, value))}" ${disabled ? "disabled" : ""}>`;
 }
 
-function textarea(path, label, value, hint = "") {
-  return field(path, label, `<textarea class="setting-input" rows="8" data-path="${attr(path)}" data-kind="text">${html(current(path, value))}</textarea>`, false, hint);
+function textarea(path, label, value) {
+  return field(path, label, `<textarea class="setting-input" rows="8" data-path="${attr(path)}" data-kind="text">${html(current(path, value))}</textarea>`);
 }
 
 // THE KEY IS NEVER TEXT ON THE PAGE. The field used to be rendered with
@@ -897,7 +904,7 @@ function textarea(path, label, value, hint = "") {
 // an input that could be submitted, shown, copied or half-edited. The field is empty
 // now, a note beside it says a key is stored, and what "show" reveals is only what was
 // typed this session, because that is the only thing the field ever holds.
-function secret(path, label, value, id, hint = "") {
+function secret(path, label, value, id) {
   const shown = shownKeys.has(id);
   const type = shown ? "text" : "password";
   const stored = typeof value === "string" && value.includes("••••");
@@ -905,25 +912,25 @@ function secret(path, label, value, id, hint = "") {
   const note = stored
     ? `<span class="control-note">${typedThisSession ? "replacing the stored key" : "stored"}</span>`
     : "";
-  return field(path, label, `<span class="secret-control"><input class="setting-input" type="${type}" data-path="${attr(path)}" data-kind="secret" value="${attr(typedThisSession)}"><button type="button" data-action="show-key" data-id="${attr(id)}">${shown ? "hide" : "show"}</button>${note}</span>`, false, hint);
+  return field(path, label, `<span class="secret-control"><input class="setting-input" type="${type}" data-path="${attr(path)}" data-kind="secret" value="${attr(typedThisSession)}"><button type="button" data-action="show-key" data-id="${attr(id)}">${shown ? "hide" : "show"}</button>${note}</span>`);
 }
 
-function toggle(path, label, value, hint = "") {
+function toggle(path, label, value, beside = "") {
   const selected = !!currentValue(path, value);
-  return field(path, label, `<button type="button" role="switch" aria-checked="${selected}" aria-label="${attr(label)}" class="switch ${selected ? "on" : ""}" data-action="config-toggle" data-path="${attr(path)}" data-value="${selected ? "false" : "true"}"></button>`, false, hint);
+  return field(path, label, `<button type="button" role="switch" aria-checked="${selected}" aria-label="${attr(label)}" class="switch ${selected ? "on" : ""}" data-action="config-toggle" data-path="${attr(path)}" data-value="${selected ? "false" : "true"}"></button>${beside}`);
 }
 
-function choices(path, label, values, selected, hint = "") {
+function choices(path, label, values, selected, beside = "") {
   selected = currentValue(path, selected);
-  return field(path, label, `<span class="choice-row">${values.map((value) => `<button type="button" class="${value === selected ? "selected" : ""}" data-action="config-choice" data-path="${attr(path)}" data-value="${attr(value)}">${html(value)}</button>`).join("")}</span>`, false, hint);
+  return field(path, label, `<span class="choice-row">${values.map((value) => `<button type="button" class="${value === selected ? "selected" : ""}" data-action="config-choice" data-path="${attr(path)}" data-value="${attr(value)}">${html(value)}</button>`).join("")}</span>${beside}`);
 }
 
-function menuSetting(path, label, options, selected, extra = "", hint = "") {
+function menuSetting(path, label, options, selected, extra = "") {
   selected = currentValue(path, selected);
   const current = options.find((option) => option.value === selected) || { value: selected, label: selected };
   const appearance = (option) => `${option.face ? ` data-setting-face="${attr(option.face)}"` : ""}${option.color ? ` data-setting-colour="${attr(option.color)}"` : ""}`;
   const rows = options.map((option) => `<button type="button" role="option" aria-selected="${option.value === selected}" data-action="config-choice" data-path="${attr(path)}" data-value="${attr(option.value)}"><strong${appearance(option)}>${html(option.label)}</strong>${option.detail ? `<span>${html(option.detail)}</span>` : ""}</button>`).join("");
-  return field(path, label, `<span class="setting-menu-control ${extra}"><button type="button" data-action="setting-menu-toggle" data-menu-path="${attr(path)}" ${path === "chat.typeface" ? "data-refresh-fonts" : ""}${appearance(current)}>${html(current.label || selected)}${current.missing ? " · missing" : ""}</button><div class="setting-menu" role="listbox" hidden>${rows}</div></span>`, false, hint);
+  return field(path, label, `<span class="setting-menu-control ${extra}"><button type="button" data-action="setting-menu-toggle" data-menu-path="${attr(path)}" ${path === "chat.typeface" ? "data-refresh-fonts" : ""}${appearance(current)}>${html(current.label || selected)}${current.missing ? " · missing" : ""}</button><div class="setting-menu" role="listbox" hidden>${rows}</div></span>`);
 }
 
 function selectSetting(path, label, options, selected) {
@@ -931,7 +938,7 @@ function selectSetting(path, label, options, selected) {
 	return field(path, label, `<select class="setting-input" data-path="${attr(path)}" data-kind="text">${options.map(([value, text]) => `<option value="${attr(value)}" ${value === selected ? "selected" : ""}>${html(text)}</option>`).join("")}</select>`);
 }
 
-function approvalChoices(selected, hint = "") {
+function approvalChoices(selected) {
   selected = currentValue("approval.mode", selected);
   const displayed = selected === "off" ? "boundary-only" : selected;
   const modes = [
@@ -939,11 +946,11 @@ function approvalChoices(selected, hint = "") {
     ["mutating", "Confirm every file write, edit, and shell command."],
     ["all", "Confirm every tool call."],
   ];
-  return menuSetting("approval.mode", "approval mode", modes.map(([value, detail]) => ({ value, label: value, detail })), displayed, "approval-menu", hint);
+  return menuSetting("approval.mode", "approval mode", modes.map(([value, detail]) => ({ value, label: value, detail })), displayed, "approval-menu");
 }
 
-function copyRow(label, value, hint = "") {
-  return row(label, `<span class="copy-value"><code title="${attr(value)}">${html(value || "—")}</code><button type="button" data-action="copy" data-value="${attr(value)}">copy</button></span>`, "", hint);
+function copyRow(label, value) {
+  return row(label, `<span class="copy-value"><code title="${attr(value)}">${html(value || "—")}</code><button type="button" data-action="copy" data-value="${attr(value)}">copy</button></span>`);
 }
 
 async function click(event) {
@@ -1084,7 +1091,7 @@ async function runAction(event, button, action, id) {
   if (action === "settings-section") {
     activeSection = id;
     browserDataConfirm = false;
-    if (id === "shell") void refreshBrowserData();
+    if (id === "storage") void refreshBrowserData();
     if (id === "skills") skillAgent = button.dataset.skillProfile || skillAgent || store.sessions?.[store.active]?.agent_id || "";
     notePage(id);
     history.replaceState(null, "", `#settings/${activeSection}`);
@@ -1631,13 +1638,13 @@ async function refreshMeasurement(id) {
       const walking = { line: state.text || "running the briefs", processed: Number(state.processed) || 0, total: Number(state.total) || 0 };
       probeMessages.set(id, { ...(probeMessages.get(id) || {}), harnessWalking: walking });
       if (seat) { seat.querySelector(".wait-line").textContent = walking.line; setWaitProgress(seat, walking); }
-      else if (open && activeSection === "connections") render();
+      else if (open && activeSection === "models") render();
       continue;
     }
     if (!state) continue;
     probeMessages.set(id, { ...(probeMessages.get(id) || {}), measureRunning: false, harnessWalking: null, message: state.error || state.text || "Evaluation Harness complete", alarm: !!state.error });
     reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
-    if (open && activeSection === "connections") render();
+    if (open && activeSection === "models") render();
     return;
   }
 }
@@ -1650,7 +1657,7 @@ function watchBrokerPairing() {
 	if (brokerWatch) return;
 	brokerWatch = setInterval(async () => {
 		await refreshBrokerStatus();
-		if (open && activeSection === "shell") render();
+		if (open && activeSection === "phone") render();
 	}, 1500);
 }
 
@@ -1669,7 +1676,7 @@ async function refreshCredentials() {
 async function refreshBrowserData() {
   try { browserDataBytes = (await api("/api/browser-data", undefined, "GET")).bytes; }
   catch (error) { credentialMessage = error.message; credentialAlarm = true; }
-  if (open && activeSection === "shell") render();
+  if (open && activeSection === "storage") render();
 }
 
 async function watchCredentialSignIn(name) {

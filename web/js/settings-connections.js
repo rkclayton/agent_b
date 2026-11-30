@@ -65,8 +65,8 @@ function newConnectionForm(pageContext) {
   const { newConnection, connectionFormBusy } = pageContext;
   if (!newConnection) return "";
   const modelOnly = !!newConnection.source;
-  const field = (key, label, type = "text") => row(label, `<input id="new-connection-${key}" type="${type}" autocomplete="off">`);
-  return `<section class="connection-editor" aria-label="${modelOnly ? "Add model" : "Add server"}">
+  const field = (key, label, type = "text") => `<label>${label}<input id="new-connection-${key}" type="${type}" autocomplete="off"></label>`;
+  return `<section class="connection-editor credential-form" aria-label="${modelOnly ? "Add model" : "Add server"}">
     ${field("name", "name")}
     ${modelOnly ? "" : field("address", "address") + field("key", "key", "password")}
     ${field("model", "model")}

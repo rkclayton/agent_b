@@ -1681,7 +1681,7 @@
 .credential-table td { border-top: 1px solid var(--raised-edge); }
 .credential-table th:nth-child(3) { width: 30%; }
 .credential-table th:last-child { width: 26%; }
-.credential-table .settings-actions, .credential-form .settings-actions { flex-wrap: wrap; gap: var(--s1); justify-content: flex-start; }
+.credential-table .settings-actions, .credential-form .settings-actions { flex-wrap: wrap; gap: var(--s2); justify-content: flex-start; }
 .credential-form .settings-actions { gap: var(--s2); }
 .setting-row > div:has(> [data-action="check-update"]) { flex-wrap: wrap; }
 .setting-row > div > [data-action="check-update"] { white-space: nowrap; }

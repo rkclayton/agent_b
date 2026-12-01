@@ -2,8 +2,12 @@ package agent
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"harness/internal/config"
 	"harness/internal/events"
@@ -58,5 +62,83 @@ func TestNewChatFirstRequestContainsExactlyStartupContextAndNewUser(t *testing.T
 	}
 	if len(messages) != 2 {
 		t.Fatalf("5 nothing else: messages=%#v", messages)
+	}
+}
+
+func TestPromptPrefixRetainsBoundedSamples334(t *testing.T) {
+	runner := &Runner{cfg: func() config.Config { return config.Config{} }}
+	request := llm.Request{Messages: []llm.Message{{Role: "user", Content: strings.Repeat("x", 2*promptPrefixSample)}}}
+	for index := 0; index < 2*len(runner.prefixes); index++ {
+		state := &runState{r: runner, s: &session.Session{ID: fmt.Sprint(index)}, connection: &config.Connection{}, request: request,
+			requestEvent: events.Event{Data: map[string]any{}}}
+		state.recordPromptPrefix()
+	}
+	total := 0
+	for _, prefix := range runner.prefixes {
+		total += cap(prefix.sample)
+	}
+	if total != 1<<20 {
+		t.Fatalf("retained sample capacity = %d, want 1 MiB", total)
+	}
+}
+
+func TestPromptPrefixStaysStableAcrossDateAndTaskListChanges334(t *testing.T) {
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "Fixture complete."}, "finish_reason": "stop"}}})
+	}))
+	defer model.Close()
+	cfg := config.Defaults(t.TempDir())
+	cfg.Context.Accounting = "estimated"
+	connection := cfg.Connections[0]
+	connection.BaseURL, connection.Context.NCtx, connection.Capabilities.Streaming = model.URL, 32768, true
+	bus := events.NewBus()
+	var request events.Event
+	bus.SetSink(func(event events.Event) error {
+		if event.Type == events.ModelRequest {
+			request = event
+		}
+		return nil
+	})
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.Local)
+	renderer := &PromptRenderer{text: "Current date: {{date}}.\nConfirmed folders: {{folders}}.", now: func() time.Time { return now }}
+	runner := NewRunner(bus, tools.New(tools.NewTodo()), renderer, func(string) (*config.Connection, bool) { return &connection, true }, func() config.Config { return cfg })
+	item := &session.Session{ID: "fixture", ConnectionID: connection.ID, Workspace: t.TempDir(), Runnable: true, CreatedAt: now, ToolsEnabled: map[string]bool{"todo": true}}
+	ctx := context.Background()
+	run := func(id string) []llm.Message {
+		t.Helper()
+		if reason, detail, _ := runner.Run(ctx, item, id); reason != "done" {
+			t.Fatalf("run %s = %q, %q", id, reason, detail)
+		}
+		return request.Body.(map[string]any)["messages"].([]llm.Message)
+	}
+	if _, err := runner.AddUser(ctx, item, "Read the fixture."); err != nil {
+		t.Fatal(err)
+	}
+	addTodo := func(id, args string) {
+		item.Append(events.Message{Role: "assistant", Category: "history", ToolCalls: []events.ToolCall{{ID: id, Name: "todo", Arguments: args}}},
+			events.Message{Role: "tool", Category: "results", Name: "todo", ToolCallID: id, Content: "task list updated"})
+	}
+	old := `{"items":[{"text":"fixture task","status":"doing"}]}`
+	addTodo("todo-1", old)
+	first := run("r1")
+	now = now.AddDate(0, 0, 1)
+	if _, err := runner.AddUser(ctx, item, "Finish the fixture."); err != nil {
+		t.Fatal(err)
+	}
+	addTodo("todo-2", `{"items":[{"text":"fixture task","status":"done"}]}`)
+	second := run("r2")
+	if first[0].Content != second[0].Content || !strings.Contains(first[0].Content.(string), "2026-01-01") {
+		t.Fatalf("system prompt changed across dates: %q -> %q", first[0].Content, second[0].Content)
+	}
+	if second[2].ToolCalls[0].Function.Arguments != old || !strings.Contains(second[5].Content.(string), "Current date: 2026-01-02.") {
+		t.Fatalf("history did not keep its original task and append today's date: %#v", second)
+	}
+	if status := request.Data.(map[string]any)["prompt_prefix"]; status != "Previous prompt inputs matched" {
+		t.Fatalf("prefix status = %q", status)
+	}
+	cfg.Shell.TrustedFolders = []config.TrustedFolder{{Path: t.TempDir()}}
+	run("r3")
+	if status := request.Data.(map[string]any)["prompt_prefix"]; status != "Trusted folders setting changed" {
+		t.Fatalf("prefix status after changing trusted folders = %q", status)
 	}
 }

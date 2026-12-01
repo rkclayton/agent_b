@@ -591,20 +591,6 @@ func TestAskPausesForTypedOrChoiceAnswerAndNeverPausesUnattended2rj(t *testing.T
 	}
 }
 
-func TestLatestTodoListAppearsOnceInTheNextModelContext2rj(t *testing.T) {
-	records := []events.Message{
-		{ID: "old", Role: "assistant", ToolCalls: []events.ToolCall{{ID: "one", Name: "todo", Arguments: `{"items":[{"text":"old","status":"done"}]}`}}},
-		{ID: "new", Role: "assistant", ToolCalls: []events.ToolCall{{ID: "two", Name: "todo", Arguments: `{"items":[{"text":"current","status":"doing"}]}`}}},
-	}
-	filtered := latestTodoOnly(records)
-	if filtered[0].ToolCalls[0].Arguments != `{}` || !strings.Contains(filtered[1].ToolCalls[0].Arguments, "current") {
-		t.Fatalf("filtered=%+v", filtered)
-	}
-	if !strings.Contains(records[0].ToolCalls[0].Arguments, "old") {
-		t.Fatal("durable records were mutated")
-	}
-}
-
 func TestNewApprovalSupersedesExistingSessionDecision(t *testing.T) {
 	bus := events.NewBus()
 	eventCh, unsubscribe := bus.Subscribe()

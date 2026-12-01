@@ -18,6 +18,14 @@ type PromptRenderer struct {
 
 	delegate string
 	folders  func() []config.TrustedFolder
+	now      func() time.Time
+}
+
+func (r *PromptRenderer) calendarTime() time.Time {
+	if r != nil && r.now != nil {
+		return r.now()
+	}
+	return time.Now()
 }
 
 func (r *PromptRenderer) SetTrustedFolders(folders func() []config.TrustedFolder) {
@@ -119,8 +127,13 @@ func (r *PromptRenderer) RenderSkillParts(connection *config.Connection, s *sess
 	}
 	memory := strings.TrimSpace(strings.Join(present, "\n\n"))
 	value = strings.ReplaceAll(value, "{{memory}}", memory)
-	value = strings.ReplaceAll(value, "{{os_context}}", operatingSystemContext())
-	value = strings.ReplaceAll(value, "{{date}}", time.Now().Format("2006-01-02"))
+	started := s.CreatedAt
+	if started.IsZero() {
+		started = r.calendarTime()
+	}
+	started = started.Local()
+	value = strings.ReplaceAll(value, "{{os_context}}", operatingSystemContext(started))
+	value = strings.ReplaceAll(value, "{{date}}", started.Format(time.DateOnly))
 	for _, name := range toolNames {
 		if name == "recall" {
 			value = strings.TrimRight(value, "\r\n") + "\n\nEarlier turns remain in this chat's record; use recall to search or read them."

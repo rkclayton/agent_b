@@ -210,21 +210,22 @@ type Attachment struct {
 	Outcome string `json:"outcome,omitempty"`
 }
 type Message struct {
-	RequestID   string       `json:"request_id,omitempty"`
-	ID          string       `json:"id"`
-	Role        string       `json:"role"`
-	Content     string       `json:"content"`
-	Reasoning   string       `json:"reasoning,omitempty"`
-	ToolCalls   []ToolCall   `json:"tool_calls,omitempty"`
-	ToolCallID  string       `json:"tool_call_id,omitempty"`
-	Name        string       `json:"name,omitempty"`
-	Category    string       `json:"category"`
-	Tokens      int          `json:"tokens"`
-	Estimated   bool         `json:"estimated"`
-	Elided      bool         `json:"elided"`
-	Turn        int          `json:"turn"`
-	OK          *bool        `json:"ok,omitempty"`
-	Attachments []Attachment `json:"attachments,omitempty"`
+	RequestID      string       `json:"request_id,omitempty"`
+	ID             string       `json:"id"`
+	Role           string       `json:"role"`
+	Content        string       `json:"content"`
+	PromptCalendar string       `json:"prompt_calendar,omitempty"`
+	Reasoning      string       `json:"reasoning,omitempty"`
+	ToolCalls      []ToolCall   `json:"tool_calls,omitempty"`
+	ToolCallID     string       `json:"tool_call_id,omitempty"`
+	Name           string       `json:"name,omitempty"`
+	Category       string       `json:"category"`
+	Tokens         int          `json:"tokens"`
+	Estimated      bool         `json:"estimated"`
+	Elided         bool         `json:"elided"`
+	Turn           int          `json:"turn"`
+	OK             *bool        `json:"ok,omitempty"`
+	Attachments    []Attachment `json:"attachments,omitempty"`
 }
 
 type MessageAppendData struct {

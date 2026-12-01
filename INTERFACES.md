@@ -270,7 +270,7 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
   other outcomes retain a named chat under `Scheduled` and use existing run-finished notices.
   `deliver` is retained for Hermes compatibility but does not change delivery.
 - `image {description,pictures?,size?,count?}` calls `POST /v1/images/generations`, or multipart `POST /v1/images/edits` when workspace pictures are supplied. It uses `images.connection`, falling back to the asking chat's connection, and omits `model` when `images.model` is empty. `count` is one to four and no run may save more than eight pictures. Inline base64 and returned-address results are saved in the chat folder; the configured key is sent only to the connection host and never follows a returned address. A missing endpoint, refused key, refused description, timeout, or run limit is one line. The tool is offered when a named image connection exists or the asking connection's Test found the image calls.
-- `todo {items:[{text,status}]}` replaces the chat's one visible task-list block. It accepts at most 20 items, text is at most 120 characters, and status is `pending`, `doing`, or `done`. Only the latest list arguments remain in the next model request.
+- `todo {items:[{text,status}]}` replaces the chat's one visible task-list block. It accepts at most 20 items, text is at most 120 characters, and status is `pending`, `doing`, or `done`. The outgoing history retains each call's original arguments until ordinary context compaction.
 - `ask {question,choices?}` pauses an attended run for a typed answer or one of up to four 60-character choices. Worker and scheduled runs immediately receive `No one is here to answer. Decide yourself and say what you decided.` instead of pausing.
 
 ## Events
@@ -337,6 +337,7 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
   compact is initially a no-op.
 - `model.request` [4]
   `{turn,message_count,tool_count,params:{temperature,top_p,top_k?,min_p?,presence_penalty,repeat_penalty?,max_tokens,reasoning:{control,effort?,enabled?,preserve?}},est_prompt_tokens,estimated}`.
+  Ordinary runs also record optional `prompt_prefix` status and `prompt_prefix_token_estimate` of the changed prompt input. The estimate describes canonical request inputs, with `prompt_prefix_position` when the difference is beyond the retained comparison sample. The server remains the authority for cached tokens.
 - `model.progress` [4] `{turn,total,cache,processed}`; `model.delta` [4] `{turn,kind:reasoning|content|tool_call,index,text}`.
   A tool-call delta also carries the safe cumulative telemetry `{call_id,name,argument_bytes,argument_tokens}` as those values become known.
   Its durable `text` remains empty and no argument fragment is emitted; the complete sanitized arguments arrive only on `model.response` and `tool.call`,

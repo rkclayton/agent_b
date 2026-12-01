@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func operatingSystemContext() string {
-	zone, offset := time.Now().Zone()
+func operatingSystemContext(at time.Time) string {
+	zone, offset := at.Zone()
 	return fmt.Sprintf("timezone %s (UTC%+d)", zone, offset/3600)
 }

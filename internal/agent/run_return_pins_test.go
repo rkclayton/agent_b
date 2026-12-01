@@ -35,10 +35,10 @@ func TestUncoveredModelAnswerReturnsPinWholeRequestsAndEvents2uf(t *testing.T) {
 		name, reason, want string
 		answers            []answer
 	}{
-		{name: "malformed twice", reason: "malformed_turn", answers: []answer{{finish: "tool_calls"}, {finish: "tool_calls"}}, want: "aefd80ec03c40cb8f35db26b939d230a57f73b35003f536d23f70f9609be6150"},
-		{name: "truncated tool twice", reason: "length", answers: []answer{{finish: "length", tool: "c1", name: "write_file"}, {finish: "length", tool: "c2", name: "write_file"}}, want: "7fec3e49448cd1943da9d3b98bb01b2d8cd461df96180505102c960e956118f1"},
-		{name: "truncated retry changes tool", reason: "length", answers: []answer{{finish: "length", tool: "c1", name: "write_file"}, {finish: "tool_calls", tool: "c2", name: "read_file"}}, want: "679193a700e71a1948ec56a091cc9177bfd1ebdea020225e83286472062b13a8"},
-		{name: "truncated final answer", reason: "length", answers: []answer{{finish: "length", text: "partial answer"}}, want: "90fed72107653d3e05e3997a1c03dbb892eec3beec55b9ab21df20cf32546a56"},
+		{name: "malformed twice", reason: "malformed_turn", answers: []answer{{finish: "tool_calls"}, {finish: "tool_calls"}}, want: "c32367ceb055a03f08b7e9ad0b8b8add3b9406726b36acdb615012e564dbf464"},
+		{name: "truncated tool twice", reason: "length", answers: []answer{{finish: "length", tool: "c1", name: "write_file"}, {finish: "length", tool: "c2", name: "write_file"}}, want: "ac1a4e860ffda3d613f9dae5c0c7cd309fc91b2aa219aabccb78e484e6372a7f"},
+		{name: "truncated retry changes tool", reason: "length", answers: []answer{{finish: "length", tool: "c1", name: "write_file"}, {finish: "tool_calls", tool: "c2", name: "read_file"}}, want: "8d9ffbf2be64ca5762c8cde0121f3059605036108ad9ef90f6b9abeea7a67429"},
+		{name: "truncated final answer", reason: "length", answers: []answer{{finish: "length", text: "partial answer"}}, want: "7b6c3226ccab6a3d02c91a6d8f045520185bed65589531b36e9850ed9cd07630"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

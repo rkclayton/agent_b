@@ -327,7 +327,7 @@ func (x *runState) turnBoundary() runOutcome {
 func (x *runState) buildRequest() runOutcome {
 	r := x.r
 	r.stage(x.s, x.runID, x.turn, "assemble", func() {
-		records := latestTodoOnly(x.s.MessagesCopy())
+		records := x.s.MessagesCopy()
 		skills := ""
 		if r.skills != nil {
 			skills = r.skills.Index(x.s.AgentIDCopy())
@@ -459,35 +459,6 @@ func (x *runState) buildRequest() runOutcome {
 	return runGoOnOutcome
 }
 
-// latestTodoOnly keeps every durable message intact while ensuring that the
-// model request carries only the current task list. Earlier calls remain as
-// visible history, but their arguments no longer repeat superseded list data.
-func latestTodoOnly(records []events.Message) []events.Message {
-	latestMessage, latestCall := -1, -1
-	for i := range records {
-		for j := range records[i].ToolCalls {
-			if records[i].ToolCalls[j].Name == "todo" {
-				latestMessage, latestCall = i, j
-			}
-		}
-	}
-	if latestMessage < 0 {
-		return records
-	}
-	result := append([]events.Message(nil), records...)
-	for i := range result {
-		if len(result[i].ToolCalls) == 0 {
-			continue
-		}
-		result[i].ToolCalls = append([]events.ToolCall(nil), result[i].ToolCalls...)
-		for j := range result[i].ToolCalls {
-			if result[i].ToolCalls[j].Name == "todo" && (i != latestMessage || j != latestCall) {
-				result[i].ToolCalls[j].Arguments = `{}`
-			}
-		}
-	}
-	return result
-}
 func (x *runState) fitWindow() runOutcome {
 	if x.fallbackActive && guardedPromptTokens(x.budget) > x.budget.Ceiling {
 		detail := fmt.Sprintf("%s (%d tokens) did not answer; %s (%d tokens) cannot fit the %d-token request", x.primaryLabel, x.primaryWindow, x.connection.Label, x.connection.Context.NCtx, guardedPromptTokens(x.budget))
@@ -519,6 +490,8 @@ func (x *runState) fitWindow() runOutcome {
 	if x.reasoningFallbackPending {
 		x.reasoningFallbackPending, x.reasoningFallbackUsed = false, true
 	}
+	x.recordPromptPrefix()
+	x.compacted = false
 	x.r.bus.Publish(x.requestEvent)
 	x.r.budget.MarkRequest(x.s.ID, x.budget.UsedEst)
 	return runGoOnOutcome

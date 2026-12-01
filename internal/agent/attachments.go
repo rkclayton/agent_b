@@ -39,6 +39,9 @@ func renderedUserTextAt(connection *config.Connection, s *session.Session, messa
 	if s.Origin == "scheduled" {
 		content = s.ScheduledPrompt(message)
 	}
+	if message.PromptCalendar != "" {
+		lines = append(lines, "[harness note] "+message.PromptCalendar)
+	}
 	if content != "" {
 		lines = append(lines, content)
 	}

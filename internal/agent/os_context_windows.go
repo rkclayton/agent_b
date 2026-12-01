@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-func operatingSystemContext() string {
+func operatingSystemContext(at time.Time) string {
 	region := "unknown region"
 	key, err := registry.OpenKey(registry.CURRENT_USER, `Control Panel\International\Geo`, registry.QUERY_VALUE)
 	if err == nil {
@@ -18,6 +18,6 @@ func operatingSystemContext() string {
 		}
 		key.Close()
 	}
-	zone, offset := time.Now().Zone()
+	zone, offset := at.Zone()
 	return fmt.Sprintf("region %s; timezone %s (UTC%+d)", region, zone, offset/3600)
 }

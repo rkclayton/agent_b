@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"log"
 	"math"
 	"net/url"
@@ -118,6 +119,8 @@ type Runner struct {
 	cfg                func() config.Config
 	gate               *Gate
 	budget             *Budgeter
+	prefixMu           sync.Mutex
+	prefixes           [32]promptPrefix
 	compact            *contextmgr.Compactor
 	toolActivity       func(string)
 	deliver            func(*session.Session, string, []delivery.Source) delivery.Result
@@ -155,6 +158,112 @@ type Runner struct {
 }
 
 var resolveNamedPath = tools.ResolveNamedPath
+
+const promptPrefixSample = 32 << 10
+
+type promptPrefix struct {
+	owner, route, digest, folders [sha256.Size]byte
+	sample                        []byte
+	size                          int
+}
+
+type promptPrefixWriter struct {
+	all, previous   hash.Hash
+	size, remaining int
+	sample          []byte
+}
+
+func (w *promptPrefixWriter) Write(data []byte) (int, error) {
+	w.all.Write(data)
+	covered := min(len(data), w.remaining)
+	w.previous.Write(data[:covered])
+	w.remaining -= covered
+	w.sample = append(w.sample, data[:min(len(data), promptPrefixSample-len(w.sample))]...)
+	w.size += len(data)
+	return len(data), nil
+}
+
+// Compare canonical prompt inputs, since the remote chat template and
+// tokenizer may be unknown. Keep only a bounded sample for locating changes.
+func (x *runState) recordPromptPrefix() {
+	data, ok := x.requestEvent.Data.(map[string]any)
+	if !ok {
+		return
+	}
+	owner := sha256.Sum256([]byte(x.s.ID))
+	x.r.prefixMu.Lock()
+	var prior promptPrefix
+	for _, slot := range x.r.prefixes {
+		if slot.owner == owner {
+			prior = slot
+			break
+		}
+	}
+	x.r.prefixMu.Unlock()
+	input := promptPrefixWriter{all: sha256.New(), previous: sha256.New(), remaining: prior.size, sample: make([]byte, 0, promptPrefixSample)}
+	encoder := json.NewEncoder(&input)
+	messages := x.request.Messages
+	if len(messages) > 0 && messages[0].Role == llm.RoleSystem {
+		_ = encoder.Encode(messages[0])
+		messages = messages[1:]
+	}
+	systemEnd := input.size
+	_ = encoder.Encode(x.request.Tools)
+	toolsEnd := input.size
+	for _, message := range messages {
+		_ = encoder.Encode(message)
+	}
+	routing, _ := json.Marshal([]any{x.connection.ID, x.connection.BaseURL, x.connection.Model, x.connection.Protocol, x.request.Thinking, x.body["chat_template_kwargs"]})
+	folders, _ := json.Marshal(x.r.cfg().Shell.TrustedFolders)
+	next := promptPrefix{owner: owner, route: sha256.Sum256(routing), folders: sha256.Sum256(folders), size: input.size, sample: input.sample}
+	input.all.Sum(next.digest[:0])
+	x.r.prefixMu.Lock()
+	slot := len(x.r.prefixes) - 1
+	for index := range x.r.prefixes {
+		if x.r.prefixes[index].owner == owner {
+			slot = index
+			break
+		}
+	}
+	copy(x.r.prefixes[1:slot+1], x.r.prefixes[:slot])
+	x.r.prefixes[0] = next
+	x.r.prefixMu.Unlock()
+
+	if prior.owner != owner {
+		data["prompt_prefix"] = "No previous request available"
+		return
+	}
+	if prior.route != next.route {
+		data["prompt_prefix"], data["prompt_prefix_token_estimate"] = "Model, connection or thinking changed", 0
+		return
+	}
+	var shared [sha256.Size]byte
+	input.previous.Sum(shared[:0])
+	if input.remaining == 0 && shared == prior.digest {
+		data["prompt_prefix"] = "Previous prompt inputs matched"
+		return
+	}
+	offset := 0
+	for offset < min(len(prior.sample), len(input.sample)) && prior.sample[offset] == input.sample[offset] {
+		offset++
+	}
+	part := "History changed"
+	switch {
+	case x.compacted:
+		part = "Context compacted"
+	case offset < systemEnd && prior.folders != next.folders:
+		part = "Trusted folders setting changed"
+	case offset < systemEnd:
+		part = "System text changed"
+	case offset < toolsEnd:
+		part = "Offered tools changed"
+	}
+	data["prompt_prefix"] = part
+	data["prompt_prefix_token_estimate"] = estimatedTokenCount(strings.ToValidUTF8(string(input.sample[:offset]), ""))
+	if offset == promptPrefixSample {
+		data["prompt_prefix_position"] = "At or after the comparison sample"
+	}
+}
 
 type SkillHost interface {
 	Index(string) string
@@ -392,6 +501,13 @@ func (r *Runner) QueueUserAttachments(ctx context.Context, s *session.Session, t
 	}
 	attachments = prepareNativeAttachmentsWithBudget(connection, s.Workspace, attachments, remainingNativeAttachmentBudget(connection, s.Workspace, s.MessagesCopy()))
 	message := events.Message{ID: r.id("m"), Role: "user", Content: text, Category: "history", Attachments: append([]events.Attachment(nil), attachments...)}
+	if !s.CreatedAt.IsZero() {
+		now := r.prompt.calendarTime().Local()
+		date := now.Format(time.DateOnly)
+		if date != s.CreatedAt.Local().Format(time.DateOnly) {
+			message.PromptCalendar = fmt.Sprintf("Current date: %s. OS context: %s.", date, operatingSystemContext(now))
+		}
+	}
 	if len(requestIDs) > 0 {
 		message.RequestID = requestIDs[0]
 	}

@@ -1,6 +1,9 @@
 package web
 
 import (
+	"errors"
+	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -9,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"harness/internal/chatstore"
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/memory"
@@ -706,7 +710,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteChat(item *session.Session) (events.SessionInventory, error) {
 	id := item.ID
-	workspace, scratch := item.Snapshot().Workspace, item.Snapshot().Scratch
+	workspace, scratch := item.WorkspaceLocation()
 	if s.runner != nil {
 		s.runner.LapseSessionGrants(id)
 	}
@@ -740,6 +744,69 @@ func (s *Server) DeleteChatHeadless(id string) error {
 	}
 	if _, err := s.deleteChat(item); err != nil {
 		return err
+	}
+	return nil
+}
+
+// RetireScheduledChat preserves the finished run's workspace under the job chat
+// before removing its separate journal and list entry.
+func (s *Server) RetireScheduledChat(runID, jobID string) error {
+	run, runFound := s.registry.Get(runID)
+	job, jobFound := s.registry.Get(jobID)
+	if !runFound || !jobFound || run == job || run.Origin != "scheduled" || job.Origin != "scheduled" || run.IsRunning() {
+		return fmt.Errorf("scheduled chat workspace unavailable")
+	}
+	from, fromScratch := run.WorkspaceLocation()
+	to, toScratch := job.WorkspaceLocation()
+	root, rootErr := filepath.EvalSymlinks(filepath.Join(s.profileRoot(), "chats"))
+	source, fromErr := filepath.EvalSymlinks(from)
+	destination, toErr := filepath.EvalSymlinks(to)
+	if err := errors.Join(rootErr, fromErr, toErr); err != nil {
+		return err
+	}
+	if !fromScratch || !toScratch || source == root || destination == root ||
+		!withinRoot(root, source) || !withinRoot(root, destination) ||
+		withinRoot(source, destination) || withinRoot(destination, source) {
+		return fmt.Errorf("scheduled workspaces must be separate scratch folders")
+	}
+	runMetadata, runErr := chatstore.ReadMetadata(source)
+	jobMetadata, jobErr := chatstore.ReadMetadata(destination)
+	if err := errors.Join(runErr, jobErr); err != nil {
+		return err
+	}
+	if runMetadata.ID != runID || jobMetadata.ID != jobID {
+		return fmt.Errorf("scheduled workspace identity changed")
+	}
+	files, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	names, readErr := files.Readdirnames(2)
+	closeErr := files.Close()
+	if readErr != nil && readErr != io.EOF {
+		return readErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if len(names) == 1 && names[0] == chatstore.MetadataFile {
+		return s.DeleteChatHeadless(runID)
+	}
+	folder, err := os.MkdirTemp(destination, "run-")
+	if err != nil {
+		return err
+	}
+	moved := filepath.Join(folder, "workspace")
+	if err := os.Rename(source, moved); err != nil {
+		_ = os.Remove(folder)
+		return err
+	}
+	if err := s.DeleteChatHeadless(runID); err != nil {
+		return errors.Join(err, os.Rename(moved, source))
+	}
+	// The folder is now run output inside the job workspace.
+	if err := os.Remove(filepath.Join(moved, chatstore.MetadataFile)); err != nil && !os.IsNotExist(err) {
+		log.Printf("scheduled workspace metadata cleanup: %v", err)
 	}
 	return nil
 }

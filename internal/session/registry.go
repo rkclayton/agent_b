@@ -715,13 +715,16 @@ func (r *Registry) ApplyMirrored(event events.Event) error {
 	defer item.mu.Unlock()
 	raw, _ := json.Marshal(event.Data)
 	var data struct {
-		Message events.Message `json:"message"`
-		Reason  string         `json:"reason"`
+		events.MessageAppendData
+		Reason string `json:"reason"`
 	}
 	_ = json.Unmarshal(raw, &data)
 	switch event.Type {
 	case events.MessageAppended:
 		item.Messages = append(item.Messages, data.Message)
+		if data.Reply != nil {
+			item.Messages = append(item.Messages, *data.Reply)
+		}
 	case events.RunStarted:
 		item.Run.Status, item.Run.RunID = "running", event.RunID
 	case events.RunStopped, events.RunAborted:

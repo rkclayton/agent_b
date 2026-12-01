@@ -52,8 +52,15 @@ func (b *Bus) SetEnricher(enrich func(*Event)) {
 }
 
 func (b *Bus) Publish(event Event) Event {
+	published, _ := b.PublishWithError(event)
+	return published
+}
+
+// PublishWithError reports a journal failure to callers that must preserve the
+// source until the event is durable.
+func (b *Bus) PublishWithError(event Event) (Event, error) {
 	b.publishMu.Lock()
-	published, dropped := b.publish(event, true)
+	published, dropped, err := b.publish(event, true)
 	b.publishMu.Unlock()
 	for _, subscriber := range dropped {
 		if subscriber.name != "" {
@@ -71,14 +78,14 @@ func (b *Bus) Publish(event Event) Event {
 		progress.TS = published.TS
 		b.PublishTransient(progress)
 	}
-	return published
+	return published, err
 }
 func (b *Bus) SetTransientSink(sink func(Event)) { b.mu.Lock(); b.transientSink = sink; b.mu.Unlock() }
 
 // PublishTransient delivers replace-in-place progress without journaling it.
 func (b *Bus) PublishTransient(event Event) Event {
 	b.publishMu.Lock()
-	published, dropped := b.publish(event, false)
+	published, dropped, _ := b.publish(event, false)
 	b.publishMu.Unlock()
 	b.mu.Lock()
 	sink := b.transientSink
@@ -100,7 +107,7 @@ type droppedSubscriber struct {
 	name string
 }
 
-func (b *Bus) publish(event Event, writeSink bool) (Event, []droppedSubscriber) {
+func (b *Bus) publish(event Event, writeSink bool) (Event, []droppedSubscriber, error) {
 	b.mu.Lock()
 	enrich := b.enrich
 	b.mu.Unlock()
@@ -167,10 +174,10 @@ func (b *Bus) publish(event Event, writeSink bool) (Event, []droppedSubscriber) 
 		if event.Type == RunStopped {
 			message = "outcome not saved: " + message
 		}
-		_, errorDrops := b.publish(New(Error, event.SessionID, event.RunID, map[string]any{"where": "event_log", "message": message, "lost_event_type": event.Type}), false)
+		_, errorDrops, _ := b.publish(New(Error, event.SessionID, event.RunID, map[string]any{"where": "event_log", "message": message, "lost_event_type": event.Type}), false)
 		dropped = append(dropped, errorDrops...)
 	}
-	return event, dropped
+	return event, dropped, sinkErr
 }
 func (b *Bus) Subscribe() (chan Event, func()) {
 	ch, _, unsubscribe := b.subscribe("")

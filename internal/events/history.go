@@ -40,6 +40,7 @@ type historyLocation struct {
 	path   string
 	offset int64
 	length int
+	reply  bool
 }
 
 type historyRecord struct {
@@ -71,11 +72,12 @@ func (a *HistoryArchive) Record(event Event) {
 	data := valueMap(event.Data)
 	switch event.Type {
 	case MessageAppended:
-		var wrapper struct {
-			Message Message `json:"message"`
-		}
+		var wrapper MessageAppendData
 		if decodeValue(event.Data, &wrapper) == nil {
 			a.index.append(wrapper.Message, historyLocation{}, true)
+			if wrapper.Reply != nil {
+				a.index.append(*wrapper.Reply, historyLocation{}, true)
+			}
 		}
 	case MessageUpdated:
 		a.index.update(valueString(data["id"]), valueMap(data["patch"]))

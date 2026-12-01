@@ -231,16 +231,19 @@ func (w *Writers) ReadChatHistory(sessionID, query string, offset, limit int) (C
 				return ChatHistoryResult{}, fmt.Errorf("read chat history: %w", err)
 			}
 			if event.SessionID == sessionID && event.Type == MessageAppended {
-				var wrapper struct {
-					Message Message `json:"message"`
-				}
+				var wrapper MessageAppendData
 				if err := decodeValue(event.Data, &wrapper); err != nil {
 					return ChatHistoryResult{}, err
 				}
-				if matched >= offset && len(result.Entries) < limit {
-					result.Entries = append(result.Entries, wrapper.Message)
+				for _, message := range [2]*Message{&wrapper.Message, wrapper.Reply} {
+					if message == nil || (wrapper.Reply != nil && needle != "" && !strings.Contains(strings.ToLower(message.Content), needle)) {
+						continue
+					}
+					if matched >= offset && len(result.Entries) < limit {
+						result.Entries = append(result.Entries, *message)
+					}
+					matched++
 				}
-				matched++
 			}
 		}
 		if readErr == io.EOF {
@@ -282,15 +285,14 @@ func (w *Writers) SearchChatMessage(sessionID, query string) (Message, bool, err
 				return Message{}, false, fmt.Errorf("search chat: %w", err)
 			}
 			if event.SessionID == sessionID && event.Type == MessageAppended {
-				var wrapper struct {
-					Message Message `json:"message"`
-				}
+				var wrapper MessageAppendData
 				if err := decodeValue(event.Data, &wrapper); err != nil {
 					return Message{}, false, err
 				}
-				message := wrapper.Message
-				if (message.Role == "user" || message.Role == "assistant") && strings.Contains(strings.ToLower(message.Content), needle) {
-					return message, true, nil
+				for _, message := range [2]*Message{&wrapper.Message, wrapper.Reply} {
+					if message != nil && (message.Role == "user" || message.Role == "assistant") && strings.Contains(strings.ToLower(message.Content), needle) {
+						return *message, true, nil
+					}
 				}
 			}
 		}
@@ -599,12 +601,17 @@ func (w *Writers) writeRecord(event, retained Event) (LogCursor, error) {
 		return LogCursor{}, err
 	}
 	line := append(data, '\n')
+	pair, _ := event.Data.(MessageAppendData)
+	scheduledTurn := event.Type == MessageAppended && pair.Reply != nil
 	var chat *os.File
 	if event.SessionID != "" && retained.Type != "" && event.Type != SessionRestoreFailed {
 		chat, err = w.durableChatLocked(event.SessionID, event.Type == SessionCreated)
 		if err != nil {
 			return LogCursor{}, err
 		}
+	}
+	if scheduledTurn && chat == nil {
+		return LogCursor{}, fmt.Errorf("scheduled turn has no retained chat")
 	}
 	offset := w.sizes[event.SessionID]
 	written, err := appendRecord(file, line)
@@ -639,7 +646,7 @@ func (w *Writers) writeRecord(event, retained Event) (LogCursor, error) {
 	if index := w.history[event.SessionID]; index != nil {
 		index.record(event, historyLocation{path: w.paths[event.SessionID], offset: offset, length: written})
 	}
-	if event.Type == "run.stopped" {
+	if event.Type == RunStopped || scheduledTurn {
 		if err := file.Sync(); err != nil {
 			return LogCursor{}, err
 		}
@@ -719,11 +726,13 @@ func (h *historyIndex) record(event Event, location historyLocation) {
 	data := valueMap(event.Data)
 	switch event.Type {
 	case MessageAppended:
-		var wrapper struct {
-			Message Message `json:"message"`
-		}
+		var wrapper MessageAppendData
 		if decodeValue(event.Data, &wrapper) == nil {
 			h.append(wrapper.Message, location, false)
+			if wrapper.Reply != nil {
+				location.reply = true
+				h.append(*wrapper.Reply, location, false)
+			}
 		}
 	case MessageUpdated:
 		h.update(valueString(data["id"]), valueMap(data["patch"]))
@@ -753,11 +762,12 @@ func readHistoryMessage(location historyLocation) (Message, error) {
 	if event.Type != MessageAppended {
 		return Message{}, fmt.Errorf("recorded history location is %q, not %q", event.Type, MessageAppended)
 	}
-	var wrapper struct {
-		Message Message `json:"message"`
-	}
+	var wrapper MessageAppendData
 	if err := decodeValue(event.Data, &wrapper); err != nil {
 		return Message{}, err
+	}
+	if location.reply && wrapper.Reply != nil {
+		return *wrapper.Reply, nil
 	}
 	return wrapper.Message, nil
 }

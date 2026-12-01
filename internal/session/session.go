@@ -698,13 +698,20 @@ func (s *Session) ApplyAgentConfig(agentID string, agent config.Agent, connectio
 	}
 	return changed
 }
-func (s *Session) Append(message events.Message) {
+func (s *Session) Append(message events.Message, following ...events.Message) {
 	s.mu.Lock()
 	if message.Role == "user" {
 		s.credentialActivity(time.Now())
 	}
 	s.Messages = append(s.Messages, message)
+	s.Messages = append(s.Messages, following...)
 	s.mu.Unlock()
+}
+
+func (s *Session) WorkspaceLocation() (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Workspace, s.Scratch
 }
 func (s *Session) SetRun(state RunState) {
 	s.mu.Lock()

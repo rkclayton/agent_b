@@ -209,21 +209,27 @@ func field(expr string, value, min, max int) bool {
 }
 
 type Job struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Schedule    string    `json:"schedule"`
-	Prompt      string    `json:"prompt"`
-	Skills      []string  `json:"skills,omitempty"`
-	Deliver     string    `json:"deliver,omitempty"`
-	Repeat      int       `json:"repeat,omitempty"`
-	Runs        int       `json:"runs"`
-	Next        time.Time `json:"next_run"`
-	Paused      bool      `json:"paused,omitempty"`
-	Unattended  bool      `json:"unattended"`
-	Repeating   bool      `json:"repeating"`
-	LastFailure string    `json:"last_failure,omitempty"`
-	RetryCount  int       `json:"retry_count,omitempty"`
-	RetryUntil  time.Time `json:"retry_until,omitzero"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Schedule     string    `json:"schedule"`
+	Prompt       string    `json:"prompt"`
+	Skills       []string  `json:"skills,omitempty"`
+	Deliver      string    `json:"deliver,omitempty"`
+	Repeat       int       `json:"repeat,omitempty"`
+	Runs         int       `json:"runs"`
+	Next         time.Time `json:"next_run"`
+	Paused       bool      `json:"paused,omitempty"`
+	Unattended   bool      `json:"unattended"`
+	Repeating    bool      `json:"repeating"`
+	LastFailure  string    `json:"last_failure,omitempty"`
+	RetryCount   int       `json:"retry_count,omitempty"`
+	RetryUntil   time.Time `json:"retry_until,omitzero"`
+	RetainedChat *ChatRef  `json:"retained_chat,omitempty"`
+}
+
+type ChatRef struct {
+	ID        string `json:"id"`
+	CreatedAt string `json:"created_at"`
 }
 type Args struct {
 	Action, Schedule, Prompt, Name, Skill, JobID, Deliver string
@@ -237,14 +243,19 @@ type Reply struct {
 	Message string `json:"message,omitempty"`
 }
 type Result struct {
-	Answer      string
-	Failed      bool
-	Failure     string
-	Retryable   bool
-	Interrupted bool
-	ChatID      string
-	Notify      bool
+	Answer       string
+	Failed       bool
+	Failure      string
+	Retryable    bool
+	Interrupted  bool
+	ChatID       string
+	RunID        string
+	RetainedChat *ChatRef
+	Notify       bool
 }
+
+func (r Result) Silent() bool { return !r.Failed && strings.Contains(r.Answer, "[SILENT]") }
+
 type Runner func(context.Context, Job) Result
 type Manager struct {
 	mu         sync.Mutex
@@ -580,7 +591,11 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 			current.RetryCount++
 			m.jobs[i] = current
 			err := m.saveLocked()
+			finish := m.finish
 			m.mu.Unlock()
+			if finish != nil {
+				finish(j, result, false)
+			}
 			return err
 		}
 	}
@@ -603,7 +618,7 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 			_ = os.Remove(filepath.Join(dir, entry.Name()))
 		}
 	}
-	silent := strings.Contains(result.Answer, "[SILENT]") && !result.Failed
+	silent := result.Silent()
 	keep := !silent
 	m.mu.Lock()
 	if m.root != root {
@@ -619,6 +634,9 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 		current := m.jobs[i]
 		current.Runs++
 		current.RetryCount, current.RetryUntil = 0, time.Time{}
+		if keep && result.RetainedChat != nil {
+			current.RetainedChat = result.RetainedChat
+		}
 		notify := !silent && (result.Failed || strings.TrimSpace(result.Answer) != "")
 		if result.Failed {
 			if current.LastFailure == result.Failure {

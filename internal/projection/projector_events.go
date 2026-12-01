@@ -664,9 +664,7 @@ func projectToolResult(next Snapshot, record Record, data map[string]any, live b
 }
 
 func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, error) {
-	var wrapper struct {
-		Message events.Message `json:"message"`
-	}
+	var wrapper events.MessageAppendData
 	if err := decode(record.Event.Data, &wrapper); err != nil {
 		return previous, err
 	}
@@ -708,6 +706,10 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		if entry := chatCall(next.Chat, wrapper.Message.ToolCallID); entry != nil {
 			entry.Content = wrapper.Message.Content
 		}
+	}
+	if reply := wrapper.Reply; wrapper.Message.Role == "user" && reply != nil && reply.Role == "assistant" {
+		next.Messages = append(next.Messages, *reply)
+		next.Chat = append(next.Chat, ChatEntry{Type: "agent", Key: "message:" + reply.ID, RunID: record.Event.RunID, AgentRole: "b", Text: reply.Content, Done: true})
 	}
 	return next, nil
 }

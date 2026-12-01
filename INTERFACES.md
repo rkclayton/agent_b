@@ -355,6 +355,7 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
   The timeline labels both visibly without exposing service auth.
 - `message.appended` [4] `{message}`; a user message may carry `attachments:[{path,bytes,sha256,kind?,outcome?}]`,
   while its `content` remains exactly the text the operator typed.
+  A completed scheduled run can carry `{message,reply}` to append its displayed ask and answer together to the job chat.
   `kind` is the server-classified content route retained so UTF-8 text with an uncommon extension stays readable after upload;
   older recordings may omit it and fall back to extension classification.
   `outcome` is harness-generated descriptive status for a native attachment that was not sent because its encoded upper bound did not fit the connection context

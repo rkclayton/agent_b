@@ -278,6 +278,9 @@ func (a *App) Observe(event events.Event) {
 			a.counts["chats_created"]++
 		}
 	case events.MessageAppended:
+		if data["reply"] != nil {
+			return // The job already counted the ask in its execution chat.
+		}
 		message := asMap(data["message"])
 		if text(message["role"]) != "user" {
 			return

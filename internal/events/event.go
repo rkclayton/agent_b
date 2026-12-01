@@ -226,6 +226,11 @@ type Message struct {
 	OK          *bool        `json:"ok,omitempty"`
 	Attachments []Attachment `json:"attachments,omitempty"`
 }
+
+type MessageAppendData struct {
+	Message Message  `json:"message"`
+	Reply   *Message `json:"reply,omitempty"`
+}
 type Budget struct {
 	NCtx                int            `json:"n_ctx"`
 	Reserve             int            `json:"reserve"`

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -45,10 +46,6 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 	r.mu.Lock()
 	profile := r.profile
 	r.mu.Unlock()
-	item, err := r.registry.CreateScheduled(job.Name, r.cfg().DefaultAgentID(), job.Unattended)
-	if err != nil {
-		return cron.Result{Failed: true, Failure: err.Error()}
-	}
 	prompt := strings.Builder{}
 	for _, name := range job.Skills {
 		if filepath.Base(name) != name || name == "." || name == "" {
@@ -65,9 +62,18 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 		fmt.Fprintf(&prompt, "%s\n\n", body)
 	}
 	prompt.WriteString(job.Prompt)
-	stream := r.bus.Listen(ctx, "scheduled runs")
+	item, err := r.registry.CreateScheduled(job.Name, r.cfg().DefaultAgentID(), job.Unattended)
+	if err != nil {
+		return cron.Result{Failed: true, Failure: err.Error()}
+	}
+	listenCtx, stopListening := context.WithCancel(ctx)
+	defer stopListening()
+	stream := r.bus.Listen(listenCtx, "scheduled runs")
 	result, err := r.scheduler.SubmitScheduled(ctx, item.ID, prompt.String(), job.Name+"\n\n"+job.Prompt)
 	if err != nil {
+		if cleanupErr := r.web.DeleteChatHeadless(item.ID); cleanupErr != nil {
+			log.Printf("scheduled submission cleanup failed: %v", cleanupErr)
+		}
 		return cron.Result{Failed: true, Failure: err.Error()}
 	}
 	max := time.Duration(r.cfg().Cron.MaxRunMinutes) * time.Minute
@@ -128,13 +134,33 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 					failure += " - " + detail
 				}
 			}
-			return cron.Result{Answer: answer, Failed: failed, Failure: failure, Retryable: !working && reason == "model_unreachable", Interrupted: reason == "cron_shutdown", ChatID: item.ID}
+			completed := cron.Result{Answer: answer, Failed: failed, Failure: failure, Retryable: !working && reason == "model_unreachable", Interrupted: reason == "cron_shutdown", ChatID: item.ID, RunID: event.RunID}
+			if !completed.Silent() && !completed.Interrupted {
+				completed.RetainedChat = r.scheduledChat(job, item)
+			}
+			return completed
 		}
 	}
 }
 
+func (r *scheduledRuns) scheduledChat(job cron.Job, item *session.Session) *cron.ChatRef {
+	if job.RetainedChat != nil {
+		if existing, ok := r.registry.Get(job.RetainedChat.ID); ok && existing.Origin == "scheduled" && existing.CreatedAt.Format(time.RFC3339Nano) == job.RetainedChat.CreatedAt {
+			return job.RetainedChat
+		}
+	}
+	return &cron.ChatRef{ID: item.ID, CreatedAt: item.CreatedAt.Format(time.RFC3339Nano)}
+}
+
 func (r *scheduledRuns) finish(job cron.Job, result cron.Result, keep bool) {
 	id := result.ChatID
+	if keep && result.RetainedChat != nil && result.RetainedChat.ID != id {
+		if err := r.appendScheduledRun(job, result); err != nil {
+			log.Printf("scheduled run retention failed: %v", err)
+		} else {
+			id = result.RetainedChat.ID
+		}
+	}
 	if result.Notify {
 		reason := "done"
 		if result.Failed {
@@ -145,8 +171,29 @@ func (r *scheduledRuns) finish(job cron.Job, result cron.Result, keep bool) {
 		r.bus.PublishTransient(events.New(events.ScheduledFinished, id, "", data))
 	}
 	if !keep && id != "" {
-		_ = r.web.DeleteChatHeadless(id)
+		if err := r.web.DeleteChatHeadless(id); err != nil {
+			log.Printf("scheduled run cleanup failed: %v", err)
+		}
 	}
+}
+
+func (r *scheduledRuns) appendScheduledRun(job cron.Job, result cron.Result) error {
+	target, ok := r.registry.Get(result.RetainedChat.ID)
+	if !ok || target.CreatedAt.Format(time.RFC3339Nano) != result.RetainedChat.CreatedAt {
+		return fmt.Errorf("scheduled chat no longer exists")
+	}
+	answer := result.Answer
+	if result.Failed {
+		answer = strings.TrimSpace(answer + "\n\n" + result.Failure)
+	}
+	ask := events.Message{ID: "scheduled-ask-" + result.RunID, Role: "user", Content: job.Name + "\n\n" + job.Prompt, Category: "history"}
+	reply := events.Message{ID: "scheduled-reply-" + result.RunID, Role: "assistant", Content: answer, Category: "history"}
+	turn := events.New(events.MessageAppended, target.ID, result.RunID, events.MessageAppendData{Message: ask, Reply: &reply})
+	if _, err := r.bus.PublishWithError(turn); err != nil {
+		return fmt.Errorf("save scheduled turn: %w", err)
+	}
+	target.Append(ask, reply)
+	return r.web.RetireScheduledChat(result.ChatID, target.ID)
 }
 
 func scheduledNoticeAnswer(content string) string {

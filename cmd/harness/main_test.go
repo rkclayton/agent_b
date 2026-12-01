@@ -35,6 +35,12 @@ type recordedHostWindowActions struct{ action func(string, string) bool }
 func scheduledFixture(t *testing.T, modelURL string) (*scheduledRuns, string) {
 	t.Helper()
 	root := t.TempDir()
+	runs, _, _ := scheduledFixtureOnDisk(t, modelURL, root, false)
+	return runs, root
+}
+
+func scheduledFixtureOnDisk(t *testing.T, modelURL, root string, restore bool) (*scheduledRuns, *events.Writers, *projection.Store) {
+	t.Helper()
 	cfg := config.Defaults(root)
 	cfg.Approval.Mode, cfg.Context.Accounting = config.ApprovalModeOff, "estimated"
 	cfg.Connections[0].BaseURL = modelURL
@@ -67,11 +73,19 @@ func scheduledFixture(t *testing.T, modelURL string) (*scheduledRuns, string) {
 	}
 	runner := agent.NewRunner(bus, tools.New(tools.NewShell(cfg.Shell)), prompt, connection, settings)
 	scheduler := agent.NewScheduler(runner, registry, bus, settings)
+	if restore {
+		loaded, floor, err := restoreRetainedChats(writers, registry, bus, 0, projector)
+		if err != nil || len(loaded) != 0 || len(registry.ListEntries()) != 1 {
+			t.Fatalf("restore must register the job chat without loading it: loaded %d; entries %d; %v", len(loaded), len(registry.ListEntries()), err)
+		}
+		runner.ReserveIDs(floor)
+		scheduler.ReserveIDs(floor)
+	}
 	web := webserver.New(&cfg, filepath.Join(root, "harness.json"), "", webserver.RuntimeRoots{Data: root, Profile: root, Workspace: root}, bus)
 	web.SetRegistry(registry)
 	web.SetProjection(projector, writers)
 	t.Cleanup(web.Close)
-	return &scheduledRuns{profile: root, cfg: settings, registry: registry, scheduler: scheduler, bus: bus, web: web}, root
+	return &scheduledRuns{profile: root, cfg: settings, registry: registry, scheduler: scheduler, bus: bus, web: web}, writers, projector
 }
 
 func TestScheduledModelWaitAndShutdownReplay2zj(t *testing.T) {
@@ -279,8 +293,14 @@ func TestScheduledShellStartsInTheCollisionResolvedFolder2zj(t *testing.T) {
 
 func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 	var requests atomic.Int32
-	modelInputs := make(chan string, 3)
-	answers := []string{"First answer", "[SILENT] Second answer", "Third answer"}
+	var fixture atomic.Pointer[scheduledRuns]
+	modelInputs := make(chan string, 1)
+	answers := []string{"First answer", "[SILENT] Second answer", "Third answer", "After restart"}
+	for len(answers) < 51 {
+		answers = append(answers, fmt.Sprintf("Later answer %d", len(answers)+1))
+	}
+	deleteAt := len(answers)
+	answers = append(answers, "After deletion")
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path != "/v1/chat/completions" {
 			w.WriteHeader(http.StatusNotFound)
@@ -304,13 +324,25 @@ func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 			t.Error("unexpected completion request")
 			return
 		}
+		if index == 2 {
+			for _, item := range fixture.Load().registry.List() {
+				if item.IsRunning() {
+					workspace, _ := item.WorkspaceLocation()
+					if err := os.WriteFile(filepath.Join(workspace, "fixture-output.txt"), []byte("run output"), 0600); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+		}
 		modelInputs <- strings.Join(user, "\n--- next message ---\n")
 		content, _ := json.Marshal(answers[index])
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%s},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", content)
 	}))
 	defer model.Close()
-	runs, root := scheduledFixture(t, model.URL)
+	root := t.TempDir()
+	runs, writers, projector := scheduledFixtureOnDisk(t, model.URL, root, false)
+	fixture.Store(runs)
 	skill := filepath.Join(root, "skills", "fixture", "SKILL.md")
 	if err := os.MkdirAll(filepath.Dir(skill), 0700); err != nil {
 		t.Fatal(err)
@@ -322,13 +354,37 @@ func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 	now := time.Now()
 	manager := cron.New(root, func() time.Time { return now }, runs.run)
 	manager.SetHooks(nil, runs.finish)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	job, err := manager.Apply(ctx, cron.Args{Action: "create", Name: "Fixture job", Schedule: "every 12h", Prompt: "Daily fixture prompt.", Skills: []string{"fixture"}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	var chatID string
 	for index, answer := range answers {
+		if index == 3 {
+			view, found := projector.CurrentChat(chatID, true)
+			if !found {
+				t.Fatal("expected a projected job chat")
+			}
+			view.LogPath = filepath.Join(root, "chats", chatID+".jsonl")
+			if err := writeRetainedList(writers, view); err != nil {
+				t.Fatal(err)
+			}
+			runs.web.Close()
+			if err := writers.Close(); err != nil {
+				t.Fatal(err)
+			}
+			runs, _, projector = scheduledFixtureOnDisk(t, model.URL, root, true)
+			fixture.Store(runs)
+			manager = cron.New(root, func() time.Time { return now }, runs.run)
+			manager.SetHooks(nil, runs.finish)
+		}
+		if index == deleteAt {
+			if err := runs.web.DeleteChatHeadless(chatID); err != nil {
+				t.Fatal(err)
+			}
+		}
 		now = now.Add(time.Second)
 		if _, err := manager.Apply(ctx, cron.Args{Action: "run", JobID: job.Job.ID}); err != nil {
 			t.Fatal(err)
@@ -366,7 +422,9 @@ func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 		if err != nil || strings.TrimSpace(string(saved)) != answer {
 			t.Errorf("run %d saved answer = %q, %v", index+1, saved, err)
 		}
-		t.Logf("run %d: chats=%d, folders=%d, outputs=%d, shown=%q", index+1, len(items), len(folders), len(outputs), shown)
+		if index < 4 || index >= deleteAt-1 {
+			t.Logf("run %d: chats=%d, folders=%d, outputs=%d, shown asks=%d", index+1, len(items), len(folders), len(outputs), len(shown))
+		}
 		if index == 1 && (len(items) != 1 || len(folders) != 1) {
 			t.Error("silent run left its own chat or folder")
 		}
@@ -377,6 +435,76 @@ func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 		}
 		if index == 1 && len(shown) != 1 {
 			t.Error("silent run changed the chat")
+		}
+		if len(items) != 1 || len(folders) != 1 {
+			t.Errorf("run %d: expected one job chat and folder", index+1)
+			continue
+		}
+		if index == 0 {
+			chatID = items[0].ID
+		} else if index == deleteAt {
+			if items[0].ID == chatID {
+				t.Fatal("deleting the job chat must cause a new chat")
+			}
+		} else if items[0].ID != chatID {
+			t.Errorf("run %d: retained chat changed to %s", index+1, items[0].ID)
+		}
+		var replies []string
+		for _, message := range items[0].MessagesCopy() {
+			if message.Role == "assistant" {
+				replies = append(replies, message.Content)
+			}
+		}
+		want := []string{answers[0]}
+		if index >= 2 {
+			want = append(want, answers[2:index+1]...)
+		}
+		if index == deleteAt {
+			want = []string{answer}
+		}
+		if strings.Join(replies, "\n") != strings.Join(want, "\n") || len(shown) != len(want) {
+			t.Errorf("run %d: asks %q, replies %q, expected replies %q", index+1, shown, replies, want)
+		}
+		views, err := projector.Snapshot(projector.Sources())
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, found := views[items[0].ID]
+		var projected []string
+		for _, entry := range view.Chat {
+			if entry.Type == "agent" && entry.Text != "" {
+				projected = append(projected, entry.Text)
+			}
+		}
+		if !found || strings.Join(projected, "\n") != strings.Join(want, "\n") {
+			t.Errorf("run %d projected replies %q, expected %q", index+1, projected, want)
+		}
+		if index == 2 {
+			workspace, _ := items[0].WorkspaceLocation()
+			artifacts, err := filepath.Glob(filepath.Join(workspace, "run-*", "workspace", "fixture-output.txt"))
+			if err != nil || len(artifacts) != 1 {
+				t.Fatalf("retained workspaces: %v, %v", artifacts, err)
+			}
+			raw, err := os.ReadFile(artifacts[0])
+			if err != nil || string(raw) != "run output" {
+				t.Fatalf("retained run output: %q, %v", raw, err)
+			}
+			query := fmt.Appendf(nil, `{"v":1,"kind":"request","id":"fixture-open","route":"chat.open","body":{"session_id":%q}}`, chatID)
+			response := runs.web.DispatchAppMessage("fixture", query)
+			if !bytes.Contains(response, []byte(`"status":200`)) || !bytes.Contains(response, []byte(answers[2])) ||
+				bytes.Contains(response, []byte(embedded)) || bytes.Contains(response, []byte(answers[1])) {
+				t.Errorf("phone job snapshot did not contain exactly the public job turns: %s", response)
+			}
+			replyID := "scheduled-reply-r3"
+			runs.bus.Publish(events.New(events.MessageUpdated, chatID, "", map[string]any{"id": replyID, "patch": map[string]any{"elided": true}}))
+			history, err := writers.ResolveHistory(chatID, replyID)
+			if err != nil || !history.Found || history.Message.Content != answers[2] {
+				t.Errorf("indexed scheduled reply = %q, %v", history.Message.Content, err)
+			}
+			page, err := writers.ReadChatHistory(chatID, answers[2], 0, 10)
+			if err != nil || page.Total != 1 || len(page.Entries) != 1 || page.Entries[0].ID != replyID {
+				t.Errorf("scheduled reply search page = %+v, %v", page, err)
+			}
 		}
 	}
 }

@@ -708,6 +708,12 @@ func (s *Session) Append(message events.Message, following ...events.Message) {
 	s.mu.Unlock()
 }
 
+func (s *Session) AutomaticName() (label string, allowed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Label, !s.Closed && !s.NamePinned
+}
+
 func (s *Session) WorkspaceLocation() (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

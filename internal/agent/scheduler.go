@@ -30,6 +30,7 @@ type activeRun struct {
 	userMessageID, source string
 	returned              bool
 	modelRetries          atomic.Int32
+	titleConnection       string
 }
 
 // resumeWaiter is an answered run waiting to take back the model slot it
@@ -55,6 +56,7 @@ type Scheduler struct {
 	pending     map[string][]queuedRun
 	unreachable map[string]bool
 	stoppedRuns map[string]bool
+	naming      map[string]int
 	// a run paused on a card holds no model slot. paused marks it;
 	// resuming lists answered runs waiting to take a slot back, served before
 	// the queue.
@@ -68,7 +70,7 @@ type Scheduler struct {
 func (s *Scheduler) ReserveIDs(floor int64) { reserveCounter(&s.ids, floor) }
 
 func NewScheduler(runner *Runner, registry *session.Registry, bus *events.Bus, cfg func() config.Config) *Scheduler {
-	s := &Scheduler{runner: runner, registry: registry, bus: bus, cfg: cfg, active: map[string]*activeRun{}, pending: map[string][]queuedRun{}, unreachable: map[string]bool{}, stoppedRuns: map[string]bool{}, paused: map[string]bool{}}
+	s := &Scheduler{runner: runner, registry: registry, bus: bus, cfg: cfg, active: map[string]*activeRun{}, pending: map[string][]queuedRun{}, unreachable: map[string]bool{}, stoppedRuns: map[string]bool{}, paused: map[string]bool{}, naming: map[string]int{}}
 	if runner != nil {
 		runner.SetQueuedBoundary(s.takeQueuedAtBoundary)
 		runner.SetMessageReturn(s.returnActiveMessage)
@@ -259,7 +261,8 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 		s.runner.AppendUser(entry.s, entry.userMessage)
 		entry.userMessage = events.Message{}
 	}
-	previous := entry.s.Snapshot().Run
+	snapshot := entry.s.Snapshot()
+	previous := snapshot.Run
 	if previous.LastStopReason != "" && previous.LastStopReason != "done" {
 		host := ""
 		if connection, ok := s.cfg().Connection(entry.s.ConnectionID); ok {
@@ -278,6 +281,9 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 		entry.s.Unattended = false
 	}
 	active := &activeRun{cancel: cancel, runID: entry.runID, done: make(chan struct{}), userMessageID: entry.userMessageID, source: entry.source}
+	if s.runner.renameSession != nil {
+		active.titleConnection = firstTitleConnection(snapshot, entry.userMessageID, entry.source)
+	}
 	s.active[entry.s.ID] = active
 	entry.s.SetRun(session.RunState{Status: "running", RunID: entry.runID})
 	runCfg := s.cfg().Run
@@ -333,6 +339,22 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 	state := session.RunState{Status: "idle", LastStopReason: reason, LastStopDetail: detail, LastRunID: entry.runID}
 	entry.s.SetRun(state)
 	s.publishRunStoppedLocked(entry.s.ID, entry.runID, reason, detail, turns, false, entry.source, active.modelRetries.Load())
+	if connection := active.titleConnection; reason == "done" && connection != "" {
+		// The ordinary run has finished. Keep its connection slot for the
+		// title request so queuing still honors the saved concurrency.
+		s.naming[connection]++
+		go func() {
+			s.runner.nameAfterFirstRun(entry.s, entry.runID, connection)
+			s.mu.Lock()
+			s.naming[connection]--
+			if s.naming[connection] == 0 {
+				delete(s.naming, connection)
+			}
+			s.drainLocked()
+			s.repositionLocked()
+			s.mu.Unlock()
+		}()
+	}
 	s.notifyAgentIdleLocked(entry.s.Snapshot().AgentID)
 	s.drainLocked()
 	s.repositionLocked()
@@ -357,7 +379,7 @@ func (s *Scheduler) RefreshCapacity() {
 // connectionRunsLocked counts the runs a connection is serving and names the role of
 // one of them, for "waiting for model · behind <role>".
 func (s *Scheduler) connectionRunsLocked(connectionID string) (int, string, string) {
-	count, role, holder := 0, "", ""
+	count, role, holder := s.naming[connectionID], "", ""
 	for sessionID := range s.active {
 		if s.paused[sessionID] {
 			continue

@@ -1,8 +1,17 @@
 package agent
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"harness/internal/events"
+	"harness/internal/llm"
 	"harness/internal/session"
 )
 
@@ -53,5 +62,129 @@ func TestFirstMessageNameStaysAfterReplies32t(t *testing.T) {
 	runner.nameFromFirstMessage(item, "Open another file.")
 	if item.Label != "Check the first fixture" {
 		t.Fatalf("chat label = %q", item.Label)
+	}
+}
+
+func TestFirstCompletedReplyNamesItsChatOnce336(t *testing.T) {
+	for _, mode := range []string{"success", "failure", "empty", "timeout", "manual"} {
+		t.Run(mode, func(t *testing.T) {
+			var calls, nameCalls atomic.Int32
+			entered, release := make(chan struct{}), make(chan struct{})
+			titleEntered, titleRelease := make(chan struct{}), make(chan struct{})
+			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Stream    bool
+					Messages  []llm.Message
+					MaxTokens int `json:"max_tokens"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+					http.Error(w, "bad request", 400)
+					return
+				}
+				if body.Stream {
+					if calls.Add(1) == 1 && mode == "manual" {
+						close(entered)
+						<-release
+					}
+					w.Header().Set("Content-Type", "text/event-stream")
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Fixture first answer.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+					return
+				}
+				if nameCalls.Add(1) == 1 && mode == "success" {
+					close(titleEntered)
+					select {
+					case <-titleRelease:
+					case <-r.Context().Done():
+						return
+					}
+				}
+				if body.MaxTokens != 24 || len(body.Messages) != 2 ||
+					body.Messages[0].Content != "Name this chat in five words or fewer. Return plain text only." ||
+					body.Messages[1].Content != "First message:\nCheck the synthetic fixture.\n\nFirst reply:\nFixture first answer." {
+					t.Errorf("unexpected naming request: %+v", body)
+				}
+				switch mode {
+				case "failure":
+					http.Error(w, "synthetic failure", 503)
+				case "timeout":
+					<-r.Context().Done()
+				default:
+					title := ""
+					if mode == "success" {
+						title = "Synthetic Check Results"
+					}
+					fmt.Fprintf(w, `{"choices":[{"message":{"role":"assistant","content":%q},"finish_reason":"stop"}]}`, title)
+				}
+			}))
+			defer model.Close()
+			_, _, item, scheduler := schedulerFixture(t, model.URL)
+			item.Label = ""
+			scheduler.runner.SetSessionRenamer(scheduler.registry.RenameBy)
+			stream, unsubscribe := scheduler.bus.Subscribe()
+			defer unsubscribe()
+			if _, err := scheduler.Submit(t.Context(), item.ID, "Check the synthetic fixture."); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "manual" {
+				select {
+				case <-entered:
+					err := scheduler.registry.Rename(item.ID, "My title")
+					close(release)
+					if err != nil {
+						t.Fatal(err)
+					}
+				case <-time.After(3 * time.Second):
+					t.Fatal("first request did not start")
+				}
+			}
+			waitEvent := func(kind string) {
+				t.Helper()
+				ctx, cancel := context.WithTimeout(t.Context(), 13*time.Second)
+				defer cancel()
+				for {
+					select {
+					case event := <-stream:
+						if event.Type == kind {
+							return
+						}
+					case <-ctx.Done():
+						t.Fatalf("missing %s, label=%q, naming requests=%d", kind, item.Snapshot().Label, nameCalls.Load())
+					}
+				}
+			}
+			waitEvent(events.RunStopped)
+			want := "Check the synthetic fixture"
+			wantCalls := int32(1)
+			if mode == "success" {
+				select {
+				case <-titleEntered:
+				case <-time.After(3 * time.Second):
+					t.Fatal("title request did not start")
+				}
+				next, err := scheduler.Submit(t.Context(), item.ID, "Open the next fixture.")
+				close(titleRelease)
+				if err != nil || !next.Queued {
+					t.Fatalf("next message did not wait for the connection slot: %+v, %v", next, err)
+				}
+			}
+			if mode == "manual" {
+				want, wantCalls = "My title", 0
+			} else {
+				waitEvent(events.ChatNamed)
+			}
+			if mode == "success" {
+				want = "Synthetic Check Results"
+			}
+			if mode != "success" {
+				if _, err := scheduler.Submit(t.Context(), item.ID, "Open the next fixture."); err != nil {
+					t.Fatal(err)
+				}
+			}
+			waitEvent(events.RunStopped)
+			if got := item.Snapshot().Label; got != want || nameCalls.Load() != wantCalls {
+				t.Fatalf("label=%q want=%q naming requests=%d want=%d", got, want, nameCalls.Load(), wantCalls)
+			}
+		})
 	}
 }

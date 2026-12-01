@@ -1,27 +1,18 @@
 package agent
 
 import (
+	"context"
 	"strings"
+	"time"
 	"unicode"
 
+	"harness/internal/events"
+	"harness/internal/llm"
 	"harness/internal/session"
 )
 
-// a chat is named ONCE, from the first message the operator
-// sends, and the harness never changes it again.
-//
-// What this replaces: a name the aux model rewrote every twenty model turns.
-// That meant a tab could be called one thing while you were reading it and
-// something else when you came back, for no reason you had asked for. The
-// operator asked for the opposite - "a tab is named for its chat, once" - so
-// the name comes from the words HE wrote, the first time he wrote any.
-//
-// The rule, in his words: the first clause or the first six words, whichever is
-// shorter, trimmed of punctuation. A clause ends at the first sentence mark or
-// the first comma, semicolon, colon or dash that separates thoughts. Before the
-// first message there is no name at all and the tab says so.
-
 const firstNameMaxWords = 6
+const chatNameInstruction = "Name this chat in five words or fewer. Return plain text only."
 
 // firstMessageName derives the name a chat takes from its first operator
 // message. It returns "" when the message carries no words at all, which leaves
@@ -82,8 +73,7 @@ func (r *Runner) nameFromFirstMessage(item *session.Session, text string) {
 	if r.renameSession == nil {
 		return
 	}
-	snapshot := item.Snapshot()
-	if snapshot.NamePinned || strings.TrimSpace(snapshot.Label) != "" {
+	if label, allowed := item.AutomaticName(); !allowed || strings.TrimSpace(label) != "" {
 		return
 	}
 	name := firstMessageName(text)
@@ -91,4 +81,84 @@ func (r *Runner) nameFromFirstMessage(item *session.Session, text string) {
 		return
 	}
 	_ = r.renameSession(item.ID, name, "c")
+}
+
+func firstTitleConnection(snapshot session.Snapshot, userMessageID, source string) string {
+	if snapshot.Role != "b" || snapshot.NamePinned || snapshot.ModelTurns > 0 || snapshot.Origin == "scheduled" || source == "scheduled" {
+		return ""
+	}
+	for _, message := range snapshot.Messages {
+		if message.Role == llm.RoleUser {
+			if message.ID == userMessageID {
+				return snapshot.ConnectionID
+			}
+			break
+		}
+	}
+	return ""
+}
+
+func (r *Runner) nameAfterFirstRun(item *session.Session, runID, connectionID string) {
+	if _, allowed := item.AutomaticName(); !allowed {
+		return
+	}
+	var firstUser, firstReply string
+	for _, message := range item.MessagesCopy() {
+		if message.Role == llm.RoleUser && firstUser == "" {
+			firstUser = message.Content
+		}
+		if message.Role == llm.RoleAssistant && strings.TrimSpace(message.Content) != "" {
+			firstReply = message.Content
+			break
+		}
+	}
+	if strings.TrimSpace(firstUser) == "" || firstReply == "" {
+		return
+	}
+	started := time.Now()
+	record := func(outcome, reason, name string) {
+		r.bus.Publish(events.New(events.ChatNamed, item.ID, runID, map[string]any{"outcome": outcome, "reason": reason, "name": name, "duration_ms": time.Since(started).Milliseconds()}))
+	}
+	connection, ok := r.connection(connectionID)
+	if !ok {
+		record("failed", "connection_unavailable", "")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	response, err := llm.New(connection).Chat(ctx, llm.Request{Messages: []llm.Message{
+		{Role: llm.RoleSystem, Content: chatNameInstruction},
+		{Role: llm.RoleUser, Content: "First message:\n" + firstUser + "\n\nFirst reply:\n" + firstReply},
+	}, MaxTokens: 24})
+	if err != nil {
+		reason := "request_failed"
+		if ctx.Err() == context.DeadlineExceeded {
+			reason = "timeout"
+		}
+		record("failed", reason, "")
+		return
+	}
+	line, _, _ := strings.Cut(strings.TrimSpace(response.Content), "\n")
+	name := strings.TrimSpace(strings.Trim(line, "`\"'"))
+	if strings.EqualFold(name, "null") || firstMessageName(name) == "" {
+		record("failed", "empty_or_unusable_title", "")
+		return
+	}
+	words := strings.Fields(name)
+	name = strings.Join(words[:min(len(words), 5)], " ")
+	runes := []rune(name)
+	name = strings.TrimSpace(string(runes[:min(len(runes), 80)]))
+	if _, allowed := item.AutomaticName(); !allowed {
+		record("skipped", "chat_renamed_or_closed", "")
+		return
+	}
+	if err := r.renameSession(item.ID, name, "c"); err != nil {
+		record("failed", "rename_failed", "")
+		return
+	}
+	if _, allowed := item.AutomaticName(); !allowed {
+		record("skipped", "chat_renamed_or_closed", "")
+		return
+	}
+	record("named", "", name)
 }

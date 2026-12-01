@@ -286,7 +286,7 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
   Closed sessions remain in projected state and in the desktop chat list; selecting one reopens it before showing it.
   New reset generations identify the exact complete-record boundary of their predecessor.
   Historical reset generations without this field remain honestly incomplete and do not receive invented lineage.
-- `chat.named` `{outcome:named|failed|skipped,reason,name}` records the one non-run model naming attempt after an ordinary chat's first run.
+- `chat.named` `{outcome:named|failed|skipped,reason,name,duration_ms?}` records the one model naming attempt after an ordinary chat's first completed reply. It uses that chat's connection and its existing model slot, the first message and first reply, a 24-token output limit, and a ten-second deadline. If it fails or produces no usable name, the local first-message name stays. User names take precedence.
   The request uses that chat's connection, first user/reply pair, five-word instruction, and ten-second timeout;
   a failure retains the mechanical name and is never retried. Worker sessions do not make it.
 - `server.probed` [3] `{connection_id,capabilities,findings}`; `config.changed` [3] `{config,notice?}` (masked;

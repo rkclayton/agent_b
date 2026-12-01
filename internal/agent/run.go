@@ -137,7 +137,7 @@ type Runner struct {
 	modelAnswered      func(string)
 	managedModel       func(context.Context, *config.Connection, string, string) (func(), error)
 	ids                atomic.Int64
-	nameAttempts       sync.Map
+	reportedSlots      func(*config.Connection) (int, bool)
 	windows            sync.Map
 	identityInvitation atomic.Bool
 	trustFolders       func([]string) error
@@ -236,6 +236,20 @@ func (r *Runner) SetModelUnreachable(fn func(string, string))             { r.mo
 func (r *Runner) SetModelAnswered(fn func(string))                        { r.modelAnswered = fn }
 func (r *Runner) SetManagedModel(fn func(context.Context, *config.Connection, string, string) (func(), error)) {
 	r.managedModel = fn
+}
+
+func (r *Runner) SetReportedSlots(fn func(*config.Connection) (int, bool)) { r.reportedSlots = fn }
+
+func (r *Runner) connectionLimit(connection *config.Connection) int {
+	if connection.MaxConcurrent > 0 {
+		return connection.MaxConcurrent
+	}
+	if r != nil && r.reportedSlots != nil {
+		if slots, checked := r.reportedSlots(connection); checked {
+			return max(1, slots)
+		}
+	}
+	return max(1, connection.Capabilities.ReportedParallelCapacity())
 }
 func (r *Runner) SetTrustedFolderWriter(fn func([]string) error)          { r.trustFolders = fn }
 func (r *Runner) SetSkillHost(host SkillHost)                             { r.skills = host }

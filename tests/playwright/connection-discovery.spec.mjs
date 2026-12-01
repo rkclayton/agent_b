@@ -46,7 +46,7 @@ test.afterAll(async () => {
   if (root) removeTreeWithinAllowedRoots(root, [tmpdir()], "connection-discovery Playwright cleanup");
 });
 
-test("runs at once shows its measured default 2zq", async () => {
+test("runs at once ignores older measured capacity 32t", async () => {
   const fixture = await start({
     exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "capacity-data"),
     configure(config) {
@@ -61,7 +61,7 @@ test("runs at once shows its measured default 2zq", async () => {
   await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   await page.locator('[data-connection-advanced="ui"] > summary').click();
   const row = page.locator('[data-path="connections.ui.max_concurrent"]').locator("xpath=ancestor::*[contains(@class,'setting-row')][1]");
-  await expect(row).toContainText("4 · measured");
+  await expect(row).toContainText("1 · default");
   const folder = "logs/evidence/rel-1.62.259/captures";
   await mkdir(folder, { recursive: true });
   for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {

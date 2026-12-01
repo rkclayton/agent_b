@@ -31,6 +31,7 @@ param(
     [string]$OperatorApplication
 )
 $ErrorActionPreference = 'Stop'
+$env:AGENT_B_INSTALL_NO_BROWSER = '1'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\removal-guard.ps1')
 . (Join-Path $PSScriptRoot 'suite-production-guard.ps1')
 

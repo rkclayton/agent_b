@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
@@ -21,9 +22,12 @@ import (
 // loads a model (the acme rule). It runs at start, on Save, every minute while
 // the app is open, and a real request's outcome sets it too.
 type connectionHealth struct {
-	Lamp   string `json:"lamp"` // ready, amber, alarm, or "" while checking
-	Word   string `json:"word"`
-	Window int    `json:"window,omitempty"`
+	Lamp          string `json:"lamp"` // ready, amber, alarm, or "" while checking
+	Word          string `json:"word"`
+	Window        int    `json:"window,omitempty"`
+	SlotsChecked  bool   `json:"slots_checked,omitempty"`
+	ReportedSlots int    `json:"reported_slots,omitempty"`
+	route         [sha256.Size]byte
 }
 
 const connectionHealthEvery = time.Minute
@@ -40,7 +44,9 @@ func (s *Server) StartConnectionHealth(ctx context.Context) {
 		ticker := time.NewTicker(every)
 		defer ticker.Stop()
 		for {
-			for _, connection := range s.ConfigSnapshot().Connections {
+			connections := s.ConfigSnapshot().Connections
+			s.connectionChecks.retainHealth(connections)
+			for _, connection := range connections {
 				s.checkConnectionHealth(ctx, connection)
 			}
 		wait:
@@ -81,17 +87,28 @@ func (s *Server) checkConnectionHealth(ctx context.Context, connection config.Co
 	// the window the server gives ONE request. llama.cpp reports it
 	// per slot; a connection set larger runs with the smaller and says so.
 	if err == nil {
-		if props, propsErr := client.Props(check); propsErr == nil && props.DefaultGenerationSettings.NCtx > 0 {
+		if props, propsErr := client.Props(check); propsErr == nil {
 			health.Window = props.DefaultGenerationSettings.NCtx
-			if s.runner != nil {
+			health.SlotsChecked, health.ReportedSlots = true, max(0, props.TotalSlots)
+			if s.runner != nil && health.Window > 0 {
 				s.runner.SetServerWindow(connection.ID, health.Window)
 			}
-			if connection.Context.NCtx > health.Window && health.Lamp == "ready" {
-				health = connectionHealth{Lamp: "amber", Word: fmt.Sprintf("server allows only %d tokens", health.Window), Window: health.Window}
+			if health.Window > 0 && connection.Context.NCtx > health.Window && health.Lamp == "ready" {
+				health.Lamp, health.Word = "amber", fmt.Sprintf("server allows only %d tokens", health.Window)
 			}
 		}
 	}
+	health.route = healthRoute(&connection)
 	s.setConnectionHealth(connection.ID, health)
+}
+
+func healthRoute(connection *config.Connection) [sha256.Size]byte {
+	return sha256.Sum256([]byte(strings.Join([]string{connection.BaseURL, connection.Protocol, connection.Model, connection.APIKey}, "\x00")))
+}
+
+func (s *Server) reportedSlots(connection *config.Connection) (int, bool) {
+	health := s.connectionChecks.currentHealth(connection.ID)
+	return health.ReportedSlots, health.SlotsChecked && health.route == healthRoute(connection)
 }
 
 func healthFailureWord(err error) string {
@@ -110,9 +127,12 @@ func healthFailureWord(err error) string {
 
 // setConnectionHealth stores a state and publishes it when it changed.
 func (s *Server) setConnectionHealth(connectionID string, health connectionHealth) {
-	changed := s.connectionChecks.setHealth(connectionID, health)
+	health, changed, capacityChanged := s.connectionChecks.setHealth(connectionID, health)
 	if changed && s.bus != nil {
 		s.bus.Publish(events.New(events.ConnectionHealth, "", "", map[string]any{"connection_id": connectionID, "health": health}))
+	}
+	if capacityChanged && s.scheduler != nil {
+		s.scheduler.RefreshCapacity()
 	}
 }
 

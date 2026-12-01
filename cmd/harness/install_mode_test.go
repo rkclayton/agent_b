@@ -421,25 +421,6 @@ func TestInstallFailureRestartDetailsComeFromTranscript(t *testing.T) {
 	}
 }
 
-func TestSuccessfulInstallRestartsOnlyTheCopyItStopped2qp(t *testing.T) {
-	for _, testCase := range []struct {
-		line string
-		want bool
-	}{
-		{"RELAUNCH REQUIRED: yes\n", true},
-		{"RELAUNCH REQUIRED: no\n", false},
-		{"INSTALLATION COMPLETE\n", false},
-	} {
-		path := filepath.Join(t.TempDir(), "installer.log")
-		if err := os.WriteFile(path, []byte(testCase.line), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if got := installRelaunchRequired(path); got != testCase.want {
-			t.Fatalf("installRelaunchRequired(%q) = %t, want %t", testCase.line, got, testCase.want)
-		}
-	}
-}
-
 func TestInstallPhasesComeFromTheInstallersOwnLines(t *testing.T) {
 	for line, want := range map[string]string{
 		"PREFLIGHT COMPLETE":            "preflight",
@@ -718,24 +699,28 @@ func TestNativeSwapWaitsForTransientSharingHandle(t *testing.T) {
 	}
 }
 
-// 30k: an update started from About passes --quiet --reopen-window. Before this, the app
-// was started again only if the installer had to stop a running copy; the app closes
-// itself first, so the new version came up with no window, or not at all.
-func TestAppStartedUpdateAlwaysReopensItsWindow30k(t *testing.T) {
+func TestInstallerWindowSuppressionRequiresDisposableRoots32s(t *testing.T) {
+	root := t.TempDir()
+	application, data := filepath.Join(root, "app"), filepath.Join(root, "data")
+	t.Setenv("AGENT_B_INSTALL_NO_BROWSER", "")
+	if hidden, err := installWindowlessTest(nil, application, data); hidden || err != nil {
+		t.Fatalf("default install withheld its window: %t, %v", hidden, err)
+	}
+	t.Setenv("AGENT_B_INSTALL_NO_BROWSER", "1")
 	for _, step := range []struct {
-		name                     string
-		quiet, reopen, stopped   bool
-		wantRelaunch, wantWindow bool
+		name, application, data string
+		args                    []string
+		allowed                 bool
 	}{
-		{"by hand", false, false, false, true, true},
-		{"from About, the app had already closed", true, true, false, true, true},
-		{"from About, a copy was stopped", true, true, true, true, true},
-		{"quiet, a copy was stopped", true, false, true, true, false},
-		{"quiet, nothing was running", true, false, false, false, false},
+		{"native test", application, data, []string{"-NativeTestMode"}, true},
+		{"script test", application, data, []string{"-TestMode"}, true},
+		{"ordinary install", application, data, nil, false},
+		{"data at the temporary root", application, os.TempDir(), []string{"-NativeTestMode"}, false},
+		{"application outside the temporary root", ".", data, []string{"-TestMode"}, false},
 	} {
-		relaunch, window := installRelaunch(step.quiet, step.reopen, step.stopped)
-		if relaunch != step.wantRelaunch || window != step.wantWindow {
-			t.Errorf("%s: relaunch=%t window=%t, want %t %t", step.name, relaunch, window, step.wantRelaunch, step.wantWindow)
+		hidden, err := installWindowlessTest(step.args, step.application, step.data)
+		if hidden != step.allowed || (err == nil) != step.allowed {
+			t.Errorf("%s: windowless=%t, error=%v", step.name, hidden, err)
 		}
 	}
 }

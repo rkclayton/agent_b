@@ -78,7 +78,7 @@ func runOneShotMode(f launchFlags) bool {
 	if *f.installedLaunch {
 		paths, err := resolveInstalledPaths(*f.configOverride, *f.applicationOverride, *f.dataOverride)
 		if err == nil {
-			err = launchNativeInstalled(paths.Application, paths.Data, paths.Config, *f.reopenSession, *f.window, *f.atLogon)
+			err = launchNativeInstalled(paths.Application, paths.Data, paths.Config, *f.reopenSession, *f.window && canonicalInstallRoot(paths.Application), *f.atLogon)
 		}
 		if err != nil {
 			startupFatal(err)

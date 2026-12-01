@@ -162,9 +162,6 @@ func (a *harnessApp) wireTools() {
 	a.cronManager.SetRunner(a.scheduled.run)
 	a.cronManager.SetHooks(nil, a.scheduled.finish)
 	a.web.SetRuntime(a.scheduler, a.runner, a.renderer)
-	capacityContext, cancelCapacity := context.WithCancel(context.Background())
-	a.cleanup(cancelCapacity)
-	a.scheduler.EnableCapacityLearning(capacityContext)
 	a.web.StartConnectionHealth(context.Background())
 }
 

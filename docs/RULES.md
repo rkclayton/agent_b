@@ -30,6 +30,8 @@ This page describes the build of 2026-11-30.
 | Application closed | The application closes during a scheduled run. | `cron_shutdown` | Application shutdown | 2za |
 | Wall-clock limit | A run reaches its configured wall-clock duration. | `wall_clock` | run time limit | built-in |
 
+A run waits for a model slot when its connection reaches the Runs at once setting, the server's reported slot count, or one by default. The harness reads the server's metadata for that count. Operator, 2026-12-01, item 32t.
+
 ## 2 A CALL IS REFUSED
 
 | Rule | When | You see | Set where | Asked by |

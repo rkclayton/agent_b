@@ -172,7 +172,18 @@ func outerSignatureDecision(status, subject string) (string, error) {
 
 func runInstall(options installOptions, args []string) (result int) {
 	dataRoot := installDataRoot(options.dataRoot, args)
-	unlock, err := lockSetup(installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers)))
+	application := installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers))
+	whatIf := installerFlagPresent(args, "WhatIf")
+	testNoWindow := false
+	if !options.noStart && !whatIf {
+		var err error
+		testNoWindow, err = installWindowlessTest(args, application, dataRoot)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	unlock, err := lockSetup(application)
 	if err != nil {
 		log := openInstallLog(dataRoot, options.quiet)
 		defer log.close()
@@ -185,8 +196,7 @@ func runInstall(options installOptions, args []string) (result int) {
 	// 30k: an update he started from the app has closed its window by now; if it fails,
 	// the box is the only place he can see why. A test never gets one: its roots are not
 	// the canonical ones, or it turned the window off.
-	application := installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers))
-	appStarted := options.reopenWindow && !installerFlagPresent(args, "TestMode") && !installerFlagPresent(args, "NativeTestMode") && !installerFlagPresent(args, "WhatIf") && canonicalInstallRoot(application) && os.Getenv("AGENT_B_INSTALL_NO_BROWSER") == "" && os.Getenv("AGENTB_NO_BROWSER") == ""
+	appStarted := options.reopenWindow && !installerFlagPresent(args, "TestMode") && !installerFlagPresent(args, "NativeTestMode") && !installerFlagPresent(args, "WhatIf") && canonicalInstallRoot(application)
 	log := openInstallLog(dataRoot, options.quiet && !appStarted)
 	defer log.close()
 	setStatus, stopStatus := func(string) {}, func() {}
@@ -251,12 +261,10 @@ func runInstall(options installOptions, args []string) (result int) {
 	appendProgress(dataRoot, installProgress{Phase: "starting", Text: "Installing Agent_b " + marker.Version})
 
 	var waitInstaller func() error
-	relaunch := false
 	nativeInstall := !options.allUsers && !installerFlagPresent(args, "WhatIf") && (!installerFlagPresent(args, "TestMode") || installerFlagPresent(args, "NativeTestMode"))
 	if nativeInstall {
 		waitInstaller = func() error {
-			stopped, err := runNativePerUserInstall(source, args, dataRoot, log)
-			relaunch = stopped
+			_, err := runNativePerUserInstall(source, args, dataRoot, log)
 			if err != nil {
 				log.printf("INSTALLATION FAILED: %v", err)
 			}
@@ -313,10 +321,6 @@ func runInstall(options installOptions, args []string) (result int) {
 		}
 	}()
 	waitErr := waitInstaller()
-	if !nativeInstall {
-		relaunch = installRelaunchRequired(log.location())
-	}
-	relaunch, options.reopenWindow = installRelaunch(options.quiet, options.reopenWindow, relaunch)
 	close(installDone)
 	<-followed
 	if entries, err := readInstallProgress(dataRoot); err == nil && len(entries) > 0 {
@@ -338,20 +342,22 @@ func runInstall(options installOptions, args []string) (result int) {
 		}
 		applicationRoot := installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers))
 		operatorDataRoot := installerArgument(args, "DataDirectory", filepath.Join(os.Getenv("LOCALAPPDATA"), "Agent_b"))
-		if options.noStart {
+		if options.noStart || whatIf {
 			appendProgress(dataRoot, finish)
-			log.printf("AUTOSTART SKIPPED: -NoStart was requested. Log: %s", log.location())
+			if whatIf {
+				log.printf("AUTOSTART SKIPPED: -WhatIf was requested. Log: %s", log.location())
+			} else {
+				log.printf("AUTOSTART SKIPPED: -NoStart was requested. Log: %s", log.location())
+			}
 			return 0
 		}
-		if relaunch {
-			setStatus(installStepText("restarting"))
-			appendProgress(dataRoot, installProgress{Phase: "restarting", Text: "Starting Agent_b " + marker.Version})
-			if err := launchInstalledAgent(applicationRoot, operatorDataRoot, options.reopenSession, options.reopenWindow, nativeInstall, log); err != nil {
-				appendProgress(dataRoot, installProgress{Phase: "restarting", Text: fmt.Sprintf("Agent_b %s was installed but failed to start: %v. Transcript: %s", marker.Version, err, log.location()), Done: true})
-				return log.fail("Agent_b was installed but failed to start: %v", err)
-			}
-			stopStatus()
+		setStatus(installStepText("restarting"))
+		appendProgress(dataRoot, installProgress{Phase: "restarting", Text: "Starting Agent_b " + marker.Version})
+		if err := launchInstalledAgent(applicationRoot, operatorDataRoot, options.reopenSession, !testNoWindow, log); err != nil {
+			appendProgress(dataRoot, installProgress{Phase: "restarting", Text: fmt.Sprintf("Agent_b %s was installed but failed to start: %v. Transcript: %s", marker.Version, err, log.location()), Done: true})
+			return log.fail("Agent_b was installed but failed to start: %v", err)
 		}
+		stopStatus()
 		leftInPlace, err := completeInstallMigration(applicationRoot, operatorDataRoot, installerFlagPresent(args, "TestMode"), log)
 		if err != nil {
 			appendProgress(dataRoot, installProgress{Phase: "finished", Text: fmt.Sprintf("Agent_b %s started, but legacy migration cleanup failed: %v. Transcript: %s", marker.Version, err, log.location()), Done: true})
@@ -362,17 +368,13 @@ func runInstall(options installOptions, args []string) (result int) {
 			appendProgress(dataRoot, installProgress{Phase: "warning", Text: leftInPlace, OK: true})
 		}
 		appendProgress(dataRoot, finish)
-		if !relaunch {
-			log.printf("AUTOSTART SKIPPED: the installed copy was not running. Log: %s", log.location())
-			return 0
-		}
 		log.printf("AUTOSTART COMPLETE: Agent_b started natively from %s. Log: %s", filepath.Join(applicationRoot, "Agent_b.exe"), log.location())
 		return 0
 	}
-	if version, reason, restart := installRestartDetails(log.location()); restart {
+	if version, reason, restart := installRestartDetails(log.location()); restart && !options.noStart {
 		applicationRoot := installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers))
 		operatorDataRoot := installerArgument(args, "DataDirectory", filepath.Join(os.Getenv("LOCALAPPDATA"), "Agent_b"))
-		if err := launchInstalledAgent(applicationRoot, operatorDataRoot, options.reopenSession, options.reopenWindow, nativeInstall, log); err != nil {
+		if err := launchInstalledAgent(applicationRoot, operatorDataRoot, options.reopenSession, !testNoWindow, log); err != nil {
 			log.printf("RESTART FAILED: %s after %s: %v", version, reason, err)
 		} else {
 			log.printf("RESTARTED: %s after %s.", version, reason)
@@ -506,11 +508,6 @@ func installRestartDetails(path string) (string, string, bool) {
 	return version, reason, version != "" && reason != ""
 }
 
-func installRelaunchRequired(path string) bool {
-	data, err := os.ReadFile(path)
-	return err == nil && strings.Contains(string(data), "RELAUNCH REQUIRED: yes")
-}
-
 func installerArgument(arguments []string, name, fallback string) string {
 	for index, argument := range arguments {
 		trimmed := strings.TrimLeft(argument, "-")
@@ -528,7 +525,7 @@ func installerArgument(arguments []string, name, fallback string) string {
 	return fallback
 }
 
-func launchInstalledAgent(applicationRoot, dataRoot, sessionID string, reopenWindow, _ bool, log *installLog) error {
+func launchInstalledAgent(applicationRoot, dataRoot, sessionID string, reopenWindow bool, log *installLog) error {
 	configuration := filepath.Join(dataRoot, "harness.json")
 	if err := launchNativeInstalled(applicationRoot, dataRoot, configuration, sessionID, reopenWindow, false); err != nil {
 		return err
@@ -572,7 +569,7 @@ func launchNativeInstalled(application, data, configuration, sessionID string, w
 			return err
 		}
 	}
-	window = window && canonicalInstallRoot(application) && os.Getenv("AGENT_B_INSTALL_NO_BROWSER") == "" && os.Getenv("AGENTB_NO_BROWSER") == ""
+	window = window && !atLogon
 	if pid, ready := verifiedExistingInstance(data, application, false); ready {
 		if window {
 			if _, activated := activateExistingInstance(data, application); !activated {
@@ -886,17 +883,37 @@ func canonicalInstallRoot(applicationRoot string) bool {
 	return false
 }
 
-// installRelaunch says whether the install ends by starting Agent_b and whether it opens
-// its window. An install he ran by hand ends with the app open in its window, fresh or
-// over the top (item 2x0). An update he started from the app says so with --reopen-window
-// and ends the same way, whatever the installer found running: by the time it looks, the
-// app has usually closed itself, so "a copy had to be stopped" is not his intent (30k).
-// A quiet install that did not ask for the window keeps the old rule.
-func installRelaunch(quiet, reopenWindow, stoppedRunning bool) (relaunch, window bool) {
-	if !quiet || reopenWindow {
-		return true, true
+func installWindowlessTest(args []string, application, data string) (bool, error) {
+	if os.Getenv("AGENT_B_INSTALL_NO_BROWSER") == "" {
+		return false, nil
 	}
-	return stoppedRunning, false
+	if !installerFlagPresent(args, "TestMode") && !installerFlagPresent(args, "NativeTestMode") {
+		return false, fmt.Errorf("windowless installation requires disposable test mode")
+	}
+	temp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		return false, fmt.Errorf("resolve temporary test root: %w", err)
+	}
+	for _, root := range []string{application, data} {
+		relative, err := filepath.Rel(os.TempDir(), root)
+		if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			return false, fmt.Errorf("windowless installation requires temporary application and data roots")
+		}
+		for existing := filepath.Clean(root); ; existing = filepath.Dir(existing) {
+			resolved, err := filepath.EvalSymlinks(existing)
+			if err == nil {
+				relative, err := filepath.Rel(temp, resolved)
+				if err != nil || (relative == "." && existing == filepath.Clean(root)) || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+					return false, fmt.Errorf("windowless installation test root resolves outside the temporary directory")
+				}
+				break
+			}
+			if !errors.Is(err, os.ErrNotExist) || filepath.Dir(existing) == existing {
+				return false, fmt.Errorf("resolve windowless installation test root: %w", err)
+			}
+		}
+	}
+	return true, nil
 }
 
 // installedWindowTimeout bounds how long an update he started waits, after the new

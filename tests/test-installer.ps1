@@ -20,6 +20,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$env:AGENT_B_INSTALL_NO_BROWSER = '1'
 $script:matrixStage = 'initialization'
 $script:matrixLastProof = 'none'
 trap {

@@ -1079,7 +1079,7 @@ test("the bar is on screen 100 ms after Test, and the bare word is not", async (
 
 // 2qx replaces the two identity halves with the settings people change;
 // the action line and collapsed Advanced section remain beneath them.
-test("the probe verdict is a dated fact and Test names what it sent and got 2wb", async () => {
+test("the saved vision verdict stays dated and Test sends one message 32t", async () => {
   test.setTimeout(120000);
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`);
@@ -1110,7 +1110,7 @@ test("the probe verdict is a dated fact and Test names what it sent and got 2wb"
   const tested = page.waitForResponse((response) => response.url().endsWith(`/api/connections/${id}/probe`));
   await page.locator(`.connection-editor [data-action="probe"][data-id="${id}"]`).click();
   await tested;
-  await expect(page.locator(".connection-editor .discovery-note")).toContainText(/Test passed in \d+ ms · images: accepts images but does not read them \(sent digit \d; got "ui harness reply"\)/);
+  await expect(page.locator(".connection-editor .discovery-note")).toContainText(/^Test passed in \d+ ms$/);
   await expect(page.locator(".connection-capabilities li").filter({ hasText: "probe:" }), "an unprobed connection has no verdict").toHaveCount(0);
   await page.screenshot({ path: join(repo, "test-results", "2wb-connections.png") });
   await page.close();

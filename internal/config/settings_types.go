@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 type SamplingPair struct{ Thinking, Nonthinking Sampling }
@@ -98,6 +99,13 @@ type Capabilities struct {
 	ObservedByteLimit    int      `json:"-"`
 	ProbedAt             string   `json:"probed_at"`
 	Findings             []string `json:"findings"`
+}
+
+func (c Capabilities) ReportedParallelCapacity() int {
+	if slices.Contains(c.Findings, "parallel capacity: measured") || slices.Contains(c.Findings, "parallel capacity: default") {
+		return 0
+	}
+	return c.ParallelCapacity
 }
 
 const (

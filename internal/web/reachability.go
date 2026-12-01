@@ -4,12 +4,13 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"harness/internal/config"
 )
 
 type probeRun struct{ cancel context.CancelFunc }
 
 type connectionCheckState struct {
-	capacityMu        sync.Mutex
 	probeMu           sync.Mutex
 	probeCancels      map[string]*probeRun
 	probeRetries      map[string]int
@@ -60,15 +61,40 @@ func (s *connectionCheckState) clearProbe(connectionID string, current *probeRun
 
 func (s *connectionCheckState) interval() time.Duration { return s.healthEvery }
 
-func (s *connectionCheckState) setHealth(connectionID string, health connectionHealth) bool {
+func (s *connectionCheckState) setHealth(connectionID string, health connectionHealth) (connectionHealth, bool, bool) {
 	s.healthMu.Lock()
 	defer s.healthMu.Unlock()
 	if s.health == nil {
 		s.health = map[string]connectionHealth{}
 	}
-	changed := s.health[connectionID] != health
+	previous := s.health[connectionID]
+	if health.route == ([32]byte{}) {
+		health.route, health.SlotsChecked, health.ReportedSlots = previous.route, previous.SlotsChecked, previous.ReportedSlots
+	}
+	changed := previous != health
 	s.health[connectionID] = health
-	return changed
+	capacityChanged := previous.SlotsChecked != health.SlotsChecked || previous.ReportedSlots != health.ReportedSlots
+	return health, changed, capacityChanged
+}
+
+func (s *connectionCheckState) currentHealth(connectionID string) connectionHealth {
+	s.healthMu.Lock()
+	defer s.healthMu.Unlock()
+	return s.health[connectionID]
+}
+
+func (s *connectionCheckState) retainHealth(connections []config.Connection) {
+	ids := make(map[string]bool, len(connections))
+	for _, connection := range connections {
+		ids[connection.ID] = true
+	}
+	s.healthMu.Lock()
+	defer s.healthMu.Unlock()
+	for id := range s.health {
+		if !ids[id] {
+			delete(s.health, id)
+		}
+	}
 }
 
 func (s *connectionCheckState) healthSnapshot() map[string]connectionHealth {

@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\removal-guard.ps1')
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\deploy-candidate-state.ps1')
 $deploy = Get-Content -Raw -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\deploy-release.ps1')
-$expectedReleaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'publish', 'public-installer-answer')
+$expectedReleaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'signed-upgrade-window', 'publish', 'public-installer-answer')
 $stepMatch = [regex]::Match($deploy, '(?s)\$releaseSteps\s*=\s*@\((?<steps>.*?)\)')
 if (-not $stepMatch.Success) { throw 'Deploy does not declare its release-tier step list.' }
 $actualReleaseSteps = @([regex]::Matches($stepMatch.Groups['steps'].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value })

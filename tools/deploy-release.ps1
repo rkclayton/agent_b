@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$releaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'publish', 'public-installer-answer')
+$releaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'signed-upgrade-window', 'publish', 'public-installer-answer')
 $releaseClock = [Diagnostics.Stopwatch]::StartNew()
 $releaseStepStarted = 0L
 function Complete-ReleaseStep([string]$Name) {
@@ -166,6 +166,25 @@ if ($originExit -ne 0 -or $origin.Trim() -notmatch '^(?:https://github\.com/|git
     throw 'DEPLOY REFUSED: origin does not name one GitHub owner/repository pair.'
 }
 $repositoryName = [string]$Matches.repository
+$previousTag = [string](& $gh.Source release view --repo $repositoryName --json tagName --jq '.tagName')
+if ($LASTEXITCODE -ne 0 -or $previousTag -notmatch '^v\d+\.\d+\.\d+$' -or $previousTag -eq $Tag) {
+    throw 'DEPLOY REFUSED: cannot identify the previous published release for the signed upgrade window gate.'
+}
+$upgradeRoot = Join-Path ([IO.Path]::GetTempPath()) ('Agent_b-upgrade-release-' + [Guid]::NewGuid().ToString('N'))
+try {
+    $null = New-Item -ItemType Directory -Path $upgradeRoot
+    & $gh.Source release download $previousTag --repo $repositoryName --pattern 'Agent_b-setup.exe' --dir $upgradeRoot
+    if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: cannot download the previous signed installer.' }
+    $upgradeProof = Join-Path $repository "logs\evidence\upgrade-$Tag"
+    & $windowsPowerShell -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File (Join-Path $repository 'tests\test-signed-upgrade-window.ps1') `
+        -FromSetup (Join-Path $upgradeRoot 'Agent_b-setup.exe') -ToSetup $setupPath -EvidenceDirectory $upgradeProof -RequireWindow -Lifecycle
+    if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: signed upgrade window proof failed.' }
+} finally {
+    if (Test-Path -LiteralPath $upgradeRoot) {
+        Remove-TreeWithinAllowedRoots -Path $upgradeRoot -AllowedRoots @([IO.Path]::GetTempPath()) -Purpose 'signed upgrade release cleanup'
+    }
+}
+Complete-ReleaseStep 'signed-upgrade-window'
 $createLine = "gh release create $Tag --repo $repositoryName --verify-tag --title `"Agent_b $Tag`" --notes-file `"$notesPath`""
 $uploadLine = "gh release upload $Tag `"$setupPath`" `"$releaseManifestPath`" --repo $repositoryName --clobber"
 & git -C $repository push origin $Tag

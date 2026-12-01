@@ -21,7 +21,7 @@ import (
 	"harness/internal/quietproc"
 )
 
-func runNativePerUserInstall(source string, arguments []string, dataRoot string, log *installLog) (bool, error) {
+func runNativePerUserInstall(source string, arguments []string, dataRoot string, log *installLog) (_ bool, resultErr error) {
 	appendProgress(dataRoot, installProgress{Phase: "checking the candidate", Text: "Checking the candidate"})
 	if err := verifyNativeCandidate(source); err != nil {
 		return false, err
@@ -58,8 +58,13 @@ func runNativePerUserInstall(source string, arguments []string, dataRoot string,
 		return false, err
 	}
 	if stopped {
-		log.printf("RESTART VERSION: %s", currentDisplayVersion(application))
-		log.printf("RESTART REASON: installation failure")
+		oldVersion := currentDisplayVersion(application)
+		defer func() {
+			if resultErr != nil {
+				log.printf("RESTART VERSION: %s", oldVersion)
+				log.printf("RESTART REASON: installation failure")
+			}
+		}()
 	}
 	log.printf("RELAUNCH REQUIRED: %s", map[bool]string{true: "yes", false: "no"}[stopped])
 	version := strings.TrimPrefix(currentDisplayVersion(source), "v")

@@ -13,6 +13,13 @@ import (
 
 const MinimumConfigVersion = 14
 
+const (
+	legacyCommandTimeoutS     = 60
+	legacyCommandMaxTimeoutS  = 600
+	defaultCommandTimeoutS    = 120
+	defaultCommandMaxTimeoutS = 1200
+)
+
 // ConfigurationSetAsideNotice is said once when a file below the floor was kept
 // aside and the load began again from the template. Item 2x0: refusing it told
 // the operator to install a release he could not get, and every later install met
@@ -52,8 +59,12 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	}
 	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
 	var metadata struct {
-		ConfigVersion *int `json:"config_version"`
-		Run           struct {
+		ConfigVersion      *int `json:"config_version"`
+		CommandLimitsSaved bool `json:"command_limits_saved"`
+		Shell              struct {
+			TimeoutS *int `json:"timeout_s"`
+		} `json:"shell"`
+		Run struct {
 			MaxWallClockSeconds *int `json:"max_wall_clock_seconds"`
 		} `json:"run"`
 		Approval struct {
@@ -84,9 +95,22 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	if err != nil {
 		return nil, false, created, err
 	}
-	var cfg Config
+	cfg := Config{Shell: Shell{TimeoutS: defaultCommandTimeoutS, MaxTimeoutS: defaultCommandMaxTimeoutS}}
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, false, created, err
+	}
+	commandLimitsMigrated := false
+	if !metadata.CommandLimitsSaved {
+		if cfg.Shell.MaxTimeoutS == legacyCommandMaxTimeoutS {
+			cfg.Shell.MaxTimeoutS = defaultCommandMaxTimeoutS
+			commandLimitsMigrated = true
+		}
+	}
+	if cfg.Shell.TimeoutS == legacyCommandTimeoutS && !metadata.CommandLimitsSaved {
+		cfg.Shell.TimeoutS = min(defaultCommandTimeoutS, cfg.Shell.MaxTimeoutS)
+		commandLimitsMigrated = true
+	} else if metadata.Shell.TimeoutS == nil {
+		cfg.Shell.TimeoutS = min(cfg.Shell.TimeoutS, cfg.Shell.MaxTimeoutS)
 	}
 	textSizeMigrated := false
 	if named, ok := cfg.Chat.TextSize.(string); ok {
@@ -129,12 +153,13 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	if err := ResolveConnectionCredentials(&cfg, dataRoot); err != nil {
 		return nil, false, created, err
 	}
-	if connectionKeyMigrated || schemaMigrated || profilesMigrated || skillsMigrated || textSizeMigrated {
+	migrated := connectionKeyMigrated || schemaMigrated || profilesMigrated || skillsMigrated || textSizeMigrated || commandLimitsMigrated
+	if migrated {
 		if err := cfg.Save(path); err != nil {
 			return nil, false, created, err
 		}
 	}
-	return &cfg, connectionKeyMigrated || schemaMigrated || profilesMigrated || skillsMigrated || textSizeMigrated, created, nil
+	return &cfg, migrated, created, nil
 }
 
 // loadAfterSettingAside renames a file below the floor, byte for byte, beside
@@ -222,7 +247,12 @@ func (c Config) Save(path string) error {
 	}
 	persisted.Shell.OperatorContext = false
 	persisted.Shell.OperatorContextExpiresAt = ""
-	data, err := json.MarshalIndent(persisted, "", "  ")
+	// Only values that match the retired defaults need a marker on disk.
+	// Older builds can still open the same configuration after a rollback.
+	data, err := json.MarshalIndent(struct {
+		Config
+		CommandLimitsSaved bool `json:"command_limits_saved,omitempty"`
+	}{persisted, persisted.Shell.TimeoutS == legacyCommandTimeoutS || persisted.Shell.MaxTimeoutS == legacyCommandMaxTimeoutS}, "", "  ")
 	if err != nil {
 		return err
 	}

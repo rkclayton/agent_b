@@ -5,8 +5,34 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
+
+func TestNewChatFolderNames33f(t *testing.T) {
+	store := New(t.TempDir())
+	for _, tc := range []struct{ label, name string }{
+		{"chat", "chat"}, {"chat", "chat-2"},
+		{"can you write a sample report", "can-you-write-a-sample-report"},
+		{"v1.2 sample smoke", "v1-2-sample-smoke"}, {"a/b:c", "a-b-c"},
+		{"   ", "chat-3"}, {strings.Repeat("x", 300), strings.Repeat("x", 255)},
+		{"CON", "_CON"}, {"Chat", "Chat-4"}, {" --会議__42 🚀-- ", "会議__42"},
+	} {
+		path, err := store.Create(tc.name, tc.label, time.Now())
+		if err != nil || filepath.Base(path) != tc.name {
+			t.Errorf("create %q = %q, %v; want %q", tc.label, filepath.Base(path), err, tc.name)
+			continue
+		}
+		metadata, err := ReadMetadata(path)
+		if err != nil || metadata.Label != tc.label {
+			t.Errorf("stored label = %q, %v; want %q", metadata.Label, err, tc.label)
+		}
+	}
+	renamed, err := store.Rename("chat-2", "renamed fixture / chat")
+	if err != nil || filepath.Base(renamed) != "renamed-fixture-chat" {
+		t.Fatalf("rename = %q, %v", renamed, err)
+	}
+}
 
 func TestSanitizeNameWindowsTable(t *testing.T) {
 	tests := []struct{ input, want string }{

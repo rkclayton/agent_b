@@ -62,7 +62,7 @@ func (s *Store) Create(id, label string, created time.Time) (string, error) {
 		return "", err
 	}
 	for {
-		name, err := AvailableName(s.root, label)
+		name, err := availableChatName(s.root, label)
 		if err != nil {
 			return "", err
 		}
@@ -357,7 +357,7 @@ func (s *Store) Rename(id, label string) (string, error) {
 	if err != nil || !found {
 		return "", errors.Join(err, fmt.Errorf("chat not found"))
 	}
-	name, err := AvailableName(filepath.Dir(entry.Path), label)
+	name, err := availableChatName(filepath.Dir(entry.Path), label)
 	if err != nil {
 		return "", err
 	}

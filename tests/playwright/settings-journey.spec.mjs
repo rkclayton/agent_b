@@ -1462,9 +1462,9 @@ test("30v twelve pages place each control once and save from the new page", asyn
       expect(seen.lines, id).toBeLessThanOrEqual(1);
       for (const key of seen.keys) placed.set(key, [...(placed.get(key) || []), id]);
     }
-    const moved = { permissions: "approval.mode operator-context trusted-folder-add", credentials: "credentials.ask_before_use credential-open-add", phone: "broker-pair",
+    const moved = { permissions: "approval.mode operator-context trusted-folder-add shell.timeout_s shell.max_timeout_s", credentials: "credentials.ask_before_use credential-open-add", phone: "broker-pair",
       appearance: "chat.text_size chat.typeface chat.text_color background_color", storage: "delete-all-chats empty-operator-attachments operator_files.log_retention_days",
-      advanced: "context.summary_pct context.accounting tools.read_file.default_limit tools.read_file.max_limit tools.list_dir.max_entries tools.grep.max_matches shell.max_output_lines_head shell.max_output_lines_tail tools.attachments.max_bytes tools.grep.max_line_chars shell.timeout_s shell.max_timeout_s memory.max_tokens service-identity-toggle hardening-connection local-network-toggle setup-service-account" };
+      advanced: "context.summary_pct context.accounting tools.read_file.default_limit tools.read_file.max_limit tools.list_dir.max_entries tools.grep.max_matches shell.max_output_lines_head shell.max_output_lines_tail tools.attachments.max_bytes tools.grep.max_line_chars memory.max_tokens service-identity-toggle hardening-connection local-network-toggle setup-service-account" };
     for (const [id, keys] of Object.entries(moved)) for (const key of keys.split(" ")) expect(placed.get(key), key).toEqual([id]);
     expect([...placed].filter(([key, pages]) => pages.length > 1 && !["copy", "show-key"].includes(key))).toEqual([]);
 
@@ -1475,7 +1475,7 @@ test("30v twelve pages place each control once and save from the new page", asyn
       ["credentials", async () => page.locator('[data-path="credentials.ask_before_use"]').click(), async (c) => c.credentials?.ask_before_use === true],
       ["appearance", async () => { await page.locator('[data-path="chat.text_size"]').fill("15"); await page.locator('[data-path="chat.text_size"]').blur(); }, async (c) => c.chat.text_size === 15],
       ["storage", async () => { await page.locator('[data-path="operator_files.log_retention_days"]').fill("31"); await page.locator('[data-path="operator_files.log_retention_days"]').blur(); }, async (c) => c.operator_files.log_retention_days === 31],
-      ["advanced", async () => { await page.locator('[data-path="shell.timeout_s"]').fill("61"); await page.locator('[data-path="shell.timeout_s"]').blur(); }, async (c) => c.shell.timeout_s === 61],
+      ["advanced", async () => { await page.locator('[data-path="tools.grep.max_line_chars"]').fill("201"); await page.locator('[data-path="tools.grep.max_line_chars"]').blur(); }, async (c) => c.tools.grep.max_line_chars === 201],
       ["about", async () => page.locator('[data-path="updates.auto_check"]').click(), async (c) => c.updates.auto_check === false],
     ];
     for (const [id, act, check] of saves) { const before = await config(); await go(id); await act(); await expect.poll(async () => check(await config(), before), id).toBe(true); }
@@ -1733,18 +1733,18 @@ test("30z Storage measures on entry and Advanced restores automatic limits on cl
     await toggleSettings(page);
     await section("advanced");
     expect(usage).toEqual([]);
-    const field = page.locator('[data-path="shell.timeout_s"]');
+    const field = page.locator('[data-path="tools.grep.max_line_chars"]');
     const fieldRow = field.locator("xpath=ancestor::div[contains(@class,'setting-row')]");
     await expect(field).toHaveValue("");
-    await expect(fieldRow.locator(".control-note")).toHaveText("60");
-    await field.fill("71");
+    await expect(fieldRow.locator(".control-note")).toHaveText("200");
+    await field.fill("201");
     await field.press("Enter");
-    await expect.poll(async () => (await f.getState()).config.shell.timeout_s).toBe(71);
+    await expect.poll(async () => (await f.getState()).config.tools.grep.max_line_chars).toBe(201);
     await expect(fieldRow.locator(".control-note")).toHaveCount(0);
     await field.fill("");
     await field.press("Enter");
-    await expect.poll(async () => (await f.getState()).config.shell.timeout_s).toBe(60);
-    await expect(fieldRow.locator(".control-note")).toHaveText("60");
+    await expect.poll(async () => (await f.getState()).config.tools.grep.max_line_chars).toBe(200);
+    await expect(fieldRow.locator(".control-note")).toHaveText("200");
     await section("storage");
     const row = (label) => page.locator(".storage-table tbody tr").filter({ has: page.getByRole("rowheader", { name: label, exact: true }) });
     await expect(row("Attachments")).toContainText("5 bytes");
@@ -1756,6 +1756,50 @@ test("30z Storage measures on entry and Advanced restores automatic limits on cl
     await expect(row("Attachments")).toContainText("0 bytes");
     await expect(access(join(attachmentRoot, "fixture.txt"))).rejects.toThrow();
   } finally { await f.stop(); }
+});
+
+test("33e Command limits save in minutes and govern the next command", async () => {
+  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "data-33e") });
+  const page = await f.context.newPage();
+  const evidence = join(repo, "logs/evidence/rel-1.62.329");
+  try {
+    await mkdir(evidence, { recursive: true });
+    await page.goto(`${f.base}/chat?setup=skip`);
+    await toggleSettings(page);
+    const settings = page.locator(".settings-content");
+    const limit = settings.locator('[data-path="shell.timeout_s"]');
+    const maximum = settings.locator('[data-path="shell.max_timeout_s"]');
+    const capture = async (name, control) => {
+      for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+        await page.setViewportSize({ width, height });
+        if (control) await control.scrollIntoViewIfNeeded();
+        expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content")), String(width)).toEqual([]);
+        await page.screenshot({ path: join(evidence, `${name}-${width}.png`) });
+      }
+    };
+    await page.locator('.settings-nav [data-id="advanced"]').click();
+    await expect(limit).toHaveCount(0);
+    await expect(maximum).toHaveCount(0);
+    await capture("advanced-tool-limits", settings.getByText("Tool limits", { exact: true }));
+    await page.locator('.settings-nav [data-id="permissions"]').click();
+    await expect(settings.getByText("Command time limit", { exact: true })).toBeVisible();
+    await expect(settings.getByText("Longest a command may ask for", { exact: true })).toBeVisible();
+    const note = settings.getByText("A command that passes its limit is stopped and the chat says so.", { exact: true });
+    await expect(note).toBeVisible();
+    await expect(limit).toHaveValue("2");
+    await expect(maximum).toHaveValue("20");
+    await capture("command-limits", maximum);
+    await limit.fill("0.02");
+    await limit.press("Enter");
+    await expect.poll(async () => (await f.getState()).config.shell.timeout_s).toBe(1);
+    await expect(limit).toHaveValue("0.02");
+    await toggleSettings(page);
+    await page.locator("#chat-task").fill("acceptance: command time limit");
+    await page.locator("#chat-task").press("Enter");
+    await expect.poll(() => f.modelRequests.flatMap(r => r.messages).filter(m => m.role === "tool").map(m => m.content).join("\n")).toContain("timed out after 1s");
+  } finally {
+    await f.stop();
+  }
 });
 
 // Item 30x: Permissions lists the stored grants of the current profile; Revoke asks once and

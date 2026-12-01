@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"unicode/utf16"
+	"unicode"
 )
 
 const maxComponentUnits = 255
@@ -47,6 +47,25 @@ func SanitizeName(label string) string {
 
 // AvailableName applies deterministic, case-insensitive counters to collisions.
 func AvailableName(root, label string) (string, error) {
+	return availableName(root, SanitizeName(label), " (%d)", ". ")
+}
+
+func availableChatName(root, label string) (string, error) {
+	parts := strings.FieldsFunc(label, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_'
+	})
+	name := strings.Trim(strings.Join(parts, "-"), "-")
+	if name == "" {
+		name = "chat"
+	}
+	name = strings.TrimRight(truncateUnits(name, maxComponentUnits), "-")
+	if reservedNames[strings.ToUpper(name)] {
+		name = "_" + name
+	}
+	return availableName(root, name, "-%d", "-")
+}
+
+func availableName(root, base, suffixFormat, trimSuffix string) (string, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return "", err
@@ -55,20 +74,17 @@ func AvailableName(root, label string) (string, error) {
 	for _, entry := range entries {
 		used[strings.ToLower(entry.Name())] = true
 	}
-	base := SanitizeName(label)
 	if !used[strings.ToLower(base)] {
 		return base, nil
 	}
 	for counter := 2; ; counter++ {
-		suffix := fmt.Sprintf(" (%d)", counter)
-		candidate := strings.TrimRight(truncateUnits(base, maxComponentUnits-utf16Units(suffix)), ". ") + suffix
+		suffix := fmt.Sprintf(suffixFormat, counter)
+		candidate := strings.TrimRight(truncateUnits(base, maxComponentUnits-len(suffix)), trimSuffix) + suffix
 		if !used[strings.ToLower(candidate)] {
 			return candidate, nil
 		}
 	}
 }
-
-func utf16Units(value string) int { return len(utf16.Encode([]rune(value))) }
 
 func truncateUnits(value string, maximum int) string {
 	var result strings.Builder

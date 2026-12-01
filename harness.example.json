@@ -54,8 +54,8 @@
   },
   "shell": {
     "command": ["powershell", "-NoProfile", "-NonInteractive", "-Command"],
-    "timeout_s": 60,
-    "max_timeout_s": 600,
+    "timeout_s": 120,
+    "max_timeout_s": 1200,
     "max_output_lines_head": 60,
     "max_output_lines_tail": 40,
     "operator_context": false,

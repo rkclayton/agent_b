@@ -77,6 +77,15 @@ func (s *Shell) Schema() map[string]any {
 	cfg := s.config()
 	return map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "string"}, "timeout_s": map[string]any{"type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS}}, "required": []string{"command"}}
 }
+
+func commandTimeout(value any, cfg config.Shell) int {
+	timeout := number(value, cfg.TimeoutS)
+	if timeout <= 0 {
+		timeout = cfg.TimeoutS
+	}
+	return min(timeout, cfg.MaxTimeoutS)
+}
+
 func (s *Shell) Call(ctx context.Context, item *session.Session, args map[string]any) (string, error) {
 	detail := s.CallDetailed(ctx, item, args)
 	return detail.Content, detail.Err
@@ -106,13 +115,7 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 	if denied := deniedCommand(command, cfg.Deny); denied != "" {
 		return CallDetail{Err: fmt.Errorf("command blocked by deny list entry %q", denied)}
 	}
-	timeout := number(args["timeout_s"], cfg.TimeoutS)
-	if timeout <= 0 {
-		timeout = cfg.TimeoutS
-	}
-	if timeout > cfg.MaxTimeoutS {
-		timeout = cfg.MaxTimeoutS
-	}
+	timeout := commandTimeout(args["timeout_s"], cfg)
 	// PowerShell 7 when the host has it, else 5.1 with the model's
 	// top-level chain operators rewritten, so `a && b` works either way.
 	host := shellHostFor(cfg)

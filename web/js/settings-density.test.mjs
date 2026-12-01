@@ -33,6 +33,8 @@ test("no Settings section carries a paragraph a control could carry instead", ()
     if (name === "settings.js" || name === "settings-security.js") continue;
     const prose = [...text.matchAll(/<p class="settings-note">([\s\S]*?)<\/p>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
     for (const line of prose) {
+      // Item 33e explicitly calls for this one line under Command limits.
+      if (name === "settings-run.js" && line === "A command that passes its limit is stopped and the chat says so.") continue;
       // What is left must be a readout or an empty state, not an explanation:
       // it interpolates live data, or it says there is nothing to show.
       const readout = /\$\{/.test(line) || /^No [a-z]/.test(line) || /^none\b/i.test(line);

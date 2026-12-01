@@ -168,7 +168,7 @@ func TestCreateWritesChatMetadataInNamedDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first != filepath.Join(root, "Build_ report_") || second != filepath.Join(root, "Build_ report_ (2)") {
+	if first != filepath.Join(root, "Build-report") || second != filepath.Join(root, "Build-report-2") {
 		t.Fatalf("paths = %q, %q", first, second)
 	}
 	metadata, err := ReadMetadata(first)

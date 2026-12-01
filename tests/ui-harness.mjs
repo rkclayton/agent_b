@@ -95,6 +95,11 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 		const messages = modelRequest.messages || [];
 		const userAt = messages.findLastIndex((message) => message.role === "user");
 		const user = String(messages[userAt]?.content || "");
+		if (modelRequest.stream && user === "acceptance: command time limit" && !messages.slice(userAt + 1).some(message => message.role === "tool")) {
+			const call = { index: 0, id: "command-limit-fixture", type: "function", function: { name: "shell", arguments: JSON.stringify({ command: "Start-Sleep -Seconds 5" }) } };
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			return void response.end("data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] }) + "\n\ndata: [DONE]\n\n");
+		}
 		if (modelRequest.stream && browserSite && user === "browser data fixture" && !messages.slice(userAt + 1).some(message => message.role === "tool")) {
 			response.writeHead(200, { "Content-Type": "text/event-stream" });
 			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "browser-fixture", type: "function", function: { name: "fetch_url", arguments: JSON.stringify({ url: browserSite, via: "browser" }) } }] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);

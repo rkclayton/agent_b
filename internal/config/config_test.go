@@ -1411,3 +1411,41 @@ func TestFixedLimitsAndOverridesRoundTrip2yg(t *testing.T) {
 		t.Fatal("saved limits changed")
 	}
 }
+
+func TestCommandTimeLimitMigration33e(t *testing.T) {
+	for _, tc := range []struct {
+		name, limits        string
+		timeout, maxTimeout int
+	}{
+		{"old defaults", ",\"timeout_s\":60,\"max_timeout_s\":600", 120, 1200},
+		{"custom limit", ",\"timeout_s\":90,\"max_timeout_s\":600", 90, 1200},
+		{"omitted", "", 120, 1200},
+		{"custom maximum", ",\"timeout_s\":60,\"max_timeout_s\":90", 90, 90},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "harness.json")
+			document := "{\"config_version\":15,\"shell\":{\"command\":[\"powershell\"]" + tc.limits + "}}"
+			if err := os.WriteFile(path, []byte(document), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, _, _, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Shell.TimeoutS != tc.timeout || cfg.Shell.MaxTimeoutS != tc.maxTimeout {
+				t.Fatalf("command limits = %d/%d, want %d/%d", cfg.Shell.TimeoutS, cfg.Shell.MaxTimeoutS, tc.timeout, tc.maxTimeout)
+			}
+			cfg.Shell.TimeoutS, cfg.Shell.MaxTimeoutS = 60, 600
+			if err := cfg.Save(path); err != nil {
+				t.Fatal(err)
+			}
+			cfg, _, _, err = Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Shell.TimeoutS != 60 || cfg.Shell.MaxTimeoutS != 600 {
+				t.Fatalf("explicit settings on restart = %d/%d, want 60/600", cfg.Shell.TimeoutS, cfg.Shell.MaxTimeoutS)
+			}
+		})
+	}
+}

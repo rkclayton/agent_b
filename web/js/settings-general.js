@@ -85,8 +85,6 @@ function limits(active) {
  ["shell.max_output_lines_tail","tail lines",40,true],
  ["tools.attachments.max_bytes","max upload bytes",268435456,false],
  ["tools.grep.max_line_chars","max line chars",200,false],
- ["shell.timeout_s","timeout",60,false],
- ["shell.max_timeout_s","max timeout",600,false],
  ["memory.max_tokens","max tokens",16384,false]
  ];
  return `${subhead("Tool limits")}<div data-general-advanced>`+fields.map(([path,label,base,dynamic])=>{

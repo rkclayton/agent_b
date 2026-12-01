@@ -91,13 +91,7 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 	default:
 		return CallDetail{Err: fmt.Errorf("language must be powershell, python, node, or bash")}
 	}
-	timeout := number(args["timeout_s"], cfg.TimeoutS)
-	if timeout <= 0 {
-		timeout = cfg.TimeoutS
-	}
-	if timeout > cfg.MaxTimeoutS {
-		timeout = cfg.MaxTimeoutS
-	}
+	timeout := commandTimeout(args["timeout_s"], cfg)
 	output := newLockedBuffer(ctx)
 	outside := outsideCommandDecision(source, item, cfg.TrustedFolders)
 	if !forceOperator && outside.trusted && outside.card == "" && outside.missing == "" && cfg.ServiceAccount.Enabled && !cfg.OperatorContext {

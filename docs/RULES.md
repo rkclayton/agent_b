@@ -63,7 +63,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | **Commands** |  |  |  |  |
 | Deny list | A command, script or tool server names a denied command. | `blocked by deny list` | shell → deny | not asked for; found 2026-11-29 |
 | Interpreter | python or node runs only as you; an interpreter that is missing or a Store stub is not started. | `runs only as you; needs Run as you`, `is not installed on this host, or is not on PATH`, `a Microsoft Store alias stub cannot be used` | Security, Run as you | not asked for; found 2026-11-29 |
-| Command limits | A command passes its time limit; a fifth process starts in one chat. | `timed out after %ds; partial output:`, `at most 4 processes may run in one chat` | shell → timeout_s, max_timeout_s | planner 2026-11-29, kept by operator |
+| Command limits | A command passes its time limit; a fifth process starts in one chat. | `timed out after %ds; partial output:`, `at most 4 processes may run in one chat` | Settings → Permissions → Command time limit (2 minutes by default), Longest a command may ask for (20 minutes by default) | operator 2026-12-01, item 33e |
 | **The web** |  |  |  |  |
 | Unsupported content | `fetch_url` gets content that is neither text, HTML, JSON, XML nor PDF. | `binary or unsupported content type refused` | always | operator 2026-11-29, item 30s |
 | TLS pin mismatch | `fetch_url` reaches a host whose certificate matches none it presented earlier in this process. | `pin verification failed for` | always, until Agent_b restarts | operator 2026-11-29, item 30s |

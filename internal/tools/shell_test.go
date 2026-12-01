@@ -25,6 +25,16 @@ import (
 	"harness/internal/session"
 )
 
+func TestCommandTimeLimitDefaultAndCeiling33e(t *testing.T) {
+	limits := config.Defaults(t.TempDir()).Shell
+	if got := commandTimeout(nil, limits); got != 120 {
+		t.Errorf("omitted command time limit = %d, want 120", got)
+	}
+	if got := commandTimeout(1800, limits); got != 1200 {
+		t.Errorf("30 minute request = %d seconds, want 1200", got)
+	}
+}
+
 func TestGitMissingAndStoredSignIn2yp(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git unavailable")

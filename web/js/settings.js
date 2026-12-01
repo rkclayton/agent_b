@@ -2183,6 +2183,7 @@ async function change(event) {
 function draftValue(raw, kind = "text") {
   if (kind === "boolean") return raw === true || raw === "true";
   if (kind.startsWith("automatic:")) return String(raw).trim() === "" ? Number(kind.slice(10)) : Number(raw);
+  if (kind.startsWith("minutes:")) return String(raw).trim() === "" ? Number(kind.slice(8)) : Math.round(Number(raw) * 60);
   if (kind === "number") return Number(raw);
   if (kind === "percent") return Number(raw) / 100;
   if (kind === "automatic-summary") return String(raw).trim() === "" ? .90 : Number(raw) / 100;

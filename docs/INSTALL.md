@@ -68,3 +68,4 @@ Hosted CI's `install-cycle` job (`tests/install-cycle.ps1`) runs all of this on 
 disposable folders: install and launch; an older configuration and the setup over the running copy;
 an unreadable configuration named; the registered uninstall; a fresh install over the kept data.
 `tools/tag-release.mjs` refuses a release tag until that job is green on the commit.
+After pushing a release commit, wait for hosted CI to finish successfully on that exact commit before running the tag command.

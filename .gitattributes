@@ -1,4 +1,5 @@
 LICENSE text eol=lf
+web/js/chat-response-groups.js text eol=lf
 
 internal/projection/testdata/pins/golden/** text eol=lf
 internal/projection/testdata/pins/manifest.json text eol=lf

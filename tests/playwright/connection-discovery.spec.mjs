@@ -204,7 +204,18 @@ test("large tool results load only when a retained row opens 2zs", async () => {
       await expect(page.locator(".tool-tick")).toHaveCount(10);
       for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
         await page.setViewportSize({ width, height });
-        if (width === 304) await page.evaluate(() => { document.body.classList.add("chat-list-hidden"); document.body.classList.remove("chat-list-visible"); document.querySelector(".chat-list-panel").hidden = true; });
+        if (width === 304) {
+          await page.evaluate(() => { document.body.classList.add("chat-list-hidden"); document.body.classList.remove("chat-list-visible"); document.querySelector(".chat-list-panel").hidden = true; });
+          const log = page.locator("#chat-log");
+          await log.hover();
+          await page.mouse.wheel(0, -10000);
+          const jump = page.getByRole("button", { name: "Jump to latest" });
+          await expect(jump).toBeVisible();
+          const logBounds = await log.boundingBox();
+          const jumpBounds = await jump.boundingBox();
+          expect(jumpBounds.y).toBeGreaterThanOrEqual(logBounds.y + logBounds.height);
+          await page.screenshot({ path: `${folder}/captures/tool-result-304-jump.png` });
+        }
         await target.scrollIntoViewIfNeeded();
         await page.screenshot({ path: `${folder}/captures/tool-result-${width}.png` });
         expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#chat-log"))).toEqual([]);

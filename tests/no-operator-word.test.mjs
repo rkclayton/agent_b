@@ -15,6 +15,13 @@ const literals = (file, source) => file.endsWith(".md") ? [source] : file.endsWi
 test("no prompt, model-facing string or shipped UI string calls him the operator (2pz)", () => {
   const offenders = ["prompts", "web", "internal", "cmd"].flatMap((dir) => fs.readdirSync(path.join(root, dir), { recursive: true }).map((name) => path.join(dir, name)))
     .filter((file) => /\.(md|js|html|go)$/.test(file) && !/(_test\.go|\.test\.mjs|\.spec\.mjs)$/.test(file) && !(file.endsWith(".md") && !file.startsWith("prompts")))
-    .flatMap((file) => literals(file, fs.readFileSync(path.join(root, file), "utf8")).filter((text) => /\s/.test(text.trim()) && word.test(text) && !exempt.test(text)).map((text) => `${file}: ${text.slice(0, 100)}`));
+    .flatMap((file) => {
+      let source = fs.readFileSync(path.join(root, file), "utf8");
+      // Check the current release and page chrome. Older notes preserve the terms used in those releases.
+      if (file === path.join("web", "release-notes.html")) {
+        source = source.replace(/(<section>[\s\S]*?<\/section>)[\s\S]*?(?=<\/main>)/, "$1");
+      }
+      return literals(file, source).filter((text) => /\s/.test(text.trim()) && word.test(text) && !exempt.test(text)).map((text) => `${file}: ${text.slice(0, 100)}`);
+    });
   assert.deepEqual(offenders, [], `${offenders.length} string(s) say operator`);
 });

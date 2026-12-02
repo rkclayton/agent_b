@@ -781,6 +781,28 @@ func TestNonfatalRateLimitResendsIdenticalFrame(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+	// The stand-in uses a three-second idle deadline. Keep both peers alive
+	// while the maximum-size frame is refused and sent again.
+	keepalives, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	t.Cleanup(func() {
+		stop()
+		<-done
+	})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(250 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-keepalives.Done():
+				return
+			case <-tick.C:
+				b.sendTo("device", FramePing, map[string]string{"token": "transfer"})
+				b.sendTo("agent", FramePing, map[string]string{"token": "transfer"})
+			}
+		}
+	}()
 	frames := make(chan string, 3)
 	b.mu.Lock()
 	b.lose = map[string]bool{fmt.Sprintf("agent 0x%02x", FrameCiphertext): true}

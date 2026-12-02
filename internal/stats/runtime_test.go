@@ -48,6 +48,24 @@ func TestRunUsageIncludesUncachedPromptAndWrittenTokens(t *testing.T) {
 	}
 }
 
+func TestAbortedToolTimingPreservesWaitingAndReportedWork32l(t *testing.T) {
+	tally := NewRunTally()
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	observe := func(seconds int, kind string, data map[string]any) map[string]any {
+		return tally.Observe(kind, "session", "run", start.Add(time.Duration(seconds)*time.Second).Format(time.RFC3339), data)
+	}
+	observe(0, "run.started", nil)
+	observe(10, "stage", map[string]any{"stage": "execute", "state": "enter"})
+	observe(15, "tool.result", map[string]any{"ms": 5000})
+	observe(20, "approval.required", map[string]any{"call_id": "card"})
+	fields := observe(50, "run.stopped", map[string]any{"reason": "aborted_mid_tool"})
+	elapsed := mapField(fields["time"])
+	if elapsed["tool_ms"] != float64(10000) || elapsed["waiting_ms"] != float64(30000) ||
+		elapsed["unaccounted_ms"] != float64(10000) || elapsed["total_ms"] != float64(50000) {
+		t.Fatalf("aborted tool timing: %v", elapsed)
+	}
+}
+
 func journalDir() string {
 	return filepath.Join("..", "projection", "testdata", "pins", "sources")
 }

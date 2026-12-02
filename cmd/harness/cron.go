@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"harness/internal/agent"
@@ -66,9 +67,13 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 	if err != nil {
 		return cron.Result{Failed: true, Failure: err.Error()}
 	}
-	listenCtx, stopListening := context.WithCancel(ctx)
-	defer stopListening()
-	stream := r.bus.Listen(listenCtx, "scheduled runs")
+	var started atomic.Bool
+	match := func(event events.Event) bool {
+		return event.SessionID == item.ID && (event.Type == events.RunStopped ||
+			(event.Type == events.ModelDelta || event.Type == events.ModelResponse) && started.CompareAndSwap(false, true))
+	}
+	stream, dropped, unsubscribe := r.bus.ListenMatchingUntilDrop("scheduled runs", match)
+	defer func() { unsubscribe() }()
 	result, err := r.scheduler.SubmitScheduled(ctx, item.ID, prompt.String(), job.Name+"\n\n"+job.Prompt)
 	if err != nil {
 		if cleanupErr := r.web.DeleteChatHeadless(item.ID); cleanupErr != nil {
@@ -85,60 +90,92 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 	timer := makeAlarm(modelAvailabilityLimit)
 	defer timer.stop()
 	working := false
+	markStarted := func() bool {
+		if working || !started.Load() {
+			return false
+		}
+		working = true
+		timer.reset(max)
+		return true
+	}
 	shutdown := func() cron.Result {
 		r.scheduler.StopReason(item.ID, "cron_shutdown")
 		return cron.Result{Failed: true, Interrupted: true, Failure: "application closed", ChatID: item.ID}
+	}
+	completed := func(runID, reason, detail string) cron.Result {
+		answer := ""
+		messages := item.MessagesCopy()
+		for i := len(messages) - 1; i >= 0; i-- {
+			if messages[i].Role == "assistant" {
+				answer = messages[i].Content
+				break
+			}
+		}
+		failure := ""
+		if reason != "done" {
+			failure = reason
+			if detail != "" {
+				failure += " - " + detail
+			}
+		}
+		outcome := cron.Result{Answer: answer, Failed: reason != "done", Failure: failure, Retryable: !started.Load() && reason == "model_unreachable", Interrupted: reason == "cron_shutdown", ChatID: item.ID, RunID: runID}
+		if !outcome.Silent() && !outcome.Interrupted {
+			outcome.RetainedChat = r.scheduledChat(job, item)
+		}
+		return outcome
+	}
+	terminal := func() (cron.Result, bool) {
+		state := item.Snapshot().Run
+		if state.LastRunID != "" && (result.RunID == "" || state.LastRunID == result.RunID) && state.LastStopReason != "" {
+			return completed(state.LastRunID, state.LastStopReason, state.LastStopDetail), true
+		}
+		return cron.Result{}, false
 	}
 	for {
 		select {
 		case <-ctx.Done():
 			return shutdown()
 		case <-timer.expired:
+			if outcome, ok := terminal(); ok {
+				return outcome
+			}
+			if markStarted() {
+				continue
+			}
 			reason := "model_unreachable"
 			if working {
 				reason = "cron_timeout"
 			}
 			r.scheduler.StopReason(item.ID, reason)
 		case event, ok := <-stream:
+			select {
+			case <-dropped:
+				ok = false
+			default:
+			}
 			if !ok {
 				if ctx.Err() != nil {
 					return shutdown()
 				}
-				return cron.Result{Failed: true, Failure: "event stream closed", ChatID: item.ID}
+				unsubscribe()
+				stream, dropped, unsubscribe = r.bus.ListenMatchingUntilDrop("scheduled runs", match)
+				if outcome, ok := terminal(); ok {
+					return outcome
+				}
+				markStarted()
+				continue
 			}
 			if event.SessionID != item.ID || (result.RunID != "" && event.RunID != result.RunID) {
 				continue
 			}
-			if !working && (event.Type == events.ModelDelta || event.Type == events.ModelResponse) {
-				working = true
-				timer.reset(max)
-			}
+			markStarted()
 			if event.Type != events.RunStopped {
 				continue
 			}
 			data, _ := event.Data.(map[string]any)
 			reason, _ := data["reason"].(string)
-			answer := ""
-			messages := item.Snapshot().Messages
-			for i := len(messages) - 1; i >= 0; i-- {
-				if messages[i].Role == "assistant" {
-					answer = messages[i].Content
-					break
-				}
-			}
-			failed := reason != "done"
-			failure := ""
-			if failed {
-				failure = reason
-				if detail, ok := data["detail"].(string); ok && detail != "" {
-					failure += " - " + detail
-				}
-			}
-			completed := cron.Result{Answer: answer, Failed: failed, Failure: failure, Retryable: !working && reason == "model_unreachable", Interrupted: reason == "cron_shutdown", ChatID: item.ID, RunID: event.RunID}
-			if !completed.Silent() && !completed.Interrupted {
-				completed.RetainedChat = r.scheduledChat(job, item)
-			}
-			return completed
+			detail, _ := data["detail"].(string)
+			return completed(event.RunID, reason, detail)
 		}
 	}
 }

@@ -231,7 +231,7 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
   Full source remains in `tool.call` arguments and assistant tool-call history in JSONL/replay.
 - `call_service {service,method,path?,query?,body?,headers?,offset?,limit?}` or, for a connector that has imported an OpenAPI document,
   `call_service {service,operation,params?}` accepts either a registered service name or an absolute HTTP(S) URL.
-  An unregistered absolute URL is called with no credential, a 60-second timeout and a 64 KiB response window cap. A registered name uses its configured method,
+  An unregistered absolute URL is called with no credential, a 60-second timeout and a 64 KiB response window cap. An optional relative path is joined below that URL on the same origin and preserves both queries. An absolute path argument or an escape from the base path is refused. A registered name uses its configured method,
   timeout and window cap; its path may be relative to `base_url` or an absolute URL on the same host.
   A registered request or redirect to another host is refused with a credential-host mismatch before its credential is acquired or sent.
   Model headers are limited to `Accept`, `Content-Type`, `If-Match`, `If-None-Match`, and `Idempotency-Key`; `Authorization` is always tool-owned.
@@ -322,6 +322,7 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
   its one-time handoff record.
 - Notification-eligible `approval.required` and `run.stopped` events carry `data.human:{happened,harness_action,question?,actions?}`.
 - When model usage is available, `run.stopped` also carries `usage:{sent,cached,written,cache_unknown}`, the sums from model replies and dispatched compaction summaries. `cached` sums reported cache hits only and `cache_unknown` counts calls with no reported cache figure. The chat uses `sent - cached + written` and identifies missing cache figures in the hover. The usage object is omitted from telemetry.
+- When a stop interrupts a model or tool call, the measured active portion of its last stage contributes to the respective time bucket. The tally deducts any overlap with recorded approval waits and any duration already counted for that stage.
   The pending approval card and Discord dispatcher consume that same ordered wording; raw event fields remain technical detail.
   `item.done` and `plan.done` are reserved notification event names and remain inert until their producers ship.
   `notification.failed` records `{sink,event_type,attempts,message}` only after the one retry fails; it never contains the webhook URL.

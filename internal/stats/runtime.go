@@ -120,6 +120,8 @@ func (o RunOutcome) Fields() map[string]any {
 
 type runAccumulator struct {
 	queuedAt, startedAt time.Time
+	modelCall, toolCall span
+	reportedToolMS      int64
 	out                 RunOutcome
 	promptMS            float64
 	generationMS        float64
@@ -199,7 +201,8 @@ func InstallRunTally(bus *events.Bus) *RunTally {
 // where it returns the fields to merge into that event's data and forgets the
 // run.
 func (t *RunTally) Observe(kind, sessionID, runID, ts string, data map[string]any) map[string]any {
-	if runID == "" || kind == events.Stage && data["credential_setup"] != true {
+	stage := stringField(data["stage"])
+	if runID == "" || kind == events.Stage && stage != "call_model" && stage != "execute" && data["credential_setup"] != true {
 		return nil
 	}
 	t.mu.Lock()
@@ -207,6 +210,9 @@ func (t *RunTally) Observe(kind, sessionID, runID, ts string, data map[string]an
 	key := sessionID + "\x00" + runID
 	entry := t.runs[key]
 	if entry == nil {
+		if kind == events.Stage && data["credential_setup"] != true {
+			return nil
+		}
 		entry = &runAccumulator{openCards: map[string]time.Time{}, seenCalls: map[string]bool{}}
 		t.runs[key] = entry
 	}
@@ -221,6 +227,7 @@ func (t *RunTally) Observe(kind, sessionID, runID, ts string, data map[string]an
 			entry.startedAt = at
 		}
 	case "model.response":
+		entry.modelCall = span{}
 		entry.out.ModelCalls++
 		entry.out.countUsage(data["usage"])
 		entry.out.Time.ModelMS += int64Value(data["duration_ms"])
@@ -252,7 +259,9 @@ func (t *RunTally) Observe(kind, sessionID, runID, ts string, data map[string]an
 		}
 	case "tool.result":
 		entry.out.ToolCalls++
-		entry.out.Time.ToolMS += int64Value(data["ms"])
+		ms := int64Value(data["ms"])
+		entry.out.Time.ToolMS += ms
+		entry.reportedToolMS += ms
 	case "compaction":
 		entry.out.Compactions++
 	case "compaction.summary":
@@ -261,7 +270,20 @@ func (t *RunTally) Observe(kind, sessionID, runID, ts string, data map[string]an
 			entry.out.countUsage(data["usage"])
 		}
 	case events.Stage:
-		if setup, _ := data["credential_setup"].(bool); setup && data["stage"] == "wait_user" {
+		state := stringField(data["state"])
+		switch stage {
+		case "call_model":
+			entry.modelCall.observeStage(state, at)
+			if state == "enter" {
+				entry.toolCall = span{}
+			}
+		case "execute":
+			entry.toolCall.observeStage(state, at)
+			if state == "enter" {
+				entry.reportedToolMS = 0
+			}
+		}
+		if data["credential_setup"] == true && stage == "wait_user" {
 			const key = "\x00credential_setup"
 			if data["state"] == "enter" && !at.IsZero() {
 				entry.openCards[key] = at
@@ -283,12 +305,12 @@ func (t *RunTally) Observe(kind, sessionID, runID, ts string, data map[string]an
 		delete(entry.openCards, id)
 	case "run.stopped":
 		delete(t.runs, key)
-		return entry.finish(at).Fields()
+		return entry.finish(at, stringField(data["reason"])).Fields()
 	}
 	return nil
 }
 
-func (a *runAccumulator) finish(stoppedAt time.Time) RunOutcome {
+func (a *runAccumulator) finish(stoppedAt time.Time, reason string) RunOutcome {
 	out := a.out
 	began := a.queuedAt
 	if began.IsZero() {
@@ -318,10 +340,49 @@ func (a *runAccumulator) finish(stoppedAt time.Time) RunOutcome {
 	// Tool time can overlap itself, so the accounted total is clamped at the wall
 	// clock rather than allowed to produce a negative remainder.
 	accounted := out.Time.ModelMS + out.Time.ToolMS + out.Time.WaitingMS + out.Time.CompactionMS
-	if remainder := out.Time.TotalMS - accounted; remainder > 0 {
-		out.Time.UnaccountedMS = remainder
+	remainder := max(0, out.Time.TotalMS-accounted)
+	switch reason {
+	case "aborted_mid_model":
+		ms := min(remainder, a.modelCall.activeUntil(stoppedAt, windows))
+		out.Time.ModelMS += ms
+		remainder -= ms
+	case "aborted_mid_tool":
+		ms := min(remainder, max(0, a.toolCall.activeUntil(stoppedAt, windows)-a.reportedToolMS))
+		out.Time.ToolMS += ms
+		remainder -= ms
 	}
+	out.Time.UnaccountedMS = remainder
 	return out
+}
+
+func (window *span) observeStage(state string, at time.Time) {
+	if state == "enter" {
+		*window = span{from: at}
+	} else if state == "exit" && !window.from.IsZero() {
+		window.to = at
+	}
+}
+
+func (window span) activeUntil(stoppedAt time.Time, waits []span) int64 {
+	if window.from.IsZero() || stoppedAt.IsZero() {
+		return 0
+	}
+	if window.to.IsZero() || stoppedAt.Before(window.to) {
+		window.to = stoppedAt
+	}
+	var overlaps []span
+	for _, wait := range waits {
+		if wait.from.Before(window.from) {
+			wait.from = window.from
+		}
+		if wait.to.After(window.to) {
+			wait.to = window.to
+		}
+		if wait.to.After(wait.from) {
+			overlaps = append(overlaps, wait)
+		}
+	}
+	return max(0, window.to.Sub(window.from).Milliseconds()-unionMS(overlaps))
 }
 
 // unionMS measures the union of a set of windows, so two cards open at once are

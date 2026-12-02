@@ -18,6 +18,7 @@ import (
 	"harness/internal/events"
 	"harness/internal/llm"
 	"harness/internal/session"
+	"harness/internal/stats"
 	"harness/internal/tools"
 )
 
@@ -224,6 +225,70 @@ func TestQueuedMessageRequestTrace338(t *testing.T) {
 
 func TestWithdrawQueuedMessageNeverReachesModel338(t *testing.T) {
 	runQueuedMessageTrace338(t, false, true)
+}
+
+func TestStoppedRunAttributesItsInFlightCall32l(t *testing.T) {
+	for _, phase := range []string{"model", "tool"} {
+		t.Run(phase, func(t *testing.T) {
+			entered, cleanup := make(chan struct{}), make(chan struct{})
+			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.URL.Path != "/v1/chat/completions" {
+					http.NotFound(w, req)
+					return
+				}
+				if phase == "model" {
+					close(entered)
+					select {
+					case <-req.Context().Done():
+					case <-cleanup:
+					}
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call","type":"function","function":{"name":"list_dir","arguments":"{\"path\":\".\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+			}))
+			defer model.Close()
+			defer close(cleanup)
+			_, _, item, scheduler := schedulerFixture(t, model.URL)
+			stats.InstallRunTally(scheduler.bus)
+			scheduler.runner.tools = tools.New(queueTraceTool{Tool: tools.NewListDir(config.ListDirTool{}), call: func(ctx context.Context) (string, error) {
+				close(entered)
+				<-ctx.Done()
+				return "", ctx.Err()
+			}})
+			stream, unsubscribe := scheduler.bus.Subscribe()
+			defer unsubscribe()
+			defer scheduler.Stop(item.ID, false)
+			if _, err := scheduler.Submit(context.Background(), item.ID, "fixture cancellation"); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("call did not enter")
+			}
+			time.Sleep(2 * time.Second)
+			scheduler.Stop(item.ID, false)
+			deadline := time.After(5 * time.Second)
+			for {
+				select {
+				case e := <-stream:
+					if e.Type != events.RunStopped {
+						continue
+					}
+					data := e.Data.(map[string]any)
+					elapsed := data["time"].(map[string]any)
+					t.Logf("%s: total=%v model=%v tool=%v unaccounted=%v", data["reason"], elapsed["total_ms"], elapsed["model_ms"], elapsed["tool_ms"], elapsed["unaccounted_ms"])
+					if elapsed[phase+"_ms"].(float64) < 1900 || elapsed["unaccounted_ms"].(float64) >= 100 {
+						t.Fatalf("canceled %s timing: %v", phase, elapsed)
+					}
+					return
+				case <-deadline:
+					t.Fatal("no terminal timing")
+				}
+			}
+		})
+	}
 }
 
 func runQueuedMessageTrace338(t *testing.T, selective, withdraw bool) {

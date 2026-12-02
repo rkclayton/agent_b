@@ -13,6 +13,7 @@ type Bus struct {
 	subscribers   map[int]chan Event
 	dropped       map[int]chan struct{}
 	listenerNames map[int]string
+	listenerMatch map[int]func(Event) bool
 	next          int
 	sink          func(Event) error
 	durableSink   func(Event) (LogCursor, error)
@@ -34,7 +35,7 @@ type Bus struct {
 func (b *Bus) SetObserver(observe func(Event)) { b.mu.Lock(); b.observe = observe; b.mu.Unlock() }
 
 func NewBus() *Bus {
-	return &Bus{subscribers: map[int]chan Event{}, dropped: map[int]chan struct{}{}, listenerNames: map[int]string{}}
+	return &Bus{subscribers: map[int]chan Event{}, dropped: map[int]chan struct{}{}, listenerNames: map[int]string{}, listenerMatch: map[int]func(Event) bool{}}
 }
 func (b *Bus) SetSink(sink func(Event) error) { b.mu.Lock(); b.sink = sink; b.mu.Unlock() }
 func (b *Bus) SetDurableSink(sink func(Event) (LogCursor, error), appended func(Event, LogCursor), failed func(Event, error)) {
@@ -127,6 +128,9 @@ func (b *Bus) publish(event Event, writeSink bool) (Event, []droppedSubscriber, 
 	}
 	subscribers := make([]subscriber, 0, len(b.subscribers))
 	for id, ch := range b.subscribers {
+		if match := b.listenerMatch[id]; match != nil && !match(event) {
+			continue
+		}
 		subscribers = append(subscribers, subscriber{id, ch})
 	}
 	sink, durableSink, afterAppend, appendError, observe := b.sink, b.durableSink, b.afterAppend, b.appendError, b.observe
@@ -166,6 +170,7 @@ func (b *Bus) publish(event Event, writeSink bool) (Event, []droppedSubscriber, 
 			}
 			dropped = append(dropped, droppedSubscriber{id: subscriber.id, name: b.listenerNames[subscriber.id]})
 			delete(b.listenerNames, subscriber.id)
+			delete(b.listenerMatch, subscriber.id)
 		}
 		b.mu.Unlock()
 	}
@@ -180,11 +185,11 @@ func (b *Bus) publish(event Event, writeSink bool) (Event, []droppedSubscriber, 
 	return event, dropped, sinkErr
 }
 func (b *Bus) Subscribe() (chan Event, func()) {
-	ch, _, unsubscribe := b.subscribe("")
+	ch, _, unsubscribe := b.subscribe("", nil)
 	return ch, unsubscribe
 }
 
-func (b *Bus) subscribe(name string) (chan Event, <-chan struct{}, func()) {
+func (b *Bus) subscribe(name string, match func(Event) bool) (chan Event, <-chan struct{}, func()) {
 	b.mu.Lock()
 	id := b.next
 	b.next++
@@ -193,6 +198,9 @@ func (b *Bus) subscribe(name string) (chan Event, <-chan struct{}, func()) {
 	b.subscribers[id] = ch
 	b.dropped[id] = dropped
 	b.listenerNames[id] = name
+	if match != nil {
+		b.listenerMatch[id] = match
+	}
 	b.mu.Unlock()
 	var once sync.Once
 	return ch, dropped, func() {
@@ -201,6 +209,7 @@ func (b *Bus) subscribe(name string) (chan Event, <-chan struct{}, func()) {
 			delete(b.subscribers, id)
 			delete(b.dropped, id)
 			delete(b.listenerNames, id)
+			delete(b.listenerMatch, id)
 			b.mu.Unlock()
 		})
 	}
@@ -217,7 +226,7 @@ func (b *Bus) Listen(ctx context.Context, name string) <-chan Event {
 func (b *Bus) ListenWithDone(ctx context.Context, name string) (<-chan Event, <-chan struct{}) {
 	out := make(chan Event, 128)
 	done := make(chan struct{})
-	in, dropped, unsubscribe := b.subscribe(name)
+	in, dropped, unsubscribe := b.subscribe(name, nil)
 	go func() {
 		defer close(out)
 		defer close(done)
@@ -250,7 +259,7 @@ func (b *Bus) ListenWithDone(ctx context.Context, name string) (<-chan Event, <-
 			if ctx.Err() != nil {
 				return
 			}
-			in, dropped, unsubscribe = b.subscribe(name)
+			in, dropped, unsubscribe = b.subscribe(name, nil)
 			if ctx.Err() != nil {
 				unsubscribe()
 				return
@@ -263,7 +272,13 @@ func (b *Bus) ListenWithDone(ctx context.Context, name string) (<-chan Event, <-
 // ListenUntilDrop is for a listener whose owning connection must be ended on
 // overflow. The caller resubscribes by establishing that connection again.
 func (b *Bus) ListenUntilDrop(name string) (chan Event, <-chan struct{}, func()) {
-	return b.subscribe(name)
+	return b.subscribe(name, nil)
+}
+
+// ListenMatchingUntilDrop filters events before they reach the bounded queue.
+// The predicate runs on the publisher's goroutine and must never block or publish.
+func (b *Bus) ListenMatchingUntilDrop(name string, match func(Event) bool) (<-chan Event, <-chan struct{}, func()) {
+	return b.subscribe(name, match)
 }
 
 func (b *Bus) SubscriberCount() int {

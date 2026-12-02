@@ -291,6 +291,80 @@ func TestScheduledShellStartsInTheCollisionResolvedFolder2zj(t *testing.T) {
 	}
 }
 
+func TestScheduledRunFindsItsEndingAfterEventPressure32j(t *testing.T) {
+	for attempt := range 21 {
+		if !t.Run(fmt.Sprint(attempt+1), func(t *testing.T) {
+			forceDrop := attempt == 20
+			respond, stopped := make(chan struct{}), make(chan struct{}, 1)
+			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				select {
+				case <-respond:
+				case <-req.Context().Done():
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Fixture answer.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			}))
+			defer model.Close()
+			runs, _ := scheduledFixture(t, model.URL)
+			var drops atomic.Int32
+			runs.bus.SetObserver(func(event events.Event) {
+				if event.Type == events.RunStopped && event.RunID != "stale" {
+					select {
+					case stopped <- struct{}{}:
+					default:
+					}
+				}
+				if event.Type == events.SubscriberDropped {
+					drops.Add(1)
+				}
+			})
+			runs.timer = func(time.Duration) scheduledAlarm {
+				var ownChat string
+				for _, chat := range runs.registry.List() {
+					if chat.Origin == "scheduled" {
+						ownChat = chat.ID
+						break
+					}
+				}
+				if ownChat == "" {
+					t.Error("scheduled fixture chat is missing")
+				}
+				flood := func() {
+					for range 2000 {
+						runs.bus.PublishTransient(events.New(events.ModelProgress, "other-fixture", "other-run", nil))
+						runs.bus.PublishTransient(events.New(events.ModelProgress, ownChat, "fixture-run", nil))
+					}
+				}
+				flood()
+				if forceDrop {
+					for range 129 {
+						runs.bus.PublishTransient(events.New(events.RunStopped, ownChat, "stale", nil))
+					}
+				}
+				close(respond)
+				select {
+				case <-stopped:
+				case <-time.After(500 * time.Millisecond):
+					t.Error("the fixture run did not stop")
+				}
+				flood()
+				alarm := newScheduledAlarm(10 * time.Millisecond)
+				alarm.reset = func(time.Duration) bool { return true }
+				return alarm
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			result := runs.run(ctx, cron.Job{Name: "Fixture", Prompt: "Give the fixture answer."})
+			if result.Failed || result.Answer != "Fixture answer." || (drops.Load() > 0) != forceDrop {
+				t.Fatalf("scheduled result=%+v, event drops=%d", result, drops.Load())
+			}
+		}) {
+			break
+		}
+	}
+}
+
 func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 	var requests atomic.Int32
 	var fixture atomic.Pointer[scheduledRuns]

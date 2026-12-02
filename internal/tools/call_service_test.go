@@ -101,6 +101,34 @@ func TestCallServiceDirectURLHasNoCredentialAndRegisteredCredentialStaysOnItsHos
 	}
 }
 
+func TestCallServiceJoinsDirectAddressAndRelativePath32k(t *testing.T) {
+	requests := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.URL.RequestURI()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	tool := NewCallService(nil)
+	base := server.URL + "/api?base=one"
+	call := func(path string) error {
+		return tool.CallDetailed(context.Background(), &session.Session{}, map[string]any{"service": base, "method": "GET", "path": path}).Err
+	}
+	if err := call("status?part=two"); err != nil {
+		t.Fatal(err)
+	}
+	if target := <-requests; target != "/api/status?base=one&part=two" {
+		t.Fatalf("target = %q", target)
+	}
+	for _, target := range []string{"https://example.test/status", "//example.test/status", "/outside", "../outside"} {
+		if err := call(target); err == nil || !strings.Contains(err.Error(), base) || !strings.Contains(err.Error(), target) {
+			t.Fatalf("target %q: %v", target, err)
+		}
+	}
+	if len(requests) != 0 {
+		t.Fatal("a refused path reached the listener")
+	}
+}
+
 func TestCallServiceRefusesConfiguredAgentBListener2jy(t *testing.T) {
 	called := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

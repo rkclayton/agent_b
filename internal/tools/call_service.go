@@ -151,7 +151,7 @@ func (c *CallService) Schema() map[string]any {
 			"arguments": map[string]any{"type": "object", "description": "Arguments for an MCP tool", "additionalProperties": true},
 			"schema":    map[string]any{"type": "boolean", "description": "Return the named MCP tool's input schema instead of calling it"},
 			"method":    map[string]any{"type": "string", "description": "HTTP method allowed by the service"},
-			"path":      map[string]any{"type": "string", "description": "Relative path for a registered service, or an absolute URL whose host must match that service"},
+			"path":      map[string]any{"type": "string", "description": "Relative path for a service name or URL. A registered service also accepts a URL on its host."},
 			"query":     map[string]any{"type": "object", "description": "Query parameters", "additionalProperties": true},
 			"body":      map[string]any{"description": "JSON request body"},
 			"headers":   map[string]any{"type": "object", "description": "Optional Accept, Content-Type, If-Match, If-None-Match, or Idempotency-Key values", "additionalProperties": map[string]any{"type": "string"}},
@@ -505,11 +505,27 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 			return detail
 		}
 		if requestedPath != "" {
-			detail.Err = fmt.Errorf("path must be omitted when service is an absolute URL")
-			return detail
+			relative, err := url.Parse(requestedPath)
+			if err != nil || relative.IsAbs() || relative.Host != "" || relative.Fragment != "" {
+				detail.Err = fmt.Errorf("path %q must be relative to service %q", requestedPath, serviceName)
+				return detail
+			}
+			joined, err := resolveServiceTarget(serviceName, relative.EscapedPath())
+			if err != nil {
+				detail.Err = fmt.Errorf("path %q for service %q: %w", requestedPath, serviceName, err)
+				return detail
+			}
+			joined.RawQuery = target.RawQuery
+			if relative.RawQuery != "" {
+				if joined.RawQuery != "" {
+					joined.RawQuery += "&"
+				}
+				joined.RawQuery += relative.RawQuery
+			}
+			target = joined
 		}
 		service = config.Service{BaseURL: serviceName, Auth: "none", TimeoutS: 60, MaxBodyKB: 64}
-		requestedPath = serviceName
+		requestedPath = target.String()
 	}
 	if err := addServiceQuery(target, args["query"]); err != nil {
 		detail.Err = err

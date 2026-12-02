@@ -11,12 +11,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"harness/internal/agent"
+	"harness/internal/chatstore"
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/memory"
@@ -312,6 +314,158 @@ func TestReplayChatTreeWithoutWritableStoreIsEmpty(t *testing.T) {
 	(&Server{}).chatTree(response, httptest.NewRequest(http.MethodGet, "/api/chats/tree", nil))
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"root":""`) || !strings.Contains(response.Body.String(), `"chats":[]`) {
 		t.Fatalf("replay chat tree: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestDeleteAllContinuesAfterLockedFolder32m(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows denies deletion of the held file")
+	}
+	server, registry, writers, _, _, _ := consoleServer(t)
+	defer writers.Close()
+	var chats []*session.Session
+	for _, label := range []string{"locked fixture", "other fixture"} {
+		chat, err := registry.Create(label, "coder", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		chats = append(chats, chat)
+		server.bus.Publish(events.New(events.MessageAppended, chat.ID, "", map[string]any{"message": events.Message{ID: "fixture", Role: "user", Content: "searchable deletion fixture"}}))
+	}
+	file := filepath.Join(chats[0].Workspace, "external.txt")
+	if err := os.WriteFile(file, []byte("held fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	phone := &deletionPhone{delivered: make(chan struct{}, 1)}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go server.streamUnitsToDevice(ctx, phone)
+	for _, chat := range chats {
+		for !phone.saw(`"session_id":"` + chat.ID + `"`) {
+			phone.wait(t)
+		}
+	}
+	response := postConsole(t, server, "/api/chats/delete-all", `{"confirm":true}`)
+	list := httptest.NewRecorder()
+	server.chatTree(list, httptest.NewRequest(http.MethodGet, "/api/chats/tree", nil))
+	search := httptest.NewRecorder()
+	server.chatSearch(search, httptest.NewRequest(http.MethodGet, "/api/chats/search?q=searchable", nil))
+	_, firstOnDisk := os.Stat(file)
+	_, secondOnDisk := os.Stat(chats[1].Workspace)
+	t.Logf("HTTP %d %s; list %s; search %s; deletion events %d; held file=%t other folder=%t",
+		response.Code, response.Body.Bytes(), list.Body.Bytes(), search.Body.Bytes(),
+		strings.Count(phone.text(), `"type":"chat.deleted"`), firstOnDisk == nil, secondOnDisk == nil)
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"deleted":2`) ||
+		!strings.Contains(response.Body.String(), "in use by another program") ||
+		!strings.Contains(response.Body.String(), filepath.Base(chats[0].Workspace)) {
+		t.Fatalf("delete-all: %d %s", response.Code, response.Body.String())
+	}
+	if len(registry.ListEntries()) != 0 || !strings.Contains(list.Body.String(), `"chats":[]`) ||
+		strings.Contains(search.Body.String(), "searchable deletion fixture") || firstOnDisk != nil || !os.IsNotExist(secondOnDisk) {
+		t.Fatal("delete-all left a chat or lost the locked file")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for strings.Count(phone.text(), `"type":"chat.deleted"`) < 2 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if strings.Count(phone.text(), `"type":"chat.deleted"`) != 2 {
+		t.Fatal("the device did not receive both deletions")
+	}
+	if err := held.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store := chatstore.New(writers.ChatDir())
+	for _, id := range []string{"orphan-one", "orphan-two"} {
+		dir, err := store.Create(id, id, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "outside-file.txt"), []byte(id), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	journals, err := writers.DurableChatPaths()
+	if err != nil || len(journals) != 0 {
+		t.Fatalf("deleted chat journals: %v, %v", journals, err)
+	}
+	cleanup, err := store.Cleanup(map[string]bool{})
+	if err != nil || cleanup.Removed != 1 || len(cleanup.Kept) != 2 {
+		t.Fatalf("startup cleanup: %+v, %v", cleanup, err)
+	}
+	if _, err := os.Stat(chats[0].Workspace); !os.IsNotExist(err) {
+		t.Fatalf("the deferred folder survived startup: %v", err)
+	}
+	t.Logf("unmarked folders kept: %s, %s", filepath.Base(cleanup.Kept[0]), filepath.Base(cleanup.Kept[1]))
+}
+
+func TestDeleteOneKeepsItsSharedOrChosenWorkspace32m(t *testing.T) {
+	server, registry, writers, _, _, _ := consoleServer(t)
+	defer writers.Close()
+	first, err := registry.Create("chat", "coder", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := registry.Create("chat", "coder", "")
+	if err != nil || first.Workspace == second.Workspace {
+		t.Fatalf("automatic folder names collided: %v", err)
+	}
+	t.Logf("automatic folder names: %s, %s", filepath.Base(first.Workspace), filepath.Base(second.Workspace))
+	shared, err := registry.Create("chosen folder", "coder", first.Workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(first.Workspace, "keep.txt")
+	body := []byte("shared fixture")
+	if err := os.WriteFile(file, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{first.ID, shared.ID} {
+		response := deleteConsole(t, server, "/api/sessions/"+id)
+		if response.Code != http.StatusOK {
+			t.Fatalf("delete: %d %s", response.Code, response.Body.String())
+		}
+		data, err := os.ReadFile(file)
+		if err != nil || !bytes.Equal(body, data) {
+			t.Fatalf("shared or chosen workspace changed: %v", err)
+		}
+	}
+}
+
+func TestDeleteOneDropsLockedChatFromListAndSearch32m(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows denies deletion of the held file")
+	}
+	server, registry, writers, _, _, _ := consoleServer(t)
+	defer writers.Close()
+	chat, err := registry.Create("locked fixture", "coder", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.bus.Publish(events.New(events.MessageAppended, chat.ID, "", map[string]any{"message": events.Message{ID: "fixture", Role: "user", Content: "searchable deletion fixture"}}))
+	file := filepath.Join(chat.Workspace, "held.txt")
+	if err := os.WriteFile(file, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	response := deleteConsole(t, server, "/api/sessions/"+chat.ID)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "in use by another program") {
+		t.Fatalf("single delete: %d %s", response.Code, response.Body.String())
+	}
+	search := httptest.NewRecorder()
+	server.chatSearch(search, httptest.NewRequest(http.MethodGet, "/api/chats/search?q=searchable", nil))
+	list := httptest.NewRecorder()
+	server.chatTree(list, httptest.NewRequest(http.MethodGet, "/api/chats/tree", nil))
+	if !strings.Contains(list.Body.String(), `"chats":[]`) || strings.Contains(search.Body.String(), "searchable deletion fixture") {
+		t.Fatal("the locked chat remained visible")
 	}
 }
 

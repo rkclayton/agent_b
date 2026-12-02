@@ -1,6 +1,6 @@
-let store, workspaceState, operatorFileState, subhead, html, attr, errors, errorMarkup, browserDataBytes, storageUsage, drafts;
+let store, workspaceState, operatorFileState, subhead, html, attr, errors, errorMarkup, browserDataBytes, storageUsage, storageDeleteResult, drafts;
 function useSettingsContext(context) {
-  ({ store, workspaceState, operatorFileState, subhead, html, attr, errors, errorMarkup, browserDataBytes, storageUsage, drafts } = context);
+  ({ store, workspaceState, operatorFileState, subhead, html, attr, errors, errorMarkup, browserDataBytes, storageUsage, storageDeleteResult, drafts } = context);
 }
 
 function folders() {
@@ -29,7 +29,7 @@ function operatorFilesFolder() {
   const browserMessage = errors.get("browser-data");
   const browserError = browserMessage ? errorMarkup(browserMessage, "storage:browser-data") : "";
   const browserAction = browserDataBytes > 0 ? '<button type="button" data-action="browser-data-clear" data-confirm="browser data">Clear</button>' : "";
-  return `${subhead("On this PC")}${errorsShown}
+  return `${subhead("On this PC")}${errorsShown}${storageDeleteResult ? `<p role="status">${html(storageDeleteResult)}</p>` : ""}
     <table class="storage-table">
       <thead><tr><th>What</th><th>Size</th><th>Keep</th><th></th></tr></thead>
       <tbody>

@@ -566,6 +566,52 @@ test("338 removes a queued bubble and restores its draft without replacing typin
   }
 });
 
+test("32m deletion result stays visible after the chat disappears", async ({ browser }, testInfo) => {
+  for (const bulk of [false, true]) {
+    let deleted = false;
+    const message = `Deleted 1 chat · Folder "locked-fixture" left on disk: in use by another program`;
+    const fixture = await thinkingFixture(browser, 1280, (path, request) => {
+      if (path === "/api/chats/delete-all" || path === "/api/sessions/thought" && request.method() === "DELETE") {
+        deleted = true;
+        return { deleted: 1, message };
+      }
+      if (path === "/api/state" && deleted) return { sessions: {}, connections: [], config: { agents: [{ name: "agent_b", b: "fixture" }], connections: [] } };
+      if (path === "/api/repositories") return [];
+      return {};
+    });
+    const { page } = fixture;
+    try {
+      await fixture.emit([], true, { label: "Locked fixture" });
+      const row = page.locator('.chat-list-row[data-session="thought"]');
+      if (bulk) {
+        await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "storage" } })));
+        await page.getByRole("button", { name: "Delete all", exact: true }).click();
+      } else {
+        await row.hover();
+        await row.locator(".chat-list-more").click();
+        await row.getByRole("button", { name: "Delete", exact: true }).click();
+      }
+      await page.locator(".confirm-popover").getByRole("button", { name: "Delete", exact: true }).click();
+      const status = page.getByRole("status").filter({ hasText: "Deleted 1 chat" });
+      await expect(status).toHaveText(message);
+      await expect(row).toHaveCount(0);
+      for (const width of [304, 1280, 1920]) {
+        await page.setViewportSize({ width, height: width === 304 ? 254 : 860 });
+        if (!bulk && width === 304) await page.evaluate(() => {
+          document.body.classList.add("chat-list-visible");
+          document.body.classList.remove("chat-list-hidden");
+          document.querySelector(".chat-list-panel").hidden = false;
+        });
+        await status.scrollIntoViewIfNeeded();
+        expect(await status.evaluate(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().right <= innerWidth + 1)).toBe(true);
+        await page.screenshot({ path: testInfo.outputPath(`${bulk ? "all" : "single"}-${width}.png`) });
+      }
+    } finally {
+      await fixture.context.close();
+    }
+  }
+});
+
 test("credential needed opens the prefilled operator form and the table shows three kinds 2zh 2zi", async ({ browser }, testInfo) => {
   test.setTimeout(45000);
   const credentials = [

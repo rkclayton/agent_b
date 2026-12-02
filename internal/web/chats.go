@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -365,7 +366,14 @@ func (s *Server) writeChatTree(w http.ResponseWriter) {
 	}
 	folders, _ := s.chatFolders()
 	chats := make([]map[string]any, 0, len(entries))
+	live := make(map[string]bool)
+	for _, item := range s.registry.ListEntries() {
+		live[item.ID] = true
+	}
 	for _, entry := range entries {
+		if !live[entry.Metadata.ID] {
+			continue
+		}
 		rel, _ := filepath.Rel(root, entry.Path)
 		activity := entry.Metadata.LastActivity
 		if activity.IsZero() {
@@ -403,21 +411,27 @@ func (s *Server) deleteAllChats(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	deleted, warnings := 0, []string{}
 	for _, item := range items {
 		chat, found := s.registry.Get(item.ID)
 		if !found {
+			warnings = append(warnings, item.Label+" could not be opened for deletion")
 			continue
 		}
 		if !chat.IsClosed() {
 			if err := s.registry.Close(item.ID); err != nil {
-				writeError(w, 409, err.Error(), "chat")
-				return
+				warnings = append(warnings, item.Label+" could not be closed")
+				continue
 			}
 		}
-		if _, err := s.deleteChat(chat); err != nil {
-			writeError(w, 409, err.Error(), "chat")
-			return
+		_, left, err := s.deleteChat(chat)
+		if err != nil {
+			log.Printf("delete all chat record failed: %v", err)
+			warnings = append(warnings, item.Label+" could not be deleted")
+			continue
 		}
+		deleted++
+		warnings = append(warnings, left...)
 	}
-	writeJSON(w, 200, map[string]any{"deleted": len(items)})
+	writeJSON(w, 200, map[string]any{"deleted": deleted, "message": chatDeletionMessage(deleted, warnings)})
 }

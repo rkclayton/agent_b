@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"harness/internal/chatstore"
@@ -697,39 +699,87 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		// attachments, its history entry and its tab go, and no copy is written;
 		// what the chat produced elsewhere - memory notes and files written
 		// into a repository - is not the chat and stays.
-		inventory, err := s.deleteChat(item)
+		inventory, warnings, err := s.deleteChat(item)
 		if err != nil {
 			writeError(w, http.StatusConflict, err.Error(), "session")
 			return
 		}
-		writeJSON(w, 200, map[string]any{"session_id": id, "inventory": inventory})
+		writeJSON(w, 200, map[string]any{"session_id": id, "inventory": inventory, "message": chatDeletionMessage(1, warnings)})
 	default:
 		method(w)
 	}
 }
 
-func (s *Server) deleteChat(item *session.Session) (events.SessionInventory, error) {
+func (s *Server) deleteChat(item *session.Session) (events.SessionInventory, []string, error) {
+	s.chatDeleteMu.Lock()
+	defer s.chatDeleteMu.Unlock()
 	id := item.ID
 	workspace, scratch := item.WorkspaceLocation()
+	root := filepath.Join(s.profileRoot(), "chats")
+	var finishFolder func() error
+	var folderErr error
+	if scratch && withinRoot(root, workspace) && !s.sharedChatFolder(workspace, id) {
+		finishFolder, folderErr = chatstore.New(root).PrepareFolderDeletion(workspace, id, item.CreatedAt)
+	}
 	if s.runner != nil {
 		s.runner.LapseSessionGrants(id)
 	}
 	// DELETE DELETES. No export is written; what was said is gone, and
 	// every client — the paired phone included — is told so it drops its copy.
 	inventory, err := s.registry.Delete(id)
-	if err == nil && s.fileUndo != nil {
-		err = s.fileUndo.DeleteChat(id)
+	if err != nil {
+		return inventory, nil, err
 	}
-	if err == nil && scratch && withinRoot(filepath.Join(s.profileRoot(), "chats"), workspace) {
-		err = os.RemoveAll(workspace)
-	}
-	if err == nil && s.projector != nil {
+	if s.projector != nil {
 		s.projector.Delete(id)
 	}
-	if err == nil {
-		s.bus.Publish(events.New(events.ChatDeleted, "", "", map[string]any{"session_id": id}))
+	s.bus.Publish(events.New(events.ChatDeleted, "", "", map[string]any{"session_id": id}))
+	var warnings []string
+	if s.fileUndo != nil {
+		if err := s.fileUndo.DeleteChat(id); err != nil {
+			log.Printf("chat undo cleanup failed: %v", err)
+			warnings = append(warnings, "undo data could not be removed")
+		}
 	}
-	return inventory, err
+	if finishFolder != nil {
+		folderErr = finishFolder()
+	}
+	if folderErr != nil {
+		name, _ := filepath.Rel(root, workspace)
+		reason := "could not be removed"
+		if runtime.GOOS == "windows" && (errors.Is(folderErr, syscall.Errno(32)) || errors.Is(folderErr, syscall.Errno(33))) {
+			reason = "in use by another program"
+		} else if os.IsPermission(folderErr) {
+			reason = "permission denied"
+		}
+		log.Printf("chat folder cleanup failed: %v", folderErr)
+		warnings = append(warnings, fmt.Sprintf("Folder %q left on disk: %s", filepath.ToSlash(name), reason))
+	}
+	return inventory, warnings, nil
+}
+
+func (s *Server) sharedChatFolder(workspace, id string) bool {
+	root, _ := filepath.EvalSymlinks(workspace)
+	for _, entry := range s.registry.ListEntries() {
+		if entry.ID == id {
+			continue
+		}
+		if withinRoot(workspace, entry.Workspace) {
+			return true
+		}
+		if other, err := filepath.EvalSymlinks(entry.Workspace); err == nil && root != "" && withinRoot(root, other) {
+			return true
+		}
+	}
+	return false
+}
+
+func chatDeletionMessage(count int, warnings []string) string {
+	unit := "chats"
+	if count == 1 {
+		unit = "chat"
+	}
+	return strings.Join(append([]string{fmt.Sprintf("Deleted %d %s", count, unit)}, warnings...), " · ")
 }
 
 func (s *Server) DeleteChatHeadless(id string) error {
@@ -742,7 +792,7 @@ func (s *Server) DeleteChatHeadless(id string) error {
 			return err
 		}
 	}
-	if _, err := s.deleteChat(item); err != nil {
+	if _, _, err := s.deleteChat(item); err != nil {
 		return err
 	}
 	return nil

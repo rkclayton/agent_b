@@ -117,15 +117,21 @@ func (a *harnessApp) restoreAtStartup() {
 		for _, path := range paths {
 			journals[strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))] = true
 		}
-		cleanup, cleanupErr := chatstore.New(a.writers.ChatDir()).Cleanup(journals)
+		cleanup, cleanupErr := chatstore.New(a.writers.ChatDir()).Cleanup(journals, retainedFolderProtection(a.writers, paths))
 		if cleanupErr != nil {
 			startupFatal(cleanupErr)
 		}
 		a.registry.ReserveChatIDs(cleanup.IDs)
 		log.Printf("startup chat cleanup: removed %d leftover folder(s)", cleanup.Removed)
+		for _, folder := range cleanup.Deferred {
+			log.Printf("startup chat cleanup deferred %s: folder could not be removed", folder)
+		}
+		for _, folder := range cleanup.Protected {
+			log.Printf("startup chat cleanup kept %s: folder may be used by a retained chat", folder)
+		}
 		for _, path := range cleanup.Kept {
 			relative, _ := filepath.Rel(a.writers.ChatDir(), path)
-			log.Printf("startup chat cleanup kept %s: contains files not written by Agent_b", relative)
+			log.Printf("startup chat cleanup kept %s: no recorded deletion", relative)
 		}
 		log.Printf("first-run setup required: no model connections are configured")
 		return
@@ -154,5 +160,45 @@ func (a *harnessApp) restoreAtStartup() {
 		if count := a.scheduler.RestoreQueue(item); count > 0 {
 			log.Printf("restored chat %s came back with %d queued message(s), held until your next message", item.ID, count)
 		}
+	}
+}
+
+// The expensive work is lazy. Only a folder that might be removed needs its
+// overlap with the remaining journals checked.
+func retainedFolderProtection(writers *events.Writers, paths []string) func(string) (bool, error) {
+	var loaded bool
+	var workspaces []string
+	var loadErr error
+	return func(folder string) (bool, error) {
+		if !loaded {
+			loaded = true
+			cache := projection.NewCache()
+			for _, journal := range paths {
+				view, _, err := readRetainedProjection(writers.ProjectionCacheDir(), cache, journal)
+				if err != nil {
+					loadErr = err
+					break
+				}
+				workspace := view.WorkspaceDir
+				if workspace == "" {
+					workspace = view.Workspace
+				}
+				if resolved, err := filepath.EvalSymlinks(workspace); err == nil {
+					workspace = resolved
+				}
+				if workspace != "" {
+					workspaces = append(workspaces, workspace)
+				}
+			}
+		}
+		if loadErr != nil {
+			return false, loadErr
+		}
+		for _, workspace := range workspaces {
+			if relative, err := filepath.Rel(folder, workspace); err == nil && filepath.IsLocal(relative) {
+				return true, nil
+			}
+		}
+		return false, nil
 	}
 }

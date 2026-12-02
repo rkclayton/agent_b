@@ -62,6 +62,7 @@ html[data-chat-list-wrap="true"] .chat-list-row .chat-list-more { height:100%; }
 .chat-list-folder-editor { margin:0 4px; }
 .chat-list-folder > summary .chat-list-folder-editor { flex:1; }
 .chat-list-row-error { grid-column:1 / -1; padding:0 4px 2px 12px; color:var(--alarm); font:400 var(--ct)/var(--lead-tight) var(--sans); }
+.chat-list-delete-result { padding:4px 8px; color:var(--mute); overflow-wrap:anywhere; font:400 var(--ct)/var(--lead-tight) var(--sans); }
 .chat-list-folder > .chat-list-row-error { padding-left:12px; }
 .chat-list-folder > summary > .chat-list-row-error { flex:0 0 100%; padding-left:12px; }
 .chat-list-folder > summary:has(.chat-list-row-error) { flex-wrap:wrap; }

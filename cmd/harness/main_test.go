@@ -291,6 +291,38 @@ func TestScheduledShellStartsInTheCollisionResolvedFolder2zj(t *testing.T) {
 	}
 }
 
+func TestStartupProtectsADeferredFolderUsedByAnotherChat32m(t *testing.T) {
+	runs, writers, _ := scheduledFixtureOnDisk(t, "http://127.0.0.1:1", t.TempDir(), false)
+	store := chatstore.New(writers.ChatDir())
+	created := time.Now().UTC()
+	folder, err := store.Create("deleted-fixture", "Deferred folder", created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(folder, "keep.txt")
+	if err := os.WriteFile(file, []byte("shared on restart"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if finish, err := store.PrepareFolderDeletion(folder, "deleted-fixture", created); err != nil || finish == nil {
+		t.Fatalf("defer folder deletion: %v", err)
+	}
+	chat, err := runs.registry.Create("Keep this chat", runs.cfg().DefaultAgentID(), folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journals, err := writers.DurableChatPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := store.Cleanup(map[string]bool{chat.ID: true}, retainedFolderProtection(writers, journals))
+	if err != nil || result.Removed != 0 || len(result.Protected) != 1 {
+		t.Fatalf("startup cleanup: %+v, %v", result, err)
+	}
+	if body, err := os.ReadFile(file); err != nil || string(body) != "shared on restart" {
+		t.Fatalf("retained workspace changed: %q, %v", body, err)
+	}
+}
+
 func TestScheduledRunFindsItsEndingAfterEventPressure32j(t *testing.T) {
 	for attempt := range 21 {
 		if !t.Run(fmt.Sprint(attempt+1), func(t *testing.T) {

@@ -107,6 +107,7 @@ type Server struct {
 	hostWindowAction   func(string, string) bool
 	startedAt          string
 	chatState          chatState
+	chatDeleteMu       sync.Mutex
 	fileUndo           *tools.FileUndoStore
 	// session-less events a device was not sent, by type (item 2wt).
 	deviceDroppedMu sync.Mutex

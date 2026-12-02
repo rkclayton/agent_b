@@ -57,6 +57,7 @@ let brokerStatus = {};
 let credentialList = [];
 let browserDataBytes = null;
 let storageUsage = null;
+let storageDeleteResult = "";
 let newConnection = null, connectionFormBusy = false;
 let trustedFolderEditor = null;
 let connectorEditor = null, connectorBusy = false;
@@ -595,7 +596,7 @@ function settingsPageContext(active) {
     active, store, selectedAgent: document.getElementById("panel-agent")?.value, expanded, advancedConnections, drafts, errors, probeMessages, typedModels, newConnection, connectionFormBusy, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, operatorFileState, standingGrants: store.standing_grants || [], actionDrafts, skillAgent, skillPreview, shareableNotes,
     shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
     brokerStatus, brokerMessage, brokerAlarm,
-    credentialList, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage,
+    credentialList, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
     serviceAccountMessage, serviceAccountAlarm, hardeningStatus, hardeningBusy, hardeningMessage,
     hardeningAlarm, connectionList, agentProfiles: () => store.config.agents || [],
     notificationStatus, notificationBusy, notificationEditing, notificationMessage, notificationAlarm, signInStart,
@@ -979,7 +980,7 @@ async function click(event) {
   const label = removalActions[action];
   const chatCount = action === "delete-all-chats" ? Object.keys(store.sessions || {}).length : 0;
   const question = action === "delete-all-chats"
-    ? `Delete all ${chatCount} chat${chatCount === 1 ? "" : "s"}? Memory notes and files stay.`
+    ? `Delete all ${chatCount} chat${chatCount === 1 ? "" : "s"}? Project files and memory notes stay.`
     : `${label} ${removalQuestion(button)}?`;
   confirmPending = { action, id: id || "", label, question };
   render();
@@ -1055,8 +1056,11 @@ async function runAction(event, button, action, id) {
 	if (action === "close-error-details") { errorPanel = ""; return render(); }
 	if (action === "close") return void leaveSettingsForChat();
 	if (action === "delete-all-chats") {
+    storageDeleteResult = "";
+    errors.delete("chat_root");
 		try {
-      await api("/api/chats/delete-all", { confirm: true });
+      const result = await api("/api/chats/delete-all", { confirm: true });
+      storageDeleteResult = result.message || "";
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
       await refreshStorageUsage();
     }

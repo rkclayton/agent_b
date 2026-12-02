@@ -67,6 +67,7 @@ function createShell(options = {}) {
   let folderEditState = null;
   let deletePending = "";
   let listError = null;
+  let deletionNotice = "";
   let listTop = null;
   const optimisticNames = new Map();
   const displayedName = (session) => optimisticNames.get(session.id) || chatName(session);
@@ -446,6 +447,13 @@ function createShell(options = {}) {
       const target = listError.kind === "chat" ? chatList.querySelector(`.chat-list-row[data-session="${CSS.escape(listError.id)}"]`) : chatList.querySelector(`.chat-list-folder[data-folder="${CSS.escape(listError.path)}"]`);
       if (target) { const error = node("div", "chat-list-row-error"); error.textContent = listError.message; if (listError.kind === "folder") target.querySelector(":scope > summary")?.append(error); else target.append(error); }
     }
+    chatList.querySelector(".chat-list-delete-result")?.remove();
+    if (deletionNotice) {
+      const status = node("div", "chat-list-delete-result");
+      status.setAttribute("role", "status");
+      status.textContent = deletionNotice;
+      chatList.prepend(status);
+    }
     for (const card of chatList.querySelectorAll(".chat-list-delete-confirm")) if (card.closest(".chat-list-row")?.dataset.session !== deletePending) card.remove();
     if (deletePending) {
       const row = chatList.querySelector(`.chat-list-row[data-session="${CSS.escape(deletePending)}"]`), session = store.sessions[deletePending];
@@ -572,9 +580,11 @@ function createShell(options = {}) {
   const deleteConfirmText = "Delete this chat permanently? Memory notes it made are kept.";
   async function deleteChat(session) {
     listError = null;
+    deletionNotice = "";
     const wasSelected = store.selection.session_id === session.id;
     try {
-      await api(`/api/sessions/${encodeURIComponent(session.id)}`, undefined, "DELETE");
+      const result = await api(`/api/sessions/${encodeURIComponent(session.id)}`, undefined, "DELETE");
+      deletionNotice = result.message || "";
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
       if (wasSelected) {
         const next = Object.values(store.sessions).filter((chat) => chat.id !== session.id).sort((a, b) => Date.parse(b.last_activity || b.created_at || 0) - Date.parse(a.last_activity || a.created_at || 0))[0];

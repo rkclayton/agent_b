@@ -289,15 +289,21 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 	for _, path := range paths {
 		journals[strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))] = true
 	}
-	cleanup, err := chatstore.New(writers.ChatDir()).Cleanup(journals)
+	cleanup, err := chatstore.New(writers.ChatDir()).Cleanup(journals, retainedFolderProtection(writers, paths))
 	if err != nil {
 		return nil, floor, err
 	}
 	registry.ReserveChatIDs(cleanup.IDs)
 	log.Printf("startup chat cleanup: removed %d leftover folder(s)", cleanup.Removed)
+	for _, folder := range cleanup.Deferred {
+		log.Printf("startup chat cleanup deferred %s: folder could not be removed", folder)
+	}
+	for _, folder := range cleanup.Protected {
+		log.Printf("startup chat cleanup kept %s: folder may be used by a retained chat", folder)
+	}
 	for _, path := range cleanup.Kept {
 		relative, _ := filepath.Rel(writers.ChatDir(), path)
-		log.Printf("startup chat cleanup kept %s: contains files not written by Agent_b", relative)
+		log.Printf("startup chat cleanup kept %s: no recorded deletion", relative)
 	}
 	paths, repairs := repairRetainedChats(writers, registry, paths)
 	if !hadDurable {

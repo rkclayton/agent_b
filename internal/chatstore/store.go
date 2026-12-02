@@ -1,6 +1,8 @@
 package chatstore
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -375,16 +378,184 @@ func (s *Store) Rename(id, label string) (string, error) {
 type CleanupResult struct {
 	Removed   int
 	Kept, IDs []string
+	Deferred  []string
+	Protected []string
+}
+
+const deletionPrefix = ".delete-chat-"
+
+type pendingFolderDeletion struct {
+	Folder  string    `json:"folder"`
+	ID      string    `json:"id"`
+	Created time.Time `json:"created"`
+}
+
+// PrepareFolderDeletion records the folder identity before its journal is
+// removed. The caller runs the returned cleanup only after deleting the record.
+func (s *Store) PrepareFolderDeletion(workspace, id string, created time.Time) (func() error, error) {
+	relative, err := filepath.Rel(s.root, workspace)
+	if err != nil {
+		return nil, err
+	}
+	path, err := s.deletionPath(relative)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	meta, err := ReadMetadata(path)
+	if err == nil {
+		if meta.ID != id {
+			return nil, fmt.Errorf("folder belongs to another chat")
+		}
+		created = meta.Created
+	}
+	pending := pendingFolderDeletion{Folder: relative, ID: id, Created: created}
+	data, err := json.Marshal(pending)
+	if err != nil {
+		return nil, err
+	}
+	marker := filepath.Join(s.root, fmt.Sprintf("%s%x", deletionPrefix, sha256.Sum256([]byte(relative))))
+	finish := func() error { return s.finishFolderDeletion(marker, pending) }
+	record, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if os.IsExist(err) {
+		if existing, readErr := os.ReadFile(marker); readErr == nil && bytes.Equal(existing, data) {
+			return finish, nil
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	_, writeErr := record.Write(data)
+	if err := errors.Join(writeErr, record.Sync(), record.Close()); err != nil {
+		_ = os.Remove(marker)
+		return nil, err
+	}
+	return finish, nil
+}
+
+func (s *Store) deletionPath(relative string) (string, error) {
+	if relative == "." || !filepath.IsLocal(relative) {
+		return "", fmt.Errorf("folder is outside the chats root")
+	}
+	root, err := filepath.EvalSymlinks(s.root)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(root, relative)
+	actual, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	if filepath.Clean(path) != filepath.Clean(actual) {
+		return "", fmt.Errorf("folder resolves to another location")
+	}
+	return path, nil
+}
+
+func (s *Store) finishFolderDeletion(marker string, pending pendingFolderDeletion) error {
+	path, err := s.deletionPath(pending.Folder)
+	if os.IsNotExist(err) {
+		return os.Remove(marker)
+	}
+	if err != nil {
+		return err
+	}
+	meta, err := ReadMetadata(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err == nil && (meta.ID != pending.ID || !meta.Created.Equal(pending.Created) && !meta.Created.Truncate(time.Second).Equal(pending.Created)) {
+		return fmt.Errorf("folder identity changed")
+	}
+	if err == nil {
+		entries, readErr := os.ReadDir(path)
+		if readErr != nil {
+			return readErr
+		}
+		for _, entry := range entries {
+			if entry.Name() != MetadataFile {
+				err = errors.Join(err, os.RemoveAll(filepath.Join(path, entry.Name())))
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(filepath.Join(path, MetadataFile)); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return os.Remove(marker)
+}
+
+func (s *Store) retryFolderDeletions(journals map[string]bool, protected func(string) (bool, error)) (CleanupResult, error) {
+	result := CleanupResult{}
+	files, err := os.ReadDir(s.root)
+	if os.IsNotExist(err) {
+		return result, nil
+	}
+	if err != nil {
+		return result, err
+	}
+	for _, file := range files {
+		if !file.Type().IsRegular() || !strings.HasPrefix(file.Name(), deletionPrefix) {
+			continue
+		}
+		marker := filepath.Join(s.root, file.Name())
+		body, err := os.ReadFile(marker)
+		var pending pendingFolderDeletion
+		if err != nil || json.Unmarshal(body, &pending) != nil || pending.ID == "" || journals[pending.ID] {
+			continue
+		}
+		result.IDs = append(result.IDs, pending.ID)
+		if protected != nil {
+			path, pathErr := s.deletionPath(pending.Folder)
+			if pathErr == nil {
+				shared, checkErr := protected(path)
+				if checkErr != nil {
+					result.Deferred = append(result.Deferred, pending.Folder)
+					continue
+				}
+				if shared {
+					_ = os.Remove(marker)
+					result.Protected = append(result.Protected, pending.Folder)
+					continue
+				}
+			}
+		}
+		if err := s.finishFolderDeletion(marker, pending); err != nil {
+			result.Deferred = append(result.Deferred, pending.Folder)
+		} else {
+			result.Removed++
+		}
+	}
+	return result, nil
 }
 
 // Cleanup reconciles chat folders with retained journals once at startup.
-// A leftover is removed only when every byte in it was written by this app.
-func (s *Store) Cleanup(journals map[string]bool) (CleanupResult, error) {
+// Unmarked folders without a journal predate recorded deletion and are kept.
+func (s *Store) Cleanup(journals map[string]bool, protect ...func(string) (bool, error)) (CleanupResult, error) {
+	var protected func(string) (bool, error)
+	if len(protect) > 0 {
+		protected = protect[0]
+	}
+	result, err := s.retryFolderDeletions(journals, protected)
+	if err != nil {
+		return result, err
+	}
 	entries, err := s.Scan()
 	if err != nil {
 		return CleanupResult{}, err
 	}
 	byID, ids := map[string][]Entry{}, map[string]bool{}
+	for _, id := range result.IDs {
+		ids[id] = true
+	}
+	result.IDs = nil
 	for id := range journals {
 		ids[id] = true
 	}
@@ -392,7 +563,6 @@ func (s *Store) Cleanup(journals map[string]bool) (CleanupResult, error) {
 		byID[entry.Metadata.ID] = append(byID[entry.Metadata.ID], entry)
 		ids[entry.Metadata.ID] = true
 	}
-	result := CleanupResult{}
 	for id, matches := range byID {
 		sort.Slice(matches, func(i, j int) bool {
 			if matches[i].Metadata.Created.Equal(matches[j].Metadata.Created) {
@@ -405,6 +575,14 @@ func (s *Store) Cleanup(journals map[string]bool) (CleanupResult, error) {
 			keep = 1
 		}
 		for _, entry := range matches[keep:] {
+			relative, _ := filepath.Rel(s.root, entry.Path)
+			if slices.Contains(result.Deferred, relative) || slices.Contains(result.Protected, relative) {
+				continue
+			}
+			if !journals[id] {
+				result.Kept = append(result.Kept, entry.Path)
+				continue
+			}
 			owned, checkErr := appOwnedChatFolder(entry.Path)
 			if checkErr != nil {
 				return result, checkErr
@@ -412,6 +590,13 @@ func (s *Store) Cleanup(journals map[string]bool) (CleanupResult, error) {
 			if !owned {
 				result.Kept = append(result.Kept, entry.Path)
 				continue
+			}
+			if protected != nil {
+				shared, checkErr := protected(entry.Path)
+				if checkErr != nil || shared {
+					result.Protected = append(result.Protected, relative)
+					continue
+				}
 			}
 			if err := os.RemoveAll(entry.Path); err != nil {
 				return result, err

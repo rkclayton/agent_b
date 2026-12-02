@@ -254,7 +254,7 @@ func TestRestoreChoosesTheOldestDuplicateChatIdentity2sc(t *testing.T) {
 	}
 }
 
-func TestCleanupRemovesOnlyAppOwnedLeftoversAndClearsArchiveMark2ta(t *testing.T) {
+func TestCleanupPreservesUnmarkedOrphansAndRemovesAppOwnedDuplicates(t *testing.T) {
 	store := New(filepath.Join(t.TempDir(), "chats"))
 	now := time.Date(2026, 10, 11, 0, 0, 0, 0, time.UTC)
 	makeChat := func(id, label string, created time.Time) string {
@@ -300,15 +300,13 @@ func TestCleanupRemovesOnlyAppOwnedLeftoversAndClearsArchiveMark2ta(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Removed != 4 || len(result.Kept) != 1 || result.Kept[0] != unknown {
+	if result.Removed != 1 || len(result.Kept) != 4 {
 		t.Fatalf("cleanup = %+v", result)
 	}
-	for _, path := range []string{onlyMetadata, appOwned, spare, markedEmpty} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Fatalf("leftover remains at %s: %v", path, err)
-		}
+	if _, err := os.Stat(spare); !os.IsNotExist(err) {
+		t.Fatalf("duplicate remains at %s: %v", spare, err)
 	}
-	for _, path := range []string{canonical, archived, unmarked, unknown} {
+	for _, path := range []string{canonical, archived, unmarked, unknown, onlyMetadata, appOwned, markedEmpty} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("kept path %s: %v", path, err)
 		}

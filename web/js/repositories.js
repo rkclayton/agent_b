@@ -30,7 +30,7 @@ export function mountRepositories(panel) {
         status.textContent = "";
         try {
           await api("/api/repositories", { path: folder.repo }, "DELETE");
-          document.dispatchEvent(new Event("folders.changed"));
+          document.dispatchEvent(new CustomEvent("folders.changed"));
           await load();
         } catch (error) { status.textContent = error.message; remove.disabled = false; }
       };

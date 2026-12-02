@@ -25,7 +25,7 @@ func TestVisualizationBoundsSelectedRowsAndKeepsNumericText33g(t *testing.T) {
 		t.Fatal(result.Err)
 	}
 	view := result.Metadata["visualization"].(*visualizationData)
-	if len(view.Rows) != visualizationRows || !view.Partial || view.Rows[0][1].Text != "9007199254740993" || view.Rows[0][2] != nil {
+	if len(view.Rows) != visualizationRows || view.Observed != 500 || view.Partial || view.Rows[0][1].Text != "9007199254740993" || view.Rows[0][2] != nil {
 		t.Fatalf("bounded rows=%d, partial=%v, first=%+v", len(view.Rows), view.Partial, view.Rows[0])
 	}
 	t.Logf("%d-byte response, %d source rows, %d retained rows", len(content), len(rows), len(view.Rows))
@@ -66,4 +66,22 @@ func TestVisualizationCrossResultComparisonChecksDimensions33g(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestVisualizationSummaryScansTheFullBound(t *testing.T) {
+	var ids []any
+	for n := range visualizationInputLimit {
+		ids = append(ids, fmt.Sprintf("source-%d", n))
+	}
+	const recordsPerInput = visualizationScanRows / visualizationInputLimit
+	rows := strings.Repeat(`{"value":1},`, recordsPerInput-1) + `{"value":2}`
+	payload := `{"status":200,"body":[` + rows + "]}"
+	tool := NewVisualization(func(_ *session.Session, _ string) (string, bool) { return payload, true })
+	args := map[string]any{"result_ids": ids, "view": "summary", "aggregate": "sum", "value": "value"}
+	result := tool.CallDetailed(t.Context(), &session.Session{ID: "main"}, args)
+	want := fmt.Sprintf("Total %d across %d covered records from %d inputs.", visualizationScanRows+visualizationInputLimit, visualizationScanRows, visualizationInputLimit)
+	if result.Err != nil || result.Content != want || result.Metadata != nil {
+		t.Fatalf("summary=%+v, want %s", result, want)
+	}
+	t.Logf("scanned %d records from %d sources of %d bytes each; model received %d bytes", visualizationScanRows, visualizationInputLimit, len(payload), len(result.Content))
 }

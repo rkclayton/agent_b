@@ -576,6 +576,20 @@ func (s *Session) ToggleTool(name string, enabled bool) bool {
 	return true
 }
 
+func (s *Session) applyUnfrozenToolset(enabled map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Closed || s.ReadOnlyHistory || s.modelTurns > 0 || s.Run.Status != "idle" {
+		return
+	}
+	if s.ToolsEnabled == nil {
+		s.ToolsEnabled = map[string]bool{}
+	}
+	for _, name := range config.FullToolset() {
+		s.ToolsEnabled[name] = enabled[name]
+	}
+}
+
 // whether an untrusted tool result landed in the turn now running.
 //
 // A note written in a turn that had external content in it is marked in the

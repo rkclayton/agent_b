@@ -19,9 +19,10 @@ The two saved-result names under `.agentb-tool-results` can refer to the current
 result segments in app data. The harness reads those generated segments for `read_file` without
 granting the service account access to other app data.
 
-Visualization resolves successful service result references in the same chat and uses the already
-redacted response. A saved range must match its recorded digest before use. API strings are shown
-as text, and source links require an absolute HTTP(S) URL without credentials.
+Visualization resolves successful authorized file, web and service results from the same chat. It uses
+the recorded tool outputs, including the already redacted service response. Visualization does not open
+source paths or make network requests. A saved range must match its recorded digest before use.
+Source strings render as text, and links require an absolute HTTP(S) URL without credentials.
 
 The service account can traverse the data root. Explicit recursive Modify grants cover the profile scratch and chat working folders. Configuration, credential storage, operational logs, retained journals, and memory remain outside the account’s reach. Selecting an external chat folder grants Modify on its canonical path while the service identity is enabled. Removing the folder revokes the explicit service-account grant there and prevents chats bound to that folder from starting another submission. Inherited access and grants on other folders still follow Windows ACLs.
 

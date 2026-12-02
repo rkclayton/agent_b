@@ -15,18 +15,6 @@ import (
 	"strings"
 )
 
-func equalStrings(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for index := range left {
-		if left[index] != right[index] {
-			return false
-		}
-	}
-	return true
-}
-
 func Defaults(workspace string) Config {
 	if workspace == "" {
 		workspace = "./workspace"
@@ -51,11 +39,8 @@ func Defaults(workspace string) Config {
 	}
 }
 
-func applyDefaults(c *Config) {
-	if !allowed(c.BackgroundColor, BackgroundColors) {
-		c.BackgroundColor = "graphite"
-	}
-	d := Defaults(c.Workspace)
+// UpgradeAgentToolsets also applies after a saved profile replaces the machine agents.
+func UpgradeAgentToolsets(agents []Agent) {
 	legacyFull := FullToolset()[:12]
 	previousFull := FullToolset()[:13]
 	priorCurrent := FullToolset()[:14]
@@ -63,26 +48,28 @@ func applyDefaults(c *Config) {
 	beforeProcess := FullToolset()[:17]
 	beforeCode := FullToolset()[:18]
 	beforeVisualization := FullToolset()[:19]
-	for index := range c.Agents {
+	for index := range agents {
+		agent := &agents[index]
 		// Item 30d removed persistent PowerShell: a toolset that named it drops it.
-		c.Agents[index].Toolset = slices.DeleteFunc(c.Agents[index].Toolset, func(name string) bool { return name == "powershell_session" })
-		if equalStrings(c.Agents[index].Toolset, beforeCode) {
-			c.Agents[index].Toolset = append(append([]string(nil), beforeCode...), "code")
-		} else if equalStrings(c.Agents[index].Toolset, beforeProcess) {
-			c.Agents[index].Toolset = append(append([]string(nil), beforeProcess...), "process", "code")
-		} else if equalStrings(c.Agents[index].Toolset, legacyFull) {
-			c.Agents[index].Toolset = append(append([]string(nil), legacyFull...), "delegate", "cronjob", "image", "todo", "ask", "process", "code")
-		} else if equalStrings(c.Agents[index].Toolset, previousFull) {
-			c.Agents[index].Toolset = append(append([]string(nil), previousFull...), "cronjob", "image", "todo", "ask", "process", "code")
-		} else if equalStrings(c.Agents[index].Toolset, priorCurrent) {
-			c.Agents[index].Toolset = append(append([]string(nil), priorCurrent...), "image", "todo", "ask", "process", "code")
-		} else if equalStrings(c.Agents[index].Toolset, beforeTodoAsk) {
-			c.Agents[index].Toolset = append(append([]string(nil), beforeTodoAsk...), "todo", "ask", "process", "code")
+		agent.Toolset = slices.DeleteFunc(agent.Toolset, func(name string) bool { return name == "powershell_session" })
+		if agent.ToolsetCustomized {
+			continue
 		}
-		if equalStrings(c.Agents[index].Toolset, beforeVisualization) {
-			c.Agents[index].Toolset = FullToolset()
+		for _, previous := range [][]string{legacyFull, previousFull, priorCurrent, beforeTodoAsk, beforeProcess, beforeCode, beforeVisualization} {
+			if sameToolNames(agent.Toolset, previous) {
+				agent.Toolset = FullToolset()
+				break
+			}
 		}
 	}
+}
+
+func applyDefaults(c *Config) {
+	if !allowed(c.BackgroundColor, BackgroundColors) {
+		c.BackgroundColor = "graphite"
+	}
+	d := Defaults(c.Workspace)
+	UpgradeAgentToolsets(c.Agents)
 	c.Hooks = slices.DeleteFunc(c.Hooks, func(hook Hook) bool { return hook.Tool == "powershell_session" })
 	if c.ConfigVersion == 0 {
 		c.ConfigVersion = CurrentConfigVersion
@@ -247,6 +234,18 @@ func applyDefaults(c *Config) {
 			}
 		}
 	}
+}
+
+func sameToolNames(selected, previous []string) bool {
+	if len(selected) != len(previous) {
+		return false
+	}
+	for _, name := range previous {
+		if !slices.Contains(selected, name) {
+			return false
+		}
+	}
+	return true
 }
 
 func ApplyDefaults(c *Config) { applyDefaults(c) }

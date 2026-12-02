@@ -400,7 +400,11 @@ function renderLifetime() {
 async function toggleTool(event) {
   const name = event.target?.dataset?.tool;
   if (!name || !selectedAgent) return;
-  try { await api(`/api/tools/${encodeURIComponent(name)}`, { agent_id: selectedAgent, enabled: event.target.checked }); await refreshState(); }
+  try {
+    const result = await api(`/api/tools/${encodeURIComponent(name)}`, { agent_id: selectedAgent, enabled: event.target.checked });
+    await refreshState();
+    if (result.deferred_chats) showFeedback("Saved for new chats. Existing chats keep their current tools.");
+  }
   catch (error) { event.target.checked = !event.target.checked; showError(error.message); }
 }
 

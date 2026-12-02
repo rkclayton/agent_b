@@ -63,11 +63,33 @@ func (r *Runner) fitWindowResult(
 	bounded["result_token_limit"] = availableTokens
 	if saveErr == nil {
 		bounded["saved_path"], bounded["saved_offset"], bounded["saved_bytes"] = path, offset, len(content)
-		if name == "call_service" && ok && len(content) <= tools.VisualizationSourceBytes {
+		if (name == "call_service" || name == "read_file" || name == "fetch_url") && ok && len(content) <= tools.VisualizationSourceBytes+4096 && bounded["visualization_source_sha256"] == nil {
 			bounded["visualization_source_sha256"] = fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
 		}
 	}
 	return cut, ok, bounded, r.textTokens(ctx, connection, cut)
+}
+
+func (r *Runner) retainVisualizationInput(s *session.Session, item *runToolResult) {
+	if item.args["visualization_only"] != true || !item.ok {
+		return
+	}
+	raw, ok := tools.VisualizationResult(item.call.Name, item.content)
+	if !ok || len(item.call.ID) > 160 {
+		item.content, item.ok = "The tool did not return a complete Visualization source.", false
+		return
+	}
+	path, offset, err := r.saveToolResult(s, item.content)
+	if err != nil {
+		item.content, item.ok = "The chat could not retain the Visualization source.", false
+		return
+	}
+	item.metadata = cloneMetadata(item.metadata)
+	item.metadata["visualization_saved_path"] = path
+	item.metadata["visualization_saved_offset"] = offset
+	item.metadata["visualization_saved_bytes"] = len(item.content)
+	item.metadata["visualization_source_sha256"] = fmt.Sprintf("%x", sha256.Sum256([]byte(item.content)))
+	item.content = fmt.Sprintf("Visualization result_id: %s\nThe tool retained %d bytes of JSON in this chat. %s", item.call.ID, len(raw), tools.VisualizationSourceShape(raw))
 }
 
 func (r *Runner) saveToolResult(s *session.Session, content string) (string, int, error) {

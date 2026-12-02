@@ -81,13 +81,7 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		builtIn := body.ID == "agent_b"
-		s.cfg.Agents[index].B, s.cfg.Agents[index].Model = "", ""
-		if body.Thinking != nil {
-			s.cfg.Agents[index].Thinking = *body.Thinking
-		}
-		if body.Effort != nil {
-			s.cfg.Agents[index].Effort = strings.TrimSpace(*body.Effort)
-		}
+		next := s.cfg.Agents[index]
 		if !builtIn {
 			if body.Name != nil && name == "" {
 				s.mu.Unlock()
@@ -95,23 +89,31 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if body.Name != nil {
-				s.cfg.Agents[index].Name = name
+				next.Name = name
 			}
 			if body.Prompt != nil {
-				s.cfg.Agents[index].Prompt = *body.Prompt
+				next.Prompt = *body.Prompt
 			}
 			if body.Tools != nil {
-				s.cfg.Agents[index].Toolset = append([]string(nil), (*body.Tools)...)
+				next.Toolset = append([]string(nil), (*body.Tools)...)
+				next.ToolsetCustomized = true
 			}
 			if body.Private != nil {
-				s.cfg.Agents[index].Private = *body.Private
+				next.Private = *body.Private
 			}
 		} else if (body.Name != nil && name != "agent_b") || (body.Prompt != nil && *body.Prompt != "") || (body.Private != nil && *body.Private) || (body.Tools != nil && !sameStrings(*body.Tools, s.cfg.Agents[index].Toolset)) {
 			s.mu.Unlock()
 			writeError(w, 400, "agent_b name, prompt and tools are read-only", "agent")
 			return
 		}
-		changedID = config.AgentID(s.cfg.Agents[index].Name)
+		if body.Thinking != nil {
+			next.Thinking = *body.Thinking
+		}
+		if body.Effort != nil {
+			next.Effort = strings.TrimSpace(*body.Effort)
+		}
+		s.cfg.Agents[index] = next
+		changedID = config.AgentID(next.Name)
 		if body.ID != changedID {
 			for index := range s.cfg.Connections {
 				if config.AgentID(s.cfg.Connections[index].AgentProfile) == body.ID {

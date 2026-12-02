@@ -73,7 +73,7 @@ function configFor({ appPort, modelPort, data, workspace, agents = [], connectio
 // start brings up the harness. `reachable: false` leaves the model port unbound,
 // which is what the operator had. `routeFailures` is a set of API path prefixes
 // the browser context fails, so a scenario can break `/api/plan` alone.
-export async function start({ exe, appRoot, data, reachable = true, viewport = { width: 1250, height: 975 }, readyTimeout = 15000, agents = [], modelIDs = ["ui-harness"], connectionModel = "ui-harness", brokerURL = "", streamDelayMs = 0, memoryEnabled = false, reuseConfig = false, validEfforts = [], contextSize = 32768, reportedContext = 32768, freshSetup = false, browserSite = "", configure }) {
+export async function start({ exe, appRoot, data, reachable = true, viewport = { width: 1250, height: 975 }, readyTimeout = 15000, agents = [], modelIDs = ["ui-harness"], connectionModel = "ui-harness", brokerURL = "", streamDelayMs = 0, memoryEnabled = false, reuseConfig = false, validEfforts = [], contextSize = 32768, reportedContext = 32768, freshSetup = false, browserSite = "", isolatedBrowser = false, configure }) {
   const dataRoot = resolve(data);
   const workspace = join(dataRoot, "workspace");
   await mkdir(workspace, { recursive: true });
@@ -161,7 +161,9 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
     throw new Error(`${error.message}; stderr: ${stderr.slice(-800)}`);
   });
 
-  const browser = await chromium.launch({ channel: "msedge", headless: true });
+  const launchOptions = { channel: "msedge", headless: true };
+  const browserServer = isolatedBrowser ? await chromium.launchServer(launchOptions) : null;
+  const browser = browserServer ? await chromium.connect(browserServer.wsEndpoint()) : await chromium.launch(launchOptions);
   const context = await browser.newContext({ viewport });
   const bootstrap = await context.newPage();
   await bootstrap.goto(`${base}/chat`, { waitUntil: "domcontentloaded" });
@@ -198,8 +200,9 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
       await context.route(pattern, (route) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ title: "failed for the scenario" }) }));
     },
     async stop() {
-      await browser.close().catch(() => {});
       await stopChild(app);
+      if (browserServer) await stopChild(browserServer.process());
+      else await browser.close().catch(() => {});
       if (model) {
         model.closeAllConnections?.();
         await new Promise((done) => model.close(done));

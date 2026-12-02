@@ -264,6 +264,28 @@ func TestToolsetFreezesAfterFirstModelTurn(t *testing.T) {
 	}
 }
 
+func TestVisualizationMigrationAddsOnlyAnAbsentToolToACompleteMap(t *testing.T) {
+	legacy := map[string]bool{}
+	for _, name := range config.FullToolset()[:19] {
+		legacy[name] = true
+	}
+	upgradeVisualizationToolset(legacy)
+	if !legacy["visualization"] {
+		t.Fatal("complete previous list was not upgraded")
+	}
+	legacy["visualization"] = false
+	upgradeVisualizationToolset(legacy)
+	if legacy["visualization"] {
+		t.Fatal("a saved explicit refusal was overwritten")
+	}
+	delete(legacy, "visualization")
+	legacy["shell"] = false
+	upgradeVisualizationToolset(legacy)
+	if legacy["visualization"] {
+		t.Fatal("a restricted profile was widened")
+	}
+}
+
 func TestCloseIsDurableMetadataAndNeverStopsARun(t *testing.T) {
 	running := &Session{Run: RunState{Status: "running"}}
 	if err := running.Close(); err == nil || !strings.Contains(err.Error(), "stop the run before closing") || running.IsClosed() {

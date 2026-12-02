@@ -71,12 +71,13 @@ func (f *Fetch) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"url":    map[string]any{"type": "string", "description": "One HTTP or HTTPS URL"},
-			"urls":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": 5, "description": "Up to five URLs fetched concurrently"},
-			"offset": map[string]any{"type": "integer", "description": "One-based byte offset", "default": 1},
-			"limit":  map[string]any{"type": "integer", "description": "Maximum bytes to return", "default": min(cfg.DefaultLimit, cfg.MaxLimit), "maximum": cfg.MaxLimit},
-			"mode":   map[string]any{"type": "string", "enum": []string{"feed", "article", "raw"}, "description": "HTML defaults to article; feed parses RSS/Atom; raw keeps all visible HTML text"},
-			"via":    map[string]any{"type": "string", "enum": []string{"browser"}, "description": "Render a script-dependent page in the headless browser"},
+			"url":                map[string]any{"type": "string", "description": "One HTTP or HTTPS URL"},
+			"urls":               map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": 5, "description": "Up to five URLs fetched concurrently"},
+			"offset":             map[string]any{"type": "integer", "description": "One-based byte offset", "default": 1},
+			"limit":              map[string]any{"type": "integer", "description": "Maximum bytes to return", "default": min(cfg.DefaultLimit, cfg.MaxLimit), "maximum": cfg.MaxLimit},
+			"mode":               map[string]any{"type": "string", "enum": []string{"feed", "article", "raw"}, "description": "HTML defaults to article; feed parses RSS/Atom; raw keeps all visible HTML text"},
+			"via":                map[string]any{"type": "string", "enum": []string{"browser"}, "description": "Render a script-dependent page in the headless browser"},
+			"visualization_only": map[string]any{"type": "boolean", "description": "Retain a single bounded JSON response and return a Visualization result reference"},
 		},
 	}
 }
@@ -87,6 +88,9 @@ func (f *Fetch) Call(ctx context.Context, s *session.Session, args map[string]an
 }
 
 func (f *Fetch) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) (detail CallDetail) {
+	if args["visualization_only"] == true && len(args) != 2 {
+		return CallDetail{Category: "fetched", Untrusted: true, Err: fmt.Errorf("visualization_only requires one URL without a window")}
+	}
 	if raw, exists := args["urls"]; exists {
 		values, ok := raw.([]any)
 		if !ok || len(values) < 1 || len(values) > 5 {
@@ -328,6 +332,20 @@ func (f *Fetch) callOneDetailed(ctx context.Context, s *session.Session, args ma
 			detail.Content = "paywall: " + words + f.openAccessLine(ctx, s, target, data)
 			return detail
 		}
+	}
+	if args["visualization_only"] == true {
+		source := target.String()
+		if final, _ := meta["final_url"].(string); final != "" {
+			source = final
+		}
+		result, valid := visualizationEnvelope(readable, source)
+		if truncated || len(readable) > cfg.MaxLimit || !valid {
+			detail.Err = fmt.Errorf("visualization source must be complete JSON within the fetch limit")
+		} else {
+			detail.Content = "[visualization JSON]\n" + result
+		}
+		f.audit(rawURL, status, len(data), truncated, detail.Err)
+		return detail
 	}
 	window, err := windowUTF8(readable, offset, limit)
 	if err != nil {

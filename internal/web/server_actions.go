@@ -270,11 +270,14 @@ func (s *Server) toggleTool(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	foundAgent, foundTool := false, false
+	var previous config.Agent
+	var changed int
 	for i := range s.cfg.Agents {
 		if config.AgentID(s.cfg.Agents[i].Name) != body.AgentID {
 			continue
 		}
 		foundAgent = true
+		previous, changed = s.cfg.Agents[i], i
 		selected := map[string]bool{}
 		for _, tool := range s.cfg.Agents[i].Toolset {
 			selected[tool] = true
@@ -298,12 +301,18 @@ func (s *Server) toggleTool(w http.ResponseWriter, r *http.Request) {
 				next = append(next, known)
 			}
 		}
-		s.cfg.Agents[i].Toolset = next
+		if foundTool {
+			s.cfg.Agents[i].Toolset = next
+			s.cfg.Agents[i].ToolsetCustomized = true
+		}
 		break
 	}
 	var saveErr error
 	if foundAgent && foundTool {
 		saveErr = s.saveProfileConfig(*s.cfg)
+		if saveErr != nil {
+			s.cfg.Agents[changed] = previous
+		}
 	}
 	s.mu.Unlock()
 	if !foundAgent {
@@ -329,15 +338,28 @@ func (s *Server) toggleTool(w http.ResponseWriter, r *http.Request) {
 	}
 	s.registry.ApplyAgentToolset(body.AgentID, enabled)
 	s.bus.Publish(events.New(events.AgentTools, "", "", map[string]any{"agent": phoneAgent(cfg, *agent)}))
+	response := map[string]any{"agent_id": body.AgentID, "name": name, "enabled": body.Enabled}
+	deferredChats := 0
 	for _, affected := range s.registry.List() {
-		if affected.AgentID == body.AgentID {
-			s.bus.Publish(events.New(events.ToolToggled, affected.ID, "", map[string]any{"agent_id": body.AgentID, "name": name, "enabled": body.Enabled}))
+		if affected.AgentIDCopy() == body.AgentID && !affected.IsClosed() {
+			effective := affected.ToolEnabled(name)
+			deferred := effective != body.Enabled
+			if deferred {
+				deferredChats++
+			}
+			s.bus.Publish(events.New(events.ToolToggled, affected.ID, "", map[string]any{"agent_id": body.AgentID, "name": name, "enabled": effective, "deferred": deferred}))
+			if affected.ID == body.SessionID {
+				response["effective_enabled"], response["deferred"] = effective, deferred
+			}
 			if s.runner != nil {
 				s.runner.PublishBudget(r.Context(), affected)
 			}
 		}
 	}
-	writeJSON(w, 200, map[string]any{"agent_id": body.AgentID, "name": name, "enabled": body.Enabled})
+	if deferredChats > 0 {
+		response["deferred_chats"] = deferredChats
+	}
+	writeJSON(w, 200, response)
 }
 
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) {

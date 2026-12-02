@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,7 +42,7 @@ func (r *ReadFile) SchemaForWindow(nctx int) map[string]any {
 	cfg := r.limits(nctx)
 	defaultLimit := min(cfg.DefaultLimit, cfg.MaxLimit)
 	window := map[string]any{"type": "object", "properties": map[string]any{"label": map[string]any{"type": "string", "description": "Short result label"}, "offset": map[string]any{"type": "integer", "description": "One-based byte offset", "default": 1}, "limit": map[string]any{"type": "integer", "description": "Maximum bytes", "default": defaultLimit, "maximum": cfg.MaxLimit}, "line": map[string]any{"type": "integer", "description": "One-based starting line", "minimum": 1}, "lines": map[string]any{"type": "integer", "description": "Maximum lines", "default": 200, "minimum": 1, "maximum": 2000}}}
-	return map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}, "offset": map[string]any{"type": "integer", "description": "One-based byte offset; byte mode only", "default": 1}, "limit": map[string]any{"type": "integer", "description": "Maximum bytes to return; byte mode only", "default": defaultLimit, "maximum": cfg.MaxLimit}, "line": map[string]any{"type": "integer", "description": "One-based starting line; line mode only", "minimum": 1}, "lines": map[string]any{"type": "integer", "description": "Maximum lines to return; line mode only", "default": 200, "minimum": 1, "maximum": 2000}, "windows": map[string]any{"type": "array", "description": "Ordered byte or line windows on this file", "items": window, "minItems": 1, "maxItems": 32}}, "required": []string{"path"}}
+	return map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}, "offset": map[string]any{"type": "integer", "description": "One-based byte offset; byte mode only", "default": 1}, "limit": map[string]any{"type": "integer", "description": "Maximum bytes to return; byte mode only", "default": defaultLimit, "maximum": cfg.MaxLimit}, "line": map[string]any{"type": "integer", "description": "One-based starting line; line mode only", "minimum": 1}, "lines": map[string]any{"type": "integer", "description": "Maximum lines to return; line mode only", "default": 200, "minimum": 1, "maximum": 2000}, "windows": map[string]any{"type": "array", "description": "Ordered byte or line windows on this file", "items": window, "minItems": 1, "maxItems": 32}, "visualization_only": map[string]any{"type": "boolean", "description": "Retain one bounded complete JSON file as a Visualization result reference instead of returning its rows"}}, "required": []string{"path"}}
 }
 func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
 	cfg := r.limits(toolWindow(s))
@@ -68,6 +69,27 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	if info, statErr := os.Stat(resolved); statErr == nil && info.IsDir() {
 		return "path is a folder; use list_dir to inspect it.", nil
+	}
+	if args["visualization_only"] == true {
+		if zipped || len(args) != 2 {
+			return "", fmt.Errorf("visualization_only requires one JSON file without a window")
+		}
+		file, err := os.Open(resolved)
+		if err != nil {
+			return "", err
+		}
+		defer file.Close()
+		limit := min(cfg.MaxLimit, VisualizationSourceBytes)
+		source, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
+		if err != nil {
+			return "", err
+		}
+		result, valid := visualizationEnvelope(string(source), "")
+		if len(source) > limit || !valid {
+			return "", fmt.Errorf("visualization source must be complete JSON within %d bytes", limit)
+		}
+		s.Touch(resolved)
+		return "[visualization JSON]\n" + result, nil
 	}
 	var data []byte
 	if zipped {

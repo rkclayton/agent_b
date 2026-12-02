@@ -30,6 +30,57 @@ type agentConnectionFixture struct {
 	newID     string
 }
 
+func TestVisualizationToggleAndAgentEditKeepLegacyBinding(t *testing.T) {
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeModelDone(w) }))
+	defer model.Close()
+	fixture := newAgentConnectionFixture(t, model.URL, model.URL)
+	server := fixture.server
+	server.mu.Lock()
+	server.cfg.Agents[0].B, server.cfg.Agents[0].Model = fixture.oldID, "legacy-model"
+	server.cfg.Connections[0].AgentProfile, server.cfg.Connections[1].AgentProfile = "", ""
+	server.mu.Unlock()
+	post := func(path, body string, handler http.HandlerFunc) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		handler(recorder, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
+		return recorder
+	}
+	verify := func(cfg config.Config) {
+		t.Helper()
+		connection, found := cfg.AgentConnection("coder", "b")
+		if !found || connection.ID != fixture.oldID || connection.Model != "legacy-model" {
+			t.Fatalf("legacy model assignment changed: %+v", connection)
+		}
+	}
+	verify(server.ConfigSnapshot())
+	if response := post("/api/agents", `{"action":"update","id":"coder","thinking":false}`, server.agentsEndpoint); response.Code != 200 {
+		t.Fatalf("update: %d %s", response.Code, response.Body)
+	}
+	verify(server.ConfigSnapshot())
+	if response := post("/api/agents", `{"action":"update","id":"coder","name":"","thinking":true}`, server.agentsEndpoint); response.Code != 400 {
+		t.Fatalf("invalid update: %d %s", response.Code, response.Body)
+	}
+	verify(server.ConfigSnapshot())
+	fixture.session.RecordModelTurn()
+	response := post("/api/tools/visualization", `{"session_id":"`+fixture.session.ID+`","enabled":false}`, server.toggleTool)
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"deferred":true`) || !fixture.session.ToolEnabled("visualization") {
+		t.Fatalf("frozen chat response: %d %s", response.Code, response.Body)
+	}
+	fresh, err := fixture.registry.Create("fresh", "coder", t.TempDir())
+	if err != nil || fresh.ToolEnabled("visualization") || fresh.Snapshot().ConnectionID != fixture.oldID {
+		t.Fatalf("fresh chat lost binding or retained disabled tool: %v", err)
+	}
+	verify(server.ConfigSnapshot())
+	saved, _, _, err := config.Load(server.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify(*saved)
+	savedAgent, _ := saved.Agent("coder")
+	if !savedAgent.ToolsetCustomized || strings.Contains(strings.Join(savedAgent.Toolset, ","), "visualization") {
+		t.Fatalf("saved tool restriction was not retained: %+v", savedAgent)
+	}
+}
+
 func TestAgentConnectionChangeWaitsForIdleThenUsesNewServer(t *testing.T) {
 	oldStarted := make(chan struct{})
 	releaseOld := make(chan struct{})

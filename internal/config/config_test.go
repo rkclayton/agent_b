@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1020,6 +1021,24 @@ func TestApplyDefaultsAddsDelegateOnlyToThePreviousFullToolset(t *testing.T) {
 	}
 	if got := strings.Join(cfg.Agents[1].Toolset, ","); got != "read_file" {
 		t.Fatalf("limited toolset widened=%s", got)
+	}
+}
+
+func TestVisualizationUpgradesLegacyFullProfileAndKeepsExplicitRestriction(t *testing.T) {
+	cfg := Defaults(t.TempDir())
+	before := FullToolset()[:19]
+	encoded, err := json.Marshal(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay := Overlay{"agents": json.RawMessage(fmt.Sprintf(
+		`[{"name":"Default tools","toolset":%s},{"name":"Restricted","toolset":%s,"toolset_customized":true}]`,
+		encoded, encoded))}
+	if err := ApplyOverlay(&cfg, overlay); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(cfg.Agents[0].Toolset, "visualization") || slices.Contains(cfg.Agents[1].Toolset, "visualization") {
+		t.Fatalf("toolsets after overlay: %+v", cfg.Agents)
 	}
 }
 

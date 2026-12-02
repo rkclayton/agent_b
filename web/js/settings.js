@@ -1435,10 +1435,13 @@ async function runAction(event, button, action, id) {
     const active = store.sessions[store.active];
     if (!active) return;
     try {
-      await api(`/api/tools/${encodeURIComponent(id)}`, {
+      const result = await api(`/api/tools/${encodeURIComponent(id)}`, {
         session_id: active.id,
         enabled: button.dataset.enabled !== "true",
       });
+      if (result.deferred) errors.set(`tools.${id}`, "Saved for new chats. This chat keeps its current tools.");
+      else errors.delete(`tools.${id}`);
+      render();
     } catch (error) {
       errors.set(`tools.${id}`, error.message);
       render();

@@ -761,7 +761,7 @@ func (x *runState) runRawTool(item *runToolResult) {
 	start := time.Now()
 	if item.argErr != nil {
 		item.content = "error: " + item.argErr.Error()
-	} else if item.call.Name == "visualization" && x.visualizationSelected {
+	} else if item.call.Name == "visualization" && item.args["view"] != "summary" && x.visualizationSelected {
 		item.content = "Use the visualization already selected for this answer."
 	} else if before := r.runHooks(x.ctx, x.s, x.runID, x.hooks, hookInput{event: "before_tool", tool: item.call.Name, arguments: item.args}); before.refusal != "" {
 		item.content = before.refusal
@@ -770,7 +770,7 @@ func (x *runState) runRawTool(item *runToolResult) {
 		outcome := r.executeTool(x.ctx, x.s, x.runID, item.call.ID, item.call.Name, item.args)
 		item.content, item.ok, item.operatorContext = outcome.Content, outcome.OK, outcome.OperatorContext
 		item.category, item.untrusted, item.metadata = outcome.Category, outcome.Untrusted, outcome.Metadata
-		if item.ok && item.call.Name == "visualization" {
+		if item.ok && item.call.Name == "visualization" && item.metadata["visualization"] != nil {
 			x.visualizationSelected = true
 		}
 		if status, _ := item.metadata["status"].(int); item.ok && item.call.Name == "call_service" && x.enabled["visualization"] &&
@@ -779,7 +779,15 @@ func (x *runState) runRawTool(item *runToolResult) {
 			id, _ := json.Marshal(item.call.ID)
 			item.content = `{"result_id":` + string(id) + "," + item.content[1:]
 		}
-		r.setFlightToolOutput(x.s.ID, x.runID, item.content)
+		if item.ok && x.enabled["visualization"] && len(item.call.ID) <= 160 &&
+			(item.call.Name == "read_file" || item.call.Name == "fetch_url") && !strings.HasPrefix(item.content, "[visualization JSON]\n") {
+			if _, valid := tools.VisualizationResult(item.call.Name, item.content); valid {
+				item.content = "Visualization result_id: " + item.call.ID + "\n" + item.content
+			}
+		}
+		if item.args["visualization_only"] != true {
+			r.setFlightToolOutput(x.s.ID, x.runID, item.content)
+		}
 		if outcome.Untrusted {
 			x.s.MarkUntrustedInTurn()
 		}
@@ -877,6 +885,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 			if x.ctx.Err() != nil {
 				break
 			}
+			r.retainVisualizationInput(x.s, item)
 			resultTokens := r.textTokens(x.ctx, x.connection, item.content)
 			allowance := remainingResultTokens
 			if allowance >= 0 {

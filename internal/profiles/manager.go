@@ -308,6 +308,7 @@ func (manager *Manager) apply(settings Settings) {
 	// struct rather than the overlay, and this is the order that makes the two
 	// kinds of storage agree.
 	manager.cfg.Agents = cloneAgents(settings.Agents)
+	config.UpgradeAgentToolsets(manager.cfg.Agents)
 	manager.cfg.Deliver = settings.Deliver
 	manager.cfg.Notifications = settings.Notifications
 }

@@ -4,19 +4,36 @@ const make = (document, tag, text) => {
   return node;
 };
 const cellText = (cell) => cell?.text ?? "—";
+const timeDisplay = (text) => {
+  const date = new Date(text);
+  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0,19).replace("T", " ") + " UTC" : text;
+};
+const display = (cell) => {
+  if (cell?.kind === "boolean") return cell.text === "true" ? "Yes" : "No";
+  if (cell?.kind === "timestamp") return timeDisplay(cell.text);
+  return cellText(cell);
+};
+
+function headingName(data) {
+  if (data.title) return data.title;
+  if (data.view === "line" || data.view === "bar" && data.fields.length === 2)
+    return data.fields[1] + (data.unit ? " · " + data.unit : "");
+  return "";
+}
 
 export function createVisualization(document, data, scroller, onExplore) {
   const root = make(document, "section");
   root.className = "chat-visualization";
   root.setAttribute("aria-label", "Visualization");
-  const name = data.fields.join(" · ") + (data.unit ? " · " + data.unit : "");
-  const title = make(document, "strong", name);
+  const name = headingName(data);
   const open = make(document, "button", "Explore breakdown");
   open.type = "button";
   const inline = make(document, "div");
   inline.className = "visualization-content";
-  inline.append(title, view(document, data, true));
-  const source = coverage(document, data);
+  if (data.sample) inline.append(make(document, "strong", "Sample data"));
+  if (name) inline.append(make(document, "strong", name));
+  inline.append(view(document, data, true));
+  const source = coverage(document, data, true);
   if (source) inline.append(source);
   inline.append(open);
   root.append(inline);
@@ -28,11 +45,17 @@ export function createVisualization(document, data, scroller, onExplore) {
     const heading = make(document, "header");
     const back = make(document, "button", "Back to chat");
     back.type = "button";
-    heading.append(back, make(document, "strong", name));
+    heading.append(back);
+    if (data.sample) heading.append(make(document, "strong", "Sample data"));
+    if (name) heading.append(make(document, "strong", name));
     const body = make(document, "div");
     body.className = "visualization-content";
-    body.append(view(document, data, false));
-    if (data.view !== "table" && data.view !== "grouped") {
+    if (data.view === "bar" && data.fields.length === 3) {
+      body.append(pairedValues(document, data));
+    } else {
+      body.append(view(document, data, false));
+    }
+    if (!["table", "grouped"].includes(data.view) && !(data.view === "bar" && data.fields.length === 3)) {
       const exact = make(document, "details");
       const detail = data.detail_rows?.length;
       exact.append(make(document, "summary", "Exact values"),
@@ -60,13 +83,49 @@ export function createVisualization(document, data, scroller, onExplore) {
   return root;
 }
 
-function coverage(document, data) {
+function pairedValues(document, data) {
+  const pageSize = 16;
+  if (data.rows.length <= pageSize) return table(document, data.fields, data.rows);
+  const panel = make(document, "div");
+  const rows = make(document, "div");
+  const controls = make(document, "div");
+  controls.className = "visualization-page-controls";
+  const previous = make(document, "button", "Previous");
+  const next = make(document, "button", "Next");
+  const range = make(document, "span");
+  range.setAttribute("role", "status");
+  let start = 0;
+  const render = () => {
+    const end = Math.min(start + pageSize, data.rows.length);
+    rows.replaceChildren(table(document, data.fields, data.rows.slice(start, end)));
+    range.textContent = (start + 1) + "–" + end + " of " + data.rows.length;
+    previous.disabled = start === 0;
+    next.disabled = end === data.rows.length;
+  };
+  previous.type = next.type = "button";
+  previous.onclick = () => { start -= pageSize; render(); if (previous.disabled) next.focus(); };
+  next.onclick = () => { start += pageSize; render(); if (next.disabled) previous.focus(); };
+  controls.append(previous, range, next);
+  panel.append(controls, rows);
+  render();
+  return panel;
+}
+
+function coverage(document, data, compact = false) {
   const facts = [];
   if (data.as_of) facts.push("As of " + data.as_of);
   if (Number.isSafeInteger(data.reported)) facts.push(data.reported + " reported");
   if (Number.isSafeInteger(data.expected)) facts.push(data.expected + " expected");
+  const limit = data.view === "bar" ? 6 : ["timeline","table"].includes(data.view) ? 4 : 0;
+  const displayed = compact && limit ? Math.min(limit, data.rows.length) : data.rows.length;
+  if (displayed < data.rows.length) facts.push(displayed + " shown");
   facts.push(data.loaded + (data.loaded === 1 ? " row loaded" : " rows loaded"));
+  if (data.observed > data.loaded) facts.push(data.observed + " covered");
+  if (data.covered_inputs > 1) facts.push(data.covered_inputs + " inputs");
+  if (data.skipped) facts.push(data.skipped + " skipped");
+  if (data.missing) facts.push(data.missing + " missing");
   if (data.partial) facts.push("Partial");
+  if (data.source_labels?.length === 1 || !compact && data.source_labels?.length) facts.push(...data.source_labels);
   const line = make(document, "p", facts.join(" · "));
   line.className = "visualization-coverage";
   if (data.source_link) {
@@ -89,10 +148,11 @@ function view(document, data, compact) {
   if (data.view === "line") return lineChart(document, data);
   if (data.view === "bar" || data.view === "comparison") return bars(document, data, compact ? 6 : count);
   if (data.view === "grouped") return groups(document, data, compact);
-  return table(document, data.fields, data.rows.slice(0, count));
+  if (data.view === "timeline") return timeline(document, data.rows.slice(0, count));
+  return table(document, compact ? data.fields.slice(0,3) : data.fields, data.rows.slice(0, count), compact);
 }
 
-function table(document, fields, rows) {
+function table(document, fields, rows, compact = false) {
   const container = make(document, "div");
   container.className = "visualization-table";
   const grid = make(document, "table");
@@ -105,7 +165,11 @@ function table(document, fields, rows) {
   const body = grid.createTBody();
   for (const row of rows) {
     const line = body.insertRow();
-    for (const cell of row) line.insertCell().textContent = cellText(cell);
+    for (const [index, field] of fields.entries()) {
+      const cell = line.insertCell();
+      cell.dataset.label = field;
+      cell.textContent = compact ? display(row[index]) : cellText(row[index]);
+    }
   }
   container.append(grid);
   return container;
@@ -114,8 +178,19 @@ function table(document, fields, rows) {
 function bars(document, data, limit) {
   const container = make(document, "div");
   container.className = "visualization-bars";
-  const values = data.rows.map(row => row[1] ? Number(row[1].text) : NaN);
-  const known = values.filter(Number.isFinite);
+  const paired = data.fields.length === 3;
+  if (paired) {
+    const legend = make(document, "div");
+    legend.className = "visualization-legend";
+    for (const [series, name] of data.fields.slice(1).entries()) {
+      const key = make(document, "span", name + (data.unit ? " · " + data.unit : ""));
+      key.dataset.series = String(series);
+      legend.append(key);
+    }
+    container.append(legend);
+  }
+  const values = data.rows.map(row => row.slice(1).map(cell => cell ? Number(cell.text) : NaN));
+  const known = values.flat().filter(Number.isFinite);
   const scale = Math.max(0, ...known.map(Math.abs)) || 1;
   const high = Math.max(0, ...known) / scale;
   const low = Math.min(0, ...known) / scale;
@@ -123,22 +198,34 @@ function bars(document, data, limit) {
   const zero = -low / span * 100;
   for (const [index, row] of data.rows.slice(0, limit).entries()) {
     const line = make(document, "div");
+    line.className = "visualization-bar-row";
     const label = make(document, "span", cellText(row[0]));
-    const track = make(document, "span");
-    track.className = "visualization-track";
-    track.setAttribute("aria-hidden", "true");
-    const axis = make(document, "i");
-    axis.style.left = zero + "%";
-    track.append(axis);
-    if (Number.isFinite(values[index])) {
-      const point = (values[index] / scale - low) / span * 100;
-      const fill = make(document, "i");
-      fill.className = "visualization-bar";
-      fill.style.left = Math.min(point, zero) + "%";
-      fill.style.width = Math.abs(point - zero) + "%";
-      track.append(fill);
+    const tracks = make(document,"span");
+    tracks.className = "visualization-tracks";
+    const text = make(document,"span");
+    text.className = "visualization-bar-values";
+    for (const [series, value] of values[index].entries()) {
+      const track = make(document, "span");
+      track.className = "visualization-track";
+      track.setAttribute("aria-hidden", "true");
+      const axis = make(document, "i");
+      axis.style.left = zero + "%";
+      track.append(axis);
+      if (Number.isFinite(value)) {
+        const point = (value / scale - low) / span * 100;
+        const fill = make(document, "i");
+        fill.className = "visualization-bar";
+        fill.dataset.series = String(series);
+        fill.style.left = Math.min(point, zero) + "%";
+        fill.style.width = Math.abs(point - zero) + "%";
+        track.append(fill);
+      }
+      tracks.append(track);
+      const amount = make(document, "span", cellText(row[1 + series]));
+      if (paired) amount.setAttribute("aria-label", data.fields[1 + series] + ": " + amount.textContent);
+      text.append(amount);
     }
-    line.append(label, track, make(document, "span", cellText(row[1])));
+    line.append(label, tracks, text);
     container.append(line);
   }
   if (data.delta) {
@@ -160,11 +247,32 @@ function groups(document, data, compact) {
     index.get(label).push(row);
   }
   for (const [label, rows] of [...index].slice(0, compact ? 4 : index.size)) {
+    const title = label + " · " + (data.group_counts?.[label] ?? rows.length) + (data.item_noun ? " " + data.item_noun : "");
+    if (compact) {
+      panel.append(make(document, "p", title));
+      continue;
+    }
     const detail = make(document, "details");
-    detail.append(make(document, "summary", label + " · " + rows.length), table(document, data.fields, rows));
+    const list = make(document,"ul");
+    for (const row of rows) list.append(make(document,"li",
+      row.slice(1).map((cell, index) => data.fields[index+1] + ": " + cellText(cell)).join(" · ")));
+    detail.append(make(document, "summary", title), list);
     panel.append(detail);
   }
   return panel;
+}
+
+function timeline(document, rows) {
+  const list = make(document, "ol");
+  list.className = "visualization-timeline";
+  for (const row of rows) {
+    const item = make(document, "li");
+    const stamp = make(document, "time", timeDisplay(cellText(row[0])));
+    stamp.dateTime = cellText(row[0]);
+    item.append(stamp, make(document, "span", cellText(row[1])));
+    list.append(item);
+  }
+  return list;
 }
 
 function lineChart(document, data) {
@@ -204,7 +312,8 @@ function lineChart(document, data) {
   const panel = make(document, "div");
   const axis = make(document, "div");
   axis.className = "visualization-axis";
-  const format = date => new Date(date).toISOString().slice(0, 10);
+  const hasTime = data.rows.some(row => row[0]?.kind === "timestamp");
+  const format = date => hasTime ? timeDisplay(date) : new Date(date).toISOString().slice(0, 10);
   axis.append(make(document, "span", format(dates[0])), make(document, "span", format(dates.at(-1))));
   panel.append(chart, axis);
   if (values.length) {

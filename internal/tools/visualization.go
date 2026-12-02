@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/big"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -28,7 +29,7 @@ func NewVisualization(source func(*session.Session, string) (string, bool)) *Vis
 
 func (*Visualization) Name() string { return "visualization" }
 func (*Visualization) Description() string {
-	return "Optionally show one visualization under your final answer using a prior successful call_service result_id from this chat. Choose table for exact rows, bar for categories, line for dated values, comparison for two observations, or grouped for counts with expandable rows. Answer in prose either way. Use prose alone for a single value or a text-only request. Reference fields or paths from the JSON body instead of repeating values."
+	return "Answer in prose by default. Optionally select one useful visualization using authorized JSON result IDs from read_file, fetch_url or call_service in this chat, or illustrative sample_rows when asked for invented data. Choose table, bar, line, timeline, comparison or grouped. Grouped is for categories with contributing records. Use bar or table for already aggregated categories. Summarize covered inputs before choosing display rows. Honor text-only requests."
 }
 
 func (v *Visualization) Schema() map[string]any {
@@ -36,13 +37,22 @@ func (v *Visualization) Schema() map[string]any {
 		return map[string]any{"type": "string", "description": description}
 	}
 	index := map[string]any{"type": "integer", "minimum": 0}
-	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"result_id", "view"}, "properties": map[string]any{
-		"result_id":          field("result_id returned by call_service"),
-		"view":               map[string]any{"type": "string", "enum": []string{"table", "bar", "line", "comparison", "grouped"}},
+	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"view"}, "properties": map[string]any{
+		"result_id":          field("One authorized JSON result from this chat"),
+		"result_ids":         map[string]any{"type": "array", "items": field("Authorized result ID, in source order"), "minItems": 1, "maxItems": 16},
+		"sample_rows":        map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "minItems": 1, "maxItems": visualizationRows, "description": "Invented examples only. Displayed as Sample data."},
+		"view":               map[string]any{"type": "string", "enum": []string{"table", "bar", "line", "timeline", "comparison", "grouped", "summary"}},
+		"title":              field("Optional descriptive title; omit redundant labels"),
+		"column_labels":      map[string]any{"type": "object", "additionalProperties": field("Readable field label")},
+		"item_noun":          field("Optional plural noun for grouped item counts"),
 		"rows_path":          field("Dotted path to the row array in the body. Omit for an array body."),
 		"fields":             map[string]any{"type": "array", "items": field("Field in each row"), "maxItems": 8},
 		"label":              field("Category or date field for a chart, group field for grouped, period field for comparison."),
 		"value":              field("Numeric measure field for a chart or comparison."),
+		"value2":             field("Optional second numeric field for a paired bar, with the same units."),
+		"event":              field("Event description field for a timeline; label is its timestamp field."),
+		"aggregate":          map[string]any{"type": "string", "enum": []string{"sum", "count"}, "description": "Aggregate all covered records before limiting the view. Use label to group when applicable."},
+		"skipped_inputs":     index,
 		"unit":               field("Path to a source unit, in the row or body."),
 		"population":         field("Path to a source population identifier, in the row or body."),
 		"baseline_result_id": field("Optional second result from this chat. Defaults to the primary result."),
@@ -60,28 +70,41 @@ func (v *Visualization) Schema() map[string]any {
 type visualizationCell struct {
 	Text   string `json:"text"`
 	Number bool   `json:"number,omitempty"`
+	Kind   string `json:"kind,omitempty"`
 }
 
 type visualizationData struct {
-	DetailFields []string               `json:"detail_fields,omitempty"`
-	DetailRows   [][]*visualizationCell `json:"detail_rows,omitempty"`
-	View         string                 `json:"view"`
-	Fields       []string               `json:"fields"`
-	Rows         [][]*visualizationCell `json:"rows"`
-	Unit         string                 `json:"unit,omitempty"`
-	Delta        string                 `json:"delta,omitempty"`
-	Partial      bool                   `json:"partial,omitempty"`
-	Loaded       int                    `json:"loaded"`
-	AsOf         string                 `json:"as_of,omitempty"`
-	Reported     *int                   `json:"reported,omitempty"`
-	Expected     *int                   `json:"expected,omitempty"`
-	SourceLink   string                 `json:"source_link,omitempty"`
+	DetailFields  []string               `json:"detail_fields,omitempty"`
+	DetailRows    [][]*visualizationCell `json:"detail_rows,omitempty"`
+	View          string                 `json:"view"`
+	Fields        []string               `json:"fields"`
+	Rows          [][]*visualizationCell `json:"rows"`
+	Unit          string                 `json:"unit,omitempty"`
+	Delta         string                 `json:"delta,omitempty"`
+	Partial       bool                   `json:"partial,omitempty"`
+	Loaded        int                    `json:"loaded"`
+	AsOf          string                 `json:"as_of,omitempty"`
+	Reported      *int                   `json:"reported,omitempty"`
+	Expected      *int                   `json:"expected,omitempty"`
+	SourceLink    string                 `json:"source_link,omitempty"`
+	SourceLabels  []string               `json:"source_labels,omitempty"`
+	Title         string                 `json:"title,omitempty"`
+	Sample        bool                   `json:"sample,omitempty"`
+	CoveredInputs int                    `json:"covered_inputs,omitempty"`
+	Skipped       int                    `json:"skipped,omitempty"`
+	Observed      int                    `json:"observed,omitempty"`
+	Missing       int                    `json:"missing,omitempty"`
+	ItemNoun      string                 `json:"item_noun,omitempty"`
+	Total         string                 `json:"total,omitempty"`
+	GroupCounts   map[string]int         `json:"group_counts,omitempty"`
 }
 
 type visualizationSource struct {
-	Body   any `json:"body"`
-	Status int `json:"status"`
-	Cursor struct {
+	Body        any    `json:"body"`
+	Status      int    `json:"status"`
+	SourceLink  string `json:"source_link"`
+	SourceLabel string `json:"source_label"`
+	Cursor      struct {
 		Offset int  `json:"offset"`
 		More   bool `json:"more"`
 	} `json:"cursor"`
@@ -96,6 +119,12 @@ func (v *Visualization) CallDetailed(_ context.Context, s *session.Session, args
 	view, err := v.build(s, args)
 	if err != nil {
 		return CallDetail{Err: err}
+	}
+	if view.View == "summary" {
+		return CallDetail{Content: view.summary()}
+	}
+	if view.Total != "" {
+		return CallDetail{Content: "Visualization selected. " + view.summary(), Metadata: map[string]any{"visualization": view}}
 	}
 	return CallDetail{Content: "Visualization selected. Answer in prose.", Metadata: map[string]any{"visualization": view}}
 }
@@ -114,13 +143,13 @@ func (v *Visualization) read(s *session.Session, id string) (visualizationSource
 		return source, fmt.Errorf("visualization source is unavailable in this chat")
 	}
 	content, ok := v.source(s, id)
-	if !ok || len(content) > VisualizationSourceBytes {
+	if !ok || len(content) > VisualizationSourceBytes+4096 {
 		return source, fmt.Errorf("visualization source is unavailable in this chat")
 	}
 	decoder := json.NewDecoder(strings.NewReader(content))
 	decoder.UseNumber()
 	if err := decoder.Decode(&source); err != nil || source.Status < 200 || source.Status >= 300 {
-		return source, fmt.Errorf("visualization requires a successful structured service result")
+		return source, fmt.Errorf("visualization requires successful structured JSON")
 	}
 	return source, nil
 }
@@ -128,29 +157,28 @@ func (v *Visualization) read(s *session.Session, id string) (visualizationSource
 func (v *Visualization) build(s *session.Session, args map[string]any) (*visualizationData, error) {
 	arg := func(key string) string { return visualizationArg(args, key) }
 	id, kind := arg("result_id"), arg("view")
-	source, err := v.read(s, id)
+	source, rows, data, err := v.inputs(s, args)
 	if err != nil {
 		return nil, err
 	}
 	path := arg("rows_path")
-	rows, _ := visualizationField(source.Body, path).([]any)
-	if len(rows) == 0 {
-		return nil, fmt.Errorf("visualization source does not contain the selected rows")
-	}
-	rows = rows[:min(len(rows), visualizationRows)]
 	label, measure, unit := arg("label"), arg("value"), arg("unit")
-	data := &visualizationData{
-		View: kind, Loaded: len(rows), Partial: source.Cursor.More || source.Cursor.Offset > 1 || len(rows) < arrayLength(visualizationField(source.Body, path)),
-		AsOf:       visualizationText(visualizationField(source.Body, arg("as_of"))),
-		Expected:   visualizationCount(visualizationField(source.Body, arg("expected"))),
-		Reported:   visualizationCount(visualizationField(source.Body, arg("reported"))),
-		SourceLink: visualizationLink(visualizationField(source.Body, arg("source_link"))),
-		Unit:       visualizationDimension(source.Body, nil, unit),
+	data.Title, data.ItemNoun = arg("title"), arg("item_noun")
+	data.Unit = visualizationDimension(source.Body, nil, unit)
+	data.AsOf = visualizationText(visualizationField(source.Body, arg("as_of")))
+	data.Expected = visualizationCount(visualizationField(source.Body, arg("expected")))
+	data.Reported = visualizationCount(visualizationField(source.Body, arg("reported")))
+	data.SourceLink = visualizationLink(visualizationField(source.Body, arg("source_link")))
+	if data.SourceLink == "" {
+		data.SourceLink = source.SourceLink
 	}
 	if data.Expected != nil && data.Reported != nil && *data.Reported < *data.Expected {
 		data.Partial = true
 	}
 	if kind == "comparison" {
+		if len(visualizationIDs(args["result_ids"])) > 0 || data.Sample {
+			return nil, fmt.Errorf("comparison needs two observations from explicit result IDs")
+		}
 		baselineID := arg("baseline_result_id")
 		population := arg("population")
 		baseline, beforeRows := source, rows
@@ -188,6 +216,21 @@ func (v *Visualization) build(s *session.Session, args map[string]any) (*visuali
 				data.Partial = data.Partial || len(data.DetailRows) < len(detail)
 			}
 		}
+		data.Loaded = len(data.Rows)
+		data.Fields = visualizationLabels(data.Fields, args["column_labels"])
+		data.DetailFields = visualizationLabels(data.DetailFields, args["column_labels"])
+		return data, nil
+	}
+	if aggregate := arg("aggregate"); aggregate != "" {
+		rows, err = visualizationAggregate(data, rows, aggregate, label, measure, unit, source.Body)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if kind == "summary" {
+		if data.Total == "" {
+			return nil, fmt.Errorf("visualization summary needs an aggregate")
+		}
 		return data, nil
 	}
 	switch kind {
@@ -202,27 +245,61 @@ func (v *Visualization) build(s *session.Session, args map[string]any) (*visuali
 			}
 			data.Fields = grouped
 		}
+	case "timeline":
+		data.Fields = []string{label, arg("event")}
+		for _, field := range visualizationFields(args["fields"]) {
+			if field != label && field != arg("event") && len(data.Fields) < 8 {
+				data.Fields = append(data.Fields, field)
+			}
+		}
 	case "bar", "line":
 		if label != "" && measure != "" {
 			data.Fields = []string{label, measure}
+			if second := arg("value2"); kind == "bar" && second != "" && second != measure {
+				data.Fields = append(data.Fields, second)
+			}
 		}
 	default:
 		return nil, fmt.Errorf("visualization view is unknown")
 	}
-	if len(data.Fields) == 0 || (kind == "grouped" && label == "") || (len(rows) == 1 && len(data.Fields) == 1) {
+	if len(data.Fields) == 0 || (kind == "timeline" && (label == "" || arg("event") == "")) || (kind == "grouped" && label == "") || (len(rows) == 1 && len(data.Fields) == 1) {
 		return nil, fmt.Errorf("visualization needs fields from a series or a table")
 	}
 	hasValue := false
-	for _, row := range rows {
+	if kind == "line" || kind == "timeline" {
+		rows = visualizationChronological(rows, label)
+	}
+	data.Loaded = min(len(rows), visualizationRows)
+	if kind == "grouped" {
+		data.GroupCounts = map[string]int{}
+		for _, row := range rows[:data.Loaded] {
+			name := visualizationText(visualizationField(row, label))
+			if name != "" {
+				data.GroupCounts[name] = 0
+			}
+		}
+		for _, row := range rows {
+			name := visualizationText(visualizationField(row, label))
+			if _, visible := data.GroupCounts[name]; visible {
+				data.GroupCounts[name]++
+			}
+		}
+	}
+	for _, row := range rows[:data.Loaded] {
 		cells := visualizationCells(row, data.Fields)
+		if kind == "timeline" && (cells[0] == nil || !visualizationDate(cells[0].Text) || cells[1] == nil || cells[1].Text == "") {
+			return nil, fmt.Errorf("visualization timeline needs a timestamp and event label")
+		}
 		if kind == "bar" || kind == "line" {
 			if cells[0] == nil || (kind == "line" && !visualizationDate(cells[0].Text)) {
 				return nil, fmt.Errorf("visualization chart needs category labels or ISO dates")
 			}
-			if cells[1] != nil && !cells[1].Number {
-				return nil, fmt.Errorf("visualization chart needs a numeric measure")
+			for _, value := range cells[1:] {
+				if value != nil && !value.Number {
+					return nil, fmt.Errorf("visualization chart needs numeric measures")
+				}
+				hasValue = hasValue || value != nil
 			}
-			hasValue = hasValue || cells[1] != nil
 			rowUnit := visualizationDimension(source.Body, row, unit)
 			if len(data.Rows) > 0 && data.Unit != rowUnit {
 				return nil, fmt.Errorf("visualization chart needs compatible units")
@@ -234,6 +311,7 @@ func (v *Visualization) build(s *session.Session, args map[string]any) (*visuali
 	if (kind == "line" || kind == "bar") && (!hasValue || len(data.Rows) < 2) {
 		return nil, fmt.Errorf("visualization chart needs a series")
 	}
+	data.Fields = visualizationLabels(data.Fields, args["column_labels"])
 	return data, nil
 }
 
@@ -287,14 +365,18 @@ func visualizationText(value any) string {
 func visualizationCellValue(value any) *visualizationCell {
 	switch value := value.(type) {
 	case string:
-		if len(value) > 160 {
-			end := 157
+		if len(value) > 512 {
+			end := 509
 			for !utf8.RuneStart(value[end]) {
 				end--
 			}
 			value = value[:end] + "…"
 		}
-		return &visualizationCell{Text: value}
+		cell := &visualizationCell{Text: value}
+		if strings.Contains(value, "T") && visualizationDate(value) {
+			cell.Kind = "timestamp"
+		}
+		return cell
 	case json.Number:
 		number, err := value.Float64()
 		if _, exponent, found := strings.Cut(strings.ToLower(value.String()), "e"); found {
@@ -307,7 +389,7 @@ func visualizationCellValue(value any) *visualizationCell {
 			return &visualizationCell{Text: value.String(), Number: true}
 		}
 	case bool:
-		return &visualizationCell{Text: strconv.FormatBool(value)}
+		return &visualizationCell{Text: strconv.FormatBool(value), Kind: "boolean"}
 	}
 	return nil
 }
@@ -338,6 +420,30 @@ func visualizationDate(value string) bool {
 	return err == nil
 }
 
+func visualizationTime(value string) time.Time {
+	if date, err := time.Parse(time.DateOnly, value); err == nil {
+		return date
+	}
+	date, _ := time.Parse(time.RFC3339Nano, value)
+	return date
+}
+
+func visualizationChronological(rows []any, field string) []any {
+	type observation struct {
+		row any
+		at  time.Time
+	}
+	ordered := make([]observation, len(rows))
+	for i, row := range rows {
+		ordered[i] = observation{row, visualizationTime(visualizationText(visualizationField(row, field)))}
+	}
+	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].at.Before(ordered[j].at) })
+	for i, observation := range ordered {
+		rows[i] = observation.row
+	}
+	return rows
+}
+
 func visualizationCount(value any) *int {
 	if number, ok := value.(json.Number); ok {
 		if count, err := strconv.Atoi(number.String()); err == nil && count >= 0 {
@@ -365,16 +471,5 @@ func visualizationDelta(before, after string) string {
 	if !aOK || !bOK {
 		return ""
 	}
-	places := func(value string) int {
-		base, exponent, _ := strings.Cut(strings.ToLower(value), "e")
-		power, _ := strconv.Atoi(exponent)
-		_, fraction, _ := strings.Cut(base, ".")
-		return max(0, len(fraction)-power)
-	}
-	return a.Sub(a, b).FloatString(min(324, max(places(before), places(after))))
-}
-
-func arrayLength(value any) int {
-	rows, _ := value.([]any)
-	return len(rows)
+	return a.Sub(a, b).FloatString(min(324, max(decimalPlaces(before), decimalPlaces(after))))
 }

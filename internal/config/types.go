@@ -81,15 +81,16 @@ type ProfileCatalog struct {
 }
 
 type Agent struct {
-	Name     string                  `json:"name"`
-	Thinking bool                    `json:"thinking"`
-	Effort   string                  `json:"effort,omitempty"`
-	B        string                  `json:"b,omitempty"` // legacy primary binding; migrated to Connection.AgentProfile
-	Toolset  []string                `json:"toolset"`
-	Model    string                  `json:"model,omitempty"` // legacy model override; migrated into the connection
-	Prompt   string                  `json:"prompt,omitempty"`
-	Private  bool                    `json:"private,omitempty"`
-	Skills   map[string]SkillSetting `json:"skills,omitempty"`
+	Name              string                  `json:"name"`
+	Thinking          bool                    `json:"thinking"`
+	Effort            string                  `json:"effort,omitempty"`
+	B                 string                  `json:"b,omitempty"` // legacy primary binding; migrated to Connection.AgentProfile
+	Toolset           []string                `json:"toolset"`
+	ToolsetCustomized bool                    `json:"toolset_customized,omitempty"`
+	Model             string                  `json:"model,omitempty"` // legacy model override; migrated into the connection
+	Prompt            string                  `json:"prompt,omitempty"`
+	Private           bool                    `json:"private,omitempty"`
+	Skills            map[string]SkillSetting `json:"skills,omitempty"`
 }
 
 func (a *Agent) UnmarshalJSON(data []byte) error {

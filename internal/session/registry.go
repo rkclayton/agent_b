@@ -358,6 +358,8 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any) (*Sessi
 	}
 	if saved.RestoreConfiguredTools {
 		tools = agentToolset(*agent)
+	} else if !agent.ToolsetCustomized && agentToolset(*agent)["visualization"] {
+		upgradeVisualizationToolset(tools)
 	}
 	role := "b"
 	readOnlyHistory := saved.ReadOnlyHistory || saved.Role == "c" || saved.Role == "d"
@@ -476,6 +478,9 @@ func (r *Registry) createLocked(label, agentID, workspace string, enabled map[st
 		connection, ok = r.connections(connectionID)
 	}
 	if !ok {
+		if connectionID == "" {
+			return nil, fmt.Errorf("agent_id: %s has no model connection assigned", agent.Name)
+		}
 		return nil, fmt.Errorf("agent_id: %s connection %s was not found", role, connectionID)
 	}
 	connectionID = connection.ID
@@ -944,7 +949,7 @@ func (r *Registry) AgentRunnable(agentID string) (bool, string) {
 	return r.AgentRoleRunnable(agentID, "b")
 }
 func (r *Registry) AgentRoleRunnable(agentID, role string) (bool, string) {
-	_, ok := r.resolveAgent(agentID)
+	agent, ok := r.resolveAgent(agentID)
 	if !ok {
 		return false, "unknown agent " + agentID
 	}
@@ -953,6 +958,9 @@ func (r *Registry) AgentRoleRunnable(agentID, role string) (bool, string) {
 	}
 	connection, ok := r.config().AgentConnection(agentID, role)
 	if !ok {
+		if agent.ConnectionFor(role) == "" {
+			return false, "No model connection assigned"
+		}
 		return false, "connection for " + agentID + " no longer exists"
 	}
 	return runnable(connection, r.config().Context.Accounting)
@@ -1216,10 +1224,21 @@ func (r *Registry) ApplyAgentToolset(agentID string, enabled map[string]bool) {
 		if item.AgentID != agentID {
 			continue
 		}
-		for _, name := range config.FullToolset() {
-			item.ToggleTool(name, enabled[name])
+		item.applyUnfrozenToolset(enabled)
+	}
+}
+
+func upgradeVisualizationToolset(enabled map[string]bool) {
+	current := config.FullToolset()
+	if len(enabled) != len(current)-1 {
+		return
+	}
+	for _, name := range current[:len(current)-1] {
+		if !enabled[name] {
+			return
 		}
 	}
+	enabled["visualization"] = true
 }
 func (r *Registry) Reset(id string) (string, error) {
 	s, ok := r.Get(id)

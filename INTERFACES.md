@@ -616,10 +616,11 @@ Enter to send, Shift+Enter for a newline, and Escape to clear the draft. Every i
   A result larger than its share is cut to a UTF-8-safe head and tail, remains successful or failed as the tool reported it, and names the byte size,
   relative name, and one-based offset of the full content in the chat's two-segment tool-result store. For a chosen folder the store lives in the app's chat data and is deleted with the chat. The `.agentb-tool-results` name still lets the model page either segment with `read_file`,
   whose re-read is treated as untrusted data. Each segment rotates at 64 MiB and the store is excluded from run delivery and goes with the chat workspace.
-  With Visualization enabled, a successful structured `call_service` response carries its result ID.
-  The desktop `visualization` tool selects one table, bar, line, comparison or grouped view per response. It reads only
-  rows in the same chat's recent service results (512 transcript entries, 256 KiB per source).
-  The journal retains up to 64 selected rows and eight fields for that view. Chat renders it under the answer.
+  With Visualization enabled, complete JSON from `read_file`, `fetch_url`, and structured `call_service` responses carry result IDs.
+  `visualization_only` on a single authorized JSON file or URL reports its shape and keeps its body in the chat's tool-result store.
+  The desktop `visualization` tool can summarize data for prose or select one table, bar, line, timeline, comparison or grouped view per response.
+  It can read up to 16 sources from the same chat's 512 most recent transcript entries, within 256 KiB per source and 16,384 scanned records.
+  The journal retains up to 64 selected rows and eight fields for the view. Chat renders it under the answer. Invented examples use `sample_rows` and are marked Sample data.
   `fetch_url` follows this same cut instead of returning a retry error. Every oversized `read_file` result reports its available window and remains pageable;
   later requests keep the run's tools. `read_file` additionally guarantees UTF-8 boundaries, reports `start_line`,
   `start_mid_line`, and `end_mid_line`, and prefixes each returned source line with its line number; its byte counts cover source bytes,
@@ -774,7 +775,7 @@ app-message state includes safe `connections` plus compatibility `agents:[{id,na
 and `chat.create` accepts `{label?,agent_id?,connection_id?}`. `agent_id` selects the chat's agent and that agent's current connection.
 The legacy `connection_id` maps to the agent named by that connection; an unnamed connection uses `agent_b`.
 An unknown id is refused without creating a chat; `role` and `source_session_id` remain refused.
-Item 2ws: each agents row also carries `tools:[{name,enabled}]` and, on `agent_b`, `read_only:true`; `tool` takes `{name,enabled}` with `agent_id` or `session_id`, and a toolset change publishes the session-less event `agent.tools` `{agent:<row>}`.
+Item 2ws: each agents row also carries `tools:[{name,enabled}]` and, on `agent_b`, `read_only:true`; `tool` takes `{name,enabled}` with `agent_id` or `session_id`, and a toolset change publishes the session-less event `agent.tools` `{agent:<row>}`. Per-chat `tool.toggled` reports the effective state and whether the profile change is deferred for that chat. An HTTP response to a session-scoped tool change also reports `effective_enabled` and `deferred`.
 
 Item 2qk additively extends the chat list and paired-phone surface. Top-level state carries `folders:[path...]`.
 Every `SessionSnapshot` carries `folder` (slash-separated below the Chats root,

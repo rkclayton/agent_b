@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {once} from "node:events";
-import {mkdir, mkdtemp} from "node:fs/promises";
+import {mkdir, mkdtemp, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 import {start, waitFor} from "./ui-harness.mjs";
@@ -68,12 +68,54 @@ fixture("Compare across different units.","mismatch","comparison",compare,{inval
 fixture("How much of this export is loaded?","unsafe","table",{rows_path:"rows",fields:["date","charge"],as_of:"as_of",reported:"reported",expected:"expected",source_link:"url"});
 fixture("Recover another chat’s result.",null,"table",{rows_path:"rows",fields:["date","charge"]},{reference:earlierID,invalid:true});
 fixture("Recover a malformed reference.",null,"table",{rows_path:"rows",fields:["date","charge"]},{reference:"../../outside",invalid:true});
+const departments=Array.from({length:19},(_,i)=>({department:"Department "+i,actual:[12,0,-4,null][i]??(i===3?null:i),budget:i===0?8:i}));
+const localInput=(path)=>({tool:"read_file",args:{path,visualization_only:true}});
+const inputs=[localInput("january.json"),localInput("february.json"),localInput("broken.json")];
+const parts=Array.from({length:80},(_,i)=>({period:i<40?"January":"February",amount:i===64?1000:1}));
+const total="What was the covered total?";
+const history="How did the monthly totals change?";
+const localBars="Where did spending differ from budget?";
+const serviceBars="How many devices are monitored by type?";
+const webView="What happened to the devices?";
+const generated="make up some data and use visualization to show me";
+const upgradeQuestion="Can you visualize the billing result in this chat?";
+const equipment="Show the devices and their properties.";
+const shipments="Show the shipment records.";
+const deployment="Which deployment events occurred?";
+const cpuHistory="What happened to CPU use?";
+const devices=Array.from({length:7},(_,i)=>({
+ displayName:`Assembly floor device ${i} with a long descriptive name`,category:"AccessPoint",
+ address:`192.0.2.${10+i}`,monitored:i%2===0,updatedAt:"2026-05-01T08:00:00.123456789Z",
+}));
+const inputIDs = (id, count) => Array.from({length:count},(_,i)=>id+"-"+i);
+fixture(total,null,"summary",{value:"amount",aggregate:"sum",rows_path:"rows"},{inputs,noView:true});
+fixture(history,null,"bar",{label:"period",value:"amount",aggregate:"sum",rows_path:"rows"},{inputs});
+fixture(localBars,null,"bar",{label:"department",value:"actual",value2:"budget",unit:"unit",rows_path:"rows"},{inputs:[localInput("departments.json")]});
+fixture(serviceBars,"devices","bar",{rows_path:"rows",label:"device_type",value:"monitored",value2:"total"});
+fixture(webView,null,"timeline",{rows_path:"rows",label:"when",event:"event",fields:["note"]},{inputs:[{tool:"fetch_url",args:{path:"/incidents"}}]});
+fixture(generated,null,"table",{title:"Example estimates",fields:["planet","estimate","confirmed"],sample_rows:[{planet:"Alpha",estimate:7,confirmed:true},{planet:"Beta",estimate:12,confirmed:false}]});
+fixture(equipment,"inventory","table",{title:"Devices",rows_path:"rows",fields:["displayName","address","monitored","category","updatedAt"]});
+fixture(shipments,null,"table",{rows_path:"rows",fields:["shipmentId","address","received","status","scannedAt"]},{inputs:[localInput("shipments.json")]});
+fixture(deployment,null,"timeline",{rows_path:"rows",label:"recorded",event:"activity",fields:["version"]},{inputs:[localInput("deployments.json")]});
+fixture(cpuHistory,"cpu","line",{rows_path:"rows",label:"stamp",value:"percent",unit:"unit"});
+fixture(upgradeQuestion,"billing","table",{rows_path:"rows",fields:["date","charge"]},{upgrade:true});
 
 const send=(res,obj)=>{res.setHeader("Content-Type","application/json");res.end(JSON.stringify(obj));};
 const services={
   "/billing":billing,"/tracker":tracker,"/scalar":{total:1},
   "/mismatch":{...billing,periods:[{period:"Q2",total:.1,unit:"CAD"},{period:"Q3",total:.3,unit:"USD"}]},
   "/unsafe":{...billing,as_of:undefined,url:"javascript:alert(1)"},
+  "/devices":{rows:departments.slice(0,9).map(({department,actual,budget})=>({device_type:department.replace("Department","Type"),monitored:actual,total:budget}))},
+  "/inventory":{rows:devices},
+  "/cpu":{unit:"%",rows:[
+    {stamp:"2026-05-01T08:00:00Z",percent:0},{stamp:"2026-05-01T08:01:00Z",percent:8},
+    {stamp:"2026-05-01T08:05:00Z",percent:null},{stamp:"2026-05-01T08:30:00Z",percent:22},
+  ]},
+  "/incidents":{rows:[
+    {when:"2026-05-01T04:01:00.987654321-04:00",event:"Recovered",note:"Health check green"},
+    {when:"2026-05-01T04:00:00.123456789-04:00",event:"Restarted",note:"Warm restart"},
+    {when:"2026-05-01T08:00:00.123456789Z",event:"Reconnect requested",note:"Same instant"},
+  ]},
 };
 const model=createServer(async(req,res)=>{
   if(req.url.endsWith("/models"))return send(res,{data:[{id:"ui-harness"}]});
@@ -88,24 +130,58 @@ const model=createServer(async(req,res)=>{
   const call=(name,id,args)=>({tool_calls:[{index:0,id,type:"function",function:{name,arguments:JSON.stringify(args)}}]});
   let delta={content:"Fixture answer. "+(body.messages[last]?.content || "")};
   if(example){
-    const {service,id,view,fields,limit,reference}=example;
+    const {service,id,view,fields,limit,reference,inputs}=example;
     if(service && !prior.some(m=>m.tool_call_id===id))delta=call("call_service",id,{service,method:"GET",path:service,...(limit?{limit}:{})});
-    else if(view && !prior.some(m=>m.tool_call_id==="view-"+id))delta=call("visualization","view-"+id,{result_id:reference||id,view,...fields});
+    else {
+      const ids=inputIDs(id,inputs?.length||0);
+      const i=ids.findIndex(key=>!prior.some(m=>m.tool_call_id===key));
+      if(i>=0) {
+        const {tool,args}=inputs[i];
+        delta=call(tool,ids[i],tool==="fetch_url"?{url:"http://127.0.0.1:"+model.address().port+args.path,visualization_only:true}:args);
+      } else if(view && !prior.some(m=>m.tool_call_id==="view-"+id)) {
+        const source=fields.sample_rows?{}:ids.length===1?{result_id:ids[0]}:ids.length?{result_ids:ids}:{result_id:reference||id};
+        delta=call("visualization","view-"+id,{...source,view,...fields});
+      }
+    }
   }
   res.setHeader("Content-Type","text/event-stream");
   res.end("data: "+JSON.stringify({choices:[{delta,finish_reason:delta.tool_calls?"tool_calls":"stop"}]})+"\n\ndata: [DONE]\n\n");
 });
 model.listen(0,"127.0.0.1"); await once(model,"listening");
 const url="http://127.0.0.1:"+model.address().port;
+const startFixture=options=>start({...options,isolatedBrowser:true,reachable:false});
 let harness;
 try {
-  harness=await start({exe,appRoot:resolve("."),data:join(root,"app"),configure:cfg=>{
+  harness=await startFixture({exe,appRoot:resolve("."),data:join(root,"app"),configure:cfg=>{
     cfg.connections[0].base_url=url;
     cfg.agents[0].toolset.push("visualization");
-    for(const name of ["billing","tracker","scalar","mismatch","unsafe"])cfg.services[name]={base_url:url,auth:"none",allowed_methods:["GET"],timeout_s:5,max_body_kb:64};
+    for(const name of ["billing","tracker","scalar","mismatch","unsafe","devices","inventory","cpu"])cfg.services[name]={base_url:url,auth:"none",allowed_methods:["GET"],timeout_s:5,max_body_kb:64};
   }});
   const [id]=Object.keys(harness.initial.sessions);
-  let page=await harness.context.newPage();
+  const openPage=async()=>{
+    const tab=await harness.context.newPage();
+    tab.setDefaultTimeout(15000);
+    return tab;
+  };
+  let page=await openPage();
+  const writeInputs=async(chatID)=>{
+    const state=await harness.getState();
+    const folder=state.sessions[chatID].workspace_dir;
+    await Promise.all([
+      writeFile(join(folder,"january.json"),JSON.stringify({rows:parts.slice(0,40)})),
+      writeFile(join(folder,"february.json"),JSON.stringify({rows:parts.slice(40)})),
+      writeFile(join(folder,"broken.json"),"{broken"),
+      writeFile(join(folder,"departments.json"),JSON.stringify({rows:departments,unit:"USD"})),
+      writeFile(join(folder,"shipments.json"),JSON.stringify({rows:devices.map((row,i)=>({
+        shipmentId:`PC-${i}-EXPRESS`,address:`1230 Example Avenue, Unit ${i}`,received:!row.monitored,status:"In transit",scannedAt:row.updatedAt,
+      }))})),
+      writeFile(join(folder,"deployments.json"),JSON.stringify({rows:[
+        {recorded:"2026-05-01T09:05:00Z",activity:"Published",version:"2.0.1"},
+        {recorded:"2026-05-01T09:01:00Z",activity:"Built",version:"2.0.1"},
+        {recorded:"2026-05-01T09:01:00Z",activity:"Checked",version:"2.0.1"},
+      ]})),
+    ]);
+  };
   const go=async(chatID=id)=>page.goto(harness.base+"/chat?setup=skip&session="+chatID);
   const newChat=async(label)=>{
     const created=await page.request.post(harness.base+"/api/sessions",{data:{label},headers:{"X-AgentB-Mutation-Token":harness.mutationToken}});
@@ -121,14 +197,16 @@ try {
     await row.waitFor();
     await page.waitForFunction(()=>document.querySelector("#chat-send")?.dataset.mode==="send");
     const test=cases.get(question);
-    if(test?.view && !test.invalid)await row.getByRole("region",{name:"Visualization",exact:true}).waitFor({timeout:12000});
+    if(test?.view && !test.invalid && !test.noView)await row.getByRole("region",{name:"Visualization",exact:true}).waitFor({timeout:12000});
     else assert.equal(await row.locator(".chat-visualization").count(),0,question);
     return row;
   };
   const retained = [trend,prior,group,cover,"How much work changed since the prior sprint?","What makes up the project result?","How complete is the project result?"];
+  let extendedID;
   for(const question of cases.keys()){
-    if(question.startsWith("Recover")) continue;
+    if(question.startsWith("Recover")||cases.get(question).upgrade) continue;
     if(question==="What was the single figure?")await go(await newChat("Exceptional result fixtures"));
+    if(question===total){extendedID=await newChat("Authorized visualization sources");await writeInputs(extendedID);await go(extendedID);}
     const row=await sendQuestion(question);
     const box=row.locator(".chat-visualization");
     if(question===trend){
@@ -145,10 +223,13 @@ try {
     if(question===prior||question===alternate)assert.match(await box.innerText(),/Q2[\s\S]*Q3[\s\S]*Change \+0.2 USD/);
     if(question==="How much work changed since the prior sprint?")assert.match(await box.innerText(),/Sprint 4[\s\S]*Sprint 5[\s\S]*Change \+5 hours/);
     if(question===group||question==="What makes up the project result?"){
-      const detail=box.locator("summary").first();
+      await box.getByRole("button",{name:"Explore breakdown"}).click();
+      const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
+      const detail=dialog.locator("summary").first();
       await detail.focus();await page.keyboard.press("Enter");
       assert.equal(await detail.locator("..").getAttribute("open"),"");
-      assert.equal(await detail.locator("..").locator("tbody tr").count(),2);
+      assert.equal(await detail.locator("..").locator("li").count(),2);
+      await dialog.getByRole("button",{name:"Back to chat"}).click();
     }
     if(question==="Which category is biggest?"){
       assert.equal(await box.locator("img").count(),0);
@@ -159,22 +240,54 @@ try {
     if(question===cover){assert.match(await box.innerText(),/As of 2026-05-02.*4 reported.*5 expected.*4 rows loaded.*Partial/);assert.equal(await box.getByText("Source",{exact:true}).getAttribute("href"),billing.url);}
     if(question==="How complete is the project result?")assert.match(await box.innerText(),/As of 2026-05-03.*4 reported.*4 expected/);
     if(question==="How much of this export is loaded?"){assert.doesNotMatch(await box.innerText(),/As of/);assert.equal(await box.locator("a").count(),0);}
+    if(question===total)assert.ok(bodies.some(body=>body.messages.some(msg=>msg.role==="tool"&&/Total 1079 across 80 covered records from 2 inputs; 1 inputs skipped/.test(msg.content))));
+    if(question===history)assert.match(await box.innerText(),/January[\s\S]*40[\s\S]*February[\s\S]*1039[\s\S]*80 covered[\s\S]*1 skipped/);
+    if(question===localBars||question===serviceBars){
+      assert.match(await box.innerText(),question===localBars?/6 shown.*19 rows loaded/:/6 shown.*9 rows loaded/);
+      const actual=question===localBars?"Department":"Type";
+      assert.equal(await box.locator('.visualization-bar[data-series="1"]').count(),6);
+      await box.getByRole("button",{name:"Explore breakdown"}).click();
+      const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
+      assert.deepEqual((await dialog.locator("tbody tr").allTextContents()).slice(0,4),[actual+" 0128",actual+" 101",actual+" 2-42",actual+" 3—3"]);
+      assert.equal(await dialog.locator("tbody tr").count(),question===localBars?16:9);
+      if(question===localBars){
+        await dialog.getByRole("button",{name:"Next",exact:true}).click();
+        assert.equal(await dialog.locator("tbody tr").count(),3);
+        assert.match(await dialog.locator("tbody tr").last().textContent(),/Department 18/);
+      }
+      await dialog.getByRole("button",{name:"Back to chat"}).click();
+    }
+    if(question===webView){
+      assert.deepEqual(await box.locator("li span").allTextContents(),["Restarted","Reconnect requested","Recovered"]);
+      assert.match(await box.innerText(),/UTC/);
+    }
+    if(question===generated)assert.match(await box.innerText(),/Sample data.*Example estimates[\s\S]*Alpha[\s\S]*Yes/s);
+    if(question===deployment)assert.deepEqual(await box.locator("li span").allTextContents(),["Built","Checked","Published"]);
+    if(question===cpuHistory){
+      const points=await box.locator("circle").evaluateAll(nodes=>nodes.map(node=>Number(node.getAttribute("cx"))));
+      assert.ok(points[1]-points[0]<points[2]-points[1]);
+      assert.equal(await box.locator("path").getAttribute("d").then(value=>value.split(" M").length-1),2);
+      assert.match(await box.innerText(),/percent.*%/i);
+    }
     console.log("Pass",question);
   }
   assert.ok(bodies.some(body=>body.tools?.some(tool=>tool.function?.name==="visualization")));
   assert.ok(bodies.some(body=>body.messages.some(message=>message.tool_call_id===earlierID && String(message.content).includes("result_id"))));
+  console.log("Restarting the desktop fixture.");
   await harness.stop();
-  harness=await start({exe,appRoot:resolve("."),data:join(root,"app"),reuseConfig:true,configure:cfg=>{
+  harness=await startFixture({exe,appRoot:resolve("."),data:join(root,"app"),reuseConfig:true,configure:cfg=>{
     cfg.connections[0].base_url=url;
   }});
-  page=await harness.context.newPage();
-  await go();
-  await responseFor(plain).waitFor();
-  await page.evaluate(async id=>{
+  page=await openPage();
+  const fullHistory=async chatID=>page.evaluate(async id=>{
     const entry=document.querySelector('script[src$="/workspace.js"]');
     const {loadSessionHistory,store}=await import(new URL("bus.js",entry.src).href);
     for(let n=0;n<5 && store.sessions[id]?.history_start>0;n++)await loadSessionHistory(id,true);
-  },id);
+  },chatID);
+  await go();
+  await responseFor(plain).waitFor();
+  console.log("Checking the reopened conversation.");
+  await fullHistory(id);
   for(const question of retained)await responseFor(question).locator(".chat-visualization").waitFor();
   for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
     await page.setViewportSize({width,height});
@@ -194,6 +307,10 @@ try {
       await page.mouse.up();
     }
     const button=responseFor(prior).getByRole("button",{name:"Explore breakdown"});
+    const logBox=await page.locator("#chat-log").boundingBox();
+    await page.mouse.move(logBox.x+16,logBox.y+8);
+    await page.mouse.wheel(0,-180);
+    await page.locator("#chat-jump").waitFor();
     await button.evaluate(node=>node.scrollIntoView({block:"center"}));
     await button.focus();
     const visibleInChat=()=>button.evaluate(node=>{
@@ -223,11 +340,111 @@ try {
     assert.equal(sourceCalls.length,before);
     await page.screenshot({path:join(evidence,"returned-"+width+".png")});
   }
+  await go(extendedID);
+  await responseFor(cpuHistory).waitFor();
+  await fullHistory(extendedID);
+  for(const question of [history,localBars,serviceBars,webView,generated,deployment,cpuHistory])await responseFor(question).locator(".chat-visualization").waitFor();
+  for(const width of [304,612,1280]){
+    await page.setViewportSize({width,height:720});
+    for(const [question,address,field] of [[equipment,"192.0.2.10","updated At"],[shipments,"1230 Example Avenue, Unit 0","scanned At"]]){
+      const box=responseFor(question).locator(".chat-visualization");
+      const viewport=await page.locator("#chat-log").boundingBox();
+      await page.mouse.move(viewport.x+16,viewport.y+8);
+      await page.mouse.wheel(0,-240);
+      await page.locator("#chat-jump").waitFor();
+      await box.evaluate(node=>node.scrollIntoView({block:"center"}));
+      assert.match(await box.innerText(),new RegExp(address.replaceAll(".","\\.")));
+      assert.match(await box.innerText(),/4 shown.*7 rows loaded/);
+      assert.equal(await box.locator("thead th").count(),3);
+      assert.ok(await box.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await box.screenshot({path:join(evidence,`table-${width}-${question===equipment?"devices":"shipments"}.png`)});
+      await box.getByRole("button",{name:"Explore breakdown"}).click();
+      const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
+      assert.match(await dialog.locator("thead").textContent(),new RegExp(field,"i"));
+      assert.match(await dialog.locator("tbody").textContent(),/2026-05-01T08:00:00.123456789Z/);
+      assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await dialog.getByRole("button",{name:"Back to chat"}).click();
+    }
+    if(width!==612) {
+      const box=responseFor(localBars).locator(".chat-visualization");
+      await box.getByRole("button",{name:"Explore breakdown"}).click();
+      const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
+      assert.ok(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+      await dialog.getByRole("button",{name:"Next",exact:true}).click();
+      assert.match(await dialog.locator("tbody tr").last().textContent(),/Department 18/);
+      await dialog.screenshot({path:join(evidence,`paired-values-${width}.png`)});
+      await dialog.getByRole("button",{name:"Back to chat"}).click();
+    }
+  }
   await page.setViewportSize({width:1280,height:860});
   await go(await newChat("Isolation fixture"));
   await sendQuestion("Recover another chat’s result.");
   await sendQuestion("Recover a malformed reference.");
+  if(process.argv[4]){
+    console.log("Checking an in-place upgrade from the previous toolset.");
+    await harness.stop();
+    const profileDir=join(root,"previous");
+    const fullBefore="read_file,list_dir,write_file,edit_file,search,shell,remember,recall,fetch_url,web_search,run_script,call_service,delegate,cronjob,image,todo,ask,process,code".split(",");
+    const connect=cfg=>{cfg.connections[0].base_url=url;};
+    harness=await startFixture({exe:resolve(process.argv[4]),appRoot:resolve("."),data:profileDir,configure:cfg=>{
+      connect(cfg);
+      cfg.connections[0].agent_profile="ui";
+      cfg.agents[0].b="";
+      cfg.agents[0].toolset=fullBefore;
+      cfg.services.billing={base_url:url,auth:"none",allowed_methods:["GET"],timeout_s:5,max_body_kb:64};
+    }});
+    const [oldID]=Object.keys(harness.initial.sessions);
+    page=await openPage();
+    await go(oldID);
+    const before=bodies.length;
+    await sendQuestion("Answer before the upgrade.");
+    assert.ok(bodies.slice(before).some(body=>body.stream&&body.tools?.length));
+    assert.ok(!bodies.slice(before).some(body=>body.tools?.some(tool=>tool.function?.name==="visualization")));
+    await harness.stop();
+    harness=await startFixture({exe,appRoot:resolve("."),data:profileDir,reuseConfig:true,configure:connect});
+    page=await openPage();
+    await go(oldID);
+    await responseFor("Answer before the upgrade.").waitFor();
+    const checkpoint=bodies.length;
+    try {
+      await sendQuestion(upgradeQuestion);
+    } catch (error) {
+      const state=await harness.getState();
+      const session=state.sessions[oldID];
+      console.log("Upgrade request evidence",JSON.stringify({
+        offered:bodies.slice(checkpoint).map(body=>({tools:body.tools?.map(tool=>tool.function?.name),toolResults:body.messages.filter(msg=>msg.role==="tool").map(msg=>msg.name)})),
+        session:{tools:session?.tools,run:session?.run,reason:session?.not_runnable_reason},
+        log:await page.locator("#chat-log").innerText(),
+      }));
+      throw error;
+    }
+    const after=bodies.slice(checkpoint);
+    assert.ok(after.some(body=>body.stream&&body.tools?.some(tool=>tool.function?.name==="visualization")));
+    assert.ok(after.some(body=>body.messages.some(m=>m.tool_call_id===cases.get(upgradeQuestion).id&&String(m.content).includes("result_id"))));
+    const assigned=(await harness.getState()).sessions[oldID].connection_id;
+    const setTool=async enabled=>{
+      const reply=await page.request.post(harness.base+"/api/tools/visualization",{
+        data:{session_id:oldID,enabled},headers:{"X-AgentB-Mutation-Token":harness.mutationToken},
+      });
+      assert.equal(reply.status(),200);
+      return reply.json();
+    };
+    const disabled=await setTool(false);
+    assert.equal(disabled.deferred,true);
+    assert.equal(disabled.effective_enabled,true);
+    await setTool(true);
+    const fresh=await newChat("Tool profile after upgrade");
+    await go(fresh);
+    const freshAt=bodies.length;
+    await sendQuestion("Answer in a fresh chat.");
+    assert.equal((await harness.getState()).sessions[fresh].connection_id,assigned);
+    assert.ok(bodies.slice(freshAt).some(body=>body.stream&&body.tools?.some(tool=>tool.function?.name==="visualization")));
+    console.log("Previous full toolset upgraded in an existing chat with model turns.");
+  }
   console.log("Reopen, focus restoration, no refetch, narrow and wide layout, and chat isolation passed.");
+} catch(error) {
+  console.error(error);
+  throw error;
 } finally {
   await harness?.stop();
   model.closeAllConnections(); model.close();

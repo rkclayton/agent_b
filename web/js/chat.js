@@ -599,7 +599,7 @@ function renderResponse(session, entry) {
     rows.className = "chat-response-rows";
     content.append(rows);
 		row.append(content);
-		view = { row, content, rows, blocks: new Map(), work: null };
+		view = { row, content, rows, blocks: new Map(), work: new Map() };
     entryViews.set(viewKey, view);
   }
   usedEntryViews.add(viewKey);
@@ -633,24 +633,50 @@ function renderResponse(session, entry) {
   const alarm = classified.some((block, index) => responseStepOutcome(block.steps, { movedPast: index < lastWorkIndex }).alarm);
   toggleClass(view.row, "alarm", alarm);
   const usedBlocks = new Set(classified.map((block) => block.key));
-  const finalIndex = classified.findLastIndex((block) => block.lastTurn && block.prose && !block.interstitial);
-  const final = finalIndex >= 0 ? classified[finalIndex] : null;
-  const work = classified.flatMap((block, index) => {
-    if (index !== finalIndex) return block.interstitial || block.steps.length ? [block] : [];
-    return block.steps.length ? [{ ...block, key: `${block.key}:steps`, prose: null, interstitial: false }] : [];
-  });
-  for (const block of work) usedBlocks.add(block.key);
-  const nodes = work.length ? [renderFinishedWork(session, view, entry.key, entry.run_id, work, { active, defaultOpen: active && directThoughts, directThoughts, time: entry.time })] : [];
-  if (final) nodes.push(renderResponseBlock(session, view, { ...final, steps: [] }, active, { final: !active }));
+  const nodes = [], usedWork = new Set();
+  const changedFiles = new Set(classified.flatMap(block => block.steps.flatMap(changedWorkFiles)).filter(Boolean));
+  let fileControlsUsed = false;
+  const baseWorkKey = `${entry.key}:worked`;
+  let workKey = baseWorkKey, pending = [];
+  const flushWork = () => {
+    if (!pending.length) return;
+    const key = usedWork.size ? workKey : baseWorkKey;
+    if (liveThought && pending.some(block => block.steps.some(item => item.key === liveThought.key))) liveThought.workKey = key;
+    const files = !fileControlsUsed && pending.some(block => block.steps.some(item => changedWorkFiles(item).length)) ? changedFiles : null;
+    if (files) fileControlsUsed = true;
+    nodes.push(renderFinishedWork(session, view, key, entry.run_id, pending, { active, defaultOpen: active && directThoughts, directThoughts, time: usedWork.size ? null : entry.time, files }));
+    usedWork.add(key);
+    pending = [];
+  };
+  for (const block of classified) {
+    const final = block.lastTurn && !block.interstitial;
+    if (block.prose && !final) {
+      flushWork();
+      workKey = `${baseWorkKey}:${block.key}`;
+    }
+    if (final && block.steps.length) pending.push(block);
+    if (block.prose) {
+      flushWork();
+      nodes.push(renderResponseBlock(view, block, final && !active));
+    }
+    if (!final && block.steps.length) pending.push(block);
+  }
+  flushWork();
+  for (const key of view.work.keys()) if (!usedWork.has(key)) view.work.delete(key);
   reconcileChildren(view.rows, nodes);
   for (const key of view.blocks.keys()) if (!usedBlocks.has(key)) view.blocks.delete(key);
   setTranscriptCopyRecord(view.row, responseTranscriptRecord(entry, expanded, agentAuthor(session), active));
   return view.row;
 }
 
-function renderFinishedWork(session, view, responseKey, runID, blocks, { active = false, defaultOpen = false, directThoughts = false, time } = {}) {
-  const key = `${responseKey}:worked`;
-  if (!view.work) {
+function changedWorkFiles(item) {
+  if (item?.type === "tool" && ["write_file", "edit_file"].includes(item.name) && item.result?.ok === true && item.args?.path) return [item.args.path];
+  return item?.name === "delegate" ? item.result?.delegate?.applied || [] : [];
+}
+
+function renderFinishedWork(session, view, key, runID, blocks, { active = false, defaultOpen = false, directThoughts = false, time, files } = {}) {
+  let work = view.work.get(key);
+  if (!work) {
     const root = document.createElement("div");
     root.className = "chat-work-fold";
     const head = document.createElement("div");
@@ -663,96 +689,83 @@ function renderFinishedWork(session, view, responseKey, runID, blocks, { active 
     const fileLabel = document.createTextNode("");
     const rows = document.createElement("div");
     rows.className = "chat-work-rows";
-    const status = document.createElement("div");
-    status.className = "chat-work-status";
     const controls = document.createElement("div"); controls.className = "chat-work-controls"; controls.append(head);
-    root.append(controls, status, rows);
+    root.append(controls, rows);
     summaryToggle.onclick = () => { const open = summaryToggle.getAttribute("aria-expanded") === "true"; touched.add(key); open ? expanded.delete(key) : expanded.add(key); render(); };
-    view.work = { root, head, summaryToggle, caret, fileLabel, rows, controls, status, lines: new Map(), groups: new Map() };
+    work = { root, head, summaryToggle, caret, fileLabel, rows, controls, groups: new Map() };
+    view.work.set(key, work);
   }
-  view.work.runID = runID || "";
-  toggleClass(view.work.root, "finished", !active);
-  if (active && defaultOpen) view.work.carryOpen = true;
-  const open = touched.has(key) ? expanded.has(key) : defaultOpen || view.work.carryOpen === true || expanded.has(key);
+  work.runID = runID || "";
+  toggleClass(work.root, "finished", !active);
+  if (active && defaultOpen) work.carryOpen = true;
+  const open = touched.has(key) ? expanded.has(key) : defaultOpen || work.carryOpen === true || expanded.has(key);
   const items = blocks.flatMap((block) => block.steps);
   const summary = responseSummary(items);
-  setAttribute(view.work.summaryToggle, "aria-expanded", String(open));
-  const changed = new Set(items.flatMap((item) => item?.type === "tool" && ["write_file", "edit_file"].includes(item.name) && item.result?.ok === true ? [item.args?.path] : item?.name === "delegate" ? (item.result?.delegate?.applied || []) : []).filter(Boolean));
-  const remaining = Number.isInteger(view.work.remaining) ? view.work.remaining : changed.size;
+  setAttribute(work.summaryToggle, "aria-expanded", String(open));
+  const changed = files?.size || 0;
+  const remaining = Number.isInteger(work.remaining) ? work.remaining : changed;
   const actions = active ? responseSummarySentence(summary) : finishedWorkSentence(summary, { compact: true, narrow: narrowWorkHead.matches });
   const duration = time?.total_ms > 0 ? activeRunMS(time) : summary.duration;
   const prefix = active || !actions ? actions : `Worked ${formatDuration(duration) || "0 s"} · ${actions}`;
   const title = prefix && !active ? `Worked ${formatDuration(duration) || "0 s"} · ${finishedWorkSentence(summary)}` : prefix;
-  setAttribute(view.work.summaryToggle, "title", title);
-  setProperty(view.work.head, "hidden", directThoughts || !prefix);
-  if (changed.size) {
-    if (view.work.runID && !view.work.fileToggle) {
+  setAttribute(work.summaryToggle, "title", title);
+  setProperty(work.head, "hidden", directThoughts || !prefix);
+  if (changed) {
+    if (work.runID && !work.fileToggle) {
       const toggle = document.createElement("span"); toggle.className = "chat-work-files-toggle"; toggle.tabIndex = 0; toggle.setAttribute("role", "button");
       const activate = async () => {
-        if (view.work.filesOpen) { view.work.filesOpen = false; view.work.files = null; view.work.diffs = {}; render(); return; }
+        if (work.filesOpen) { work.filesOpen = false; work.files = null; work.diffs = {}; render(); return; }
         try {
-          const query = `?session_id=${encodeURIComponent(session.id)}&run_id=${encodeURIComponent(view.work.runID)}`;
+          const query = `?session_id=${encodeURIComponent(session.id)}&run_id=${encodeURIComponent(work.runID)}`;
           const result = await api(`/api/file-undo${query}`, undefined, "GET");
-          view.work.files = result.files || []; view.work.remaining = view.work.files.length; view.work.diffs = {}; view.work.filesOpen = true;
-        } catch (error) { if (error.status === 410) view.work.available = false; else view.work.result = error.message; }
+          work.files = result.files || []; work.remaining = work.files.length; work.diffs = {}; work.filesOpen = true;
+        } catch (error) { if (error.status === 410) work.available = false; else work.result = error.message; }
         render();
       };
       toggle.onclick = (event) => { event.stopPropagation(); void activate(); };
       toggle.onkeydown = (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); void activate(); } };
-      view.work.fileToggle = toggle; view.work.available = true;
+      work.fileToggle = toggle; work.available = true;
     }
     const fileText = ` · ${remaining} file${remaining === 1 ? "" : "s"} · file tools only`;
-    if (view.work.fileToggle) {
-      view.work.fileToggle.textContent = fileText;
-      setAttribute(view.work.fileToggle, "aria-label", `${remaining} files changed`);
-      setAttribute(view.work.fileToggle, "aria-expanded", String(!!view.work.filesOpen));
+    if (work.fileToggle) {
+      work.fileToggle.textContent = fileText;
+      setAttribute(work.fileToggle, "aria-label", `${remaining} files changed`);
+      setAttribute(work.fileToggle, "aria-expanded", String(!!work.filesOpen));
     }
-    view.work.fileLabel.nodeValue = fileText;
-    const countNode = view.work.runID && view.work.available !== false ? view.work.fileToggle : view.work.fileLabel;
-    setText(view.work.summaryToggle, prefix);
-    setText(view.work.caret, open ? "▾" : "▸");
-    const nodes = [view.work.caret, view.work.summaryToggle, countNode];
-    if (nodes.length !== view.work.head.childNodes.length || nodes.some((node, index) => view.work.head.childNodes[index] !== node)) view.work.head.replaceChildren(...nodes);
+    work.fileLabel.nodeValue = fileText;
+    const countNode = work.runID && work.available !== false ? work.fileToggle : work.fileLabel;
+    setText(work.summaryToggle, prefix);
+    setText(work.caret, open ? "▾" : "▸");
+    const nodes = [work.caret, work.summaryToggle, countNode];
+    if (nodes.length !== work.head.childNodes.length || nodes.some((node, index) => work.head.childNodes[index] !== node)) work.head.replaceChildren(...nodes);
   } else {
-    setText(view.work.summaryToggle, prefix);
-    setText(view.work.caret, open ? "▾" : "▸");
-    const nodes = [view.work.caret, view.work.summaryToggle];
-    if (nodes.length !== view.work.head.childNodes.length || nodes.some((node, index) => view.work.head.childNodes[index] !== node)) view.work.head.replaceChildren(...nodes);
+    setText(work.summaryToggle, prefix);
+    setText(work.caret, open ? "▾" : "▸");
+    const nodes = [work.caret, work.summaryToggle];
+    if (nodes.length !== work.head.childNodes.length || nodes.some((node, index) => work.head.childNodes[index] !== node)) work.head.replaceChildren(...nodes);
   }
-  if (!session.read_only_history && !active && changed.size && view.work.runID && !view.work.undo) {
+  if (!session.read_only_history && !active && changed && work.runID && !work.undo) {
     const undo = document.createElement("button"); undo.type = "button"; undo.className = "chat-work-undo"; undo.textContent = "Undo file changes";
-    undo.onclick = async () => { if (!await requestConfirmation("Undo file changes from this run? File tools only.", { confirmLabel: "Undo" })) return; undo.disabled = true; try { const result = await api("/api/file-undo", { session_id:session.id, run_id:view.work.runID, confirm:true }); view.work.result = [...(result.restored || []).map((name) => `restored ${name}`), ...(result.skipped || []).map((name) => `left changed ${name}`)].join(" · ") || "nothing to restore"; } catch (error) { view.work.result = error.message; undo.disabled = false; } render(); };
-    view.work.undo = undo; view.work.controls.append(undo);
+    undo.onclick = async () => { if (!await requestConfirmation("Undo file changes from this run? File tools only.", { confirmLabel: "Undo" })) return; undo.disabled = true; try { const result = await api("/api/file-undo", { session_id:session.id, run_id:work.runID, confirm:true }); work.result = [...(result.restored || []).map((name) => `restored ${name}`), ...(result.skipped || []).map((name) => `left changed ${name}`)].join(" · ") || "nothing to restore"; } catch (error) { work.result = error.message; undo.disabled = false; } render(); };
+    work.undo = undo; work.controls.append(undo);
   }
-  if (view.work.undo) view.work.undo.hidden = session.read_only_history || active || !changed.size || !view.work.runID;
-  if (view.work.result) { if (!view.work.outcome) { view.work.outcome = document.createElement("span"); view.work.outcome.className = "chat-work-undo-result"; view.work.controls.append(view.work.outcome); } setText(view.work.outcome, view.work.result); }
-  const latest = [...blocks].reverse().find((block) => block.interstitial && block.prose)?.prose?.text || "";
-  setText(view.work.status, active ? latest : "");
-  const children = [view.work.controls, ...(active && latest ? [view.work.status] : []), view.work.rows];
-  if (view.work.filesOpen && view.work.runID) children.push(renderFileUndoList(session, view.work));
-  else if (view.work.fileRows) { view.work.fileRows.clear(); view.work.fileList = null; }
-  reconcileChildren(view.work.root, children);
-  reconcileChildren(view.work.rows, open || directThoughts || !prefix ? renderFlatWorkRows(session, view, blocks, active) : []);
-  return view.work.root;
+  if (work.undo) work.undo.hidden = session.read_only_history || active || !changed || !work.runID;
+  if (work.result) { if (!work.outcome) { work.outcome = document.createElement("span"); work.outcome.className = "chat-work-undo-result"; work.controls.append(work.outcome); } setText(work.outcome, work.result); }
+  const children = [work.controls, work.rows];
+  if (work.filesOpen && work.runID) children.push(renderFileUndoList(session, work));
+  else if (work.fileRows) { work.fileRows.clear(); work.fileList = null; }
+  reconcileChildren(work.root, children);
+  reconcileChildren(work.rows, open || directThoughts || !prefix ? renderFlatWorkRows(session, view, work, blocks, active) : []);
+  return work.root;
 }
 
-function renderFlatWorkRows(session, view, blocks, active) {
+function renderFlatWorkRows(session, view, work, blocks, active) {
   const nodes = [];
   const rows = [];
   for (const block of blocks) {
     const blockView = ensureResponseBlockView(view, block.key);
     const filesByCall = new Map();
     for (const file of filesFromResponse(block.steps)) filesByCall.set(file.callID, [...(filesByCall.get(file.callID) || []), file]);
-    if (!active && block.interstitial && block.prose) {
-      let line = view.work.lines.get(block.key);
-      if (!line) {
-        line = document.createElement("div");
-        line.className = "chat-work-narration";
-        view.work.lines.set(block.key, line);
-      }
-      setText(line, block.prose.text || "");
-      rows.push({ node: line });
-    }
     const usedItems = new Set();
     for (const [index, item] of block.steps.entries()) {
       if (item.liveStatus) continue;
@@ -770,7 +783,7 @@ function renderFlatWorkRows(session, view, blocks, active) {
     }
     for (const itemKey of blockView.items.keys()) if (!usedItems.has(itemKey)) blockView.items.delete(itemKey);
   }
-  return active ? nodes : groupFinishedRows(view.work, rows);
+  return active ? nodes : groupFinishedRows(work, rows);
 }
 
 function groupFinishedRows(work, rows) {
@@ -872,9 +885,9 @@ function renderFileUndoList(session, work) {
   return list;
 }
 
-function renderResponseBlock(session, view, block, active, state = {}) {
+function renderResponseBlock(view, block, final) {
   const blockView = ensureResponseBlockView(view, block.key);
-  setAttribute(blockView.root, "class", `chat-response-block${state.final ? " chat-response-final" : ""}`);
+  setAttribute(blockView.root, "class", `chat-response-block${final ? " chat-response-final" : ""}`);
   const prose = block.prose ? renderResponseProse(blockView, block.prose) : null;
   reconcileChildren(blockView.root, prose ? [prose] : []);
   return blockView.root;

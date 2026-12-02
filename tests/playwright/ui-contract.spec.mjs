@@ -1203,8 +1203,7 @@ test("a restored long chat keeps its words and scroll position 2t3", async ({ br
   expect(measurements.scrollHeight).toBeGreaterThan(measurements.clientHeight);
   expect(measurements.wheel).toBeLessThan(measurements.start); expect(measurements.keyUp).toBeLessThan(measurements.scrollbar); expect(measurements.keyDown).toBeGreaterThan(measurements.keyUp);
   expect(Math.abs(measurements.afterRenders - held)).toBeLessThanOrEqual(1);
-  const fold = page.locator(".chat-work-summary-toggle").first(); await fold.click();
-  await page.locator(".chat-work-summary-toggle").nth(1).click();
+  const fold = page.locator(".chat-work-summary-toggle:visible").first(); await fold.click();
   await expect(page.getByText(notice, { exact: true })).toHaveCount(2);
   await expect(page.locator(".chat-notice-row").getByText(notice, { exact: true })).toHaveCount(1);
   await expect(page.locator(".chat-work-rows").getByText(notice, { exact: true })).toHaveCount(1);
@@ -1377,15 +1376,16 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
 
   const finished = await open("idle", "finished-2ql.test");
   const worked = finished.page.locator(".chat-work-summary");
-  await expect(worked).toHaveCount(1);
-  await expect(worked).toContainText(/▸Worked .* · ran 2 commands, continued once, read a file/);
+  await expect(worked).toHaveCount(2);
+  await expect(worked.first()).toContainText(/Worked .*ran 2 commands, continued once/);
+  await expect(worked.last()).toContainText(/Worked .*read a file/);
   await expect(finished.page.getByText("The synthetic release proof is complete.")).toBeVisible();
-  await expect(finished.page.getByText("Checked the build inputs.")).toHaveCount(0);
+  await expect(finished.page.getByText("Checked the build inputs.")).toBeVisible();
   await expect(finished.page.locator("#chat-status-line")).toHaveCount(0);
-  await expect(finished.page.locator(".chat-work-summary")).toContainText("3 files · file tools only");
+  await expect(worked.last()).toContainText("3 files · file tools only");
   await expect(finished.page.getByRole("button", { name: "Undo file changes" })).toHaveCount(1);
-  const restingSummary = await finished.page.locator(".chat-work-summary").textContent();
-  expect(restingSummary).toMatch(/▸Worked .* · ran 2 commands, continued once, read a file.* · 3 files · file tools only/);
+  const restingSummary = await worked.last().textContent();
+  expect(restingSummary).toMatch(/Worked .*read a file.*3 files/);
   await mkdir("logs/evidence/rel-1.62.36/captures", { recursive:true }); await mkdir("logs/evidence/rel-1.62.58/captures", { recursive:true });
   await finished.page.setViewportSize({ width:1280, height:860 });
   await finished.page.screenshot({ path:"logs/evidence/rel-1.62.36/captures/undo-file-changes-1280x860.png", fullPage:true });
@@ -1394,7 +1394,7 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   await finished.page.getByRole("button", { name: "3 files changed" }).click();
   await expect(finished.page.locator(".chat-file-item .file-chip-name")).toHaveText(["first.txt", "second.txt", "third.txt"]);
   await expect(finished.page.locator(".chat-file-open")).toHaveText(["Changes", "Created file", "Changes"]);
-  expect(await finished.page.locator(".chat-work-summary").textContent()).toBe(restingSummary);
+  expect(await worked.last().textContent()).toBe(restingSummary);
   await finished.page.locator(".chat-file-open").first().click();
   await expect(finished.page.locator(".chat-file-diff-line")).toHaveCount(8);
   await expect(finished.page.locator(".chat-file-diff-line.removed")).toContainText("four");
@@ -1420,7 +1420,7 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   await finished.page.getByRole("button", { name: "2 files changed" }).click();
   await expect(finished.page.locator(".chat-file-list")).toHaveCount(0);
   await finished.page.setViewportSize({ width:1000, height:760 });
-  await finished.page.locator(".chat-work-summary-toggle").click();
+  for (const toggle of await finished.page.locator(".chat-work-summary-toggle").all()) await toggle.click();
   await expect(finished.page.locator(".chat-todo")).toHaveCount(1);
   const todo = finished.page.locator(".chat-todo");
   await expect(todo.locator("summary .chat-work-phrase")).toHaveText("Listed 3 tasks");
@@ -1431,7 +1431,7 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   await finished.page.screenshot({ path: "test-results/2ql-s56-finished.png", fullPage: true });
   await finished.page.screenshot({ path: "test-results/2qm-idle.png", fullPage: true });
   await expect(finished.page.getByText("Checked the build inputs.")).toBeVisible();
-  await expect(finished.page.locator(".chat-work-narration")).toHaveText(["Checked the build inputs.", "Verified the rebuilt output."]);
+  await expect(finished.page.locator(".chat-response-answer")).toHaveText(["Checked the build inputs.", "Verified the rebuilt output.", "The synthetic release proof is complete."]);
   await expect(finished.page.locator(".chat-work-rows .chat-step-summary")).toHaveCount(0);
   await expect(finished.page.locator(".chat-step-fold.alarm")).toHaveCount(0);
   await expect(finished.page.locator(".thinking-line .chat-work-phrase")).toHaveText(["Thought", "Thought"]);
@@ -1483,7 +1483,7 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   const shellOnly = snapshot("idle"); shellOnly.sessions[id].chat = [replay[0], replay[1], replay[2], replay.at(-1)]; shellOnly.sessions[id].cursor.offset = 4;
   const shellPage = await open("idle", "shell-only-2rk.test", shellOnly);
   await expect(shellPage.page.locator(".chat-work-undo")).toHaveCount(0);
-  await expect(shellPage.page.locator(".chat-work-summary")).not.toContainText("file tools only");
+  for (const head of await shellPage.page.locator(".chat-work-summary").all()) await expect(head).not.toContainText("file tools only");
   await shellPage.context.close();
 
   const askState = snapshot("running");
@@ -1496,20 +1496,20 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   await askPage.context.close();
 
   const live = await open("running", "live-2ql.test");
-  const liveHead = live.page.locator(".chat-work-summary"), liveRows = live.page.locator(".chat-work-rows");
-  await expect(liveHead).toHaveCount(1);
-  await expect(live.page.locator(".chat-work-status")).toHaveText("Verified the rebuilt output.");
+  const liveHead = live.page.locator(".chat-work-summary").first(), liveRows = live.page.locator(".chat-work-rows").first();
+  await expect(live.page.locator(".chat-work-summary")).toHaveCount(2);
+  await expect(live.page.locator(".chat-response-answer").last()).toHaveText("Verified the rebuilt output.");
   await expect(live.page.locator(".chat-narration-line")).toHaveCount(0);
   await expect(liveRows.locator(":scope > *")).toHaveCount(0);
   const clickedTop = await liveHead.evaluate((node) => { document.querySelector("#chat-log").scrollTop = document.querySelector("#chat-log").scrollHeight; return node.getBoundingClientRect().top; });
-  await live.page.locator(".chat-work-summary-toggle").click();
+  await liveHead.locator(".chat-work-summary-toggle").click();
   await expect(liveRows.locator(":scope > *")).not.toHaveCount(0);
   expect(Math.abs(await liveHead.evaluate((node) => node.getBoundingClientRect().top) - clickedTop)).toBeLessThanOrEqual(1);
   await live.page.evaluate((next) => { next.sessions["chat-2ql"].chat.push({ type: "agent", key: "hovered-next", run_id: "run-2ql", text: "Started another step.", done: true }, { type: "tool", key: "hovered-tool", run_id: "run-2ql", name: "read_file", args: { path: "C:\\synthetic\\next.txt" }, result: { ok: true, ms: 2 }, content: "next" }); next.sessions["chat-2ql"].cursor.offset += 50; globalThis.__fixtureEvents.emit("snapshot", { type: "snapshot", data: next }); }, snapshot("running"));
-  await expect(live.page.locator(".chat-work-status")).toHaveText("Started another step.");
+  await expect(live.page.locator(".chat-response-answer").last()).toHaveText("Started another step.");
   for (let event = 0; event < 20; event++) await live.page.evaluate(({ next, event }) => { next.sessions["chat-2ql"].cursor.offset += event + 200; globalThis.__fixtureEvents.emit("snapshot", { type: "snapshot", data: next }); }, { next: snapshot("running"), event });
   await expect(liveRows.locator(":scope > *")).not.toHaveCount(0);
-  await live.page.locator(".chat-work-summary-toggle").click();
+  await liveHead.locator(".chat-work-summary-toggle").click();
   await expect(liveRows.locator(":scope > *")).toHaveCount(0);
   expect(await auditDisclosures(live.page)).toEqual([]);
   const liveStatus = live.page.locator("#chat-status-line");
@@ -1526,8 +1526,11 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   await live.page.mouse.move(listEdge.x + 2, 80); await live.page.mouse.down(); await live.page.mouse.move(0, 80); await live.page.mouse.up();
   for (const width of [304, 1280, 1920]) {
     await live.page.setViewportSize({ width, height: 760 });
-    const stacked = await live.page.locator(".chat-work-fold").evaluate((fold) => { const head=fold.querySelector(".chat-work-summary").getBoundingClientRect(), status=fold.querySelector(".chat-work-status").getBoundingClientRect(); return { left:Math.abs(head.left-status.left), below:status.top>=head.bottom, inside:status.right<=fold.getBoundingClientRect().right+1 }; });
-    expect(stacked.left).toBeLessThanOrEqual(1); expect(stacked.below).toBe(true); expect(stacked.inside).toBe(true);
+    const stacked = await live.page.locator(".chat-response-answer").last().evaluate(answer => {
+      const box = answer.getBoundingClientRect(), response = answer.closest(".chat-response").getBoundingClientRect();
+      return box.left >= response.left && box.right <= response.right + 1;
+    });
+    expect(stacked).toBe(true);
     await live.page.screenshot({ path: `test-results/2sm-live-${width}.png`, fullPage: true });
   }
   await expect(live.page.locator("#chat-status-strip")).toHaveCount(0);
@@ -1583,17 +1586,19 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
     expect(Math.max(...liveSamples.map((sample) => sample.strip_x)) - Math.min(...liveSamples.map((sample) => sample.strip_x))).toBeLessThanOrEqual(1);
     expect(Math.max(...liveSamples.map((sample) => sample.strip_y)) - Math.min(...liveSamples.map((sample) => sample.strip_y))).toBeLessThanOrEqual(1);
     await expect(sampled.page.locator(".chat-work-status")).toHaveCount(0);
-    await sampled.page.locator(".chat-work-summary-toggle").evaluate((node) => node.click());
+    for (const toggle of await sampled.page.locator(".chat-work-summary-toggle").all()) await toggle.evaluate(node => node.click());
     await expect(sampled.page.locator(".chat-work-rows .chat-step-summary")).toHaveCount(0);
-    await expect(sampled.page.locator(".chat-work-narration")).toHaveText(["Checked the build inputs.", "Verified the rebuilt output."]);
-    const flat = await sampled.page.locator(".chat-work-fold").evaluate((fold) => {
+    await expect(sampled.page.locator(".chat-response-answer")).toHaveText(["Checked the build inputs.", "Verified the rebuilt output.", "The synthetic release proof is complete."]);
+    const geometry = await sampled.page.locator(".chat-work-fold").evaluateAll(folds => folds.map(fold => {
       const reply = document.querySelector(".chat-response-final .chat-response-answer"), style = getComputedStyle(reply);
-      const nodes = [fold.querySelector(".chat-work-summary"), ...fold.querySelectorAll(".chat-work-narration,.thinking-line,.tool-tick")];
+      const nodes = [fold.querySelector(".chat-work-summary"), ...fold.querySelectorAll(".thinking-line,.tool-tick")];
       const parent = fold.querySelector(".chat-work-rows").getBoundingClientRect();
       return { font: [style.fontFamily, style.fontSize], nodes: nodes.map((node) => { const seen = getComputedStyle(node), box = node.getBoundingClientRect(); return { font:[seen.fontFamily,seen.fontSize], right:box.right, parentRight:parent.right, float:seen.float, marginLeft:seen.marginLeft }; }) };
-    });
+    }));
+    for (const flat of geometry) {
     expect(flat.nodes.every((node) => node.font[0] === flat.font[0] && node.font[1] === flat.font[1])).toBe(true);
     expect(flat.nodes.every((node) => node.right <= node.parentRight + 1 && node.float === "none" && node.marginLeft !== "auto")).toBe(true);
+    }
     await sampled.page.screenshot({ path: `logs/evidence/rel-1.62.143/captures/finished-flat-${width}.png`, fullPage: true });
     await sampled.context.close();
   }
@@ -1604,7 +1609,7 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   thoughtState.sessions[id].chat = [replay[0], { ...thought, text: "Answer with thought.", done: true }, { type: "agent", key: "plain-answer", run_id: runID, text: "Answer without thought.", done: true }]; thoughtState.sessions[id].cursor.offset = 3; thoughtState.sessions[id].run.status = "idle"; thoughtState.sessions[id].activity = { completed_stages: [] }; await thoughtPage.page.evaluate((next) => globalThis.__fixtureEvents.emit("snapshot", { type: "snapshot", data: next }), thoughtState);
   await expect(thoughtPage.page.getByText("Answer with thought.")).toBeVisible();
   const thoughtBlock = thoughtPage.page.locator('.chat-response'), thoughtLine = thoughtBlock.locator('.thinking-line'); await expect(thoughtLine).toHaveCount(1);
-  const thoughtProof = await thoughtBlock.evaluate((block) => { const line = block.querySelector('.thinking-line'), narration = block.querySelector('.chat-work-narration'), plain = [...document.querySelectorAll('.chat-response-answer')].find((node) => node.textContent.includes('Answer without')); const box = (node) => node.getBoundingClientRect(), font = (node) => { const seen = getComputedStyle(node); return [seen.fontFamily, seen.fontSize]; }; return { lineVisible: line.getClientRects().length > 0, lineAbove: box(line).bottom <= box(plain).top, aligned: Math.abs(box(line).left - box(plain).left) <= 6, chipVisible: block.querySelector('.chat-work-summary')?.getClientRects().length > 0, afterTop: box(line).top, fonts: [font(line), font(narration), font(plain)] }; });
+  const thoughtProof = await thoughtBlock.evaluate((block) => { const line = block.querySelector('.thinking-line'), plain = [...document.querySelectorAll('.chat-response-answer')].find((node) => node.textContent.includes('Answer without')); const box = (node) => node.getBoundingClientRect(), font = (node) => { const seen = getComputedStyle(node); return [seen.fontFamily, seen.fontSize]; }; return { lineVisible: line.getClientRects().length > 0, lineAbove: box(line).bottom <= box(plain).top, aligned: Math.abs(box(line).left - box(plain).left) <= 6, chipVisible: block.querySelector('.chat-work-summary')?.getClientRects().length > 0, afterTop: box(line).top, fonts: [font(line), font(plain)] }; });
   console.log("2tr thought closed", JSON.stringify({ beforeTop, ...thoughtProof }));
   expect.soft(thoughtProof.lineVisible && thoughtProof.lineAbove && thoughtProof.aligned && !thoughtProof.chipVisible, "one thought line above the answer without a redundant finished-work chip").toBe(true); expect.soft(new Set(thoughtProof.fonts.map((value) => value.join("|"))).size, "work text uses the reply font").toBe(1);
   await expect(thoughtLine.locator(".chat-work-phrase")).toHaveText("Thought"); await expect(thoughtLine.locator(".chat-work-time")).toHaveText("108.3 s"); await expect(thoughtBlock.locator(".thinking-body")).toContainText("~2,484 tokens"); await mkdir("logs/evidence/rel-1.62.84/captures", { recursive: true }); await thoughtPage.page.screenshot({ path: "logs/evidence/rel-1.62.84/captures/2tr-thought-closed.png", fullPage: true });
@@ -2134,4 +2139,55 @@ test("finished run time is plain text with visible detail 32e", async ({ browser
     }
   }
   await writeFile(testInfo.outputPath("run-time.json"), JSON.stringify(measured, null, 2));
+});
+
+test("assistant prose stays answer-colored around tools and thoughts 32f", async ({ browser }, testInfo) => {
+  for (const width of [304, 1280, 1920]) {
+    const fixture = await thinkingFixture(browser, width);
+    const { page } = fixture, run_id = "run";
+    if (width === 304) await page.setViewportSize({ width, height: 860 });
+    const before = { type: "agent", key: "before", run_id, text: "**Before the tool.**" };
+    const after = { type: "agent", key: "after", run_id, text: "After the tool.", done: true };
+    const tool = { type: "tool", key: "first", run_id, name: "read_file", callID: "read", args: { path: "fixture.txt" }, result: { ok: true, ms: 20 } };
+    const second = { ...tool, key: "second", callID: "list", name: "list_dir" };
+    const thought = { type: "agent", key: "thought", run_id, reasoning: "Fixture thought.", reasoningTokens: 5, done: true };
+    try {
+      await fixture.emit([before], false);
+      const beforeText = page.getByText("Before the tool.", { exact: true });
+      const color = await beforeText.evaluate(node => getComputedStyle(node).color);
+      await fixture.emit([{ ...before, done: true }, tool], false);
+      await expect(beforeText).toBeVisible();
+      expect(await beforeText.evaluate(node => getComputedStyle(node).color)).toEqual(color);
+      for (const steps of [[tool], [tool, second, thought]]) {
+        await fixture.emit([{ ...before, done: true }, ...steps, after], true);
+        const response = page.locator(".chat-response-rows");
+        await expect(response.locator(".chat-response-answer")).toHaveText(["Before the tool.", "After the tool."]);
+        await expect(response.locator(".chat-work-fold")).toHaveCount(1);
+        const sequence = await response.locator(":scope > *").evaluateAll(nodes => nodes.map(node => node.classList.contains("chat-work-fold") ? "work" : node.textContent.trim()));
+        expect(sequence).toEqual(["Before the tool.", "work", "After the tool."]);
+        expect(await page.getByText("After the tool.", { exact: true }).evaluate(node => getComputedStyle(node).color)).toEqual(color);
+        const work = response.locator(".chat-work-summary-toggle");
+        expect(await work.evaluate(node => getComputedStyle(node).color)).not.toEqual(color);
+        await work.click();
+        const toolRow = response.locator(".tool-tick").first();
+        const toolColors = await toolRow.evaluate(node => {
+          const reference = document.createElement("span");
+          reference.style.color = "var(--work-ink)";
+          node.append(reference);
+          const result = [getComputedStyle(node).color, getComputedStyle(reference).color];
+          reference.remove();
+          return result;
+        });
+        expect(toolColors[0]).toEqual(toolColors[1]);
+        expect(toolColors[0]).not.toEqual(color);
+        await expect(response.locator(".tool-tick")).toHaveCount(steps.length === 1 ? 1 : 2);
+        await expect(response.locator(".thinking-line")).toHaveCount(steps.length === 1 ? 0 : 1);
+        await page.screenshot({ path: testInfo.outputPath(`answer-${width}-${steps.length}.png`) });
+        expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#chat-log"))).toEqual([]);
+        await work.click();
+      }
+    } finally {
+      await fixture.context.close();
+    }
+  }
 });

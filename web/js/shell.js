@@ -357,12 +357,13 @@ function createShell(options = {}) {
     };
     const renderRow = (session, parent) => {
       const meta = (chatTree.chats || []).find((chat) => chat.id === session.id) || {};
-      const signature = JSON.stringify([session.id, chatRowText(session), displayedName(session), chatState(session), chatWorking(session), session.id === store.selection.session_id, !!meta.pinned, meta.folder || "", !!renameState && renameState.id === session.id]);
+      const status = chatState(session);
+      const signature = JSON.stringify([session.id, chatRowText(session), displayedName(session), status, session.id === store.selection.session_id, !!meta.pinned, meta.folder || "", !!renameState && renameState.id === session.id]);
       const existing = oldRows.get(session.id);
       const existingRename = !!existing?.querySelector(".agent-chat-rename-form");
       if (existing && existing.dataset.renderSignature === signature && existingRename === (renameState?.id === session.id)) {
         existing._session = session; existing._meta = meta; oldRows.delete(session.id); parent.append(existing);
-        if (chatWorking(session)) existing.querySelector(".chat-list-name")?.style.setProperty("--chat-pulse-delay", pulseDelay);
+        if (status === "running") existing.querySelector(".chat-list-name")?.style.setProperty("--chat-pulse-delay", pulseDelay);
         const menu = existing.querySelector(".chat-list-row-menu"), more = existing.querySelector(".chat-list-more");
         if (menu && more) menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => { existing.classList.remove("menu-open"); } }));
         return existing;
@@ -370,9 +371,9 @@ function createShell(options = {}) {
       const row = node("div", `chat-list-row ${session.id === store.selection.session_id ? "selected" : ""}`); row.dataset.session = session.id;
       row.dataset.renderSignature = signature; row._session = session; row._meta = meta;
       row.draggable = true; row.ondragstart = (event) => event.dataTransfer.setData("text/plain", row._session.id);
-      const state = node("span", `chat-list-state ${chatState(session)}`); state.setAttribute("aria-label", chatState(session));
       const name = button(optimisticNames.has(session.id) ? displayedName(session) : chatRowText(session), displayedName(session), "chat-list-name");
-      if (chatWorking(session)) {
+      if (status === "offline") { name.classList.add("offline"); name.setAttribute("aria-description", "Model unreachable"); }
+      if (status === "running") {
         name.classList.add("working");
         name.style.setProperty("--chat-pulse-delay", pulseDelay);
       }
@@ -423,9 +424,15 @@ function createShell(options = {}) {
       };
       if (renameState?.id === session.id) {
         row.draggable = false;
-        row.append(state, renameEditor(session));
+        row.append(renameEditor(session));
       } else {
-        row.append(state, name, more, menu);
+        row.append(name);
+        if (status === "waiting") {
+          const hint = node("span", "chat-list-needs");
+          hint.textContent = "needs you";
+          row.append(hint);
+        }
+        row.append(more, menu);
       }
       parent.append(row); oldRows.delete(session.id); return row;
     };

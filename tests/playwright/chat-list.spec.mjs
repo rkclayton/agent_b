@@ -134,9 +134,9 @@ test("chat list rows, actions, independent state, resize persistence and capture
   await page.locator('[data-session="p1"] .chat-list-name').click();
   await page.locator('.chat-list-folder[data-folder="Work"] > summary').click();
   await page.locator("#chat-log").click();
-  await expect(page.locator('.chat-list-row[data-session="p1"] .chat-list-state')).toHaveClass(/running/);
-  await expect(page.locator('.chat-list-row[data-session="p2"] .chat-list-state')).toHaveClass(/running/);
-  await expect(page.locator('.chat-list-row[data-session="f1"] .chat-list-state')).toHaveClass(/running/);
+  await expect(page.locator('.chat-list-row[data-session="p1"] .chat-list-name')).toHaveClass(/working/);
+  await expect(page.locator('.chat-list-row[data-session="p2"] .chat-list-name')).toHaveClass(/working/);
+  await expect(page.locator('.chat-list-row[data-session="f1"] .chat-list-name')).toHaveClass(/working/);
 	await page.evaluate(async () => {
 		const bus = await import("/static/js/bus.js");
 		bus.store.sessions.p1.run.status = "running";
@@ -161,8 +161,8 @@ test("chat list rows, actions, independent state, resize persistence and capture
 	// animation's own clock, which a re-render resets, and passed or failed on when the render fell (67–267 ms measured).
 	const phaseDrift = (((afterPulse.phase - beforePulse.phase - (afterPulse.time - beforePulse.time)) % 4800) + 7200) % 4800 - 2400;
 	expect(Math.abs(phaseDrift)).toBeLessThan(2400 * .05); expect(phaseDistance(afterPulse.progress, together.progress)).toBeLessThan(.05);
-	const crossing = await page.locator('.chat-list-row[data-session="p1"] .chat-list-name').evaluate(async (node) => { node.style.setProperty("--chat-pulse-delay", "0ms"); const animation = node.getAnimations()[0]; animation.pause(); const positions = []; for (const time of [0, 1200, 2399, 2400, 2401, 3600, 4799]) { animation.currentTime = time; await new Promise(requestAnimationFrame); positions.push(parseFloat(getComputedStyle(node).backgroundPositionX)); } const style = getComputedStyle(node); return { duration: style.animationDuration, direction: style.animationDirection, easing: style.animationTimingFunction, images: style.backgroundImage.split("gradient").length - 1, positions }; });
-	expect(crossing).toMatchObject({ duration: "2.4s", direction: "alternate", easing: "ease-in-out", images: 2 }); expect(crossing.positions[0]).toBeGreaterThan(crossing.positions[1]); expect(crossing.positions[1]).toBeGreaterThan(crossing.positions[2]); expect(Math.abs(crossing.positions[2] - crossing.positions[4])).toBeLessThan(1); expect(crossing.positions[4]).toBeLessThan(crossing.positions[5]); expect(crossing.positions[5]).toBeLessThan(crossing.positions[6]);
+	const crossing = await page.locator('.chat-list-row[data-session="p1"] .chat-list-name').evaluate(async (node) => { node.style.setProperty("--chat-pulse-delay", "0ms"); const animation = node.getAnimations()[0]; animation.pause(); const positions = []; for (const time of [0, 800, 1599, 1600, 1601, 2400, 3199]) { animation.currentTime = time; await new Promise(requestAnimationFrame); positions.push(parseFloat(getComputedStyle(node).backgroundPositionX)); } const style = getComputedStyle(node); return { duration: style.animationDuration, direction: style.animationDirection, easing: style.animationTimingFunction, images: style.backgroundImage.split("gradient").length - 1, positions }; });
+	expect(crossing).toMatchObject({ duration: "1.6s", direction: "alternate", easing: "ease-in-out", images: 1 }); expect(crossing.positions[0]).toBeGreaterThan(crossing.positions[1]); expect(crossing.positions[1]).toBeGreaterThan(crossing.positions[2]); expect(Math.abs(crossing.positions[2] - crossing.positions[4])).toBeLessThan(1); expect(crossing.positions[4]).toBeLessThan(crossing.positions[5]); expect(crossing.positions[5]).toBeLessThan(crossing.positions[6]);
 	const fiftyRowFrameTime = await page.locator(".chat-list").evaluate(async (list) => { const source = list.querySelector('.chat-list-row[data-session="p1"]'); const copies = []; for (let index = 0; index < 47; index++) { const copy = source.cloneNode(true); copy.dataset.session = `measure-${index}`; copies.push(copy); list.append(copy); } const stamps = []; await new Promise((resolve) => { const tick = (stamp) => { stamps.push(stamp); if (stamps.length < 121) requestAnimationFrame(tick); else resolve(); }; requestAnimationFrame(tick); }); for (const copy of copies) copy.remove(); return (stamps.at(-1) - stamps[0]) / (stamps.length - 1); }); console.log(`fifty working rows frame time: ${fiftyRowFrameTime.toFixed(3)} ms`); expect(fiftyRowFrameTime).toBeLessThan(25);
 	expect(await page.locator('.chat-list-row[data-session="p1"]').evaluate((row) => row.getBoundingClientRect().height)).toBe(await page.locator('.chat-list-row[data-session="root"]').evaluate((row) => row.getBoundingClientRect().height));
 	await page.emulateMedia({ reducedMotion: "reduce" });
@@ -170,7 +170,7 @@ test("chat list rows, actions, independent state, resize persistence and capture
 	await page.emulateMedia({ reducedMotion: "no-preference" }); await mkdir(pulseEvidence, { recursive: true });
 	for (const width of [1280]) {
 		await page.setViewportSize({ width, height: 860 });
-		for (const [label, time] of [["out-start", 0], ["out-middle", 1200], ["out-end", 2399], ["back-start", 2400], ["back-middle", 3600], ["back-end", 4799]]) {
+		for (const [label, time] of [["out-start", 0], ["out-middle", 800], ["out-end", 1599], ["back-start", 1600], ["back-middle", 2400], ["back-end", 3199]]) {
 			await page.locator('.chat-list-name.working').evaluateAll((nodes, currentTime) => { for (const node of nodes) { node.style.setProperty("--chat-pulse-delay", "0ms"); const animation = node.getAnimations()[0]; animation.pause(); animation.currentTime = currentTime; } }, time);
 			await page.screenshot({ path: join(pulseEvidence, `${width}-${label}.png`) });
 		}
@@ -692,4 +692,140 @@ test("a chat whose run a phone started opens from the list and the Chats window 
   console.log(`30j open timings ms ${JSON.stringify(timings)}; reopen asks ${JSON.stringify(reopened)}`);
   for (const [way, ms] of Object.entries(timings)) expect(ms, way).toBeLessThan(1000);
   await context.close();
+});
+
+test("the chat list marks the open chat and cues work in the name 32h", async ({ browser }, testInfo) => {
+  const long = "A".repeat(200);
+  const chat = (id, label, status = "idle") => ({
+    id, label, schema_version: 1, complete: true, agent_id: "agent_b", role: "b",
+    runnable: true, closed: false, run: { status, run_id: id }, chat: [],
+    cursor: { generation: id, offset: 0 }, created_at: "2026-10-04T00:00:00Z", activity: {},
+  });
+  const data = {
+    sessions: { open: chat("open", "Open fixture"), running: chat("running", "Running fixture", "running"),
+      paused: chat("paused", "Paused fixture", "paused"), long: chat("long", long),
+      offline: { ...chat("offline", "Offline fixture"), model_unreachable: { reason: "offline" } } },
+    connections: [], config: { agents: [{ name: "agent_b", b: "fixture" }], connections: [] },
+    profiles: { names: [] }, flow: { stages: [], edges: [] }, plans: [], tools: [], build: {},
+  };
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await context.addInitScript(state => {
+    if (!sessionStorage.getItem("agentb.selection")) sessionStorage.setItem("agentb.selection", JSON.stringify({
+      agent_id: "agent_b", session_id: "open", surface: { kind: "chat", key: "open" },
+    }));
+    globalThis.EventSource = class {
+      constructor() { this.listeners = []; globalThis.chatListEvents = this; setTimeout(() => this.emit(state)); }
+      addEventListener(type, listener) { if (type === "snapshot") this.listeners.push(listener); }
+      emit(state) { for (const listener of this.listeners) listener({data: JSON.stringify({ type: "snapshot", data: state })}); }
+      close() {}
+    };
+  }, data);
+  const page = await context.newPage();
+  await page.route("**/*", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/chat") return route.fulfill({ contentType: "text/html", body: indexHTML });
+    if (path === "/api/state") return route.fulfill({ json: data });
+    if (path === "/api/chats/tree") return route.fulfill({ json: { folders: [], chats: Object.values(data.sessions).map(session => ({ id: session.id, name: session.label, folder: "" })) } });
+    return path.startsWith("/api/") ? route.fulfill({ json: {} }) : route.fulfill({ path: webRoot + path.replace(/^\/static\//, "") });
+  });
+  const list = page.locator(".chat-list");
+  const row = id => list.locator(`.chat-list-row[data-session="${id}"]`);
+  try {
+    await page.goto("http://chat-list-fixture.test/chat?setup=skip&session=open");
+    await expect(row("open")).toBeVisible();
+    await expect(list.locator(".chat-list-row.selected")).toHaveCount(1);
+    await expect(row("open")).toHaveClass(/selected/);
+    await expect(list.locator(".chat-list-state")).toHaveCount(0);
+    await expect(row("offline").locator(".chat-list-name")).toHaveAttribute("aria-description", "Model unreachable");
+    for (const width of [304, 1280, 1920]) {
+      await page.setViewportSize({ width, height: 860 });
+      if (width === 304 && !await list.isVisible()) await page.locator(".chat-list-handle").click();
+      const longName = row("long").locator(".chat-list-name");
+      await longName.hover();
+      await expect(longName).toHaveAttribute("title", long);
+      await expect(longName).toHaveCSS("text-overflow", "ellipsis");
+      await page.mouse.move(width - 5, 20);
+      const styles = await list.evaluate(node => {
+        const pick = (selector) => getComputedStyle(node.querySelector(selector));
+        const name = pick('[data-session="running"] .chat-list-name');
+        const group = pick(".chat-list-group-name");
+        return { width: node.clientWidth, scroll: node.scrollWidth,
+          selected: pick(".selected").backgroundColor, edge: pick(".selected").boxShadow,
+          idle: pick('[data-session="long"]').backgroundColor, running: pick('[data-session="running"]').backgroundColor,
+          viewAll: pick(".chat-list-view-all").backgroundColor, clip: name.backgroundClip, speed: name.animationDuration,
+          heading: parseFloat(group.fontSize), headingColor: group.color, nameSize: parseFloat(name.fontSize),
+          muted: pick(".chat-list-view-all").color };
+      });
+      expect(styles.scroll).toBe(styles.width);
+      expect(styles.edge).toBe("none");
+      expect(styles.viewAll).toBe("rgba(0, 0, 0, 0)");
+      expect(styles.selected).not.toBe(styles.idle);
+      expect(styles.running).toBe(styles.idle);
+      expect(styles.clip).toBe("text");
+      expect(styles.speed).toBe("1.6s");
+      expect(styles.heading).toBeLessThan(styles.nameSize);
+      expect(styles.headingColor).not.toBe(styles.muted);
+      await expect(row("paused").getByText("needs you")).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`chat-list-${width}.png`) });
+      // The full tooltip was verified above. Audit a normal label for the
+      // generic layout rule that requires untruncated control text.
+      data.sessions.long.label = "Long name fixture";
+      await page.evaluate(state => globalThis.chatListEvents.emit(state), data);
+      await expect(longName).toHaveText("Long name fixture");
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".chat-list"))).toEqual([]);
+      data.sessions.long.label = long;
+      await page.evaluate(state => globalThis.chatListEvents.emit(state), data);
+    }
+    for (const paused_for of ["approval", "answer", "credential"]) {
+      data.sessions.paused.run = { status: "paused", paused_for };
+      await page.evaluate(state => globalThis.chatListEvents.emit(state), data);
+      await expect(row("paused").getByText("needs you")).toBeVisible();
+    }
+    data.sessions.paused.run = { status: "idle" };
+    await page.evaluate(state => globalThis.chatListEvents.emit(state), data);
+    await expect(row("paused").getByText("needs you")).toHaveCount(0);
+    const sweep = await row("running").locator(".chat-list-name").evaluate(async node => {
+      node.style.setProperty("--chat-pulse-delay", "0ms");
+      await new Promise(requestAnimationFrame);
+      const animation = node.getAnimations()[0];
+      animation.pause();
+      await animation.ready;
+      const positions = [];
+      for (const time of [0, 800, 1600]) {
+        animation.currentTime = time;
+        await new Promise(requestAnimationFrame);
+        positions.push(parseFloat(getComputedStyle(node).backgroundPositionX));
+      }
+      const gradient = getComputedStyle(node).backgroundImage;
+      animation.play();
+      return { positions, gradient };
+    });
+    expect(sweep.positions[0]).toBeGreaterThan(sweep.positions[1]);
+    expect(sweep.positions[1]).toBeGreaterThan(sweep.positions[2]);
+    expect(sweep.gradient).toContain("rgb(232, 238, 244)");
+    expect(sweep.gradient).toContain("rgb(60, 240, 138)");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const reduced = await row("running").locator(".chat-list-name").evaluate(node => {
+      const style = getComputedStyle(node);
+      const signal = document.createElement("span"); signal.style.color = "var(--signal)"; node.append(signal);
+      const result = [style.animationName, style.backgroundImage, style.color, getComputedStyle(signal).color]; signal.remove();
+      return result;
+    });
+    expect(reduced.slice(0, 2)).toEqual(["none", "none"]);
+    expect(reduced[2]).toBe(reduced[3]);
+    await row("running").locator(".chat-list-name").click();
+    await expect(list.locator(".chat-list-row.selected")).toHaveCount(1);
+    await expect(row("running")).toHaveClass(/selected/);
+    await page.locator(".chat-list-search").click();
+    await page.locator(".chats-window input[type=search]").fill("Open fixture");
+    await expect(page.locator(".chats-window .chats-window-name")).toHaveText(["Open fixture"]);
+    await expect(list.locator(".chat-list-row.selected")).toHaveCount(1);
+    await expect(row("running")).toHaveClass(/selected/);
+    await page.getByRole("button", { name: "Close Chats" }).click();
+    await page.reload();
+    await expect(list.locator(".chat-list-row.selected")).toHaveCount(1);
+    await expect(row("running")).toHaveClass(/selected/);
+  } finally {
+    await context.close();
+  }
 });

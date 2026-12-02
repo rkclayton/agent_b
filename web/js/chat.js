@@ -5,7 +5,7 @@ import { setWaitProgress, waitElement } from "./wait.js";
 import { operatorLogEntry } from "./operator-log.js";
 import { createThinkingRenderer } from "./reasoning.js";
 import { formatDuration } from "./duration.js";
-import { createAttachmentBubble, createFileChip, fileURL, filesFromResponse, probeFile } from "./deliverables.js";
+import { createAttachmentBubble, createDeliveredFile, createFileChip, fileURL, filesFromResponse, probeFile } from "./deliverables.js";
 import { createApprovalCard } from "./approval.js";
 import { callServiceKey, callServiceStatus } from "./call-service-display.js";
 import { attachmentChipFile, attachmentMetadata, exchangeFiles, exchangeUpload, uploadAttachment } from "./attachment-upload.js";
@@ -13,7 +13,7 @@ import { attachmentReadability } from "./attachment-readability.js";
 import { agentAuthor, isRunning, openSessions } from "./chat-lifecycle.js";
 import { renderSendStop } from "./stop-state.js";
 import { activeRunMS, runTimeHover } from "./run-summary.js";
-import { classifyResponseBlocks, finishedWorkSentence, hasVisibleChatContent, itemFailed, responseBlocks, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
+import { classifyResponseBlocks, finishedWorkSentence, hasVisibleChatContent, responseBlocks, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
 import { mountFolderChoices } from "./repositories.js";
@@ -411,7 +411,7 @@ function finishLogRender(nodes, hasHistory = false) {
   reconcileChildren(log, nodes);
   thinkingRenderer.end();
   for (const key of entryViews.keys()) if (!usedEntryViews.has(key)) entryViews.delete(key);
-  for (const key of fileViews.keys()) if (!usedFileViews.has(key)) fileViews.delete(key);
+  for (const key of fileViews.keys()) if (!usedFileViews.has(key)) { fileViews.delete(key); fileStates.delete(key); }
   for (const [key, view] of toolViews) {
     if (!usedToolViews.has(key)) {
       view.abort?.abort();
@@ -656,7 +656,7 @@ function renderResponse(session, entry) {
 	} else reconcileChildren(view.content, [view.rows]);
   const active = isRunning(session) && !!entry.run_id && entry.run_id === session.run.run_id;
   const answered = new Set(entry.items.filter((item) => item?.type === "tool" && item.name === "ask" && item.callID && item.result?.ok).map((item) => item.callID));
-  const blocks = responseBlocks(entry.items.filter((item) => !answeredQuestion(item) || !answered.has(item.event.data.call_id)));
+  const blocks = responseBlocks(entry.items.filter((item) => item?.event?.type !== "files.delivered" && (!answeredQuestion(item) || !answered.has(item.event.data.call_id))));
   const stream = session?.activity?.stream;
   if (active && !stream?.done && stream?.tool_calls?.length) {
     const turnKey = `turn:${stream.key}`;
@@ -688,6 +688,15 @@ function renderResponse(session, entry) {
     if (active) activeWorkRendered = true;
   }
   if (finalBlock) nodes.push(renderResponseBlock(view, finalBlock, true));
+  if (!active) {
+    const last = entry.items.at(-1);
+    if (view.deliveryLast !== last || view.deliveryCount !== entry.items.length) {
+      view.deliveryLast = last;
+      view.deliveryCount = entry.items.length;
+      view.delivered = filesFromResponse(entry.items);
+    }
+    if (view.delivered?.length) nodes.push(renderDeliveredFiles(session, view));
+  }
   reconcileChildren(view.rows, nodes);
   for (const key of view.blocks.keys()) if (!usedBlocks.has(key)) view.blocks.delete(key);
   setTranscriptCopyRecord(view.row, responseTranscriptRecord(entry, expanded, agentAuthor(session), active));
@@ -697,6 +706,25 @@ function renderResponse(session, entry) {
 function changedWorkFiles(item) {
   if (item?.type === "tool" && ["write_file", "edit_file"].includes(item.name) && item.result?.ok === true && item.args?.path) return [item.args.path];
   return item?.name === "delegate" ? item.result?.delegate?.applied || [] : [];
+}
+
+function renderDeliveredFiles(session, view) {
+  if (!view.delivery) {
+    const root = document.createElement("div"), overflow = document.createElement("details"), summary = document.createElement("summary");
+    root.className = "chat-delivered-files";
+    overflow.append(summary);
+    view.delivery = { root, overflow, summary };
+  }
+  const { root, overflow, summary } = view.delivery;
+  const cards = view.delivered.map(file => renderFileChip(session, file, true));
+  const visible = cards.slice(0, 3);
+  if (cards.length > 3) {
+    setText(summary, `and ${cards.length - 3} more files`);
+    reconcileChildren(overflow, [summary, ...cards.slice(3)]);
+    visible.push(overflow);
+  }
+  reconcileChildren(root, visible);
+  return root;
 }
 
 function renderTurnWork(session, view, key, runID, blocks, active, outcome, files) {
@@ -809,15 +837,13 @@ function renderFlatWorkRows(session, view, blocks) {
   const nodes = [];
   for (const block of blocks) {
     const blockView = ensureResponseBlockView(view, block.key);
-    const filesByCall = new Map();
-    for (const file of filesFromResponse(block.steps)) filesByCall.set(file.callID, [...(filesByCall.get(file.callID) || []), file]);
     const usedItems = new Set();
     for (const [index, item] of block.steps.entries()) {
       if (!showsWorkStep(item)) continue;
       const itemKey = item?.key || `invalid:${index}`;
       usedItems.add(itemKey);
       try {
-        const node = renderResponseItem(session, blockView, item, itemKey, false, false, filesByCall.get(item?.callID) || []);
+        const node = renderResponseItem(session, blockView, item, itemKey);
         nodes.push(node);
       } catch (error) {
         const node = renderFailure(item, error, index, true);
@@ -930,7 +956,7 @@ function renderResponseProse(view, item) {
   return view.prose;
 }
 
-function renderResponseItem(session, view, item, key, forceToolOpen = false, recovered = false, files = []) {
+function renderResponseItem(session, view, item, key) {
   if (!item || typeof item !== "object") throw new Error("entry is missing or is not an object");
   if (!item.key) throw new Error("entry key is missing");
 	if (item.type === "tool" && item.name === "todo") {
@@ -992,12 +1018,7 @@ function renderResponseItem(session, view, item, key, forceToolOpen = false, rec
       setText(itemView.tick.detail, `~${format(item.argument_tokens)} tokens`);
       stepNodes.push(itemView.tick.root);
     } else if (item.type === "tool") {
-      stepNodes.push(toolTick(session.id, item, forceToolOpen, recovered && itemFailed(item), files.length > 0));
-      if (files.length) {
-        if (!itemView.chips) { itemView.chips = document.createElement("div"); itemView.chips.className = "file-chips"; }
-        reconcileChildren(itemView.chips, files.map((file) => renderFileChip(session, file)));
-        stepNodes.push(itemView.chips);
-      }
+      stepNodes.push(toolTick(session.id, item));
     } else {
       throw new Error(`unsupported entry type ${String(item.type || "(missing)")}`);
     }
@@ -1051,14 +1072,15 @@ function safeEntryValue(entry, key) {
   catch { return undefined; }
 }
 
-function renderFileChip(session, file) {
-  const key = `${session.id}:${file.path.toLowerCase()}:${file.callID}`;
+function renderFileChip(session, file, delivered = false) {
+  const key = `${session.id}:${file.path.toLowerCase()}:${file.callID}:${delivered}`;
   usedFileViews.add(key);
   let state = fileStates.get(key);
   if (!state) {
     state = { state: "checking", bytes: file.bytes };
     fileStates.set(key, state);
     probeFile(fileURL(session.id, file.path)).then((next) => {
+      if (fileStates.get(key) !== state) return;
       fileStates.set(key, next);
       schedule();
     });
@@ -1066,27 +1088,22 @@ function renderFileChip(session, file) {
   const fingerprint = `${state.state}|${state.bytes}|${file.bytes}|${file.path}|${file.callID}|${file.openPath}|${file.openScope}`;
   let view = fileViews.get(key);
   if (view?.fingerprint === fingerprint) return view.node;
-  const presentation = attachmentBubblePresentation(session, file);
-  const node = createFileChip(document, file, state, {
-    openFolder: async () => {
-      try {
-        await api("/api/open-folder", { session_id: session.id, path: file.openPath, scope: file.openScope });
-      } catch (error) {
-        localNotice = error.message || String(error);
-        localAlarm = true;
-        renderComposer(session);
+  const open = async endpoint => {
+    try {
+      await api(endpoint, { session_id: session.id, path: file.openPath, scope: file.openScope });
+    } catch (error) {
+      if (delivered && error.status === 404 && file.openScope === "workspace" && fileViews.has(key)) {
+        fileStates.set(key, { state: "missing", bytes: null });
+        schedule();
       }
-    },
-    openFile: async () => {
-      try {
-        await api("/api/open-file", { session_id: session.id, path: file.openPath, scope: file.openScope });
-      } catch (error) {
-        localNotice = error.message || String(error);
-        localAlarm = true;
-        renderComposer(session);
-      }
-    },
-  }, { ...presentation, sessionID: session.id });
+      localNotice = error.message || String(error);
+      localAlarm = true;
+      renderComposer(session);
+    }
+  };
+  const actions = { openFolder: () => open("/api/open-folder"), openFile: () => open("/api/open-file") };
+  const node = delivered ? createDeliveredFile(document, file, state, actions, fileURL(session.id, file.path))
+    : createFileChip(document, file, state, actions, { ...attachmentBubblePresentation(session, file), sessionID: session.id });
   fileViews.set(key, { node, fingerprint });
   return node;
 }
@@ -1102,7 +1119,7 @@ function thinking(entry, tokens) {
   return thinkingRenderer.render(entry, tokens);
 }
 
-function toolTick(sessionID, entry, forceOpen = false, recovered = false, fileNamed = false) {
+function toolTick(sessionID, entry, forceOpen = false, recovered = false) {
   if (!entry.args || typeof entry.args !== "object" || Array.isArray(entry.args)) throw new Error("tool arguments are missing or are not an object");
   usedToolViews.add(entry.key);
   let view = toolViews.get(entry.key);
@@ -1139,7 +1156,7 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false, fileNa
   const failed = entry.result?.ok === false && !recovered;
   const delegated = entry.name === "delegate" ? entry.result?.delegate : null;
   const shortened = entry.result?.model_shortened ? ` · model kept ${formatBytes(entry.result.model_kept_bytes || 0)}` : "";
-  const target = fileNamed ? "" : delegated ? delegateKey(entry.args) : entry.name === "ask" && entry.result?.ok ? entry.content || "answered" : shortToolTarget(entry.name, entry.args);
+  const target = delegated ? delegateKey(entry.args) : entry.name === "ask" && entry.result?.ok ? entry.content || "answered" : shortToolTarget(entry.name, entry.args);
   const action = entry.result ? responseSummarySentence(responseSummary([entry])) || entry.name : `Running ${entry.name}`;
   const phrase = `${failed ? "Failed · " : ""}${action}${target ? ` · ${target}` : ""}${recovered ? " · retried" : ""}`;
   setText(view.button.children[0], open ? "▾" : "▸");
@@ -1239,7 +1256,7 @@ function noticeDisclosure(content, entry) {
     content.title = content.textContent;
     return content;
   }
-  if (content.hidden || !content.textContent || type === "approval.required" || type === "files.delivered") return content;
+  if (content.hidden || !content.textContent || type === "approval.required") return content;
   const alarm = content.classList.contains("alarm") || content.classList.contains("operator-mode-enabled");
   const failed = alarm && type !== "operator.context" && type !== "memory.noted" && !String(data.reason || "").startsWith("aborted_");
   const short = {
@@ -1332,28 +1349,6 @@ function noticeContent(session, entry, actionable) {
 			content.textContent = data.detail || reason;
     } else if (data.reason !== "done") content.textContent = `stopped: ${reason}${data.detail ? ` · ${data.detail}` : ""}`;
     if (data.reason !== "done") content.classList.add("alarm");
-  } else if (event.type === "files.delivered") {
-    const items = data.items || [];
-    if (!items.length) content.hidden = true;
-    else {
-      const copied = items.filter((item) => item.status === "copied").length;
-      const identical = items.filter((item) => item.status === "identical").length;
-      const failed = items.filter((item) => item.status === "failed").length;
-      const parts = [];
-      if (copied) parts.push(`${copied} copied to ${data.exchange_folder}`);
-      if (identical) parts.push(`${identical} identical skipped`);
-      if (failed) parts.push(`${failed} failed`);
-      const summary = document.createElement("div");
-      summary.textContent = `delivery: ${parts.join(" · ")}`;
-      content.append(summary);
-      for (const item of items) {
-        const path = document.createElement("div");
-        path.className = "mono";
-        path.textContent = `${item.source_path || "file"}${item.delivered_path ? ` → ${item.delivered_path}` : ""}`;
-        content.append(path);
-      }
-      if (failed) content.classList.add("alarm");
-    }
   } else if (event.type === "run.queued") content.textContent = data.behind ? `waiting for model · behind ${data.behind}` : `waiting for a slot (position ${data.position})`;
   else if (event.type === "run.aborted") {
     const pathCount = Array.isArray(data.possibly_written_paths) ? data.possibly_written_paths.length : 0;

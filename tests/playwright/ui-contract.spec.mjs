@@ -44,6 +44,67 @@ async function thinkingFixture(browser, width = 1280, apiResponse = null) {
 }
 const fixtureThought = { type: "agent", key: "reason", run_id: "run", reasoning: "Checking the fixture.", reasoningTokens: 616, thinkingMS: 18000, done: false };
 
+test("332 delivers files once below the answer", async ({ browser }, testInfo) => {
+  const actions = [];
+  const fixture = await thinkingFixture(browser, 1280, (path, request) => {
+    if (path === "/api/open-file" || path === "/api/open-folder") actions.push([path, request.postDataJSON()]);
+    return {};
+  });
+  const { page } = fixture;
+  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/n6kAAAAASUVORK5CYII=", "base64");
+  await page.route("**/api/files/*", route => {
+    const name = new URL(route.request().url()).pathname;
+    if (name.endsWith("missing.txt")) return route.fulfill({ status: 404 });
+    if (route.request().method() === "HEAD") return route.fulfill({ headers: { "content-length": "1024" } });
+    return route.fulfill({ contentType: "application/octet-stream", headers: { "content-disposition": 'attachment; filename=chart.png' }, body: pixel });
+  });
+  const reply = files => [
+    ...files.map((path, index) => ({ type: "tool", key: `write-${index}`, run_id: "run", callID: `call-${index}`, name: "write_file", args: { path }, result: { ok: true, file: { path, bytes: 1024 } } })),
+    { type: "agent", key: "answer", run_id: "run", text: "The report is ready.", done: true },
+    ...(files.length ? [{ type: "notice", key: "delivery", run_id: "run", event: { type: "files.delivered", data: { mode: "both", items: files.map(path => ({ source_path: path, status: "copied", exchange_path: path })) } } }] : []),
+  ];
+  try {
+    const cards = page.locator(".chat-delivered-file");
+    await fixture.emit(reply(["report.txt"]), true);
+    await expect(cards).toHaveCount(1);
+    await expect(page.locator(".chat-response-answer")).toHaveText("The report is ready.");
+    await expect(cards.first()).toContainText("Document · 1.0 KiB");
+    expect(await cards.first().evaluate(node => node.getBoundingClientRect().top >= document.querySelector(".chat-response-answer").getBoundingClientRect().bottom && !node.closest(".chat-work-fold"))).toBe(true);
+    await page.locator(".chat-work-summary-toggle").click();
+    await expect(page.locator(".chat-work-fold .file-chip")).toHaveCount(0);
+    await expect(page.getByText(/delivery:|Files delivered/i)).toHaveCount(0);
+    await cards.getByRole("button", { name: "Open", exact: true }).click();
+    await cards.getByRole("button", { name: "Show in folder" }).click();
+    expect(actions).toEqual(["/api/open-file", "/api/open-folder"].map(path => [path, { session_id: "thought", path: "report.txt", scope: "exchange" }]));
+    await fixture.emit(reply(["report.txt", "chart.png", "table.csv", "archive.zip", "missing.txt"]), true);
+    await expect(cards.filter({ visible: true })).toHaveCount(3);
+    await expect(cards.nth(1)).toContainText("Image · 1.0 KiB · 1 × 1");
+    await expect(cards.nth(1).locator("img")).toBeVisible();
+    await page.getByText("and 2 more files", { exact: true }).click();
+    await expect(cards.filter({ visible: true })).toHaveCount(5);
+    await expect(cards.last()).toContainText("No longer on disk");
+    await expect(cards.last().getByRole("button", { name: "Open", exact: true })).toHaveCount(0);
+    await fixture.emit(reply(["report.txt", "chart.png"]), true);
+    await expect(cards).toHaveCount(2);
+    const worked = page.locator('.chat-work-summary-toggle[aria-expanded="true"]');
+    if (await worked.count()) await worked.click();
+    for (const width of [1280, 1920, 304]) {
+      await page.setViewportSize({ width, height: width === 304 ? 480 : 900 });
+      if (width === 304) await page.evaluate(() => {
+        document.body.classList.replace("chat-list-visible", "chat-list-hidden");
+        document.querySelector(".chat-list-panel").hidden = true;
+      });
+      await expect(cards.first()).toBeVisible();
+      if (width === 304) await cards.first().evaluate(node => node.scrollIntoView({ block: "start" }));
+      expect(await cards.evaluateAll(nodes => nodes.every(node => node.getBoundingClientRect().right <= innerWidth && node.scrollWidth <= node.clientWidth + 1))).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`file-cards-${width}.png`) });
+    }
+    await fixture.emit(reply([]), true);
+    await expect(cards).toHaveCount(0);
+    await expect(page.getByText(/delivery:|Files delivered/i)).toHaveCount(0);
+  } finally { await fixture.context.close(); }
+});
+
 test("331 opens a chat from the centered composer and manages folders from the chat", async ({ browser }, testInfo) => {
   const path = "C:\\Example\\Work";
   let folders = [{ repo: path, name: "Work" }], request, chosenAgent;

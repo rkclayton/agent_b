@@ -114,6 +114,46 @@ function openableFile(path = "") {
   return !!match && OPENABLE.has(match[0]);
 }
 
+export function createDeliveredFile(document, file, status, actions, previewURL) {
+  const root = document.createElement("div");
+  const { name, type, image } = attachmentDisplay(file);
+  const missing = status.state === "missing";
+  root.className = `chat-delivered-file${missing ? " missing" : ""}`;
+  const icon = document.createElement(image && !missing ? "img" : "span");
+  icon.className = "chat-delivered-icon";
+  const words = document.createElement("div"), title = document.createElement("div"), detail = document.createElement("div");
+  words.className = "chat-delivered-words";
+  title.className = "chat-delivered-name";
+  title.textContent = name;
+  title.title = file.path;
+  detail.className = "chat-delivered-detail";
+  const kind = image ? "Image" : /^(CSV|XLS|XLSX|TSV)$/.test(type) ? "Spreadsheet" : /^(ZIP|7Z|TAR|GZ)$/.test(type) ? "Archive" : openableFile(file.path) ? "Document" : "File";
+  const description = `${kind} · ${formatBytes(status.bytes ?? file.bytes)}`;
+  detail.textContent = missing ? "No longer on disk" : description;
+  if (image && !missing) {
+    icon.alt = "";
+    icon.loading = "lazy";
+    icon.onload = () => { detail.textContent = `${description} · ${icon.naturalWidth} × ${icon.naturalHeight}`; };
+    if (status.state === "ready") icon.src = previewURL;
+  } else icon.textContent = type;
+  words.append(title, detail);
+  root.append(icon, words);
+  if (!missing) {
+    const controls = document.createElement("div");
+    controls.className = "chat-delivered-actions";
+    for (const [label, click] of [["Open", openableFile(file.path) && actions.openFile], ["Show in folder", actions.openFolder]]) {
+      if (!click) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.onclick = click;
+      controls.append(button);
+    }
+    root.append(controls);
+  }
+  return root;
+}
+
 export function createFileChip(document, file, status, actions, presentation = {}) {
   if (file.attachment) return createAttachmentBubble(document, file, { sessionID: presentation.sessionID, state: status?.state === "missing" ? "missing" : presentation.state, alarm: presentation.alarm, title: presentation.title || file.note || file.outcome }, actions);
   const root = document.createElement("div");

@@ -239,3 +239,88 @@ test("an available update never enters chat and leaves only the four-pixel resiz
   expect(await page.evaluate(() => document.querySelector("#chat-notice")?.classList.contains("alarm") || false)).toBe(false);
   await context.close();
 });
+
+test("32u packaged patch notes follow a finished upgrade once", async ({ browser }, testInfo) => {
+  const tag = "v9.9.5";
+  const latest = { version: tag, date: "2026-12-01", bullets: ["Fixture notes.", "Another change."] };
+  const notes = [latest, ...[4, 3, 2].map(n => ({ ...latest, version: `v9.9.${n}` }))];
+  const session = { id: "fixture", label: "Fixture", agent_id: "agent_b", role: "b", complete: true, runnable: true, run: { status: "idle" }, chat: [] };
+  const snapshot = { sessions: { fixture: session }, config: { agents: [{ name: "agent_b", b: "fixture" }] }, build: { tag }, update: {}, flow: { stages: [], edges: [] } };
+  const launch = async (from, storageState, hideList = false) => {
+    const context = await browser.newContext({ storageState });
+    const page = await context.newPage();
+    await page.addInitScript(({ data, hideList }) => {
+      if (hideList) localStorage.setItem("agentb.chat-list", JSON.stringify({ hidden: true }));
+      sessionStorage.setItem("agentb.selection", JSON.stringify({ agent_id: "agent_b", session_id: "fixture", surface: { kind: "chat", key: "fixture" } }));
+      globalThis.EventSource = class {
+        constructor() { this.listeners = {}; setTimeout(() => this.emit("snapshot", data)); globalThis.notesEvents = this; }
+        addEventListener(type, receive) { (this.listeners[type] ||= []).push(receive); }
+        emit(type, payload) { for (const receive of this.listeners[type] || []) receive({ data: JSON.stringify({ type, data: payload }) }); }
+        close() {}
+      };
+    }, { data: { ...snapshot, update: { outcome: { ok: true, version: tag, from } } }, hideList });
+    await page.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/chat") return route.fulfill({ contentType: "text/html", body: indexHTML });
+      if (url.pathname === "/static/release-notes.json") return route.fulfill({ json: notes });
+      if (url.pathname === "/static/release-notes.html") return route.fulfill({ contentType: "text/html", body: "<h1>Release notes</h1>" });
+      if (url.pathname.startsWith("/api/")) return route.fulfill({ json: url.pathname === "/api/repositories" ? [] : {} });
+      return route.fulfill({ path: webRoot + url.pathname.replace(/^\/static\//, "") });
+    });
+    await page.goto("http://release-notes.test/chat?setup=skip&session=fixture");
+    await expect(page.locator("#chat-task")).toBeVisible();
+    return { page, context, note: page.locator(".release-note") };
+  };
+  const fresh = await launch("");
+  try {
+    await expect(fresh.note).toBeHidden();
+    await fresh.page.locator("#chat-task").focus();
+    await fresh.page.evaluate(({ tag }) => globalThis.notesEvents.emit("update.changed", { outcome: { ok: true, version: tag, from: "v9.9.4" } }), { tag });
+    await expect(fresh.note.getByText(`Updated to ${tag}`)).toBeVisible();
+    await expect(fresh.page.locator("#chat-task")).toBeFocused();
+    await expect(fresh.note.locator("li")).toHaveText(latest.bullets);
+    await expect(fresh.note.getByText(/versions since/)).toHaveCount(0);
+    await fresh.page.evaluate(() => { document.querySelector("#chat-pending-approval").hidden = false; });
+    await expect(fresh.note).toBeHidden();
+    await fresh.page.evaluate(() => { document.querySelector("#chat-pending-approval").hidden = true; });
+    await fresh.note.getByRole("button", { name: "Close release notes" }).click();
+    const restarted = await launch("v9.9.4", await fresh.context.storageState());
+    try { await expect(restarted.note).toBeHidden(); } finally { await restarted.context.close(); }
+  } finally { await fresh.context.close(); }
+  const skipped = await launch("v9.9.2");
+  try {
+    await expect(skipped.note.getByText("3 versions since you last updated")).toBeVisible();
+    for (const [width, height] of [[304,254],[1280,860],[1920,1080]]) {
+      await skipped.page.setViewportSize({ width, height });
+      const note = await skipped.note.boundingBox(), composer = await skipped.page.locator("#chat-composer").boundingBox();
+      if (composer) expect(note.y + note.height).toBeLessThanOrEqual(composer.y);
+      expect(note.x + note.width).toBeLessThanOrEqual(width);
+      expect((await skipped.page.locator("#app-shell").boundingBox()).width).toBe(width);
+      const sidebar = await skipped.page.locator(".chat-list-panel").boundingBox();
+      if (sidebar) expect(sidebar.x + sidebar.width <= note.x || sidebar.y + sidebar.height <= note.y).toBe(true);
+      if (width === 304) {
+        expect(sidebar.height).toBeGreaterThan(48);
+        expect(note.y + note.height).toBeGreaterThan(height - 12);
+      }
+      for (const control of await skipped.note.locator("button, a").all()) {
+        expect(await control.evaluate(node => {
+          const rect = node.getBoundingClientRect();
+          return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        })).toBe(true);
+      }
+      expect(await skipped.page.evaluate(() => !!(document.querySelector("#chat-composer").compareDocumentPosition(document.querySelector(".release-note")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+      await skipped.page.screenshot({ path: testInfo.outputPath(`release-note-${width}.png`) });
+    }
+    await skipped.note.getByRole("link", { name: "All release notes" }).click();
+    await expect(skipped.page.getByRole("heading", { name: "Release notes" })).toBeVisible();
+  } finally { await skipped.context.close(); }
+  const narrow = await launch("v9.9.4", undefined, true);
+  try {
+    await narrow.page.setViewportSize({ width: 304, height: 254 });
+    await expect(narrow.note).toBeVisible();
+    await expect(narrow.page.locator("#chat-composer")).toBeVisible();
+    const note = await narrow.note.boundingBox(), composer = await narrow.page.locator("#chat-composer").boundingBox();
+    expect(note.y + note.height).toBeLessThanOrEqual(composer.y);
+    await narrow.page.screenshot({ path: testInfo.outputPath("release-note-304-composer.png") });
+  } finally { await narrow.context.close(); }
+});

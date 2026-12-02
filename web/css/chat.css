@@ -1000,6 +1000,14 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-budget { grid-row: 2; }
 .chat-log { grid-row: 3; }
 .chat-composer { grid-row: 4; }
+.chat-page:has(> .release-note):not(.settings-open,.chats-window-open,:has(#chat-pending-approval:not([hidden]))){grid-template-rows:var(--app-header-height) 4px minmax(0,1fr) auto auto}
+.chat-page:has(> .release-note):not(.settings-open,.chats-window-open,:has(#chat-pending-approval:not([hidden]))) > .chat-composer{grid-row:5}
+.release-note{grid-row:4;display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-self:end;width:min(300px,calc(100% - 16px));max-height:min(44dvh,360px);margin:4px 8px;padding:8px;background:var(--raised-fill);border:1px solid var(--raised-edge);border-radius:var(--raised-radius);box-shadow:var(--raised-shadow);overflow-wrap:anywhere}
+.release-note header{display:flex;align-items:start;justify-content:space-between;gap:4px}.release-note header button{background:transparent}
+.release-note-copy{min-height:0;overflow:auto}.release-note-copy p{margin:0}.release-note-copy ul{margin:4px 0;padding-inline-start:16px}
+.chat-list-visible > .release-note{max-width:calc(100% - min(var(--chat-list-width,240px),calc(100vw - 128px)) - 16px)}
+.chat-page:has(> .chat-composer:not([hidden]) > .chat-jump:not([hidden], [data-no-history])) > .release-note{margin-bottom:32px}
+.settings-open > .release-note,.chats-window-open > .release-note,.chat-page:has(#chat-pending-approval:not([hidden])) > .release-note{display:none}
 .chat-content.operator-mode-enabled {
   padding: 2px 6px;
   color: var(--well);
@@ -1181,6 +1189,12 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 }
 @media (max-width: 360px) {
   .chat-list-panel { width: min(var(--chat-list-width, 240px), calc(100vw - 32px)); }
+  .chat-list-visible:has(> .release-note) { position:relative; }
+  .chat-list-visible:has(> .release-note):not(.settings-open,.chats-window-open,:has(#chat-pending-approval:not([hidden]))) > .chat-list-panel {
+    position:absolute;inset:0 auto 0 0;grid-area:2 / 1 / 4 / 2;min-height:0
+  }
+  .chat-list-visible:has(> .release-note):not(.settings-open,.chats-window-open,:has(#chat-pending-approval:not([hidden]))) > #chat-composer { display:none; }
+  .chat-list-visible > .release-note { max-width:none; }
   .chat-list-visible > #chat-budget,
   .chat-list-visible > #chat-log,
   .chat-list-visible > #chat-composer { width: 100%; margin-left: 0; visibility: hidden; }

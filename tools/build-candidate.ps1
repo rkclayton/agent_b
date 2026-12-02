@@ -108,6 +108,8 @@ if (-not $versionMatch.Success) { throw 'scripts\install-Agent_b.ps1 declares no
 if ($sourceTag -ne ('v' + $versionMatch.Groups[1].Value)) {
     throw "buildinfo Tag $sourceTag and installer displayVersion $($versionMatch.Groups[1].Value) disagree."
 }
+& node (Join-Path $sourceRoot 'tools\check-release-notes.mjs') --bundle $sourceTag
+if ($LASTEXITCODE -ne 0) { throw "CANDIDATE BUILD REFUSED: release notes could not be bundled for $sourceTag." }
 
 if ([string]::IsNullOrWhiteSpace($Commit)) {
     # Windows PowerShell 5.1 turns git's stderr into a terminating error under

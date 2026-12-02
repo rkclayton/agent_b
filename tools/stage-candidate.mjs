@@ -115,7 +115,7 @@ function build(tag, thumbprint) {
     // Item 2lt: the thumbprint reaches the build so agentb.exe can be signed
     // before the install bundle captures it.
     "-SourceDirectory", target, "-Commit", sha, "-Dirty", "false", "-ExpectedTag", tag,
-    ...(thumbprint ? ["-SigningThumbprint", thumbprint] : [])], { env: windowsPowerShellEnvironment() });
+    ...(thumbprint ? ["-SigningThumbprint", thumbprint] : [])], { env: windowsPowerShellEnvironment({ ...process.env, AGENTB_RELEASE_TAG_ROOT: repoRoot }) });
   // Item 2gl (v1.2.0/W2): the candidate carries a setup executable. It is a
   // COPY of the build that was just verified against the manifest — the same
   // bytes under the name the operator double-clicks — so there is nothing

@@ -18,6 +18,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { loadTerms, resolveOutsideList } from "./privacy-gate.mjs";
 
 const repo = path.resolve(import.meta.dirname, "..");
@@ -118,6 +119,10 @@ export function checkNotes(file, patterns = bannedPatterns()) {
 }
 
 function main(argv) {
+  if (argv[0] === "--bundle") {
+    try { buildReleaseNotes(argv[1]); return 0; }
+    catch (error) { console.error(`NOTES REFUSED: ${error.message}`); return 1; }
+  }
   const files = argv.includes("--all")
     ? notesUnderTheRule()
     : argv.filter((value) => !value.startsWith("--")).map((value) => path.resolve(value));
@@ -148,6 +153,46 @@ function main(argv) {
     console.error(`  * the word list is ${path.relative(repo, listPath)} and takes one line per entry.`);
   }
   return bad ? 1 : 0;
+}
+
+export function buildReleaseNotes(version, root = repo) {
+  const current = versionOf(`${version}.md`);
+  const directory = path.join(root, "release-notes");
+  if (!current || !fs.existsSync(path.join(directory, `${version}.md`))) throw new Error(`missing release notes for ${version}`);
+  const dates = JSON.parse(fs.readFileSync(path.join(directory, "dates.json"), "utf8"));
+  const tagRoot = process.env.AGENTB_RELEASE_TAG_ROOT || root;
+  const tags = spawnSync("git", ["-C", tagRoot, "for-each-ref", "--format=%(refname:strip=2) %(creatordate:short)", "refs/tags"], { encoding: "utf8", windowsHide: true });
+  if (tags.status === 0) for (const line of tags.stdout.trim().split(/\r?\n/)) {
+    const [tag, date] = line.split(" ");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date || "")) dates[tag] = date;
+  }
+  dates[version] ||= new Date().toISOString().slice(0, 10);
+  const compare = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  const entries = fs.readdirSync(directory).filter(name => versionOf(name) && compare(versionOf(name), current) <= 0)
+    .sort((a, b) => compare(versionOf(b), versionOf(a))).map(name => {
+      const tag = path.basename(name, ".md");
+      const body = fs.readFileSync(path.join(directory, name), "utf8");
+      const bullets = body.split(/\r?\n/)
+        .map(line => /^\s*[-*]\s+(\S.*)$/.exec(line)?.[1]).filter(Boolean);
+      if (!bullets.length && !underTheRule(name)) {
+        for (const paragraph of body.split(/\r?\n\s*\r?\n/)) {
+          if (/^\S/.test(paragraph) && !/^(?:#|Items:|```)/.test(paragraph)) bullets.push(paragraph.trim().replace(/\s+/g, " "));
+        }
+      }
+      return { version: tag, date: dates[tag] || "", bullets };
+    });
+  const escape = text => text.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+  const datesForDisplay = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
+  const history = entries.map(({ version: tag, date, bullets }) => {
+    const stamp = date ? ` <time datetime="${escape(date)}">${datesForDisplay.format(new Date(date))}</time>` : "";
+    return `<section><h2>${tag}${stamp}</h2><ul>${bullets.map(bullet => `<li>${escape(bullet)}</li>`).join("")}</ul></section>`;
+  }).join("\n");
+  fs.writeFileSync(path.join(root, "web", "release-notes.json"), `${JSON.stringify(entries)}\n`);
+  fs.writeFileSync(path.join(root, "web", "release-notes.html"), `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Release notes</title>
+<link rel="stylesheet" href="/static/css/tokens.css"><body class="release-history"><main>
+<a href="/chat#settings/about">Back to About</a><h1>Release notes</h1>${history}</main></body></html>\n`);
+  console.log(`NOTES BUNDLE: ${entries.length} versions through ${version}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {

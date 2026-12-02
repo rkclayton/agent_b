@@ -112,3 +112,9 @@ button:hover{background:rgba(232,238,244,.12)}button:active{background:rgba(232,
   .window-titlebar{width:env(titlebar-area-width,100%)}
 }
 @media (prefers-reduced-motion:reduce){.app-shell *,.app-shell *::before,.app-shell *::after{transition-duration:0ms!important;animation-duration:0ms!important}}
+.release-history{overflow-y:auto;padding:var(--s4);font:13px/20px var(--sans)}
+.release-history main{max-width:60ch;margin-inline:auto}
+.release-history h1{font-size:18px}.release-history h2{margin-bottom:0;font-size:14px}
+.release-history time{margin-inline-start:var(--s2);color:var(--mute);font-weight:400}
+.release-history ul{margin-block:var(--s1) var(--s4);padding-inline-start:var(--s5,20px)}
+.release-history a,.release-note a,.release-notes-link{color:var(--signal)}

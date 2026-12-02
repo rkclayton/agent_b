@@ -289,3 +289,43 @@ func TestIncludedSkillsOverrideUpdateAndIndexBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexGivesExistingSkillPaths(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "skills")
+	if err := EnsureIncluded(root); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(filepath.Dir(root), "state")
+	_, included := Scan(root, state, nil)
+	t.Logf("eleven included skills: %d characters (root %d characters)", len([]rune(included)), len([]rune(root)))
+	for _, name := range []string{"sample", "action-items"} {
+		fixture(t, root, name, "---\nname: "+name+"\ndescription: Example task.\n---\nExample.\n")
+	}
+	list, index := Scan(root, state, nil)
+	paths := make(map[string]bool)
+	for _, row := range strings.Split(index, "\n") {
+		field, _, ok := strings.Cut(row, " | ")
+		if !ok {
+			continue
+		}
+		resolved := ResolveIndexPath(root, field)
+		if _, err := os.Stat(resolved); err != nil {
+			t.Fatal(err)
+		}
+		paths[resolved] = true
+	}
+	for _, skill := range list {
+		if skill.Enabled && !paths[skill.Path] {
+			t.Fatalf("no readable index row for %s", skill.Name)
+		}
+	}
+	for _, ordinary := range []string{"skill:/../example/SKILL.md", "skill:/.included/../example/SKILL.md", "skill:/example/other.txt", "./example/SKILL.md"} {
+		if resolved := ResolveIndexPath(root, ordinary); resolved != ordinary {
+			t.Fatalf("unexpected index expansion %q", resolved)
+		}
+	}
+	_, again := Scan(root, state, nil)
+	if index != again {
+		t.Fatal("index changed between scans")
+	}
+}

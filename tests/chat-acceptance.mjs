@@ -214,12 +214,12 @@ const fakeHandler = async (request, response) => {
 	if (user.includes("acceptance: cron loud")) return stream(response, { content: "REAL CLOCK LOUD ANSWER" });
 	if (user.includes("acceptance: cron silent")) return stream(response, { content: "[SILENT] REAL CLOCK QUIET ANSWER" });
 	const joined = (body.messages || []).map((message) => String(message.content || "")).join("\n");
-	const root = /ROOT=([^\n]+)/.exec(joined)?.[1];
+	const indexedSkill = name => joined.split("\n").map(line => line.split(" | ")[0]).find(path => path.startsWith("skill:/") && path.endsWith("/" + name + "/SKILL.md"));
 	const stateRoot = /STATE=([^\n]+)/.exec(joined)?.[1];
 	const watchCall = (id, name, args) => stream(response, { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } }] }, "tool_calls");
 	if (user.includes("acceptance: ledger grocery")) {
 		const count = toolCountAfterLatestUser(body), folder = `${stateRoot}/ledger`, grocery = ledgerJSONL(ledgerGroceryRows);
-		if (count === 0) return watchCall("ledger-skill", "read_file", { path: `${root}/.included/ledger/SKILL.md` });
+		if (count === 0) return watchCall("ledger-skill", "read_file", { path: indexedSkill("ledger") });
 		if (count === 1) return watchCall("ledger-jsonl", "write_file", { path: `${folder}/ledger.jsonl`, content: grocery });
 		if (count === 2) return watchCall("ledger-items", "write_file", { path: `${folder}/items.json`, content: JSON.stringify({ "Fixture tofu": { category: "food" } }) });
 		if (count === 3) return watchCall("ledger-asked", "write_file", { path: `${folder}/asked.json`, content: "{}" });
@@ -246,7 +246,7 @@ const fakeHandler = async (request, response) => {
 	}
 	if (user.includes("acceptance: ledger mail")) {
 		const count = toolCountAfterLatestUser(body), folder = `${stateRoot}/ledger`, last = ledgerGroceryRows.at(-1);
-		if (count === 0) { ledgerMailRuns++; return watchCall("ledger-mail-skill", "read_file", { path: `${root}/.included/ledger/SKILL.md` }); }
+		if (count === 0) { ledgerMailRuns++; return watchCall("ledger-mail-skill", "read_file", { path: indexedSkill("ledger") }); }
 		if (count === 1) return watchCall("ledger-mail-list", "call_service", { service: "gmail", method: "GET", path: "gmail/v1/users/me/messages", query: { q: 'newer_than:2d (receipt OR "order confirmation" OR invoice OR "your order" OR statement OR "payment due")' } });
 		if (count >= 2 && count <= 4) return watchCall(`ledger-mail-get-${count}`, "call_service", { service: "gmail", method: "GET", path: `gmail/v1/users/me/messages/${["mail-order", "mail-bill", "mail-other"][count - 2]}`, query: { format: "full" } });
 		if (count === 5) return watchCall("ledger-mail-existing", "read_file", { path: `${folder}/ledger.jsonl` });
@@ -265,7 +265,7 @@ const fakeHandler = async (request, response) => {
 	if (user.includes("acceptance: ledger bill")) return stream(response, { content: "Fixture rent due 2026-12-01" });
 	if (user.includes("acceptance: price-watch start")) {
 		const count = toolCountAfterLatestUser(body), url = `http://127.0.0.1:${modelPort}/watch-price`;
-		if (count === 0) return watchCall("price-skill", "read_file", { path: `${root}/.included/price-watch/SKILL.md` });
+		if (count === 0) return watchCall("price-skill", "read_file", { path: indexedSkill("price-watch") });
 		if (count === 1) return watchCall("price-fetch", "fetch_url", { url });
 		if (count === 2) return watchCall("price-write", "write_file", { path: `${stateRoot}/price-watch/chair.json`, content: JSON.stringify({ name: "Fixture chair", url, currency: "USD", target: 900, baseline: { price: 950 }, last: { price: 950 }, low: { price: 950 }, alerted: null, misses: 0, job: "price-watch chair", history: [["start", 950]] }) });
 		if (count === 3) return watchCall("price-job", "cronjob", { action: "create", name: "price-watch chair", schedule: "every 6h", skills: ["price-watch"], prompt: "acceptance: price-watch check" });
@@ -273,7 +273,7 @@ const fakeHandler = async (request, response) => {
 	}
 	if (user.includes("acceptance: price-watch missing")) {
 		const count = toolCountAfterLatestUser(body);
-		if (count === 0) return watchCall("missing-skill", "read_file", { path: `${root}/.included/price-watch/SKILL.md` });
+		if (count === 0) return watchCall("missing-skill", "read_file", { path: indexedSkill("price-watch") });
 		if (count === 1) return watchCall("missing-fetch", "fetch_url", { url: `http://127.0.0.1:${modelPort}/watch-no-price` });
 		return stream(response, { content: "I can't read a price on that page — it needs a browser or it blocks me" });
 	}
@@ -287,7 +287,7 @@ const fakeHandler = async (request, response) => {
 	}
 	if (user.includes("acceptance: page-watch start")) {
 		const count = toolCountAfterLatestUser(body), url = `http://127.0.0.1:${modelPort}/watch-page`;
-		if (count === 0) return watchCall("page-skill", "read_file", { path: `${root}/.included/page-watch/SKILL.md` });
+		if (count === 0) return watchCall("page-skill", "read_file", { path: indexedSkill("page-watch") });
 		if (count === 1) return watchCall("page-fetch", "fetch_url", { url });
 		if (count === 2) return watchCall("page-write", "write_file", { path: `${stateRoot}/page-watch/release.json`, content: JSON.stringify({ name: "Fixture release", url, mode: "text", watch: "released", kind: "appears", value: "waiting", seen: [], misses: 0, last_at: "start", job: "page-watch release" }) });
 		if (count === 3) return watchCall("page-job", "cronjob", { action: "create", name: "page-watch release", schedule: "every 6h", skills: ["page-watch"], prompt: "acceptance: page-watch check" });

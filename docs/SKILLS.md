@@ -26,7 +26,7 @@ Fresh profiles include and enable these skills:
 Use the row's switch to turn an included skill off. That choice survives restarts and updates. An ordinary skill folder with the same name replaces an included skill. Removing the ordinary folder reveals the current included copy again. Updates replace only included copies and preserve replacements, switches and state. The `ledger`, `page-watch`, and `price-watch` skills each receive a durable state folder capped at 16 MiB.
 
 <!-- agent-help: Skills -->
-In **Settings → Skills**, choose the agent profile, import a folder or rescan folders placed on disk, review its contents and warnings, then enable it. Imported and dropped-in skills start disabled. A new chat indexes the enabled skills and reads the matching `SKILL.md` as needed. Scripts keep the ordinary command approval policy.
+In **Settings → Skills**, choose the agent profile, import a folder or rescan folders placed on disk, review its contents and warnings, then enable it. Imported and dropped-in skills start disabled. A new chat indexes the enabled skills. Each row gives a `skill:/` path that `read_file` opens directly from that profile. Scripts keep the ordinary command approval policy.
 <!-- /agent-help -->
 
 <!-- agent-help: Scheduled jobs -->

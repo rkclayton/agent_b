@@ -13,6 +13,7 @@ import (
 
 	"harness/internal/config"
 	"harness/internal/session"
+	"harness/internal/skills"
 )
 
 // FileIdentity applies the same configured Windows identity to the built-in
@@ -217,6 +218,9 @@ func outsideTarget(s *session.Session, name string, args map[string]any) string 
 	path, _ := args["path"].(string)
 	if strings.TrimSpace(path) == "" {
 		return ""
+	}
+	if name == "read_file" && s != nil {
+		path = skills.ResolveIndexPath(s.SkillsRoot, path)
 	}
 	path = filepath.FromSlash(path)
 	path = filepath.FromSlash(s.ResolveOperatorPath(path))

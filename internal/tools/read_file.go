@@ -14,6 +14,7 @@ import (
 	"harness/internal/attachment"
 	"harness/internal/config"
 	"harness/internal/session"
+	"harness/internal/skills"
 )
 
 type ReadFile struct {
@@ -48,6 +49,7 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	if !ok || path == "" {
 		return "", fmt.Errorf("path is required")
 	}
+	path = skills.ResolveIndexPath(s.SkillsRoot, path)
 	archivePath, member, zipped := splitZIPPath(path)
 	if !zipped {
 		archivePath = path

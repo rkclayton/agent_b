@@ -3,8 +3,8 @@
 This document is the stable runtime contract. Bracketed prompt numbers are historical provenance only and carry no sequencing authority.
 
 The current `Budget.categories` set is `{system,project,skills,workspace_memory,agent_memory,tools,history,files,results,fetched,summary}`.
-`skills` is the enabled profile-skill index inserted into the same system message between project instructions and memory;
-an empty index costs zero and adds no block. The older compact schema description below predates these additive fixed-prefix categories.
+`skills` is the enabled profile-skill index inserted into the same system message between project instructions and memory. Each `skill:/` path identifies the profile skill definition that `read_file` opens.
+An empty index costs zero and adds no block. The older compact schema description below predates these additive fixed-prefix categories.
 
 ## Event envelope and transport
 

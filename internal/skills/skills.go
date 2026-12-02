@@ -233,7 +233,7 @@ func Scan(root, stateRoot string, settings map[string]Setting) ([]Skill, string)
 	if len(lines) == 0 {
 		return list, ""
 	}
-	header := "## Skills\nRead ROOT/<name>/SKILL.md; i names use ROOT/.included/<name>/SKILL.md.\nROOT=" + filepath.ToSlash(root)
+	header := "## Skills"
 	if hasState {
 		header += "\ns names store files in STATE/<name>. STATE=" + filepath.ToSlash(stateRoot)
 	}
@@ -298,16 +298,32 @@ func warnings(dir, text string) []string {
 	return out
 }
 func promptIndexLine(s Skill) string {
-	prefix := "u "
+	folder := filepath.Base(filepath.Dir(s.Path))
 	if s.Included {
-		prefix = "i "
+		folder = ".included/" + folder
 	}
-	line := prefix + s.Name + " | " + conciseDescription(s.Description, 102)
+	line := "skill:/" + folder + "/SKILL.md | " + s.Name + " | " + conciseDescription(s.Description, 77)
 	if s.StatePath != "" {
 		line += " | s"
 	}
 	return line
 }
+
+// ResolveIndexPath expands only a skill definition from an index row.
+// Ordinary paths retain their existing resolution and permission checks.
+func ResolveIndexPath(root, value string) string {
+	rel, ok := strings.CutPrefix(value, "skill:/")
+	if !ok || root == "" || !fs.ValidPath(rel) || strings.ContainsAny(rel, `\:`) {
+		return value
+	}
+	folder := strings.TrimPrefix(rel, ".included/")
+	name, ok := strings.CutSuffix(folder, "/SKILL.md")
+	if !ok || strings.Contains(name, "/") || strings.HasPrefix(name, ".") || !filepath.IsLocal(name) {
+		return value
+	}
+	return filepath.Join(root, filepath.FromSlash(rel))
+}
+
 func conciseDescription(value string, limit int) string {
 	runes := []rune(value)
 	if len(runes) <= limit {

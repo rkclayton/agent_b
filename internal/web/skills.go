@@ -464,7 +464,7 @@ func replaceSkill(root, source, name string, max int64) (skills.Setting, error) 
 
 func (s *Server) Read(path, agentID string) {
 	root := filepath.Join(s.profileRoot(), "skills")
-	rel, err := filepath.Rel(root, filepath.FromSlash(path))
+	rel, err := filepath.Rel(root, filepath.FromSlash(skills.ResolveIndexPath(root, path)))
 	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
 		return
 	}

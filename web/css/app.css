@@ -2302,6 +2302,10 @@
 }
 .panel-actions button { min-height: 26px; }
 .panel-feedback.alarm { color: var(--alarm); }
+.settings-run-as-you { align-items: start; }
+.settings-run-as-you > label { padding-top: 6px; }
+.settings-run-as-you > div { display: grid; justify-items: start; }
+.settings-run-as-you-caption { color: var(--mute); overflow-wrap: anywhere; }
 .settings-operator-status { min-height:28px; display:inline-flex; align-items:center; gap:7px; padding:2px 7px; background:transparent; box-shadow:inset 0 0 0 1px rgba(112,125,139,.28); }
 .settings-operator-status img { display:block; width:24px; height:24px; }
 .panel-live { display:grid; grid-template-rows:32px auto minmax(0,1fr); }

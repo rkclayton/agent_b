@@ -1450,6 +1450,23 @@ test("30v twelve pages place each control once and save from the new page", asyn
   try {
     await page.goto(`${f.base}/chat?setup=skip`); await toggleSettings(page);
     expect(await page.locator(".settings-nav > *").evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()))).toEqual(["Agent", "Models", "Agents", "Skills", "Safety", "Permissions", "Credentials", "App", "Appearance", "Notifications", "Phone", "Storage", "System", "Activity", "Advanced", "About"]);
+    await go("permissions");
+    const control = page.locator('[data-action="operator-context"]');
+    const caption = control.locator("xpath=following-sibling::*[1]");
+    for (const [width, height] of [[304, 720], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await expect(caption).toHaveText("Runs the command as you, outside the service account's limits.");
+      await expect(caption).toBeVisible();
+      await caption.scrollIntoViewIfNeeded();
+      expect(await caption.evaluate(node => {
+        const controlBox = node.previousElementSibling.getBoundingClientRect(), box = node.getBoundingClientRect();
+        return !node.matches("button, input, [role=button], [tabindex]") && !node.title && box.top >= controlBox.bottom;
+      })).toBe(true);
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath(`permissions-${width}.png`) });
+      await control.locator("xpath=ancestor::*[contains(@class, 'setting-row')][1]").screenshot({ path: test.info().outputPath(`run-as-you-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
     const placed = new Map();
     for (const id of await page.locator(".settings-nav button").evaluateAll((nodes) => nodes.map((n) => n.dataset.id))) {
       await go(id);

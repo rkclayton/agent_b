@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"harness/internal/config"
 	"harness/internal/delivery"
@@ -65,6 +66,7 @@ type runState struct {
 	answerStarted                                      time.Time
 	modelRetries                                       *atomic.Int32
 	toolCalls, durableToolCalls                        []events.ToolCall
+	toolArgumentMS                                     map[string]int
 	assistant                                          events.Message
 	results                                            []runToolResult
 	hooks                                              []config.Hook
@@ -507,8 +509,13 @@ func (x *runState) callModelStep() runOutcome {
 	x.callErr = nil
 	x.partial = ""
 	x.answerBegan = false
-	toolArgumentBytes := map[int]int{}
-	toolArgumentRunes := map[int]int{}
+	type argumentStream struct {
+		bytes, runes int
+		first, last  time.Time
+		id           string
+	}
+	arguments := make(map[int]argumentStream)
+	x.toolArgumentMS = nil
 	var streamBusy atomic.Bool
 	// a ceiling on ONE answer, never on a run or a chat. Zero,
 	// which is what every existing configuration carries, means no ceiling.
@@ -538,11 +545,20 @@ func (x *runState) callModelStep() runOutcome {
 				}
 				data := map[string]any{"turn": x.turn, "kind": delta.Kind, "index": delta.Index, "text": durableModelDeltaText(delta.Kind, delta.Text)}
 				if delta.Kind == "tool_call" {
-					toolArgumentBytes[delta.Index] += len([]byte(delta.Text))
-					toolArgumentRunes[delta.Index] += len([]rune(delta.Text))
+					call := arguments[delta.Index]
+					call.last = time.Now()
+					if call.first.IsZero() {
+						call.first = call.last
+					}
+					if delta.CallID != "" {
+						call.id = delta.CallID
+					}
+					call.bytes += len(delta.Text)
+					call.runes += utf8.RuneCountInString(delta.Text)
+					arguments[delta.Index] = call
 					data["call_id"], data["name"] = delta.CallID, delta.Name
-					data["argument_bytes"] = toolArgumentBytes[delta.Index]
-					data["argument_tokens"] = int(math.Ceil(float64(toolArgumentRunes[delta.Index]) / 3.6))
+					data["argument_bytes"] = call.bytes
+					data["argument_tokens"] = int(math.Ceil(float64(call.runes) / 3.6))
 				}
 				r.bus.Publish(events.New(events.ModelDelta, x.s.ID, x.runID, data))
 			}, func() {
@@ -579,8 +595,7 @@ func (x *runState) callModelStep() runOutcome {
 			r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": fmt.Sprintf("model unreachable · trying again · try %d of %d", next, tries)}))
 			x.partial, x.answerBegan = "", false
 			x.s.UpdatePartial("")
-			clear(toolArgumentBytes)
-			clear(toolArgumentRunes)
+			clear(arguments)
 			r.setFlightStage(x.s.ID, x.runID, x.turn, "assemble")
 			r.setFlightStage(x.s.ID, x.runID, x.turn, "call_model")
 			timer := time.NewTimer(r.modelRetryDelays[attempt])
@@ -642,6 +657,18 @@ func (x *runState) callModelStep() runOutcome {
 			x.callErr = fmt.Errorf("%w\nyour message is back in the box", x.callErr)
 		}
 		return x.stop("model_error", x.callErr.Error(), x.turn)
+	}
+	if len(arguments) > 0 {
+		x.toolArgumentMS = make(map[string]int, len(arguments))
+		for index, call := range arguments {
+			id := call.id
+			if id == "" && index >= 0 && index < len(x.response.ToolCalls) {
+				id = x.response.ToolCalls[index].ID
+			}
+			if id != "" {
+				x.toolArgumentMS[id] = int(call.last.Sub(call.first).Milliseconds())
+			}
+		}
 	}
 	return runGoOnOutcome
 }
@@ -853,7 +880,11 @@ func (x *runState) runRawTools() {
 			var wait sync.WaitGroup
 			for index := base; index < limit; index++ {
 				item := &x.results[index]
-				r.bus.Publish(events.New(events.ToolCallEvent, x.s.ID, x.runID, map[string]any{"turn": x.turn, "call_id": item.call.ID, "name": item.call.Name, "args": sanitizedToolArguments(item.call.Name, item.args), "args_invalid": item.argErr != nil}))
+				data := map[string]any{"turn": x.turn, "call_id": item.call.ID, "name": item.call.Name, "args": sanitizedToolArguments(item.call.Name, item.args), "args_invalid": item.argErr != nil}
+				if ms, ok := x.toolArgumentMS[item.call.ID]; ok {
+					data["argument_ms"] = ms
+				}
+				r.bus.Publish(events.New(events.ToolCallEvent, x.s.ID, x.runID, data))
 				if x.s.ParentSessionID != "" {
 					r.bus.PublishTransient(events.New(events.DelegatedUsage, x.s.ParentSessionID, x.runID, map[string]any{"child_id": x.s.ID, "status": "running", "tool": item.call.Name, "target": shortActivityTarget(item.args), "turn": x.turn, "live": true}))
 				}

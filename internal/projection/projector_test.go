@@ -537,6 +537,32 @@ func TestStreamingToolTelemetryCarriesOnlyCumulativeMeasures(t *testing.T) {
 	}
 }
 
+func TestProjectedToolKeepsArgumentTimeOnReplay(t *testing.T) {
+	call := events.New(events.ToolCallEvent, "main", "r1", map[string]any{
+		"turn": 1, "call_id": "call-1", "name": "remember", "args": map[string]any{}, "argument_ms": 1200,
+	})
+	result := events.New(events.ToolResult, "main", "r1", map[string]any{"call_id": "call-1", "ms": 100, "ok": true})
+	state := Empty("main")
+	for index, event := range []events.Event{call, result} {
+		raw, err := json.Marshal(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var retained events.Event
+		if err := json.Unmarshal(raw, &retained); err != nil {
+			t.Fatal(err)
+		}
+		state, _, err = Next(state, Record{Cursor: Cursor{Generation: "stream.events", Offset: int64(index + 1)}, Event: retained})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	row := chatCall(state.Chat, "call-1")
+	if row == nil || row.ArgumentMS == nil || *row.ArgumentMS != 1200 || intValue(row.Result["ms"]) != 100 {
+		t.Fatalf("reopened tool row = %+v", row)
+	}
+}
+
 func TestModelUnreachableChatNoticeIsOneRowPerCondition(t *testing.T) {
 	state := Empty("main")
 	records := []events.Event{

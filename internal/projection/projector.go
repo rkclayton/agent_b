@@ -124,6 +124,7 @@ type ChatEntry struct {
 	ThinkingStartedMS        int64               `json:"thinkingStartedMS,omitempty"`
 	ThinkingEndedMS          int64               `json:"thinkingEndedMS,omitempty"`
 	ThinkingMS               *int64              `json:"thinkingMS,omitempty"`
+	ArgumentMS               *int                `json:"argumentMS,omitempty"`
 	Done                     bool                `json:"done,omitempty"`
 	ToolCallIDs              []string            `json:"toolCallIDs,omitempty"`
 	CallID                   string              `json:"callID,omitempty"`

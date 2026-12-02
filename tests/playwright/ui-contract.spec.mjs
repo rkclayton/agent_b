@@ -382,7 +382,7 @@ test("queued delivery, connector and live work captures 2zj", async ({ browser }
 
   const helper = { type: "tool", key: "helper", run_id: "run", name: "delegate", args: { task: "Inspect the fixture." }, result: { ok: true, ms: 200 } };
   const activity = { stage: "assemble", stage_state: "exit", stream: { key: "fixture", tool_calls: [{ index: 0, name: "call_service", argument_bytes: 42 }] } };
-  await emit([helper], false, { activity, pending_approval: null });
+  await emit([helper, { type: "agent", key: "turn:fixture", run_id: "run", text: "" }], false, { activity, pending_approval: null });
   for (const fold of await page.locator(".chat-work-summary-toggle:visible").all()) {
     if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
   }
@@ -2222,5 +2222,77 @@ test("Read instructions names distinct folders for identical files 335", async (
     }
   } finally {
     await fixture.context.close();
+  }
+});
+
+test("streamed arguments settle into the call row beneath its prose 32i", async ({ browser }, testInfo) => {
+  for (const count of [1, 3]) {
+    const fixture = await thinkingFixture(browser, 1280);
+    const { page } = fixture;
+    const turn = { type: "agent", key: "turn:run:1", run_id: "run", text: "I will record the results." };
+    const names = ["remember", "remember", "write_file"].slice(0, count);
+    const writing = names.map((name, index) => ({ index, name, call_id: `id-${index}`, argument_bytes: 983, started_at: 1000, last_chunk_at: 2200 }));
+    const tools = names.map((name, index) => ({
+      type: "tool", key: `tool:id-${index}`, callID: `id-${index}`, name,
+      args: name === "remember" ? { text: `Fixture memory ${index}` } : { path: "report.txt" },
+      result: { ok: true, ms: 100 }, argumentMS: 1200,
+    }));
+    const activity = { stream: { key: "run:1", tool_calls: writing } };
+    const within = page.locator(".chat-response-rows");
+    const prose = within.locator(".chat-response-answer").first();
+    const writingRow = within.locator(".chat-streaming-tool").first();
+    try {
+      await fixture.emit([turn], false, { activity });
+      await expect(writingRow).toBeVisible();
+      console.log("32i streaming", count, await within.innerText());
+      await page.screenshot({ path: testInfo.outputPath(`writing-${count}.png`) });
+      const below = async row => Math.round((await row.boundingBox()).y - (await prose.boundingBox()).y);
+      await expect(writingRow).toContainText("Writing remember call");
+      await expect(writingRow).toContainText("983 B");
+      expect(await below(writingRow)).toBeGreaterThan(0);
+      const writingProseTop = (await prose.boundingBox()).y;
+      await fixture.emit([{ ...turn, done: true, toolCallIDs: writing.map(call => call.call_id) }, ...tools], false, { activity });
+      const fold = within.locator(".chat-work-summary-toggle").first();
+      if (await fold.isVisible() && await fold.getAttribute("aria-expanded") !== "true") await fold.click();
+      await expect(within.locator(".chat-streaming-tool")).toHaveCount(0);
+      expect(Math.abs((await prose.boundingBox()).y - writingProseTop)).toBeLessThanOrEqual(1);
+      console.log("32i settled with stale stream", count, await within.innerText());
+      await fixture.emit([{ ...turn, done: true }, ...tools], true);
+      if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
+      console.log("32i finished", count, await within.innerText());
+      await page.screenshot({ path: testInfo.outputPath(`finished-${count}.png`) });
+      const rows = within.locator(".tool-tick");
+      await expect(rows).toHaveCount(count);
+      await expect(rows.first().locator(".chat-work-time")).toHaveText("1.3 s");
+      expect(await below(rows.first())).toBeGreaterThan(0);
+      await expect(within.getByText(/Preparing|Writing .* call/)).toHaveCount(0);
+      await expect(fold).toContainText(`Worked ${count * 100} ms`);
+      await page.reload();
+      await fixture.emit([{ ...turn, done: true }, ...tools], true);
+      const reopened = page.locator(".chat-work-summary-toggle").first();
+      if (await reopened.getAttribute("aria-expanded") !== "true") await reopened.click();
+      console.log("32i reopened", count, await within.innerText());
+      await expect(within.locator(".tool-tick")).toHaveCount(count);
+      expect(await below(within.locator(".tool-tick").first())).toBeGreaterThan(0);
+      await expect(within.getByText(/Preparing|Writing .* call/)).toHaveCount(0);
+      await page.screenshot({ path: testInfo.outputPath(`reopened-${count}.png`) });
+      if (count === 3) for (const width of [304, 1280, 1920]) {
+        await page.setViewportSize({ width, height: 860 });
+        await page.evaluate(width => {
+          const panel = document.querySelector(".chat-list-panel");
+          panel.hidden = width === 304;
+          document.body.classList.toggle("chat-list-hidden", width === 304);
+          document.body.classList.toggle("chat-list-visible", width !== 304);
+        }, width);
+        expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#chat-log"))).toEqual([]);
+        await page.screenshot({ path: testInfo.outputPath(`calls-${width}.png`) });
+      }
+      await fixture.emit([turn, { type: "notice", key: "abort", event: { type: "run.aborted", data: {
+        reason: "user_stop", stage: "call_model", turn: 1, partial_output: { tool_calls: [{ index: 0, name: "remember" }] },
+      } } }], true);
+      await expect(page.getByText("remember call was not run", { exact: true })).toHaveCount(1);
+    } finally {
+      await fixture.context.close();
+    }
   }
 });

@@ -613,12 +613,17 @@ function renderResponse(session, entry) {
   const answered = new Set(entry.items.filter((item) => item?.type === "tool" && item.name === "ask" && item.callID && item.result?.ok).map((item) => item.callID));
   const blocks = responseBlocks(entry.items.filter((item) => !answeredQuestion(item) || !answered.has(item.event.data.call_id)));
   const stream = session?.activity?.stream;
-  if (active && !stream?.done && Array.isArray(stream?.tool_calls) && stream.tool_calls.length) {
-    blocks.push({
-      key: `response-block:stream:${stream.key}`,
-      prose: null,
-      steps: stream.tool_calls.map((call) => ({ ...call, type: "streaming-tool", key: `streaming-tool:${stream.key}:${call.index}` })),
-    });
+  if (active && !stream?.done && stream?.tool_calls?.length) {
+    const turnKey = `turn:${stream.key}`;
+    const owner = blocks.find(block => block.prose?.key === turnKey || block.steps.some(item => item.key === turnKey || item.key === `thought:${turnKey}`));
+    if (owner) {
+      const entered = new Set(entry.items.filter(item => item.type === "tool").map(item => item.callID));
+      for (const call of stream.tool_calls) {
+        const callID = call.call_id || owner.prose?.toolCallIDs?.[call.index];
+        if (callID && entered.has(callID)) continue;
+        owner.steps.push({ ...call, type: "streaming-tool", key: `streaming-tool:${stream.key}:${call.index}` });
+      }
+    }
   }
   const classified = classifyResponseBlocks(blocks);
   const directThoughts = responseHasOnlyThoughts(entry.items);
@@ -683,6 +688,8 @@ function renderFinishedWork(session, view, key, runID, blocks, { active = false,
     head.type = "button";
     head.className = "chat-work-summary";
     const summaryToggle = document.createElement("button"); summaryToggle.type = "button"; summaryToggle.className = "chat-work-summary-toggle";
+    const summaryText = document.createElement("span");
+    summaryToggle.append(summaryText);
     const caret = document.createElement("span");
     caret.className = "disclosure-caret";
     caret.setAttribute("aria-hidden", "true");
@@ -692,7 +699,7 @@ function renderFinishedWork(session, view, key, runID, blocks, { active = false,
     const controls = document.createElement("div"); controls.className = "chat-work-controls"; controls.append(head);
     root.append(controls, rows);
     summaryToggle.onclick = () => { const open = summaryToggle.getAttribute("aria-expanded") === "true"; touched.add(key); open ? expanded.delete(key) : expanded.add(key); render(); };
-    work = { root, head, summaryToggle, caret, fileLabel, rows, controls, groups: new Map() };
+    work = { root, head, summaryToggle, summaryText, caret, fileLabel, rows, controls, groups: new Map() };
     view.work.set(key, work);
   }
   work.runID = runID || "";
@@ -734,12 +741,12 @@ function renderFinishedWork(session, view, key, runID, blocks, { active = false,
     }
     work.fileLabel.nodeValue = fileText;
     const countNode = work.runID && work.available !== false ? work.fileToggle : work.fileLabel;
-    setText(work.summaryToggle, prefix);
+    setText(work.summaryText, prefix);
     setText(work.caret, open ? "▾" : "▸");
     const nodes = [work.caret, work.summaryToggle, countNode];
     if (nodes.length !== work.head.childNodes.length || nodes.some((node, index) => work.head.childNodes[index] !== node)) work.head.replaceChildren(...nodes);
   } else {
-    setText(work.summaryToggle, prefix);
+    setText(work.summaryText, prefix);
     setText(work.caret, open ? "▾" : "▸");
     const nodes = [work.caret, work.summaryToggle];
     if (nodes.length !== work.head.childNodes.length || nodes.some((node, index) => work.head.childNodes[index] !== node)) work.head.replaceChildren(...nodes);
@@ -789,7 +796,7 @@ function renderFlatWorkRows(session, view, work, blocks, active) {
 function groupFinishedRows(work, rows) {
   const ordered = [], grouped = new Map(), used = new Set();
   for (const row of rows) {
-    const key = finishedWorkKey(row.item);
+    const key = row.item?.argumentMS == null ? finishedWorkKey(row.item) : "";
     if (!key) { ordered.push({ rows: [row] }); continue; }
     let group = grouped.get(key);
     if (!group) {
@@ -984,8 +991,8 @@ function renderResponseItem(session, view, item, key, forceToolOpen = false, rec
         itemView.tick.root.classList.add("chat-streaming-tool");
       }
       const elapsed = Math.max(0, Number(item.last_chunk_at || 0) - Number(item.started_at || 0));
-      updateWorkDisclosure(itemView.tick, `Preparing ${item.name || "tool call"}`, formatDuration(elapsed), false);
-      setText(itemView.tick.detail, `${formatArgumentBytes(item.argument_bytes)} · ~${format(item.argument_tokens)} tokens`);
+      updateWorkDisclosure(itemView.tick, `Writing ${item.name || "tool"} call · ${formatArgumentBytes(item.argument_bytes)}`, formatDuration(elapsed), false);
+      setText(itemView.tick.detail, `~${format(item.argument_tokens)} tokens`);
       stepNodes.push(itemView.tick.root);
     } else if (item.type === "tool") {
       stepNodes.push(toolTick(session.id, item, forceToolOpen, recovered && itemFailed(item), files.length > 0));
@@ -1141,7 +1148,7 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false, fileNa
   setText(view.button.children[0], open ? "▾" : "▸");
   setText(view.button.children[1], phrase);
   setAttribute(view.button, "title", phrase);
-  setText(view.button.children[2], formatDuration(entry.result?.ms));
+  setText(view.button.children[2], formatDuration(Number(entry.result?.ms || 0) + Number(entry.argumentMS || 0)));
   toggleClass(view.button, "alarm", failed);
   if (open) {
     if (entry.detail_deferred && !view.loaded && !view.loading && !view.loadError) {
@@ -1229,7 +1236,7 @@ function updateWorkDisclosure(view, phrase, time, failed) {
 function noticeDisclosure(content, entry) {
   const type = entry.event?.type;
   const data = entry.event?.data || {};
-  if ((type === "run.stopped" && data.reason === "done") || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
+  if (content.querySelector(".chat-unrun-call") || (type === "run.stopped" && data.reason === "done") || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
   if (!type) {
     content.classList.add("chat-plain-notice");
     content.title = content.textContent;
@@ -1371,6 +1378,14 @@ function noticeContent(session, entry, actionable) {
   else if (event.type === "run.aborted") {
     const pathCount = Array.isArray(data.possibly_written_paths) ? data.possibly_written_paths.length : 0;
     content.textContent = `harness: ${String(data.reason || "aborted").replaceAll("_", " ")} at turn ${data.turn || 0}${pathCount ? ` · ${pathCount} possibly partial path${pathCount === 1 ? "" : "s"} unverified` : ""}`;
+    if (data.stage === "call_model" && Array.isArray(data.partial_output?.tool_calls)) {
+      for (const call of data.partial_output.tool_calls) {
+        const line = document.createElement("div");
+        line.className = "chat-unrun-call";
+        line.textContent = `${call.name || "Tool"} call was not run`;
+        content.append(line);
+      }
+    }
     content.classList.add("alarm");
   }
   else if (event.type === "message.queued") content.textContent = `queued (${data.position})`;

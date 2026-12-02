@@ -255,6 +255,10 @@ func projectToolCallEvent(next Snapshot, record Record, data map[string]any) Sna
 	next.Activity.ActiveTool = stringValue(data["name"])
 	args := mapValue(data["args"])
 	entry := ChatEntry{Type: "tool", Key: "tool:" + stringValue(data["call_id"]), CallID: stringValue(data["call_id"]), Name: stringValue(data["name"]), Args: &args}
+	if value, measured := data["argument_ms"]; measured {
+		ms := max(0, intValue(value))
+		entry.ArgumentMS = &ms
+	}
 	if entry.Name == "todo" {
 		kept := make([]ChatEntry, 0, len(next.Chat))
 		for _, existing := range next.Chat {

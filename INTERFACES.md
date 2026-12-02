@@ -8,6 +8,8 @@ An empty index costs zero and adds no block. The older compact schema descriptio
 
 ## Event envelope and transport
 
+A streamed tool call can carry `argument_ms` on its recorded call event. A projected tool row exposes it as optional `argumentMS`, separate from execution time.
+
 Every durable domain event is `{"seq":int,"ts":"RFC3339 with milliseconds","session_id":"","run_id":"","type":"","data":{}}`. Sessionless events are global.
 JSONL additionally permits `body` on `model.request` and `raw` on `model.response`; those fields are excluded from transport.
 Each session has its own log and global events use the Agent_b log. SSE sends top-level global events in that envelope,

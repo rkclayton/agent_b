@@ -150,8 +150,10 @@ func (r *Registry) RemoveRepository(folder string) error {
 	if err != nil {
 		return err
 	}
+	clean := filepath.Clean(folder)
+	resolved, _ := finalPath(clean)
 	for index, value := range values {
-		if !strings.EqualFold(filepath.Clean(folder), value.Path) {
+		if !strings.EqualFold(clean, value.Path) && !strings.EqualFold(resolved, value.Path) {
 			continue
 		}
 		if r.repositoryRevoke != nil && !value.Missing {

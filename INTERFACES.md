@@ -12,6 +12,7 @@ A streamed tool call can carry `argument_ms` on its recorded call event. A proje
 
 Every durable domain event is `{"seq":int,"ts":"RFC3339 with milliseconds","session_id":"","run_id":"","type":"","data":{}}`. Sessionless events are global.
 JSONL additionally permits `body` on `model.request` and `raw` on `model.response`; those fields are excluded from transport.
+The retained scheduled-turn record also uses `body` for the exact user text sent during a scheduled run. The projected chat row can carry `scheduled_text_available:true`. Chat reads the text on demand through the local `GET /api/sessions/<id>/scheduled-text?message_id=<id>` route. The paired-phone routes, projection and chat search omit the text.
 Each session has its own log and global events use the Agent_b log. SSE sends top-level global events in that envelope,
 but session updates are `projection.patch` envelopes rather than raw domain events. A comment ping is sent every 15 seconds.
 

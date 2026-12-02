@@ -1,0 +1,190 @@
+# What Agent_b does by itself
+
+## Requests to a model server
+
+| When | What leaves this PC | Setting or where to see it |
+| --- | --- | --- |
+| Connection health starts, then once a minute | Model list and server metadata from the configured connection. No chat text. A run waiting for a server can check again. | Connection status and reported slots. No interval setting. |
+| A run needs a context size or a managed model starts | The model server's reported context size or readiness. | A saved context size takes precedence. Managed model settings control startup. |
+| A request needs exact token accounting | The request messages and tool definitions go to the model server's template renderer. It may also receive the rendered text or individual text for token counts and a short calibration sample. | Accounting mode controls whether estimates can be used. Chat shows the count and its source. |
+| Compaction needs a summary | Selected earlier messages and a hand-off instruction go to the run's model server. The summary request uses a temperature of 0.3. | Chat shows the compaction. The context threshold controls when it begins. |
+| You choose Test, Eval or connect in Setup | The server receives model-list and metadata checks and short synthetic test messages. Eval can send sample tools, documents or images to check support. Its measurement uses sample task briefs. | Test, Eval and Setup. Probe mode controls Eval coverage. |
+| A saved job runs | The saved job text and its selected skill instructions go to the assigned model server. | Schedules. Open Sent to the model under a completed job's message. |
+| A run delegates or uses image generation | The selected helper connection gets the brief and its instructions, or the image connection gets the requested image prompt. | Agent profiles, tool settings and the image connection. |
+| A chat's first reply needs a title | The first user message and reply can go back to that chat's connection with a short title request. | A manual name takes precedence. No setting. |
+| A paired device asks to draft a skill | That request's example texts go to the selected connection with an instruction to extract fields. | Requested by the paired device. No background drafting. |
+| A model call fails temporarily | The active run can retry a lost connection or use its configured fallback. Chat reports the failure or fallback. | Connection fallback and request limits. |
+| Thinking stops at a reasoning-only cap | Without an accepted separate reasoning budget, the app can make a second call with thinking off and the partial reasoning in context. | The run shows the retry or cutoff. Reasoning Cap and accepted server controls affect this path. |
+| A Qwen 3.8 connection uses thinking with temperature set to 0.6 | The current chat-completions request sends 1.0 for that temperature. | The connection still shows its saved 0.6. No separate setting. |
+| A run sends its next request | It can include the stored system prompt, enabled tools, selected workspace instructions and notes, recorded chat history, attachments, and the reason a previous run stopped. | Chat records, prompt and attachment settings. Preserve governs earlier reasoning. Sampling shows the values the protocol omits. |
+
+## Timers, startup, close and updates
+
+| When | What happens and where | Setting or where to see it |
+| --- | --- | --- |
+| Agent_b starts | It opens the active local profile, restores chats and unfinished records, checks for an unclean exit, and opens its loopback server. | Profiles and launch diagnostics. No restore interval setting. |
+| Windows signs in or you start Agent_b by hand | The Windows startup entry launches in the background. A native Close can leave a local marker that skips sign-in launch until a manual start or enabling Start when I sign in clears it. | About shows the Windows startup entry. It does not currently show the marker. |
+| A model health check runs | It refreshes availability and server capacity from the configured connection. Queued runs can start when slots open. | Runs at once and connection status. No health interval setting. |
+| A managed server starts, becomes idle or Agent_b closes | Agent_b checks readiness at its local server or configured host. It can stop a managed server it started and close its managed processes on shutdown. | Stop when idle and the connection's start and stop controls. |
+| A schedule becomes due | A minute check can dispatch the saved job. It waits for a model, enforces the job time limit and records the result. | Schedules and scheduled run time. |
+| A task waits or times out | Run, approval, network retry, shell, connector and cleanup timers advance or end local work. Connector and model requests use their configured hosts. | The corresponding run, command or connection limits. |
+| Run as you is active | The idle timer expires locally. Qualifying use moves the expiry. Restart clears it. | Permissions shows the expiry. No separate setting is exposed for restart. |
+| The update check is on | A check runs at startup, hourly and on a stale window attach. It reads the configured release source. Update verifies the downloaded installer before launch. | About, Check for updates and Update. |
+| You start Setup or an update | Setup stages and verifies files, applies the install, and can restore the previous copy after failure. A requested managed model install downloads its runtime and model from the configured publisher. | Setup progress, update outcome and local model installer. |
+| A phone is paired | The broker connection carries paired requests, chat updates and keepalives. It reconnects and retries delivery within bounds. | Link status and pairing controls. |
+| A notification is due | Agent_b delivers it to the selected Windows, paired-device or configured notification destination, after the set delay. | Notifications. |
+| Diagnostics or maintenance is due | Local health and resource samples are recorded. Enabled anonymous diagnostics go to the configured receiver in bounded batches or during shutdown. Local log retention and temporary file cleanup run on their own schedules. | Diagnostics and log retention. |
+| The desktop view is open | The browser refreshes status and the loopback event stream sends keepalives. Window placement, chat lists and notification status settle after changes. | Visible status. No refresh interval setting. |
+| Agent_b closes or loses its connection | It cancels in-flight work, closes listeners and child processes, records the outcome when possible, and flushes enabled local or outbound diagnostics. | Launcher and diagnostic records. |
+
+## What Agent_b writes on its own
+
+| Trigger | Local value or file | Setting or where to see it |
+| --- | --- | --- |
+| First launch or an older installation | Creates the missing configuration and supported defaults, or preserves an obsolete configuration and creates a replacement. | Startup notices and Settings. |
+| A supported migration runs | Updates older preference formats, profile locations, credential references and supported tool names. Credentials stay in their protected local store. | Profile and credential Settings. |
+| Test or Eval completes | Can save the chosen route and server findings. Health checks update live availability and slot counts without changing the saved connection. | Connections, Test and Eval. |
+| A managed model is installed | Saves its local model connection and the records that identify the files and process it owns. | Connections and the local model installer. |
+| A job runs | Updates next run, outcome and its retained chat. The exact sent text is stored locally with the retained turn and opened from Chat. Paired routes omit the text. | Schedules and Sent to the model. |
+| A chat is created, named or reopens | Records its title, folder, transcript and activity. Restoring old records can rebuild disposable indexes and repair conflicting IDs. | Chats, Storage and manual naming. |
+| A tool or delivery produces files | Records the resulting work, keeps undo data where available, and copies delivered files when the configured delivery mode calls for it. | Chat, Undo file changes and file delivery settings. |
+| Working data reaches its retention limit | Removes eligible logs, expired exports and temporary files. The local chat folder watcher updates the index after changes. | Storage and log retention. |
+| Window placement or layout changes | Stores the dimensions of the native window and the browser's local chat layout preferences. | The displayed layout. |
+| An explicit close, crash, install or update is recorded | Appends local diagnostics, records install progress, and may update restart or intentional-quit markers. Native Close does not flip the Windows startup switch. | About, launcher log and install transcript. |
+| Run as you changes | Updates the expiring runtime state. It is reset when Agent_b starts. | Permissions. |
+
+## Limits of the build check
+
+The test compares the source inventory below against model-client calls and raw model-probe HTTP calls, the Go timer constructors and browser timeout calls, and common Go filesystem and registry write boundaries. It notices additions or removals by file and category. It cannot tell whether an existing call changes its payload or trigger. It does not cover effects hidden in external programs, indirect calls, scripts or libraries that bypass the checked boundaries. Those need source review and stand-in runs.
+
+<!-- inventory
+model cmd/harness/startup_services.go 1
+model internal/agent/budget.go 3
+model internal/agent/chat_first_name.go 1
+model internal/agent/one_rule_compaction.go 1
+model internal/agent/run.go 3
+model internal/agent/run_phases.go 1
+model internal/llm/client.go 10
+model internal/llm/native_protocol.go 1
+model internal/probe/discover.go 1
+model internal/probe/probe.go 16
+model internal/tools/image.go 1
+model internal/web/connection_health.go 2
+model internal/web/measure.go 1
+model internal/web/server_connections.go 6
+model internal/web/skill_author.go 1
+timer cmd/harness/browser_command.go 3
+timer cmd/harness/cron.go 1
+timer cmd/harness/install_box_windows.go 1
+timer cmd/harness/install_mode.go 1
+timer cmd/harness/lifetime_windows.go 1
+timer cmd/harness/startup_failure.go 1
+timer internal/agent/run.go 1
+timer internal/agent/run_phases.go 2
+timer internal/agent/scheduler.go 1
+timer internal/broker/client.go 1
+timer internal/broker/device.go 1
+timer internal/broker/dial.go 2
+timer internal/chatstore/watch.go 1
+timer internal/cron/cron.go 1
+timer internal/modelinstall/install.go 1
+timer internal/modelinstall/lifecycle.go 3
+timer internal/modelinstall/start_other.go 1
+timer internal/nativepolicy/native_windows.go 1
+timer internal/notifications/manager.go 1
+timer internal/operatorfiles/manager.go 1
+timer internal/recorder/app.go 2
+timer internal/recorder/recorder.go 1
+timer internal/telemetry/sender.go 1
+timer internal/tools/call_service.go 1
+timer internal/tools/language_diagnostics.go 3
+timer internal/tools/login_windows.go 1
+timer internal/tools/mcp_transport.go 2
+timer internal/tools/process.go 4
+timer internal/tools/shell_execution.go 1
+timer internal/updater/manager.go 2
+timer internal/web/appmessage_dispatch.go 1
+timer internal/web/broker_host.go 3
+timer internal/web/broker_session.go 1
+timer internal/web/connection_health.go 1
+timer internal/web/operator_context.go 1
+timer internal/web/reachability.go 1
+timer internal/web/server_core.go 1
+timer internal/web/server_state.go 4
+timer internal/web/telemetry.go 1
+timer web/js/app.js 1
+timer web/js/bus.js 1
+timer web/js/chat.js 2
+timer web/js/chats-window.js 1
+timer web/js/navigation-guard.js 1
+timer web/js/page-health.js 1
+timer web/js/settings.js 7
+timer web/js/setup.js 1
+timer web/js/shell.js 1
+timer web/js/ui-error-relay.js 1
+write cmd/harness/browser_command.go 16
+write cmd/harness/chat_list_cache.go 3
+write cmd/harness/crash_record.go 4
+write cmd/harness/crash_stderr_windows.go 1
+write cmd/harness/host_window_windows.go 1
+write cmd/harness/install_log.go 4
+write cmd/harness/install_marker.go 4
+write cmd/harness/install_mode.go 10
+write cmd/harness/install_native.go 20
+write cmd/harness/install_native_windows.go 7
+write cmd/harness/lifetime.go 7
+write cmd/harness/main.go 8
+write cmd/harness/startup_launch.go 1
+write internal/agent/delegate_write.go 12
+write internal/agent/gate.go 2
+write internal/agent/tool_window.go 2
+write internal/attachment/attachment.go 1
+write internal/chatstore/store.go 23
+write internal/chatstore/watch.go 1
+write internal/config/load_save.go 4
+write internal/credential/named.go 3
+write internal/credential/replace_other.go 1
+write internal/credential/store.go 7
+write internal/cron/cron.go 6
+write internal/delivery/delivery.go 3
+write internal/events/jsonl.go 11
+write internal/hardening/manager_windows.go 1
+write internal/memory/memory.go 17
+write internal/memory/note_layers.go 2
+write internal/modelinstall/install.go 16
+write internal/modelinstall/lifecycle.go 5
+write internal/nativepolicy/native_windows.go 2
+write internal/operatorfiles/manager.go 12
+write internal/profiles/manager.go 10
+write internal/projection/file.go 5
+write internal/projection/persisted_cache.go 9
+write internal/projectorpins/pins.go 6
+write internal/projectorpins/sweep.go 1
+write internal/serviceaccount/manager_windows.go 3
+write internal/session/registry.go 4
+write internal/session/repositories.go 3
+write internal/session/session.go 1
+write internal/skills/skills.go 4
+write internal/stats/ledger.go 5
+write internal/telemetry/sender.go 5
+write internal/tools/atomic_unix.go 1
+write internal/tools/call_service.go 2
+write internal/tools/edit_file.go 2
+write internal/tools/fetch.go 2
+write internal/tools/file_undo.go 5
+write internal/tools/image.go 1
+write internal/tools/write_file.go 9
+write internal/updater/manager.go 10
+write internal/updater/progress.go 1
+write internal/web/attachments.go 6
+write internal/web/broker_host.go 4
+write internal/web/chat_mirror.go 2
+write internal/web/folder_windows.go 2
+write internal/web/phone_temp_other.go 2
+write internal/web/server_actions.go 1
+write internal/web/server_connections.go 2
+write internal/web/server_core.go 1
+write internal/web/server_sessions.go 4
+write internal/web/skills.go 5
+write internal/workspace/manager.go 3
+-->

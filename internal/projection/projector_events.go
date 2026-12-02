@@ -697,7 +697,8 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	if wrapper.Message.Category == "summary" && !strings.HasPrefix(wrapper.Message.Content, "Fresh-context hand-off:\n") && !strings.HasPrefix(wrapper.Message.Content, contextmgr.PrunedPrefix) {
 		next.Chat = append(next.Chat, ChatEntry{Type: "summary", Key: "message:" + wrapper.Message.ID, Text: summaryTranscript(wrapper.Message.Content)})
 	} else if wrapper.Message.Role == "user" {
-		next.Chat = append(next.Chat, ChatEntry{Type: "user", RequestID: wrapper.Message.RequestID, Key: "message:" + wrapper.Message.ID, Text: wrapper.Message.Content, Attachments: append([]events.Attachment(nil), wrapper.Message.Attachments...)})
+		sentText, _ := record.Event.Body.(string)
+		next.Chat = append(next.Chat, ChatEntry{Type: "user", RequestID: wrapper.Message.RequestID, Key: "message:" + wrapper.Message.ID, Text: wrapper.Message.Content, Attachments: append([]events.Attachment(nil), wrapper.Message.Attachments...), ScheduledTextAvailable: wrapper.Reply != nil && sentText != ""})
 	}
 	if wrapper.Message.Role == "assistant" {
 		if entry := chatTurnAny(next.Chat, wrapper.Message.Turn); entry != nil {
@@ -724,7 +725,17 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	return next, nil
 }
 
-func projectMessageUpdated(next Snapshot, data map[string]any) Snapshot {
+func projectMessageUpdated(next Snapshot, data map[string]any, body any) Snapshot {
+	if text, ok := body.(string); ok && text != "" && next.Origin == "scheduled" {
+		key := "message:" + stringValue(data["id"])
+		for index, entry := range next.Chat {
+			if entry.Type == "user" && entry.Key == key {
+				next.Chat = cloneChat(next.Chat)
+				next.Chat[index].ScheduledTextAvailable = true
+				return next
+			}
+		}
+	}
 	next.Messages = cloneMessages(next.Messages)
 	patch := eventMap(data["patch"])
 	for index := range next.Messages {

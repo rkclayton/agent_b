@@ -41,9 +41,10 @@ type resumeWaiter struct {
 	ready     chan struct{}
 }
 type SubmitResult struct {
-	RunID    string `json:"run_id"`
-	Queued   bool   `json:"queued,omitempty"`
-	Position int    `json:"position,omitempty"`
+	RunID         string `json:"run_id"`
+	Queued        bool   `json:"queued,omitempty"`
+	Position      int    `json:"position,omitempty"`
+	ScheduledText string `json:"-"`
 }
 
 type Scheduler struct {
@@ -187,12 +188,15 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 	if requestID != "" && s.registry.SubmittedRequest(sessionID, requestID) {
 		return SubmitResult{}, nil
 	}
+	var scheduledText string
 	appendUser := func() (events.Message, error) {
 		message, err := s.runner.QueueUserAttachments(ctx, item, text, attachments, requestID)
 		if err != nil {
 			return events.Message{}, err
 		}
 		if shown != "" {
+			// Scheduled submissions have no attachments. Use the request's text renderer.
+			scheduledText = renderedUserText(nil, item, message)
 			item.KeepScheduledPrompt(message.ID, message.Content)
 			message.Content = shown
 		}
@@ -251,14 +255,14 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 	}
 	if s.admitLocked(item) {
 		s.startLocked(queuedRun{s: item, runID: runID, userMessageID: message.ID, source: source})
-		return SubmitResult{RunID: runID}, nil
+		return SubmitResult{RunID: runID, ScheduledText: scheduledText}, nil
 	}
 	entry := queuedRun{s: item, runID: runID, userMessageID: message.ID, source: source}
 	s.queue = append(s.queue, entry)
 	position := len(s.queue)
 	item.SetRun(session.RunState{Status: "queued", RunID: runID, QueuePosition: position})
 	s.bus.Publish(events.New(events.RunQueued, sessionID, runID, s.queuedDataLocked(item, runID, position)))
-	return SubmitResult{RunID: runID, Queued: true, Position: position}, nil
+	return SubmitResult{RunID: runID, Queued: true, Position: position, ScheduledText: scheduledText}, nil
 }
 func (s *Scheduler) startLocked(entry queuedRun) {
 	if entry.userMessage.ID != "" {

@@ -3,6 +3,7 @@ import { api, loadSessionHistory, reduce, setSelection, store, subscribe, subscr
 import { renderMarkdown } from "./markdown.js";
 import { setWaitProgress, waitElement } from "./wait.js";
 import { operatorLogEntry } from "./operator-log.js";
+import { operatorExpiryText } from "./operator-status.js";
 import { createThinkingRenderer } from "./reasoning.js";
 import { formatDuration } from "./duration.js";
 import { createAttachmentBubble, createDeliveredFile, createFileChip, fileURL, filesFromResponse, probeFile } from "./deliverables.js";
@@ -600,6 +601,10 @@ function renderEntry(session, entry) {
       nodes.push(renderFileChip(session, attachmentChipFile(attachment)));
     }
 		const messageID = String(entry.key || "").replace(/^message:/, "");
+		if (entry.scheduled_text_available && messageID) {
+		  if (!view.sentText) view.sentText = scheduledTextDisclosure(session.id, messageID);
+		  nodes.push(view.sentText);
+		}
 		const queued = (session.queued_message_ids || []).includes(messageID);
 		if (queued) {
 			if (!view.queued) {
@@ -633,6 +638,24 @@ function renderEntry(session, entry) {
     ? `you: ${entry.text || ""}`
     : `— summary —\n${entry.text || ""}`);
   return view.row;
+}
+
+function scheduledTextDisclosure(sessionID, messageID) {
+  const details = document.createElement("details"), summary = document.createElement("summary"), text = document.createElement("pre");
+  details.className = "chat-scheduled-text";
+  summary.textContent = "Sent to the model";
+  details.append(summary, text);
+  details.ontoggle = async () => {
+    if (!details.open || text.textContent) return;
+    text.textContent = "Loading…";
+    try {
+      const result = await api(`/api/sessions/${encodeURIComponent(sessionID)}/scheduled-text?message_id=${encodeURIComponent(messageID)}`, undefined, "GET");
+      text.textContent = result.text;
+    } catch (error) {
+      text.textContent = error.status === 404 ? "Sent text was not recorded for this run." : "Could not read sent text.";
+    }
+  };
+  return details;
 }
 
 function renderResponse(session, entry) {
@@ -1555,7 +1578,8 @@ function renderComposer(session) {
   const state = session?.pending_approval || session?.pending_repo_policy ? "waiting for you" : queuedBehind || session?.run?.status || "idle";
   const unreachable = session?.model_unreachable;
   const busy = session?.model_busy;
-  const operatorUntil = store.shell_identity?.operator_context ? `Run as you · until ${shortTime(store.shell_identity.operator_context_expires_at)}` : "";
+  const expiry = operatorExpiryText(store.shell_identity);
+  const operatorUntil = store.shell_identity?.operator_context ? ["Run as you", expiry].filter(Boolean).join(" · ") : "";
   const queueText = queued ? `queued (${queued})${unreachable ? " · waiting for model" : ""}` : "";
   const blocker = store.sessions[session?.run?.waiting_behind_session_id];
   const activity = liveActivityText(session, Date.now(), blocker?.label);
@@ -2132,8 +2156,4 @@ function format(value) {
 function formatArgumentBytes(value) {
   const bytes = Math.max(0, Number(value || 0));
   return bytes < 1000 ? `${bytes} B` : `${(bytes / 1000).toFixed(bytes < 10000 ? 1 : 0)} kB`;
-}
-function shortTime(value) {
-  const date = new Date(value || "");
-  return Number.isNaN(date.getTime()) ? "soon" : date.toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
 }

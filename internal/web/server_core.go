@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"log"
 	"net"
 	"net/http"
@@ -432,6 +433,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/", s.page)
 	mux.HandleFunc("/chat", s.page)
 	mux.HandleFunc("/setup", s.page)
+	mux.HandleFunc("/reference/rules", s.referencePage)
+	mux.HandleFunc("/reference/behaviour", s.referencePage)
 	// a page that names no icon still asks for /favicon.ico.
 	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, filepath.Join(s.webDir, "assets", "Agent_b.ico"))
@@ -646,6 +649,25 @@ func (s *Server) browserSessionEndpoint(w http.ResponseWriter, r *http.Request) 
 // BrowserBootstrapToken is carried only in the native host's URL fragment.
 // Fragments are not included in HTTP requests, logs, or Referer headers.
 func (s *Server) BrowserBootstrapToken() string { return s.mutationToken }
+
+func (s *Server) referencePage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		method(w)
+		return
+	}
+	name, title := "RULES.md", "Rules"
+	if r.URL.Path == "/reference/behaviour" {
+		name, title = "BEHAVIOUR.md", "What Agent_b does by itself"
+	}
+	data, err := os.ReadFile(filepath.Join(s.roots.Application, "docs", name))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	text, _, _ := strings.Cut(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n<!-- inventory\n")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title><link rel="stylesheet" href="/static/css/tokens.css"><link rel="stylesheet" href="/static/css/app.css"><body class="reference-page"><main class="reference-content"><a href="/chat#settings/about">Back to About</a><article id="reference-text"></article><textarea id="reference-source" hidden>%s</textarea></main><script type="module" src="/static/js/settings-about.js"></script></body></html>`, title, html.EscapeString(text))
+}
 
 func sameRequestOrigin(origin, requestHost string) bool {
 	parsed, err := url.Parse(origin)

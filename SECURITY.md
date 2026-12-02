@@ -2,6 +2,10 @@
 
 Agent_b executes shell commands selected by a model. Use it only where that authority is acceptable.
 
+Completed scheduled runs can retain the exact user text sent to the model, including selected
+skill instructions, in the local chat journal. The authenticated desktop route exposes it on
+demand. Paired-phone routes and chat search omit the text.
+
 Profile skills are operator-owned instructions. The harness reads their enabled index and serves explicit file-tool requests inside the active
 profile's `skills` folder with its own non-elevated identity. Every file, shell, script, or process mutation under that root raises the existing mutating
 approval card even when generic approvals are off; the card names the skill and path and carries the proposed change. A denial writes nothing. This routing is not containment.

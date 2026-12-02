@@ -18,6 +18,12 @@ export function operatorStatusView(identity) {
   };
 }
 
+export function operatorExpiryText(identity) {
+  const expiry = new Date(identity?.operator_context_expires_at || "");
+  if (!identity?.operator_context || !Number.isFinite(expiry.getTime())) return "";
+  return `Turns off at ${expiry.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, or when Agent_b restarts`;
+}
+
 export function renderOperatorStatus(button, identity) {
   const view = operatorStatusView(identity);
   const image = button.querySelector("img");

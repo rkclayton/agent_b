@@ -309,6 +309,9 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   font-size: var(--ct);
 }
 .chat-user-text,.chat-response-answer,.chat-composer textarea { color:var(--chat-ink,var(--ink)); }
+.chat-scheduled-text { color:var(--mute); margin-top:var(--s2); }
+.chat-scheduled-text summary { cursor:pointer; }
+.chat-scheduled-text pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:var(--s2) 0 0; }
 .chat-content code,.chat-content pre { color:var(--ink); }
 .chat-content a { color:var(--signal); }
 .chat-content .alarm,.chat-attachment-warning { color:var(--alarm); }

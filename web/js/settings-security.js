@@ -1,3 +1,5 @@
+import { operatorExpiryText } from "./operator-status.js";
+
 let serviceAccountLog = "";
 let brokerStatus = {};
 let brokerMessage = "";
@@ -103,10 +105,12 @@ function shell(page, context) {
 	const protectionFeedback = applyBlocker
 		? `Apply unavailable: ${applyBlocker}${hardeningMessage ? ` Last result: ${hardeningMessage}` : ""}`
 		: hardeningMessage;
-	const operatorView = operatorStatusView({
+	const operatorIdentity = {
 		...(store.shell_identity || {}),
-		operator_context: store.config.shell?.operator_context ?? store.shell_identity?.operator_context,
-	});
+		operator_context: store.shell_identity?.operator_context ?? store.config.shell?.operator_context,
+	};
+	const operatorView = operatorStatusView(operatorIdentity);
+	const operatorExpiry = operatorExpiryText(operatorIdentity);
 	const lanEnabled = !!store.config.shell?.allow_local_network;
 	const trustedFolders = Array.isArray(store.config.shell?.trusted_folders) ? store.config.shell.trusted_folders : [];
   const folderEditor = (path, added) => `<tr><td><input id="trusted-folder-path" aria-label="Allowed directory" value="${attr(path)}"></td><td>${added}</td><td><button type="button" data-action="trusted-folder-save">Save</button><button type="button" data-action="trusted-folder-cancel">Cancel</button></td></tr>`;
@@ -133,7 +137,7 @@ function shell(page, context) {
 	const serviceLogHref = serviceAccountLog ? encodeURI(`file:///${serviceAccountLog.replaceAll("\\", "/")}`) : "";
 	const serviceStepLines = serviceAccountSteps.map((line) => `<p class="account-status">${html(line)}</p>`).join("");
   const parts = {
-	permissions: () => `${row("run as me", `<button type="button" class="settings-operator-status" data-action="operator-context" aria-pressed="${operatorView.active}" aria-label="${attr(operatorView.label)}"><img src="${operatorView.src}" srcset="${operatorView.srcset}" width="24" height="24" alt=""><span>${operatorView.active ? "Stop running everything as me" : "Run everything as me for 20 minutes"}</span></button><div class="settings-run-as-you-caption">Runs the command as you, outside the service account's limits.</div>`, "settings-run-as-you")}
+	permissions: () => `${row("run as me", `<button type="button" class="settings-operator-status" data-action="operator-context" aria-pressed="${operatorView.active}" aria-label="${attr(operatorView.label)}"><img src="${operatorView.src}" srcset="${operatorView.srcset}" width="24" height="24" alt=""><span>${operatorView.active ? "Stop running everything as me" : "Run everything as me for 20 minutes"}</span></button><div class="settings-run-as-you-caption">${operatorExpiry ? html(operatorExpiry) : "Runs the command as you, outside the service account's limits."}</div>`, "settings-run-as-you")}
 	<div class="settings-table-title">${subhead("Allowed folders")}<button type="button" data-action="trusted-folder-add" ${context.trustedFolderEditor != null ? "disabled" : ""}>Add folder</button></div>
 	<table class="allowed-directories"><thead><tr><th>Folder</th><th>Added</th><th></th></tr></thead><tbody>${trustedRows}${newFolder}</tbody></table>
 	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}

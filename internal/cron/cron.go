@@ -250,6 +250,8 @@ type Result struct {
 	Interrupted  bool
 	ChatID       string
 	RunID        string
+	SentText     string `json:"-"`
+	SentMessage  string `json:"-"`
 	RetainedChat *ChatRef
 	Notify       bool
 }

@@ -257,6 +257,54 @@ func (w *Writers) ReadChatHistory(sessionID, query string, offset, limit int) (C
 	return result, nil
 }
 
+func (w *Writers) ReadScheduledText(sessionID, messageID string) (string, error) {
+	if !filepath.IsLocal(sessionID) || filepath.Base(sessionID) != sessionID || messageID == "" {
+		return "", os.ErrNotExist
+	}
+	file, err := os.Open(filepath.Join(w.ChatDir(), sessionID+".jsonl"))
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	quotedID, _ := json.Marshal(messageID)
+	needle := append([]byte(`"id":`), quotedID...)
+	reader := bufio.NewReaderSize(file, 64*1024)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if bytes.Contains(line, needle) {
+			var event Event
+			if json.Unmarshal(line, &event) == nil && event.SessionID == sessionID && event.RunID != "" {
+				text, ok := event.Body.(string)
+				if ok && text != "" && scheduledTextMessage(event) == messageID {
+					return text, nil
+				}
+			}
+		}
+		if err == io.EOF {
+			return "", os.ErrNotExist
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+}
+
+func scheduledTextMessage(event Event) string {
+	if event.Type == MessageAppended {
+		var pair MessageAppendData
+		if decodeValue(event.Data, &pair) == nil && pair.Reply != nil {
+			return pair.Message.ID
+		}
+	}
+	if event.Type == MessageUpdated {
+		if data, ok := event.Data.(map[string]any); ok {
+			id, _ := data["id"].(string)
+			return id
+		}
+	}
+	return ""
+}
+
 // SearchChatMessage streams one journal and returns its first user or assistant
 // message containing query. Tool material, reasoning and attachments are never
 // candidates, even when their encoded event record contains the same bytes.

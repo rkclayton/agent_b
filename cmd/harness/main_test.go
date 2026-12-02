@@ -549,8 +549,10 @@ func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 		if _, err := manager.Apply(ctx, cron.Args{Action: "run", JobID: job.Job.ID}); err != nil {
 			t.Fatal(err)
 		}
+		var sentText string
 		select {
 		case input := <-modelInputs:
+			sentText = input
 			if !strings.Contains(input, embedded) || !strings.Contains(input, "SKILL.md: "+filepath.ToSlash(skill)) || !strings.HasSuffix(input, "Daily fixture prompt.") || strings.Contains(input, "--- next message ---") {
 				t.Errorf("run %d model input = %q", index+1, input)
 			}
@@ -560,13 +562,17 @@ func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 		items := runs.registry.List()
 		var shown []string
 		for _, item := range items {
-			body, err := os.ReadFile(filepath.Join(root, "chats", item.ID+".jsonl"))
-			if err != nil || bytes.Contains(body, []byte(embedded)) || bytes.Contains(body, []byte("SKILL.md:")) {
-				t.Errorf("run %d: retained journal exposed the scheduled prompt or could not be read: %v", index+1, err)
-			}
+			var newestAsk string
 			for _, message := range item.MessagesCopy() {
 				if message.Role == "user" {
 					shown = append(shown, message.Content)
+					newestAsk = message.ID
+				}
+			}
+			if index != 1 {
+				stored, err := writers.ReadScheduledText(item.ID, newestAsk)
+				if err != nil || stored != sentText {
+					t.Errorf("run %d sent text = %q, want %q: %v", index+1, stored, sentText, err)
 				}
 			}
 		}
@@ -631,13 +637,20 @@ func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 		}
 		view, found := views[items[0].ID]
 		var projected []string
+		sentRows := 0
 		for _, entry := range view.Chat {
 			if entry.Type == "agent" && entry.Text != "" {
 				projected = append(projected, entry.Text)
 			}
+			if entry.Type == "user" && entry.ScheduledTextAvailable {
+				sentRows++
+			}
 		}
 		if !found || strings.Join(projected, "\n") != strings.Join(want, "\n") {
 			t.Errorf("run %d projected replies %q, expected %q", index+1, projected, want)
+		}
+		if sentRows != len(want) {
+			t.Errorf("run %d projected %d sent-text receipts, expected %d", index+1, sentRows, len(want))
 		}
 		if index == 2 {
 			workspace, _ := items[0].WorkspaceLocation()

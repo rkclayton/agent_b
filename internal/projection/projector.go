@@ -138,6 +138,7 @@ type ChatEntry struct {
 	Event                    *events.Event       `json:"event,omitempty"`
 	Decision                 string              `json:"decision,omitempty"`
 	Attachments              []events.Attachment `json:"attachments,omitempty"`
+	ScheduledTextAvailable   bool                `json:"scheduled_text_available,omitempty"`
 	AgentRole                string              `json:"agent_role,omitempty"`
 }
 
@@ -272,6 +273,11 @@ func (r RetainedReducer) Prepare(event events.Event) events.Event {
 		state = Empty(event.SessionID)
 	}
 	retained := stripDiagnostic(event)
+	if (event.Type == events.MessageAppended || event.Type == events.MessageUpdated) && event.RunID != "" {
+		if text, ok := event.Body.(string); ok {
+			retained.Body = text // Scheduled text can be read locally from the journal on demand.
+		}
+	}
 	completed := event.Type == events.ModelResponse || event.Type == events.RunStopped
 	if completed && (event.Type == events.ModelResponse || state.Activity.Stream != nil) {
 		retained.Data = retainedData(event.Data, state)
@@ -437,7 +443,7 @@ func nextState(previous Snapshot, record Record, live bool) (Snapshot, error) {
 			return previous, err
 		}
 	case events.MessageUpdated:
-		next = projectMessageUpdated(next, data)
+		next = projectMessageUpdated(next, data, record.Event.Body)
 	case events.MessagesReminted:
 		next = projectMessagesReminted(next, data)
 	case events.MessageRemoved:

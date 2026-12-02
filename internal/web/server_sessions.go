@@ -383,6 +383,20 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := parts[0]
+	if len(parts) == 2 && parts[1] == "scheduled-text" && r.Method == http.MethodGet {
+		messageID := r.URL.Query().Get("message_id")
+		if s.writers == nil || !phoneChatID(id) || !phoneChatID(messageID) {
+			http.NotFound(w, r)
+			return
+		}
+		text, err := s.writers.ReadScheduledText(id, messageID)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"text": text})
+		return
+	}
 	if len(parts) == 2 && parts[1] == "folder" && r.Method == http.MethodPost {
 		var body struct {
 			Path *string `json:"path"`

@@ -253,6 +253,8 @@ function connectionFields(connection, reason, discovery, modelOnly = false) {
   const capacityOrigin = connection.max_concurrent > 0 ? "typed" : reportedSlots > 0 ? "reported" : "default";
   const capacityInUse = connection.max_concurrent || reportedSlots || 1;
   const llama = caps.server === "llama.cpp";
+  const nativeSampling = ["anthropic-messages", "openai-responses"].includes(connection.protocol);
+  const extraSampling = llama || caps.findings?.includes("sampling top_k/min_p: accepted");
   const legacyLearnedLimit = caps.observed_byte_limit > 0 && !(caps.findings || []).some((value) => String(value).startsWith("usable ceiling:"));
   const verdict = { "reads images": "read a digit", "accepts images but does not read them": "accepted, did not read", rejected: "rejected" }[caps.vision];
   const visionFinding = verdict && caps.probed_at ? `probe: ${verdict} · ${String(caps.probed_at).slice(0, 10)}` : "";
@@ -262,14 +264,16 @@ function connectionFields(connection, reason, discovery, modelOnly = false) {
     .concat(visionFinding ? [`<li>${html(visionFinding)}</li>`] : [])
     .concat(memoryFinding())
     .join("");
-  const samplingRows = [
-    ["temperature", "temperature", "0.01", false],
-    ["top_p", "top_p", "0.01", false],
-    ["top_k", "top_k", "1", !llama],
-    ["min_p", "min_p", "0.01", !llama],
-    ["presence_penalty", "presence penalty", "0.1", false],
-    ["repeat_penalty", "repeat penalty", "0.1", !llama],
-  ].map(([name, label, step, disabled]) => `<div class="sampling-label">${html(label)}</div>${["thinking", "nonthinking"].map((mode) => `<div>${numberControl(`${p}.sampling.${mode}.${name}`, shown.sampling[mode][name], step, disabled)}${disabled ? '<span class="control-note">llama.cpp only</span>' : ""}</div>`).join("")}`).join("");
+  const samplingFields = [
+    ["temperature", "temperature", "0.01", nativeSampling],
+    ["top_p", "top-p", "0.01", nativeSampling],
+    ["top_k", "top-k", "1", nativeSampling || !extraSampling],
+    ["min_p", "min-p", "0.01", nativeSampling || !extraSampling],
+    ["presence_penalty", "presence penalty", "0.1", nativeSampling],
+    ["repeat_penalty", "repeat penalty", "0.1", nativeSampling || !llama],
+  ];
+  const samplingRows = samplingFields.map(([name, label, step, disabled]) => `<div class="sampling-label">${html(label)}</div>${["thinking", "nonthinking"].map((mode) => `<div>${numberControl(`${p}.sampling.${mode}.${name}`, shown.sampling[mode][name], step, disabled)}</div>`).join("")}`).join("");
+  const unsentSampling = samplingFields.filter(([, , , disabled]) => disabled).map(([, label]) => label);
 	const discoveredModels = discovery?.models || [];
 	const modelName = (model) => String(model).split(/[\\/]/).pop();
 	// THE MODEL IS A DROPDOWN, ALWAYS. It used to be a text box until
@@ -366,7 +370,7 @@ function connectionFields(connection, reason, discovery, modelOnly = false) {
 	    ${toggle(`${p}.reasoning.preserve`, "preserve", shown.reasoning.preserve, false)}
 	    ${number(`${p}.reasoning.max_tokens`, "reasoning cap", shown.reasoning.max_tokens || 0, "1", false, "", false, "number", false)}
 	    </div>
-    <div class="connection-fieldset connection-sampling"><h4>Sampling</h4><div class="sampling-grid"><div></div><div class="sampling-column">Thinking</div><div class="sampling-column">Non-thinking</div>${samplingRows}</div></div>
+    <div class="connection-fieldset connection-sampling"><h4>Sampling</h4><div class="sampling-grid"><div></div><div class="sampling-column">Thinking</div><div class="sampling-column">Non-thinking</div>${samplingRows}${unsentSampling.length ? `<p class="control-note sampling-note">Not sent to this server: ${unsentSampling.join(", ")}.</p>` : ""}</div></div>
     <div class="connection-fieldset connection-prompt"><h4>System prompt</h4>
 	    ${textarea(`${p}.system_prompt_override`, "system prompt override", shown.system_prompt_override || "", false)}</div>
     <div class="connection-fieldset connection-capabilities"><h4>Capabilities</h4>

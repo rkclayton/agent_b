@@ -8,6 +8,37 @@ import (
 	"harness/internal/config"
 )
 
+func TestSamplingFieldsOnWire33a(t *testing.T) {
+	fields := []string{"temperature", "top_p", "top_k", "min_p", "presence_penalty", "repeat_penalty"}
+	for _, fixture := range []struct {
+		name, protocol, server string
+		findings               []string
+		want                   []string
+	}{
+		{"llama", config.ProtocolChatCompletions, "llama.cpp", nil, fields},
+		{"plain", config.ProtocolChatCompletions, "unknown", nil, []string{"temperature", "top_p", "presence_penalty"}},
+		{"accepted", config.ProtocolChatCompletions, "unknown", []string{"sampling top_k/min_p: accepted"}, fields[:5]},
+		{"native", config.ProtocolAnthropicMessages, "unknown", nil, nil},
+	} {
+		connection := &config.Connection{Protocol: fixture.protocol, Capabilities: config.Capabilities{Server: fixture.server, Findings: fixture.findings}}
+		request := Request{Thinking: true, MaxTokens: 2048}
+		body := BuildRequest(connection, request, true)
+		if fixture.protocol != config.ProtocolChatCompletions {
+			_, body = nativeRequest(connection, request)
+		}
+		var sent []string
+		for _, field := range fields {
+			if _, ok := body[field]; ok {
+				sent = append(sent, field)
+			}
+		}
+		t.Logf("%s sends %v", fixture.name, sent)
+		if !reflect.DeepEqual(sent, fixture.want) {
+			t.Errorf("%s sampling fields=%v, want %v", fixture.name, sent, fixture.want)
+		}
+	}
+}
+
 func TestLegacyConnectionMigrationLeavesRecordedChatRequestEqual2s5(t *testing.T) {
 	legacy := []byte(`{"id":"fixture","base_url":"https://models.example.test/v1","model":"first","sampling":{"thinking":{"temperature":0.31,"top_p":0.91},"nonthinking":{"temperature":0.42,"top_p":0.82,"presence_penalty":0.7}},"reasoning":{"control":"top_level","enabled":true,"effort":"high","valid_efforts":["high"]},"context":{"n_ctx":64000,"reserve_output":8000},"capabilities":{"reasoning_control":"top_level","findings":["server reasoning budget: accepted"]}}`)
 	var before config.Connection

@@ -119,6 +119,15 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 			}
 		}
 		outcome := cron.Result{Answer: answer, Failed: reason != "done", Failure: failure, Retryable: !started.Load() && reason == "model_unreachable", Interrupted: reason == "cron_shutdown", ChatID: item.ID, RunID: runID}
+		if started.Load() {
+			outcome.SentText = result.ScheduledText
+			for _, message := range messages {
+				if message.Role == "user" {
+					outcome.SentMessage = message.ID
+					break
+				}
+			}
+		}
 		if !outcome.Silent() && !outcome.Interrupted {
 			outcome.RetainedChat = r.scheduledChat(job, item)
 		}
@@ -191,6 +200,13 @@ func (r *scheduledRuns) scheduledChat(job cron.Job, item *session.Session) *cron
 
 func (r *scheduledRuns) finish(job cron.Job, result cron.Result, keep bool) {
 	id := result.ChatID
+	if keep && result.RetainedChat != nil && result.RetainedChat.ID == id && result.SentMessage != "" {
+		record := events.New(events.MessageUpdated, id, result.RunID, map[string]any{"id": result.SentMessage})
+		record.Body = result.SentText
+		if _, err := r.bus.PublishWithError(record); err != nil {
+			log.Printf("scheduled sent text could not be recorded: %v", err)
+		}
+	}
 	if keep && result.RetainedChat != nil && result.RetainedChat.ID != id {
 		if err := r.appendScheduledRun(job, result); err != nil {
 			log.Printf("scheduled run retention failed: %v", err)
@@ -226,6 +242,9 @@ func (r *scheduledRuns) appendScheduledRun(job cron.Job, result cron.Result) err
 	ask := events.Message{ID: "scheduled-ask-" + result.RunID, Role: "user", Content: job.Name + "\n\n" + job.Prompt, Category: "history"}
 	reply := events.Message{ID: "scheduled-reply-" + result.RunID, Role: "assistant", Content: answer, Category: "history"}
 	turn := events.New(events.MessageAppended, target.ID, result.RunID, events.MessageAppendData{Message: ask, Reply: &reply})
+	if result.SentText != "" {
+		turn.Body = result.SentText
+	}
 	if _, err := r.bus.PublishWithError(turn); err != nil {
 		return fmt.Errorf("save scheduled turn: %w", err)
 	}

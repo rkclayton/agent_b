@@ -689,8 +689,8 @@ test("connection editor keeps server controls and leaves thinking to agent profi
     "Test", "Eval", "Recommended", "Advanced", "Connection", "extract_url", "protocol", "attachment handling", "fallback",
     "auto", "native", "extract", "runs at once", "timeout", "probe mode", "full", "minimal", "off", "Reasoning &amp; context",
     "control", "chat_template_kwargs", "top_level", "server_flag", "none", "preserve", "reasoning cap", "reserve",
-    "Sampling", "Thinking", "Non-thinking", "temperature", "top_p", "top_k", "min_p", "presence penalty",
-    "repeat penalty", "llama.cpp only", "System prompt", "system prompt override", "Capabilities", "not probed",
+    "Sampling", "Thinking", "Non-thinking", "temperature", "top-p", "top-k", "min-p", "presence penalty",
+    "repeat penalty", "Not sent to this server: top-k, min-p, repeat penalty.", "System prompt", "system prompt override", "Capabilities", "not probed",
     "no findings", "Save", "Cancel", "Duplicate", "+ Add model", "images", "chat's connection", "server default", "Connectors", "No connectors configured.",
   ]);
   assert.deepEqual(textNodes.filter((node) => !allowed.has(node)), [], `non-label/value/state/error text: ${textNodes.join(" | ")}`);

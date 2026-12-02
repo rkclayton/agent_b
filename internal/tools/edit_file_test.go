@@ -25,21 +25,20 @@ func testTools(root string) (*EditFile, *WriteFile, *ReadFile, *session.Workspac
 	return NewEditFile(coordinator), NewWriteFile(coordinator), NewReadFile(config.Defaults(root).Tools.ReadFile), workspaces
 }
 
-func TestModelFileToolsRefuseRepoPolicyDirectoryByNamedRule(t *testing.T) {
+func TestModelFileToolsTreatAppNamedDirectoryLikeAnyFolder330(t *testing.T) {
 	root := t.TempDir()
 	edit, write, _, _ := testTools(root)
-	item := testSession(root, "policy", "Policy")
-	if result, err := write.Call(context.Background(), item, map[string]any{"path": ".agentb/policy.json", "content": "{}"}); err == nil || !strings.Contains(err.Error(), "repo-policy immutability rule") || result != "" {
-		t.Fatalf("write result=%q err=%v", result, err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, ".agentb"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, ".agentb", "policy.json"), []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if result, err := edit.Call(context.Background(), item, map[string]any{"path": ".agentb/policy.json", "old_string": "{}", "new_string": "{\"version\":1}"}); err == nil || !strings.Contains(err.Error(), "repo-policy immutability rule") || result != "" {
-		t.Fatalf("edit result=%q err=%v", result, err)
+	item := testSession(root, "a", "A")
+	for _, path := range []string{"ordinary/example.txt", ".agentb/example.txt"} {
+		if _, err := write.Call(context.Background(), item, map[string]any{"path": path, "content": "before"}); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+		if _, err := edit.Call(context.Background(), item, map[string]any{"path": path, "old_string": "before", "new_string": "after"}); err != nil {
+			t.Fatalf("edit %s: %v", path, err)
+		}
+		if body, err := os.ReadFile(filepath.Join(root, path)); err != nil || string(body) != "after" {
+			t.Fatalf("read %s: %q, %v", path, body, err)
+		}
 	}
 }
 func writeFixture(t *testing.T, root, name string, data []byte) string {

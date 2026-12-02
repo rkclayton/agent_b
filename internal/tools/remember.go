@@ -85,7 +85,11 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 			}
 			return "error: repository note refused: name one project: " + strings.Join(choices, ", "), nil
 		}
-		path = r.memory.Path(folder)
+		resolved, err := r.memory.FolderPath(folder)
+		if err != nil {
+			return "", err
+		}
+		path = resolved
 	}
 	if target == "agent" && path == "" {
 		path = r.memory.TargetPath(s.AgentID)
@@ -93,14 +97,6 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 			path = r.memory.ProfileNotesPath()
 		}
 	}
-	if target == "folder" {
-		if root := memory.RepoRoot(s.MemoryFolder()); root != "" {
-			if err := memory.EnsureRepoNotesIgnored(root); err != nil {
-				return "", err
-			}
-		}
-	}
-
 	write := memory.Write{
 		Note:            note,
 		Scope:           scope,

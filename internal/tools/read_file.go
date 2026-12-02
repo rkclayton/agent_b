@@ -54,13 +54,17 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	if !zipped {
 		archivePath = path
 	}
-	root, rootErr := s.ReadRoot(archivePath)
-	if rootErr != nil {
-		return "", rootErr
-	}
-	resolved, err := resolveForSessionTool(ctx, s, root, archivePath)
-	if err != nil {
-		return "", err
+	resolved := s.PrivateToolResult(archivePath)
+	var err error
+	if resolved == "" {
+		root, rootErr := s.ReadRoot(archivePath)
+		if rootErr != nil {
+			return "", rootErr
+		}
+		resolved, err = resolveForSessionTool(ctx, s, root, archivePath)
+		if err != nil {
+			return "", err
+		}
 	}
 	if info, statErr := os.Stat(resolved); statErr == nil && info.IsDir() {
 		return "path is a folder; use list_dir to inspect it.", nil

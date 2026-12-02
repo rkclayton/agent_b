@@ -1,5 +1,5 @@
 const recentFirst = (left, right) => Date.parse(right.last_activity || 0) - Date.parse(left.last_activity || 0);
-const needsAttention = (chat) => !!(chat.pending_approval || chat.pending_repo_policy || ["running", "queued", "stopping", "paused"].includes(chat.run?.status));
+const needsAttention = (chat) => !!(chat.pending_approval || ["running", "queued", "stopping", "paused"].includes(chat.run?.status));
 
 export function arrangeChats(sessions = {}, tree = {}) {
   const metadata = new Map((tree.chats || []).map((chat) => [chat.id, chat]));

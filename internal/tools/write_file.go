@@ -190,14 +190,8 @@ func (w *WriteFile) Call(ctx context.Context, s *session.Session, args map[strin
 	if rootErr != nil {
 		return "", rootErr
 	}
-	if err := refuseRepoPolicyWrite(root, path); err != nil {
-		return "", err
-	}
 	resolved, err := resolveForSessionTool(ctx, s, root, path)
 	if err != nil {
-		return "", err
-	}
-	if err := refuseRepoPolicyWrite(root, resolved); err != nil {
 		return "", err
 	}
 	// an .xlsx path turns its Markdown tables into a workbook; every

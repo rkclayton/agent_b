@@ -112,33 +112,3 @@ func resolvePath(workspace, path string, enforceWorkspace bool) (string, error) 
 	}
 	return candidate, nil
 }
-
-func refuseRepoPolicyWrite(workspace, path string) error {
-	root, err := filepath.Abs(workspace)
-	if err != nil {
-		return err
-	}
-	candidate := filepath.FromSlash(path)
-	if !filepath.IsAbs(candidate) {
-		candidate = filepath.Join(root, candidate)
-	}
-	refused := func(root, candidate string) bool {
-		rel, relErr := filepath.Rel(root, filepath.Clean(candidate))
-		if relErr != nil {
-			return false
-		}
-		parts := strings.Split(filepath.ToSlash(rel), "/")
-		return len(parts) > 0 && strings.EqualFold(parts[0], ".agentb")
-	}
-	if refused(root, candidate) {
-		return fmt.Errorf("repo-policy immutability rule: model file tools cannot write .agentb/")
-	}
-	// Reach is OS-governed, but repository policy remains immutable even when a
-	// junction or symbolic link gives .agentb a harmless-looking text path.
-	if realRoot, rootErr := session.RealPath(root); rootErr == nil {
-		if realCandidate, candidateErr := session.RealPath(candidate); candidateErr == nil && refused(realRoot, realCandidate) {
-			return fmt.Errorf("repo-policy immutability rule: model file tools cannot write .agentb/")
-		}
-	}
-	return nil
-}

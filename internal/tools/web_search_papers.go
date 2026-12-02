@@ -44,15 +44,6 @@ func paperIndexes() []paperIndex {
 func (w *WebSearch) searchPapers(ctx context.Context, s *session.Session, query string, limit int) (detail CallDetail) {
 	detail.Category, detail.Untrusted = "fetched", true
 	cfg := w.fetch.config()
-	if s != nil {
-		policy := s.Policy().Fetch
-		if len(policy.AllowDomains) > 0 {
-			cfg.AllowDomains = append([]string(nil), policy.AllowDomains...)
-		}
-		if len(policy.DenyDomains) > 0 {
-			cfg.DenyDomains = append(cfg.DenyDomains, policy.DenyDomains...)
-		}
-	}
 	client := w.fetch.client(cfg)
 	defer client.CloseIdleConnections()
 	type outcome struct {

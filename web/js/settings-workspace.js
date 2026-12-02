@@ -5,9 +5,7 @@ function useSettingsContext(context) {
 
 function folders() {
 	const directories = workspaceState.length ? workspaceState.map((item) => {
-		const policyKey=`policy:${item.dir}`; const policy=item.policy;
-		return `<div class="session-row workspace-row"><span class="path" title="${attr(item.dir)}">${html(item.dir)}</span><span>${item.memory_count} memory ${item.memory_count===1?"entry":"entries"}</span><span>${html(relativeDate(item.last_used))}</span></div>
-		${policy ? `<div class="session-row workspace-policy-row"><span class="path" title="${attr(policy.path)}">${html(policy.path)}</span><code title="${attr(policy.hash)}">${html((policy.hash||"").slice(0,12))}</code><span>${html(policy.approved_at||"not approved")}</span><button type="button" data-action="revoke-workspace-policy" data-id="${attr(item.dir)}" data-confirm="the approval for ${attr(policy.path)}" ${policy.approved?"":"disabled"}>Revoke</button></div>`:""}`;
+		return `<div class="session-row workspace-row"><span class="path" title="${attr(item.dir)}">${html(item.dir)}</span><span>${item.memory_count} memory ${item.memory_count===1?"entry":"entries"}</span><span>${html(relativeDate(item.last_used))}</span></div>`;
 	}).join("") : '<p class="settings-note">No folders yet</p>';
 	return `${subhead("Known folders")}${errors.get("workspace") ? errorMarkup(errors.get("workspace"), "group:workspace") : ""}${directories}`;
 }
@@ -51,5 +49,5 @@ export function renderWorkspacePage(page, context) {
 import { actionTable } from "./settings-action-table.js";
 
 export const workspaceActions = actionTable([
-  "revoke-workspace-policy", "empty-operator-attachments", "adopt-instructions",
+  "empty-operator-attachments", "adopt-instructions",
 ]);

@@ -29,6 +29,14 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bound, "AGENTS.md"), []byte("project route rule"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	policy := []byte(`{"version":1,"approval_mode":"all","default_toolset":["shell"]}`)
+	policyPath := filepath.Join(bound, ".agentb", "policy.json")
+	if err := os.MkdirAll(filepath.Dir(policyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(policyPath, policy, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cfg := config.Defaults(filepath.Join(root, "default"))
 	cfg.Connections = []config.Connection{{ID: "main", Label: "Main", BaseURL: "http://127.0.0.1:8000", Model: "test-model", Context: config.Context{NCtx: 32768, ReserveOutput: 8192}, Capabilities: config.Capabilities{Streaming: true, ToolCalls: true, OverflowBehavior: "error"}}}
 	cfg.Agents = []config.Agent{{Name: "Main", B: "main", Toolset: config.FullToolset()}}
@@ -85,6 +93,12 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 	boundChat := call(http.MethodPost, "/api/sessions", map[string]any{"repository": bound})
 	if boundChat.Code != http.StatusCreated {
 		t.Fatalf("repository chat: %d %s", boundChat.Code, boundChat.Body.String())
+	}
+	if bytes.Contains(boundChat.Body.Bytes(), []byte("repo_policy")) {
+		t.Fatal("a folder file installed a chat policy")
+	}
+	if actual, err := os.ReadFile(policyPath); err != nil || !bytes.Equal(actual, policy) {
+		t.Fatalf("the old folder file changed: %v", err)
 	}
 	var repositoryResponse struct {
 		Session session.Snapshot `json:"session"`

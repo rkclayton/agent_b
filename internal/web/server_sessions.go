@@ -205,7 +205,7 @@ func (s *Server) knownFolders() []workspaceinfo.Entry {
 	chats := filepath.Clean(filepath.Join(s.profileRoot(), "chats"))
 	for _, entry := range s.workspaceState.List() {
 		clean := filepath.Clean(entry.Dir)
-		if withinRoot(scratch, clean) || withinRoot(chats, clean) || (entry.MemoryCount == 0 && entry.Policy == nil) {
+		if withinRoot(scratch, clean) || withinRoot(chats, clean) || entry.MemoryCount == 0 {
 			continue
 		}
 		key := strings.ToLower(clean)
@@ -239,10 +239,8 @@ func (s *Server) workspaceAction(w http.ResponseWriter, r *http.Request) {
 	}
 	action := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/workspaces/"), "/")
 	var body struct {
-		Dir       string `json:"dir"`
-		Hash      string `json:"hash"`
-		SessionID string `json:"session_id"`
-		Confirm   bool   `json:"confirm"`
+		Dir     string `json:"dir"`
+		Confirm bool   `json:"confirm"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -268,52 +266,6 @@ func (s *Server) workspaceAction(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		writeJSON(w, 200, map[string]any{"dir": body.Dir, "cleared": true})
-	case "policy-approve":
-		state, err := s.workspaceState.Approve(body.Dir, body.Hash)
-		if err != nil {
-			writeError(w, http.StatusConflict, err.Error(), "policy")
-			return
-		}
-		if err := s.registry.ApplyRepoPolicySession(body.SessionID, state); err != nil {
-			writeError(w, http.StatusNotFound, err.Error(), "session")
-			return
-		}
-		snapshot, _ := s.registry.Get(body.SessionID)
-		s.bus.Publish(events.New(events.PolicyApproved, body.SessionID, "", map[string]any{"dir": body.Dir, "path": state.Path, "hash": state.Hash, "approved_at": state.ApprovedAt, "approved": true, "persisted": true, "scope": "session", "tools": snapshot.Snapshot().Tools}))
-		writeJSON(w, 200, state)
-	case "policy-once":
-		state, err := s.workspaceState.PolicyForDecision(body.Dir, body.Hash)
-		if err != nil {
-			writeError(w, http.StatusConflict, err.Error(), "policy")
-			return
-		}
-		state.Approved = true
-		if err := s.registry.ApplyRepoPolicySession(body.SessionID, state); err != nil {
-			writeError(w, http.StatusNotFound, err.Error(), "session")
-			return
-		}
-		snapshot, _ := s.registry.Get(body.SessionID)
-		s.bus.Publish(events.New(events.PolicyApproved, body.SessionID, "", map[string]any{"dir": body.Dir, "path": state.Path, "hash": state.Hash, "approved": true, "persisted": false, "scope": "session", "tools": snapshot.Snapshot().Tools}))
-		writeJSON(w, 200, state)
-	case "policy-deny":
-		if err := s.registry.DenyRepoPolicy(body.SessionID); err != nil {
-			writeError(w, 404, err.Error(), "session")
-			return
-		}
-		s.bus.Publish(events.New(events.PolicyDenied, body.SessionID, "", map[string]any{"dir": body.Dir, "hash": body.Hash}))
-		writeJSON(w, 200, map[string]any{"denied": true})
-	case "policy-revoke":
-		if err := s.workspaceState.Revoke(body.Dir); err != nil {
-			writeError(w, 500, err.Error(), "policy")
-			return
-		}
-		s.registry.RevokeRepoPolicy(body.Dir)
-		for _, item := range s.registry.ListEntries() {
-			if strings.EqualFold(filepath.Clean(item.Workspace), filepath.Clean(body.Dir)) {
-				s.bus.Publish(events.New(events.PolicyRevoked, item.ID, "", map[string]any{"dir": body.Dir}))
-			}
-		}
-		writeJSON(w, 200, map[string]any{"dir": body.Dir, "revoked": true})
 	default:
 		http.NotFound(w, r)
 	}

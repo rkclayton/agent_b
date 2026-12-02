@@ -5,13 +5,60 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"harness/internal/config"
 	"harness/internal/delivery"
+	"harness/internal/events"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
+
+func TestChosenFolderDoesNotHoldSavedToolResults32z(t *testing.T) {
+	chosen, data := t.TempDir(), t.TempDir()
+	writers, err := events.NewWriters(filepath.Join(data, "logs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writers.Close()
+	cfg := config.Defaults(chosen)
+	registry := session.NewRegistry(events.NewBus(), writers, cfg.Connection, 0, func() config.Config { return cfg })
+	registry.SetProfileRoot(data)
+	item, err := registry.Create("Fixture", cfg.DefaultAgentID(), chosen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const content = "first-window\nsecond-window\n"
+	path, offset, err := new(Runner).saveToolResult(item, content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(chosen, "requested.txt"), []byte("requested output"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(chosen); err != nil || len(entries) != 1 || entries[0].Name() != "requested.txt" {
+		t.Fatalf("chosen folder contains unexpected files: %v, %v", entries, err)
+	}
+	read := tools.NewReadFile(cfg.Tools.ReadFile)
+	got, err := read.Call(context.Background(), item, map[string]any{"path": path, "offset": float64(offset), "limit": float64(13)})
+	if err != nil || !strings.Contains(got, "first-window") {
+		t.Fatalf("first saved window = %q %v", got, err)
+	}
+	got, err = read.Call(context.Background(), item, map[string]any{"path": path, "offset": float64(offset + 13), "limit": float64(14)})
+	if err != nil || !strings.Contains(got, "second-window") {
+		t.Fatalf("second saved window = %q %v", got, err)
+	}
+	if err := registry.Close(item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.Delete(item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := read.Call(context.Background(), item, map[string]any{"path": path}); !os.IsNotExist(err) {
+		t.Fatalf("saved result remained after chat deletion: %v", err)
+	}
+}
 
 func TestWorkspaceFileChangesIncludesCreatedAndModifiedFiles(t *testing.T) {
 	root := t.TempDir()

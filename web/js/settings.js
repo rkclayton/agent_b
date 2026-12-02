@@ -962,7 +962,6 @@ const removalActions = {
   "remove-agent-memory": "Remove",
   "revoke-standing-grant": "Revoke",
   "revoke-all-standing-grants": "Revoke",
-  "revoke-workspace-policy": "Revoke",
   "empty-operator-attachments": "Empty",
   "broker-revoke": "Unpair",
   "credential-remove": "Remove",
@@ -1421,9 +1420,6 @@ async function runAction(event, button, action, id) {
   if (action === "new-session") return newSession();
   if (action === "close-session") return closeSession(id);
   if (action === "reset-session") return resetSession(id);
-  if (action === "revoke-workspace-policy") {
-		try{await api("/api/workspaces/policy-revoke",{dir:id});await refreshWorkspaceState();reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")})}catch(error){errors.set("workspace",error.message);render()} return;
-	}
   if (action === "empty-operator-attachments") {
 	try{await api("/api/operator-files",{action:"empty_attachments",confirm:true});await refreshOperatorFileState()}
 	catch(error){errors.set("workspace",error.message);render()}

@@ -147,15 +147,6 @@ func (f *Fetch) callOneDetailed(ctx context.Context, s *session.Session, args ma
 	meta := map[string]any{"url": rawURL, "status": 0, "source_bytes": 0, "source_truncated": false}
 	detail.Metadata = meta
 	cfg := f.config()
-	if s != nil {
-		policy := s.Policy().Fetch
-		if len(policy.AllowDomains) > 0 {
-			cfg.AllowDomains = append([]string(nil), policy.AllowDomains...)
-		}
-		if len(policy.DenyDomains) > 0 {
-			cfg.DenyDomains = append(cfg.DenyDomains, policy.DenyDomains...)
-		}
-	}
 	target, err := parseFetchURL(rawURL)
 	if err != nil {
 		detail.Err = err

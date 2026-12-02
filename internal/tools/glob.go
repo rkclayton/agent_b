@@ -72,7 +72,6 @@ func (g *Glob) Call(ctx context.Context, s *session.Session, args map[string]any
 
 func (g *Glob) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) CallDetail {
 	cfg := g.config()
-	cfg.SkipRoots = append(cfg.SkipRoots, s.Policy().FindFiles.SkipRootsAdd...)
 	pattern, ok := args["pattern"].(string)
 	if !ok || pattern == "" {
 		return CallDetail{Err: fmt.Errorf("pattern is required")}

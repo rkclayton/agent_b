@@ -31,7 +31,7 @@ type Options struct {
 	// only, because a one-shot task in somebody's repository should not silently
 	// change what the agent remembers.
 	Memory bool
-	// Replay prints a previous run from this folder's journal and exits.
+	// Replay prints a previous run from the app-data journal for this folder and exits.
 	Replay bool
 	// Help and Version short-circuit everything.
 	Help    bool

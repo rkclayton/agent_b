@@ -241,13 +241,13 @@ function createShell(options = {}) {
 
   function chatState(session) {
     if (session?.model_unreachable) return "offline";
-    if (session?.pending_approval || session?.pending_repo_policy || session?.run?.status === "paused") return "waiting";
+    if (session?.pending_approval || session?.run?.status === "paused") return "waiting";
     if (activeRunStates.has(session?.run?.status)) return "running";
     return "idle";
   }
 
   function chatWorking(session) {
-    if (session?.model_unreachable || session?.pending_approval || session?.pending_repo_policy) return false;
+    if (session?.model_unreachable || session?.pending_approval) return false;
     return session?.run?.status === "running" || session?.run?.status === "stopping";
   }
 
@@ -421,7 +421,7 @@ function createShell(options = {}) {
         };
         const archive = button(labels[3], labels[3], "chat-list-menu-action"); archive.onclick = () => void act({ action:"archive", id:session.id }, false, { kind:"chat", id:session.id });
         const remove = button(labels[4], labels[4], "chat-list-menu-action alarm"); remove.onclick = () => { menuControllers.get(menu)?.close(); deletePending = session.id; renderChatPanel(); };
-        menu.append(pin, rename, move); if (!chatWorking(session) && !session.pending_approval && !session.pending_repo_policy) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); revealMenu(menu, more);
+        menu.append(pin, rename, move); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); revealMenu(menu, more);
       };
       if (renameState?.id === session.id) {
         row.draggable = false;
@@ -697,7 +697,7 @@ function createShell(options = {}) {
     // visible fields can have changed.
     if (event.type === "projection.patch") {
       const operations = event.data?.operations || [];
-      const panelChanged = operations.some((operation) => /^\/(label|closed|last_activity|model_unreachable|pending_approval|pending_repo_policy|run(?:\/status)?)$/.test(operation.path));
+      const panelChanged = operations.some((operation) => /^\/(label|closed|last_activity|model_unreachable|pending_approval|run(?:\/status)?)$/.test(operation.path));
       render(panelChanged);
       return;
     }

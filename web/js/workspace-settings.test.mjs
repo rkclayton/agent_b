@@ -8,18 +8,12 @@ const settings = (await Promise.all([
 ].map((name) => readFile(new URL(`./${name}`, import.meta.url), "utf8")))).join("\n");
 const security = await readFile(new URL("./settings-security.js", import.meta.url), "utf8");
 
-test("Settings has no Workspace tab and Security retains folder policy controls", () => {
+test("Settings has no Workspace tab and Storage retains ordinary folder information", () => {
   assert.doesNotMatch(settings, /\["workspace", "Workspace"\]/);
   assert.match(settings, /memory_count/);
   assert.match(settings, /last_used/);
   assert.doesNotMatch(settings, /clear-workspace-memory/);
-  assert.match(settings, /policy\.hash/);
-  assert.match(settings, /policy\.approved_at/);
-  // Item 2l4: the control no longer rewrites itself to "Confirm revoke"; it keeps
-  // its label and the popover asks, naming what will be revoked.
-  assert.match(settings, /data-action="revoke-workspace-policy"[^>]*data-confirm=/);
-  assert.doesNotMatch(settings, /Confirm revoke/);
-  assert.match(settings, /\/api\/workspaces\/policy-revoke/);
+  assert.doesNotMatch(settings, /revoke-workspace-policy|policy-revoke/);
 });
 
 test("Settings Storage owns operator attachments retention and Adopt 30v", () => {

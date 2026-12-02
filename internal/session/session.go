@@ -33,34 +33,33 @@ type ToolState struct {
 	MarginalTokens int    `json:"marginal_tokens"`
 }
 type Snapshot struct {
-	ID                string                     `json:"id"`
-	Label             string                     `json:"label"`
-	AgentID           string                     `json:"agent_id"`
-	ConnectionID      string                     `json:"connection_id"`
-	AgentName         string                     `json:"agent_name"`
-	BConnection       string                     `json:"b_connection"`
-	Role              string                     `json:"role"`
-	ReadOnlyHistory   bool                       `json:"read_only_history,omitempty"`
-	CreatedAt         string                     `json:"created_at"`
-	Closed            bool                       `json:"closed"`
-	NamePinned        bool                       `json:"name_pinned"`
-	Origin            string                     `json:"origin,omitempty"`
-	Owner             string                     `json:"owner,omitempty"`
-	Workspace         string                     `json:"workspace"`
-	WorkspaceDir      string                     `json:"workspace_dir"`
-	WorkspaceMissing  bool                       `json:"workspace_missing"`
-	Scratch           bool                       `json:"scratch,omitempty"`
-	ProjectContent    string                     `json:"project_content"`
-	ProjectFiles      []string                   `json:"project_files"`
-	ProjectNotes      []string                   `json:"project_notes"`
-	ProjectRoots      []string                   `json:"project_roots,omitempty"`
-	PendingRepoPolicy *workspaceinfo.PolicyState `json:"pending_repo_policy,omitempty"`
-	RepoPolicy        *workspaceinfo.PolicyState `json:"repo_policy,omitempty"`
-	Run               RunState                   `json:"run"`
-	Tools             []ToolState                `json:"tools"`
-	Messages          []events.Message           `json:"messages"`
-	Budget            events.Budget              `json:"budget"`
-	QueuedMessages    int                        `json:"queued_messages"`
+	RestoreConfiguredTools bool             `json:"-"`
+	ID                     string           `json:"id"`
+	Label                  string           `json:"label"`
+	AgentID                string           `json:"agent_id"`
+	ConnectionID           string           `json:"connection_id"`
+	AgentName              string           `json:"agent_name"`
+	BConnection            string           `json:"b_connection"`
+	Role                   string           `json:"role"`
+	ReadOnlyHistory        bool             `json:"read_only_history,omitempty"`
+	CreatedAt              string           `json:"created_at"`
+	Closed                 bool             `json:"closed"`
+	NamePinned             bool             `json:"name_pinned"`
+	Origin                 string           `json:"origin,omitempty"`
+	Owner                  string           `json:"owner,omitempty"`
+	Workspace              string           `json:"workspace"`
+	WorkspaceDir           string           `json:"workspace_dir"`
+	WorkspaceMissing       bool             `json:"workspace_missing"`
+	Scratch                bool             `json:"scratch,omitempty"`
+	ProjectContent         string           `json:"project_content"`
+	ProjectFiles           []string         `json:"project_files"`
+	ProjectNotes           []string         `json:"project_notes"`
+	ProjectRoots           []string         `json:"project_roots,omitempty"`
+	Run                    RunState         `json:"run"`
+	Tools                  []ToolState      `json:"tools"`
+	Messages               []events.Message `json:"messages"`
+	Budget                 events.Budget    `json:"budget"`
+	QueuedMessages         int              `json:"queued_messages"`
 	// the queue itself, not only its length, so a restart can
 	// put the messages back in the order they were accepted.
 	QueuedMessageIDs  []string `json:"queued_message_ids,omitempty"`
@@ -102,6 +101,7 @@ type Session struct {
 	boundaryHits           []string
 	WorkspaceMissing       bool
 	Scratch                bool
+	toolResultDirectory    string
 	IsolatedHelper         bool
 	ProjectBlock           string
 	ProjectFiles           []string
@@ -110,8 +110,6 @@ type Session struct {
 	ProjectMemoryBlocks    []string
 	ProjectAllowed         func(string) bool
 	ProjectRouting         bool
-	PendingRepoPolicy      *workspaceinfo.PolicyState
-	RepoPolicy             *workspaceinfo.PolicyState
 	ProjectTouch           func(string)
 	AgentName, BConnection string
 	Closed                 bool
@@ -204,7 +202,7 @@ func (s *Session) SnapshotUnlocked() Snapshot {
 			tools = append(tools, ToolState{Name: name, Enabled: enabled, Calls: s.ToolCalls[name], SchemaTokens: s.SchemaTokens[name], MarginalTokens: s.MarginalTokens[name]})
 		}
 	}
-	return Snapshot{ID: s.ID, Label: s.Label, AgentID: s.AgentID, ConnectionID: s.ConnectionID, AgentName: s.AgentName, BConnection: s.BConnection, Role: s.Role, ReadOnlyHistory: s.ReadOnlyHistory, CreatedAt: s.CreatedAt.Format(time.RFC3339Nano), Closed: s.Closed, NamePinned: s.NamePinned, Origin: s.Origin, Owner: s.Owner, Workspace: s.Workspace, WorkspaceDir: s.Workspace, WorkspaceMissing: s.WorkspaceMissing, Scratch: s.Scratch, ProjectContent: s.ProjectBlock, ProjectFiles: append([]string(nil), s.ProjectFiles...), ProjectNotes: append([]string(nil), s.ProjectNotes...), ProjectRoots: append([]string(nil), s.ProjectRoots...), PendingRepoPolicy: clonePolicyState(s.PendingRepoPolicy), RepoPolicy: clonePolicyState(s.RepoPolicy), Run: s.Run, Tools: tools, Messages: append([]events.Message{}, s.Messages...), Budget: s.Budget, QueuedMessages: s.queuedMessages, QueuedMessageIDs: append([]string(nil), s.queuedMessageIDs...), Runnable: s.Runnable, NotRunnableReason: s.NotRunnableReason, DegradedNotes: append([]string(nil), s.DegradedNotes...), MemoryPath: s.MemoryPath, MemoryContent: s.MemoryBlock, AgentMemoryPath: s.AgentMemoryPath, AgentMemoryContent: s.AgentMemoryBlock, MemoryTokens: estimateMemoryTokens(s.MemoryBlock), AgentMemoryTokens: estimateMemoryTokens(s.AgentMemoryBlock), MemoryMaxTokens: s.MemoryMaxTokens, MemoryOverBudget: overBudget(s.MemoryBlock, s.MemoryMaxTokens), AgentMemoryOverBudget: overBudget(s.AgentMemoryBlock, s.MemoryMaxTokens), PromptAddendum: s.PromptAddendum, NetworkBoundary: s.NetworkBoundary, NetworkBoundarySet: s.NetworkBoundarySet, MediaCapabilities: s.MediaCapabilities, MediaCapabilitiesSet: s.MediaCapabilitiesSet, LogPath: s.LogPath, ModelTurns: s.modelTurns, CompactionCount: s.compactionCount, CompactionTokenDelta: s.compactionTokenDelta, CompactionModelCalls: s.compactionModelCalls, CompactionPrompt: s.compactionPrompt, CompactionCompletion: s.compactionCompletion}
+	return Snapshot{ID: s.ID, Label: s.Label, AgentID: s.AgentID, ConnectionID: s.ConnectionID, AgentName: s.AgentName, BConnection: s.BConnection, Role: s.Role, ReadOnlyHistory: s.ReadOnlyHistory, CreatedAt: s.CreatedAt.Format(time.RFC3339Nano), Closed: s.Closed, NamePinned: s.NamePinned, Origin: s.Origin, Owner: s.Owner, Workspace: s.Workspace, WorkspaceDir: s.Workspace, WorkspaceMissing: s.WorkspaceMissing, Scratch: s.Scratch, ProjectContent: s.ProjectBlock, ProjectFiles: append([]string(nil), s.ProjectFiles...), ProjectNotes: append([]string(nil), s.ProjectNotes...), ProjectRoots: append([]string(nil), s.ProjectRoots...), Run: s.Run, Tools: tools, Messages: append([]events.Message{}, s.Messages...), Budget: s.Budget, QueuedMessages: s.queuedMessages, QueuedMessageIDs: append([]string(nil), s.queuedMessageIDs...), Runnable: s.Runnable, NotRunnableReason: s.NotRunnableReason, DegradedNotes: append([]string(nil), s.DegradedNotes...), MemoryPath: s.MemoryPath, MemoryContent: s.MemoryBlock, AgentMemoryPath: s.AgentMemoryPath, AgentMemoryContent: s.AgentMemoryBlock, MemoryTokens: estimateMemoryTokens(s.MemoryBlock), AgentMemoryTokens: estimateMemoryTokens(s.AgentMemoryBlock), MemoryMaxTokens: s.MemoryMaxTokens, MemoryOverBudget: overBudget(s.MemoryBlock, s.MemoryMaxTokens), AgentMemoryOverBudget: overBudget(s.AgentMemoryBlock, s.MemoryMaxTokens), PromptAddendum: s.PromptAddendum, NetworkBoundary: s.NetworkBoundary, NetworkBoundarySet: s.NetworkBoundarySet, MediaCapabilities: s.MediaCapabilities, MediaCapabilitiesSet: s.MediaCapabilitiesSet, LogPath: s.LogPath, ModelTurns: s.modelTurns, CompactionCount: s.compactionCount, CompactionTokenDelta: s.compactionTokenDelta, CompactionModelCalls: s.compactionModelCalls, CompactionPrompt: s.compactionPrompt, CompactionCompletion: s.compactionCompletion}
 }
 
 const staleNetworkBoundaryNote = "network boundary text is stale until reopened"
@@ -397,13 +395,6 @@ func (s *Session) WorkspaceMemory() string {
 	parts = append(parts, s.ProjectMemoryBlocks...)
 	return strings.Join(parts, "\n\n")
 }
-func clonePolicyState(value *workspaceinfo.PolicyState) *workspaceinfo.PolicyState {
-	if value == nil {
-		return nil
-	}
-	copy := *value
-	return &copy
-}
 
 // ListEntry contains the state used by registry-wide readers.
 type ListEntry struct {
@@ -561,20 +552,6 @@ func (s *Session) AppendProject(block string, files, notes []string) bool {
 	s.ProjectNotes = append(s.ProjectNotes, notes...)
 	return true
 }
-func (s *Session) Policy() workspaceinfo.Policy {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.RepoPolicy == nil {
-		return workspaceinfo.Policy{}
-	}
-	return s.RepoPolicy.Policy
-}
-func (s *Session) SetRepoPolicy(value *workspaceinfo.PolicyState) {
-	s.mu.Lock()
-	s.RepoPolicy = value
-	s.PendingRepoPolicy = nil
-	s.mu.Unlock()
-}
 func (s *Session) LastSeenAt(path string) (time.Time, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -663,25 +640,10 @@ func (s *Session) AgentIDCopy() string {
 }
 
 func (s *Session) ApplyAgentConfig(agentID string, agent config.Agent, connection config.Connection) bool {
-	enabled := map[string]bool{}
-	for _, name := range config.FullToolset() {
-		enabled[name] = false
-	}
-	for _, name := range agent.Toolset {
-		enabled[name] = true
-	}
+	enabled := agentToolset(agent)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	connectionID := connection.ID
-	if s.RepoPolicy != nil && len(s.RepoPolicy.Policy.DefaultToolset) > 0 {
-		policy := map[string]bool{}
-		for _, name := range s.RepoPolicy.Policy.DefaultToolset {
-			policy[name] = true
-		}
-		for name, value := range enabled {
-			enabled[name] = value && policy[name]
-		}
-	}
 	changed := s.AgentID != agentID || s.ConnectionID != connectionID || s.AgentName != agent.Name || s.BConnection != connection.Label || s.PromptAddendum != agent.Prompt
 	if !changed {
 		for name, value := range enabled {
@@ -718,6 +680,30 @@ func (s *Session) WorkspaceLocation() (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.Workspace, s.Scratch
+}
+
+const SavedToolResultDir = ".agentb-tool-results"
+
+func (s *Session) ToolResultDirectory() string {
+	if !s.Scratch && s.toolResultDirectory != "" {
+		return s.toolResultDirectory
+	}
+	return filepath.Join(s.Workspace, SavedToolResultDir)
+}
+
+func (s *Session) PrivateToolResult(path string) string {
+	if s.Scratch || s.toolResultDirectory == "" {
+		return ""
+	}
+	path = filepath.ToSlash(filepath.Clean(filepath.FromSlash(path)))
+	if path != SavedToolResultDir+"/results-1.txt" && path != SavedToolResultDir+"/results-2.txt" {
+		return ""
+	}
+	file := filepath.Join(s.toolResultDirectory, filepath.Base(path))
+	if info, err := os.Lstat(file); err == nil && info.Mode().IsRegular() {
+		return file
+	}
+	return "" // Existing saved results can still live beside older chats.
 }
 func (s *Session) SetRun(state RunState) {
 	s.mu.Lock()
@@ -1044,4 +1030,15 @@ func WithScheduledRun(ctx context.Context) context.Context {
 func IsScheduledRun(ctx context.Context) bool {
 	scheduled, _ := ctx.Value(scheduledRunKey{}).(bool)
 	return scheduled
+}
+
+func agentToolset(agent config.Agent) map[string]bool {
+	enabled := map[string]bool{}
+	for _, name := range config.FullToolset() {
+		enabled[name] = false
+	}
+	for _, name := range agent.Toolset {
+		enabled[name] = true
+	}
+	return enabled
 }

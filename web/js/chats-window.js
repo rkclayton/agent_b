@@ -56,7 +56,7 @@ export function createChatsWindow({ getTree, getSession, onTreeAction, onDelete,
     const moveOne = element("button", "chat-list-menu-action", moveLabel); moveOne.dataset.menuReveal = ""; moveOne.onclick = () => chooseFolder([row.id], moveOne);
     const archiveOne=element("button","chat-list-menu-action",archiveLabel); archiveOne.onclick=()=>void runTree({action:"archive",id:row.id});
     const del = element("button", "chat-list-menu-action alarm", deleteLabel); del.onclick = async () => { if (!await requestConfirmation("Delete this chat permanently? Memory notes it made are kept.", { anchor, confirmLabel:"Delete", danger:true })) return; try { await onDelete(row.id); refresh(); } catch (error) { errors.set(row.id, error.message); refresh(); } };
-    for (const button of [pin, rename, moveOne, archiveOne, del]) button.type = "button"; menu.append(pin, rename, moveOne); if(!["running","queued","stopping","paused"].includes(session.run?.status)&&!session.pending_approval&&!session.pending_repo_policy)menu.append(archiveOne); menu.append(del); host.append(menu); const controller = registerMenu(menu, { anchor }); controller.open();
+    for (const button of [pin, rename, moveOne, archiveOne, del]) button.type = "button"; menu.append(pin, rename, moveOne); if(!["running","queued","stopping","paused"].includes(session.run?.status)&&!session.pending_approval)menu.append(archiveOne); menu.append(del); host.append(menu); const controller = registerMenu(menu, { anchor }); controller.open();
   };
   function renderRows() {
     if (!open || !filtered.length) { rowsHost.replaceChildren(); return; }

@@ -32,7 +32,7 @@ test("every page request body stays inside its route contract", () => {
     "chat-mirror/take|chat_id|chat_id|chat|chat_mirror.go", "workspaces/:action|dir,hash,session_id|dir,hash,session_id,confirm|chat|server_sessions.go", "chats/delete-all|confirm|confirm|settings|chats.go", "connections/:id/key|||settings|server_connections.go",
     "config|shell,connections|shell,connections|chat,settings|server_connections.go",
     "profiles|action,name,new_name|action,name,new_name|settings|profiles.go", "skills|action,name,enabled,path,include|action,name,enabled,path,include|settings|skills.go", "agent-memory/remove|agent_id,note,confirm|agent_id,note,confirm|settings|server_sessions.go",
-    "standing-grants|id|id|settings|server_actions.go", "workspaces/policy-revoke|dir|dir,hash,session_id,confirm|settings|server_sessions.go", "operator-files|action,confirm,dir,cleanup,confirm_cleanup|action,confirm,dir,cleanup,confirm_cleanup|settings|operator_files.go",
+    "standing-grants|id|id|settings|server_actions.go", "operator-files|action,confirm,dir,cleanup,confirm_cleanup|action,confirm,dir,cleanup,confirm_cleanup|settings|operator_files.go",
     "eval/measure|connection_id|connection_id|settings|measure.go", "connections/:id/recommended|||settings|server_connections.go", "broker|action|action|settings|broker_endpoint.go", "credentials|action,name,origin,header,secret,tenant,client_id,scopes|action,name,origin,header,secret,tenant,client_id,scopes|settings|credentials_endpoint.go",
     "sign-in-start|enabled|enabled|settings|server_actions.go", "hardening|action,connection_id,allow_local_network,local_subnets|action,connection_id,allow_local_network,local_subnets|settings|hardening.go", "notifications|action,url|action,url|settings|notifications.go",
     "shell-credential|action,password|action,password|settings|server_connections.go", "sessions/:id|label,agent_id,connection_id|label,agent_id,connection_id|shell,settings|server_sessions.go", "connections/:id/duplicate|id,label|id,label|settings|server_connections.go",
@@ -193,8 +193,8 @@ test("the composer stop state wins the send button's transparent background", ()
 
 test("Pending approval is pinned above the composer with zero idle space", () => {
 	assert.match(html, /id="chat-pending-approval" class="pending-approval" hidden[\s\S]*class="chat-composer-row"/);
-	assert.match(chat, /session\?\.pending_approval \|\| session\?\.pending_repo_policy \? "waiting for you"/);
-	assert.match(chat, /setProperty\(pendingApproval, "hidden", !\(session\?\.pending_approval \|\| session\?\.pending_repo_policy\)\)/);
+	assert.match(chat, /session\?\.pending_approval \? "waiting for you"/);
+	assert.match(chat, /setProperty\(pendingApproval, "hidden", !session\?\.pending_approval\)/);
 	assert.match(css, /\.pending-approval\[hidden\]\s*\{\s*display:\s*none/);
 	assert.match(css, /\.chat-list-state\.waiting,\.chat-list-state\.offline \{ background: var\(--alarm\); \}/);
 });
@@ -316,14 +316,8 @@ test("Model-unreachable transcript notices are flat and stay outside response co
 	assert.match(chat, /retryModel\.onclick/);
 });
 
-test("Repository policy is a pinned full-content trust decision", () => {
-  assert.match(chat, /Trust this repo's policy\?/);
-  assert.match(chat, /policy\.content/);
-  assert.match(chat, /policy\.diff/);
-  assert.match(chat, /\["Yes, for this chat","policy-approve"\]/);
-  assert.match(chat, /\["Just once","policy-once"\]/);
-  assert.match(chat, /\["No","policy-deny"\]/);
-  assert.match(chat, /Approval required/);
+test("Chat has no folder policy card or action", () => {
+  assert.doesNotMatch(chat, /pending_repo_policy|Trust this repo|policy-approve|policy-once|policy-deny/);
 });
 
 test("chat has no workspace bind offer", () => {

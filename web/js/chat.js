@@ -1450,7 +1450,6 @@ function noticeContent(session, entry, actionable) {
 		content.textContent = "Read instructions · " + labels.join(", ");
 		setAttribute(content, "title", files.join("\n"));
 	}
-	else if (event.type.startsWith("policy.")) content.textContent = `Policy ${event.type.slice(7)}${data.path ? ` · ${data.path}` : ""}`;
 	else if (event.type === "service.identity_unavailable") {
 		content.textContent = data.message || "Agent_b sets up its service identity now; Windows will ask once";
 		content.classList.add("alarm");
@@ -1560,7 +1559,7 @@ function renderComposer(session) {
   const empty = !!session && !session.run?.last_run_id && !session.queued_messages &&
     !session.chat?.some(entry => entry.type === "user") &&
     (!session.history_total || !!session.chat?.length);
-  const start = empty && session.runnable && !session.pending_repo_policy && !session.pending_approval && !isRunning(session);
+  const start = empty && session.runnable && !session.pending_approval && !isRunning(session);
   document.body.classList.toggle("chat-start", start);
   folderChoices.render(session, empty);
 	document.body.classList.toggle("no-open-chats", !session);
@@ -1575,7 +1574,7 @@ function renderComposer(session) {
   const queued = session?.queued_messages || 0;
   // a run queued behind its model connection says whose run it waits on.
   const queuedBehind = session?.run?.status === "queued" && session.run.waiting_behind ? `waiting for model · behind ${session.run.waiting_behind}` : "";
-  const state = session?.pending_approval || session?.pending_repo_policy ? "waiting for you" : queuedBehind || session?.run?.status || "idle";
+  const state = session?.pending_approval ? "waiting for you" : queuedBehind || session?.run?.status || "idle";
   const unreachable = session?.model_unreachable;
   const busy = session?.model_busy;
   const expiry = operatorExpiryText(store.shell_identity);
@@ -1622,7 +1621,7 @@ function renderComposer(session) {
   setProperty(composerWait, "hidden", !promptOnly);
   if (running && !promptOnly) {
     updateAgentRobot(composerRobot, {
-      state: session?.model_unreachable ? "offline" : session?.pending_approval || session?.pending_repo_policy || session?.run?.status === "paused" ? "waiting" : "running",
+      state: session?.model_unreachable ? "offline" : session?.pending_approval || session?.run?.status === "paused" ? "waiting" : "running",
       doing: liveActivityLook(session),
     });
   }
@@ -1668,13 +1667,12 @@ function renderComposer(session) {
 	}
   reconcileChildren(pendingFiles, fileNodes);
 	for (const [key, row] of composerFileViews) if (!fileNodes.includes(row)) composerFileViews.delete(key);
-	setProperty(pendingApproval, "hidden", !(session?.pending_approval || session?.pending_repo_policy));
+	setProperty(pendingApproval, "hidden", !session?.pending_approval);
 	const approvalNodes = [];
 	if (session?.pending_approval) approvalNodes.push(cachedComposerApproval(`session:${session.id}`, session.pending_approval, () => createApprovalCard(document, session.pending_approval, {
 		replay: store.replay,
 		decide: (callID, decision, answer) => api("/api/approve", { session_id: session.id, call_id: callID, decision, answer }),
 	})));
-	else if (session?.pending_repo_policy) approvalNodes.push(cachedComposerApproval(`policy:${session.id}`, session.pending_repo_policy, () => createPolicyCard(session)));
 	reconcileChildren(pendingApproval, approvalNodes);
 	for (const key of composerApprovalViews.keys()) if (!approvalNodes.includes(composerApprovalViews.get(key).node)) composerApprovalViews.delete(key);
   renderSendStop(send, session, store.replay);
@@ -1699,26 +1697,6 @@ function cachedComposerApproval(key, value, create) {
     composerApprovalViews.set(key, view);
   }
   return view.node;
-}
-
-function createPolicyCard(session) {
-	const policy = session.pending_repo_policy;
-	const card = document.createElement("section"); card.className = "approval-card repo-policy-card";
-	const title = document.createElement("span"); title.textContent = "Allow this";
-	const heading = document.createElement("strong"); heading.textContent = "Trust this repo's policy?";
-	const reason = document.createElement("span"); reason.textContent = "This repository wants to change defaults for this chat.";
-	const detail = document.createElement("details"); const summary=document.createElement("summary");summary.textContent="Approval required";
-	const path = document.createElement("span"); path.textContent = `${policy.path}${policy.changed ? " · changed" : ""}`;
-	const pre = document.createElement("pre"); pre.textContent = policy.error || `${policy.content}${policy.diff ? `\n\n${policy.diff}` : ""}`; detail.append(summary,path,pre);
-	const actions = document.createElement("div"); actions.className = "approval-actions";
-	for (const [label, action] of [["Yes, for this chat","policy-approve"],["Just once","policy-once"],["No","policy-deny"]]) { const button=document.createElement("button");button.type="button";button.textContent=label;if(action==="policy-approve"){button.className="default";button.autofocus=true}button.disabled=!!store.replay || (action!=="policy-deny" && !!policy.error);button.onclick=()=>void decidePolicy(session,action);actions.append(button) }
-	card.append(title,heading,reason,detail,actions); return card;
-}
-
-async function decidePolicy(session, action) {
-	const policy=session.pending_repo_policy; if(!policy||store.replay)return;
-	try { await api(`/api/workspaces/${action}`,{dir:session.workspace_dir||session.workspace,hash:policy.hash,session_id:session.id}); reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); localNotice="";localAlarm=false;render() }
-	catch(error){localNotice=error.message||String(error);localAlarm=true;renderComposer(store.sessions[selectedID()])}
 }
 
 // Item 2x2: Send is live before the first snapshot reaches the store. A Send in

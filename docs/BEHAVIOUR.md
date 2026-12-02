@@ -48,6 +48,7 @@
 | A job runs | Updates next run, outcome and its retained chat. The exact sent text is stored locally with the retained turn and opened from Chat. Paired routes omit the text. | Schedules and Sent to the model. |
 | A chat is created, named or reopens | Records its title, folder, transcript and activity. Restoring old records can rebuild disposable indexes and repair conflicting IDs. | Chats, Storage and manual naming. |
 | A tool or delivery produces files | Records the resulting work, keeps undo data where available, and copies delivered files when the configured delivery mode calls for it. | Chat, Undo file changes and file delivery settings. |
+| The model saves a folder note or a tool result exceeds its window | Notes and saved large results live in app data for chosen folders. First access can copy older repository notes, leaving their original files intact. | Memory and the saved-result reference in Chat. |
 | Working data reaches its retention limit | Removes eligible logs, expired exports and temporary files. The local chat folder watcher updates the index after changes. | Storage and log retention. |
 | Window placement or layout changes | Stores the dimensions of the native window and the browser's local chat layout preferences. | The displayed layout. |
 | An explicit close, crash, install or update is recorded | Appends local diagnostics, records install progress, and may update restart or intentional-quit markers. Native Close does not flip the Windows startup switch. | About, launcher log and install transcript. |
@@ -147,9 +148,9 @@ write internal/credential/replace_other.go 1
 write internal/credential/store.go 7
 write internal/cron/cron.go 6
 write internal/delivery/delivery.go 3
-write internal/events/jsonl.go 11
+write internal/events/jsonl.go 12
 write internal/hardening/manager_windows.go 1
-write internal/memory/memory.go 17
+write internal/memory/memory.go 19
 write internal/memory/note_layers.go 2
 write internal/modelinstall/install.go 16
 write internal/modelinstall/lifecycle.go 5

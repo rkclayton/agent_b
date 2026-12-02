@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -52,8 +53,12 @@ func (m *Manager) Dir() string {
 	return filepath.Clean(dir)
 }
 func (m *Manager) Path(workspace string) string {
-	if root := RepoRoot(workspace); root != "" {
-		return filepath.Join(root, ".agentb", "NOTES.md")
+	return m.folderFile(workspace, RepoRoot(workspace))
+}
+
+func (m *Manager) folderFile(workspace, repo string) string {
+	if repo != "" {
+		workspace = repo
 	}
 	abs, _ := filepath.Abs(workspace)
 	clean := filepath.Clean(abs)
@@ -62,8 +67,11 @@ func (m *Manager) Path(workspace string) string {
 		canonical = strings.ToLower(canonical)
 	}
 	sum := sha256.Sum256([]byte(canonical))
-	name := filepath.Base(abs) + "-" + hex.EncodeToString(sum[:4]) + ".md"
 	dir := m.Dir()
+	if repo != "" {
+		return filepath.Join(dir, hex.EncodeToString(sum[:])+".repo.md")
+	}
+	name := filepath.Base(abs) + "-" + hex.EncodeToString(sum[:4]) + ".md"
 	path := filepath.Join(dir, name)
 	// and earlier hashed the display spelling. Keep that existing file
 	// mapped to the default workspace instead of silently orphaning memory.
@@ -100,32 +108,44 @@ func RepoRoot(path string) string {
 	}
 }
 
-// EnsureRepoNotesIgnored keeps application-owned notes out of the tracked tree.
-func EnsureRepoNotesIgnored(root string) error {
-	git := filepath.Join(root, ".git")
-	if info, err := os.Stat(git); err != nil || !info.IsDir() {
-		return fmt.Errorf("repository metadata is unavailable")
+// FolderPath adopts legacy repository notes once, leaving their source intact.
+func (m *Manager) FolderPath(workspace string) (string, error) {
+	repo := RepoRoot(workspace)
+	path := m.folderFile(workspace, repo)
+	if repo == "" {
+		return path, nil
 	}
-	path := filepath.Join(git, "info", "exclude")
-	data, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return err
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		return path, err
 	}
-	for _, line := range strings.Split(normalize(string(data)), "\n") {
-		if strings.TrimSpace(line) == ".agentb/" {
-			return nil
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	source, err := os.OpenRoot(repo)
 	if err != nil {
-		return err
+		return path, err
 	}
-	defer file.Close()
-	_, err = file.WriteString(".agentb/\n")
-	return err
+	defer source.Close()
+	legacy, err := source.Open(filepath.Join(".agentb", "NOTES.md"))
+	if os.IsNotExist(err) {
+		return path, nil
+	}
+	if err != nil {
+		return path, err
+	}
+	defer legacy.Close()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return path, err
+	}
+	temp, err := os.CreateTemp(filepath.Dir(path), ".notes-import-*")
+	if err != nil {
+		return path, err
+	}
+	defer os.Remove(temp.Name())
+	_, copyErr := io.Copy(temp, legacy)
+	if err := errors.Join(copyErr, temp.Close()); err != nil {
+		return path, err
+	}
+	return path, os.Rename(temp.Name(), path)
 }
 func (m *Manager) AgentPath(agentID string) string {
 	return filepath.Join(m.Dir(), "agent-"+config.AgentID(agentID)+".md")
@@ -242,8 +262,14 @@ func (m *Manager) TargetPath(agentID string) string {
 	return m.SharedPath()
 }
 func (m *Manager) Load(ctx context.Context, workspace, connectionID string) (string, string, error) {
-	path := m.Path(workspace)
-	if info, err := os.Stat(path); err == nil && strings.EqualFold(filepath.Base(path), "NOTES.md") && info.Size() > 8*1024 {
+	if !m.cfg().Memory.Enabled {
+		return "", m.Path(workspace), nil
+	}
+	path, err := m.FolderPath(workspace)
+	if err != nil {
+		return "", path, err
+	}
+	if info, err := os.Stat(path); err == nil && strings.HasSuffix(path, ".repo.md") && info.Size() > 8*1024 {
 		return "[Repository notes exceed 8 KB; read " + path + " when needed.]", path, nil
 	}
 	return m.load(ctx, path, connectionID, "Notes from earlier sessions in this folder:")
@@ -302,7 +328,11 @@ func (m *Manager) load(ctx context.Context, path, connectionID, heading string) 
 }
 
 func (m *Manager) Read(workspace string) (string, error) {
-	return m.readPath(m.Path(workspace))
+	path, err := m.FolderPath(workspace)
+	if err != nil {
+		return "", err
+	}
+	return m.readPath(path)
 }
 func (m *Manager) ReadAgent(agentID string) (string, error) {
 	return m.readPath(m.TargetPath(agentID))
@@ -343,7 +373,11 @@ func (m *Manager) readPath(path string) (string, error) {
 }
 
 func (m *Manager) Clear(workspace string) error {
-	return m.clearPath(m.Path(workspace))
+	path, err := m.FolderPath(workspace)
+	if err != nil {
+		return err
+	}
+	return m.clearPath(path)
 }
 func (m *Manager) ClearAgent(agentID string) error {
 	return m.clearPath(m.TargetPath(agentID))
@@ -380,7 +414,11 @@ func (m *Manager) RemoveAgent(agentID, note string) (bool, error) {
 }
 
 func (m *Manager) Count(workspace string) (int, error) {
-	return m.countPath(m.Path(workspace))
+	path, err := m.FolderPath(workspace)
+	if err != nil {
+		return 0, err
+	}
+	return m.countPath(path)
 }
 func (m *Manager) CountAgent(agentID string) (int, error) {
 	return m.countPath(m.TargetPath(agentID))
@@ -451,6 +489,12 @@ func (m *Manager) DropSessionWrites(writes []events.MemoryWrite) (int, error) {
 			}
 		}
 		if len(kept) == 0 {
+			if strings.HasSuffix(path, ".repo.md") {
+				if err := replaceMemoryFile(path, ""); err != nil {
+					return dropped, err
+				}
+				continue
+			}
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 				return dropped, err
 			}
@@ -476,6 +520,15 @@ func (m *Manager) DropSessionWrites(writes []events.MemoryWrite) (int, error) {
 func (m *Manager) clearPath(path string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if strings.HasSuffix(path, ".repo.md") {
+		if _, err := os.Stat(path); err == nil {
+			return replaceMemoryFile(path, "")
+		} else if os.IsNotExist(err) {
+			return nil
+		} else {
+			return err
+		}
+	}
 	err := os.Remove(path)
 	if os.IsNotExist(err) {
 		return nil
@@ -492,7 +545,11 @@ func memoryBlock(heading string, lines []string) string {
 	return strings.Join(out, "\n")
 }
 func (m *Manager) Note(workspace, note string) (string, bool, error) {
-	return m.notePath(m.Path(workspace), note)
+	path, err := m.FolderPath(workspace)
+	if err != nil {
+		return path, false, err
+	}
+	return m.notePath(path, note)
 }
 func (m *Manager) NoteAgent(agentID, note string) (string, bool, error) {
 	return m.notePath(m.TargetPath(agentID), note)

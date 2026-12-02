@@ -115,16 +115,6 @@
     },
     {
      "op": "replace",
-     "path": "/pending_repo_policy",
-     "value": {
-      "path": "C:\\work\\acme\\.agentb\\policy.json",
-      "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "approved": false,
-      "content": "{\"version\":1}"
-     }
-    },
-    {
-     "op": "replace",
      "path": "/tools",
      "value": null
     },
@@ -173,78 +163,11 @@
      }
     }
    ]
-  },
-  {
-   "schema_version": 1,
-   "session_id": "policy",
-   "previous_cursor": {
-    "generation": "repo-policy-approved.events",
-    "offset": 530
-   },
-   "cursor": {
-    "generation": "repo-policy-approved.events",
-    "offset": 809
-   },
-   "operations": [
-    {
-     "op": "append",
-     "path": "/chat",
-     "value": {
-      "type": "notice",
-      "key": "event:2",
-      "event": {
-       "seq": 2,
-       "ts": "2020-01-01T00:00:01Z",
-       "session_id": "policy",
-       "run_id": "",
-       "type": "policy.approved",
-       "data": {
-        "approved": true,
-        "approved_at": "2020-01-01T00:00:01Z",
-        "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "path": "C:\\work\\acme\\.agentb\\policy.json"
-       }
-      }
-     }
-    },
-    {
-     "op": "replace",
-     "path": "/pending_repo_policy",
-     "value": null
-    },
-    {
-     "op": "replace",
-     "path": "/repo_policy",
-     "value": {
-      "path": "C:\\work\\acme\\.agentb\\policy.json",
-      "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "approved_at": "2020-01-01T00:00:01Z",
-      "approved": true
-     }
-    },
-    {
-     "op": "append",
-     "path": "/timeline",
-     "value": {
-      "seq": 2,
-      "ts": "2020-01-01T00:00:01Z",
-      "session_id": "policy",
-      "run_id": "",
-      "type": "policy.approved",
-      "data": {
-       "approved": true,
-       "approved_at": "2020-01-01T00:00:01Z",
-       "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-       "path": "C:\\work\\acme\\.agentb\\policy.json"
-      }
-     }
-    }
-   ]
   }
  ],
  "counts": {
   "records": 2,
-  "patches": 2,
-  "empty_patches": 0
+  "patches": 1,
+  "empty_patches": 1
  }
 }

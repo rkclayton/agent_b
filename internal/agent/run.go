@@ -12,7 +12,6 @@ import (
 	"math"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -794,9 +793,6 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	if refused := r.approveTool(ctx, s, runID, callID, name, args, eventArgs, cfg, shellStart, processStart, skillMutation); refused != nil {
 		return *refused
 	}
-	if shellStart && repoRunGrantMatches(s.Policy().Shell.RunGrantDefaults, args) {
-		args = resolveRepoGrantedExecutable(cfg, args)
-	}
 	var outcome tools.CallOutcome
 	if skillRead {
 		outcome = r.callFileAsOperator(ctx, s, name, args)
@@ -912,16 +908,9 @@ func (r *Runner) routeByIdentity(ctx context.Context, s *session.Session, runID,
 		if r.hasShellGrant(s.ID, runID, shellGrantBoundary, "") {
 			return r.callShellAsOperator(ctx, s, name, args), true
 		}
-		if command, matched := r.tools.OperatorCommandWith(name, args, s.Policy().Shell.OperatorCommandsAdd); matched {
+		if command, matched := r.tools.OperatorCommand(name, args); matched {
 			return r.executeOperatorCommand(ctx, s, runID, callID, name, args, command), true
 		}
-	}
-	if shellStart && repoRunGrantMatches(s.Policy().Shell.RunGrantDefaults, args) && !r.hasShellGrant(s.ID, runID, shellGrantPolicy, "") {
-		identity := "operator"
-		if cfg.Shell.ServiceAccount.Enabled {
-			identity = "service"
-		}
-		r.grantShellRun(s, runID, shellRunGrant{Rule: shellGrantPolicy, Identity: identity})
 	}
 	return tools.CallOutcome{}, false
 }
@@ -968,15 +957,14 @@ func (r *Runner) approveTool(ctx context.Context, s *session.Session, runID, cal
 	} else if name == "run_script" && cfg.Shell.ServiceAccount.Enabled && !r.hasPolicyChatGrant(s.ID, name) {
 		decision, gateErr = r.gate.WaitPolicyDecision(ctx, s, runID, callID, name, eventArgs)
 	} else if shellStart && r.hasShellGrant(s.ID, runID, shellGrantPolicy, "") {
-		// An operator-approved repository default grants this displayed command
-		// pattern for the run under the already-configured identity.
+		// The operator already approved shell calls for this run or chat.
 	} else if shellStart && cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext && r.gate.requiredFor(s, "shell") {
 		if !r.hasShellGrant(s.ID, runID, shellGrantPolicy, "") {
 			decision, gateErr = r.gate.WaitPolicyDecision(ctx, s, runID, callID, name, eventArgs)
 		}
-	} else if name == "process" && !processStart && r.gate.modeFor(s) != config.ApprovalModeAll {
+	} else if name == "process" && !processStart && cfg.Approval.Mode != config.ApprovalModeAll {
 		// Managing a process already approved for this run is not a new execution.
-	} else if !r.hasPolicyChatGrant(s.ID, name) && r.tools.PolicyApprovalRequired(name, r.gate.modeFor(s), args) {
+	} else if !r.hasPolicyChatGrant(s.ID, name) && r.tools.PolicyApprovalRequired(name, cfg.Approval.Mode, args) {
 		decision, gateErr = r.gate.WaitPolicyDecision(ctx, s, runID, callID, name, eventArgs)
 	} else if r.hasPolicyChatGrant(s.ID, name) {
 		// The operator already allowed this policy-governed action for the chat.
@@ -1220,53 +1208,6 @@ func withHarnessNote(metadata map[string]any, note string) map[string]any {
 	}
 	next["harness_note"] = note
 	return next
-}
-
-func repoRunGrantMatches(defaults []string, args map[string]any) bool {
-	command, _ := args["command"].(string)
-	normalized := strings.Join(strings.Fields(strings.ToLower(command)), " ")
-	for _, value := range defaults {
-		candidate := strings.Join(strings.Fields(strings.ToLower(value)), " ")
-		if candidate != "" && (normalized == candidate || strings.HasPrefix(normalized, candidate+" ")) {
-			return true
-		}
-	}
-	return false
-}
-
-func resolveRepoGrantedExecutable(cfg config.Config, args map[string]any) map[string]any {
-	if len(cfg.Shell.Command) == 0 {
-		return args
-	}
-	shellName := strings.ToLower(filepath.Base(cfg.Shell.Command[0]))
-	if shellName != "powershell" && shellName != "powershell.exe" && shellName != "pwsh" && shellName != "pwsh.exe" {
-		return args
-	}
-	command, _ := args["command"].(string)
-	fields := strings.Fields(command)
-	if len(fields) == 0 || strings.ContainsAny(fields[0], `'"&|;$(){}[]`) {
-		return args
-	}
-	resolved, err := exec.LookPath(fields[0])
-	if err != nil {
-		return args
-	}
-	absolute, err := filepath.Abs(resolved)
-	if err != nil {
-		return args
-	}
-	rest := strings.TrimSpace(strings.TrimPrefix(command, fields[0]))
-	quoted := "'" + strings.ReplaceAll(absolute, "'", "''") + "'"
-	prepared := "& " + quoted
-	if rest != "" {
-		prepared += " " + rest
-	}
-	copy := make(map[string]any, len(args))
-	for key, value := range args {
-		copy[key] = value
-	}
-	copy["command"] = prepared
-	return copy
 }
 
 func (r *Runner) callFileAsOperator(ctx context.Context, s *session.Session, name string, args map[string]any) tools.CallOutcome {

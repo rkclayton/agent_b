@@ -356,6 +356,9 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any) (*Sessi
 		tools[tool.Name], calls[tool.Name] = tool.Enabled, tool.Calls
 		schemaTokens[tool.Name], marginalTokens[tool.Name] = tool.SchemaTokens, tool.MarginalTokens
 	}
+	if saved.RestoreConfiguredTools {
+		tools = agentToolset(*agent)
+	}
 	role := "b"
 	readOnlyHistory := saved.ReadOnlyHistory || saved.Role == "c" || saved.Role == "d"
 	connectionID := agent.ConnectionFor(role)
@@ -411,11 +414,11 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any) (*Sessi
 		AgentName: saved.AgentName, BConnection: connectionLabel, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: saved.NetworkBoundary, NetworkBoundarySet: saved.NetworkBoundarySet, MediaCapabilities: saved.MediaCapabilities, MediaCapabilitiesSet: saved.MediaCapabilitiesSet,
 		Workspace: workspace, WorkspaceMissing: workspaceMissing, Scratch: saved.Scratch,
 		ProjectBlock: saved.ProjectContent, ProjectFiles: append([]string(nil), saved.ProjectFiles...), ProjectNotes: append([]string(nil), saved.ProjectNotes...), ProjectRoots: append([]string(nil), saved.ProjectRoots...),
-		PendingRepoPolicy: clonePolicyState(saved.PendingRepoPolicy), RepoPolicy: clonePolicyState(saved.RepoPolicy),
 		Run: run, ToolsEnabled: tools, ToolCalls: calls, LastSeen: map[string]time.Time{}, CreatedAt: createdAt,
 		Closed: saved.Closed, ReadOnlyHistory: readOnlyHistory, NamePinned: saved.NamePinned, Origin: saved.Origin, Owner: saved.Owner, Messages: append([]events.Message(nil), saved.Messages...), Budget: saved.Budget,
 		LogPath: logPath, Runnable: runnable, NotRunnableReason: notRunnableReason,
-		LoadFolderMemory: r.folderLoader(connectionID), MemoryBlock: saved.MemoryContent, MemoryPath: saved.MemoryPath, AgentMemoryBlock: saved.AgentMemoryContent, AgentMemoryPath: saved.AgentMemoryPath,
+		toolResultDirectory: r.writers.ToolResultDirectory(saved.ID),
+		LoadFolderMemory:    r.folderLoader(connectionID), MemoryBlock: saved.MemoryContent, MemoryPath: saved.MemoryPath, AgentMemoryBlock: saved.AgentMemoryContent, AgentMemoryPath: saved.AgentMemoryPath,
 		SchemaTokens: schemaTokens, MarginalTokens: marginalTokens, queuedMessages: saved.QueuedMessages, queuedMessageIDs: append([]string(nil), saved.QueuedMessageIDs...),
 		modelTurns: saved.ModelTurns, compactionCount: saved.CompactionCount, compactionTokenDelta: saved.CompactionTokenDelta,
 		compactionModelCalls: saved.CompactionModelCalls, compactionPrompt: saved.CompactionPrompt, compactionCompletion: saved.CompactionCompletion,
@@ -519,34 +522,7 @@ func (r *Registry) createLocked(label, agentID, workspace string, enabled map[st
 	runnable, reason := runnable(connection, r.config().Context.Accounting)
 	tools := enabled
 	if tools == nil {
-		tools = map[string]bool{}
-		for _, name := range config.FullToolset() {
-			tools[name] = false
-		}
-		for _, name := range agent.Toolset {
-			tools[name] = true
-		}
-	}
-	var activePolicy, pendingPolicy *workspaceinfo.PolicyState
-	if setup.Policy.Path != "" {
-		copy := setup.Policy
-		if setup.Policy.Approved && setup.Policy.Error == "" {
-			activePolicy = &copy
-		} else {
-			pendingPolicy = &copy
-		}
-	}
-	if activePolicy != nil && len(activePolicy.Policy.DefaultToolset) > 0 {
-		selected := map[string]bool{}
-		for name := range tools {
-			selected[name] = false
-		}
-		for _, name := range activePolicy.Policy.DefaultToolset {
-			if _, ok := selected[name]; ok {
-				selected[name] = true
-			}
-		}
-		tools = selected
+		tools = agentToolset(*agent)
 	}
 	memoryBlock, memoryPath := "", ""
 	if r.memory != nil {
@@ -572,7 +548,7 @@ func (r *Registry) createLocked(label, agentID, workspace string, enabled map[st
 		}
 	}
 	settings := r.config()
-	session := &Session{LoadFolderMemory: r.folderLoader(agent.B), ID: id, Label: label, AgentID: agentID, ConnectionID: connectionID, AgentName: agent.Name, BConnection: connection.Label, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: NetworkBoundary(settings), NetworkBoundarySet: true, MediaCapabilities: MediaCapabilities(settings, connection, tools), MediaCapabilitiesSet: true, Workspace: abs, WorkspaceMissing: setup.Missing, Scratch: scratch, ProjectBlock: setup.Instructions.Block, ProjectFiles: setup.Instructions.Files, ProjectNotes: setup.Instructions.Notes, PendingRepoPolicy: pendingPolicy, RepoPolicy: activePolicy, Run: RunState{Status: "idle"}, ToolsEnabled: tools, ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, CreatedAt: createdAt, LogPath: logPath, Runnable: runnable, NotRunnableReason: reason, DegradedNotes: degradedFeatures(connection, settings.Context.Accounting), MemoryBlock: memoryBlock, MemoryPath: memoryPath, AgentMemoryBlock: agentMemoryBlock, AgentMemoryPath: agentMemoryPath, MachineMemoryBlock: machineMemoryBlock, MachineMemoryPath: machineMemoryPath, MemoryMaxTokens: settings.Memory.MaxTokens, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}}
+	session := &Session{LoadFolderMemory: r.folderLoader(agent.B), ID: id, Label: label, AgentID: agentID, ConnectionID: connectionID, AgentName: agent.Name, BConnection: connection.Label, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: NetworkBoundary(settings), NetworkBoundarySet: true, MediaCapabilities: MediaCapabilities(settings, connection, tools), MediaCapabilitiesSet: true, Workspace: abs, WorkspaceMissing: setup.Missing, Scratch: scratch, ProjectBlock: setup.Instructions.Block, ProjectFiles: setup.Instructions.Files, ProjectNotes: setup.Instructions.Notes, Run: RunState{Status: "idle"}, ToolsEnabled: tools, ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, CreatedAt: createdAt, LogPath: logPath, Runnable: runnable, NotRunnableReason: reason, DegradedNotes: degradedFeatures(connection, settings.Context.Accounting), MemoryBlock: memoryBlock, MemoryPath: memoryPath, AgentMemoryBlock: agentMemoryBlock, AgentMemoryPath: agentMemoryPath, MachineMemoryBlock: machineMemoryBlock, MachineMemoryPath: machineMemoryPath, MemoryMaxTokens: settings.Memory.MaxTokens, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}, toolResultDirectory: r.writers.ToolResultDirectory(id)}
 	if r.workspaces != nil && !setup.Missing {
 		r.configureProjects(session)
 	}
@@ -623,25 +599,6 @@ func MediaCapabilities(settings config.Config, connection *config.Connection, en
 		makePictures = "You can make and change pictures with the image tool."
 	}
 	return "Image capabilities: " + render + " " + read + " " + makePictures + " Do not prefer SVG or any other format by default."
-}
-
-func (r *Registry) ApplyRepoPolicySession(sessionID string, state workspaceinfo.PolicyState) error {
-	s, ok := r.Get(sessionID)
-	if !ok {
-		return fmt.Errorf("session not found")
-	}
-	copy := state
-	s.SetRepoPolicy(&copy)
-	if len(state.Policy.DefaultToolset) > 0 {
-		enabled := s.EnabledTools()
-		for name := range enabled {
-			s.ToggleTool(name, false)
-		}
-		for _, name := range state.Policy.DefaultToolset {
-			s.ToggleTool(name, true)
-		}
-	}
-	return nil
 }
 
 func (r *Registry) excludeProjectPath(workspace string, scratch bool) func(string) bool {
@@ -760,14 +717,6 @@ func (r *Registry) SetFolder(id, folder string) (Snapshot, error) {
 			return Snapshot{}, err
 		}
 	}
-	var approved, pending *workspaceinfo.PolicyState
-	if setup.Policy.Path != "" {
-		if setup.Policy.Approved && setup.Policy.Error == "" {
-			approved = &setup.Policy
-		} else {
-			pending = &setup.Policy
-		}
-	}
 	var projectRoots []string
 	if project := memory.RepoRoot(setup.Dir); r.workspaces != nil && !setup.Missing && project != "" {
 		projectRoots = []string{project}
@@ -776,7 +725,6 @@ func (r *Registry) SetFolder(id, folder string) (Snapshot, error) {
 		"workspace_dir": setup.Dir, "workspace_missing": setup.Missing, "scratch": scratch,
 		"project_content": setup.Instructions.Block, "project_files": setup.Instructions.Files, "project_notes": setup.Instructions.Notes,
 		"project_roots": projectRoots, "memory_path": memoryPath, "memory_content": memoryBlock,
-		"pending_repo_policy": pending, "repo_policy": approved,
 	}))
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("save the chat's folder: %w", err)
@@ -785,7 +733,6 @@ func (r *Registry) SetFolder(id, folder string) (Snapshot, error) {
 	item.ProjectBlock, item.ProjectFiles, item.ProjectNotes = setup.Instructions.Block, setup.Instructions.Files, setup.Instructions.Notes
 	item.ProjectRoots, item.ProjectMemoryBlocks = projectRoots, nil
 	item.MemoryBlock, item.MemoryPath = memoryBlock, memoryPath
-	item.PendingRepoPolicy, item.RepoPolicy = pending, approved
 	if r.workspaces != nil && !setup.Missing {
 		r.configureProjects(item)
 	}
@@ -829,26 +776,6 @@ func (r *Registry) configureProjects(item *Session) {
 			}
 		}
 		return false
-	}
-}
-func (r *Registry) DenyRepoPolicy(sessionID string) error {
-	s, ok := r.Get(sessionID)
-	if !ok {
-		return fmt.Errorf("session not found")
-	}
-	s.mu.Lock()
-	s.PendingRepoPolicy = nil
-	s.mu.Unlock()
-	return nil
-}
-func (r *Registry) RevokeRepoPolicy(workspace string) {
-	for _, s := range r.List() {
-		if strings.EqualFold(filepath.Clean(s.Workspace), filepath.Clean(workspace)) {
-			s.mu.Lock()
-			s.RepoPolicy = nil
-			s.PendingRepoPolicy = nil
-			s.mu.Unlock()
-		}
 	}
 }
 func (r *Registry) ClearWorkspaceMemory(workspace string) {

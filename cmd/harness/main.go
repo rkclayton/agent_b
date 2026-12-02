@@ -407,6 +407,7 @@ func restoreProjectedChat(registry *session.Registry, bus *events.Bus, snapshot 
 	// the drag killed the process — projects as STILL RUNNING, and stayed
 	// that way on every later start. A chat that claims to be thinking
 	// forever is worse than one that says it was cut.
+	saved.RestoreConfiguredTools = snapshot.LegacyFolderTools
 	saved.Run = closeRunCutByProcessDeath(saved.Run, snapshot.Timeline)
 	// A journal that starts with no creation record takes its first record's time, at every
 	// restore and with no write to it; the restore's own record then carries it (30u).

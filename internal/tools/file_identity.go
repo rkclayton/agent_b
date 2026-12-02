@@ -84,6 +84,10 @@ func (t *identityFileTool) Call(ctx context.Context, s *session.Session, args ma
 }
 
 func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) CallDetail {
+	if path, _ := args["path"].(string); t.tool.Name() == "read_file" && s.PrivateToolResult(path) != "" {
+		result, err := t.tool.Call(ctx, s, args)
+		return CallDetail{Content: result, Err: err}
+	}
 	service, operatorContext, trusted, credential, runner := t.identity.snapshot()
 	t.identity.mu.RLock()
 	unavailable := t.identity.unavailable

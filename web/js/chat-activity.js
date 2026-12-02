@@ -9,8 +9,8 @@ export function liveActivityText(session, now = Date.now(), waitingFor = "", sho
     : formatElapsed(activity.state_started_at || activity.tool_started_at || activity.started_at, now);
   const withElapsed = (text) => showStageTime ? `${text} · ${elapsed}` : text;
   const why = pausedWords[session?.run?.paused_for] || "waiting for you";
-  if (session?.pending_approval || session?.pending_repo_policy) {
-    const event = session.pending_approval?.event || session.pending_repo_policy?.event || {};
+  if (session?.pending_approval) {
+    const event = session.pending_approval?.event?.event || {};
     return withElapsed(`${why} — ${event.data?.name || event.type || "decision"}`);
   }
   if (!new Set(["running", "queued", "paused", "stopping"]).has(status)) return "";

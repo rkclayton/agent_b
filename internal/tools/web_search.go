@@ -220,15 +220,6 @@ func (w *WebSearch) CallDetailed(ctx context.Context, s *session.Session, args m
 		return w.searchPapers(ctx, s, query, limit)
 	}
 	fetchCfg := w.fetch.config()
-	if s != nil {
-		policy := s.Policy().Fetch
-		if len(policy.AllowDomains) > 0 {
-			fetchCfg.AllowDomains = append([]string(nil), policy.AllowDomains...)
-		}
-		if len(policy.DenyDomains) > 0 {
-			fetchCfg.DenyDomains = append(fetchCfg.DenyDomains, policy.DenyDomains...)
-		}
-	}
 	client := w.fetch.client(fetchCfg)
 	defer client.CloseIdleConnections()
 

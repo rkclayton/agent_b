@@ -158,6 +158,13 @@ func (w *Writers) ProjectionCacheDir() string {
 	return filepath.Join(filepath.Dir(dir), "cache", "projection")
 }
 func (w *Writers) ChatDir() string { w.mu.Lock(); defer w.mu.Unlock(); return w.chatDir }
+
+func (w *Writers) ToolResultDirectory(id string) string {
+	if w == nil || !filepath.IsLocal(id) || filepath.Base(id) != id {
+		return ""
+	}
+	return filepath.Join(w.ChatDir(), "tool-results", id)
+}
 func PendingChatPath(chatDir, id string) string {
 	return filepath.Join(filepath.Dir(chatDir), ".chat-flight-"+id+".jsonl")
 }
@@ -582,6 +589,11 @@ func (w *Writers) DeleteSession(id string) (SessionInventory, error) {
 	}
 	if _, err := DeleteOperationalPaths(inventory.Paths); err != nil {
 		return SessionInventory{}, err
+	}
+	if path := w.ToolResultDirectory(id); path != "" {
+		if err := os.RemoveAll(path); err != nil {
+			return SessionInventory{}, err
+		}
 	}
 	w.mu.Lock()
 	chat := w.chats[id]

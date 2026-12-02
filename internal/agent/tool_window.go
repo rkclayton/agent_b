@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	savedToolResultDir          = ".agentb-tool-results"
+	savedToolResultDir          = session.SavedToolResultDir
 	savedToolResultSegmentBytes = 64 << 20
 )
 
@@ -69,7 +69,7 @@ func (r *Runner) saveToolResult(s *session.Session, content string) (string, int
 	if s == nil || s.Workspace == "" {
 		return "", 0, fmt.Errorf("chat scratch is unavailable")
 	}
-	dir := filepath.Join(s.Workspace, savedToolResultDir)
+	dir := s.ToolResultDirectory()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", 0, err
 	}
@@ -100,8 +100,7 @@ func (r *Runner) saveToolResult(s *session.Session, content string) (string, int
 	if closeErr != nil {
 		return "", 0, closeErr
 	}
-	relative, err := filepath.Rel(s.Workspace, paths[active])
-	return filepath.ToSlash(relative), int(size) + 1, err
+	return savedToolResultDir + "/" + filepath.Base(paths[active]), int(size) + 1, nil
 }
 
 func savedToolResultRead(args map[string]any) bool {

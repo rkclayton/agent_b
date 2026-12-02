@@ -10,7 +10,6 @@ import (
 	"harness/internal/events"
 	"harness/internal/session"
 	"harness/internal/tools"
-	workspaceinfo "harness/internal/workspace"
 )
 
 type shellPolicyTool struct {
@@ -20,33 +19,6 @@ type shellPolicyTool struct {
 	operatorMatch *tools.OperatorCommand
 	operatorArgs  map[string]any
 	normalArgs    map[string]any
-}
-
-func TestApprovedRepoRunGrantDefaultSkipsShellPrompt(t *testing.T) {
-	for _, split := range []bool{false, true} {
-		t.Run(map[bool]string{false: "operator", true: "service"}[split], func(t *testing.T) {
-			cfg := config.Defaults(t.TempDir())
-			cfg.Approval.Mode = config.ApprovalModeMutating
-			cfg.Shell.ServiceAccount.Enabled = split
-			tool := &shellPolicyTool{}
-			runner, item, bus := shellPolicyRunner(t, cfg, tool)
-			item.RepoPolicy = &workspaceinfo.PolicyState{Approved: true, Policy: workspaceinfo.Policy{Version: 1, Shell: workspaceinfo.ShellPolicy{RunGrantDefaults: []string{"node --test"}}}}
-			eventsCh, unsubscribe := bus.Subscribe()
-			defer unsubscribe()
-			outcome := runner.executeTool(context.Background(), item, "run", "call", "shell", map[string]any{"command": "node --test test/*.test.js"})
-			if !outcome.OK || tool.normalCalls != 1 {
-				t.Fatalf("outcome=%+v calls=%d", outcome, tool.normalCalls)
-			}
-			select {
-			case event := <-eventsCh:
-				if event.Type != events.ShellGrant {
-					t.Fatalf("event=%+v", event)
-				}
-			case <-time.After(time.Second):
-				t.Fatal("missing shell.grant")
-			}
-		})
-	}
 }
 
 type runScriptPolicyTool struct{ calls int }

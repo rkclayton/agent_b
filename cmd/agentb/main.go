@@ -10,10 +10,13 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 
 	"harness/internal/agent"
@@ -53,13 +56,21 @@ func run(options cli.Options) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
-	// the run is journaled beside the work, in the folder's own
-	// .agentb/, in the journal's schema — so the app's replay and `--replay`
-	// read one file rather than two formats.
-	local := filepath.Join(workspace, ".agentb")
-	if err := os.MkdirAll(local, 0o700); err != nil {
+	path, err := configPath()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
+	}
+	key := filepath.ToSlash(filepath.Clean(workspace))
+	if runtime.GOOS == "windows" {
+		key = strings.ToLower(key)
+	}
+	local := filepath.Join(filepath.Dir(path), "cli", fmt.Sprintf("%x", sha256.Sum256([]byte(key))))
+	if options.Replay {
+		if _, err := os.Stat(filepath.Join(local, "logs")); os.IsNotExist(err) {
+			return replay(filepath.Join(workspace, ".agentb"))
+		}
+		return replay(local)
 	}
 
 	cfg, err := loadConfig(options)
@@ -76,10 +87,6 @@ func run(options cli.Options) int {
 	}
 	defer writers.Close()
 	bus.SetDurableSink(writers.WriteRecord, nil, nil)
-
-	if options.Replay {
-		return replay(local)
-	}
 
 	connections := func(id string) (*config.Connection, bool) {
 		for index := range cfg.Connections {
@@ -138,9 +145,9 @@ func run(options cli.Options) int {
 	}()
 
 	go func() {
-		reason, detail, _ := runner.Run(ctx, item, runID)
-		_ = reason
-		_ = detail
+		reason, detail, turns := runner.Run(ctx, item, runID)
+		outcome := map[string]any{"reason": reason, "detail": detail, "turns": turns}
+		bus.Publish(events.New(events.RunStopped, item.ID, runID, events.WithHuman(events.RunStopped, outcome)))
 	}()
 
 	reason, detail := renderer.Follow(stream, runID)
@@ -279,8 +286,7 @@ func mustConfigPath() string {
 	return path
 }
 
-// replay prints this folder's journal. It reads the same JSONL the app reads,
-// which is the point of writing it there.
+// replay prints the journal associated with this working folder.
 func replay(local string) int {
 	dir := filepath.Join(local, "logs")
 	entries, err := os.ReadDir(dir)

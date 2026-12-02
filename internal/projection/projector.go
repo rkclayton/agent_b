@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"harness/internal/events"
-	workspaceinfo "harness/internal/workspace"
 )
 
 const SchemaVersion = 1
@@ -145,38 +144,37 @@ type ChatEntry struct {
 // Snapshot is the serializable session projection. Complete is false when the log has no
 // session.created seed, so callers cannot mistake guessed defaults for reconstructed state.
 type Snapshot struct {
+	LegacyFolderTools bool `json:"-"`
 	workClock         bool
 	waitStartedAt     int64
 	waitedMS          int64
-	SchemaVersion     int                        `json:"schema_version"`
-	Cursor            Cursor                     `json:"cursor"`
-	Complete          bool                       `json:"complete"`
-	ID                string                     `json:"id"`
-	Label             string                     `json:"label"`
-	AgentID           string                     `json:"agent_id"`
-	ConnectionID      string                     `json:"connection_id"`
-	AgentName         string                     `json:"agent_name"`
-	BConnection       string                     `json:"b_connection"`
-	Role              string                     `json:"role"`
-	ReadOnlyHistory   bool                       `json:"read_only_history,omitempty"`
-	CreatedAt         string                     `json:"created_at"`
-	Folder            string                     `json:"folder"`
-	LastActivity      string                     `json:"last_activity,omitempty"`
-	Workspace         string                     `json:"workspace"`
-	WorkspaceDir      string                     `json:"workspace_dir"`
-	WorkspaceMissing  bool                       `json:"workspace_missing"`
-	Scratch           bool                       `json:"scratch,omitempty"`
-	ProjectContent    string                     `json:"project_content"`
-	ProjectFiles      []string                   `json:"project_files"`
-	ProjectNotes      []string                   `json:"project_notes"`
-	ProjectRoots      []string                   `json:"project_roots,omitempty"`
-	PendingRepoPolicy *workspaceinfo.PolicyState `json:"pending_repo_policy,omitempty"`
-	RepoPolicy        *workspaceinfo.PolicyState `json:"repo_policy,omitempty"`
-	Run               Run                        `json:"run"`
-	Tools             []Tool                     `json:"tools"`
-	Messages          []events.Message           `json:"messages"`
-	Budget            events.Budget              `json:"budget"`
-	QueuedMessages    int                        `json:"queued_messages"`
+	SchemaVersion     int              `json:"schema_version"`
+	Cursor            Cursor           `json:"cursor"`
+	Complete          bool             `json:"complete"`
+	ID                string           `json:"id"`
+	Label             string           `json:"label"`
+	AgentID           string           `json:"agent_id"`
+	ConnectionID      string           `json:"connection_id"`
+	AgentName         string           `json:"agent_name"`
+	BConnection       string           `json:"b_connection"`
+	Role              string           `json:"role"`
+	ReadOnlyHistory   bool             `json:"read_only_history,omitempty"`
+	CreatedAt         string           `json:"created_at"`
+	Folder            string           `json:"folder"`
+	LastActivity      string           `json:"last_activity,omitempty"`
+	Workspace         string           `json:"workspace"`
+	WorkspaceDir      string           `json:"workspace_dir"`
+	WorkspaceMissing  bool             `json:"workspace_missing"`
+	Scratch           bool             `json:"scratch,omitempty"`
+	ProjectContent    string           `json:"project_content"`
+	ProjectFiles      []string         `json:"project_files"`
+	ProjectNotes      []string         `json:"project_notes"`
+	ProjectRoots      []string         `json:"project_roots,omitempty"`
+	Run               Run              `json:"run"`
+	Tools             []Tool           `json:"tools"`
+	Messages          []events.Message `json:"messages"`
+	Budget            events.Budget    `json:"budget"`
+	QueuedMessages    int              `json:"queued_messages"`
 	// WHICH messages are queued, not only how many. The count
 	// survived a restart and the queue did not: the messages were in the journal,
 	// their place in it was in memory. These ids are what the scheduler rebuilds
@@ -359,6 +357,11 @@ func nextLive(previous Snapshot, record Record) (Snapshot, Patch, error) {
 
 func nextState(previous Snapshot, record Record, live bool) (Snapshot, error) {
 	next, data := prepareProjection(previous, record)
+	// Retired folder-policy decisions are still valid journal records.
+	switch record.Event.Type {
+	case events.PolicyApproved, events.PolicyRevoked, events.PolicyDenied:
+		return next, nil
+	}
 	switch record.Event.Type {
 	case events.SessionCreated:
 		var err error
@@ -371,12 +374,6 @@ func nextState(previous Snapshot, record Record, live bool) (Snapshot, error) {
 		next = projectSessionUpdated(next, record, data)
 	case events.ProjectInstructions:
 		next = projectProjectInstructions(next, data)
-	case events.PolicyApproved:
-		next = projectPolicyApproved(next, record, data)
-	case events.PolicyRevoked:
-		next = projectPolicyRevoked(next)
-	case events.PolicyDenied:
-		next = projectPolicyDenied(next)
 	case events.WorkspaceBound:
 		next = projectWorkspaceBound(next, data)
 	case events.MemoryCleared:
@@ -583,48 +580,47 @@ func turnKey(event events.Event, data map[string]any) string {
 }
 
 type seed struct {
-	ID                   string                     `json:"id"`
-	Label                string                     `json:"label"`
-	AgentID              string                     `json:"agent_id"`
-	ConnectionID         string                     `json:"connection_id"`
-	AgentName            string                     `json:"agent_name"`
-	BConnection          string                     `json:"b_connection"`
-	Role                 string                     `json:"role"`
-	ReadOnlyHistory      bool                       `json:"read_only_history,omitempty"`
-	CreatedAt            string                     `json:"created_at"`
-	Closed               bool                       `json:"closed"`
-	NamePinned           bool                       `json:"name_pinned,omitempty"`
-	Origin               string                     `json:"origin,omitempty"`
-	Owner                string                     `json:"owner,omitempty"`
-	Workspace            string                     `json:"workspace"`
-	WorkspaceDir         string                     `json:"workspace_dir"`
-	WorkspaceMissing     bool                       `json:"workspace_missing"`
-	Scratch              bool                       `json:"scratch,omitempty"`
-	ProjectContent       string                     `json:"project_content"`
-	ProjectFiles         []string                   `json:"project_files"`
-	ProjectNotes         []string                   `json:"project_notes"`
-	ProjectRoots         []string                   `json:"project_roots,omitempty"`
-	PendingRepoPolicy    *workspaceinfo.PolicyState `json:"pending_repo_policy,omitempty"`
-	RepoPolicy           *workspaceinfo.PolicyState `json:"repo_policy,omitempty"`
-	Run                  Run                        `json:"run"`
-	Tools                []Tool                     `json:"tools"`
-	Messages             []events.Message           `json:"messages"`
-	Budget               events.Budget              `json:"budget"`
-	QueuedMessages       int                        `json:"queued_messages"`
-	QueuedMessageIDs     []string                   `json:"queued_message_ids,omitempty"`
-	Runnable             bool                       `json:"runnable"`
-	NotRunnableReason    string                     `json:"not_runnable_reason"`
-	MemoryPath           string                     `json:"memory_path"`
-	MemoryContent        string                     `json:"memory_content"`
-	AgentMemoryPath      string                     `json:"agent_memory_path"`
-	AgentMemoryContent   string                     `json:"agent_memory_content"`
-	LogPath              string                     `json:"log_path"`
-	ModelTurns           int                        `json:"model_turns"`
-	CompactionCount      int                        `json:"compaction_count"`
-	CompactionTokenDelta int                        `json:"compaction_token_delta"`
-	CompactionModelCalls int                        `json:"compaction_model_calls"`
-	CompactionPrompt     int                        `json:"compaction_prompt_tokens"`
-	CompactionCompletion int                        `json:"compaction_completion_tokens"`
+	LegacyFolderTools    bool             `json:"-"`
+	ID                   string           `json:"id"`
+	Label                string           `json:"label"`
+	AgentID              string           `json:"agent_id"`
+	ConnectionID         string           `json:"connection_id"`
+	AgentName            string           `json:"agent_name"`
+	BConnection          string           `json:"b_connection"`
+	Role                 string           `json:"role"`
+	ReadOnlyHistory      bool             `json:"read_only_history,omitempty"`
+	CreatedAt            string           `json:"created_at"`
+	Closed               bool             `json:"closed"`
+	NamePinned           bool             `json:"name_pinned,omitempty"`
+	Origin               string           `json:"origin,omitempty"`
+	Owner                string           `json:"owner,omitempty"`
+	Workspace            string           `json:"workspace"`
+	WorkspaceDir         string           `json:"workspace_dir"`
+	WorkspaceMissing     bool             `json:"workspace_missing"`
+	Scratch              bool             `json:"scratch,omitempty"`
+	ProjectContent       string           `json:"project_content"`
+	ProjectFiles         []string         `json:"project_files"`
+	ProjectNotes         []string         `json:"project_notes"`
+	ProjectRoots         []string         `json:"project_roots,omitempty"`
+	Run                  Run              `json:"run"`
+	Tools                []Tool           `json:"tools"`
+	Messages             []events.Message `json:"messages"`
+	Budget               events.Budget    `json:"budget"`
+	QueuedMessages       int              `json:"queued_messages"`
+	QueuedMessageIDs     []string         `json:"queued_message_ids,omitempty"`
+	Runnable             bool             `json:"runnable"`
+	NotRunnableReason    string           `json:"not_runnable_reason"`
+	MemoryPath           string           `json:"memory_path"`
+	MemoryContent        string           `json:"memory_content"`
+	AgentMemoryPath      string           `json:"agent_memory_path"`
+	AgentMemoryContent   string           `json:"agent_memory_content"`
+	LogPath              string           `json:"log_path"`
+	ModelTurns           int              `json:"model_turns"`
+	CompactionCount      int              `json:"compaction_count"`
+	CompactionTokenDelta int              `json:"compaction_token_delta"`
+	CompactionModelCalls int              `json:"compaction_model_calls"`
+	CompactionPrompt     int              `json:"compaction_prompt_tokens"`
+	CompactionCompletion int              `json:"compaction_completion_tokens"`
 }
 
 func (value *seed) UnmarshalJSON(data []byte) error {
@@ -636,6 +632,7 @@ func (value *seed) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
+	value.LegacyFolderTools = fields["repo_policy"] != nil
 	if value.ConnectionID == "" {
 		value.ConnectionID = connectionField(fields, "connection_id")
 	}
@@ -652,7 +649,7 @@ func (value seed) snapshot(cursor Cursor) Snapshot {
 	}
 	return Snapshot{
 		SchemaVersion: SchemaVersion, Cursor: cursor, Complete: true,
-		ID: value.ID, Label: value.Label, AgentID: value.AgentID, ConnectionID: value.ConnectionID, AgentName: value.AgentName, BConnection: value.BConnection, Role: firstString(value.Role, "b"), ReadOnlyHistory: value.ReadOnlyHistory, CreatedAt: value.CreatedAt, Closed: value.Closed, NamePinned: value.NamePinned, Origin: value.Origin, Owner: value.Owner, Workspace: value.Workspace, WorkspaceDir: firstString(value.WorkspaceDir, value.Workspace), WorkspaceMissing: value.WorkspaceMissing, Scratch: value.Scratch, ProjectContent: value.ProjectContent, ProjectFiles: append([]string(nil), value.ProjectFiles...), ProjectNotes: append([]string(nil), value.ProjectNotes...), ProjectRoots: append([]string(nil), value.ProjectRoots...), PendingRepoPolicy: value.PendingRepoPolicy, RepoPolicy: value.RepoPolicy,
+		ID: value.ID, Label: value.Label, AgentID: value.AgentID, ConnectionID: value.ConnectionID, AgentName: value.AgentName, BConnection: value.BConnection, Role: firstString(value.Role, "b"), ReadOnlyHistory: value.ReadOnlyHistory, CreatedAt: value.CreatedAt, Closed: value.Closed, NamePinned: value.NamePinned, Origin: value.Origin, Owner: value.Owner, Workspace: value.Workspace, WorkspaceDir: firstString(value.WorkspaceDir, value.Workspace), WorkspaceMissing: value.WorkspaceMissing, Scratch: value.Scratch, ProjectContent: value.ProjectContent, ProjectFiles: append([]string(nil), value.ProjectFiles...), ProjectNotes: append([]string(nil), value.ProjectNotes...), ProjectRoots: append([]string(nil), value.ProjectRoots...), LegacyFolderTools: value.LegacyFolderTools,
 		Run: value.Run, Tools: cloneTools(value.Tools), Messages: cloneMessages(value.Messages), Budget: value.Budget,
 		QueuedMessages: value.QueuedMessages, QueuedMessageIDs: append([]string(nil), value.QueuedMessageIDs...), Runnable: value.Runnable, NotRunnableReason: value.NotRunnableReason,
 		MemoryPath: value.MemoryPath, MemoryContent: value.MemoryContent, AgentMemoryPath: value.AgentMemoryPath, AgentMemoryContent: value.AgentMemoryContent, LogPath: value.LogPath,
@@ -672,7 +669,7 @@ func diff(before, after Snapshot) Patch {
 	}{
 		{"complete", before.Complete, after.Complete}, {"id", before.ID, after.ID}, {"label", before.Label, after.Label},
 		{"agent_id", before.AgentID, after.AgentID}, {"connection_id", before.ConnectionID, after.ConnectionID}, {"agent_name", before.AgentName, after.AgentName},
-		{"b_connection", before.BConnection, after.BConnection}, {"role", before.Role, after.Role}, {"read_only_history", before.ReadOnlyHistory, after.ReadOnlyHistory}, {"created_at", before.CreatedAt, after.CreatedAt}, {"workspace", before.Workspace, after.Workspace}, {"workspace_dir", before.WorkspaceDir, after.WorkspaceDir}, {"workspace_missing", before.WorkspaceMissing, after.WorkspaceMissing}, {"scratch", before.Scratch, after.Scratch}, {"project_content", before.ProjectContent, after.ProjectContent}, {"project_files", before.ProjectFiles, after.ProjectFiles}, {"project_notes", before.ProjectNotes, after.ProjectNotes}, {"project_roots", before.ProjectRoots, after.ProjectRoots}, {"pending_repo_policy", before.PendingRepoPolicy, after.PendingRepoPolicy}, {"repo_policy", before.RepoPolicy, after.RepoPolicy},
+		{"b_connection", before.BConnection, after.BConnection}, {"role", before.Role, after.Role}, {"read_only_history", before.ReadOnlyHistory, after.ReadOnlyHistory}, {"created_at", before.CreatedAt, after.CreatedAt}, {"workspace", before.Workspace, after.Workspace}, {"workspace_dir", before.WorkspaceDir, after.WorkspaceDir}, {"workspace_missing", before.WorkspaceMissing, after.WorkspaceMissing}, {"scratch", before.Scratch, after.Scratch}, {"project_content", before.ProjectContent, after.ProjectContent}, {"project_files", before.ProjectFiles, after.ProjectFiles}, {"project_notes", before.ProjectNotes, after.ProjectNotes}, {"project_roots", before.ProjectRoots, after.ProjectRoots},
 		{"tools", before.Tools, after.Tools}, {"messages", before.Messages, after.Messages}, {"budget", before.Budget, after.Budget},
 		{"queued_messages", before.QueuedMessages, after.QueuedMessages}, {"queued_message_ids", before.QueuedMessageIDs, after.QueuedMessageIDs}, {"runnable", before.Runnable, after.Runnable},
 		{"not_runnable_reason", before.NotRunnableReason, after.NotRunnableReason}, {"memory_path", before.MemoryPath, after.MemoryPath},
@@ -970,7 +967,7 @@ func chatNotice(value string) bool {
 	switch value {
 	case events.CredentialNeeded:
 		return true
-	case events.RunStopping, events.RunStopped, events.RunAborted, events.RunQueued, events.MessageQueued, events.ModelRetry, events.Compaction, events.WorkspaceConflict, events.ApprovalRequired, events.MemoryCleared, events.ProjectInstructions, events.PolicyApproved, events.PolicyDenied, events.PolicyRevoked, events.OperatorContext, events.SigningApplied, events.FilesDelivered, events.ShellGrant, events.ShellGrantLapsed, events.FileGrant, events.FileGrantLapsed, events.ServiceIdentityUnavailable:
+	case events.RunStopping, events.RunStopped, events.RunAborted, events.RunQueued, events.MessageQueued, events.ModelRetry, events.Compaction, events.WorkspaceConflict, events.ApprovalRequired, events.MemoryCleared, events.ProjectInstructions, events.OperatorContext, events.SigningApplied, events.FilesDelivered, events.ShellGrant, events.ShellGrantLapsed, events.FileGrant, events.FileGrantLapsed, events.ServiceIdentityUnavailable:
 		return true
 	}
 	return false

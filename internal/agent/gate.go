@@ -126,17 +126,10 @@ func (g *Gate) required(name string) bool {
 	return approvalRequired(g.cfg().Approval.Mode, name)
 }
 func (g *Gate) requiredFor(s *session.Session, name string) bool {
-	return approvalRequired(g.modeFor(s), name)
-}
-func (g *Gate) modeFor(s *session.Session) string {
-	mode := s.Policy().ApprovalMode
-	if mode == "" {
-		mode = g.cfg().Approval.Mode
-	}
-	return mode
+	return approvalRequired(g.cfg().Approval.Mode, name)
 }
 func (g *Gate) noticeOnly(s *session.Session) bool {
-	return !g.unattended(s) && g.modeFor(s) == config.ApprovalModeBoundaryOnly
+	return !g.unattended(s) && g.cfg().Approval.Mode == config.ApprovalModeBoundaryOnly
 }
 func approvalRequired(mode, name string) bool {
 	switch mode {

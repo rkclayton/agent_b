@@ -78,8 +78,8 @@ test("no remove control changes its label when armed", () => {
   for (const forbidden of [/Confirm ×/, /Confirm remove/, /Confirm revoke/, /Confirm clear/, /Confirm empty/, /armed\.has\(key\) \? "confirm" : ""/]) {
     assert.doesNotMatch(all, forbidden, `a control still rewrites itself: ${forbidden}`);
   }
-  const confirmables = [...all.matchAll(/data-action="(remove-connection|close-session|remove-agent-memory|reset-session|revoke-workspace-policy|empty-operator-attachments)"[^>]*data-confirm=/g)];
-  assert.equal(confirmables.length, 6, `expected all six armed controls to name what they remove, found ${confirmables.length}`);
+  const confirmables = [...all.matchAll(/data-action="(remove-connection|close-session|remove-agent-memory|reset-session|empty-operator-attachments)"[^>]*data-confirm=/g)];
+  assert.equal(confirmables.length, 5, `expected all five armed controls to name what they remove, found ${confirmables.length}`);
 });
 
 // (b) and (c): one anchored popover, Escape and outside click cancel, and cancel

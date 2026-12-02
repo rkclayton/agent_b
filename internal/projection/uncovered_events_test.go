@@ -17,19 +17,19 @@ func TestPreviouslyUncoveredEventsPinWholeProjectionAndPatch2ue(t *testing.T) {
 		want string
 	}
 	pins := []pin{
-		{name: "policy revoked", kind: events.PolicyRevoked, want: "e4f4b656e16c801ebb3035f6074ef070ecc9c5879aff45e28e1497ec7b53e4ae"},
-		{name: "policy denied", kind: events.PolicyDenied, want: "4fa7fc4075276a6f765c18ff44dadbc2b47cdd1f2438af82295836af1f30b7c1"},
-		{name: "memory cleared", kind: events.MemoryCleared, data: map[string]any{"dir": "workspace"}, want: "3375487b897a0d539a5018a84e50aba168aedd6508d516fa1d4296cbd220bfdd"},
-		{name: "session reopened", kind: events.SessionReopened, want: "8b9d54d19e90cc5f97b9f8c225069e44710a048e11f10f9833d6238a931dfafb"},
-		{name: "run queued", kind: events.RunQueued, data: map[string]any{"run_id": "queued-run", "position": 3, "behind": "agent-c"}, want: "f6c3af7d7fca9d95c8de074489bc738833d7d52248f05a000d69672152e1d944"},
-		{name: "run resumed", kind: events.RunResumed, want: "d415bd9198e9c1741678f021c0bf4177f1dd07f533b80ba94bb6a5bb8d9da930"},
-		{name: "model progress", kind: events.ModelProgress, data: map[string]any{"turn": 2, "phase": "thinking"}, want: "1a93e1d08787f3606cdf0bb3ee8c27fcbeed022dbbb829686d486dc4582cbce9"},
-		{name: "tool toggled", kind: events.ToolToggled, data: map[string]any{"name": "shell", "enabled": false}, want: "58ee6a5fa6967cb07aaa3753e5d323dae92f297d11321118b9e2e47d22b19afa"},
-		{name: "message updated", kind: events.MessageUpdated, data: map[string]any{"id": "message-one", "patch": map[string]any{"content": "revised", "tokens": 9, "elided": true, "tool_calls": []any{}}}, want: "3da9083a40136f3a4471370b811442373aa31b8a193f9267ff5a76f5076df25d"},
-		{name: "messages reminted", kind: events.MessagesReminted, data: map[string]any{"reminted": []any{map[string]any{"index": 1, "from": "message-one", "to": "message-two"}}}, want: "168963defd522f214964bcf27c4c558304152cf5e5430efbc160aca258126482"},
-		{name: "cycle detected", kind: events.CycleDetected, want: "13f0b55e2bbf2db255473e03615da4fddc47f1ae9f6878a6d022687d3a184c49"},
-		{name: "workspace conflict", kind: events.WorkspaceConflict, want: "827aa9e575f074f521ae6c27da1dd915df329cef668d50031113714287048201"},
-		{name: "compaction summary", kind: events.CompactionSummary, data: map[string]any{"dispatched": true, "usage": map[string]any{"prompt_tokens": 21, "completion_tokens": 8}}, want: "621901a94b56ac5cfc5bb6f15e523be3a3442c8cbb5746b44fced986ffbb82c8"},
+		{name: "policy revoked", kind: events.PolicyRevoked, want: "41c0a430b8ec9ec45562f3a788c356c833839b9283e37cf5887c9c33e2fbeac0"},
+		{name: "policy denied", kind: events.PolicyDenied, want: "e53e422022f01dbd644d375eceecc2cb2e8a6c828dad1110eb121d7f666257ac"},
+		{name: "memory cleared", kind: events.MemoryCleared, data: map[string]any{"dir": "workspace"}, want: "11e916cb3f31371323538760fbc780143f4d111a012866fe7f4eabc1f53b1dfa"},
+		{name: "session reopened", kind: events.SessionReopened, want: "887b93809e1afd38dfddb5d59522743ddca2e49fe4d528d866e56f8c02bc65b2"},
+		{name: "run queued", kind: events.RunQueued, data: map[string]any{"run_id": "queued-run", "position": 3, "behind": "agent-c"}, want: "37f548c19d7912aeeb3b429a612ea5a89cb55962da4e133039db13c243474800"},
+		{name: "run resumed", kind: events.RunResumed, want: "0945349b54f6fca6ca7342c841cf53b4bbd14090181a10a64eef18d4a47f2a05"},
+		{name: "model progress", kind: events.ModelProgress, data: map[string]any{"turn": 2, "phase": "thinking"}, want: "8e4c498760379bad01257bb2e4618b06a2c1590618dc25190fda56fb43ce32ef"},
+		{name: "tool toggled", kind: events.ToolToggled, data: map[string]any{"name": "shell", "enabled": false}, want: "642904f7600007e8e79ddc83bf1cbc03e605502c1840fae88ce93357042d709a"},
+		{name: "message updated", kind: events.MessageUpdated, data: map[string]any{"id": "message-one", "patch": map[string]any{"content": "revised", "tokens": 9, "elided": true, "tool_calls": []any{}}}, want: "d3f2359c7d10e176e62ebb0f781a89217c7d29f78c8d391b334211426fba1a11"},
+		{name: "messages reminted", kind: events.MessagesReminted, data: map[string]any{"reminted": []any{map[string]any{"index": 1, "from": "message-one", "to": "message-two"}}}, want: "aba1e07bb931421e27f0e134554fae2bdca5d7fee3edac6d318cee20dd1bbfc0"},
+		{name: "cycle detected", kind: events.CycleDetected, want: "13090a6c3d4447333a5a2893cee21c10f77049157d451a859c5d11228be1bdac"},
+		{name: "workspace conflict", kind: events.WorkspaceConflict, want: "6892f9cd6911991d48d2fa0b5222a708ba1634557813d10dd8036d006d82d1c1"},
+		{name: "compaction summary", kind: events.CompactionSummary, data: map[string]any{"dispatched": true, "usage": map[string]any{"prompt_tokens": 21, "completion_tokens": 8}}, want: "e32daa8d25f2e98be63bbd4e31d782bb3b8ff0e9e7d0236810dc8ed4c451a958"},
 	}
 
 	for index, test := range pins {
@@ -37,7 +37,7 @@ func TestPreviouslyUncoveredEventsPinWholeProjectionAndPatch2ue(t *testing.T) {
 			state := uncoveredEventPinState(t)
 			record := Record{
 				Cursor: Cursor{Generation: "pin.events", Offset: int64(100 + index)},
-				Event: events.Event{SessionID: "main", RunID: "run-one", Seq: int64(200 + index), Type: test.kind, Data: test.data},
+				Event:  events.Event{SessionID: "main", RunID: "run-one", Seq: int64(200 + index), Type: test.kind, Data: test.data},
 			}
 			next, patch, err := Next(state, record)
 			if err != nil {

@@ -7,7 +7,6 @@ import (
 
 	contextmgr "harness/internal/context"
 	"harness/internal/events"
-	workspaceinfo "harness/internal/workspace"
 )
 
 func prepareProjection(previous Snapshot, record Record) (Snapshot, map[string]any) {
@@ -106,16 +105,6 @@ func projectSessionRenamed(next Snapshot, data map[string]any) Snapshot {
 	if stringValue(data["by"]) == "user" {
 		next.NamePinned = true
 	}
-	return next
-}
-
-func projectPolicyRevoked(next Snapshot) Snapshot {
-	next.RepoPolicy = nil
-	return next
-}
-
-func projectPolicyDenied(next Snapshot) Snapshot {
-	next.PendingRepoPolicy = nil
 	return next
 }
 
@@ -427,21 +416,6 @@ func projectProjectInstructions(next Snapshot, data map[string]any) Snapshot {
 	return next
 }
 
-func projectPolicyApproved(next Snapshot, record Record, data map[string]any) Snapshot {
-	var policy workspaceinfo.PolicyState
-	if decode(record.Event.Data, &policy) == nil {
-		next.RepoPolicy = &policy
-		next.PendingRepoPolicy = nil
-	}
-	if data["tools"] != nil {
-		var tools []Tool
-		if decode(data["tools"], &tools) == nil {
-			next.Tools = tools
-		}
-	}
-	return next
-}
-
 func projectWorkspaceBound(next Snapshot, data map[string]any) Snapshot {
 	next.Workspace = stringValue(data["workspace_dir"])
 	next.WorkspaceDir = next.Workspace
@@ -455,8 +429,6 @@ func projectWorkspaceBound(next Snapshot, data map[string]any) Snapshot {
 	next.ProjectNotes = stringSlice(data["project_notes"])
 	next.MemoryPath = stringValue(data["memory_path"])
 	next.MemoryContent = stringValue(data["memory_content"])
-	_ = decode(data["pending_repo_policy"], &next.PendingRepoPolicy)
-	_ = decode(data["repo_policy"], &next.RepoPolicy)
 	if data["tools"] != nil {
 		_ = decode(data["tools"], &next.Tools)
 	}

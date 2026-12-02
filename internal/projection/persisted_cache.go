@@ -41,7 +41,7 @@ import (
 // record boundary, is projected from the beginning, which is what every launch did
 // before this existed. Nothing here writes, renames or deletes anything under
 // `chats/` —.
-const cacheSchema = 1
+const cacheSchema = 2
 
 // cacheEntry is one chat's projected state with the identity of the journal it was
 // projected from. Both halves matter: a snapshot without the journal's size and

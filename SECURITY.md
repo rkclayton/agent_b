@@ -13,7 +13,11 @@ Enabling a third-party skill trusts its instructions, while scripts it names ret
 
 ## Workspace and shell boundary
 
-Relative file tool paths start in the chat folder. Windows identity decides filesystem reach. The repository policy under `.agentb` remains protected from model writes, including paths that reach it through a junction or symbolic link.
+Relative file tool paths start in the chat folder. Windows identity decides filesystem reach.
+
+The two saved-result names under `.agentb-tool-results` can refer to the current chat's private
+result segments in app data. The harness reads those generated segments for `read_file` without
+granting the service account access to other app data.
 
 The service account can traverse the data root. Explicit recursive Modify grants cover the profile scratch and chat working folders. Configuration, credential storage, operational logs, retained journals, and memory remain outside the account’s reach. Selecting an external chat folder grants Modify on its canonical path while the service identity is enabled. Removing the folder revokes the explicit service-account grant there and prevents chats bound to that folder from starting another submission. Inherited access and grants on other folders still follow Windows ACLs.
 
@@ -35,7 +39,7 @@ it is not an OS sandbox.
 content or listing when allowed, and the OS not-found or access-denied result otherwise.
 With the service split disabled this exposes any file content the non-elevated operator can open; with it enabled,
 the service account's ACLs remain the boundary and an access denial may be retried only through the existing operator decision.
-Repository policy remains protected under both identities. Registration with an enabled service identity fails if Windows refuses to grant access to the exact repository.
+Registration with an enabled service identity fails if Windows refuses to grant access to the exact repository.
 
 **The shell's interpreter (item 2gb, v1.0.1; `internal/tools/shell_dialect.go`,
 `internal/tools/interpreter.go`).** The shell tool and `run_script powershell` run PowerShell 7 when it is installed machine-wide
@@ -156,7 +160,6 @@ bypass Windows ACLs, or create a sandbox.
 
 Built-in file tools deliberately let Windows ACLs authorize ordinary paths and do not pre-resolve every ancestor for reach decisions.
 This permits ACL-authorized targets beneath traversable but metadata-inaccessible parents and OS-authorized symlink paths.
-Repository-policy writes are canonicalized separately before mutation so their ownership rules remain immutable under every identity.
 
 The service-identity split defaults off. When its stored credential works,
 Agent_b creates shell processes under the configured low-privilege Windows identity with an explicit minimal environment.
@@ -322,7 +325,7 @@ editable agent instructions and locked prompt blocks describe runtime facts but 
 Effective approval is always the strictest of host policy, operator setting, and agent default,
 so an agent default can tighten approval but can never loosen it.
 
-Agent_b has two user-facing prompts. **Allow this** governs a risky action under `approval.mode` or a trusted repository policy:
+Agent_b has two user-facing prompts. **Allow this** governs a risky action under `approval.mode`:
 the shipped `boundary-only` default runs tools without generic pre-execution confirmation, `mutating` pauses `write_file`, `edit_file`, `shell`,
 `run_script`, `process` starts, and every `call_service` method except GET and HEAD, and `all` pauses every tool call. A service with
 `require_confirmation:true` always raises **Allow this** before its call in any mode; unattended and scheduled runs decline it without sending.
@@ -517,10 +520,7 @@ Running these tools through the service identity would also conflict with the ha
 
 Each chat retains its canonical working directory. Repository instruction discovery prefers `AGENT_B.md`,
 then `AGENTS.md`, then `CLAUDE.md` at each selected root and reads only the first present file; ancestor traversal is otherwise unchanged.
-That text is prompt content, never executable policy. A root `.agentb/policy.json` is honored only after the operator approves its exact SHA-256,
-which is stored under the operator-owned data/memory root rather than in the repository;
-model file tools refuse writes beneath `.agentb/` under the named repo-policy immutability rule. Repository policy may loosen listed session defaults,
-but it can never control this list: **operator mode, elevation, signing, services allowlist**.
+Repository instruction files supply prompt content. Settings and trusted folders govern chat permissions.
 Windows ACLs and the service account remain the security boundary; the root selector is an ergonomic guard, not containment.
 
 A note derived from untrusted content can persist across sessions.

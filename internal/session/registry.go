@@ -248,7 +248,10 @@ func (r *Registry) SetProfileRoot(root string) {
 }
 
 func (r *Registry) setProfileRootLocked(root string) {
-	if root = filepath.Clean(root); r.profileRoot != root {
+	if root != "" {
+		root = filepath.Clean(root)
+	}
+	if r.profileRoot != root {
 		r.issued, r.savedIDs, r.loadedIDs = issuedIDs{}, issuedIDs{}, false
 	}
 	r.profileRoot = root

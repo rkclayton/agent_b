@@ -67,7 +67,7 @@ export function activeRunMS(time) {
 // runTimeSentence renders the line. It returns an empty text when run.stopped
 // carries no time at all, which is every run journalled before this item existed
 // — an old run says nothing rather than saying zero.
-export function runTimeSentence(data) {
+export function runTimeSentence(data, headline = "") {
   const time = data && typeof data === "object" ? data.time : null;
   if (!time || typeof time !== "object") return { text: "", title: "" };
   const total = Number(time.total_ms);
@@ -81,8 +81,9 @@ export function runTimeSentence(data) {
     count(data.repeated_calls, "repeated call", "repeated calls"),
   ].filter(Boolean);
 
+  const label = headline || `Took ${clock(active)}`;
   if (active < detailFloorMS) {
-    const brief = `Took ${clock(active)}.`;
+    const brief = headline && !tail.length ? label : label + ".";
     return { text: tail.length ? `${brief} ${sentenceCase(tail.join(", "))}.` : brief, title: runTimeHover(data) };
   }
 
@@ -91,9 +92,9 @@ export function runTimeSentence(data) {
     .sort((a, b) => b.ms - a.ms)
     .map((bucket) => bucket.words(time));
 
-  let text = `Took ${clock(active)}`;
+  let text = label;
   if (shares.length) text += ` — ${shares.join(", ")}`;
-  text += tail.length ? `; ${tail.join(", ")}.` : ".";
+  text += tail.length ? `; ${tail.join(", ")}.` : headline && !shares.length ? "" : ".";
   return { text, title: runTimeHover(data) };
 }
 

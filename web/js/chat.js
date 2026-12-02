@@ -1216,7 +1216,7 @@ function updateWorkDisclosure(view, phrase, time, failed) {
 function noticeDisclosure(content, entry) {
   const type = entry.event?.type;
   const data = entry.event?.data || {};
-  if (type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
+  if ((type === "run.stopped" && data.reason === "done") || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
   if (!type) {
     content.classList.add("chat-plain-notice");
     content.title = content.textContent;
@@ -1230,7 +1230,6 @@ function noticeDisclosure(content, entry) {
     "memory.noted": "Noted for next session",
     "memory.cleared": "Cleared memory",
     "run.aborted": "Run aborted",
-    "run.stopped": data.reason === "done" && data.time?.total_ms ? "Run time" : "",
     "model.retry": data.reason === "announced_action" ? "Continued once" : "Retried model response",
     "operator.context": "Run as you",
     "shell.grant": "Granted shell access",
@@ -1324,12 +1323,12 @@ function noticeContent(session, entry, actionable) {
     // where the time went, as a sentence, AFTER the reason — 2iw
     // put the reason first and it stays first. A run journalled before this item
     // carries no time and gets no sentence rather than a row of zeros.
-    const summary = runTimeSentence(data);
+    const summary = runTimeSentence(data, reason === "done" ? `Run time ${formatDuration(activeRunMS(data.time)) || "0 s"}` : "");
     if (summary.text) {
       const line = document.createElement("div");
       line.className = "chat-run-time";
       line.textContent = summary.text;
-      if (summary.title) line.title = summary.title;
+      if (reason !== "done" && summary.title) line.title = summary.title;
       content.append(line);
     }
     if (data.reason !== "done") content.classList.add("alarm");

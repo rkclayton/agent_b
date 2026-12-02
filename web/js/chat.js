@@ -1421,7 +1421,14 @@ function noticeContent(session, entry, actionable) {
 	else if (event.type === "memory.cleared") content.textContent = `Cleared ${data.scope || "chat"} memory`;
 	else if (event.type === "project.instructions_loaded") {
 		const files = Array.isArray(data.files) ? data.files : [];
-		content.textContent = "Read instructions · " + files.map((file) => String(file).split(/[\\/]/).at(-1)).join(", ");
+		const paths = files.map(file => String(file).split(/[\\/]/));
+		const labels = paths.map((parts, index) => {
+			const suffix = (path, count) => path.slice(-count).join("/");
+			let count = 2;
+			while (count < parts.length && paths.some((path, other) => other !== index && suffix(path, count) === suffix(parts, count))) count++;
+			return parts.slice(-count).join(String(files[index]).includes("\\") ? "\\" : "/");
+		});
+		content.textContent = "Read instructions · " + labels.join(", ");
 		setAttribute(content, "title", files.join("\n"));
 	}
 	else if (event.type.startsWith("policy.")) content.textContent = `Policy ${event.type.slice(7)}${data.path ? ` · ${data.path}` : ""}`;

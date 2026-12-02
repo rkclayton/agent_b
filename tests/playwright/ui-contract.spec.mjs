@@ -2191,3 +2191,36 @@ test("assistant prose stays answer-colored around tools and thoughts 32f", async
     }
   }
 });
+
+test("Read instructions names distinct folders for identical files 335", async ({ browser }, testInfo) => {
+  const fixture = await thinkingFixture(browser, 1280);
+  const { page } = fixture;
+  const cases = [
+    { files: [String.raw`C:\fixture\outer\AGENTS.md`, String.raw`C:\fixture\inner\AGENTS.md`], labels: [String.raw`outer\AGENTS.md`, String.raw`inner\AGENTS.md`] },
+    { files: ["/left/work/AGENTS.md", "/right/work/AGENTS.md"], labels: ["left/work/AGENTS.md", "right/work/AGENTS.md"] },
+    { files: ["/fixture/project/AGENTS.md"], labels: ["project/AGENTS.md"] },
+  ];
+  try {
+    const line = page.locator(".chat-notice-row").getByText(/Read instructions/);
+    for (const [index, { files, labels }] of cases.entries()) {
+      await fixture.emit([{ type: "notice", key: "instructions", event: { type: "project.instructions_loaded", data: { files } } }], true);
+      console.log("335 check", index + 1, await line.innerText());
+      await expect(line).toHaveText("Read instructions · " + labels.join(", "));
+      await expect(line).toHaveAttribute("title", files.join("\n"));
+    }
+    await fixture.emit([{ type: "notice", key: "instructions", event: { type: "project.instructions_loaded", data: { files: cases[0].files } } }], true);
+    for (const width of [304, 1280, 1920]) {
+      await page.setViewportSize({ width, height: 860 });
+      if (width === 304) await page.evaluate(() => {
+        document.body.classList.add("chat-list-hidden");
+        document.body.classList.remove("chat-list-visible");
+        document.querySelector(".chat-list-panel").hidden = true;
+      });
+      await line.scrollIntoViewIfNeeded();
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#chat-log"))).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`instructions-${width}.png`) });
+    }
+  } finally {
+    await fixture.context.close();
+  }
+});

@@ -769,3 +769,94 @@ func TestTheStandInRefusesAnAgentsPushRegistration2wx(t *testing.T) {
 		t.Fatalf("registers %q closes %q", b.registers, b.closes)
 	}
 }
+
+func TestNonfatalRateLimitResendsIdenticalFrame(t *testing.T) {
+	b := newStandIn(t)
+	arrived := make(chan string, 2)
+	agent, _ := linkThrough(t, b, echo, func(data []byte) { arrived <- string(data) })
+	deadline := time.Now().Add(5 * time.Second)
+	for agent.Status().State != "phone connected" {
+		if time.Now().After(deadline) {
+			t.Fatal("session did not open")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	frames := make(chan string, 3)
+	b.mu.Lock()
+	b.lose = map[string]bool{fmt.Sprintf("agent 0x%02x", FrameCiphertext): true}
+	first := true
+	b.inject = func(role string, f Frame) {
+		if role != "agent" || f.Type != FrameCiphertext {
+			return
+		}
+		frames <- string(f.Payload)
+		if first {
+			first = false
+			b.sendTo("agent", FrameError, ErrorPayload{Code: "rate_limited", Fatal: false})
+		}
+	}
+	b.mu.Unlock()
+	payload := strings.Repeat("x", 6_290_000)
+	started := time.Now()
+	if err := agent.Deliver([]byte(payload)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-arrived:
+		if got != payload {
+			t.Fatalf("unexpected delivery of %d bytes", len(got))
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("refused transfer never arrived")
+	}
+	if len(frames) != 2 {
+		t.Fatalf("expected two wire frames, got %d", len(frames))
+	}
+	firstFrame := <-frames
+	t.Logf("retried %d-byte wire payload after %s", len(firstFrame), time.Since(started))
+	if firstFrame != <-frames || agent.Status().Reconnects != 0 || time.Since(started) < queueFullWait {
+		t.Fatal("retry changed the ciphertext or reconnected")
+	}
+}
+
+func TestRateLimitRetriesTwoOutstandingInCounterOrder(t *testing.T) {
+	b := newStandIn(t)
+	arrived := make(chan string, 2)
+	agent, _ := linkThrough(t, b, echo, func(raw []byte) { arrived <- string(raw) })
+	for deadline := time.Now().Add(5 * time.Second); agent.Status().State != "phone connected"; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no session")
+		}
+	}
+	b.mu.Lock()
+	b.lose = map[string]bool{}
+	count := 0
+	b.inject = func(role string, f Frame) {
+		if role != "agent" || f.Type != FrameCiphertext {
+			return
+		}
+		count++
+		if count <= 2 {
+			b.mu.Lock()
+			b.lose[fmt.Sprintf("agent 0x%02x", FrameCiphertext)] = true
+			b.mu.Unlock()
+			b.sendTo("agent", FrameError, ErrorPayload{Code: "rate_limited", Fatal: false})
+		}
+	}
+	b.mu.Unlock()
+	for _, value := range []string{"first", "second"} {
+		if err := agent.Deliver([]byte(value)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, want := range []string{"first", "second"} {
+		select {
+		case got := <-arrived:
+			if got != want {
+				t.Fatalf("received %q, want %q", got, want)
+			}
+		case <-time.After(4 * time.Second):
+			t.Fatal("outstanding frame never arrived")
+		}
+	}
+}

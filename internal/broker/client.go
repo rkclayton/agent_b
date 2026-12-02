@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -71,6 +72,7 @@ type Delivery struct {
 	Counter   uint64
 	Epoch     uint32
 	Queued    bool
+	wire      []byte
 	session   *Session // the one it was last sealed under
 }
 
@@ -110,6 +112,9 @@ type Client struct {
 	pendingBytes int
 	room         *sync.Cond // signalled when pending shrinks or the session changes
 	heldPeer     *peerPayload
+	rateRefusals int
+	rateBefore   uint64
+	retryTimer   *time.Timer
 	queueRefused bool // a queue_full came; the next session sends the refused again
 	// handled remembers request ids already executed, so a RESEND after a reconnect
 	// delivers the same answer instead of running the work twice. the
@@ -809,6 +814,11 @@ func ackPercentile50(stats *linkSessionStats) int64 {
 func (c *Client) dropSession(reason, code string) {
 	c.mu.Lock()
 	stats := c.link
+	c.rateRefusals = 0
+	if c.retryTimer != nil {
+		c.retryTimer.Stop()
+		c.retryTimer = nil
+	}
 	c.link = nil
 	c.session = nil
 	c.status.SessionID = ""
@@ -995,6 +1005,9 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 				return err
 			}
 			c.mu.Lock()
+			if d := c.pending[expired.MessageID]; d != nil && d.session == c.session && d.Counter < c.rateBefore {
+				c.rateRefusals = 0
+			}
 			c.removePendingLocked(expired.MessageID)
 			c.mu.Unlock()
 		case FramePing:
@@ -1016,12 +1029,6 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 				return err
 			}
 		case FrameError:
-			if handled, err := c.pushAnswer(frame); handled || err != nil {
-				if err != nil {
-					return err
-				}
-				continue
-			}
 			var problem ErrorPayload
 			if err := DecodeInto(frame.Payload, &problem); err != nil {
 				return err
@@ -1029,6 +1036,20 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 			if problem.Fatal {
 				c.recordEvent("ERROR code=" + problem.Code + " detail=" + problem.Detail)
 				return &Problem{Code: problem.Code, Detail: problem.Detail, Fatal: true}
+			}
+			var flags struct {
+				Fatal *bool `json:"fatal"`
+			}
+			if problem.Code == "rate_limited" && json.Unmarshal(frame.Payload, &flags) == nil && flags.Fatal != nil {
+				c.recordEvent("ERROR code=rate_limited")
+				c.retryRateLimited(transport)
+				continue
+			}
+			if handled, err := c.pushAnswer(frame); handled || err != nil {
+				if err != nil {
+					return err
+				}
+				continue
 			}
 			c.recordEvent("ERROR code=" + problem.Code + " detail=" + problem.Detail)
 			log.Printf("broker: %s (%s)", problem.Code, problem.Detail)
@@ -1176,6 +1197,15 @@ func (c *Client) Send(messageID, plaintext []byte, transport Transport) error {
 	if err != nil {
 		return err
 	}
+	c.mu.Lock()
+	if session != c.session {
+		c.mu.Unlock()
+		return errors.New("broker: no session")
+	}
+	if retained := c.pending[frame.MessageID]; retained != nil {
+		retained.wire = out
+	}
+	c.mu.Unlock()
 	if queue, ok := transport.(generational); ok {
 		err = queue.SendFor(generation, out)
 	} else {
@@ -1193,6 +1223,64 @@ func (c *Client) Send(messageID, plaintext []byte, transport Transport) error {
 	}
 	c.mu.Unlock()
 	return nil
+}
+
+// ERROR has no frame ID. After the pause, ACKed or queued frames have a
+// positive disposition. Replay only when every remaining candidate was refused.
+func (c *Client) retryRateLimited(transport Transport) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.session == nil || len(c.pending) == 0 {
+		return
+	}
+	c.rateRefusals = min(c.rateRefusals+1, maxPendingDeliveries+1)
+	c.rateBefore = c.sendCount
+	if c.retryTimer == nil {
+		session := c.session
+		c.retryTimer = time.AfterFunc(queueFullWait, func() { c.retryRefusedFrames(session, transport) })
+	}
+}
+
+func (c *Client) retryRefusedFrames(session *Session, transport Transport) {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	c.mu.Lock()
+	if c.session != session {
+		c.mu.Unlock()
+		return
+	}
+	var frames []*Delivery
+	for _, d := range c.pending {
+		if !d.Queued && d.session == session && d.Counter < c.rateBefore && d.wire != nil {
+			frames = append(frames, d)
+		}
+	}
+	if c.rateRefusals > 0 && len(frames) > c.rateRefusals {
+		// A recipient ACK can arrive later than the broker's refusal.
+		c.retryTimer.Reset(queueFullWait)
+		c.mu.Unlock()
+		return
+	}
+	count, generation := c.rateRefusals, c.generation
+	c.retryTimer = nil
+	c.rateRefusals = 0
+	c.mu.Unlock()
+	if len(frames) != count {
+		return
+	}
+	sort.Slice(frames, func(i, j int) bool { return frames[i].Counter < frames[j].Counter })
+	for _, d := range frames {
+		var err error
+		if queue, ok := transport.(generational); ok {
+			err = queue.SendFor(generation, d.wire)
+		} else {
+			err = transport.Send(d.wire)
+		}
+		if err != nil {
+			c.recordEvent("rate limited frame retry failed")
+			return
+		}
+	}
 }
 
 // resend encrypts a retained message again under the CURRENT session, which is what
@@ -1287,12 +1375,14 @@ func (c *Client) retainPendingLocked(delivery *Delivery) {
 	id := hexID(delivery.MessageID)
 	if current := c.pending[id]; current != nil {
 		current.Counter, current.Epoch, current.session = delivery.Counter, delivery.Epoch, delivery.session
+		current.Queued, current.wire = false, nil
 		return
 	}
 	for c.pendingBytes+len(delivery.Plaintext) > maxPendingBytes || len(c.pending) >= maxPendingDeliveries {
 		evicted := false
 		for _, oldest := range c.pendingOrder {
 			if candidate := c.pending[oldest]; candidate != nil && !candidate.Queued {
+				c.rateRefusals = 0 // eviction removes evidence for correlating an unnumbered refusal
 				c.removePendingLocked(oldest)
 				evicted = true
 				break

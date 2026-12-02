@@ -8,10 +8,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -280,7 +282,7 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 		path += "?q=" + url.QueryEscape(asked.Query)
 		body = nil
 	case "chat.file":
-		return s.readPhoneDelivery(request)
+		return s.readPhoneDelivery(deviceID, request)
 	case "chat.attachment.upload":
 		return s.uploadPhoneAttachment(deviceID, request, path)
 	case "tool":
@@ -517,6 +519,7 @@ func phoneChatID(id string) bool {
 }
 
 const phoneFileLimit = 4 << 20
+const phoneTransferLimit = 500_000_000
 
 func phoneFileName(name string) bool {
 	return filepath.IsLocal(name) && name != "." && !strings.ContainsAny(name, "/\\:\x00\r\n")
@@ -527,36 +530,169 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 		SessionID string  `json:"session_id"`
 		Name      string  `json:"name"`
 		Content   *string `json:"content"`
+		Bytes     *int64  `json:"bytes"`
+		Offset    *int64  `json:"offset"`
+		Transfer  string  `json:"transfer"`
 	}
-	if !decodePhoneFields(request.Body, &asked) || !phoneChatID(asked.SessionID) || !phoneFileName(asked.Name) || asked.Content == nil {
+	if !decodePhoneFields(request.Body, &asked) || !phoneChatID(asked.SessionID) || !phoneFileName(asked.Name) {
 		return s.appProblem(request.ID, http.StatusBadRequest, "attachment upload requires a chat, simple file name and content")
 	}
+	if asked.Bytes != nil && *asked.Bytes > phoneTransferLimit {
+		return s.appProblem(request.ID, http.StatusRequestEntityTooLarge, "file_too_large")
+	}
+	if asked.Content == nil {
+		return s.appProblem(request.ID, http.StatusBadRequest, "attachment content is required")
+	}
+	size := int64(base64.RawURLEncoding.DecodedLen(len(*asked.Content)))
+	if size > phoneTransferLimit {
+		return s.appProblem(request.ID, http.StatusRequestEntityTooLarge, "file_too_large")
+	}
+	if asked.Offset != nil {
+		if asked.Bytes == nil || *asked.Bytes < 0 || *asked.Offset < 0 || *asked.Offset > *asked.Bytes || size > *asked.Bytes-*asked.Offset || size > phoneChunkSize || (size == 0 && *asked.Bytes != 0) {
+			return s.appProblem(request.ID, 400, "invalid file chunk")
+		}
+		if *asked.Bytes > s.ConfigSnapshot().Tools.Attachments.MaxBytes {
+			return s.appProblem(request.ID, 413, "attachment exceeds the upload limit")
+		}
+		if s.registry == nil {
+			return s.appProblem(request.ID, 404, "chat not found")
+		}
+		if _, ok := s.registry.Get(asked.SessionID); !ok {
+			return s.appProblem(request.ID, 404, "chat not found")
+		}
+		chunk, err := base64.RawURLEncoding.Strict().DecodeString(*asked.Content)
+		if err != nil {
+			return s.appProblem(request.ID, 400, "invalid attachment encoding")
+		}
+		t := &s.phoneUpload
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		key := phoneTransferKey{device: deviceID, chat: asked.SessionID, name: asked.Name, size: *asked.Bytes, transfer: asked.Transfer}
+		if *asked.Offset == 0 {
+			if t.file != nil && t.key.device != deviceID {
+				return s.appProblem(request.ID, 409, "file transfer busy")
+			}
+			key.transfer = request.ID
+			if err := t.begin(key); err != nil {
+				return s.appProblem(request.ID, 500, "could not stage file")
+			}
+		}
+		if t.file == nil || t.key != key || t.offset != *asked.Offset {
+			return s.appProblem(request.ID, 409, "file chunk out of sequence")
+		}
+		if _, err := t.file.Write(chunk); err != nil {
+			t.clear()
+			return s.appProblem(request.ID, 500, "could not stage file")
+		}
+		t.offset += size
+		if t.offset < key.size {
+			t.touch()
+			return s.appResponse(request.ID, 202, map[string]any{"next": t.offset, "transfer": key.transfer})
+		}
+		defer t.clear()
+		return s.storePhoneAttachment(deviceID, request, path, asked.SessionID, asked.Name, io.NewSectionReader(t.file, 0, t.offset))
+	}
+	if asked.Bytes != nil && *asked.Bytes != size {
+		return s.appProblem(request.ID, http.StatusBadRequest, "attachment byte count mismatch")
+	}
 	maxBytes := min(int64(phoneFileLimit), s.ConfigSnapshot().Tools.Attachments.MaxBytes)
-	if int64(base64.RawURLEncoding.DecodedLen(len(*asked.Content))) > maxBytes {
+	if size > maxBytes {
 		return s.appProblem(request.ID, http.StatusRequestEntityTooLarge, "attachment exceeds the upload limit")
 	}
 	content, err := base64.RawURLEncoding.Strict().DecodeString(*asked.Content)
 	if err != nil {
 		return s.appProblem(request.ID, http.StatusBadRequest, "invalid attachment encoding")
 	}
-	var body bytes.Buffer
-	form := multipart.NewWriter(&body)
-	if err := form.WriteField("session_id", asked.SessionID); err != nil {
-		return s.appProblem(request.ID, 500, "could not prepare attachment upload")
-	}
-	file, err := form.CreateFormFile("file", asked.Name)
+	return s.storePhoneAttachment(deviceID, request, path, asked.SessionID, asked.Name, bytes.NewReader(content))
+}
+
+const phoneChunkSize = 512 << 10
+
+type phoneTransferKey struct {
+	device, chat, name, run, digest, transfer, exchange string
+	index                                               int
+	size                                                int64
+}
+
+// Each direction holds one private spool. Expiry and Close release interrupted transfers.
+type phoneTransfer struct {
+	mu      sync.Mutex
+	key     phoneTransferKey
+	file    *os.File
+	offset  int64
+	timer   *time.Timer
+	expires time.Time
+}
+
+func (t *phoneTransfer) begin(key phoneTransferKey) error {
+	t.clear()
+	file, err := temporaryPhoneFile()
 	if err != nil {
-		return s.appProblem(request.ID, 500, "could not prepare attachment upload")
+		return err
 	}
-	if _, err = file.Write(content); err != nil {
-		return s.appProblem(request.ID, 500, "could not prepare attachment upload")
+	t.key, t.file = key, file
+	t.touch()
+	return nil
+}
+
+func (t *phoneTransfer) touch() {
+	t.expires = time.Now().Add(appRequestLifetime)
+	if t.timer != nil {
+		t.timer.Reset(appRequestLifetime)
+		return
 	}
-	if err = form.Close(); err != nil {
-		return s.appProblem(request.ID, 500, "could not prepare attachment upload")
+	t.timer = time.AfterFunc(appRequestLifetime, func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if !time.Now().Before(t.expires) {
+			t.clear()
+		}
+	})
+}
+
+func (t *phoneTransfer) clear() {
+	if t.timer != nil {
+		t.timer.Stop()
+		t.timer = nil
 	}
-	httpRequest := httptest.NewRequest(http.MethodPost, path, &body)
-	httpRequest.Header.Set("Content-Type", form.FormDataContentType())
-	return s.servePhoneRequest(deviceID, request, httpRequest)
+	if t.file != nil {
+		t.file.Close()
+		t.file = nil
+	}
+	t.offset = 0
+}
+
+func (t *phoneTransfer) close() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.clear()
+}
+
+func (s *Server) storePhoneAttachment(deviceID string, request appRequestUnit, path, chat, name string, content io.Reader) []byte {
+	reader, writer := io.Pipe()
+	form := multipart.NewWriter(writer)
+	contentType := form.FormDataContentType()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		err := form.WriteField("session_id", chat)
+		if err == nil {
+			var file io.Writer
+			if file, err = form.CreateFormFile("file", name); err == nil {
+				_, err = io.Copy(file, content)
+			}
+		}
+		if err == nil {
+			err = form.Close()
+		}
+		writer.CloseWithError(err)
+	}()
+	httpRequest := httptest.NewRequest(http.MethodPost, path, reader)
+	httpRequest.Header.Set("Content-Type", contentType)
+	answer := s.servePhoneRequest(deviceID, request, httpRequest)
+	reader.Close()
+	<-done
+	return answer
 }
 
 func (s *Server) servePhoneRequest(deviceID string, request appRequestUnit, httpRequest *http.Request) []byte {

@@ -192,11 +192,12 @@ func openContainingFolder(path string) error {
 	return command.Process.Release()
 }
 
-func (s *Server) readPhoneDelivery(request appRequestUnit) []byte {
+func (s *Server) readPhoneDelivery(deviceID string, request appRequestUnit) []byte {
 	var asked struct {
 		SessionID string `json:"session_id"`
 		RunID     string `json:"run_id"`
 		Item      *int   `json:"item"`
+		Offset    *int64 `json:"offset"`
 	}
 	if !decodePhoneFields(request.Body, &asked) || !phoneChatID(asked.SessionID) || !phoneChatID(asked.RunID) || asked.Item == nil || *asked.Item < 0 {
 		return s.appProblem(request.ID, http.StatusBadRequest, "file fetch requires a chat, run and item index")
@@ -210,6 +211,16 @@ func (s *Server) readPhoneDelivery(request appRequestUnit) []byte {
 	// carry no authority to read a PC file.
 	if !found || chat.Origin == "phone" {
 		return missing()
+	}
+	if asked.Offset != nil && *asked.Offset != 0 {
+		t := &s.phoneDownload
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		exchange, err := s.ConfigSnapshot().ResolvedExchangeFolder()
+		if err != nil || t.file == nil || t.key.exchange != exchange || t.key.device != deviceID || t.key.chat != asked.SessionID || t.key.run != asked.RunID || t.key.index != *asked.Item {
+			return s.appProblem(request.ID, 409, "restart file download")
+		}
+		return s.phoneChunkResponse(t, request.ID, *asked.Offset)
 	}
 	snapshot, found := s.projector.CurrentChat(asked.SessionID, false)
 	if !found {
@@ -241,7 +252,10 @@ func (s *Server) readPhoneDelivery(request appRequestUnit) []byte {
 	tooLarge := func() []byte {
 		return s.appProblem(request.ID, http.StatusRequestEntityTooLarge, "delivered item exceeds the download limit")
 	}
-	if item.Bytes > phoneFileLimit {
+	if item.Bytes > phoneTransferLimit {
+		return s.appProblem(request.ID, http.StatusRequestEntityTooLarge, "file_too_large")
+	}
+	if asked.Offset == nil && item.Bytes > phoneFileLimit {
 		return tooLarge()
 	}
 	root, err := os.OpenRoot(exchange)
@@ -257,6 +271,36 @@ func (s *Server) readPhoneDelivery(request appRequestUnit) []byte {
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		return missing()
+	}
+	if info.Size() > phoneTransferLimit {
+		return s.appProblem(request.ID, http.StatusRequestEntityTooLarge, "file_too_large")
+	}
+	if asked.Offset != nil {
+		if *asked.Offset < 0 || *asked.Offset > item.Bytes {
+			return s.appProblem(request.ID, 400, "invalid file offset")
+		}
+		if info.Size() != item.Bytes {
+			return missing()
+		}
+		t := &s.phoneDownload
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		key := phoneTransferKey{device: deviceID, chat: asked.SessionID, name: name, run: asked.RunID, digest: item.SHA256, exchange: exchange, size: item.Bytes, index: *asked.Item}
+		if t.file == nil || t.key != key {
+			if t.file != nil && t.key.device != deviceID {
+				return s.appProblem(request.ID, 409, "file transfer busy")
+			}
+			if err := t.begin(key); err != nil {
+				return s.appProblem(request.ID, 500, "could not stage file")
+			}
+			hash := sha256.New()
+			n, err := io.Copy(io.MultiWriter(t.file, hash), io.LimitReader(file, item.Bytes+1))
+			if err != nil || n != item.Bytes || fmt.Sprintf("%x", hash.Sum(nil)) != item.SHA256 {
+				t.clear()
+				return missing()
+			}
+		}
+		return s.phoneChunkResponse(t, request.ID, *asked.Offset)
 	}
 	if info.Size() > phoneFileLimit {
 		return tooLarge()
@@ -274,4 +318,21 @@ func (s *Server) readPhoneDelivery(request appRequestUnit) []byte {
 	return s.appResponse(request.ID, http.StatusOK, map[string]any{
 		"name": name, "bytes": item.Bytes, "sha256": item.SHA256, "content": base64.RawURLEncoding.EncodeToString(content),
 	})
+}
+
+func (s *Server) phoneChunkResponse(t *phoneTransfer, id string, offset int64) []byte {
+	if offset < 0 || offset > t.key.size {
+		return s.appProblem(id, 400, "invalid file offset")
+	}
+	t.touch()
+	chunk := make([]byte, min(int64(phoneChunkSize), t.key.size-offset))
+	if _, err := t.file.ReadAt(chunk, offset); err != nil {
+		t.clear()
+		return s.appProblem(id, 500, "could not read staged file")
+	}
+	next := offset + int64(len(chunk))
+	if next == t.key.size {
+		defer t.clear()
+	}
+	return s.appResponse(id, 200, map[string]any{"name": t.key.name, "bytes": t.key.size, "sha256": t.key.digest, "offset": offset, "next": next, "content": base64.RawURLEncoding.EncodeToString(chunk)})
 }

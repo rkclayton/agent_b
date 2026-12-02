@@ -1380,6 +1380,94 @@
       "sha256": "16d70c7c03a61b6eb378eeaff2aae4d428b46a9e374fc275265ca69d2cd6fa8f"
     },
     {
+      "name": "phone-upload-first-chunk",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "part-1",
+        "route": "chat.attachment.upload",
+        "body": {
+          "session_id": "s1",
+          "name": "note.txt",
+          "bytes": 7,
+          "offset": 0,
+          "content": "Zml4"
+        }
+      },
+      "bytes": "{\"body\":{\"bytes\":7,\"content\":\"Zml4\",\"name\":\"note.txt\",\"offset\":0,\"session_id\":\"s1\"},\"id\":\"part-1\",\"kind\":\"request\",\"route\":\"chat.attachment.upload\",\"v\":1}",
+      "byte_length": 154,
+      "sha256": "bd06ec0401b369d60384df9fcd507b483b8e135ac233d92b0c88608de03fee53"
+    },
+    {
+      "name": "phone-upload-next-offset",
+      "decoded": {
+        "v": 1,
+        "kind": "response",
+        "id": "part-1",
+        "status": 202,
+        "body": {
+          "transfer": "part-1",
+          "next": 3
+        }
+      },
+      "bytes": "{\"body\":{\"next\":3,\"transfer\":\"part-1\"},\"id\":\"part-1\",\"kind\":\"response\",\"status\":202,\"v\":1}",
+      "byte_length": 90,
+      "sha256": "880dec7aecf84ca2bb85dc40a445e324e627b027197f22e0ad7b31336b498b4b"
+    },
+    {
+      "name": "phone-upload-final-chunk",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "part-2",
+        "route": "chat.attachment.upload",
+        "body": {
+          "session_id": "s1",
+          "name": "note.txt",
+          "bytes": 7,
+          "offset": 3,
+          "transfer": "part-1",
+          "content": "dHVyZQ"
+        }
+      },
+      "bytes": "{\"body\":{\"bytes\":7,\"content\":\"dHVyZQ\",\"name\":\"note.txt\",\"offset\":3,\"session_id\":\"s1\",\"transfer\":\"part-1\"},\"id\":\"part-2\",\"kind\":\"request\",\"route\":\"chat.attachment.upload\",\"v\":1}",
+      "byte_length": 176,
+      "sha256": "1ff3bc5e214c5e038d3cb25b04e75f3cbd6dc6fcd90e67b278e19a95577718fe"
+    },
+    {
+      "name": "phone-download-first-chunk",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "read-1",
+        "route": "chat.file",
+        "body": {
+          "session_id": "s1",
+          "run_id": "r1",
+          "item": 0,
+          "offset": 0
+        }
+      },
+      "bytes": "{\"body\":{\"item\":0,\"offset\":0,\"run_id\":\"r1\",\"session_id\":\"s1\"},\"id\":\"read-1\",\"kind\":\"request\",\"route\":\"chat.file\",\"v\":1}",
+      "byte_length": 119,
+      "sha256": "1e4273c256266d3c8171ed2d931bdbe73606dc759e7d98440054851301acac23"
+    },
+    {
+      "name": "phone-file-too-large",
+      "decoded": {
+        "body": {
+          "error": "file_too_large"
+        },
+        "id": "over-limit",
+        "kind": "response",
+        "status": 413,
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"error\":\"file_too_large\"},\"id\":\"over-limit\",\"kind\":\"response\",\"status\":413,\"v\":1}",
+      "byte_length": 90,
+      "sha256": "fb35d93e84503356a9803c781e3087fbd1534f44cdacf28eef2df5c3ab349d87"
+    },
+    {
       "name": "approve-answer",
       "note": "Paired phone chat request added 2026-11-30.",
       "decoded": {

@@ -199,10 +199,30 @@ available to a paired device. Revoking the pairing ends its authority.
 `chat.file` takes a zero-based item index from that chat's recorded
 `files.delivered` event for the specified run. Successful copied or
 identical exchange items in PC-owned delivery journals can be read by index.
-Missing, changed, cross-chat and phone-origin items return 404. Files above 4 MiB return 413. The response is base64url
+Missing, changed, cross-chat and phone-origin items return 404. Single-message downloads above 4 MiB return 413. The response is base64url
 without padding. Neither the request nor the answer carries a resolved host path.
 
-An attachment upload carries unpadded base64url and one file name with no
+For either phone file route, a size above 500,000,000 bytes returns 413 with
+`{"error":"file_too_large"}`. An upload may declare its decoded `bytes`; an
+oversize declaration is refused before content is required. When content is sent,
+its decoded size must match the declaration. The single-message limits below still apply.
+
+For a chunked download, send `offset: 0` on the same file request. The desktop
+verifies the recorded file digest before returning any content. The response carries
+`name`, total `bytes`, `sha256`, `offset`, `next`, and unpadded base64url `content`.
+Request `next` as the next offset until it equals `bytes`. A chunk contains at most
+524,288 decoded bytes. A 409 on continuation requires starting again at zero.
+
+For a chunked upload, send the total `bytes`, an initial `offset: 0`, and a chunk of
+`content`. Keep the total within the saved desktop attachment limit. Each 202
+response carries `next` and `transfer`. Send both back as `offset` and `transfer`
+with the same chat, name and total and a fresh request ID for each chunk. The last
+response is the ordinary attachment receipt. A 409 means the transfer must restart.
+The desktop holds one temporary file in each direction for up to five minutes idle.
+An older desktop can refuse these extra fields with 400. A sender checks its file
+size before sending any content and never retries an oversize file as an inline upload.
+
+An inline attachment upload carries unpadded base64url and one file name with no
 directory. Its decoded limit is the smaller of the desktop attachment limit and
 4 MiB, so the request fits the broker's existing encrypted frame. Oversize
 returns 413. The standard desktop attachment handler chooses the chat-local

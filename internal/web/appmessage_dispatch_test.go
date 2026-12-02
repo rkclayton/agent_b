@@ -643,6 +643,15 @@ func TestPairedChatParityUsesTheExistingHandlers(t *testing.T) {
 	if !bytes.Contains(file.Body, []byte("Zml4dHVyZQ")) {
 		t.Errorf("file answer = %s", file.Body)
 	}
+	chunk := send("chat.file", map[string]any{"session_id": item.ID, "run_id": "r1", "item": 0, "offset": 0}, 200)
+	if !bytes.Contains(chunk.Body, []byte("Zml4dHVyZQ")) {
+		t.Errorf("chunk response = %s", chunk.Body)
+	}
+	part := send("chat.attachment.upload", map[string]any{"session_id": item.ID, "name": "chunk.txt", "bytes": 7, "offset": 0, "content": "Zml4"}, 202)
+	final := send("chat.attachment.upload", map[string]any{"session_id": item.ID, "name": "chunk.txt", "bytes": 7, "offset": 3, "transfer": part.ID, "content": "dHVyZQ"}, 200)
+	if !bytes.Contains(final.Body, []byte("chunk.txt")) {
+		t.Errorf("chunk receipt = %s", final.Body)
+	}
 	other, err := registry.Create("Other", server.ConfigSnapshot().DefaultAgentID(), "")
 	if err != nil {
 		t.Fatal(err)
@@ -660,6 +669,17 @@ func TestPairedChatParityUsesTheExistingHandlers(t *testing.T) {
 		{ExchangePath: "note.txt", Status: "copied", Bytes: phoneFileLimit + 1},
 	}}))
 	send("chat.file", map[string]any{"session_id": item.ID, "run_id": "oversize", "item": 0}, 413)
+	server.bus.Publish(events.New(events.FilesDelivered, item.ID, "over-transfer-limit", delivery.Result{ExchangeFolder: output, Items: []delivery.Item{
+		{ExchangePath: "absent.txt", Status: "copied", Bytes: 500_000_001},
+	}}))
+	for _, answer := range []appResponseUnit{
+		send("chat.file", map[string]any{"session_id": item.ID, "run_id": "over-transfer-limit", "item": 0}, 413),
+		send("chat.attachment.upload", map[string]any{"session_id": item.ID, "name": "note.txt", "bytes": 500_000_001}, 413),
+	} {
+		if string(answer.Body) != `{"error":"file_too_large"}` {
+			t.Errorf("oversize response = %s", answer.Body)
+		}
+	}
 	if err := os.WriteFile(filepath.Join(output, "note.txt"), []byte("changed"), 0o600); err != nil {
 		t.Fatal(err)
 	}

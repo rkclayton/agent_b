@@ -86,6 +86,8 @@ type Server struct {
 	openFolder         func(string) error
 	openFile           func(string) error
 	attachmentState    attachmentState
+	phoneUpload        phoneTransfer
+	phoneDownload      phoneTransfer
 	detectLocal        func(context.Context, string) (any, error)
 	workspaceState     *workspaceinfo.Manager
 	memoryState        *memory.Manager
@@ -169,6 +171,8 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 // runs, waiting for each, so nothing writes into the data root after it returns.
 // A test's cleanup calls it before its folder is removed (item 2wr).
 func (s *Server) Close() {
+	s.phoneUpload.close()
+	s.phoneDownload.close()
 	if s.modelInstaller != nil {
 		s.modelInstaller.Close()
 	}

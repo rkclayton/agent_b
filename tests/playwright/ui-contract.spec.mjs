@@ -2494,6 +2494,7 @@ test("the jump arrow answers to his scrolling only 30b", async ({ browser }) => 
     for (let index = 0; index < 4; index++) await chunk(1000 + index);
     expect(await atBottom()).toBe(true);
     await expect(arrow).toBeHidden();
+    await page.mouse.move(box.x + 16, box.y + 8);
     await page.mouse.wheel(0, -120);
     await expect(arrow).toBeVisible();
     await page.mouse.wheel(0, 100000);

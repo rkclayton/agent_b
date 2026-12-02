@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -48,9 +47,6 @@ func readRepositories(profile string) ([]Repository, error) {
 			entry.Name = filepath.Base(entry.Path)
 			values = append(values, entry)
 		}
-		sort.Slice(values, func(i, j int) bool {
-			return strings.ToLower(values[i].Path) < strings.ToLower(values[j].Path)
-		})
 		return values, nil
 	}
 	return []Repository{}, nil
@@ -62,9 +58,27 @@ func (r *Registry) Repositories() ([]Repository, error) {
 	return readRepositories(r.profileRoot)
 }
 
+func (r *Registry) folderRegisteredLocked(path string) (bool, error) {
+	if r.registeredFolders == nil {
+		values, err := readRepositories(r.profileRoot)
+		if err != nil {
+			return false, err
+		}
+		r.registeredFolders = make(map[string]bool, len(values))
+		for _, folder := range values {
+			r.registeredFolders[strings.ToLower(folder.Path)] = true
+		}
+	}
+	return r.registeredFolders[strings.ToLower(filepath.Clean(path))], nil
+}
+
 func (r *Registry) AddRepository(folder string) (Repository, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.addRepositoryLocked(folder)
+}
+
+func (r *Registry) addRepositoryLocked(folder string) (Repository, error) {
 	if !filepath.IsAbs(folder) {
 		return Repository{}, fmt.Errorf("choose an existing folder")
 	}
@@ -73,19 +87,24 @@ func (r *Registry) AddRepository(folder string) (Repository, error) {
 		return Repository{}, fmt.Errorf("%s", refusal)
 	}
 	if r.profileRoot == "" {
-		return Repository{}, fmt.Errorf("repository storage is unavailable")
+		return Repository{}, fmt.Errorf("folder storage is unavailable")
 	}
 	values, err := readRepositories(r.profileRoot)
 	if err != nil {
 		return Repository{}, err
 	}
-	for _, value := range values {
+	for index, value := range values {
 		if SamePath(value.Path, path) {
-			return value, nil
+			if index == 0 {
+				return value, nil
+			}
+			copy(values[1:index+1], values[:index])
+			values[0] = value
+			return value, writeRepositories(r.profileRoot, values)
 		}
 	}
 	if len(values) >= repositoryLimit {
-		return Repository{}, fmt.Errorf("repository limit reached")
+		return Repository{}, fmt.Errorf("folder limit reached")
 	}
 	if r.repositoryGrant != nil {
 		if err := r.repositoryGrant(path); err != nil {
@@ -93,25 +112,67 @@ func (r *Registry) AddRepository(folder string) (Repository, error) {
 		}
 	}
 	value := Repository{Path: path, Name: filepath.Base(path)}
-	values = append(values, value)
-	data, err := json.MarshalIndent(repositoryIndex{Repositories: values}, "", "  ")
-	if err != nil {
+	if err := writeRepositories(r.profileRoot, append([]Repository{value}, values...)); err != nil {
+		if r.repositoryRevoke != nil {
+			_ = r.repositoryRevoke(path)
+		}
 		return Repository{}, err
 	}
-	file, err := os.CreateTemp(r.profileRoot, ".repos-*.tmp")
+	r.registeredFolders = nil
+	return value, nil
+}
+
+func writeRepositories(root string, values []Repository) error {
+	data, err := json.MarshalIndent(repositoryIndex{Repositories: values}, "", "  ")
 	if err != nil {
-		return Repository{}, err
+		return err
+	}
+	file, err := os.CreateTemp(root, ".repos-*.tmp")
+	if err != nil {
+		return err
 	}
 	defer os.Remove(file.Name())
 	_, writeErr := file.Write(append(data, '\n'))
 	closeErr := file.Close()
 	if writeErr != nil {
-		return Repository{}, writeErr
+		return writeErr
 	}
 	if closeErr != nil {
-		return Repository{}, closeErr
+		return closeErr
 	}
-	return value, os.Rename(file.Name(), filepath.Join(r.profileRoot, "repos.json"))
+	return os.Rename(file.Name(), filepath.Join(root, "repos.json"))
+}
+
+func (r *Registry) RemoveRepository(folder string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	values, err := readRepositories(r.profileRoot)
+	if err != nil {
+		return err
+	}
+	for index, value := range values {
+		if !strings.EqualFold(filepath.Clean(folder), value.Path) {
+			continue
+		}
+		if r.repositoryRevoke != nil && !value.Missing {
+			if current, refusal := RepositoryRegistration(r.dataRoot, value.Path); refusal != "" || !strings.EqualFold(current, value.Path) {
+				return fmt.Errorf("the folder now points to a different location")
+			}
+			if err := r.repositoryRevoke(value.Path); err != nil {
+				return err
+			}
+		}
+		remaining := append(append([]Repository{}, values[:index]...), values[index+1:]...)
+		if err := writeRepositories(r.profileRoot, remaining); err != nil {
+			if r.repositoryGrant != nil && !value.Missing {
+				_ = r.repositoryGrant(value.Path)
+			}
+			return err
+		}
+		r.registeredFolders = nil
+		return nil
+	}
+	return nil
 }
 
 func (r *Registry) CreateInRepository(label, agentID, path string) (*Session, error) {
@@ -132,17 +193,17 @@ func (r *Registry) CreateInRepository(label, agentID, path string) (*Session, er
 func RepositoryRegistration(dataRoot, repo string) (string, string) {
 	clean := filepath.Clean(repo)
 	if strings.HasPrefix(filepath.VolumeName(clean), `\\`) {
-		return "", "a network path cannot be a registered repository; choose a local folder"
+		return "", "A network path cannot be used. Choose a local folder."
 	}
 	resolved, err := finalPath(clean)
 	if err != nil {
-		return "", "this folder does not exist or cannot be read; choose an existing repository"
+		return "", "This folder does not exist or cannot be read. Choose an existing folder."
 	}
 	if info, err := os.Stat(resolved); err != nil || !info.IsDir() {
-		return "", "this path is not a folder; choose an existing repository"
+		return "", "This path is not a folder. Choose an existing folder."
 	}
 	if strings.HasPrefix(filepath.VolumeName(resolved), `\\`) || filepath.Dir(resolved) == resolved {
-		return "", "a drive or network root cannot be a registered repository; choose the repository's own folder"
+		return "", "A drive or network root cannot be used. Choose a folder inside the drive."
 	}
 	// Registration may grant the tool identity access to this folder.
 	if reason := protectedRepoFolder(resolved); reason != "" {
@@ -154,10 +215,10 @@ func RepositoryRegistration(dataRoot, repo string) (string, string) {
 			root = value
 		}
 		if pathWithin(root, resolved) {
-			return "", "this repository is inside the application data folder; choose a repository outside it"
+			return "", "This folder is inside the application data folder. Choose a folder outside it."
 		}
 		if pathWithin(resolved, root) {
-			return "", "this folder contains the application data folder; choose the repository's own folder"
+			return "", "This folder contains the application data folder. Choose a different folder."
 		}
 	}
 	return resolved, ""
@@ -169,7 +230,7 @@ func protectedRepoFolder(resolved string) string {
 			home = real
 		}
 		if strings.EqualFold(filepath.Clean(home), filepath.Clean(resolved)) {
-			return "your home folder cannot be a registered repository; choose the repository's own folder"
+			return "Your home folder cannot be used. Choose a folder inside it."
 		}
 	}
 	for _, name := range []string{"SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"} {
@@ -181,7 +242,7 @@ func protectedRepoFolder(resolved string) string {
 			root = real
 		}
 		if strings.EqualFold(filepath.Clean(root), filepath.Clean(resolved)) || pathWithin(root, resolved) {
-			return "a Windows or Program Files folder cannot be a registered repository; choose the repository's own folder"
+			return "A Windows or Program Files folder cannot be used. Choose a different folder."
 		}
 	}
 	return ""

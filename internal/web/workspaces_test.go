@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"harness/internal/agent"
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/memory"
@@ -44,6 +45,7 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 	registry.SetMemoryLoader(memories.Load)
 	registry.SetAgentMemoryLoader(memories.LoadAgent)
 	registry.SetWorkspaceManager(workspaces)
+	registry.SetDataRoot(data)
 	server.SetRegistry(registry)
 	server.SetWorkspaceState(workspaces, memories)
 
@@ -156,6 +158,57 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 	fresh := call(http.MethodPost, "/api/sessions", map[string]any{"agent_id": "main"})
 	if fresh.Code != http.StatusCreated || bytes.Contains(fresh.Body.Bytes(), []byte("transient ping output")) {
 		t.Fatalf("fresh session retained removed agent memory: %d %s", fresh.Code, fresh.Body.String())
+	}
+	path := "/api/sessions/" + response.Session.ID + "/folder"
+	refused := call(http.MethodPost, path, map[string]string{"path": data})
+	if refused.Code != http.StatusBadRequest || !strings.Contains(refused.Body.String(), "application data folder") {
+		t.Fatalf("protected folder: %d %s", refused.Code, refused.Body.String())
+	}
+	boundResponse := call(http.MethodPost, path, map[string]string{"path": bound})
+	if boundResponse.Code != http.StatusOK {
+		t.Fatalf("select folder: %d %s", boundResponse.Code, boundResponse.Body.String())
+	}
+	item, found := registry.Get(response.Session.ID)
+	if !found {
+		t.Fatal("bound chat disappeared")
+	}
+	location, scratch := item.WorkspaceLocation()
+	if scratch || !session.SamePath(location, bound) {
+		t.Fatalf("workspace=%q scratch=%v", location, scratch)
+	}
+	connection, _ := server.Connection("main")
+	template := filepath.Join(root, "prompt.txt")
+	if err := os.WriteFile(template, []byte("Folder: {{folder}}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	renderer, err := agent.LoadTemplate(template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := renderer.RenderMemoryParts(connection, item, nil, item.ProjectBlock)
+	if !strings.Contains(prompt, location) || !strings.Contains(item.ProjectBlock, "project route rule") {
+		t.Fatalf("the selected folder and instructions did not reach the prompt: %q", prompt)
+	}
+	if _, err := registry.BeginSubmission(item.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	item.EndSubmission()
+	item.Append(events.Message{ID: "fixture-message", Role: "user", Content: "Inspect the example."})
+	if result := call(http.MethodPost, path, map[string]string{"path": ""}); result.Code != http.StatusBadRequest {
+		t.Fatalf("changed folder after a message: %d %s", result.Code, result.Body.String())
+	}
+	if result := call(http.MethodDelete, "/api/repositories", map[string]string{"path": bound}); result.Code != http.StatusOK {
+		t.Fatalf("remove folder: %d %s", result.Code, result.Body.String())
+	}
+	if _, err := registry.BeginSubmission(item.ID, false); err == nil || !strings.Contains(err.Error(), "access to this folder was removed") {
+		t.Fatalf("removed folder still accepts messages: %v", err)
+	}
+	if result := call(http.MethodDelete, "/api/sessions/"+item.ID, nil); result.Code != http.StatusOK {
+		t.Fatalf("delete chat: %d %s", result.Code, result.Body.String())
+	}
+	kept, err := os.ReadFile(filepath.Join(bound, "AGENTS.md"))
+	if err != nil || string(kept) != "project route rule" {
+		t.Fatalf("chosen folder changed after delete: %q %v", kept, err)
 	}
 }
 

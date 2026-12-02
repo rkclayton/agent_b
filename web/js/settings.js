@@ -598,7 +598,7 @@ function adoptPanels() {
   else unmountPanels();
   // theirs — its subscriber and its timer run while it is on screen and stop when it
   // is not.
-  mountRepositories(sheet.querySelector(".repository-settings"), () => closeSettings("chat"));
+  mountRepositories(sheet.querySelector(".repository-settings"));
   void adopted;
 }
 
@@ -663,7 +663,7 @@ function probePhaseLine(data) {
 }
 
 function repositorySection() {
-  return '<div class="settings-subhead">Repositories</div><section class="repository-settings"><input type="search" aria-label="Search repositories" placeholder="search"> <button type="button" data-repository-add>Add repo</button><p role="status"></p><table><thead><tr><th>Path</th></tr></thead><tbody></tbody></table><p data-repository-empty hidden>No repositories yet.</p></section>';
+  return '<div class="settings-subhead">Folders Agent_b can work in</div><section class="repository-settings"><p role="status"></p><table><tbody></tbody></table><p data-repository-empty hidden>None yet. Pick a folder from a chat.</p></section>';
 }
 
 // from Settings > Chats. The availability rule never removes an entry (2ni (b));

@@ -514,6 +514,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   N=1 measurement for that connection under one five-minute deadline and stores findings plus its descriptive result without changing reasoning or context
   settings.
 - `POST /api/message` requires `session_id`; a spoken request names its chat or is refused with `field:"session_id"` before a run starts.
+- The local chat folder action is `POST /api/sessions/{id}/folder {path}`. An empty path selects the chat's own managed folder. An external path is validated and saved to the recent list. The action is available before the first message while no submission or staged attachment uses the folder. `DELETE /api/repositories {path}` removes a folder from that list and withdraws its explicit service-account grant. The phone request table offers neither action.
   It accepts an optional `Idempotency-Key` REQUEST HEADER, at most 200 characters;
   a repeat within ten minutes returns the first reply verbatim and starts no second run.
   `GET /api/runs/{run_id}/brief` returns `{run_id,session_id,chat,chat_url,status,state,pending_approval,last_reply,last_stop_reason,spoken}`.

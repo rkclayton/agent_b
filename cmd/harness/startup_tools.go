@@ -61,13 +61,22 @@ func (a *harnessApp) wireTools() {
 	})
 	hardeningManager := hardening.NewNative()
 	a.web.SetHardeningManager(hardeningManager)
-	a.registry.SetRepositoryGrant(func(repository string) error {
-		if !a.web.ConfigSnapshot().Shell.ServiceAccount.Enabled {
+	a.registry.SetRepositoryAccess(func(repository string) error {
+		account := a.web.ConfigSnapshot().Shell.ServiceAccount
+		if !account.Enabled {
 			return nil
 		}
 		grantContext, cancelGrant := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancelGrant()
-		return hardeningManager.GrantRepository(grantContext, a.web.ConfigSnapshot().Shell.ServiceAccount.Account, repository)
+		return hardeningManager.GrantRepository(grantContext, account.Account, repository)
+	}, func(repository string) error {
+		account := a.web.ConfigSnapshot().Shell.ServiceAccount.Account
+		if account == "" {
+			return nil
+		}
+		revokeContext, cancelRevoke := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancelRevoke()
+		return hardeningManager.RevokeRepository(revokeContext, account, repository)
 	})
 	a.web.SetSigningManager(signing.New(filepath.Join(a.paths.Application, "scripts", "manage-signing.ps1")))
 	// inspecting the installed signatures runs PowerShell and used to

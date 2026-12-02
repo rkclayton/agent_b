@@ -150,6 +150,18 @@ func (s *Server) repositories(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, repo)
+	case http.MethodDelete:
+		var request struct {
+			Path string `json:"path"`
+		}
+		if !decode(w, r, &request) {
+			return
+		}
+		if err := s.registry.RemoveRepository(request.Path); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error(), "folder")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"removed": true})
 	default:
 		method(w)
 	}
@@ -371,6 +383,25 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := parts[0]
+	if len(parts) == 2 && parts[1] == "folder" && r.Method == http.MethodPost {
+		var body struct {
+			Path *string `json:"path"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		if body.Path == nil {
+			writeError(w, http.StatusBadRequest, "choose a folder", "folder")
+			return
+		}
+		value, err := s.registry.SetFolder(id, *body.Path)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error(), "folder")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"session": value})
+		return
+	}
 	if len(parts) == 2 && parts[1] == "tool-result" && r.Method == http.MethodGet {
 		key := r.URL.Query().Get("key")
 		var entry projection.ChatEntry
@@ -716,6 +747,11 @@ func (s *Server) deleteChat(item *session.Session) (events.SessionInventory, []s
 	id := item.ID
 	workspace, scratch := item.WorkspaceLocation()
 	root := filepath.Join(s.profileRoot(), "chats")
+	if !scratch {
+		if entry, found, _ := chatstore.New(root).Find(id); found {
+			workspace, scratch = entry.Path, true
+		}
+	}
 	var finishFolder func() error
 	var folderErr error
 	if scratch && withinRoot(root, workspace) && !s.sharedChatFolder(workspace, id) {

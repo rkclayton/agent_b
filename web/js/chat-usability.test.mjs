@@ -252,10 +252,10 @@ test("Chat navigation owns Escape and Settings commits its active field on leavi
 	assert.match(shell, /after: \(\) => openSide\("agent_b", session\.id, "chat"\)/);
 });
 
-test("No-agent and empty Repos states are explicit and Console links to active tools", () => {
+test("No-agent and empty folder states are explicit and Console links to active tools", () => {
   assert.match(chat, /No agent connected — add one in/);
   assert.doesNotMatch(chat, /operator-off-48\.png/);
-  assert.match(settings, />No repositories yet\.<\/p>/);
+  assert.match(settings, />None yet\. Pick a folder from a chat\.<\/p>/);
   // Item 2iq (b): the tools link became the summary of the fold that now holds
   // the toggles, because they have no other home and stay on Agents behind it.
   assert.match(consoleHTML, /id="panel-tools-count"[^>]*>0 of 0 on<\/span>/);
@@ -267,11 +267,12 @@ test("file-configured and profile-owned tools have no duplicate Settings control
 	assert.match(app, /getElementById\(`activity-\$\{kind\}`\)\.replaceChildren\(\.\.\.\(current\?\.\[kind\] \|\| \[\]\)\.map/);
 });
 
-test("new chats expose no folder selection surface", () => {
+test("new chats use the composer folder selection without a modal", () => {
   assert.doesNotMatch(consoleHTML, /new-chat-workspace|New chat…/);
   assert.doesNotMatch(shell, /pick-folder|Folder path|Browse|Last plan|planRepoEditor|pending_bind/);
 	assert.match(shell, /\{ agent_id: configuredID \|\| agentID \}/);
   assert.doesNotMatch(shell, /source_session_id/);
+  assert.match(chat, /mountFolderChoices\(composer\)/);
 });
 
 test("Composer is five lines with no placeholder and expands upward", () => {

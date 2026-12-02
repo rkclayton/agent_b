@@ -115,11 +115,6 @@ func (s *Server) attachments(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "session_id is required", "session_id")
 		return
 	}
-	item, ok := s.registry.Get(sessionID)
-	if !ok {
-		writeError(w, http.StatusNotFound, "session not found", "session_id")
-		return
-	}
 	if filename == "" || content == nil {
 		writeError(w, http.StatusBadRequest, "file is required", "file")
 		return
@@ -134,12 +129,23 @@ func (s *Server) attachments(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "zip attachments are refused; extract and attach individual files", "file")
 		return
 	}
-	connection, ok := s.Connection(item.ConnectionID)
+	item, err := s.registry.BeginSubmission(sessionID, false)
+	if err != nil {
+		code := http.StatusConflict
+		if err.Error() == "session not found" {
+			code = http.StatusNotFound
+		}
+		writeError(w, code, err.Error(), "session_id")
+		return
+	}
+	defer item.EndSubmission()
+	snapshot := item.Snapshot()
+	connection, ok := s.Connection(snapshot.ConnectionID)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "connection not found", "session_id")
 		return
 	}
-	result, resolved, created, err := storeAttachment(item.Workspace, name, content, connection, kind)
+	result, resolved, created, err := storeAttachment(snapshot.Workspace, name, content, connection, kind)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "file")
 		return
@@ -581,6 +587,7 @@ func (s *Server) validateMessageAttachments(sessionID string, values []events.At
 		return nil, fmt.Errorf("session not found")
 	}
 	result := make([]events.Attachment, 0, len(values))
+	workspace, _ := item.WorkspaceLocation()
 	seen := map[string]bool{}
 	for _, value := range values {
 		clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(value.Path)))
@@ -596,7 +603,7 @@ func (s *Server) validateMessageAttachments(sessionID string, values []events.At
 			continue
 		}
 		seen[key] = true
-		resolved, err := tools.Resolve(item.Workspace, clean)
+		resolved, err := tools.Resolve(workspace, clean)
 		if err != nil {
 			return nil, fmt.Errorf("attachment is outside the folder")
 		}

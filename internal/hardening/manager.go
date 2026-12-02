@@ -55,4 +55,5 @@ type Manager interface {
 	Status(context.Context, Request) (Status, error)
 	Run(context.Context, string, Request) (RunResult, error)
 	GrantRepository(context.Context, string, string) error
+	RevokeRepository(context.Context, string, string) error
 }

@@ -62,7 +62,8 @@ func (s *Server) fileWorkspace(sessionID string) (string, bool) {
 	}
 	if s.registry != nil {
 		if item, ok := s.registry.Get(sessionID); ok {
-			return item.Workspace, true
+			workspace, _ := item.WorkspaceLocation()
+			return workspace, workspace != ""
 		}
 	}
 	if s.replay != nil {

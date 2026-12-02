@@ -446,6 +446,10 @@ func projectWorkspaceBound(next Snapshot, data map[string]any) Snapshot {
 	next.Workspace = stringValue(data["workspace_dir"])
 	next.WorkspaceDir = next.Workspace
 	next.WorkspaceMissing = boolValue(data["workspace_missing"])
+	if _, ok := data["scratch"]; ok {
+		next.Scratch = boolValue(data["scratch"])
+		next.ProjectRoots = stringSlice(data["project_roots"])
+	}
 	next.ProjectContent = stringValue(data["project_content"])
 	next.ProjectFiles = stringSlice(data["project_files"])
 	next.ProjectNotes = stringSlice(data["project_notes"])

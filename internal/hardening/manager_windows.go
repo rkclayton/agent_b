@@ -106,6 +106,14 @@ func (m *windowsManager) Run(ctx context.Context, action string, request Request
 }
 
 func (m *windowsManager) GrantRepository(ctx context.Context, account, repository string) error {
+	return repositoryACL(ctx, account, repository, false)
+}
+
+func (m *windowsManager) RevokeRepository(ctx context.Context, account, repository string) error {
+	return repositoryACL(ctx, account, repository, true)
+}
+
+func repositoryACL(ctx context.Context, account, repository string, revoke bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -114,7 +122,17 @@ func (m *windowsManager) GrantRepository(ctx context.Context, account, repositor
 		return err
 	}
 	if !status.Exists {
+		if revoke {
+			return nil
+		}
 		return fmt.Errorf("service account is missing")
+	}
+	if revoke {
+		managed, err := nativepolicy.HasManagedACLRule(repository, status.SID, 0x301bf, 3, false)
+		if err != nil || !managed {
+			return err
+		}
+		return nativepolicy.RemoveManagedACLRules(repository, status.SID)
 	}
 	return nativepolicy.SetManagedACLRule(repository, status.SID, 0x301bf, 3, false)
 }

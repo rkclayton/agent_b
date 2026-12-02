@@ -11,7 +11,7 @@ Enabling a third-party skill trusts its instructions, while scripts it names ret
 
 Relative file tool paths start in the chat folder. Windows identity decides filesystem reach. The repository policy under `.agentb` remains protected from model writes, including paths that reach it through a junction or symbolic link.
 
-The service account can traverse the data root. Explicit recursive Modify grants cover the profile scratch and chat working folders. Configuration, credential storage, operational logs, retained journals, and memory remain outside the account’s reach. Registration grants Modify on the canonical repository only while the service identity is enabled.
+The service account can traverse the data root. Explicit recursive Modify grants cover the profile scratch and chat working folders. Configuration, credential storage, operational logs, retained journals, and memory remain outside the account’s reach. Selecting an external chat folder grants Modify on its canonical path while the service identity is enabled. Removing the folder revokes the explicit service-account grant there and prevents chats bound to that folder from starting another submission. Inherited access and grants on other folders still follow Windows ACLs.
 
 With the service identity disabled, built-in file tools run directly with the non-elevated operator's OS reach. With the split enabled,
 those tools impersonate the configured low-privilege Windows account and raise **Run as you** only when that identity is denied or unavailable.

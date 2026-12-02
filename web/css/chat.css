@@ -1008,6 +1008,21 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-list-visible > .release-note{max-width:calc(100% - min(var(--chat-list-width,240px),calc(100vw - 128px)) - 16px)}
 .chat-page:has(> .chat-composer:not([hidden]) > .chat-jump:not([hidden], [data-no-history])) > .release-note{margin-bottom:32px}
 .settings-open > .release-note,.chats-window-open > .release-note,.chat-page:has(#chat-pending-approval:not([hidden])) > .release-note{display:none}
+.chat-page.chat-start > #chat-log{grid-column:1;visibility:hidden}
+.chat-page.chat-start > #chat-composer{grid-row:3;grid-column:1;align-self:center;justify-self:center;width:min(560px,88%);margin-inline:0}
+.chat-page.chat-start.chat-list-visible > #chat-composer{justify-self:center;width:min(560px,calc(92% - min(var(--chat-list-width,240px),calc(100vw - 128px))));margin-left:min(var(--chat-list-width,240px),calc(100vw - 128px))}
+.chat-folder-choices{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;color:var(--mute);margin-top:4px}
+.chat-folder-choices[hidden],.chat-folder-choices :is(button,span,div)[hidden]{display:none}
+.chat-folder-choices > :is(button,span){min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-folder-choices b{color:var(--ink);font-weight:400}
+.chat-folder-choices > :is(button,span) span,.chat-folder-menu button span{margin-left:8px;color:var(--mute)}
+.chat-page .chat-folder-choices > button,.chat-page .chat-folder-menu button{min-height:24px;padding:0 4px;text-align:left;background:transparent}
+.chat-page .chat-folder-choices > button:hover,.chat-page .chat-folder-menu button:hover{background:rgba(232,238,244,.08)}
+.chat-folder-menu{max-width:calc(100vw - 16px);max-height:calc(100dvh - 48px);overflow:auto}
+.chat-folder-menu button{display:block;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-folder-status{width:100%;color:var(--alarm)}
+.chat-folder-status:empty{display:none}
+@media(max-width:360px){.chat-folder-choices{align-items:flex-start;flex-direction:column}}
 .chat-content.operator-mode-enabled {
   padding: 2px 6px;
   color: var(--well);

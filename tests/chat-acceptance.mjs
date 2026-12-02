@@ -827,21 +827,18 @@ if (args.journey && !["scheduled-work", "skills", "chat-management", "chat-folde
     const repo = join(args.data, "..", "fixture-repo");
     await mkdir(repo, { recursive: true });
     await writeFile(join(repo, "AGENT_B.md"), "Use the fixture convention.\n");
-    await openSettings();
-    await page.locator('.settings-nav [data-id="storage"]').click();
     await page.route("**/api/folder-picker", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ path: repo }) }));
-    await page.locator("[data-repository-add]").click();
-    const repository = page.locator(".repository-settings").getByRole("button", { name: repo, exact: true });
-    await repository.waitFor({ state: "visible" });
-    assert.deepEqual(await readdir(repo), ["AGENT_B.md"]);
-    record("repository-registration-preserves-files");
-    await repository.click();
-    // The new chat is selected once its create answers; the composer was already visible.
+    await page.locator(".chat-list-new").click();
     await page.waitForFunction((before) => {
       const id = document.querySelector(".chat-list-row.selected")?.getAttribute("data-session");
       return Boolean(id) && id !== before;
     }, sessionID, { timeout: 15000 });
+    await page.locator(".chat-folder-choices").getByRole("button", { name: /^Folder/ }).click();
+    await page.getByRole("button", { name: "Choose folder…" }).click();
     await page.locator("#chat-task").waitFor({ state: "visible" });
+    await page.locator(".chat-folder-choices").getByRole("button", { name: /Folder.*fixture-repo/ }).waitFor({ state: "visible" });
+    assert.deepEqual(await readdir(repo), ["AGENT_B.md"]);
+    record("repository-registration-preserves-files");
     const selected = await page.locator(".chat-list-row.selected").getAttribute("data-session");
     const current = (await state()).sessions[selected];
     assert.equal(current.workspace_dir.toLowerCase(), repo.toLowerCase());

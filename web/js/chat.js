@@ -16,6 +16,7 @@ import { activeRunMS, runTimeHover } from "./run-summary.js";
 import { classifyResponseBlocks, finishedWorkSentence, hasVisibleChatContent, itemFailed, responseBlocks, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
+import { mountFolderChoices } from "./repositories.js";
 import { formatClock, liveActivityLook, liveActivityText, showsStreamCaret } from "./chat-activity.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { installTranscriptCopy, responseTranscriptRecord, setTranscriptCopyRecord } from "./transcript-copy.js";
@@ -37,6 +38,7 @@ const pendingApproval = document.getElementById("chat-pending-approval");
 const narrowWorkHead = matchMedia("(max-width: 360px)");
 narrowWorkHead.addEventListener("change", schedule);
 const composer = document.querySelector(".chat-composer");
+const folderChoices = mountFolderChoices(composer);
 const attachButton = document.getElementById("chat-attach");
 const attachMenu = document.getElementById("chat-attach-menu");
 const attachBrowse = document.getElementById("chat-attach-browse");
@@ -365,6 +367,10 @@ function renderLog(session) {
     return;
   }
   if (!entries.length) {
+    if (session.runnable) {
+      finishLogRender([]);
+      return;
+    }
     const empty = document.createElement("div");
     empty.className = "chat-empty";
     empty.append(session.runnable ? "Send a task to start the loop." : session.not_runnable_reason);
@@ -1527,6 +1533,12 @@ async function loadMicAvailability() {
 }
 
 function renderComposer(session) {
+  const empty = !!session && !session.run?.last_run_id && !session.queued_messages &&
+    !session.chat?.some(entry => entry.type === "user") &&
+    (!session.history_total || !!session.chat?.length);
+  const start = empty && session.runnable && !session.pending_repo_policy && !session.pending_approval && !isRunning(session);
+  document.body.classList.toggle("chat-start", start);
+  folderChoices.render(session, empty);
 	document.body.classList.toggle("no-open-chats", !session);
 	document.body.classList.toggle("run-active", isRunning(session));
 	document.body.classList.toggle("read-only-chat", Boolean(session?.read_only_history));
@@ -1534,7 +1546,8 @@ function renderComposer(session) {
   input.disabled = !!store.replay || phoneOwned || !!session?.read_only_history;
   send.disabled = input.disabled;
   attachButton.disabled = !session || attachmentsBusy || input.disabled;
-  input.removeAttribute("placeholder");
+  if (start) input.placeholder = `Message ${session.agent_name || "Agent_b"}`;
+  else input.removeAttribute("placeholder");
   const queued = session?.queued_messages || 0;
   // a run queued behind its model connection says whose run it waits on.
   const queuedBehind = session?.run?.status === "queued" && session.run.waiting_behind ? `waiting for model · behind ${session.run.waiting_behind}` : "";
@@ -1699,6 +1712,7 @@ function loadedSession() {
 
 async function submit() {
   if (micState.listening) stopDictation();
+  await folderChoices.pending();
   let session = await loadedSession();
   if (!session && !store.replay) session = await shell?.newChat();
   if (!session || store.replay || session.read_only_history) return;

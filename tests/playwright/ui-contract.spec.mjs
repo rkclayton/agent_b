@@ -30,11 +30,12 @@ async function thinkingFixture(browser, width = 1280, apiResponse = null) {
   const page = await context.newPage();
   await page.route("**/*", route => { const path = new URL(route.request().url()).pathname; return path === "/chat" ? route.fulfill({ contentType: "text/html", body: indexHTML }) : path.startsWith("/api/") ? route.fulfill({ json: apiResponse?.(path, route.request()) || {} }) : route.fulfill({ path: webRoot + path.replace(/^\/static\//, "") }); });
   await page.goto("http://thinking.test/chat?setup=skip&session=thought");
-  const emit = async (items, done = false, overrides = {}) => {
+  const emit = async (items, done = false, overrides = {}, config) => {
     const session = state.sessions.thought; session.chat = [{ type: "user", key: "request", text: "Inspect the fixture." }, ...items]; session.cursor.offset++;
     session.run.status = done ? "idle" : "running";
     session.activity = done ? { completed_stages: [] } : { stage: "call_model", stage_state: "enter", started_at: Date.now() - 18000, stream: { reasoning_chars: 2218, total_chars: 2218 } };
     Object.assign(session, overrides);
+    if (config) state.config = config;
     await page.evaluate(next => globalThis.thoughtEvents.emit(next), state); await page.waitForTimeout(180);
     if (width === 304) await page.evaluate(() => { document.body.classList.add("chat-list-hidden"); document.body.classList.remove("chat-list-visible"); document.querySelector(".chat-list-panel").hidden = true; document.querySelector(".chat-list-handle").hidden = false; });
   };
@@ -42,6 +43,92 @@ async function thinkingFixture(browser, width = 1280, apiResponse = null) {
   return { context, page, emit, capture };
 }
 const fixtureThought = { type: "agent", key: "reason", run_id: "run", reasoning: "Checking the fixture.", reasoningTokens: 616, thinkingMS: 18000, done: false };
+
+test("331 opens a chat from the centered composer and manages folders from the chat", async ({ browser }, testInfo) => {
+  const path = "C:\\Example\\Work";
+  let folders = [{ repo: path, name: "Work" }], request, chosenAgent;
+  const fixture = await thinkingFixture(browser, 1280, (url, call) => {
+    if (url === "/api/repositories") {
+      if (call.method() === "DELETE") folders = [];
+      return folders;
+    }
+    if (url === "/api/sessions/thought" && call.method() === "POST") {
+      chosenAgent = call.postDataJSON().agent_id;
+      return { session: { agent_id: chosenAgent, agent_name: "Research", connection_id: "secondary" } };
+    }
+    if (url === "/api/folder-picker") return { path: "C:\\" };
+    if (url === "/api/message") request = call.postDataJSON();
+    return {};
+  });
+  const { page } = fixture;
+  try {
+    await page.route("**/api/sessions/thought/folder", route => {
+      const request = route.request().postDataJSON();
+      return request.path === path
+        ? route.fulfill({ json: { session: { scratch: false, workspace: path, workspace_dir: path } } })
+        : route.fulfill({ status: 400, json: { error: "A drive or network root cannot be used." } });
+    });
+    await fixture.emit([], true, { chat: [], scratch: true, agent_name: "Agent_b" }, {
+      agents: [{ name: "Agent_b", b: "fixture" }, { name: "Research", b: "secondary" }],
+      connections: [{ id: "fixture", model: "example-main" }, { id: "secondary", model: "example-research" }],
+    });
+    await expect(page.getByRole("button", { name: /Folder.*this chat's own/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Agent.*Agent_b/i })).toBeVisible();
+    await expect(page.getByText("Send a task to start the loop.")).toHaveCount(0);
+    const composer = page.locator(".chat-composer-row");
+    for (const [width, height] of [[1280, 860], [1920, 1080], [304, 254]]) {
+      await page.setViewportSize({ width, height });
+      if (width === 304) await page.evaluate(() => {
+        document.body.classList.replace("chat-list-visible","chat-list-hidden");
+        document.querySelector(".chat-list-panel").hidden = true;
+      });
+      const box = await composer.boundingBox();
+      expect(Math.abs(box.y + box.height / 2 - height / 2)).toBeLessThan(60);
+      await page.screenshot({ path: testInfo.outputPath(`start-box-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.locator(".chat-folder-choices").getByRole("button", { name: /^Agent/ }).click();
+    await page.getByRole("button", { name: /Research.*example-research/ }).click();
+    expect(chosenAgent).toBe("research");
+    await expect(page.getByRole("button", { name: /Agent.*Research/ })).toBeVisible();
+    await page.getByRole("button", { name: /^Folder/ }).click();
+    await page.getByRole("button", { name: "Choose folder…" }).click();
+    await expect(page.locator(".chat-folder-status")).toContainText("A drive or network root cannot be used.");
+    await expect(page.getByRole("button", { name: /^Folder.*this chat's own/ })).toBeVisible();
+    await page.getByRole("button", { name: /^Folder/ }).click();
+    await page.getByRole("button", { name: /Work.*Example/ }).click();
+    await expect(page.getByRole("button", { name: /^Folder.*Work/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Folder.*Work/ })).toHaveAttribute("title", path);
+    const input = page.getByRole("textbox", { name: "Task" });
+    await input.fill("Inspect the example.");
+    await input.press("Enter");
+    await expect.poll(() => request?.session_id).toBe("thought");
+    await fixture.emit([], true, { scratch: false, workspace: path, workspace_dir: path, agent_id: "research", agent_name: "Research" });
+    await expect(page.getByRole("button", { name: /^Folder/ })).toHaveCount(0);
+    expect((await composer.boundingBox()).y).toBeGreaterThan(600);
+    for (const [width, height] of [[1280, 860], [1920, 1080], [304, 254]]) {
+      await page.setViewportSize({ width, height });
+      if (width === 304) await page.evaluate(() => {
+        document.body.classList.replace("chat-list-visible", "chat-list-hidden");
+        document.querySelector(".chat-list-panel").hidden = true;
+      });
+      const choices = page.locator(".chat-folder-choices");
+      await expect(choices).toBeVisible();
+      const labels = await choices.boundingBox(), box = await composer.boundingBox();
+      expect(box.y + box.height).toBeLessThanOrEqual(labels.y);
+      expect(labels.y + labels.height).toBeLessThanOrEqual(height);
+      await page.screenshot({ path: testInfo.outputPath(`chat-folder-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "storage" } })));
+    await expect(page.getByText("Folders Agent_b can work in")).toBeVisible();
+    await expect(page.locator(".repository-settings").getByRole("button", { name: /Add/ })).toHaveCount(0);
+    await page.locator(".repository-settings").getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByText("None yet. Pick a folder from a chat.")).toBeVisible();
+    await page.getByTitle("Close", { exact: true }).click();
+    await expect(page.locator(".chat-folder-status")).toHaveText("Access to this folder was removed.");
+  } finally { await fixture.context.close(); }
+});
 
 test("one turn work line stays above chronological steps 337", async ({ browser }) => {
   const fixture = await thinkingFixture(browser);

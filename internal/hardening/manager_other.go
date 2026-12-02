@@ -17,3 +17,6 @@ func (unsupportedManager) Run(context.Context, string, Request) (RunResult, erro
 func (unsupportedManager) GrantRepository(context.Context, string, string) error {
 	return ErrUnsupported
 }
+func (unsupportedManager) RevokeRepository(context.Context, string, string) error {
+	return ErrUnsupported
+}

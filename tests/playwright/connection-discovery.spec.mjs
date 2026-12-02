@@ -828,7 +828,8 @@ test("Repos is no Settings entry; its repositories list sits on Storage 30v", as
 	await openSettings(page);
 	await expect(page.locator('.settings-nav [data-id="repos"], .settings-nav img.shell-page-chip')).toHaveCount(0);
 	await page.locator('.settings-nav [data-id="storage"]').click();
-	await expect(page.locator(".settings-content .repository-settings [data-repository-add]")).toBeVisible();
+	await expect(page.getByText("Folders Agent_b can work in")).toBeVisible();
+	await expect(page.locator(".settings-content .repository-settings [data-repository-add]")).toHaveCount(0);
 
 	// Item 308 removed the Plan: no entry, no visibility switch, and its address is gone.
 	await expect(page.locator('.settings-nav [data-id="plan"]')).toHaveCount(0);

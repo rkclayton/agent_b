@@ -61,3 +61,24 @@ test("panel drag resizes, hides at the edge, and reopens 2qz", () => {
   assert.deepEqual(panelDrag({ width: 240, hidden: false }, -240, 1000), { width: 0, hidden: true });
   assert.deepEqual(panelDrag({ width: 240, hidden: true }, 80, 1000), { width: 80, hidden: false });
 });
+
+test("scheduled conversation edits share Recent ordering without duplicating a pinned row", () => {
+  const job = { id: "job", role: "b", origin: "scheduled", last_activity: "2026-11-10T08:00:00Z" };
+  const ordinary = { id: "chat", role: "b", last_activity: "2026-11-10T09:00:00Z" };
+  const sessions = { job, chat: ordinary };
+  const entry = { id: "job", folder: "Scheduled" };
+  const tree = { folders: ["Scheduled"], chats: [entry, { id: "chat" }] };
+  assert.deepEqual(arrangeChats(sessions, tree).folders, []);
+  assert.deepEqual(arrangeChats(sessions, tree).recent.map(({ id }) => id), ["chat", "job"]);
+  job.run = { status: "running" };
+  assert.deepEqual(arrangeChats(sessions, tree).recent.map(({ id }) => id), ["chat", "job"]);
+  job.last_activity = "2026-11-10T10:00:00Z";
+  assert.deepEqual(arrangeChats(sessions, tree).recent.map(({ id }) => id), ["job", "chat"]);
+  ordinary.last_activity = "2026-11-10T11:00:00Z";
+  const restored = JSON.parse(JSON.stringify(sessions));
+  assert.deepEqual(arrangeChats(restored, tree).recent.map(({ id }) => id), ["chat", "job"]);
+  entry.pinned = true;
+  const pinned = arrangeChats(restored, tree);
+  assert.deepEqual(pinned.pinned.map(({ id }) => id), ["job"]);
+  assert.deepEqual(pinned.recent.map(({ id }) => id), ["chat"]);
+});

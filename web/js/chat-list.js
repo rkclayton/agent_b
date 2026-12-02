@@ -6,11 +6,19 @@ export function arrangeChats(sessions = {}, tree = {}) {
   const chats = Object.values(sessions).filter((chat) => chat && chat.role === "b" && !metadata.get(chat.id)?.archived);
   const pinned = chats.filter((chat) => metadata.get(chat.id)?.pinned).sort(recentFirst);
   const unpinned = chats.filter((chat) => !metadata.get(chat.id)?.pinned);
-  const folders = [...(tree.folders || [])].sort().map((path) => ({
+  const folderFor = (chat) => {
+    const path = metadata.get(chat.id)?.folder;
+    return chat.origin === "scheduled" && path === "Scheduled" ? "" : path;
+  };
+  const groupedFolders = tree.folders || [];
+  const hasScheduledChats = chats.some((chat) => chat.origin === "scheduled");
+  const showScheduledFolder = !hasScheduledChats || unpinned.some((chat) => folderFor(chat) === "Scheduled") ||
+    groupedFolders.some((folder) => folder.startsWith("Scheduled/"));
+  const folders = [...groupedFolders].sort().filter((path) => path !== "Scheduled" || showScheduledFolder).map((path) => ({
     path,
-    chats: unpinned.filter((chat) => metadata.get(chat.id)?.folder === path).sort(recentFirst),
+    chats: unpinned.filter((chat) => folderFor(chat) === path).sort(recentFirst),
   }));
-  const root = unpinned.filter((chat) => !metadata.get(chat.id)?.folder).sort(recentFirst);
+  const root = unpinned.filter((chat) => !folderFor(chat)).sort(recentFirst);
   const recent = root.filter((chat, index) => index < 20 || needsAttention(chat));
   return { pinned, folders, root, recent };
 }

@@ -379,7 +379,18 @@ func (s *Server) writeChatTree(w http.ResponseWriter) {
 		if activity.IsZero() {
 			activity = entry.Metadata.Created
 		}
-		chats = append(chats, map[string]any{"id": entry.Metadata.ID, "name": entry.Metadata.Label, "folder": filepath.ToSlash(filepath.Dir(rel)), "pinned": entry.Metadata.Pinned, "archived": !entry.Metadata.ArchivedAt.IsZero(), "last_activity": activity.UTC().Format(time.RFC3339Nano)})
+		name, lastActivity := entry.Metadata.Label, activity.UTC().Format(time.RFC3339Nano)
+		if s.projector != nil {
+			if current, ok := s.projector.CurrentChat(entry.Metadata.ID, false); ok {
+				if current.Label != "" {
+					name = current.Label
+				}
+				if stamp := latestChatActivity(current); stamp != "" {
+					lastActivity = stamp
+				}
+			}
+		}
+		chats = append(chats, map[string]any{"id": entry.Metadata.ID, "name": name, "folder": filepath.ToSlash(filepath.Dir(rel)), "pinned": entry.Metadata.Pinned, "archived": !entry.Metadata.ArchivedAt.IsZero(), "last_activity": lastActivity})
 	}
 	for _, chat := range chats {
 		if chat["folder"] == "." {

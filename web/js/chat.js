@@ -795,8 +795,19 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
     summaryToggle.onclick = () => {
       const opening = !expanded.delete(key);
       if (opening) expanded.add(key);
+      const followingWork = work.active && follow;
+      if (!followingWork) {
+        readingDetail = true;
+        follow = false;
+      }
       render();
-      if (opening) rows.firstElementChild?.scrollIntoView({ block: "nearest" });
+      if (opening && root.offsetHeight > log.clientHeight) {
+        readingDetail = true;
+        follow = false;
+        log.scrollTop += root.getBoundingClientRect().top - log.getBoundingClientRect().top;
+      } else if (opening && !followingWork) {
+        rows.firstElementChild?.scrollIntoView({ block: "nearest" });
+      }
     };
     const robot = createAgentRobot(document, { place: "chat" });
     summaryToggle.prepend(caret, robot);
@@ -804,7 +815,6 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   }
   work.runID = runID || "";
   toggleClass(work.root, "finished", !active);
-  if (work.active && !active) expanded.delete(key);
   work.active = active;
   const open = expanded.has(key);
   const items = blocks.flatMap((block) => block.steps).filter(showsWorkStep);
@@ -2078,7 +2088,7 @@ input.addEventListener("keydown", (event) => {
 });
 let loadingEarlier = false;
 log.addEventListener("click", (event) => {
-  if (!event.target.closest(".chat-work-row, .chat-work-summary, .thinking-line, #chat-notice[aria-expanded]")) return;
+  if (!event.target.closest(".chat-work-row, .thinking-line, #chat-notice[aria-expanded]")) return;
   readingDetail = true;
   follow = false;
 }, true);
@@ -2087,6 +2097,7 @@ log.addEventListener("click", (event) => {
 let scrollInputUntil = 0, pointerHeld = false;
 const scrollInput = () => { scrollInputUntil = performance.now() + 400; };
 for (const type of ["wheel", "touchmove"]) log.addEventListener(type, (event) => {
+  if (event.ctrlKey) return;
   readingDetail = false;
   scrollInput();
   // Already at the very bottom, a scroll down fires no scroll event: it still resumes.

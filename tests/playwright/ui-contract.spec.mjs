@@ -200,6 +200,8 @@ test("331 opens a chat from the centered composer and manages folders from the c
     });
     await expect(page.getByRole("button", { name: /Folder.*this chat's own/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Agent.*Agent_b/i })).toBeVisible();
+    await expect(page.locator("#app-shell #chat-agent-choice")).toHaveCount(0);
+    await expect(page.locator("#app-shell .shell-window-control")).toHaveCount(3);
     await expect(page.getByText("Send a task to start the loop.")).toHaveCount(0);
     const composer = page.locator(".chat-composer-row");
     for (const [width, height] of [[1280, 860], [1920, 1080], [304, 254]]) {
@@ -213,8 +215,21 @@ test("331 opens a chat from the centered composer and manages folders from the c
       await page.screenshot({ path: testInfo.outputPath(`start-box-${width}.png`) });
     }
     await page.setViewportSize({ width: 1280, height: 860 });
-    await page.locator(".chat-folder-choices").getByRole("button", { name: /^Agent/ }).click();
-    await page.getByRole("button", { name: /Research.*example-research/ }).click();
+    await page.evaluate(() => document.documentElement.style.zoom = "1.25");
+    const zoomBox = await composer.boundingBox();
+    const paneBox = await page.locator("#chat-log").boundingBox();
+    expect(Math.abs(zoomBox.x + zoomBox.width / 2 - paneBox.x - paneBox.width / 2)).toBeLessThanOrEqual(2);
+    await page.screenshot({ path: testInfo.outputPath("start-box-zoom.png") });
+    await page.evaluate(() => document.documentElement.style.removeProperty("zoom"));
+    const agentPicker = page.locator("#chat-agent-choice");
+    await agentPicker.focus();
+    await agentPicker.press("Enter");
+    await agentPicker.press("ArrowDown");
+    await expect(page.locator(".shell-connection-choice").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(agentPicker).toBeFocused();
+    await agentPicker.click();
+    await page.locator(".shell-connection-choice", { hasText: /Research.*example-research/ }).click();
     expect(chosenAgent).toBe("research");
     await expect(page.getByRole("button", { name: /Agent.*Research/ })).toBeVisible();
     await page.getByRole("button", { name: /^Folder/ }).click();
@@ -316,6 +331,8 @@ test("one turn work line stays above chronological steps 337", async ({ browser 
     await head.click();
     await fixture.emit(finished, true, { pending_approval: null });
     await expect(head).toHaveText(/Worked 24\.0 s.*read a file.*260 tokens/);
+    await expect(head).toHaveAttribute("aria-expanded", "true");
+    await head.click();
     await expect(head).toHaveAttribute("aria-expanded", "false");
     await expect(head).toHaveAttribute("title", /320 sent.*100 cached.*40 written.*not reported/);
     const middle = page.getByText(prose.text);

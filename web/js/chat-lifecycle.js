@@ -19,9 +19,11 @@ export function agentAuthor() { return "agent_b"; }
 // a chat shows its NAME. Before the operator has said
 // anything there is nothing to name it after, so it reads "new chat" - never
 // the role, which the robot glyph and its hover already carry.
-export function chatName(session) {
-  const label = session?.label == null ? "" : String(session.label).trim();
-  if (label && label.toLowerCase() !== "null") return label;
+export function chatName(session, fallback) {
+  for (const value of [session?.label, fallback]) {
+    const label = String(value ?? "").trim();
+    if (label && label.toLowerCase() !== "null") return label;
+  }
   return firstUserLine(session);
 }
 

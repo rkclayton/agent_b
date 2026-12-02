@@ -125,22 +125,24 @@ function createShell(options = {}) {
   resizePanel(panelEdge); resizePanel(panelHandle);
 
   const right = node("div", "shell-right");
-  const sessionHeading = button("", "Switch agent", "shell-session-title");
+  const sessionHeading = document.getElementById("chat-agent-choice") || button("", "Switch agent", "shell-session-title");
+  const agentLabel = node("b", "chat-agent-choice-name");
+  sessionHeading.append("Agent · ", agentLabel);
 	let headerTelemetry = "";
   const connectionMenu = node("div", "shell-menu shell-connection-menu");
   connectionMenu.hidden = true;
   sessionHeading.setAttribute("aria-haspopup", "menu");
   sessionHeading.setAttribute("aria-expanded", "false");
-  menuControllers.set(connectionMenu, registerMenu(connectionMenu, { anchor: sessionHeading, onClose: () => sessionHeading.setAttribute("aria-expanded", "false") }));
+  menuControllers.set(connectionMenu, registerMenu(connectionMenu, { anchor: sessionHeading, onClose: () => {
+    sessionHeading.setAttribute("aria-expanded", "false");
+    if (connectionMenu.contains(document.activeElement)) sessionHeading.focus({ preventScroll: true });
+  } }));
   sessionHeading.onclick = () => {
     if (connectionMenu.hidden) {
       renderConnectionMenu();
       revealMenu(connectionMenu, sessionHeading);
       sessionHeading.setAttribute("aria-expanded", "true");
-    } else {
-      connectionMenu.hidden = true;
-      sessionHeading.setAttribute("aria-expanded", "false");
-    }
+    } else menuControllers.get(connectionMenu).close();
   };
   const windowControls = node("div", "shell-window-controls");
   windowControls.setAttribute("aria-hidden", "true");
@@ -154,7 +156,9 @@ function createShell(options = {}) {
   }
   // the chat's connection lamp, from the one health state.
   const sessionLamp = node("span", "shell-session-lamp");
-  right.append(sessionLamp, sessionHeading, connectionMenu, windowControls);
+  sessionHeading.prepend(sessionLamp);
+  right.append(windowControls);
+  document.body.append(connectionMenu);
   root.append(left, right);
   applyPanel();
   const fitWindowTitle = () => {
@@ -191,13 +195,17 @@ function createShell(options = {}) {
     if (options.reportError) options.reportError(message);
     else {
       root.dataset.error = message;
-      sessionHeading.textContent = message;
-      sessionHeading.classList.add("alarm");
     }
   }
 
   function connectionState(connection) {
     return connectionHealth(store, connection.id).word || "unknown";
+  }
+
+  function agentConnection(agent) {
+    const connections = store.connections?.length ? store.connections : store.config.connections || [];
+    if (agent.b) return connections.find((connection) => connection.id === agent.b);
+    return connections.find((connection) => (connection.agent_profile || "agent_b") === agentKey(agent));
   }
 
   const pendingSessionAgents = new Map();
@@ -207,10 +215,9 @@ function createShell(options = {}) {
     const user = node("span", "shell-menu-empty");
     user.textContent = `User · ${store.profiles?.active || store.config.profiles?.active || "unknown"}`;
     connectionMenu.append(user);
-    const connections = store.connections || store.config.connections || [];
     for (const agent of store.config.agents || []) {
       const id = agentKey(agent);
-      const connection = connections.find((candidate) => candidate.id === agent.b);
+      const connection = agentConnection(agent);
       const connectionLabel = connection ? (connection.label || connection.id) : "no connection";
       const rawModel = String(connection?.model || "").trim();
       const named = !!connection && rawModel && rawModel !== "model";
@@ -218,21 +225,26 @@ function createShell(options = {}) {
       const selected = (session?.agent_id || store.selection.agent_id) === id;
       const pending = pendingSessionAgents.get(session?.id) === id;
       const row = button("", `Use ${agent.name}`, `shell-connection-choice${selected ? " selected" : ""}${pending ? " pending" : ""}`);
-      row.disabled = !connection;
+      row.setAttribute("aria-pressed", String(selected));
+      row.disabled = !connection || store.replay || session?.owner === "phone" || session?.read_only_history;
       row.innerHTML = `<span class="shell-agent-name">${escapeHTML(agent.name)}</span>`
         + `<span class="shell-agent-route"><span>${escapeHTML(connectionLabel)}</span>`
         + `<span class="shell-connection-model${named ? "" : " shell-connection-untested"}" title="${escapeHTML(named ? rawModel : "this agent's model has not been tested")}">${escapeHTML(connection ? modelLabel : "")}</span>`
-        + `<span>${escapeHTML(connection ? connectionState(connection, session) : "")}</span></span>`;
+        + `<span>${escapeHTML(connection ? connectionState(connection) : "")}</span></span>`;
       row.onclick = async () => {
         try {
           const current = store.sessions[store.selection.session_id];
           if (current) {
             const result = await api(`/api/sessions/${encodeURIComponent(current.id)}`, { agent_id: id });
-            if (result.status === "pending") pendingSessionAgents.set(current.id, id);
-            reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
+            if (result.status === "pending") {
+              pendingSessionAgents.set(current.id, id);
+              render();
+            } else if (result.session && store.sessions[current.id]) {
+              const updated = { ...store.sessions[current.id], ...result.session };
+              reduce({ type: "snapshot", data: { sessions: { ...store.sessions, [current.id]: updated } } });
+            }
           } else setSelection(id, "");
-          connectionMenu.hidden = true;
-          sessionHeading.setAttribute("aria-expanded", "false");
+          menuControllers.get(connectionMenu).close();
         } catch (error) { report(error.message); }
       };
       connectionMenu.append(row);
@@ -466,6 +478,7 @@ function createShell(options = {}) {
     }
     chatList.scrollTop = scrollTop;
     applyPanel();
+    chatsWindow.refresh();
     if (!chatTreeLoaded) void refreshChatTree();
   }
 
@@ -604,7 +617,8 @@ function createShell(options = {}) {
     const anchorRect = anchor.getBoundingClientRect();
     const menuRect = menu.getBoundingClientRect();
     const left = point ? point.x : anchorRect.left;
-    const top = point ? point.y : anchorRect.bottom;
+    const top = point ? point.y : menu === connectionMenu && anchorRect.bottom + menuRect.height > innerHeight - 8
+      ? anchorRect.top - menuRect.height : anchorRect.bottom;
     menu.style.left = `${Math.max(8, Math.min(left, innerWidth - menuRect.width - 8))}px`;
     menu.style.right = "auto";
     menu.style.top = `${Math.max(8, Math.min(top, innerHeight - menuRect.height - 8))}px`;
@@ -645,7 +659,7 @@ function createShell(options = {}) {
     }
     requestAnimationFrame(fitWindowTitle);
     const nextAgent = !session ? configuredAgent(null) : null;
-    const nextConnection = nextAgent ? (store.connections || store.config.connections || []).find((connection) => connection.id === nextAgent.b) : null;
+    const nextConnection = nextAgent ? agentConnection(nextAgent) : null;
     const health = connectionHealth(store, session?.connection_id || nextConnection?.id);
     // Kept in the layout whether shown or not, so the shell measures the same on
     // every surface (the chat and Settings over it).
@@ -654,7 +668,7 @@ function createShell(options = {}) {
     setProperty(sessionLamp, "title", health.word);
 	const notRunnableReason = String(session?.not_runnable_reason || "").trim();
     const nextModel = String(nextConnection?.model || "").trim().split(/[\\/]/).pop() || "not tested";
-    const heading = session ? (session.runnable === false ? (notRunnableReason || "Chat is not runnable") : `${sessionTitle(session)}${pendingSessionAgents.has(session.id) ? " · next run" : ""}`) : nextConnection ? `${nextAgent.name} · ${nextModel}` : "No chat selected";
+    const heading = session ? `${sessionTitle(session)}${pendingSessionAgents.has(session.id) ? " · next run" : ""}` : nextAgent?.name || "Choose agent";
 	const state = session ? (session.runnable === false ? "not_runnable" : "named") : "no_chat";
 	const reason = state === "not_runnable" ? headerReasonCode(notRunnableReason) : "none";
 	const telemetry = `${state}:${reason}`;
@@ -662,34 +676,18 @@ function createShell(options = {}) {
 		headerTelemetry = telemetry;
 		void api("/api/header-state", { state, reason_code: reason }).catch(() => {});
 	}
-    if (sessionHeading.textContent !== heading) {
-      sessionHeading.textContent = heading;
-      sessionHeading.title = heading;
-      sessionHeading.classList.remove("alarm");
-      // the header is snapped to whole pixels.
-      //
-      // The strip's right-hand group is sized to its content, and the title's
-      // own width is the text's natural width - 14.406 px, measured. That
-      // fraction became the group's left edge (x = 1165.594), so the title's
-      // text began on a fractional coordinate and was rasterised at a subpixel
-      // phase. Two captures of one build then disagreed on about 300 px of that
-      // text, at the same position, in roughly one pair of runs in two.
-      //
-      // Rounding the box UP to the next whole pixel puts the text origin, and
-      // with it every item to its right, on integers. It is measured and set
-      // only when the text changes, so an unchanged header costs no layout.
-    }
+    setProperty(agentLabel, "textContent", heading);
+    setAttr(sessionHeading, "aria-label", `Agent · ${heading}`);
+    setProperty(sessionHeading, "title", notRunnableReason || (nextConnection ? `${heading} · ${nextModel}` : heading));
+    setProperty(sessionHeading, "disabled", !!store.replay || session?.owner === "phone" || !!session?.read_only_history);
     if (renderPanel) renderChatPanel();
-    const query = new URLSearchParams();
-    if (session) query.set("session", session.id);
-    const suffix = query.size ? `?${query}` : "";
-    const configured = configuredAgent(session);
     options.syncLocation?.(page);
   }
 
   subscribe((_state, event) => {
     if (event.type === "chat.list.patch") {
-      void refreshChatTree();
+      if (event.data?.operation === "activity") renderChatPanel();
+      else void refreshChatTree();
       return;
     }
     // Stream text and reasoning patches redraw the transcript, never the

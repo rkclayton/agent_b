@@ -456,7 +456,7 @@ test("Recent and the virtualized Chats window open search and act on several cha
   await mkdir(searchEvidence, { recursive: true });
   const base = { schema_version:1, complete:true, agent_id:"agent_b", role:"b", connection_id:"fixture", b_connection:"fixture", tools:[], messages:[], budget:{}, activity:{completed_stages:[]}, timeline:[], chat:[], runnable:true, closed:false, run:{status:"idle"} };
   const sessions = {}, tree = { folders:["Work"], chats:[] };
-  for (let index=0; index<2000; index++) { const id=`chat-${index}`, at=new Date(Date.UTC(2026,10,10,0,0,0)-index*60000).toISOString(); sessions[id]={...base,id,label:index<6?`Alpha ${index}`:`Chat ${index}`,created_at:at,last_activity:at}; tree.chats.push({id,name:sessions[id].label,folder:"",pinned:false,last_activity:at}); }
+  for (let index=0; index<2000; index++) { const id=`chat-${index}`, at=new Date(Date.UTC(2026,10,10,0,0,0)-index*60000).toISOString(); sessions[id]={...base,id,label:index<6?`Alpha ${index}`:`Chat ${index}`,created_at:at,last_activity:at}; tree.chats.push({id,name:index===0?"":sessions[id].label,folder:"",pinned:false,last_activity:at}); }
   const snapshot=()=>({sessions,connections:[{id:"fixture"}],config:{agents:[{name:"agent_b",b:"fixture"}],connections:[{id:"fixture"}]},flow:{stages:[],edges:[]},tools:[],plans:[],profiles:{active:"",names:[]},build:{}});
   const context=await browser.newContext({viewport:{width:1280,height:860}}); await context.addInitScript(({data})=>{ sessionStorage.setItem("agentb.selection",JSON.stringify({agent_id:"agent_b",session_id:"chat-0",surface:{kind:"chat",key:"chat-0"}})); class Events{constructor(){this.listeners=new Map;setTimeout(()=>{const e={data:JSON.stringify({type:"snapshot",data})};for(const f of this.listeners.get("snapshot")||[])f(e)})}addEventListener(t,f){this.listeners.set(t,[...(this.listeners.get(t)||[]),f])}close(){}} globalThis.EventSource=Events;globalThis.chrome={webview:{}};},{data:snapshot()});
   const page=await context.newPage(); await page.route("**/*",async(route)=>{const req=route.request(),url=new URL(req.url());if(url.pathname==="/chat")return route.fulfill({contentType:"text/html",body:indexHTML});if(url.pathname==="/api/state")return route.fulfill({contentType:"application/json",body:JSON.stringify(snapshot())});if(url.pathname==="/api/chats/tree"){if(req.method()==="POST"){const body=req.postDataJSON();if(body.action==="move")tree.chats.find((row)=>row.id===body.id).folder=body.folder;}return route.fulfill({contentType:"application/json",body:JSON.stringify(tree)});}if(url.pathname==="/api/chats/search"){const q=url.searchParams.get("q");if(q==="stale-one")await new Promise((resolve)=>setTimeout(resolve,450));if(q==="stale-two")await new Promise((resolve)=>setTimeout(resolve,10));const matches=q==="alp"?[{id:"chat-0",name:"Alpha 0",line:"duplicate alpha line",message_id:"m0",archived:false},{id:"chat-10",name:"Chat 10",line:"the alpha phrase inside this chat",message_id:"m10",archived:true}]:q==="stale-one"?[{id:"chat-11",name:"Old answer",line:"stale-one",message_id:"old",archived:false}]:q==="stale-two"?[{id:"chat-12",name:"New answer",line:"stale-two",message_id:"new",archived:false}]:[];return route.fulfill({contentType:"application/json",body:JSON.stringify({matches})});}const match=url.pathname.match(/^\/api\/sessions\/([^/]+)$/);if(match&&req.method()==="DELETE"){delete sessions[match[1]];tree.chats=tree.chats.filter((row)=>row.id!==match[1]);return route.fulfill({contentType:"application/json",body:"{}"});}if(url.pathname.startsWith("/api/"))return route.fulfill({contentType:"application/json",body:"{}"});return route.fulfill({path:webRoot+url.pathname.replace(/^\/static\//,"")});});
@@ -479,11 +479,12 @@ test("Recent and the virtualized Chats window open search and act on several cha
           return [...range.getClientRects()];
         };
         return { header: header.getBoundingClientRect().height, headerBottom: header.getBoundingClientRect().bottom, rowTop: row.getBoundingClientRect().top,
-          columns: [1, 2, 3].map(index => {
+          columns: [1, 3].map(index => {
             const head = header.children[index], value = row.children[index];
             const text = measure(head);
             return { name: head.textContent, lines: text.length, noWrap: getComputedStyle(head).whiteSpace,
-              headLeft: text[0].left, valueLeft: measure(value)[0]?.left ?? value.getBoundingClientRect().left,
+              headEdge: index === 3 ? text[0].right : text[0].left,
+              valueEdge: index === 3 ? measure(value)[0].right : measure(value)[0].left,
               bottom: Math.max(...text.map(box => box.bottom)) };
           }) };
       });
@@ -493,7 +494,7 @@ test("Recent and the virtualized Chats window open search and act on several cha
         expect(column.lines).toBe(1);
         expect(column.noWrap).toBe("nowrap");
         expect(column.bottom).toBeLessThanOrEqual(measured.rowTop);
-        expect(Math.abs(column.headLeft - column.valueLeft)).toBeLessThanOrEqual(1);
+        expect(Math.abs(column.headEdge - column.valueEdge)).toBeLessThanOrEqual(1);
       }
     }
   }
@@ -507,7 +508,7 @@ test("Recent and the virtualized Chats window open search and act on several cha
   const frame=await win.locator(".chats-window-list").evaluate(async(list)=>{let last=performance.now(),max=0;for(let step=1;step<=60;step++){list.scrollTop=(list.scrollHeight-list.clientHeight)*step/60;await new Promise((resolve)=>requestAnimationFrame((now)=>{max=Math.max(max,now-last);last=now;resolve();}));}return max;}); console.log(`2xs Chats scroll max frame ${frame.toFixed(1)} ms`); expect(frame).toBeLessThan(50); expect(await win.locator(".chats-window-row").count()).toBeLessThanOrEqual(40); await win.locator(".chats-window-list").evaluate((list)=>{list.scrollTop=0;});
   for (const [name,width,height] of [["wide",1280,860],["medium",800,620],["narrow",390,700]]) { await page.setViewportSize({width,height}); await page.screenshot({path:join(chatsEvidence,`2xs-window-${name}.png`)}); }
   await page.setViewportSize({width:1280,height:860});
-  await win.getByRole("searchbox",{name:"Search chats"}).fill("alp"); await expect(win.locator(".chats-window-row")).toHaveCount(6); await expect(win.getByText("In messages",{exact:true})).toBeVisible(); await expect(win.locator('.chats-window-message-row[data-session="chat-10"]')).toContainText("the alpha phrase"); await expect(win.locator('.chats-window-message-row[data-session="chat-0"]')).toHaveCount(0); for(const [name,width,height] of [["wide",1280,860],["medium",800,620],["narrow",390,700]]){await page.setViewportSize({width,height});await page.screenshot({path:join(searchEvidence,`2xu-search-${name}.png`)});} await page.setViewportSize({width:1280,height:860}); await win.getByRole("searchbox",{name:"Search chats"}).fill("stale-one"); await page.waitForTimeout(250); await win.getByRole("searchbox",{name:"Search chats"}).fill("stale-two"); await expect(win.locator('.chats-window-message-row[data-session="chat-12"]')).toContainText("New answer"); await page.waitForTimeout(300); await expect(win.locator('.chats-window-message-row[data-session="chat-11"]')).toHaveCount(0); await win.getByRole("searchbox",{name:"Search chats"}).fill("not-here"); await expect(win.getByText("No chats match",{exact:true})).toBeVisible(); await win.getByRole("searchbox",{name:"Search chats"}).fill("alp"); await expect(win.getByText("In messages",{exact:true})).toBeVisible();
+  await win.getByRole("searchbox",{name:"Search chats"}).fill("alp"); await expect(win.locator(".chats-window-row")).toHaveCount(6); await expect(win.getByText("In messages",{exact:true})).toBeVisible(); await expect(win.locator('.chats-window-message-row[data-session="chat-10"]')).toContainText("the alpha phrase"); await expect(win.locator('.chats-window-message-row[data-session="chat-0"]')).toHaveCount(0); for(const [name,width,height] of [["wide",1280,860],["medium",800,620],["narrow",390,700]]){await page.setViewportSize({width,height});await page.screenshot({path:join(searchEvidence,`2xu-search-${name}.png`)});} await page.setViewportSize({width:1280,height:860}); await win.getByRole("searchbox",{name:"Search chats"}).fill("stale-one"); await page.waitForTimeout(250); await win.getByRole("searchbox",{name:"Search chats"}).fill("stale-two"); await expect(win.locator('.chats-window-message-row[data-session="chat-12"]')).toContainText("Chat 12stale-two"); await page.waitForTimeout(300); await expect(win.locator('.chats-window-message-row[data-session="chat-11"]')).toHaveCount(0); await win.getByRole("searchbox",{name:"Search chats"}).fill("not-here"); await expect(win.getByText("No chats match",{exact:true})).toBeVisible(); await win.getByRole("searchbox",{name:"Search chats"}).fill("alp"); await expect(win.getByText("In messages",{exact:true})).toBeVisible();
   const boxes=win.locator('.chats-window-row input[type="checkbox"]'); await win.locator('.chats-window-row').first().hover(); await boxes.nth(0).check(); await boxes.nth(2).click({modifiers:["Shift"]}); await expect(win.getByText("3 selected",{exact:true})).toBeVisible(); for (const [name,width,height] of [["wide",1280,860],["medium",800,620],["narrow",390,700]]) { await page.setViewportSize({width,height}); await page.screenshot({path:join(chatsEvidence,`2xs-selection-${name}.png`)}); } await page.setViewportSize({width:1280,height:860}); await win.getByRole("button",{name:"Move to folder",exact:true}).click(); await win.getByRole("button",{name:"Work",exact:true}).click(); expect(tree.chats.filter((row)=>row.folder==="Work")).toHaveLength(3);
   await win.locator('.chats-window-row').first().hover(); await boxes.nth(0).check(); await boxes.nth(1).check(); await win.getByRole("button",{name:"Delete",exact:true}).click(); const question=page.locator('.confirm-popover[aria-label="Confirm"]'); await question.getByRole("button",{name:"Cancel",exact:true}).click(); expect(Object.keys(sessions)).toHaveLength(2000); await win.getByRole("button",{name:"Delete",exact:true}).click(); await question.getByRole("button",{name:"Delete",exact:true}).click(); expect(Object.keys(sessions)).toHaveLength(1998); await expect(win.getByRole("button",{name:/Chats 1998/})).toBeVisible();
   await win.getByLabel("Close Chats").click(); await page.getByRole("button",{name:"View all",exact:true}).click(); await expect(win.getByRole("searchbox",{name:"Search chats"})).toBeFocused(); await win.getByRole("searchbox",{name:"Search chats"}).fill("alp"); await expect(win.getByText("In messages",{exact:true})).toBeVisible(); await win.locator('.chats-window-message-row[data-session="chat-10"] .chats-window-message-name').click(); expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem("agentb.selection")).session_id)).toBe("chat-10"); await page.keyboard.press("Control+k"); await expect(win).toBeVisible();
@@ -571,7 +572,7 @@ test("the chat switcher is an agent menu with queued changes and measured captur
   const scaled = await open(1.75); await scaled.page.screenshot({ path: join(evidence, "agent-menu-1280x860-175.png") }); await scaled.context.close();
 });
 
-test("no-chat header selects and starts on the chosen profile 2y3", async ({ browser }) => {
+test("no-chat composer selects and starts on the chosen profile 2y3", async ({ browser }) => {
   const evidence = "logs/evidence/rel-1.62.206/captures"; await mkdir(evidence, { recursive: true });
   const connections = [{ id: "one", label: "Home", model: "alpha-model" }, { id: "two", label: "Other", model: "beta-model" }];
   const agents = [{ name: "agent_b", b: "one" }, { name: "Reviewer", b: "two" }];
@@ -595,16 +596,25 @@ test("no-chat header selects and starts on the chosen profile 2y3", async ({ bro
     return route.fulfill({ path: webRoot + url.pathname.replace(/^\/static\//, "") });
   });
   await page.goto("http://localhost:59999/chat?setup=skip", { waitUntil: "domcontentloaded" });
-  await expect(page.locator(".shell-session-title")).toHaveText("agent_b · alpha-model");
+  await expect(page.locator("#chat-agent-choice")).toHaveText("Agent · agent_b");
+  await expect(page.locator("#chat-agent-choice")).toHaveAttribute("title", "agent_b · alpha-model");
   await page.locator(".shell-session-title").click();
   const choices = page.locator(".shell-connection-choice");
   await expect(choices.first()).toHaveClass(/selected/);
   await choices.nth(1).click();
-  await expect(page.locator(".shell-session-title")).toHaveText("Reviewer · beta-model");
+  await expect(page.locator("#chat-agent-choice")).toHaveText("Agent · Reviewer");
   await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(page.locator(".shell-session-title")).toHaveText("Reviewer · beta-model");
+  await expect(page.locator("#chat-agent-choice")).toHaveText("Agent · Reviewer");
   for (const [name, width, height] of [["narrow", 304, 700], ["medium", 1280, 800], ["wide", 1920, 1080]]) {
     await page.setViewportSize({ width, height });
+    if (width === 304) await page.evaluate(() => {
+      document.body.classList.replace("chat-list-visible", "chat-list-hidden");
+      document.querySelector(".chat-list-panel").hidden = true;
+    });
+    else await page.evaluate(() => {
+      document.body.classList.replace("chat-list-hidden", "chat-list-visible");
+      document.querySelector(".chat-list-panel").hidden = false;
+    });
     await page.screenshot({ path: join(evidence, `2y3-no-chat-${name}-closed.png`) });
     await page.locator(".shell-session-title").click();
     await page.screenshot({ path: join(evidence, `2y3-no-chat-${name}-open.png`) });

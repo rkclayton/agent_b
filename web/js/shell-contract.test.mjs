@@ -73,9 +73,8 @@ test("shared shell slot order is stable in Chat", () => {
     assert.doesNotMatch(html, /id="(?:shell-stop|shell-state|shell-operator-status)"/);
   }
   assert.match(shell, /root\.append\(left, right\)/);
-  // Item 2px (f): the chat's connection lamp sits before the heading it belongs to;
-  // 2sy removes the Settings gear without leaving a gap before the window controls.
-  assert.match(shell, /right\.append\(sessionLamp, sessionHeading, connectionMenu, windowControls\)/);
+  assert.match(shell, /right\.append\(windowControls\)/);
+  assert.match(shell, /sessionHeading\.prepend\(sessionLamp\)/);
   assert.doesNotMatch(shell, /shell-operator-status|right\.append\(stop/);
   assert.doesNotMatch(shell, /\[\["plan", "\/plan"\]\]/);
   // Item 2ni: and the tab is gone too. "i decided i think i want it under settings,
@@ -121,17 +120,17 @@ test("Stop follows the selected chat from each page-local lower control", () => 
   assert.doesNotMatch(chat+consoleApp, /all:\s*true/);
 });
 
-test("top-right label is the per-chat agent switcher", () => {
-	assert.match(shell, /button\("", "Switch agent", "shell-session-title"\)/);
+test("the composer carries the per-chat agent switcher", () => {
+	assert.match(pages[0][1], /class="chat-folder-choices"[^>]*><button id="chat-agent-choice"/);
 	assert.match(shell, /for \(const agent of store\.config\.agents \|\| \[\]\)/);
 	assert.match(shell, /shell-agent-name/);
 	assert.match(shell, /no connection/);
-	assert.match(shell, /connectionState\(connection, session\)/);
+	assert.match(shell, /connectionState\(connection\)/);
 	assert.match(shell, /api\(`\/api\/sessions\/\$\{encodeURIComponent\(current\.id\)\}`, \{ agent_id: id \}\)/);
 	assert.match(shell, /next run/);
   assert.doesNotMatch(shell, /api\(`\/api\/agents\/\$\{encodeURIComponent\(agentID\)\}\/connection`/);
-	assert.match(shell, /session\.runnable === false \? \(notRunnableReason \|\| "Chat is not runnable"\) : `\$\{sessionTitle\(session\)\}\$\{pendingSessionAgents\.has\(session\.id\) \? " · next run" : ""\}`/);
-  assert.match(shell, /"No chat selected"/);
+	assert.match(shell, /sessionTitle\(session\).*pendingSessionAgents\.has\(session\.id\)/);
+  assert.match(shell, /setProperty\(sessionHeading, "title", notRunnableReason/);
   assert.match(shell, /\/api\/header-state/);
   assert.doesNotMatch(shell, /setProperty\(sessionHeading, "hidden", !session\)/);
   assert.match(settings, /context unknown — enter the size/);

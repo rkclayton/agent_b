@@ -1,6 +1,5 @@
 import { api, reduce, store } from "./bus.js";
 import { registerMenu } from "./menu-behavior.js";
-import { agentKey } from "./panel-lifetime.js";
 
 const folders = async () => {
   const values = await api("/api/repositories", undefined, "GET");
@@ -43,7 +42,7 @@ export function mountRepositories(panel) {
 }
 
 export function mountFolderChoices(composer) {
-  const choices = element("div"), fixedFolder = element("span"), folder = element("button"), agent = element("button");
+  const choices = composer.querySelector(".chat-folder-choices"), fixedFolder = element("span"), folder = element("button");
   const status = element("span"), menu = element("div");
   let current, mountedKey, controller, active, pending;
   choices.className = "chat-folder-choices";
@@ -51,19 +50,18 @@ export function mountFolderChoices(composer) {
   status.setAttribute("role", "status");
   menu.className = "shell-menu chat-folder-menu";
   menu.hidden = true;
-  choices.append(folder, fixedFolder, agent, status, menu);
-  composer.append(choices);
+  choices.prepend(folder, fixedFolder);
+  choices.append(status, menu);
   const displayFolder = (session, node) => {
     const path = session?.workspace_dir || session?.workspace || "";
     const name = path.split(/[\\/]/).filter(Boolean).pop();
-    const detail = path && !session?.scratch ? element("span", path) : null;
+    const detail = path && !session?.scratch;
     node.replaceChildren("Folder · ", element("b", detail ? name : "this chat's own"));
-    if (detail) node.append(detail);
     node.title = detail ? path : "";
   };
   const notifyAccess = async (session) => {
     const path = session?.workspace_dir || session?.workspace;
-    if (!path || session.scratch) return;
+    if (!path || session?.scratch) return;
     const values = await folders().catch(() => null);
     if (current?.id !== session.id || (current.workspace_dir || current.workspace) !== path || !values) return;
     if (!values.some(value => folderKey(value.repo) === folderKey(path))) status.textContent = "Access to this folder was removed.";
@@ -126,16 +124,6 @@ export function mountFolderChoices(composer) {
       place(folder);
     } catch (error) { if (current?.id === session.id) status.textContent = error.message; }
   };
-  agent.onclick = () => {
-    const session = current;
-    if (!open(agent)) return;
-    const connections = store.connections?.length ? store.connections : store.config.connections || [];
-    for (const candidate of store.config.agents || []) {
-      const connection = connections.find(value => value.id === candidate.b);
-      option(candidate.name, connection?.model || "model not tested", () => void apply(session, "", { agent_id: agentKey(candidate) })).disabled = !connection;
-    }
-    place(agent);
-  };
   const render = (session, newChat) => {
     current = session;
     const canChoose = newChat && session?.owner !== "phone" && session?.origin !== "scheduled" && !store.replay;
@@ -143,13 +131,10 @@ export function mountFolderChoices(composer) {
     if (mountedKey === key) return;
     mountedKey = key;
     controller?.close();
-    choices.hidden = !session;
+    choices.hidden = false;
     folder.hidden = !canChoose;
     fixedFolder.hidden = canChoose;
-    agent.disabled = !!store.replay || session?.owner === "phone";
     displayFolder(session, canChoose ? folder : fixedFolder);
-    const name = session?.agent_name || store.config.agents?.find(candidate => agentKey(candidate) === session?.agent_id)?.name || "";
-    agent.replaceChildren("Agent · ", element("b", name));
     status.textContent = "";
     void notifyAccess(session);
   };

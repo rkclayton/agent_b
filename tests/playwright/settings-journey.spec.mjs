@@ -1415,11 +1415,12 @@ test("2z9 a waiting chat can be read, edited and taken back", async () => {
     await send.click();
     await expect(send).toHaveAttribute("data-mode", "stop");
     await expect(log).toContainText("Queued fixture line 600");
+    const workStatus = ".chat-work-fold:not(.finished) .chat-work-summary";
     for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
       await page.setViewportSize({ width, height });
-      await expect.soft(page.locator("#chat-status-line")).toContainText("waiting for UI harness");
+      await expect.soft(page.locator(workStatus)).toContainText("waiting for UI harness");
       await log.evaluate(node => { node.scrollTop = node.scrollHeight; });
-      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#chat-status-line"))).toEqual([]);
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, workStatus))).toEqual([]);
       await page.screenshot({ path: test.info().outputPath("waiting-" + width + ".png") });
     }
     await page.setViewportSize({ width: 1280, height: 860 });

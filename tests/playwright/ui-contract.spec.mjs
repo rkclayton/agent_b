@@ -2428,7 +2428,7 @@ test("the jump arrow answers to his scrolling only 30b", async ({ browser }) => 
   test.setTimeout(150000);
   const fixture = await thinkingFixture(browser);
   const { page } = fixture;
-  const log = page.locator("#chat-log"), arrow = log.locator(".chat-jump");
+  const log = page.locator("#chat-log"), arrow = page.locator(".chat-jump");
   const history = Array.from({ length: 36 }, (_, index) => ({ type: "user", key: `previous-${index}`, text: `Fixture message ${index}` }));
   const extra = [];
   const chunk = (index) => {
@@ -2518,11 +2518,12 @@ test("the jump arrow sits centred above the message box at every size 30b", asyn
       try {
         await page.evaluate((size) => document.documentElement.style.setProperty("--chat-size", `${size}px`), size);
         await fixture.emit([...history, { type: "agent", key: "reply", run_id: "run", text: "Fixture reply." }]);
-        const log = page.locator("#chat-log"), arrow = log.locator(".chat-jump");
+        const log = page.locator("#chat-log"), arrow = page.locator(".chat-jump");
         const box = await log.boundingBox();
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.wheel(0, -600);
         await expect(arrow).toBeVisible();
+        await page.mouse.move(1, 1);
         const geometry = await page.evaluate(() => {
           const jump = document.querySelector(".chat-jump").getBoundingClientRect(), log = document.querySelector("#chat-log"), area = log.getBoundingClientRect();
           const input = document.querySelector(".chat-input-wrap").getBoundingClientRect();
@@ -2539,6 +2540,93 @@ test("the jump arrow sits centred above the message box at every size 30b", asyn
     }
   }
   console.log("30b arrow " + JSON.stringify(measured));
+});
+
+test("jump background and live work disclosure 33h", async ({ browser }, testInfo) => {
+  for (const width of [304, 1280, 1920]) {
+    const fixture = await thinkingFixture(browser, width, path => path === "/api/file-undo" ? { files: [{ path: "fixture.txt", state: "changed" }] } : {});
+    const { page } = fixture;
+    const log = page.locator("#chat-log"), arrow = page.locator("#chat-jump");
+    const history = Array.from({ length: 50 }, (_, index) => ({ type: "user", key: `past-${index}`, text: `Fixture message ${index}` }));
+    const write = { type: "tool", key: "write", run_id: "run", name: "write_file", args: { path: "fixture.txt" }, result: { ok: true, ms: 25 } };
+    const running = { type: "tool", key: "script", run_id: "run", name: "run_script", args: { name: "fixture" } };
+    const activity = { active_tool: "run_script", started_at: Date.now() - 3000 };
+    const series = [...history, write, running];
+    const capture = name => page.screenshot({ path: testInfo.outputPath(`${name}-${width}.png`), animations: "disabled" });
+    try {
+      await fixture.emit(series, false, { activity });
+      const box = await log.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, -300);
+      await expect(arrow).toBeVisible();
+      const control = await arrow.boundingBox();
+      await capture("jump-visible");
+      const background = await page.addStyleTag({ content: "#chat-log > .chat-entry { visibility: hidden }" });
+      const pixels = async () => decodePNG(await page.screenshot({ animations: "disabled" }));
+      const visible = await pixels();
+      const offset = await log.evaluate(node => node.scrollTop);
+      await arrow.evaluate(node => { node.hidden = true; });
+      const hidden = await pixels();
+      expect(await log.evaluate(node => node.scrollTop)).toBe(offset);
+      await arrow.evaluate(node => { node.hidden = false; });
+      await arrow.hover();
+      const hovered = await pixels();
+      await page.mouse.move(1, 1);
+      await page.keyboard.press("Shift");
+      await arrow.focus();
+      await expect(arrow).toHaveCSS("outline-style", "solid");
+      const focused = await pixels();
+      const left = Math.ceil(box.x), right = Math.floor(box.x + box.width - 14);
+      const y = Math.ceil(control.y - 3), end = Math.floor(control.y + control.height + 3);
+      const ranges = [[left, Math.floor(control.x - 10)], [Math.ceil(control.x + control.width + 10), right]];
+      for (const picture of [visible, hovered, focused]) {
+        for (let row = y; row < end; row++) {
+          for (const [from, to] of ranges) {
+            const strip = image => Buffer.from(image.data.subarray((row * width + from) * 4, (row * width + to) * 4));
+            expect(strip(picture).equals(strip(hidden)), `outside the control at row ${row}, x=${from}–${to}`).toBe(true);
+          }
+        }
+      }
+      await background.evaluate(node => node.remove());
+      await capture("jump-focus");
+      await arrow.click();
+      await expect(arrow).toBeHidden();
+      await expect.poll(() => log.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+      const summary = page.locator(".chat-work-summary").last(), button = summary.locator(".chat-work-summary-toggle");
+      const glyph = summary.locator(".disclosure-caret"), rows = page.locator(".chat-work-rows").last();
+      await glyph.click();
+      await capture("live-glyph");
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await expect(rows.locator('[data-entry-key="write"]')).toBeVisible();
+      await fixture.emit(series, false, { activity: { ...activity, started_at: Date.now() - 9000, tool_target: "second stage" } });
+      await expect(button).toHaveText(/9s|10s/);
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await glyph.click();
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+      await expect(rows.locator(".tool-tick")).toHaveCount(0);
+      await glyph.click();
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await button.press("Enter");
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+      await button.press("Space");
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await expect(rows.locator('[data-entry-key="write"]')).toBeVisible();
+      await fixture.emit([...history, write, { ...running, result: { ok: true, ms: 9200 } }], true);
+      await expect(button).toContainText("Worked");
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+      const files = summary.getByRole("button", { name: "1 files changed" });
+      await files.click();
+      await expect(files).toHaveAttribute("aria-expanded", "true");
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+      await glyph.click();
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await expect(files).toHaveAttribute("aria-expanded", "true");
+      await capture("finished-controls");
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#chat-log"))).toEqual([]);
+    } finally {
+      await fixture.context.close();
+    }
+  }
 });
 
 test("finished work shows worked time with a detailed hover 32e", async ({ browser }, testInfo) => {

@@ -787,15 +787,20 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
     const caret = document.createElement("span");
     caret.className = "disclosure-caret";
     caret.setAttribute("aria-hidden", "true");
-    const fileLabel = document.createTextNode("");
+    const fileLabel = document.createElement("span");
     const rows = document.createElement("div");
     rows.className = "chat-work-rows";
     const controls = document.createElement("div"); controls.className = "chat-work-controls"; controls.append(head);
     root.append(controls, rows);
-    summaryToggle.onclick = () => { expanded.has(key) ? expanded.delete(key) : expanded.add(key); render(); };
+    summaryToggle.onclick = () => {
+      const opening = !expanded.delete(key);
+      if (opening) expanded.add(key);
+      render();
+      if (opening) rows.firstElementChild?.scrollIntoView({ block: "nearest" });
+    };
     const robot = createAgentRobot(document, { place: "chat" });
-    summaryToggle.prepend(robot);
-    work = view.work = { root, head, summaryToggle, summaryText, liveTotals, caret, robot, fileLabel, rows, controls };
+    summaryToggle.prepend(caret, robot);
+    work = view.work = { root, head, summaryToggle, summaryText, liveTotals, robot, fileLabel, rows, controls };
   }
   work.runID = runID || "";
   toggleClass(work.root, "finished", !active);
@@ -822,6 +827,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const title = active ? prefix + liveTotals : [tokenDetail, runTimeHover(outcome), finishedWorkSentence(summary)].filter(Boolean).join("\n");
   if (active) updateAgentRobot(work.robot, { state: session.run.status === "paused" ? "waiting" : "running", doing: liveActivityLook(session) });
   setProperty(work.robot, "hidden", !active);
+  setText(work.summaryText, prefix);
   setText(work.liveTotals, active ? liveTotals : tokens);
   setAttribute(work.summaryToggle, "title", title);
   if (changed) {
@@ -846,17 +852,11 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
       setAttribute(work.fileToggle, "aria-label", `${remaining} files changed`);
       setAttribute(work.fileToggle, "aria-expanded", String(!!work.filesOpen));
     }
-    work.fileLabel.nodeValue = fileText;
+    setText(work.fileLabel, fileText);
     const countNode = work.runID && work.available !== false ? work.fileToggle : work.fileLabel;
-    setText(work.summaryText, prefix);
-    setText(work.caret, open ? "▾" : "▸");
-    const nodes = [work.caret, work.summaryToggle, countNode];
-    if (nodes.length !== work.head.childNodes.length || nodes.some((node, index) => work.head.childNodes[index] !== node)) work.head.replaceChildren(...nodes);
+    reconcileChildren(work.head, [work.summaryToggle, countNode]);
   } else {
-    setText(work.summaryText, prefix);
-    setText(work.caret, open ? "▾" : "▸");
-    const nodes = [work.caret, work.summaryToggle];
-    if (nodes.length !== work.head.childNodes.length || nodes.some((node, index) => work.head.childNodes[index] !== node)) work.head.replaceChildren(...nodes);
+    reconcileChildren(work.head, [work.summaryToggle]);
   }
   if (!session.read_only_history && !active && changed && work.runID && !work.undo) {
     const undo = document.createElement("button"); undo.type = "button"; undo.className = "chat-work-undo"; undo.textContent = "Undo file changes";

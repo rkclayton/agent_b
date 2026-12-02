@@ -1,0 +1,380 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/big"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"harness/internal/session"
+)
+
+const VisualizationSourceBytes = 256 << 10
+const visualizationRows = 64
+
+type Visualization struct {
+	source func(*session.Session, string) (string, bool)
+}
+
+func NewVisualization(source func(*session.Session, string) (string, bool)) *Visualization {
+	return &Visualization{source: source}
+}
+
+func (*Visualization) Name() string { return "visualization" }
+func (*Visualization) Description() string {
+	return "Optionally show one visualization under your final answer using a prior successful call_service result_id from this chat. Choose table for exact rows, bar for categories, line for dated values, comparison for two observations, or grouped for counts with expandable rows. Answer in prose either way. Use prose alone for a single value or a text-only request. Reference fields or paths from the JSON body instead of repeating values."
+}
+
+func (v *Visualization) Schema() map[string]any {
+	field := func(description string) map[string]any {
+		return map[string]any{"type": "string", "description": description}
+	}
+	index := map[string]any{"type": "integer", "minimum": 0}
+	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"result_id", "view"}, "properties": map[string]any{
+		"result_id":          field("result_id returned by call_service"),
+		"view":               map[string]any{"type": "string", "enum": []string{"table", "bar", "line", "comparison", "grouped"}},
+		"rows_path":          field("Dotted path to the row array in the body. Omit for an array body."),
+		"fields":             map[string]any{"type": "array", "items": field("Field in each row"), "maxItems": 8},
+		"label":              field("Category or date field for a chart, group field for grouped, period field for comparison."),
+		"value":              field("Numeric measure field for a chart or comparison."),
+		"unit":               field("Path to a source unit, in the row or body."),
+		"population":         field("Path to a source population identifier, in the row or body."),
+		"baseline_result_id": field("Optional second result from this chat. Defaults to the primary result."),
+		"baseline_rows_path": field("Optional array path in the baseline body."),
+		"detail_path":        field("Optional array of contributing rows from the primary body."),
+		"detail_fields":      map[string]any{"type": "array", "items": field("Field in each contributing row"), "maxItems": 8},
+		"baseline_row":       index, "current_row": index,
+		"as_of":       field("Body path to the time the source says the data is current as of."),
+		"reported":    field("Body path to the reported observation count."),
+		"expected":    field("Body path to the expected observation count."),
+		"source_link": field("Body path to a source-provided link."),
+	}}
+}
+
+type visualizationCell struct {
+	Text   string `json:"text"`
+	Number bool   `json:"number,omitempty"`
+}
+
+type visualizationData struct {
+	DetailFields []string               `json:"detail_fields,omitempty"`
+	DetailRows   [][]*visualizationCell `json:"detail_rows,omitempty"`
+	View         string                 `json:"view"`
+	Fields       []string               `json:"fields"`
+	Rows         [][]*visualizationCell `json:"rows"`
+	Unit         string                 `json:"unit,omitempty"`
+	Delta        string                 `json:"delta,omitempty"`
+	Partial      bool                   `json:"partial,omitempty"`
+	Loaded       int                    `json:"loaded"`
+	AsOf         string                 `json:"as_of,omitempty"`
+	Reported     *int                   `json:"reported,omitempty"`
+	Expected     *int                   `json:"expected,omitempty"`
+	SourceLink   string                 `json:"source_link,omitempty"`
+}
+
+type visualizationSource struct {
+	Body   any `json:"body"`
+	Status int `json:"status"`
+	Cursor struct {
+		Offset int  `json:"offset"`
+		More   bool `json:"more"`
+	} `json:"cursor"`
+}
+
+func (v *Visualization) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
+	result := v.CallDetailed(ctx, s, args)
+	return result.Content, result.Err
+}
+
+func (v *Visualization) CallDetailed(_ context.Context, s *session.Session, args map[string]any) CallDetail {
+	view, err := v.build(s, args)
+	if err != nil {
+		return CallDetail{Err: err}
+	}
+	return CallDetail{Content: "Visualization selected. Answer in prose.", Metadata: map[string]any{"visualization": view}}
+}
+
+func visualizationArg(args map[string]any, key string) string {
+	value, _ := args[key].(string)
+	if len(value) > 160 {
+		return ""
+	}
+	return strings.TrimSpace(value)
+}
+
+func (v *Visualization) read(s *session.Session, id string) (visualizationSource, error) {
+	var source visualizationSource
+	if v.source == nil || s == nil || id == "" {
+		return source, fmt.Errorf("visualization source is unavailable in this chat")
+	}
+	content, ok := v.source(s, id)
+	if !ok || len(content) > VisualizationSourceBytes {
+		return source, fmt.Errorf("visualization source is unavailable in this chat")
+	}
+	decoder := json.NewDecoder(strings.NewReader(content))
+	decoder.UseNumber()
+	if err := decoder.Decode(&source); err != nil || source.Status < 200 || source.Status >= 300 {
+		return source, fmt.Errorf("visualization requires a successful structured service result")
+	}
+	return source, nil
+}
+
+func (v *Visualization) build(s *session.Session, args map[string]any) (*visualizationData, error) {
+	arg := func(key string) string { return visualizationArg(args, key) }
+	id, kind := arg("result_id"), arg("view")
+	source, err := v.read(s, id)
+	if err != nil {
+		return nil, err
+	}
+	path := arg("rows_path")
+	rows, _ := visualizationField(source.Body, path).([]any)
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("visualization source does not contain the selected rows")
+	}
+	rows = rows[:min(len(rows), visualizationRows)]
+	label, measure, unit := arg("label"), arg("value"), arg("unit")
+	data := &visualizationData{
+		View: kind, Loaded: len(rows), Partial: source.Cursor.More || source.Cursor.Offset > 1 || len(rows) < arrayLength(visualizationField(source.Body, path)),
+		AsOf:       visualizationText(visualizationField(source.Body, arg("as_of"))),
+		Expected:   visualizationCount(visualizationField(source.Body, arg("expected"))),
+		Reported:   visualizationCount(visualizationField(source.Body, arg("reported"))),
+		SourceLink: visualizationLink(visualizationField(source.Body, arg("source_link"))),
+		Unit:       visualizationDimension(source.Body, nil, unit),
+	}
+	if data.Expected != nil && data.Reported != nil && *data.Reported < *data.Expected {
+		data.Partial = true
+	}
+	if kind == "comparison" {
+		baselineID := arg("baseline_result_id")
+		population := arg("population")
+		baseline, beforeRows := source, rows
+		if baselineID != "" && baselineID != id {
+			baseline, err = v.read(s, baselineID)
+			if err != nil {
+				return nil, err
+			}
+			baselinePath := arg("baseline_rows_path")
+			if baselinePath == "" {
+				baselinePath = path
+			}
+			beforeRows, _ = visualizationField(baseline.Body, baselinePath).([]any)
+			data.Partial = data.Partial || baseline.Cursor.More || baseline.Cursor.Offset > 1
+		}
+		before := visualizationRow(beforeRows, args["baseline_row"])
+		after := visualizationRow(rows, args["current_row"])
+		beforeUnit, afterUnit := visualizationDimension(baseline.Body, before, unit), visualizationDimension(source.Body, after, unit)
+		beforePop, afterPop := visualizationDimension(baseline.Body, before, population), visualizationDimension(source.Body, after, population)
+		bLabel, aLabel := visualizationText(visualizationField(before, label)), visualizationText(visualizationField(after, label))
+		bMeasure, aMeasure := visualizationCellValue(visualizationField(before, measure)), visualizationCellValue(visualizationField(after, measure))
+		if label == "" || measure == "" || bLabel == "" || aLabel == "" || bLabel == aLabel || (baselineID != "" && baselineID != id && (beforePop == "" || beforeUnit == "")) || beforePop != afterPop || beforeUnit != afterUnit || bMeasure == nil || aMeasure == nil || !bMeasure.Number || !aMeasure.Number {
+			return nil, fmt.Errorf("visualization comparison needs two named observations with compatible measures, units and populations")
+		}
+		data.Fields = []string{label, measure}
+		data.Rows = [][]*visualizationCell{{visualizationCellValue(bLabel), bMeasure}, {visualizationCellValue(aLabel), aMeasure}}
+		data.Unit, data.Delta = afterUnit, visualizationDelta(bMeasure.Text, aMeasure.Text)
+		if path := arg("detail_path"); path != "" {
+			detail, _ := visualizationField(source.Body, path).([]any)
+			data.DetailFields = visualizationFields(args["detail_fields"])
+			if len(data.DetailFields) > 0 {
+				for _, row := range detail[:min(len(detail), visualizationRows-len(data.Rows))] {
+					data.DetailRows = append(data.DetailRows, visualizationCells(row, data.DetailFields))
+				}
+				data.Partial = data.Partial || len(data.DetailRows) < len(detail)
+			}
+		}
+		return data, nil
+	}
+	switch kind {
+	case "table", "grouped":
+		data.Fields = visualizationFields(args["fields"])
+		if kind == "grouped" && label != "" {
+			grouped := []string{label}
+			for _, field := range data.Fields {
+				if field != label && len(grouped) < 8 {
+					grouped = append(grouped, field)
+				}
+			}
+			data.Fields = grouped
+		}
+	case "bar", "line":
+		if label != "" && measure != "" {
+			data.Fields = []string{label, measure}
+		}
+	default:
+		return nil, fmt.Errorf("visualization view is unknown")
+	}
+	if len(data.Fields) == 0 || (kind == "grouped" && label == "") || (len(rows) == 1 && len(data.Fields) == 1) {
+		return nil, fmt.Errorf("visualization needs fields from a series or a table")
+	}
+	hasValue := false
+	for _, row := range rows {
+		cells := visualizationCells(row, data.Fields)
+		if kind == "bar" || kind == "line" {
+			if cells[0] == nil || (kind == "line" && !visualizationDate(cells[0].Text)) {
+				return nil, fmt.Errorf("visualization chart needs category labels or ISO dates")
+			}
+			if cells[1] != nil && !cells[1].Number {
+				return nil, fmt.Errorf("visualization chart needs a numeric measure")
+			}
+			hasValue = hasValue || cells[1] != nil
+			rowUnit := visualizationDimension(source.Body, row, unit)
+			if len(data.Rows) > 0 && data.Unit != rowUnit {
+				return nil, fmt.Errorf("visualization chart needs compatible units")
+			}
+			data.Unit = rowUnit
+		}
+		data.Rows = append(data.Rows, cells)
+	}
+	if (kind == "line" || kind == "bar") && (!hasValue || len(data.Rows) < 2) {
+		return nil, fmt.Errorf("visualization chart needs a series")
+	}
+	return data, nil
+}
+
+func visualizationFields(value any) []string {
+	args, _ := value.([]any)
+	var fields []string
+	for _, field := range args[:min(len(args), 8)] {
+		if name, ok := field.(string); ok && name != "" && len(name) <= 100 {
+			fields = append(fields, name)
+		}
+	}
+	return fields
+}
+
+func visualizationCells(row any, fields []string) []*visualizationCell {
+	cells := make([]*visualizationCell, 0, len(fields))
+	for _, field := range fields {
+		cells = append(cells, visualizationCellValue(visualizationField(row, field)))
+	}
+	return cells
+}
+
+func visualizationField(object any, path string) any {
+	if path == "" {
+		return object
+	}
+	for range 8 {
+		row, ok := object.(map[string]any)
+		if !ok {
+			return nil
+		}
+		if exact, found := row[path]; found {
+			return exact
+		}
+		head, tail, found := strings.Cut(path, ".")
+		if !found {
+			return nil
+		}
+		object, path = row[head], tail
+	}
+	return nil
+}
+
+func visualizationText(value any) string {
+	if cell := visualizationCellValue(value); cell != nil {
+		return cell.Text
+	}
+	return ""
+}
+
+func visualizationCellValue(value any) *visualizationCell {
+	switch value := value.(type) {
+	case string:
+		if len(value) > 160 {
+			end := 157
+			for !utf8.RuneStart(value[end]) {
+				end--
+			}
+			value = value[:end] + "…"
+		}
+		return &visualizationCell{Text: value}
+	case json.Number:
+		number, err := value.Float64()
+		if _, exponent, found := strings.Cut(strings.ToLower(value.String()), "e"); found {
+			power, parseErr := strconv.Atoi(exponent)
+			if parseErr != nil || power < -324 || power > 308 {
+				return nil
+			}
+		}
+		if len(value) <= 64 && err == nil && !math.IsInf(number, 0) {
+			return &visualizationCell{Text: value.String(), Number: true}
+		}
+	case bool:
+		return &visualizationCell{Text: strconv.FormatBool(value)}
+	}
+	return nil
+}
+
+func visualizationDimension(body, row any, path string) string {
+	if path != "" {
+		if value := visualizationText(visualizationField(row, path)); value != "" {
+			return value
+		}
+		return visualizationText(visualizationField(body, path))
+	}
+	return ""
+}
+
+func visualizationRow(rows []any, value any) any {
+	index, ok := value.(float64)
+	if !ok || index < 0 || index >= float64(len(rows)) || index != math.Trunc(index) {
+		return nil
+	}
+	return rows[int(index)]
+}
+
+func visualizationDate(value string) bool {
+	if _, err := time.Parse(time.DateOnly, value); err == nil {
+		return true
+	}
+	_, err := time.Parse(time.RFC3339, value)
+	return err == nil
+}
+
+func visualizationCount(value any) *int {
+	if number, ok := value.(json.Number); ok {
+		if count, err := strconv.Atoi(number.String()); err == nil && count >= 0 {
+			return &count
+		}
+	}
+	return nil
+}
+
+func visualizationLink(value any) string {
+	text, ok := value.(string)
+	if !ok || len(text) > 2048 {
+		return ""
+	}
+	link, err := url.Parse(text)
+	if err != nil || link.Hostname() == "" || link.User != nil || (link.Scheme != "https" && link.Scheme != "http") {
+		return ""
+	}
+	return link.String()
+}
+
+func visualizationDelta(before, after string) string {
+	a, aOK := new(big.Rat).SetString(after)
+	b, bOK := new(big.Rat).SetString(before)
+	if !aOK || !bOK {
+		return ""
+	}
+	places := func(value string) int {
+		base, exponent, _ := strings.Cut(strings.ToLower(value), "e")
+		power, _ := strconv.Atoi(exponent)
+		_, fraction, _ := strings.Cut(base, ".")
+		return max(0, len(fraction)-power)
+	}
+	return a.Sub(a, b).FloatString(min(324, max(places(before), places(after))))
+}
+
+func arrayLength(value any) int {
+	rows, _ := value.([]any)
+	return len(rows)
+}

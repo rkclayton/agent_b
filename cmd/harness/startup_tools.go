@@ -147,6 +147,7 @@ func (a *harnessApp) wireTools() {
 		tools.NewAsk(),
 		processTool,
 		fileIdentity.Wrap(tools.NewCode(diagnostics)),
+		tools.NewVisualization(a.web.VisualizationSource),
 	}
 	toolRegistry := tools.New(registeredTools...)
 	// the threshold under which a PDF is sent inline rather

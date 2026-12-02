@@ -1,6 +1,7 @@
 import { installComposerResize } from "./composer-resize.js";
 import { api, loadSessionHistory, reduce, setSelection, store, subscribe, subscribeBeforePatch } from "./bus.js";
 import { renderMarkdown } from "./markdown.js";
+import { createVisualization } from "./visualization.js";
 import { setWaitProgress, waitElement } from "./wait.js";
 import { operatorLogEntry } from "./operator-log.js";
 import { operatorExpiryText } from "./operator-status.js";
@@ -715,6 +716,22 @@ function renderResponse(session, entry) {
     if (active) activeWorkRendered = true;
   }
   if (finalBlock) nodes.push(renderResponseBlock(view, finalBlock, true));
+  if (finalBlock) {
+    const last = entry.items.at(-1);
+    if (view.visualLast !== last || view.visualCount !== entry.items.length) {
+      view.visualLast = last;
+      view.visualCount = entry.items.length;
+      const selection = entry.items.find(item => item.type === "tool" && item.name === "visualization" && item.result?.visualization);
+      if (view.visualData !== selection?.result.visualization) {
+        view.visualData = selection?.result.visualization;
+        view.visualization = view.visualData && createVisualization(document, view.visualData, log, () => {
+          readingDetail = true;
+          follow = false;
+        });
+      }
+    }
+    if (view.visualization) nodes.push(view.visualization);
+  }
   if (!active) {
     const last = entry.items.at(-1);
     if (view.deliveryLast !== last || view.deliveryCount !== entry.items.length) {

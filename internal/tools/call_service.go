@@ -710,7 +710,9 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 	outputBody := any(cleanBody)
 	if offset == 1 && !window.More && json.Valid([]byte(cleanBody)) {
 		var decoded any
-		if json.Unmarshal([]byte(cleanBody), &decoded) == nil {
+		decoder := json.NewDecoder(strings.NewReader(cleanBody))
+		decoder.UseNumber()
+		if decoder.Decode(&decoded) == nil {
 			outputBody = decoded
 		}
 	}

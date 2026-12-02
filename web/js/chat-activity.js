@@ -10,7 +10,8 @@ export function liveActivityText(session, now = Date.now(), waitingFor = "", sho
   const withElapsed = (text) => showStageTime ? `${text} · ${elapsed}` : text;
   const why = pausedWords[session?.run?.paused_for] || "waiting for you";
   if (session?.pending_approval) {
-    const event = session.pending_approval?.event?.event || {};
+    const pending = session.pending_approval.event;
+    const event = pending?.event || pending || {};
     return withElapsed(`${why} — ${event.data?.name || event.type || "decision"}`);
   }
   if (!new Set(["running", "queued", "paused", "stopping"]).has(status)) return "";

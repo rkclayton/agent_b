@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/session"
+	"harness/internal/tools"
 )
 
 const (
@@ -61,6 +63,9 @@ func (r *Runner) fitWindowResult(
 	bounded["result_token_limit"] = availableTokens
 	if saveErr == nil {
 		bounded["saved_path"], bounded["saved_offset"], bounded["saved_bytes"] = path, offset, len(content)
+		if name == "call_service" && ok && len(content) <= tools.VisualizationSourceBytes {
+			bounded["visualization_source_sha256"] = fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
+		}
 	}
 	return cut, ok, bounded, r.textTokens(ctx, connection, cut)
 }

@@ -29,7 +29,7 @@ test("every page request body stays inside its route contract", () => {
     "open-folder|session_id,path,scope|session_id,path,scope|chat,timeline|files.go", "open-file|session_id,path,scope|session_id,path,scope|chat|files.go", "service-account|action,connection_id,allow_local_network,local_subnets|action,connection_id,allow_local_network,local_subnets|chat,settings|service_account.go",
     "update|action,session_id|action,session_id|chat,settings|update.go", "message|session_id,text,attachments|session_id,text,attachments|chat|server_actions.go", "attachments/stop|upload_id|upload_id|chat|attachments.go", "speech/stop|||chat|server_actions.go",
     "connections/:id/probe||base_url,model,api_key,request_timeout_s|chat|server_connections.go", "connections/:id/probe|base_url,model,api_key,request_timeout_s|base_url,model,api_key,request_timeout_s|settings|server_connections.go", "connections/:id/models|base_url,api_key|base_url,api_key|settings|server_connections.go",
-    "chat-mirror/take|chat_id|chat_id|chat|chat_mirror.go", "workspaces/:action|dir,hash,session_id|dir,hash,session_id,confirm|chat|server_sessions.go", "chats/delete-all|confirm|confirm|settings|chats.go", "connections/:id/key|||settings|server_connections.go",
+    "chat-mirror/take|chat_id|chat_id|chat|chat_mirror.go", "chats/delete-all|confirm|confirm|settings|chats.go", "connections/:id/key|||settings|server_connections.go",
     "config|shell,connections|shell,connections|chat,settings|server_connections.go",
     "profiles|action,name,new_name|action,name,new_name|settings|profiles.go", "skills|action,name,enabled,path,include|action,name,enabled,path,include|settings|skills.go", "agent-memory/remove|agent_id,note,confirm|agent_id,note,confirm|settings|server_sessions.go",
     "standing-grants|id|id|settings|server_actions.go", "operator-files|action,confirm,dir,cleanup,confirm_cleanup|action,confirm,dir,cleanup,confirm_cleanup|settings|operator_files.go",
@@ -196,7 +196,7 @@ test("Pending approval is pinned above the composer with zero idle space", () =>
 	assert.match(chat, /session\?\.pending_approval \? "waiting for you"/);
 	assert.match(chat, /setProperty\(pendingApproval, "hidden", !session\?\.pending_approval\)/);
 	assert.match(css, /\.pending-approval\[hidden\]\s*\{\s*display:\s*none/);
-	assert.match(css, /\.chat-list-state\.waiting,\.chat-list-state\.offline \{ background: var\(--alarm\); \}/);
+	assert.match(css, /\.chat-list-needs\s*\{\s*color:var\(--trace\)/);
 });
 
 test("Composer sends during an active run and reports projected queue count", () => {
@@ -216,14 +216,14 @@ test("Degraded accounting is labeled estimated in the Chat occupancy bar", () =>
 test("the transcript-tail status owns queue operator pending and unreachable state", async () => {
   assert.match(html, /id="chat-log"[\s\S]*id="chat-status-line"[\s\S]*id="chat-notice"[\s\S]*id="chat-retry-model"/);
   assert.doesNotMatch(html + chat, /chat-run-as-you/);
-  assert.match(chat, /const busyLine = activity \|\| \(busy \? "waiting for model" : ""\)/);
+  assert.match(chat, /const busyLine = activeWorkRendered \? "" : activity \|\| \(busy \? "waiting for model" : ""\)/);
 	for (const path of ["chat.js", "chat-activity.js"]) assert.doesNotMatch(await readFile(new URL(path, import.meta.url), "utf8"), /first token/i);
   assert.doesNotMatch(chat, /0 tokens processing/);
 	assert.doesNotMatch(chat, /model busy · \$\{busy\.host/);
 	assert.match(chat, /session\.connection_id \|\| session\.b_connection/);
   assert.match(chat, /queued \(\$\{queued\}\).*waiting for model/);
-  assert.match(chat, /Run as you · until/);
-  assert.match(chat, /filter\(\(entry\) => !\["operator\.context", "message\.queued", "run\.queued"\]/);
+  assert.match(chat, /\["Run as you", expiry\]\.filter\(Boolean\)\.join\(" · "\)/);
+  assert.match(chat, /!\["operator\.context", "message\.queued", "run\.queued"\]\.includes\(/);
   assert.match(chat, /log\.lastElementChild !== statusLine/);
   assert.match(css, /\.chat-live-status \{[^}]*max-width:calc\(100% - 8px\)[^}]*min-width:0/);
   assert.match(css, /\.chat-resize-handle \{ height:4px; min-height:4px; cursor:row-resize/);
@@ -309,8 +309,8 @@ test("Chat rows use the full width and preserve spoken authors", () => {
 });
 
 test("Model-unreachable transcript notices are flat and stay outside response counts", () => {
-	assert.match(chat, /filter\(hasVisibleChatContent\)/);
-	assert.match(chat, /entry\.event\?\.type === "run\.stopped" && \[[^\]]*"model_unreachable"[^\]]*\]\.includes\(entry\.event\?\.data\?\.reason\)[^\n]*\) \{\s*grouped\.push\(entry\);\s*response = null/);
+	assert.match(chat, /hasVisibleChatContent\(entry\)\), activeID\)/);
+	assert.match(chat, /entry\.event\?\.type === "run\.stopped" && entry\.run_id[\s\S]{0,480}grouped\.push\(entry\);\s*response = null/);
 	assert.match(chat, /entry\.text \|\| session\.model_unreachable\?\.host/);
 	assert.doesNotMatch(chat, /data\.reason === "model_unreachable"[\s\S]{0,500}createElement\("details"\)/);
 	assert.match(chat, /retryModel\.onclick/);
@@ -329,7 +329,7 @@ test("Reduced motion remains zero-duration", () => {
 });
 
 test("A run stopped mid-tool is a flat transcript line, never folded into Steps (item 2fg)", () => {
-	assert.match(chat, /entry\.event\?\.type === "run\.stopped" && \[[^\]]*"aborted_mid_tool"[^\]]*\]\.includes\(entry\.event\?\.data\?\.reason\)[^\n]*\) \{\s*grouped\.push\(entry\);/);
+	assert.match(chat, /entry\.event\?\.type === "run\.stopped" && entry\.run_id[\s\S]{0,480}grouped\.push\(entry\);\s*response = null/);
 	assert.match(chat, /data\.reason === "aborted_mid_tool"[\s\S]{0,200}stopped mid-tool/);
 });
 
@@ -488,8 +488,8 @@ test("the 2qe palette has a signal green and accessible ink and mute contrast", 
     assert.ok(contrast(colours.mute, background) >= 4.5);
   }
   assert.match(tokens, /\.shell-session-lamp\[data-state=ready\]\{background:var\(--signal\)\}/);
-  assert.match(css, /\.chat-list-state\.running \{ background: var\(--signal\); \}/);
-  assert.match(css, /\.chat-list-row\.selected \{[^}]*box-shadow: inset 2px 0 0 var\(--signal\)/);
+  assert.match(css, /\.chat-list-name\.working \{[^}]*linear-gradient\([^}]*var\(--signal\)/);
+  assert.match(css, /\.chat-list-row\.selected \{[^}]*background:rgba\(232,238,244,\.10\)/);
   assert.match(tokens, /focus-visible[^}]*outline:1px solid var\(--signal\)/);
 });
 

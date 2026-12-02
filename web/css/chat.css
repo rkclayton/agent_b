@@ -1225,6 +1225,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
   .chat-list-visible > .release-note { max-width:none; }
   .chat-list-visible > #chat-budget,
   .chat-list-visible > #chat-log,
+  .chat-page.chat-start.chat-list-visible > #chat-composer,
   .chat-list-visible > #chat-composer { width: 100%; margin-left: 0; visibility: hidden; }
   .tool-tick { height:auto; min-height:calc(var(--lead-tight) + 4px); grid-template-columns:minmax(0, 1fr) auto; align-items:start; }
   .tool-tick > span { min-width:0; white-space:normal; overflow-wrap:anywhere; }
@@ -1248,3 +1249,27 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
  header row beside the copy control so it never overlaps the code. */
 .code-language { grid-area: language; padding: 4px 8px; font: var(--ct)/1.2 var(--mono); color: var(--mute); pointer-events: none; }
 .chat-todo { min-width: 0; }
+
+.chat-visualization { margin-block:var(--s2); max-width:min(100%, 34rem); min-width:0; border:1px solid var(--raised-edge); border-radius:var(--raised-radius); background:var(--raised-fill); box-shadow:var(--raised-shadow); }
+.visualization-content { display:grid; gap:8px; padding:12px; min-width:0; overflow-wrap:anywhere; }
+.visualization-content > button,.chat-visualization-dialog header button { justify-self:start; color:var(--ink); background:var(--raised-fill); border:1px solid var(--raised-edge); border-radius:var(--raised-radius-tight); padding:var(--s1) var(--s2); font:inherit; }
+.chat-visualization-dialog { position:fixed; width:min(44rem,calc(100vw - var(--s6))); max-height:calc(100dvh - var(--s6)); overflow:auto; color:var(--ink); background:var(--raised-fill); border:1px solid var(--raised-edge); border-radius:var(--raised-radius); padding:0; }
+.chat-visualization-dialog::backdrop { background:color-mix(in srgb, var(--bezel) 85%, transparent); }
+.chat-visualization-dialog header { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px; border-bottom:1px solid var(--line); }
+.chat-queued-state { color:var(--mute); }
+.visualization-content p { margin:0; }
+.visualization-coverage,.visualization-axis { color:var(--mute); font-size:.85em; }
+.visualization-axis { display:flex; justify-content:space-between; gap:8px; }
+.visualization-table { min-width:0; }
+.visualization-table table { width:100%; table-layout:fixed; border-collapse:collapse; }
+.visualization-table th,.visualization-table td { padding:4px 6px; text-align:left; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.visualization-bars { display:grid; gap:4px; font-variant-numeric:tabular-nums; }
+.visualization-bars > div { display:grid; grid-template-columns:minmax(0,2fr) minmax(30px,3fr) minmax(0,1fr); align-items:center; gap:8px; }
+.visualization-bars > div > :last-child { text-align:right; }
+.visualization-track { height:10px; position:relative; display:block; background:var(--bezel); }
+.visualization-track i { position:absolute; top:0; bottom:0; border-left:1px solid var(--mute); }
+.visualization-track .visualization-bar { background:var(--signal); border:0; }
+.visualization-line { width:100%; display:block; max-height:12rem; }
+.visualization-line path { fill:none; stroke:var(--signal); stroke-width:2; }
+.visualization-line circle { fill:var(--signal); }
+.visualization-groups summary,.visualization-content summary { cursor:pointer; padding-block:4px; }

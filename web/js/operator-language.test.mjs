@@ -51,7 +51,9 @@ test("shipped web text and Settings use folder vocabulary", async () => {
   }
   for (const name of names.filter((name) => name.endsWith(".html"))) {
     const source = await readFile(new URL(`../${name}`, import.meta.url), "utf8");
-    const text = source.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ");
+    // Earlier release-note sections quote the terms used at the time. Check the current note and page chrome.
+    const html = name === "release-notes.html" ? source.replace(/(<section>[\s\S]*?<\/section>)[\s\S]*?(?=<\/main>)/, "$1") : source;
+    const text = html.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ");
     assert.doesNotMatch(text, standalone, name);
   }
 });

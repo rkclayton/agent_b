@@ -13,7 +13,10 @@ export function filesFromResponse(items) {
     try {
       if (item?.type !== "tool" || !producingTools.has(item.name) || item.result?.ok !== true) continue;
       const recorded = item.result?.file;
-      const recordedFiles = Array.isArray(item.result?.files) ? item.result.files : [recorded || { path: legacyRelativePath(item.args?.path) }];
+      // A service route is a request argument. Only explicit download metadata
+      // can turn it into a delivered file.
+      const legacy = item.name === "write_file" || item.name === "edit_file";
+      const recordedFiles = Array.isArray(item.result?.files) ? item.result.files : [recorded || (legacy ? { path: legacyRelativePath(item.args?.path) } : null)];
       for (const entry of recordedFiles) {
         const path = entry?.path;
         if (typeof path !== "string" || !path) continue;

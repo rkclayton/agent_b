@@ -3,6 +3,13 @@ import test from "node:test";
 
 import { attachmentDisplay, createAttachmentBubble, createFileChip, filesFromResponse, probeFile } from "./deliverables.js";
 
+test("a successful service route needs download metadata to appear as a file", () => {
+  const response = { type:"tool", name:"call_service", args:{path:"reports/monthly"}, result:{ok:true} };
+  assert.deepEqual(filesFromResponse([response]), []);
+  const download = { ...response, result:{ok:true,file:{path:"report.csv",bytes:92}} };
+  assert.equal(filesFromResponse([download])[0].path, "report.csv");
+});
+
 class FakeNode {
   constructor(tagName) {
     this.tagName = tagName;

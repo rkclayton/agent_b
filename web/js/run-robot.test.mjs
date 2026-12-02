@@ -49,7 +49,7 @@ test("compacting uses the exact press and crush pose and reduced motion hides it
 
 test("the running robot is live state, present only while a run is live", () => {
   // Bound to the live activity line, which is empty unless run.status is running.
-  assert.match(chat, /const running = !!activity;/);
+  assert.match(chat, /const running = !!activity && !activeWorkRendered;/);
   // rel-1.42.0 (2o2): the robot node is built once and kept; it takes its class
   // only while a run is live and is hidden on every other condition.
   assert.match(chat, /if \(running && !promptOnly\) \{[\s\S]{0,400}updateAgentRobot/);
@@ -75,9 +75,9 @@ test("the running robot uses palette tokens only and no glow", () => {
   assert.doesNotMatch(block, /scaleX\(-1\)|translateY\(-1px\)/, "no flip or hop");
 });
 
-test("its eyes carry the same state colours the chat list shows", () => {
-  assert.match(styles, /\.chat-list-state\.running \{ background: var\(--signal\); \}/);
-  assert.match(styles, /\.chat-list-state\.waiting,\.chat-list-state\.offline \{ background: var\(--alarm\); \}/);
+test("the live robot and chat list use the signal palette", () => {
+  assert.match(styles, /\.chat-list-name\.working \{[^}]*var\(--signal\)/);
+  assert.match(styles, /\.chat-list-name\.offline \{[^}]*color:var\(--alarm\)/);
   assert.match(styles, /\.agent-robot-eye\s*\{[^}]*fill:currentColor/);
   // The class the renderer picks mirrors chatState's own vocabulary.
   assert.match(chat, /model_unreachable \? "offline" :[\s\S]{0,120}"waiting" : "running"/);

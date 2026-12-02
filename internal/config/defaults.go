@@ -62,6 +62,7 @@ func applyDefaults(c *Config) {
 	beforeTodoAsk := FullToolset()[:15]
 	beforeProcess := FullToolset()[:17]
 	beforeCode := FullToolset()[:18]
+	beforeVisualization := FullToolset()[:19]
 	for index := range c.Agents {
 		// Item 30d removed persistent PowerShell: a toolset that named it drops it.
 		c.Agents[index].Toolset = slices.DeleteFunc(c.Agents[index].Toolset, func(name string) bool { return name == "powershell_session" })
@@ -77,6 +78,9 @@ func applyDefaults(c *Config) {
 			c.Agents[index].Toolset = append(append([]string(nil), priorCurrent...), "image", "todo", "ask", "process", "code")
 		} else if equalStrings(c.Agents[index].Toolset, beforeTodoAsk) {
 			c.Agents[index].Toolset = append(append([]string(nil), beforeTodoAsk...), "todo", "ask", "process", "code")
+		}
+		if equalStrings(c.Agents[index].Toolset, beforeVisualization) {
+			c.Agents[index].Toolset = FullToolset()
 		}
 	}
 	c.Hooks = slices.DeleteFunc(c.Hooks, func(hook Hook) bool { return hook.Tool == "powershell_session" })

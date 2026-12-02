@@ -610,12 +610,16 @@ Enter to send, Shift+Enter for a newline, and Escape to clear the draft. Every i
   file tools impersonate that account and Windows ACLs decide reach. With it disabled, file tools use the non-elevated operator's OS reach;
   plan ownership remains enforced in both postures.
 - Tool order is `read_file`, `list_dir`, `write_file`, `edit_file`, `search`, `shell`, `remember`, `recall`, `fetch_url`, `web_search`, `run_script`,
-  `call_service`, `delegate`, `cronjob`, `image`, `todo`, `ask`, `process`, `code`. `process {action,...}` starts a command immediately, lists it, reads its one-mebibyte rolling output window by byte offset, writes stdin, waits, or kills its tree. It uses `shell`'s identity, approval, deny-list, and working-folder decisions; at most four run in a chat, and every process is killed at run or app end. `read_file`, `fetch_url`, and `call_service` use one-based response byte offsets and limits;
+  `call_service`, `delegate`, `cronjob`, `image`, `todo`, `ask`, `process`, `code`, `visualization`. `process {action,...}` starts a command immediately, lists it, reads its one-mebibyte rolling output window by byte offset, writes stdin, waits, or kills its tree. It uses `shell`'s identity, approval, deny-list, and working-folder decisions; at most four run in a chat, and every process is killed at run or app end. `read_file`, `fetch_url`, and `call_service` use one-based response byte offsets and limits;
   their model-visible descriptions tell callers to pass a returned `next_offset` as `offset`. Before any tool result is appended,
   the room remaining before the output reserve is divided among every result still in that call batch.
   A result larger than its share is cut to a UTF-8-safe head and tail, remains successful or failed as the tool reported it, and names the byte size,
   relative name, and one-based offset of the full content in the chat's two-segment tool-result store. For a chosen folder the store lives in the app's chat data and is deleted with the chat. The `.agentb-tool-results` name still lets the model page either segment with `read_file`,
   whose re-read is treated as untrusted data. Each segment rotates at 64 MiB and the store is excluded from run delivery and goes with the chat workspace.
+  With Visualization enabled, a successful structured `call_service` response carries its result ID.
+  The desktop `visualization` tool selects one table, bar, line, comparison or grouped view per response. It reads only
+  rows in the same chat's recent service results (512 transcript entries, 256 KiB per source).
+  The journal retains up to 64 selected rows and eight fields for that view. Chat renders it under the answer.
   `fetch_url` follows this same cut instead of returning a retry error. Every oversized `read_file` result reports its available window and remains pageable;
   later requests keep the run's tools. `read_file` additionally guarantees UTF-8 boundaries, reports `start_line`,
   `start_mid_line`, and `end_mid_line`, and prefixes each returned source line with its line number; its byte counts cover source bytes,

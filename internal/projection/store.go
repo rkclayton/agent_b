@@ -213,6 +213,14 @@ func (s *Store) ToolResult(sessionID, key string) (ChatEntry, bool) {
 	return FindToolResult(s.states[sessionID].Chat, key)
 }
 
+// RecentToolResult bounds in-run presentation lookup to the recent transcript.
+func (s *Store) RecentToolResult(sessionID, key string) (ChatEntry, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	chat := s.states[sessionID].Chat
+	return FindToolResult(chat[max(0, len(chat)-512):], key)
+}
+
 func FindToolResult(chat []ChatEntry, key string) (ChatEntry, bool) {
 	if key != "" {
 		for i := len(chat) - 1; i >= 0; i-- {

@@ -125,7 +125,7 @@ async function capture(exe, evidence) {
   await mkdir(root, { recursive: true });
   const harness = await start({ exe: resolve(exe), appRoot: resolve("."), data: join(temp, "data"), modelIDs: ["model-alpha", "model-beta", "model-gamma"], agents: ["Private fixture"] });
   const report = { schema: 1, results: [], reviews: [], other_page_failures: [] };
-  const captureState = async (page, pageName, state, size, blocking = ["Connections", "Repos", "Profiles", "Chats", "Approval"].includes(pageName), rootSelector = ".settings-content") => {
+  const captureState = async (page, pageName, state, size, blocking = ["Connections", "Storage", "Agents", "Approval"].includes(pageName), rootSelector = ".settings-content") => {
     const file = join(root, `${safe(pageName)}-${safe(state)}-${size.name}.png`);
     await page.screenshot({ path: file, animations: "disabled" });
     const snapshot = await page.evaluate(collectLayoutSnapshot, rootSelector);
@@ -138,44 +138,30 @@ async function capture(exe, evidence) {
       const page = await harness.context.newPage();
       await page.setViewportSize(size);
       await openSettings(page, harness.base);
-      for (const pageName of ["Activity", "Repos", "Profiles", "Chats", "Notifications", "Security", "About"]) {
-        await page.locator(".settings-nav button", { hasText: pageName, exact: true }).click();
-        if (pageName === "Repos") {
-          const repoFixture = join(temp, `repo-${size.name}`);
-          await mkdir(repoFixture, { recursive: true });
-          await page.route("**/api/folder-picker", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ path: repoFixture }) }));
-          await page.waitForTimeout(100);
-          await page.getByRole("button", { name: "Add repo", exact: true }).click();
-          await page.locator("#plan-add-preview").waitFor({ state: "visible" });
-          await page.getByRole("button", { name: "Add", exact: true }).click();
-          await page.locator("#plan-enable:not([hidden])").waitFor();
-          await captureState(page, pageName, "repository", size);
-          await page.locator("#plan-enable").click();
-          await page.locator("#plan-go:not([hidden])").waitFor();
-          await captureState(page, pageName, "planning", size);
-        } else if (pageName === "Profiles") {
-          await captureState(page, pageName, "rest", size);
-          await page.locator("#panel-agent").selectOption({ label: "Private fixture" });
-          await page.locator('.settings-content [data-field="private"]').waitFor();
-          await captureState(page, pageName, "open-profile", size);
-          // Item 2x3: the profile's tool list is folded; the gate opens it.
-          await page.locator("#panel-tools-fold > summary").click();
-          await page.locator("#panel-tools .panel-tool-line").first().waitFor({ state: "visible" });
-          await captureState(page, pageName, "tools-open", size);
-        } else await captureState(page, pageName, "rest", size);
+      const nav = id => page.locator(`.settings-nav [data-id="${id}"]`);
+      assert.equal(await nav("repos").count(), 0, "the retired Repos tab is absent");
+      assert.equal((await page.request.get(`${harness.base}/plan`)).status(), 404, "the retired Plan route is absent");
+      for (const [id, label] of [["activity","Activity"], ["agents","Agents"], ["notifications","Notifications"], ["permissions","Permissions"], ["phone","Phone"], ["about","About"]]) {
+        await nav(id).click();
+        await captureState(page, label, "rest", size);
       }
-      // Item 2x3: the chat's own tool list ("Current session") has no entry in the nav,
-      // so the gate opens its section through the sheet's own section action.
-      await page.evaluate(() => {
-        const entry = Object.assign(document.createElement("button"), { type: "button" });
-        entry.dataset.action = "settings-section";
-        entry.dataset.id = "tools";
-        document.querySelector(".settings-nav").append(entry);
-        entry.click();
+      await nav("agents").click();
+      await page.locator("#agents-panel").waitFor();
+      await page.locator('[data-action="profile-memory-toggle"]').click();
+      await page.locator(".profile-memory-table:not([hidden])").waitFor({ state: "attached" });
+      await captureState(page, "Agents", "memory-open", size);
+      const repoFixture = join(temp, `repo-${size.name}`);
+      await mkdir(repoFixture, { recursive: true });
+      const registered = await page.request.post(`${harness.base}/api/repositories`, {
+        data: { path: repoFixture }, headers: { "X-AgentB-Mutation-Token": harness.mutationToken },
       });
-      await page.locator(".settings-content .session-tool-control").first().waitFor({ state: "visible" });
-      await captureState(page, "Current session", "tools", size, true);
-      await page.locator('.settings-nav [data-id="connections"]').click();
+      assert.ok(registered.ok(), "the fixture folder registered");
+      await page.goto(`${harness.base}/chat?setup=skip#settings/storage`, { waitUntil: "domcontentloaded" });
+      await page.getByText("Folders Agent_b can work in").waitFor();
+      await page.locator(".settings-content .repository-settings").getByRole("button", { name: "Remove", exact: true }).first().waitFor();
+      assert.equal(await page.locator(".settings-content [data-repository-add]").count(), 0, "folders are added from Chat");
+      await captureState(page, "Storage", "registered-folder", size);
+      await nav("models").click();
       await captureState(page, "Connections", "rest", size);
       await page.locator('[data-action="connection-toggle"]').first().click();
       await captureState(page, "Connections", "open-profile-field", size);
@@ -186,7 +172,7 @@ async function capture(exe, evidence) {
       await page.locator(".connection-test-failure").waitFor();
       await captureState(page, "Connections", "failed-test", size);
 		await page.locator('#settings-page [data-action="close"]').click();
-		await page.goto(`${harness.base}/chat`, { waitUntil: "networkidle" });
+		await page.goto(`${harness.base}/chat`, { waitUntil: "domcontentloaded" });
 		await page.locator("#chat-composer").waitFor({ state: "attached" });
 		await page.waitForTimeout(3000);
 		await page.evaluate(async () => {

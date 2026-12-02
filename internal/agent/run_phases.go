@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"math"
@@ -65,6 +66,7 @@ type runState struct {
 	toolArgumentMS                                  map[string]int
 	assistant                                       events.Message
 	results                                         []runToolResult
+	visualizationSelected                           bool
 	hooks                                           []config.Hook
 	toolNames                                       []string
 	schemas                                         []any
@@ -759,6 +761,8 @@ func (x *runState) runRawTool(item *runToolResult) {
 	start := time.Now()
 	if item.argErr != nil {
 		item.content = "error: " + item.argErr.Error()
+	} else if item.call.Name == "visualization" && x.visualizationSelected {
+		item.content = "Use the visualization already selected for this answer."
 	} else if before := r.runHooks(x.ctx, x.s, x.runID, x.hooks, hookInput{event: "before_tool", tool: item.call.Name, arguments: item.args}); before.refusal != "" {
 		item.content = before.refusal
 	} else {
@@ -766,6 +770,15 @@ func (x *runState) runRawTool(item *runToolResult) {
 		outcome := r.executeTool(x.ctx, x.s, x.runID, item.call.ID, item.call.Name, item.args)
 		item.content, item.ok, item.operatorContext = outcome.Content, outcome.OK, outcome.OperatorContext
 		item.category, item.untrusted, item.metadata = outcome.Category, outcome.Untrusted, outcome.Metadata
+		if item.ok && item.call.Name == "visualization" {
+			x.visualizationSelected = true
+		}
+		if status, _ := item.metadata["status"].(int); item.ok && item.call.Name == "call_service" && x.enabled["visualization"] &&
+			status >= 200 && status < 300 && len(item.call.ID) <= 160 && len(item.content) <= tools.VisualizationSourceBytes &&
+			item.metadata["file"] == nil && strings.HasPrefix(item.content, "{") {
+			id, _ := json.Marshal(item.call.ID)
+			item.content = `{"result_id":` + string(id) + "," + item.content[1:]
+		}
 		r.setFlightToolOutput(x.s.ID, x.runID, item.content)
 		if outcome.Untrusted {
 			x.s.MarkUntrustedInTurn()

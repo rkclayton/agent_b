@@ -2203,6 +2203,8 @@
   .profile-memory-note .memory-note-text { white-space: normal; overflow-wrap: anywhere; }
 }
 .allowed-directories input { min-width: min(32ch, 100%); }.allowed-directory-path{display:block;width:min(42ch,50vw);overflow:hidden;color:var(--ink);text-overflow:ellipsis;white-space:nowrap}.allowed-directory-invalid{display:block;color:var(--alarm)}
+.repository-settings table { max-width:100%; }
+.repository-settings td:first-child { overflow-wrap:anywhere; }
 .profile-skills-row button { white-space: nowrap; }
 .skills-table, .skill-add-preview { width: 100%; border-collapse: collapse; font: 12px/18px var(--mono); }
 .skills-table th, .skills-table td, .skill-add-preview td { padding: 4px 8px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
@@ -2317,7 +2319,7 @@
   .reference-content thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
   .reference-content tr { padding:var(--s2) 0; border-top:1px solid rgba(112,125,139,.28); }
   .reference-content td { padding:var(--s1) 0; }
-  .reference-content td:first-child { font-weight:600; }
+  .reference-content td:first-child { font-weight:500; }
 }
 .settings-operator-status { min-height:28px; display:inline-flex; align-items:center; gap:7px; padding:2px 7px; background:transparent; box-shadow:inset 0 0 0 1px rgba(112,125,139,.28); }
 .settings-operator-status img { display:block; width:24px; height:24px; }

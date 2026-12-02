@@ -13,9 +13,7 @@ func buildRequest(connection *config.Connection, request Request, stream bool) m
 	sampling := connection.Sampling.Nonthinking
 	if request.Thinking {
 		sampling = connection.Sampling.Thinking
-		if connection.IsQwen38() && sampling.Temperature == .6 {
-			sampling.Temperature = 1
-		}
+
 	}
 	body := map[string]any{"model": connection.Model, "messages": request.Messages, "temperature": sampling.Temperature, "top_p": sampling.TopP, "presence_penalty": sampling.PresencePenalty, "max_tokens": request.MaxTokens, "stream": stream}
 	if request.MaxTokens == 0 {
@@ -58,13 +56,7 @@ func buildRequest(connection *config.Connection, request Request, stream bool) m
 	}
 	status, key := ReasoningBudgetFinding(connection)
 	if request.Thinking && status == "accepted" {
-		budget := connection.Reasoning.MaxTokens
-		if budget <= 0 {
-			budget = request.ReasoningMaxTokens
-		}
-		if budget > 0 {
-			setReasoningBudget(body, key, budget)
-		}
+		setReasoningBudget(body, key, connection.Reasoning.TokenCap())
 	}
 	return body
 }

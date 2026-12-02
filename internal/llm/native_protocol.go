@@ -133,7 +133,7 @@ func anthropicRequest(connection *config.Connection, request Request) map[string
 	}
 	outputLimit := nativeOutputLimit(request.MaxTokens)
 	if request.Thinking && outputLimit > 1024 {
-		budget := max(request.ReasoningMaxTokens, 1024)
+		budget := max(connection.Reasoning.TokenCap(), config.DefaultReasoningTokenCap)
 		if budget >= outputLimit {
 			budget = outputLimit - 1
 		}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -85,7 +86,7 @@ func TestLargerReplyDoesNotEnlargeThinking2yf(t *testing.T) {
 			http.Error(w, "invalid", 400)
 			return
 		}
-		if body["reasoning_budget_tokens"] != float64(5120) || body["max_tokens"].(float64) <= 50000 {
+		if body["reasoning_budget_tokens"] != float64(config.DefaultReasoningTokenCap) || body["max_tokens"].(float64) <= 50000 {
 			t.Errorf("allowances=%v", body)
 		}
 		writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "answer"}, "finish_reason": "stop"}}})
@@ -100,58 +101,47 @@ func TestLargerReplyDoesNotEnlargeThinking2yf(t *testing.T) {
 	}
 }
 
-func TestRejectedBudgetUsesOneBoundedThinkingPassAndOneAnswerPass2xa(t *testing.T) {
+func TestRejectedBudgetKeepsTheOrdinaryOutputLimitAndStopsOnce32w(t *testing.T) {
+	var allotted int
 	firstReasoning := strings.Repeat("thought ", 200)
-	var requestIndex atomic.Int32
 	handler := http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		var body struct {
 			MaxTokens          int            `json:"max_tokens"`
-			Messages           []llm.Message  `json:"messages"`
 			ChatTemplateKwargs map[string]any `json:"chat_template_kwargs"`
 		}
 		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
-			t.Fatal(err)
-		}
-		if requestIndex.Add(1) == 1 {
-			if body.MaxTokens != 5120 || body.ChatTemplateKwargs["enable_thinking"] != true {
-				t.Fatalf("first request=%+v", body)
-			}
-			writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"reasoning_content": firstReasoning}, "finish_reason": "length"}}, "usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 5120}})
+			t.Error(err)
+			http.Error(w, "invalid", 400)
 			return
 		}
-		if body.MaxTokens <= 10240 || body.MaxTokens > 32768 || body.ChatTemplateKwargs["enable_thinking"] != false {
-			t.Fatalf("answer request=%+v", body)
+		allotted = body.MaxTokens
+		if allotted <= 10240 || allotted > 32768 || body.ChatTemplateKwargs["enable_thinking"] != true {
+			t.Errorf("request=%+v", body)
 		}
-		encoded, _ := json.Marshal(body.Messages)
-		if !strings.Contains(string(encoded), strings.TrimSpace(firstReasoning)) {
-			t.Fatalf("answer request did not retain prior thought: %s", encoded)
-		}
-		writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "final answer"}, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": 20, "completion_tokens": 3}})
+		writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"reasoning_content": firstReasoning}, "finish_reason": "length"}}})
 	})
 	runner, item, bus, calls := reasoningBudgetRunner2xa(t, handler)
-	reason, detail, turns := runner.Run(context.Background(), item, "r1")
-	if reason != "done" || detail != "" || turns != 1 || calls.Load() != 2 {
+	reason, detail, turns := runner.Run(t.Context(), item, "r1")
+	if reason != "length" || !strings.Contains(detail, strconv.Itoa(allotted)+"-token output limit") || turns != 1 || calls.Load() != 1 {
 		t.Fatalf("run=(%q,%q,%d) calls=%d", reason, detail, turns, calls.Load())
 	}
 	messages := item.MessagesCopy()
 	reply := messages[len(messages)-1]
-	if reply.Content != "final answer" || strings.Contains(reply.Content, "answer taken from") || strings.Contains(reply.Content, "cut short") || reply.Reasoning != strings.TrimSpace(firstReasoning) {
+	if !strings.Contains(reply.Content, "[truncated]") || reply.Reasoning != firstReasoning {
 		t.Fatalf("reply=%+v", reply)
 	}
-	requests, responseTurns := 0, []int{}
+	requests := 0
 	for _, event := range bus.Recent(item.ID) {
 		if event.Type == events.ModelRequest {
 			requests++
-			data, _ := event.Data.(map[string]any)
-			responseTurns = append(responseTurns, int(data["turn"].(int)))
 		}
 	}
-	if requests != 2 || len(responseTurns) != 2 || responseTurns[0] != 1 || responseTurns[1] != 1 {
-		t.Fatalf("requests=%d turns=%v", requests, responseTurns)
+	if requests != 1 {
+		t.Fatalf("journal requests=%d", requests)
 	}
 }
 
-func TestRejectedBudgetDoesNotUseAnswerPassWhenTheFirstPassAnswers2xa(t *testing.T) {
+func TestThinkingWithNoSeparateCapCanAnswerInOneCall32w(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		var body struct {
 			MaxTokens          int            `json:"max_tokens"`
@@ -160,7 +150,7 @@ func TestRejectedBudgetDoesNotUseAnswerPassWhenTheFirstPassAnswers2xa(t *testing
 		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if body.MaxTokens != 5120 || body.ChatTemplateKwargs["enable_thinking"] != true {
+		if body.MaxTokens <= 10240 || body.MaxTokens > 32768 || body.ChatTemplateKwargs["enable_thinking"] != true {
 			t.Fatalf("request=%+v", body)
 		}
 		writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"reasoning_content": "brief thought", "content": "answer in one pass"}, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 8}})

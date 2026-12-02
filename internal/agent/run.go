@@ -1641,32 +1641,14 @@ func preview(value string) string {
 	return value
 }
 
-// truncationDetail names the cap the answer hit, its value and where it is set,
-// and distinguishes thinking having used the budget from the answer being cut
-// short. "The run stopped because of length" told the
-// operator nothing, least of all that the limit was his own setting.
-func truncationDetail(connection *config.Connection, response llm.Response, reasoningFallbackUsed bool) string {
-	reserve := connection.Context.OutputReserve()
-	if reserve <= 0 {
-		reserve = config.DefaultReserveOutput
+func truncationDetail(connection *config.Connection, response llm.Response, limit int) string {
+	if limit <= 0 {
+		limit = config.DefaultReserveOutput
 	}
-	reasoningPath := "reasoning was off, so neither a server reasoning budget nor the two-pass fallback applied"
-	if connection.Reasoning.Enabled {
-		status, key := llm.ReasoningBudgetFinding(connection)
-		switch {
-		case connection.Reasoning.MaxTokens > 0:
-			reasoningPath = fmt.Sprintf("the saved reasoning cap of %d tokens applied; the automatic share and fallback did not replace it", connection.Reasoning.MaxTokens)
-		case status == "accepted":
-			reasoningPath = fmt.Sprintf("the server accepted %s for thinking's %d-token share", key, config.ReasoningShareFor(reserve))
-		case reasoningFallbackUsed:
-			reasoningPath = fmt.Sprintf("the server did not accept a separate thinking budget, so the first pass used thinking's %d-token share and the harness used a second request with thinking disabled", config.ReasoningShareFor(reserve))
-		case strings.TrimSpace(response.Content) != "":
-			reasoningPath = "the server did not accept a separate thinking budget; the first bounded pass produced answer content, so no second request ran"
-		default:
-			reasoningPath = "the server did not accept a separate thinking budget; the two-pass fallback could not produce an answer"
-		}
+	if strings.TrimSpace(response.Content) == "" && strings.TrimSpace(llm.VisibleReasoning(response.Reasoning)) != "" {
+		return fmt.Sprintf("Thinking used the whole %d-token output limit. The model returned no answer.", limit)
 	}
-	return fmt.Sprintf("the reply ran out of room in this model's context (%d tokens) and was cut off; what it wrote is kept above, marked truncated. Reasoning path: %s", connection.Context.NCtx, reasoningPath)
+	return fmt.Sprintf("the reply ran out of room at the %d-token output limit in this model’s context (%d tokens); what it wrote is kept above, marked truncated", limit, connection.Context.NCtx)
 }
 
 // keepTruncatedAnswer appends what the model did produce, marked truncated, so

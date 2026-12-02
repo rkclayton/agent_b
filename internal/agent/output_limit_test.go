@@ -1,6 +1,10 @@
 package agent
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +15,106 @@ import (
 	"harness/internal/session"
 	"harness/internal/tools"
 )
+
+func TestSamplingAndThinkingCapMatchSettings32w(t *testing.T) {
+	for _, model := range []string{"qwen3.8-fixture", "fixture"} {
+		for _, thinking := range []bool{true, false} {
+			for _, cap := range []int{0, 2048} {
+				t.Run(fmt.Sprintf("%s/thinking=%t/cap=%d", model, thinking, cap), func(t *testing.T) {
+					requests := make(chan map[string]any, 4)
+					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+						var body map[string]any
+						if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+							t.Error(err)
+							http.Error(w, "bad fixture body", 400)
+							return
+						}
+						requests <- body
+						if body["stream"] == true {
+							streamReply(t, w, "Fixture answer.")
+							return
+						}
+						fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"Fixture answer."},"finish_reason":"stop"}]}`)
+					}))
+					defer server.Close()
+					cfg := config.Defaults(t.TempDir())
+					cfg.Context.Accounting = "estimated"
+					cfg.Agents = []config.Agent{{Name: "Fixture", Thinking: thinking, B: "main"}}
+					connection := cfg.Connections[0]
+					connection.ID, connection.BaseURL, connection.Model = "main", server.URL, model
+					connection.Context.NCtx = 32768
+					connection.Capabilities.Streaming = true
+					connection.Capabilities.OverflowBehavior = "error"
+					connection.Reasoning.Control = "top_level"
+					connection.Reasoning.Enabled, connection.Reasoning.MaxTokens = thinking, cap
+					connection.Reasoning.Effort, connection.Reasoning.ValidEfforts = "high", []string{"low", "high"}
+					connection.Sampling.Thinking.Temperature, connection.Sampling.Nonthinking.Temperature = .6, .7
+					connection.Capabilities.Findings = []string{"server reasoning budget: accepted; key: reasoning_budget_tokens"}
+					lookup := func(string) (*config.Connection, bool) { return &connection, true }
+					bus := newCapturedBus()
+					runner := NewRunner(bus.Bus, tools.New(), &PromptRenderer{text: "Fixture system."}, lookup, func() config.Config { return cfg })
+					runner.SetSessionRenamer(func(string, string, string) error { return nil })
+					item := &session.Session{ID: "fixture", AgentID: "fixture", ConnectionID: "main", Workspace: t.TempDir(), Runnable: true}
+					item.Append(events.Message{ID: "user", Role: "user", Category: "history", Content: "Fixture prompt."})
+					if reason, detail, _ := runner.Run(t.Context(), item, "r1"); reason != "done" {
+						t.Fatalf("run=%s %s", reason, detail)
+					}
+					runner.nameAfterFirstRun(item, "r1", "main")
+					state := runState{r: runner, ctx: t.Context(), s: item, runID: "r1", connection: &connection, budget: events.Budget{NCtx: 2000, Ceiling: 2000, UsedEst: 1950}}
+					item.Append(events.Message{ID: "extra", Role: "user", Category: "history", Content: "Fixture follow-up."})
+					if result := state.compactBeforeRequest(); !result.Triggered {
+						t.Fatal("summary did not run")
+					}
+					var promptBudget events.Budget
+					for _, event := range bus.Recent(item.ID) {
+						if budget, ok := event.Data.(events.Budget); ok && event.Type == events.BudgetEvent {
+							promptBudget = budget
+							break
+						}
+					}
+					for _, operation := range []string{"run", "name", "summary"} {
+						select {
+						case body := <-requests:
+							t.Logf("%s temperature=%v top_p=%v max_tokens=%v reasoning_budget=%v effort=%v", operation, body["temperature"], body["top_p"], body["max_tokens"], body["reasoning_budget_tokens"], body["reasoning_effort"])
+							sampling := connection.Sampling.Nonthinking
+							var reasoningCap any
+							if operation == "run" && thinking {
+								sampling = connection.Sampling.Thinking
+								reasoningCap = float64(connection.Reasoning.TokenCap())
+							}
+							for field, want := range map[string]any{"temperature": sampling.Temperature, "top_p": sampling.TopP, "presence_penalty": sampling.PresencePenalty, "reasoning_budget_tokens": reasoningCap} {
+								if got := body[field]; got != want {
+									t.Errorf("%s %s=%v want %v", operation, field, got, want)
+								}
+							}
+							if operation == "run" && body["max_tokens"] != float64(requestTokenLimit(promptBudget, guardedPromptTokens(promptBudget))) {
+								t.Errorf("run output limit does not match free context: %v", body["max_tokens"])
+							}
+						default:
+							t.Errorf("%s sent no request", operation)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestThinkingCutoffSendsOneRequest32w(t *testing.T) {
+	var requests int
+	runner, item, closeServer := backstopFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"reasoning_content": "Fixture thinking."}, "finish_reason": "length"}}})
+	}, func(cfg *config.Config) {
+		cfg.Connections[0].Reasoning = config.Reasoning{Enabled: true, Control: "top_level"}
+		cfg.Agents = nil
+	})
+	defer closeServer()
+	reason, detail, _ := runner.Run(t.Context(), item, "r1")
+	if requests != 1 || reason != "length" || !strings.Contains(detail, "Thinking used the whole") {
+		t.Fatalf("requests=%d reason=%q detail=%q", requests, reason, detail)
+	}
+}
 
 func TestFreeContextReplyCeiling2yf(t *testing.T) {
 	for _, saved := range []int{-1, 8192, 999999} {
@@ -57,7 +161,7 @@ func TestReplyRoomStaysInside200KWindow2zx(t *testing.T) {
 // cap, its value and where it is set.
 func TestATruncatedAnswerNamesTheCapAndWhereItIsSet2l9(t *testing.T) {
 	connection := &config.Connection{ID: "server", Label: "Acmeholding", Context: config.Context{NCtx: 200000, ReserveOutput: 10240}}
-	detail := truncationDetail(connection, llm.Response{Content: "a partial answer", FinishReason: "length"}, false)
+	detail := truncationDetail(connection, llm.Response{Content: "a partial answer", FinishReason: "length"}, 4096)
 	for _, want := range []string{"200000 tokens", "ran out of room", "kept above, marked truncated"} {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("the stop line does not say %q: %s", want, detail)
@@ -72,8 +176,8 @@ func TestATruncatedAnswerNamesTheCapAndWhereItIsSet2l9(t *testing.T) {
 // answer being cut short, because the operator fixes them differently.
 func TestThinkingUsingTheBudgetSaysSo2l9(t *testing.T) {
 	connection := &config.Connection{ID: "server", Label: "Acmeholding", Reasoning: config.Reasoning{Enabled: true}, Context: config.Context{NCtx: 200000, ReserveOutput: 10240}}
-	detail := truncationDetail(connection, llm.Response{Reasoning: "a very long think", FinishReason: "length"}, true)
-	if !strings.Contains(detail, "second request with thinking disabled") {
+	detail := truncationDetail(connection, llm.Response{Reasoning: "a very long think", FinishReason: "length"}, 12500)
+	if !strings.Contains(detail, "Thinking used the whole") {
 		t.Fatalf("thinking exhausting the budget is not distinguished: %s", detail)
 	}
 	if !strings.Contains(detail, "12500") {
@@ -123,46 +227,6 @@ func TestTheAnswerCeilingIsOptionalAndNamedWhenItFires2l9(t *testing.T) {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("the ceiling stop line does not say %q: %s", want, detail)
 		}
-	}
-}
-
-// (d) again, at the request: thinking's share is only sent where the server
-// accepted a reasoning budget, and it never exceeds the whole allowance.
-func TestThinkingShareIsHalfTheAllowance2l9(t *testing.T) {
-	if got := config.ReasoningShareFor(10240); got != 5120 {
-		t.Fatalf("share %d, want 5120", got)
-	}
-	if got := config.ReasoningShareFor(0); got != 0 {
-		t.Fatalf("share %d, want 0 when there is no allowance", got)
-	}
-	connection := &config.Connection{ID: "c", Model: "m", Reasoning: config.Reasoning{Control: "top_level", Enabled: true}, Capabilities: config.Capabilities{Findings: []string{"server reasoning budget: accepted; key: reasoning_budget_tokens"}}}
-	body := llm.BuildRequest(connection, llm.Request{Thinking: true, MaxTokens: 10240, ReasoningMaxTokens: 5120, Messages: []llm.Message{{Role: "user", Content: "x"}}}, true)
-	if body["reasoning_budget_tokens"] != 5120 {
-		t.Fatalf("thinking's share was not sent: %v", body["reasoning_budget_tokens"])
-	}
-	plain := &config.Connection{ID: "c", Model: "m", Reasoning: config.Reasoning{Control: "top_level", Enabled: true}}
-	if body := llm.BuildRequest(plain, llm.Request{Thinking: true, MaxTokens: 10240, ReasoningMaxTokens: 5120, Messages: []llm.Message{{Role: "user", Content: "x"}}}, true); body["reasoning_budget_tokens"] != nil {
-		t.Fatalf("a share was sent to a server that never accepted one: %v", body["reasoning_budget_tokens"])
-	}
-}
-
-func TestTruncationDetailNamesTheReasoningPath2xa(t *testing.T) {
-	for _, test := range []struct {
-		name       string
-		connection config.Connection
-		fallback   bool
-		want       string
-	}{
-		{name: "accepted", connection: config.Connection{Label: "server", Reasoning: config.Reasoning{Enabled: true}, Context: config.Context{ReserveOutput: 10240}, Capabilities: config.Capabilities{Findings: []string{"server reasoning budget: accepted; key: reasoning_budget_tokens"}}}, want: "server accepted reasoning_budget_tokens"},
-		{name: "fallback", connection: config.Connection{Label: "server", Reasoning: config.Reasoning{Enabled: true}, Context: config.Context{ReserveOutput: 10240}, Capabilities: config.Capabilities{Findings: []string{"server reasoning budget: rejected; key: reasoning_budget_tokens"}}}, fallback: true, want: "second request with thinking disabled"},
-		{name: "user cap", connection: config.Connection{Label: "server", Reasoning: config.Reasoning{Enabled: true, MaxTokens: 700}, Context: config.Context{ReserveOutput: 10240}}, want: "saved reasoning cap of 700"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			detail := truncationDetail(&test.connection, llm.Response{Content: "partial", FinishReason: "length"}, test.fallback)
-			if !strings.Contains(detail, test.want) {
-				t.Fatalf("detail=%q, want %q", detail, test.want)
-			}
-		})
 	}
 }
 

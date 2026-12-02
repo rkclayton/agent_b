@@ -93,7 +93,7 @@ the budget measurement in exact mode calls only `/tokenize` and `/apply-template
 and what displaces it, is not recorded anywhere the harness writes; that attribution is open.
 
 Agent-loop `max_tokens` is the space remaining between the guarded prompt and the context window. A request with no reply room uses the existing context-exhausted stop.
-The compaction reserve stays at one eighth of the context, bounded to 10240–32768 tokens. Saved reserve values are ignored and omitted on save. The automatic thinking share uses half the reserve, limited by the actual reply room. Unknown context retains the existing zero request limit and 10240 wire default. Estimated accounting applies its 10% prompt guard before this calculation. Immediately before
+The compaction reserve stays at one eighth of the context, bounded to 10240–32768 tokens. Saved reserve values are ignored and omitted on save. A blank reasoning cap uses 1024 tokens where the connection supports a separate cap. A server without one receives only the ordinary free-context output limit. A thinking-only length stop reports that limit and ends the run. Unknown context retains the existing zero request limit and 10240 wire default. Estimated accounting applies its 10% prompt guard before this calculation. Immediately before
 every model request, including a run's first, one context rule compares the server's last prompt count plus the added estimate (or the estimate plus 10%)
 with `summary_pct` of the usable window. At the line, every user message in the pinned running task stays whole, along with whole newest work turns fitting
 25% of the room after the fixed prompt; the newest turn always stays. First, if the older messages' `files`, `results` and `fetched` tool results are at

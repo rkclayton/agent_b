@@ -254,6 +254,9 @@ function connectionFields(connection, reason, discovery, modelOnly = false) {
   const capacityInUse = connection.max_concurrent || reportedSlots || 1;
   const llama = caps.server === "llama.cpp";
   const nativeSampling = ["anthropic-messages", "openai-responses"].includes(connection.protocol);
+  const separateReasoningCap = connection.protocol === "anthropic-messages" ||
+    (!nativeSampling && (caps.findings || []).some((value) => value.startsWith("server reasoning budget: accepted; key: ")));
+  const reasoningCap = shown.reasoning.max_tokens || "";
   const extraSampling = llama || caps.findings?.includes("sampling top_k/min_p: accepted");
   const legacyLearnedLimit = caps.observed_byte_limit > 0 && !(caps.findings || []).some((value) => String(value).startsWith("usable ceiling:"));
   const verdict = { "reads images": "read a digit", "accepts images but does not read them": "accepted, did not read", rejected: "rejected" }[caps.vision];
@@ -368,7 +371,7 @@ function connectionFields(connection, reason, discovery, modelOnly = false) {
 	    <div class="connection-fieldset connection-reasoning"><h4>Reasoning &amp; context</h4>
 	    ${choices(`${p}.reasoning.control`, "control", ["auto", "chat_template_kwargs", "top_level", "server_flag", "none"], shown.reasoning.control, false)}
 	    ${toggle(`${p}.reasoning.preserve`, "preserve", shown.reasoning.preserve, false)}
-	    ${number(`${p}.reasoning.max_tokens`, "reasoning cap", shown.reasoning.max_tokens || 0, "1", false, "", false, "number", false)}
+	    ${number(`${p}.reasoning.max_tokens`, "reasoning cap", reasoningCap, "1", false, separateReasoningCap ? (reasoningCap ? "" : "1,024") : "Separate cap unavailable", false, "automatic:0", false)}
 	    </div>
     <div class="connection-fieldset connection-sampling"><h4>Sampling</h4><div class="sampling-grid"><div></div><div class="sampling-column">Thinking</div><div class="sampling-column">Non-thinking</div>${samplingRows}${unsentSampling.length ? `<p class="control-note sampling-note">Not sent to this server: ${unsentSampling.join(", ")}.</p>` : ""}</div></div>
     <div class="connection-fieldset connection-prompt"><h4>System prompt</h4>

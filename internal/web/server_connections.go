@@ -1187,7 +1187,7 @@ func (s *Server) proposedConnectionValues(ctx context.Context, tested *config.Co
 	}
 	if window > 0 {
 		proposed["n_ctx"] = window
-		proposed["reasoning_max_tokens"] = config.ReasoningShareFor(config.ReserveOutputFor(window))
+		proposed["reasoning_max_tokens"] = config.DefaultReasoningTokenCap
 	}
 	if efforts := tested.Capabilities.ValidEfforts; len(efforts) > 0 {
 		proposed["valid_efforts"] = efforts

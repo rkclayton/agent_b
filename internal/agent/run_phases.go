@@ -22,61 +22,58 @@ import (
 )
 
 type runState struct {
-	releaseModel                                       func()
-	r                                                  *Runner
-	ctx                                                context.Context
-	s                                                  *session.Session
-	runID                                              string
-	runCfg                                             config.RunConfig
-	wallExceeded                                       atomic.Bool
-	cancelWall                                         context.CancelFunc
-	wallTimer                                          *time.Timer
-	produced                                           map[string]delivery.Source
-	workspaceBefore                                    map[string]workspaceFileState
-	publishFinalBudget                                 bool
-	turn                                               int
-	answeredThisRun                                    bool
-	announcedActionContinued, autoContinue             bool
-	attachmentsAsTextTurn                              int
-	accountingRepairTried, templateRetryTried          bool
-	fallbackActive                                     bool
-	fallbackID                                         string
-	primaryLabel                                       string
-	primaryWindow                                      int
-	compacted, recheckSummary                          bool
-	guards                                             *runGuards
-	currentReasoning                                   map[string]bool
-	connection                                         *config.Connection
-	windowSource                                       string
-	contextStop                                        func(int, string) (string, string, int)
-	client                                             *llm.Client
-	enabled                                            map[string]bool
-	request                                            llm.Request
-	reasoningFallbackPrior                             string
-	reasoningFallbackAllowance, reasoningFallbackShare int
-	reasoningFallbackPending, reasoningFallbackUsed    bool
-	budget                                             events.Budget
-	requestEvent                                       events.Event
-	response                                           llm.Response
-	callErr                                            error
-	partial                                            string
-	answerBegan                                        bool
-	callCtx                                            context.Context
-	answerStarted                                      time.Time
-	modelRetries                                       *atomic.Int32
-	toolCalls, durableToolCalls                        []events.ToolCall
-	toolArgumentMS                                     map[string]int
-	assistant                                          events.Message
-	results                                            []runToolResult
-	hooks                                              []config.Hook
-	toolNames                                          []string
-	schemas                                            []any
-	body                                               map[string]any
-	system                                             string
-	budgetErr                                          error
-	budgetBusy                                         bool
-	pinReady, flightReady, wallReady, deliveryReady    bool
-	shellReady, fileReady, budgetReady                 bool
+	releaseModel                                    func()
+	r                                               *Runner
+	ctx                                             context.Context
+	s                                               *session.Session
+	runID                                           string
+	runCfg                                          config.RunConfig
+	wallExceeded                                    atomic.Bool
+	cancelWall                                      context.CancelFunc
+	wallTimer                                       *time.Timer
+	produced                                        map[string]delivery.Source
+	workspaceBefore                                 map[string]workspaceFileState
+	publishFinalBudget                              bool
+	turn                                            int
+	answeredThisRun                                 bool
+	announcedActionContinued, autoContinue          bool
+	attachmentsAsTextTurn                           int
+	accountingRepairTried, templateRetryTried       bool
+	fallbackActive                                  bool
+	fallbackID                                      string
+	primaryLabel                                    string
+	primaryWindow                                   int
+	compacted, recheckSummary                       bool
+	guards                                          *runGuards
+	currentReasoning                                map[string]bool
+	connection                                      *config.Connection
+	windowSource                                    string
+	contextStop                                     func(int, string) (string, string, int)
+	client                                          *llm.Client
+	enabled                                         map[string]bool
+	request                                         llm.Request
+	budget                                          events.Budget
+	requestEvent                                    events.Event
+	response                                        llm.Response
+	callErr                                         error
+	partial                                         string
+	answerBegan                                     bool
+	callCtx                                         context.Context
+	answerStarted                                   time.Time
+	modelRetries                                    *atomic.Int32
+	toolCalls, durableToolCalls                     []events.ToolCall
+	toolArgumentMS                                  map[string]int
+	assistant                                       events.Message
+	results                                         []runToolResult
+	hooks                                           []config.Hook
+	toolNames                                       []string
+	schemas                                         []any
+	body                                            map[string]any
+	system                                          string
+	budgetErr                                       error
+	budgetBusy                                      bool
+	pinReady, flightReady, wallReady, deliveryReady bool
+	shellReady, fileReady, budgetReady              bool
 }
 
 type runToolResult struct {
@@ -262,11 +259,6 @@ func (x *runState) turnBoundary() runOutcome {
 		r.takeQueued(x.s, x.runID)
 	}
 	x.turn++
-	if !x.reasoningFallbackPending {
-		x.reasoningFallbackPrior = ""
-		x.reasoningFallbackAllowance, x.reasoningFallbackShare = 0, 0
-		x.reasoningFallbackUsed = false
-	}
 	connectionID := x.s.Snapshot().ConnectionID
 	if x.fallbackActive {
 		connectionID = x.fallbackID
@@ -369,15 +361,7 @@ func (x *runState) buildRequest() runOutcome {
 			return
 		}
 
-		if x.reasoningFallbackPending {
-			prior := llm.Message{Role: llm.RoleAssistant, ReasoningContent: x.reasoningFallbackPrior}
-			if x.connection.Capabilities.Server == "vllm" || x.connection.Capabilities.Server == "ollama" {
-				prior.Reasoning, prior.ReasoningContent = x.reasoningFallbackPrior, ""
-			}
-			messages = append(messages, prior)
-			requestRecords = append(requestRecords, events.Message{Role: llm.RoleAssistant, Reasoning: x.reasoningFallbackPrior, Category: "history"})
-		}
-		x.request = llm.Request{Messages: messages, Tools: x.schemas, ToolChoice: "auto", Thinking: x.connection.Reasoning.Enabled && !x.reasoningFallbackPending}
+		x.request = llm.Request{Messages: messages, Tools: x.schemas, ToolChoice: "auto", Thinking: x.connection.Reasoning.Enabled}
 		x.budget, x.budgetErr = r.budget.MeasureWithBusy(x.ctx, x.connection, x.s, r.cfg().Context, budgetInput{SystemBase: systemBase, SystemProject: systemProject, SystemSkills: systemSkills, SystemWorkspaceMemory: systemWorkspaceMemory, System: x.system, WithoutToolSystems: r.withoutToolSystems(x.connection, x.s, x.enabled, workspaceMemory), Schemas: x.schemas, AllSchemas: r.tools.AllSchemas(x.connection.Context.NCtx), Messages: messages[1:], Records: requestRecords}, false, func(err error) {
 			x.budgetBusy = true
 			r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": err.Error()}))
@@ -387,25 +371,6 @@ func (x *runState) buildRequest() runOutcome {
 		}
 		guardUsed := guardedPromptTokens(x.budget)
 		x.request.MaxTokens = requestTokenLimit(x.budget, guardUsed)
-		budgetStatus, _ := llm.ReasoningBudgetFinding(x.connection)
-		if x.request.Thinking && x.connection.Reasoning.MaxTokens > 0 && budgetStatus != "accepted" {
-			x.request.MaxTokens = min(x.request.MaxTokens, x.connection.Reasoning.MaxTokens)
-		}
-		if !x.reasoningFallbackPending && x.request.Thinking && x.connection.Reasoning.MaxTokens == 0 {
-			allowance := x.connection.Context.OutputReserve()
-			if x.budget.NCtx <= 0 {
-				allowance = x.request.MaxTokens
-			} else {
-				allowance = min(allowance, x.request.MaxTokens)
-			}
-			share := config.ReasoningShareFor(allowance)
-			if budgetStatus == "accepted" {
-				x.request.ReasoningMaxTokens = share
-			} else {
-				x.reasoningFallbackAllowance, x.reasoningFallbackShare = x.request.MaxTokens, share
-				x.request.MaxTokens = share
-			}
-		}
 		diagnosticRequest := x.request
 		diagnosticRequest.Messages = diagnosticMessages(x.request.Messages)
 		x.body = llm.BuildRequest(x.connection, diagnosticRequest, true)
@@ -479,9 +444,6 @@ func (x *runState) fitWindow() runOutcome {
 	}
 	if x.budget.NCtx > 0 && x.request.MaxTokens <= 0 {
 		return x.stop("context_exhausted", fmt.Sprintf("the estimated prompt needs %d tokens in a %d-token window", guardedPromptTokens(x.budget), x.budget.NCtx), x.turn-1)
-	}
-	if x.reasoningFallbackPending {
-		x.reasoningFallbackPending, x.reasoningFallbackUsed = false, true
 	}
 	x.recordPromptPrefix()
 	x.compacted = false
@@ -724,20 +686,6 @@ func (x *runState) readAnswer() runOutcome {
 		r.bus.Publish(events.New(events.DelegatedUsage, x.s.ParentSessionID, x.runID, map[string]any{"connection_id": x.connection.ID, "usage": responseData["usage"], "tool_calls": x.durableToolCalls}))
 	}
 	r.stage(x.s, x.runID, x.turn, "parse", func() {})
-	if x.response.FinishReason == "length" && len(x.response.ToolCalls) == 0 && strings.TrimSpace(x.response.Content) == "" && strings.TrimSpace(visibleReasoning) != "" && x.reasoningFallbackAllowance > 0 && !x.reasoningFallbackUsed {
-		x.reasoningFallbackPrior = strings.TrimSpace(visibleReasoning)
-		x.reasoningFallbackPending = true
-		x.turn--
-		return runAgainOutcome
-	}
-	if x.reasoningFallbackUsed && strings.TrimSpace(x.reasoningFallbackPrior) != "" {
-		if strings.TrimSpace(x.response.Reasoning) == "" {
-			x.response.Reasoning = x.reasoningFallbackPrior
-		} else {
-			x.response.Reasoning = x.reasoningFallbackPrior + "\n\n" + strings.TrimSpace(x.response.Reasoning)
-		}
-		visibleReasoning = llm.VisibleReasoning(x.response.Reasoning)
-	}
 	if x.response.FinishReason == "length" && len(x.toolCalls) > 0 {
 		return x.stop("length", "The model's tool call was cut off", x.turn)
 	}
@@ -747,7 +695,7 @@ func (x *runState) readAnswer() runOutcome {
 			// is set, and what the model did produce is kept in the transcript
 			// marked truncated, so the Continue action on the stop card has
 			// something to continue from instead of the run being thrown away.
-			detail := truncationDetail(x.connection, x.response, x.reasoningFallbackUsed)
+			detail := truncationDetail(x.connection, x.response, x.request.MaxTokens)
 			r.keepTruncatedAnswer(x.ctx, x.s, x.runID, x.connection, x.response, x.turn, x.currentReasoning)
 			return x.stop("length", detail, x.turn)
 		}

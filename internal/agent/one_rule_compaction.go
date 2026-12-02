@@ -36,12 +36,11 @@ func (x *runState) compactBeforeRequest() contextmgr.OneRuleResult {
 		for _, record := range records {
 			messages = append(messages, requestMessageAt(x.connection, x.s, record, false))
 		}
-		connection := summaryConnection(x.connection)
 		started := time.Now()
 		var response llm.Response
 		var err error
 		x.r.stage(x.s, x.runID, x.turn, "compact", func() {
-			response, err = llm.New(&connection).Chat(x.ctx, llm.Request{Messages: messages, MaxTokens: maxTokens})
+			response, err = llm.New(x.connection).Chat(x.ctx, llm.Request{Messages: messages, MaxTokens: maxTokens})
 		})
 		source.DurationMS = time.Since(started).Milliseconds()
 		if err != nil {

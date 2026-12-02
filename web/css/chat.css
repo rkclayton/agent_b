@@ -286,7 +286,9 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .chat-user .chat-content {
   font-size: calc(var(--ct) * 7 / 6);
 }
-.chat-queued-state { display:block; margin-top:4px; color:var(--mute); font-size:calc(var(--ct) * 11 / 12); }
+.chat-queue-actions { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 6px; margin-top:4px; color:var(--mute); font-size:calc(var(--ct) * 11 / 12); }
+.chat-queue-actions .chat-queue-action { min-height:0; padding:0; border:0; background:transparent; color:inherit; font:inherit; text-decoration:underline; }
+.chat-queue-action[hidden] { display:none; }
 .chat-user {
   display:flex;
   justify-content:flex-end;
@@ -949,6 +951,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-live-status { display:flex; align-items:center; width:max-content; max-width:calc(100% - 8px); min-width:0; gap:calc(var(--ct) / 2); margin:calc(var(--ct) / 6) 4px; color:var(--work-ink); }
 .chat-live-status .chat-notice { min-width: 0; min-height: var(--work-leading); max-width: 100%; }
 .chat-live-status .chat-retry { flex: none; }
+.chat-live-status.has-withdrawn-draft { flex-wrap:wrap; }
 .chat-live-status.active .chat-notice-text, .chat-work-fold:not(.finished) .chat-work-status {
   color: transparent;
   background: linear-gradient(90deg, var(--work-ink) 0 38%, var(--ink) 50%, var(--work-ink) 62% 100%) 100% 0 / 300% 100%;

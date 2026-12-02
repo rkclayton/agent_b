@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -511,6 +512,41 @@ func (s *Scheduler) returnPendingLocked(sessionID string) []queuedRun {
 		s.bus.Publish(events.New(events.MessageQueued, sessionID, "", map[string]any{"message_id": message.ID, "position": 0}))
 	}
 	return waiting
+}
+
+// WithdrawQueued removes a pending message while holding the same lock that
+// hands the queue to a running turn. The caller gets the message as a draft.
+func (s *Scheduler) WithdrawQueued(sessionID, messageID string) (events.Message, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	waiting := s.pending[sessionID]
+	index := slices.IndexFunc(waiting, func(entry queuedRun) bool { return entry.userMessageID == messageID })
+	if index < 0 {
+		return events.Message{}, false
+	}
+	item := waiting[index].s
+	state := item.Snapshot()
+	if state.ReadOnlyHistory || state.Origin == "phone" && state.Owner == "phone" {
+		return events.Message{}, false
+	}
+	removed := item.RemoveMessages([]string{messageID})
+	if len(removed) == 0 {
+		return events.Message{}, false
+	}
+	waiting = slices.Delete(waiting, index, index+1)
+	if len(waiting) == 0 {
+		delete(s.pending, sessionID)
+	} else {
+		s.pending[sessionID] = waiting
+	}
+	item.SetQueuedMessages(len(waiting))
+	if s.unreachable[sessionID] && state.Run.Status == "idle" {
+		state.Run.QueuePosition = len(waiting)
+		item.SetRun(state.Run)
+	}
+	s.bus.Publish(events.New(events.MessageRemoved, sessionID, "", map[string]any{"id": messageID, "reason": "queued_withdrawn"}))
+	s.bus.Publish(events.New(events.MessageQueued, sessionID, "", map[string]any{"message_id": messageID, "position": 0}))
+	return removed[0], true
 }
 
 func (s *Scheduler) returnActiveMessage(item *session.Session, runID string) bool {

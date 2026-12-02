@@ -73,6 +73,7 @@ tool call, including outside-folder approval), `credential` (a credential to app
 question). It is absent when the run is not paused, and a device that does not know it ignores it.
 While paused, `activity.worked_ms` gives the accumulated active time before the pause in milliseconds, with zero omitted. It stays fixed until the run resumes.
 After a pause, `activity.waited_ms` gives the sum of completed waits in milliseconds for the active clock. Tool chat entries carry their owning `run_id`. New `run.stopped` events can carry `data.usage` with `sent`, `cached`, `written`, and `cache_unknown` counts. These fields are additive.
+When a message is withdrawn on the PC, the usual patches remove its chat entry and update `queued_message_ids` and the queue count. The withdrawal event carries its message ID and the reason `queued_withdrawn`.
 
 Each chat snapshot also carries `folder` (the slash-separated path below the PC's Chats root, or
 `""` at the root) and `last_activity` (RFC3339Nano, the time its newest projected chat entry was

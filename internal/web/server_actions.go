@@ -81,6 +81,30 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 202, result)
 }
 
+func (s *Server) withdrawQueuedMessage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		method(w)
+		return
+	}
+	var body struct {
+		SessionID string `json:"session_id"`
+		MessageID string `json:"message_id"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if body.SessionID == "" || body.MessageID == "" {
+		writeError(w, http.StatusBadRequest, "session_id and message_id are required", "message_id")
+		return
+	}
+	draft, removed := s.scheduler.WithdrawQueued(body.SessionID, body.MessageID)
+	if !removed {
+		writeError(w, http.StatusConflict, "Message is no longer queued", "message_id")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"draft": map[string]any{"text": draft.Content, "attachments": draft.Attachments}})
+}
+
 func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		method(w)

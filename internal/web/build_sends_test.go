@@ -16,6 +16,7 @@ import (
 	"harness/internal/agent"
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/projection"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
@@ -106,6 +107,56 @@ func TestMessageReopensAClosedChatInTheSameRequest2rd(t *testing.T) {
 	server.message(missing, httptest.NewRequest(http.MethodPost, "/api/message", strings.NewReader(`{"session_id":"missing","text":"continue"}`)))
 	if missing.Code != http.StatusBadRequest || !strings.Contains(missing.Body.String(), "session not found") {
 		t.Fatalf("unreopenable chat = %d %s", missing.Code, missing.Body.String())
+	}
+}
+
+func TestWithdrawQueuedMessagePersistsWhileModelIsUnreachable338(t *testing.T) {
+	server, registry, scheduler, calls := messageReplayFixture(t, func(string) {})
+	eventsFile, err := os.Create(filepath.Join(t.TempDir(), "withdrawal.events"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eventsFile.Close()
+	encoder := json.NewEncoder(eventsFile)
+	server.bus.SetSink(func(event events.Event) error { return encoder.Encode(event) })
+	item, err := registry.Create("withdrawal", "build", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scheduler.HoldModel(item.ID)
+	for _, text := range []string{"keep queued", "return this draft"} {
+		if result, err := scheduler.Submit(context.Background(), item.ID, text); err != nil || !result.Queued {
+			t.Fatalf("queue: %+v, %v", result, err)
+		}
+	}
+	messageID := item.MessagesCopy()[1].ID
+	body := fmt.Sprintf(`{"session_id":%q,"message_id":%q}`, item.ID, messageID)
+	request := httptest.NewRequest(http.MethodPost, "/api/message/withdraw", strings.NewReader(body))
+	request.Header.Set("X-AgentB-Mutation-Token", server.mutationToken)
+	request.AddCookie(&http.Cookie{Name: browserSessionCookie, Value: server.browserSession})
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "return this draft") {
+		t.Fatalf("withdrawal: %d %s", response.Code, response.Body.String())
+	}
+	reopened, err := projection.ProjectFileState(eventsFile.Name(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var users []string
+	withdrawn := false
+	for _, entry := range reopened.Chat {
+		if entry.Type == "user" {
+			users = append(users, entry.Text)
+		}
+	}
+	for _, entry := range reopened.Timeline {
+		if data, ok := entry.Data.(map[string]any); entry.Type == events.MessageRemoved && ok {
+			withdrawn = data["id"] == messageID && data["reason"] == "queued_withdrawn" && len(data) == 2
+		}
+	}
+	if len(users) != 1 || users[0] != "keep queued" || reopened.QueuedMessages != 1 || item.Snapshot().Run.QueuePosition != 1 || calls.Load() != 0 || !withdrawn {
+		t.Fatalf("reopened: users=%v queued=%d model requests=%d withdrawal=%t", users, reopened.QueuedMessages, calls.Load(), withdrawn)
 	}
 }
 

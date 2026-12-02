@@ -497,6 +497,75 @@ test("queued delivery, connector and live work captures 2zj", async ({ browser }
   await fixture.context.close();
 });
 
+test("338 removes a queued bubble and restores its draft without replacing typing", async ({ browser }, testInfo) => {
+  const queued = { type: "user", key: "message:queued", text: "Return this fixture message.",
+    attachments: [{ path: "fixture.txt", name: "fixture.txt", bytes: 32 }] };
+  let withdrawn = 0;
+  const fixture = await thinkingFixture(browser, 1280, (path, request) => {
+    if (path === "/api/message/withdraw") {
+      expect(request.postDataJSON()).toEqual({ session_id: "thought", message_id: "queued" });
+      withdrawn++;
+      return { draft: { text: queued.text, attachments: queued.attachments } };
+    }
+    return {};
+  });
+  const { page } = fixture;
+  const input = page.locator("#chat-task");
+  const bubble = page.locator(".chat-user").filter({ hasText: queued.text });
+  try {
+    await fixture.emit([queued], false, { queued_messages: 1, queued_message_ids: ["queued"] });
+    await expect(bubble.getByRole("button", { name: "Remove", exact: true })).toBeVisible();
+    for (const width of [1280, 1920, 304]) {
+      await page.setViewportSize({ width, height: width === 304 ? 254 : 860 });
+      if (width === 304) await page.evaluate(() => {
+        document.body.classList.add("chat-list-hidden");
+        document.body.classList.remove("chat-list-visible");
+        document.querySelector(".chat-list-panel").hidden = true;
+      });
+      await bubble.scrollIntoViewIfNeeded();
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".chat-queue-actions"))).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`queued-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await bubble.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect.poll(() => withdrawn).toBe(1);
+    await fixture.emit([], false, { queued_messages: 0, queued_message_ids: [] });
+    await expect(bubble).toHaveCount(0);
+    await expect(input).toHaveValue(queued.text);
+    await expect(page.locator("#chat-composer").getByText("fixture.txt", { exact: true })).toBeVisible();
+    await page.reload();
+    await fixture.emit([queued], false, { queued_messages: 1, queued_message_ids: ["queued"], model_unreachable: { host: "fixture" } });
+    await input.fill("Keep this typing.");
+    await bubble.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect.poll(() => withdrawn).toBe(2);
+    await fixture.emit([], true, { queued_messages: 0, queued_message_ids: [] });
+    await expect(bubble).toHaveCount(0);
+    await expect(input).toHaveValue("Keep this typing.");
+    const restore = page.getByRole("button", { name: "Restore removed message" });
+    await expect(restore).toBeVisible();
+    for (const width of [1280, 1920, 304]) {
+      await page.setViewportSize({ width, height: width === 304 ? 254 : 860 });
+      if (width === 304) await page.evaluate(() => {
+        document.body.classList.add("chat-list-hidden");
+        document.body.classList.remove("chat-list-visible");
+        document.querySelector(".chat-list-panel").hidden = true;
+      });
+      await restore.scrollIntoViewIfNeeded();
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#chat-status-line"))).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`removed-draft-held-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.reload();
+    await fixture.emit([], true);
+    await expect(bubble).toHaveCount(0);
+    await restore.click();
+    await expect(input).toHaveValue(queued.text);
+    await expect(page.locator("#chat-composer").getByText("fixture.txt", { exact: true })).toBeVisible();
+  } finally {
+    await fixture.context.close();
+  }
+});
+
 test("credential needed opens the prefilled operator form and the table shows three kinds 2zh 2zi", async ({ browser }, testInfo) => {
   test.setTimeout(45000);
   const credentials = [

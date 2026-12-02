@@ -208,6 +208,164 @@ func TestQueuedMessagesJoinAfterCompletedToolResultsAtNextBoundary2tl(t *testing
 	}
 }
 
+type queueTraceTool struct {
+	tools.Tool
+	call func(context.Context) (string, error)
+}
+
+func (t queueTraceTool) Call(ctx context.Context, _ *session.Session, _ map[string]any) (string, error) {
+	return t.call(ctx)
+}
+
+func TestQueuedMessageRequestTrace338(t *testing.T) {
+	t.Run("ordinary", func(t *testing.T) { runQueuedMessageTrace338(t, false, false) })
+	t.Run("selective handoff at boundary", func(t *testing.T) { runQueuedMessageTrace338(t, true, false) })
+}
+
+func TestWithdrawQueuedMessageNeverReachesModel338(t *testing.T) {
+	runQueuedMessageTrace338(t, false, true)
+}
+
+func runQueuedMessageTrace338(t *testing.T, selective, withdraw bool) {
+	requests := make(chan []json.RawMessage, 8)
+	var turns atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
+		var body struct{ Messages []json.RawMessage }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		requests <- body.Messages
+		w.Header().Set("Content-Type", "text/event-stream")
+		if index := turns.Add(1); index <= 3 {
+			fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-%d","type":"function","function":{"name":"list_dir","arguments":"{\"path\":\"fixture-%d\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", index, index)
+			return
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Done.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer model.Close()
+	_, _, item, scheduler := schedulerFixture(t, model.URL)
+	if selective {
+		scheduler.runner.SetQueuedBoundary(func(chat *session.Session, _ string) {
+			scheduler.mu.Lock()
+			defer scheduler.mu.Unlock()
+			if waiting := scheduler.pending[chat.ID]; len(waiting) == 2 {
+				scheduler.pending[chat.ID] = waiting[1:]
+				scheduler.deliverPendingLocked(chat.ID)
+				scheduler.pending[chat.ID] = waiting[:1]
+			}
+		})
+	}
+	entered, resume := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	var pins [3]string
+	scheduler.runner.tools = tools.New(queueTraceTool{Tool: tools.NewListDir(config.ListDirTool{}), call: func(ctx context.Context) (string, error) {
+		index := calls.Add(1)
+		if index <= int32(len(pins)) {
+			pins[index-1] = item.RunPin()
+		}
+		if index == 1 {
+			close(entered)
+			select {
+			case <-resume:
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+		return fmt.Sprintf("fixture result %d", calls.Load()), nil
+	}})
+	defer scheduler.Stop(item.ID, false)
+	result, err := scheduler.Submit(context.Background(), item.ID, "original fixture request")
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first tool did not start")
+	}
+	pin := item.RunPin()
+	if pin == "" {
+		t.Fatal("first request was not pinned")
+	}
+	if selective {
+		if _, err := scheduler.Submit(context.Background(), item.ID, "earlier waiting message"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queued, err := scheduler.Submit(context.Background(), item.ID, "queued fixture message")
+	if err != nil || !queued.Queued {
+		t.Fatalf("queue: %+v, %v", queued, err)
+	}
+	record := item.MessagesCopy()
+	wantMessages := 2
+	if selective {
+		wantMessages = 3
+	}
+	if len(record) != wantMessages || record[0].ID != pin || record[len(record)-1].Content != "queued fixture message" {
+		t.Fatalf("record while first tool was active: %+v", record)
+	}
+	if withdraw {
+		messageID := record[len(record)-1].ID
+		if draft, ok := scheduler.WithdrawQueued(item.ID, messageID); !ok || draft.Content != "queued fixture message" {
+			t.Fatalf("withdrawn draft: %+v, %t", draft, ok)
+		}
+		if _, ok := scheduler.WithdrawQueued(item.ID, messageID); ok {
+			t.Fatal("the withdrawn message was still pending")
+		}
+		if item.Snapshot().QueuedMessages != 0 || len(item.MessagesCopy()) != 1 {
+			t.Fatal("the withdrawn message survived in the queue or live history")
+		}
+	}
+	close(resume)
+	var prefix []json.RawMessage
+	for index := range 4 {
+		select {
+		case messages := <-requests:
+			joined := string(mustMarshalQueueTrace(t, messages))
+			t.Logf("request %d: %s", index+1, joined)
+			if index == 0 {
+				prefix = messages
+			} else if len(messages) < len(prefix) || string(mustMarshalQueueTrace(t, messages[:len(prefix)])) != string(mustMarshalQueueTrace(t, prefix)) {
+				t.Fatalf("request %d rewrote the initial prompt prefix", index+1)
+			}
+			if index == 1 && selective && !strings.Contains(joined, "earlier waiting message") {
+				t.Fatal("the selective handoff did not reproduce the earlier user's text leaking from live history")
+			}
+			// The first model request contains just the pinned user task. After
+			// the first tool result, the queued user text enters the same run.
+			if strings.Contains(joined, "queued fixture message") != (index > 0 && !withdraw) {
+				t.Fatalf("queued text in request %d: %s", index+1, joined)
+			}
+			if index == 1 && !withdraw && strings.Index(joined, "fixture result 1") >= strings.Index(joined, "queued fixture message") {
+				t.Fatalf("queued text preceded the result: %s", joined)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("missing model request %d", index+1)
+		}
+	}
+	waitSchedulerIdle(t, scheduler, item.ID)
+	if calls.Load() != 3 || !selective && item.Snapshot().Run.LastRunID != result.RunID {
+		t.Fatalf("calls %d, last run %q, first run %q", calls.Load(), item.Snapshot().Run.LastRunID, result.RunID)
+	}
+	if pins != [3]string{pin, pin, pin} {
+		t.Fatalf("compaction pin changed: %v, want %q throughout", pins, pin)
+	}
+}
+
+func mustMarshalQueueTrace(t *testing.T, messages []json.RawMessage) []byte {
+	t.Helper()
+	data, err := json.Marshal(messages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 func TestCanonicalTerminalReasonsAreClosed(t *testing.T) {
 	want := map[string]string{
 		"done": "done", "reply_empty_reasoning_shown": "reply-empty-reasoning-shown",

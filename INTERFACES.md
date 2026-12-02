@@ -364,7 +364,7 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
   older recordings may omit it and fall back to extension classification.
   `outcome` is harness-generated descriptive status for a native attachment that was not sent because its encoded upper bound did not fit the connection context
   budget; Chat renders it beside that attachment and the model-visible attachment line carries the same status. `message.updated` [8] `{id,patch}`;
-  `message.removed` `{id,reason:unrenderable_tool_call|operator_repair}`; `messages.reminted` `{reminted:[{index,from,to}]}` (restore only, item 2fd);
+  `message.removed` `{id,reason:unrenderable_tool_call|operator_repair|queued_delivery|returned_to_composer|queued_withdrawn}`; `messages.reminted` `{reminted:[{index,from,to}]}` (restore only, item 2fd). `POST /api/message/withdraw` accepts `{session_id,message_id}` and returns `{draft:{text,attachments}}` for one pending message. A withdrawal publishes its ID and reason, then a zero-position `message.queued`.
   `message.queued` [6] `{message_id,position}`. Removal is durable projection input used by targeted automatic recovery and the explicit operator repair
   control.
 - `budget` [4] uses the `Budget` shape. Prompt 4 emits a rough estimate; prompt 8 resolves exact versus estimated accounting.

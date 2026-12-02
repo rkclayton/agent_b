@@ -74,6 +74,8 @@ const cancelledUploads = new Set();
 let dragDepth = 0;
 let queuedAttachments = [];
 const attachmentQueues = new Map();
+const withdrawing = new Map();
+let withdrawnDraft = null;
 let lastRender = 0;
 let mounted = false;
 let shell = null;
@@ -205,6 +207,7 @@ function render() {
   const session = store.sessions[selectedID()];
   if ((session?.id || "") !== readingSession) {
     readingSession = session?.id || "";
+    withdrawnDraft = session ? readWithdrawnDraft(session.id) : null;
     readingDetail = false;
     follow = true;
   }
@@ -217,6 +220,9 @@ function render() {
 }
 
 function reconcileQueuedDraft(session) {
+  for (const [key, operation] of withdrawing) {
+    if (operation.confirmed && !store.sessions[operation.sessionID]?.queued_message_ids?.includes(operation.messageID)) withdrawing.delete(key);
+  }
 	if (!session) return;
 	cacheQueuedDraft(session);
 	const ids = Array.isArray(session.queued_message_ids) ? session.queued_message_ids : [];
@@ -246,7 +252,10 @@ function cacheQueuedDraft(session) {
 	const ids = Array.isArray(session.queued_message_ids) ? session.queued_message_ids : [];
 	if (!ids.length) return;
 	const byID = new Map((session.chat || []).filter((entry) => entry.type === "user").map((entry) => [String(entry.key || "").replace(/^message:/, ""), entry]));
-	const messages = ids.map((id) => byID.get(id)).filter(Boolean).map((entry) => ({ text: entry.text || "", attachments: entry.attachments || [] }));
+	const messages = ids.filter(id => !withdrawing.has(`${session.id}:${id}`)).map(id => {
+		const entry = byID.get(id);
+		return entry && { id, text: entry.text || "", attachments: entry.attachments || [] };
+	}).filter(Boolean);
 	if (messages.length) queuedDrafts.set(session.id, messages);
 }
 
@@ -583,9 +592,24 @@ function renderEntry(session, entry) {
 		const messageID = String(entry.key || "").replace(/^message:/, "");
 		const queued = (session.queued_message_ids || []).includes(messageID);
 		if (queued) {
-			if (!view.queued) { view.queued = document.createElement("span"); view.queued.className = "chat-queued-state"; }
+			if (!view.queued) {
+				view.queued = document.createElement("span");
+				view.queued.className = "chat-queued-state";
+				view.queueActions = document.createElement("div");
+				view.queueActions.className = "chat-queue-actions";
+				view.removeQueued = document.createElement("button");
+				view.removeQueued.type = "button";
+				view.removeQueued.className = "chat-queue-action";
+				view.removeQueued.textContent = "Remove";
+				view.removeQueued.onclick = () => void withdrawQueued(view.queueSession, view.queueMessage);
+				view.queueActions.append(view.queued, view.removeQueued);
+			}
+			view.queueSession = session.id;
+			view.queueMessage = messageID;
 			view.queued.textContent = session.model_unreachable ? "queued · waiting for model" : "queued";
-			nodes.push(view.queued);
+			setProperty(view.removeQueued, "hidden", store.replay || session.read_only_history || session.origin === "phone" && session.owner === "phone");
+			setProperty(view.removeQueued, "disabled", withdrawing.has(`${session.id}:${messageID}`));
+			nodes.push(view.queueActions);
 		}
     reconcileChildren(content, nodes);
     view.text = entry.text;
@@ -1579,10 +1603,13 @@ function renderComposer(session) {
   setProperty(mirrorTakeButton, "hidden", !phoneOwned);
   setProperty(mirrorTakeButton, "disabled", !phoneOwned || store.replay);
   reconcileChildren(notice, [composerWait, composerRobot, composerText, mirrorTakeButton]);
-  reconcileChildren(statusLine, [notice, retryModel]);
+  setProperty(notice, "hidden", !message || message === "idle");
+  setProperty(restoreWithdrawn, "hidden", !withdrawnDraft || !session || store.replay || session.read_only_history || phoneOwned);
+  toggleClass(statusLine, "has-withdrawn-draft", !restoreWithdrawn.hidden);
+  reconcileChildren(statusLine, [notice, retryModel, restoreWithdrawn]);
   setAttribute(notice, "class", `chat-notice ${localAlarm || micNotice || unreachable || (session && !session.runnable) ? "alarm" : ""}`);
   toggleClass(statusLine, "active", running && !unreachable && !localAlarm && !micNotice);
-  const showStatus = !!session && !!message && message !== "idle";
+  const showStatus = !!session && (!restoreWithdrawn.hidden || !!message && message !== "idle");
   setProperty(statusLine, "hidden", !showStatus);
   if (showStatus && (statusLine.parentElement !== log || log.lastElementChild !== statusLine)) log.append(statusLine);
   else if (!showStatus && statusLine.isConnected) statusLine.remove();
@@ -1695,6 +1722,58 @@ async function submit() {
     return;
   }
   void shell?.refreshChats?.();
+}
+
+const withdrawnDraftKey = sessionID => `agentb.withdrawn-draft.${sessionID}`;
+const restoreWithdrawn = document.createElement("button");
+restoreWithdrawn.type = "button";
+restoreWithdrawn.className = "chat-retry";
+restoreWithdrawn.textContent = "Restore removed message";
+restoreWithdrawn.onclick = () => {
+  if (!withdrawnDraft) return;
+  const sessionID = selectedID();
+  restoreComposerDraft(sessionID, withdrawnDraft);
+  withdrawnDraft = null;
+  sessionStorage.removeItem(withdrawnDraftKey(sessionID));
+  resize();
+  render();
+};
+
+function readWithdrawnDraft(sessionID) {
+  try { return JSON.parse(sessionStorage.getItem(withdrawnDraftKey(sessionID))); }
+  catch { return null; }
+}
+
+async function withdrawQueued(sessionID, messageID) {
+  const key = `${sessionID}:${messageID}`;
+  if (withdrawing.has(key)) return;
+  const operation = { sessionID, messageID, confirmed: false };
+  withdrawing.set(key, operation);
+  const queued = queuedDrafts.get(sessionID);
+  const remaining = queued?.filter(message => message.id !== messageID);
+  if (remaining?.length) queuedDrafts.set(sessionID, remaining);
+  else queuedDrafts.delete(sessionID);
+  render();
+  try {
+    const { draft } = await api("/api/message/withdraw", { session_id: sessionID, message_id: messageID });
+    operation.confirmed = true;
+    if (selectedID() === sessionID && !input.value && !queuedAttachments.length) {
+      restoreComposerDraft(sessionID, draft);
+      resize();
+    } else {
+      const saved = selectedID() === sessionID ? withdrawnDraft : readWithdrawnDraft(sessionID);
+      draft.text = [saved?.text, draft.text].filter(Boolean).join("\n");
+      draft.attachments = [...new Map([...(saved?.attachments || []), ...(draft.attachments || [])].map(file => [file.path.toLowerCase(), file])).values()];
+      if (selectedID() === sessionID) withdrawnDraft = draft;
+      sessionStorage.setItem(withdrawnDraftKey(sessionID), JSON.stringify(draft));
+    }
+  } catch (error) {
+    localNotice = error.message;
+    localAlarm = true;
+  } finally {
+    if (!operation.confirmed) withdrawing.delete(key);
+    render();
+  }
 }
 
 function restoreComposerDraft(sessionID, draft) {

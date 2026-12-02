@@ -566,7 +566,7 @@ func TestLongRunSlowAccountingCompletesEstimatedAndCompacts(t *testing.T) {
 		case "/v1/chat/completions":
 			w.Header().Set("Content-Type", "text/event-stream")
 			if chatCalls.Add(1) == 1 {
-				_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call-missing\",\"type\":\"function\",\"function\":{\"name\":\"missing\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":3000,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n"))
+				_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call-write\",\"type\":\"function\",\"function\":{\"name\":\"write_file\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":3000,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n"))
 				return
 			}
 			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n"))
@@ -576,6 +576,8 @@ func TestLongRunSlowAccountingCompletesEstimatedAndCompacts(t *testing.T) {
 	}))
 	defer model.Close()
 	_, connection, item, scheduler := schedulerFixture(t, model.URL)
+	scheduler.runner.tools = tools.New(&retryWriteTool{})
+	item.ToolsEnabled["write_file"] = true
 	connection.RequestTimeoutS = 3
 	connection.Context.NCtx, connection.Context.ReserveOutput = 9216, 1024
 	connection.Capabilities.Tokenize = true
@@ -877,7 +879,7 @@ func TestConnectionLostAfterFirstAnswerKeepsTheUserMessage2ub(t *testing.T) {
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if requests.Add(1) == 1 {
 			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call\",\"type\":\"function\",\"function\":{\"name\":\"not_offered\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call\",\"type\":\"function\",\"function\":{\"name\":\"write_file\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
 			return
 		}
 		hijacker, ok := w.(http.Hijacker)
@@ -892,6 +894,8 @@ func TestConnectionLostAfterFirstAnswerKeepsTheUserMessage2ub(t *testing.T) {
 	}))
 	defer model.Close()
 	_, _, item, scheduler := schedulerFixture(t, model.URL)
+	scheduler.runner.tools = tools.New(&retryWriteTool{})
+	item.ToolsEnabled["write_file"] = true
 	scheduler.runner.modelRetryDelays = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
 	if _, err := scheduler.Submit(context.Background(), item.ID, "keep after answer"); err != nil {
 		t.Fatal(err)

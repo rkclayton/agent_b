@@ -463,6 +463,10 @@ function sizeRefusalNotice(event) {
     String(event.data?.detail || "").includes("\nEstimated prompt ");
 }
 
+function malformedReplyStop(data) {
+  return data?.reason === "malformed_turn" || data?.detail === "The model's tool call was cut off";
+}
+
 function groupResponses(entries, activeID) {
   const grouped = [];
   const byRun = new Map();
@@ -1250,7 +1254,7 @@ function updateWorkDisclosure(view, phrase, time, failed) {
 function noticeDisclosure(content, entry) {
   const type = entry.event?.type;
   const data = entry.event?.data || {};
-  if (content.querySelector(".chat-unrun-call") || (type === "run.stopped" && data.reason === "done") || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
+  if (content.querySelector(".chat-unrun-call") || (type === "run.stopped" && (data.reason === "done" || malformedReplyStop(data))) || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
   if (!type) {
     content.classList.add("chat-plain-notice");
     content.title = content.textContent;
@@ -1301,7 +1305,7 @@ function renderNotice(session, entry) {
 	setAttribute(view.row, "aria-label", agentAuthor(session, entryRole(entry)));
   const reason = entry.event?.data?.reason;
   setTranscriptCopyRecord(view.row, entry.event?.type === "run.stopped"
-    ? `stopped: ${String(reason || "").replaceAll("_", " ")}`
+    ? malformedReplyStop(entry.event.data) ? view.content.textContent : `stopped: ${String(reason || "").replaceAll("_", " ")}`
     : `— harness —\n${view.content.innerText || view.content.textContent || entry.text || ""}`);
   return view.row;
 }
@@ -1342,6 +1346,8 @@ function noticeContent(session, entry, actionable) {
 		} else if (data.reason === "aborted_mid_tool") {
 			content.textContent = "stopped mid-tool";
 			if (data.detail) content.title = data.detail;
+		} else if (malformedReplyStop(data)) {
+			content.textContent = data.detail || reason;
 		} else if (sizeRefusalNotice(event)) {
 			content.classList.add("chat-size-refusal");
 			content.textContent = data.detail;

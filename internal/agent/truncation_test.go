@@ -262,45 +262,22 @@ func TestLengthDuringToolArgumentsDoesNotEnterToolHistory(t *testing.T) {
 			})
 			return
 		}
-		if attempt == 2 {
-			if body["tool_choice"] != "auto" {
-				t.Fatalf("retry relied on named tool_choice=%#v", body["tool_choice"])
-			}
-			messages, _ := body["messages"].([]any)
-			encoded, _ := json.Marshal(messages)
-			if !strings.Contains(string(encoded), "previous write_file call was truncated") {
-				t.Fatalf("retry has no text re-ask: %s", encoded)
-			}
-			writeStreamChunk(t, w, map[string]any{
-				"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{
-					"index": 0, "id": "call-2", "type": "function", "function": map[string]any{"name": "write_file", "arguments": `{"path":"game.html","content":"done"}`},
-				}}}, "finish_reason": "tool_calls"}},
-				"usage": map[string]any{"prompt_tokens": 120, "completion_tokens": 20},
-			})
-			return
-		}
-		writeStreamChunk(t, w, map[string]any{
-			"choices": []any{map[string]any{"delta": map[string]any{"content": "Done without retrying the call."}, "finish_reason": "stop"}},
-			"usage":   map[string]any{"prompt_tokens": 120, "completion_tokens": 10},
-		})
+		t.Error("a truncated tool call triggered another request")
 	}))
 	defer server.Close()
 
 	runner, item, bus := truncationRunner(t, server.URL, "estimated")
 	reason, detail, turns := runner.Run(context.Background(), item, "r1")
-	if reason != "done" || detail != "" || turns != 3 {
+	if reason != "length" || detail != "The model's tool call was cut off" || turns != 1 || requests.Load() != 1 {
 		t.Fatalf("run=(%q,%q,%d)", reason, detail, turns)
 	}
 	if firstMaxTokens <= 0 {
 		t.Fatalf("max_tokens=%d", firstMaxTokens)
 	}
 	messages := item.MessagesCopy()
-	if len(messages) != 3 || messages[0].Role != "assistant" || len(messages[0].ToolCalls) != 1 || messages[0].ToolCalls[0].Name != "write_file" || messages[1].Role != "tool" || messages[2].Content != "Done without retrying the call." {
-		t.Fatalf("messages=%#v", messages)
-	}
 	for _, message := range messages {
-		if message.Role == "user" {
-			t.Fatalf("harness wrote user message: %#v", message)
+		if message.Role == "user" || message.Role == "tool" || len(message.ToolCalls) != 0 {
+			t.Fatalf("truncated tool call entered history: %#v", message)
 		}
 	}
 	retries, calls, results := 0, 0, 0
@@ -315,20 +292,12 @@ func TestLengthDuringToolArgumentsDoesNotEnterToolHistory(t *testing.T) {
 			results++
 		}
 	}
-	if retries != 1 || calls != 1 || results != 1 {
+	if retries != 0 || calls != 0 || results != 0 {
 		t.Fatalf("retries=%d calls=%d results=%d", retries, calls, results)
 	}
 }
 
 func TestToolCallParserGuards2k5(t *testing.T) {
-	t.Run("empty", func(t *testing.T) {
-		if retry, stop := malformedToolTurnAction("tool_calls", 0, false); !retry || stop {
-			t.Fatalf("empty first turn retry=%t stop=%t", retry, stop)
-		}
-		if retry, stop := malformedToolTurnAction("tool_calls", 0, true); retry || !stop {
-			t.Fatalf("empty second turn retry=%t stop=%t", retry, stop)
-		}
-	})
 	offered := map[string]bool{"read_file": true}
 	t.Run("unknown", func(t *testing.T) {
 		unknown := []events.ToolCall{{ID: "u", Name: "shell", Arguments: `{}`}}

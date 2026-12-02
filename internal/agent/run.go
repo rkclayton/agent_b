@@ -141,7 +141,6 @@ type Runner struct {
 	managedModel       func(context.Context, *config.Connection, string, string) (func(), error)
 	ids                atomic.Int64
 	reportedSlots      func(*config.Connection) (int, bool)
-	windows            sync.Map
 	identityInvitation atomic.Bool
 	trustFolders       func([]string) error
 	skills             SkillHost
@@ -1184,13 +1183,6 @@ func callServiceApprovalAction(args map[string]any) string {
 	return fmt.Sprintf("Service %s %s %s", service, strings.ToUpper(method), path)
 }
 
-func malformedToolTurnAction(finish string, calls int, retried bool) (bool, bool) {
-	if finish != "tool_calls" || calls != 0 {
-		return false, false
-	}
-	return !retried, retried
-}
-
 func guardModelToolCalls(calls []events.ToolCall, offered map[string]bool) ([]events.ToolCall, []string) {
 	kept, lines := make([]events.ToolCall, 0, len(calls)), []string{}
 	seen := map[string]bool{}
@@ -1325,7 +1317,7 @@ func (r *Runner) makeMessage(ctx context.Context, p *config.Connection, role, co
 }
 
 func preserveReasoning(connection *config.Connection) bool {
-	return connection.Reasoning.Preserve || connection.IsQwen38()
+	return connection.Reasoning.Preserve
 }
 
 func containsFinding(connection *config.Connection, finding string) bool {
@@ -1633,32 +1625,6 @@ func tokenWindowRefusal(err error) bool {
 	text := strings.ToLower(fmt.Sprint(err))
 	return strings.Contains(text, "context") && (strings.Contains(text, "window") || strings.Contains(text, "context length") || strings.Contains(text, "context size")) &&
 		(strings.Contains(text, "exceed") || strings.Contains(text, "too long") || strings.Contains(text, "maximum"))
-}
-
-// SetServerWindow records the window returned by an explicit server query;
-// a refusal never supplies this value. Zero forgets it.
-func (r *Runner) SetServerWindow(connectionID string, window int) {
-	if window <= 0 {
-		r.windows.Delete(connectionID)
-		return
-	}
-	r.windows.Store(connectionID, window)
-}
-
-// resolveWindow uses the queried server window only when the saved size is blank.
-func (r *Runner) resolveWindow(ctx context.Context, connection *config.Connection) (*config.Connection, string, error) {
-	resolved, source, err := resolveContextWindow(ctx, connection)
-	if connection.Context.NCtx > 0 {
-		return resolved, source, err
-	}
-	value, known := r.windows.Load(connection.ID)
-	if err != nil || !known || value.(int) >= resolved.Context.NCtx {
-		return resolved, source, err
-	}
-	narrowed := *resolved
-	narrowed.Context.NCtx = value.(int)
-	narrowed.Context.ReplyReserveLimit = narrowed.Context.NCtx / 2
-	return &narrowed, fmt.Sprintf("the server allows %d tokens per request", narrowed.Context.NCtx), nil
 }
 
 func resolveContextWindow(ctx context.Context, connection *config.Connection) (*config.Connection, string, error) {

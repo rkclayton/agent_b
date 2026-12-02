@@ -3,13 +3,13 @@ package agent
 import (
 	"bufio"
 	"bytes"
-	"encoding/base64"
-	"io/fs"
-	"log"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -158,7 +158,7 @@ func TestNearOutputFloorCompactsBeforeGeneration(t *testing.T) {
 	}
 }
 
-func TestTruncatedToolRetryIsBoundedVisibleAndNeverWritesHarnessUserJSONL(t *testing.T) {
+func TestTruncatedToolStopsAndNeverWritesHarnessUserJSONL(t *testing.T) {
 	var streamCalls atomic.Int32
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		if request.URL.Path != "/v1/chat/completions" {
@@ -176,13 +176,8 @@ func TestTruncatedToolRetryIsBoundedVisibleAndNeverWritesHarnessUserJSONL(t *tes
 		switch streamCalls.Add(1) {
 		case 1:
 			writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "cut", "type": "function", "function": map[string]any{"name": "write_file", "arguments": `{"path":"x.txt","content":"cut`}}}}, "finish_reason": "length"}}, "usage": map[string]any{"prompt_tokens": 100, "completion_tokens": 4096}})
-		case 2:
-			if body["tool_choice"] != "auto" {
-				t.Fatalf("retry choice=%#v", body["tool_choice"])
-			}
-			writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "good", "type": "function", "function": map[string]any{"name": "write_file", "arguments": `{"path":"x.txt","content":"ok"}`}}}}, "finish_reason": "tool_calls"}}, "usage": map[string]any{"prompt_tokens": 100, "completion_tokens": 20}})
 		default:
-			writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "done"}, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": 100, "completion_tokens": 1}})
+			t.Error("a truncated tool call triggered another request")
 		}
 	}))
 	defer model.Close()
@@ -217,7 +212,7 @@ func TestTruncatedToolRetryIsBoundedVisibleAndNeverWritesHarnessUserJSONL(t *tes
 		t.Fatal(err)
 	}
 	reason, detail, _ := runner.Run(context.Background(), item, "r1")
-	if reason != "done" || detail != "" || streamCalls.Load() != 3 {
+	if reason != "length" || detail != "The model's tool call was cut off" || streamCalls.Load() != 1 {
 		t.Fatalf("run=(%q,%q) stream calls=%d", reason, detail, streamCalls.Load())
 	}
 	if err := writers.Close(); err != nil {
@@ -254,7 +249,7 @@ func TestTruncatedToolRetryIsBoundedVisibleAndNeverWritesHarnessUserJSONL(t *tes
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if retries != 1 || len(users) != 1 || users[0] != "operator text" {
+	if retries != 0 || len(users) != 1 || users[0] != "operator text" {
 		t.Fatalf("JSONL retries=%d users=%q", retries, users)
 	}
 }

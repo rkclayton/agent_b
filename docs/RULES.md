@@ -17,9 +17,9 @@ This page describes the build of 2026-11-30.
 | Context exhausted | The next request cannot fit the model window, even after compaction, or the server reports that its context is exhausted. | `context_exhausted` | connection context | built-in |
 | Cycle detected | One tool's loop key gives the same result again: three times tells the model once; six ends the run as `cycle` in boundary-only mode, or asks you in approval mode. A different key starts a new streak. The same call with identical arguments and an identical result for the whole repeat window also ends it. | `cycle` | always; repeat window: cycle_window | operator 2026-10-23 |
 | Finished normally | The model completes the task. | `done` | always | built-in |
-| Length reached | The model response reaches its output length, or one answer passes its answer ceiling. | `length` | connection context | built-in |
+| Length reached | The model response reaches its output length, or one answer passes its answer ceiling. If the limit cuts a tool call off, the run ends at that reply. | `length` · The model's tool call was cut off | connection context | operator 2026-12-01 |
 | Announced, no call | The model twice in a row announces an action and makes no call. | `announced_action_and_stopped` | always | operator 2026-10-19 |
-| Malformed turn | The model twice names tool calls without returning calls. | `malformed_turn` | always | built-in |
+| Malformed turn | The model declares a tool call but sends none, or returns calls with no offered name. The run ends at that reply. | `malformed_turn` · The model started a tool call and sent none / The model named a tool that is not offered | always | operator 2026-12-01 |
 | Model error | The model server returns an ordinary model error. | `model_error` | connection | built-in |
 | Model unreachable | The configured model server cannot be reached. | `model_unreachable` | connection | built-in |
 | Reasoning-only reply | The model returns reasoning but no final reply. | `reply_empty_reasoning_shown` | always | built-in |

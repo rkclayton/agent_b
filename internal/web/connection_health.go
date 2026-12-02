@@ -84,15 +84,11 @@ func (s *Server) checkConnectionHealth(ctx context.Context, connection config.Co
 	case !modelListed(connection.Model, models):
 		health = connectionHealth{Lamp: "amber", Word: "model not listed"}
 	}
-	// the window the server gives ONE request. llama.cpp reports it
-	// per slot; a connection set larger runs with the smaller and says so.
+	// The server reports a per-slot window. Keep it as a health finding.
 	if err == nil {
 		if props, propsErr := client.Props(check); propsErr == nil {
 			health.Window = props.DefaultGenerationSettings.NCtx
 			health.SlotsChecked, health.ReportedSlots = true, max(0, props.TotalSlots)
-			if s.runner != nil && health.Window > 0 {
-				s.runner.SetServerWindow(connection.ID, health.Window)
-			}
 			if health.Window > 0 && connection.Context.NCtx > health.Window && health.Lamp == "ready" {
 				health.Lamp, health.Word = "amber", fmt.Sprintf("server allows only %d tokens", health.Window)
 			}

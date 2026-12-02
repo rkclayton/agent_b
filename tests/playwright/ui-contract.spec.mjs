@@ -44,6 +44,30 @@ async function thinkingFixture(browser, width = 1280, apiResponse = null) {
 }
 const fixtureThought = { type: "agent", key: "reason", run_id: "run", reasoning: "Checking the fixture.", reasoningTokens: 616, thinkingMS: 18000, done: false };
 
+test("339 malformed model replies show plain stop notices", async ({ browser }, testInfo) => {
+  const fixture = await thinkingFixture(browser);
+  const { page } = fixture;
+  try {
+    const outcomes = [
+      ["malformed_turn", "The model started a tool call and sent none"],
+      ["malformed_turn", "The model named a tool that is not offered"],
+      ["length", "The model's tool call was cut off"],
+    ];
+    const stop = (reason, detail, index) => ({ type: "notice", key: `stop-${index}`, run_id: `run-${index}`, event: { type: "run.stopped", data: { reason, detail } } });
+    await fixture.emit(outcomes.map(([reason, detail], index) => stop(reason, detail, index)), true);
+    for (const [, detail] of outcomes) await expect(page.getByText(detail, { exact: true })).toBeVisible();
+    for (const width of [304, 1280, 1920]) {
+      await page.setViewportSize({ width, height: width === 304 ? 480 : 900 });
+      if (width === 304) await page.evaluate(() => {
+        document.body.classList.replace("chat-list-visible", "chat-list-hidden");
+        document.querySelector(".chat-list-panel").hidden = true;
+      });
+      expect(await page.locator(".chat-notice-row:visible").evaluateAll(rows => rows.every(row => row.scrollWidth <= row.clientWidth + 1))).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`malformed-stop-${width}.png`) });
+    }
+  } finally { await fixture.context.close(); }
+});
+
 test("332 delivers files once below the answer", async ({ browser }, testInfo) => {
   const actions = [];
   const fixture = await thinkingFixture(browser, 1280, (path, request) => {

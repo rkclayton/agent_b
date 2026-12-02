@@ -54,3 +54,21 @@ func TestResolveContextWindowRefusesUnknownByConnectionName(t *testing.T) {
 		t.Fatalf("resolved=%#v err=%v", resolved, err)
 	}
 }
+
+func TestRunUsesSavedOrReportedContextWindow339(t *testing.T) {
+	for _, fixture := range []struct{ saved, reported, want int }{
+		{32768, 16000, 32768},
+		{0, 16000, 16000},
+	} {
+		runner, item, closeServer := backstopFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+			writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "Done."}, "finish_reason": "stop"}}})
+		}, func(*config.Config) {})
+		connection, _ := runner.connection("main")
+		connection.Context.NCtx, connection.Capabilities.NCtx = fixture.saved, fixture.reported
+		reason, _, _ := runner.Run(context.Background(), item, "window")
+		closeServer()
+		if got := item.Snapshot().Budget.NCtx; reason != "done" || got != fixture.want {
+			t.Errorf("saved=%d reported=%d window=%d want=%d stop=%s", fixture.saved, fixture.reported, got, fixture.want, reason)
+		}
+	}
+}

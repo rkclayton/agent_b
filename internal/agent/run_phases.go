@@ -35,9 +35,8 @@ type runState struct {
 	workspaceBefore                                    map[string]workspaceFileState
 	publishFinalBudget                                 bool
 	turn                                               int
-	lengthSeen, malformedToolRetried, answeredThisRun  bool
+	answeredThisRun                                    bool
 	announcedActionContinued, autoContinue             bool
-	truncatedToolRetry, retryInstruction               string
 	attachmentsAsTextTurn                              int
 	accountingRepairTried, templateRetryTried          bool
 	fallbackActive                                     bool
@@ -234,7 +233,7 @@ func (x *runState) start() runOutcome {
 			return x.stop("model_unreachable", "Model did not start", 0)
 		}
 	}
-	x.connection, x.windowSource, windowErr = r.resolveWindow(x.ctx, x.connection)
+	x.connection, x.windowSource, windowErr = resolveContextWindow(x.ctx, x.connection)
 	if windowErr != nil {
 		return x.stop("connection_not_runnable", windowErr.Error(), 0)
 	}
@@ -244,10 +243,6 @@ func (x *runState) start() runOutcome {
 	}
 	x.budgetReady = true
 	x.turn = 0
-	x.lengthSeen = false
-	x.truncatedToolRetry = ""
-	x.retryInstruction = ""
-	x.malformedToolRetried = false
 	x.answeredThisRun = false
 	x.announcedActionContinued, x.autoContinue = false, false
 	x.accountingRepairTried = false
@@ -280,7 +275,7 @@ func (x *runState) turnBoundary() runOutcome {
 	if !ok {
 		return x.stop("connection_not_runnable", "connection "+connectionID+" no longer exists", x.turn-1)
 	}
-	x.connection, x.windowSource, windowErr = r.resolveWindow(x.ctx, x.connection)
+	x.connection, x.windowSource, windowErr = resolveContextWindow(x.ctx, x.connection)
 	if windowErr != nil {
 		return x.stop("connection_not_runnable", windowErr.Error(), x.turn-1)
 	}
@@ -365,10 +360,6 @@ func (x *runState) buildRequest() runOutcome {
 			messages = append(messages, llm.Message{Role: llm.RoleUser, Content: "[harness note]\nContinue from the recorded context."})
 			requestRecords = append(requestRecords, events.Message{Role: llm.RoleHarness, Category: "history", Content: "Continue from the recorded context."})
 			x.autoContinue = false
-		}
-		if x.retryInstruction != "" {
-			messages = append(messages, llm.Message{Role: llm.RoleHarness, Content: x.retryInstruction})
-			requestRecords = append(requestRecords, events.Message{Role: llm.RoleHarness, Category: "history", Content: x.retryInstruction})
 		}
 		// Normalize request-only notes and their accounting records together.
 		conversation, repairedRecords, _ := prepareRequestHistory(messages, requestRecords)
@@ -703,14 +694,8 @@ func (x *runState) readAnswer() runOutcome {
 	}
 	x.s.RecordModelTurn()
 	x.answeredThisRun = true
-	if retry, stop := malformedToolTurnAction(x.response.FinishReason, len(x.toolCalls), x.malformedToolRetried); retry {
-		x.malformedToolRetried = true
-		x.retryInstruction = "The previous response ended as tool_calls but contained no calls. Return one complete offered tool call or a final answer."
-		r.bus.Publish(events.New(events.ModelRetry, x.s.ID, x.runID, map[string]any{"turn": x.turn, "next_turn": x.turn + 1, "reason": "malformed_tool_turn", "attempt": 1, "max_attempts": 1}))
-		return runAgainOutcome
-	} else if stop {
-		r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, "malformed tool turn: finish_reason tool_calls contained no calls twice")
-		return x.stop("malformed_turn", "finish_reason tool_calls contained no calls after one retry", x.turn)
+	if x.response.FinishReason == "tool_calls" && len(x.toolCalls) == 0 {
+		return x.stop("malformed_turn", "The model started a tool call and sent none", x.turn)
 	}
 	var guardLines []string
 	for _, call := range x.toolCalls {
@@ -719,12 +704,11 @@ func (x *runState) readAnswer() runOutcome {
 		}
 	}
 	x.toolCalls, guardLines = guardModelToolCalls(x.toolCalls, x.enabled)
+	if len(x.response.ToolCalls) > 0 && len(x.toolCalls) == 0 {
+		return x.stop("malformed_turn", "The model named a tool that is not offered", x.turn)
+	}
 	for _, line := range guardLines {
 		r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, line)
-	}
-	if len(x.response.ToolCalls) > 0 && len(x.toolCalls) == 0 {
-		x.retryInstruction = "The previous response named no offered tool. Use only an offered tool or return a final answer."
-		return runAgainOutcome
 	}
 	visibleReasoning := llm.VisibleReasoning(x.response.Reasoning)
 	reasoningTokens, reasoningTokensEstimated := r.count(x.ctx, x.connection, visibleReasoning)
@@ -755,25 +739,7 @@ func (x *runState) readAnswer() runOutcome {
 		visibleReasoning = llm.VisibleReasoning(x.response.Reasoning)
 	}
 	if x.response.FinishReason == "length" && len(x.toolCalls) > 0 {
-		if x.lengthSeen {
-			return x.stop("length", fmt.Sprintf("truncated %s call hit the output limit twice", firstToolName(x.durableToolCalls)), x.turn)
-		}
-		if firstToolName(x.durableToolCalls) == "" {
-			return x.stop("length", "truncated tool call had no function name and could not be retried safely", x.turn)
-		}
-		x.lengthSeen = true
-		x.truncatedToolRetry = firstToolName(x.durableToolCalls)
-		x.retryInstruction = "The previous " + x.truncatedToolRetry + " call was truncated. Return that complete offered tool call again, with valid JSON arguments."
-		r.bus.Publish(events.New(events.ModelRetry, x.s.ID, x.runID, map[string]any{"turn": x.turn, "next_turn": x.turn + 1, "reason": "truncated_tool_call", "tool": x.truncatedToolRetry, "attempt": 1, "max_attempts": 1}))
-		return runAgainOutcome
-	}
-	if x.truncatedToolRetry != "" {
-		if len(x.toolCalls) == 0 || firstToolName(x.durableToolCalls) != x.truncatedToolRetry {
-			return x.stop("length", fmt.Sprintf("truncated %s call retry did not return that tool call", x.truncatedToolRetry), x.turn)
-		}
-		x.truncatedToolRetry = ""
-		x.retryInstruction = ""
-		x.lengthSeen = false
+		return x.stop("length", "The model's tool call was cut off", x.turn)
 	}
 	if len(x.toolCalls) == 0 && x.response.FinishReason != "tool_calls" {
 		if x.response.FinishReason == "length" {

@@ -238,6 +238,10 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 		}
 		return SubmitResult{Queued: true, Position: position}, nil
 	}
+	runID, err := s.registry.AllocateRunID(s.ids.Load())
+	if err != nil {
+		return SubmitResult{}, fmt.Errorf("reserve run ID: %w", err)
+	}
 	if len(s.pending[sessionID]) > 0 {
 		s.returnPendingLocked(sessionID)
 	}
@@ -245,7 +249,6 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 	if err != nil {
 		return SubmitResult{}, err
 	}
-	runID := fmt.Sprintf("r%d", s.ids.Add(1))
 	if s.admitLocked(item) {
 		s.startLocked(queuedRun{s: item, runID: runID, userMessageID: message.ID, source: source})
 		return SubmitResult{RunID: runID}, nil
@@ -329,10 +332,12 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 		s.unreachable[entry.s.ID] = true
 	}
 	if waiting := s.pending[entry.s.ID]; len(waiting) > 0 && !s.unreachable[entry.s.ID] && active.stopReason == "" {
-		delivered := s.deliverPendingLocked(entry.s.ID)
-		if len(delivered) > 0 {
-			next := delivered[0]
-			next.runID = fmt.Sprintf("r%d", s.ids.Add(1))
+		runID, err := s.registry.AllocateRunID(s.ids.Load())
+		if err != nil {
+			log.Printf("reserve queued run ID: %v", err)
+		} else {
+			next := s.deliverPendingLocked(entry.s.ID)[0]
+			next.runID = runID
 			next.s.SetRun(session.RunState{Status: "queued", RunID: next.runID})
 			s.queue = append(s.queue, next)
 		}
@@ -599,15 +604,24 @@ func (s *Scheduler) ReleaseModel(connectionID string) {
 		if !ok || item.ConnectionID != connectionID {
 			continue
 		}
+		ready := len(s.pending[sessionID]) > 0 && s.active[sessionID] == nil
+		var runID string
+		if ready {
+			var err error
+			runID, err = s.registry.AllocateRunID(s.ids.Load())
+			if err != nil {
+				log.Printf("reserve resumed run ID: %v", err)
+				continue
+			}
+		}
 		delete(s.unreachable, sessionID)
 		s.bus.Publish(events.New(events.ModelReachable, sessionID, "", map[string]any{"connection_id": connectionID}))
-		waiting := s.pending[sessionID]
-		if len(waiting) == 0 || s.active[sessionID] != nil {
+		if !ready {
 			continue
 		}
 		delivered := s.deliverPendingLocked(sessionID)
 		next := delivered[0]
-		next.runID = fmt.Sprintf("r%d", s.ids.Add(1))
+		next.runID = runID
 		if s.admitLocked(item) {
 			s.startLocked(next)
 		} else {

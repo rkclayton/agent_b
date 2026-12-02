@@ -401,6 +401,8 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
 
 `DELETE /api/sessions/{id}` and `POST /api/chats/delete-all {confirm:true}` include a `message` stating the logical deletion count and listing any owned folders retained after a filesystem failure. Delete all refuses up front if a chat is running. The list, search and paired clients reflect the logical deletion immediately. Startup retries recorded removals only inside the managed chat root, preserving folders used by retained chats and unmarked folders with no retained journal.
 
+Chat IDs and scheduler run IDs are opaque strings and remain stable for retained chats. The profile reserves the next ID on disk before issuing it. Startup can recover the lower bounds from retained records when upgrading a profile or rebuilding the ID record. Delete all preserves the profile's ID record.
+
 `GET /api/repositories` returns registered paths, display names and missing state. `POST /api/repositories {path}` registers a canonical existing local folder. Registration refuses drive roots, network shares, protected system folders and paths that overlap application data. `POST /api/folder-picker` opens the native folder picker from a local browser action.
 
 - `GET /` and `/chat` serve the same workspace document and mount Chat. Settings remains a resident same-window view; `GET /static/*` serves `web/`.

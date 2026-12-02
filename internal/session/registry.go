@@ -3,8 +3,10 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -26,19 +28,24 @@ type deferredChat struct {
 	once  sync.Once
 }
 
+type issuedIDs struct {
+	Chat int64 `json:"chat"`
+	Run  int64 `json:"run"`
+}
+
 type Registry struct {
-	profileGate sync.RWMutex
-	deferred    map[string]*deferredChat
-	mu          sync.Mutex
-	sessions    map[string]*Session
-	next        int
-	reserved    map[string]bool
-	connections func(string) (*config.Connection, bool)
-	bus         *events.Bus
-	writers     *events.Writers
-	config      func() config.Config
-	memory      func(context.Context, string, string) (string, string, error)
-	agentMemory func(context.Context, string, string) (string, string, error)
+	profileGate      sync.RWMutex
+	deferred         map[string]*deferredChat
+	mu               sync.Mutex
+	sessions         map[string]*Session
+	issued, savedIDs issuedIDs
+	loadedIDs        bool
+	connections      func(string) (*config.Connection, bool)
+	bus              *events.Bus
+	writers          *events.Writers
+	config           func() config.Config
+	memory           func(context.Context, string, string) (string, string, error)
+	agentMemory      func(context.Context, string, string) (string, string, error)
 	// the machine layer takes no id — it is one layer for the box.
 	machineMemory   func(context.Context, string) (string, string, error)
 	workspaces      *workspaceinfo.Manager
@@ -53,7 +60,7 @@ type Registry struct {
 }
 
 func NewRegistry(bus *events.Bus, writers *events.Writers, connections func(string) (*config.Connection, bool), _ int, settings func() config.Config) *Registry {
-	return &Registry{deferred: map[string]*deferredChat{}, sessions: map[string]*Session{}, reserved: map[string]bool{}, next: 2, connections: connections, bus: bus, writers: writers, config: settings}
+	return &Registry{deferred: map[string]*deferredChat{}, sessions: map[string]*Session{}, connections: connections, bus: bus, writers: writers, config: settings}
 }
 func (r *Registry) SetMemoryLoader(loader func(context.Context, string, string) (string, string, error)) {
 	r.memory = loader
@@ -82,13 +89,9 @@ func (r *Registry) SwitchProfile(writers *events.Writers, memory, agentMemory fu
 	}
 	r.sessions = map[string]*Session{}
 	r.deferred = map[string]*deferredChat{}
-	r.reserved = map[string]bool{}
-	r.next = 2
 	r.writers = writers
 	r.memory, r.agentMemory, r.workspaces = memory, agentMemory, manager
-	r.profileRoot = filepath.Clean(profileRoot)
-	r.scratchRoot = filepath.Join(r.profileRoot, "scratch")
-	r.chatRoot = filepath.Join(r.profileRoot, "chats")
+	r.setProfileRootLocked(profileRoot)
 	return nil
 }
 
@@ -96,37 +99,159 @@ func (r *Registry) ReserveChatIDs(ids []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, id := range ids {
-		r.reserved[id] = true
-		if value, err := strconv.Atoi(strings.TrimPrefix(id, "s")); strings.HasPrefix(id, "s") && err == nil && value >= r.next {
-			r.next = value + 1
+		r.reserveChatIDLocked(id)
+	}
+}
+
+func (r *Registry) reserveChatIDLocked(id string) {
+	if id == "main" {
+		r.issued.Chat = max(r.issued.Chat, 1)
+	} else if suffix, ok := strings.CutPrefix(id, "s"); ok {
+		if value, err := strconv.ParseInt(suffix, 10, 64); err == nil {
+			r.issued.Chat = max(r.issued.Chat, value)
 		}
 	}
+}
+
+func (r *Registry) loadIssuedIDsLocked() error {
+	if r.loadedIDs || r.profileRoot == "" {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(r.profileRoot, "issued-ids.json"))
+	if err == nil {
+		var saved issuedIDs
+		if err := json.Unmarshal(data, &saved); err != nil || saved.Chat < 0 || saved.Run < 0 {
+			r.noteIDStorageError("id_record_read", "invalid_args", nil)
+			return fmt.Errorf("profile ID record is invalid")
+		}
+		r.savedIDs = saved
+		r.issued.Chat = max(r.issued.Chat, saved.Chat)
+		r.issued.Run = max(r.issued.Run, saved.Run)
+	} else if os.IsNotExist(err) {
+		// An upgraded profile may still have scratch folders from older releases.
+		entries, scanErr := os.ReadDir(r.scratchRoot)
+		if scanErr != nil && !os.IsNotExist(scanErr) {
+			return r.noteIDStorageError("id_record_read", "internal", scanErr)
+		}
+		for _, entry := range entries {
+			r.reserveChatIDLocked(entry.Name())
+		}
+	} else {
+		return r.noteIDStorageError("id_record_read", "internal", err)
+	}
+	r.loadedIDs = true
+	return nil
+}
+
+func (r *Registry) saveIssuedIDsLocked(next issuedIDs) error {
+	if r.profileRoot != "" && next != r.savedIDs {
+		file, err := os.CreateTemp(r.profileRoot, ".issued-ids-*")
+		if err != nil {
+			return r.noteIDStorageError("id_record_prepare", "internal", err)
+		}
+		defer os.Remove(file.Name())
+		err = json.NewEncoder(file).Encode(next)
+		if err := errors.Join(err, file.Sync(), file.Close()); err != nil {
+			return r.noteIDStorageError("id_record_write", "internal", err)
+		}
+		if err := os.Rename(file.Name(), filepath.Join(r.profileRoot, "issued-ids.json")); err != nil {
+			return r.noteIDStorageError("id_record_replace", "internal", err)
+		}
+		r.savedIDs = next
+	}
+	r.issued = next
+	return nil
+}
+
+func (r *Registry) noteIDStorageError(step, class string, err error) error {
+	if errors.Is(err, os.ErrPermission) {
+		class = "denied"
+	}
+	r.bus.Publish(events.New(events.Error, "", "", map[string]any{"where": step, "class": class}))
+	return err
+}
+
+// PersistIDFloor saves IDs discovered at startup before their last journal can be deleted.
+func (r *Registry) PersistIDFloor(runFloor int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.loadIssuedIDsLocked(); err != nil {
+		return err
+	}
+	next := r.issued
+	next.Run = max(next.Run, runFloor)
+	return r.saveIssuedIDsLocked(next)
+}
+
+func (r *Registry) AllocateRunID(floor int64) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.loadIssuedIDsLocked(); err != nil {
+		return "", err
+	}
+	next := r.issued
+	next.Run = max(next.Run, floor)
+	if next.Run == math.MaxInt64 {
+		return "", fmt.Errorf("run IDs exhausted")
+	}
+	next.Run++
+	if err := r.saveIssuedIDsLocked(next); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("r%d", next.Run), nil
 }
 
 // AllocateChatID takes the next chat id the way a new chat does (item 30u).
-func (r *Registry) AllocateChatID() string {
+func (r *Registry) AllocateChatID() (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	id := r.nextChatIDLocked()
-	r.reserved[id] = true
-	return id
+	return r.allocateChatIDLocked(false)
 }
 
-// nextChatIDLocked skips an id an old scratch folder still holds: reusing it put
-// one id in two places, and the chat was not restored at the next launch (30u).
-func (r *Registry) nextChatIDLocked() string {
-	for {
-		id := fmt.Sprintf("s%d", r.next)
-		r.next++
-		if _, err := os.Lstat(filepath.Join(r.scratchRoot, id)); !r.reserved[id] && (r.scratchRoot == "" || os.IsNotExist(err)) {
-			return id
-		}
+func (r *Registry) allocateChatIDLocked(allowMain bool) (string, error) {
+	if err := r.loadIssuedIDsLocked(); err != nil {
+		return "", err
 	}
+	next := r.issued
+	if next.Chat == 0 && allowMain {
+		next.Chat = 1
+		if err := r.saveIssuedIDsLocked(next); err != nil {
+			return "", err
+		}
+		return "main", nil
+	}
+	next.Chat = max(next.Chat, 1)
+	for next.Chat < math.MaxInt64 {
+		next.Chat++
+		id := fmt.Sprintf("s%d", next.Chat)
+		if r.scratchRoot != "" {
+			if _, err := os.Lstat(filepath.Join(r.scratchRoot, id)); !os.IsNotExist(err) {
+				if err != nil {
+					return "", err
+				}
+				continue
+			}
+		}
+		if err := r.saveIssuedIDsLocked(next); err != nil {
+			return "", err
+		}
+		return id, nil
+	}
+	return "", fmt.Errorf("chat IDs exhausted")
 }
 func (r *Registry) SetDataRoot(root string) { r.dataRoot = root }
 
 func (r *Registry) SetProfileRoot(root string) {
-	r.profileRoot = filepath.Clean(root)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.setProfileRootLocked(root)
+}
+
+func (r *Registry) setProfileRootLocked(root string) {
+	if root = filepath.Clean(root); r.profileRoot != root {
+		r.issued, r.savedIDs, r.loadedIDs = issuedIDs{}, issuedIDs{}, false
+	}
+	r.profileRoot = root
 	r.scratchRoot = filepath.Join(r.profileRoot, "scratch")
 	r.chatRoot = filepath.Join(r.profileRoot, "chats")
 }
@@ -300,12 +425,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any) (*Sessi
 		r.configureProjects(s)
 	}
 	r.sessions[s.ID] = s
-	r.reserved[s.ID] = true
-	if strings.HasPrefix(s.ID, "s") {
-		if value, parseErr := strconv.Atoi(strings.TrimPrefix(s.ID, "s")); parseErr == nil && value >= r.next {
-			r.next = value + 1
-		}
-	}
+	r.reserveChatIDLocked(s.ID)
 	data := map[string]any{"workspace_dir": s.Workspace, "session": s.SnapshotUnlocked(), "restored": true}
 	if transcript != nil {
 		data["chat"] = transcript
@@ -349,11 +469,10 @@ func (r *Registry) createLocked(label, agentID, workspace string, enabled map[st
 		return nil, fmt.Errorf("agent_id: %s connection %s was not found", role, connectionID)
 	}
 	connectionID = connection.ID
-	id := "main"
-	if createdBy == "scheduled" || len(r.sessions) > 0 || r.reserved[id] {
-		id = r.nextChatIDLocked()
+	id, err := r.allocateChatIDLocked(createdBy != "scheduled" && len(r.sessions) == 0)
+	if err != nil {
+		return nil, fmt.Errorf("reserve chat ID: %w", err)
 	}
-	r.reserved[id] = true
 	createdAt := time.Now().UTC()
 	// a chat with no name has NO NAME. It used to be called
 	// after its own id - s14 - which told the operator nothing and was never

@@ -88,6 +88,60 @@ func scheduledFixtureOnDisk(t *testing.T, modelURL, root string, restore bool) (
 	return &scheduledRuns{profile: root, cfg: settings, registry: registry, scheduler: scheduler, bus: bus, web: web}, writers, projector
 }
 
+func TestIssuedIDsSurviveDeleteAllAndRestart32p(t *testing.T) {
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"fixture answer"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+	}))
+	defer model.Close()
+	root := t.TempDir()
+	runs, writers, _ := scheduledFixtureOnDisk(t, model.URL, root, false)
+	createAndRun := func(runs *scheduledRuns, wantChat, wantRun string) *session.Session {
+		t.Helper()
+		cfg := runs.cfg()
+		item, err := runs.registry.Create("fixture", cfg.DefaultAgentID(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := runs.scheduler.Submit(context.Background(), item.ID, "fixture question")
+		if err != nil || item.ID != wantChat || result.RunID != wantRun {
+			t.Fatalf("allocated %s/%s, want %s/%s (%v)", item.ID, result.RunID, wantChat, wantRun, err)
+		}
+		for deadline := time.Now().Add(5 * time.Second); item.IsRunning(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("run did not finish")
+			}
+		}
+		return item
+	}
+	for i, id := range []string{"main", "s2", "s3"} {
+		createAndRun(runs, id, fmt.Sprintf("r%d", i+1))
+	}
+	for _, item := range runs.registry.ListEntries() {
+		if err := runs.web.DeleteChatHeadless(item.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writers.Close(); err != nil {
+		t.Fatal(err)
+	}
+	newRuns, newWriters, _ := scheduledFixtureOnDisk(t, model.URL, root, false)
+	kept := createAndRun(newRuns, "s4", "r4")
+	if err := newWriters.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "issued-ids.json")); err != nil {
+		t.Fatal(err)
+	}
+	lastRuns, lastWriters, projector := scheduledFixtureOnDisk(t, model.URL, root, false)
+	restored, floor, err := restoreRetainedChats(lastWriters, lastRuns.registry, lastRuns.bus, 0, projector)
+	if err != nil || len(restored) != 1 || restored[0].ID != kept.ID {
+		t.Fatalf("restored %v, %v", restored, err)
+	}
+	lastRuns.scheduler.ReserveIDs(floor)
+	createAndRun(lastRuns, "s5", fmt.Sprintf("r%d", floor+1))
+}
+
 func TestScheduledModelWaitAndShutdownReplay2zj(t *testing.T) {
 	for _, scenario := range []string{"loads-after-25-minutes", "never-answers", "application-closes"} {
 		t.Run(scenario, func(t *testing.T) {

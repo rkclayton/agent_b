@@ -614,7 +614,11 @@ func TestOldScratchFolderIDIsNeverIssued30u(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(data, "scratch", "s2"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ids := map[string]bool{registry.AllocateChatID(): true}
+	allocated, err := registry.AllocateChatID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{allocated: true}
 	for index := 0; index < 2; index++ {
 		item, err := registry.Create("", connection.ID, "")
 		if err != nil {

@@ -313,7 +313,7 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 		}
 	}
 	if len(paths) == 0 {
-		return nil, floor, nil
+		return nil, floor, registry.PersistIDFloor(floor)
 	}
 	reportFailure := func(path string, err error) {
 		id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
@@ -348,6 +348,7 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 	for id := range replay.Sessions {
 		ids = append(ids, id)
 	}
+	registry.ReserveChatIDs(ids)
 	// the floor is taken over EVERY restored chat before the first
 	// remint, because a remint in s1 must not collide with an id s9 already holds.
 	// It used to be a second full projection of the same journals (retainedIDFloor,
@@ -382,7 +383,7 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 		registerDeferredChat(writers, registry, bus, live[0], path, record, floor, reportFailure)
 	}
 	startupTimer.mark("register restored sessions")
-	return result, floor, nil
+	return result, floor, registry.PersistIDFloor(floor)
 }
 
 func restoreProjectedChat(registry *session.Registry, bus *events.Bus, snapshot projection.Snapshot, floor int64) (*session.Session, int64, string, error) {
@@ -473,7 +474,12 @@ func repairRetainedChats(writers *events.Writers, registry *session.Registry, pa
 		}
 		// NEWER is the later creation time: the visible folder's chat.json, and the
 		// old folder's own chat.json when it has one, else its modification time.
-		older, created, fresh := legacy, info.ModTime().UTC(), registry.AllocateChatID()
+		fresh, err := registry.AllocateChatID()
+		if err != nil {
+			log.Printf("startup repair skipped: reserve chat ID: %v", err)
+			return paths, repairs
+		}
+		older, created := legacy, info.ModTime().UTC()
 		if metadata, metaErr := chatstore.ReadMetadata(legacy); metaErr == nil {
 			created = metadata.Created
 		}
@@ -624,6 +630,8 @@ func snapshotIDFloor(snapshot projection.Snapshot, floor int64) int64 {
 	for _, message := range snapshot.Messages {
 		note(message.ID)
 	}
+	note(snapshot.Run.RunID)
+	note(snapshot.Run.LastRunID)
 	for _, entry := range snapshot.Chat {
 		note(entry.RunID)
 	}

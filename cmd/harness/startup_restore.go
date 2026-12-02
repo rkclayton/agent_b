@@ -122,6 +122,17 @@ func (a *harnessApp) restoreAtStartup() {
 			startupFatal(cleanupErr)
 		}
 		a.registry.ReserveChatIDs(cleanup.IDs)
+		var floor int64
+		cache := projection.NewCache()
+		for _, path := range paths {
+			snapshot, _, err := readRetainedProjection(a.writers.ProjectionCacheDir(), cache, path)
+			if err == nil {
+				floor = snapshotIDFloor(snapshot, floor)
+			}
+		}
+		if err := a.registry.PersistIDFloor(floor); err != nil {
+			startupFatal(err)
+		}
 		log.Printf("startup chat cleanup: removed %d leftover folder(s)", cleanup.Removed)
 		for _, folder := range cleanup.Deferred {
 			log.Printf("startup chat cleanup deferred %s: folder could not be removed", folder)

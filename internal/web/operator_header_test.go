@@ -40,6 +40,11 @@ func TestSharedShellIsServedOnEveryRoute(t *testing.T) {
 		if !strings.Contains(body, `id="app-shell"`) || !strings.Contains(body, `data-page="`+item.page+`"`) {
 			t.Fatalf("GET %s does not contain the %s shared shell", item.path, item.page)
 		}
+		_, composer, found := strings.Cut(body, `<footer id="chat-composer"`)
+		footer, _, closed := strings.Cut(composer, "</footer>")
+		if !found || !closed || !strings.Contains(footer, `id="chat-agent-choice"`) || strings.Count(body, `id="chat-agent-choice"`) != 1 {
+			t.Fatalf("GET %s must serve one agent selector in the composer", item.path)
+		}
 	}
 	removed := httptest.NewRecorder()
 	server.Handler().ServeHTTP(removed, httptest.NewRequest(http.MethodGet, "/plan", nil))
@@ -51,10 +56,8 @@ func TestSharedShellIsServedOnEveryRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(source)
-	// Item 2sy removes the Settings gear from every state. The right slot keeps the
-	// role/connection heading directly beside the native-frame glyphs.
-	if !strings.Contains(text, "right.append(sessionLamp, sessionHeading, connectionMenu, windowControls)") || strings.Contains(text, "folderMenu") || strings.Contains(text, "right.append(stop") || strings.Contains(text, "shell-operator-status") || strings.Contains(text, "shell-settings") {
-		t.Fatalf("shared shell right slot must contain the role/connection heading and native-frame glyphs, with no Settings gear")
+	if !strings.Contains(text, "right.append(windowControls)") || strings.Contains(text, "right.append(session") || strings.Contains(text, "folderMenu") || strings.Contains(text, "right.append(stop") || strings.Contains(text, "shell-operator-status") || strings.Contains(text, "shell-settings") {
+		t.Fatalf("shared shell right slot must contain only the native-frame glyphs")
 	}
 	// Item 2w6: Repos is a top-level SETTINGS SECTION, so the strip draws no
 	// static surface at all and the one-entry pages nav stays gone. The entry and its

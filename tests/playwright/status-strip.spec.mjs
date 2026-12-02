@@ -1,6 +1,7 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
+import { decodePNG } from "../png.mjs";
 import { auditLayoutSnapshot, collectLayoutSnapshot } from "../layout-gate.mjs";
 
 const chatCSS = await readFile(new URL("../../web/css/chat.css", import.meta.url), "utf8");
@@ -8,6 +9,103 @@ const chatCSS = await readFile(new URL("../../web/css/chat.css", import.meta.url
 const tokensCSS = await readFile(new URL("../../web/css/tokens.css", import.meta.url), "utf8");
 const webRoot = fileURLToPath(new URL("../../web/", import.meta.url));
 const indexHTML = await readFile(new URL("../../web/index.html", import.meta.url), "utf8");
+
+test("32q title bar fade keeps the etching and caption contrast", async ({ page }) => {
+  const session = { id: "fixture", label: "Chat", agent_id: "agent_b", agent_name: "Fixture", complete: true, runnable: true, run: { status: "idle" }, chat: [], activity: {} };
+  const snapshot = { sessions: { fixture: session }, connections: [], config: { agents: [{ name: "agent_b", b: "fixture" }] }, profiles: { active: "Fixture", names: ["Fixture"] }, flow: { stages: [], edges: [] } };
+  const presses = [];
+  await page.addInitScript(data => {
+    sessionStorage.setItem("agentb.selection", JSON.stringify({ agent_id: "agent_b", session_id: "fixture", surface: { kind: "chat", key: "fixture" } }));
+    globalThis.EventSource = class {
+      addEventListener(type, receive) {
+        if (type !== "snapshot") return;
+        globalThis.setFixtureRun = (status) => { data.sessions.fixture.run = { status, run_id: "fixture-run" }; receive({ data: JSON.stringify({ type: "snapshot", data }) }); };
+        setTimeout(() => globalThis.setFixtureRun("idle"));
+      }
+      close() {}
+    };
+  }, snapshot);
+  await page.route("**/*", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/chat") return route.fulfill({ contentType: "text/html", body: indexHTML });
+    if (path === "/api/state") return route.fulfill({ json: snapshot });
+    if (path === "/api/chats/tree") return route.fulfill({ json: { folders: [], chats: [{ id: "fixture", folder: "" }] } });
+    if (path === "/api/host-window") { presses.push(route.request().postDataJSON().action); return route.fulfill({ json: {} }); }
+    if (path.startsWith("/api/")) return route.fulfill({ json: {} });
+    return route.fulfill({ path: webRoot + path.replace(/^\/static\//, "") });
+  });
+  await page.goto("http://titlebar.test/chat?setup=skip&session=fixture");
+  await expect(page.locator(".shell-window-title")).toHaveText("Agent_b - Chat");
+  await expect(page.locator(".shell-session-title")).toHaveText("Fixture");
+  await page.evaluate(() => document.fonts.ready);
+  const evidence = process.env.AGENTB_TITLEBAR_PROOF;
+  const dir = "logs/evidence/rel-1.62.310";
+  if (evidence) await mkdir(dir, { recursive: true });
+  const colors = (value) => value.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(Number);
+  const luminance = (rgb) => rgb.map(x => x / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)
+    .reduce((sum, x, index) => sum + x * [.2126, .7152, .0722][index], 0);
+  const report = {};
+  for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator(".shell-chat-title")).toBeVisible();
+    const observed = await page.evaluate(() => {
+      const shell = document.querySelector(".window-titlebar");
+      const layer = getComputedStyle(document.body, "::before");
+      const style = getComputedStyle(shell);
+      const pieces = [...shell.querySelectorAll(".shell-window-title, .shell-session-title, .shell-window-control-glyph")];
+      return { background: style.background, image: style.backgroundImage, height: shell.clientHeight,
+        unclipped: [...shell.querySelectorAll(".shell-chat-title, .shell-session-title")].every(node => node.scrollWidth <= node.clientWidth + 1),
+        etch: Object.fromEntries([...layer].map(name => [name, layer.getPropertyValue(name)])),
+        pieces: pieces.map(node => { const { x, y, width, height } = node.getBoundingClientRect();
+          return { x, y, width, height, color: getComputedStyle(node).color, text: node.textContent || node.parentElement.dataset.action }; }) };
+    });
+    expect(observed.height).toBe(32);
+    expect(observed.unclipped).toBe(true);
+    const clip = { x: 0, y: 0, width, height: observed.height };
+    if (evidence) await page.screenshot({ clip, path: `${dir}/${evidence}-${width}.png` });
+    const cover = await page.addStyleTag({ content: ".shell-window-title,.shell-session-title,.shell-window-control-glyph{visibility:hidden!important}" });
+    const pixels = decodePNG(await page.screenshot({ clip })).data;
+    await cover.evaluate(node => node.remove());
+    const contrasts = {};
+    for (const { x, y, width: w, height: h, color, text } of observed.pieces) {
+      expect(w).toBeGreaterThan(0);
+      expect(x + w).toBeLessThanOrEqual(width + 1);
+      let lightest = 0;
+      for (let row = Math.ceil(y); row < Math.floor(y + h); row++) for (let col = Math.ceil(x); col < Math.floor(x + w); col++) {
+        const at = 4 * (row * width + col);
+        lightest = Math.max(lightest, luminance(Array.from(pixels.subarray(at, at + 3))));
+      }
+      const foreground = luminance(colors(color).map(value => value * (1 - Number(observed.etch.opacity))));
+      const ratio = (foreground + .05) / (lightest + .05);
+      contrasts[text] = ratio;
+    }
+    report[width] = { ...observed, contrasts };
+  }
+  if (evidence) await writeFile(`${dir}/${evidence}.json`, JSON.stringify(report, null, 2));
+  const gradient = "linear-gradient(90deg, rgb(13, 16, 20) 0%, rgb(13, 16, 20) 35%, rgb(14, 34, 25) 70%, rgb(18, 53, 36) 100%)";
+  if (evidence === "before") return;
+  for (const [width, observed] of Object.entries(report)) {
+    expect(observed.image).toBe(gradient);
+    expect(observed.etch["background-image"]).toBe('url("http://titlebar.test/static/assets/etching.png")');
+    for (const [text, ratio] of Object.entries(observed.contrasts)) expect(ratio, `${width}px ${text}`).toBeGreaterThanOrEqual(4.5);
+  }
+  if (evidence === "after") {
+    const baseline = JSON.parse(await readFile(`${dir}/before.json`, "utf8"));
+    const ordered = (style) => JSON.stringify(style, Object.keys(style).sort());
+    for (const width of Object.keys(report)) expect(ordered(report[width].etch)).toBe(ordered(baseline[width].etch));
+  }
+  await page.evaluate(() => globalThis.setFixtureRun("running"));
+  await expect(page.locator("body")).toHaveClass(/\brun-active\b/);
+  for (const wait of [0, 180]) {
+    if (wait) await page.waitForTimeout(wait);
+    const active = await page.locator(".window-titlebar").evaluate(node => { const style = getComputedStyle(node); return { image: style.backgroundImage, animation: style.animationName }; });
+    expect(active).toEqual({ image: gradient, animation: "none" });
+  }
+  expect(await page.locator(".window-titlebar").evaluate(node => getComputedStyle(node).getPropertyValue("app-region"))).toBe("drag");
+  const captions = ["minimize", "maximize", "close"];
+  for (const action of captions) await page.locator(`.shell-window-control.${action}`).click();
+  await expect.poll(() => presses.filter(action => captions.includes(action))).toEqual(captions);
+});
 
 test("2z1 Retry remains clickable through unreachable redraws", async ({ page }, testInfo) => {
   const session = { schema_version: 1, closed: false, created_at: "2026-10-09T00:00:00Z", label: "Retry proof", b_connection: "fixture", id: "fixture", agent_id: "agent_b", role: "b", connection_id: "fixture", complete: true, runnable: true, run: { status: "idle" }, model_unreachable: { host: "fixture" }, tools: [], messages: [], chat: [{ type: "user", key: "m1", text: "fixture request" }], timeline: [], budget: {}, activity: { completed_stages: [] } };

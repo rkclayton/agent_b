@@ -69,6 +69,7 @@ type Activity struct {
 	Delegate         *DelegateActivity `json:"delegate,omitempty"`
 	StartedAt        int64             `json:"started_at,omitempty"`
 	WorkedMS         int64             `json:"worked_ms,omitempty"`
+	WaitedMS         int64             `json:"waited_ms,omitempty"`
 	StateStartedAt   int64             `json:"state_started_at,omitempty"`
 	ToolStartedAt    int64             `json:"tool_started_at,omitempty"`
 	ToolTarget       string            `json:"tool_target,omitempty"`

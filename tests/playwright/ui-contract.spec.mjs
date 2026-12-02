@@ -43,6 +43,113 @@ async function thinkingFixture(browser, width = 1280, apiResponse = null) {
 }
 const fixtureThought = { type: "agent", key: "reason", run_id: "run", reasoning: "Checking the fixture.", reasoningTokens: 616, thinkingMS: 18000, done: false };
 
+test("one turn work line stays above chronological steps 337", async ({ browser }) => {
+  const fixture = await thinkingFixture(browser);
+  const { page } = fixture;
+  const head = page.locator(".chat-work-summary-toggle:visible");
+  const rows = page.locator(".chat-work-rows > :visible");
+  const thought = { ...fixtureThought, done: true };
+  const tool = (key, name, args) => ({ type: "tool", key, callID: key, run_id: "run", name, args, result: { ok: true, ms: 20 } });
+  const steps = [thought, tool("read", "read_file", { path: "fixture.txt" }), tool("list", "list_dir", { path: "." }),
+    tool("search", "search", { query: "fixture" }), { ...thought, key: "follow-up-thought" }];
+  const prose = { type: "agent", key: "middle", run_id: "run", done: true, text: "The fixture is ready." };
+  const answer = { ...prose, key: "answer", text: "Inspection is complete." };
+  const stop = { type: "notice", key: "stop", run_id: "run", event: { type: "run.stopped", data: {
+    reason: "done", time: { total_ms: 24000 }, usage: { sent: 320, cached: 100, written: 40, cache_unknown: 1 },
+  } } };
+  const finished = [...steps.slice(0, 3), prose, ...steps.slice(3), answer, stop];
+  const dir = "logs/evidence/rel-1.62.325";
+  await mkdir(dir, { recursive: true });
+  try {
+    await fixture.emit([fixtureThought]);
+    await expect(head).toHaveText(/thinking.*1 step/);
+    await expect(page.locator("#chat-send")).toHaveAttribute("data-mode", "stop");
+    await page.screenshot({ path: `${dir}/live-thinking-1280.png` });
+    const tops = [];
+    for (let count = 0; count <= steps.length; count++) {
+      const activeTool = count === 3 ? { activity: { active_tool: "list_dir", started_at: Date.now() - 18000 } } : {};
+      await fixture.emit(steps.slice(0, count), false, activeTool);
+      await expect(head).toHaveCount(1);
+      await expect(head).toHaveAttribute("aria-expanded", "false");
+      await expect(rows).toHaveCount(0);
+      tops.push((await head.boundingBox()).y);
+      if (count === 3) await page.screenshot({ path: `${dir}/live-two-tools-1280.png` });
+    }
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+    await fixture.emit(steps.slice(0, 4));
+    await head.click();
+    await expect(rows).toHaveCount(4);
+    await expect(rows.locator(".chat-work-time:visible")).toHaveText(["18.0 s", "20 ms", "20 ms", "20 ms"]);
+    expect((await rows.nth(0).boundingBox()).y).toBeGreaterThan((await head.boundingBox()).y);
+    const labels = await rows.allTextContents();
+    await fixture.emit(steps);
+    expect((await rows.allTextContents()).slice(0, 4)).toEqual(labels);
+    await expect(rows).toHaveCount(5);
+    await head.click();
+    await expect(rows).toHaveCount(0);
+    await head.click();
+    await expect(rows).toHaveCount(5);
+    await fixture.emit(finished.slice(0, 5), false, { activity: { active_tool: "search", started_at: Date.now() - 18000 } });
+    await expect(head).toHaveAttribute("aria-expanded", "true");
+    await page.screenshot({ path: `${dir}/live-third-tool-open-1280.png` });
+    await head.click();
+    const approval = { type: "notice", key: "approval", run_id: "run", event: { type: "approval.required", data: {
+      kind: "outside_folder", name: "read_file", call_id: "approval", args: { path: "fixture.txt" },
+    } } };
+    await fixture.emit([...finished.slice(0, 5), approval], false, { pending_approval: approval, run: { run_id: "run", status: "paused" } });
+    await expect(head).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("#chat-pending-approval .approval-card")).toBeVisible();
+    await expect(page.locator(".approval-card:visible")).toHaveCount(1);
+    await head.click();
+    await fixture.emit(finished, true, { pending_approval: null });
+    await expect(head).toHaveText(/Worked 24\.0 s.*read a file.*260 tokens/);
+    await expect(head).toHaveAttribute("aria-expanded", "false");
+    await expect(head).toHaveAttribute("title", /320 sent.*100 cached.*40 written.*not reported/);
+    const middle = page.getByText(prose.text);
+    const final = page.getByText(answer.text);
+    expect((await middle.boundingBox()).y).toBeLessThan((await head.boundingBox()).y);
+    expect((await final.boundingBox()).y).toBeGreaterThan((await head.boundingBox()).y);
+    expect(await middle.evaluate(node => getComputedStyle(node).color)).toBe(await final.evaluate(node => getComputedStyle(node).color));
+    await expect(page.locator("#chat-log")).not.toContainText("Run time");
+    expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#chat-log"))).toEqual([]);
+    await page.screenshot({ path: `${dir}/finished-1280.png` });
+    const finishedText = await page.locator(".chat-response-rows").innerText();
+    await page.reload();
+    await fixture.emit(finished, true);
+    expect(await page.locator(".chat-response-rows").innerText()).toBe(finishedText);
+    await page.screenshot({ path: `${dir}/reopened-1280.png` });
+    await head.click();
+    await expect(rows).toHaveCount(5);
+    await fixture.emit([...finished, { type: "user", text: "Continue the inspection.", key: "next-request" }], false, { run: { status: "running", run_id: "next" } });
+    await expect(head.last()).toHaveAttribute("aria-expanded", "false");
+  } finally {
+    await fixture.context.close();
+  }
+});
+
+for (const width of [304, 1920]) {
+  test(`turn work summary fits at ${width}px 337`, async ({ browser }) => {
+    const fixture = await thinkingFixture(browser, width);
+    try {
+      const { page } = fixture;
+      const reply = { type: "agent", key: "reply", run_id: "run", text: "Inspection is complete.", done: true };
+      const tool = { type: "tool", key: "fixture-tool", run_id: "run", name: "read_file", args: { path: "fixture.txt" }, result: { ok: true, ms: 20 } };
+      const stop = { type: "notice", key: "stop", run_id: "run", event: { type: "run.stopped", data: { reason: "done", time: { total_ms: 24000 }, usage: { sent: 320, cached: 100, written: 40 } } } };
+      for (const done of [false, true]) {
+        await fixture.emit(done ? [fixtureThought, tool, reply, stop] : [fixtureThought, tool], done);
+        const head = page.locator(".chat-work-summary-toggle:visible");
+        await expect(head).toHaveCount(1);
+        expect(await head.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+        expect(await head.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(width);
+        expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#chat-log"))).toEqual([]);
+        await page.screenshot({ path: `logs/evidence/rel-1.62.325/${done ? "finished" : "live"}-${width}.png` });
+      }
+    } finally {
+      await fixture.context.close();
+    }
+  });
+}
+
 test("jump to latest only changes when the reader leaves or reaches the bottom 302", async ({ browser }) => {
   const fixture = await thinkingFixture(browser);
   const { page } = fixture;
@@ -116,7 +223,7 @@ test("323 holds the pause timer and shows only worked time", async ({ browser },
       await fixture.emit([approval], false, { run: { status: "paused", paused_for: "approval", run_id: "run" },
         pending_approval: approval, activity: { started_at: now - 70_000, state_started_at: now - 60_000, worked_ms: 10_000 } });
       if (width === 304) await showChat();
-      await expect(page.locator("#chat-notice .chat-notice-text")).toContainText(/waiting for you.* · 10s$/);
+      await expect(page.locator(".chat-work-summary-toggle")).toContainText(/waiting for you.* · 10s$/);
       await page.screenshot({ path: testInfo.outputPath("paused-" + width + ".png") });
       await fixture.emit([tool, { type: "agent", key: "reply", run_id: "run", text: "Finished.", done: true },
         { type: "notice", key: "stop", run_id: "run", event: { type: "run.stopped", data: {
@@ -154,7 +261,7 @@ test("answered questions are one work row 302", async ({ browser }, testInfo) =>
   }
 });
 
-test("finished work groups the same target and puts thoughts last 303", async ({ browser }, testInfo) => {
+test("finished work keeps same-target calls and thoughts in journal order 303", async ({ browser }, testInfo) => {
   test.setTimeout(90000);
   const fetch = (index) => ({ type: "tool", key: `fetch-${index}`, run_id: "run", name: "fetch_url", args: { url: `https://example.test/page-${index}` }, content: `Result ${index}`, result: { ok: true, ms: 1750 } });
   const thought = (index) => ({ ...fixtureThought, key: `thought-${index}`, reasoning: `Thought ${index}`, thinkingMS: index === 5 ? 2400 : 2500, done: true });
@@ -167,26 +274,21 @@ test("finished work groups the same target and puts thoughts last 303", async ({
       await fixture.emit([thought(0), ask, fetch(0), thought(1), fetch(1), thought(2), fetch(2), thought(3), fetch(3), thought(4), thought(5), final], true);
       const head = page.locator(".chat-work-summary-toggle");
       const actions = width === 304 ? "1 question, 4 pages" : "asked you 1 question, fetched 4 pages";
-      await expect(head).toHaveText(`Worked 26.8 s · ${actions}`);
+      await expect(head).toHaveText(`Worked 26.8 s · ${actions}, thought 6 times`);
       await expect(head).toHaveAttribute("aria-expanded", "false");
       await head.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath(`collapsed-${width}.png`) });
       await head.click();
       const rows = page.locator(".chat-work-rows .chat-work-row:visible");
-      await expect(rows.locator(".chat-work-phrase")).toHaveText(["Asked you · Fixture City", "Fetched 4 pages · example.test", "Thought ×6"]);
-      await expect(rows.locator(".chat-work-time")).toHaveText(["4.9 s", "7.0 s", "14.9 s"]);
-      for (const [label, count] of [["Fetched 4 pages", 4], ["Thought ×6", 6]]) {
-        const group = page.locator(".chat-work-group").filter({ has: page.locator("summary").getByText(label, { exact: false }) });
-        await group.locator(":scope > summary").click();
-        const members = group.locator(".chat-work-detail .chat-work-row:visible");
-        await expect(members).toHaveCount(count);
-        if (count === 4) {
-          for (const [index, member] of (await members.all()).entries()) {
-            await member.click();
-            await expect(group.locator(".tool-detail").nth(index)).toContainText(`page-${index}`);
-          }
-        }
-        await group.locator(":scope > summary").click();
+      const ordered = ["thought:thought-0", "ask", "fetch-0", "thought:thought-1", "fetch-1", "thought:thought-2", "fetch-2", "thought:thought-3", "fetch-3", "thought:thought-4", "thought:thought-5"];
+      expect(await rows.evaluateAll(nodes => nodes.map(node => node.closest("[data-entry-key]").dataset.entryKey))).toEqual(ordered);
+      await expect(rows.locator(".chat-work-time")).toHaveText(["2.5 s", "4.9 s", "1.8 s", "2.5 s", "1.8 s", "2.5 s", "1.8 s", "2.5 s", "1.8 s", "2.5 s", "2.4 s"]);
+      const fetchRows = page.locator('.chat-work-rows [data-entry-key^="fetch-"]');
+      for (let index = 0; index < 4; index++) {
+        const row = fetchRows.nth(index);
+        await row.locator(".tool-tick").click();
+        await expect(row.locator(".tool-detail")).toContainText(`page-${index}`);
+        await row.locator(".tool-tick").click();
       }
       await head.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath(`expanded-${width}.png`) });
@@ -512,13 +614,13 @@ test("an opened work row stays in place while the live line scrolls with chat 2z
   }
   await expect(row).toHaveAttribute("aria-expanded", "true");
   const movement = Math.abs(await offset() - before);
-  const status = page.locator("#chat-status-line");
+  const status = page.locator(".chat-work-summary");
   const position = await status.evaluate((node) => getComputedStyle(node).position);
   await page.screenshot({ path: testInfo.outputPath("open-while-running.png") });
   await page.locator("#chat-log").evaluate(node => { node.scrollTop = 0; });
   expect.soft(movement).toBeLessThanOrEqual(1);
   expect.soft(position).toBe("static");
-  expect(await status.evaluate(node => node.getBoundingClientRect().top >= node.parentElement.getBoundingClientRect().bottom)).toBe(true);
+  expect(await status.evaluate(node => node.getBoundingClientRect().bottom <= node.closest(".chat-work-fold").querySelector(".chat-work-rows").getBoundingClientRect().top + 1)).toBe(true);
   await fixture.context.close();
 });
 
@@ -573,9 +675,9 @@ test("work rows stay flat and readable at the required scales 2zg", async ({ bro
   await writeFile(testInfo.outputPath("row-geometry.json"), JSON.stringify(geometry, null, 2));
   const fixture = await thinkingFixture(browser);
   await fixture.emit([fixtureThought]);
-  const status = fixture.page.locator("#chat-status-line");
+  const status = fixture.page.locator(".chat-work-summary");
   await expect(status.locator(".chat-live-robot")).toHaveAttribute("data-doing", "thinking");
-  await expect(status.locator(".chat-notice-text")).toHaveCSS("animation-name", "chat-line-sweep");
+  await expect(status.locator(".chat-work-status")).toHaveCSS("animation-name", "chat-line-sweep");
   await fixture.page.screenshot({ path: testInfo.outputPath("thinking.png") });
   for (const [pose, activity] of [["tool", { active_tool: "read_file", tool_target: "fixture.txt" }], ["compacting", { stage: "compact", stage_state: "enter" }]]) {
     await fixture.emit([fixtureThought], false, { activity: { started_at: Date.now() - 5000, ...activity } });
@@ -586,7 +688,7 @@ test("work rows stay flat and readable at the required scales 2zg", async ({ bro
   await expect(status).toContainText("waiting for a model slot");
   await fixture.page.screenshot({ path: testInfo.outputPath("queued.png") });
   await fixture.page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(status.locator(".chat-notice-text")).toHaveCSS("animation-name", "none");
+  await expect(status.locator(".chat-work-status")).toHaveCSS("animation-name", "none");
   await fixture.page.screenshot({ path: testInfo.outputPath("reduced-motion.png") });
   await fixture.context.close();
 });
@@ -603,28 +705,36 @@ test("cutoff keeps the partial answer above its context line 2yf",async({browser
   await f.context.close();
  }
 });
-test("one live thinking row opens the arriving reasoning and stays open at finish 2y9", async ({ browser }) => {
+test("arriving reasoning stays open under the live summary and can be reopened at finish 2y9", async ({ browser }) => {
   for (const width of [304, 1280, 1920]) {
     const f = await thinkingFixture(browser, width); await f.emit([fixtureThought]); await f.capture("live");
-    await expect(f.page.locator(".chat-work-summary:visible,.thinking-line:visible")).toHaveCount(0);
-    const status = f.page.locator("#chat-notice"); await expect(status).toContainText(/thinking/i); await expect(f.page.locator(".chat-response")).not.toContainText(/thought/i);
-    await status.click(); await expect(f.page.locator(".thinking-body:visible")).toContainText("Checking the fixture.");
-    await f.emit([{ ...fixtureThought, reasoning: "Checking the fixture. More reasoning arrived." }]); await expect(f.page.locator(".thinking-body:visible")).toContainText("More reasoning arrived."); await f.capture("live-open");
-    await f.emit([{ ...fixtureThought, reasoning: "Checking the fixture. More reasoning arrived.", text: "The answer.", done: true }], true); await expect(f.page.locator(".thinking-body:visible")).toContainText("More reasoning arrived.");
+    const status = f.page.locator(".chat-work-summary-toggle");
+    await expect(status).toContainText(/thinking/i);
+    await expect(f.page.locator(".thinking-line:visible")).toHaveCount(0);
+    await status.click();
+    await f.page.locator(".thinking-line").click();
+    await expect(f.page.locator(".thinking-body:visible")).toContainText("Checking the fixture.");
+    await f.emit([{ ...fixtureThought, reasoning: "Checking the fixture. More reasoning arrived." }]);
+    await expect(f.page.locator(".thinking-body:visible")).toContainText("More reasoning arrived.");
+    await f.capture("live-open");
+    await f.emit([{ ...fixtureThought, reasoning: "Checking the fixture. More reasoning arrived.", text: "The answer.", done: true }], true);
+    await expect(status).toHaveAttribute("aria-expanded", "false");
+    await status.click();
+    await expect(f.page.locator(".thinking-body:visible")).toContainText("More reasoning arrived.");
     await f.context.close();
   }
 });
 test("finished thinking-only reply is one Thought row with tokens inside 2y9", async ({ browser }) => {
   for (const width of [304, 1280, 1920]) {
     const f = await thinkingFixture(browser, width); await f.emit([{ ...fixtureThought, done: true, text: "The answer." }], true); await f.capture("finished");
-    await expect(f.page.locator(".chat-work-summary:visible")).toHaveCount(0); const row = f.page.locator(".thinking-line"); await expect(row.locator(".chat-work-phrase")).toHaveText("Thought"); await expect(row.locator(".chat-work-time")).toHaveText("18.0 s"); await row.click();
+    await expect(f.page.locator(".chat-work-summary-toggle")).toHaveAttribute("aria-expanded", "false"); await f.page.locator(".chat-work-summary-toggle").click(); const row = f.page.locator(".thinking-line"); await expect(row.locator(".chat-work-phrase")).toHaveText("Thought"); await expect(row.locator(".chat-work-time")).toHaveText("18.0 s"); await row.click();
     await expect(f.page.locator(".thinking-body")).toHaveText(/^616 tokens\nChecking the fixture\.$/); await f.capture("finished-open"); await row.click(); await f.page.locator(".thinking-body").dispatchEvent("beforematch"); await expect(f.page.locator(".thinking-body")).toBeVisible(); await f.context.close();
   }
 });
-test("live header counts only completed steps and finished tools retain their header 2y9", async ({ browser }) => {
+test("the live header counts work steps and changes to the finished summary 2y9", async ({ browser }) => {
   for (const width of [304, 1280, 1920]) {
     const f = await thinkingFixture(browser, width), tool = { type: "tool", key: "read", run_id: "run", name: "read_file", args: { path: "fixture.txt" }, result: { ok: true, ms: 5 }, content: "fixture" };
-    await f.emit([tool, fixtureThought]); await f.capture("tools-live"); await expect(f.page.locator(".chat-work-summary")).toContainText("Read a file"); await expect(f.page.locator(".chat-work-summary")).not.toContainText(/thought/i);
+    await f.emit([tool, fixtureThought]); await f.capture("tools-live"); await expect(f.page.locator(".chat-work-summary")).toContainText(/thinking.*2 steps/); await expect(f.page.locator(".thinking-line:visible")).toHaveCount(0);
     await f.emit([tool, { ...fixtureThought, done: true, text: "The answer." }], true); await f.capture("tools-finished"); await expect(f.page.locator(".chat-work-summary")).toContainText(/Worked .* · read a file, thought for a moment/);
     await f.page.locator(".chat-work-summary-toggle").click(); const row = f.page.locator(".thinking-line"); await expect(row.locator(".chat-work-phrase")).toHaveText("Thought"); await expect(row.locator(".chat-work-time")).toHaveText("18.0 s"); await row.click(); await expect(f.page.locator(".thinking-body")).toContainText("616 tokens"); await f.capture("tools-finished-open"); await f.context.close();
   }
@@ -1365,20 +1475,19 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
 
   const compactStarted = Date.now() - 2100;
   const compact = snapshot("running"); compact.sessions[id].activity = { completed_stages: [], started_at: compactStarted, state_started_at: compactStarted, stage: "compact", stage_state: "enter" };
-  const compacting = await open("running", "compact-2uv.test", compact); const compactStatus = compacting.page.locator("#chat-status-line");
+  const compacting = await open("running", "compact-2uv.test", compact); const compactStatus = compacting.page.locator(".chat-work-summary");
   await expect.poll(async () => Number((await compactStatus.textContent()).match(/ · (\d+)s/)?.[1])).toBeGreaterThanOrEqual(2);
   expect(Number((await compactStatus.textContent()).match(/ · (\d+)s/)?.[1])).toBeLessThanOrEqual(Math.floor((Date.now() - compactStarted) / 1000)); await expect(compactStatus.locator(".agent-robot")).toHaveAttribute("data-doing", "compacting");
   const beforeTick = Number((await compactStatus.textContent()).match(/ · (\d+)s/)?.[1]);
   await compacting.page.waitForTimeout(1100); await expect.poll(async () => Number((await compactStatus.textContent()).match(/ · (\d+)s/)?.[1])).toBeGreaterThan(beforeTick); await mkdir("logs/evidence/rel-1.62.110/captures", { recursive: true });
   for (const width of [1280, 304]) { await compacting.page.setViewportSize({ width, height: 860 }); await compacting.page.evaluate((show) => { const panel = document.querySelector(".chat-list-panel"), handle = document.querySelector(".chat-list-handle"); document.body.classList.toggle("chat-list-visible", show); document.body.classList.toggle("chat-list-hidden", !show); panel.hidden = !show; handle.hidden = show; }, width > 360); expect(await compactStatus.evaluate((node) => ({ text: node.scrollWidth <= node.clientWidth, inside: node.getBoundingClientRect().right <= innerWidth }))).toEqual({ text: true, inside: true }); await compacting.page.screenshot({ path: `logs/evidence/rel-1.62.110/captures/compacting-${width}.png`, fullPage: true }); }
   await compacting.page.emulateMedia({ reducedMotion: "reduce" }); await expect(compactStatus.locator(".agent-robot-press")).toHaveCSS("display", "none");
-  compact.sessions[id].activity = { completed_stages: [], started_at: Date.now(), state_started_at: Date.now(), stage: "call_model", stage_state: "enter", stream: {} }; await compacting.page.evaluate((next) => globalThis.__fixtureEvents.emit("snapshot", { type: "snapshot", data: next }), compact); await expect(compactStatus).toContainText("connecting · 0s"); console.log("2uv compacting page scenario PASS"); await compacting.context.close();
+  compact.sessions[id].activity = { completed_stages: [], started_at: Date.now(), state_started_at: Date.now(), stage: "call_model", stage_state: "enter", stream: {} }; await compacting.page.evaluate((next) => globalThis.__fixtureEvents.emit("snapshot", { type: "snapshot", data: next }), compact); await expect(compactStatus).toContainText(/connecting · \d+ steps · 0s/); console.log("2uv compacting page scenario PASS"); await compacting.context.close();
 
   const finished = await open("idle", "finished-2ql.test");
   const worked = finished.page.locator(".chat-work-summary");
-  await expect(worked).toHaveCount(2);
-  await expect(worked.first()).toContainText(/Worked .*ran 2 commands, continued once/);
-  await expect(worked.last()).toContainText(/Worked .*read a file/);
+  await expect(worked).toHaveCount(1);
+  await expect(worked).toContainText(/Worked .*ran 2 commands, continued once.*read a file/);
   await expect(finished.page.getByText("The synthetic release proof is complete.")).toBeVisible();
   await expect(finished.page.getByText("Checked the build inputs.")).toBeVisible();
   await expect(finished.page.locator("#chat-status-line")).toHaveCount(0);
@@ -2101,7 +2210,7 @@ test("the jump arrow sits centred above the message box at every size 30b", asyn
   console.log("30b arrow " + JSON.stringify(measured));
 });
 
-test("finished run time is plain text with visible detail 32e", async ({ browser }, testInfo) => {
+test("finished work shows worked time with a detailed hover 32e", async ({ browser }, testInfo) => {
   const measured = [];
   for (const width of [304, 1280, 1920]) {
     for (const readOnly of [false, true]) {
@@ -2116,10 +2225,11 @@ test("finished run time is plain text with visible detail 32e", async ({ browser
             { type: "agent", key: "complete", run_id: "run", text: "The fixture is complete.", done: true },
             { type: "notice", key: "stop", run_id: "run", event: { type: "run.stopped", data } },
           ], true, readOnly ? { read_only_history: true, runnable: false } : {});
-          const row = page.locator(".chat-run-time");
+          const row = page.locator(".chat-work-summary-toggle");
           await expect(row).toBeVisible();
-          await expect(row).toHaveText(retry ? /Run time 52.0 s.*the model 32 s.*tools 20 s.*two retries/ : "Run time 14.0 s");
-          expect(await row.evaluate(element => !!element.closest("details, button, summary, .chat-notice-row [tabindex]"))).toBe(false);
+          await expect(row).toHaveText(retry ? "Worked 52.0 s" : "Worked 14.0 s");
+          if (retry) await expect(row).toHaveAttribute("title", /model: 32 s[\s\S]*tools \(sum, they overlap\): 20 s[\s\S]*retries: 2/);
+          await expect(page.locator(".chat-run-time")).toHaveCount(0);
           const colors = await row.evaluate(element => {
             const reference = document.createElement("span");
             reference.style.color = "var(--mute)";
@@ -2243,6 +2353,7 @@ test("streamed arguments settle into the call row beneath its prose 32i", async 
     const writingRow = within.locator(".chat-streaming-tool").first();
     try {
       await fixture.emit([turn], false, { activity });
+      await within.locator(".chat-work-summary-toggle").click();
       await expect(writingRow).toBeVisible();
       console.log("32i streaming", count, await within.innerText());
       await page.screenshot({ path: testInfo.outputPath(`writing-${count}.png`) });

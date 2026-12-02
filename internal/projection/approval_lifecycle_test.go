@@ -275,6 +275,9 @@ func TestPauseKeepsAccumulatedWorkTime323(t *testing.T) {
 				t.Fatalf("paused state: %s / %s / %d ms", state.Run.Status, state.Run.PausedFor, state.Activity.WorkedMS)
 			}
 			apply(70, events.ApprovalDecided, map[string]any{"call_id": "card", "decision": "approve"})
+			if state.Activity.WaitedMS != 60000 || state.Activity.WorkedMS != 0 {
+				t.Fatalf("resumed clock: waited %d ms, frozen at %d ms", state.Activity.WaitedMS, state.Activity.WorkedMS)
+			}
 			apply(80, events.ApprovalRequired, approval)
 			if state.Activity.WorkedMS != 20000 {
 				t.Fatalf("second pause worked = %d ms", state.Activity.WorkedMS)

@@ -27,6 +27,27 @@ type journalEvent struct {
 	Data      map[string]any `json:"data"`
 }
 
+func TestRunUsageIncludesUncachedPromptAndWrittenTokens(t *testing.T) {
+	tally := NewRunTally()
+	for _, call := range []struct {
+		kind string
+		data map[string]any
+	}{
+		{"model.response", map[string]any{"usage": map[string]any{"prompt_tokens": 200, "completion_tokens": 30, "cached_tokens": 100}}},
+		{"model.response", map[string]any{"usage": map[string]any{"prompt_tokens": 80, "completion_tokens": 5, "cached_tokens": nil}}},
+		{"compaction.summary", map[string]any{"dispatched": true, "usage": map[string]any{"prompt_tokens": 40, "completion_tokens": 5, "cached_tokens": 0}}},
+		{"compaction.summary", map[string]any{"dispatched": false, "usage": map[string]any{"prompt_tokens": 999}}},
+	} {
+		tally.Observe(call.kind, "session", "run", "", call.data)
+	}
+	fields := tally.Observe("run.stopped", "session", "run", "", nil)
+	usage := mapField(fields["usage"])
+	if usage["sent"] != float64(320) || usage["cached"] != float64(100) ||
+		usage["written"] != float64(40) || usage["cache_unknown"] != float64(1) {
+		t.Fatalf("usage = %v", usage)
+	}
+}
+
 func journalDir() string {
 	return filepath.Join("..", "projection", "testdata", "pins", "sources")
 }

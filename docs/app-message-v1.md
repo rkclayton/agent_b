@@ -72,6 +72,7 @@ A paused run's `run` also carries `paused_for`, one fixed word for why it waits:
 tool call, including outside-folder approval), `credential` (a credential to approve or enter) or `answer` (an answer to a
 question). It is absent when the run is not paused, and a device that does not know it ignores it.
 While paused, `activity.worked_ms` gives the accumulated active time before the pause in milliseconds, with zero omitted. It stays fixed until the run resumes.
+After a pause, `activity.waited_ms` gives the sum of completed waits in milliseconds for the active clock. Tool chat entries carry their owning `run_id`. New `run.stopped` events can carry `data.usage` with `sent`, `cached`, `written`, and `cache_unknown` counts. These fields are additive.
 
 Each chat snapshot also carries `folder` (the slash-separated path below the PC's Chats root, or
 `""` at the root) and `last_activity` (RFC3339Nano, the time its newest projected chat entry was

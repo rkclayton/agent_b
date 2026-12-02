@@ -321,6 +321,7 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
 - `signing.applied` records `{thumbprint,signer,timestamp_url,timestamp,files,applied_at}` globally and in every live session after the signed restart consumes
   its one-time handoff record.
 - Notification-eligible `approval.required` and `run.stopped` events carry `data.human:{happened,harness_action,question?,actions?}`.
+- When model usage is available, `run.stopped` also carries `usage:{sent,cached,written,cache_unknown}`, the sums from model replies and dispatched compaction summaries. `cached` sums reported cache hits only and `cache_unknown` counts calls with no reported cache figure. The chat uses `sent - cached + written` and identifies missing cache figures in the hover. The usage object is omitted from telemetry.
   The pending approval card and Discord dispatcher consume that same ordered wording; raw event fields remain technical detail.
   `item.done` and `plan.done` are reserved notification event names and remain inert until their producers ship.
   `notification.failed` records `{sink,event_type,attempts,message}` only after the one retry fails; it never contains the webhook URL.

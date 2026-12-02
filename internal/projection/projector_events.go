@@ -44,6 +44,7 @@ func finishProjection(next Snapshot, record Record, data map[string]any, live bo
 	if next.Run.Status != "paused" {
 		if next.waitStartedAt != 0 {
 			next.waitedMS += max(0, eventMillis(record.Event)-next.waitStartedAt)
+			next.Activity.WaitedMS = next.waitedMS
 			next.waitStartedAt, next.Activity.WorkedMS = 0, 0
 		}
 		next.Run.PausedFor = ""
@@ -254,7 +255,7 @@ func projectToolCallEvent(next Snapshot, record Record, data map[string]any) Sna
 	next.Activity.StateStartedAt = eventMillis(record.Event)
 	next.Activity.ActiveTool = stringValue(data["name"])
 	args := mapValue(data["args"])
-	entry := ChatEntry{Type: "tool", Key: "tool:" + stringValue(data["call_id"]), CallID: stringValue(data["call_id"]), Name: stringValue(data["name"]), Args: &args}
+	entry := ChatEntry{Type: "tool", Key: "tool:" + stringValue(data["call_id"]), RunID: record.Event.RunID, CallID: stringValue(data["call_id"]), Name: stringValue(data["name"]), Args: &args}
 	if value, measured := data["argument_ms"]; measured {
 		ms := max(0, intValue(value))
 		entry.ArgumentMS = &ms
@@ -486,6 +487,7 @@ func projectSessionReset(next Snapshot, data map[string]any) Snapshot {
 func projectRunStarted(next Snapshot, record Record, data map[string]any) Snapshot {
 	next.workClock = boolValue(data["work_clock"])
 	next.waitedMS, next.waitStartedAt, next.Activity.WorkedMS = 0, 0, 0
+	next.Activity.WaitedMS = 0
 	next.Activity.StartedAt = eventMillis(record.Event)
 	next.Activity.StateStartedAt = next.Activity.StartedAt
 	next.Run.Status = "running"

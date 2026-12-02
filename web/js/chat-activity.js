@@ -1,13 +1,13 @@
 // run.paused_for's fixed words (docs/app-message-v1.md); "approval" keeps the plain wording.
 const pausedWords = { credential: "credential needed", answer: "waiting for your answer" };
 
-export function liveActivityText(session, now = Date.now(), waitingFor = "") {
+export function liveActivityText(session, now = Date.now(), waitingFor = "", showStageTime = true) {
   const status = session?.run?.status;
   const activity = session?.activity || {};
   const elapsed = status === "paused"
     ? formatClock(activity.worked_ms)
     : formatElapsed(activity.state_started_at || activity.tool_started_at || activity.started_at, now);
-  const withElapsed = (text) => `${text} · ${elapsed}`;
+  const withElapsed = (text) => showStageTime ? `${text} · ${elapsed}` : text;
   const why = pausedWords[session?.run?.paused_for] || "waiting for you";
   if (session?.pending_approval || session?.pending_repo_policy) {
     const event = session.pending_approval?.event || session.pending_repo_policy?.event || {};
@@ -46,7 +46,7 @@ export function liveActivityText(session, now = Date.now(), waitingFor = "") {
     case "assemble": return withElapsed("assembling turn");
     case "call_model": return withElapsed(modelRequestText(activity, session?.model_busy));
     case "parse": return withElapsed("parsing model response");
-    case "dispatch": return withElapsed("preparing tool call");
+    case "dispatch": return withElapsed("dispatching tool call");
     case "execute": return withElapsed("running tool — target unknown");
     case "append": return withElapsed("recording tool result");
     case "compact": return withElapsed(activity.compaction_reason === "server_size_limit" ? "trimming for server size limit" : "compacting — fitting context to the model window");
@@ -98,7 +98,7 @@ function formatElapsed(start, end) {
   return formatClock(Number(end || start || 0) - Number(start || end || 0));
 }
 
-function formatClock(milliseconds) {
+export function formatClock(milliseconds) {
   const seconds = Math.max(0, Math.floor(Number(milliseconds || 0) / 1000));
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
 }

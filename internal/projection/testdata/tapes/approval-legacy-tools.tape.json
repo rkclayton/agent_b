@@ -4180,6 +4180,7 @@
      "value": {
       "type": "tool",
       "key": "tool:ttpZ2gQKykkj2uUiBIfWdrm59jzIlAv5",
+      "run_id": "r1",
       "callID": "ttpZ2gQKykkj2uUiBIfWdrm59jzIlAv5",
       "name": "fetch",
       "args": {
@@ -4470,6 +4471,7 @@
      "value": {
       "type": "tool",
       "key": "tool:ttpZ2gQKykkj2uUiBIfWdrm59jzIlAv5",
+      "run_id": "r1",
       "callID": "ttpZ2gQKykkj2uUiBIfWdrm59jzIlAv5",
       "name": "fetch",
       "args": {
@@ -21456,6 +21458,7 @@
      "value": {
       "type": "tool",
       "key": "tool:pL4ZdLclwMMUp5NZpN9jArD2hoEvsynk",
+      "run_id": "r2",
       "callID": "pL4ZdLclwMMUp5NZpN9jArD2hoEvsynk",
       "name": "shell",
       "args": {
@@ -21974,6 +21977,7 @@
      "value": {
       "type": "tool",
       "key": "tool:pL4ZdLclwMMUp5NZpN9jArD2hoEvsynk",
+      "run_id": "r2",
       "callID": "pL4ZdLclwMMUp5NZpN9jArD2hoEvsynk",
       "name": "shell",
       "args": {

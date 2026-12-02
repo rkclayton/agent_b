@@ -1890,6 +1890,7 @@ if (realModel) {
     await page.mouse.up();
   }
   const toolButton = page.locator('[data-entry-key*="menu-stream-0"] button.tool-tick');
+  await openStepFoldIfDrawn();
   await toolButton.waitFor({ state: "visible" });
   // Item 2w1 (v1.60.88): a running turn has ONE head, updated in place, and the step
   // shown mid-run sits in the open list under it; there is no second, inert disclosure (item 2x4).
@@ -2695,7 +2696,7 @@ if (realModel) {
 
   await stopFake();
   await setTask("acceptance: unreachable");
-  await browser.wait(`document.querySelector('#chat-status-line')?.innerText.toLowerCase().includes('model unreachable · trying again')`, "model retry status", 12000);
+  await browser.wait(`Array.from(document.querySelectorAll('.chat-work-status, #chat-status-line')).some(node => node.innerText.toLowerCase().includes('model unreachable · trying again'))`, "model retry status", 12000);
   await captureWithMasks(page, join(args.evidence, "captures", "model-retry-status.png"));
 	await page.locator("#chat-task").fill("typed meanwhile");
   await browser.wait(`document.querySelector('#chat-status-line')?.innerText.toLowerCase().includes('model unreachable')`, "unreachable status");

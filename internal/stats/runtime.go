@@ -73,8 +73,34 @@ type RunOutcome struct {
 	//
 	// They are not the same as "turns": a turn that retries makes two model
 	// calls.
-	ModelCalls int `json:"model_calls"`
-	ToolCalls  int `json:"tool_calls"`
+	ModelCalls int       `json:"model_calls"`
+	ToolCalls  int       `json:"tool_calls"`
+	Usage      *RunUsage `json:"usage,omitempty"`
+}
+
+type RunUsage struct {
+	Sent         int64 `json:"sent"`
+	Cached       int64 `json:"cached"`
+	Written      int64 `json:"written"`
+	CacheUnknown int   `json:"cache_unknown"`
+}
+
+func (o *RunOutcome) countUsage(value any) {
+	usage := mapField(value)
+	if usage == nil {
+		return
+	}
+	if o.Usage == nil {
+		o.Usage = &RunUsage{}
+	}
+	sent := max(0, int64Value(usage["prompt_tokens"]))
+	o.Usage.Sent += sent
+	o.Usage.Written += max(0, int64Value(usage["completion_tokens"]))
+	if cached, ok := floatValue(usage["cached_tokens"]); ok && cached >= 0 {
+		o.Usage.Cached += min(sent, int64(cached))
+	} else {
+		o.Usage.CacheUnknown++
+	}
 }
 
 // Fields renders the outcome as the run.stopped data keys, with no prose. The
@@ -196,6 +222,7 @@ func (t *RunTally) Observe(kind, sessionID, runID, ts string, data map[string]an
 		}
 	case "model.response":
 		entry.out.ModelCalls++
+		entry.out.countUsage(data["usage"])
 		entry.out.Time.ModelMS += int64Value(data["duration_ms"])
 		// timings can arrive as a named map type (llm.Timings) rather than as
 		// map[string]any, and an assertion to the unnamed type does not match a
@@ -230,6 +257,9 @@ func (t *RunTally) Observe(kind, sessionID, runID, ts string, data map[string]an
 		entry.out.Compactions++
 	case "compaction.summary":
 		entry.out.Time.CompactionMS += int64Value(data["duration_ms"])
+		if data["dispatched"] == true {
+			entry.out.countUsage(data["usage"])
+		}
 	case events.Stage:
 		if setup, _ := data["credential_setup"].(bool); setup && data["stage"] == "wait_user" {
 			const key = "\x00credential_setup"

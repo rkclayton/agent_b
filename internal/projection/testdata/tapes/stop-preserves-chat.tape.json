@@ -587,6 +587,7 @@
      "value": {
       "type": "tool",
       "key": "tool:shell-1",
+      "run_id": "r1",
       "callID": "shell-1",
       "name": "shell",
       "args": {
@@ -661,6 +662,7 @@
      "value": {
       "type": "tool",
       "key": "tool:list-1",
+      "run_id": "r1",
       "callID": "list-1",
       "name": "list_dir",
       "args": {
@@ -735,6 +737,7 @@
      "value": {
       "type": "tool",
       "key": "tool:read-1",
+      "run_id": "r1",
       "callID": "read-1",
       "name": "read_file",
       "args": {
@@ -1022,6 +1025,7 @@
      "value": {
       "type": "tool",
       "key": "tool:shell-1",
+      "run_id": "r1",
       "callID": "shell-1",
       "name": "shell",
       "args": {
@@ -1140,6 +1144,7 @@
      "value": {
       "type": "tool",
       "key": "tool:list-1",
+      "run_id": "r1",
       "callID": "list-1",
       "name": "list_dir",
       "args": {
@@ -1258,6 +1263,7 @@
      "value": {
       "type": "tool",
       "key": "tool:read-1",
+      "run_id": "r1",
       "callID": "read-1",
       "name": "read_file",
       "args": {

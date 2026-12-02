@@ -501,6 +501,10 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   white-space: nowrap;
 }
 .chat-work-summary-toggle { min-width:0; min-height:0; padding:0; overflow:hidden; color:inherit; background:transparent; font:inherit; text-overflow:ellipsis; white-space:nowrap; }
+.chat-work-summary-toggle > .chat-live-robot { vertical-align: middle; margin-inline-end: calc(var(--ct) / 2); }
+.chat-work-summary-toggle > .chat-live-robot[hidden] { display: none; }
+.chat-work-live-totals { color: var(--mute); white-space: nowrap; }
+.chat-work-summary-toggle { white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .chat-narration-line {
   display: flex;
   gap: 8px;
@@ -528,7 +532,6 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   .chat-work-controls { flex-wrap: wrap; }
   .chat-work-summary { flex: 1 1 100%; display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; }
   .chat-work-summary > :nth-child(3) { grid-column: 2; }
-  .chat-work-summary-toggle { white-space: normal; text-align: left; overflow-wrap: anywhere; }
   .chat-narration-line { display:grid; }
   .chat-narration-line .chat-step-summary { width:100%;max-width:100%; }
 }
@@ -768,14 +771,6 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .chat-notice-row.alarm {
   color: var(--alarm);
 }
-/* where the run time went, one line, in the muted colour every
- other notice already uses. No bar, no pane, no chart — the item says text
- only, and this adds no colour to the six. */
-.chat-run-time {
-  color: var(--mute);
-  font-size: var(--ct);
-}
-.chat-notice-row.alarm .chat-run-time { color: var(--alarm); }
 .chat-render-failure .chat-content {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -921,6 +916,7 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 }
 .chat-work-row:hover, .chat-work-summary-toggle:hover { color: var(--signal); background: transparent; }
 .chat-page > :where(:not(.app-shell)) :is(button.chat-work-row, button.chat-work-summary-toggle) { min-height: var(--work-leading); padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--work-ink); font: var(--ct)/var(--work-leading) var(--chat-face, var(--sans)); }
+.chat-page > :where(:not(.app-shell)) .chat-work-fold.finished button.chat-work-summary-toggle { color: var(--mute); }
 .chat-page > :where(:not(.app-shell)) button.chat-work-row.alarm { color: var(--alarm); }
 .chat-work-row.alarm, .chat-work-row.alarm:hover, .chat-live-status .chat-notice.alarm { color: var(--alarm); }
 .chat-work-row > .disclosure-caret, .chat-work-summary > .disclosure-caret { flex: none; width: auto; font: inherit; }
@@ -934,8 +930,8 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .tool-tick.chat-work-row { min-height: var(--work-leading); }
 .chat-work-time { margin-left: auto; font: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chat-work-time:empty { display: none; }
-.chat-work-fold.finished .chat-work-time, .chat-notice-row .chat-work-time { flex: none; margin-left: 0; }
-.chat-response:not(.thought-only-response) .chat-work-fold.finished > .chat-work-rows, .chat-work-group > .chat-work-detail { padding-inline-start: calc(var(--ct) * .7); }
+.chat-work-fold .chat-work-time, .chat-notice-row .chat-work-time { flex: none; margin-left: 0; }
+.chat-work-fold > .chat-work-rows { padding-inline-start: calc(var(--ct) * .7); }
 .chat-work-summary { gap: calc(var(--ct) / 2); min-height: var(--work-leading); padding: 0; }
 .chat-work-detail, .chat-response .thinking-body, .chat-response .tool-detail, .chat-live-status .thinking-body {
   min-width: 0;
@@ -953,20 +949,18 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-live-status { display:flex; align-items:center; width:max-content; max-width:calc(100% - 8px); min-width:0; gap:calc(var(--ct) / 2); margin:calc(var(--ct) / 6) 4px; color:var(--work-ink); }
 .chat-live-status .chat-notice { min-width: 0; min-height: var(--work-leading); max-width: 100%; }
 .chat-live-status .chat-retry { flex: none; }
-.chat-live-status.active .chat-notice-text {
+.chat-live-status.active .chat-notice-text, .chat-work-fold:not(.finished) .chat-work-status {
   color: transparent;
   background: linear-gradient(90deg, var(--work-ink) 0 38%, var(--ink) 50%, var(--work-ink) 62% 100%) 100% 0 / 300% 100%;
   background-clip: text;
   animation: chat-line-sweep 2.4s linear infinite;
 }
+.chat-work-fold:not(.finished) .chat-work-status { --work-ink: var(--signal); }
 @keyframes chat-line-sweep { to { background-position: 0 0; } }
 .chat-live-status .chat-live-robot { width:calc(var(--ct) * 4 / 3); height:calc(var(--ct) * 4 / 3); }
 .chat-live-status[hidden] { display:none; }
-.chat-live-status:has(.thinking-body) { flex-direction:column; align-items:flex-start; }
-.chat-live-status .thinking-body { text-transform:none; white-space:pre-wrap; overflow-wrap:anywhere; }
 .chat-notice[role="button"] { cursor:pointer; }
 .chat-work-summary[hidden], .thinking-line[hidden] { display:none; }
-.thought-only-response .thinking-line em { font-style:normal; }
 .thinking-line .thought-glyph[hidden] { display:none; }
 .chat-resize-handle { height:4px; min-height:4px; cursor:row-resize; touch-action:none; }
 .chat-resize-handle.dragging { user-select:none; background:rgba(112,125,139,.22); }
@@ -984,7 +978,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
     animation-duration: 0ms !important;
   }
   .chat-list-row .chat-list-name.working { color:var(--signal); background-image:none; animation:none; }
-  .chat-live-status.active .chat-notice-text { color:var(--work-ink); background:none; animation:none; }
+  .chat-live-status.active .chat-notice-text, .chat-work-fold:not(.finished) .chat-work-status { color:var(--work-ink); background:none; animation:none; }
   /* The thought bubble is static line art, so reduced motion needs nothing
      from it; the rule that held the animated dots open is gone with them. */
 }

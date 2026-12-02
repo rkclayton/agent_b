@@ -12,11 +12,11 @@ import { attachmentChipFile, attachmentMetadata, exchangeFiles, exchangeUpload, 
 import { attachmentReadability } from "./attachment-readability.js";
 import { agentAuthor, isRunning, openSessions } from "./chat-lifecycle.js";
 import { renderSendStop } from "./stop-state.js";
-import { activeRunMS, runTimeSentence } from "./run-summary.js";
-import { classifyResponseBlocks, finishedWorkKey, finishedWorkSentence, hasVisibleChatContent, itemFailed, responseBlocks, responseHasOnlyThoughts, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
+import { activeRunMS, runTimeHover } from "./run-summary.js";
+import { classifyResponseBlocks, finishedWorkSentence, hasVisibleChatContent, itemFailed, responseBlocks, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
-import { liveActivityLook, liveActivityText, showsStreamCaret } from "./chat-activity.js";
+import { formatClock, liveActivityLook, liveActivityText, showsStreamCaret } from "./chat-activity.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { installTranscriptCopy, responseTranscriptRecord, setTranscriptCopyRecord } from "./transcript-copy.js";
 
@@ -101,9 +101,7 @@ const composerApprovalViews = new Map();
 let composerWait = null;
 let composerRobot = null;
 let composerText = null;
-let liveThought = null;
-const thoughtCaret = document.createElement("span");
-thoughtCaret.className = "disclosure-caret";
+let activeWorkRendered = false;
 const queuedDrafts = new Map();
 const returningQueues = new Set();
 let mirrorTakeButton = null;
@@ -314,7 +312,7 @@ function syncJumpAfterLayout() {
 }
 
 function renderLog(session) {
-  liveThought = null;
+  activeWorkRendered = false;
   thinkingRenderer.begin();
   usedEntryViews = new Set();
   usedFileViews = new Set();
@@ -394,7 +392,7 @@ function renderLog(session) {
 function finishLogRender(nodes, hasHistory = false) {
   jumpButton.toggleAttribute("data-no-history", !hasHistory);
   const session = store.sessions[selectedID()];
-  if (statusLine && (isRunning(session) || !statusLine.hidden)) nodes.push(statusLine);
+  if (statusLine && (!statusLine.hidden || isRunning(session) && !activeWorkRendered)) nodes.push(statusLine);
   reconcileChildren(log, nodes);
   thinkingRenderer.end();
   for (const key of entryViews.keys()) if (!usedEntryViews.has(key)) entryViews.delete(key);
@@ -419,7 +417,12 @@ function reconcileChildren(parent, nodes) {
 
 function buildEntries(session) {
   const chat = Array.isArray(session?.chat) ? session.chat : [];
-  return groupResponses(chat.filter((entry) => !["operator.context", "message.queued", "run.queued"].includes(entry?.event?.type)).filter(hasVisibleChatContent));
+  const activeID = isRunning(session) ? session.run.run_id : "";
+  const pending = session?.pending_approval?.key;
+  return groupResponses(chat.filter((entry) =>
+    (!pending || entry?.key !== pending) &&
+    !["operator.context", "message.queued", "run.queued"].includes(entry?.event?.type) &&
+    hasVisibleChatContent(entry)), activeID);
 }
 
 function changeBound(value) {
@@ -445,10 +448,20 @@ function sizeRefusalNotice(event) {
     String(event.data?.detail || "").includes("\nEstimated prompt ");
 }
 
-function groupResponses(entries) {
+function groupResponses(entries, activeID) {
   const grouped = [];
+  const byRun = new Map();
   let response = null;
   let boundary = "orphan";
+  const forRun = (id, role) => {
+    const key = `response:run:${id}`;
+    if (!byRun.has(key)) {
+      const entry = { type: "response", key, agent_role: role, run_id: id, items: [] };
+      byRun.set(key, entry);
+      grouped.push(entry);
+    }
+    return byRun.get(key);
+  };
   for (const entry of entries) {
     if (entry?.type === "user" || entry?.type === "summary") {
       grouped.push(entry);
@@ -461,43 +474,45 @@ function groupResponses(entries) {
       response = null;
       continue;
     }
-    if (response && entry.event?.type === "run.stopped" && entry.run_id === response.run_id) {
-      response.time = entry.event.data?.time;
+    const role = entryRole(entry);
+    if (entry.event?.type === "run.stopped" && entry.run_id) {
+      const data = entry.event.data || {};
+      const stoppedBeforeDispatch = data.reason === "done" && data.detail === "stopped before dispatch";
+      if (!stoppedBeforeDispatch) {
+        const finished = forRun(entry.run_id, role);
+        finished.outcome = data;
+        if (data.reason === "done") continue;
+      }
+      grouped.push(entry);
+      response = null;
+      continue;
     }
     // A server-authored notice may carry only its words. At a response boundary
     // it is a transcript notice in its own right; between response steps it
     // stays with those steps and uses the same renderer there.
-    if (!response && entry.type === "notice" && (!entry.event || typeof entry.event !== "object") && typeof entry.text === "string" && entry.text.length) {
+    if (entry.type === "notice" && (!entry.event || typeof entry.event !== "object") && (!response || !entry.text)) {
       grouped.push(entry);
       continue;
     }
-		if (entry.type === "notice" && ["credential.needed", "project.instructions_loaded"].includes(entry.event?.type)) {
+		if (entry.type === "notice" && ["credential.needed", "project.instructions_loaded", "service.identity_unavailable", "run.stopped", "run.aborted"].includes(entry.event?.type)) {
 			grouped.push(entry);
 			response = null;
 			boundary = entry.key;
 			continue;
 		}
-    // A notice that is waiting on the operator is never folded into a steps
-    // things in this thread that nobody can answer without seeing them. Item
-    // 2fg: nor is a run stopped mid-tool, so the transcript shows the stop.
-    // nor is a finished run's time sentence, for a different
-    // reason — it is the line that CLOSES the run, and folding it into the steps
-    // group buries it under a collapsed "Steps · 1 row", which is where my first
-    // version of this put it. The screenshot gate is what showed me.
-    if (entry.type === "notice" && (sizeRefusalNotice(entry.event) || (entry.event?.type === "run.stopped" && ["model_unreachable", "length", "aborted_mid_tool", "done"].includes(entry.event?.data?.reason)) || (entry.event?.type === "compaction" && ["fresh", "prune", "prune+fresh"].includes(entry.event?.data?.kind)) || entry.event?.type === "service.identity_unavailable")) {
+    if (entry.type === "notice" && (entry.event?.type === "approval.required" && !answeredQuestion(entry) || entry.event?.type === "compaction" && ["fresh", "prune", "prune+fresh"].includes(entry.event?.data?.kind))) {
       grouped.push(entry);
-      response = null;
       continue;
     }
-		const role = entryRole(entry);
-		if (response && entryRole(response) !== role) { boundary = entry.key || `${role}:${grouped.length}`; response = null; }
+    if (entry.run_id) response = forRun(entry.run_id, entry.type === "notice" ? "b" : role);
+    else if (response && entryRole(response) !== role) { boundary = entry.key || `${role}:${grouped.length}`; response = null; }
     if (!response) {
 			response = { type: "response", key: `response:${boundary}`, agent_role: role, run_id: entry.run_id || "", items: [] };
       grouped.push(response);
     }
-    if (!response.run_id && entry.run_id) response.run_id = entry.run_id;
     response.items.push(entry);
   }
+  if (activeID) forRun(activeID, "b");
   return grouped;
 }
 
@@ -599,7 +614,7 @@ function renderResponse(session, entry) {
     rows.className = "chat-response-rows";
     content.append(rows);
 		row.append(content);
-		view = { row, content, rows, blocks: new Map(), work: new Map() };
+		view = { row, content, rows, blocks: new Map() };
     entryViews.set(viewKey, view);
   }
   usedEntryViews.add(viewKey);
@@ -609,7 +624,7 @@ function renderResponse(session, entry) {
 		if (!view.label) { view.label = document.createElement("span"); view.label.className = "chat-notice-author chat-response-author"; }
 		setText(view.label, author); reconcileChildren(view.content, [view.label, view.rows]);
 	} else reconcileChildren(view.content, [view.rows]);
-  const active = isRunning(session) && entry.items.some((item) => item?.run_id && item.run_id === session.run?.run_id);
+  const active = isRunning(session) && !!entry.run_id && entry.run_id === session.run.run_id;
   const answered = new Set(entry.items.filter((item) => item?.type === "tool" && item.name === "ask" && item.callID && item.result?.ok).map((item) => item.callID));
   const blocks = responseBlocks(entry.items.filter((item) => !answeredQuestion(item) || !answered.has(item.event.data.call_id)));
   const stream = session?.activity?.stream;
@@ -626,48 +641,23 @@ function renderResponse(session, entry) {
     }
   }
   const classified = classifyResponseBlocks(blocks);
-  const directThoughts = responseHasOnlyThoughts(entry.items);
-  for (const block of classified) {
-    block.steps = block.steps.map(item => item.type === "agent" ? { ...item, onlyThought: directThoughts, liveStatus: active && !item.done && !item.text } : item);
-    for (const item of block.steps) if (item.liveStatus && (item.reasoning || item.reasoningTokens > 0)) {
-      liveThought = { key: item.key, workKey: `${entry.key}:worked`, root: thinking(item, item.reasoningTokens || Math.ceil((item.reasoning || "").length / 3.6)) };
-    }
-  }
-  toggleClass(view.row, "thought-only-response", directThoughts);
   const lastWorkIndex = classified.reduce((last, block, index) => block.prose || block.steps.length ? index : last, -1);
   const alarm = classified.some((block, index) => responseStepOutcome(block.steps, { movedPast: index < lastWorkIndex }).alarm);
   toggleClass(view.row, "alarm", alarm);
   const usedBlocks = new Set(classified.map((block) => block.key));
-  const nodes = [], usedWork = new Set();
+  const nodes = [];
   const changedFiles = new Set(classified.flatMap(block => block.steps.flatMap(changedWorkFiles)).filter(Boolean));
-  let fileControlsUsed = false;
-  const baseWorkKey = `${entry.key}:worked`;
-  let workKey = baseWorkKey, pending = [];
-  const flushWork = () => {
-    if (!pending.length) return;
-    const key = usedWork.size ? workKey : baseWorkKey;
-    if (liveThought && pending.some(block => block.steps.some(item => item.key === liveThought.key))) liveThought.workKey = key;
-    const files = !fileControlsUsed && pending.some(block => block.steps.some(item => changedWorkFiles(item).length)) ? changedFiles : null;
-    if (files) fileControlsUsed = true;
-    nodes.push(renderFinishedWork(session, view, key, entry.run_id, pending, { active, defaultOpen: active && directThoughts, directThoughts, time: usedWork.size ? null : entry.time, files }));
-    usedWork.add(key);
-    pending = [];
-  };
+  let finalBlock;
   for (const block of classified) {
-    const final = block.lastTurn && !block.interstitial;
-    if (block.prose && !final) {
-      flushWork();
-      workKey = `${baseWorkKey}:${block.key}`;
-    }
-    if (final && block.steps.length) pending.push(block);
-    if (block.prose) {
-      flushWork();
-      nodes.push(renderResponseBlock(view, block, final && !active));
-    }
-    if (!final && block.steps.length) pending.push(block);
+    if (!block.prose) continue;
+    if (block.lastTurn && !block.interstitial && !active) finalBlock = block;
+    else nodes.push(renderResponseBlock(view, block, false));
   }
-  flushWork();
-  for (const key of view.work.keys()) if (!usedWork.has(key)) view.work.delete(key);
+  if (active || entry.outcome || classified.some(block => block.steps.some(showsWorkStep))) {
+    nodes.push(renderTurnWork(session, view, `${entry.key}:worked`, entry.run_id, classified, active, entry.outcome, changedFiles));
+    if (active) activeWorkRendered = true;
+  }
+  if (finalBlock) nodes.push(renderResponseBlock(view, finalBlock, true));
   reconcileChildren(view.rows, nodes);
   for (const key of view.blocks.keys()) if (!usedBlocks.has(key)) view.blocks.delete(key);
   setTranscriptCopyRecord(view.row, responseTranscriptRecord(entry, expanded, agentAuthor(session), active));
@@ -679,17 +669,19 @@ function changedWorkFiles(item) {
   return item?.name === "delegate" ? item.result?.delegate?.applied || [] : [];
 }
 
-function renderFinishedWork(session, view, key, runID, blocks, { active = false, defaultOpen = false, directThoughts = false, time, files } = {}) {
-  let work = view.work.get(key);
+function renderTurnWork(session, view, key, runID, blocks, active, outcome, files) {
+  let work = view.work;
   if (!work) {
     const root = document.createElement("div");
     root.className = "chat-work-fold";
     const head = document.createElement("div");
-    head.type = "button";
     head.className = "chat-work-summary";
     const summaryToggle = document.createElement("button"); summaryToggle.type = "button"; summaryToggle.className = "chat-work-summary-toggle";
     const summaryText = document.createElement("span");
-    summaryToggle.append(summaryText);
+    summaryText.className = "chat-work-status";
+    const liveTotals = document.createElement("span");
+    liveTotals.className = "chat-work-live-totals";
+    summaryToggle.append(summaryText, liveTotals);
     const caret = document.createElement("span");
     caret.className = "disclosure-caret";
     caret.setAttribute("aria-hidden", "true");
@@ -698,25 +690,38 @@ function renderFinishedWork(session, view, key, runID, blocks, { active = false,
     rows.className = "chat-work-rows";
     const controls = document.createElement("div"); controls.className = "chat-work-controls"; controls.append(head);
     root.append(controls, rows);
-    summaryToggle.onclick = () => { const open = summaryToggle.getAttribute("aria-expanded") === "true"; touched.add(key); open ? expanded.delete(key) : expanded.add(key); render(); };
-    work = { root, head, summaryToggle, summaryText, caret, fileLabel, rows, controls, groups: new Map() };
-    view.work.set(key, work);
+    summaryToggle.onclick = () => { expanded.has(key) ? expanded.delete(key) : expanded.add(key); render(); };
+    const robot = createAgentRobot(document, { place: "chat" });
+    summaryToggle.prepend(robot);
+    work = view.work = { root, head, summaryToggle, summaryText, liveTotals, caret, robot, fileLabel, rows, controls };
   }
   work.runID = runID || "";
   toggleClass(work.root, "finished", !active);
-  if (active && defaultOpen) work.carryOpen = true;
-  const open = touched.has(key) ? expanded.has(key) : defaultOpen || work.carryOpen === true || expanded.has(key);
-  const items = blocks.flatMap((block) => block.steps);
+  if (work.active && !active) expanded.delete(key);
+  work.active = active;
+  const open = expanded.has(key);
+  const items = blocks.flatMap((block) => block.steps).filter(showsWorkStep);
   const summary = responseSummary(items);
   setAttribute(work.summaryToggle, "aria-expanded", String(open));
   const changed = files?.size || 0;
   const remaining = Number.isInteger(work.remaining) ? work.remaining : changed;
-  const actions = active ? responseSummarySentence(summary) : finishedWorkSentence(summary, { compact: true, narrow: narrowWorkHead.matches });
-  const duration = time?.total_ms > 0 ? activeRunMS(time) : summary.duration;
-  const prefix = active || !actions ? actions : `Worked ${formatDuration(duration) || "0 s"} · ${actions}`;
-  const title = prefix && !active ? `Worked ${formatDuration(duration) || "0 s"} · ${finishedWorkSentence(summary)}` : prefix;
+  const now = Date.now(), activity = session.activity || {};
+  const elapsed = session.run?.status === "paused" ? activity.worked_ms : now - (activity.started_at || now) - (activity.waited_ms || 0);
+  const blocker = store.sessions[session.run?.waiting_behind_session_id];
+  const actions = finishedWorkSentence(summary, { narrow: narrowWorkHead.matches });
+  const duration = outcome?.time ? activeRunMS(outcome.time) : summary.duration;
+  const usage = outcome?.usage;
+  const tokens = usage ? ` · ${(usage.sent - usage.cached + usage.written).toLocaleString()} tokens` : "";
+  const liveTotals = active ? ` · ${items.length} ${items.length === 1 ? "step" : "steps"} · ${formatClock(elapsed)}` : "";
+  const prefix = active
+    ? liveActivityText(session, now, blocker?.label, false)
+    : `Worked ${formatDuration(duration) || "0 s"}${actions ? ` · ${actions}` : ""}`;
+  const tokenDetail = usage ? `${usage.sent.toLocaleString()} sent · ${usage.cached.toLocaleString()} cached · ${usage.written.toLocaleString()} written${usage.cache_unknown ? ` · cache not reported for ${usage.cache_unknown} ${usage.cache_unknown === 1 ? "call" : "calls"}` : ""}` : "";
+  const title = active ? prefix + liveTotals : [tokenDetail, runTimeHover(outcome), finishedWorkSentence(summary)].filter(Boolean).join("\n");
+  if (active) updateAgentRobot(work.robot, { state: session.run.status === "paused" ? "waiting" : "running", doing: liveActivityLook(session) });
+  setProperty(work.robot, "hidden", !active);
+  setText(work.liveTotals, active ? liveTotals : tokens);
   setAttribute(work.summaryToggle, "title", title);
-  setProperty(work.head, "hidden", directThoughts || !prefix);
   if (changed) {
     if (work.runID && !work.fileToggle) {
       const toggle = document.createElement("span"); toggle.className = "chat-work-files-toggle"; toggle.tabIndex = 0; toggle.setAttribute("role", "button");
@@ -762,73 +767,35 @@ function renderFinishedWork(session, view, key, runID, blocks, { active = false,
   if (work.filesOpen && work.runID) children.push(renderFileUndoList(session, work));
   else if (work.fileRows) { work.fileRows.clear(); work.fileList = null; }
   reconcileChildren(work.root, children);
-  reconcileChildren(work.rows, open || directThoughts || !prefix ? renderFlatWorkRows(session, view, work, blocks, active) : []);
+  reconcileChildren(work.rows, open ? renderFlatWorkRows(session, view, blocks) : []);
   return work.root;
 }
 
-function renderFlatWorkRows(session, view, work, blocks, active) {
+function showsWorkStep(item) {
+  return item?.type !== "agent" || item.reasoning || item.reasoningTokens;
+}
+
+function renderFlatWorkRows(session, view, blocks) {
   const nodes = [];
-  const rows = [];
   for (const block of blocks) {
     const blockView = ensureResponseBlockView(view, block.key);
     const filesByCall = new Map();
     for (const file of filesFromResponse(block.steps)) filesByCall.set(file.callID, [...(filesByCall.get(file.callID) || []), file]);
     const usedItems = new Set();
     for (const [index, item] of block.steps.entries()) {
-      if (item.liveStatus) continue;
+      if (!showsWorkStep(item)) continue;
       const itemKey = item?.key || `invalid:${index}`;
       usedItems.add(itemKey);
       try {
         const node = renderResponseItem(session, blockView, item, itemKey, false, false, filesByCall.get(item?.callID) || []);
-        if (active) nodes.push(node);
-        else rows.push({ item, node });
+        nodes.push(node);
       } catch (error) {
         const node = renderFailure(item, error, index, true);
-        if (active) nodes.push(node);
-        else rows.push({ node });
+        nodes.push(node);
       }
     }
     for (const itemKey of blockView.items.keys()) if (!usedItems.has(itemKey)) blockView.items.delete(itemKey);
   }
-  return active ? nodes : groupFinishedRows(work, rows);
-}
-
-function groupFinishedRows(work, rows) {
-  const ordered = [], grouped = new Map(), used = new Set();
-  for (const row of rows) {
-    const key = row.item?.argumentMS == null ? finishedWorkKey(row.item) : "";
-    if (!key) { ordered.push({ rows: [row] }); continue; }
-    let group = grouped.get(key);
-    if (!group) {
-      group = { key, rows: [] };
-      grouped.set(key, group);
-      if (key !== "thought") ordered.push(group);
-    }
-    group.rows.push(row);
-  }
-  if (grouped.has("thought")) ordered.push(grouped.get("thought"));
-  const nodes = ordered.map(({ key, rows }) => {
-    if (rows.length === 1) return rows[0].node;
-    const items = rows.map((row) => row.item);
-    const first = items[0];
-    const id = `${key}\n${first.key}`;
-    used.add(id);
-    let group = work.groups.get(id);
-    if (!group) {
-      group = createWorkDisclosure();
-      group.root.classList.add("chat-work-group");
-      group.root.open = rows.some(({ node }) => node.matches("[open]") || !!node.querySelector('[aria-expanded="true"], details[open]'));
-      work.groups.set(id, group);
-    }
-    const summary = responseSummary(items);
-    const action = finishedWorkSentence(summary);
-    const target = first.name === "ask" ? "" : shortToolTarget(first.name, first.args);
-    const phrase = key === "thought" ? `Thought ×${rows.length}` : `${action.charAt(0).toUpperCase()}${action.slice(1)}${target ? ` · ${target}` : ""}`;
-    updateWorkDisclosure(group, phrase, formatDuration(summary.duration), responseStepOutcome(items).alarm);
-    reconcileChildren(group.detail, rows.map((row) => row.node));
-    return group.root;
-  });
-  for (const key of work.groups.keys()) if (!used.has(key)) work.groups.delete(key);
   return nodes;
 }
 
@@ -1333,24 +1300,7 @@ function noticeContent(session, entry, actionable) {
 			content.textContent = data.detail;
 		} else if (data.reason === "reply_empty_reasoning_shown" || data.reason === "reply_empty") {
 			content.textContent = data.detail || reason;
-		} else if (data.reason === "done") {
-			// a run that finished shows only where its time went. "stopped:
-			// done" is not news, and this notice was hidden outright until this item gave
-			// it something to say. 2iw's rule — the reason first — governs the stops that
-			// are worth a reason.
-			content.textContent = "";
-		} else content.textContent = `stopped: ${reason}${data.detail ? ` · ${data.detail}` : ""}`;
-    // where the time went, as a sentence, AFTER the reason — 2iw
-    // put the reason first and it stays first. A run journalled before this item
-    // carries no time and gets no sentence rather than a row of zeros.
-    const summary = runTimeSentence(data, reason === "done" ? `Run time ${formatDuration(activeRunMS(data.time)) || "0 s"}` : "");
-    if (summary.text) {
-      const line = document.createElement("div");
-      line.className = "chat-run-time";
-      line.textContent = summary.text;
-      if (reason !== "done" && summary.title) line.title = summary.title;
-      content.append(line);
-    }
+    } else if (data.reason !== "done") content.textContent = `stopped: ${reason}${data.detail ? ` · ${data.detail}` : ""}`;
     if (data.reason !== "done") content.classList.add("alarm");
   } else if (event.type === "files.delivered") {
     const items = data.items || [];
@@ -1574,13 +1524,13 @@ function renderComposer(session) {
   // A reachable open request says what it is doing and how much it has done;
   // the old sticky "model busy" condition is never the whole status line.
   const modelLine = unreachable ? "model unreachable" : "";
-  const busyLine = activity || (busy ? "waiting for model" : "");
-  const primary = modelLine || busyLine || (session && !session.runnable ? session.not_runnable_reason : state);
+  const busyLine = activeWorkRendered ? "" : activity || (busy ? "waiting for model" : "");
+  const primary = modelLine || busyLine || (session && !session.runnable ? session.not_runnable_reason : activeWorkRendered ? "" : state);
   const message = localNotice || micNotice || (phoneOwned ? "from phone · read-only while the phone owns this chat" : modelLine && session?.runnable !== false ? modelLine : [primary, queueText, operatorUntil].filter(Boolean).join(" · "));
   // Live state, not decoration: the robot runs beside the live line for exactly
   // as long as the run is live, and is absent otherwise. Its eyes take the same
   // state colour the tab robot uses.
-  const running = !!activity;
+  const running = !!activity && !activeWorkRendered;
   // THE ONE WAITING ELEMENT, EARNING ITS PLACE.
   //
   // The model wait is the case the user described — "chatting and hoping the
@@ -1628,17 +1578,11 @@ function renderComposer(session) {
   }
   setProperty(mirrorTakeButton, "hidden", !phoneOwned);
   setProperty(mirrorTakeButton, "disabled", !phoneOwned || store.replay);
-  const thought = running && liveThought;
-  setText(thoughtCaret, thought && expanded.has(thought.key) ? "▾" : "▸");
-  reconcileChildren(notice, [composerWait, composerRobot, ...(thought ? [thoughtCaret] : []), composerText, mirrorTakeButton]);
-  notice.onclick = thought ? () => { if (expanded.has(thought.key)) expanded.delete(thought.key); else { expanded.add(thought.key); expanded.add(thought.workKey); } render(); } : null;
-  notice.onkeydown = thought ? event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); notice.click(); } } : null;
-  if (thought) { notice.tabIndex = 0; setAttribute(notice, "role", "button"); setAttribute(notice, "aria-expanded", String(expanded.has(thought.key))); }
-  else { notice.removeAttribute("tabindex"); notice.removeAttribute("role"); notice.removeAttribute("aria-expanded"); }
-  reconcileChildren(statusLine, [notice, retryModel, ...(thought ? [thought.root] : [])]);
+  reconcileChildren(notice, [composerWait, composerRobot, composerText, mirrorTakeButton]);
+  reconcileChildren(statusLine, [notice, retryModel]);
   setAttribute(notice, "class", `chat-notice ${localAlarm || micNotice || unreachable || (session && !session.runnable) ? "alarm" : ""}`);
   toggleClass(statusLine, "active", running && !unreachable && !localAlarm && !micNotice);
-  const showStatus = !!session && (isRunning(session) || message !== "idle");
+  const showStatus = !!session && !!message && message !== "idle";
   setProperty(statusLine, "hidden", !showStatus);
   if (showStatus && (statusLine.parentElement !== log || log.lastElementChild !== statusLine)) log.append(statusLine);
   else if (!showStatus && statusLine.isConnected) statusLine.remove();

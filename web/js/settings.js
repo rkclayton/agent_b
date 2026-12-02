@@ -293,6 +293,16 @@ export function initSettings(entry = {}) {
   });
 }
 
+let aboutRefresh;
+function refreshAbout() {
+  if (aboutRefresh) return;
+  aboutRefresh = api("/api/state?about=1", undefined, "GET").then(({ signature, update }) => {
+    if (signature) store.signature = signature;
+    if (update) store.update = update;
+    if (open && activeSection === "about") render();
+  }).catch(() => {}).finally(() => { aboutRefresh = null; });
+}
+
 export function openSettings(section = "") {
   const started = performance.now();
   if (!open) {
@@ -325,6 +335,7 @@ export function openSettings(section = "") {
   watchBrokerPairing();
   void refreshCredentials().then(() => { if (open) render(); });
   if (activeSection === "storage") void refreshStorage();
+  if (activeSection === "about") refreshAbout();
   requestAnimationFrame(() => {
     const selected = sheet.querySelector(".settings-nav button.selected");
     selected?.scrollIntoView({ block: "nearest", inline: "start" });
@@ -1075,6 +1086,7 @@ async function runAction(event, button, action, id) {
   if (action === "settings-section") {
     activeSection = id;
     if (id === "storage") void refreshStorage();
+    if (id === "about") refreshAbout();
     if (id === "skills") skillAgent = button.dataset.skillProfile || skillAgent || store.sessions?.[store.active]?.agent_id || "";
     notePage(id);
     history.replaceState(null, "", `#settings/${activeSection}`);

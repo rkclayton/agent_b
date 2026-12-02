@@ -51,3 +51,15 @@ test("About carries Windows' Start when I sign in switch beside update controls"
   assert.match(settings, /api\("\/api\/sign-in-start", undefined, "GET"\)/);
   assert.match(settings, /api\("\/api\/sign-in-start", \{ enabled: !signInStart\.enabled \}\)/);
 });
+
+test("About awaits signature verification and keeps a failed update reason visible", () => {
+  const store = { build: { tag: "v1.4.0" }, config: { updates: { auto_check: false } }, update: {
+    enabled: false, outcome: { ok: false, error: "Verification refused the change.", version: "v1.5.0" },
+  } };
+  const context = { store, row: (label, control) => `${label}${control}`, toggle: () => "", html: String };
+  assert.match(renderAboutPage(context), /signature unverified/);
+  store.signature = { files: [{ status: "Valid", timestamped: true }] };
+  const html = renderAboutPage(context);
+  assert.match(html, / · signed<\/code>/);
+  assert.match(html, /update to v1\.5\.0 failed at install: Verification refused the change\./);
+});

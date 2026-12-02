@@ -453,7 +453,7 @@ try {
 		Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
 	$singleLogText = if ($singleLog) { Get-Content -Raw -LiteralPath $singleLog.FullName } else { '' }
 	$singleAfter = Get-RootFingerprint -Roots $singleTargets
-	if ($singleExit -ne 0 -or $singleBefore -cne $singleAfter -or $singleLogText -notmatch 'PREFLIGHT COMPLETE' -or $singleLogText -notmatch 'Mode: WhatIf' -or $singleLogText -notmatch 'AUTOSTART SKIPPED: -NoStart') {
+	if ($singleExit -ne 0 -or $singleBefore -cne $singleAfter -or $singleLogText -notmatch 'PREFLIGHT COMPLETE' -or $singleLogText -notmatch 'Mode: WhatIf' -or $singleLogText -notmatch 'AUTOSTART SKIPPED: -WhatIf was requested\.') {
 		throw "Single-file setup did not complete TestMode/WhatIf preflight.`n$singleOutput"
 	}
 	Write-MatrixProof 'PROOF single-file setup: browser-renamed Agent_b-setup (1).exe extracted, regenerated its manifest, and completed TestMode/WhatIf preflight'
@@ -1632,10 +1632,27 @@ Write-MatrixProof 'PROOF the check catches it: a shortcut aimed straight at Agen
     if (Test-Path -LiteralPath $staleFile) {
         throw 'Upgrade retained a stale program file.'
     }
+    $listCache = (Join-Path $profileRoot 'cache\projection') + '\'
     foreach ($entry in $dataBefore) {
         if (-not (Test-Path -LiteralPath $entry.Path -PathType Leaf)) { throw "Upgrade removed production data: $($entry.Path)" }
         $afterLength = (Get-Item -LiteralPath $entry.Path).Length
         if ($afterLength -lt $entry.Length -or (Get-FilePrefixHash -Path $entry.Path -Length $entry.Length) -ne $entry.PrefixSHA256) {
+            # Startup rebuilds only this derived list view when the journal's metadata changes.
+            if ($entry.Path.StartsWith($listCache, [StringComparison]::OrdinalIgnoreCase) -and
+                $entry.Path.Substring($listCache.Length) -match '^([a-zA-Z0-9_-]+)\.json\.list$') {
+                $chatID = $Matches[1]
+                $journal = Get-Item -LiteralPath (Join-Path $profileRoot "chats\$chatID.jsonl")
+                $metadata = Get-Content -Raw -LiteralPath $entry.Path | ConvertFrom-Json
+                $offset = [long]$metadata.size
+                if ($metadata.schema -eq 1 -and $metadata.view.id -ceq $chatID -and $offset -gt 0 -and $offset -le $journal.Length) {
+                    $stream = [IO.File]::Open($journal.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+                    try { $stream.Position = $offset - 1; $boundary = $stream.ReadByte() } finally { $stream.Dispose() }
+                    if ($boundary -eq 10) {
+                        Write-MatrixProof "PROOF regenerated projection list cache: $chatID.json.list describes a retained journal prefix"
+                        continue
+                    }
+                }
+            }
             throw "Upgrade changed an existing production-data prefix: $($entry.Path)"
         }
     }

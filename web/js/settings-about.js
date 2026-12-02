@@ -20,7 +20,8 @@ function about() {
   const tag = build.tag ? (String(build.tag).startsWith("v") ? build.tag : `v${build.tag}`) : "version unknown";
   const commit = String(build.commit || "unknown").slice(0, 7);
   const signatureFiles = Array.isArray(store.signature?.files) ? store.signature.files : [];
-  const signatureWord = signatureFiles.length > 0 && signatureFiles.every((file) => file.status === "Valid" && file.timestamped) ? "signed" : "unsigned";
+  const signatureWord = !signatureFiles.length ? "signature unverified"
+    : signatureFiles.every((file) => file.status === "Valid" && file.timestamped) ? "signed" : "unsigned";
   const update = store.update || {};
  // AN ERROR IS SHOWN WHETHER OR NOT AN UPDATE IS STILL OFFERED.
   //
@@ -74,10 +75,11 @@ function about() {
   // (d): an updater that is switched off says so rather than checking silently
   // forever. Check now still works, because asking once is not the same as asking
   // every hour.
-  const status = update.enabled === false ? "update checks are off"
-    : waiting ? (update.line || "starting the update")
+  const status = waiting ? (update.line || "starting the update")
     : update.checking ? "Checking…"
     : failure ? failure
+    : outcome?.ok === false ? outcomeLine
+    : update.enabled === false ? "update checks are off"
     : update.available ? `${update.version} available${behindText}${update.notes ? ` · ${update.notes}` : ""}`
     : outcomeLine ? outcomeLine
     : update.checked_at ? "Up to date" : "Not checked yet";
@@ -92,7 +94,7 @@ function about() {
     ${subhead("Updates")}
     ${toggle("updates.auto_check", "check for updates", store.config.updates?.auto_check !== false)}
     ${row("checked", `<span>checked <time class="settings-update-checked">${html(checked)}</time></span><button type="button" data-action="check-update" ${update.checking ? "disabled" : ""}>${update.checking ? "Checking…" : "Check now"}</button>`, update.error ? "invalid" : "")}
-    ${row("update", `<span${waiting ? ` data-update-wait="1" data-update-line="${attrOf(status)}" data-update-processed="${Number(update.processed || 0)}" data-update-total="${Number(update.total || 0)}"` : ""}>${html(status)}</span>${outcomeLine && update.available ? `<span class="settings-update-note">${html(outcomeLine)}</span>` : ""}${noteMarkup}${installAction}`, (update.error || outcome?.ok === false || outcome?.running) ? "invalid" : "")}
+    ${row("update", `<span${waiting ? ` data-update-wait="1" data-update-line="${attrOf(status)}" data-update-processed="${Number(update.processed || 0)}" data-update-total="${Number(update.total || 0)}"` : ""}>${html(status)}</span>${outcomeLine && update.available && status !== outcomeLine ? `<span class="settings-update-note">${html(outcomeLine)}</span>` : ""}${noteMarkup}${installAction}`, (update.error || outcome?.ok === false || outcome?.running) ? "invalid" : "")}
     ${subhead("Diagnostics")}${telemetry()}
     ${row("", `<button type="button" data-action="export-diagnostics">Export diagnostics</button>`)}`;
 }

@@ -20,13 +20,17 @@ type hostProtectionState struct {
 	signing       signing.Manager
 	signingMu     sync.Mutex
 	signingStatus signing.Status
+	signingReady  chan struct{}
 }
 
 func (s *Server) hardeningManager() hardening.Manager { return s.protection.hardening }
 
 func (s *Server) setHardeningManager(manager hardening.Manager) { s.protection.hardening = manager }
 
-func (s *Server) setSigningManager(manager signing.Manager) { s.protection.signing = manager }
+func (s *Server) setSigningManager(manager signing.Manager) {
+	s.protection.signing = manager
+	s.protection.signingReady = make(chan struct{})
+}
 
 type hardeningOperation struct {
 	Action     string `json:"action,omitempty"`
@@ -87,11 +91,24 @@ func (s *Server) signingState() signing.Status {
 
 func (s *Server) RefreshSigningState(ctx context.Context) error {
 	status, err := s.protection.signing.Status(ctx, signing.Request{ExpectedHash: buildinfo.Current().ExecutableSHA256, ProcessID: os.Getpid()})
-	if err != nil {
-		return err
-	}
 	s.protection.signingMu.Lock()
-	s.protection.signingStatus = status
+	if err == nil {
+		s.protection.signingStatus = status
+	}
+	if ready := s.protection.signingReady; ready != nil {
+		select {
+		case <-ready:
+		default:
+			close(ready)
+		}
+	}
 	s.protection.signingMu.Unlock()
-	return nil
+	if err != nil {
+		class := "internal"
+		if ctx.Err() == context.DeadlineExceeded {
+			class = "timeout"
+		}
+		s.bus.PublishTransient(events.New(events.Error, "", "", map[string]any{"where": "signature_verify", "class": class}))
+	}
+	return err
 }

@@ -83,6 +83,8 @@ that ran and returned a non-zero exit status is `exit_nonzero`.
 
 Profile ID reservation uses the fixed `where` labels `id_record_read`, `id_record_prepare`, `id_record_write` and `id_record_replace`. Its `class` is one of `invalid_args`, `denied` or `internal`. The event contains no identifiers or file details.
 
+Startup signature verification uses `where: signature_verify` and `class: timeout` or `internal` when the verifier fails. It sends no file names, signing identities or error messages.
+
 A crash tree contains one executable (`uuid` is the first 16 bytes of its SHA-256,
 `name` is only its file name), at most 16 threads and 50 numeric frames per thread,
 and a fixed termination-reason slug. The 16 KiB tree cannot contain a function

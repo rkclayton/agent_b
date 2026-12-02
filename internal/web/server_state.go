@@ -191,10 +191,6 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 	if s.shell != nil {
 		identityStatus = s.shell.IdentityStatus()
 	}
-	updateState := any(map[string]any{"enabled": false})
-	if s.updater != nil {
-		updateState = s.updater.State()
-	}
 	brokerState := any(map[string]any{"state": "not paired"})
 	if host := s.brokerHost(); host != nil {
 		brokerState = host.Status()
@@ -213,7 +209,7 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 		"server_started_at":        s.startedAt,
 		"agent_connection_changes": s.agentConnectionChanges(),
 		"build":                    buildinfo.Current(),
-		"update":                   updateState,
+		"update":                   s.currentUpdateState(),
 		"broker":                   brokerState,
 		"connection_health":        s.connectionHealthState(),
 		"model_states":             s.modelStates(),
@@ -306,6 +302,13 @@ func (s *Server) currentChatList(selected string) map[string]projection.Snapshot
 	return s.projector.CurrentList(selected)
 }
 
+func (s *Server) currentUpdateState() any {
+	if s.updater != nil {
+		return s.updater.State()
+	}
+	return map[string]any{"enabled": false}
+}
+
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		method(w)
@@ -314,6 +317,17 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	selected := r.URL.Query().Get("session")
 	phone := pairedDeviceAuthenticated(r)
+	if !phone && r.URL.Query().Get("about") == "1" {
+		if ready := s.protection.signingReady; ready != nil {
+			select {
+			case <-ready:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"signature": s.signingState(), "update": s.currentUpdateState()})
+		return
+	}
 	// A phone's default state is its list. Only an explicit resync selects
 	// transcript content; choosing the newest chat here can copy a large history.
 	if phone && selected == "" {

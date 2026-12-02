@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -43,6 +44,12 @@ func TestSigningIsReadOnlyBuildStatusAndHasNoAPI2jw(t *testing.T) {
 	}
 	if state := server.signingState(); len(state.Files) != 1 || !state.Files[0].Timestamped {
 		t.Fatalf("signature state=%+v", state)
+	}
+	status := httptest.NewRecorder()
+	server.state(status, httptest.NewRequest(http.MethodGet, "/api/state?about=1", nil))
+	var about struct{ Signature signing.Status }
+	if err := json.Unmarshal(status.Body.Bytes(), &about); status.Code != http.StatusOK || err != nil || len(about.Signature.Files) != 1 || about.Signature.Files[0].Status != "Valid" {
+		t.Fatalf("signature status: %d %s, %v", status.Code, status.Body, err)
 	}
 	response := httptest.NewRecorder()
 	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/signing", nil))

@@ -1013,13 +1013,16 @@ if (cronOnly) {
 	const absentStart = absentEvents.findLastIndex((event) => event.type === "message.appended" && JSON.stringify(event.data).includes("acceptance: ledger no gmail"));
 	assert.equal(absentEvents.slice(absentStart).filter((event) => event.type === "tool.result" && event.data?.name === "call_service").length, 0);
 	await openSettings();
-	await page.locator('.settings-nav [data-id="models"]').click();
-	const gmailConnector = page.locator('[data-connector="gmail"]');
+	await page.locator('.settings-nav [data-id="credentials"]').click();
+	const gmailConnector = page.locator('[data-action="connector-edit"][data-id="gmail"]');
 	await gmailConnector.waitFor({ state: "visible" });
-	assert.match(await gmailConnector.innerText(), /gmail[\s\S]*GET/);
+	await gmailConnector.click();
+	assert.equal(await page.locator("#connector-name").inputValue(), "gmail");
+	assert.equal(await page.locator("#connector-methods").inputValue(), "GET");
 	await page.setViewportSize({ width: 1024, height: 768 });
 	await captureWithMasks(page, join(args.evidence, "captures", "gmail-connector-get-only.png"));
 	await page.setViewportSize({ width: 1250, height: 975 });
+	await page.locator('[data-action="connector-cancel"]').click();
 	record("included-ledger-mail-scripted-2xi");
 	for (const [request, expected] of [["meals", /rice.*chicken.*sauce.*peas/i], ["price", /milk.*change/i], ["spend", /total: 25/i], ["have", /food:.*household:.*other:/s], ["bill", /rent due/i]]) {
 		await send(`acceptance: ledger ${request}`);
@@ -1284,6 +1287,8 @@ if (realModel) {
 		await browser.wait("document.querySelectorAll('.chat-list-row[data-session]').length === 0", "bulk delete rendered no chat rows");
 		assert.equal(await page.locator("#chat-task").isEnabled(), true); assert.equal(await page.locator("#chat-send").isEnabled(), true);
 		await page.screenshot({ path: join(args.evidence, "2sc-no-chats.png") });
+		await page.locator("#settings-page").getByTitle("Close").click();
+		await page.locator("#settings-page").waitFor({ state: "hidden" });
 		const createAndAnswer = async (message) => {
 			await page.locator(".chat-list-new").click();
 			await browser.wait(`Boolean(document.querySelector('.chat-list-row.selected')?.dataset.session)`, "new chat after deletion");

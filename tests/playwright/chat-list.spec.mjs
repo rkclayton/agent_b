@@ -466,6 +466,44 @@ test("Recent and the virtualized Chats window open search and act on several cha
   await page.setViewportSize({width:1280,height:860});
   const opened=await page.evaluate(()=>{performance.mark("chats-open-start");document.querySelector(".chat-list-search").click();return new Promise((resolve)=>requestAnimationFrame(()=>resolve(performance.now()-performance.getEntriesByName("chats-open-start").at(-1).startTime)));}); console.log(`2xs Chats open ${opened.toFixed(1)} ms`); expect(opened).toBeLessThan(200);
   const win=page.locator(".chats-window"); await expect(win).toBeVisible(); await expect(win.getByRole("searchbox",{name:"Search chats"})).toBeFocused(); expect(await win.locator(".chats-window-row").count()).toBeLessThanOrEqual(40);
+  for (const width of [1280, 1920]) {
+    await page.setViewportSize({ width, height: 860 });
+    for (const size of [12, 15]) {
+      await page.evaluate(size => document.documentElement.style.setProperty("--chat-size", `${size}px`), size);
+      const measured = await win.evaluate(node => {
+        const header = node.querySelector(".chats-window-table-head");
+        const row = node.querySelector(".chats-window-row");
+        const measure = element => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return [...range.getClientRects()];
+        };
+        return { header: header.getBoundingClientRect().height, headerBottom: header.getBoundingClientRect().bottom, rowTop: row.getBoundingClientRect().top,
+          columns: [1, 2, 3].map(index => {
+            const head = header.children[index], value = row.children[index];
+            const text = measure(head);
+            return { name: head.textContent, lines: text.length, noWrap: getComputedStyle(head).whiteSpace,
+              headLeft: text[0].left, valueLeft: measure(value)[0]?.left ?? value.getBoundingClientRect().left,
+              bottom: Math.max(...text.map(box => box.bottom)) };
+          }) };
+      });
+      console.log(`32y ${width}px at ${size}px ${JSON.stringify(measured)}`);
+      await page.screenshot({ path: test.info().outputPath(`columns-${width}-${size}.png`) });
+      for (const column of measured.columns) {
+        expect(column.lines).toBe(1);
+        expect(column.noWrap).toBe("nowrap");
+        expect(column.bottom).toBeLessThanOrEqual(measured.rowTop);
+        expect(Math.abs(column.headLeft - column.valueLeft)).toBeLessThanOrEqual(1);
+      }
+    }
+  }
+  await page.evaluate(() => document.documentElement.style.removeProperty("--chat-size"));
+  await page.setViewportSize({ width: 304, height: 860 });
+  await expect(win.locator(".chats-window-table-head span").nth(2)).toBeHidden();
+  await expect(win.locator(".chats-window-table-head span").nth(3)).toBeHidden();
+  await expect(win.locator(".chats-window-row").first()).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("columns-304-12.png") });
+  await page.setViewportSize({ width: 1280, height: 860 });
   const frame=await win.locator(".chats-window-list").evaluate(async(list)=>{let last=performance.now(),max=0;for(let step=1;step<=60;step++){list.scrollTop=(list.scrollHeight-list.clientHeight)*step/60;await new Promise((resolve)=>requestAnimationFrame((now)=>{max=Math.max(max,now-last);last=now;resolve();}));}return max;}); console.log(`2xs Chats scroll max frame ${frame.toFixed(1)} ms`); expect(frame).toBeLessThan(50); expect(await win.locator(".chats-window-row").count()).toBeLessThanOrEqual(40); await win.locator(".chats-window-list").evaluate((list)=>{list.scrollTop=0;});
   for (const [name,width,height] of [["wide",1280,860],["medium",800,620],["narrow",390,700]]) { await page.setViewportSize({width,height}); await page.screenshot({path:join(chatsEvidence,`2xs-window-${name}.png`)}); }
   await page.setViewportSize({width:1280,height:860});

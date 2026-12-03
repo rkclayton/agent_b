@@ -280,6 +280,45 @@ cursor or `null` after the last. Running and waiting chats are never in a page â
 
 `chat.open` accepts `have:{generation,offset}` when the phone holds that chat. It answers `200` with either `{session_id,snapshot}` (the newest page) or `{session_id,patches:[â€¦],cursor}` (every change after `have`). Patches are used only for the current generation, a cursor not ahead, and a smaller encoding than the snapshot; otherwise it snapshots. From the answer cursor onward only the newest opened chat's content patches are live; `{session_id:""}` makes none live. Other chats still send list activity, run state, rename, move, delete and creation. A device that never sends `chat.open` keeps the join, resume and all-chat patch stream unchanged.
 
+### Paired charts and tables
+
+A successful Visualization tool row carries `result.visualization`. A live
+`patch` upserts that row at `/chat/tool:<call_id>`. The corresponding agent
+turn names the call in `toolCallIDs`. Apply patches in cursor order. A reopened
+`chat.open` snapshot carries the same row in `body.snapshot.chat`. A `chat.open`
+tail uses the same upserts.
+
+For `view:"bar"` and `view:"table"`, `fields` gives the column labels in
+display order and `rows` carries the exact cells in that order. A paired bar's
+first column is the category and its next two columns are the measures in
+series order. Each cell has `text` and may have `number:true` to indicate a
+numeric value. Preserve `text` for Explore breakdown, including precision and
+leading zeros. JSON `null` means a missing value. The chart and table carry
+their breakdown inline in the same bounded result. Show `sample:true` as
+Sample data and use `loaded` and `partial` for the covered results.
+
+The chart and table include up to 64 rows. Tables allow up to eight selected
+fields. The no-cursor reopen response carries the newest 50 transcript entries.
+The existing unit and split limits apply. These are ordinary authorized paired
+chat results. Source resolution uses successful results from the same chat and
+the existing file, network and service permissions. Service responses retain
+their existing redaction. Opening a visualization reads the delivered cells
+without granting source-file or service access.
+
+The paired-bar implementation was first released in `v1.60.127` from source
+commit `7da259d`. iOS O155 and Android O49 use the four shared fixtures below.
+Each JSON file contains a `request` and ordered `units` from the paired
+sender. The live fixtures start with the open response, followed by the chat
+patches. The reopened fixtures hold the response from a fresh projector that
+read the retained journal. Captures use synthetic timestamps, a stable
+journal-generation name and pretty-printed JSON. List and connection events
+are omitted from the capture.
+
+| View | Live fixture | Reopened fixture |
+| --- | --- | --- |
+| Paired chart | [visualization-chart-live.json](../internal/appmessage/testdata/visualization-chart-live.json) | [visualization-chart-reopened.json](../internal/appmessage/testdata/visualization-chart-reopened.json) |
+| Table | [visualization-table-live.json](../internal/appmessage/testdata/visualization-table-live.json) | [visualization-table-reopened.json](../internal/appmessage/testdata/visualization-table-reopened.json) |
+
 `chat.rename` and `chat.delete` call the same handlers as the PC. Rename therefore applies the
 same label validation and retained-folder rename. Delete performs 2py's one act: it stops a running
 chat if necessary, closes an open one, permanently deletes it, and emits the ordinary

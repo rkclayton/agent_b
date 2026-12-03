@@ -1,0 +1,445 @@
+{
+  "request": {
+    "v": 1,
+    "kind": "request",
+    "id": "fixture-reopen",
+    "route": "chat.open",
+    "body": {
+      "session_id": "fixture-table"
+    }
+  },
+  "units": [
+    {
+      "body": {
+        "session_id": "fixture-table",
+        "snapshot": {
+          "activity": {
+            "active_tool": "",
+            "alarm_tool": "",
+            "compaction_serial": 0,
+            "completed_stages": [],
+            "dispatch_alarm": false,
+            "stage": "wait_user",
+            "stage_state": "enter",
+            "started_at": 1767225602000,
+            "state_started_at": 1767225608000,
+            "stream": {
+              "done": true,
+              "has_chunk": true,
+              "key": "fixture-run:2",
+              "last_chunk_at": 1767225607000,
+              "rate": 0,
+              "rate_chars": 0,
+              "rate_started_at": 1767225607000,
+              "reasoning_chars": 0,
+              "reasoning_tokens": 0,
+              "started_at": 1767225607000,
+              "total_chars": 0
+            }
+          },
+          "agent_id": "",
+          "agent_memory_content": "",
+          "agent_memory_path": "",
+          "agent_name": "",
+          "b_connection": "",
+          "budget": {
+            "cached_last": null,
+            "categories": null,
+            "ceiling": 0,
+            "drift": 0,
+            "estimated": false,
+            "estimated_categories": null,
+            "mode": "",
+            "n_ctx": 0,
+            "reserve": 0,
+            "tool_marginal_tokens": null,
+            "tool_schema_tokens": null,
+            "used_est": 0,
+            "used_measured": 0
+          },
+          "chat": [
+            {
+              "key": "message:fixture-message",
+              "text": "Show a visualization of the sample regions.",
+              "type": "user"
+            },
+            {
+              "agent_role": "b",
+              "done": true,
+              "key": "turn:fixture-run:1",
+              "run_id": "fixture-run",
+              "toolCallIDs": [
+                "fixture-call"
+              ],
+              "turn": 1,
+              "type": "agent"
+            },
+            {
+              "args": {
+                "column_labels": {
+                  "actual": "Actual",
+                  "identifier": "Identifier",
+                  "planned": "Planned",
+                  "reading": "Reading",
+                  "region": "Region"
+                },
+                "fields": [
+                  "region",
+                  "identifier",
+                  "reading"
+                ],
+                "sample_rows": [
+                  {
+                    "actual": 9,
+                    "identifier": "007",
+                    "planned": 12,
+                    "reading": 12.25,
+                    "region": "North"
+                  },
+                  {
+                    "actual": 11,
+                    "identifier": "008",
+                    "planned": 8,
+                    "region": "South"
+                  }
+                ],
+                "view": "table"
+              },
+              "callID": "fixture-call",
+              "content": "Visualization selected. Answer in prose.",
+              "key": "tool:fixture-call",
+              "name": "visualization",
+              "result": {
+                "bytes": 40,
+                "call_id": "fixture-call",
+                "ms": 1,
+                "name": "visualization",
+                "ok": true,
+                "operator_context": false,
+                "preview": "Visualization selected. Answer in prose.",
+                "tokens": 8,
+                "turn": 1,
+                "untrusted": false,
+                "visualization": {
+                  "fields": [
+                    "Region",
+                    "Identifier",
+                    "Reading"
+                  ],
+                  "loaded": 2,
+                  "observed": 2,
+                  "rows": [
+                    [
+                      {
+                        "text": "North"
+                      },
+                      {
+                        "text": "007"
+                      },
+                      {
+                        "number": true,
+                        "text": "12.2500"
+                      }
+                    ],
+                    [
+                      {
+                        "text": "South"
+                      },
+                      {
+                        "text": "008"
+                      },
+                      null
+                    ]
+                  ],
+                  "sample": true,
+                  "view": "table"
+                }
+              },
+              "run_id": "fixture-run",
+              "type": "tool"
+            },
+            {
+              "agent_role": "b",
+              "done": true,
+              "key": "turn:fixture-run:2",
+              "run_id": "fixture-run",
+              "text": "North and South are shown in the sample.",
+              "turn": 2,
+              "type": "agent"
+            },
+            {
+              "event": {
+                "data": {
+                  "reason": "done",
+                  "run_id": "fixture-run",
+                  "turns": 2
+                },
+                "run_id": "fixture-run",
+                "seq": 11,
+                "session_id": "fixture-table",
+                "ts": "2026-01-01T00:00:08Z",
+                "type": "run.stopped"
+              },
+              "key": "event:11",
+              "run_id": "fixture-run",
+              "type": "notice"
+            }
+          ],
+          "closed": false,
+          "compaction_completion_tokens": 0,
+          "compaction_count": 0,
+          "compaction_model_calls": 0,
+          "compaction_prompt_tokens": 0,
+          "compaction_token_delta": 0,
+          "complete": true,
+          "connection_id": "",
+          "created_at": "2026-01-01T00:00:00Z",
+          "cursor": {
+            "generation": "fixture-table.jsonl",
+            "offset": 2458
+          },
+          "folder": "",
+          "history_end": 5,
+          "history_total": 5,
+          "id": "fixture-table",
+          "label": "Visualization fixture",
+          "log_path": "",
+          "memory_content": "",
+          "memory_path": "",
+          "messages": [
+            {
+              "category": "",
+              "content": "Show a visualization of the sample regions.",
+              "elided": false,
+              "estimated": false,
+              "id": "fixture-message",
+              "role": "user",
+              "tokens": 0,
+              "turn": 0
+            }
+          ],
+          "model_turns": 2,
+          "not_runnable_reason": "",
+          "project_content": "",
+          "project_files": null,
+          "project_notes": null,
+          "queued_messages": 0,
+          "role": "b",
+          "run": {
+            "last_run_id": "fixture-run",
+            "last_stop_reason": "done",
+            "partial": "",
+            "queue_position": 0,
+            "run_id": "",
+            "status": "idle",
+            "turn": 0
+          },
+          "runnable": false,
+          "schema_version": 1,
+          "timeline": [
+            {
+              "data": {
+                "session": {
+                  "created_at": "2026-01-01T00:00:00Z",
+                  "id": "fixture-table",
+                  "label": "Visualization fixture",
+                  "run": {
+                    "status": "idle"
+                  }
+                }
+              },
+              "run_id": "",
+              "seq": 1,
+              "session_id": "fixture-table",
+              "ts": "2026-01-01T00:00:00Z",
+              "type": "session.created"
+            },
+            {
+              "data": {
+                "message": {
+                  "category": "",
+                  "content": "Show a visualization of the sample regions.",
+                  "elided": false,
+                  "estimated": false,
+                  "id": "fixture-message",
+                  "role": "user",
+                  "tokens": 0,
+                  "turn": 0
+                }
+              },
+              "run_id": "",
+              "seq": 2,
+              "session_id": "fixture-table",
+              "ts": "2026-01-01T00:00:01Z",
+              "type": "message.appended"
+            },
+            {
+              "data": {
+                "run_id": "fixture-run",
+                "user_message_id": "fixture-message"
+              },
+              "run_id": "fixture-run",
+              "seq": 3,
+              "session_id": "fixture-table",
+              "ts": "2026-01-01T00:00:02Z",
+              "type": "run.started"
+            },
+            {
+              "data": {
+                "turn": 1
+              },
+              "run_id": "fixture-run",
+              "seq": 5,
+              "session_id": "fixture-table",
+              "ts": "2026-01-01T00:00:03Z",
+              "type": "model.request"
+            },
+            {
+              "data": {
+                "tool_calls": [
+                  {
+                    "arguments": "",
+                    "id": "fixture-call",
+                    "name": "visualization"
+                  }
+                ],
+                "turn": 1
+              },
+              "run_id": "fixture-run",
+              "seq": 6,
+              "session_id": "fixture-table",
+              "ts": "2026-01-01T00:00:04Z",
+              "type": "model.response"
+            },
+            {
+              "data": {
+                "args": {
+                  "column_labels": {
+                    "actual": "Actual",
+                    "identifier": "Identifier",
+                    "planned": "Planned",
+                    "reading": "Reading",
+                    "region": "Region"
+                  },
+                  "fields": [
+                    "region",
+                    "identifier",
+                    "reading"
+                  ],
+                  "sample_rows": [
+                    {
+                      "actual": 9,
+                      "identifier": "007",
+                      "planned": 12,
+                      "reading": 12.25,
+                      "region": "North"
+                    },
+                    {
+                      "actual": 11,
+                      "identifier": "008",
+                      "planned": 8,
+                      "region": "South"
+                    }
+                  ],
+                  "view": "table"
+                },
+                "call_id": "fixture-call",
+                "name": "visualization",
+                "turn": 1
+              },
+              "run_id": "fixture-run",
+              "seq": 7,
+              "session_id": "fixture-table",
+              "ts": "2026-01-01T00:00:05Z",
+              "type": "tool.call"
+            },
+            {
+              "data": {
+                "bytes": 40,
+                "call_id": "fixture-call",
+                "ms": 1,
+                "name": "visualization",
+                "ok": true,
+                "operator_context": false,
+                "preview": "Visualization selected. Answer in prose.",
+                "tokens": 8,
+                "turn": 1,
+                "untrusted": false,
+                "visualization": {
+                  "fields": [
+                    "Region",
+                    "Identifier",
+                    "Reading"
+                  ],
+                  "loaded": 2,
+                  "observed": 2,
+                  "rows": [
+                    [
+                      {
+                        "text": "North"
+                      },
+                      {
+                        "text": "007"
+                      },
+                      {
+                        "number": true,
+                        "text": "12.2500"
+                      }
+                    ],
+                    [
+                      {
+                        "text": "South"
+                      },
+                      {
+                        "text": "008"
+                      },
+                      null
+                    ]
+                  ],
+                  "sample": true,
+                  "view": "table"
+                }
+              },
+              "run_id": "fixture-run",
+              "seq": 9,
+              "session_id": "fixture-table",
+              "ts": "2026-01-01T00:00:06Z",
+              "type": "tool.result"
+            },
+            {
+              "data": {
+                "content": "North and South are shown in the sample.",
+                "turn": 2
+              },
+              "run_id": "fixture-run",
+              "seq": 10,
+              "session_id": "fixture-table",
+              "ts": "2026-01-01T00:00:07Z",
+              "type": "model.response"
+            },
+            {
+              "data": {
+                "reason": "done",
+                "run_id": "fixture-run",
+                "turns": 2
+              },
+              "run_id": "fixture-run",
+              "seq": 11,
+              "session_id": "fixture-table",
+              "ts": "2026-01-01T00:00:08Z",
+              "type": "run.stopped"
+            }
+          ],
+          "tools": null,
+          "workspace": "",
+          "workspace_dir": "",
+          "workspace_missing": false
+        }
+      },
+      "id": "fixture-reopen",
+      "kind": "response",
+      "status": 200,
+      "v": 1
+    }
+  ]
+}

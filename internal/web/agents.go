@@ -70,7 +70,7 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 		if body.Action == "add" {
 			next.Thinking = true
 		}
-		next.B, next.Model = "", ""
+		next.AssignModel("")
 		s.cfg.Agents = append(s.cfg.Agents, next)
 		changedID = config.AgentID(next.Name)
 	case "update":
@@ -172,7 +172,7 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 			_ = s.statsState.Delete(deletedID)
 		}
 	} else if body.Action == "update" && body.ID == changedID {
-		_ = s.registry.ApplyAgentBinding(changedID)
+		_ = s.registry.RefreshAgentProfile(changedID)
 	} else if body.Action == "update" && body.ID != changedID {
 		if s.memoryState != nil {
 			_ = s.memoryState.RenameAgent(body.ID, changedID)

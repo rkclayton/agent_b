@@ -27,22 +27,22 @@ const store = {
 };
 
 test("Skills is profile-scoped and protects shipped skills 2u7", () => {
-  const page = renderSkillsPage({ ...helpers, store, skillAgent: "agent_b" });
+  const page = renderSkillsPage({ ...helpers, store, selectedAgent: "agent_b" });
   assert.match(page, /<th>Skill<\/th><th>What it is for<\/th><th>On<\/th>/);
-  assert.match(page, /option value="agent_b" selected/);
+  assert.match(page, /data-agent-id="agent_b"/);
   assert.match(page, /data-id="shipped"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-id="shipped"/);
   assert.doesNotMatch(page.match(/<tr[^>]*>[\s\S]*?shipped[\s\S]*?<\/tr>/)?.[0] || "", />Remove</);
   assert.match(page.match(/<tr[^>]*>[\s\S]*?added[\s\S]*?<\/tr>/)?.[0] || "", />Remove</);
   assert.match(page, /data-action="skill-add-pick">Add skill/);
   assert.doesNotMatch(page, /Hermes/i);
 
-  const review = renderSkillsPage({ ...helpers, store, skillAgent: "review" });
-  assert.match(review, /option value="review" selected/);
+  const review = renderSkillsPage({ ...helpers, store, selectedAgent: "review" });
+  assert.match(review, /data-agent-id="review"/);
   assert.match(review, /data-id="added"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-id="added"/);
 });
 
 test("Profiles shows a skill count and sends changes to Skills without skill controls 2u7", () => {
-  const page = renderProfilesPage({ ...helpers, store, errors: new Map() });
+  const page = renderProfilesPage({ ...helpers, store, selectedAgent: "agent_b", errors: new Map() });
   assert.match(page, /<span>1 on<\/span>/);
   assert.match(page, /data-id="skills" data-skill-profile="agent_b">Open Skills/);
   assert.doesNotMatch(page, /skill-toggle|skill-add-pick|Hermes/i);
@@ -52,7 +52,7 @@ test("Add preview names replacement and disables included replacement 2u7", () =
   const page = renderSkillsPage({
     ...helpers,
     store,
-    skillAgent: "agent_b",
+    selectedAgent: "agent_b",
     skillPreview: { rows: [
       { id: "skill:added", name: "added", valid: true, included: true, existing: true, files: 3 },
       { id: "skill:shipped", name: "shipped", valid: true, included: true, shipped: true },
@@ -66,12 +66,12 @@ test("Add preview names replacement and disables included replacement 2u7", () =
 });
 
 test("A replacement asks for Save and an invalid skill cannot be saved 2u7", () => {
-  const replacement = renderSkillsPage({ ...helpers, store, skillAgent: "agent_b", skillPreview: { rows: [
+  const replacement = renderSkillsPage({ ...helpers, store, selectedAgent: "agent_b", skillPreview: { rows: [
     { id: "skill:added", name: "added", description: "New copy", valid: true, included: true, existing: true },
   ] } });
   assert.match(replacement, / · Replace[\s\S]*data-action="skill-add-confirm">Save</);
   assert.match(replacement, /data-action="skill-add-cancel">Cancel</);
-  const invalid = renderSkillsPage({ ...helpers, store, skillAgent: "agent_b", skillPreview: { rows: [
+  const invalid = renderSkillsPage({ ...helpers, store, selectedAgent: "agent_b", skillPreview: { rows: [
     { id: "invalid", name: "broken", valid: false, reason: "SKILL.md is missing" },
   ] } });
   assert.doesNotMatch(invalid, /data-action="skill-add-confirm"/);
@@ -85,9 +85,9 @@ test("Long descriptions stay in the row and invalid skills have no switch 2u7", 
     { name: "long", description, valid: true, included: false },
     { name: "broken", reason: "frontmatter name is missing", valid: false, included: false },
   ] };
-  const closed = renderSkillsPage({ ...helpers, store: varied, skillAgent: "agent_b" });
+  const closed = renderSkillsPage({ ...helpers, store: varied, selectedAgent: "agent_b" });
   assert.match(closed, new RegExp(description));
   assert.match(closed, /skill-table-row\s+invalid[\s\S]*?broken[\s\S]*?frontmatter name is missing[\s\S]*?<td>—<\/td>/);
-  const opened = renderSkillsPage({ ...helpers, store: varied, skillAgent: "agent_b", expanded: new Set(["skill:long"]) });
+  const opened = renderSkillsPage({ ...helpers, store: varied, selectedAgent: "agent_b", expanded: new Set(["skill:long"]) });
   assert.match(opened, /skill-table-row open/);
 });

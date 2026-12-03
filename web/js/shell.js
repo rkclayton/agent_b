@@ -10,9 +10,9 @@ import { arrangeChats, menuLabels, panelDrag } from "./chat-list.js";
 import { registerMenu } from "./menu-behavior.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { createChatsWindow } from "./chats-window.js";
+import { agentKey, assignedConnection } from "./panel-lifetime.js";
 
 const activeRunStates = new Set(["running", "queued", "stopping"]);
-const agentKey = (agent) => { const name = String(agent?.name || "").trim().toLowerCase(); return name === "agent_b" ? name : name.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); };
 // a chat had two sides and the shell remembered which one
 // you were last on. There is one side now, so there is nothing to remember and
 // nothing to flip to.
@@ -204,8 +204,7 @@ function createShell(options = {}) {
 
   function agentConnection(agent) {
     const connections = store.connections?.length ? store.connections : store.config.connections || [];
-    if (agent.b) return connections.find((connection) => connection.id === agent.b);
-    return connections.find((connection) => (connection.agent_profile || "agent_b") === agentKey(agent));
+    return assignedConnection(agent, connections);
   }
 
   const pendingSessionAgents = new Map();

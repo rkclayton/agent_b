@@ -77,7 +77,10 @@ test("runs at once ignores older measured capacity 32t", async () => {
 
 test("profile memory moves one note on click 2zr", async () => {
   const data = join(root, "profile-memory-data");
-  const fixture = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data, agents: ["Private fixture"], memoryEnabled: true });
+  const fixture = await start({
+    exe: join(root, "Agent_b.exe"), appRoot: repo, data, agents: ["Private fixture"], memoryEnabled: true,
+    configure(cfg) { cfg.agents.find(agent => agent.name === "Private fixture").private = true; },
+  });
   try {
     const saved = JSON.parse(await readFile(join(data, "harness.json"), "utf8"));
     const dir = join(data, "profiles", saved.profiles.active, "memory");
@@ -87,8 +90,8 @@ test("profile memory moves one note on click 2zr", async () => {
     await mkdir(dir, { recursive: true });
     await writeFile(source, `${note}\n${other}\n`);
     const page = await fixture.context.newPage({ viewport: { width: 1280, height: 860 } });
-    await page.goto(`${fixture.base}/chat#settings/agents`);
-    await page.locator('[data-action="profile-memory-toggle"]').click();
+    await page.goto(`${fixture.base}/chat#settings/agents?agent=private-fixture`);
+    await page.locator('[data-action="agent-tab"][data-id="memory"]').click();
     const row = page.getByRole("row").filter({ hasText: "Prefer brief examples" });
     const action = row.getByRole("button", { name: "Move to shared" });
     await expect(action).toBeVisible();
@@ -103,7 +106,8 @@ test("profile memory moves one note on click 2zr", async () => {
       expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
     }
     await action.click();
-    await expect(row).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "Move to shared" })).toHaveCount(0);
+    await expect(row).toContainText("Shared");
     expect(await readFile(source, "utf8")).toBe(`${other}\n`);
     expect(await readFile(shared, "utf8")).toBe(`${note}\n`);
     await expect(page.getByRole("row").filter({ hasText: "Keep the original units" }).getByRole("button", { name: "Move to shared" })).toBeVisible();
@@ -135,12 +139,12 @@ test("removing a dated profile note updates the file and the open Settings list"
     await page.getByRole("button", { name: "Memory removal fixture", exact: true }).click();
     await openSettings(page);
     await page.locator('.settings-nav [data-id="agents"]').click();
-    await page.locator('[data-action="profile-memory-toggle"]').click();
+    await page.locator('[data-action="agent-tab"][data-id="memory"]').click();
     const note = page.locator(".profile-memory-note").filter({ hasText: "Prefer brief examples" });
     await note.getByRole("button", { name: "Remove", exact: true }).click();
     const removed = page.waitForResponse(response => response.url().endsWith("/api/agent-memory/remove"));
     await page.locator('[data-action="confirm-proceed"]').click();
-    expect(await (await removed).json()).toEqual({ removed: true });
+    expect(await (await removed).json()).toEqual({ removed: true, already_absent: false });
     await expect(note).toHaveCount(0);
     expect(await readFile(source, "utf8")).toBe(kept);
     const folder = "logs/evidence/rel-1.62.285";

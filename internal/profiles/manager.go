@@ -288,11 +288,14 @@ func (manager *Manager) loadLocked(name string) error {
 	if err != nil {
 		return err
 	}
-	manager.apply(settings)
+	if manager.apply(settings) {
+		settings.Agents = cloneAgents(manager.cfg.Agents)
+		return manager.writeSettings(settings)
+	}
 	return nil
 }
 
-func (manager *Manager) apply(settings Settings) {
+func (manager *Manager) apply(settings Settings) bool {
 	// and everything else this profile has an opinion about. A key it
 	// does not carry keeps the MACHINE's value, which is the inheritance -- so
 	// the machine's sections are restored first and the overlay laid over those.
@@ -309,8 +312,10 @@ func (manager *Manager) apply(settings Settings) {
 	// kinds of storage agree.
 	manager.cfg.Agents = cloneAgents(settings.Agents)
 	config.UpgradeAgentToolsets(manager.cfg.Agents)
+	modelsMigrated := manager.cfg.NormalizeAgentModels()
 	manager.cfg.Deliver = settings.Deliver
 	manager.cfg.Notifications = settings.Notifications
+	return modelsMigrated
 }
 
 func (manager *Manager) readSettings(name string) (Settings, error) {

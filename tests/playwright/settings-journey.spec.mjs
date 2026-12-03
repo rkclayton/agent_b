@@ -233,7 +233,7 @@ for (const mode of ["Connect", "Install"]) test(`2yk fresh setup ${mode} reaches
     const state = await fresh.getState();
     expect(state.config.connections).toHaveLength(1);
     expect(state.config.agents).toHaveLength(1);
-    expect(state.config.agents[0].b).toBe(state.config.connections[0].id);
+    expect(state.config.agents[0].model_assignment.connection_id).toBe(state.config.connections[0].id);
     await page.locator("#chat-task").fill("first setup message");
     await page.locator("#chat-send").click();
     await expect(page.locator("#chat-log")).toContainText("ui harness reply");
@@ -699,7 +699,7 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   test.setTimeout(180000);
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`);
-  await expect(page.locator("#chat-log")).toBeVisible();
+  await expect(page.locator("#chat-task")).toBeVisible();
 
   // 1. Open Settings and its Connections section, on screen.
   await toggleSettings(page);
@@ -745,12 +745,11 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   await expect(reopened).toHaveValue("");
   await expect(reopened).toHaveAttribute("placeholder", "stored");
 
-  // 7. A connection with no named profile uses agent_b, and the chat switcher
-  // selects that connection without mutating another one.
-  await expect(editor.locator(`[data-path="connections.${id}.agent_profile"]`)).toHaveValue("");
+  // 7. This tested connection stays unused until an agent selects it.
+  await expect(editor.getByText("Unused", { exact: true })).toBeVisible();
   await toggleSettings(page);
   await expect(page.locator("#settings-page")).toBeHidden();
-  await expect(page.locator(".shell-session-title")).toHaveText("UI");
+  await expect(page.locator(".chat-list-row.selected .chat-list-name")).toHaveText("UI harness");
 
   // 8. Send one message and see the answer on screen, from the controlled server.
   await page.locator("#chat-task").fill("journey: say something");
@@ -1708,7 +1707,8 @@ test("30w a skill preview saves only on confirmation", async () => {
     await page.route("**/api/folder-picker", (route) => route.fulfill({ json: { path: source } }));
     await page.goto(`${f.base}/chat?setup=skip`);
     await toggleSettings(page);
-    await page.locator('.settings-nav [data-id="skills"]').click();
+    await page.locator('.settings-nav [data-id="agents"]').click();
+    await page.locator('.agent-tabs [data-id="skills"]').click();
     const row = page.locator(".skill-table-row").filter({ hasText: "fixture-skill" });
     await action("skill-add-pick").click();
     await expect(page.locator(".skill-add-preview")).toContainText("fixture-skill");
@@ -1915,7 +1915,7 @@ test("Memory groups current facts and opens a single fact's dated history", asyn
     await page.goto(`${f.base}/chat?setup=skip`);
     await toggleSettings(page);
     await page.locator('.settings-nav [data-id="agents"]').click();
-    await page.locator('[data-action="profile-memory-toggle"]').click();
+    await page.locator('[data-action="agent-tab"][data-id="memory"]').click();
     const table = page.locator(".profile-memory-table");
     await expect(table.locator(".memory-subject")).toHaveText(["Gateway", "Reports"]);
     await expect(table).toContainText("gateway-current.example.test");
@@ -1935,5 +1935,135 @@ test("Memory groups current facts and opens a single fact's dated history", asyn
     await expect(table).not.toContainText("gateway-current.example.test");
     await expect(table).not.toContainText("gateway-old.example.test");
     await expect(table).toContainText("Inventory and status");
+  } finally { await f.stop(); }
+});
+
+test("33m Models and the shared Agents selector stay in sync through restart", async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const data = join(root, "model-assignment-33m");
+  const options = { exe: join(root, "Agent_b.exe"), appRoot: repo, data, modelIDs: ["fixture-model", "retained-model"], connectionModel: "fixture-model", agents: ["Review", "Compare", "Unassigned", "agent_b"], memoryEnabled: true };
+  let f = await start({ ...options, configure(cfg) {
+    const [first] = cfg.connections;
+    cfg.connections = [{ ...first, label: "Shared label" }, { ...first, id: "same-name", label: "Shared label" }, { ...first, id: "retained", label: "Retained model", model: "retained-model" }];
+    Object.assign(cfg.agents.find(agent => agent.name === "Review"), { prompt: "Review opening prompt", private: true });
+    Object.assign(cfg.agents.find(agent => agent.name === "Compare"), { prompt: "Comparison prompt", model_assignment: { connection_id: "ui" } });
+    cfg.agents.find(agent => agent.name === "Unassigned").b = "missing";
+  } });
+  const send = async (endpoint, data) => {
+    const response = await f.context.request.post(f.base + endpoint, { headers: { "X-AgentB-Mutation-Token": f.mutationToken }, data });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  };
+  try {
+    const snapshot = await f.getState();
+    const profileRoot = join(data, "profiles", snapshot.profiles.active);
+    const privateRoot = join(profileRoot, "memory"), sharedRoot = join(data, "memory");
+    const skill = join(profileRoot, "skills", "assignment-fixture");
+    await Promise.all([mkdir(privateRoot, { recursive: true }), mkdir(sharedRoot, { recursive: true }), mkdir(skill, { recursive: true })]);
+    await Promise.all([
+      writeFile(join(privateRoot, "agent-review.md"), "- 2026-11-28 Review private fact [scope: user]\n"),
+      writeFile(join(sharedRoot, "user.md"), "- 2026-11-28 Shared fixture fact [scope: user]\n"),
+      writeFile(join(skill, "SKILL.md"), "---\nname: assignment-fixture\ndescription: A fixture skill.\n---\nAssignment instructions.\n"),
+    ]);
+    await send("/api/skills", { action: "rescan" });
+    await send("/api/skills", { action: "enable", name: "assignment-fixture", agent_id: "review", enabled: false });
+    await send("/api/skills", { action: "enable", name: "assignment-fixture", agent_id: "compare", enabled: false });
+    const folder = join(root, "assignment-folder");
+    await Promise.all([mkdir(join(folder, ".git"), { recursive: true }), mkdir(join(folder, ".agentb"), { recursive: true })]);
+    await writeFile(join(folder, ".agentb", "NOTES.md"), "- 2026-11-28 Fixture folder fact [scope: repository]\n");
+    await send("/api/repositories", { path: folder });
+    const folderChat = (await send("/api/sessions", { agent_id: "review", label: "Folder fixture", repository: folder })).session;
+    const page = await f.context.newPage();
+    await page.goto(f.base + "/chat?session=" + folderChat.id + "#settings/models");
+    const nav = id => page.locator(`.settings-nav [data-id="${id}"]`);
+    const tab = id => page.locator(`.agent-tabs [data-id="${id}"]`);
+    const picker = page.locator("#panel-agent");
+    const model = page.locator("#panel-roles select[data-role=b]");
+    const used = id => page.locator(`.model-row[data-id="${id}"] .connection-agent-view`);
+    const tool = page.getByRole("checkbox", { name: "visualization" });
+    const toggleSkill = page.locator('[data-action="skill-toggle"][data-id="assignment-fixture"]');
+    await expect(nav("skills")).toHaveCount(0);
+    await expect(used("same-name")).toHaveText("Unused");
+    await expect(used("ui").getByRole("button", { name: "Compare", exact: true })).toBeVisible();
+    await used("ui").getByRole("button", { name: "Review", exact: true }).click();
+    await expect(picker).toHaveValue("review");
+    await expect(model).toHaveValue("ui");
+    await model.selectOption("same-name");
+    await expect.poll(async () => (await f.getState()).config.agents.find(agent => agent.name === "Review").model_assignment.connection_id).toBe("same-name");
+    await nav("models").click();
+    await expect(used("ui").getByRole("button", { name: "Review", exact: true })).toHaveCount(0);
+    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await expect(used("same-name")).toContainText("Review");
+      await page.evaluate(() => document.querySelector('.model-row[data-id="same-name"]')?.scrollIntoView({ block: "center" }));
+      await page.screenshot({ path: testInfo.outputPath(`models-${width}.png`) });
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+      await used("same-name").getByRole("button", { name: "Review", exact: true }).click();
+      for (const id of ["overview", "skills", "memory"]) {
+        await tab(id).click();
+        await expect(picker).toHaveValue("review");
+        await expect(picker).toHaveCount(1);
+        if (id === "overview") {
+          await expect(model.locator("option:checked")).toHaveText("fixture-model · Shared label · same-name");
+          await expect(page.locator("#panel-roles textarea")).toHaveValue("Review opening prompt");
+        }
+        if (id === "skills") await expect(toggleSkill).toHaveAttribute("aria-checked", "false");
+        if (id === "memory") {
+          await expect(page.locator(".profile-memory-table")).toContainText("Review private fact");
+          await expect(page.locator(".profile-memory-table")).toContainText("Shared fixture fact");
+          await expect(page.locator(".profile-memory-note", { hasText: "Fixture folder fact" })).toContainText("Folder");
+        }
+        if (width === 304) {
+          const detail = id === "overview" ? model : id === "skills" ? toggleSkill : page.locator(".profile-memory-note").last();
+          await detail.evaluate(node => node.scrollIntoView({ block: "center" }));
+        }
+        await page.screenshot({ path: testInfo.outputPath(`${id}-${width}.png`) });
+        expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+      }
+      await nav("models").click();
+    }
+
+    await used("same-name").getByRole("button", { name: "Review", exact: true }).click();
+    await page.getByRole("button", { name: "Open Skills", exact: true }).click();
+    await expect(tab("skills")).toHaveAttribute("aria-current", "page");
+    await page.locator("#panel-tools-fold > summary").click();
+    await tool.setChecked(false);
+    await tool.setChecked(true);
+    await toggleSkill.click();
+    await expect(toggleSkill).toHaveAttribute("aria-checked", "true");
+    await picker.selectOption("compare");
+    await expect(toggleSkill).toHaveAttribute("aria-checked", "false");
+    await tab("memory").click();
+    await expect(page.locator(".profile-memory-table")).toContainText("Shared fixture fact");
+    await expect(page.locator(".profile-memory-table")).not.toContainText("Review private fact");
+    await picker.selectOption("unassigned");
+    await tab("overview").click();
+    await expect(model.locator("option:checked")).toHaveText("Choose a model");
+    await picker.selectOption("agent_b");
+    await expect(page.locator("#panel-roles textarea")).toBeDisabled();
+    await tab("skills").click();
+    await expect(tool).toBeDisabled();
+
+    const kept = (await send("/api/sessions", { agent_id: "review", label: "Retained fixture", connection_id: "retained" })).session;
+    const fresh = (await send("/api/sessions", { agent_id: "review", label: "Fresh fixture" })).session;
+    expect(kept.connection_id).toBe("retained");
+    expect(fresh.connection_id).toBe("same-name");
+    await f.stop();
+    f = await start({ ...options, reuseConfig: true });
+    const restored = await f.getState();
+    expect(restored.sessions[kept.id].connection_id).toBe("retained");
+    const reopened = await f.context.newPage();
+    await reopened.goto(f.base + "/chat?setup=skip#settings/skills?agent=review");
+    await expect(reopened.locator("#panel-agent")).toHaveValue("review");
+    await expect(reopened.locator('[data-action="skill-toggle"][data-id="assignment-fixture"]')).toHaveAttribute("aria-checked", "true");
+    await reopened.locator("#panel-tools-fold > summary").click();
+    await expect(reopened.getByRole("checkbox", { name: "visualization" })).toBeChecked();
+    await reopened.goto(f.base + "/chat?session=" + kept.id);
+    await reopened.locator("#chat-task").fill("Check retained model");
+    await reopened.locator("#chat-send").click();
+    await expect(reopened.locator("#chat-log")).toContainText("ui harness reply");
+    const request = f.modelRequests.find(item => item.stream && item.messages?.some(message => message.content === "Check retained model"));
+    expect(request?.model).toBe("retained-model");
+    expect(request?.tools?.some(tool => tool.function?.name === "visualization")).toBe(true);
   } finally { await f.stop(); }
 });

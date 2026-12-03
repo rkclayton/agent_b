@@ -1,7 +1,6 @@
 package web
 
 import (
-	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -61,37 +60,9 @@ func (s *pendingAgentConnectionState) takeSessionConnections() map[string]string
 	return pending
 }
 
-// The route takes a role and updates that role's connection. A run resolves its
-// connection from the SESSION (run.go:119,222,334,396), so a session already
-// bound is never moved by a role change -- but r.cfg is a live accessor and the
-// aux and compaction paths read agent.C at the point of use, so a compaction
-// taken after a change uses the new c. b alone is deferred to idle, which is
-// the existing idle-transition machinery.
+// Applying a model change waits until the agent's open chats are idle.
 const (
 	roleB = "b"
-)
-
-func agentRoleConnection(agent *config.Agent, role string) (string, bool) {
-	switch role {
-	case roleB:
-		return agent.B, true
-	}
-	return "", false
-}
-
-func setAgentRoleConnection(agent *config.Agent, role, connectionID string) bool {
-	switch role {
-	case roleB:
-		agent.B = connectionID
-	default:
-		return false
-	}
-	return true
-}
-
-var (
-	errAgentNotFound = errors.New("agent not found")
-	errUnknownRole   = errors.New("role must be b")
 )
 
 func (s *Server) agentConnectionChanges() map[string]pendingAgentConnection {
@@ -142,13 +113,13 @@ func (s *Server) agentConnection(w http.ResponseWriter, r *http.Request, agentID
 	if role == "" {
 		role = roleB
 	}
-	agent, ok := s.ConfigSnapshot().Agent(agentID)
+	cfg := s.ConfigSnapshot()
+	agent, ok := cfg.Agent(agentID)
 	if !ok {
 		writeError(w, http.StatusNotFound, "agent not found", "agent_id")
 		return
 	}
-	current, known := agentRoleConnection(agent, role)
-	if !known {
+	if role != roleB {
 		writeError(w, http.StatusBadRequest, "role must be b", "role")
 		return
 	}
@@ -156,32 +127,19 @@ func (s *Server) agentConnection(w http.ResponseWriter, r *http.Request, agentID
 		writeError(w, http.StatusServiceUnavailable, "agent runtime unavailable", "agent_id")
 		return
 	}
-	if body.ConnectionID == "" && role == roleB {
+	if body.ConnectionID == "" {
 		writeError(w, http.StatusBadRequest, "connection_id is required for b", "connection_id")
 		return
 	}
-	if body.ConnectionID != "" {
-		if runnable, reason := s.registry.ConnectionRunnable(body.ConnectionID); !runnable {
-			writeError(w, http.StatusBadRequest, reason, "connection_id")
-			return
-		}
-	}
-	if role != roleB {
-		// c and d take effect on the next run that reads them. Nothing is
-		// pending, because no session is bound to them.
-		if body.ConnectionID == current {
-			writeJSON(w, http.StatusOK, map[string]any{"status": "applied", "agent_id": agentID, "role": role, "connection_id": body.ConnectionID})
-			return
-		}
-		if err := s.writeAgentRole(agentID, role, body.ConnectionID); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error(), "connection_id")
-			return
-		}
-		s.bus.Publish(events.New(events.AgentConnectionChange, "", "", map[string]any{"status": "applied", "agent_id": agentID, "role": role, "from": current, "to": body.ConnectionID}))
-		writeJSON(w, http.StatusOK, map[string]any{"status": "applied", "agent_id": agentID, "role": role, "connection_id": body.ConnectionID})
+	if runnable, reason := s.registry.ConnectionRunnable(body.ConnectionID); !runnable {
+		writeError(w, http.StatusBadRequest, reason, "connection_id")
 		return
 	}
-	if body.ConnectionID == agent.B {
+	current := agent.ConnectionFor(role)
+	if connection, found := cfg.AgentConnection(agentID, role); found {
+		current = connection.ID
+	}
+	if body.ConnectionID == current {
 		s.pendingConnections.mu.Lock()
 		change, pending := s.pendingConnections.agents[agentID]
 		s.pendingConnections.mu.Unlock()
@@ -192,7 +150,7 @@ func (s *Server) agentConnection(w http.ResponseWriter, r *http.Request, agentID
 		writeJSON(w, http.StatusOK, map[string]any{"status": "applied", "agent_id": agentID, "connection_id": body.ConnectionID})
 		return
 	}
-	change := pendingAgentConnection{AgentID: agentID, Role: roleB, From: agent.B, To: body.ConnectionID, RequestedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	change := pendingAgentConnection{AgentID: agentID, Role: roleB, From: current, To: body.ConnectionID, RequestedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	s.pendingConnections.mu.Lock()
 	s.pendingConnections.agents[agentID] = change
 	s.pendingConnections.mu.Unlock()
@@ -205,39 +163,6 @@ func (s *Server) agentConnection(w http.ResponseWriter, r *http.Request, agentID
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "applied", "agent_id": agentID, "connection_id": body.ConnectionID})
-}
-
-// writeAgentRole writes one role's connection and saves. It is c and d's whole
-// path: there is no pending state and no session to re-bind, because nothing is
-// talking to those connections when the change is made.
-func (s *Server) writeAgentRole(agentID, role, connectionID string) error {
-	s.mu.Lock()
-	index := -1
-	for i := range s.cfg.Agents {
-		if config.AgentID(s.cfg.Agents[i].Name) == agentID {
-			index = i
-			break
-		}
-	}
-	if index < 0 {
-		s.mu.Unlock()
-		return errAgentNotFound
-	}
-	previous, _ := agentRoleConnection(&s.cfg.Agents[index], role)
-	if !setAgentRoleConnection(&s.cfg.Agents[index], role, connectionID) {
-		s.mu.Unlock()
-		return errUnknownRole
-	}
-	if err := s.saveProfileConfig(*s.cfg); err != nil {
-		setAgentRoleConnection(&s.cfg.Agents[index], role, previous)
-		s.mu.Unlock()
-		return err
-	}
-	s.mu.Unlock()
-	if s.runner != nil {
-		s.runner.Configure(s.ConfigSnapshot())
-	}
-	return nil
 }
 
 func (s *Server) applyPendingAgentConnection(agentID string) {
@@ -265,10 +190,15 @@ func (s *Server) applyPendingAgentConnection(agentID string) {
 		s.bus.Publish(events.New(events.Error, "", "", map[string]any{"where": "agent_connection_change", "message": "agent not found: " + agentID}))
 		return
 	}
-	previous := s.cfg.Agents[index].B
-	s.cfg.Agents[index].B = change.To
-	if err := s.saveProfileConfig(*s.cfg); err != nil {
-		s.cfg.Agents[index].B = previous
+	previous := s.cfg.Agents
+	s.cfg.Agents = append([]config.Agent(nil), previous...)
+	s.cfg.Agents[index].AssignModel(change.To)
+	save := func() error { return s.cfg.Save(s.configPath) }
+	if s.profiles != nil {
+		save = s.profiles.SaveActive
+	}
+	if err := save(); err != nil {
+		s.cfg.Agents = previous
 		s.mu.Unlock()
 		s.restorePendingAgentConnection(change)
 		s.bus.Publish(events.New(events.Error, "", "", map[string]any{"where": "agent_connection_change", "message": err.Error()}))

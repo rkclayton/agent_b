@@ -19,8 +19,8 @@ import (
 	"harness/internal/tools"
 )
 
-// The gate observes the request, not only configuration: the chat's agent owns
-// the endpoint, opening prompt and toolset even when its stored connection is stale.
+// The gate observes the request: the chat owns its endpoint, and its agent
+// supplies the opening prompt and toolset.
 
 type countingEndpoint struct {
 	server *httptest.Server
@@ -91,10 +91,6 @@ func TestEachChatsRunLandsOnItsOwnConnection2mi(t *testing.T) {
 	if got := onBeta.Snapshot(); got.ConnectionID != "beta" || got.AgentID != "helper" || got.PromptAddendum != "beta profile" {
 		t.Fatalf("beta chat route=%q profile=%q prompt=%q", got.ConnectionID, got.AgentID, got.PromptAddendum)
 	}
-	// The agent is authoritative. Even stale connection state is repaired from
-	// that agent before the request leaves the process.
-	onBeta.ConnectionID = "alpha"
-
 	promptPath := filepath.Join(root, "system.md")
 	if err := os.WriteFile(promptPath, []byte("system {{tools}} {{memory}}"), 0o600); err != nil {
 		t.Fatal(err)
@@ -128,6 +124,19 @@ func TestEachChatsRunLandsOnItsOwnConnection2mi(t *testing.T) {
 	if body, _ := beta.body.Load().(string); !strings.Contains(body, "beta profile") || strings.Contains(body, "alpha profile") {
 		t.Fatalf("beta request did not carry its agent: %s", body)
 	}
+	if err := registry.RebindConnection(onBeta.ID, "alpha"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scheduler.Submit(context.Background(), onBeta.ID, "use the retained connection"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return !scheduler.Active(onBeta.ID) }, "retained chat run did not finish")
+	if body, _ := alpha.body.Load().(string); !strings.Contains(body, "use the retained connection") || !strings.Contains(body, "beta profile") {
+		t.Fatalf("retained connection did not receive its chat's agent and prompt: %s", body)
+	}
+	if err := registry.RebindConnection(onBeta.ID, "beta"); err != nil {
+		t.Fatal(err)
+	}
 	if err := registry.SetConnection(onAlpha.ID, "beta"); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +146,7 @@ func TestEachChatsRunLandsOnItsOwnConnection2mi(t *testing.T) {
 	if got := onBeta.Snapshot(); got.ConnectionID != "beta" || got.AgentID != "helper" {
 		t.Fatalf("other chat changed: %+v", got)
 	}
-	beforeMissing := beta.hits.Load()
+	beforeMissingAlpha, beforeMissingBeta := alpha.hits.Load(), beta.hits.Load()
 	server.mu.Lock()
 	server.cfg.Connections = server.cfg.Connections[:1]
 	server.mu.Unlock()
@@ -145,7 +154,7 @@ func TestEachChatsRunLandsOnItsOwnConnection2mi(t *testing.T) {
 	if _, err := scheduler.Submit(context.Background(), onBeta.ID, "must not fall back"); err == nil || !strings.Contains(err.Error(), "connection not found") {
 		t.Fatalf("missing connection submission error=%v", err)
 	}
-	if beta.hits.Load() != beforeMissing || alpha.hits.Load() != 1 {
+	if beta.hits.Load() != beforeMissingBeta || alpha.hits.Load() != beforeMissingAlpha {
 		t.Fatalf("missing connection dialled a server: alpha=%d beta=%d", alpha.hits.Load(), beta.hits.Load())
 	}
 }

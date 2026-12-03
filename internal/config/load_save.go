@@ -137,10 +137,7 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 			skillsMigrated = true
 		}
 	}
-	profilesMigrated := version < 15 && len(cfg.Agents) > 0
-	if profilesMigrated {
-		migrateAgentProfiles(&cfg)
-	}
+	profilesMigrated := cfg.NormalizeAgentModels()
 	// a configuration written before the merge names the two
 	// tools that became `search`. It meant "this agent may search", so it is
 	// read that way rather than refused as unknown.
@@ -219,12 +216,7 @@ func (c Config) Save(path string) error {
 	persisted.Agents = append([]Agent{}, c.Agents...)
 	persisted.Connections = make([]Connection, len(c.Connections))
 	copy(persisted.Connections, c.Connections)
-	for _, agent := range persisted.Agents {
-		if agent.B != "" || agent.Model != "" {
-			migrateAgentProfiles(&persisted)
-			break
-		}
-	}
+	persisted.NormalizeAgentModels()
 	for i := range persisted.Connections {
 		persisted.Connections[i].APIKey = ""
 	}

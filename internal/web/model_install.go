@@ -280,17 +280,19 @@ func (s *Server) modelInstall(w http.ResponseWriter, r *http.Request) {
 			next.Agents = append([]config.Agent(nil), s.cfg.Agents...)
 			for i := range next.Agents {
 				a := &next.Agents[i]
-				if a.B == "installed-local" {
-					a.B = ""
+				if connection, ok := s.cfg.AgentConnection(config.AgentID(a.Name), "b"); ok && connection.ID == "installed-local" {
+					a.AssignModel("")
 				}
 			}
 			if next.Images.Connection == "installed-local" {
 				next.Images.Connection = ""
 				next.Images.Model = ""
 			}
-			err := s.saveMachineConfig(next)
-			if err == nil {
-				*s.cfg = next
+			previous := *s.cfg
+			*s.cfg = next
+			err := s.saveProfileConfig(next)
+			if err != nil {
+				*s.cfg = previous
 			}
 			s.mu.Unlock()
 			if err != nil {

@@ -147,8 +147,8 @@ async function capture(exe, evidence) {
       }
       await nav("agents").click();
       await page.locator("#agents-panel").waitFor();
-      await page.locator('[data-action="profile-memory-toggle"]').click();
-      await page.locator(".profile-memory-table:not([hidden])").waitFor({ state: "attached" });
+      await page.locator('[data-action="agent-tab"][data-id="memory"]').click();
+      await page.getByText("No memory for this agent.", { exact: true }).waitFor();
       await captureState(page, "Agents", "memory-open", size);
       const repoFixture = join(temp, `repo-${size.name}`);
       await mkdir(repoFixture, { recursive: true });

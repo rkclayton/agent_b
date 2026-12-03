@@ -55,11 +55,10 @@ test("close is available throughout and cancels an active local install 2xz", ()
 
 test("connection saves before ready and routing changes only on Finish 2xz", () => {
   assert.match(script, /await saveCheckedConnection\(\);\s*screen = 3/);
-  assert.match(script, /if \(!agent\.b\) agent\.b = connectionID/);
-  assert.match(script, /else if \(agent\.b !== connectionID && !agent\.c\) agent\.c = connectionID/);
+  assert.match(script, /model_assignment: \{ connection_id: id \}/);
   assert.doesNotMatch(script, /agent\.d\s*=/);
   assert.match(script, /if \(action === "finish"\) return finish\(\)/);
-  assert.match(script, /const patch = \{ agents: savedConnectionAgents\(\) \}/);
+  assert.match(script, /const patch = addingFromSettings \? \{\} : \{ agents: savedConnectionAgents\(connectionID\) \}/);
 });
 
 test("Settings setup omits diagnostics while first run offers it 2xz", () => {

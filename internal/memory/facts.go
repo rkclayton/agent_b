@@ -150,6 +150,23 @@ func (m *Manager) Facts(agentID, workspace string, history bool) ([]Fact, error)
 	return out, nil
 }
 
+// ShareableFacts includes move actions only for stores in the selected view.
+func ShareableFacts(agentID string, facts []Fact) []ShareableNote {
+	var notes []ShareableNote
+	for _, fact := range facts {
+		if fact.Reference == "" || !shareableNote(fact.Line) {
+			continue
+		}
+		switch fact.Layer {
+		case "private":
+			notes = append(notes, ShareableNote{AgentID: agentID, Line: fact.Line, Reference: fact.Reference})
+		case "profile":
+			notes = append(notes, ShareableNote{Line: fact.Line, Reference: fact.Reference})
+		}
+	}
+	return notes
+}
+
 func (m *Manager) ReferencePath(agentID, workspace, reference string) (string, error) {
 	layers, err := m.visibleFactLayers(agentID, workspace)
 	if err != nil {

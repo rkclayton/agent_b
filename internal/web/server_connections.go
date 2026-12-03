@@ -214,9 +214,9 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		// useless; the operator's next move has to be readable off the message.
 		// the field is the ROW, so the refusal lands where the click was
 		// rather than on a page nobody aimed at.
-		if holder := agentRoleHolding(s.cfg.Agents, tail); holder != "" {
+		if holder := agentRoleHolding(*s.cfg, tail); holder != "" {
 			s.mu.Unlock()
-			writeError(w, 409, "assigned to "+holder+" — change that assignment on the Profiles page, then remove this connection", "connections."+tail)
+			writeError(w, 409, "assigned to "+holder+" — change that assignment on Agents Overview, then remove this connection", "connections."+tail)
 			return
 		}
 		if len(s.cfg.Connections) == 1 {
@@ -747,6 +747,7 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		config.ApplyDefaults(&next)
+		next.NormalizeAgentModels()
 		if shell, ok := patch["shell"].(map[string]any); ok {
 			if _, changed := shell["trusted_folders"]; changed {
 				covered, err := normalizeTrustedFolders(&next, "settings")
@@ -1236,36 +1237,13 @@ func modelRefusalMessage(model, baseURL string, models []string) string {
 	}
 }
 
-// agentRoleHolding names the first agent role holding a connection, for item
-// 2mb (b). "assigned to an agent role" is true and useless; "assigned to Coder's
-// B role" is where the operator goes next.
-func agentRoleHolding(agents []config.Agent, connectionID string) string {
+// agentRoleHolding names each agent whose fresh chats use this connection.
+func agentRoleHolding(cfg config.Config, connectionID string) string {
 	var held []string
-	for _, agent := range agents {
-		var roles []string
-		for _, role := range []struct {
-			name string
-			id   string
-		}{{"B", agent.B}} {
-			if role.id == connectionID {
-				roles = append(roles, role.name)
-			}
+	for _, agent := range cfg.Agents {
+		if connection, ok := cfg.AgentConnection(config.AgentID(agent.Name), "b"); ok && connection.ID == connectionID {
+			held = append(held, agent.Name+"'s B role")
 		}
-		if len(roles) == 0 {
-			continue
-		}
-		// ALL of them, not the first. A connection can hold two roles on one
-		// agent, and clearing the one the message named would leave the delete
-		// refused again for a reason the operator thought they had dealt with.
-		name := agent.Name
-		if name == "" {
-			held = append(held, "the "+strings.Join(roles, " and ")+" role")
-			continue
-		}
-		held = append(held, name+"'s "+strings.Join(roles, " and ")+" role")
-	}
-	if len(held) == 0 {
-		return ""
 	}
 	return strings.Join(held, ", ")
 }

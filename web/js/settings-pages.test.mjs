@@ -90,29 +90,26 @@ test("Attachment ingest shows the editable disk limit with no sentence on it 30v
 
 test("Profiles lists agent-layer memory with a named remove action", () => {
 	const context = pageContext();
-	context.store.active = "s1";
-	context.store.sessions.s1 = { agent_id: "agent-b", agent_memory_content: "Notes about how this agent works with the operator:\n- ping output\n- durable preference\n" };
-	const page = renderProfilesPage(context);
-	assert.match(page, /Agent profiles/);
+	const page = renderProfilesPage({ ...context, agentTab: "memory", memoryFacts: [{ layer: "private", text: "ping output", reference: "fixture" }] });
+	assert.match(page, /Agent private/);
 	assert.match(page, /ping output/);
-	assert.match(page, /data-action="remove-agent-memory" data-id="ping output"/);
+	assert.match(page, /data-action="remove-agent-memory" data-id="fixture"/);
 });
 
 test("Memory moves note metadata into the headed table", () => {
 	const source = fs.readFileSync(new URL("settings-connections.js", import.meta.url), "utf8");
 	assert.doesNotMatch(source, /data-action=["'`]keep-agent-memory/);
 	const context = pageContext();
-	context.store.active = "s1";
-	context.store.sessions.s1 = { agent_id: "agent-b", agent_memory_content: "Notes:\n- 2026-10-15 repository gate fact [scope: repository]" };
-	const page = renderProfilesPage(context);
-	assert.match(page, /<th>Scope<\/th>[\s\S]*<td>repository<\/td>[\s\S]*>repository gate fact</);
+	const page = renderProfilesPage({ ...context, agentTab: "memory", memoryFacts: [{ layer: "folder", scope: "repository", text: "repository gate fact", reference: "fixture" }] });
+	assert.match(page, /<th>Scope<\/th>[\s\S]*<td>Folder · repository<\/td>[\s\S]*>repository gate fact\s*</);
 	assert.match(page, /data-action="remove-agent-memory"/);
 	assert.doesNotMatch(page, /data-action=["'`]keep-agent-memory/);
 });
 
 test("Profiles leaves skill management to the Skills page", () => {
 	const context = pageContext();
-	const page = renderProfilesPage(context);
+	context.store.config.agents = [{ name: "agent_b" }];
+	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", agentTab: "overview" });
 	assert.match(page, /Open Skills/);
 	assert.doesNotMatch(page, /skill-toggle|skill-import|Import from Hermes/);
 });
@@ -139,11 +136,11 @@ test("all rendered Settings rows have one direct label and one control cell", ()
   }
 });
 
-test("Settings navigation is twelve pages in four groups in the design's order 30v", () => {
+test("Settings navigation is eleven pages in four groups in the design's order 30v", () => {
   const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
   const block = /const sectionLabels = \[([\s\S]*?)\];/.exec(controller)[1];
   const entries = [...block.matchAll(/\["([a-z]+)", "([^"]+)"(?:, "([^"]+)")?\]/g)].map(([, , name, group]) => group ? `${group}: ${name}` : name);
-  assert.deepEqual(entries, ["Agent: Models", "Agents", "Skills", "Safety: Permissions", "Credentials", "App: Appearance", "Notifications", "Phone", "Storage", "System: Activity", "Advanced", "About"]);
+  assert.deepEqual(entries, ["Agent: Models", "Agents", "Safety: Permissions", "Credentials", "App: Appearance", "Notifications", "Phone", "Storage", "System: Activity", "Advanced", "About"]);
 });
 
 test("Delivery has no Settings page while file configuration remains supported", () => {
@@ -677,14 +674,14 @@ test("connection editor keeps server controls and leaves thinking to agent profi
   assert.doesNotMatch(defaults?.[0] || "", /\sopen(?:\s|>)/);
   const visible = editor.slice(0, editor.indexOf('<details class="connection-defaults"'));
   const labels = [...visible.matchAll(/<label[^>]*>([^<]*)<\/label>/g)].map((match) => match[1]).filter(Boolean);
-	assert.deepEqual(labels, ["name", "agent profile", "model", "context size"]);
+	assert.deepEqual(labels, ["name", "Used by", "model", "context size"]);
   assert.match(visible, /context unknown — enter the size/);
   for (const sentence of ["Model endpoints and their current probe state.", "This server runs one model", "The name this connection", "How much the model thinks"]) {
     assert.doesNotMatch(editor, new RegExp(sentence.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
   const textNodes = [...editor.matchAll(/>([^<>]+)</g)].map((match) => match[1].trim()).filter(Boolean);
   const allowed = new Set([
-    "acme", "http://acme:8080/", "name", "address", "agent profile", "agent_b (default)", "key", "show", "model", "alpha", "type a name…",
+    "acme", "http://acme:8080/", "name", "address", "Used by", "Unused", "key", "show", "model", "alpha", "type a name…",
     "context size", "context unknown — enter the size", "reads images",
     "Test", "Eval", "Recommended", "Advanced", "Connection", "extract_url", "protocol", "attachment handling", "fallback",
     "auto", "native", "extract", "runs at once", "timeout", "probe mode", "full", "minimal", "off", "Reasoning &amp; context",

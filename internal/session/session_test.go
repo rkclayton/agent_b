@@ -394,7 +394,7 @@ func TestCreateLikeKeepsConnectionWorkspaceAndExactToolsetAfterClose(t *testing.
 	}
 }
 
-func TestRestoreFollowsTheChatsAgentBinding(t *testing.T) {
+func TestRestoreKeepsChatConnectionAndUsesAgentDefaultForLegacyChats(t *testing.T) {
 	logs := t.TempDir()
 	writers, err := events.NewWriters(logs)
 	if err != nil {
@@ -408,7 +408,7 @@ func TestRestoreFollowsTheChatsAgentBinding(t *testing.T) {
 	cfg := config.Config{Context: config.GlobalContext{Accounting: "estimated"}, Agents: []config.Agent{{Name: "Agent", B: "server", Toolset: config.FullToolset()}}}
 	registry := NewRegistry(events.NewBus(), writers, func(id string) (*config.Connection, bool) { value, ok := connections[id]; return value, ok }, 40, func() config.Config { return cfg })
 	created := time.Now().UTC().Format(time.RFC3339Nano)
-	for _, row := range []struct{ id, saved, want string }{{"s13", "server", "server"}, {"s15", "local", "server"}, {"s16", "", "server"}} {
+	for _, row := range []struct{ id, saved, want string }{{"s13", "server", "server"}, {"s15", "local", "local"}, {"s16", "", "server"}} {
 		saved := Snapshot{ID: row.id, AgentID: "agent", ConnectionID: row.saved, Role: "b", CreatedAt: created, Workspace: t.TempDir(), Runnable: true, Run: RunState{Status: "idle"}}
 		restored, restoreErr := registry.Restore(saved)
 		if restoreErr != nil {
@@ -428,7 +428,7 @@ func TestRestoreFollowsTheChatsAgentBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := restored.Snapshot(); got.ConnectionID != duplicate.ID || got.AgentID != "reviewer" {
+	if got := restored.Snapshot(); got.ConnectionID != "server" || got.AgentID != "reviewer" {
 		t.Fatalf("shared legacy chat restored to connection=%q profile=%q", got.ConnectionID, got.AgentID)
 	}
 }
@@ -447,7 +447,7 @@ func TestRestoreUnknownConnectionIsNeverRunnable(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := restored.Snapshot()
-	if got.Runnable || got.NotRunnableReason != "connection server no longer exists" {
+	if got.Runnable || got.ConnectionID != "retired" || got.NotRunnableReason != "connection retired no longer exists" {
 		t.Fatalf("unknown connection restore = runnable=%v reason=%q", got.Runnable, got.NotRunnableReason)
 	}
 }

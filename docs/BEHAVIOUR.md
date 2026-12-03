@@ -42,7 +42,7 @@
 | Trigger | Local value or file | Setting or where to see it |
 | --- | --- | --- |
 | First launch or an older installation | Creates the missing configuration and supported defaults, or preserves an obsolete configuration and creates a replacement. | Startup notices and Settings. |
-| A supported migration runs | Updates older preference formats, profile locations, credential references and supported tool names. Credentials stay in their protected local store. | Profile and credential Settings. |
+| A supported migration runs | Updates older preference formats, agent model assignments, profile locations, credential references and supported tool names. Credentials stay in their protected local store. | Agents Overview and credential Settings. |
 | Test or Eval completes | Can save the chosen route and server findings. Health checks update live availability and slot counts without changing the saved connection. | Connections, Test and Eval. |
 | A managed model is installed | Saves its local model connection and the records that identify the files and process it owns. | Connections and the local model installer. |
 | A job runs | Updates next run, outcome and its retained chat. The exact sent text is stored locally with the retained turn and opened from Chat. Paired routes omit the text. | Schedules and Sent to the model. |

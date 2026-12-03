@@ -15,7 +15,7 @@ import { renderSecurityPage, securityActions } from "./settings-security.js";
 import { renderWorkspacePage, workspaceActions } from "./settings-workspace.js";
 import { setWaitProgress, waitElement } from "./wait.js";
 import { agentKey } from "./panel-lifetime.js";
-import { mountPanels, unmountPanels } from "./app.js";
+import { chooseSettingsAgent, mountPanels, settingsAgentID, unmountPanels } from "./app.js";
 import { listRegisteredFolders } from "./repositories.js";
 import { registerMenu } from "./menu-behavior.js";
 
@@ -100,7 +100,7 @@ const settingMenus = new WeakMap();
 // opened from inside this one, where it closes onto the chat beneath it.
 let openedFrom = "";
 let hardeningConnectionID = "";
-let skillAgent = "";
+let agentTab = "overview";
 let skillPreview = null;
 let skillPreviewPath = "";
 let workspaceState = [];
@@ -111,10 +111,9 @@ let permissionsRequest = 0;
 let operatorFileState = { attachment_files: 0, attachment_bytes: 0, instruction_found: [] };
 const connectionList = () => Array.isArray(store.connections) ? store.connections : [];
 
-// Twelve pages in four groups, in the order of the approved design (item 30v). The
-// third entry starts a group and names it.
+// Settings sections in navigation order. A third value starts a named group.
 const sectionLabels = [
-  ["models", "Models", "Agent"], ["agents", "Agents"], ["skills", "Skills"],
+  ["models", "Models", "Agent"], ["agents", "Agents"],
   ["permissions", "Permissions", "Safety"], ["credentials", "Credentials"],
   ["appearance", "Appearance", "App"], ["notifications", "Notifications"], ["phone", "Phone"], ["storage", "Storage"],
   ["activity", "Activity", "System"], ["advanced", "Advanced"], ["about", "About"],
@@ -236,7 +235,7 @@ export function initSettings(entry = {}) {
     }
   });
   subscribe((_state, event) => {
-    if (open && activeSection === "agents" && expanded.has("profile-memory") &&
+    if (agentMemoryVisible() &&
         ["snapshot", "active.changed", "selection.changed", "config.changed"].includes(event.type) &&
         agentMemorySelection().key !== memorySelectionKey) void refreshAgentMemory();
 	if (open && activeSection === "permissions" && ["snapshot", "config.changed"].includes(event.type)) {
@@ -326,8 +325,7 @@ export function openSettings(section = "") {
     registeredFolders = [];
     rememberedApprovals = null;
   }
-  section = sectionAliases[section] || section;
-  if (sectionLabels.some(([id]) => id === section)) activeSection = section;
+  if (section) selectSettingsSection(section);
   notePage(activeSection);
   open = true;
   lastFocus = document.activeElement;
@@ -338,14 +336,14 @@ export function openSettings(section = "") {
   backdrop.hidden = false;
   sheet.hidden = false;
   sheet.setAttribute("aria-hidden", "false");
-  history.replaceState(null, "", `#settings/${activeSection}`);
+  writeSettingsAddress();
   render(true);
   setChatInert(true);
   refreshServiceAccountStatus();
 	refreshHardeningStatus();
 	refreshNotificationStatus(); refreshSignInStart();
   if (activeSection === "permissions") void refreshPermissionLists();
-  if (activeSection === "agents" && expanded.has("profile-memory")) void refreshAgentMemory();
+  if (agentMemoryVisible()) void refreshAgentMemory();
   void refreshBrokerStatus().then(() => { if (open) render(); });
   watchBrokerPairing();
   void refreshCredentials().then(() => { if (open) render(); });
@@ -433,8 +431,10 @@ function render(force = false) {
     // that used to decide whether the tab existed decides that and nothing else: the
     // entry is always here.
     models: () => renderConnectionsPage(settingsPageContext(active)),
-    agents: () => renderProfilesPage(settingsPageContext(active)),
-    skills: () => renderSkillsPage(settingsPageContext(active)),
+    agents: () => {
+      const context = settingsPageContext(active);
+      return renderProfilesPage({ ...context, agentTab, renderSkills: () => renderSkillsPage(context) });
+    },
     sessions: () => renderGeneralPage("sessions", active, settingsPageContext(active)),
     tools: () => renderGeneralPage("tools", active, settingsPageContext(active)),
     memory: () => renderGeneralPage("memory", active, settingsPageContext(active)),
@@ -611,6 +611,12 @@ function adoptPanels() {
   // into nodes nobody can see, once per event.
   if (sheet.querySelector("#agents-panel, #activity-panel")) mountPanels();
   else unmountPanels();
+  const agentPanel = sheet.querySelector("#agents-panel");
+  if (agentPanel) {
+    agentPanel.querySelector("#panel-roles").hidden = agentTab !== "overview";
+    agentPanel.querySelector("#panel-agent-actions").hidden = agentTab !== "overview";
+    agentPanel.querySelector("#panel-tools-panel").hidden = agentTab !== "skills";
+  }
   void adopted;
 }
 
@@ -618,12 +624,12 @@ function settingsPageContext(active) {
   const currentProfile = (store.profiles || store.config.profiles)?.active || "";
   const currentPermissions = permissionProfile === currentProfile;
   return {
-    active, store, selectedAgent: document.getElementById("panel-agent")?.value, expanded, advancedConnections, drafts, errors, probeMessages, typedModels, newConnection, connectionFormBusy, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillAgent, skillPreview, shareableNotes,
+    active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, newConnection, connectionFormBusy, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillPreview, shareableNotes,
     memoryFacts: memorySelectionKey === agentMemorySelection().key ? memoryFacts : null, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
     brokerStatus, brokerMessage, brokerAlarm,
     credentialList, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
     serviceAccountMessage, serviceAccountAlarm, hardeningStatus, hardeningBusy, hardeningMessage,
-    hardeningAlarm, connectionList, agentProfiles: () => store.config.agents || [],
+    hardeningAlarm, connectionList,
     notificationStatus, notificationBusy, notificationEditing, notificationMessage, notificationAlarm, signInStart,
     row, subhead, field, text, number, numberControl, textarea, secret, toggle, choices, selectSetting, approvalChoices, menuSetting,
     fontFamilies: () => fontFamilies,
@@ -718,9 +724,31 @@ async function refreshPermissionLists() {
   if (open && activeSection === "permissions") render();
 }
 
+function selectSettingsSection(section, agentID = "") {
+  const [path, query] = section.split("?");
+  const [requested, tab] = path.split("/");
+  const target = requested === "skills" ? "agents" : sectionAliases[requested] || requested;
+  if (!sectionLabels.some(([id]) => id === target)) return;
+  activeSection = target;
+  if (target === "agents") {
+    agentTab = requested === "skills" ? "skills" : ["skills", "memory"].includes(tab) ? tab : "overview";
+    chooseSettingsAgent(agentID || new URLSearchParams(query).get("agent"));
+  }
+}
+
+function writeSettingsAddress() {
+  const suffix = activeSection === "agents" && agentTab !== "overview" ? `/${agentTab}` : "";
+  const agent = activeSection === "agents" && settingsAgentID();
+  history.replaceState(null, "", `#settings/${activeSection}${suffix}${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`);
+}
+
+function agentMemoryVisible() {
+  return open && activeSection === "agents" && agentTab === "memory";
+}
+
 function agentMemorySelection() {
   const session = store.sessions[store.active];
-  const agentID = document.getElementById("panel-agent")?.value || session?.agent_id || agentKey(store.config.agents?.[0]);
+  const agentID = settingsAgentID();
   const sessionID = session?.agent_id === agentID ? session.id : "";
   const profile = (store.profiles || store.config.profiles)?.active || "";
   return { agentID, sessionID, key: JSON.stringify([profile, agentID, sessionID]) };
@@ -729,6 +757,7 @@ function agentMemorySelection() {
 async function refreshAgentMemory() {
   const request = ++memoryRequest;
   const { agentID, sessionID, key } = agentMemorySelection();
+  if (!agentID) return;
   if (key !== memorySelectionKey) {
     memorySelectionKey = key;
     memoryFacts = null;
@@ -745,7 +774,7 @@ async function refreshAgentMemory() {
     if (request !== memoryRequest) return;
     errors.set("profiles", error.message);
   }
-  if (open && activeSection === "agents") render();
+  if (agentMemoryVisible()) render();
 }
 
 async function refreshOperatorFileState() {
@@ -1140,15 +1169,15 @@ async function runAction(event, button, action, id) {
     catch (error) { errors.set("browser-data", error.message); }
     render(); return;
   }
-  if (action === "settings-section") {
-    activeSection = id;
-    if (id === "storage") void refreshStorage();
-    if (id === "permissions") void refreshPermissionLists();
-    if (id === "agents" && expanded.has("profile-memory")) void refreshAgentMemory();
-    if (id === "about") refreshAbout();
-    if (id === "skills") skillAgent = button.dataset.skillProfile || skillAgent || store.sessions?.[store.active]?.agent_id || "";
-    notePage(id);
-    history.replaceState(null, "", `#settings/${activeSection}`);
+  if (action === "settings-section" || action === "agent-tab") {
+    if (action === "agent-tab") agentTab = id;
+    else selectSettingsSection(id, button.dataset.agentId || button.dataset.skillProfile);
+    if (activeSection === "storage") void refreshStorage();
+    if (activeSection === "permissions") void refreshPermissionLists();
+    if (agentMemoryVisible()) void refreshAgentMemory();
+    if (activeSection === "about") refreshAbout();
+    notePage(activeSection);
+    writeSettingsAddress();
 		render();
 		sheet.querySelector(".settings-content")?.scrollTo({ top: 0, left: 0 });
 		return;
@@ -1195,19 +1224,6 @@ async function runAction(event, button, action, id) {
   if (action === "server-toggle") {
     const key = `server:${id}`;
     if (expanded.has(key)) expanded.delete(key); else expanded.add(key);
-    return render();
-  }
-  if (action === "profile-memory-toggle") {
-    if (expanded.has("profile-memory")) {
-      expanded.delete("profile-memory");
-      shareableNotes = [];
-      memoryFacts = null;
-      memoryRequest++;
-    } else {
-      expanded.add("profile-memory");
-      render();
-      return refreshAgentMemory();
-    }
     return render();
   }
   if (action === "move-agent-memory") {
@@ -1270,13 +1286,13 @@ async function runAction(event, button, action, id) {
     return render();
   }
 	if (action === "skill-toggle") {
-		try { await api("/api/skills", {action:"enable", name:id, agent_id:button.dataset.agentId || skillAgent, enabled:button.dataset.value === "true"}); reduce({type:"snapshot", data:await api("/api/state",undefined,"GET")}); }
+		try { await api("/api/skills", {action:"enable", name:id, agent_id:button.dataset.agentId || settingsAgentID(), enabled:button.dataset.value === "true"}); reduce({type:"snapshot", data:await api("/api/state",undefined,"GET")}); }
 		catch(error) { errors.set("skills",error.message); }
 		return render();
 	}
 	if (action === "skill-row-toggle") { const key=`skill:${id}`; if(expanded.has(key))expanded.delete(key);else expanded.add(key); return render(); }
 	if (action === "skill-add-pick") {
-		try { const picked=await api("/api/folder-picker",{initial:""}); skillPreviewPath=picked.path; const result=await api("/api/skills",{action:"preview-folder",path:picked.path,agent_id:skillAgent}); skillPreview=result.preview; }
+		try { const picked=await api("/api/folder-picker",{initial:""}); skillPreviewPath=picked.path; const result=await api("/api/skills",{action:"preview-folder",path:picked.path,agent_id:settingsAgentID()}); skillPreview=result.preview; }
 		catch(error){errors.set("skills",error.message)} return render();
 	}
 	if (action === "skill-add-cancel") {
@@ -1285,11 +1301,11 @@ async function runAction(event, button, action, id) {
 		return render();
 	}
 	if (action === "skill-add-confirm") {
-		try { const include=[...sheet.querySelectorAll("[data-skill-preview-id]:checked")].map((item)=>item.dataset.skillPreviewId); await api("/api/skills",{action:"import-many",path:skillPreviewPath,include,agent_id:skillAgent}); skillPreview=null; skillPreviewPath=""; reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); }
+		try { const include=[...sheet.querySelectorAll("[data-skill-preview-id]:checked")].map((item)=>item.dataset.skillPreviewId); await api("/api/skills",{action:"import-many",path:skillPreviewPath,include,agent_id:settingsAgentID()}); skillPreview=null; skillPreviewPath=""; reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); }
 		catch(error){errors.set("skills",error.message)} return render();
 	}
 	if (action === "skill-remove") {
-		try { await api("/api/skills",{action:"remove",name:id,agent_id:button.dataset.agentId || skillAgent}); reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); }
+		try { await api("/api/skills",{action:"remove",name:id,agent_id:button.dataset.agentId || settingsAgentID()}); reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); }
 		catch(error){errors.set("skills",error.message)} return render();
 	}
 	if (action === "skill-import" || action === "skill-rescan") {
@@ -2161,13 +2177,17 @@ async function blur(event) {
 }
 
 async function change(event) {
-  if (event.target.id === "panel-agent" && expanded.has("profile-memory")) {
-    memoryFacts = null;
-    render();
-    return refreshAgentMemory();
-  }
   if (protectedSelect === event.target) protectedSelect = null;
-  if (event.target.matches("#panel-agent")) return render();
+  if (event.target.matches("#panel-agent")) {
+    skillPreview = null;
+    skillPreviewPath = "";
+    errors.delete("profiles");
+    errors.delete("skills");
+    writeSettingsAddress();
+    render();
+    if (agentMemoryVisible()) return refreshAgentMemory();
+    return;
+  }
   if (event.target.matches("#connector-kind")) {
     actionDrafts.set("connector-kind", event.target.value);
     return render();
@@ -2187,7 +2207,6 @@ async function change(event) {
     render();
     return;
   }
-  if (event.target.matches("[data-skills-profile]")) { skillAgent = event.target.value; return render(); }
 	if (event.target.matches('.setting-input[data-path="images.connection"]')) {
 		drafts.set("images.connection", event.target.value);
 		draftKinds.set("images.connection", "text");

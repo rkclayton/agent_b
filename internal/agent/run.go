@@ -305,10 +305,10 @@ func (r *Runner) refreshAgent(s *session.Session) (*config.Connection, bool) {
 		role = "b"
 	}
 	connection, ok := cfg.AgentConnection(agentID, role)
+	if snapshot.ConnectionID != "" && (!ok || connection.ID != snapshot.ConnectionID) {
+		connection, ok = r.connection(snapshot.ConnectionID)
+	}
 	if !ok {
-		if expected := agent.ConnectionFor(role); expected == "" || expected == snapshot.ConnectionID {
-			return r.connection(snapshot.ConnectionID)
-		}
 		return nil, false
 	}
 	s.ApplyAgentConfig(agentID, *agent, *connection)

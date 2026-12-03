@@ -4,6 +4,15 @@ export function agentKey(agent) {
   return name === "agent_b" ? name : name.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
+export function assignedConnection(agent, connections) {
+  if (!agent) return undefined;
+  if (agent.model_assignment || agent.b) {
+    const id = agent.model_assignment?.connection_id ?? agent.b;
+    return connections.find((connection) => connection.id === id);
+  }
+  return connections.find((connection) => (agentKey({ name: connection.agent_profile }) || "agent_b") === agentKey(agent));
+}
+
 export function ratio(part, whole) {
   return whole > 0 ? `${(100 * part / whole).toFixed(1)}%` : "0.0%";
 }

@@ -82,7 +82,8 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if body.AgentID == "" && body.ConnectionID != "" {
+		explicitAgent := body.AgentID != ""
+		if !explicitAgent && body.ConnectionID != "" {
 			s.mu.RLock()
 			if profile, ok := s.cfg.ProfileForConnection(body.ConnectionID); ok {
 				body.AgentID = config.AgentID(profile.Name)
@@ -113,8 +114,10 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, err.Error(), "session")
 			return
 		}
-		if body.ConnectionID != "" && item.ConnectionID != body.ConnectionID {
-			if err := s.registry.SetConnection(item.ID, body.ConnectionID); err != nil {
+		// A connection-only request selects a profile by the legacy route.
+		// Naming both binds this chat to the requested connection for that agent.
+		if explicitAgent && body.ConnectionID != "" && item.ConnectionID != body.ConnectionID {
+			if err := s.registry.RebindConnection(item.ID, body.ConnectionID); err != nil {
 				writeError(w, http.StatusBadRequest, err.Error(), "connection_id")
 				return
 			}
@@ -286,12 +289,6 @@ func (s *Server) agentMemoryShared(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	notes, err := s.memoryState.ShareableNotes()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error(), "memory")
-		return
-	}
-	response := map[string]any{"notes": notes}
 	if r.Method == http.MethodGet && r.URL.Query().Get("view") == "facts" {
 		agentID := r.URL.Query().Get("agent_id")
 		workspace := s.memoryViewFolder(agentID, r.URL.Query().Get("session_id"))
@@ -300,9 +297,15 @@ func (s *Server) agentMemoryShared(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error(), "memory")
 			return
 		}
-		response["facts"] = facts
+		writeJSON(w, http.StatusOK, map[string]any{"facts": facts, "notes": memory.ShareableFacts(agentID, facts)})
+		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	notes, err := s.memoryState.ShareableNotes()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error(), "memory")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"notes": notes})
 }
 
 func (s *Server) memoryViewFolder(agentID, sessionID string) string {
@@ -581,11 +584,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "no connection named "+snapshot.BConnection, "connection_id")
 			return
 		}
-		if err := s.writeAgentRole(string(snapshot.AgentID), roleB, target); err != nil {
-			writeError(w, http.StatusConflict, err.Error(), "connection_id")
-			return
-		}
-		if err := s.registry.ApplyAgentBinding(string(snapshot.AgentID)); err != nil {
+		if err := s.registry.RebindConnection(id, target); err != nil {
 			writeError(w, http.StatusConflict, err.Error(), "connection_id")
 			return
 		}

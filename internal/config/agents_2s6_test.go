@@ -59,12 +59,16 @@ func TestAgentsBecomeProfilesAndConnectionsKeepBehavior2t8(t *testing.T) {
 	a.ID, a.Label, a.Model = "alpha", "Alpha", "model-a"
 	b := a
 	b.ID, b.Label, b.Model = "beta", "Beta", "model-b"
+	c := a
+	c.ID, c.Label, c.AgentProfile = "current", "Current", "current"
 	cfg.ConfigVersion = 14
-	cfg.Connections = []Connection{a, b}
+	cfg.Connections = []Connection{a, b, c}
 	cfg.Agents = []Agent{
 		{Name: "agent_b", B: "alpha", Model: "model-a", Toolset: FullToolset()},
 		{Name: "Writer", B: "beta", Model: "model-b", Prompt: "writer prompt", Toolset: []string{"read_file"}, Private: true},
 		{Name: "Reviewer", B: "alpha", Prompt: "review prompt", Toolset: []string{"read_file", "search"}},
+		{Name: "Current", Toolset: []string{"read_file"}},
+		{Name: "Missing", B: "absent", Toolset: []string{"read_file"}},
 	}
 	path := filepath.Join(root, "harness.json")
 	data, err := json.Marshal(cfg)
@@ -81,20 +85,20 @@ func TestAgentsBecomeProfilesAndConnectionsKeepBehavior2t8(t *testing.T) {
 	if !migrated || loaded.ConfigVersion != CurrentConfigVersion {
 		t.Fatalf("migrated=%t version=%d", migrated, loaded.ConfigVersion)
 	}
-	if len(loaded.Agents) != 3 || loaded.Agents[1].Prompt != "writer prompt" || !loaded.Agents[1].Private || loaded.Agents[1].B != "" || loaded.Agents[1].Model != "" {
+	if len(loaded.Agents) != 5 || loaded.Agents[1].Prompt != "writer prompt" || !loaded.Agents[1].Private || loaded.Agents[1].B != "" || loaded.Agents[1].Model != "" {
 		t.Fatalf("profiles changed: %+v", loaded.Agents)
 	}
-	if got, ok := loaded.Connection("beta"); !ok || got.AgentProfile != "writer" || got.Model != "model-b" {
+	if got, ok := loaded.AgentConnection("writer", "b"); !ok || got.ID != "beta" || got.Model != "model-b" {
 		t.Fatalf("beta = %+v, %t", got, ok)
 	}
-	var duplicate *Connection
-	for index := range loaded.Connections {
-		if loaded.Connections[index].Label == "Alpha · Reviewer" {
-			duplicate = &loaded.Connections[index]
-		}
+	if got, ok := loaded.AgentConnection("reviewer", "b"); !ok || got.ID != "alpha" || len(loaded.Connections) != 3 || got.Model != "model-a" {
+		t.Fatalf("shared connection was not preserved: %+v, %t", got, ok)
 	}
-	if duplicate == nil || duplicate.AgentProfile != "reviewer" || duplicate.BaseURL != a.BaseURL || duplicate.Model != "model-a" {
-		t.Fatalf("shared connection was not duplicated without loss: %+v", loaded.Connections)
+	if got, ok := loaded.AgentConnection("current", "b"); !ok || got.ID != "current" {
+		t.Fatalf("connection-side assignment was lost: %+v, %t", got, ok)
+	}
+	if got, _ := loaded.Agent("missing"); got.ModelAssignment == nil || got.ModelAssignment.ConnectionID != "" {
+		t.Fatalf("unresolved assignment was lost: %+v", got)
 	}
 	first, err := os.ReadFile(path)
 	if err != nil {

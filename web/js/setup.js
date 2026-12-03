@@ -35,7 +35,8 @@ async function load() {
     addingFromSettings = new URLSearchParams(location.search).get("from") === "settings";
     telemetryChoice = snapshot.config?.telemetry?.enabled !== false;
     if (!addingFromSettings) {
-      const current = snapshot.connections?.find((item) => item.id === snapshot.config?.agents?.[0]?.b) || snapshot.connections?.[0];
+      const agent = snapshot.config?.agents?.[0];
+      const current = snapshot.connections?.find((item) => item.id === (agent?.model_assignment?.connection_id || agent?.b)) || snapshot.connections?.[0];
       if (current) {
         connectionID = current.id;
         draft = { label: current.label || "My model", base_url: current.base_url || draft.base_url, api_key: "", model: current.model || "", context: Number(current.context?.n_ctx || 0) };
@@ -244,7 +245,7 @@ async function saveCheckedConnection() {
   if (String(next.api_key || "").includes("••••")) delete next.api_key;
   if (draft.api_key) next.api_key = draft.api_key;
   const patch = { connections: [next] };
-  if (!snapshot.config?.agents?.length) patch.agents = savedConnectionAgents();
+  if (!snapshot.config?.agents?.length) patch.agents = savedConnectionAgents("");
   snapshot.config = await request("/api/config", patch);
   snapshot = await request("/api/state", undefined, "GET");
 }
@@ -259,7 +260,7 @@ function checksReady() { return !checking && !failure && draft.context > 0 && ch
 
 async function finish() {
   try {
-    const patch = { agents: savedConnectionAgents() };
+    const patch = addingFromSettings ? {} : { agents: savedConnectionAgents(connectionID) };
     if (!addingFromSettings) patch.telemetry = { ...(snapshot.config?.telemetry || {}), enabled: telemetryChoice };
     snapshot.config = await request("/api/config", patch);
     snapshot = await request("/api/state", undefined, "GET");
@@ -274,12 +275,10 @@ async function finish() {
   } catch (error) { showHeaderError(error); }
 }
 
-function savedConnectionAgents() {
-  const current = snapshot.config?.agents?.[0] || { name: "Agent_b", toolset: fullTools };
-  const agent = { ...current, name: current.name || "Agent_b", toolset: current.toolset || fullTools };
-  if (!agent.b) agent.b = connectionID;
-  else if (agent.b !== connectionID && !agent.c) agent.c = connectionID;
-  return [agent];
+function savedConnectionAgents(id) {
+  const [current, ...others] = snapshot.config?.agents || [];
+  const agent = current || { name: "Agent_b", toolset: fullTools };
+  return [{ ...agent, model_assignment: { connection_id: id } }, ...others];
 }
 
 function progressText() { const done = Number(installState?.downloaded_bytes || 0), total = Number(installState?.total_bytes || 0); return total > 0 ? `${bytes(done)} of ${bytes(total)}` : ""; }

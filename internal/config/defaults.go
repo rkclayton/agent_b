@@ -330,7 +330,17 @@ func (c Config) Connection(id string) (*Connection, bool) {
 	return nil, false
 }
 
-func (a Agent) ConnectionFor(_ string) string { return a.B }
+func (a Agent) ConnectionFor(_ string) string {
+	if a.ModelAssignment != nil {
+		return a.ModelAssignment.ConnectionID
+	}
+	return a.B
+}
+
+func (a *Agent) AssignModel(connectionID string) {
+	a.ModelAssignment = &AgentModelAssignment{ConnectionID: connectionID}
+	a.B, a.Model = "", ""
+}
 
 func (c Config) Agent(id string) (*Agent, bool) {
 	if id == "agent-b" {
@@ -359,20 +369,51 @@ func (c Config) AgentConnection(id, role string) (*Connection, bool) {
 	if !ok {
 		return nil, false
 	}
-	connectionID := agent.ConnectionFor(role)
-	if connectionID == "" {
-		if selected, found := c.ConnectionForProfile(id); found {
-			connectionID = selected.ID
-		}
-	}
-	connection, ok := c.Connection(connectionID)
+	assignment := c.agentModelAssignment(*agent)
+	connection, ok := c.Connection(assignment.ConnectionID)
 	if !ok {
 		return nil, false
 	}
-	if model := strings.TrimSpace(agent.Model); model != "" {
+	if model := strings.TrimSpace(assignment.Model); model != "" && model != connection.Model {
+		connection.Models = append([]ConnectionModel(nil), connection.Models...)
 		connection.SelectModel(model, 0)
 	}
 	return connection, true
+}
+
+func (c Config) agentModelAssignment(agent Agent) AgentModelAssignment {
+	if agent.ModelAssignment != nil {
+		return *agent.ModelAssignment
+	}
+	id := agent.B
+	if id == "" {
+		if connection, ok := c.ConnectionForProfile(agent.Name); ok {
+			id = connection.ID
+		}
+	}
+	if _, ok := c.Connection(id); !ok {
+		return AgentModelAssignment{}
+	}
+	return AgentModelAssignment{ConnectionID: id, Model: strings.TrimSpace(agent.Model)}
+}
+
+// NormalizeAgentModels freezes the old lookup against the current profile and
+// connection list. An empty assignment records a model that must be chosen.
+func (c *Config) NormalizeAgentModels() bool {
+	changed := false
+	for i := range c.Agents {
+		agent := &c.Agents[i]
+		if agent.ModelAssignment == nil {
+			assignment := c.agentModelAssignment(*agent)
+			agent.ModelAssignment = &assignment
+			changed = true
+		}
+		if agent.B != "" || agent.Model != "" {
+			agent.B, agent.Model = "", ""
+			changed = true
+		}
+	}
+	return changed
 }
 
 // ConnectionForProfile returns the first connection that names the profile.
@@ -405,11 +446,14 @@ func (c Config) ProfileForConnection(connectionID string) (*Agent, bool) {
 		}
 		return c.Agent("agent_b")
 	}
-	// Config values assembled in memory by released callers can still carry the
-	// pre-v15 binding. Files pass through migrateAgentProfiles before this point.
 	for i := range c.Agents {
 		if c.Agents[i].B == connectionID {
 			return c.Agent(AgentID(c.Agents[i].Name))
+		}
+	}
+	for _, agent := range c.Agents {
+		if agent.ConnectionFor("b") == connectionID {
+			return c.Agent(AgentID(agent.Name))
 		}
 	}
 	return c.Agent("agent_b")

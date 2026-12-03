@@ -21,7 +21,7 @@ const settingsActions = [
   "error-details", "export-diagnostics", "install-update",
   "local-network-toggle", "measure-connection",
   "new-session", "open-setup", "operator-context", "probe",
-  "profile-memory-note-toggle", "profile-memory-toggle", "recommended-connection",
+  "profile-memory-note-toggle", "agent-tab", "recommended-connection",
   "refresh-hardening", "refresh-service-account", "remove-agent-memory",
   "remove-connection", "remove-hardening", "rename-profile", "reset-session",
   "revoke-all-standing-grants", "revoke-standing-grant", "revoke-workspace-policy", "save-notification",

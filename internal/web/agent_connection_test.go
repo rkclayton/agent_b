@@ -423,7 +423,7 @@ func TestAgentCRUDProtectsBuiltInAndRebindsOneChat2s6(t *testing.T) {
 	if agent, ok := fixture.server.ConfigSnapshot().Agent("analyst"); !ok || agent.Thinking || agent.Name != "Analyst" || agent.Prompt != "begin here" || !agent.Private || len(agent.Toolset) != 1 || agent.Toolset[0] != "read_file" {
 		t.Fatalf("stale persistent PowerShell field changed a field: %#v, %v", agent, ok)
 	}
-	if result := postConfigPatch(t, fixture.server, `{"connections":[{"id":"old","agent_profile":"research"}]}`); result.Code != http.StatusOK {
+	if result := postAgentConnection(t, fixture.server, "research", `{"action":"set","connection_id":"old"}`); result.Code != http.StatusOK {
 		t.Fatalf("assign profile=%d %s", result.Code, result.Body)
 	}
 	if err := fixture.server.registry.SetConnection(fixture.session.ID, "old"); err != nil {

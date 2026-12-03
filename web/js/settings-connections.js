@@ -1,3 +1,5 @@
+import { agentKey, assignedConnection } from "./panel-lifetime.js";
+
 // drawn to the sheet's weight and metrics — 13px, currentColor, no
 // new colour and no new stroke width. Three of the four are icon-only, so every one
 // carries an accessible label at its call site.
@@ -6,9 +8,9 @@ const connectionIcons = {
   trash: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" focusable="false"><path d="M6 2h4v1h3v1H3V3h3V2Zm-2 3h8l-.7 9H4.7L4 5Zm2.2 1 .4 7h1V6H6.2Zm3.6 0H8.8v7h1l.4-7Z"/></svg>',
 };
 
-let expanded, advancedConnections, drafts, errors, probeMessages, typedModels, connectionList, agentProfiles, row, subhead, text, number, numberControl, textarea, secret, toggle, choices, connectionReason, html, attr, store, errorMarkup;
+let expanded, advancedConnections, drafts, errors, probeMessages, typedModels, connectionList, row, subhead, text, number, numberControl, textarea, secret, toggle, choices, connectionReason, html, attr, store, errorMarkup;
 function useSettingsContext(context) {
-  ({ expanded, advancedConnections, drafts, errors, probeMessages, typedModels, connectionList, agentProfiles, row, subhead, text, number, numberControl, textarea, secret, toggle, choices, connectionReason, html, attr, store, errorMarkup } = context);
+  ({ expanded, advancedConnections, drafts, errors, probeMessages, typedModels, connectionList, row, subhead, text, number, numberControl, textarea, secret, toggle, choices, connectionReason, html, attr, store, errorMarkup } = context);
 }
 
 export function connectionFailureSentence(message, address) {
@@ -129,13 +131,12 @@ function connections(pageContext) {
       const feedback = probeMessages.get(connection.id);
       const modelHealth = connectionHealth(store, connection.id);
       const model = String(connection.model || "").trim() || "no model";
-      const profile = connection.agent_profile || "agent_b";
       const context = connection.context?.n_ctx || store.connection_health?.[connection.id]?.window || connection.capabilities?.n_ctx;
       const capacity = Number(connection.max_concurrent) || 0;
       const refusal = errors.get(`connections.${connection.id}`) || "";
       const editor = isOpen ? `<section class="connection-editor model-editor" aria-label="${attr(connection.label)} model settings"><div class="connection-fields">${connectionFields(connection, connectionReason(connection), feedback, true)}${connectionFormActions("connection", connection.id)}</div></section>` : "";
       return `<div class="connection-row model-row ${isOpen ? "selected" : ""} ${refusal ? "refused" : ""}" data-action="connection-toggle" data-id="${attr(connection.id)}" role="row" tabindex="0" aria-expanded="${isOpen}">
-        <span class="connection-summary" role="presentation"><span role="cell" class="connection-name"><span class="lamp ${modelHealth.lamp}"></span>${html(connection.label)}</span>${value(model, "connection-url")}${value(context ? count(context) : "", "connection-context-view")}${value(profile, "connection-agent-view")}${value(capacity ? count(capacity) : "", "connection-capacity-view")}${value(modelHealth.word, "connection-state")}<span role="cell">${editorLabel()}</span></span>
+        <span class="connection-summary" role="presentation"><span role="cell" class="connection-name"><span class="lamp ${modelHealth.lamp}"></span>${html(connection.label)}</span>${value(model, "connection-url")}${value(context ? count(context) : "", "connection-context-view")}<span role="cell" class="connection-agent-view">${usedBy(connection.id)}</span>${value(capacity ? count(capacity) : "", "connection-capacity-view")}${value(modelHealth.word, "connection-state")}<span role="cell">${editorLabel()}</span></span>
         <span class="connection-actions" role="cell"><button type="button" class="row-action" data-action="duplicate-connection" data-id="${attr(connection.id)}" aria-label="Duplicate ${attr(connection.label)}" title="Duplicate ${attr(connection.label)}">${connectionIcons.duplicate}</button><button type="button" class="row-action" data-action="remove-connection" data-id="${attr(connection.id)}" data-confirm="${attr(connection.label)}" aria-label="Delete ${attr(connection.label)}" title="Delete ${attr(connection.label)}">${connectionIcons.trash}</button></span>
         ${refusal ? errorMarkup(refusal, `connection:${connection.id}:refusal`, "connection-refusal alarm") : ""}${!isOpen ? failedTestLine(feedback, connection.id) : ""}</div>${editor}`;
     }).join("");
@@ -155,7 +156,7 @@ function connections(pageContext) {
   return `<div class="settings-table-title">${subhead("Servers")}<div class="settings-actions settings-connections-actions"><button type="button" data-action="add-connection">Add server</button><button type="button" data-action="open-setup">Open setup guide</button></div></div>
     ${newConnectionForm(pageContext)}
     <div class="connection-list models-table" role="treegrid" aria-label="Servers and models">
-      <div class="connection-table-head" role="row">${["Name", "Address / model", "Context", "Agent", "Runs at once", "State", ""].map((label) => `<span role="columnheader">${label}</span>`).join("")}</div>
+      <div class="connection-table-head" role="row">${["Name", "Address / model", "Context", "Used by", "Runs at once", "State", ""].map((label) => `<span role="columnheader">${label}</span>`).join("")}</div>
       ${rows || '<p class="settings-note inline">No connections configured.</p>'}
     </div>${imageRow}`;
 }
@@ -228,6 +229,12 @@ function memoryFinding() {
   if (notes.length > 40) lines.push(`<li>… and ${count(notes.length - 40)} more note(s)</li>`);
   return lines;
 }
+function usedBy(connectionID) {
+  const connections = connectionList();
+  const agents = (store.config?.agents || []).filter((agent) => assignedConnection(agent, connections)?.id === connectionID);
+  return agents.map((agent) => `<button type="button" class="model-agent-link" data-action="settings-section" data-id="agents" data-agent-id="${attr(agentKey(agent))}">${html(agent.name)}</button>`).join("") || "Unused";
+}
+
 function connectionFields(connection, reason, discovery, modelOnly = false) {
   const id = connection.id;
   const p = `connections.${id}`;
@@ -236,12 +243,7 @@ function connectionFields(connection, reason, discovery, modelOnly = false) {
 	const fallbackOptions = [`<option value="" ${selectedFallback ? "" : "selected"}>none</option>`]
 	  .concat(connectionList().filter((item) => item.id !== id).map((item) => `<option value="${attr(item.id)}" ${selectedFallback === item.id ? "selected" : ""}>${html(item.label)}</option>`));
 	const fallbackControl = row("fallback", `<select class="setting-input" data-path="${attr(`connections.${id}.fallback`)}" data-kind="text">${fallbackOptions.join("")}</select>`, "", false);
-	const profilePath = `${p}.agent_profile`;
-	const selectedProfile = String(drafts.has(profilePath) ? drafts.get(profilePath) : connection.agent_profile || "");
-	const profileOptions = [`<option value="" ${selectedProfile ? "" : "selected"}>agent_b (default)</option>`]
-	  .concat((agentProfiles?.() || []).filter((profile) => String(profile.name || "").toLowerCase() !== "agent_b")
-	    .map((profile) => { const value = String(profile.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); return `<option value="${attr(value)}" ${selectedProfile === value ? "selected" : ""}>${html(profile.name)}</option>`; }));
-	const profileControl = row("agent profile", `<select class="setting-input" data-path="${attr(profilePath)}" data-kind="text">${profileOptions.join("")}</select>`, "", false);
+	const usage = row("Used by", `<span class="connection-agent-view">${usedBy(id)}</span>`, "", false);
   const draftModel = drafts.has(`${p}.model`) ? String(drafts.get(`${p}.model`)).trim() : null;
   const shownModel = draftModel ?? (connection.model || "").trim();
   const modelSettings = (connection.models || []).find((item) => item.model === shownModel) || discovery?.modelDefaults?.[shownModel];
@@ -353,7 +355,7 @@ function connectionFields(connection, reason, discovery, modelOnly = false) {
 	const advancedActions = `<div class="settings-actions"><button type="button" class="${discovery?.measureRunning ? "has-wait" : ""}" data-action="measure-connection" data-id="${attr(id)}">${discovery?.measureRunning ? `Stop<span class="probe-wait" data-harness-wait="${attr(id)}"></span>` : "Eval"}</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button></div>`;
 	return `<div class="connection-fieldset connection-primary">${text(`${p}.label`, "name", connection.label, "text", false)}
     ${modelOnly ? "" : text(`${p}.base_url`, "address", connection.base_url, "text", false)}
-    ${profileControl}
+    ${usage}
 	${modelOnly ? "" : secret(`${p}.api_key`, "key", connection.api_key, id, false)}
 	${modelControl}${serverWindow > 0 ? "" : contextControl}
 	${row("", primaryActions, "connection-primary-row", false)}${discoveryNote}</div>

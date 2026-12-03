@@ -84,13 +84,19 @@ type Agent struct {
 	Name              string                  `json:"name"`
 	Thinking          bool                    `json:"thinking"`
 	Effort            string                  `json:"effort,omitempty"`
-	B                 string                  `json:"b,omitempty"` // legacy primary binding; migrated to Connection.AgentProfile
+	B                 string                  `json:"b,omitempty"` // legacy primary binding
+	ModelAssignment   *AgentModelAssignment   `json:"model_assignment,omitempty"`
 	Toolset           []string                `json:"toolset"`
 	ToolsetCustomized bool                    `json:"toolset_customized,omitempty"`
-	Model             string                  `json:"model,omitempty"` // legacy model override; migrated into the connection
+	Model             string                  `json:"model,omitempty"` // legacy model override
 	Prompt            string                  `json:"prompt,omitempty"`
 	Private           bool                    `json:"private,omitempty"`
 	Skills            map[string]SkillSetting `json:"skills,omitempty"`
+}
+
+type AgentModelAssignment struct {
+	ConnectionID string `json:"connection_id"`
+	Model        string `json:"model,omitempty"` // retained override from older agent records
 }
 
 func (a *Agent) UnmarshalJSON(data []byte) error {

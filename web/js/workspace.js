@@ -32,8 +32,7 @@ const openedWith = new URLSearchParams(location.search).get("session") || "";
 // window sat on the chat. Whoever needs the request now gets it as a value, and
 // the address is free to be rewritten to whatever is actually up.
 const entry = (() => {
-  const search = new URLSearchParams(location.search);
-  const requested = location.hash.match(/^#settings(?:\/([a-z-]+))?$/);
+  const requested = location.hash.match(/^#settings(?:\/([a-z-]+(?:\/[a-z-]+)?(?:\?agent=[\w%-]+)?))?$/);
   return {
     settings: requested ? (requested[1] || "models") : "",
     // The view to return to when Settings closes. Inside this one document, Settings

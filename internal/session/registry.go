@@ -363,10 +363,17 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any) (*Sessi
 	}
 	role := "b"
 	readOnlyHistory := saved.ReadOnlyHistory || saved.Role == "c" || saved.Role == "d"
-	connectionID := agent.ConnectionFor(role)
-	connection, connectionFound := r.agentConnection(config.AgentID(agent.Name), role)
-	if connectionFound {
-		connectionID = connection.ID
+	connectionID := saved.ConnectionID
+	var connection *config.Connection
+	var connectionFound bool
+	if connectionID == "" {
+		connectionID = agent.ConnectionFor(role)
+		connection, connectionFound = r.agentConnection(config.AgentID(agent.Name), role)
+		if connectionFound {
+			connectionID = connection.ID
+		}
+	} else {
+		connection, connectionFound = r.connections(connectionID)
 	}
 	connectionRunnable, connectionReason := restoredConnectionRunnable(connectionID, connectionFound, saved.Runnable, saved.NotRunnableReason)
 	workspace := firstNonempty(saved.WorkspaceDir, saved.Workspace)
@@ -553,7 +560,7 @@ func (r *Registry) createLocked(label, agentID, workspace string, enabled map[st
 		}
 	}
 	settings := r.config()
-	session := &Session{LoadFolderMemory: r.folderLoader(agent.B), ID: id, Label: label, AgentID: agentID, ConnectionID: connectionID, AgentName: agent.Name, BConnection: connection.Label, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: NetworkBoundary(settings), NetworkBoundarySet: true, MediaCapabilities: MediaCapabilities(settings, connection, tools), MediaCapabilitiesSet: true, Workspace: abs, WorkspaceMissing: setup.Missing, Scratch: scratch, ProjectBlock: setup.Instructions.Block, ProjectFiles: setup.Instructions.Files, ProjectNotes: setup.Instructions.Notes, Run: RunState{Status: "idle"}, ToolsEnabled: tools, ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, CreatedAt: createdAt, LogPath: logPath, Runnable: runnable, NotRunnableReason: reason, DegradedNotes: degradedFeatures(connection, settings.Context.Accounting), MemoryBlock: memoryBlock, MemoryPath: memoryPath, AgentMemoryBlock: agentMemoryBlock, AgentMemoryPath: agentMemoryPath, MachineMemoryBlock: machineMemoryBlock, MachineMemoryPath: machineMemoryPath, MemoryMaxTokens: settings.Memory.MaxTokens, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}, toolResultDirectory: r.writers.ToolResultDirectory(id)}
+	session := &Session{LoadFolderMemory: r.folderLoader(connectionID), ID: id, Label: label, AgentID: agentID, ConnectionID: connectionID, AgentName: agent.Name, BConnection: connection.Label, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: NetworkBoundary(settings), NetworkBoundarySet: true, MediaCapabilities: MediaCapabilities(settings, connection, tools), MediaCapabilitiesSet: true, Workspace: abs, WorkspaceMissing: setup.Missing, Scratch: scratch, ProjectBlock: setup.Instructions.Block, ProjectFiles: setup.Instructions.Files, ProjectNotes: setup.Instructions.Notes, Run: RunState{Status: "idle"}, ToolsEnabled: tools, ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, CreatedAt: createdAt, LogPath: logPath, Runnable: runnable, NotRunnableReason: reason, DegradedNotes: degradedFeatures(connection, settings.Context.Accounting), MemoryBlock: memoryBlock, MemoryPath: memoryPath, AgentMemoryBlock: agentMemoryBlock, AgentMemoryPath: agentMemoryPath, MachineMemoryBlock: machineMemoryBlock, MachineMemoryPath: machineMemoryPath, MemoryMaxTokens: settings.Memory.MaxTokens, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}, toolResultDirectory: r.writers.ToolResultDirectory(id)}
 	if r.workspaces != nil && !setup.Missing {
 		r.configureProjects(session)
 	}
@@ -1093,6 +1100,19 @@ func (r *Registry) SetConnection(id, connectionID string) error {
 }
 
 func (r *Registry) SetAgent(id, agentID string) error {
+	return r.setAgentConnection(id, agentID, "")
+}
+
+// RebindConnection changes the chat's route while retaining its agent.
+func (r *Registry) RebindConnection(id, connectionID string) error {
+	item, ok := r.Get(id)
+	if !ok {
+		return fmt.Errorf("session not found")
+	}
+	return r.setAgentConnection(id, item.AgentIDCopy(), connectionID)
+}
+
+func (r *Registry) setAgentConnection(id, agentID, connectionID string) error {
 	s, ok := r.Get(id)
 	if !ok {
 		return fmt.Errorf("session not found")
@@ -1105,9 +1125,13 @@ func (r *Registry) SetAgent(id, agentID string) error {
 	if snapshot.ReadOnlyHistory {
 		return fmt.Errorf("read-only history")
 	}
-	previousAgent := snapshot.AgentName
-	connectionID := agent.ConnectionFor(snapshot.Role)
-	connection, ok := r.agentConnection(config.AgentID(agent.Name), snapshot.Role)
+	var connection *config.Connection
+	if connectionID != "" {
+		connection, ok = r.connections(connectionID)
+	} else {
+		connectionID = agent.ConnectionFor(snapshot.Role)
+		connection, ok = r.agentConnection(config.AgentID(agent.Name), snapshot.Role)
+	}
 	if !ok {
 		return fmt.Errorf("agent_id: %s connection %s was not found", snapshot.Role, connectionID)
 	}
@@ -1145,24 +1169,44 @@ func (r *Registry) SetAgent(id, agentID string) error {
 		}
 	}
 	enabled := map[string]bool{}
-	for _, name := range config.FullToolset() {
-		enabled[name] = false
-	}
-	for _, name := range agent.Toolset {
-		enabled[name] = true
+	if snapshot.AgentID == agentID && connectionID != snapshot.ConnectionID {
+		for _, tool := range snapshot.Tools {
+			enabled[tool.Name] = tool.Enabled
+		}
+	} else {
+		for _, name := range config.FullToolset() {
+			enabled[name] = false
+		}
+		for _, name := range agent.Toolset {
+			enabled[name] = true
+		}
 	}
 	s.mu.Lock()
 	s.AgentID, s.ConnectionID, s.AgentName, s.BConnection = agentID, connectionID, agent.Name, connection.Label
+	s.LoadFolderMemory = r.folderLoader(connectionID)
 	s.PromptAddendum, s.ToolsEnabled = agent.Prompt, enabled
 	s.MediaCapabilities, s.MediaCapabilitiesSet = MediaCapabilities(r.config(), connection, enabled), true
 	s.Runnable, s.NotRunnableReason = true, ""
 	s.MemoryBlock, s.MemoryPath, s.AgentMemoryBlock, s.AgentMemoryPath, s.Budget = memoryBlock, memoryPath, agentMemoryBlock, agentMemoryPath, initialBudget(connection)
 	s.mu.Unlock()
-	r.bus.Publish(events.New(events.SessionUpdated, id, "", map[string]any{"session_id": id, "agent_id": agentID, "connection_id": connectionID, "agent_name": agent.Name, "b_connection": connection.Label, "runnable": true, "not_runnable_reason": "", "memory_path": memoryPath, "memory_content": memoryBlock, "notice": "Agent changed from " + previousAgent + " to " + agent.Name + "."}))
+	data := map[string]any{"session_id": id, "agent_id": agentID, "connection_id": connectionID, "agent_name": agent.Name, "b_connection": connection.Label, "runnable": true, "not_runnable_reason": "", "memory_path": memoryPath, "memory_content": memoryBlock}
+	if snapshot.AgentID != agentID {
+		data["notice"] = "Agent changed from " + snapshot.AgentName + " to " + agent.Name + "."
+	}
+	r.bus.Publish(events.New(events.SessionUpdated, id, "", data))
 	return nil
 }
 
 func (r *Registry) ApplyAgentBinding(agentID string) error {
+	return r.applyAgentProfile(agentID, false)
+}
+
+// RefreshAgentProfile applies a profile edit to idle chats on their saved model.
+func (r *Registry) RefreshAgentProfile(agentID string) error {
+	return r.applyAgentProfile(agentID, true)
+}
+
+func (r *Registry) applyAgentProfile(agentID string, keepConnection bool) error {
 	agent, ok := r.resolveAgent(agentID)
 	if !ok {
 		return fmt.Errorf("agent_id: unknown agent %s", agentID)
@@ -1176,6 +1220,9 @@ func (r *Registry) ApplyAgentBinding(agentID string) error {
 			return fmt.Errorf("agent_id: session %s is running", snapshot.ID)
 		}
 		connection, ok := r.agentConnection(agentID, snapshot.Role)
+		if keepConnection && snapshot.ConnectionID != "" && (!ok || connection.ID != snapshot.ConnectionID) {
+			connection, ok = r.connections(snapshot.ConnectionID)
+		}
 		connectionID := ""
 		if ok {
 			connectionID = connection.ID

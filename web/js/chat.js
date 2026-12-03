@@ -19,7 +19,7 @@ import { classifyResponseBlocks, finishedWorkSentence, hasVisibleChatContent, re
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
 import { mountFolderChoices } from "./repositories.js";
-import { formatClock, liveActivityLook, liveActivityText, showsStreamCaret } from "./chat-activity.js";
+import { firstResponseElapsed, formatClock, liveActivityLook, liveActivityText, showsStreamCaret } from "./chat-activity.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { installTranscriptCopy, responseTranscriptRecord, setTranscriptCopyRecord } from "./transcript-copy.js";
 
@@ -65,6 +65,7 @@ const expanded = new Set();
 const touched = new Set();
 let follow = true;
 let readingDetail = false;
+let readingAnchor = null;
 let jumpFrame = 0;
 let readingSession = "";
 let messageSearch = null;
@@ -130,6 +131,7 @@ const jumpButton = document.getElementById("chat-jump");
 jumpButton.onclick = () => {
   readingDetail = false;
   follow = true;
+  readingAnchor = null;
   cancelMessageSearch();
 	const session = store.sessions[selectedID()];
 	if (session && !showsLatest(session)) void loadSessionHistory(session.id, false);
@@ -215,12 +217,11 @@ export async function showSearchMessage(sessionID, entryKey) {
     renderNow();
     const row = loaded && log.querySelector(`[data-entry-key="${CSS.escape(entryKey)}"]`);
     if (!row) throw new Error("Message is no longer in chat history");
-    follow = false;
-    readingDetail = true;
+    holdReadingPosition(row);
     row.setAttribute("data-search-hit", "");
     if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
     row.focus({ preventScroll: true });
-    log.scrollTop += row.getBoundingClientRect().top - log.getBoundingClientRect().top - Math.min(32, log.clientHeight / 4);
+    scrollTranscript(row.getBoundingClientRect().top - log.getBoundingClientRect().top - Math.min(32, log.clientHeight / 4));
     syncJumpAfterLayout();
     highlightedSearchMessage = row;
     searchHighlightTimer = setTimeout(() => {
@@ -259,12 +260,17 @@ function render() {
     readingSession = session?.id || "";
     withdrawnDraft = session ? readWithdrawnDraft(session.id) : null;
     readingDetail = false;
+    readingAnchor = null;
     follow = true;
   }
+  const anchor = readingAnchor;
+  const before = anchor && log.contains(anchor) ? anchor.getBoundingClientRect().top : null;
 	reconcileQueuedDraft(session);
   renderBudget(session);
   renderLog(session);
   renderComposer(session);
+  if (before !== null && log.contains(anchor)) scrollTranscript(anchor.getBoundingClientRect().top - before);
+  else if (anchor) readingAnchor = null;
   syncJumpAfterLayout();
   navigationSurfaceReady("chat", store);
 }
@@ -358,6 +364,22 @@ function renderBudget(session) {
 
 function showsLatest(session) {
   return !session || Number(session.history_end || session.history_total || 0) >= Number(session.history_total || 0);
+}
+
+function atLatestBottom() {
+  return showsLatest(store.sessions[selectedID()]) && log.scrollHeight - log.clientHeight - log.scrollTop <= 1;
+}
+
+function holdReadingPosition(anchor) {
+  follow = false;
+  readingDetail = true;
+  readingAnchor = anchor;
+}
+
+function scrollTranscript(delta) {
+  if (Math.abs(delta) <= 0.5) return;
+  const scale = log.getBoundingClientRect().height / log.offsetHeight || 1;
+  log.scrollTop += delta / scale;
 }
 
 // One state, changed only by him (item 30b): following keeps the newest content in
@@ -842,18 +864,19 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
       const opening = !expanded.delete(key);
       if (opening) expanded.add(key);
       const followingWork = work.active && follow;
-      if (!followingWork) {
-        readingDetail = true;
-        follow = false;
-      }
+      if (!followingWork) holdReadingPosition(summaryToggle);
       render();
-      if (opening && root.offsetHeight > log.clientHeight) {
-        readingDetail = true;
-        follow = false;
-        log.scrollTop += root.getBoundingClientRect().top - log.getBoundingClientRect().top;
+      const viewport = log.getBoundingClientRect();
+      if (opening && root.getBoundingClientRect().height > log.clientHeight * (viewport.height / log.offsetHeight)) {
+        holdReadingPosition(summaryToggle);
+        scrollTranscript(root.getBoundingClientRect().top - viewport.top);
       } else if (opening && !followingWork) {
-        rows.firstElementChild?.scrollIntoView({ block: "nearest" });
+        const first = rows.firstElementChild?.getBoundingClientRect();
+        if (first && first.bottom > viewport.bottom) {
+          scrollTranscript(Math.min(first.bottom - viewport.bottom, Math.max(0, root.getBoundingClientRect().top - viewport.top)));
+        }
       }
+      setProperty(jumpButton, "hidden", follow);
     };
     const robot = createAgentRobot(document, { place: "chat" });
     summaryToggle.prepend(caret, robot);
@@ -869,7 +892,9 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const changed = files?.size || 0;
   const remaining = Number.isInteger(work.remaining) ? work.remaining : changed;
   const now = Date.now(), activity = session.activity || {};
-  const elapsed = session.run?.status === "paused" ? activity.worked_ms : now - (activity.started_at || now) - (activity.waited_ms || 0);
+  const stageElapsed = session.run?.status === "running" ? firstResponseElapsed(activity, now) : null;
+  const elapsed = session.run?.status === "paused" ? activity.worked_ms :
+    stageElapsed ?? (now - (activity.started_at || now) - (activity.waited_ms || 0));
   const blocker = store.sessions[session.run?.waiting_behind_session_id];
   const actions = finishedWorkSentence(summary, { narrow: narrowWorkHead.matches });
   const duration = outcome?.time ? activeRunMS(outcome.time) : summary.duration;
@@ -2134,30 +2159,40 @@ input.addEventListener("keydown", (event) => {
 });
 let loadingEarlier = false;
 log.addEventListener("click", (event) => {
-  if (!event.target.closest(".chat-work-row, .thinking-line, #chat-notice[aria-expanded]")) return;
-  readingDetail = true;
-  follow = false;
+  const anchor = event.target.closest(".chat-work-row, .thinking-line, #chat-notice[aria-expanded]");
+  if (anchor) holdReadingPosition(anchor);
 }, true);
 // A scroll is his when his wheel, touch, keys or a held pointer (the scrollbar) caused
 // it; one a row, a notice or a redraw caused changes nothing (item 30b).
 let scrollInputUntil = 0, pointerHeld = false;
-const scrollInput = () => { scrollInputUntil = performance.now() + 400; };
+const scrollInput = () => {
+  readingDetail = false;
+  readingAnchor = null;
+  scrollInputUntil = performance.now() + 400;
+};
 for (const type of ["wheel", "touchmove"]) log.addEventListener(type, (event) => {
   if (event.ctrlKey) return;
-  readingDetail = false;
   scrollInput();
-  // Already at the very bottom, a scroll down fires no scroll event: it still resumes.
-  if (event.deltaY > 0 && log.scrollHeight - log.clientHeight - log.scrollTop <= 24) { follow = true; syncJumpAfterLayout(); }
+  if (event.deltaY < 0 && log.scrollHeight - log.clientHeight > 1) follow = false;
+  // A downward wheel at the end can resume follow without producing a scroll event.
+  if (event.deltaY > 0 && atLatestBottom()) {
+    follow = true;
+    setProperty(jumpButton, "hidden", true);
+  }
 }, { passive: true });
 log.addEventListener("keydown", (event) => {
-  if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)) { readingDetail = false; scrollInput(); }
+  if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key) &&
+      !event.target.closest("button, a, input, summary")) scrollInput();
 });
-log.addEventListener("pointerdown", () => { pointerHeld = true; });
+log.addEventListener("pointerdown", (event) => { if (event.target === log) pointerHeld = true; });
 window.addEventListener("pointerup", () => { if (pointerHeld) { pointerHeld = false; scrollInput(); } });
 log.addEventListener("scroll", () => {
   const manual = pointerHeld || performance.now() < scrollInputUntil;
-  if (manual) follow = !readingDetail && log.scrollHeight - log.clientHeight - log.scrollTop <= 24;
-  syncJumpAfterLayout();
+  if (manual) {
+    if (pointerHeld) scrollInput();
+    follow = !readingDetail && atLatestBottom();
+    setProperty(jumpButton, "hidden", follow);
+  }
 	const session = store.sessions[selectedID()];
 	if (manual && !messageSearch && log.scrollTop <= 24 && Number(session?.history_start || 0) > 0 && !loadingEarlier) {
 		loadingEarlier = true;

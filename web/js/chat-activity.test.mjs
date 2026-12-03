@@ -23,7 +23,7 @@ test("live activity gives each model phase a measured status", () => {
   assert.equal(liveActivityText(undefined), "");
   assert.equal(liveActivityText(running({ stage: "call_model", stage_state: "enter", progress: { total: 14000, processed: 2868, cache: 1200 }, stream: {} })), "reading 2.9k of 14k, 1.2k cached · 0s");
 	assert.equal(liveActivityText(running({ stage: "call_model", stage_state: "enter", progress: {}, stream: {} })), "connecting · 0s");
-	assert.equal(liveActivityText({ ...running({ stage: "call_model", stage_state: "enter", progress: {}, stream: {} }), model_busy: { detail: "connected; waiting for model response" } }), "waiting for model · 0s");
+	assert.equal(liveActivityText({ ...running({ stage: "call_model", stage_state: "enter", progress: {}, stream: {} }), model_busy: { detail: "connected; waiting for model response" } }), "waiting for model response · 0s");
 	assert.equal(liveActivityText({ ...running({ stage: "call_model", stage_state: "enter", progress: {}, stream: {} }), model_busy: { detail: "loading model" } }), "loading model · 0s");
   assert.equal(modelRequestText({ stream: { reasoning_chars: 605, total_chars: 605 } }), "thinking · 169 tokens");
   assert.equal(modelRequestText({ stream: { reasoning_chars: 605, total_chars: 750 } }), "writing · 41 tokens");

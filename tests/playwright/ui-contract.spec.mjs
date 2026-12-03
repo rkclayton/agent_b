@@ -20,8 +20,11 @@ test("credential approval uses the shared card with complete call text 2ye",asyn
  await page.getByRole('button',{name:'Just once',exact:true}).click();await expect(page.locator('body')).toHaveAttribute('data-decision','once');
 });
 
-async function thinkingFixture(browser, width = 1280, apiResponse = null) {
-  const context = await browser.newContext({ viewport: { width, height: width === 304 ? 254 : width === 1920 ? 1080 : 860 } });
+async function thinkingFixture(browser, width = 1280, apiResponse = null, scale = 1) {
+  const height = width === 304 ? 254 : width === 1920 ? 1080 : 860;
+  const context = await browser.newContext({
+    viewport: { width: Math.round(width / scale), height: Math.round(height / scale) }, deviceScaleFactor: scale,
+  });
   const state = { sessions: { thought: { schema_version: 1, complete: true, id: "thought", agent_id: "agent_b", role: "b", runnable: true, run: { status: "running", run_id: "run" }, activity: {}, chat: [], cursor: { generation: "thought", offset: 0 } } }, connections: [], config: { agents: [{ name: "agent_b", b: "fixture" }], connections: [] }, profiles: { names: [] }, flow: { stages: [], edges: [] }, tools: [], plans: [], build: {} };
   await context.addInitScript(state => {
     sessionStorage.setItem("agentb.selection", JSON.stringify({ agent_id: "agent_b", session_id: "thought", surface: { kind: "chat", key: "thought" } }));
@@ -436,6 +439,116 @@ test("jump to latest only changes when the reader leaves or reaches the bottom 3
   }
 });
 
+test("33j small wheel steps reach the real bottom without a viewport shift", async ({ browser }, testInfo) => {
+  for (const [width, zoom] of [[304, 1], [1280, 1], [1920, 1.25]]) {
+    const fixture = await thinkingFixture(browser, width, null, zoom);
+    const { page } = fixture;
+    const log = page.locator("#chat-log"), arrow = page.locator("#chat-jump");
+    const history = Array.from({ length: 60 }, (_, index) => ({ type: "user", key: `wheel-${index}`, text: `Fixture entry ${index}` }));
+    const measure = () => page.evaluate(() => {
+      const log = document.getElementById("chat-log"), composer = document.getElementById("chat-composer");
+      const frame = node => [node.offsetTop, node.offsetHeight, node.clientHeight, node.clientWidth];
+      return { log: frame(log), composer: frame(composer), remaining: log.scrollHeight - log.clientHeight - log.scrollTop };
+    });
+    try {
+      await fixture.emit(history, true);
+      await expect(arrow).toBeHidden();
+      const before = await measure();
+      const box = await log.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, -20);
+      await expect(arrow).toBeVisible();
+      const away = await measure();
+      expect(away.log).toEqual(before.log);
+      expect(away.composer).toEqual(before.composer);
+      expect(away.remaining).toBeGreaterThan(8);
+      await page.mouse.wheel(0, 5);
+      await expect.poll(async () => (await measure()).remaining).toBeLessThan(away.remaining);
+      const near = await measure();
+      expect(near.remaining).toBeGreaterThan(1);
+      await expect(arrow).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`near-bottom-${width}-${zoom}.png`) });
+      await page.mouse.wheel(0, 120);
+      await expect(arrow).toBeHidden();
+      expect((await measure()).remaining).toBeLessThanOrEqual(1);
+    } finally {
+      await fixture.context.close();
+    }
+  }
+});
+
+test("33j reports the first response wait after stopping and submitting again", async ({ browser }) => {
+  const requests = [];
+  const fixture = await thinkingFixture(browser, 1280, (path, request) => {
+    if (request.method() === "POST") requests.push(path);
+    return {};
+  });
+  const { page } = fixture;
+  const at = Date.now();
+  const waiting = run_id => ({
+    run: { status: "running", run_id },
+    activity: { started_at: at - 24000, stage: "call_model", stage_state: "enter", state_started_at: at - 5000, stream: { started_at: at - 5000 } },
+    model_busy: { detail: "connected; waiting for model response" },
+  });
+  try {
+    await fixture.emit([], false, waiting("run"));
+    const active = page.locator(".chat-work-fold:not(.finished) .chat-work-summary-toggle");
+    await expect(active).toHaveText(/waiting for model response · 0 steps · [56]s/);
+    await page.getByRole("button", { name: /^Stop active run/ }).click();
+    await expect.poll(() => requests.includes("/api/stop")).toBe(true);
+    await fixture.emit([], true, { model_busy: null });
+    await page.locator("#chat-task").fill("Continue");
+    await page.locator("#chat-send").click();
+    await expect.poll(() => requests.includes("/api/message")).toBe(true);
+    await fixture.emit([], false, waiting("resumed"));
+    await expect(active).toHaveText(/waiting for model response · 0 steps · [5-9]s/);
+    await fixture.emit([{ type: "agent", key: "resumed-reply", run_id: "resumed", text: "The response is arriving." }], false, {
+      run: { status: "running", run_id: "resumed" }, model_busy: null,
+      activity: { stage: "call_model", stage_state: "enter", stream: { total_chars: 25 } },
+    });
+    await expect(active).toContainText("writing");
+  } finally {
+    await fixture.context.close();
+  }
+});
+
+test("33j preserves the header and reading position of a tall older work disclosure", async ({ browser }, testInfo) => {
+  for (const [width, zoom] of [[304, 1], [1280, 1.25], [1920, 1]]) {
+    const fixture = await thinkingFixture(browser, width, null, zoom);
+    const { page } = fixture;
+    const tools = Array.from({ length: 72 }, (_, index) => ({
+      type: "tool", key: `older-step-${index}`, run_id: "older", name: "read_file", args: { path: `fixture-${index}.txt` }, result: { ok: true, ms: 20 },
+    }));
+    const latest = text => ({ type: "agent", key: "latest-stream", run_id: "run", text });
+    const log = page.locator("#chat-log"), arrow = page.locator("#chat-jump");
+    const fold = page.locator(".chat-work-fold.finished");
+    const head = fold.locator(".chat-work-summary-toggle"), caret = head.locator(".disclosure-caret");
+    const headerPosition = async () => (await head.boundingBox()).y - (await log.boundingBox()).y;
+    try {
+      await fixture.emit([...tools, latest("First live fragment.")]);
+      await caret.click();
+      await expect(head).toHaveAttribute("aria-expanded", "true");
+      expect(await headerPosition()).toBeGreaterThanOrEqual(-2);
+      expect(await headerPosition()).toBeLessThan(32);
+      await expect(arrow).toBeVisible();
+      const anchor = await headerPosition();
+      await fixture.emit([...tools, latest("Live fragment. ".repeat(120))]);
+      expect(Math.abs((await headerPosition()) - anchor)).toBeLessThanOrEqual(1);
+      await expect(head).toHaveAttribute("aria-expanded", "true");
+      await page.screenshot({ path: testInfo.outputPath(`older-work-${width}-${zoom}.png`) });
+      const last = fold.locator('[data-entry-key="older-step-71"]');
+      await last.scrollIntoViewIfNeeded();
+      const line = await last.boundingBox(), composer = await page.locator("#chat-composer").boundingBox();
+      expect(line.y + line.height).toBeLessThanOrEqual(composer.y + 1);
+      await arrow.click();
+      await expect(arrow).toBeHidden();
+      await expect.poll(() => log.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+    } finally {
+      await fixture.context.close();
+    }
+  }
+});
+
 test("323 holds the pause timer and shows only worked time", async ({ browser }, testInfo) => {
   const fixture = await thinkingFixture(browser);
   const { page } = fixture;
@@ -840,6 +953,87 @@ test("32m deletion result stays visible after the chat disappears", async ({ bro
     } finally {
       await fixture.context.close();
     }
+  }
+});
+
+test("33j routine single and bulk deletion keep the flyout and reading position steady", async ({ browser }) => {
+  const removed = new Set();
+  const fixture = await thinkingFixture(browser, 1280, (path, request) => {
+    if (path === "/api/chats/tree") return { chats: ["one", "two", "three"].filter(id => !removed.has(id)).map(id => ({ id, name: id })) };
+    if (request.method() === "DELETE") {
+      removed.add(path.split("/").at(-1));
+      return { message: "Deleted 1 chat" };
+    }
+    return {};
+  });
+  const { page } = fixture;
+  const measure = () => page.evaluate(() => {
+    const selectors = [".chat-list-top-row", ".chat-list", "#chat-log", "#chat-composer"];
+    return selectors.map(selector => {
+      const node = document.querySelector(selector);
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return { x, y, width, height, scroll: selector === "#chat-log" ? node.scrollTop : 0 };
+    });
+  });
+  const dragEdge = async (selector, delta) => {
+    const box = await page.locator(selector).boundingBox();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(Math.max(0, x + delta), y);
+    await page.mouse.up();
+  };
+  const cycleFlyout = async panelWidth => {
+    await dragEdge(".chat-list-resize", -panelWidth);
+    await expect(page.locator("body")).toHaveClass(/chat-list-hidden/);
+    const closed = await measure();
+    await dragEdge(".chat-list-handle", panelWidth);
+    await expect(page.locator("body")).toHaveClass(/chat-list-visible/);
+    return closed;
+  };
+  try {
+    const history = Array.from({ length: 45 }, (_, index) => ({ type: "user", key: `kept-${index}`, text: `Retained message ${index}` }));
+    await fixture.emit(history, true);
+    const snapshot = await page.evaluate(async () => {
+      const { store } = await import("/static/js/bus.js");
+      const sessions = { ...store.sessions };
+      for (const id of ["one", "two", "three"]) sessions[id] = { ...sessions.thought, id, label: id, chat: [] };
+      return { sessions, config: store.config };
+    });
+    await page.route("**/api/state?*", route => route.fulfill({ json: {
+      ...snapshot, sessions: Object.fromEntries(Object.entries(snapshot.sessions).filter(([id]) => !removed.has(id))),
+    } }));
+    await page.evaluate(state => thoughtEvents.emit(state), snapshot);
+    const log = page.locator("#chat-log");
+    await log.hover();
+    await page.mouse.wheel(0, -300);
+    await expect(page.locator("#chat-jump")).toBeVisible();
+    const panelWidth = await page.locator(".chat-list-panel").evaluate(panel => panel.clientWidth);
+    const closed = await cycleFlyout(panelWidth);
+    const before = await measure();
+    const row = page.locator('.chat-list-row[data-session="one"]');
+    await row.hover();
+    await row.locator(".chat-list-more").click();
+    await row.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.locator(".chat-list-delete-confirm").getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(row).toHaveCount(0);
+    await expect(page.locator(".chat-list-delete-result")).toHaveCount(0);
+    expect(await measure()).toEqual(before);
+    expect(await cycleFlyout(panelWidth)).toEqual(closed);
+    await page.getByRole("button", { name: "View all", exact: true }).click();
+    const sheet = page.locator(".chats-window");
+    await sheet.getByRole("checkbox", { name: "Select two" }).check();
+    await sheet.getByRole("checkbox", { name: "Select three" }).check();
+    await sheet.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.locator(".confirm-popover").getByRole("button", { name: "Delete", exact: true }).click();
+    await expect.poll(() => removed.size).toBe(3);
+    await expect(sheet.getByRole("checkbox")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".chat-list-delete-result")).toHaveCount(0);
+    expect(await measure()).toEqual(before);
+    expect(await cycleFlyout(panelWidth)).toEqual(closed);
+  } finally {
+    await fixture.context.close();
   }
 });
 
@@ -2632,6 +2826,8 @@ test("jump background and live work disclosure 33h", async ({ browser }, testInf
       await expect(rows.locator('[data-entry-key="write"]')).toBeVisible();
       await fixture.emit([...history, write, { ...running, result: { ok: true, ms: 9200 } }], true);
       await expect(button).toContainText("Worked");
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await glyph.click();
       await expect(button).toHaveAttribute("aria-expanded", "false");
       const files = summary.getByRole("button", { name: "1 files changed" });
       await files.click();

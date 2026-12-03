@@ -857,8 +857,8 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
   text-align: left;
   font: var(--ct)/var(--lead) var(--mono);
 }
-/* Keep the arrow clear of messages and paint its space with the chat well. */
-.chat-page:has(> .chat-composer:not([hidden]) > .chat-jump:not([hidden], [data-no-history])):not(:has(> .release-note:not([hidden]))) > #chat-log {
+/* Keep the jump control clear of the transcript even when it is hidden. */
+.chat-page:has(> .chat-composer:not([hidden]) > .chat-jump:not([data-no-history])):not(:has(> .release-note:not([hidden]))) > #chat-log {
   border-bottom: var(--s8) solid transparent;
 }
 .chat-composer .chat-jump {

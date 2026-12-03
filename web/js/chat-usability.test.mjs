@@ -70,7 +70,8 @@ test("Jump to latest is one accessible down-arrow centred above the message box"
   assert.match(html, /<footer id="chat-composer"[^>]*>\s*<button id="chat-jump"[^>]*aria-label="Jump to latest" title="Jump to latest" hidden><svg [^>]*aria-hidden="true">/);
   assert.match(css, /\.chat-composer \.chat-jump\s*\{[^}]*position:\s*absolute[^}]*place-items:\s*center[^}]*inset:\s*auto 0 calc\(100% \+ 6px\)[^}]*width:\s*24px[^}]*min-height:\s*24px[^}]*margin:\s*0 auto[^}]*opacity:\s*\.6/s);
   assert.match(chat, /setProperty\(jumpButton, "hidden", follow\)/);
-  assert.match(chat, /follow = !readingDetail && log\.scrollHeight - log\.clientHeight - log\.scrollTop <= 24/);
+  assert.match(chat, /follow = !readingDetail && atLatestBottom\(\)/);
+  assert.match(chat, /function atLatestBottom\(\)[\s\S]{0,160}log\.scrollHeight - log\.clientHeight - log\.scrollTop <= 1/);
   assert.match(chat, /jumpButton\.onclick = \(\) => \{\s*readingDetail = false;\s*follow = true;[\s\S]*!showsLatest\(session\)\) void loadSessionHistory\(session\.id, false\);[\s\S]*else renderLog\(session\)/);
   assert.match(chat, /function showsLatest\(session\)[\s\S]{0,180}history_end[\s\S]{0,100}>= Number\(session\.history_total/);
   assert.doesNotMatch(chat, /pointerover[\s\S]{0,180}follow = false/);

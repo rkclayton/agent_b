@@ -85,7 +85,16 @@ export function modelRequestText(activity = {}, busy = null) {
   if (processed > 0) return `reading ${formatK(processed)}${total > 0 ? ` of ${formatK(total)}` : ""}${cached > 0 ? `, ${formatK(cached)} cached` : ""}`;
 	if (busy?.detail === "loading model") return "loading model";
 	if (busy?.detail?.startsWith("model unreachable · trying again")) return busy.detail;
+	if (busy?.detail === "connected; waiting for model response") return "waiting for model response";
 	return busy ? "waiting for model" : "connecting";
+}
+
+export function firstResponseElapsed(activity, now) {
+  const stream = activity.stream || {};
+  if (activity.active_tool || activity.stage !== "call_model" || activity.stage_state !== "enter" ||
+      stream.total_chars || stream.reasoning_chars || stream.tool_calls?.length) return null;
+  const started = stream.started_at || activity.state_started_at || activity.started_at;
+  return started ? now - started : null;
 }
 
 function formatK(value) { return `${Math.max(0.1, Number(value) / 1000).toFixed(1).replace(/\.0$/, "")}k`; }

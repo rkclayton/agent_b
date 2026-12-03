@@ -361,20 +361,31 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 }
 .chat-content ol { padding-left: max(20px, calc(var(--list-digits, 1) * 1ch + 1em)); }
 .chat-markdown-heading {
-  margin: var(--lead) 0 0;
+  margin: var(--s3) 0 var(--s1);
   font-size: var(--ct);
   line-height: var(--lead);
   font-weight: 500;
 }
 .chat-markdown-heading:first-child { margin-top: 0; }
+.chat-response-answer > :is(p, ul, ol, h1, h2, h3, h4) { max-inline-size: 72ch; }
+.chat-response-answer li > :is(p, ul, ol) { margin-block: 0; }
+.chat-response-answer li > p + p { margin-block-start: var(--s1); }
+.chat-response-answer :is(ul, ol) { padding-inline-end: var(--s1); }
+.chat-response-answer li + li { margin-block-start: 2px; }
+.chat-response-answer a { color: var(--trace); text-decoration: underline; }
+.chat-markdown-table-scroll {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  margin-block: 0 var(--s2);
+}
 .chat-markdown-table {
-  width: 100%;
-  margin: 0 0 8px;
+  inline-size: max-content;
   border-collapse: collapse;
-  table-layout: fixed;
 }
 .chat-markdown-table th,
 .chat-markdown-table td {
+  max-inline-size: 32ch;
   padding: 4px 8px;
   border-top: 1px solid var(--line);
   vertical-align: top;

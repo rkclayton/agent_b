@@ -134,6 +134,10 @@ func TestAChatRequestNeverSaysOperator2pz(t *testing.T) {
 	if strings.Count(sent, gitGuidance) != 1 {
 		t.Fatal("the fresh base-agent model request must carry the Git guidance once")
 	}
+	const replyGuidance = "Lead with the finding. Use bullets for distinct findings, numbers for steps, and a small table for exact comparisons. Default to text. Add a visual when it helps explain the answer."
+	if strings.Count(sent, replyGuidance) != 1 {
+		t.Fatal("the fresh base-agent model request must carry the reply guidance once")
+	}
 	if !strings.Contains(sent, `"delegate"`) || regexp.MustCompile(`(?i)(^|[^\w-])operator('s)?([^\w-]|$)`).MatchString(sent) {
 		t.Fatalf("the request lacks the tools or says operator: %s", sent)
 	}

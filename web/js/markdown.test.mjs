@@ -96,7 +96,8 @@ test("2w0 headings, pipe tables and rules render without changing pipe prose", (
   assert.equal(root.children[0].tagName, "h2");
   assert.equal(root.children[0].className, "chat-markdown-heading");
   assert.equal(root.children[0].textContent, "Results");
-  const table = root.children[1];
+  assert.equal(root.children[1].className, "chat-markdown-table-scroll");
+  const table = root.children[1].children[0];
   assert.equal(table.tagName, "table");
   assert.equal(table.className, "chat-markdown-table");
   assert.deepEqual(table.children[0].children[0].children.map((cell) => [cell.tagName, cell.textContent, cell.style.textAlign]), [

@@ -1,3 +1,5 @@
+import { externalHTTPLink } from "./external-link.js";
+
 const make = (document, tag, text) => {
   const node = document.createElement(tag);
   if (text) node.textContent = text;
@@ -128,18 +130,8 @@ function coverage(document, data, compact = false) {
   if (data.source_labels?.length === 1 || !compact && data.source_labels?.length) facts.push(...data.source_labels);
   const line = make(document, "p", facts.join(" · "));
   line.className = "visualization-coverage";
-  if (data.source_link) {
-    try {
-      const url = new URL(data.source_link);
-      if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password) {
-        const link = make(document, "a", "Source");
-        link.href = url.href;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        line.append(" · ", link);
-      }
-    } catch { /* The source may omit a usable link. */ }
-  }
+  const link = data.source_link && externalHTTPLink(document, data.source_link, "Source");
+  if (link) line.append(" · ", link);
   return line;
 }
 

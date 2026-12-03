@@ -549,6 +549,126 @@ test("33j preserves the header and reading position of a tall older work disclos
   }
 });
 
+test("33j streamed and reopened findings preserve paragraphs, nesting and source links", async ({ browser }, testInfo) => {
+  const target = "https://example.org/source";
+  const report = [
+    "Two checks passed. One needs review.",
+    "",
+    "## Findings",
+    "",
+    "- **First finding.** The first check passed.",
+    "This line continues the same finding.",
+    "",
+    "  The supporting paragraph stays with the first finding.",
+    "",
+    "  1. Evidence from the same check.",
+    "     - Nested detail with a [source link](https://example.org/source).",
+    "",
+    "- **Second finding.** Review the result.",
+    "  The literal `[example](https://example.org/code)` and [unsafe](javascript:alert(1)) stay inert.",
+    "",
+    "```markdown",
+    "[literal fence](https://example.org/code)",
+    "```",
+    "",
+    "| Fixture | Planned | Actual | State | Notes | Details |",
+    "| --- | ---: | ---: | --- | --- | --- |",
+    "| Alpha | 100 | 80 | Ready | A longer note | Bounds stay inside the pane. |",
+  ].join("\n");
+  const fixture = await thinkingFixture(browser);
+  const { page, context } = fixture;
+  await context.route("https://example.org/**", route => route.fulfill({ body: "Fixture source" }));
+  const answer = page.locator(".chat-response-answer").last();
+  const reply = (text, done = false) => ({ type: "agent", key: "report", run_id: "run", text, done });
+  try {
+    await fixture.emit([reply("Two checks passed. One needs review.")]);
+    await expect(answer.locator(":scope > p")).toHaveCount(1);
+    for (const fragment of [report.slice(0, report.indexOf("## Findings") + 11), report.slice(0, report.indexOf("- **Second")), report]) {
+      await fixture.emit([reply(fragment)]);
+    }
+    const findings = answer.locator(":scope > ul > li");
+    await expect(findings).toHaveCount(2);
+    await expect(findings.first().locator(":scope > p").first()).toContainText("This line continues");
+    await expect(findings.first().locator(":scope > p").nth(1)).toHaveText("The supporting paragraph stays with the first finding.");
+    await expect(findings.first().locator("ol > li > ul > li")).toContainText("Nested detail");
+    await expect(findings.nth(1).locator("code")).toHaveText("[example](https://example.org/code)");
+    await expect(answer.locator("pre")).toHaveText("[literal fence](https://example.org/code)");
+    await expect(answer.getByRole("link")).toHaveCount(1);
+    const source = answer.getByRole("link", { name: "source link" });
+    await expect(source).toHaveAttribute("href", target);
+    await expect(answer).not.toContainText("undefined");
+    for (const [width, height] of [[1280, 860], [1920, 1080], [304, 254]]) {
+      await page.setViewportSize({ width, height });
+      if (width === 304) {
+        const edge = await page.locator(".chat-list-resize").boundingBox();
+        await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(0, edge.y + edge.height / 2);
+        await page.mouse.up();
+        await expect(page.locator("body")).toHaveClass(/chat-list-hidden/);
+        const handle = await page.locator("#chat-resize-handle").boundingBox();
+        await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(handle.x + handle.width / 2, height - 16);
+        await page.mouse.up();
+        await expect(page.locator("#chat-composer")).toHaveAttribute("data-composer-layout", "shut");
+      }
+      const table = answer.locator("table");
+      await expect(table).toBeAttached();
+      expect(await page.locator("#chat-log").evaluate(log => log.scrollWidth <= log.clientWidth + 1)).toBe(true);
+      const widths = await answer.evaluate(node => {
+        const prose = node.querySelector(":scope > p").getBoundingClientRect().width;
+        const table = node.querySelector("table").parentElement.getBoundingClientRect().width;
+        return { prose, table, answer: node.getBoundingClientRect().width };
+      });
+      expect(widths.table).toBeGreaterThanOrEqual(widths.prose - 1);
+      if (width > 1000) expect(widths.prose).toBeLessThan(widths.answer);
+      await answer.locator("h2").scrollIntoViewIfNeeded();
+      await expect(answer.locator("h2")).toBeInViewport();
+      await page.screenshot({ path: testInfo.outputPath(`findings-${width}x${height}.png`) });
+      if (width === 304) {
+        const scroll = table.locator("..");
+        await scroll.evaluate(node => {
+          node.scrollIntoView({ block: "start" });
+          node.scrollLeft = node.scrollWidth;
+        });
+        expect(await scroll.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+        await page.screenshot({ path: testInfo.outputPath("findings-table-narrow.png") });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await fixture.emit([reply(report, true)], true);
+    await page.reload();
+    await fixture.emit([reply(report, true)], true);
+    await expect(findings).toHaveCount(2);
+    const log = page.locator("#chat-log");
+    for (const method of ["keyboard", "mouse"]) {
+      await source.scrollIntoViewIfNeeded();
+      await source.focus();
+      const before = await log.evaluate(node => node.scrollTop);
+      const popup = page.waitForEvent("popup");
+      if (method === "keyboard") await page.keyboard.press("Enter");
+      else await source.click();
+      const external = await popup;
+      await external.waitForURL(target);
+      await external.close();
+      expect(await log.evaluate(node => node.scrollTop)).toBe(before);
+      await expect(findings).toHaveCount(2);
+    }
+    const scaled = await thinkingFixture(browser, 1280, null, 1.25);
+    try {
+      await scaled.emit([reply(report, true)], true);
+      await expect(scaled.page.locator(".chat-response-answer h2")).toBeInViewport();
+      expect(await scaled.page.locator("#chat-log").evaluate(log => log.scrollWidth <= log.clientWidth + 1)).toBe(true);
+      await scaled.page.screenshot({ path: testInfo.outputPath("findings-1280x860-125-percent.png") });
+    } finally {
+      await scaled.context.close();
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test("323 holds the pause timer and shows only worked time", async ({ browser }, testInfo) => {
   const fixture = await thinkingFixture(browser);
   const { page } = fixture;

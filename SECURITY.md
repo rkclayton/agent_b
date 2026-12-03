@@ -518,6 +518,8 @@ Writable delegated helpers receive an isolated bounded folder copy and the paren
 `logs/*.jsonl` and retained `chats/*.jsonl` contain complete prompts and responses, including file contents and command output, and are ignored for that reason.
 Operational logs may rotate; retained chat journals remain until the operator explicitly confirms deletion of that chat.
 
+An HTTP(S) source link becomes clickable when it appears in rendered Markdown or a visualization. Clicking it opens a separate browser context with opener and referrer isolation. Other schemes, URLs with credentials, and Markdown inside code remain plain text.
+
 `memory/*.md` contains model-authored notes exposed on demand through `recall`; future system prompts carry only the folder's saved-note count.
 The `remember` and `recall` tools deliberately run as the Agent_b application identity rather than through the service-account `FileIdentity` wrapper.
 This is a narrow exception: neither tool accepts a path, filename, workspace, or routing argument;

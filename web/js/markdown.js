@@ -1,15 +1,21 @@
+import { externalHTTPLink } from "./external-link.js";
+
 export function renderMarkdown(root, text) {
   const document = root.ownerDocument || globalThis.document;
   root.replaceChildren();
-  const lines = String(text).split("\n");
+  renderBlocks(document, root, String(text).split("\n"), 0);
+}
+
+function renderBlocks(document, root, lines, depth) {
+  const parseLists = depth < 24;
   let index = 0;
   while (index < lines.length) {
     if (lines[index].trimStart().startsWith("```")) {
       const parsed = fencedBlock(document, lines, index, lines[index].search(/\S/));
       root.append(parsed.node);
       index = parsed.next;
-    } else if (listLine(lines[index])) {
-      const parsed = listBlock(document, lines, index);
+    } else if (parseLists && listLine(lines[index])) {
+      const parsed = listBlock(document, lines, index, depth);
       root.append(parsed.node);
       index = parsed.next;
     } else if (headingLine(lines[index])) {
@@ -28,12 +34,19 @@ export function renderMarkdown(root, text) {
       index++;
     } else if (lines[index].trim()) {
       const paragraph = [];
-      while (index < lines.length && lines[index].trim() && !lines[index].trimStart().startsWith("```") && !listLine(lines[index]) && !headingLine(lines[index]) && !tableAt(lines, index) && !ruleLine(lines[index])) paragraph.push(lines[index++]);
+      while (index < lines.length && lines[index].trim() &&
+          !startsBlock(lines, index, parseLists)) paragraph.push(lines[index++]);
       const p = document.createElement("p");
       inline(document, p, paragraph.join("\n"));
       root.append(p);
     } else index++;
   }
+}
+
+function startsBlock(lines, index, parseLists = true) {
+  const line = lines[index];
+  return line.trimStart().startsWith("```") || (parseLists && listLine(line)) ||
+    headingLine(line) || tableAt(lines, index) || ruleLine(line);
 }
 
 function headingLine(line) {
@@ -82,7 +95,11 @@ function tableBlock(document, lines, start) {
     index++;
   }
   table.append(thead, tbody);
-  return { node: table, next: index };
+  const scroll = document.createElement("div");
+  scroll.className = "chat-markdown-table-scroll";
+  scroll.setAttribute("tabindex", "0");
+  scroll.append(table);
+  return { node: scroll, next: index };
 }
 
 function tableCell(document, tagName, text, alignment) {
@@ -93,35 +110,49 @@ function tableCell(document, tagName, text, alignment) {
 }
 
 function listLine(line) {
-  const match = /^(\s*)([-*]|\d+\.)\s+(.*)$/.exec(line);
-  return match ? { indent: match[1].length, marker: match[2], text: match[3] } : null;
+  const match = /^([ \t]*)([-+*]|\d+[.)])([ \t]+)(.*)$/.exec(line);
+  if (!match) return null;
+  const [, padding, marker, gap, text] = match;
+  return { indent: padding.length, contentIndent: padding.length + marker.length + gap.length,
+    start: /^\d/.test(marker) ? marker.slice(0, -1) : null, text };
 }
 
-function listBlock(document, lines, start) {
+function listBlock(document, lines, start, depth) {
   const first = listLine(lines[start]);
-  let index = start;
-  const ordered = /^\d+\./.test(first.marker);
+  const ordered = first.start !== null;
   const list = document.createElement(ordered ? "ol" : "ul");
-  if (ordered) list.setAttribute("start", first.marker.slice(0, -1));
+  if (ordered) list.setAttribute("start", first.start);
+  let index = start;
   while (index < lines.length) {
     const match = listLine(lines[index]);
-    if (!match || /^\d+\./.test(match.marker) !== ordered || (ordered && match.indent !== first.indent)) break;
+    if (!match || match.indent !== first.indent || (match.start !== null) !== ordered) break;
+    const body = [match.text];
+    let separated = false;
+    let fenced = match.text.trimStart().startsWith("```");
     const item = document.createElement("li");
-    inline(document, item, match.text);
     index++;
-    while (index < lines.length && lines[index].trimStart().startsWith("```") && lines[index].search(/\S/) > match.indent) {
-      const parsed = fencedBlock(document, lines, index, lines[index].search(/\S/));
-      item.append(parsed.node);
-      index = parsed.next;
+    while (index < lines.length) {
+      const source = lines[index];
+      const indent = source.search(/\S/);
+      if (indent < 0) {
+        body.push("");
+        separated = true;
+      } else {
+        // A non-indented paragraph line can wrap an item with no intervening
+        // blank. A sibling or a new top-level block belongs to its parent.
+        if (!fenced && indent <= match.indent && (separated || startsBlock(lines, index))) break;
+        const line = source.slice(Math.min(indent, match.contentIndent));
+        body.push(line);
+        separated = false;
+        if (line.trimStart().startsWith("```")) fenced = !fenced;
+      }
+      index++;
     }
-    while (ordered && listLine(lines[index] || "")?.indent > match.indent && /^\d+\./.test(listLine(lines[index]).marker)) {
-      const nested = listBlock(document, lines, index);
-      item.append(nested.node); index = nested.next;
-    }
+    renderBlocks(document, item, body, depth + 1);
     list.append(item);
   }
-  if (ordered) list.setAttribute("style", `--list-digits:${String(Number(first.marker.slice(0, -1)) + list.children.length - 1).length}`);
-  return {node: list, next: index};
+  if (ordered) list.setAttribute("style", `--list-digits:${String(Number(first.start) + list.children.length - 1).length}`);
+  return { node: list, next: index };
 }
 
 function fencedBlock(document, lines, start, indent) {
@@ -171,14 +202,21 @@ function fencedBlock(document, lines, start, indent) {
 }
 
 function inline(document, root, text) {
-  const pattern = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  const pattern = /`[^`]+`|\*\*[^*]+\*\*|\[([^\]\r\n]+)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)/g;
   let at = 0;
   for (const match of text.matchAll(pattern)) {
     root.append(document.createTextNode(text.slice(at, match.index)));
     const value = match[0];
-    const node = document.createElement(value.startsWith("`") ? "code" : "strong");
-    node.textContent = value.startsWith("`") ? value.slice(1, -1) : value.slice(2, -2);
-    root.append(node);
+    if (match[1]) {
+      const link = externalHTTPLink(document, match[2]);
+      if (link) { inline(document, link, match[1]); root.append(link); }
+      else root.append(document.createTextNode(value));
+    } else {
+      const code = value.startsWith("`");
+      const node = document.createElement(code ? "code" : "strong");
+      node.textContent = code ? value.slice(1, -1) : value.slice(2, -2);
+      root.append(node);
+    }
     at = match.index + value.length;
   }
   root.append(document.createTextNode(text.slice(at)));

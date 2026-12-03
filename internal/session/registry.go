@@ -1173,13 +1173,15 @@ func (r *Registry) ReconcileChatHomes(entries []chatstore.Entry) {
 	}
 	for _, item := range r.List() {
 		path := paths[item.ID]
-		if path == "" || !item.Snapshot().Scratch || filepath.Clean(item.Workspace) == filepath.Clean(path) {
+		if path == "" {
 			continue
 		}
 		item.mu.Lock()
-		item.Workspace, item.WorkspaceMissing = path, false
+		if item.Scratch && filepath.Clean(item.Workspace) != filepath.Clean(path) {
+			item.Workspace, item.WorkspaceMissing = path, false
+			r.bus.Publish(events.New(events.SessionUpdated, item.ID, "", map[string]any{"session_id": item.ID, "workspace": path}))
+		}
 		item.mu.Unlock()
-		r.bus.Publish(events.New(events.SessionUpdated, item.ID, "", map[string]any{"session_id": item.ID, "workspace": path}))
 	}
 }
 func (r *Registry) Rename(id, label string) error { return r.RenameBy(id, label, "user") }

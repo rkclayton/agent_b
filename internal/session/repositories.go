@@ -146,6 +146,10 @@ func writeRepositories(root string, values []Repository) error {
 func (r *Registry) RemoveRepository(folder string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.removeRepositoryLocked(folder)
+}
+
+func (r *Registry) removeRepositoryLocked(folder string) error {
 	values, err := readRepositories(r.profileRoot)
 	if err != nil {
 		return err

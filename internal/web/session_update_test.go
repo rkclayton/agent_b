@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,8 +13,57 @@ import (
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/notifications"
+	"harness/internal/projection"
 	"harness/internal/session"
 )
+
+func TestFolderActionKeepsTheRetainedChatAndItsOriginalFiles(t *testing.T) {
+	server, registry, writers, _, _, _ := consoleServer(t)
+	defer writers.Close()
+	server.bus.SetSink(nil)
+	server.bus.SetDurableSink(writers.WriteRecord, server.projector.Apply, server.projector.MarkStale)
+	item, err := registry.Create("Folder fixture", server.ConfigSnapshot().DefaultAgentID(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, _ := item.WorkspaceLocation()
+	prior := filepath.Join(original, "fixture.txt")
+	if err := os.WriteFile(prior, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server.bus.Publish(events.New(events.MessageAppended, item.ID, "first", map[string]any{
+		"message": events.Message{ID: "m1", Role: "user", Content: "Keep this message."},
+	}))
+	item.Append(events.Message{ID: "m1", Role: "user", Content: "Keep this message."})
+	chosen := t.TempDir()
+	set := func(path string) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"path": path})
+		response := postConsole(t, server, "/api/sessions/"+item.ID+"/folder", string(body))
+		if response.Code != http.StatusOK {
+			t.Fatalf("folder status=%d body=%s", response.Code, response.Body.String())
+		}
+	}
+	set(chosen)
+	if workspace, scratch := item.WorkspaceLocation(); !session.SamePath(workspace, chosen) || scratch {
+		t.Fatalf("active folder=%q scratch=%t", workspace, scratch)
+	}
+	reopened := projection.NewStore()
+	if _, err := reopened.Snapshot(writers.SessionCursors()); err != nil {
+		t.Fatal(err)
+	}
+	view, ok := reopened.CurrentChat(item.ID, true)
+	if !ok || !session.SamePath(view.WorkspaceDir, chosen) || len(view.Messages) != 1 || view.Messages[0].ID != "m1" {
+		t.Fatalf("reopened view lost folder or history: %+v", view)
+	}
+	set("")
+	if workspace, scratch := item.WorkspaceLocation(); !session.SamePath(workspace, original) || !scratch {
+		t.Fatalf("restored folder=%q scratch=%t", workspace, scratch)
+	}
+	if data, err := os.ReadFile(prior); err != nil || string(data) != "original" {
+		t.Fatalf("the original file was changed: %q %v", data, err)
+	}
+}
 
 func TestSessionAgentReassignment(t *testing.T) {
 	root := t.TempDir()

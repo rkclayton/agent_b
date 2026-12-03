@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +23,98 @@ import (
 	"harness/internal/stats"
 	"harness/internal/tools"
 )
+
+func TestPendingFolderSwitchKeepsTheCurrentApprovalAndWriteInTheirOriginalFolder(t *testing.T) {
+	var calls atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		request := calls.Add(1)
+		if request%2 == 1 {
+			fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"write-%d","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"fixture.txt\",\"content\":\"run %d\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", request, request)
+			return
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Finished.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer model.Close()
+	cfg, _, item, scheduler := schedulerFixture(t, model.URL)
+	cfg.Approval.Mode = config.ApprovalModeMutating
+	scheduler.runner.cfg = func() config.Config { return cfg }
+	scheduler.runner.gate.cfg = scheduler.runner.cfg
+	scheduler.runner.tools = tools.New(tools.NewWriteFile(tools.NewFileCoordinator(session.NewWorkspaceRegistry(), nil, scheduler.bus)))
+	item.ToggleTool("write_file", true)
+	scheduler.registry.SetProfileRoot(t.TempDir())
+	prior, _ := item.WorkspaceLocation()
+	next := t.TempDir()
+	var grants atomic.Int32
+	scheduler.registry.SetRepositoryAccess(func(path string) error {
+		if !session.SamePath(path, next) {
+			return fmt.Errorf("unexpected grant path %s", path)
+		}
+		grants.Add(1)
+		return nil
+	}, nil)
+	stream, unsubscribe := scheduler.bus.Subscribe()
+	defer unsubscribe()
+	defer scheduler.Stop(item.ID, false)
+	waitForCard := func(runID string) string {
+		t.Helper()
+		timeout := time.NewTimer(5 * time.Second)
+		defer timeout.Stop()
+		for {
+			select {
+			case event := <-stream:
+				if event.Type == events.ApprovalRequired && event.RunID == runID {
+					call, _ := event.Data.(map[string]any)["call_id"].(string)
+					return call
+				}
+			case <-timeout.C:
+				t.Fatalf("run %s reached no write approval after %d model calls", runID, calls.Load())
+			}
+		}
+	}
+	start := func(text string) SubmitResult {
+		t.Helper()
+		result, err := scheduler.Submit(context.Background(), item.ID, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	first := start("Write the first marker.")
+	card := waitForCard(first.RunID)
+	_, pending, err := scheduler.registry.SetFolder(item.ID, next)
+	if err != nil || pending.NextPath == nil || !session.SamePath(*pending.NextPath, next) {
+		t.Fatalf("next folder was not queued: %+v %v", pending, err)
+	}
+	if root, _ := item.WorkspaceLocation(); !session.SamePath(root, prior) {
+		t.Fatalf("approval's active folder changed to %s", root)
+	}
+	if grants.Load() != 0 {
+		t.Fatal("the pending selection granted access while the current approval was open")
+	}
+	if err := scheduler.runner.gate.Decide(item.ID, card, "once"); err != nil {
+		t.Fatal(err)
+	}
+	waitSchedulerIdle(t, scheduler, item.ID)
+	if root, _ := item.WorkspaceLocation(); !session.SamePath(root, next) {
+		t.Fatalf("next folder was not applied at completion: %s", root)
+	}
+	if grants.Load() != 1 {
+		t.Fatalf("folder grant count=%d", grants.Load())
+	}
+	second := start("Write the second marker here.")
+	card = waitForCard(second.RunID)
+	if err := scheduler.runner.gate.Decide(item.ID, card, "once"); err != nil {
+		t.Fatal(err)
+	}
+	waitSchedulerIdle(t, scheduler, item.ID)
+	for _, check := range []struct{ root, want string }{{prior, "run 1"}, {next, "run 3"}} {
+		got, err := os.ReadFile(filepath.Join(check.root, "fixture.txt"))
+		if err != nil || string(got) != check.want {
+			t.Fatalf("marker in %s: got %q, want %q, error %v", check.root, got, check.want, err)
+		}
+	}
+}
 
 func TestActiveRunMessagesQueueAtZeroDepthAndDispatchInOrderAfterRunEnd(t *testing.T) {
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

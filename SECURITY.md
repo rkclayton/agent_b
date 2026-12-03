@@ -26,6 +26,8 @@ Source strings render as text, and links require an absolute HTTP(S) URL without
 
 The service account can traverse the data root. Explicit recursive Modify grants cover the profile scratch and chat working folders. Configuration, credential storage, operational logs, retained journals, and memory remain outside the account’s reach. Selecting an external chat folder grants Modify on its canonical path while the service identity is enabled. Removing the folder revokes the explicit service-account grant there and prevents chats bound to that folder from starting another submission. Inherited access and grants on other folders still follow Windows ACLs.
 
+A folder change requested during a run waits for the worker to return. The pending choice leaves the current tool workspace, approval path, and service-account grants in place. Before committing the new binding, the harness checks the canonical folder and honors any grant revoked during the wait. Existing chat files stay in their original locations.
+
 With the service identity disabled, built-in file tools run directly with the non-elevated operator's OS reach. With the split enabled,
 those tools impersonate the configured low-privilege Windows account and raise **Run as you** only when that identity is denied or unavailable.
 The separately governed `shell` and `run_script` literal-path card remains:

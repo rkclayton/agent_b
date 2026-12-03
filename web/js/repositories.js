@@ -12,11 +12,23 @@ const element = (tag, text) => {
   if (tag === "button") node.type = "button";
   return node;
 };
+const folderName = path => path?.split(/[\\/]/).filter(Boolean).at(-1) || "this chat's own";
+
+function folderIcon() {
+  const namespace = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(namespace, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(namespace, "path");
+  path.setAttribute("d", "M3.5 6.5h6l2 2h9v10h-17z");
+  icon.append(path);
+  return icon;
+}
 
 export function mountFolderChoices(composer) {
   const choices = composer.querySelector(".chat-folder-choices"), fixedFolder = element("span"), folder = element("button");
   const status = element("span"), menu = element("div");
-  let current, mountedKey, controller, active, pending;
+  let current, mountedKey, changeKey, controller, active, pending, changeSerial = 0;
   choices.className = "chat-folder-choices";
   status.className = "chat-folder-status";
   status.setAttribute("role", "status");
@@ -26,10 +38,22 @@ export function mountFolderChoices(composer) {
   choices.append(status, menu);
   const displayFolder = (session, node) => {
     const path = session?.workspace_dir || session?.workspace || "";
-    const name = path.split(/[\\/]/).filter(Boolean).pop();
-    const detail = path && !session?.scratch;
-    node.replaceChildren("Folder · ", element("b", detail ? name : "this chat's own"));
-    node.title = detail ? path : "";
+    const name = folderName(session?.scratch ? "" : path);
+    node.replaceChildren(folderIcon(), element("b", name));
+    node.setAttribute("aria-label", `Folder: ${name}`);
+    node.title = path || name;
+  };
+  const showChange = (change = {}) => {
+    const queued = typeof change.next_path === "string";
+    status.toggleAttribute("data-pending", queued);
+    status.title = queued ? change.next_path : "";
+    status.textContent = change.problem || (queued ? `Next run · ${folderName(change.next_path)}` : "");
+  };
+  const folderRoute = id => `/api/sessions/${encodeURIComponent(id)}/folder`;
+  const refreshChange = async id => {
+    const serial = ++changeSerial;
+    const change = await api(folderRoute(id), undefined, "GET").catch(() => null);
+    if (change && current?.id === id && changeSerial === serial) showChange(change);
   };
   const notifyAccess = async (session) => {
     const path = session?.workspace_dir || session?.workspace;
@@ -45,7 +69,7 @@ export function mountFolderChoices(composer) {
     if (active === anchor && !menu.hidden) { controller.close(); return false; }
     controller?.close();
     menu.replaceChildren();
-    controller = registerMenu(menu, { anchor, onClose: () => anchor.setAttribute("aria-expanded", "false") });
+    controller = registerMenu(menu, { anchor, escapeFocus: () => anchor, onClose: () => anchor.setAttribute("aria-expanded", "false") });
     active = anchor;
     anchor.setAttribute("aria-expanded", "true");
     controller.open();
@@ -56,13 +80,24 @@ export function mountFolderChoices(composer) {
     menu.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - box.width - 8))}px`;
     menu.style.top = `${Math.max(8, rect.bottom + box.height <= innerHeight - 8 ? rect.bottom : rect.top - box.height)}px`;
   };
-  const apply = (session, suffix, body) => {
+  const apply = (session, body) => {
     controller.close();
-    status.textContent = "";
-    pending = Promise.resolve(pending).then(() => api(`/api/sessions/${encodeURIComponent(session.id)}${suffix}`, body)).then(result => {
-      if (result.session && store.sessions[session.id]) reduce({ type: "snapshot", data: { sessions: { ...store.sessions, [session.id]: { ...store.sessions[session.id], ...result.session } } } });
+    if (current?.id === session.id) {
+      changeSerial++;
+      showChange();
+    }
+    pending = Promise.resolve(pending).then(() => api(folderRoute(session.id), body)).then(result => {
+      if (current?.id === session.id) {
+        changeSerial++;
+        showChange(result);
+      }
+      if (typeof result.next_path !== "string" && result.session && store.sessions[session.id]) {
+        const { workspace, workspace_dir, workspace_missing, scratch } = result.session;
+        const sessions = { ...store.sessions, [session.id]: { ...store.sessions[session.id], workspace, workspace_dir, workspace_missing, scratch } };
+        reduce({ type: "snapshot", data: { sessions } });
+      }
     }).catch(error => {
-      if (current?.id === session.id) status.textContent = error.message;
+      if (current?.id === session.id) showChange({ problem: error.message });
     });
     return pending;
   };
@@ -76,12 +111,12 @@ export function mountFolderChoices(composer) {
   folder.onclick = async () => {
     const session = current;
     if (!open(folder)) return;
-    option("This chat's own folder", "", () => void apply(session, "/folder", { path: "" }));
+    option("This chat's own folder", "", () => void apply(session, { path: "" }));
     option("Choose folder…", "", async () => {
       controller.close();
       try {
         const { path } = await api("/api/folder-picker", {});
-        if (path && current?.id === session.id) await apply(session, "/folder", { path });
+        if (path && current?.id === session.id) await apply(session, { path });
       } catch (error) { if (current?.id === session.id) status.textContent = error.message; }
     });
     place(folder);
@@ -90,16 +125,21 @@ export function mountFolderChoices(composer) {
       if (current?.id !== session.id || active !== folder || menu.hidden) return;
       const choose = menu.lastElementChild;
       for (const entry of values) {
-        const row = option(entry.name, entry.repo, () => void apply(session, "/folder", { path: entry.repo }));
+        const row = option(entry.name, entry.repo, () => void apply(session, { path: entry.repo }));
         menu.insertBefore(row, choose);
       }
       place(folder);
     } catch (error) { if (current?.id === session.id) status.textContent = error.message; }
   };
-  const render = (session, newChat) => {
+  const render = (session) => {
     current = session;
-    const canChoose = newChat && session?.owner !== "phone" && session?.origin !== "scheduled" && !store.replay;
-    const key = JSON.stringify([session?.id, session?.workspace_dir, session?.workspace, session?.scratch, session?.agent_name, session?.agent_id, canChoose]);
+    const canChoose = Boolean(session && !session.closed && !session.read_only_history && session.owner !== "phone" && session.origin !== "scheduled" && !store.replay);
+    const key = JSON.stringify([session?.id, session?.workspace_dir, session?.workspace, session?.scratch, canChoose]);
+    const nextChangeKey = JSON.stringify([key, session?.run?.status, session?.run?.last_run_id]);
+    if (nextChangeKey !== changeKey) {
+      changeKey = nextChangeKey;
+      if (canChoose) void refreshChange(session.id);
+    }
     if (mountedKey === key) return;
     mountedKey = key;
     controller?.close();
@@ -107,7 +147,7 @@ export function mountFolderChoices(composer) {
     folder.hidden = !canChoose;
     fixedFolder.hidden = canChoose;
     displayFolder(session, canChoose ? folder : fixedFolder);
-    status.textContent = "";
+    showChange();
     void notifyAccess(session);
   };
   return { render, pending: () => pending };

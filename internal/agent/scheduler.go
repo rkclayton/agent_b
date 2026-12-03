@@ -180,6 +180,9 @@ func (s *Scheduler) SubmitScheduled(ctx context.Context, sessionID, prompt, show
 func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, shown string, attachments []events.Attachment, source string, reopen bool, requestID string) (SubmitResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.registry.ApplyPendingFolder(sessionID); err != nil {
+		return SubmitResult{}, fmt.Errorf("could not change the chat folder: %w", err)
+	}
 	item, err := s.registry.BeginSubmission(sessionID, reopen)
 	if err != nil {
 		return SubmitResult{}, err
@@ -297,6 +300,7 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 	runCfg := s.cfg().Run
 	s.bus.Publish(events.New(events.RunStarted, entry.s.ID, entry.runID, map[string]any{"run_id": entry.runID, "user_message_id": entry.userMessageID, "work_clock": true, "backstops": map[string]any{"wall_clock_seconds": runCfg.MaxWallClockSeconds}}))
 	entry.s.ResetBoundaryHits()
+	releaseFolder := entry.s.UseRunFolder()
 	go func() {
 		reason, detail, turns := s.runner.runWithRetries(ctx, entry.s, entry.runID, &active.modelRetries)
 		// the stop lists every card refused on this run.
@@ -306,6 +310,7 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 		if entry.source == "scheduled" {
 			entry.s.ClearScheduledPrompt(entry.userMessageID)
 		}
+		releaseFolder()
 		s.finish(entry, reason, detail, turns)
 		close(active.done)
 	}()
@@ -324,6 +329,7 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 	s.mu.Lock()
 	active := s.active[entry.s.ID]
 	if active == nil || (active.runID != "" && active.runID != entry.runID) {
+		s.registry.ApplyPendingFolder(entry.s.ID)
 		s.mu.Unlock()
 		return
 	}
@@ -335,20 +341,23 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 	if reason == "model_unreachable" {
 		s.unreachable[entry.s.ID] = true
 	}
-	if waiting := s.pending[entry.s.ID]; len(waiting) > 0 && !s.unreachable[entry.s.ID] && active.stopReason == "" {
+	state := session.RunState{Status: "idle", LastStopReason: reason, LastStopDetail: detail, LastRunID: entry.runID}
+	entry.s.SetRun(state)
+	s.publishRunStoppedLocked(entry.s.ID, entry.runID, reason, detail, turns, false, entry.source, active.modelRetries.Load())
+	folderErr := s.registry.ApplyPendingFolder(entry.s.ID)
+	if folderErr != nil {
+		s.returnPendingLocked(entry.s.ID)
+	}
+	if waiting := s.pending[entry.s.ID]; len(waiting) > 0 && !s.unreachable[entry.s.ID] && active.stopReason == "" && folderErr == nil {
 		runID, err := s.registry.AllocateRunID(s.ids.Load())
 		if err != nil {
 			log.Printf("reserve queued run ID: %v", err)
 		} else {
 			next := s.deliverPendingLocked(entry.s.ID)[0]
 			next.runID = runID
-			next.s.SetRun(session.RunState{Status: "queued", RunID: next.runID})
 			s.queue = append(s.queue, next)
 		}
 	}
-	state := session.RunState{Status: "idle", LastStopReason: reason, LastStopDetail: detail, LastRunID: entry.runID}
-	entry.s.SetRun(state)
-	s.publishRunStoppedLocked(entry.s.ID, entry.runID, reason, detail, turns, false, entry.source, active.modelRetries.Load())
 	if connection := active.titleConnection; reason == "done" && connection != "" {
 		// The ordinary run has finished. Keep its connection slot for the
 		// title request so queuing still honors the saved concurrency.
@@ -623,6 +632,10 @@ func (s *Scheduler) ReleaseModel(connectionID string) {
 		if !ready {
 			continue
 		}
+		if err := s.registry.ApplyPendingFolder(sessionID); err != nil {
+			s.returnPendingLocked(sessionID)
+			continue
+		}
 		delivered := s.deliverPendingLocked(sessionID)
 		next := delivered[0]
 		next.runID = runID
@@ -716,6 +729,7 @@ func (s *Scheduler) stopReason(sessionID string, all bool, requestedReason strin
 			}
 			entry.s.SetRun(session.RunState{Status: "idle", LastStopReason: reason, LastStopDetail: "stopped before dispatch", LastRunID: entry.runID})
 			s.publishRunStoppedLocked(entry.s.ID, entry.runID, reason, "stopped before dispatch", 0, false, entry.source)
+			s.registry.ApplyPendingFolder(entry.s.ID)
 			stopped = append(stopped, entry.s.ID)
 		} else {
 			kept = append(kept, entry)

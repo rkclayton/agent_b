@@ -1659,7 +1659,7 @@ function renderComposer(session) {
     (!session.history_total || !!session.chat?.length);
   const start = empty && session.runnable && !session.pending_approval && !isRunning(session);
   document.body.classList.toggle("chat-start", start);
-  folderChoices.render(session, empty);
+  folderChoices.render(session);
 	document.body.classList.toggle("no-open-chats", !session);
 	document.body.classList.toggle("run-active", isRunning(session));
 	document.body.classList.toggle("read-only-chat", Boolean(session?.read_only_history));

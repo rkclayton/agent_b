@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"os"
@@ -664,70 +665,191 @@ func (r *Registry) projectTouch(item *Session) func(string) {
 	}
 }
 
-func (r *Registry) SetFolder(id, folder string) (Snapshot, error) {
+type folderSelection struct {
+	path       string
+	registered bool
+}
+
+type FolderChange struct {
+	NextPath *string `json:"next_path,omitempty"`
+	Problem  string  `json:"problem,omitempty"`
+}
+
+func (s *Session) folderChangeLocked() FolderChange {
+	change := FolderChange{Problem: s.folderProblem}
+	if s.pendingFolder != nil {
+		path := s.pendingFolder.path
+		change.NextPath = &path
+	}
+	return change
+}
+
+func (r *Registry) FolderChange(id string) (FolderChange, bool) {
+	item, ok := r.Get(id)
+	if !ok {
+		return FolderChange{}, false
+	}
+	item.mu.Lock()
+	defer item.mu.Unlock()
+	return item.folderChangeLocked(), true
+}
+
+func (r *Registry) SetFolder(id, folder string) (Snapshot, FolderChange, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	item := r.sessions[id]
 	if item == nil {
-		return Snapshot{}, fmt.Errorf("chat not found")
+		return Snapshot{}, FolderChange{}, fmt.Errorf("chat not found")
 	}
 	item.mu.Lock()
 	defer item.mu.Unlock()
-	if item.Closed || item.ReadOnlyHistory || item.Owner == "phone" || item.Origin == "scheduled" {
-		return Snapshot{}, fmt.Errorf("this chat's folder is fixed")
+	if !item.canChangeFolderLocked() {
+		return Snapshot{}, FolderChange{}, fmt.Errorf("this chat's folder is fixed")
 	}
-	if len(item.Messages) > 0 || item.queuedMessages > 0 || item.submitting > 0 || runInProgress(item.Run.Status) || item.Run.LastRunID != "" {
-		return Snapshot{}, fmt.Errorf("the folder is fixed after the first message")
+	choice := folderSelection{path: folder}
+	if folder != "" {
+		if !filepath.IsAbs(folder) {
+			return Snapshot{}, FolderChange{}, fmt.Errorf("choose an existing folder")
+		}
+		path, refusal := RepositoryRegistration(r.dataRoot, folder)
+		if refusal != "" {
+			return Snapshot{}, FolderChange{}, fmt.Errorf("%s", refusal)
+		}
+		registered, err := r.folderRegisteredLocked(path)
+		if err != nil {
+			return Snapshot{}, FolderChange{}, err
+		}
+		choice = folderSelection{path: path, registered: registered}
 	}
-	if folder == "" && item.Scratch {
-		return item.SnapshotUnlocked(), nil
+	if (choice.path == "" && item.Scratch) || (choice.path != "" && !item.Scratch && SamePath(item.Workspace, choice.path)) {
+		item.pendingFolder, item.folderProblem = nil, ""
+		return item.SnapshotUnlocked(), FolderChange{}, nil
 	}
-	items, err := os.ReadDir(filepath.Join(item.Workspace, "attachments"))
-	if len(items) > 0 || (err != nil && !os.IsNotExist(err)) {
-		return Snapshot{}, fmt.Errorf("the current folder contains attachments")
+	if err := item.checkFolderAttachmentsLocked(); err != nil {
+		return Snapshot{}, FolderChange{}, err
 	}
+	if item.folderUsers > 0 || runInProgress(item.Run.Status) {
+		item.pendingFolder, item.folderProblem = &choice, ""
+		return item.SnapshotUnlocked(), item.folderChangeLocked(), nil
+	}
+	if item.submitting > 0 {
+		return Snapshot{}, FolderChange{}, fmt.Errorf("wait for the current submission or upload to finish")
+	}
+	if err := r.bindFolderLocked(item, choice); err != nil {
+		return Snapshot{}, FolderChange{}, err
+	}
+	item.pendingFolder, item.folderProblem = nil, ""
+	return item.SnapshotUnlocked(), FolderChange{}, nil
+}
+
+func (s *Session) canChangeFolderLocked() bool {
+	return !s.Closed && !s.ReadOnlyHistory && s.Owner != "phone" && s.Origin != "scheduled"
+}
+
+func (s *Session) checkFolderAttachmentsLocked() error {
+	dir, err := os.Open(filepath.Join(s.Workspace, "attachments"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("the current folder contains attachments")
+	}
+	defer dir.Close()
+	if entries, err := dir.Readdirnames(1); len(entries) != 0 || !errors.Is(err, io.EOF) {
+		return fmt.Errorf("the current folder contains attachments")
+	}
+	return nil
+}
+
+// ApplyPendingFolder runs before the scheduler dispatches the next run.
+func (r *Registry) ApplyPendingFolder(id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	item := r.sessions[id]
+	if item == nil {
+		return nil
+	}
+	item.mu.Lock()
+	defer item.mu.Unlock()
+	if item.pendingFolder == nil || item.folderUsers > 0 || runInProgress(item.Run.Status) || item.submitting > 0 {
+		return nil
+	}
+	choice := *item.pendingFolder
+	item.pendingFolder = nil
+	if !item.canChangeFolderLocked() {
+		item.folderProblem = "This chat's folder is fixed."
+		return errors.New(item.folderProblem)
+	}
+	if err := item.checkFolderAttachmentsLocked(); err != nil {
+		item.folderProblem = err.Error()
+		return err
+	}
+	if err := r.bindFolderLocked(item, choice); err != nil {
+		item.folderProblem = err.Error()
+		return err
+	}
+	return nil
+}
+
+func (r *Registry) bindFolderLocked(item *Session, choice folderSelection) error {
+	id, folder := item.ID, choice.path
 	scratch := folder == ""
+	var err error
 	if scratch {
 		store := chatstore.New(r.chatRoot)
 		entry, exists, findErr := store.Find(id)
 		if findErr != nil {
-			return Snapshot{}, findErr
+			return findErr
 		}
 		folder = entry.Path
 		if !exists {
 			folder, err = store.Create(id, item.Label, item.CreatedAt)
 			if err != nil {
-				return Snapshot{}, err
+				return err
 			}
 		}
 	} else {
-		var refusal string
-		if !filepath.IsAbs(folder) {
-			return Snapshot{}, fmt.Errorf("choose an existing folder")
-		}
-		folder, refusal = RepositoryRegistration(r.dataRoot, folder)
+		path, refusal := RepositoryRegistration(r.dataRoot, folder)
 		if refusal != "" {
-			return Snapshot{}, fmt.Errorf("%s", refusal)
+			return fmt.Errorf("%s", refusal)
+		}
+		if !SamePath(path, choice.path) {
+			return fmt.Errorf("the folder changed. Choose it again.")
+		}
+		if choice.registered {
+			registered, regErr := r.folderRegisteredLocked(folder)
+			if regErr != nil {
+				return regErr
+			}
+			if !registered {
+				return fmt.Errorf("access to the next folder was removed. Choose a folder.")
+			}
 		}
 	}
 	setup := workspaceinfo.Setup{Dir: folder}
 	if r.workspaces != nil {
 		setup, err = r.workspaces.Inspect(folder, r.excludeProjectPath(folder, scratch))
 		if err != nil {
-			return Snapshot{}, err
+			return err
 		}
 	}
 	memoryBlock, memoryPath := "", ""
 	if r.memory != nil {
 		memoryBlock, memoryPath, err = r.folderMemory(scratch, setup.Dir, item.ConnectionID)
 		if err != nil {
-			return Snapshot{}, err
+			return err
 		}
 	}
+	newRegistration := false
 	if !scratch {
-		if _, err := r.addRepositoryLocked(folder); err != nil {
-			return Snapshot{}, err
+		registered, err := r.folderRegisteredLocked(folder)
+		if err != nil {
+			return err
 		}
+		if _, err := r.addRepositoryLocked(folder); err != nil {
+			return err
+		}
+		newRegistration = !registered
 	}
 	var projectRoots []string
 	if project := memory.RepoRoot(setup.Dir); r.workspaces != nil && !setup.Missing && project != "" {
@@ -739,19 +861,23 @@ func (r *Registry) SetFolder(id, folder string) (Snapshot, error) {
 		"project_roots": projectRoots, "memory_path": memoryPath, "memory_content": memoryBlock,
 	}))
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("save the chat's folder: %w", err)
+		if newRegistration {
+			err = errors.Join(err, r.removeRepositoryLocked(folder))
+		}
+		return fmt.Errorf("save the chat's folder: %w", err)
 	}
 	item.Workspace, item.Scratch, item.WorkspaceMissing = setup.Dir, scratch, setup.Missing
 	item.ProjectBlock, item.ProjectFiles, item.ProjectNotes = setup.Instructions.Block, setup.Instructions.Files, setup.Instructions.Notes
 	item.ProjectRoots, item.ProjectMemoryBlocks = projectRoots, nil
 	item.MemoryBlock, item.MemoryPath = memoryBlock, memoryPath
+	item.ProjectRouting, item.ProjectTouch, item.ProjectAllowed = false, nil, nil
 	if r.workspaces != nil && !setup.Missing {
 		r.configureProjects(item)
 	}
 	if len(setup.Instructions.Files) > 0 {
 		r.bus.Publish(events.New(events.ProjectInstructions, id, "", map[string]any{"block": setup.Instructions.Block, "files": setup.Instructions.Files, "tokens": setup.Instructions.Tokens, "notes": setup.Instructions.Notes, "lazy": false}))
 	}
-	return item.SnapshotUnlocked(), nil
+	return nil
 }
 
 func (r *Registry) configureProjects(item *Session) {

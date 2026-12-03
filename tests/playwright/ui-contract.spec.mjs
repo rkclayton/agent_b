@@ -192,6 +192,7 @@ test("331 opens a chat from the centered composer and manages folders from the c
   const { page } = fixture;
   try {
     await page.route("**/api/sessions/thought/folder", route => {
+      if (route.request().method() === "GET") return route.fulfill({ json: {} });
       const request = route.request().postDataJSON();
       return request.path === path
         ? route.fulfill({ json: { session: { scratch: false, workspace: path, workspace_dir: path } } })
@@ -248,7 +249,7 @@ test("331 opens a chat from the centered composer and manages folders from the c
     await input.press("Enter");
     await expect.poll(() => request?.session_id).toBe("thought");
     await fixture.emit([], true, { scratch: false, workspace: path, workspace_dir: path, agent_id: "research", agent_name: "Research" });
-    await expect(page.getByRole("button", { name: /^Folder/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Folder.*Work/ })).toBeVisible();
     expect((await composer.boundingBox()).y).toBeGreaterThan(600);
     for (const [width, height] of [[1280, 860], [1920, 1080], [304, 254]]) {
       await page.setViewportSize({ width, height });
@@ -273,6 +274,48 @@ test("331 opens a chat from the centered composer and manages folders from the c
     await page.getByTitle("Close", { exact: true }).click();
     await expect(page.locator(".chat-folder-status")).toHaveText("Access to this folder was removed.");
   } finally { await fixture.context.close(); }
+});
+
+test("33j the existing chat folder picker shows the next workspace through a run", async ({ browser }, testInfo) => {
+  const next = "C:\\work\\acme";
+  let queued = false;
+  const fixture = await thinkingFixture(browser, 1280, (path, request) => {
+    if (path === "/api/repositories") return [{ repo: next, name: "acme" }];
+    if (path === "/api/sessions/thought/folder") {
+      if (request.method() === "POST") queued = true;
+      return queued ? { next_path: next } : {};
+    }
+    return {};
+  });
+  const { page } = fixture;
+  const text = [{ type: "user", key: "already-used", text: "Keep this conversation." }];
+  try {
+    await fixture.emit(text, false, { scratch: true });
+    const folder = page.getByRole("button", { name: /^Folder.*this chat's own/ });
+    await expect(folder.locator("svg")).toBeVisible();
+    await folder.press("Enter");
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("button", { name: "This chat's own folder", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(folder).toBeFocused();
+    await folder.press("Enter");
+    await page.getByRole("button", { name: /acme.*work/ }).click();
+    await expect(folder).toBeVisible();
+    await expect(page.locator(".chat-folder-status")).toHaveText("Next run · acme");
+    await page.screenshot({ path: testInfo.outputPath("folder-pending.png") });
+    queued = false;
+    await fixture.emit(text, true, { scratch: false, workspace_dir: next });
+    const applied = page.getByRole("button", { name: "Folder: acme" });
+    await expect(applied).toHaveAttribute("title", next);
+    await expect(page.locator(".chat-folder-status")).toBeEmpty();
+    await expect(page.getByText("Keep this conversation.", { exact: true })).toBeVisible();
+    await page.reload();
+    await fixture.emit(text, true, { scratch: false, workspace_dir: next });
+    await expect(applied).toBeVisible();
+    await expect(page.getByText("Keep this conversation.", { exact: true })).toBeVisible();
+  } finally {
+    await fixture.context.close();
+  }
 });
 
 test("one turn work line stays above chronological steps 337", async ({ browser }) => {

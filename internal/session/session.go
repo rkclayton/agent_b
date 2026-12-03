@@ -157,6 +157,9 @@ type Session struct {
 	compactionPrompt     int
 	compactionCompletion int
 	submitting           int
+	folderUsers          int
+	pendingFolder        *folderSelection
+	folderProblem        string
 	runPinID             string
 	credentialGrants     map[string]bool
 	credentialIdleSince  time.Time
@@ -700,6 +703,19 @@ func (s *Session) WorkspaceLocation() (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.Workspace, s.Scratch
+}
+
+// UseRunFolder holds the folder through actual worker cleanup, even if a
+// cancellation timeout has already marked the visible run as stopped.
+func (s *Session) UseRunFolder() func() {
+	s.mu.Lock()
+	s.folderUsers++
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		s.folderUsers--
+		s.mu.Unlock()
+	}
 }
 
 const SavedToolResultDir = ".agentb-tool-results"

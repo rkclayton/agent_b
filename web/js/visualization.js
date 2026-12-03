@@ -43,26 +43,35 @@ export function createVisualization(document, data, scroller, onExplore) {
     onExplore();
     const dialog = make(document, "dialog");
     dialog.className = "chat-visualization-dialog";
+    dialog.classList.toggle("visualization-change-dialog", data.view === "before_after");
     dialog.setAttribute("aria-label", "Visualization breakdown");
     const heading = make(document, "header");
     const back = make(document, "button", "Back to chat");
     back.type = "button";
-    heading.append(back);
+    const exact = breakdownValues(data);
+    const exportButton = make(document, "button", "Export CSV");
+    exportButton.type = "button";
+    exportButton.addEventListener("click", () => exportCSV(document, exact));
+    heading.append(back, exportButton);
+    if (data.partial || data.observed > data.loaded) {
+      const available = make(document, "span", exact.rows.length + " rows available to export");
+      available.className = "visualization-coverage";
+      heading.append(available);
+    }
     if (data.sample) heading.append(make(document, "strong", "Sample data"));
     if (name) heading.append(make(document, "strong", name));
     const body = make(document, "div");
     body.className = "visualization-content";
-    if (data.view === "bar" && data.fields.length === 3) {
-      body.append(pairedValues(document, data));
+    const paged = data.view === "before_after" || data.view === "bar" && data.fields.length === 3;
+    if (paged) {
+      body.append(pagedTable(document, exact, data.view === "before_after" ? changeText : cellText));
     } else {
       body.append(view(document, data, false));
     }
-    if (!["table", "grouped"].includes(data.view) && !(data.view === "bar" && data.fields.length === 3)) {
-      const exact = make(document, "details");
-      const detail = data.detail_rows?.length;
-      exact.append(make(document, "summary", "Exact values"),
-        table(document, detail ? data.detail_fields : data.fields, detail ? data.detail_rows : data.rows));
-      body.append(exact);
+    if (!paged && !["table", "grouped"].includes(data.view)) {
+      const details = make(document, "details");
+      details.append(make(document, "summary", "Exact values"), table(document, exact.fields, exact.rows));
+      body.append(details);
     }
     const source = coverage(document, data);
     if (source) body.append(source);
@@ -85,11 +94,28 @@ export function createVisualization(document, data, scroller, onExplore) {
   return root;
 }
 
-function pairedValues(document, data) {
+function breakdownValues(data) {
+  if (data.detail_rows?.length) return { fields: data.detail_fields, rows: data.detail_rows };
+  if (data.view === "grouped") return { fields: data.fields, rows: [...groupedRows(data.rows).values()].flat() };
+  return { fields: data.fields, rows: data.rows };
+}
+
+function exportCSV(document, { fields, rows }) {
+  const line = (values) => values.map(value => '"' + value.replaceAll('"', '""') + '"').join(",");
+  const csv = [line(fields), ...rows.map(row => line(fields.map((_, i) => row[i]?.text ?? "")))].join("\r\n") + "\r\n";
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = make(document, "a");
+  link.href = url;
+  link.download = "breakdown.csv";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function pagedTable(document, { fields, rows }, format) {
   const pageSize = 16;
-  if (data.rows.length <= pageSize) return table(document, data.fields, data.rows);
+  if (rows.length <= pageSize) return table(document, fields, rows, format);
   const panel = make(document, "div");
-  const rows = make(document, "div");
+  const page = make(document, "div");
   const controls = make(document, "div");
   controls.className = "visualization-page-controls";
   const previous = make(document, "button", "Previous");
@@ -98,17 +124,17 @@ function pairedValues(document, data) {
   range.setAttribute("role", "status");
   let start = 0;
   const render = () => {
-    const end = Math.min(start + pageSize, data.rows.length);
-    rows.replaceChildren(table(document, data.fields, data.rows.slice(start, end)));
-    range.textContent = (start + 1) + "–" + end + " of " + data.rows.length;
+    const end = Math.min(start + pageSize, rows.length);
+    page.replaceChildren(table(document, fields, rows.slice(start, end), format));
+    range.textContent = (start + 1) + "–" + end + " of " + rows.length;
     previous.disabled = start === 0;
-    next.disabled = end === data.rows.length;
+    next.disabled = end === rows.length;
   };
   previous.type = next.type = "button";
   previous.onclick = () => { start -= pageSize; render(); if (previous.disabled) next.focus(); };
   next.onclick = () => { start += pageSize; render(); if (next.disabled) previous.focus(); };
   controls.append(previous, range, next);
-  panel.append(controls, rows);
+  panel.append(controls, page);
   render();
   return panel;
 }
@@ -118,14 +144,16 @@ function coverage(document, data, compact = false) {
   if (data.as_of) facts.push("As of " + data.as_of);
   if (Number.isSafeInteger(data.reported)) facts.push(data.reported + " reported");
   if (Number.isSafeInteger(data.expected)) facts.push(data.expected + " expected");
-  const limit = data.view === "bar" ? 6 : ["timeline","table"].includes(data.view) ? 4 : 0;
+  const changes = data.view === "before_after";
+  const limit = changes ? 3 : data.view === "bar" ? 6 : ["timeline", "table"].includes(data.view) ? 4 : 0;
   const displayed = compact && limit ? Math.min(limit, data.rows.length) : data.rows.length;
   if (displayed < data.rows.length) facts.push(displayed + " shown");
-  facts.push(data.loaded + (data.loaded === 1 ? " row loaded" : " rows loaded"));
+  facts.push(data.loaded + (changes ? (data.loaded === 1 ? " change loaded" : " changes loaded") :
+    (data.loaded === 1 ? " row loaded" : " rows loaded")));
   if (data.observed > data.loaded) facts.push(data.observed + " covered");
   if (data.covered_inputs > 1) facts.push(data.covered_inputs + " inputs");
   if (data.skipped) facts.push(data.skipped + " skipped");
-  if (data.missing) facts.push(data.missing + " missing");
+  if (data.missing) facts.push(data.missing + (changes ? " without a key" : " missing"));
   if (data.partial) facts.push("Partial");
   if (data.source_labels?.length === 1 || !compact && data.source_labels?.length) facts.push(...data.source_labels);
   const line = make(document, "p", facts.join(" · "));
@@ -141,10 +169,34 @@ function view(document, data, compact) {
   if (data.view === "bar" || data.view === "comparison") return bars(document, data, compact ? 6 : count);
   if (data.view === "grouped") return groups(document, data, compact);
   if (data.view === "timeline") return timeline(document, data.rows.slice(0, count));
-  return table(document, compact ? data.fields.slice(0,3) : data.fields, data.rows.slice(0, count), compact);
+  if (data.view === "before_after") return changesPreview(document, data);
+  return table(document, compact ? data.fields.slice(0,3) : data.fields, data.rows.slice(0, count), compact ? display : cellText);
 }
 
-function table(document, fields, rows, compact = false) {
+function changeText(cell) {
+  if (!cell) return "Absent";
+  return cell.kind === "string" && cell.text === "" ? "Empty text" : cell.text;
+}
+
+function changesPreview(document, data) {
+  const list = make(document, "ul");
+  list.className = "visualization-changes";
+  for (const row of data.rows.slice(0, 3)) {
+    const item = make(document, "li");
+    const label = make(document, "strong", row.slice(0, 3).map(cellText).join(" · "));
+    const pair = make(document, "dl");
+    for (const i of [3, 4]) {
+      const side = make(document, "div");
+      side.append(make(document, "dt", data.fields[i]), make(document, "dd", changeText(row[i])));
+      pair.append(side);
+    }
+    item.append(label, pair);
+    list.append(item);
+  }
+  return list;
+}
+
+function table(document, fields, rows, format = cellText) {
   const container = make(document, "div");
   container.className = "visualization-table";
   const grid = make(document, "table");
@@ -160,7 +212,7 @@ function table(document, fields, rows, compact = false) {
     for (const [index, field] of fields.entries()) {
       const cell = line.insertCell();
       cell.dataset.label = field;
-      cell.textContent = compact ? display(row[index]) : cellText(row[index]);
+      cell.textContent = format(row[index]);
     }
   }
   container.append(grid);
@@ -229,15 +281,20 @@ function bars(document, data, limit) {
   return container;
 }
 
-function groups(document, data, compact) {
-  const panel = make(document, "div");
-  panel.className = "visualization-groups";
+function groupedRows(rows) {
   const index = new Map();
-  for (const row of data.rows) {
+  for (const row of rows) {
     const label = cellText(row[0]);
     if (!index.has(label)) index.set(label, []);
     index.get(label).push(row);
   }
+  return index;
+}
+
+function groups(document, data, compact) {
+  const panel = make(document, "div");
+  panel.className = "visualization-groups";
+  const index = groupedRows(data.rows);
   for (const [label, rows] of [...index].slice(0, compact ? 4 : index.size)) {
     const title = label + " · " + (data.group_counts?.[label] ?? rows.length) + (data.item_noun ? " " + data.item_noun : "");
     if (compact) {

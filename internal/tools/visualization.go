@@ -29,7 +29,7 @@ func NewVisualization(source func(*session.Session, string) (string, bool)) *Vis
 
 func (*Visualization) Name() string { return "visualization" }
 func (*Visualization) Description() string {
-	return "Answer in prose by default. Optionally select one useful visualization using authorized JSON result IDs from read_file, fetch_url or call_service in this chat, or illustrative sample_rows when asked for invented data. Choose table, bar, line, timeline, comparison or grouped. Grouped is for categories with contributing records. Use bar or table for already aggregated categories. Summarize covered inputs before choosing display rows. Honor text-only requests."
+	return "Answer in prose by default. Optionally select one useful visualization using authorized JSON result IDs from read_file, fetch_url or call_service in this chat, or illustrative sample_rows when asked for invented data. Use before_after when pairing two record snapshots by a stable key would make changes easier to understand. Use prose for a simple change. Grouped is for categories with contributing records. Use bar or table for already aggregated categories. Summarize covered inputs before choosing display rows. Honor text-only requests."
 }
 
 func (v *Visualization) Schema() map[string]any {
@@ -41,7 +41,7 @@ func (v *Visualization) Schema() map[string]any {
 		"result_id":          field("One authorized JSON result from this chat"),
 		"result_ids":         map[string]any{"type": "array", "items": field("Authorized result ID, in source order"), "minItems": 1, "maxItems": 16},
 		"sample_rows":        map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "minItems": 1, "maxItems": visualizationRows, "description": "Invented examples only. Displayed as Sample data."},
-		"view":               map[string]any{"type": "string", "enum": []string{"table", "bar", "line", "timeline", "comparison", "grouped", "summary"}},
+		"view":               map[string]any{"type": "string", "enum": []string{"table", "bar", "line", "timeline", "comparison", "grouped", "summary", "before_after"}},
 		"title":              field("Optional descriptive title; omit redundant labels"),
 		"column_labels":      map[string]any{"type": "object", "additionalProperties": field("Readable field label")},
 		"item_noun":          field("Optional plural noun for grouped item counts"),
@@ -57,6 +57,9 @@ func (v *Visualization) Schema() map[string]any {
 		"population":         field("Path to a source population identifier, in the row or body."),
 		"baseline_result_id": field("Optional second result from this chat. Defaults to the primary result."),
 		"baseline_rows_path": field("Optional array path in the baseline body."),
+		"key":                field("Stable unique string or numeric field path in both snapshots for before_after."),
+		"before_label":       field("Label for the baseline snapshot in before_after. Defaults to Before."),
+		"after_label":        field("Label for the primary snapshot in before_after. Defaults to After."),
 		"detail_path":        field("Optional array of contributing rows from the primary body."),
 		"detail_fields":      map[string]any{"type": "array", "items": field("Field in each contributing row"), "maxItems": 8},
 		"baseline_row":       index, "current_row": index,
@@ -123,6 +126,19 @@ func (v *Visualization) CallDetailed(_ context.Context, s *session.Session, args
 	if view.View == "summary" {
 		return CallDetail{Content: view.summary()}
 	}
+	if view.View == "before_after" {
+		if view.Loaded == 0 {
+			if view.Partial {
+				return CallDetail{Content: "No changes are available to display. Snapshot coverage is partial."}
+			}
+			return CallDetail{Content: "No changes to the selected fields."}
+		}
+		content := fmt.Sprintf("Visualization selected. Changed fields across covered records: %d. Explore breakdown lists %d.", view.Observed, view.Loaded)
+		if view.Partial {
+			content += " Coverage is partial."
+		}
+		return CallDetail{Content: content, Metadata: map[string]any{"visualization": view}}
+	}
 	if view.Total != "" {
 		return CallDetail{Content: "Visualization selected. " + view.summary(), Metadata: map[string]any{"visualization": view}}
 	}
@@ -157,6 +173,9 @@ func (v *Visualization) read(s *session.Session, id string) (visualizationSource
 func (v *Visualization) build(s *session.Session, args map[string]any) (*visualizationData, error) {
 	arg := func(key string) string { return visualizationArg(args, key) }
 	id, kind := arg("result_id"), arg("view")
+	if kind == "before_after" {
+		return v.beforeAfter(s, args)
+	}
 	source, rows, data, err := v.inputs(s, args)
 	if err != nil {
 		return nil, err
@@ -335,24 +354,29 @@ func visualizationCells(row any, fields []string) []*visualizationCell {
 }
 
 func visualizationField(object any, path string) any {
+	value, _ := visualizationLookup(object, path)
+	return value
+}
+
+func visualizationLookup(object any, path string) (any, bool) {
 	if path == "" {
-		return object
+		return object, true
 	}
 	for range 8 {
 		row, ok := object.(map[string]any)
 		if !ok {
-			return nil
+			return nil, false
 		}
 		if exact, found := row[path]; found {
-			return exact
+			return exact, true
 		}
 		head, tail, found := strings.Cut(path, ".")
 		if !found {
-			return nil
+			return nil, false
 		}
 		object, path = row[head], tail
 	}
-	return nil
+	return nil, false
 }
 
 func visualizationText(value any) string {

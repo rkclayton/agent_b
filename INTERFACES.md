@@ -620,9 +620,13 @@ Enter to send, Shift+Enter for a newline, and Escape to clear the draft. Every i
   whose re-read is treated as untrusted data. Each segment rotates at 64 MiB and the store is excluded from run delivery and goes with the chat workspace.
   With Visualization enabled, complete JSON from `read_file`, `fetch_url`, and structured `call_service` responses carry result IDs.
   `visualization_only` on a single authorized JSON file or URL reports its shape and keeps its body in the chat's tool-result store.
-  The desktop `visualization` tool can summarize data for prose or select one table, bar, line, timeline, comparison or grouped view per response.
+  The desktop `visualization` tool can summarize data for prose or select one table, bar, line, timeline, numeric comparison, grouped or before/after view per response.
   It can read up to 16 sources from the same chat's 512 most recent transcript entries, within 256 KiB per source and 16,384 scanned records.
   The journal retains up to 64 selected rows and eight fields for the view. Chat renders it under the answer. Invented examples use `sample_rows` and are marked Sample data.
+  `before_after` takes `baseline_result_id` and `result_id`, a unique string or numeric `key` path, and the `fields` to compare. Snapshot labels default to Before and After.
+  It scans up to 8,192 records per snapshot. Missing keys and incomplete sources mark coverage as partial. An incomplete snapshot cannot establish a record's absence.
+  Change rows distinguish an absent field from JSON null. Exact values are retained within the row cap and a 128 KiB value budget.
+  Explore's CSV download includes the authorized exact rows across all breakdown pages in displayed order and reports how many rows are available for a limited result.
   `fetch_url` follows this same cut instead of returning a retry error. Every oversized `read_file` result reports its available window and remains pageable;
   later requests keep the run's tools. `read_file` additionally guarantees UTF-8 boundaries, reports `start_line`,
   `start_mid_line`, and `end_mid_line`, and prefixes each returned source line with its line number; its byte counts cover source bytes,

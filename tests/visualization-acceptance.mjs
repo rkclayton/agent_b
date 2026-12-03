@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {once} from "node:events";
-import {mkdir, mkdtemp, writeFile} from "node:fs/promises";
+import {mkdir, mkdtemp, readFile, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 import {start, waitFor} from "./ui-harness.mjs";
@@ -83,6 +83,37 @@ const equipment="Show the devices and their properties.";
 const shipments="Show the shipment records.";
 const deployment="Which deployment events occurred?";
 const cpuHistory="What happened to CPU use?";
+const localChanges="Which catalogue settings need my attention?";
+const webChanges="Why does this roster look different today?";
+const simpleChange="What happened to the first catalogue threshold?";
+const textChanges="Explain the roster changes in text only.";
+const csvExport="Which records have the largest projection gap?";
+const catalogueBefore={rows:[
+  {device:{id:"001"},limits:{threshold:12},state:"Ready",note:"Needs review"},
+  {device:{id:"002"},state:"Steady"},
+  {device:{id:"003"},state:"Held"},
+]};
+const catalogueAfter={rows:[
+  {device:{id:"002"},state:"Steady"},
+  {device:{id:"004"},state:"Active"},
+  {device:{id:"001"},limits:{threshold:null},state:"Ready"},
+]};
+const rosterBefore={people:[
+  {reference:"person-a",role:"Editor",starts:"2026-05-01T04:00:00.123456789-04:00"},
+  {reference:"person-b",role:"Reader"},
+]};
+const rosterAfter={people:[
+  {reference:"person-c",role:"Reviewer",starts:null},
+  {reference:"person-a",role:"Editor",starts:"2026-05-02T04:00:00.987654321-04:00"},
+]};
+const csvRows=Array.from({length:21},(_,i)=>({
+  identifier:["0007","Café, North","Both \"quoted\" lines\ncontinued","2026-05-01T04:00:00.123456789-04:00"][i] ?? `Record ${i}`,
+  projected:i===0 ? "9007199254740993" : String(i),
+  actual:i===3 ? null : String(i-2),
+}));
+const csvFixture=JSON.stringify({rows:csvRows.map(row=>({
+  identifier:row.identifier,projected:JSON.rawJSON(row.projected),actual:row.actual===null?null:JSON.rawJSON(row.actual),
+})),reported:21,expected:25});
 const devices=Array.from({length:7},(_,i)=>({
  displayName:`Assembly floor device ${i} with a long descriptive name`,category:"AccessPoint",
  address:`192.0.2.${10+i}`,monitored:i%2===0,updatedAt:"2026-05-01T08:00:00.123456789Z",
@@ -99,6 +130,13 @@ fixture(shipments,null,"table",{rows_path:"rows",fields:["shipmentId","address",
 fixture(deployment,null,"timeline",{rows_path:"rows",label:"recorded",event:"activity",fields:["version"]},{inputs:[localInput("deployments.json")]});
 fixture(cpuHistory,"cpu","line",{rows_path:"rows",label:"stamp",value:"percent",unit:"unit"});
 fixture(upgradeQuestion,"billing","table",{rows_path:"rows",fields:["date","charge"]},{upgrade:true});
+const catalogue=[localInput("catalogue-before.json"),localInput("catalogue-after.json")];
+const roster=["/roster-before","/roster-after"].map(path=>({tool:"fetch_url",args:{path}}));
+fixture(localChanges,null,"before_after",{rows_path:"rows",key:"device.id",fields:["limits.threshold","state","note"],before_label:"Previous catalogue",after_label:"Current catalogue"},{inputs:catalogue,snapshots:true});
+fixture(webChanges,null,"before_after",{rows_path:"people",key:"reference",fields:["role","starts"],before_label:"Yesterday",after_label:"Today"},{inputs:roster,snapshots:true});
+fixture(simpleChange,null,null,{},{inputs:catalogue,answer:"The threshold of 12 was cleared."});
+fixture(textChanges,null,null,{},{inputs:roster,answer:"Person B left, person C joined, and person A’s start time changed."});
+fixture(csvExport,null,"bar",{rows_path:"rows",label:"identifier",value:"projected",value2:"actual",reported:"reported",expected:"expected"},{inputs:[localInput("breakdown.json")]});
 
 const send=(res,obj)=>{res.setHeader("Content-Type","application/json");res.end(JSON.stringify(obj));};
 const services={
@@ -107,6 +145,8 @@ const services={
   "/unsafe":{...billing,as_of:undefined,url:"javascript:alert(1)"},
   "/devices":{rows:departments.slice(0,9).map(({department,actual,budget})=>({device_type:department.replace("Department","Type"),monitored:actual,total:budget}))},
   "/inventory":{rows:devices},
+  "/roster-before":rosterBefore,
+  "/roster-after":rosterAfter,
   "/cpu":{unit:"%",rows:[
     {stamp:"2026-05-01T08:00:00Z",percent:0},{stamp:"2026-05-01T08:01:00Z",percent:8},
     {stamp:"2026-05-01T08:05:00Z",percent:null},{stamp:"2026-05-01T08:30:00Z",percent:22},
@@ -139,8 +179,11 @@ const model=createServer(async(req,res)=>{
         const {tool,args}=inputs[i];
         delta=call(tool,ids[i],tool==="fetch_url"?{url:"http://127.0.0.1:"+model.address().port+args.path,visualization_only:true}:args);
       } else if(view && !prior.some(m=>m.tool_call_id==="view-"+id)) {
-        const source=fields.sample_rows?{}:ids.length===1?{result_id:ids[0]}:ids.length?{result_ids:ids}:{result_id:reference||id};
+        const source=example.snapshots?{baseline_result_id:ids[0],result_id:ids[1]}:
+          fields.sample_rows?{}:ids.length===1?{result_id:ids[0]}:ids.length?{result_ids:ids}:{result_id:reference||id};
         delta=call("visualization","view-"+id,{...source,view,...fields});
+      } else if(example.answer) {
+        delta.content += "\n\n"+example.answer;
       }
     }
   }
@@ -172,6 +215,9 @@ try {
       writeFile(join(folder,"february.json"),JSON.stringify({rows:parts.slice(40)})),
       writeFile(join(folder,"broken.json"),"{broken"),
       writeFile(join(folder,"departments.json"),JSON.stringify({rows:departments,unit:"USD"})),
+      writeFile(join(folder,"catalogue-before.json"),JSON.stringify(catalogueBefore)),
+      writeFile(join(folder,"catalogue-after.json"),JSON.stringify(catalogueAfter)),
+      writeFile(join(folder,"breakdown.json"),csvFixture),
       writeFile(join(folder,"shipments.json"),JSON.stringify({rows:devices.map((row,i)=>({
         shipmentId:`PC-${i}-EXPRESS`,address:`1230 Example Avenue, Unit ${i}`,received:!row.monitored,status:"In transit",scannedAt:row.updatedAt,
       }))})),
@@ -200,6 +246,56 @@ try {
     if(test?.view && !test.invalid && !test.noView)await row.getByRole("region",{name:"Visualization",exact:true}).waitFor({timeout:12000});
     else assert.equal(await row.locator(".chat-visualization").count(),0,question);
     return row;
+  };
+  const checkChanges=async(question, box)=>{
+    assert.equal(await box.locator(".visualization-changes li").count(),3);
+    assert.match(await box.innerText(),/3 shown.*4 changes loaded/);
+    const button=box.getByRole("button",{name:"Explore breakdown"});
+    await button.click();
+    const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
+    const actual=await dialog.locator("tbody tr").evaluateAll(rows=>rows.map(row=>[...row.cells].map(cell=>cell.textContent)));
+    assert.deepEqual(actual,question===localChanges?[
+      ["001","Limits threshold","Changed","12","null"],
+      ["001","Note","Removed","Needs review","Absent"],
+      ["003","State","Removed","Held","Absent"],
+      ["004","State","Added","Absent","Active"],
+    ]:[
+      ["person-a","Starts","Changed","2026-05-01T04:00:00.123456789-04:00","2026-05-02T04:00:00.987654321-04:00"],
+      ["person-b","Role","Removed","Reader","Absent"],
+      ["person-c","Role","Added","Absent","Reviewer"],
+      ["person-c","Starts","Added","Absent","null"],
+    ]);
+    await dialog.getByRole("button",{name:"Back to chat"}).click();
+    await waitFor(()=>button.evaluate(el=>document.activeElement===el),"comparison focus restoration");
+  };
+  const checkExport=async box=>{
+    assert.match(await box.innerText(),/6 shown.*21 rows loaded.*Partial/);
+    await box.getByRole("button",{name:"Explore breakdown"}).click();
+    const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
+    assert.match(await dialog.locator("header").innerText(),/21 rows available to export/);
+    await dialog.getByRole("button",{name:"Next",exact:true}).click();
+    assert.equal(await dialog.locator("tbody tr").count(),5);
+    const sourceCount=sourceCalls.length;
+    const download=page.waitForEvent("download");
+    await dialog.getByRole("button",{name:"Export CSV"}).press("Enter");
+    const file=await download;
+    assert.equal(file.suggestedFilename(),"breakdown.csv");
+    const exported=join(root,"breakdown.csv");
+    await file.saveAs(exported);
+    const contents=await readFile(exported,"utf8");
+    const records=[];
+    let row=[], offset=0;
+    for(const match of contents.matchAll(/"((?:[^"]|"")*)"([,]|\r\n)/g)){
+      assert.equal(match.index,offset);
+      offset+=match[0].length;
+      row.push(match[1].replaceAll('""','"'));
+      if(match[2]==="\r\n"){records.push(row);row=[];}
+    }
+    assert.equal(offset,contents.length);
+    assert.deepEqual(records,[["Identifier","Projected","Actual"],...csvRows.map(row=>[row.identifier,row.projected,row.actual??""])]);
+    assert.equal(await dialog.locator("tbody tr").count(),5);
+    assert.equal(sourceCalls.length,sourceCount);
+    await dialog.getByRole("button",{name:"Back to chat"}).click();
   };
   const retained = [trend,prior,group,cover,"How much work changed since the prior sprint?","What makes up the project result?","How complete is the project result?"];
   let extendedID;
@@ -269,6 +365,9 @@ try {
       assert.equal(await box.locator("path").getAttribute("d").then(value=>value.split(" M").length-1),2);
       assert.match(await box.innerText(),/percent.*%/i);
     }
+    if(question===localChanges || question===webChanges)await checkChanges(question,box);
+    if(question===csvExport)await checkExport(box);
+    if(question===simpleChange || question===textChanges)assert.ok((await row.innerText()).includes(cases.get(question).answer));
     console.log("Pass",question);
   }
   assert.ok(bodies.some(body=>body.tools?.some(tool=>tool.function?.name==="visualization")));
@@ -341,9 +440,53 @@ try {
     await page.screenshot({path:join(evidence,"returned-"+width+".png")});
   }
   await go(extendedID);
-  await responseFor(cpuHistory).waitFor();
+  await responseFor(csvExport).waitFor();
   await fullHistory(extendedID);
-  for(const question of [history,localBars,serviceBars,webView,generated,deployment,cpuHistory])await responseFor(question).locator(".chat-visualization").waitFor();
+  for(const question of [history,localBars,serviceBars,webView,generated,deployment,cpuHistory,localChanges,webChanges,csvExport])await responseFor(question).locator(".chat-visualization").waitFor();
+  await checkChanges(localChanges,responseFor(localChanges).locator(".chat-visualization"));
+  await checkChanges(webChanges,responseFor(webChanges).locator(".chat-visualization"));
+  await checkExport(responseFor(csvExport).locator(".chat-visualization"));
+  for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
+    await page.setViewportSize({width,height});
+    if(width===304){
+      const handle=await page.locator("#chat-resize-handle").boundingBox();
+      await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);
+      await page.mouse.down();
+      await page.mouse.move(handle.x+handle.width/2,height-1);
+      await page.mouse.up();
+    }
+    const comparison=responseFor(localChanges).locator(".chat-visualization");
+    const log=page.locator("#chat-log");
+    const viewport=await log.boundingBox();
+    await page.mouse.move(viewport.x+12,viewport.y+8);
+    await page.mouse.wheel(0,-200);
+    const scrollToPreview=()=>comparison.evaluate(node=>{
+      const log=node.closest("#chat-log");
+      log.scrollTop+=node.getBoundingClientRect().top-log.getBoundingClientRect().top;
+    });
+    await scrollToPreview();
+    assert.ok(await comparison.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+    await page.screenshot({path:join(evidence,`before-after-inline-${width}.png`)});
+    if(width===304){
+      assert.ok(await comparison.locator("dl").first().evaluate(node=>getComputedStyle(node).gridTemplateColumns.split(" ").length===1));
+      await page.setViewportSize({width,height:560});
+      await scrollToPreview();
+      await page.screenshot({path:join(evidence,"before-after-inline-304-tall.png")});
+      await page.setViewportSize({width,height});
+    }
+    await comparison.getByRole("button",{name:"Explore breakdown"}).click();
+    const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
+    assert.ok(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+    await dialog.screenshot({path:join(evidence,`before-after-explore-${width}.png`)});
+    await dialog.getByRole("button",{name:"Back to chat"}).click();
+    if(width===304){
+      const handle=await page.locator("#chat-resize-handle").boundingBox();
+      await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);
+      await page.mouse.down();
+      await page.mouse.move(handle.x+handle.width/2,handle.y-70);
+      await page.mouse.up();
+    }
+  }
   for(const width of [304,612,1280]){
     await page.setViewportSize({width,height:720});
     for(const [question,address,field] of [[equipment,"192.0.2.10","updated At"],[shipments,"1230 Example Avenue, Unit 0","scanned At"]]){

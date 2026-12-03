@@ -1307,7 +1307,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .visualization-content > button,.chat-visualization-dialog header button { justify-self:start; color:var(--ink); background:var(--raised-fill); border:1px solid var(--raised-edge); border-radius:var(--raised-radius-tight); padding:var(--s1) var(--s2); font:inherit; }
 .chat-visualization-dialog { position:fixed; width:min(44rem,calc(100vw - var(--s6))); max-height:calc(100dvh - var(--s6)); overflow:auto; color:var(--ink); background:var(--raised-fill); border:1px solid var(--raised-edge); border-radius:var(--raised-radius); padding:0; }
 .chat-visualization-dialog::backdrop { background:color-mix(in srgb, var(--bezel) 85%, transparent); }
-.chat-visualization-dialog header { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px; border-bottom:1px solid var(--line); }
+.chat-visualization-dialog header { position:sticky; top:0; z-index:1; display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px; border-bottom:1px solid var(--line); background:var(--raised-fill); }
 .chat-queued-state { color:var(--mute); }
 .visualization-content p { margin:0; }
 .visualization-coverage,.visualization-axis { color:var(--mute); font-size:.85em; }
@@ -1335,6 +1335,15 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .visualization-legend [data-series="1"]::before { color:var(--trace); }
 .visualization-page-controls { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s2); margin-block-end:var(--s2); }
 .visualization-page-controls button:disabled { color:var(--mute); cursor:default; }
+.visualization-content > .visualization-changes { container-type:inline-size; display:grid; gap:var(--s2); margin:0; padding:0; list-style:none; line-height:var(--lead-tight); }
+.visualization-changes li + li { border-top:1px solid var(--line); padding-block-start:var(--s2); }
+.visualization-changes dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s2); margin:var(--s1) 0 0; }
+.visualization-changes dt { color:var(--mute); }
+.visualization-changes dd { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; margin:0; white-space:pre-wrap; }
+.visualization-change-dialog td { white-space:pre-wrap; }
+@container (max-width: 280px) {
+  .visualization-changes dl { grid-template-columns:1fr; }
+}
 .visualization-line { width:100%; display:block; max-height:12rem; }
 .visualization-line path { fill:none; stroke:var(--signal); stroke-width:2; }
 .visualization-line circle { fill:var(--signal); }

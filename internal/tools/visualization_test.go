@@ -85,3 +85,63 @@ func TestVisualizationSummaryScansTheFullBound(t *testing.T) {
 	}
 	t.Logf("scanned %d records from %d sources of %d bytes each; model received %d bytes", visualizationScanRows, visualizationInputLimit, len(payload), len(result.Content))
 }
+
+func TestBeforeAfterComparesStableTypedKeysAndBoundsExactChanges(t *testing.T) {
+	const before = `{"status":200,"body":[{"id":"001","value":12,"state":{"a":1,"b":2}},{"id":"002","value":"old"},{"id":"003","value":true}]}`
+	const after = `{"status":200,"body":[{"id":"003","value":true},{"id":"004","value":"new"},{"id":"001","value":null,"state":{"b":2,"a":1}}]}`
+	sources := map[string]string{"before": before, "after": after}
+	tool := NewVisualization(func(item *session.Session, key string) (string, bool) {
+		content, exists := sources[key]
+		return content, exists && item.ID == "main"
+	})
+	item := &session.Session{ID: "main"}
+	args := map[string]any{
+		"view": "before_after", "key": "id", "fields": []any{"value", "state"},
+		"baseline_result_id": "before", "result_id": "after",
+	}
+	result := tool.CallDetailed(t.Context(), item, args)
+	if result.Err != nil {
+		t.Fatal(result.Err)
+	}
+	view := result.Metadata["visualization"].(*visualizationData)
+	if len(view.Rows) != 3 || view.Partial ||
+		view.Rows[0][0].Text != "001" || view.Rows[0][1].Text != "Value" || view.Rows[0][2].Text != "Changed" || view.Rows[0][4].Kind != "null" ||
+		view.Rows[1][2].Text != "Removed" || view.Rows[1][4] != nil ||
+		view.Rows[2][2].Text != "Added" || view.Rows[2][3] != nil {
+		t.Fatalf("unexpected changes: %s", mustEncodeVisualization(t, view))
+	}
+	if result := tool.CallDetailed(t.Context(), &session.Session{ID: "other"}, args); result.Err == nil {
+		t.Fatal("before/after read a result from a different chat")
+	}
+	sources["after"] = strings.Replace(after, `"status":200`, `"status":200,"cursor":{"more":true}`, 1)
+	view, err := tool.build(item, args)
+	if err != nil || !view.Partial || len(view.Rows) != 2 || view.Rows[1][2].Text != "Added" {
+		t.Fatalf("partial result asserted unmatched removals: %s (%v)", mustEncodeVisualization(t, view), err)
+	}
+	sources["after"] = `{"status":200,"body":[{"id":"001"},{"id":"001"}]}`
+	if _, err := tool.build(item, args); err == nil {
+		t.Fatal("duplicate record key was accepted")
+	}
+	large := strings.Repeat("x", 2048)
+	records := make([]map[string]any, 66)
+	for i := range records {
+		records[i] = map[string]any{"id": i, "value": large}
+	}
+	sources["before"] = `{"status":200,"body":[]}`
+	sources["after"] = string(mustEncodeVisualization(t, map[string]any{"status": 200, "body": records}))
+	view, err = tool.build(item, args)
+	if err != nil || view.Observed != len(records) || !view.Partial || view.Loaded >= visualizationRows || view.Loaded < 60 ||
+		view.Rows[view.Loaded-1][4].Text != large {
+		t.Fatalf("comparison budget lost an exact value or reported the wrong coverage: %+v (%v)", view, err)
+	}
+	t.Logf("compared %d rows from a %d-byte fixture and retained %d full 2 KiB values", view.Observed, len(sources["after"]), view.Loaded)
+}
+
+func mustEncodeVisualization(t *testing.T, value any) []byte {
+	t.Helper()
+	body, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}

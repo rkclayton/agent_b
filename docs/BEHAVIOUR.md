@@ -16,6 +16,7 @@
 | A model call fails temporarily | The active run can retry a lost connection or use its configured fallback. Chat reports the failure or fallback. | Connection fallback and request limits. |
 | Thinking reaches the output limit before answering | The run ends and names the output limit. | Chat shows Answer cut off. Models shows the reasoning cap for servers that accept one. |
 | A run sends its next request | It can include the stored system prompt, enabled tools, selected workspace instructions and notes, recorded chat history, attachments, and the reason a previous run stopped. | Chat records, prompt and attachment settings. Preserve governs earlier reasoning. Sampling shows the values the protocol omits. |
+| A new chat starts with grouped saved facts enabled | Its system prompt includes current facts from its permitted stores. | Agents shows the saved values and their dated history. |
 
 ## Timers, startup, close and updates
 
@@ -48,6 +49,7 @@
 | A chat is created, named or reopens | Records its title, folder, transcript and activity. Restoring old records can rebuild disposable indexes and repair conflicting IDs. | Chats, Storage and manual naming. |
 | A tool or delivery produces files | Records the resulting work, keeps undo data where available, and copies delivered files when the configured delivery mode calls for it. | Chat, Undo file changes and file delivery settings. |
 | The model saves a folder note or a tool result exceeds its window | Notes and saved large results live in app data for chosen folders. First access can copy older repository notes, leaving their original files intact. | Memory and the saved-result reference in Chat. |
+| The model adds or corrects a grouped fact | Writes the current value and its bounded revisions together before replacing the existing memory file. | Agents → Memory. |
 | Working data reaches its retention limit | Removes eligible logs, expired exports and temporary files. The local chat folder watcher updates the index after changes. | Storage and log retention. |
 | Window placement or layout changes | Stores the dimensions of the native window and the browser's local chat layout preferences. | The displayed layout. |
 | An explicit close, crash, install or update is recorded | Appends local diagnostics, records install progress, and may update restart or intentional-quit markers. Native Close does not flip the Windows startup switch. | About, launcher log and install transcript. |
@@ -149,7 +151,7 @@ write internal/cron/cron.go 6
 write internal/delivery/delivery.go 3
 write internal/events/jsonl.go 12
 write internal/hardening/manager_windows.go 1
-write internal/memory/memory.go 19
+write internal/memory/memory.go 21
 write internal/memory/note_layers.go 2
 write internal/modelinstall/install.go 16
 write internal/modelinstall/lifecycle.go 5

@@ -2191,6 +2191,12 @@
 .memory-note-text { max-width: 42ch; overflow: hidden; padding: 0; background: transparent; color: var(--ink); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .profile-memory-note.open .memory-note-text { max-width: none; white-space: normal; }
 .profile-memory-table:has(.profile-memory-move) { margin-left: 0; }
+.profile-memory-table:has(.memory-subject) { margin-left:0; }
+.profile-memory-table .memory-subject th { color:var(--ink); font-weight:500; }
+.profile-memory-note td:nth-child(3), .memory-revisions td { overflow-wrap:anywhere; }
+.profile-memory-note td:last-child button + button { margin-inline-start:4px; }
+.memory-revisions ul { margin:0; padding-inline-start:16px; }
+.memory-revisions time { color:var(--mute); }
 .profile-memory-move td { overflow-wrap: anywhere; }
 .standing-grants { width:min(100%,72ch); table-layout:fixed; }
 .standing-grants th:first-child { width:11ch; }

@@ -35,35 +35,47 @@ func (*Recall) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"query":  map[string]any{"type": "string", "description": "Optional case-insensitive text to find in this chat's record and your saved notes. Without any argument, every saved note is returned."},
-			"offset": map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based matching result offset."},
-			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "description": "Results to return; defaults to 20."},
+			"query":   map[string]any{"type": "string", "description": "Optional case-insensitive text to find in this chat's record and your saved notes. Without any argument, every saved note is returned."},
+			"offset":  map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based matching result offset."},
+			"limit":   map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "description": "Results to return; defaults to 20."},
+			"history": map[string]any{"type": "string", "description": "Return the dated revisions for one saved note reference."},
 		},
 		"additionalProperties": false,
 	}
 }
 
 type recallEntry struct {
-	Source  string          `json:"source"`
-	Layer   string          `json:"layer,omitempty"`
-	Note    string          `json:"note,omitempty"`
-	Message *events.Message `json:"message,omitempty"`
+	Source    string          `json:"source"`
+	Layer     string          `json:"layer,omitempty"`
+	Note      string          `json:"note,omitempty"`
+	Message   *events.Message `json:"message,omitempty"`
+	Reference string          `json:"reference,omitempty"`
+	Subject   string          `json:"subject,omitempty"`
+	Fact      string          `json:"fact,omitempty"`
+	Scope     string          `json:"scope,omitempty"`
+	Store     string          `json:"store,omitempty"`
 }
 
 func (r *Recall) Call(_ context.Context, s *session.Session, args map[string]any) (string, error) {
 	_, hasQuery := args["query"]
 	_, hasOffset := args["offset"]
 	_, hasLimit := args["limit"]
-	workspace, err := r.memory.Read(s.Workspace)
+	history := strings.TrimSpace(stringValue(args["history"], ""))
+	facts, err := r.memory.Facts(s.AgentID, s.Workspace, history != "")
 	if err != nil {
 		return "", err
 	}
-	agent, err := r.memory.ReadForAgent(s.AgentID)
-	if err != nil {
-		return "", err
+	if history != "" {
+		for _, fact := range facts {
+			if fact.Reference == history {
+				data, err := json.Marshal(fact)
+				return string(data), err
+			}
+		}
+		return "", memory.ErrNoteNotFound
 	}
 	if !hasQuery && !hasOffset && !hasLimit {
-		return allNotes(workspace, agent), nil
+		return allNotes(facts), nil
 	}
 	query, _ := args["query"].(string)
 	query = strings.TrimSpace(query)
@@ -79,7 +91,7 @@ func (r *Recall) Call(_ context.Context, s *session.Session, args map[string]any
 		return "", err
 	}
 	limit = min(max(limit, 1), 50)
-	notes := append(matchingNotes("folder", workspace, query), matchingNotes("agent", agent, query)...)
+	notes := append(matchingNotes("folder", facts, query), matchingNotes("agent", facts, query)...)
 	// This chat's record comes first, then saved notes; each newest first.
 	chat, err := r.chatTotal(s.ID, query)
 	if err != nil {
@@ -115,29 +127,43 @@ func (r *Recall) chatTotal(sessionID, query string) (int, error) {
 	return result.Total, err
 }
 
-func allNotes(workspace, agent string) string {
-	if workspace == "" && agent == "" {
+func allNotes(facts []memory.Fact) string {
+	if len(facts) == 0 {
 		return "No saved notes for this folder."
 	}
 	parts := []string{}
-	if workspace != "" {
-		parts = append(parts, "Folder memory:\n"+newestFirst(workspace))
-	}
-	if agent != "" {
-		parts = append(parts, "Agent memory:\n"+newestFirst(agent))
+	for _, layer := range []string{"folder", "agent"} {
+		notes := matchingNotes(layer, facts, "")
+		if len(notes) == 0 {
+			continue
+		}
+		heading := "Agent memory:"
+		if layer == "folder" {
+			heading = "Folder memory:"
+		}
+		lines := []string{heading}
+		for _, note := range notes {
+			label := note.Note
+			if note.Subject != "" && note.Fact != "" {
+				label = note.Subject + " / " + note.Fact + ": " + label
+			}
+			if note.Reference != "" {
+				label += " (reference: " + note.Reference + ", store: " + note.Store + ")"
+			}
+			lines = append(lines, label)
+		}
+		parts = append(parts, strings.Join(lines, "\n"))
 	}
 	return strings.Join(parts, "\n\n")
 }
 
-func matchingNotes(layer, value, query string) []recallEntry {
-	if value == "" {
-		return nil
-	}
+func matchingNotes(layer string, facts []memory.Fact, query string) []recallEntry {
 	needle := strings.ToLower(query)
 	out := []recallEntry{}
-	for _, line := range strings.Split(newestFirst(value), "\n") {
-		if strings.TrimSpace(line) != "" && strings.Contains(strings.ToLower(line), needle) {
-			out = append(out, recallEntry{Source: "note", Layer: layer, Note: line})
+	for index := len(facts) - 1; index >= 0; index-- {
+		note := facts[index]
+		if (note.Layer == "folder") == (layer == "folder") && strings.Contains(strings.ToLower(note.Line+" "+note.Subject+" "+note.Key), needle) {
+			out = append(out, recallEntry{Source: "note", Layer: layer, Note: note.Line, Reference: note.Reference, Subject: note.Subject, Fact: note.Key, Scope: note.Scope, Store: note.Layer})
 		}
 	}
 	return out
@@ -153,12 +179,4 @@ func historyInteger(args map[string]any, name string, fallback int) (int, error)
 		return 0, fmt.Errorf("%s must be an integer", name)
 	}
 	return int(number), nil
-}
-
-func newestFirst(value string) string {
-	lines := strings.Split(strings.TrimSpace(value), "\n")
-	for left, right := 0, len(lines)-1; left < right; left, right = left+1, right-1 {
-		lines[left], lines[right] = lines[right], lines[left]
-	}
-	return strings.Join(lines, "\n")
 }

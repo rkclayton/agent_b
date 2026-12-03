@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -212,6 +213,62 @@ func TestRecallReadsRememberEntryAndRememberStillDetectsDuplicate(t *testing.T) 
 	}
 }
 
+func TestRememberUpdatesSharedLegacyFactFromPrivateAgent(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	cfg.Agents = append(cfg.Agents, config.Agent{Name: "Reviewer", Private: true})
+	manager := memory.New(root, func() config.Config { return cfg }, nil)
+	write := func(path, sentence string) {
+		t.Helper()
+		if _, err := manager.WriteNote(path, memory.Write{Note: sentence, Scope: "user"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(manager.SharedPath(), "Gateway address was gateway-old.example.test")
+	write(manager.AgentPath("reviewer"), "Reviewer gateway address is different.example.test")
+	agent := &session.Session{ID: "private-chat", AgentID: "reviewer", Workspace: root, ToolsEnabled: map[string]bool{"recall": true}}
+	recall := NewRecall(manager, nil)
+	result := callRecall(t, recall, agent, map[string]any{"query": "Gateway address"})
+	if len(result.Entries) != 2 {
+		t.Fatalf("recall returned %d entries", len(result.Entries))
+	}
+	reference := ""
+	for _, entry := range result.Entries {
+		if entry.Store == "shared" {
+			reference = entry.Reference
+		}
+	}
+	if reference == "" {
+		t.Fatal("the shared result has no reference")
+	}
+	remember := NewRemember(manager, events.NewBus())
+	update := map[string]any{"note": "Use gateway-new.example.test", "scope": "user", "reference": reference, "subject": "Gateway", "fact": "Address"}
+	for i := 0; i < 2; i++ {
+		if _, err := remember.Call(context.Background(), agent, update); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := &session.Session{ID: "other-chat", AgentID: "agent_b", Workspace: root}
+	plain, err := recall.Call(context.Background(), other, nil)
+	if err != nil || !strings.Contains(plain, "gateway-new.example.test") || strings.Contains(plain, "gateway-old.example.test") || strings.Contains(plain, "different.example.test") {
+		t.Fatalf("other agent recall: %q, %v", plain, err)
+	}
+	history, err := recall.Call(context.Background(), other, map[string]any{"history": reference})
+	if err != nil || strings.Count(history, "gateway-old.example.test") != 1 {
+		t.Fatalf("history: %s, %v", history, err)
+	}
+	private, err := manager.ReadAgent("reviewer")
+	if err != nil || !strings.Contains(private, "different.example.test") || strings.Contains(private, "gateway-new.example.test") {
+		t.Fatalf("private store: %s, %v", private, err)
+	}
+	if _, err := manager.RemoveFact(other.AgentID, root, reference); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remember.Call(context.Background(), agent, update); !errors.Is(err, memory.ErrNoteNotFound) {
+		t.Fatalf("deleted reference reused: %v", err)
+	}
+}
+
 func TestRememberReportsTrimAndRecallReturnsNewestFirst2vi(t *testing.T) {
 	remember, recall, item, _ := memoryTools(t)
 	remember.cfg = func() config.Config {
@@ -280,8 +337,8 @@ func TestRecallSchemaExposesNoPath(t *testing.T) {
 	_, recall, _, _ := memoryTools(t)
 	properties, ok := recall.Schema()["properties"].(map[string]any)
 	_, path := properties["path"]
-	if !ok || path || len(properties) != 3 || properties["query"] == nil || properties["offset"] == nil || properties["limit"] == nil {
-		t.Fatalf("recall properties = %#v, want query, offset and limit only", recall.Schema()["properties"])
+	if !ok || path || len(properties) != 4 || properties["query"] == nil || properties["offset"] == nil || properties["limit"] == nil || properties["history"] == nil {
+		t.Fatalf("recall properties = %#v, want query, offset, limit and history only", recall.Schema()["properties"])
 	}
 }
 
@@ -306,7 +363,7 @@ func TestRememberToolsBlockByteDelta(t *testing.T) {
 	// rewrote it to carry scope and replaces. 2vf removed the per-run cap and its
 	// schema wording. The pin is why that move has to be deliberate. 2tt adds
 	// project selection and 2tu documents distinctive fragment replacement.
-	const wantDelta = 415
+	const wantDelta = 797
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("remember tools-block byte delta=%d, want %d", delta, wantDelta)
 	}

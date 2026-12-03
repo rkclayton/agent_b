@@ -105,7 +105,7 @@ test("Memory moves note metadata into the headed table", () => {
 	context.store.active = "s1";
 	context.store.sessions.s1 = { agent_id: "agent-b", agent_memory_content: "Notes:\n- 2026-10-15 repository gate fact [scope: repository]" };
 	const page = renderProfilesPage(context);
-	assert.match(page, /<th>Kind<\/th>[\s\S]*<td>repository<\/td>[\s\S]*>repository gate fact</);
+	assert.match(page, /<th>Scope<\/th>[\s\S]*<td>repository<\/td>[\s\S]*>repository gate fact</);
 	assert.match(page, /data-action="remove-agent-memory"/);
 	assert.doesNotMatch(page, /data-action=["'`]keep-agent-memory/);
 });

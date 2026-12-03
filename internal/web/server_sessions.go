@@ -291,7 +291,27 @@ func (s *Server) agentMemoryShared(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error(), "memory")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"notes": notes})
+	response := map[string]any{"notes": notes}
+	if r.Method == http.MethodGet && r.URL.Query().Get("view") == "facts" {
+		agentID := r.URL.Query().Get("agent_id")
+		workspace := s.memoryViewFolder(agentID, r.URL.Query().Get("session_id"))
+		facts, err := s.memoryState.Facts(agentID, workspace, true)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error(), "memory")
+			return
+		}
+		response["facts"] = facts
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (s *Server) memoryViewFolder(agentID, sessionID string) string {
+	if sessionID != "" && s.registry != nil {
+		if item, ok := s.registry.Get(sessionID); ok && item.AgentIDCopy() == agentID {
+			return item.MemoryFolder()
+		}
+	}
+	return ""
 }
 
 func (s *Server) agentMemoryRemove(w http.ResponseWriter, r *http.Request) {
@@ -300,15 +320,26 @@ func (s *Server) agentMemoryRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		AgentID string `json:"agent_id"`
-		Note    string `json:"note"`
-		Confirm bool   `json:"confirm"`
+		AgentID   string `json:"agent_id"`
+		Note      string `json:"note"`
+		Confirm   bool   `json:"confirm"`
+		Reference string `json:"reference"`
+		SessionID string `json:"session_id"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	if !body.Confirm || strings.TrimSpace(body.AgentID) == "" || strings.TrimSpace(body.Note) == "" {
+	if !body.Confirm || strings.TrimSpace(body.AgentID) == "" || (strings.TrimSpace(body.Note) == "" && body.Reference == "") {
 		writeError(w, http.StatusBadRequest, "agent memory removal requires agent_id, note and confirmation", "memory")
+		return
+	}
+	if body.Reference != "" {
+		removed, err := s.memoryState.RemoveFact(body.AgentID, s.memoryViewFolder(body.AgentID, body.SessionID), body.Reference)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error(), "memory")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"removed": removed, "already_absent": !removed})
 		return
 	}
 	removed, err := s.memoryState.RemoveAgent(body.AgentID, body.Note)

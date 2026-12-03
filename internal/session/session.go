@@ -396,6 +396,12 @@ func (s *Session) WorkspaceMemory() string {
 	return strings.Join(parts, "\n\n")
 }
 
+func (s *Session) AgentMemory() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.AgentMemoryBlock
+}
+
 // ListEntry contains the state used by registry-wide readers.
 type ListEntry struct {
 	ID, Label, AgentID, Workspace string

@@ -1896,3 +1896,44 @@ test("Remembered approvals list exact target types and revoke one or all", async
     }
   } finally { await f.stop(); }
 });
+
+test("Memory groups current facts and opens a single fact's dated history", async ({}, testInfo) => {
+  const data = join(root, "data-facts"), directory = join(data, "memory");
+  await mkdir(directory, { recursive: true });
+  const row = (id, subject, key, note, history = []) => {
+    const metadata = Buffer.from(JSON.stringify({ id, subject, key, history })).toString("base64url");
+    return `- 2026-11-28 ${note}  [scope: user] <!--agentb-fact:${metadata}-->`;
+  };
+  await writeFile(join(directory, "user.md"), [
+    row("fixture-address", "Gateway", "Address", "gateway-current.example.test", [{ date: "2026-11-27T12:00:00Z", text: "gateway-old.example.test" }]),
+    row("fixture-routes", "Gateway", "Routes", "Inventory and status"),
+    row("fixture-reports", "Reports", "Cadence", "Daily"),
+  ].join("\n") + "\n");
+  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data, memoryEnabled: true });
+  try {
+    const page = await f.context.newPage({ viewport: { width: 1280, height: 860 } });
+    await page.goto(`${f.base}/chat?setup=skip`);
+    await toggleSettings(page);
+    await page.locator('.settings-nav [data-id="agents"]').click();
+    await page.locator('[data-action="profile-memory-toggle"]').click();
+    const table = page.locator(".profile-memory-table");
+    await expect(table.locator(".memory-subject")).toHaveText(["Gateway", "Reports"]);
+    await expect(table).toContainText("gateway-current.example.test");
+    await expect(table).not.toContainText("gateway-old.example.test");
+    const history = table.getByRole("button", { name: "History (1)" });
+    await history.click();
+    await expect(table.locator(".memory-revisions")).toContainText("gateway-old.example.test");
+    await expect(table.locator(".memory-revisions time")).toHaveAttribute("datetime", "2026-11-27T12:00:00Z");
+    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await table.locator(".memory-revisions").evaluate(node => node.scrollIntoView({ block: "center" }));
+      await page.screenshot({ path: testInfo.outputPath(`memory-${width}.png`) });
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+    }
+    await table.locator(".profile-memory-note", { hasText: "gateway-current" }).getByRole("button", { name: "Remove" }).click();
+    await page.locator(".confirm-popover .confirm").click();
+    await expect(table).not.toContainText("gateway-current.example.test");
+    await expect(table).not.toContainText("gateway-old.example.test");
+    await expect(table).toContainText("Inventory and status");
+  } finally { await f.stop(); }
+});

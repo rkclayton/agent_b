@@ -16,10 +16,12 @@ import (
 
 type recallResult struct {
 	Entries []struct {
-		Source  string          `json:"source"`
-		Layer   string          `json:"layer"`
-		Note    string          `json:"note"`
-		Message *events.Message `json:"message"`
+		Source    string          `json:"source"`
+		Layer     string          `json:"layer"`
+		Note      string          `json:"note"`
+		Reference string          `json:"reference"`
+		Store     string          `json:"store"`
+		Message   *events.Message `json:"message"`
 	} `json:"entries"`
 	Total int `json:"total"`
 }

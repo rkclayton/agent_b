@@ -12,9 +12,50 @@ import (
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/llm"
+	"harness/internal/memory"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
+
+func TestFreshModelRequestContainsOnlyCurrentSavedFacts(t *testing.T) {
+	stub := newByteLimitStub(t, 1<<30)
+	runner, item, _ := byteLimitRunner(t, stub)
+	runner.prompt = &PromptRenderer{text: "system\n{{memory}}"}
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	saved := memory.New(root, func() config.Config { return cfg }, nil)
+	remember := tools.NewRemember(saved, events.NewBus())
+	chatA := &session.Session{ID: "facts-first-chat", AgentID: "agent_b", Workspace: root}
+	chatB := &session.Session{ID: "facts-correction-chat", AgentID: "agent_b", Workspace: root}
+	write := func(chat *session.Session, subject, key, value string) {
+		t.Helper()
+		if _, err := remember.Call(context.Background(), chat, map[string]any{"scope": "user", "subject": subject, "fact": key, "note": value}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(chatA, "Gateway", "Address", "gateway-before.example.test")
+	write(chatA, "Gateway", "Routes", "Supports inventory and status")
+	write(chatA, "Preferences", "Reports", "Prefer daily reports")
+	write(chatB, "Gateway", "Address", "gateway-after.example.test")
+	reopened := memory.New(root, func() config.Config { return cfg }, nil)
+	block, _, err := reopened.LoadAgent(context.Background(), "agent_b", item.ConnectionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item.AgentMemoryBlock = block
+	item.Append(events.Message{ID: "u-current", Role: "user", Content: "Check the gateway", Category: "history"})
+	if reason, detail, _ := runner.Run(context.Background(), item, "current"); reason != "done" {
+		t.Fatalf("run=%s %s", reason, detail)
+	}
+	for _, expected := range []string{"gateway-after.example.test", "Supports inventory and status", "Prefer daily reports"} {
+		if !strings.Contains(stub.last, expected) {
+			t.Fatalf("request omitted %q", expected)
+		}
+	}
+	if strings.Contains(stub.last, "gateway-before.example.test") || strings.Contains(stub.last, "agentb-fact") {
+		t.Fatal("the first request contained historical or storage data")
+	}
+}
 
 func TestNewChatFirstRequestContainsExactlyStartupContextAndNewUser(t *testing.T) {
 	cfg := config.Defaults(t.TempDir())

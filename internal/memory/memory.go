@@ -154,8 +154,9 @@ func (m *Manager) SharedPath() string       { return filepath.Join(m.userRoot, "
 func (m *Manager) ProfileNotesPath() string { return filepath.Join(m.Dir(), "user.md") }
 
 type ShareableNote struct {
-	AgentID string `json:"agent_id"`
-	Line    string `json:"line"`
+	AgentID   string `json:"agent_id"`
+	Line      string `json:"line"`
+	Reference string `json:"reference,omitempty"`
 }
 
 func shareableNote(line string) bool {
@@ -166,13 +167,14 @@ func shareableNote(line string) bool {
 func (m *Manager) ShareableNotes() ([]ShareableNote, error) {
 	var notes []ShareableNote
 	collect := func(id, path string) error {
-		body, err := m.readPath(path)
+		body, err := m.readRawPath(path)
 		if err != nil {
 			return err
 		}
 		for _, line := range strings.Split(body, "\n") {
-			if shareableNote(line) {
-				notes = append(notes, ShareableNote{AgentID: id, Line: line})
+			plain, fact := splitFact(line)
+			if shareableNote(plain) {
+				notes = append(notes, ShareableNote{AgentID: id, Line: plain, Reference: memoryReference(path, recordID(plain, fact))})
 			}
 		}
 		return nil
@@ -215,7 +217,8 @@ func (m *Manager) MoveToShared(note ShareableNote) error {
 	}
 	lines := strings.Split(normalize(string(local)), "\n")
 	for i, line := range lines {
-		if line != note.Line {
+		plain, fact := splitFact(line)
+		if plain != note.Line || (note.Reference != "" && note.Reference != memoryReference(source, recordID(plain, fact))) {
 			continue
 		}
 		shared, err := os.ReadFile(destination)
@@ -224,16 +227,33 @@ func (m *Manager) MoveToShared(note ShareableNote) error {
 		}
 		words := noteTextOf(line)
 		var alreadyShared bool
+		structured := 0
 		for _, existing := range strings.Split(normalize(string(shared)), "\n") {
-			alreadyShared = alreadyShared || strings.EqualFold(noteTextOf(existing), words)
+			existingPlain, other := splitFact(existing)
+			if other.ID != "" {
+				structured++
+			}
+			if fact.ID != "" {
+				if other.ID == fact.ID {
+					alreadyShared = true
+				} else if fact.Key != "" && sameFactKey(other.Subject, fact.Subject) &&
+					sameFactKey(other.Key, fact.Key) && parseNote(existingPlain).Scope == parseNote(plain).Scope {
+					return fmt.Errorf("shared memory already has this subject and fact key")
+				}
+			} else {
+				alreadyShared = alreadyShared || strings.EqualFold(noteTextOf(existingPlain), words)
+			}
 		}
 		if !alreadyShared {
+			if fact.ID != "" && structured >= maxFactsPerLayer {
+				return fmt.Errorf("shared memory has reached its fact limit")
+			}
 			next := strings.TrimRight(normalize(string(shared)), "\n")
 			if next != "" {
 				next += "\n"
 			}
 			next += line + "\n"
-			if cfg.Memory.MaxTokens > 0 && (len([]rune(next))+3)/4 > cfg.Memory.MaxTokens {
+			if exceedsNoteBudget(strings.Split(strings.TrimSpace(next), "\n"), cfg.Memory.MaxTokens) {
 				return fmt.Errorf("shared memory is full")
 			}
 			if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
@@ -249,11 +269,16 @@ func (m *Manager) MoveToShared(note ShareableNote) error {
 }
 
 func replaceMemoryFile(path, body string) error {
-	temporary := path + ".tmp"
-	if err := os.WriteFile(temporary, []byte(body), 0o600); err != nil {
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".memory-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(temporary, path)
+	defer os.Remove(temporary.Name())
+	_, writeErr := temporary.WriteString(body)
+	if err := errors.Join(writeErr, temporary.Sync(), temporary.Close()); err != nil {
+		return err
+	}
+	return os.Rename(temporary.Name(), path)
 }
 func (m *Manager) TargetPath(agentID string) string {
 	if agent, ok := m.cfg().Agent(agentID); ok && agent.Private && config.AgentID(agent.Name) != "agent_b" {
@@ -268,9 +293,6 @@ func (m *Manager) Load(ctx context.Context, workspace, connectionID string) (str
 	path, err := m.FolderPath(workspace)
 	if err != nil {
 		return "", path, err
-	}
-	if info, err := os.Stat(path); err == nil && strings.HasSuffix(path, ".repo.md") && info.Size() > 8*1024 {
-		return "[Repository notes exceed 8 KB; read " + path + " when needed.]", path, nil
 	}
 	return m.load(ctx, path, connectionID, "Notes from earlier sessions in this folder:")
 }
@@ -312,17 +334,30 @@ func (m *Manager) load(ctx context.Context, path, connectionID, heading string) 
 	}
 	defer file.Close()
 	lines := []string{}
+	var facts []string
+	visibleBytes := 0
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
 			continue
 		}
-		line = strings.TrimPrefix(line, "- ")
-		lines = append(lines, "- "+line)
+		plain, fact := splitFact(line)
+		visibleBytes += len(plain) + 1
+		if fact.ID != "" {
+			current := promptFactLine(parseNote(plain), fact)
+			lines = append(lines, current)
+			facts = append(facts, current)
+		} else {
+			lines = append(lines, "- "+strings.TrimPrefix(plain, "- "))
+		}
 	}
 	if err := scanner.Err(); err != nil {
 		return "", path, err
+	}
+	if strings.HasSuffix(path, ".repo.md") && visibleBytes > 8*1024 {
+		hint := "[Repository notes exceed 8 KB; read " + path + " when needed.]"
+		return strings.TrimRight(hint+"\n"+strings.Join(facts, "\n"), "\n"), path, nil
 	}
 	return memoryBlock(heading, lines), path, nil
 }
@@ -360,6 +395,18 @@ func (m *Manager) ReadForAgent(agentID string) (string, error) {
 	return strings.TrimSpace(shared + "\n" + private), nil
 }
 func (m *Manager) readPath(path string) (string, error) {
+	raw, err := m.readRawPath(path)
+	if err != nil {
+		return "", err
+	}
+	lines := strings.Split(raw, "\n")
+	for index, line := range lines {
+		lines[index] = visibleMemoryLine(line)
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+func (m *Manager) readRawPath(path string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	data, err := os.ReadFile(path)
@@ -470,7 +517,7 @@ func (m *Manager) DropSessionWrites(writes []events.MemoryWrite) (int, error) {
 		}
 		kept := []string{}
 		for _, line := range strings.Split(strings.TrimRight(normalize(string(data)), "\n"), "\n") {
-			plain := strings.TrimPrefix(strings.TrimSpace(line), "- ")
+			plain := strings.TrimPrefix(strings.TrimSpace(visibleMemoryLine(line)), "- ")
 			parts := strings.SplitN(plain, " ", 2)
 			note := plain
 			if len(parts) == 2 && len(parts[0]) == 10 && parts[0][4] == '-' && parts[0][7] == '-' {
@@ -561,12 +608,15 @@ func (m *Manager) NoteAgent(agentID, note string) (string, bool, error) {
 // here is a property of the FILE rather than of prompt injection. The newest
 // note is saved and oldest records are removed until the bounded file fits.
 type Write struct {
-	Note     string
-	Scope    string // user | repository | environment
-	Replaces string // the text of the note this supersedes, or empty
-	Run      string
-	Chat     string
-	Turn     int
+	Note      string
+	Scope     string // user | repository | environment
+	Replaces  string // the text of the note this supersedes, or empty
+	Subject   string
+	Fact      string
+	Reference string
+	Run       string
+	Chat      string
+	Turn      int
 	// UntrustedInTurn marks a note written in a turn that had an untrusted tool
 	// result in it. (e): a note that arrived beside external content is marked,
 	// because that is the note somebody should look at twice.
@@ -606,6 +656,22 @@ func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 			lines = append(lines, line)
 		}
 	}
+	if write.Reference != "" || write.Subject != "" || write.Fact != "" {
+		if write.Replaces != "" {
+			return false, 0, errors.New("use a fact reference or replaces")
+		}
+		updated, duplicate, err := saveFactInLines(path, lines, write)
+		if err != nil || duplicate {
+			return duplicate, 0, err
+		}
+		if exceedsNoteBudget(updated, write.Budget) {
+			return false, 0, errors.New("memory is full; the current facts were kept")
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return false, 0, err
+		}
+		return false, 0, replaceMemoryFile(path, strings.Join(updated, "\n")+"\n")
+	}
 	// A duplicate is still a duplicate, and says so rather than being written
 	// twice or refused as full.
 	for _, line := range lines {
@@ -641,6 +707,9 @@ func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 			return false, 0, fmt.Errorf("%w: %q %s; notes: %s", ErrNoteNotFound, replaced, kind, strings.Join(previews, "; "))
 		}
 		matched := matches[0]
+		if _, fact := splitFact(lines[matched]); fact.ID != "" {
+			return false, 0, errors.New("use its reference to update a saved fact")
+		}
 		oldScope := parseNote(lines[matched]).Scope
 		if oldScope != write.Scope {
 			return false, 0, fmt.Errorf("%w: existing note is %s; new note is %s", ErrScopeMismatch, scopeName(oldScope), scopeName(write.Scope))
@@ -652,7 +721,7 @@ func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 	}
 	lines = append(lines, formatNote(note, write))
 	dropped := 0
-	for write.Budget > 0 && len(lines) > 1 && (len([]rune(strings.Join(lines, "\n")))+3)/4 > write.Budget {
+	for len(lines) > 1 && exceedsNoteBudget(lines, write.Budget) {
 		lines = lines[1:]
 		dropped++
 	}
@@ -790,7 +859,7 @@ var provenancePattern = regexp.MustCompile(`\s*\[([^\]]*)\]\s*$`)
 
 func parseNote(line string) Note {
 	note := Note{}
-	rest := strings.TrimSpace(line)
+	rest := strings.TrimSpace(visibleMemoryLine(line))
 	if match := notePattern.FindStringSubmatch(rest); match != nil {
 		note.Date, rest = match[1], strings.TrimSpace(match[2])
 	}

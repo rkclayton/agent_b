@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -30,16 +29,19 @@ func (r *Remember) SetConfig(cfg func() config.Config) { r.cfg = cfg }
 
 func (*Remember) Name() string { return "remember" }
 func (*Remember) Description() string {
-	return "Save one durable fact for a future chat that will use it. Call recall first. Use scope user for facts, preferences and reply style, shared across profiles unless this agent is private. Other scopes: repository (project), environment (machine). For multiple projects, pass the folder or name as project. To supersede one note in this layer, pass a distinctive part of it as replaces. Never save transient state."
+	return "Save one durable fact for a future chat that will use it. Call recall first. Give a subject and a short fact key. To correct an existing fact, pass its reference from recall and its scope. Use scope user for facts, preferences and reply style, shared across profiles unless this agent is private. Other scopes: repository (project), environment (machine). For multiple projects, pass the folder or name as project. A distinctive replaces string still updates a legacy note in the default layer. Never save transient state."
 }
 func (*Remember) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"note":     map[string]any{"type": "string"},
-			"scope":    map[string]any{"type": "string", "enum": []string{"user", "repository", "environment"}},
-			"replaces": map[string]any{"type": "string"},
-			"project":  map[string]any{"type": "string"},
+			"note":      map[string]any{"type": "string"},
+			"scope":     map[string]any{"type": "string", "enum": []string{"user", "repository", "environment"}},
+			"replaces":  map[string]any{"type": "string"},
+			"project":   map[string]any{"type": "string"},
+			"subject":   map[string]any{"type": "string", "description": "Group, such as Gateway."},
+			"fact":      map[string]any{"type": "string", "description": "Stable fact key within the subject, such as Address."},
+			"reference": map[string]any{"type": "string", "description": "Exact reference returned by recall; updates its owning store."},
 		},
 		"required": []string{"note", "scope"},
 	}
@@ -72,9 +74,20 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 	default:
 		return fmt.Sprintf("error: scope %q is not one of user, repository or environment", scope), nil
 	}
-	target, fell := layerFor(scope), ""
+	target := layerFor(scope)
 	path := ""
-	if r.memory.TargetPath(s.AgentID) != r.memory.SharedPath() {
+	reference := strings.TrimSpace(stringValue(args["reference"], ""))
+	if reference != "" {
+		var err error
+		path, err = r.memory.ReferencePath(s.AgentID, s.Workspace, reference)
+		if err != nil {
+			return "", err
+		}
+		target = "agent"
+		if path != r.memory.SharedPath() && path != r.memory.ProfileNotesPath() && path != r.memory.TargetPath(s.AgentID) {
+			target = "folder"
+		}
+	} else if r.memory.TargetPath(s.AgentID) != r.memory.SharedPath() {
 		target, path = "agent", r.memory.TargetPath(s.AgentID)
 	}
 	if target == "folder" && path == "" {
@@ -101,6 +114,9 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		Note:            note,
 		Scope:           scope,
 		Replaces:        stringValue(args["replaces"], ""),
+		Subject:         strings.TrimSpace(stringValue(args["subject"], "")),
+		Fact:            strings.TrimSpace(stringValue(args["fact"], "")),
+		Reference:       reference,
 		Run:             s.Run.LastRunID,
 		Chat:            s.ID,
 		Turn:            s.Run.Turn,
@@ -109,13 +125,10 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	duplicate, dropped, err := r.memory.WriteNoteResult(path, write)
 	if err != nil {
-		if errors.Is(err, memory.ErrNoteNotFound) {
-			return "", err
-		}
 		return "", err
 	}
 	if duplicate {
-		return "ok: already noted" + fell, nil
+		return "ok: already noted", nil
 	}
 	replaced := ""
 	if strings.TrimSpace(write.Replaces) != "" {
@@ -130,10 +143,10 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 	r.bus.Publish(events.New(events.MemoryNoted, s.ID, s.Run.LastRunID, map[string]any{
 		"note": note, "path": path, "target": target, "agent_id": s.AgentID,
 		// the transcript row shows scope and whether it replaced.
-		"scope": scope, "replaced": strings.TrimSpace(write.Replaces) != "", "replaced_note": firstWords(write.Replaces, 8),
+		"scope": scope, "replaced": reference != "" || strings.TrimSpace(write.Replaces) != "", "replaced_note": firstWords(write.Replaces, 8),
 		"untrusted_in_turn": write.UntrustedInTurn,
 	}))
-	return fmt.Sprintf("ok: noted as %s; active next session.%s%s%s", scope, replaced, trimmed, fell), nil
+	return fmt.Sprintf("ok: noted as %s; active next session.%s%s", scope, replaced, trimmed), nil
 }
 
 func firstWords(value string, count int) string {

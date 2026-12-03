@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"harness/internal/config"
+	"harness/internal/memory"
 	"harness/internal/session"
 )
 
@@ -124,6 +125,9 @@ func (r *PromptRenderer) RenderSkillParts(connection *config.Connection, s *sess
 	}
 	if len(layers) > 0 {
 		present = append(present, memoryPromptLine(layers[0]))
+		if facts := memory.CurrentFactPrompt(strings.Join(layers, "\n")); facts != "" {
+			present = append(present, facts)
+		}
 	}
 	memory := strings.TrimSpace(strings.Join(present, "\n\n"))
 	value = strings.ReplaceAll(value, "{{memory}}", memory)

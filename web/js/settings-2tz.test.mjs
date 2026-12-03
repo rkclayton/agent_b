@@ -29,7 +29,7 @@ const context = () => ({
 test("Profiles keeps notes behind a closed four-column memory table and removes user management 2tz", () => {
   const page = renderProfilesPage(context());
   assert.match(page, /data-action="profile-memory-toggle"/);
-  assert.match(page, /Date[\s\S]*Kind[\s\S]*Note[\s\S]*Remove/);
+  assert.match(page, /Date[\s\S]*Scope[\s\S]*Fact[\s\S]*Remove/);
   assert.match(page, /2026-10-12[\s\S]*user[\s\S]*preference text/);
   assert.doesNotMatch(page, /Create user|switch-profile|rename-profile/);
 });

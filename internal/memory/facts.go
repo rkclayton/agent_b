@@ -1,0 +1,312 @@
+package memory
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	factMarker       = " <!--agentb-fact:"
+	currentFactLine  = "- [current fact] "
+	maxFactBytes     = 1024
+	maxFactLabel     = 120
+	maxFactRevisions = 8
+	maxFactsPerLayer = 256
+)
+
+type Revision struct {
+	Date string `json:"date"`
+	Text string `json:"text"`
+}
+
+type factRecord struct {
+	ID      string     `json:"id"`
+	Subject string     `json:"subject,omitempty"`
+	Key     string     `json:"key,omitempty"`
+	History []Revision `json:"history,omitempty"`
+}
+
+type Fact struct {
+	Note
+	Reference string     `json:"reference,omitempty"`
+	Layer     string     `json:"layer"`
+	Subject   string     `json:"subject,omitempty"`
+	Key       string     `json:"key,omitempty"`
+	History   []Revision `json:"history,omitempty"`
+	Line      string     `json:"-"`
+}
+
+type factLayer struct{ path, label string }
+
+func splitFact(line string) (string, factRecord) {
+	plain, encoded, found := strings.Cut(line, factMarker)
+	if !found {
+		return line, factRecord{}
+	}
+	var fact factRecord
+	if len(encoded) <= 32*1024 && strings.HasSuffix(encoded, "-->") {
+		data, err := base64.RawURLEncoding.DecodeString(strings.TrimSuffix(encoded, "-->"))
+		if err == nil {
+			_ = json.Unmarshal(data, &fact)
+		}
+	}
+	return plain, fact
+}
+
+func visibleMemoryLine(line string) string {
+	plain, _, _ := strings.Cut(line, factMarker)
+	return plain
+}
+
+func encodeFact(line string, record factRecord) string {
+	var data bytes.Buffer
+	encoder := json.NewEncoder(&data)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(record)
+	return line + factMarker + base64.RawURLEncoding.EncodeToString(bytes.TrimSpace(data.Bytes())) + "-->"
+}
+
+func factDigest(value string) string {
+	digest := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(digest[:16])
+}
+
+func memoryReference(path, id string) string {
+	return "note." + factDigest(filepath.Clean(path)) + "." + id
+}
+
+func recordID(line string, fact factRecord) string {
+	if fact.ID != "" {
+		return fact.ID
+	}
+	return "legacy-" + factDigest(strings.TrimSpace(line))
+}
+
+func (m *Manager) visibleFactLayers(agentID, workspace string) ([]factLayer, error) {
+	layers := []factLayer{{m.SharedPath(), "shared"}}
+	if profile := m.ProfileNotesPath(); profile != layers[0].path {
+		layers = append(layers, factLayer{profile, "profile"})
+	}
+	if target := m.TargetPath(agentID); target != layers[0].path {
+		layers = append(layers, factLayer{target, "private"})
+	}
+	if workspace != "" {
+		path, err := m.FolderPath(workspace)
+		if err != nil {
+			return nil, err
+		}
+		layers = append(layers, factLayer{path, "folder"})
+	}
+	return layers, nil
+}
+
+func (m *Manager) Facts(agentID, workspace string, history bool) ([]Fact, error) {
+	layers, err := m.visibleFactLayers(agentID, workspace)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Fact{}
+	for _, layer := range layers {
+		data, err := os.ReadFile(layer.path)
+		if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+		lines := strings.Split(normalize(string(data)), "\n")
+		ids := make(map[string]int)
+		start := len(out)
+		for _, line := range lines {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			plain, fact := splitFact(line)
+			reference := memoryReference(layer.path, recordID(plain, fact))
+			ids[reference]++
+			entry := Fact{Note: parseNote(plain), Layer: layer.label, Line: plain, Subject: fact.Subject, Key: fact.Key, Reference: reference}
+			if history {
+				entry.History = fact.History
+			}
+			out = append(out, entry)
+		}
+		for index := start; index < len(out); index++ {
+			if ids[out[index].Reference] > 1 {
+				out[index].Reference = ""
+			}
+		}
+	}
+	return out, nil
+}
+
+func (m *Manager) ReferencePath(agentID, workspace, reference string) (string, error) {
+	layers, err := m.visibleFactLayers(agentID, workspace)
+	if err != nil {
+		return "", err
+	}
+	prefix, id, ok := strings.Cut(reference, ".")
+	if !ok || prefix != "note" {
+		return "", ErrNoteNotFound
+	}
+	store, factID, ok := strings.Cut(id, ".")
+	if !ok || factID == "" {
+		return "", ErrNoteNotFound
+	}
+	for _, layer := range layers {
+		if store == factDigest(filepath.Clean(layer.path)) {
+			return layer.path, nil
+		}
+	}
+	return "", ErrNoteNotFound
+}
+
+func sameFactKey(left, right string) bool {
+	return normalizedNote(left) == normalizedNote(right)
+}
+
+func saveFactInLines(path string, lines []string, write Write) ([]string, bool, error) {
+	text, subject, key := strings.TrimSpace(write.Note), strings.TrimSpace(write.Subject), strings.TrimSpace(write.Fact)
+	if len(text) > maxFactBytes || strings.IndexFunc(text, unicode.IsControl) >= 0 || strings.Contains(text, factMarker) {
+		return nil, false, fmt.Errorf("a fact must fit in one line of at most %d bytes", maxFactBytes)
+	}
+	if len(subject) > maxFactLabel || len(key) > maxFactLabel || strings.IndexFunc(subject+key, unicode.IsControl) >= 0 {
+		return nil, false, fmt.Errorf("fact labels must fit in one line of at most %d bytes", maxFactLabel)
+	}
+	if (subject == "") != (key == "") || (write.Reference == "" && key == "") {
+		return nil, false, errors.New("give both subject and fact, or an existing reference")
+	}
+	found, structured := -1, 0
+	adopting := false
+	record := factRecord{Subject: subject, Key: key}
+	for index, line := range lines {
+		plain, existing := splitFact(line)
+		if existing.ID != "" {
+			structured++
+		}
+		id := recordID(plain, existing)
+		match := write.Reference != "" && write.Reference == memoryReference(path, id)
+		if write.Reference == "" && existing.ID != "" && parseNote(plain).Scope == write.Scope {
+			match = sameFactKey(existing.Subject, subject) && sameFactKey(existing.Key, key)
+		}
+		if !match {
+			continue
+		}
+		if found >= 0 {
+			return nil, false, fmt.Errorf("%w: the target is ambiguous", ErrNoteNotFound)
+		}
+		found, record = index, existing
+		adopting = existing.ID == ""
+		record.ID = id
+		if record.Subject == "" && record.Key == "" {
+			record.Subject, record.Key = subject, key
+		}
+	}
+	if (found < 0 || adopting) && structured >= maxFactsPerLayer {
+		return nil, false, errors.New("this memory store has reached its fact limit")
+	}
+	if found < 0 {
+		if write.Reference != "" {
+			return nil, false, ErrNoteNotFound
+		}
+		record.ID = "fact-" + rand.Text()
+	} else {
+		old := parseNote(lines[found])
+		if old.Scope != "" && old.Scope != write.Scope {
+			return nil, false, ErrScopeMismatch
+		}
+		if old.Text == text {
+			return lines, true, nil
+		}
+		prior := old.Text
+		if len(prior) > maxFactBytes || strings.IndexFunc(prior, unicode.IsControl) >= 0 {
+			return nil, false, fmt.Errorf("the prior value exceeds the %d-byte revision limit", maxFactBytes)
+		}
+		record.History = append(record.History, Revision{Date: time.Now().UTC().Format(time.RFC3339Nano), Text: prior})
+		if len(record.History) > maxFactRevisions {
+			record.History = record.History[len(record.History)-maxFactRevisions:]
+		}
+		lines = append(lines[:found], lines[found+1:]...)
+	}
+	return append(lines, encodeFact(formatNote(text, write), record)), false, nil
+}
+
+func (m *Manager) RemoveFact(agentID, workspace, reference string) (bool, error) {
+	path, err := m.ReferencePath(agentID, workspace, reference)
+	if err != nil {
+		return false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var kept, removed []string
+	for _, line := range strings.Split(strings.TrimRight(normalize(string(data)), "\n"), "\n") {
+		plain, fact := splitFact(line)
+		if strings.TrimSpace(line) != "" && reference == memoryReference(path, recordID(plain, fact)) {
+			removed = append(removed, line)
+		} else {
+			kept = append(kept, line)
+		}
+	}
+	if len(removed) == 0 {
+		return false, nil
+	}
+	if len(removed) != 1 {
+		return false, ErrNoteNotFound
+	}
+	if err := replaceMemoryFile(path, strings.Join(kept, "\n")+"\n"); err != nil {
+		return false, err
+	}
+	return true, m.rememberRemoved(path, removed)
+}
+
+func promptFactLine(note Note, fact factRecord) string {
+	text := note.Text
+	if fact.Subject != "" && fact.Key != "" {
+		text = fact.Subject + " / " + fact.Key + ": " + text
+	}
+	if note.UntrustedInTurn {
+		text += " [untrusted-in-turn: yes]"
+	}
+	return currentFactLine + text
+}
+
+func CurrentFactPrompt(block string) string {
+	var current []string
+	for _, line := range strings.Split(block, "\n") {
+		if value, ok := strings.CutPrefix(line, currentFactLine); ok {
+			current = append(current, "- "+value)
+		}
+	}
+	if len(current) == 0 {
+		return ""
+	}
+	return "Current saved facts:\n" + strings.Join(current, "\n")
+}
+
+func exceedsNoteBudget(lines []string, budget int) bool {
+	if budget <= 0 {
+		return false
+	}
+	size := len(lines) - 1
+	for _, line := range lines {
+		size += utf8.RuneCountInString(visibleMemoryLine(line))
+	}
+	return (size+3)/4 > budget
+}

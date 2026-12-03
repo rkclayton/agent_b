@@ -28,6 +28,9 @@ const draftKinds = new Map();
 const serverDraftPaths = new Set();
 const errors = new Map();
 let shareableNotes = [];
+let memoryFacts = null;
+let memoryRequest = 0;
+let memorySelectionKey = "";
 const detailTexts = new Map();
 let errorPanel = "";
 // the connections whose model the operator chose to type by hand. Not a
@@ -233,6 +236,9 @@ export function initSettings(entry = {}) {
     }
   });
   subscribe((_state, event) => {
+    if (open && activeSection === "agents" && expanded.has("profile-memory") &&
+        ["snapshot", "active.changed", "selection.changed", "config.changed"].includes(event.type) &&
+        agentMemorySelection().key !== memorySelectionKey) void refreshAgentMemory();
 	if (open && activeSection === "permissions" && ["snapshot", "config.changed"].includes(event.type)) {
 	  const profile = (store.profiles || store.config.profiles)?.active || "";
 	  if (profile !== permissionProfile) void refreshPermissionLists();
@@ -339,6 +345,7 @@ export function openSettings(section = "") {
 	refreshHardeningStatus();
 	refreshNotificationStatus(); refreshSignInStart();
   if (activeSection === "permissions") void refreshPermissionLists();
+  if (activeSection === "agents" && expanded.has("profile-memory")) void refreshAgentMemory();
   void refreshBrokerStatus().then(() => { if (open) render(); });
   watchBrokerPairing();
   void refreshCredentials().then(() => { if (open) render(); });
@@ -612,7 +619,7 @@ function settingsPageContext(active) {
   const currentPermissions = permissionProfile === currentProfile;
   return {
     active, store, selectedAgent: document.getElementById("panel-agent")?.value, expanded, advancedConnections, drafts, errors, probeMessages, typedModels, newConnection, connectionFormBusy, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillAgent, skillPreview, shareableNotes,
-    shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
+    memoryFacts: memorySelectionKey === agentMemorySelection().key ? memoryFacts : null, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
     brokerStatus, brokerMessage, brokerAlarm,
     credentialList, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
     serviceAccountMessage, serviceAccountAlarm, hardeningStatus, hardeningBusy, hardeningMessage,
@@ -709,6 +716,36 @@ async function refreshPermissionLists() {
   if (grants.status === "fulfilled") { rememberedApprovals = grants.value.standing_grants || []; errors.delete("standing_grants"); }
   else errors.set("standing_grants", grants.reason.message);
   if (open && activeSection === "permissions") render();
+}
+
+function agentMemorySelection() {
+  const session = store.sessions[store.active];
+  const agentID = document.getElementById("panel-agent")?.value || session?.agent_id || agentKey(store.config.agents?.[0]);
+  const sessionID = session?.agent_id === agentID ? session.id : "";
+  const profile = (store.profiles || store.config.profiles)?.active || "";
+  return { agentID, sessionID, key: JSON.stringify([profile, agentID, sessionID]) };
+}
+
+async function refreshAgentMemory() {
+  const request = ++memoryRequest;
+  const { agentID, sessionID, key } = agentMemorySelection();
+  if (key !== memorySelectionKey) {
+    memorySelectionKey = key;
+    memoryFacts = null;
+    shareableNotes = [];
+  }
+  const query = new URLSearchParams({ view: "facts", agent_id: agentID, session_id: sessionID });
+  try {
+    const body = await api(`/api/agent-memory/shared?${query}`, undefined, "GET");
+    if (request !== memoryRequest || key !== agentMemorySelection().key) return;
+    memoryFacts = Array.isArray(body.facts) ? body.facts : null;
+    shareableNotes = body.notes || [];
+    errors.delete("profiles");
+  } catch (error) {
+    if (request !== memoryRequest) return;
+    errors.set("profiles", error.message);
+  }
+  if (open && activeSection === "agents") render();
 }
 
 async function refreshOperatorFileState() {
@@ -1107,6 +1144,7 @@ async function runAction(event, button, action, id) {
     activeSection = id;
     if (id === "storage") void refreshStorage();
     if (id === "permissions") void refreshPermissionLists();
+    if (id === "agents" && expanded.has("profile-memory")) void refreshAgentMemory();
     if (id === "about") refreshAbout();
     if (id === "skills") skillAgent = button.dataset.skillProfile || skillAgent || store.sessions?.[store.active]?.agent_id || "";
     notePage(id);
@@ -1163,17 +1201,19 @@ async function runAction(event, button, action, id) {
     if (expanded.has("profile-memory")) {
       expanded.delete("profile-memory");
       shareableNotes = [];
+      memoryFacts = null;
+      memoryRequest++;
     } else {
       expanded.add("profile-memory");
-      try { shareableNotes = (await api("/api/agent-memory/shared", undefined, "GET")).notes || []; }
-      catch (error) { errors.set("profiles", error.message); }
+      render();
+      return refreshAgentMemory();
     }
     return render();
   }
   if (action === "move-agent-memory") {
     const note = shareableNotes[Number(id)];
     if (!note) return;
-    try { shareableNotes = (await api("/api/agent-memory/shared", note)).notes || []; }
+    try { await api("/api/agent-memory/shared", note); await refreshAgentMemory(); }
     catch (error) { errors.set("profiles", error.message); }
     return render();
   }
@@ -1258,8 +1298,9 @@ async function runAction(event, button, action, id) {
 		return render();
 	}
 	if (action === "remove-agent-memory") {
-		const active = store.sessions[store.active];
-		try { await api("/api/agent-memory/remove", { agent_id: active?.agent_id || "", note: id, confirm: true }); reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") }); }
+		const { agentID, sessionID } = agentMemorySelection();
+		const target = button.dataset.reference ? { reference: id, session_id: sessionID } : { note: id };
+		try { await api("/api/agent-memory/remove", { agent_id: agentID, ...target, confirm: true }); await refreshAgentMemory(); }
 		catch (error) { errors.set("profiles", error.message); }
 		return render();
 	}
@@ -2120,6 +2161,11 @@ async function blur(event) {
 }
 
 async function change(event) {
+  if (event.target.id === "panel-agent" && expanded.has("profile-memory")) {
+    memoryFacts = null;
+    render();
+    return refreshAgentMemory();
+  }
   if (protectedSelect === event.target) protectedSelect = null;
   if (event.target.matches("#panel-agent")) return render();
   if (event.target.matches("#connector-kind")) {

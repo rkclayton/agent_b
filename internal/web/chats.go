@@ -21,6 +21,7 @@ type chatSearchMatch struct {
 	Name      string `json:"name"`
 	Line      string `json:"line"`
 	MessageID string `json:"message_id"`
+	EntryKey  string `json:"entry_key,omitempty"`
 	Archived  bool   `json:"archived"`
 	activity  time.Time
 }
@@ -59,7 +60,11 @@ func (s *Server) chatSearch(w http.ResponseWriter, r *http.Request) {
 		if activity.IsZero() {
 			activity = entry.Metadata.Created
 		}
-		answer.Matches = append(answer.Matches, chatSearchMatch{ID: entry.Metadata.ID, Name: entry.Metadata.Label, Line: chatMatchLine(message.Content, query), MessageID: message.ID, Archived: !entry.Metadata.ArchivedAt.IsZero(), activity: activity})
+		match := chatSearchMatch{ID: entry.Metadata.ID, Name: entry.Metadata.Label, Line: chatMatchLine(message.Content, query), MessageID: message.ID, Archived: !entry.Metadata.ArchivedAt.IsZero(), activity: activity}
+		if !pairedDeviceAuthenticated(r) {
+			match.EntryKey = projection.ChatMessageEntryKey(message)
+		}
+		answer.Matches = append(answer.Matches, match)
 	}
 	sort.SliceStable(answer.Matches, func(i, j int) bool { return answer.Matches[i].activity.After(answer.Matches[j].activity) })
 	if len(answer.Matches) > 50 {

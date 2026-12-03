@@ -1,7 +1,7 @@
 import { store } from "./bus.js";
 import { initShell } from "./shell.js";
 import { closeSettings, initSettings, openSettings } from "./settings.js";
-import { mountChat } from "./chat.js";
+import { mountChat, showSearchMessage } from "./chat.js";
 import { recordViewMount } from "./navigation-telemetry.js";
 import "./release-notes.js";
 
@@ -65,6 +65,7 @@ function show({ history = "push" } = {}) {
 
 shell = initShell({
   page: "chat",
+  openMessage: showSearchMessage,
   switchView: () => show({}),
   syncLocation: () => {
     const path = pathFor();

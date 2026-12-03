@@ -22,6 +22,7 @@ const listeners = new Set();
 const beforePatchListeners = new Set();
 const chatIndexes = new WeakMap();
 const historyLoads = new Map();
+const historyReplacements = new Map();
 const projectionLoads = new Map();
 const historyWindowEntries = 350;
 function indexChat(session) {
@@ -64,7 +65,7 @@ export function reduce(event) {
 	if (data.incremental && store.loaded && data.sessions && store.sessions) {
 		for (const [id, incoming] of Object.entries(data.sessions)) {
 			const current = store.sessions[id];
-			if (current) data.sessions[id] = { ...incoming, chat: current.chat || [], messages: current.messages || [], timeline: current.timeline || [], history_start: current.history_start, history_total: current.history_total };
+			if (current) data.sessions[id] = { ...incoming, chat: current.chat || [], messages: current.messages || [], timeline: current.timeline || [], history_start: current.history_start, history_end: current.history_end, history_total: current.history_total };
 		}
 		data.sessions = { ...store.sessions, ...data.sessions };
 	}
@@ -185,6 +186,12 @@ function applyProjectionPatch(patch) {
 	const wasAtLatest = boundedHistory && Number(target.history_end || target.history_total) >= Number(target.history_total);
 	let appendedChat = 0;
   for (const operation of patch.operations || []) {
+    if (boundedHistory && !wasAtLatest && operation.path.startsWith("/chat")) {
+      if (operation.path === "/chat" && operation.op === "append") { appendedChat++; continue; }
+      const [, root, encodedKey] = operation.path.split("/");
+      if (root === "chat" && encodedKey !== undefined &&
+          !chatIndexes.get(target)?.has(encodedKey.replaceAll("~1", "/").replaceAll("~0", "~"))) continue;
+    }
     if (!applyOperation(target, operation)) { void resync(); return; }
 		if (operation.op === "append" && operation.path === "/chat") appendedChat++;
   }
@@ -282,7 +289,7 @@ function firstOpenSessionID(agentID = "agent_b", { freshOnly = false } = {}) {
   return Object.values(store.sessions).find((session) => !session.closed && roleAgentID(session) === agentID && (!freshOnly || !(session.messages || []).length))?.id || "";
 }
 export function setActive(id) { setSelection(store.selection.agent_id || "agent_b", id); }
-export function setSelection(agentID, sessionID = "") {
+export function setSelection(agentID, sessionID = "", { deferHistory = false } = {}) {
   const nextAgent = agentID || "agent_b";
   // a closed chat may be selected — the operator asked for it by
   // name. This refused a closed id outright and left the selection empty,
@@ -299,6 +306,7 @@ export function setSelection(agentID, sessionID = "") {
 	store.active = target && !store.sessions[target].closed ? target : "";
 	persistSelection();
 	notify({ type: "selection.changed", data: { ...store.selection } });
+	if (deferHistory) return;
 	const session = store.sessions[target];
 	// the opening stream carries list metadata only. Selecting one of
 	// those rows must ask for the bounded session projection, not just its Chat
@@ -320,20 +328,34 @@ async function loadSessionProjection(id) {
 	return pending;
 }
 
-export async function loadSessionHistory(id, earlier = false) {
+export async function loadHistoryEntry(id, entryKey, signal) {
+	const session = store.sessions[id];
+	if (!session || signal.aborted) return false;
+	if (!store.replay && !Array.isArray(session.messages)) await loadSessionProjection(id);
+	if (signal.aborted || store.selection.session_id !== id) return false;
+	if (chatIndexes.get(store.sessions[id])?.has(entryKey)) return true;
+	return (await loadSessionHistory(id, false, { entryKey, signal })) > 0;
+}
+
+export async function loadSessionHistory(id, earlier = false, { entryKey = "", signal } = {}) {
 	const session = store.sessions[id];
 	if (!session) return 0;
 	const before = earlier ? Number(session.history_start || 0) : Number(session.history_total || 0);
 	if (earlier && before <= 0) return 0;
-	const key = `${id}:${before}`;
-	if (historyLoads.has(key)) return historyLoads.get(key);
-	const pending = api(`/api/sessions/${encodeURIComponent(id)}/history${earlier ? `?before=${before}` : ""}`, undefined, "GET").then((page) => {
+	const query = entryKey ? `?entry_key=${encodeURIComponent(entryKey)}` : earlier ? `?before=${before}` : "";
+	const key = `${id}:${query}`;
+	if (!entryKey && historyLoads.has(key)) return historyLoads.get(key);
+	const replacement = earlier ? historyReplacements.get(id) : {};
+	if (!earlier) historyReplacements.set(id, replacement);
+	const pending = api(`/api/sessions/${encodeURIComponent(id)}/history${query}`, undefined, "GET", { signal }).then((page) => {
 		const target = store.sessions[id];
-		if (!target) return 0;
+		if (!target || signal?.aborted || historyReplacements.get(id) !== replacement ||
+			(earlier && Number(target.history_start || 0) !== before)) return 0;
 		const rows = Array.isArray(page.chat) ? page.chat : [];
+		if (entryKey && !rows.some(row => row.key === entryKey)) return 0;
 		target.chat = earlier ? [...rows, ...(target.chat || [])] : rows;
 		target.history_start = Number(page.start || 0);
-		target.history_total = Number(page.total || target.chat.length);
+		target.history_total = Math.max(Number(target.history_total || 0), Number(page.total || target.chat.length));
 		target.history_end = earlier ? Number(target.history_end || target.history_total) : Number(page.before || target.history_total);
 		if (target.chat.length > historyWindowEntries) {
 			const excess = target.chat.length - historyWindowEntries;
@@ -343,7 +365,10 @@ export async function loadSessionHistory(id, earlier = false) {
 		indexChat(target);
 		notify({ type: "history.loaded", session_id: id, data: { count: rows.length, start: target.history_start, earlier } });
 		return rows.length;
-	}).finally(() => historyLoads.delete(key));
+	}).finally(() => {
+		if (historyLoads.get(key) === pending) historyLoads.delete(key);
+		if (!earlier && historyReplacements.get(id) === replacement) historyReplacements.delete(id);
+	});
 	historyLoads.set(key, pending);
 	return pending;
 }

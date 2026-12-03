@@ -24,7 +24,9 @@ function install(root) {
     if (event.key !== "Escape") return;
     const open = [...menus].filter(live);
     if (!open.length) return;
+    const top = open.at(-1);
     open.forEach(close);
+    top.escapeFocus?.()?.focus({ preventScroll: true });
     event.preventDefault();
     event.stopImmediatePropagation?.();
   });
@@ -33,9 +35,9 @@ function install(root) {
   });
 }
 
-export function registerMenu(menu, { anchor = null, onClose = null, root = document } = {}) {
+export function registerMenu(menu, { anchor = null, onClose = null, escapeFocus = null, root = document } = {}) {
   for (const old of menus) if (old.menu.isConnected === false) menus.delete(old);
-  const entry = { menu, anchor, onClose };
+  const entry = { menu, anchor, onClose, escapeFocus };
   menus.add(entry);
   install(root);
   const open = () => {

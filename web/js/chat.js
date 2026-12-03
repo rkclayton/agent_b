@@ -1,5 +1,5 @@
 import { installComposerResize } from "./composer-resize.js";
-import { api, loadSessionHistory, reduce, setSelection, store, subscribe, subscribeBeforePatch } from "./bus.js";
+import { api, loadHistoryEntry, loadSessionHistory, reduce, setSelection, store, subscribe, subscribeBeforePatch } from "./bus.js";
 import { renderMarkdown } from "./markdown.js";
 import { createVisualization } from "./visualization.js";
 import { setWaitProgress, waitElement } from "./wait.js";
@@ -67,6 +67,9 @@ let follow = true;
 let readingDetail = false;
 let jumpFrame = 0;
 let readingSession = "";
+let messageSearch = null;
+let highlightedSearchMessage = null;
+let searchHighlightTimer = 0;
 let localNotice = "";
 let localAlarm = false;
 let frame = 0;
@@ -127,6 +130,7 @@ const jumpButton = document.getElementById("chat-jump");
 jumpButton.onclick = () => {
   readingDetail = false;
   follow = true;
+  cancelMessageSearch();
 	const session = store.sessions[selectedID()];
 	if (session && !showsLatest(session)) void loadSessionHistory(session.id, false);
 	else renderLog(session);
@@ -156,6 +160,7 @@ function applyReadingSettings() {
 }
 
 subscribe((_state, event) => {
+  if (event.type === "selection.changed") cancelMessageSearch();
 	if (event.type === "attachment.ocr_progress" && activeUpload?.id === event.data?.upload_id) {
 		activeUpload.page = event.data.page; activeUpload.total = event.data.total;
 	}
@@ -190,6 +195,47 @@ function renderNow() {
   if (renderTimer) { clearTimeout(renderTimer); renderTimer = 0; }
   lastRender = performance.now();
   render();
+}
+
+function cancelMessageSearch() {
+  messageSearch?.abort();
+  messageSearch = null;
+  clearTimeout(searchHighlightTimer);
+  highlightedSearchMessage?.removeAttribute("data-search-hit");
+  highlightedSearchMessage = null;
+}
+
+export async function showSearchMessage(sessionID, entryKey) {
+  cancelMessageSearch();
+  const operation = new AbortController();
+  messageSearch = operation;
+  try {
+    const loaded = await loadHistoryEntry(sessionID, entryKey, operation.signal);
+    if (operation.signal.aborted || selectedID() !== sessionID) return;
+    renderNow();
+    const row = loaded && log.querySelector(`[data-entry-key="${CSS.escape(entryKey)}"]`);
+    if (!row) throw new Error("Message is no longer in chat history");
+    follow = false;
+    readingDetail = true;
+    row.setAttribute("data-search-hit", "");
+    if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
+    row.focus({ preventScroll: true });
+    log.scrollTop += row.getBoundingClientRect().top - log.getBoundingClientRect().top - Math.min(32, log.clientHeight / 4);
+    syncJumpAfterLayout();
+    highlightedSearchMessage = row;
+    searchHighlightTimer = setTimeout(() => {
+      row.removeAttribute("data-search-hit");
+      highlightedSearchMessage = null;
+    }, 2600);
+  } catch {
+    if (operation.signal.aborted || selectedID() !== sessionID) return;
+    localNotice = "Could not open the matching message. Try searching again.";
+    localAlarm = true;
+    if (!store.sessions[sessionID]?.chat?.length) await loadSessionHistory(sessionID).catch(() => {});
+    renderNow();
+  } finally {
+    if (messageSearch === operation) messageSearch = null;
+  }
 }
 
 function schedule() {
@@ -2109,13 +2155,16 @@ log.addEventListener("keydown", (event) => {
 log.addEventListener("pointerdown", () => { pointerHeld = true; });
 window.addEventListener("pointerup", () => { if (pointerHeld) { pointerHeld = false; scrollInput(); } });
 log.addEventListener("scroll", () => {
-  if (pointerHeld || performance.now() < scrollInputUntil) follow = !readingDetail && log.scrollHeight - log.clientHeight - log.scrollTop <= 24;
+  const manual = pointerHeld || performance.now() < scrollInputUntil;
+  if (manual) follow = !readingDetail && log.scrollHeight - log.clientHeight - log.scrollTop <= 24;
   syncJumpAfterLayout();
 	const session = store.sessions[selectedID()];
-	if (log.scrollTop <= 24 && Number(session?.history_start || 0) > 0 && !loadingEarlier) {
+	if (manual && !messageSearch && log.scrollTop <= 24 && Number(session?.history_start || 0) > 0 && !loadingEarlier) {
 		loadingEarlier = true;
 		const height = log.scrollHeight;
-		void loadSessionHistory(session.id, true).then(() => requestAnimationFrame(() => { log.scrollTop += log.scrollHeight - height; })).finally(() => { loadingEarlier = false; });
+		void loadSessionHistory(session.id, true).then(count => {
+			if (count) requestAnimationFrame(() => { if (selectedID() === session.id) log.scrollTop += log.scrollHeight - height; });
+		}).finally(() => { loadingEarlier = false; });
 	}
 });
 document.addEventListener("keydown", (event) => {

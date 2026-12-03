@@ -312,23 +312,29 @@ func scheduledTextMessage(event Event) string {
 	return ""
 }
 
+type ChatMessageMatch struct {
+	Message
+	RunID         string
+	EmbeddedReply bool
+}
+
 // SearchChatMessage streams one journal and returns its first user or assistant
 // message containing query. Tool material, reasoning and attachments are never
 // candidates, even when their encoded event record contains the same bytes.
-func (w *Writers) SearchChatMessage(sessionID, query string) (Message, bool, error) {
+func (w *Writers) SearchChatMessage(sessionID, query string) (ChatMessageMatch, bool, error) {
 	if filepath.Base(sessionID) != sessionID || sessionID == "." || sessionID == "" {
-		return Message{}, false, fmt.Errorf("invalid session id %q", sessionID)
+		return ChatMessageMatch{}, false, fmt.Errorf("invalid session id %q", sessionID)
 	}
 	needle := strings.ToLower(strings.TrimSpace(query))
 	if len([]rune(needle)) < 2 {
-		return Message{}, false, nil
+		return ChatMessageMatch{}, false, nil
 	}
 	w.mu.Lock()
 	path := filepath.Join(w.chatDir, sessionID+".jsonl")
 	w.mu.Unlock()
 	file, err := os.Open(path)
 	if err != nil {
-		return Message{}, false, err
+		return ChatMessageMatch{}, false, err
 	}
 	defer file.Close()
 	reader := bufio.NewReaderSize(file, 64*1024)
@@ -337,25 +343,25 @@ func (w *Writers) SearchChatMessage(sessionID, query string) (Message, bool, err
 		if len(line) > 0 && bytes.Contains(bytes.ToLower(line), []byte(needle)) {
 			var event Event
 			if err := json.Unmarshal(line, &event); err != nil {
-				return Message{}, false, fmt.Errorf("search chat: %w", err)
+				return ChatMessageMatch{}, false, fmt.Errorf("search chat: %w", err)
 			}
 			if event.SessionID == sessionID && event.Type == MessageAppended {
 				var wrapper MessageAppendData
 				if err := decodeValue(event.Data, &wrapper); err != nil {
-					return Message{}, false, err
+					return ChatMessageMatch{}, false, err
 				}
 				for _, message := range [2]*Message{&wrapper.Message, wrapper.Reply} {
 					if message != nil && (message.Role == "user" || message.Role == "assistant") && strings.Contains(strings.ToLower(message.Content), needle) {
-						return *message, true, nil
+						return ChatMessageMatch{Message: *message, RunID: event.RunID, EmbeddedReply: message == wrapper.Reply}, true, nil
 					}
 				}
 			}
 		}
 		if readErr == io.EOF {
-			return Message{}, false, nil
+			return ChatMessageMatch{}, false, nil
 		}
 		if readErr != nil {
-			return Message{}, false, readErr
+			return ChatMessageMatch{}, false, readErr
 		}
 	}
 }

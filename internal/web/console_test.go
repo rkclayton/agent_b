@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -223,6 +224,58 @@ func TestArchiveAndRestoreActionsPersist2xt(t *testing.T) {
 		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"archived":`+map[string]string{"archive": "true", "restore": "false"}[action]) {
 			t.Fatalf("%s: %d %s", action, response.Code, response.Body.String())
 		}
+	}
+}
+
+func TestChatSearchLocatesTheFirstIdenticalMessageInAnOlderPage(t *testing.T) {
+	server, registry, writers, _, _, _ := consoleServer(t)
+	defer writers.Close()
+	server.bus.SetSink(nil)
+	server.bus.SetDurableSink(writers.WriteRecord, server.projector.Apply, server.projector.MarkStale)
+	chat, err := registry.Create("Search fixture", "coder", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const phrase = "identical search phrase"
+	appendMessage := func(run string, message events.Message) {
+		server.bus.Publish(events.New(events.MessageAppended, chat.ID, run, map[string]any{"message": message}))
+	}
+	appendMessage("first", events.Message{ID: "first-user", Role: "user", Content: "Earlier task"})
+	server.bus.Publish(events.New(events.ModelRequest, chat.ID, "first", map[string]any{"turn": 1}))
+	appendMessage("first", events.Message{ID: "first-answer", Role: "assistant", Turn: 1, Content: phrase})
+	for index := 0; index < 110; index++ {
+		appendMessage("later", events.Message{ID: fmt.Sprintf("later-%d", index), Role: "user", Content: "Later task"})
+	}
+	server.bus.Publish(events.New(events.ModelRequest, chat.ID, "later", map[string]any{"turn": 1}))
+	appendMessage("later", events.Message{ID: "later-answer", Role: "assistant", Turn: 1, Content: phrase})
+	search := httptest.NewRecorder()
+	server.chatSearch(search, httptest.NewRequest(http.MethodGet, "/api/chats/search?q=identical", nil))
+	var answer struct{ Matches []chatSearchMatch }
+	if err := json.Unmarshal(search.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	if search.Code != http.StatusOK || len(answer.Matches) != 1 || answer.Matches[0].MessageID != "first-answer" || answer.Matches[0].EntryKey != "turn:first:1" {
+		t.Fatalf("status=%d matches=%+v", search.Code, answer.Matches)
+	}
+	if _, err := server.projector.Snapshot(writers.SessionCursors()); err != nil {
+		t.Fatal(err)
+	}
+	history := httptest.NewRecorder()
+	server.session(history, httptest.NewRequest(http.MethodGet, "/api/sessions/"+chat.ID+"/history?entry_key=turn%3Afirst%3A1", nil))
+	var page struct {
+		Start, Before, Total int
+		Chat                 []projection.ChatEntry
+	}
+	if err := json.Unmarshal(history.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if history.Code != http.StatusOK || page.Before >= page.Total || len(page.Chat) != firstScreenEntries {
+		t.Fatalf("status=%d start=%d before=%d total=%d count=%d", history.Code, page.Start, page.Before, page.Total, len(page.Chat))
+	}
+	if !slices.ContainsFunc(page.Chat, func(row projection.ChatEntry) bool {
+		return row.Key == answer.Matches[0].EntryKey && row.Text == phrase
+	}) {
+		t.Fatal("the selected history page omitted the exact matched answer")
 	}
 }
 

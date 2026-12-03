@@ -52,6 +52,7 @@ function createShell(options = {}) {
   listMenuButton.setAttribute("aria-label", "Chat menu"); listMenuButton.removeAttribute("title");
   const newChatButton = iconButton("plus", "New chat", "chat-list-primary-action chat-list-new");
   const searchChatsButton = iconButton("search", "Search chats", "chat-list-primary-action chat-list-search");
+  const viewAll = button("View all", "View all", "chat-list-view-all");
   const newFolderButton = iconButton("folder-plus", "New folder", "chat-list-new-folder");
   const listActions = node("div", "chat-list-top-actions"); listActions.append(listMenuButton, newChatButton, searchChatsButton);
   const newChatMenu = node("div", "shell-menu shell-new-menu chat-list-main-menu");
@@ -81,6 +82,7 @@ function createShell(options = {}) {
 		onSearch: (query) => api(`/api/chats/search?q=${encodeURIComponent(query)}`, undefined, "GET"),
   });
   searchChatsButton.onclick = () => chatsWindow.open();
+  viewAll.onclick = () => chatsWindow.open();
 
   const chatPanel = node("aside", "chat-list-panel");
   chatPanel.setAttribute("aria-label", "Chats");
@@ -452,7 +454,7 @@ function createShell(options = {}) {
     for (const group of arranged.folders) folderHeading(group.path, group.path.split("/").slice(0, -1).join("/"));
     for (const group of arranged.folders) { const target = folderTargets.get(group.path); group.chats.forEach((chat) => renderRow(chat, target)); }
     const root = node("section", "chat-list-group root recent"); const recentHeading = node("strong", "chat-list-group-name"); recentHeading.textContent = "Recent"; root.append(recentHeading); root.ondragover = (event) => event.preventDefault(); root.ondrop = (event) => { event.preventDefault(); const id = event.dataTransfer.getData("text/plain"); if (id) void act({ action: "move", id, folder: "" }); };
-    arranged.recent.forEach((chat) => renderRow(chat, root)); const viewAll = button("View all", "View all", "chat-list-view-all"); viewAll.onclick = () => chatsWindow.open(); root.append(viewAll); chatList.append(root);
+    arranged.recent.forEach((chat) => renderRow(chat, root)); root.append(viewAll); chatList.append(root);
     for (const error of chatList.querySelectorAll(".chat-list-row-error")) error.remove();
     if (listError) {
       const target = listError.kind === "chat" ? chatList.querySelector(`.chat-list-row[data-session="${CSS.escape(listError.id)}"]`) : chatList.querySelector(`.chat-list-folder[data-folder="${CSS.escape(listError.path)}"]`);
@@ -491,10 +493,20 @@ function createShell(options = {}) {
     return chatTreeRefresh;
   }
 
-  function openIndexedChat(id) {
+  function openIndexedChat(id, entryKey) {
     const session = store.sessions[id];
     if (!session) return;
-    const show = () => { if (page !== "chat") openSide("agent_b", id, "chat"); else { setSelection("agent_b", id); render(); } };
+    const showChat = () => {
+      if (page !== "chat") return openSide("agent_b", id, "chat");
+      setSelection("agent_b", id, { deferHistory: Boolean(entryKey && options.openMessage) });
+      if (entryKey) void options.openMessage?.(id, entryKey);
+      render();
+    };
+    const show = () => {
+      if (document.body.classList.contains("settings-open")) {
+        document.dispatchEvent(new CustomEvent("settings.close", { detail: { after: showChat } }));
+      } else showChat();
+    };
     if (!session.closed) return show();
     void api(`/api/sessions/${encodeURIComponent(id)}/reopen`, {}).then(() => api("/api/state", undefined, "GET")).then((data) => { reduce({ type:"snapshot", data }); show(); }).catch((error) => report(error.message));
   }

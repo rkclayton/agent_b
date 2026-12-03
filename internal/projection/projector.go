@@ -576,7 +576,19 @@ func eventMillis(event events.Event) int64 {
 	return value.UnixMilli()
 }
 func turnKey(event events.Event, data map[string]any) string {
-	return event.RunID + ":" + strconv.Itoa(intValue(data["turn"]))
+	return runTurnKey(event.RunID, intValue(data["turn"]))
+}
+
+func runTurnKey(runID string, turn int) string {
+	return runID + ":" + strconv.Itoa(turn)
+}
+
+// ChatMessageEntryKey maps a retained message to its transcript row.
+func ChatMessageEntryKey(match events.ChatMessageMatch) string {
+	if match.Role == "assistant" && !match.EmbeddedReply && match.Category != "summary" {
+		return "turn:" + runTurnKey(match.RunID, match.Turn)
+	}
+	return "message:" + match.ID
 }
 
 type seed struct {

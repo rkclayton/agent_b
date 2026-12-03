@@ -108,6 +108,10 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .chats-window-error { color:var(--alarm); }
 .chats-window-error:empty { display:none; }
 @media(max-width:639px){.chats-window{inset:var(--app-header-height) 0 0;width:auto;height:auto;transform:none;border-left:0;border-right:0;border-bottom:0}.chats-window-table-head,.chats-window-row,.chats-window-message-row{grid-template-columns:20px minmax(0,1fr) 24px}.chats-window-table-head span:nth-child(3),.chats-window-table-head span:nth-child(4),.chats-window-folder,.chats-window-activity{display:none}}
+.chats-window-backdrop { z-index: 32; }
+.chats-window { z-index: 33; }
+.chats-window-list { overflow-anchor: none; }
+[data-search-hit] { outline: 1px solid var(--trace); outline-offset: -1px; }
 .chat-list-visible > #chat-budget,.chat-list-visible > #chat-log,.chat-list-visible > #chat-composer {
   width: calc(100% - min(var(--chat-list-width, 240px), calc(100vw - 128px)));
   min-width: 0;

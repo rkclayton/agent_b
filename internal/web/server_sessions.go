@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -431,7 +432,14 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		before := len(value.Chat)
-		if raw := r.URL.Query().Get("before"); raw != "" {
+		if key := r.URL.Query().Get("entry_key"); key != "" && !pairedDeviceAuthenticated(r) {
+			at := slices.IndexFunc(value.Chat, func(entry projection.ChatEntry) bool { return entry.Key == key })
+			if at < 0 {
+				writeError(w, http.StatusNotFound, "message is no longer in chat history", "entry_key")
+				return
+			}
+			before = min(before, max(0, at-12)+firstScreenEntries)
+		} else if raw := r.URL.Query().Get("before"); raw != "" {
 			parsed, err := strconv.Atoi(raw)
 			if err != nil || parsed < 0 || parsed > before {
 				writeError(w, http.StatusBadRequest, "before is outside this chat", "before")

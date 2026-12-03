@@ -208,8 +208,16 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 	}
 	item.EndSubmission()
 	item.Append(events.Message{ID: "fixture-message", Role: "user", Content: "Inspect the example."})
-	if result := call(http.MethodPost, path, map[string]string{"path": ""}); result.Code != http.StatusBadRequest {
-		t.Fatalf("changed folder after a message: %d %s", result.Code, result.Body.String())
+	if result := call(http.MethodPost, path, map[string]string{"path": ""}); result.Code != http.StatusOK {
+		t.Fatalf("return to the chat's own folder: %d %s", result.Code, result.Body.String())
+	}
+	location, scratch = item.WorkspaceLocation()
+	messages := item.MessagesCopy()
+	if !scratch || session.SamePath(location, bound) || len(messages) != 1 || messages[0].ID != "fixture-message" || messages[0].Content != "Inspect the example." {
+		t.Fatalf("the folder change did not preserve the chat in its own workspace: %q", location)
+	}
+	if result := call(http.MethodPost, path, map[string]string{"path": bound}); result.Code != http.StatusOK {
+		t.Fatalf("select registered folder again: %d %s", result.Code, result.Body.String())
 	}
 	if result := call(http.MethodDelete, "/api/repositories", map[string]string{"path": bound}); result.Code != http.StatusOK {
 		t.Fatalf("remove folder: %d %s", result.Code, result.Body.String())

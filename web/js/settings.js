@@ -149,6 +149,12 @@ export function initSettings(entry = {}) {
   document.addEventListener("settings.close", (event) => {
 		if (open) void leaveSettingsForChat().finally(() => event.detail?.after?.());
 	});
+  document.addEventListener("release-history.error", () => {
+    if (!open) return;
+    settingsSaveMessage = "Could not open GitHub Releases.";
+    settingsSaveAlarm = true;
+    render();
+  });
   document.addEventListener("keydown", (event) => {
 		if (open && event.key === "Enter" && !event.shiftKey && sheet.contains(event.target) && event.target.matches('input.setting-input[data-path], textarea.setting-input[data-path], input[data-field], textarea[data-field], #discord-webhook-url') && !event.target.closest(".connection-editor")) {
 			event.preventDefault();

@@ -16,7 +16,9 @@ import (
 
 	"harness/internal/delivery"
 	"harness/internal/events"
+	"harness/internal/quietproc"
 	"harness/internal/tools"
+	"harness/internal/updater"
 )
 
 func (s *Server) file(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +87,22 @@ func (s *Server) openFileFolder(w http.ResponseWriter, r *http.Request) {
 // the chip still offers its folder.
 func (s *Server) openDeliveredFile(w http.ResponseWriter, r *http.Request) {
 	s.openDelivered(w, r, true)
+}
+
+func (s *Server) releaseHistory(w http.ResponseWriter, r *http.Request) {
+	destination := strings.Replace(strings.TrimSuffix(updater.LatestReleaseURL, "/latest"), "https://api.github.com/repos/", "https://github.com/", 1)
+	switch r.Method {
+	case http.MethodGet:
+		http.Redirect(w, r, destination, http.StatusFound)
+	case http.MethodPost:
+		if err := s.openFile(destination); err != nil {
+			writeError(w, http.StatusInternalServerError, "Could not open GitHub Releases.", "")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		method(w)
+	}
 }
 
 var openableExtensions = map[string]bool{
@@ -171,7 +189,7 @@ func openWithDefaultApplication(path string) error {
 	default:
 		command = exec.Command("xdg-open", path)
 	}
-	if err := command.Start(); err != nil {
+	if err := quietproc.Quiet(command).Start(); err != nil {
 		return fmt.Errorf("open file: %w", err)
 	}
 	return command.Process.Release()

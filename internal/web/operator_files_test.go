@@ -29,6 +29,39 @@ func operatorFileServer(t *testing.T) (*Server, *operatorfiles.Manager) {
 	return server, manager
 }
 
+func TestReleaseHistoryRedirectsAndOpensOnlyThePublicReleasesPage(t *testing.T) {
+	server, _ := operatorFileServer(t)
+	handler := server.Handler()
+	get := httptest.NewRecorder()
+	handler.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/api/release-history", nil))
+	destination := get.Header().Get("Location")
+	if get.Code != http.StatusFound || !strings.HasPrefix(destination, "https://github.com/") || !strings.HasSuffix(destination, "/agent_b/releases") {
+		t.Fatalf("redirect status=%d location=%q", get.Code, destination)
+	}
+	var opened []string
+	server.openFile = func(path string) error { opened = append(opened, path); return nil }
+	for _, authorized := range []bool{false, true} {
+		request := httptest.NewRequest(http.MethodPost, "/api/release-history", strings.NewReader(`{"url":"https://example.org/other"}`))
+		if authorized {
+			authorizeMutation(request, server)
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if !authorized && (response.Code != http.StatusUnauthorized || len(opened) != 0) {
+			t.Fatal("unauthorized request could launch the browser")
+		}
+		if authorized && (response.Code != http.StatusNoContent || len(opened) != 1 || opened[0] != destination) {
+			t.Fatalf("system browser open status=%d opened=%v", response.Code, opened)
+		}
+	}
+	server.roots.Application = filepath.Join("..", "..")
+	rules := httptest.NewRecorder()
+	handler.ServeHTTP(rules, httptest.NewRequest(http.MethodGet, "/reference/rules", nil))
+	if rules.Code != http.StatusOK || !strings.Contains(rules.Body.String(), "reference-source") {
+		t.Fatalf("internal rules route returned %d", rules.Code)
+	}
+}
+
 func TestStorageUsageReportsPrivateFileSizesOnly(t *testing.T) {
 	server, manager := operatorFileServer(t)
 	for name, body := range map[string]string{

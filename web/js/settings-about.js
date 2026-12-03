@@ -7,13 +7,8 @@ let store, row, toggle, html, signInStart, subhead;
 function useSettingsContext(context) {
   ({ store, row, toggle, html, signInStart, subhead = () => "" } = context);
 }
-// The toggle remains the only control; the destination host is a value beside it, not a setting.
 function telemetry() {
-  const config = store.config.telemetry || {};
-  const on = config.enabled !== false;
-  let destination = "broker.agentb.app";
-  try { destination = new URL(config.endpoint || "https://broker.agentb.app/v1/telemetry").host; } catch { destination = "configured receiver"; }
-  return toggle("telemetry.enabled", "anonymous diagnostics", on, `<span class="control-note">to ${html(destination)}</span>`);
+  return toggle("telemetry.enabled", "anonymous diagnostics", store.config.telemetry?.enabled !== false);
 }
 
 function attrOf(value) {
@@ -94,8 +89,7 @@ function about() {
   const checked = update.checked_at ? new Date(update.checked_at).toLocaleString() : "never";
   const started = store.server_started_at ? new Date(store.server_started_at).toLocaleString() : "unknown", signInEnabled = !!signInStart?.enabled, signInError = signInStart?.error || "", signInSwitch = `<button type="button" role="switch" aria-checked="${signInEnabled}" aria-label="Start when I sign in" class="switch ${signInEnabled ? "on" : ""}" data-action="sign-in-start" ${signInStart?.busy || !signInStart?.loaded ? "disabled" : ""}></button>`;
   return `${subhead("This install")}${row("version", `<code class="settings-build-text">${html(`${tag} · ${commit}${build.dirty ? " · dirty" : ""} · ${signatureWord}`)}</code>`)}
-    ${row("Release notes", '<a class="release-notes-link" href="/static/release-notes.html">Read what changed in each version</a>')}
-    ${row("Reference", '<span class="settings-reference-links"><a href="/reference/rules">Rules</a><a href="/reference/behaviour">What Agent_b does by itself</a></span>')}
+    ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer" data-release-history>GitHub Releases</a>')}
     ${row("server", `<span class="settings-server-value">server started <time class="settings-server-started">${html(started)}</time>, ${html(tag)}</span>`)}
     ${row("Start when I sign in", `${signInSwitch}${signInError ? `<span class="settings-update-note">${html(signInError)}</span>` : ""}`, signInError ? "invalid" : "")}
     ${subhead("Updates")}

@@ -2275,7 +2275,11 @@
  value nobody listed, which is the defect named. It gets a seat like
  every other measured value; 22 characters holds "9/26/2026, 10:41:07 PM",
  the widest form toLocaleString produces here. */
-.settings-update-checked { display: inline-block; min-width: 22ch; font-variant-numeric: tabular-nums; }
+.settings-update-checked { font-variant-numeric: tabular-nums; }
+.settings-group:has(.release-notes-link) .setting-row > div {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
 .seat { display: inline-block; min-width: var(--seat, auto); text-align: right; font-variant-numeric: tabular-nums; }
 .panel-figures { font-variant-numeric: tabular-nums; }
 /* the Evaluation Harness's two arms, side by side. Tabular
@@ -2354,7 +2358,6 @@
 .settings-run-as-you > label { padding-top: 6px; }
 .settings-run-as-you > div { display: grid; justify-items: start; }
 .settings-run-as-you-caption { color: var(--mute); overflow-wrap: anywhere; }
-.settings-reference-links { display:flex; flex-wrap:wrap; gap:var(--s2); }
 .reference-page { overflow:auto; color:var(--ink); }
 .reference-content { max-width:960px; margin:0 auto; padding:var(--s4); }
 .reference-content a { color:var(--signal); }

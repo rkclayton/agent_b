@@ -453,6 +453,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/files/", s.file)
 	mux.HandleFunc("/api/open-folder", s.openFileFolder)
 	mux.HandleFunc("/api/open-file", s.openDeliveredFile)
+	mux.HandleFunc("/api/release-history", s.releaseHistory)
 	mux.HandleFunc("/api/attachments", s.replayGuard(s.attachments))
 	mux.HandleFunc("/api/attachments/stop", s.replayGuard(s.stopAttachment))
 	mux.HandleFunc("/api/chat-mirror/take", s.replayGuard(s.takeMirrorHTTP))

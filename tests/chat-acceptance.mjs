@@ -1749,10 +1749,10 @@ if (realModel) {
   await wizard.locator('[data-field="address"]').evaluate((node) => node.blur());
   await captureWithMasks(wizard, join(baselineDirectory, "setup-connection.png"));
   await wizard.close();
-  // Repositories are under Storage in the same chat document.
+  // Workspace history is under Storage in the same chat document.
   await openSettings();
   assert.equal(await clickText(".settings-nav button", "Storage"), true);
-  await page.locator("#settings-page .repository-settings").waitFor({ state: "visible" });
+  await page.locator("#settings-page").getByText("Workspace history", { exact: true }).waitFor({ state: "visible" });
   await captureWithMasks(page, join(baselineDirectory, "settings-storage.png"));
   await page.goto(`http://127.0.0.1:${appPort}/chat?session=${sessionID}`);
   await page.locator("#chat-task").waitFor({ state: "visible" });
@@ -2457,7 +2457,7 @@ if (realModel) {
   assert.deepEqual(settingsSections.map((name) => name.trim()).slice(0, 3), ["Models", "Agents", "Skills"]);
   assert.equal(await page.locator('.settings-nav [data-id="storage"] img.shell-page-chip').count(), 0);
   assert.equal(await clickText(".settings-nav button", "Storage"), true);
-  await browser.wait(`location.hash === '#settings/storage' && document.querySelector('#settings-page .repository-settings')`, "Storage draws the repositories in the Settings pane");
+  await browser.wait(`location.hash === '#settings/storage' && [...document.querySelectorAll('#settings-page .settings-subhead')].some(node => node.textContent === 'Workspace history')`, "Storage draws workspace history in the Settings pane");
   await browser.wait(`document.querySelector('#settings-page [data-action="close"]')?.title === 'Close'`, "the Settings X is ready while Storage is open");
   await page.getByTitle("Close").click();
   await browser.wait(`location.pathname === '/chat' && document.querySelector('#chat-task')`, "closing the sheet on Storage returns to the chat");

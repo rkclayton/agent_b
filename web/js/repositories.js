@@ -1,7 +1,8 @@
 import { api, reduce, store } from "./bus.js";
+import { folderKey } from "./folder-path.js";
 import { registerMenu } from "./menu-behavior.js";
 
-const folders = async () => {
+export const listRegisteredFolders = async () => {
   const values = await api("/api/repositories", undefined, "GET");
   return Array.isArray(values) ? values : [];
 };
@@ -11,35 +12,6 @@ const element = (tag, text) => {
   if (tag === "button") node.type = "button";
   return node;
 };
-const folderKey = path => path.replaceAll("\\", "/").replace(/\/$/, "").toLowerCase();
-
-export function mountRepositories(panel) {
-  if (!panel || panel.dataset.mounted) return;
-  panel.dataset.mounted = "true";
-  const list = panel.querySelector("tbody"), status = panel.querySelector("[role=status]");
-  const load = async () => {
-    const values = await folders();
-    list.replaceChildren(...values.map(folder => {
-      const row = element("tr"), path = row.insertCell(), action = row.insertCell();
-      path.textContent = folder.repo;
-      const remove = element("button", "Remove");
-      remove.disabled = store.replay;
-      remove.onclick = async () => {
-        remove.disabled = true;
-        status.textContent = "";
-        try {
-          await api("/api/repositories", { path: folder.repo }, "DELETE");
-          document.dispatchEvent(new CustomEvent("folders.changed"));
-          await load();
-        } catch (error) { status.textContent = error.message; remove.disabled = false; }
-      };
-      action.append(remove);
-      return row;
-    }));
-    panel.querySelector("[data-repository-empty]").hidden = values.length > 0;
-  };
-  void load().catch(error => { status.textContent = error.message; });
-}
 
 export function mountFolderChoices(composer) {
   const choices = composer.querySelector(".chat-folder-choices"), fixedFolder = element("span"), folder = element("button");
@@ -62,7 +34,7 @@ export function mountFolderChoices(composer) {
   const notifyAccess = async (session) => {
     const path = session?.workspace_dir || session?.workspace;
     if (!path || session?.scratch) return;
-    const values = await folders().catch(() => null);
+    const values = await listRegisteredFolders().catch(() => null);
     if (current?.id !== session.id || (current.workspace_dir || current.workspace) !== path || !values) return;
     if (!values.some(value => folderKey(value.repo) === folderKey(path))) status.textContent = "Access to this folder was removed.";
     else if (status.textContent === "Access to this folder was removed.") status.textContent = "";
@@ -114,7 +86,7 @@ export function mountFolderChoices(composer) {
     });
     place(folder);
     try {
-      const values = await folders();
+      const values = await listRegisteredFolders();
       if (current?.id !== session.id || active !== folder || menu.hidden) return;
       const choose = menu.lastElementChild;
       for (const entry of values) {

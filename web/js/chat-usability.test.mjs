@@ -255,7 +255,7 @@ test("Chat navigation owns Escape and Settings commits its active field on leavi
 test("No-agent and empty folder states are explicit and Console links to active tools", () => {
   assert.match(chat, /No agent connected — add one in/);
   assert.doesNotMatch(chat, /operator-off-48\.png/);
-  assert.match(settings, />None yet\. Pick a folder from a chat\.<\/p>/);
+  assert.match(settings, />No folders<\/p>/);
   // Item 2iq (b): the tools link became the summary of the fold that now holds
   // the toggles, because they have no other home and stay on Agents behind it.
   assert.match(consoleHTML, /id="panel-tools-count"[^>]*>0 of 0 on<\/span>/);
@@ -445,7 +445,7 @@ test("Chats split into Appearance, Permissions, Advanced and Storage in the desi
   assert.doesNotMatch(chatsPage, /renderRunPage|renderContextPage|data-action="delete-all-chats"/);
   assert.match(settings, /permissions: \(\) => renderRunPage\(/);
   assert.match(settings, /advanced: \(\) => renderContextPage\(/);
-  assert.match(settings, /storage: \(\) => renderWorkspacePage\("storage"/);
+  assert.match(settings, /storage: \(\) => renderWorkspacePage\(settingsPageContext\(active\)\)/);
   assert.match(settings, /menuSetting\("approval\.mode", "approval mode"/);
   assert.match(settings, /<strong\$\{appearance\(option\)\}>\$\{html\(option\.label\)\}<\/strong>\$\{option\.detail/);
 });

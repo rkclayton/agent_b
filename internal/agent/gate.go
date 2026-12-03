@@ -30,9 +30,10 @@ type approvalWait struct {
 	name      string
 }
 type StandingGrant struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Subject string `json:"subject"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Subject  string `json:"subject"`
+	PathType string `json:"path_type,omitempty"`
 }
 type approvalSignal struct {
 	decision string
@@ -403,7 +404,16 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 		return fmt.Errorf("approval already decided")
 	}
 	if decision == "approve" && wait.grant.ID != "" {
-		if err := g.saveStandingGrant(wait.grant); err != nil {
+		grant := wait.grant
+		if grant.Kind == "folder" {
+			switch wait.name {
+			case "read_file", "write_file", "edit_file":
+				grant.PathType = "file"
+			case "list_dir":
+				grant.PathType = "folder"
+			}
+		}
+		if err := g.saveStandingGrant(grant); err != nil {
 			return fmt.Errorf("save standing grant: %w", err)
 		}
 	}

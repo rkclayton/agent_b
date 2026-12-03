@@ -227,7 +227,22 @@ func (s *Server) standingGrants(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"revoked": body.ID})
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, map[string]any{"standing_grants": s.runner.Gate().StandingGrants()})
+		grants := s.runner.Gate().StandingGrants()
+		for index := range grants {
+			grant := &grants[index]
+			if grant.Kind != "folder" || !filepath.IsAbs(grant.Subject) {
+				continue
+			}
+			if info, err := os.Stat(grant.Subject); err == nil {
+				switch {
+				case info.IsDir():
+					grant.PathType = "folder"
+				case info.Mode().IsRegular():
+					grant.PathType = "file"
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"standing_grants": grants})
 	default:
 		method(w)
 	}

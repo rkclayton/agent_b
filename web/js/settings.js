@@ -16,7 +16,7 @@ import { renderWorkspacePage, workspaceActions } from "./settings-workspace.js";
 import { setWaitProgress, waitElement } from "./wait.js";
 import { agentKey } from "./panel-lifetime.js";
 import { mountPanels, unmountPanels } from "./app.js";
-import { mountRepositories } from "./repositories.js";
+import { listRegisteredFolders } from "./repositories.js";
 import { registerMenu } from "./menu-behavior.js";
 
 const sheet = document.getElementById("settings-page");
@@ -101,6 +101,10 @@ let skillAgent = "";
 let skillPreview = null;
 let skillPreviewPath = "";
 let workspaceState = [];
+let registeredFolders = [];
+let rememberedApprovals = null;
+let permissionProfile = "";
+let permissionsRequest = 0;
 let operatorFileState = { attachment_files: 0, attachment_bytes: 0, instruction_found: [] };
 const connectionList = () => Array.isArray(store.connections) ? store.connections : [];
 
@@ -229,6 +233,10 @@ export function initSettings(entry = {}) {
     }
   });
   subscribe((_state, event) => {
+	if (open && activeSection === "permissions" && ["snapshot", "config.changed"].includes(event.type)) {
+	  const profile = (store.profiles || store.config.profiles)?.active || "";
+	  if (profile !== permissionProfile) void refreshPermissionLists();
+	}
 	if (event.type === "model.state") {
 	  const row = sheet.querySelector(`[data-managed-model="${CSS.escape(event.data.connection_id)}"]`);
 	  if (row) updateManagedModelRow(row,event.data); else if (open) render();
@@ -309,6 +317,8 @@ export function openSettings(section = "") {
     errors.clear();
     probeMessages.clear();
     errorPanel = "";
+    registeredFolders = [];
+    rememberedApprovals = null;
   }
   section = sectionAliases[section] || section;
   if (sectionLabels.some(([id]) => id === section)) activeSection = section;
@@ -328,9 +338,7 @@ export function openSettings(section = "") {
   refreshServiceAccountStatus();
 	refreshHardeningStatus();
 	refreshNotificationStatus(); refreshSignInStart();
-  refreshWorkspaceState();
-  // a grant pressed in a chat since the last snapshot is listed on Permissions (item 30x).
-  void api("/api/standing-grants", undefined, "GET").then((body) => { store.standing_grants = body.standing_grants || []; if (open) render(); }).catch(() => {});
+  if (activeSection === "permissions") void refreshPermissionLists();
   void refreshBrokerStatus().then(() => { if (open) render(); });
   watchBrokerPairing();
   void refreshCredentials().then(() => { if (open) render(); });
@@ -423,12 +431,12 @@ function render(force = false) {
     sessions: () => renderGeneralPage("sessions", active, settingsPageContext(active)),
     tools: () => renderGeneralPage("tools", active, settingsPageContext(active)),
     memory: () => renderGeneralPage("memory", active, settingsPageContext(active)),
-    permissions: () => renderRunPage(settingsPageContext(active)) + renderSecurityPage("permissions", active, settingsPageContext(active)) + renderWorkspacePage("folders", settingsPageContext(active)),
+    permissions: () => renderRunPage(settingsPageContext(active)) + renderSecurityPage("permissions", active, settingsPageContext(active)),
     credentials: () => renderSecurityPage("credentials", active, settingsPageContext(active)),
     appearance: () => renderChatsPage(settingsPageContext(active)),
     notifications: () => renderNotificationsPage(settingsPageContext(active)),
     phone: () => renderSecurityPage("phone", active, settingsPageContext(active)),
-    storage: () => renderWorkspacePage("storage", settingsPageContext(active)) + repositorySection(),
+    storage: () => renderWorkspacePage(settingsPageContext(active)),
     advanced: () => renderContextPage(active, settingsPageContext(active)) + renderGeneralPage("limits", active, settingsPageContext(active)) + renderSecurityPage("advanced", active, settingsPageContext(active)),
     about: () => renderAboutPage(settingsPageContext(active)),
     session: () => renderSecurityPage("session", active, settingsPageContext(active)),
@@ -596,15 +604,14 @@ function adoptPanels() {
   // into nodes nobody can see, once per event.
   if (sheet.querySelector("#agents-panel, #activity-panel")) mountPanels();
   else unmountPanels();
-  // theirs — its subscriber and its timer run while it is on screen and stop when it
-  // is not.
-  mountRepositories(sheet.querySelector(".repository-settings"));
   void adopted;
 }
 
 function settingsPageContext(active) {
+  const currentProfile = (store.profiles || store.config.profiles)?.active || "";
+  const currentPermissions = permissionProfile === currentProfile;
   return {
-    active, store, selectedAgent: document.getElementById("panel-agent")?.value, expanded, advancedConnections, drafts, errors, probeMessages, typedModels, newConnection, connectionFormBusy, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, operatorFileState, standingGrants: store.standing_grants || [], actionDrafts, skillAgent, skillPreview, shareableNotes,
+    active, store, selectedAgent: document.getElementById("panel-agent")?.value, expanded, advancedConnections, drafts, errors, probeMessages, typedModels, newConnection, connectionFormBusy, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillAgent, skillPreview, shareableNotes,
     shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
     brokerStatus, brokerMessage, brokerAlarm,
     credentialList, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
@@ -662,10 +669,6 @@ function probePhaseLine(data) {
   return `connecting to ${address}`;
 }
 
-function repositorySection() {
-  return '<div class="settings-subhead">Folders Agent_b can work in</div><section class="repository-settings"><p role="status"></p><table><tbody></tbody></table><p data-repository-empty hidden>None yet. Pick a folder from a chat.</p></section>';
-}
-
 // from Settings > Chats. The availability rule never removes an entry (2ni (b));
 // only this does.
 function navSections() { return sectionLabels; }
@@ -686,8 +689,26 @@ function group(name, content, section = "") {
 }
 
 async function refreshWorkspaceState() {
-	try { workspaceState=await api("/api/workspaces",undefined,"GET") } catch { workspaceState=[] }
-	if(open&&activeSection==="permissions")render();
+	try { workspaceState = await api("/api/workspaces", undefined, "GET"); errors.delete("workspace"); }
+	catch (error) { workspaceState = []; errors.set("workspace", error.message); }
+	if (open && activeSection === "storage") render();
+}
+
+async function refreshPermissionLists() {
+  const request = ++permissionsRequest;
+  const profile = (store.profiles || store.config.profiles)?.active || "";
+  if (permissionProfile !== profile) {
+    permissionProfile = profile;
+    registeredFolders = [];
+    rememberedApprovals = null;
+  }
+  const [folders, grants] = await Promise.allSettled([listRegisteredFolders(), api("/api/standing-grants", undefined, "GET")]);
+  if (request !== permissionsRequest || profile !== ((store.profiles || store.config.profiles)?.active || "")) return;
+  if (folders.status === "fulfilled") { registeredFolders = folders.value; errors.delete("registered_folders"); }
+  else { registeredFolders = []; errors.set("registered_folders", folders.reason.message); }
+  if (grants.status === "fulfilled") { rememberedApprovals = grants.value.standing_grants || []; errors.delete("standing_grants"); }
+  else errors.set("standing_grants", grants.reason.message);
+  if (open && activeSection === "permissions") render();
 }
 
 async function refreshOperatorFileState() {
@@ -954,7 +975,7 @@ const removalActions = {
   "delete-all-chats": "Delete",
   "browser-data-clear": "Clear",
   "model-remove": "Remove",
-  "trusted-folder-delete": "Delete",
+  "trusted-folder-delete": "Revoke folder access",
   "credential-sign-out": "Sign out",
   "clear-notification": "Remove",
   "remove-connection": "Delete",
@@ -1085,6 +1106,7 @@ async function runAction(event, button, action, id) {
   if (action === "settings-section") {
     activeSection = id;
     if (id === "storage") void refreshStorage();
+    if (id === "permissions") void refreshPermissionLists();
     if (id === "about") refreshAbout();
     if (id === "skills") skillAgent = button.dataset.skillProfile || skillAgent || store.sessions?.[store.active]?.agent_id || "";
     notePage(id);
@@ -1242,10 +1264,22 @@ async function runAction(event, button, action, id) {
 		return render();
 	}
 	if (action === "revoke-standing-grant" || action === "revoke-all-standing-grants") {
-		const ids = id ? [id] : (store.standing_grants || []).map((grant) => grant.id);
-		try { for (const grant of ids) await api("/api/standing-grants",{id:grant}); reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); } catch(error) { errors.set("shell",error.message); render(); }
+		const ids = id ? [id] : settingsPageContext(null).standingGrants.map((grant) => grant.id);
+		try { for (const grant of ids) await api("/api/standing-grants",{id:grant}); await refreshPermissionLists(); } catch(error) { errors.set("standing_grants",error.message); render(); }
 		return;
 	}
+  if (action === "registered-folder-remove") {
+    button.disabled = true;
+    try {
+      await api("/api/repositories", { path: id }, "DELETE");
+      document.dispatchEvent(new CustomEvent("folders.changed"));
+      await refreshPermissionLists();
+    } catch (error) {
+      errors.set("registered_folders", error.message);
+      render();
+    }
+    return;
+  }
   if (action.startsWith("trusted-folder-")) {
     const folders = [...(store.config.shell?.trusted_folders || [])];
     if (action === "trusted-folder-add" || action === "trusted-folder-change") {
@@ -1774,7 +1808,7 @@ async function refreshCredentials() {
 }
 
 async function refreshStorage() {
-  await Promise.all([refreshStorageUsage(), refreshBrowserData(), refreshOperatorFileState()]);
+  await Promise.all([refreshStorageUsage(), refreshBrowserData(), refreshOperatorFileState(), refreshWorkspaceState()]);
 }
 
 async function refreshStorageUsage() {

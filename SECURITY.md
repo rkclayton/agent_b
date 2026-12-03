@@ -340,6 +340,8 @@ built-in file operations outside the service account's reach, and operator-only 
 and **No**; when the request has an exact repo, folder, connector, or host subject it also offers **Always allow this exact scope**.
 That choice writes a grant under the active profile in the operator-owned data root, survives restarts and updates,
 covers only the named subject (never a parent or sibling), and remains until Settings revokes it.
+Permissions shows these under **Remembered approvals (exact targets)**. The file or folder label is display metadata and the grant keeps its original matching key.
+**Folder access (includes subfolders)** lists trusted roots alongside chat-picker registrations. Revoking a trusted root changes recursive approval treatment. Removing a picker registration applies the existing registration-revocation behavior. Storage's **Workspace history** records prior use.
 One chat grant covers all identity needs until `session.closed` or explicit revocation.
 The Settings operator mode is the distinct process-global control and is never implied by either grant. If the service identity is disabled,
 there is no identity gate because the operator is already driving an unrestricted shell. Approval reduces accidental actions;

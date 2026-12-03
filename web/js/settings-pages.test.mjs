@@ -48,7 +48,7 @@ test("every Settings page renderer accepts the controller context", () => {
   const context = pageContext();
   const pages = [
     renderConnectionsPage(context), renderContextPage(null, context), renderRunPage(context), renderChatsPage(context),
-    renderAboutPage(context), renderWorkspacePage("storage", context) + renderWorkspacePage("folders", context),
+    renderAboutPage(context), renderWorkspacePage(context),
     securityPages(context), renderGeneralPage("sessions", null, context),
     renderGeneralPage("tools", null, context), renderGeneralPage("memory", null, context),
   ];
@@ -60,7 +60,7 @@ test("Storage shows the running-chat refusal beside Delete 2vp", () => {
   const context = pageContext();
   context.store.sessions = { busy: { id: "busy" } };
   context.errors.set("chat_root", "Busy chat is running");
-  assert.match(renderWorkspacePage("storage", context), /field-error[^>]*>Busy chat is running[\s\S]*data-action="delete-all-chats"/);
+  assert.match(renderWorkspacePage(context), /field-error[^>]*>Busy chat is running[\s\S]*data-action="delete-all-chats"/);
 });
 
 test("Connections offers the saved runs-at-once override and learned default 2v4", () => {
@@ -121,7 +121,7 @@ test("Profiles and Security keep their existing controls inside narrow Settings 
 	const css = fs.readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
 	assert.match(css, /\.profile-skills-row button\s*\{\s*white-space:\s*nowrap/);
 	assert.match(css, /@media \(max-width: 1100px\)[\s\S]*?#agents-panel\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\)/);
-	assert.match(css, /@media \(max-width: 639px\)[\s\S]*?\.allowed-directories\s*\{[^}]*width:\s*100%[^}]*table-layout:\s*fixed/);
+	assert.match(css, /@media \(max-width: 639px\)[\s\S]*?\.allowed-directories tbody[^}]*width:\s*100%[\s\S]*?\.allowed-directories tbody > tr[^}]*display:grid/);
 	assert.match(css, /@media \(max-width: 639px\)[\s\S]*?\.profile-skills-row > div\s*\{\s*flex-wrap:\s*wrap/);
 });
 
@@ -129,7 +129,7 @@ test("all rendered Settings rows have one direct label and one control cell", ()
   const context = pageContext();
   const pages = [
     renderConnectionsPage(context), renderContextPage(null, context), renderRunPage(context), renderChatsPage(context),
-    renderAboutPage(context), renderWorkspacePage("storage", context) + renderWorkspacePage("folders", context), securityPages(context),
+    renderAboutPage(context), renderWorkspacePage(context), securityPages(context),
     renderGeneralPage("sessions", null, context), renderGeneralPage("tools", null, context), renderGeneralPage("memory", null, context),
   ];
   for (const page of pages) {
@@ -308,7 +308,7 @@ test("600-character errors stay one sentence on every Settings page that paints 
   context.store.sessions.s1 = { id: "s1", label: "one", workspace: "C:\\fixture", connection_id: "held", run: { status: "idle" } };
   for (const [name, page] of [
     ["Connections", renderConnectionsPage(context)], ["Sessions", renderGeneralPage("sessions", null, context)],
-    ["Tools", renderGeneralPage("tools", null, context)], ["Security/Folders", renderWorkspacePage("storage", context) + renderWorkspacePage("folders", context)],
+    ["Tools", renderGeneralPage("tools", null, context)], ["Security/Folders", renderWorkspacePage(context)],
   ]) {
     assert.match(page, /First sentence\. <button[^>]+>details<\/button>/, name);
     assert.doesNotMatch(page, /diagnostic words diagnostic words/, name);
@@ -699,13 +699,16 @@ test("connection editor keeps server controls and leaves thinking to agent profi
 // Item 30x: Permissions lists every standing grant of the current profile with Revoke, and Revoke all.
 test("Permissions lists what is always allowed with Revoke and Revoke all 30x", () => {
   const context = pageContext();
-  context.standingGrants = [{ id: "connector:tickets", kind: "connector", subject: "tickets" }, { id: "folder:C:\work", kind: "folder", subject: "C:\work" }, { id: "host:api.example.com", kind: "host", subject: "api.example.com" }];
+  context.standingGrants = [{ id: "connector:tickets", kind: "connector", subject: "tickets" },
+    { id: "folder:C:\\work", kind: "folder", subject: "C:\\work" },
+    { id: "folder:C:\\work\\fixture.txt", kind: "folder", subject: "C:\\work\\fixture.txt", path_type: "file" },
+    { id: "host:api.example.com", kind: "host", subject: "api.example.com" }];
   const page = renderSecurityPage("permissions", null, context);
-  assert.match(page, /settings-subhead[^"]*">Always allowed<button type="button" data-action="revoke-all-standing-grants"[^>]*>Revoke all</);
+  assert.match(page, /settings-subhead[^"]*">Remembered approvals \(exact targets\)<button type="button" data-action="revoke-all-standing-grants"[^>]*>Revoke all</);
   const rows = [...page.matchAll(/<tr><td>(\w+)<\/td><td>([^<]+)<\/td><td><button type="button" data-action="revoke-standing-grant" data-id="([^"]+)"[^>]*>Revoke</g)].map((m) => m.slice(1));
-  assert.deepEqual(rows, context.standingGrants.map((g) => [g.kind, g.subject, g.id]));
+  assert.deepEqual(rows, context.standingGrants.map((g, index) => [["connector", "Path", "File", "host"][index], g.subject, g.id]));
   context.standingGrants = [];
   const empty = renderSecurityPage("permissions", null, context);
-  assert.match(empty, /Nothing is always allowed\./);
+  assert.match(empty, /No remembered approvals/);
   assert.doesNotMatch(empty, /revoke-all-standing-grants|revoke-standing-grant/);
 });

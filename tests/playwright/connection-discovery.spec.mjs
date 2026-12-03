@@ -812,7 +812,7 @@ test("a refused saved value marks that field only 2po", async () => {
 // under settings, as its own top level item please implement." Everything here is
 // read from the running app, because the point of the item is where the entry sits
 // and what the strip looks like without it.
-test("Repos is no Settings entry; its repositories list sits on Storage 30v", async () => {
+test("Permissions owns chat picker registration and Storage has workspace history", async () => {
 	const page = await harness.context.newPage();
 	await page.goto(`${harness.base}/chat`);
 	await expect(page.locator("#chat-log")).toBeVisible();
@@ -824,12 +824,14 @@ test("Repos is no Settings entry; its repositories list sits on Storage 30v", as
 	await expect(page.locator(".chat-list-row[data-session]").first()).toHaveCount(1);
 	await expect(page.locator(".agent-tabs, .agent-tab-wrap")).toHaveCount(0);
 
-	// Item 30v: no Repos entry; the repositories list it held is on Storage.
 	await openSettings(page);
 	await expect(page.locator('.settings-nav [data-id="repos"], .settings-nav img.shell-page-chip')).toHaveCount(0);
 	await page.locator('.settings-nav [data-id="storage"]').click();
-	await expect(page.getByText("Folders Agent_b can work in")).toBeVisible();
-	await expect(page.locator(".settings-content .repository-settings [data-repository-add]")).toHaveCount(0);
+	await expect(page.getByText("Workspace history", { exact: true })).toBeVisible();
+	await expect(page.locator(".settings-content .allowed-directories")).toHaveCount(0);
+	await page.locator('.settings-nav [data-id="permissions"]').click();
+	await expect(page.getByText("Folder access (includes subfolders)", { exact: true })).toBeVisible();
+	await expect(page.locator(".settings-content [data-repository-add]")).toHaveCount(0);
 
 	// Item 308 removed the Plan: no entry, no visibility switch, and its address is gone.
 	await expect(page.locator('.settings-nav [data-id="plan"]')).toHaveCount(0);

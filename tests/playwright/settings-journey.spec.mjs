@@ -1823,20 +1823,41 @@ test("33e Command limits save in minutes and govern the next command", async () 
 // Item 30x: Permissions lists the stored grants of the current profile; Revoke asks once and
 // removes one from the store, Revoke all empties it. The grants are written to the profile's
 // store file as the prompt's "always" writes them; the Go test makes them through the prompt.
-test("30x Always allowed lists, revokes one and revokes all", async () => {
+test("Remembered approvals list exact target types and revoke one or all", async ({}, testInfo) => {
   test.setTimeout(180_000);
   const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "data-30x") });
-  const evidence = join(repo, "logs/evidence/rel-1.62.277/30x"), store = join(f.dataRoot, "standing-grants.json");
+  const evidence = testInfo.outputPath("permission-captures"), store = join(f.dataRoot, "standing-grants.json");
   await mkdir(evidence, { recursive: true });
-  const grants = [["connector", "tickets"], ["folder", "C:\\work\\notes"], ["host", "api.example.com"]].map(([kind, subject]) => ({ id: `${kind}:${subject}`, kind, subject }));
+  const sampleFile = join(f.dataRoot, "fixture.txt");
+  const sampleFolder = join(f.dataRoot, "fixture-folder");
+  const pickerOnly = join(root, "picker-only"), accessOnly = join(root, "access-only"), dualUse = join(root, "dual-use");
+  await Promise.all([sampleFolder, pickerOnly, accessOnly, dualUse].map((dir) => mkdir(dir, { recursive: true })));
+  await writeFile(sampleFile, "fixture");
+  const grants = [["connector", "tickets", "connector"], ["folder", sampleFolder, "Folder"], ["folder", sampleFile, "File"],
+    ["folder", join(f.dataRoot, "missing"), "Path"], ["host", "api.example.com", "host"]]
+    .map(([kind, subject, display]) => ({ id: `${kind}:${subject}`, kind, subject, display }));
   await writeFile(store, JSON.stringify({ [(await f.getState()).profiles.active]: Object.fromEntries(grants.map((g) => [g.id, g])) }));
   const page = await f.context.newPage({ viewport: { width: 1280, height: 860 } });
   const rows = page.locator(".standing-grants tbody tr");
+  const headers = { "X-AgentB-Mutation-Token": f.mutationToken };
   try {
+    for (const path of [pickerOnly, dualUse]) expect((await page.request.post(f.base + "/api/repositories", { data: { path }, headers })).ok()).toBe(true);
+    const trusted = [accessOnly, dualUse].map(path => ({ path, source: "settings" }));
+    expect((await page.request.post(f.base + "/api/config", { data: { shell: { trusted_folders: trusted } }, headers })).ok()).toBe(true);
+    await page.route("**/api/workspaces", route => route.fulfill({ json: [{ dir: accessOnly, memory_count: 2, last_used: "2026-11-28T12:00:00Z" }] }));
     await page.goto(`${f.base}/chat?setup=skip`); await toggleSettings(page);
     await page.locator('.settings-nav [data-id="permissions"]').click();
-    await expect(rows).toHaveCount(3);
-    expect(await rows.evaluateAll((nodes) => nodes.map((n) => [...n.cells].slice(0, 2).map((c) => c.textContent)))).toEqual(grants.map((g) => [g.kind, g.subject]));
+    await expect(page.getByText("Workspace history", { exact: true })).toHaveCount(0);
+    const folders = page.locator(".allowed-directories tbody tr");
+    const folderRow = path => folders.filter({ hasText: path });
+    await expect(folders).toHaveCount(3);
+    await expect(folderRow(pickerOnly)).toContainText("Chat picker");
+    await expect(folderRow(pickerOnly).getByRole("button", { name: "Revoke folder access" })).toHaveCount(0);
+    await expect(folderRow(accessOnly).getByRole("button", { name: "Remove from chat picker" })).toHaveCount(0);
+    await expect(folderRow(dualUse)).toHaveCount(1);
+    await expect(folderRow(dualUse)).toContainText("Chat picker · Folder access");
+    await expect(rows).toHaveCount(5);
+    for (const grant of grants) await expect(rows.filter({ hasText: grant.subject }).first().locator("td").first()).toHaveText(grant.display);
     for (const [width, height] of [[1280, 860], [390, 844]]) {
       await page.setViewportSize({ width, height });
       await page.locator(".standing-grants").scrollIntoViewIfNeeded();
@@ -1844,16 +1865,34 @@ test("30x Always allowed lists, revokes one and revokes all", async () => {
       expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
     }
     await page.setViewportSize({ width: 1280, height: 860 });
+    await folderRow(dualUse).getByRole("button", { name: "Remove from chat picker" }).click();
+    await expect(folderRow(dualUse)).not.toContainText("Chat picker");
+    await expect(folderRow(dualUse).getByRole("button", { name: "Revoke folder access" })).toBeVisible();
+    const listed = await (await page.request.get(f.base + "/api/repositories")).json();
+    expect(listed.map(entry => entry.repo)).toEqual([pickerOnly]);
+    await folderRow(dualUse).getByRole("button", { name: "Revoke folder access" }).click();
+    await page.locator(".confirm-popover .confirm").click();
+    await expect(folderRow(dualUse)).toHaveCount(0);
+    expect((await f.getState()).config.shell.trusted_folders.map(entry => entry.path)).toEqual([accessOnly]);
     await page.locator(`[data-action="revoke-standing-grant"][data-id="host:api.example.com"]`).click();
     await expect(page.locator(".confirm-popover")).toContainText("host api.example.com");
     await page.locator(".confirm-popover .confirm").click();
-    await expect(rows).toHaveCount(2);
+    await expect(rows).toHaveCount(4);
     expect(await readFile(store, "utf8")).not.toContain("api.example.com");
     await page.locator('[data-action="revoke-all-standing-grants"]').click();
     await page.locator(".confirm-popover .confirm").click();
-    await expect(page.locator(".settings-content")).toContainText("Nothing is always allowed.");
+    await expect(page.locator(".settings-content")).toContainText("No remembered approvals");
     await expect(rows).toHaveCount(0);
     expect(Object.values(JSON.parse(await readFile(store, "utf8"))).every((profile) => !Object.keys(profile || {}).length)).toBe(true);
     await page.screenshot({ path: join(evidence, "permissions-empty-1280.png") });
+    await page.locator('.settings-nav [data-id="storage"]').click();
+    await expect(page.getByText("Workspace history", { exact: true })).toHaveCount(1);
+    await expect(page.locator(".workspace-row")).toContainText("2 memory entries");
+    await expect(page.locator(".allowed-directories")).toHaveCount(0);
+    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await page.screenshot({ path: join(evidence, `storage-${width}.png`) });
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+    }
   } finally { await f.stop(); }
 });

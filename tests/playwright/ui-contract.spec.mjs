@@ -262,10 +262,11 @@ test("331 opens a chat from the centered composer and manages folders from the c
     }
     await page.setViewportSize({ width: 1280, height: 860 });
     await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "storage" } })));
-    await expect(page.getByText("Folders Agent_b can work in")).toBeVisible();
-    await expect(page.locator(".repository-settings").getByRole("button", { name: /Add/ })).toHaveCount(0);
-    await page.locator(".repository-settings").getByRole("button", { name: "Remove" }).click();
-    await expect(page.getByText("None yet. Pick a folder from a chat.")).toBeVisible();
+    await expect(page.getByText("Workspace history", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove from chat picker" })).toHaveCount(0);
+    await page.locator('.settings-nav [data-id="permissions"]').click();
+    await page.locator(".allowed-directories").getByRole("button", { name: "Remove from chat picker" }).click();
+    await expect(page.getByRole("button", { name: "Remove from chat picker" })).toHaveCount(0);
     await page.getByTitle("Close", { exact: true }).click();
     await expect(page.locator(".chat-folder-status")).toHaveText("Access to this folder was removed.");
   } finally { await fixture.context.close(); }

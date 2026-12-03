@@ -125,7 +125,7 @@ async function capture(exe, evidence) {
   await mkdir(root, { recursive: true });
   const harness = await start({ exe: resolve(exe), appRoot: resolve("."), data: join(temp, "data"), modelIDs: ["model-alpha", "model-beta", "model-gamma"], agents: ["Private fixture"] });
   const report = { schema: 1, results: [], reviews: [], other_page_failures: [] };
-  const captureState = async (page, pageName, state, size, blocking = ["Connections", "Storage", "Agents", "Approval"].includes(pageName), rootSelector = ".settings-content") => {
+  const captureState = async (page, pageName, state, size, blocking = ["Connections", "Permissions", "Storage", "Agents", "Approval"].includes(pageName), rootSelector = ".settings-content") => {
     const file = join(root, `${safe(pageName)}-${safe(state)}-${size.name}.png`);
     await page.screenshot({ path: file, animations: "disabled" });
     const snapshot = await page.evaluate(collectLayoutSnapshot, rootSelector);
@@ -156,11 +156,19 @@ async function capture(exe, evidence) {
         data: { path: repoFixture }, headers: { "X-AgentB-Mutation-Token": harness.mutationToken },
       });
       assert.ok(registered.ok(), "the fixture folder registered");
-      await page.goto(`${harness.base}/chat?setup=skip#settings/storage`, { waitUntil: "domcontentloaded" });
-      await page.getByText("Folders Agent_b can work in").waitFor();
-      await page.locator(".settings-content .repository-settings").getByRole("button", { name: "Remove", exact: true }).first().waitFor();
+      await page.goto(`${harness.base}/chat?setup=skip#settings/permissions`, { waitUntil: "domcontentloaded" });
+      await page.getByText("Folder access (includes subfolders)", { exact: true }).waitFor();
+      const removeFromPicker = page.getByRole("button", { name: "Remove from chat picker", exact: true }).first();
+      await removeFromPicker.waitFor();
+      await removeFromPicker.evaluate(node => node.scrollIntoView({ block: "nearest" }));
       assert.equal(await page.locator(".settings-content [data-repository-add]").count(), 0, "folders are added from Chat");
-      await captureState(page, "Storage", "registered-folder", size);
+      await captureState(page, "Permissions", "registered-folder", size);
+      await nav("storage").click();
+      const workspaceHistory = page.getByText("Workspace history", { exact: true });
+      await workspaceHistory.waitFor();
+      await page.evaluate(() => [...document.querySelectorAll(".settings-subhead")]
+        .find(node => node.textContent === "Workspace history")?.scrollIntoView({ block: "start" }));
+      await captureState(page, "Storage", "workspace-history", size);
       await nav("models").click();
       await captureState(page, "Connections", "rest", size);
       await page.locator('[data-action="connection-toggle"]').first().click();

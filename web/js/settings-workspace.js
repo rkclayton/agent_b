@@ -7,7 +7,7 @@ function folders() {
 	const directories = workspaceState.length ? workspaceState.map((item) => {
 		return `<div class="session-row workspace-row"><span class="path" title="${attr(item.dir)}">${html(item.dir)}</span><span>${item.memory_count} memory ${item.memory_count===1?"entry":"entries"}</span><span>${html(relativeDate(item.last_used))}</span></div>`;
 	}).join("") : '<p class="settings-note">No folders yet</p>';
-	return `${subhead("Known folders")}${errors.get("workspace") ? errorMarkup(errors.get("workspace"), "group:workspace") : ""}${directories}`;
+	return `${subhead("Workspace history")}${directories}`;
 }
 
 function operatorFilesFolder() {
@@ -42,9 +42,9 @@ function operatorFilesFolder() {
 function relativeDate(value) { if(!value)return "never"; const date=new Date(value); return Number.isNaN(date.valueOf())?value:date.toLocaleString(); }
 
 
-export function renderWorkspacePage(page, context) {
+export function renderWorkspacePage(context) {
   useSettingsContext(context);
-  return page === "storage" ? operatorFilesFolder() : folders();
+  return operatorFilesFolder() + folders();
 }
 import { actionTable } from "./settings-action-table.js";
 

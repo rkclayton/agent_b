@@ -1,4 +1,5 @@
 import { operatorExpiryText } from "./operator-status.js";
+import { folderKey } from "./folder-path.js";
 
 let serviceAccountLog = "";
 let brokerStatus = {};
@@ -113,15 +114,23 @@ function shell(page, context) {
 	const operatorExpiry = operatorExpiryText(operatorIdentity);
 	const lanEnabled = !!store.config.shell?.allow_local_network;
 	const trustedFolders = Array.isArray(store.config.shell?.trusted_folders) ? store.config.shell.trusted_folders : [];
-  const folderEditor = (path, added) => `<tr><td><input id="trusted-folder-path" aria-label="Allowed directory" value="${attr(path)}"></td><td>${added}</td><td><button type="button" data-action="trusted-folder-save">Save</button><button type="button" data-action="trusted-folder-cancel">Cancel</button></td></tr>`;
-  const trustedRows = trustedFolders.map((entry, index) => {
-    const path = String(entry.path || "");
-    const added = `${html((entry.added_at || "").slice(0, 10))} · ${entry.source === "card" ? "card" : "Settings"}`;
-    if (context.trustedFolderEditor === path) return folderEditor(path, added);
+  const folderEditor = (path, uses, added) => `<tr><td><input id="trusted-folder-path" aria-label="Allowed directory" value="${attr(path)}"></td><td>${uses}</td><td>${added}</td><td><button type="button" data-action="trusted-folder-save">Save</button><button type="button" data-action="trusted-folder-cancel">Cancel</button></td></tr>`;
+  const folderRows = new Map((context.registeredFolders || []).map((entry) => [folderKey(entry.repo), { registered: entry }]));
+  for (const trusted of trustedFolders) {
+    const key = folderKey(trusted.path);
+    folderRows.set(key, { ...folderRows.get(key), trusted });
+  }
+  const accessRows = [...folderRows.values()].map(({ registered, trusted }, index) => {
+    const path = registered?.repo || trusted.path;
+    const uses = [registered && (registered.missing ? "Chat picker (unavailable)" : "Chat picker"), trusted && "Folder access"].filter(Boolean).join(" · ");
+    const added = trusted ? `${html((trusted.added_at || "").slice(0, 10))} · ${trusted.source === "card" ? "card" : "Settings"}` : "—";
+    if (trusted && context.trustedFolderEditor === trusted.path) return folderEditor(trusted.path, uses, added);
     const valid = /^(?:[a-z]:[\\/]|\\\\|\/)/i.test(path);
-    return `<tr><td><span id="trusted-folder-${index}" class="allowed-directory-path" title="${attr(path)}">${html(path)}</span>${valid ? "" : '<span class="allowed-directory-invalid">not a path</span>'}</td><td>${added}</td><td><button type="button" data-action="trusted-folder-change" data-id="${attr(path)}">Edit</button><button type="button" data-action="trusted-folder-delete" data-id="${attr(path)}" data-confirm="this folder">Delete</button></td></tr>`;
+    const editAccess = trusted ? `<button type="button" data-action="trusted-folder-change" data-id="${attr(trusted.path)}">Edit folder access</button><button type="button" data-action="trusted-folder-delete" data-id="${attr(trusted.path)}" data-confirm="folder access">Revoke folder access</button>` : "";
+    const removeRegistration = registered ? `<button type="button" data-action="registered-folder-remove" data-id="${attr(path)}" ${store.replay ? "disabled" : ""}>Remove from chat picker</button>` : "";
+    return `<tr><td><span id="trusted-folder-${index}" class="allowed-directory-path" title="${attr(path)}">${html(path)}</span>${valid ? "" : '<span class="allowed-directory-invalid">not a path</span>'}</td><td>${uses}</td><td>${added}</td><td class="folder-access-actions">${editAccess}${removeRegistration}</td></tr>`;
   }).join("");
-  const newFolder = context.trustedFolderEditor === "" ? folderEditor("", "—") : "";
+  const newFolder = context.trustedFolderEditor === "" ? folderEditor("", "Folder access", "—") : "";
 	const confirmedSubnets = new Set(store.config.shell?.confirmed_local_subnets || []);
 	const detectedSubnets = hardeningStatus.detected_local_subnets || [];
 	const subnetChoices = detectedSubnets.length
@@ -138,8 +147,10 @@ function shell(page, context) {
 	const serviceStepLines = serviceAccountSteps.map((line) => `<p class="account-status">${html(line)}</p>`).join("");
   const parts = {
 	permissions: () => `${row("run as me", `<button type="button" class="settings-operator-status" data-action="operator-context" aria-pressed="${operatorView.active}" aria-label="${attr(operatorView.label)}"><img src="${operatorView.src}" srcset="${operatorView.srcset}" width="24" height="24" alt=""><span>${operatorView.active ? "Stop running everything as me" : "Run everything as me for 20 minutes"}</span></button><div class="settings-run-as-you-caption">${operatorExpiry ? html(operatorExpiry) : "Runs the command as you, outside the service account's limits."}</div>`, "settings-run-as-you")}
-	<div class="settings-table-title">${subhead("Allowed folders")}<button type="button" data-action="trusted-folder-add" ${context.trustedFolderEditor != null ? "disabled" : ""}>Add folder</button></div>
-	<table class="allowed-directories"><thead><tr><th>Folder</th><th>Added</th><th></th></tr></thead><tbody>${trustedRows}${newFolder}</tbody></table>
+	<div class="settings-table-title">${subhead("Folder access (includes subfolders)")}<button type="button" data-action="trusted-folder-add" ${context.trustedFolderEditor != null ? "disabled" : ""}>Add folder</button></div>
+	<table class="allowed-directories"><thead><tr><th>Folder</th><th>Use</th><th>Added</th><th></th></tr></thead><tbody>${accessRows}${newFolder}</tbody></table>
+	${!accessRows && !newFolder ? '<p class="settings-chip-empty">No folders</p>' : ""}
+	${errors.get("registered_folders") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("registered_folders"))}</p>` : ""}
 	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}
 	${standingGrantRows()}`,
 	phone: () => brokerRows(),
@@ -345,7 +356,7 @@ import { actionTable } from "./settings-action-table.js";
 export const securityActions = actionTable([
   "browser-data-clear", "connector-add", "connector-edit", "connector-save", "connector-cancel", "connector-remove",
   "revoke-standing-grant", "revoke-all-standing-grants", "trusted-folder-add", "trusted-folder-change",
-  "trusted-folder-delete", "trusted-folder-save", "trusted-folder-cancel", "operator-context", "local-network-toggle",
+  "trusted-folder-delete", "trusted-folder-save", "trusted-folder-cancel", "registered-folder-remove", "operator-context", "local-network-toggle",
   "open-setup", "session-tool-toggle", "store-shell-credential",
   "test-shell-credential", "clear-shell-credential", "setup-service-account",
   "service-identity-toggle", "disable-service-account", "refresh-service-account",
@@ -357,7 +368,10 @@ export const securityActions = actionTable([
 
 // Item 30x: every "Always allow this exact scope" of the current profile, each revocable.
 function standingGrantRows() {
-	const rows = standingGrants.map((grant) => `<tr><td>${html(grant.kind)}</td><td>${html(grant.subject)}</td><td><button type="button" data-action="revoke-standing-grant" data-id="${attr(grant.id)}" data-confirm="${attr(`${grant.kind} ${grant.subject}`)}">Revoke</button></td></tr>`).join("");
+	const rows = standingGrants.map((grant) => {
+		const kind = grant.kind === "folder" ? ({ file: "File", folder: "Folder" })[grant.path_type] || "Path" : grant.kind;
+		return `<tr><td>${html(kind)}</td><td>${html(grant.subject)}</td><td><button type="button" data-action="revoke-standing-grant" data-id="${attr(grant.id)}" data-confirm="${attr(`${kind} ${grant.subject}`)}">Revoke</button></td></tr>`;
+	}).join("");
 	const all = rows ? `<button type="button" data-action="revoke-all-standing-grants" data-confirm="everything always allowed">Revoke all</button>` : "";
-	return `<div class="settings-subhead standing-grants-head">Always allowed${all}</div>${rows ? `<table class="standing-grants"><thead><tr><th>Kind</th><th>What</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="settings-chip-empty">Nothing is always allowed.</p>'}`;
+	return `<div class="settings-subhead standing-grants-head">Remembered approvals (exact targets)${all}</div>${errors.get("standing_grants") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("standing_grants"))}</p>` : ""}${rows ? `<table class="standing-grants"><thead><tr><th>Kind</th><th>Target</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="settings-chip-empty">No remembered approvals</p>'}`;
 }

@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"fmt"
@@ -772,8 +773,18 @@ func TestTheStandInRefusesAnAgentsPushRegistration2wx(t *testing.T) {
 
 func TestNonfatalRateLimitResendsIdenticalFrame(t *testing.T) {
 	b := newStandIn(t)
-	arrived := make(chan string, 2)
-	agent, _ := linkThrough(t, b, echo, func(data []byte) { arrived <- string(data) })
+	type observation struct {
+		at   time.Time
+		data []byte
+	}
+	arrived := make(chan observation, 2)
+	agent, device := linkThrough(t, b, echo, func(data []byte) {
+		select {
+		case arrived <- observation{time.Now(), data}:
+		default:
+		}
+	})
+	const phaseLimit = 4 * time.Second
 	deadline := time.Now().Add(5 * time.Second)
 	for agent.Status().State != "phone connected" {
 		if time.Now().After(deadline) {
@@ -803,42 +814,72 @@ func TestNonfatalRateLimitResendsIdenticalFrame(t *testing.T) {
 			}
 		}
 	}()
-	frames := make(chan string, 3)
+	frames := make(chan observation, 3)
+	observe := func(phase string, channel <-chan observation) observation {
+		t.Helper()
+		select {
+		case event := <-channel:
+			return event
+		case <-time.After(phaseLimit):
+			t.Fatalf("%s did not finish within %s", phase, phaseLimit)
+			return observation{}
+		}
+	}
+	ciphertextKey := fmt.Sprintf("agent 0x%02x", FrameCiphertext)
 	b.mu.Lock()
-	b.lose = map[string]bool{fmt.Sprintf("agent 0x%02x", FrameCiphertext): true}
+	b.lose = map[string]bool{ciphertextKey: true}
 	first := true
 	b.inject = func(role string, f Frame) {
 		if role != "agent" || f.Type != FrameCiphertext {
 			return
 		}
-		frames <- string(f.Payload)
+		seen := observation{time.Now(), f.Payload}
 		if first {
 			first = false
 			b.sendTo("agent", FrameError, ErrorPayload{Code: "rate_limited", Fatal: false})
 		}
+		select {
+		case frames <- seen:
+		default:
+		}
 	}
 	b.mu.Unlock()
-	payload := strings.Repeat("x", 6_290_000)
-	started := time.Now()
-	if err := agent.Deliver([]byte(payload)); err != nil {
+	payload := bytes.Repeat([]byte("x"), 6_290_000)
+	if err := agent.Deliver(payload); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case got := <-arrived:
-		if got != payload {
-			t.Fatalf("unexpected delivery of %d bytes", len(got))
+	queuedAt := time.Now()
+	// Deliver queues the original frame. Observe its refusal, then the resend,
+	// before timing the recipient's decode and ACK of a full-size wire frame.
+	refused := observe("first frame and refusal", frames)
+	retried := observe("retry after refusal", frames)
+	received := observe("receiver delivery after retry", arrived)
+	if got := retried.at.Sub(refused.at); got < queueFullWait {
+		t.Fatalf("retried after %s, before the %s refusal delay", got, queueFullWait)
+	}
+	if !bytes.Equal(refused.data, retried.data) || !bytes.Equal(received.data, payload) {
+		t.Fatal("retry changed the wire frame or delivered payload")
+	}
+	for deadline := time.Now().Add(phaseLimit); ; time.Sleep(time.Millisecond) {
+		agent.mu.Lock()
+		acknowledged := len(agent.pending) == 0 && agent.retryTimer == nil
+		agent.mu.Unlock()
+		if acknowledged {
+			break
 		}
-	case <-time.After(4 * time.Second):
-		t.Fatal("refused transfer never arrived")
+		if time.Now().After(deadline) {
+			t.Fatal("receiver delivered the retry but its ACK did not clear the pending frame")
+		}
 	}
-	if len(frames) != 2 {
-		t.Fatalf("expected two wire frames, got %d", len(frames))
+	attempts, deliveries := b.count(ciphertextKey, b.frames), device.Counters().Received
+	agentConnections := b.count(fmt.Sprintf("agent 0x%02x", FrameReady), b.sent)
+	deviceConnections := b.count(fmt.Sprintf("device 0x%02x", FrameReady), b.sent)
+	if reconnects := agent.Status().Reconnects; attempts != 2 || deliveries != 1 || agentConnections != 1 || deviceConnections != 1 || reconnects != 0 {
+		t.Fatalf("attempts=%d deliveries=%d agent connections=%d device connections=%d reconnects=%d",
+			attempts, deliveries, agentConnections, deviceConnections, reconnects)
 	}
-	firstFrame := <-frames
-	t.Logf("retried %d-byte wire payload after %s", len(firstFrame), time.Since(started))
-	if firstFrame != <-frames || agent.Status().Reconnects != 0 || time.Since(started) < queueFullWait {
-		t.Fatal("retry changed the ciphertext or reconnected")
-	}
+	t.Logf("%d-byte wire payload: first frame %s, refusal to retry %s, retry to delivery %s, delivery to ACK %s",
+		len(refused.data), refused.at.Sub(queuedAt), retried.at.Sub(refused.at), received.at.Sub(retried.at), time.Since(received.at))
 }
 
 func TestRateLimitRetriesTwoOutstandingInCounterOrder(t *testing.T) {

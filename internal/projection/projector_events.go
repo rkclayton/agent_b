@@ -328,8 +328,9 @@ func projectMemoryNoted(next Snapshot, data map[string]any) Snapshot {
 
 func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, error) {
 	var wrapper struct {
-		Session seed        `json:"session"`
-		Chat    []ChatEntry `json:"chat"`
+		Session        seed           `json:"session"`
+		Chat           []ChatEntry    `json:"chat"`
+		ToolWorkspaces map[int]string `json:"tool_workspaces"`
 	}
 	if err := decode(record.Event.Data, &wrapper); err != nil {
 		return previous, err
@@ -344,6 +345,12 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 	// messages of model context look like a new one.
 	if len(wrapper.Chat) > 0 {
 		next.Chat = wrapper.Chat
+		for i := 0; i < min(len(previous.Chat), len(next.Chat)); i++ {
+			if item := previous.Chat[i]; item.Key == next.Chat[i].Key && item.RunID == next.Chat[i].RunID {
+				next.Chat[i].ToolWorkspace = item.ToolWorkspace
+			}
+		}
+		applyToolWorkspaces(next.Chat, wrapper.ToolWorkspaces)
 	} else if previous.ID == next.ID && previous.CreatedAt != "" && previous.CreatedAt == next.CreatedAt {
 		next.Chat, next.Timeline = previous.Chat, previous.Timeline
 	}
@@ -641,8 +648,30 @@ func projectToolResult(next Snapshot, record Record, data map[string]any, live b
 	if entry := chatCall(next.Chat, stringValue(data["call_id"])); entry != nil {
 		entry.Result = cloneMap(data)
 		entry.Content = stringValue(data["preview"])
+		if boolValue(data["ok"]) && hasSVGOutput(*entry) {
+			entry.ToolWorkspace = next.WorkspaceDir
+		}
 	}
 	return next
+}
+
+func hasSVGOutput(entry ChatEntry) bool {
+	isSVG := func(path any) bool {
+		name, _ := path.(string)
+		return strings.HasSuffix(strings.ToLower(name), ".svg")
+	}
+	if files, ok := entry.Result["files"].([]any); ok {
+		for _, file := range files {
+			if isSVG(eventMap(file)["path"]) {
+				return true
+			}
+		}
+		return false
+	}
+	if file := entry.Result["file"]; file != nil {
+		return isSVG(eventMap(file)["path"])
+	}
+	return (entry.Name == "write_file" || entry.Name == "edit_file") && entry.Args != nil && isSVG((*entry.Args)["path"])
 }
 
 func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, error) {

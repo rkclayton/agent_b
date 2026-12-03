@@ -17,10 +17,15 @@ type CacheKey struct {
 // Cache is an optional rebuildable optimization. It never writes projection state.
 type Cache struct {
 	mu      sync.Mutex
-	entries map[CacheKey][]byte
+	entries map[CacheKey]cachedSnapshot
 }
 
-func NewCache() *Cache { return &Cache{entries: map[CacheKey][]byte{}} }
+type cachedSnapshot struct {
+	encoded        []byte
+	toolWorkspaces map[int]string
+}
+
+func NewCache() *Cache { return &Cache{entries: map[CacheKey]cachedSnapshot{}} }
 
 func (c *Cache) ProjectFile(path string, through int64) (Snapshot, error) {
 	abs, err := filepath.Abs(path)
@@ -37,12 +42,13 @@ func (c *Cache) ProjectFile(path string, through int64) (Snapshot, error) {
 	}
 	key := CacheKey{SchemaVersion: SchemaVersion, LogIdentity: filepath.Clean(abs), Offset: offset}
 	c.mu.Lock()
-	if encoded, ok := c.entries[key]; ok {
+	if cached, ok := c.entries[key]; ok {
 		c.mu.Unlock()
 		var value Snapshot
-		if err := json.Unmarshal(encoded, &value); err != nil {
+		if err := json.Unmarshal(cached.encoded, &value); err != nil {
 			return Snapshot{}, fmt.Errorf("decode cached projection %s: %w", abs, err)
 		}
+		applyToolWorkspaces(value.Chat, cached.toolWorkspaces)
 		return value, nil
 	}
 	c.mu.Unlock()
@@ -56,14 +62,41 @@ func (c *Cache) ProjectFile(path string, through int64) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("encode cached projection %s: %w", abs, err)
 	}
+	cached := cachedSnapshot{encoded: encoded, toolWorkspaces: collectToolWorkspaces(value.Chat)}
 	c.mu.Lock()
-	c.entries[key] = encoded
+	c.entries[key] = cached
 	c.mu.Unlock()
 	return value, nil
 }
 
+// Cache the private file bindings without sending them with chat snapshots.
+func collectToolWorkspaces(chat []ChatEntry) map[int]string {
+	var result map[int]string
+	for i, entry := range chat {
+		if entry.ToolWorkspace != "" {
+			if result == nil {
+				result = make(map[int]string)
+			}
+			result[i] = entry.ToolWorkspace
+		}
+	}
+	return result
+}
+
+func (snapshot Snapshot) RetainedToolWorkspaces() map[int]string {
+	return collectToolWorkspaces(snapshot.Chat)
+}
+
+func applyToolWorkspaces(chat []ChatEntry, workspaces map[int]string) {
+	for i, workspace := range workspaces {
+		if i >= 0 && i < len(chat) {
+			chat[i].ToolWorkspace = workspace
+		}
+	}
+}
+
 func (c *Cache) Clear() {
 	c.mu.Lock()
-	c.entries = map[CacheKey][]byte{}
+	c.entries = map[CacheKey]cachedSnapshot{}
 	c.mu.Unlock()
 }

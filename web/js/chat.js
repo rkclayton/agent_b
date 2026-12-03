@@ -7,7 +7,7 @@ import { operatorLogEntry } from "./operator-log.js";
 import { operatorExpiryText } from "./operator-status.js";
 import { createThinkingRenderer } from "./reasoning.js";
 import { formatDuration } from "./duration.js";
-import { createAttachmentBubble, createDeliveredFile, createFileChip, fileURL, filesFromResponse, probeFile } from "./deliverables.js";
+import { createAttachmentBubble, createDeliveredFile, createFileChip, deliveredSVGURL, fileURL, filesFromResponse, probeFile } from "./deliverables.js";
 import { createApprovalCard } from "./approval.js";
 import { callServiceKey, callServiceStatus } from "./call-service-display.js";
 import { attachmentChipFile, attachmentMetadata, exchangeFiles, exchangeUpload, uploadAttachment } from "./attachment-upload.js";
@@ -1198,13 +1198,15 @@ function safeEntryValue(entry, key) {
 }
 
 function renderFileChip(session, file, delivered = false) {
-  const key = `${session.id}:${file.path.toLowerCase()}:${file.callID}:${delivered}`;
+  const svg = delivered ? deliveredSVGURL(session.id, file) : "";
+  const url = svg || fileURL(session.id, file.path);
+  const key = `${session.id}:${file.path.toLowerCase()}:${file.callID}:${delivered}${svg ? ":" + session.workspace_dir : ""}`;
   usedFileViews.add(key);
   let state = fileStates.get(key);
   if (!state) {
     state = { state: "checking", bytes: file.bytes };
     fileStates.set(key, state);
-    probeFile(fileURL(session.id, file.path)).then((next) => {
+    probeFile(url).then((next) => {
       if (fileStates.get(key) !== state) return;
       fileStates.set(key, next);
       schedule();
@@ -1227,7 +1229,7 @@ function renderFileChip(session, file, delivered = false) {
     }
   };
   const actions = { openFolder: () => open("/api/open-folder"), openFile: () => open("/api/open-file") };
-  const node = delivered ? createDeliveredFile(document, file, state, actions, fileURL(session.id, file.path))
+  const node = delivered ? createDeliveredFile(document, file, state, actions, url, !!svg)
     : createFileChip(document, file, state, actions, { ...attachmentBubblePresentation(session, file), sessionID: session.id });
   fileViews.set(key, { node, fingerprint });
   return node;

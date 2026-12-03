@@ -187,6 +187,7 @@ Office files (item 2ep) add no dependency: `.xlsx`/`.docx` ingest and `.xlsx` ou
 which never resolves external entities), within the attachment byte bound. Written workbook cells are inline strings or numbers, never formulas.
 The Chat delivery chip's open action runs in the harness process as the operator and opens only document types,
 because a default open of a script or executable would run it.
+Delivered SVG previews require the desktop browser session and a successful file result in the same chat and workspace. The browser loads the preview in an image element. The preview route requires an image destination and denies scripts, frames and external resources with a sandboxed policy. Downloads use attachment disposition and keep the original bytes.
 
 PDF attachments (item 2fj) add one dependency, `github.com/ledongthuc/pdf` (BSD-3-Clause, pure Go, no cgo, no dependencies of its own),
 which reads a PDF's text layer locally when the connection has no document input and no extraction service is configured. It parses untrusted input:

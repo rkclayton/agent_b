@@ -41,17 +41,18 @@ import (
 // record boundary, is projected from the beginning, which is what every launch did
 // before this existed. Nothing here writes, renames or deletes anything under
 // `chats/` —.
-const cacheSchema = 2
+const cacheSchema = 3
 
 // cacheEntry is one chat's projected state with the identity of the journal it was
 // projected from. Both halves matter: a snapshot without the journal's size and
 // time cannot be known to be current, and trusting a stale one would show the
 // operator a chat missing its newest turns.
 type cacheEntry struct {
-	Schema   int      `json:"schema"`
-	Journal  string   `json:"journal"`
-	Offset   int64    `json:"offset"`
-	Snapshot Snapshot `json:"snapshot"`
+	Schema         int            `json:"schema"`
+	Journal        string         `json:"journal"`
+	Offset         int64          `json:"offset"`
+	Snapshot       Snapshot       `json:"snapshot"`
+	ToolWorkspaces map[int]string `json:"tool_workspaces,omitempty"`
 }
 
 // CacheEntryPath is where one journal's snapshot lives. The name is the journal's
@@ -136,6 +137,7 @@ func LoadCachedSnapshot(dir, journal string) (Snapshot, bool) {
 		return Snapshot{}, false
 	}
 	state := entry.Snapshot
+	applyToolWorkspaces(state.Chat, entry.ToolWorkspaces)
 	state.LogPath = journal
 	if entry.Offset == info.Size() {
 		return state, true
@@ -221,10 +223,11 @@ func StoreCachedSnapshot(dir, journal string, snapshot Snapshot, offset int64) e
 		return err
 	}
 	encoded, err := json.Marshal(cacheEntry{
-		Schema:   cacheSchema,
-		Journal:  filepath.Base(journal),
-		Offset:   offset,
-		Snapshot: snapshot,
+		Schema:         cacheSchema,
+		Journal:        filepath.Base(journal),
+		Offset:         offset,
+		Snapshot:       snapshot,
+		ToolWorkspaces: collectToolWorkspaces(snapshot.Chat),
 	})
 	if err != nil {
 		return err

@@ -715,6 +715,9 @@ jail-resolves the selection against that root, and asks the operator desktop to 
 `POST /api/open-file` takes the same body and asks the operator desktop to open the file with its default application (item 2ep: an `.xlsx` opens in Excel);
 it opens only document types (`.xlsx .docx .pptx .pdf .txt .md .json .log .png .jpg .jpeg .gif .webp`) and answers 415 for anything whose default action runs
 it. The Chat delivery chip opens a document from its name and its folder from a folder glyph ("folder" on hover).
+Delivered SVG cards use `GET` or `HEAD /api/delivered-svg?session=<id>&call=<tool-call-id>&path=<workspace-relative-path>`.
+The desktop browser session cookie, the successful retained file result, and its still-selected workspace are required.
+The download serves the file bytes as an attachment with its original filename. `preview=1` serves at most 1 MiB as a sandboxed SVG image and requires an image destination.
 
 `POST /api/attachments` accepts mutation-token-protected multipart fields `session_id`, optional `upload_id`, and one `file`,
 jail-resolves `attachments/<sanitized-basename>`, and returns `{path,bytes,sha256,kind,reused?,tier?,sidecar?,note?,pages?,total_pages?}`.

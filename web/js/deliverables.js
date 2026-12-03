@@ -64,6 +64,11 @@ export function fileURL(sessionID, path) {
   return `/api/files/${encoded}${query.size ? `?${query}` : ""}`;
 }
 
+export function deliveredSVGURL(sessionID, file) {
+  if (!file.callID || !/\.svg$/i.test(file.path)) return "";
+  return "/api/delivered-svg?" + new URLSearchParams({ session: sessionID, call: file.callID, path: file.path });
+}
+
 export async function probeFile(url, fetcher = fetch) {
   try {
     const response = await fetcher(url, { method: "HEAD" });
@@ -117,11 +122,11 @@ function openableFile(path = "") {
   return !!match && OPENABLE.has(match[0]);
 }
 
-export function createDeliveredFile(document, file, status, actions, previewURL) {
+export function createDeliveredFile(document, file, status, actions, url, svg = false) {
   const root = document.createElement("div");
   const { name, type, image } = attachmentDisplay(file);
   const missing = status.state === "missing";
-  root.className = `chat-delivered-file${missing ? " missing" : ""}`;
+  root.className = `chat-delivered-file${svg ? " chat-delivered-svg" : ""}${missing ? " missing" : ""}`;
   const icon = document.createElement(image && !missing ? "img" : "span");
   icon.className = "chat-delivered-icon";
   const words = document.createElement("div"), title = document.createElement("div"), detail = document.createElement("div");
@@ -130,20 +135,27 @@ export function createDeliveredFile(document, file, status, actions, previewURL)
   title.textContent = name;
   title.title = file.path;
   detail.className = "chat-delivered-detail";
-  const kind = image ? "Image" : /^(CSV|XLS|XLSX|TSV)$/.test(type) ? "Spreadsheet" : /^(ZIP|7Z|TAR|GZ)$/.test(type) ? "Archive" : openableFile(file.path) ? "Document" : "File";
+  const kind = image || svg ? "Image" : /^(CSV|XLS|XLSX|TSV)$/.test(type) ? "Spreadsheet" : /^(ZIP|7Z|TAR|GZ)$/.test(type) ? "Archive" : openableFile(file.path) ? "Document" : "File";
   const description = `${kind} · ${formatBytes(status.bytes ?? file.bytes)}`;
   detail.textContent = missing ? "No longer on disk" : description;
   if (image && !missing) {
     icon.alt = "";
     icon.loading = "lazy";
     icon.onload = () => { detail.textContent = `${description} · ${icon.naturalWidth} × ${icon.naturalHeight}`; };
-    if (status.state === "ready") icon.src = previewURL;
+    if (status.state === "ready") icon.src = url;
   } else icon.textContent = type;
   words.append(title, detail);
   root.append(icon, words);
   if (!missing) {
     const controls = document.createElement("div");
     controls.className = "chat-delivered-actions";
+    if (svg && status.state === "ready") {
+      const download = document.createElement("a");
+      download.href = url;
+      download.download = name;
+      download.textContent = "Download SVG";
+      controls.append(download);
+    }
     for (const [label, click] of [["Open", openableFile(file.path) && actions.openFile], ["Show in folder", actions.openFolder]]) {
       if (!click) continue;
       const button = document.createElement("button");
@@ -153,6 +165,18 @@ export function createDeliveredFile(document, file, status, actions, previewURL)
       controls.append(button);
     }
     root.append(controls);
+  }
+  if (svg && status.state === "ready") {
+    const preview = document.createElement("img");
+    preview.className = "chat-svg-preview";
+    preview.loading = "lazy";
+    preview.alt = name;
+    preview.onerror = () => {
+      preview.remove();
+      detail.textContent = `${description} · Preview unavailable`;
+    };
+    preview.src = url + "&preview=1";
+    root.append(preview);
   }
   return root;
 }

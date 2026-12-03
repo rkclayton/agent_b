@@ -425,7 +425,7 @@ func restoreProjectedChat(registry *session.Registry, bus *events.Bus, snapshot 
 	// rule 7: a repeated id gets a new one once, with a journal note.
 	var reminted []contextmgr.Remint
 	saved.Messages, reminted, floor = contextmgr.RemintDuplicateIDs(saved.Messages, floor)
-	item, restoreErr := registry.RestoreWithTranscript(saved, snapshot.Chat)
+	item, restoreErr := registry.RestoreWithTranscript(saved, snapshot.Chat, snapshot.RetainedToolWorkspaces())
 	if restoreErr != nil {
 		return nil, floor, "", restoreErr
 	}

@@ -128,6 +128,7 @@ type ChatEntry struct {
 	Done                     bool                `json:"done,omitempty"`
 	ToolCallIDs              []string            `json:"toolCallIDs,omitempty"`
 	CallID                   string              `json:"callID,omitempty"`
+	ToolWorkspace            string              `json:"-"`
 	Name                     string              `json:"name,omitempty"`
 	Args                     *map[string]any     `json:"args,omitempty"`
 	Result                   map[string]any      `json:"result,omitempty"`

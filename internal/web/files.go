@@ -16,7 +16,9 @@ import (
 
 	"harness/internal/delivery"
 	"harness/internal/events"
+	"harness/internal/projection"
 	"harness/internal/quietproc"
+	"harness/internal/session"
 	"harness/internal/tools"
 	"harness/internal/updater"
 )
@@ -36,26 +38,34 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	resolved, err := tools.Resolve(workspace, path)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	file, err := os.Open(resolved)
-	if err != nil {
+	file, info, ok := openWorkspaceFile(workspace, path)
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		http.NotFound(w, r)
-		return
-	}
-	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(resolved)})
+	name := filepath.Base(file.Name())
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": name})
 	w.Header().Set("Content-Disposition", disposition)
 	w.Header().Set("Content-Type", "application/octet-stream")
-	http.ServeContent(w, r, filepath.Base(resolved), info.ModTime(), file)
+	http.ServeContent(w, r, name, info.ModTime(), file)
+}
+
+func openWorkspaceFile(root, path string) (*os.File, os.FileInfo, bool) {
+	resolved, err := tools.Resolve(root, path)
+	if err != nil {
+		return nil, nil, false
+	}
+	file, err := os.Open(resolved)
+	if err != nil {
+		return nil, nil, false
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = file.Close()
+		return nil, nil, false
+	}
+	return file, info, true
 }
 
 func (s *Server) fileWorkspace(sessionID string) (string, bool) {
@@ -74,6 +84,94 @@ func (s *Server) fileWorkspace(sessionID string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func (s *Server) retainedToolResult(id, key string) (projection.ChatEntry, bool) {
+	if s.replay != nil {
+		return projection.FindToolResult(s.replay.Sessions[id].Chat, key)
+	}
+	if s.projector != nil {
+		return s.projector.ToolResult(id, key)
+	}
+	return projection.ChatEntry{}, false
+}
+
+func (s *Server) deliveredSVG(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		method(w)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	query := r.URL.Query()
+	id, call, path := query.Get("session"), query.Get("call"), query.Get("path")
+	preview := query.Get("preview") == "1"
+	if id == "" || call == "" || !strings.EqualFold(filepath.Ext(path), ".svg") ||
+		(preview && r.Header.Get("Sec-Fetch-Dest") != "image") {
+		http.NotFound(w, r)
+		return
+	}
+	root, ok := s.fileWorkspace(id)
+	entry, retained := s.retainedToolResult(id, "tool:"+call)
+	if !ok || !retained || entry.ToolWorkspace == "" || !session.SamePath(root, entry.ToolWorkspace) || !resultContainsFile(entry, path) {
+		http.NotFound(w, r)
+		return
+	}
+	file, info, ok := openWorkspaceFile(root, path)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	disposition, contentType := "attachment", "application/octet-stream"
+	var body io.ReadSeeker = file
+	if preview {
+		const previewBytes = 1 << 20
+		if info.Size() > previewBytes {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		disposition, contentType = "inline", "image/svg+xml"
+		body = io.NewSectionReader(file, 0, info.Size())
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+	}
+	w.Header().Set("Content-Type", contentType)
+	name := filepath.Base(path)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": name}))
+	http.ServeContent(w, r, name, info.ModTime(), body)
+}
+
+func resultContainsFile(entry projection.ChatEntry, path string) bool {
+	if entry.Result["ok"] != true {
+		return false
+	}
+	switch entry.Name {
+	case "write_file", "edit_file", "call_service", "image":
+	default:
+		return false
+	}
+	matches := func(value any) bool {
+		file, _ := value.(map[string]any)
+		return file["path"] == path
+	}
+	if files, ok := entry.Result["files"].([]any); ok {
+		for _, file := range files {
+			if matches(file) {
+				return true
+			}
+		}
+		return false
+	}
+	if file := entry.Result["file"]; file != nil {
+		return matches(file)
+	}
+	if (entry.Name == "write_file" || entry.Name == "edit_file") && entry.Args != nil {
+		requested, _ := (*entry.Args)["path"].(string)
+		requested = strings.ReplaceAll(requested, "\\", "/")
+		return !filepath.IsAbs(requested) && filepath.VolumeName(requested) == "" && !strings.HasPrefix(requested, "/") &&
+			!strings.Contains("/"+requested+"/", "/../") && filepath.ToSlash(filepath.Clean(requested)) == path
+	}
+	return false
 }
 
 func (s *Server) openFileFolder(w http.ResponseWriter, r *http.Request) {

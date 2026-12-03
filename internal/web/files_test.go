@@ -1,7 +1,9 @@
 package web
 
 import (
+	"bytes"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,8 +14,62 @@ import (
 
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/projection"
 	"harness/internal/session"
 )
+
+func TestDeliveredSVGRequiresItsRetainedChatAndImageDestination(t *testing.T) {
+	root := t.TempDir()
+	const name = "Overview café.svg"
+	original := bytes.Repeat([]byte("x"), (1<<20)+1)
+	if err := os.WriteFile(filepath.Join(root, name), original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Defaults(root)
+	server := newTestServer(t, &cfg, filepath.Join(t.TempDir(), "harness.json"), t.TempDir(), RuntimeRoots{Workspace: root}, events.NewBus())
+	server.SetReplay(&projection.Replay{Sessions: map[string]projection.Snapshot{
+		"source": {Workspace: root, Chat: []projection.ChatEntry{{
+			Key: "tool:draw", Type: "tool", Name: "write_file", ToolWorkspace: root,
+			Result: map[string]any{"ok": true, "file": map[string]any{"path": name}},
+		}}},
+		"other": {Workspace: root},
+	}})
+	handler := server.Handler()
+	request := func(verb, chat, path, preview, dest string, browser bool) *httptest.ResponseRecorder {
+		query := url.Values{"session": {chat}, "path": {path}, "call": {"draw"}, "preview": {preview}}
+		req := httptest.NewRequest(verb, "/api/delivered-svg?"+query.Encode(), nil)
+		req.Header.Set("Sec-Fetch-Dest", dest)
+		if browser {
+			req.AddCookie(&http.Cookie{Name: browserSessionCookie, Value: server.browserSession})
+		}
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		return res
+	}
+	for _, check := range []struct {
+		verb, chat, path, preview, dest string
+		browser                         bool
+		status                          int
+	}{
+		{"HEAD", "source", name, "", "", false, http.StatusUnauthorized},
+		{"GET", "other", name, "", "", true, http.StatusNotFound},
+		{"GET", "source", "../outside.svg", "", "", true, http.StatusNotFound},
+		{"GET", "source", name, "1", "document", true, http.StatusNotFound},
+		{"GET", "source", name, "1", "image", true, http.StatusRequestEntityTooLarge},
+	} {
+		res := request(check.verb, check.chat, check.path, check.preview, check.dest, check.browser)
+		if res.Code != check.status {
+			t.Errorf("%+v returned %d", check, res.Code)
+		}
+	}
+	raw := request("GET", "source", name, "", "document", true)
+	disposition, params, err := mime.ParseMediaType(raw.Header().Get("Content-Disposition"))
+	if raw.Code != http.StatusOK || err != nil || disposition != "attachment" || params["filename"] != name ||
+		raw.Header().Get("Content-Type") != "application/octet-stream" || !bytes.Equal(raw.Body.Bytes(), original) {
+		t.Fatalf("oversized preview changed the authorized download: status=%d disposition=%q filename=%q", raw.Code, disposition, params["filename"])
+	}
+	t.Logf("preview refused at %d bytes while its original download returned all bytes", len(original))
+}
 
 func TestFilesRouteDownloadsWorkspaceBytesAndRefusesJailEscape(t *testing.T) {
 	workspace := t.TempDir()

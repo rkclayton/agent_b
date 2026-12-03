@@ -519,6 +519,10 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
 .chat-delivered-detail,.chat-delivered-files summary,.chat-delivered-file.missing { color:var(--mute); }
 .chat-delivered-actions { display:flex; flex-wrap:wrap; gap:var(--s1); }
 .chat-delivered-actions button { padding:var(--s1) var(--s2); min-height:24px; }
+.chat-delivered-actions a { align-self:center; padding:var(--s1) var(--s2); }
+.chat-delivered-svg { grid-template-columns:auto minmax(0,max-content) auto; justify-content:start; }
+.chat-delivered-svg .chat-delivered-name { white-space:normal; overflow-wrap:anywhere; }
+.chat-svg-preview { grid-column:1/-1; display:block; width:auto; height:auto; max-width:100%; max-height:calc(var(--ct) * 12); object-fit:contain; }
 .chat-delivered-files summary { width:fit-content; cursor:pointer; margin-bottom:var(--s1); }
 .chat-delivered-files details .chat-delivered-file + .chat-delivered-file { margin-top:var(--s2); }
 @media(max-width:600px) { .chat-delivered-file { grid-template-columns:auto minmax(0,1fr); } .chat-delivered-actions { grid-column:1 / -1; } }

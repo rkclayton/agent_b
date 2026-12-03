@@ -428,14 +428,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(parts) == 2 && parts[1] == "tool-result" && r.Method == http.MethodGet {
-		key := r.URL.Query().Get("key")
-		var entry projection.ChatEntry
-		var ok bool
-		if s.replay != nil {
-			entry, ok = projection.FindToolResult(s.replay.Sessions[id].Chat, key)
-		} else if s.projector != nil {
-			entry, ok = s.projector.ToolResult(id, key)
-		}
+		entry, ok := s.retainedToolResult(id, r.URL.Query().Get("key"))
 		if !ok {
 			writeError(w, http.StatusNotFound, "tool result not found", "key")
 			return

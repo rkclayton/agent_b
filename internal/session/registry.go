@@ -319,7 +319,7 @@ func (r *Registry) Restore(saved Snapshot) (*Session, error) {
 // projected from its retained journal, in the session.created event. A restore
 // opens a new log generation with no predecessor, so without it the projector
 // starts the chat empty while its messages come back whole.
-func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any) (*Session, error) {
+func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWorkspaces ...map[int]string) (*Session, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if saved.ID == "" {
@@ -449,6 +449,9 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any) (*Sessi
 	data := map[string]any{"workspace_dir": s.Workspace, "session": s.SnapshotUnlocked(), "restored": true}
 	if transcript != nil {
 		data["chat"] = transcript
+	}
+	if len(fileWorkspaces) > 0 && len(fileWorkspaces[0]) > 0 {
+		data["tool_workspaces"] = fileWorkspaces[0]
 	}
 	r.bus.Publish(events.New(events.SessionCreated, s.ID, "", data))
 	return s, nil

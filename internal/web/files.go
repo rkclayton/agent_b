@@ -44,6 +44,10 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+	if r.Method == http.MethodGet && r.URL.Query().Get("preview") == "1" {
+		serveArtifactPreview(w, r, file, info)
+		return
+	}
 	name := filepath.Base(file.Name())
 	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": name})
 	w.Header().Set("Content-Disposition", disposition)

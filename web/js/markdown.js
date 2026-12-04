@@ -1,5 +1,9 @@
 import { externalHTTPLink } from "./external-link.js";
 import { citationLink, findCitations } from "./chat-citations.js";
+import { openArtifactDialog } from "./artifact-dialog.js";
+import { copyTableText, delimitedRows } from "./tabular-values.js";
+
+let tableSizeObserver;
 
 export function renderMarkdown(root, text, { sources, sessionID } = {}) {
   const document = root.ownerDocument || globalThis.document;
@@ -62,11 +66,19 @@ function ruleLine(line) {
 }
 
 function tableCells(line) {
-  let value = line.trim();
+  const value = line.trim();
   if (!value.includes("|")) return null;
-  if (value.startsWith("|")) value = value.slice(1);
-  if (value.endsWith("|")) value = value.slice(0, -1);
-  const cells = value.split("|").map((cell) => cell.trim());
+  const cells = [];
+  let cell = "";
+  let lastWasSeparator = false;
+  for (let index = value.startsWith("|") ? 1 : 0; index < value.length; index++) {
+    const character = value[index];
+    lastWasSeparator = character === "|";
+    if (character === "\\" && ["|", "\\"].includes(value[index + 1])) cell += value[++index];
+    else if (lastWasSeparator) { cells.push(cell.trim()); cell = ""; }
+    else cell += character;
+  }
+  if (!lastWasSeparator) cells.push(cell.trim());
   return cells.length > 1 ? cells : null;
 }
 
@@ -101,7 +113,46 @@ function tableBlock(document, lines, start, context) {
   scroll.className = "chat-markdown-table-scroll";
   scroll.setAttribute("tabindex", "0");
   scroll.append(table);
+  if (document.defaultView) return { node: tableControls(document, scroll, table), next: index };
   return { node: scroll, next: index };
+}
+
+function tableControls(document, scroll, table) {
+  const root = document.createElement("div");
+  root.className = "chat-markdown-table-wrap";
+  const toolbar = document.createElement("div");
+  toolbar.className = "chat-table-controls";
+  const status = document.createElement("span");
+  status.setAttribute("role", "status");
+  const copy = document.createElement("button"), expand = document.createElement("button");
+  copy.type = expand.type = "button";
+  copy.textContent = "Copy table";
+  expand.textContent = "Expand";
+  expand.hidden = true;
+  const copyRows = target => copyTableText(document, delimitedRows(Array.from(table.rows, row => Array.from(row.cells, cell => cell.textContent)), "\t"), target);
+  copy.onclick = () => copyRows(status);
+  expand.onclick = () => {
+    const view = openArtifactDialog(document, expand, "Table");
+    const expanded = scroll.cloneNode(true), copyButton = copy.cloneNode(true), copyStatus = status.cloneNode(false);
+    copyButton.onclick = () => copyRows(copyStatus);
+    view.actions.append(copyButton, copyStatus);
+    view.body.append(expanded);
+  };
+  toolbar.append(copy, expand, status);
+  root.append(scroll, toolbar);
+  document.defaultView.requestAnimationFrame(() => {
+    if (!scroll.isConnected) return;
+    const view = document.defaultView;
+    tableSizeObserver ||= new view.ResizeObserver(entries => {
+      for (const { target } of entries) {
+        if (!target.isConnected) { tableSizeObserver.unobserve(target); continue; }
+        const control = target.parentElement.querySelector(".chat-table-controls button:nth-child(2)");
+        control.hidden = target.scrollWidth <= target.clientWidth + 1;
+      }
+    });
+    tableSizeObserver.observe(scroll);
+  });
+  return root;
 }
 
 function tableCell(document, tagName, text, alignment, context) {

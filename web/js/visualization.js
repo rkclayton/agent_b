@@ -1,5 +1,6 @@
 import { externalHTTPLink } from "./external-link.js";
 import { registerMenu } from "./menu-behavior.js";
+import { copyTableText, delimitedRows } from "./tabular-values.js";
 import { displayTimestamp, isChart, visualizationChart } from "./visualization-charts.js";
 
 const make = (document, tag, text) => {
@@ -87,10 +88,7 @@ function breakdownValues(data) {
 }
 
 function delimitedValues({ fields, rows }, delimiter) {
-  const quote = value => '"' + value.replaceAll('"', '""') + '"';
-  const line = values => values.map(value =>
-    delimiter === "," || /[\t\r\n]/.test(value) || value.includes('"') ? quote(value) : value).join(delimiter);
-  return [line(fields), ...rows.map(row => line(fields.map((_, i) => row[i]?.text ?? "")))].join("\r\n") + "\r\n";
+  return delimitedRows([fields, ...rows.map(row => fields.map((_, i) => row[i]?.text ?? ""))], delimiter);
 }
 
 function visualizationActions(document, data, exact, title, source) {
@@ -100,14 +98,7 @@ function visualizationActions(document, data, exact, title, source) {
   copy.type = "button";
   const status = make(document, "span");
   status.setAttribute("role", "status");
-  copy.onclick = async () => {
-    try {
-      await document.defaultView.navigator.clipboard.writeText(delimitedValues(exact, "\t"));
-      status.textContent = "Copied";
-    } catch {
-      status.textContent = "Copy failed";
-    }
-  };
+  copy.onclick = () => copyTableText(document, delimitedValues(exact, "\t"), status);
   const wrap = make(document, "span");
   wrap.className = "visualization-download";
   const toggle = make(document, "button", "Download");

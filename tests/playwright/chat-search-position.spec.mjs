@@ -251,8 +251,9 @@ test("two busy chats retain turn activity and compaction position across a repla
         const key = `${run(id)}-tool-${index}`;
         await append(id, { type: "tool", key, callID: key, run_id: run(id), name: "read_file", args: { path: `${key}.txt` }, result: { ok: true, ms: 10 } });
         if (turn === 1 && index === 25) {
-          const data = { kind: "fresh", before: 24000, after: id === ids[0] ? 6000 : 24000,
-            ...(id === ids[1] ? { fallback_reason: "refusal" } : {}) };
+          const data = id === ids[0]
+            ? { kind: "prune", before: 24000, after: 6000, pruned_results: 17, pruned_tokens: 18000, time: { worked_ms: 10000 } }
+            : { kind: "fresh", before: 24000, after: 24000, fallback_reason: "refusal", duration_ms: 417 };
           const patch = await append(id, { type: "notice", key: `${id}-compaction`, run_id: run(id), event: { type: "compaction", data } });
           await app.push("projection.patch", patch);
         }
@@ -273,6 +274,9 @@ test("two busy chats retain turn activity and compaction position across a repla
     const id = ids[index];
     if (index === 0) await open(index);
     await expect.poll(rootKeys).toEqual(expected(id));
+    const compaction = log.locator(`[data-entry-key="${id}-compaction"]`);
+    await expect(compaction).toHaveCount(1);
+    await expect(compaction.locator(".chat-work-time")).toHaveText(index === 0 ? "" : "417 ms");
     const summaries = log.locator(".chat-work-summary-toggle");
     await expect(summaries).toHaveCount(3);
     for (const [position, steps] of [26, 27, 53].entries()) await expect(summaries.nth(position)).toContainText(`read ${steps} files`);
@@ -360,4 +364,144 @@ test("recorded sources and declared outputs stay with their reply after reopenin
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     await page.screenshot({ path: test.info().outputPath(`research-and-deliverables-${width}x${height}.png`) });
   }
+});
+
+test("artifact previews and ordinary tables stay inside the centered chat column", async ({ page }) => {
+  const app = await fixture(page);
+  const log = page.locator("#chat-log"), composer = page.locator("#chat-composer");
+  const id = "chat-0", run_id = "artifact-run";
+  const paths = ["report.csv", "model.xlsx", "document.pdf", "details.json", "raw.dat"];
+  const pdfImage = async index => {
+    const captured = `logs/evidence/rel-1.62.350/pdf/rendered-page-${index}.png`;
+    return (await readFile(captured).catch(() => readFile(new URL("../../internal/ocr/testdata/setup-screen.png", import.meta.url)))).toString("base64");
+  };
+  const png = await Promise.all([pdfImage(1), pdfImage(2)]);
+  await page.route("**/api/files/**", async route => {
+    const address = new URL(route.request().url());
+    const name = address.pathname.split("/").at(-1);
+    if (!address.searchParams.has("preview")) return route.fulfill({ body: "original fixture bytes" });
+    const index = Number(address.searchParams.get("page") || 1);
+    const offset = Number(address.searchParams.get("offset") || 0);
+    const sheet = Number(address.searchParams.get("sheet") || 0);
+    const data = name === "document.pdf" ? { kind: "pdf", image: png[index - 1], page: index, pages: 2 }
+      : name === "details.json" ? { kind: "json", value: { report: { status: "Ready", rows: ["One", "Two"] } } }
+      : { kind: "sheet", headers: ["Label", "Count"], rows: [[name === "model.xlsx" ? (sheet === 0 ? "First worksheet" : "Second worksheet") : `CSV row ${offset + 1}`, "42"]],
+        ...(name === "model.xlsx" ? { sheets: ["First", "Second"], sheet } : {}), next: !offset && name === "report.csv" ? 80 : 0 };
+    return route.fulfill({ json: data });
+  });
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => { window.copiedTable = text; } } }));
+  const fields = ["Name", "Notes", "Empty", ...Array.from({ length: 14 }, (_, index) => `Column ${index + 4}`)];
+  const values = ["Univers café", '"quoted"', "", ...fields.slice(3).map((_, index) => `field-${index}`)];
+  const table = `| ${fields.join(" | ")} |\n| ${fields.map(() => "---").join(" | ")} |\n| ${values.join(" | ")} |`;
+  app.sessions[id].chat = [
+    { type: "user", key: "artifact-question", text: "Create these files" },
+    ...paths.map((path, index) => ({ type: "tool", key: `artifact-${index}`, name: "shell", callID: `artifact-${index}`, run_id, args: {}, result: { ok: true, files: [{ path, bytes: 22 }] } })),
+    { type: "agent", key: "artifact-answer", run_id, done: true, text: `A complete prose answer. ${"The text remains left aligned and readable. ".repeat(15)}\n\n${table}` },
+    { type: "user", key: "chart-question", text: "Show the trend" },
+    { type: "tool", key: "chart-data", callID: "chart-data", run_id: "chart-run", name: "visualization", result: { ok: true, visualization: {
+      view: "bar", fields: ["Month", "Count"], title: "Fixture trend", rows: [[{ text: "Jan" }, { text: "12", number: true }], [{ text: "Feb" }, { text: "18", number: true }]], total_rows: 2, loaded: 2,
+    } } },
+    { type: "agent", key: "chart-answer", run_id: "chart-run", done: true, text: "February has more entries." },
+  ];
+  await app.update();
+  const tableWrap = log.locator(".chat-markdown-table-wrap");
+  await expect(tableWrap).toBeVisible();
+  await tableWrap.getByRole("button", { name: "Copy table" }).click();
+  expect(await page.evaluate(() => window.copiedTable)).toBe(`${fields.join("\t")}\r\n${["Univers café", '"""quoted"""', "", ...values.slice(3)].join("\t")}\r\n`);
+  const tableExpand = tableWrap.getByRole("button", { name: "Expand", exact: true });
+  await tableExpand.click();
+  await expect(page.getByRole("dialog", { name: "Table" }).getByText("Column 17", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tableExpand).toBeFocused();
+
+  const open = async name => {
+    const trigger = log.getByRole("button", { name: `Expand ${name}`, exact: true });
+    if (["document.pdf", "details.json"].includes(name) && await trigger.count() === 0) await log.locator(".chat-delivered-files > details > summary").click();
+    await trigger.click();
+    return { trigger, dialog: page.getByRole("dialog", { name, exact: true }) };
+  };
+  const csv = await open("report.csv");
+  await expect(csv.dialog.getByText("CSV row 1", { exact: true })).toBeVisible();
+  await csv.dialog.getByRole("button", { name: "Next rows" }).click();
+  await expect(csv.dialog.getByText("CSV row 81", { exact: true })).toBeVisible();
+  await csv.dialog.getByRole("button", { name: "Close" }).click();
+  await expect(csv.trigger).toBeFocused();
+  const workbook = await open("model.xlsx");
+  await expect(workbook.dialog.getByText("First worksheet", { exact: true })).toBeVisible();
+  await workbook.dialog.getByRole("combobox", { name: "Worksheet" }).selectOption("1");
+  await expect(workbook.dialog.getByText("Second worksheet", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const pdf = await open("document.pdf");
+  await expect(pdf.dialog.getByRole("img", { name: "Page 1 of 2" })).toBeVisible();
+  await pdf.dialog.getByRole("button", { name: "Next page" }).click();
+  await expect(pdf.dialog.getByRole("img", { name: "Page 2 of 2" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("expanded-pdf.png") });
+  await page.keyboard.press("Escape");
+  const json = await open("details.json");
+  await json.dialog.getByText("report: Object (2)", { exact: true }).click();
+  await expect(json.dialog.getByText('status: "Ready"', { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const layout = () => log.evaluate(node => {
+    const pane = node.getBoundingClientRect(), column = node.querySelector('.chat-response').getBoundingClientRect();
+    const input = document.querySelector(".chat-input-wrap").getBoundingClientRect();
+    const words = node.querySelector(".chat-response-answer > p").getBoundingClientRect();
+    const grid = node.querySelector(".chat-markdown-table-wrap").getBoundingClientRect();
+    const chart = node.querySelector(".chat-visualization").getBoundingClientRect();
+    const bubble = node.querySelector(".chat-user .chat-content").getBoundingClientRect();
+    return { left: column.left - pane.left, right: pane.right - column.right, composerLeft: input.left - column.left,
+      composerRight: input.right - column.right, column: column.width, table: grid.width, chart: chart.width, prose: words.width, bubble: bubble.right - column.right,
+      horiz: node.scrollWidth - node.clientWidth };
+  });
+  for (const [width, height, sidebar, zoom] of [[304, 700, 0, 1], [1280, 860, 240, 1], [1920, 1080, 320, 1.25], [1920, 1080, 0, 1]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(({ sidebar, zoom }) => {
+      document.body.style.zoom = zoom;
+      document.body.style.setProperty("--chat-list-width", `${sidebar}px`);
+      document.body.classList.toggle("chat-list-visible", sidebar > 0);
+      document.body.classList.toggle("chat-list-hidden", sidebar === 0);
+      document.querySelector(".chat-list-panel").hidden = sidebar === 0;
+      document.querySelector(".chat-list-handle").hidden = sidebar > 0;
+    }, { sidebar, zoom });
+    await tableWrap.scrollIntoViewIfNeeded();
+    const measured = await layout();
+    console.log("centered layout", { width, height, sidebar, zoom, ...measured });
+    expect(Math.abs(measured.left - measured.right)).toBeLessThanOrEqual(2);
+    expect(Math.abs(measured.composerLeft)).toBeLessThanOrEqual(2);
+    expect(Math.abs(measured.composerRight)).toBeLessThanOrEqual(2);
+    expect(Math.abs(measured.bubble)).toBeLessThanOrEqual(2);
+    expect(measured.table).toBe(measured.column);
+    expect(measured.chart).toBe(measured.column);
+    expect(measured.horiz).toBeLessThanOrEqual(1);
+    if (width >= 1280) expect(measured.prose).toBeLessThan(measured.table);
+    await page.screenshot({ path: test.info().outputPath(`artifact-layout-${width}-${sidebar}-${zoom}.png`) });
+    await log.locator(".chat-visualization").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`chart-layout-${width}-${sidebar}-${zoom}.png`) });
+  }
+  await page.setViewportSize({ width: 550, height: 700 });
+  const jump = page.locator("#chat-jump");
+  const bottomGap = () => log.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop);
+  await log.hover();
+  await page.mouse.wheel(0, -400);
+  await expect(jump).toBeVisible();
+  const readingOffset = await log.evaluate(node => node.scrollTop);
+  await page.setViewportSize({ width: 550, height: 620 });
+  await expect(jump).toBeVisible();
+  expect(await log.evaluate(node => node.scrollTop)).toBe(readingOffset);
+  await jump.click();
+  await expect.poll(bottomGap).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 470, height: 550 });
+  await expect.poll(bottomGap).toBeLessThanOrEqual(1);
+  await expect(jump).toBeHidden();
+  await page.keyboard.press("Control+k");
+  await app.row(1).getByRole("button", { name: "Chat 1", exact: true }).click();
+  await expect(tableWrap).toHaveCount(0);
+  await expect.poll(() => composer.evaluate(node => {
+    const box = node.getBoundingClientRect(), pane = document.querySelector("#chat-log").getBoundingClientRect();
+    return Math.abs((pane.right - box.right) - (box.left - pane.left));
+  })).toBeLessThanOrEqual(2);
+  await page.keyboard.press("Control+k");
+  await app.row(0).getByRole("button", { name: "Chat 0", exact: true }).click();
+  await expect(tableWrap).toBeVisible();
+  await expect(log.getByRole("button", { name: "Expand report.csv" })).toBeVisible();
 });

@@ -2265,10 +2265,11 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
     const proseRows = [...document.querySelectorAll(".chat-response-content")].filter((node) => node.checkVisibility()).map(width);
     const foldHeads = [...document.querySelectorAll(".chat-work-summary,.chat-step-summary,.chat-tool-group-head")].filter((node) => node.checkVisibility()).map(width);
     const chipRows = [...document.querySelectorAll(".thinking-line,.tool-tick")].filter((node) => node.checkVisibility()).map(width);
-    return { speakers: document.querySelectorAll("#chat-log .chat-speaker").length, lefts: rows.map((row) => row.querySelector(":scope > .chat-content")?.getBoundingClientRect().left - log.left), transcriptWidth: width(document.querySelector(".chat-response-content")), proseRows, foldHeads, chipRows, names: [...document.querySelectorAll("#chat-log > .chat-entry")].map((row) => row.getAttribute("aria-label")) };
+    return { speakers: document.querySelectorAll("#chat-log .chat-speaker").length, lefts: rows.map((row) => row.querySelector(":scope > .chat-content")?.getBoundingClientRect().left - log.left), paneWidth: log.width, transcriptWidth: width(document.querySelector(".chat-response-content")), proseRows, foldHeads, chipRows, names: [...document.querySelectorAll("#chat-log > .chat-entry")].map((row) => row.getAttribute("aria-label")) };
   }, pixels);
   const defaultLayout = await rowLayout(12); console.log("2tk default rows", JSON.stringify(defaultLayout));
-  expect(defaultLayout.speakers).toBe(0); expect(new Set(defaultLayout.lefts)).toEqual(new Set([4]));
+  expect(defaultLayout.speakers).toBe(0); expect(new Set(defaultLayout.lefts).size).toBe(1);
+  expect(Math.abs(defaultLayout.lefts[0] - (defaultLayout.paneWidth - defaultLayout.transcriptWidth) / 2)).toBeLessThanOrEqual(1);
   expect(defaultLayout.proseRows.length, "finished prose rows are present").toBeGreaterThan(0); expect(new Set(defaultLayout.proseRows), "every finished prose row spans the transcript").toEqual(new Set([defaultLayout.transcriptWidth]));
   expect(defaultLayout.foldHeads.length, "finished fold heads are present").toBeGreaterThan(0); expect(defaultLayout.foldHeads.every((width) => width <= defaultLayout.transcriptWidth), "every fold head is max-content, never wider than the transcript").toBe(true);
   expect(defaultLayout.chipRows.length, "finished chip rows are present").toBeGreaterThan(0); expect(defaultLayout.chipRows.every((width) => width <= defaultLayout.transcriptWidth), "every chip row is max-content, never wider than the transcript").toBe(true);
@@ -2309,8 +2310,8 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
 
   const live = await open("running", "live-2ql.test");
   const liveHead = live.page.locator(".chat-work-summary").first(), liveRows = live.page.locator(".chat-work-rows").first();
-  await expect(live.page.locator(".chat-work-summary")).toHaveCount(2);
-  await expect(live.page.locator(".chat-response-answer").last()).toHaveText("Verified the rebuilt output.");
+  await expect(live.page.locator(".chat-work-summary")).toHaveCount(1);
+  await expect(live.page.locator(".chat-response-answer")).toHaveText(["Checked the build inputs.", "Verified the rebuilt output."]);
   await expect(live.page.locator(".chat-narration-line")).toHaveCount(0);
   await expect(liveRows.locator(":scope > *")).toHaveCount(0);
   const clickedTop = await liveHead.evaluate((node) => { document.querySelector("#chat-log").scrollTop = document.querySelector("#chat-log").scrollHeight; return node.getBoundingClientRect().top; });
@@ -2324,10 +2325,11 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   await liveHead.locator(".chat-work-summary-toggle").click();
   await expect(liveRows.locator(":scope > *")).toHaveCount(0);
   expect(await auditDisclosures(live.page)).toEqual([]);
-  const liveStatus = live.page.locator("#chat-status-line");
+  const liveStatus = liveHead.locator(".chat-work-status");
   await expect(liveStatus).toBeVisible();
   await expect(liveStatus).toContainText(/read_file.*result\.txt/i);
-  await expect(live.page.locator("#chat-log > :last-child")).toHaveAttribute("id", "chat-status-line");
+  await expect(live.page.locator("#chat-status-line")).toHaveCount(0);
+  await expect(live.page.locator(".chat-work-summary-toggle")).toHaveCount(1);
   for (const size of [9, 12, 32]) {
     const clear = await live.page.evaluate((value) => { document.documentElement.style.setProperty("--ct", `${value}px`); document.querySelector("#chat-task").focus(); const box = document.querySelector(".chat-input-wrap").getBoundingClientRect(), stop = document.querySelector("#chat-send").getBoundingClientRect(); return { below: box.bottom - stop.bottom, right: box.right - stop.right }; }, size);
     expect(clear.below).toBeGreaterThanOrEqual(6); expect(clear.right).toBeGreaterThanOrEqual(6);
@@ -2354,7 +2356,9 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
     return next;
   })());
   await expect(live.page.getByText("A newer synthetic line arrived.")).toBeVisible();
-  await expect(live.page.locator("#chat-log > :last-child")).toHaveAttribute("id", "chat-status-line");
+  await expect(liveStatus).toBeVisible();
+  await expect(liveStatus).toContainText(/read_file.*result\.txt/i);
+  await expect(live.page.locator("#chat-status-line")).toHaveCount(0);
   await live.page.screenshot({ path: "test-results/2ql-s56-live.png", fullPage: true });
   await live.page.screenshot({ path: "test-results/2qm-running.png", fullPage: true });
   await live.context.close();
@@ -2373,8 +2377,9 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
       if (!head.dataset.sampleIdentity) head.dataset.sampleIdentity = `head-${globalThis.__headSerial = (globalThis.__headSerial || 0) + 1}`;
       const box = head.getBoundingClientRect();
       const response = head.closest(".chat-response")?.getBoundingClientRect();
-      const strip = document.querySelector("#chat-status-line")?.getBoundingClientRect();
-      return { t: time, x: box.x, y: box.y, row_y: box.y - (response?.y || 0), width: box.width, element_id: head.dataset.sampleIdentity, strip_x: strip?.x ?? null, strip_y: strip?.y ?? null };
+      const preceding = head.closest(".chat-work-fold")?.previousElementSibling?.getBoundingClientRect();
+      const tool = head.querySelector(".chat-work-status")?.getBoundingClientRect();
+      return { t: time, x: box.x, y: box.y, row_gap: box.top - (preceding?.bottom ?? response?.top ?? box.top), width: box.width, element_id: head.dataset.sampleIdentity, tool_x: tool?.x - box.x, tool_y: tool?.y - box.y };
     }, t));
     for (const [index, offset] of [4, 7, replay.length - 1].entries()) {
       await measure(index * 250);
@@ -2394,10 +2399,11 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
     const finished = samples.at(-1), liveSamples = samples.slice(0, -1);
     expect(new Set(samples.map((sample) => sample.element_id)).size, "one head element for the whole run").toBe(1);
     expect(Math.max(...samples.map((sample) => Math.abs(sample.x - finished.x))), "head x stays within one pixel").toBeLessThanOrEqual(1);
-    expect(Math.max(...samples.map((sample) => Math.abs(sample.row_y - finished.row_y))), "head stays on the same response row").toBeLessThanOrEqual(1);
-    expect(Math.max(...liveSamples.map((sample) => sample.strip_x)) - Math.min(...liveSamples.map((sample) => sample.strip_x))).toBeLessThanOrEqual(1);
-    expect(Math.max(...liveSamples.map((sample) => sample.strip_y)) - Math.min(...liveSamples.map((sample) => sample.strip_y))).toBeLessThanOrEqual(1);
-    await expect(sampled.page.locator(".chat-work-status")).toHaveCount(0);
+    expect(Math.min(...samples.map((sample) => sample.row_gap)), "the head stays below its preceding narration").toBeGreaterThanOrEqual(0);
+    expect(Math.max(...samples.map((sample) => Math.abs(sample.row_gap - finished.row_gap))), "new narration preserves the gap above the same head").toBeLessThanOrEqual(1);
+    expect(Math.max(...liveSamples.map((sample) => sample.tool_x)) - Math.min(...liveSamples.map((sample) => sample.tool_x))).toBeLessThanOrEqual(1);
+    expect(Math.max(...liveSamples.map((sample) => sample.tool_y)) - Math.min(...liveSamples.map((sample) => sample.tool_y))).toBeLessThanOrEqual(1);
+    await expect(sampled.page.locator(".chat-work-status")).toHaveText(/^Worked/);
     for (const toggle of await sampled.page.locator(".chat-work-summary-toggle").all()) await toggle.evaluate(node => node.click());
     await expect(sampled.page.locator(".chat-work-rows .chat-step-summary")).toHaveCount(0);
     await expect(sampled.page.locator(".chat-response-answer")).toHaveText(["Checked the build inputs.", "Verified the rebuilt output.", "The synthetic release proof is complete."]);
@@ -2417,7 +2423,10 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   const thoughtState = snapshot("running"), thought = { type: "agent", key: "plain-thought", run_id: runID, reasoning: "The complete thought stays here.", reasoningTokens: 2484, reasoningTokensEstimated: true, thinkingMS: 108300, text: "", done: false };
   thoughtState.sessions[id].chat = [replay[0], thought]; thoughtState.sessions[id].cursor.offset = 2;
   const thoughtPage = await open("running", "thought-2tr.test", thoughtState, "Review the synthetic build record."); await thoughtPage.page.setViewportSize({ width: 1280, height: 860 });
-  const liveThoughtLine = thoughtPage.page.locator('#chat-notice'), beforeTop = await liveThoughtLine.evaluate((node) => node.getBoundingClientRect().top);
+  const liveThoughtLine = thoughtPage.page.locator('.chat-work-fold:not(.finished) .chat-work-status');
+  await expect(liveThoughtLine).toHaveText(/read_file.*result\.txt/i);
+  await expect(thoughtPage.page.locator("#chat-status-line")).toHaveCount(0);
+  const beforeTop = (await liveThoughtLine.boundingBox()).y;
   thoughtState.sessions[id].chat = [replay[0], { ...thought, text: "Answer with thought.", done: true }, { type: "agent", key: "plain-answer", run_id: runID, text: "Answer without thought.", done: true }]; thoughtState.sessions[id].cursor.offset = 3; thoughtState.sessions[id].run.status = "idle"; thoughtState.sessions[id].activity = { completed_stages: [] }; await thoughtPage.page.evaluate((next) => globalThis.__fixtureEvents.emit("snapshot", { type: "snapshot", data: next }), thoughtState);
   await expect(thoughtPage.page.getByText("Answer with thought.")).toBeVisible();
   const thoughtBlock = thoughtPage.page.locator('.chat-response'), thoughtLine = thoughtBlock.locator('.thinking-line'); await expect(thoughtLine).toHaveCount(1);

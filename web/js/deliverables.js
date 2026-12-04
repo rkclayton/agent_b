@@ -1,3 +1,5 @@
+import { attachArtifactPreview, canPreviewArtifact } from "./artifact-preview.js";
+
 const producingTools = new Set(["write_file", "edit_file", "call_service", "image", "shell", "run_script"]);
 
 export function filesFromResponse(items, recordedDelivery) {
@@ -163,6 +165,14 @@ export function createDeliveredFile(document, file, status, actions, url, svg = 
       button.textContent = label;
       button.onclick = click;
       controls.append(button);
+    }
+    if (!svg && status.state === "ready" && canPreviewArtifact(file.path)) {
+      const expand = document.createElement("button");
+      expand.type = "button";
+      expand.textContent = "Expand";
+      expand.setAttribute("aria-label", `Expand ${name}`);
+      controls.append(expand);
+      root.disposePreview = attachArtifactPreview(document, root, name, url, expand, actions.repaint);
     }
     root.append(controls);
   }

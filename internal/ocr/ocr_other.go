@@ -14,3 +14,7 @@ func Extract(string) (string, error) {
 func ExtractPDF(context.Context, string, func(int, int)) (string, int, int, bool, error) {
 	return "", 0, 0, false, fmt.Errorf("Windows.Data.Pdf is available only on Windows")
 }
+
+func RenderPDFPage(string, string, int, int) (int, error) {
+	return 0, fmt.Errorf("Windows.Data.Pdf is available only on Windows")
+}

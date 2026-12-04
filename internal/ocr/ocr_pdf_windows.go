@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -17,6 +18,7 @@ import (
 var (
 	roActivateInstance    = combase.NewProc("RoActivateInstance")
 	iidPdfDocumentStatics = guid{0x433a0b5f, 0xc007, 0x4788, [8]byte{0x90, 0xf2, 0x08, 0x14, 0x3d, 0x92, 0x25, 0x99}}
+	iidPdfPageOptions     = guid{0x3c98056f, 0xb7cf, 0x4c29, [8]byte{0x9a, 0x04, 0x52, 0xd9, 0x02, 0x67, 0xf4, 0x25}}
 )
 
 // ExtractPDF renders each page of a PDF with the Windows inbox PDF renderer
@@ -37,45 +39,12 @@ func ExtractPDF(ctx context.Context, path string, progress func(int, int)) (stri
 	}
 	defer release(engine)
 
-	absolute, err := filepath.Abs(path)
+	document, file, count, err := openPDFDocument(path)
 	if err != nil {
 		return "", 0, 0, false, err
-	}
-	wide, err := syscall.UTF16PtrFromString(absolute)
-	if err != nil {
-		return "", 0, 0, false, err
-	}
-	var file *inspectable
-	hr, _, _ = createRandomAccessOnFile.Call(uintptr(unsafe.Pointer(wide)), 0, uintptr(unsafe.Pointer(&iidRandomAccessStream)), uintptr(unsafe.Pointer(&file)))
-	if failed(hr) {
-		return "", 0, 0, false, fmt.Errorf("open PDF for OCR: HRESULT 0x%08x", uint32(hr))
 	}
 	defer release(file)
-
-	statics, err := activationFactory("Windows.Data.Pdf.PdfDocument", &iidPdfDocumentStatics)
-	if err != nil {
-		return "", 0, 0, false, err
-	}
-	defer release(statics)
-	// IPdfDocumentStatics: LoadFromFileAsync 6, LoadFromFileWithPasswordAsync 7,
-	// LoadFromStreamAsync 8.
-	var loading *inspectable
-	hr, _, _ = syscall.SyscallN(statics.vtable[8], uintptr(unsafe.Pointer(statics)), uintptr(unsafe.Pointer(file)), uintptr(unsafe.Pointer(&loading)))
-	if failed(hr) {
-		return "", 0, 0, false, fmt.Errorf("load PDF for OCR: HRESULT 0x%08x", uint32(hr))
-	}
-	defer release(loading)
-	document, err := asyncResult(loading)
-	if err != nil {
-		return "", 0, 0, false, err
-	}
 	defer release(document)
-	// IPdfDocument: GetPage 6, get_PageCount 7.
-	var count uint32
-	hr, _, _ = syscall.SyscallN(document.vtable[7], uintptr(unsafe.Pointer(document)), uintptr(unsafe.Pointer(&count)))
-	if failed(hr) {
-		return "", 0, 0, false, fmt.Errorf("count PDF pages: HRESULT 0x%08x", uint32(hr))
-	}
 	var output strings.Builder
 	read, stopped := 0, false
 	for index := uint32(0); index < count; index++ {
@@ -102,6 +71,128 @@ func ExtractPDF(ctx context.Context, path string, progress func(int, int)) (stri
 		return "", read, int(count), stopped, ErrNoText
 	}
 	return output.String(), read, int(count), stopped, nil
+}
+
+func openPDFDocument(path string) (document, file *inspectable, count uint32, err error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	wide, err := syscall.UTF16PtrFromString(absolute)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	var input *inspectable
+	hr, _, _ := createRandomAccessOnFile.Call(uintptr(unsafe.Pointer(wide)), 0, uintptr(unsafe.Pointer(&iidRandomAccessStream)), uintptr(unsafe.Pointer(&input)))
+	if failed(hr) {
+		return nil, nil, 0, fmt.Errorf("open PDF: HRESULT 0x%08x", uint32(hr))
+	}
+	defer func() {
+		if err != nil {
+			release(input)
+		}
+	}()
+
+	statics, err := activationFactory("Windows.Data.Pdf.PdfDocument", &iidPdfDocumentStatics)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	defer release(statics)
+	// IPdfDocumentStatics: LoadFromFileAsync 6, LoadFromFileWithPasswordAsync 7,
+	// LoadFromStreamAsync 8.
+	var loading *inspectable
+	hr, _, _ = syscall.SyscallN(statics.vtable[8], uintptr(unsafe.Pointer(statics)), uintptr(unsafe.Pointer(input)), uintptr(unsafe.Pointer(&loading)))
+	if failed(hr) {
+		return nil, nil, 0, fmt.Errorf("load PDF: HRESULT 0x%08x", uint32(hr))
+	}
+	defer release(loading)
+	document, err = asyncResult(loading)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	// IPdfDocument: GetPage 6, get_PageCount 7.
+	hr, _, _ = syscall.SyscallN(document.vtable[7], uintptr(unsafe.Pointer(document)), uintptr(unsafe.Pointer(&count)))
+	if failed(hr) {
+		release(document)
+		return nil, nil, 0, fmt.Errorf("count PDF pages: HRESULT 0x%08x", uint32(hr))
+	}
+	return document, input, count, nil
+}
+
+// RenderPDFPage draws one page into a caller-owned empty file. The original PDF is read-only.
+func RenderPDFPage(source, target string, pageNumber, maxPixels int) (int, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	hr, _, _ := roInitialize.Call(1)
+	if failed(hr) {
+		return 0, fmt.Errorf("initialize Windows Runtime: HRESULT 0x%08x", uint32(hr))
+	}
+	defer roUninitialize.Call()
+	document, file, count, err := openPDFDocument(source)
+	if err != nil {
+		return 0, err
+	}
+	defer release(file)
+	defer release(document)
+	if pageNumber < 1 || pageNumber > int(count) || maxPixels < 1 {
+		return int(count), fmt.Errorf("invalid preview page or size")
+	}
+	var page *inspectable
+	hr, _, _ = syscall.SyscallN(document.vtable[6], uintptr(unsafe.Pointer(document)), uintptr(pageNumber-1), uintptr(unsafe.Pointer(&page)))
+	if failed(hr) {
+		return int(count), fmt.Errorf("get preview page: HRESULT 0x%08x", uint32(hr))
+	}
+	defer release(page)
+	wide, err := syscall.UTF16PtrFromString(target)
+	if err != nil {
+		return int(count), err
+	}
+	var stream *inspectable
+	hr, _, _ = createRandomAccessOnFile.Call(uintptr(unsafe.Pointer(wide)), 1, uintptr(unsafe.Pointer(&iidRandomAccessStream)), uintptr(unsafe.Pointer(&stream)))
+	if failed(hr) {
+		return int(count), fmt.Errorf("open preview output: HRESULT 0x%08x", uint32(hr))
+	}
+	defer release(stream)
+	return int(count), renderPDFPreview(page, stream, maxPixels)
+}
+
+func renderPDFPreview(page, stream *inspectable, maxPixels int) error {
+	var size struct{ width, height float32 }
+	hr, _, _ := syscall.SyscallN(page.vtable[10], uintptr(unsafe.Pointer(page)), uintptr(unsafe.Pointer(&size)))
+	width, height := float64(size.width), float64(size.height)
+	largest := max(width, height)
+	if failed(hr) || width <= 0 || height <= 0 || math.IsInf(largest, 0) || math.IsNaN(largest) {
+		return fmt.Errorf("read preview page size")
+	}
+	instance, err := activateInstance("Windows.Data.Pdf.PdfPageRenderOptions")
+	if err != nil {
+		return err
+	}
+	defer release(instance)
+	options, err := query(instance, &iidPdfPageOptions)
+	if err != nil {
+		return err
+	}
+	defer release(options)
+	scale := float64(min(maxPixels, 1200)) / largest
+	// IPdfPageRenderOptions: SetDestinationWidth 9, SetDestinationHeight 11.
+	for _, setting := range []struct {
+		slot int
+		size float64
+	}{{9, width}, {11, height}} {
+		hr, _, _ = syscall.SyscallN(options.vtable[setting.slot], uintptr(unsafe.Pointer(options)), uintptr(max(1, math.Round(setting.size*scale))))
+		if failed(hr) {
+			return fmt.Errorf("set preview size: HRESULT 0x%08x", uint32(hr))
+		}
+	}
+	var rendering *inspectable
+	hr, _, _ = syscall.SyscallN(page.vtable[7], uintptr(unsafe.Pointer(page)), uintptr(unsafe.Pointer(stream)), uintptr(unsafe.Pointer(options)), uintptr(unsafe.Pointer(&rendering)))
+	if failed(hr) {
+		return fmt.Errorf("render PDF preview: HRESULT 0x%08x", uint32(hr))
+	}
+	defer release(rendering)
+	_, err = asyncResult(rendering)
+	return err
 }
 
 // recognizePDFPage renders one page to an in-memory PNG stream and recognizes it.

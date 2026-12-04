@@ -119,12 +119,17 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .chats-window { z-index: 33; }
 .chats-window-list { overflow-anchor: none; }
 [data-search-hit] { outline: 1px solid var(--trace); outline-offset: -1px; }
-.chat-list-visible > #chat-budget,.chat-list-visible > #chat-log,.chat-list-visible > #chat-composer {
-  width: calc(100% - min(var(--chat-list-width, 240px), calc(100vw - 128px)));
+.chat-page.chat-list-visible { --chat-pane-start: min(var(--chat-list-width, 240px), calc(100vw - 128px)); }
+.chat-page.chat-list-hidden { --chat-pane-start: 12px; }
+.chat-page > :is(#chat-budget,#chat-log) {
+  width: calc(100% - var(--chat-pane-start));
   min-width: 0;
-  margin-left: min(var(--chat-list-width, 240px), calc(100vw - 128px));
+  margin-left: var(--chat-pane-start);
 }
-.chat-list-hidden > #chat-budget,.chat-list-hidden > #chat-log,.chat-list-hidden > #chat-composer { width:calc(100% - 12px);min-width:0;margin-left:12px; }
+.chat-page > #chat-composer {
+  width: var(--chat-column-width);
+  margin-inline-start: calc((100% + var(--chat-pane-start) - var(--chat-column-width)) / 2);
+}
 
 /* and (e): the chosen face is for PROSE. It is set on the chat's
  own regions rather than on .chat-page, so the shell that shares that page --
@@ -141,6 +146,10 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 }
 
 .chat-page {
+  --chat-pane-start: 0px;
+  --chat-column-max: 960px;
+  --chat-column-gutter: clamp(16px, 2vw, 24px);
+  --chat-column-width: min(var(--chat-column-max), calc(100vw - var(--chat-pane-start) - 2 * var(--chat-column-gutter)));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 40px 4px minmax(0, 1fr) auto;
@@ -301,10 +310,15 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-width: thin;
+  scrollbar-gutter: stable both-edges;
+  scrollbar-width: auto;
   scrollbar-color: var(--mute) var(--bezel);
   background: var(--well);
   box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+#chat-log > :is(.chat-entry,.chat-live-status,.chat-earlier) {
+  width: min(100%, var(--chat-column-width));
+  margin-inline: auto;
 }
 .chat-empty {
   height: 100%;
@@ -315,7 +329,7 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .chat-entry {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  padding: 6px 4px;
+  padding: 6px 0;
 }
 .chat-user .chat-content {
   font-size: calc(var(--ct) * 7 / 6);
@@ -326,7 +340,6 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .chat-user {
   display:flex;
   justify-content:flex-end;
-  padding-right:12px;
 }
 .chat-user .chat-content {
   width:max-content;
@@ -374,7 +387,7 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   font-weight: 500;
 }
 .chat-markdown-heading:first-child { margin-top: 0; }
-.chat-response-answer > :is(p, ul, ol, h1, h2, h3, h4) { max-inline-size: 72ch; }
+.chat-response-answer > :is(p, ul, ol, h1, h2, h3, h4) { max-inline-size: 78ch; }
 .chat-response-answer li > :is(p, ul, ol) { margin-block: 0; }
 .chat-response-answer li > p + p { margin-block-start: var(--s1); }
 .chat-response-answer :is(ul, ol) { padding-inline-end: var(--s1); }
@@ -386,6 +399,18 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   overflow-x: auto;
   margin-block: 0 var(--s2);
 }
+.chat-markdown-table-wrap { min-width: 0; width: 100%; }
+.chat-table-controls,.artifact-dialog-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s1); }
+.chat-table-controls button,.artifact-dialog-actions :is(button,a,select) { padding:var(--s1) var(--s2); }
+.chat-artifact-dialog { width:min(960px,calc(100vw - var(--s4))); max-height:calc(100dvh - var(--s4)); padding:0; color:var(--ink); background:var(--raised-fill); border:1px solid var(--raised-edge); border-radius:var(--raised-radius); box-shadow:var(--raised-shadow); }
+.chat-artifact-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr); overflow:hidden; }
+.chat-artifact-dialog::backdrop { background:rgba(var(--bezel-rgb),.65); }
+.chat-artifact-dialog > header { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s2); padding:var(--s2); border-bottom:1px solid var(--line); }
+.chat-artifact-dialog > header strong { margin-inline-end:auto; overflow-wrap:anywhere; }
+.artifact-dialog-body { min-width:0; min-height:0; overflow:auto; padding:var(--s2); }
+.artifact-dialog-actions a { color:var(--signal); }
+.artifact-dialog-body .artifact-pdf-page { text-align:center; }
+.artifact-dialog-body .artifact-pdf-page img { margin-inline:auto; width:auto; max-height:72dvh; }
 .chat-markdown-table {
   inline-size: max-content;
   border-collapse: collapse;
@@ -527,12 +552,25 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
 .chat-delivered-actions { display:flex; flex-wrap:wrap; gap:var(--s1); }
 .chat-delivered-actions button { padding:var(--s1) var(--s2); min-height:24px; }
 .chat-delivered-actions a { align-self:center; padding:var(--s1) var(--s2); }
+.chat-artifact-preview { grid-column:1 / -1; min-width:0; grid-row:2; overflow:hidden; color:var(--ink); }
+.chat-artifact-preview[data-kind="pdf"] { min-height:126px; }
+.chat-artifact-preview:is([data-kind="csv"],[data-kind="tsv"],[data-kind="xlsx"]) { min-height:78px; }
+.artifact-sheet-scroll { max-width:100%; overflow-x:auto; }
+.artifact-sheet-scroll table { width:max-content; min-width:100%; border-collapse:collapse; }
+.artifact-sheet-scroll :is(th,td) { text-align:left; padding:2px var(--s2); border-bottom:1px solid var(--line); max-width:36ch; overflow-wrap:anywhere; }
+.artifact-sheet-scroll th { color:var(--mute); }
+.artifact-pdf-page { margin:0; }
+.artifact-pdf-page img { max-width:100%; display:block; }
+.chat-artifact-preview .artifact-pdf-page img { width:auto; height:106px; object-fit:contain; }
+.artifact-pdf-page figcaption { color:var(--mute); }
+.artifact-json-branch { padding-inline-start:var(--s3); overflow-wrap:anywhere; }
+.chat-artifact-preview .artifact-json-branch { max-height:110px; overflow:auto; }
 .chat-delivered-svg { grid-template-columns:auto minmax(0,max-content) auto; justify-content:start; }
 .chat-delivered-svg .chat-delivered-name { white-space:normal; overflow-wrap:anywhere; }
 .chat-svg-preview { grid-column:1/-1; display:block; width:auto; height:auto; max-width:100%; max-height:calc(var(--ct) * 12); object-fit:contain; }
 .chat-delivered-files summary { width:fit-content; cursor:pointer; margin-bottom:var(--s1); }
 .chat-delivered-files details .chat-delivered-file + .chat-delivered-file { margin-top:var(--s2); }
-@media(max-width:600px) { .chat-delivered-file { grid-template-columns:auto minmax(0,1fr); } .chat-delivered-actions { grid-column:1 / -1; } }
+@media(max-width:600px) { .chat-delivered-file { grid-template-columns:auto minmax(0,1fr); } .chat-delivered-actions { grid-column:1 / -1; } .chat-artifact-preview { grid-row:auto; order:1; } }
 .chat-work-controls { display:flex; align-items:flex-start; gap:var(--s2); min-width:0; }
 .chat-work-undo { color:var(--trace); background:transparent; }
 .chat-work-undo-result { color:var(--mute); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -904,7 +942,7 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
   position: relative;
   display: grid;
   gap: 0;
-  padding: 0 4px 6px;
+  padding: 0 0 6px;
 }
 .chat-composer-row {
   min-width: 0;
@@ -1076,14 +1114,9 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .release-note footer{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
 .release-note footer [role="status"]{color:var(--alarm)}
 .chat-page.chat-start > #chat-log{grid-column:1;visibility:hidden}
-.chat-page.chat-start { --composer-sidebar: 12px; }
-.chat-page.chat-start.chat-list-visible { --composer-sidebar: min(var(--chat-list-width, 240px), calc(100vw - 128px)); }
 .chat-page.chat-start > #chat-composer {
   grid-area:3 / 1;
   align-self:center;
-  justify-self:center;
-  width:min(560px, calc((100% - var(--composer-sidebar)) * .88));
-  margin-inline:var(--composer-sidebar) 0;
 }
 .chat-folder-choices{display:grid;grid-template-columns:minmax(0,1fr) fit-content(50%);align-items:center;column-gap:4px;color:var(--mute);margin-top:2px;font:500 calc(var(--ct) * .92)/var(--lead-tight) var(--sans)}
 .chat-folder-choices[hidden],.chat-folder-choices :is(button,span,div)[hidden]{display:none}
@@ -1238,7 +1271,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
   border-radius: 2px;
   text-decoration: none;
 }
-.chat-composer { align-items:end; padding:0 4px 6px; }
+.chat-composer { align-items:end; }
 /* the operator drags the strip to the height he wants, and the
  composer takes it. --composer-height is set by the drag and remembered; without
  it the composer keeps the height it has always had. */
@@ -1313,7 +1346,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .code-language { grid-area: language; padding: 4px 8px; font: var(--ct)/1.2 var(--mono); color: var(--mute); pointer-events: none; }
 .chat-todo { min-width: 0; }
 
-.chat-visualization { margin-block:var(--s2); max-width:min(100%, 34rem); min-width:0; border:1px solid var(--raised-edge); border-radius:var(--raised-radius); background:var(--raised-fill); box-shadow:var(--raised-shadow); }
+.chat-visualization { margin-block:var(--s2); width:100%; min-width:0; border:1px solid var(--raised-edge); border-radius:var(--raised-radius); background:var(--raised-fill); box-shadow:var(--raised-shadow); }
 .visualization-content { display:grid; gap:8px; padding:12px; min-width:0; overflow-wrap:anywhere; }
 .visualization-actions button,.chat-visualization-dialog header button { justify-self:start; color:var(--ink); background:var(--raised-fill); border:1px solid var(--raised-edge); border-radius:var(--raised-radius-tight); padding:var(--s1) var(--s2); font:inherit; }
 .chat-visualization-dialog { position:fixed; width:min(44rem,calc(100vw - var(--s6))); max-height:calc(100dvh - var(--s6)); overflow:auto; color:var(--ink); background:var(--raised-fill); border:1px solid var(--raised-edge); border-radius:var(--raised-radius); padding:0; }

@@ -115,6 +115,67 @@ func workbookMarkdown(files map[string]*zip.File, budget *zipBudget) (string, er
 
 type sheetRef struct{ name, part string }
 
+type WorkbookPage struct {
+	Sheets    []string   `json:"sheets"`
+	Sheet     int        `json:"sheet"`
+	Headers   []string   `json:"headers"`
+	Rows      [][]string `json:"rows"`
+	Next      int        `json:"next,omitempty"`
+	Truncated bool       `json:"truncated,omitempty"`
+}
+
+// PreviewWorkbook reads one worksheet using the same cell decoder as attachment ingestion.
+func PreviewWorkbook(reader *zip.Reader, sheet, offset, limit, maxColumns int, maxBytes int64) (WorkbookPage, error) {
+	page := WorkbookPage{Sheet: sheet, Headers: []string{}, Rows: [][]string{}}
+	if len(reader.File) > 2048 {
+		return page, fmt.Errorf("too many workbook parts")
+	}
+	files := zipIndex(reader)
+	budget := &zipBudget{remaining: maxBytes, limit: maxBytes}
+	sheets, err := workbookSheets(files, budget)
+	if err != nil {
+		return page, err
+	}
+	if sheet < 0 || sheet >= len(sheets) || len(sheets) > 256 || offset < 0 || limit < 1 || maxColumns < 1 {
+		return page, fmt.Errorf("workbook preview is outside its supported range")
+	}
+	for _, entry := range sheets {
+		page.Sheets = append(page.Sheets, previewCell(entry.name))
+	}
+	shared, err := sharedStrings(files, budget)
+	if err != nil {
+		return page, err
+	}
+	grid, err := sheetGrid(files, budget, sheets[sheet].part, shared)
+	if err != nil || !grid.present {
+		return page, err
+	}
+	width := min(grid.maxCol+1, maxColumns)
+	row := func(index int) []string {
+		cells := make([]string, width)
+		for column := range cells {
+			cells[column] = previewCell(grid.cells[[2]int{index, column}])
+		}
+		return cells
+	}
+	page.Headers = row(grid.minRow)
+	page.Truncated = grid.truncated || width <= grid.maxCol
+	for index := grid.minRow + 1 + offset; index <= grid.maxRow && len(page.Rows) < limit; index++ {
+		page.Rows = append(page.Rows, row(index))
+	}
+	if grid.minRow+offset+len(page.Rows) < grid.maxRow {
+		page.Next = offset + len(page.Rows)
+	}
+	return page, nil
+}
+
+func previewCell(text string) string {
+	if len(text) <= 256 {
+		return text
+	}
+	return strings.ToValidUTF8(text[:256], "") + "…"
+}
+
 func workbookSheets(files map[string]*zip.File, budget *zipBudget) ([]sheetRef, error) {
 	targets := map[string]string{}
 	if rels, err := budget.open(files, "xl/_rels/workbook.xml.rels"); err == nil {

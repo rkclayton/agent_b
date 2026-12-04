@@ -417,6 +417,8 @@ function syncJumpAfterLayout() {
   jumpFrame = requestAnimationFrame(() => { jumpFrame = 0; pinned(); });
 }
 
+new ResizeObserver(syncJumpAfterLayout).observe(log);
+
 function renderLog(session) {
   activeWorkRendered = false;
   thinkingRenderer.begin();
@@ -506,7 +508,11 @@ function finishLogRender(nodes, hasHistory = false) {
   reconcileChildren(log, nodes);
   thinkingRenderer.end();
   for (const key of entryViews.keys()) if (!usedEntryViews.has(key)) entryViews.delete(key);
-  for (const key of fileViews.keys()) if (!usedFileViews.has(key)) { fileViews.delete(key); fileStates.delete(key); }
+  for (const [key, view] of fileViews) if (!usedFileViews.has(key)) {
+    view.node.disposePreview?.();
+    fileViews.delete(key);
+    fileStates.delete(key);
+  }
   for (const [key, view] of toolViews) {
     if (!usedToolViews.has(key)) {
       view.abort?.abort();
@@ -857,7 +863,10 @@ function renderResponse(session, entry) {
       }
     }
   }
-  if (active || entry.outcome || classified.some(block => block.steps.some(showsWorkStep))) {
+  const workSteps = classified.flatMap(block => block.steps).filter(showsWorkStep);
+  if (!active && !entry.outcome && workSteps.length === 1 && workSteps[0].type === "agent") {
+    nodes.push(...renderFlatWorkRows(session, view, classified));
+  } else if (active || entry.outcome || workSteps.length) {
     nodes.push(renderTurnWork(session, view, `${entry.key}:worked`, entry.run_id, classified, active, entry.outcome, changedFiles));
     if (active) activeWorkRendered = true;
   }
@@ -1280,6 +1289,7 @@ function renderFileChip(session, file, delivered = false) {
   const fingerprint = `${state.state}|${state.bytes}|${file.bytes}|${file.path}|${file.callID}|${file.openPath}|${file.openScope}`;
   let view = fileViews.get(key);
   if (view?.fingerprint === fingerprint) return view.node;
+  view?.node.disposePreview?.();
   const open = async endpoint => {
     try {
       await api(endpoint, { session_id: session.id, path: file.openPath, scope: file.openScope });
@@ -1293,7 +1303,7 @@ function renderFileChip(session, file, delivered = false) {
       renderComposer(session);
     }
   };
-  const actions = { openFolder: () => open("/api/open-folder"), openFile: () => open("/api/open-file") };
+  const actions = { openFolder: () => open("/api/open-folder"), openFile: () => open("/api/open-file"), repaint: schedule };
   const node = delivered ? createDeliveredFile(document, file, state, actions, url, !!svg)
     : createFileChip(document, file, state, actions, { ...attachmentBubblePresentation(session, file), sessionID: session.id });
   fileViews.set(key, { node, fingerprint });
@@ -1465,7 +1475,8 @@ function noticeDisclosure(content, entry) {
   }[type];
   const phrase = short || content.firstChild?.textContent?.trim() || content.textContent.trim();
   const view = createWorkDisclosure();
-  updateWorkDisclosure(view, `${phrase}${failed && !/\bfailed\b/i.test(phrase) ? " · failed" : ""}`, formatDuration(data.ms || data.duration_ms || activeRunMS(data.time)), alarm);
+  const duration = type === "compaction" ? [data.duration_ms, data.ms].find(value => Number.isFinite(value) && value > 0) : data.ms || data.duration_ms || activeRunMS(data.time);
+  updateWorkDisclosure(view, `${phrase}${failed && !/\bfailed\b/i.test(phrase) ? " · failed" : ""}`, duration || type !== "compaction" ? formatDuration(duration) : "", alarm);
   view.detail.append(content);
   return view.root;
 }

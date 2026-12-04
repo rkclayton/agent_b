@@ -155,7 +155,7 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   grid-template-rows: 40px 4px minmax(0, 1fr) auto;
   height: 100dvh;
   overflow: hidden;
-  background: var(--bezel);
+  background: var(--well);
   color: var(--ink);
   font: 400 calc(var(--ct) * 13 / 12)/var(--lead) var(--sans);
 }
@@ -313,7 +313,6 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   scrollbar-gutter: stable both-edges;
   scrollbar-width: auto;
   scrollbar-color: var(--mute) var(--bezel);
-  background: var(--well);
   box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.6);
 }
 #chat-log > :is(.chat-entry,.chat-live-status,.chat-earlier) {

@@ -510,3 +510,80 @@ test("artifact previews and ordinary tables stay inside the centered chat column
   await expect(tableWrap).toBeVisible();
   await expect(log.getByRole("button", { name: "Expand report.csv" })).toBeVisible();
 });
+
+test("the chat backdrop continues around the composer and its controls", async ({ page }) => {
+  const app = await fixture(page);
+  const log = page.locator("#chat-log"), input = page.locator(".chat-input-wrap");
+  const jump = page.getByRole("button", { name: "Jump to latest" });
+  const folder = page.getByRole("button", { name: /^Folder:/ });
+  const agent = page.locator("#chat-agent-choice");
+  const capture = async name => {
+    const points = await page.evaluate(() => {
+      const pane = document.querySelector("#chat-log").getBoundingClientRect();
+      const box = document.querySelector(".chat-input-wrap").getBoundingClientRect();
+      const footer = document.querySelector(".chat-folder-choices").getBoundingClientRect();
+      const left = Math.floor((pane.left + box.left) / 2);
+      const right = Math.floor((box.right + pane.right) / 2);
+      const above = Math.floor(Math.min(pane.bottom, box.top) - 18);
+      const middle = Math.floor((box.top + box.bottom) / 2);
+      const below = Math.floor((footer.top + footer.bottom) / 2);
+      return [[left, above], [right, above], [left, middle], [right, middle], [left, below], [right, below],
+        [Math.floor(footer.left + footer.width / 2 + 20), below], [Math.floor(box.left + box.width / 2), middle]];
+    });
+    await page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: "disabled" });
+    const flat = await page.screenshot({ style: "body { --etch-fade: 0 !important; }" });
+    const colors = await page.evaluate(async ({ bytes, points }) => {
+      const picture = new Image();
+      picture.src = `data:image/png;base64,${bytes}`;
+      await picture.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = picture.width;
+      canvas.height = picture.height;
+      const context = canvas.getContext("2d");
+      context.drawImage(picture, 0, 0);
+      return points.map(([x, y]) => [...context.getImageData(x, y, 1, 1).data].slice(0, 3));
+    }, { bytes: flat.toString("base64"), points });
+    console.log("chat surface", { name, colors });
+    expect.soft(colors.slice(0, -1)).toEqual(Array.from({ length: 7 }, () => [8, 10, 13]));
+    expect.soft(colors.at(-1)).toEqual([21, 24, 28]);
+  };
+
+  const entries = Array.from({ length: 40 }, (_, index) => ({ key: `backdrop-${index}`, type: "user", text: `Retained message ${index + 1}` }));
+  for (const [width, height, handle, delta] of [[304, 254, ".chat-list-resize", -240], [1280, 860, ".chat-list-handle", 240], [1920, 1080, ".chat-list-resize", 80]]) {
+    await page.setViewportSize({ width, height });
+    const edge = await page.locator(handle).boundingBox();
+    const x = edge.x + edge.width / 2, y = edge.y + edge.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(Math.max(0, x + delta), y);
+    await page.mouse.up();
+    app.sessions["chat-0"].chat = [];
+    await app.update();
+    await expect(input).toBeVisible();
+    await expect(page.locator("body")).toHaveClass(/chat-start/);
+    await expect(jump).toBeHidden();
+    await capture(`empty-${width}`);
+    app.sessions["chat-0"].chat = entries;
+    await app.update();
+    await expect(log.getByText("Retained message 40", { exact: true })).toBeVisible();
+    await expect(jump).toBeHidden();
+    await capture(`populated-${width}`);
+    await log.hover();
+    await page.mouse.wheel(0, -240);
+    await expect(jump).toBeVisible();
+    await capture(`scrollback-${width}`);
+    await jump.click();
+    await expect(jump).toBeHidden();
+    for (const control of [folder, agent]) {
+      await expect(control).toBeVisible();
+      await page.keyboard.press("Tab");
+      await control.focus();
+      await expect(control).toBeFocused();
+      expect(await control.evaluate(node => getComputedStyle(node).outlineStyle)).toBe("solid");
+      await control.click();
+      await expect(control).toHaveAttribute("aria-expanded", "true");
+      await page.keyboard.press("Escape");
+      await expect(control).toHaveAttribute("aria-expanded", "false");
+    }
+  }
+});

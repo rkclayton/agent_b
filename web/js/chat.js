@@ -773,44 +773,58 @@ function renderResponse(session, entry) {
   const usedBlocks = new Set(classified.map((block) => block.key));
   const nodes = [];
   const changedFiles = new Set(classified.flatMap(block => block.steps.flatMap(changedWorkFiles)).filter(Boolean));
+  const last = entry.items.at(-1);
+  if (!active && (view.deliveryLast !== last || view.deliveryCount !== entry.items.length)) {
+    view.deliveryLast = last;
+    view.deliveryCount = entry.items.length;
+    view.delivered = filesFromResponse(entry.items);
+  }
+  const orderedDelivery = entry.items.some(item => item?.type === "tool" && item.result?.visualization);
+  const remainingFiles = new Set(view.delivered || []);
+  view.visualizations ||= new Map();
+  const visibleVisuals = new Set();
   let finalBlock;
   for (const block of classified) {
-    if (!block.prose) continue;
-    if (block.lastTurn && !block.interstitial && !active) finalBlock = block;
-    else nodes.push(renderResponseBlock(view, block, false));
+    if (block.prose) {
+      if (block.lastTurn && !block.interstitial && !active) finalBlock = block;
+      else nodes.push(renderResponseBlock(view, block, false));
+    }
+    for (const item of block.steps) {
+      if (item?.type !== "tool") continue;
+      const data = item.result?.visualization;
+      if (item.name === "visualization" && data) {
+        const key = item.callID || item.key;
+        visibleVisuals.add(key);
+        let card = view.visualizations.get(key);
+        if (card?.data !== data) {
+          card = { data, node: createVisualization(document, data, log, () => {
+            readingDetail = true;
+            follow = false;
+          }, { sessionID: session.id, entryKey: item.key }) };
+          view.visualizations.set(key, card);
+        }
+        nodes.push(card.node);
+      }
+      if (orderedDelivery && !active) {
+        for (const file of remainingFiles) {
+          if (file.callID !== item.callID) continue;
+          nodes.push(renderFileChip(session, file, true));
+          remainingFiles.delete(file);
+        }
+      }
+    }
   }
   if (active || entry.outcome || classified.some(block => block.steps.some(showsWorkStep))) {
     nodes.push(renderTurnWork(session, view, `${entry.key}:worked`, entry.run_id, classified, active, entry.outcome, changedFiles));
     if (active) activeWorkRendered = true;
   }
   if (finalBlock) nodes.push(renderResponseBlock(view, finalBlock, true));
-  if (finalBlock) {
-    const last = entry.items.at(-1);
-    if (view.visualLast !== last || view.visualCount !== entry.items.length) {
-      view.visualLast = last;
-      view.visualCount = entry.items.length;
-      const selection = entry.items.find(item => item.type === "tool" && item.name === "visualization" && item.result?.visualization);
-      if (view.visualData !== selection?.result.visualization) {
-        view.visualData = selection?.result.visualization;
-        view.visualization = view.visualData && createVisualization(document, view.visualData, log, () => {
-          readingDetail = true;
-          follow = false;
-        });
-      }
-    }
-    if (view.visualization) nodes.push(view.visualization);
-  }
-  if (!active) {
-    const last = entry.items.at(-1);
-    if (view.deliveryLast !== last || view.deliveryCount !== entry.items.length) {
-      view.deliveryLast = last;
-      view.deliveryCount = entry.items.length;
-      view.delivered = filesFromResponse(entry.items);
-    }
-    if (view.delivered?.length) nodes.push(renderDeliveredFiles(session, view));
+  if (!active && remainingFiles.size) {
+    nodes.push(renderDeliveredFiles(session, view, Array.from(remainingFiles)));
   }
   reconcileChildren(view.rows, nodes);
   for (const key of view.blocks.keys()) if (!usedBlocks.has(key)) view.blocks.delete(key);
+  for (const key of view.visualizations.keys()) if (!visibleVisuals.has(key)) view.visualizations.delete(key);
   setTranscriptCopyRecord(view.row, responseTranscriptRecord(entry, expanded, agentAuthor(session), active));
   return view.row;
 }
@@ -820,7 +834,7 @@ function changedWorkFiles(item) {
   return item?.name === "delegate" ? item.result?.delegate?.applied || [] : [];
 }
 
-function renderDeliveredFiles(session, view) {
+function renderDeliveredFiles(session, view, files) {
   if (!view.delivery) {
     const root = document.createElement("div"), overflow = document.createElement("details"), summary = document.createElement("summary");
     root.className = "chat-delivered-files";
@@ -828,7 +842,7 @@ function renderDeliveredFiles(session, view) {
     view.delivery = { root, overflow, summary };
   }
   const { root, overflow, summary } = view.delivery;
-  const cards = view.delivered.map(file => renderFileChip(session, file, true));
+  const cards = files.map(file => renderFileChip(session, file, true));
   const visible = cards.slice(0, 3);
   if (cards.length > 3) {
     setText(summary, `and ${cards.length - 3} more files`);

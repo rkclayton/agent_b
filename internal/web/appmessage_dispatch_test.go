@@ -452,7 +452,7 @@ func TestFirstScreenKeepsTurnActivityWhenHistoryIsOmitted(t *testing.T) {
 	sessions := map[string]projection.Snapshot{
 		"retained": {ID: "retained", Timeline: []events.Event{turn, progress}},
 	}
-	row := (&Server{}).firstScreenSessions(sessions, "-")["retained"]
+	row := (&Server{}).desktopFirstScreenSessions(sessions, "-")["retained"]
 	if row.LastActivity != turn.TS || row.Timeline != nil {
 		t.Fatalf("list row = activity %q, timeline %v; want turn %q and no timeline", row.LastActivity, row.Timeline, turn.TS)
 	}

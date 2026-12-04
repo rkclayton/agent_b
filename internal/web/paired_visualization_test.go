@@ -40,6 +40,7 @@ func TestPairedVisualizationFixtures(t *testing.T) {
 		args       map[string]any
 		fields     []string
 		want       [][]*pairedVisualizationCell
+		rows       []any
 	}{
 		{
 			name: "chart", view: "bar",
@@ -59,9 +60,49 @@ func TestPairedVisualizationFixtures(t *testing.T) {
 				{{Text: "South"}, {Text: "008"}, nil},
 			},
 		},
+		{
+			name: "line", view: "line", args: map[string]any{"title": "Visits"},
+			fields: []string{"Day", "Visits"},
+			rows: []any{
+				map[string]any{"day": "2026-04-03", "visits": 9},
+				map[string]any{"day": "2026-04-04", "visits": 12},
+			},
+			want: [][]*pairedVisualizationCell{
+				{{Text: "2026-04-03"}, {Text: "9", Number: true}},
+				{{Text: "2026-04-04"}, {Text: "12", Number: true}},
+			},
+		},
+		{
+			name: "pie", view: "pie", args: map[string]any{"title": "Channel share"},
+			fields: []string{"Channel", "Visits"},
+			rows: []any{
+				map[string]any{"channel": "Direct", "visits": 9},
+				map[string]any{"channel": "Referral", "visits": 3},
+			},
+			want: [][]*pairedVisualizationCell{
+				{{Text: "Direct"}, {Text: "9", Number: true}},
+				{{Text: "Referral"}, {Text: "3", Number: true}},
+			},
+		},
+		{
+			name: "timeline", view: "timeline", args: map[string]any{"title": "Outage"},
+			fields: []string{"At", "Event"},
+			rows: []any{
+				map[string]any{"at": "2026-04-03T11:00:00.123", "event": "Recovered"},
+				map[string]any{"at": "2026-04-03T08:00:00", "event": "Detected"},
+			},
+			want: [][]*pairedVisualizationCell{
+				{{Text: "2026-04-03T08:00:00"}, {Text: "Detected"}},
+				{{Text: "2026-04-03T11:00:00.123"}, {Text: "Recovered"}},
+			},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			test.args["view"], test.args["sample_rows"] = test.view, rows
+			chosen := test.rows
+			if chosen == nil {
+				chosen = rows
+			}
+			test.args["view"], test.args["sample_rows"] = test.view, chosen
 			test.args["column_labels"] = map[string]any{"region": "Region", "planned": "Planned", "actual": "Actual", "identifier": "Identifier", "reading": "Reading"}
 			live, reopened := capturePairedVisualization(t, "fixture-"+test.name, test.args)
 			live = pairedVisualizationGolden(t, test.name+"-live", live)

@@ -1,0 +1,870 @@
+{
+  "request": {
+    "v": 1,
+    "kind": "request",
+    "id": "fixture-open",
+    "route": "chat.open",
+    "body": {
+      "session_id": "fixture-timeline"
+    }
+  },
+  "units": [
+    {
+      "body": {
+        "session_id": "fixture-timeline",
+        "snapshot": {
+          "activity": {
+            "active_tool": "",
+            "alarm_tool": "",
+            "compaction_serial": 0,
+            "completed_stages": [],
+            "dispatch_alarm": false,
+            "stage": "",
+            "stage_state": ""
+          },
+          "agent_id": "",
+          "agent_memory_content": "",
+          "agent_memory_path": "",
+          "agent_name": "",
+          "b_connection": "",
+          "budget": {
+            "cached_last": null,
+            "categories": null,
+            "ceiling": 0,
+            "drift": 0,
+            "estimated": false,
+            "estimated_categories": null,
+            "mode": "",
+            "n_ctx": 0,
+            "reserve": 0,
+            "tool_marginal_tokens": null,
+            "tool_schema_tokens": null,
+            "used_est": 0,
+            "used_measured": 0
+          },
+          "chat": [],
+          "closed": false,
+          "compaction_completion_tokens": 0,
+          "compaction_count": 0,
+          "compaction_model_calls": 0,
+          "compaction_prompt_tokens": 0,
+          "compaction_token_delta": 0,
+          "complete": true,
+          "connection_id": "",
+          "created_at": "2026-01-01T00:00:00Z",
+          "cursor": {
+            "generation": "fixture-timeline.jsonl",
+            "offset": 244
+          },
+          "folder": "",
+          "id": "fixture-timeline",
+          "label": "Visualization fixture",
+          "log_path": "",
+          "memory_content": "",
+          "memory_path": "",
+          "messages": null,
+          "model_turns": 0,
+          "not_runnable_reason": "",
+          "project_content": "",
+          "project_files": null,
+          "project_notes": null,
+          "queued_messages": 0,
+          "role": "b",
+          "run": {
+            "last_stop_reason": "",
+            "partial": "",
+            "queue_position": 0,
+            "run_id": "",
+            "status": "idle",
+            "turn": 0
+          },
+          "runnable": false,
+          "schema_version": 1,
+          "timeline": [
+            {
+              "data": {
+                "session": {
+                  "created_at": "2026-01-01T00:00:00Z",
+                  "id": "fixture-timeline",
+                  "label": "Visualization fixture",
+                  "run": {
+                    "status": "idle"
+                  }
+                }
+              },
+              "run_id": "",
+              "seq": 1,
+              "session_id": "fixture-timeline",
+              "ts": "2026-01-01T00:00:00Z",
+              "type": "session.created"
+            }
+          ],
+          "tools": null,
+          "workspace": "",
+          "workspace_dir": "",
+          "workspace_missing": false
+        }
+      },
+      "id": "fixture-open",
+      "kind": "response",
+      "status": 200,
+      "v": 1
+    },
+    {
+      "data": {
+        "cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 533
+        },
+        "operations": [
+          {
+            "op": "append",
+            "path": "/chat",
+            "value": {
+              "key": "message:fixture-message",
+              "text": "Show a visualization of the sample regions.",
+              "type": "user"
+            }
+          },
+          {
+            "op": "replace",
+            "path": "/messages",
+            "value": [
+              {
+                "category": "",
+                "content": "Show a visualization of the sample regions.",
+                "elided": false,
+                "estimated": false,
+                "id": "fixture-message",
+                "role": "user",
+                "tokens": 0,
+                "turn": 0
+              }
+            ]
+          },
+          {
+            "op": "append",
+            "path": "/timeline",
+            "value": {
+              "data": {
+                "message": {
+                  "category": "",
+                  "content": "Show a visualization of the sample regions.",
+                  "elided": false,
+                  "estimated": false,
+                  "id": "fixture-message",
+                  "role": "user",
+                  "tokens": 0,
+                  "turn": 0
+                }
+              },
+              "run_id": "",
+              "seq": 2,
+              "session_id": "fixture-timeline",
+              "ts": "2026-01-01T00:00:01Z",
+              "type": "message.appended"
+            }
+          }
+        ],
+        "previous_cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 244
+        },
+        "schema_version": 1,
+        "session_id": "fixture-timeline"
+      },
+      "kind": "patch",
+      "v": 1
+    },
+    {
+      "data": {
+        "cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 715
+        },
+        "operations": [
+          {
+            "op": "replace",
+            "path": "/run",
+            "value": {
+              "last_stop_reason": "",
+              "partial": "",
+              "queue_position": 0,
+              "run_id": "fixture-run",
+              "status": "running",
+              "turn": 0
+            }
+          },
+          {
+            "op": "replace",
+            "path": "/activity",
+            "value": {
+              "active_tool": "",
+              "alarm_tool": "",
+              "compaction_serial": 0,
+              "completed_stages": [],
+              "dispatch_alarm": false,
+              "stage": "",
+              "stage_state": "",
+              "started_at": 1767225602000,
+              "state_started_at": 1767225602000
+            }
+          },
+          {
+            "op": "append",
+            "path": "/timeline",
+            "value": {
+              "data": {
+                "run_id": "fixture-run",
+                "user_message_id": "fixture-message"
+              },
+              "run_id": "fixture-run",
+              "seq": 3,
+              "session_id": "fixture-timeline",
+              "ts": "2026-01-01T00:00:02Z",
+              "type": "run.started"
+            }
+          }
+        ],
+        "previous_cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 533
+        },
+        "schema_version": 1,
+        "session_id": "fixture-timeline"
+      },
+      "kind": "patch",
+      "v": 1
+    },
+    {
+      "data": {
+        "cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 849
+        },
+        "operations": [
+          {
+            "op": "append",
+            "path": "/chat",
+            "value": {
+              "agent_role": "b",
+              "key": "turn:fixture-run:1",
+              "run_id": "fixture-run",
+              "turn": 1,
+              "type": "agent"
+            }
+          },
+          {
+            "op": "replace",
+            "path": "/activity",
+            "value": {
+              "active_tool": "",
+              "alarm_tool": "",
+              "compaction_serial": 0,
+              "completed_stages": [],
+              "dispatch_alarm": false,
+              "stage": "",
+              "stage_state": "",
+              "started_at": 1767225602000,
+              "state_started_at": 1767225602000,
+              "stream": {
+                "done": false,
+                "has_chunk": false,
+                "key": "fixture-run:1",
+                "last_chunk_at": 1767225603000,
+                "rate": 0,
+                "rate_chars": 0,
+                "rate_started_at": 1767225603000,
+                "reasoning_chars": 0,
+                "reasoning_tokens": 0,
+                "started_at": 1767225603000,
+                "total_chars": 0
+              }
+            }
+          },
+          {
+            "op": "append",
+            "path": "/timeline",
+            "value": {
+              "data": {
+                "turn": 1
+              },
+              "run_id": "fixture-run",
+              "seq": 5,
+              "session_id": "fixture-timeline",
+              "ts": "2026-01-01T00:00:03Z",
+              "type": "model.request"
+            }
+          }
+        ],
+        "previous_cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 715
+        },
+        "schema_version": 1,
+        "session_id": "fixture-timeline"
+      },
+      "kind": "patch",
+      "v": 1
+    },
+    {
+      "data": {
+        "cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 1059
+        },
+        "operations": [
+          {
+            "op": "upsert",
+            "path": "/chat/turn:fixture-run:1",
+            "value": {
+              "agent_role": "b",
+              "done": true,
+              "key": "turn:fixture-run:1",
+              "run_id": "fixture-run",
+              "toolCallIDs": [
+                "fixture-call"
+              ],
+              "turn": 1,
+              "type": "agent"
+            }
+          },
+          {
+            "op": "replace",
+            "path": "/model_turns",
+            "value": 1
+          },
+          {
+            "op": "replace",
+            "path": "/activity",
+            "value": {
+              "active_tool": "",
+              "alarm_tool": "",
+              "compaction_serial": 0,
+              "completed_stages": [],
+              "dispatch_alarm": false,
+              "stage": "",
+              "stage_state": "",
+              "started_at": 1767225602000,
+              "state_started_at": 1767225602000,
+              "stream": {
+                "done": true,
+                "has_chunk": true,
+                "key": "fixture-run:1",
+                "last_chunk_at": 1767225604000,
+                "rate": 0,
+                "rate_chars": 0,
+                "rate_started_at": 1767225603000,
+                "reasoning_chars": 0,
+                "reasoning_tokens": 0,
+                "started_at": 1767225603000,
+                "total_chars": 0
+              }
+            }
+          },
+          {
+            "op": "append",
+            "path": "/timeline",
+            "value": {
+              "data": {
+                "tool_calls": [
+                  {
+                    "arguments": "",
+                    "id": "fixture-call",
+                    "name": "visualization"
+                  }
+                ],
+                "turn": 1
+              },
+              "run_id": "fixture-run",
+              "seq": 6,
+              "session_id": "fixture-timeline",
+              "ts": "2026-01-01T00:00:04Z",
+              "type": "model.response"
+            }
+          }
+        ],
+        "previous_cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 849
+        },
+        "schema_version": 1,
+        "session_id": "fixture-timeline"
+      },
+      "kind": "patch",
+      "v": 1
+    },
+    {
+      "data": {
+        "cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 1518
+        },
+        "operations": [
+          {
+            "op": "append",
+            "path": "/chat",
+            "value": {
+              "args": {
+                "column_labels": {
+                  "actual": "Actual",
+                  "identifier": "Identifier",
+                  "planned": "Planned",
+                  "reading": "Reading",
+                  "region": "Region"
+                },
+                "sample_rows": [
+                  {
+                    "at": "2026-04-03T11:00:00.123",
+                    "event": "Recovered"
+                  },
+                  {
+                    "at": "2026-04-03T08:00:00",
+                    "event": "Detected"
+                  }
+                ],
+                "title": "Outage",
+                "view": "timeline"
+              },
+              "callID": "fixture-call",
+              "key": "tool:fixture-call",
+              "name": "visualization",
+              "run_id": "fixture-run",
+              "type": "tool"
+            }
+          },
+          {
+            "op": "replace",
+            "path": "/activity",
+            "value": {
+              "active_tool": "visualization",
+              "alarm_tool": "",
+              "compaction_serial": 0,
+              "completed_stages": [],
+              "dispatch_alarm": false,
+              "stage": "",
+              "stage_state": "",
+              "started_at": 1767225602000,
+              "state_started_at": 1767225605000,
+              "stream": {
+                "done": true,
+                "has_chunk": true,
+                "key": "fixture-run:1",
+                "last_chunk_at": 1767225604000,
+                "rate": 0,
+                "rate_chars": 0,
+                "rate_started_at": 1767225603000,
+                "reasoning_chars": 0,
+                "reasoning_tokens": 0,
+                "started_at": 1767225603000,
+                "total_chars": 0
+              }
+            }
+          },
+          {
+            "op": "append",
+            "path": "/timeline",
+            "value": {
+              "data": {
+                "args": {
+                  "column_labels": {
+                    "actual": "Actual",
+                    "identifier": "Identifier",
+                    "planned": "Planned",
+                    "reading": "Reading",
+                    "region": "Region"
+                  },
+                  "sample_rows": [
+                    {
+                      "at": "2026-04-03T11:00:00.123",
+                      "event": "Recovered"
+                    },
+                    {
+                      "at": "2026-04-03T08:00:00",
+                      "event": "Detected"
+                    }
+                  ],
+                  "title": "Outage",
+                  "view": "timeline"
+                },
+                "call_id": "fixture-call",
+                "name": "visualization",
+                "turn": 1
+              },
+              "run_id": "fixture-run",
+              "seq": 7,
+              "session_id": "fixture-timeline",
+              "ts": "2026-01-01T00:00:05Z",
+              "type": "tool.call"
+            }
+          }
+        ],
+        "previous_cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 1059
+        },
+        "schema_version": 1,
+        "session_id": "fixture-timeline"
+      },
+      "kind": "patch",
+      "v": 1
+    },
+    {
+      "data": {
+        "cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 2168
+        },
+        "operations": [
+          {
+            "op": "replace",
+            "path": "/activity",
+            "value": {
+              "active_tool": "",
+              "alarm_tool": "",
+              "compaction_serial": 0,
+              "completed_stages": [],
+              "dispatch_alarm": false,
+              "stage": "",
+              "stage_state": "",
+              "started_at": 1767225602000,
+              "state_started_at": 1767225606000,
+              "stream": {
+                "done": true,
+                "has_chunk": true,
+                "key": "fixture-run:1",
+                "last_chunk_at": 1767225604000,
+                "rate": 0,
+                "rate_chars": 0,
+                "rate_started_at": 1767225603000,
+                "reasoning_chars": 0,
+                "reasoning_tokens": 0,
+                "started_at": 1767225603000,
+                "total_chars": 0
+              }
+            }
+          },
+          {
+            "op": "append",
+            "path": "/timeline",
+            "value": {
+              "data": {
+                "bytes": 40,
+                "call_id": "fixture-call",
+                "ms": 1,
+                "name": "visualization",
+                "ok": true,
+                "operator_context": false,
+                "preview": "Visualization selected. Answer in prose.",
+                "tokens": 8,
+                "turn": 1,
+                "untrusted": false,
+                "visualization": {
+                  "axis_mode": "local",
+                  "fields": [
+                    "At",
+                    "Event"
+                  ],
+                  "loaded": 2,
+                  "observed": 2,
+                  "rows": [
+                    [
+                      {
+                        "kind": "timestamp",
+                        "text": "2026-04-03T08:00:00",
+                        "time": 1775203200000
+                      },
+                      {
+                        "text": "Detected"
+                      }
+                    ],
+                    [
+                      {
+                        "kind": "timestamp",
+                        "text": "2026-04-03T11:00:00.123",
+                        "time": 1775214000123
+                      },
+                      {
+                        "text": "Recovered"
+                      }
+                    ]
+                  ],
+                  "sample": true,
+                  "title": "Outage",
+                  "view": "timeline"
+                }
+              },
+              "run_id": "fixture-run",
+              "seq": 9,
+              "session_id": "fixture-timeline",
+              "ts": "2026-01-01T00:00:06Z",
+              "type": "tool.result"
+            }
+          },
+          {
+            "op": "upsert",
+            "path": "/chat/tool:fixture-call",
+            "value": {
+              "args": {
+                "column_labels": {
+                  "actual": "Actual",
+                  "identifier": "Identifier",
+                  "planned": "Planned",
+                  "reading": "Reading",
+                  "region": "Region"
+                },
+                "sample_rows": [
+                  {
+                    "at": "2026-04-03T11:00:00.123",
+                    "event": "Recovered"
+                  },
+                  {
+                    "at": "2026-04-03T08:00:00",
+                    "event": "Detected"
+                  }
+                ],
+                "title": "Outage",
+                "view": "timeline"
+              },
+              "callID": "fixture-call",
+              "content": "Visualization selected. Answer in prose.",
+              "key": "tool:fixture-call",
+              "name": "visualization",
+              "result": {
+                "bytes": 40,
+                "call_id": "fixture-call",
+                "ms": 1,
+                "name": "visualization",
+                "ok": true,
+                "operator_context": false,
+                "preview": "Visualization selected. Answer in prose.",
+                "tokens": 8,
+                "turn": 1,
+                "untrusted": false,
+                "visualization": {
+                  "axis_mode": "local",
+                  "fields": [
+                    "At",
+                    "Event"
+                  ],
+                  "loaded": 2,
+                  "observed": 2,
+                  "rows": [
+                    [
+                      {
+                        "kind": "timestamp",
+                        "text": "2026-04-03T08:00:00",
+                        "time": 1775203200000
+                      },
+                      {
+                        "text": "Detected"
+                      }
+                    ],
+                    [
+                      {
+                        "kind": "timestamp",
+                        "text": "2026-04-03T11:00:00.123",
+                        "time": 1775214000123
+                      },
+                      {
+                        "text": "Recovered"
+                      }
+                    ]
+                  ],
+                  "sample": true,
+                  "title": "Outage",
+                  "view": "timeline"
+                }
+              },
+              "run_id": "fixture-run",
+              "type": "tool"
+            }
+          }
+        ],
+        "previous_cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 1518
+        },
+        "schema_version": 1,
+        "session_id": "fixture-timeline"
+      },
+      "kind": "patch",
+      "v": 1
+    },
+    {
+      "data": {
+        "cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 2357
+        },
+        "operations": [
+          {
+            "op": "append",
+            "path": "/chat",
+            "value": {
+              "agent_role": "b",
+              "done": true,
+              "key": "turn:fixture-run:2",
+              "run_id": "fixture-run",
+              "text": "North and South are shown in the sample.",
+              "turn": 2,
+              "type": "agent"
+            }
+          },
+          {
+            "op": "replace",
+            "path": "/model_turns",
+            "value": 2
+          },
+          {
+            "op": "replace",
+            "path": "/activity",
+            "value": {
+              "active_tool": "",
+              "alarm_tool": "",
+              "compaction_serial": 0,
+              "completed_stages": [],
+              "dispatch_alarm": false,
+              "stage": "",
+              "stage_state": "",
+              "started_at": 1767225602000,
+              "state_started_at": 1767225606000,
+              "stream": {
+                "done": true,
+                "has_chunk": true,
+                "key": "fixture-run:2",
+                "last_chunk_at": 1767225607000,
+                "rate": 0,
+                "rate_chars": 0,
+                "rate_started_at": 1767225607000,
+                "reasoning_chars": 0,
+                "reasoning_tokens": 0,
+                "started_at": 1767225607000,
+                "total_chars": 0
+              }
+            }
+          },
+          {
+            "op": "append",
+            "path": "/timeline",
+            "value": {
+              "data": {
+                "content": "North and South are shown in the sample.",
+                "turn": 2
+              },
+              "run_id": "fixture-run",
+              "seq": 10,
+              "session_id": "fixture-timeline",
+              "ts": "2026-01-01T00:00:07Z",
+              "type": "model.response"
+            }
+          }
+        ],
+        "previous_cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 2168
+        },
+        "schema_version": 1,
+        "session_id": "fixture-timeline"
+      },
+      "kind": "patch",
+      "v": 1
+    },
+    {
+      "data": {
+        "cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 2530
+        },
+        "operations": [
+          {
+            "op": "replace",
+            "path": "/run",
+            "value": {
+              "last_run_id": "fixture-run",
+              "last_stop_reason": "done",
+              "partial": "",
+              "queue_position": 0,
+              "run_id": "",
+              "status": "idle",
+              "turn": 0
+            }
+          },
+          {
+            "op": "append",
+            "path": "/chat",
+            "value": {
+              "event": {
+                "data": {
+                  "reason": "done",
+                  "run_id": "fixture-run",
+                  "turns": 2
+                },
+                "run_id": "fixture-run",
+                "seq": 11,
+                "session_id": "fixture-timeline",
+                "ts": "2026-01-01T00:00:08Z",
+                "type": "run.stopped"
+              },
+              "key": "event:11",
+              "run_id": "fixture-run",
+              "type": "notice"
+            }
+          },
+          {
+            "op": "replace",
+            "path": "/activity",
+            "value": {
+              "active_tool": "",
+              "alarm_tool": "",
+              "compaction_serial": 0,
+              "completed_stages": [],
+              "dispatch_alarm": false,
+              "stage": "wait_user",
+              "stage_state": "enter",
+              "started_at": 1767225602000,
+              "state_started_at": 1767225608000,
+              "stream": {
+                "done": true,
+                "has_chunk": true,
+                "key": "fixture-run:2",
+                "last_chunk_at": 1767225607000,
+                "rate": 0,
+                "rate_chars": 0,
+                "rate_started_at": 1767225607000,
+                "reasoning_chars": 0,
+                "reasoning_tokens": 0,
+                "started_at": 1767225607000,
+                "total_chars": 0
+              }
+            }
+          },
+          {
+            "op": "append",
+            "path": "/timeline",
+            "value": {
+              "data": {
+                "reason": "done",
+                "run_id": "fixture-run",
+                "turns": 2
+              },
+              "run_id": "fixture-run",
+              "seq": 11,
+              "session_id": "fixture-timeline",
+              "ts": "2026-01-01T00:00:08Z",
+              "type": "run.stopped"
+            }
+          }
+        ],
+        "previous_cursor": {
+          "generation": "fixture-timeline.jsonl",
+          "offset": 2357
+        },
+        "schema_version": 1,
+        "session_id": "fixture-timeline"
+      },
+      "kind": "patch",
+      "v": 1
+    }
+  ]
+}

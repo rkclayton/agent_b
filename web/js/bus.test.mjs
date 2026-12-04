@@ -51,6 +51,33 @@ test("a cold live chat keeps its cursor and turn time across metadata updates", 
   assert.equal(reads, 0);
 });
 
+test("a late transcript page applies the durable turns that arrived during its request", async () => {
+  const pending = Promise.withResolvers();
+  const requested = Promise.withResolvers();
+  globalThis.fetch = async () => {
+    requested.resolve();
+    return { ok: true, json: () => pending.promise };
+  };
+  snapshot({ chat: null, messages: null, timeline: null, history_total: 1 });
+  const cursor = store.sessions.main.cursor;
+  setSelection("agent_b", "main");
+  await requested.promise;
+  patch(11, [
+    { op: "append", path: "/chat", value: { key: "second" } },
+    { op: "append", path: "/messages", value: { role: "user" } },
+  ]);
+  patch(12, [{ op: "append", path: "/chat", value: { key: "third" } }]);
+  pending.resolve({ sessions: { main: {
+    id: "main", cursor, messages: [], timeline: [], chat: [{ key: "original" }], history_total: 1,
+  } } });
+  for (let attempt = 0; attempt < 20 && !store.sessions.main.chat; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  assert.deepEqual(store.sessions.main.chat.map(row => row.key), ["original", "second", "third"]);
+  assert.equal(store.sessions.main.cursor.offset, 12);
+  assert.equal(store.sessions.main.history_total, 3);
+});
+
 test("older chat history prepends one fifty-entry page at a time 2qc", async () => {
 	const calls = [];
 	globalThis.fetch = async (path) => {

@@ -105,10 +105,7 @@ export function reduce(event) {
     operatorReconciler.observed();
     applyBackground(store.config.background_color);
     notify(event);
-    const selectedSession = store.sessions[store.selection.session_id];
-    if (!store.replay && selectedSession?.history_total && selectedSession.chat === null && selectedSession.messages === null) {
-      requestSessionProjection(selectedSession.id);
-    }
+    loadSelectedHistory(store.sessions[store.selection.session_id]);
     return;
   }
   if (event.type === "projection.patch") {
@@ -193,9 +190,28 @@ function applyProjectionPatch(patch) {
   if (target && !sameCursor(target.cursor, previous)) { void resync(); return; }
   if (patch.transient && !target) return;
   if (!target) { target = store.sessions[patch.session_id] = { id: patch.session_id, cursor: previous }; indexChat(target); }
-	for (const fn of beforePatchListeners) fn(store, { type: "projection.patch", data: patch });
-	const metadataOnly = target.chat === null && target.messages === null;
-	const boundedHistory = Number(target.history_total || 0) > 0;
+  for (const fn of beforePatchListeners) fn(store, { type: "projection.patch", data: patch });
+  const historyTotal = target.history_total;
+  if (!applySessionOperations(target, patch)) { void resync(); return; }
+  const load = projectionLoads.get(patch.session_id);
+  if (load && !patch.transient && load.patches.length < 128) load.patches.push(structuredClone(patch));
+  if (target.chat === null && target.history_total !== historyTotal &&
+    !store.replay && store.selection.session_id === patch.session_id) requestSessionProjection(patch.session_id);
+  if (target.closed && store.active === patch.session_id) {
+    store.active = firstOpenSessionID(store.selection.agent_id);
+    store.selection.session_id = store.active;
+    persistSelection();
+  } else if (!store.active && !store.selection.session_id && !target.closed &&
+    roleAgentID(target) === store.selection.agent_id && !target.history_total && !(target.messages || []).length) {
+    store.active = patch.session_id;
+    store.selection.session_id = patch.session_id;
+    persistSelection();
+  }
+}
+
+function applySessionOperations(target, patch) {
+  const metadataOnly = target.chat === null && target.messages === null;
+  const boundedHistory = Number.isInteger(target.history_total);
 	const wasAtLatest = boundedHistory && Number(target.history_end || target.history_total) >= Number(target.history_total);
 	let appendedChat = 0;
   for (const operation of patch.operations || []) {
@@ -209,13 +225,12 @@ function applyProjectionPatch(patch) {
       if (root === "chat" && encodedKey !== undefined &&
           !chatIndexes.get(target)?.has(encodedKey.replaceAll("~1", "/").replaceAll("~0", "~"))) continue;
     }
-    if (!applyOperation(target, operation)) { void resync(); return; }
+    if (!applyOperation(target, operation)) return false;
 		if (operation.op === "append" && operation.path === "/chat") appendedChat++;
   }
   if (metadataOnly && appendedChat) {
     target.history_total = Number(target.history_total || 0) + appendedChat;
     target.history_start = target.history_end = target.history_total;
-    if (!store.replay && store.selection.session_id === patch.session_id) requestSessionProjection(patch.session_id);
   } else if (boundedHistory && appendedChat) {
 		target.history_total += appendedChat;
 		if (wasAtLatest) target.history_end = Number(target.history_end || target.history_total - appendedChat) + appendedChat;
@@ -232,16 +247,7 @@ function applyProjectionPatch(patch) {
 		indexChat(target);
 	}
   if (!patch.transient) target.cursor = patch.cursor;
-  if (target.closed && store.active === patch.session_id) {
-    store.active = firstOpenSessionID(store.selection.agent_id);
-    store.selection.session_id = store.active;
-    persistSelection();
-  } else if (!store.active && !store.selection.session_id && !target.closed &&
-    roleAgentID(target) === store.selection.agent_id && !target.history_total && !(target.messages || []).length) {
-    store.active = patch.session_id;
-    store.selection.session_id = patch.session_id;
-    persistSelection();
-  }
+  return true;
 }
 function applyOperation(target, operation) {
   const parts = String(operation.path || "").split("/").slice(1).map((value) => value.replaceAll("~1", "/").replaceAll("~0", "~"));
@@ -329,14 +335,28 @@ export function setSelection(agentID, sessionID = "", { deferHistory = false } =
 	store.active = target && !store.sessions[target].closed ? target : "";
 	persistSelection();
 	notify({ type: "selection.changed", data: { ...store.selection } });
-	if (deferHistory) return;
-	const session = store.sessions[target];
-	// the opening stream carries list metadata only. Selecting one of
-	// those rows must ask for the bounded session projection, not just its Chat
-	// rows: the selected chat's transcript is fetched on demand.
-	if (target && !store.replay && Number(session?.history_total || 0) > 0 && !Array.isArray(session?.messages)) {
-		requestSessionProjection(target);
-	} else if (target && !store.replay && Number(session?.history_total || 0) > 0 && !(session?.chat || []).length) void loadSessionHistory(target);
+  if (!deferHistory) loadSelectedHistory(store.sessions[target]);
+}
+
+function loadSelectedHistory(session) {
+  if (!session || store.replay) return;
+  if (session.chat === null && session.messages === null) {
+    if (session.history_total) {
+      requestSessionProjection(session.id);
+    } else {
+      // A list snapshot omits bodies even for a new chat. Its first user and
+      // assistant rows can be applied directly when there is no earlier page.
+      session.chat = [];
+      session.messages = [];
+      session.timeline = [];
+      session.history_total = 0;
+      indexChat(session);
+    }
+  } else if (session.history_total && !Array.isArray(session.messages)) {
+    requestSessionProjection(session.id);
+  } else if (session.history_total && !(session.chat || []).length) {
+    void loadSessionHistory(session.id);
+  }
 }
 
 function requestSessionProjection(id) {
@@ -344,20 +364,36 @@ function requestSessionProjection(id) {
 }
 
 async function loadSessionProjection(id) {
-	if (!id) return false;
-	if (projectionLoads.has(id)) return projectionLoads.get(id);
-	const pending = (async () => {
+  if (!id) return false;
+  if (projectionLoads.has(id)) return projectionLoads.get(id).promise;
+  const load = { patches: [], promise: null };
+  projectionLoads.set(id, load);
+  load.promise = (async () => {
     for (let attempt = 0; attempt < 3; attempt++) {
+      load.patches = [];
       const snapshot = await api(`/api/state?session=${encodeURIComponent(id)}`, undefined, "GET");
       if (store.selection.session_id !== id) return false;
+      const incoming = snapshot.sessions?.[id];
+      const current = store.sessions[id];
+      if (incoming?.cursor && current?.cursor && Array.isArray(incoming.chat) &&
+        incoming.cursor.generation === current.cursor.generation && incoming.cursor.offset < current.cursor.offset) {
+        // Apply the durable tail that arrived while this page was in flight.
+        // A missing cursor or a filled buffer leaves the next request to catch up.
+        indexChat(incoming);
+        for (const patch of load.patches) {
+          if (patch.cursor.offset <= incoming.cursor.offset) continue;
+          if (!sameCursor(incoming.cursor, patch.previous_cursor) || !applySessionOperations(incoming, patch)) break;
+        }
+        if (!sameCursor(incoming.cursor, current.cursor)) continue;
+        incoming.activity = current.activity;
+      }
       reduce({ type: "snapshot", data: snapshot });
       if (Array.isArray(store.sessions[id]?.chat)) return true;
       if (!Array.isArray(snapshot.sessions?.[id]?.chat)) return false;
     }
     return false;
   })().finally(() => projectionLoads.delete(id));
-	projectionLoads.set(id, pending);
-	return pending;
+  return load.promise;
 }
 
 export async function loadHistoryEntry(id, entryKey, signal) {

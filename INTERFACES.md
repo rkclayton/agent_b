@@ -620,7 +620,8 @@ Enter to send, Shift+Enter for a newline, and Escape to clear the draft. Every i
   whose re-read is treated as untrusted data. Each segment rotates at 64 MiB and the store is excluded from run delivery and goes with the chat workspace.
   With Visualization enabled, complete JSON from `read_file`, `fetch_url`, and structured `call_service` responses carry result IDs.
   `visualization_only` on a single authorized JSON file or URL reports its shape and keeps its body in the chat's tool-result store.
-  The desktop `visualization` tool can summarize data for prose or select one table, bar, line, timeline, numeric comparison, grouped or before/after view per response.
+  The desktop `visualization` tool can summarize data for prose or emit one table, bar, line, pie, timeline, comparison, grouped or before/after view per call. A reply can carry several results in call order. Each result carries its own fields, values and coverage. Explicit mappings take precedence and the tool reports unresolved choices by field name.
+  Desktop `GET /api/visualization-workbook?session=<id>&entry_key=tool:<call-id>` returns an Excel attachment from the successful visualization retained in that chat. Chart series reference the workbook cells. Source timestamps are stored as text and exported with their original precision.
   It can read up to 16 sources from the same chat's 512 most recent transcript entries, within 256 KiB per source and 16,384 scanned records.
   The journal retains up to 64 selected rows and eight fields for the view. Chat renders it under the answer. Invented examples use `sample_rows` and are marked Sample data.
   `before_after` takes `baseline_result_id` and `result_id`, a unique string or numeric `key` path, and the `fields` to compare. Snapshot labels default to Before and After.

@@ -81,8 +81,21 @@ func (v *Visualization) inputs(s *session.Session, args map[string]any) (visuali
 			continue
 		}
 		source, err := v.read(s, id)
-		values, _ := visualizationField(source.Body, path).([]any)
+		if err != nil {
+			if len(ids) == 1 {
+				return primary, nil, nil, err
+			}
+			data.Skipped++
+			continue
+		}
+		values, err := visualizationRowsAt(source.Body, path, "rows_path")
 		if err != nil || len(values) == 0 {
+			if err != nil {
+				return primary, nil, nil, err
+			}
+			if len(ids) == 1 {
+				return primary, nil, nil, fmt.Errorf("rows_path selects an empty array")
+			}
 			data.Skipped++
 			continue
 		}
@@ -103,7 +116,7 @@ func (v *Visualization) inputs(s *session.Session, args map[string]any) (visuali
 		data.Skipped += int(count)
 	}
 	if len(rows) == 0 {
-		return primary, nil, nil, fmt.Errorf("visualization source is unavailable or has no selected rows")
+		return primary, nil, nil, fmt.Errorf("no selected rows from available sources")
 	}
 	data.Partial = data.Partial || data.Skipped > 0 || len(rows) < data.Observed
 	data.Observed = len(rows)
@@ -141,11 +154,13 @@ func visualizationAggregate(data *visualizationData, rows []any, action, label, 
 				data.Missing++
 				continue
 			}
-			rowUnit := visualizationDimension(body, row, unit)
-			if known > 0 && data.Unit != rowUnit {
+			rowUnit := visualDimension(body, row, unit, "unit", "units", "currency")
+			if incompatibleDimension(data.Unit, rowUnit) {
 				return nil, fmt.Errorf("visualization sum needs compatible units")
 			}
-			data.Unit = rowUnit
+			if rowUnit != "" {
+				data.Unit = rowUnit
+			}
 			if _, ok := value.SetString(cell.Text); !ok {
 				data.Missing++
 				continue
@@ -179,6 +194,9 @@ func visualizationAggregate(data *visualizationData, rows []any, action, label, 
 }
 
 func (data *visualizationData) summary() string {
+	if data.Summary != "" {
+		return data.Summary
+	}
 	text := "Total " + data.Total
 	if data.Unit != "" {
 		text += " " + data.Unit

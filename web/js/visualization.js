@@ -1,4 +1,6 @@
 import { externalHTTPLink } from "./external-link.js";
+import { registerMenu } from "./menu-behavior.js";
+import { displayTimestamp, isChart, visualizationChart } from "./visualization-charts.js";
 
 const make = (document, tag, text) => {
   const node = document.createElement(tag);
@@ -6,24 +8,19 @@ const make = (document, tag, text) => {
   return node;
 };
 const cellText = (cell) => cell?.text ?? "—";
-const timeDisplay = (text) => {
-  const date = new Date(text);
-  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0,19).replace("T", " ") + " UTC" : text;
-};
-const display = (cell) => {
+const display = (cell, data) => {
   if (cell?.kind === "boolean") return cell.text === "true" ? "Yes" : "No";
-  if (cell?.kind === "timestamp") return timeDisplay(cell.text);
+  if (cell?.kind === "timestamp") return displayTimestamp(cell, data.timezone);
   return cellText(cell);
 };
 
 function headingName(data) {
   if (data.title) return data.title;
-  if (data.view === "line" || data.view === "bar" && data.fields.length === 2)
+  if (["line", "bar", "pie", "comparison"].includes(data.view) && data.fields.length === 2)
     return data.fields[1] + (data.unit ? " · " + data.unit : "");
   return "";
 }
-
-export function createVisualization(document, data, scroller, onExplore) {
+export function createVisualization(document, data, scroller, onExplore, source = {}) {
   const root = make(document, "section");
   root.className = "chat-visualization";
   root.setAttribute("aria-label", "Visualization");
@@ -32,12 +29,13 @@ export function createVisualization(document, data, scroller, onExplore) {
   open.type = "button";
   const inline = make(document, "div");
   inline.className = "visualization-content";
-  if (data.sample) inline.append(make(document, "strong", "Sample data"));
   if (name) inline.append(make(document, "strong", name));
   inline.append(view(document, data, true));
-  const source = coverage(document, data, true);
-  if (source) inline.append(source);
-  inline.append(open);
+  inline.append(coverage(document, data, true));
+  const exact = breakdownValues(data);
+  const actions = visualizationActions(document, data, exact, name, source);
+  actions.prepend(open);
+  inline.append(actions);
   root.append(inline);
   open.addEventListener("click", () => {
     onExplore();
@@ -46,45 +44,33 @@ export function createVisualization(document, data, scroller, onExplore) {
     dialog.classList.toggle("visualization-change-dialog", data.view === "before_after");
     dialog.setAttribute("aria-label", "Visualization breakdown");
     const heading = make(document, "header");
-    const back = make(document, "button", "Back to chat");
+    const back = make(document, "button", "×");
     back.type = "button";
-    const exact = breakdownValues(data);
-    const exportButton = make(document, "button", "Export CSV");
-    exportButton.type = "button";
-    exportButton.addEventListener("click", () => exportCSV(document, exact));
-    heading.append(back, exportButton);
-    if (data.partial || data.observed > data.loaded) {
-      const available = make(document, "span", exact.rows.length + " rows available to export");
-      available.className = "visualization-coverage";
-      heading.append(available);
-    }
-    if (data.sample) heading.append(make(document, "strong", "Sample data"));
+    back.setAttribute("aria-label", "Back to chat");
+    back.title = "Back to chat";
+    back.className = "visualization-close";
     if (name) heading.append(make(document, "strong", name));
+    heading.append(back);
     const body = make(document, "div");
     body.className = "visualization-content";
-    const paged = data.view === "before_after" || data.view === "bar" && data.fields.length === 3;
-    if (paged) {
-      body.append(pagedTable(document, exact, data.view === "before_after" ? changeText : cellText));
-    } else {
-      body.append(view(document, data, false));
+    body.append(visualizationActions(document, data, exact, name, source));
+    if (isChart(data.view) || data.view === "grouped") body.append(view(document, data, false));
+    body.append(pagedTable(document, exact, data.view === "before_after" ? changeText : cell => display(cell, data)));
+    if (data.detail_rows?.length) {
+      const detail = make(document, "section");
+      detail.append(make(document, "strong", "Contributing rows"),
+        pagedTable(document, { fields: data.detail_fields, rows: data.detail_rows }, cell => display(cell, data)));
+      body.append(detail);
     }
-    if (!paged && !["table", "grouped"].includes(data.view)) {
-      const details = make(document, "details");
-      details.append(make(document, "summary", "Exact values"), table(document, exact.fields, exact.rows));
-      body.append(details);
-    }
-    const source = coverage(document, data);
-    if (source) body.append(source);
+    body.append(coverage(document, data));
     dialog.append(heading, body);
     const scroll = scroller.scrollTop;
-    // Keep the dialog in the response so removing that chat removes its view.
     root.append(dialog);
     dialog.addEventListener("close", () => {
       dialog.remove();
       if (open.isConnected) {
         scroller.scrollTop = scroll;
         open.focus({ preventScroll: true });
-        open.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
     });
     back.addEventListener("click", () => dialog.close());
@@ -95,20 +81,80 @@ export function createVisualization(document, data, scroller, onExplore) {
 }
 
 function breakdownValues(data) {
-  if (data.detail_rows?.length) return { fields: data.detail_fields, rows: data.detail_rows };
-  if (data.view === "grouped") return { fields: data.fields, rows: [...groupedRows(data.rows).values()].flat() };
-  return { fields: data.fields, rows: data.rows };
+  const rows = data.more_rows?.length ? [...data.rows, ...data.more_rows] : data.rows;
+  if (data.view === "grouped") return { fields: data.fields, rows: [...groupedRows(rows).values()].flat() };
+  return { fields: data.fields, rows };
 }
 
-function exportCSV(document, { fields, rows }) {
-  const line = (values) => values.map(value => '"' + value.replaceAll('"', '""') + '"').join(",");
-  const csv = [line(fields), ...rows.map(row => line(fields.map((_, i) => row[i]?.text ?? "")))].join("\r\n") + "\r\n";
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const link = make(document, "a");
-  link.href = url;
-  link.download = "breakdown.csv";
-  link.click();
-  URL.revokeObjectURL(url);
+function delimitedValues({ fields, rows }, delimiter) {
+  const quote = value => '"' + value.replaceAll('"', '""') + '"';
+  const line = values => values.map(value =>
+    delimiter === "," || /[\t\r\n]/.test(value) || value.includes('"') ? quote(value) : value).join(delimiter);
+  return [line(fields), ...rows.map(row => line(fields.map((_, i) => row[i]?.text ?? "")))].join("\r\n") + "\r\n";
+}
+
+function visualizationActions(document, data, exact, title, source) {
+  const actions = make(document, "div");
+  actions.className = "visualization-actions";
+  const copy = make(document, "button", "Copy data");
+  copy.type = "button";
+  const status = make(document, "span");
+  status.setAttribute("role", "status");
+  copy.onclick = async () => {
+    try {
+      await document.defaultView.navigator.clipboard.writeText(delimitedValues(exact, "\t"));
+      status.textContent = "Copied";
+    } catch {
+      status.textContent = "Copy failed";
+    }
+  };
+  const wrap = make(document, "span");
+  wrap.className = "visualization-download";
+  const toggle = make(document, "button", "Download");
+  toggle.type = "button";
+  toggle.setAttribute("aria-expanded", "false");
+  const menu = make(document, "div");
+  menu.className = "shell-menu visualization-download-menu";
+  menu.hidden = true;
+  let control;
+  toggle.onclick = () => {
+    control ||= registerMenu(menu, { anchor: toggle, escapeFocus: () => toggle, onClose: () => toggle.setAttribute("aria-expanded", "false") });
+    control.toggle();
+    toggle.setAttribute("aria-expanded", String(!menu.hidden));
+    if (!menu.hidden) menu.querySelector("a")?.focus();
+  };
+  const basename = String(title || "breakdown").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "breakdown";
+  const add = (label, extension, target) => {
+    const link = make(document, "a", label);
+    link.href = typeof target === "string" ? target : "#";
+    link.download = basename + extension;
+    link.onclick = () => {
+      if (typeof target !== "string") {
+        const url = URL.createObjectURL(target());
+        link.href = url;
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      toggle.focus({ preventScroll: true });
+    };
+    menu.append(link);
+  };
+  if (source.sessionID && source.entryKey) {
+    add("Download Excel (.xlsx)", ".xlsx", "/api/visualization-workbook?" +
+      new URLSearchParams({ session: source.sessionID, entry_key: source.entryKey }));
+  }
+  add("Download CSV", ".csv", () =>
+    new Blob([delimitedValues(exact, ",")], { type: "text/csv;charset=utf-8" }));
+  if (isChart(data.view)) {
+    add("Download chart image", ".svg", () => {
+      const width = Math.min(1800, Math.max(700, data.view === "bar" ? exact.rows.length * 58 : 0));
+      const chart = visualizationChart(document, { ...data, rows: exact.rows }, { portable: true, width, title });
+      const xml = new window.XMLSerializer().serializeToString(chart);
+      return new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
+    });
+  }
+  wrap.append(toggle, menu);
+  actions.append(copy, wrap, status);
+  return actions;
 }
 
 function pagedTable(document, { fields, rows }, format) {
@@ -141,13 +187,13 @@ function pagedTable(document, { fields, rows }, format) {
 
 function coverage(document, data, compact = false) {
   const facts = [];
-  if (data.as_of) facts.push("As of " + data.as_of);
+  if (data.as_of) facts.push("As of " + displayTimestamp({ text: data.as_of }, data.timezone));
   if (Number.isSafeInteger(data.reported)) facts.push(data.reported + " reported");
   if (Number.isSafeInteger(data.expected)) facts.push(data.expected + " expected");
   const changes = data.view === "before_after";
-  const limit = changes ? 3 : data.view === "bar" ? 6 : ["timeline", "table"].includes(data.view) ? 4 : 0;
+  const limit = changes ? 3 : data.view === "bar" ? 7 : data.view === "table" ? 4 : 0;
   const displayed = compact && limit ? Math.min(limit, data.rows.length) : data.rows.length;
-  if (displayed < data.rows.length) facts.push(displayed + " shown");
+  if (compact && displayed < data.loaded) facts.push(displayed + " shown");
   facts.push(data.loaded + (changes ? (data.loaded === 1 ? " change loaded" : " changes loaded") :
     (data.loaded === 1 ? " row loaded" : " rows loaded")));
   if (data.observed > data.loaded) facts.push(data.observed + " covered");
@@ -165,12 +211,37 @@ function coverage(document, data, compact = false) {
 
 function view(document, data, compact) {
   const count = compact ? 4 : data.rows.length;
-  if (data.view === "line") return lineChart(document, data);
-  if (data.view === "bar" || data.view === "comparison") return bars(document, data, compact ? 6 : count);
+  if (["line", "timeline", "pie"].includes(data.view)) {
+    return chartView(document, data);
+  }
+  if (data.view === "bar" || data.view === "comparison") return bars(document, data, 7);
   if (data.view === "grouped") return groups(document, data, compact);
-  if (data.view === "timeline") return timeline(document, data.rows.slice(0, count));
   if (data.view === "before_after") return changesPreview(document, data);
-  return table(document, compact ? data.fields.slice(0,3) : data.fields, data.rows.slice(0, count), compact ? display : cellText);
+  return table(document, compact ? data.fields.slice(0, 3) : data.fields, data.rows.slice(0, count), cell => display(cell, data));
+}
+
+const chartModels = new WeakMap();
+let chartObserver;
+
+function chartView(document, data) {
+  const host = make(document, "div");
+  const title = headingName(data);
+  const render = (size) => {
+    const width = Math.max(215, Math.min(600, Math.round(size)));
+    if (host.dataset.width === String(width)) return;
+    host.dataset.width = String(width);
+    host.replaceChildren(visualizationChart(document, data, { width, title }));
+  };
+  chartModels.set(host, render);
+  chartObserver ||= new ResizeObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.target.isConnected) chartObserver.unobserve(entry.target);
+      else if (entry.contentRect.width) chartModels.get(entry.target)?.(entry.contentRect.width);
+    }
+  });
+  render(document.defaultView.innerWidth - 46);
+  chartObserver.observe(host);
+  return host;
 }
 
 function changeText(cell) {
@@ -213,6 +284,7 @@ function table(document, fields, rows, format = cellText) {
       const cell = line.insertCell();
       cell.dataset.label = field;
       cell.textContent = format(row[index]);
+      if (row[index]?.kind === "timestamp") cell.title = row[index].text;
     }
   }
   container.append(grid);
@@ -274,7 +346,7 @@ function bars(document, data, limit) {
   }
   if (data.delta) {
     const sign = data.delta.startsWith("-") || Number(data.delta) === 0 ? "" : "+";
-    const delta = make(document, "p", "Change " + sign + data.delta + (data.unit ? " " + data.unit : ""));
+    const delta = make(document, "p", (data.direction ? data.direction + " · " : "") + "Change " + sign + data.delta + (data.unit ? " " + data.unit : ""));
     delta.className = "visualization-delta";
     container.append(delta);
   }
@@ -307,69 +379,6 @@ function groups(document, data, compact) {
       row.slice(1).map((cell, index) => data.fields[index+1] + ": " + cellText(cell)).join(" · ")));
     detail.append(make(document, "summary", title), list);
     panel.append(detail);
-  }
-  return panel;
-}
-
-function timeline(document, rows) {
-  const list = make(document, "ol");
-  list.className = "visualization-timeline";
-  for (const row of rows) {
-    const item = make(document, "li");
-    const stamp = make(document, "time", timeDisplay(cellText(row[0])));
-    stamp.dateTime = cellText(row[0]);
-    item.append(stamp, make(document, "span", cellText(row[1])));
-    list.append(item);
-  }
-  return list;
-}
-
-function lineChart(document, data) {
-  const ns = "http://www.w3.org/2000/svg";
-  const chart = document.createElementNS(ns, "svg");
-  chart.classList.add("visualization-line");
-  chart.setAttribute("viewBox", "0 0 320 104");
-  chart.setAttribute("aria-hidden", "true");
-  const rows = data.rows.map(row => [Date.parse(row[0]?.text), row[1] ? Number(row[1].text) : null])
-    .filter(row => Number.isFinite(row[0])).sort((a, b) => a[0]-b[0]);
-  if (!rows.length) return chart;
-  const dates = rows.map(row => row[0]);
-  const values = rows.map(row => row[1]).filter(Number.isFinite);
-  const dx = dates.at(-1) - dates[0] || 1;
-  const scale = Math.max(0, ...values.map(Math.abs)) || 1;
-  const min = Math.min(...values) / scale;
-  const dy = Math.max(...values) / scale - min || 1;
-  const path = document.createElementNS(ns, "path");
-  let points = "", continueLine = false;
-  for (const [date, value] of rows) {
-    if (value === null || !Number.isFinite(value)) {
-      continueLine = false;
-      continue;
-    }
-    const x = 8 + 304*(date-dates[0])/dx;
-    const y = 90 - 78*(value/scale-min)/dy;
-    points += (continueLine ? " L" : " M") + x + " " + y;
-    const dot = document.createElementNS(ns, "circle");
-    dot.setAttribute("cx", x);
-    dot.setAttribute("cy", y);
-    dot.setAttribute("r", 2.75);
-    chart.append(dot);
-    continueLine = true;
-  }
-  path.setAttribute("d", points);
-  chart.prepend(path);
-  const panel = make(document, "div");
-  const axis = make(document, "div");
-  axis.className = "visualization-axis";
-  const hasTime = data.rows.some(row => row[0]?.kind === "timestamp");
-  const format = date => hasTime ? timeDisplay(date) : new Date(date).toISOString().slice(0, 10);
-  axis.append(make(document, "span", format(dates[0])), make(document, "span", format(dates.at(-1))));
-  panel.append(chart, axis);
-  if (values.length) {
-    const range = make(document, "div");
-    range.className = "visualization-coverage";
-    range.textContent = Math.min(...values) + "–" + Math.max(...values) + (data.unit ? " " + data.unit : "");
-    panel.append(range);
   }
   return panel;
 }

@@ -240,7 +240,12 @@ try {
     await page.locator("#chat-task").fill(question);
     await page.locator("#chat-send").click();
     const row=responseFor(question);
-    await row.waitFor();
+    await row.waitFor().catch(async error=>{
+      console.error("Fixture request",question,"selected",await page.evaluate(()=>JSON.parse(sessionStorage.getItem("agentb.selection")||"null")));
+      console.error("Visible transcript",await page.locator("#chat-log").innerText());
+      console.error("Last requests",bodies.slice(-4).map(body=>body.messages.findLast(message=>message.role==="user")?.content));
+      throw error;
+    });
     await page.waitForFunction(()=>document.querySelector("#chat-send")?.dataset.mode==="send");
     const test=cases.get(question);
     if(test?.view && !test.invalid && !test.noView)await row.getByRole("region",{name:"Visualization",exact:true}).waitFor({timeout:12000});
@@ -269,17 +274,18 @@ try {
     await waitFor(()=>button.evaluate(el=>document.activeElement===el),"comparison focus restoration");
   };
   const checkExport=async box=>{
-    assert.match(await box.innerText(),/6 shown.*21 rows loaded.*Partial/);
+    assert.match(await box.innerText(),/7 shown.*21 rows loaded.*Partial/);
     await box.getByRole("button",{name:"Explore breakdown"}).click();
     const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
-    assert.match(await dialog.locator("header").innerText(),/21 rows available to export/);
+    assert.match(await dialog.innerText(),/21 rows loaded.*Partial/);
     await dialog.getByRole("button",{name:"Next",exact:true}).click();
     assert.equal(await dialog.locator("tbody tr").count(),5);
     const sourceCount=sourceCalls.length;
     const download=page.waitForEvent("download");
-    await dialog.getByRole("button",{name:"Export CSV"}).press("Enter");
+    await dialog.getByRole("button",{name:"Download",exact:true}).press("Enter");
+    await dialog.getByRole("link",{name:"Download CSV"}).press("Enter");
     const file=await download;
-    assert.equal(file.suggestedFilename(),"breakdown.csv");
+    assert.match(file.suggestedFilename(),/^[a-z0-9-]+\.csv$/);
     const exported=join(root,"breakdown.csv");
     await file.saveAs(exported);
     const contents=await readFile(exported,"utf8");
@@ -311,7 +317,6 @@ try {
       assert.ok(points[1]-points[0] < points[2]-points[1]);
       await box.getByRole("button",{name:"Explore breakdown"}).focus();await page.keyboard.press("Enter");
       const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
-      await dialog.locator("summary").focus();await page.keyboard.press("Enter");
       assert.deepEqual(await dialog.locator("tbody tr").allTextContents(),["2026-04-010","2026-04-03-7","2026-04-19—","2026-05-010.3"]);
       await page.keyboard.press("Escape");
       await dialog.waitFor({state:"hidden"});
@@ -335,13 +340,13 @@ try {
     }
     if(question===cover){assert.match(await box.innerText(),/As of 2026-05-02.*4 reported.*5 expected.*4 rows loaded.*Partial/);assert.equal(await box.getByText("Source",{exact:true}).getAttribute("href"),billing.url);}
     if(question==="How complete is the project result?")assert.match(await box.innerText(),/As of 2026-05-03.*4 reported.*4 expected/);
-    if(question==="How much of this export is loaded?"){assert.doesNotMatch(await box.innerText(),/As of/);assert.equal(await box.locator("a").count(),0);}
+    if(question==="How much of this export is loaded?"){assert.doesNotMatch(await box.innerText(),/As of/);assert.equal(await box.locator("a:not([download])").count(),0);}
     if(question===total)assert.ok(bodies.some(body=>body.messages.some(msg=>msg.role==="tool"&&/Total 1079 across 80 covered records from 2 inputs; 1 inputs skipped/.test(msg.content))));
     if(question===history)assert.match(await box.innerText(),/January[\s\S]*40[\s\S]*February[\s\S]*1039[\s\S]*80 covered[\s\S]*1 skipped/);
     if(question===localBars||question===serviceBars){
-      assert.match(await box.innerText(),question===localBars?/6 shown.*19 rows loaded/:/6 shown.*9 rows loaded/);
+      assert.match(await box.innerText(),question===localBars?/7 shown.*19 rows loaded/:/7 shown.*9 rows loaded/);
       const actual=question===localBars?"Department":"Type";
-      assert.equal(await box.locator('.visualization-bar[data-series="1"]').count(),6);
+      assert.equal(await box.locator('.visualization-bar[data-series="1"]').count(),7);
       await box.getByRole("button",{name:"Explore breakdown"}).click();
       const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
       assert.deepEqual((await dialog.locator("tbody tr").allTextContents()).slice(0,4),[actual+" 0128",actual+" 101",actual+" 2-42",actual+" 3—3"]);
@@ -354,15 +359,19 @@ try {
       await dialog.getByRole("button",{name:"Back to chat"}).click();
     }
     if(question===webView){
-      assert.deepEqual(await box.locator("li span").allTextContents(),["Restarted","Reconnect requested","Recovered"]);
-      assert.match(await box.innerText(),/UTC/);
+      const timeLabels=await box.locator("svg text").allTextContents();
+      assert.deepEqual(timeLabels.filter((_, index)=>index%2===0),["Restarted","Reconnect requested","Recovered"]);
+      assert.match(timeLabels[1],/\d{2}:\d{2}/);
     }
-    if(question===generated)assert.match(await box.innerText(),/Sample data.*Example estimates[\s\S]*Alpha[\s\S]*Yes/s);
-    if(question===deployment)assert.deepEqual(await box.locator("li span").allTextContents(),["Built","Checked","Published"]);
+    if(question===generated){
+      assert.match(await box.innerText(),/Example estimates[\s\S]*Alpha[\s\S]*Yes/s);
+      assert.doesNotMatch(await box.innerText(),/Sample data/);
+    }
+    if(question===deployment)assert.deepEqual((await box.locator("svg text").allTextContents()).filter((_, index)=>index%2===0),["Built","Checked","Published"]);
     if(question===cpuHistory){
       const points=await box.locator("circle").evaluateAll(nodes=>nodes.map(node=>Number(node.getAttribute("cx"))));
       assert.ok(points[1]-points[0]<points[2]-points[1]);
-      assert.equal(await box.locator("path").getAttribute("d").then(value=>value.split(" M").length-1),2);
+      assert.equal(await box.locator('svg line[stroke-width="2"]').count(),1);
       assert.match(await box.innerText(),/percent.*%/i);
     }
     if(question===localChanges || question===webChanges)await checkChanges(question,box);
@@ -504,7 +513,7 @@ try {
       await box.getByRole("button",{name:"Explore breakdown"}).click();
       const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
       assert.match(await dialog.locator("thead").textContent(),new RegExp(field,"i"));
-      assert.match(await dialog.locator("tbody").textContent(),/2026-05-01T08:00:00.123456789Z/);
+      assert.ok(await dialog.locator('tbody td[title="2026-05-01T08:00:00.123456789Z"]').count()>0);
       assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       await dialog.getByRole("button",{name:"Back to chat"}).click();
     }

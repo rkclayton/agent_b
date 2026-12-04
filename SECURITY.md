@@ -20,7 +20,9 @@ result segments in app data. The harness reads those generated segments for `rea
 granting the service account access to other app data.
 
 Visualization resolves successful authorized file, web and service results from the same chat. It uses
-the recorded tool outputs, including the already redacted service response. Visualization does not open
+the recorded tool outputs, including the already redacted service response. The Excel export requires
+the desktop browser session and uses the cells retained with that visualization. Workbook text values
+use literal cells, including text beginning with a formula character. Visualization does not open
 source paths or make network requests. A saved range must match its recorded digest before use.
 Source strings render as text, and links require an absolute HTTP(S) URL without credentials.
 

@@ -29,6 +29,7 @@
 | A schedule becomes due | A minute check can dispatch the saved job. It waits for a model, enforces the job time limit and records the result. | Schedules and scheduled run time. |
 | A task waits or times out | Run, approval, network retry, shell, connector and cleanup timers advance or end local work. Connector and model requests use their configured hosts. | The corresponding run, command or connection limits. |
 | You open a chat search result | A local timer clears the matching message's temporary highlight. | The reading position stays on the matching message until you move it. |
+| You download a visualization CSV or image | A short local timer releases the temporary browser URL used for the download. | The download uses the selected chart or table. |
 | Run as you is active | The idle timer expires locally. Qualifying use moves the expiry. Restart clears it. | Permissions shows the expiry. No separate setting is exposed for restart. |
 | The update check is on | A check runs at startup, hourly and on a stale window attach. It reads the configured release source. Update verifies the downloaded installer before launch. | About, Check for updates and Update. |
 | You start Setup or an update | Setup stages and verifies files, applies the install, and can restore the previous copy after failure. A requested managed model install downloads its runtime and model from the configured publisher. | Setup progress, update outcome and local model installer. |
@@ -125,6 +126,7 @@ timer web/js/settings.js 7
 timer web/js/setup.js 1
 timer web/js/shell.js 1
 timer web/js/ui-error-relay.js 1
+timer web/js/visualization.js 1
 write cmd/harness/browser_command.go 16
 write cmd/harness/chat_list_cache.go 3
 write cmd/harness/crash_record.go 4

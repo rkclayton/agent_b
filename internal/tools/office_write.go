@@ -18,8 +18,10 @@ import (
 var numericCell = regexp.MustCompile(`^-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$`)
 
 type workbookSheet struct {
-	name string
-	rows [][]string
+	name    string
+	rows    [][]string
+	numeric [][]bool
+	chart   *workbookChart
 }
 
 // markdownWorkbook parses Markdown into sheets. A section with no table is an
@@ -156,8 +158,16 @@ func buildWorkbook(sheets []workbookSheet) ([]byte, error) {
 		fmt.Fprintf(&types, `<Override PartName="/xl/worksheets/sheet%d.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`, number)
 		fmt.Fprintf(&books, `<sheet name="%s" sheetId="%d" r:id="rId%d"/>`, escapeXML(sheet.name), number, number)
 		fmt.Fprintf(&rels, `<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet%d.xml"/>`, number, number)
-		if err := add(fmt.Sprintf("xl/worksheets/sheet%d.xml", number), sheetXML(sheet.rows)); err != nil {
+		if err := add(fmt.Sprintf("xl/worksheets/sheet%d.xml", number), sheetXML(sheet)); err != nil {
 			return nil, err
+		}
+		if sheet.chart != nil {
+			fmt.Fprintf(&types, `<Override PartName="/xl/drawings/drawing%d.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/><Override PartName="/xl/charts/chart%d.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`, number, number)
+			for _, part := range workbookChartParts(number, sheet) {
+				if err := add(part.name, part.content); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	fmt.Fprintf(&rels, `<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`, len(sheets)+1)
@@ -169,7 +179,7 @@ func buildWorkbook(sheets []workbookSheet) ([]byte, error) {
 		{"_rels/.rels", `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
 		{"xl/workbook.xml", books.String()},
 		{"xl/_rels/workbook.xml.rels", rels.String()},
-		{"xl/styles.xml", `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="1"><fill><patternFill patternType="none"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="1"><xf/></cellXfs></styleSheet>`},
+		{"xl/styles.xml", `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`},
 	}
 	for _, part := range parts {
 		if err := add(part.name, part.content); err != nil {
@@ -182,17 +192,18 @@ func buildWorkbook(sheets []workbookSheet) ([]byte, error) {
 	return buffer.Bytes(), nil
 }
 
-func sheetXML(rows [][]string) string {
+func sheetXML(sheet workbookSheet) string {
 	var out strings.Builder
-	out.WriteString(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>`)
-	for r, row := range rows {
+	out.WriteString(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetData>`)
+	for r, row := range sheet.rows {
 		fmt.Fprintf(&out, `<row r="%d">`, r+1)
 		for c, cell := range row {
 			if cell == "" {
 				continue
 			}
 			ref := columnName(c) + fmt.Sprint(r+1)
-			if numericCell.MatchString(cell) {
+			numeric := numericCell.MatchString(cell) && (sheet.numeric == nil || sheet.numeric[r][c])
+			if numeric {
 				fmt.Fprintf(&out, `<c r="%s"><v>%s</v></c>`, ref, cell)
 			} else {
 				fmt.Fprintf(&out, `<c r="%s" t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>`, ref, escapeXML(cell))
@@ -200,7 +211,11 @@ func sheetXML(rows [][]string) string {
 		}
 		out.WriteString(`</row>`)
 	}
-	out.WriteString(`</sheetData></worksheet>`)
+	out.WriteString(`</sheetData>`)
+	if sheet.chart != nil {
+		out.WriteString(`<drawing r:id="rId1"/>`)
+	}
+	out.WriteString(`</worksheet>`)
 	return out.String()
 }
 
@@ -230,6 +245,8 @@ func escapeXML(value string) string {
 			out.WriteString("&quot;")
 		case '\'':
 			out.WriteString("&apos;")
+		case '\r':
+			out.WriteString("&#13;")
 		default:
 			out.WriteRune(r)
 		}

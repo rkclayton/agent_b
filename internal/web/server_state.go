@@ -144,7 +144,6 @@ func (s *Server) firstScreenSessions(sessions map[string]projection.Snapshot, se
 	}
 	result := make(map[string]projection.Snapshot, len(sessions))
 	for id, value := range sessions {
-		value.LastActivity = latestChatActivity(value)
 		value.HistoryTotal = max(value.HistoryTotal, len(value.Chat))
 		value.HistoryStart = value.HistoryTotal
 		value.HistoryEnd = value.HistoryTotal
@@ -166,6 +165,14 @@ func (s *Server) openingSnapshot(sessions map[string]projection.Snapshot, replay
 	result := s.snapshotWithSessions(s.firstScreenSessions(sessions, "-"), replay)
 	result["incremental"] = true
 	return result
+}
+
+func (s *Server) desktopFirstScreenSessions(sessions map[string]projection.Snapshot, selected string) map[string]projection.Snapshot {
+	for id, value := range sessions {
+		value.LastActivity = latestChatActivity(value)
+		sessions[id] = value
+	}
+	return s.firstScreenSessions(sessions, selected)
 }
 func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any {
 	folders := []string{}
@@ -352,8 +359,10 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			s.omitArchivedChats(sessions)
 			total = len(sessions)
 			sessions, next, _ = deviceChatPage(sessions, selected, "", deviceListPage)
+			snapshot = s.snapshotWithSessions(s.firstScreenSessions(sessions, selected), false)
+		} else {
+			snapshot = s.snapshotWithSessions(s.desktopFirstScreenSessions(sessions, selected), false)
 		}
-		snapshot = s.snapshotWithSessions(s.firstScreenSessions(sessions, selected), false)
 	} else {
 		snapshot = s.snapshotWithSessions(map[string]projection.Snapshot{}, false)
 	}

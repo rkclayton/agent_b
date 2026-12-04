@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 
 	"harness/internal/session"
 )
@@ -27,18 +29,61 @@ func (v *Visualization) beforeAfter(s *session.Session, args map[string]any) (*v
 	arg := func(key string) string { return visualizationArg(args, key) }
 	key, beforeID, afterID := arg("key"), arg("baseline_result_id"), arg("result_id")
 	fields := visualizationFields(args["fields"])
-	if key == "" || beforeID == "" || afterID == "" || beforeID == afterID || len(fields) == 0 || args["result_ids"] != nil || args["sample_rows"] != nil {
-		return nil, fmt.Errorf("before/after needs two different result IDs, a stable key and fields to compare")
+	if ids := visualizationIDs(args["result_ids"]); len(ids) == 2 && beforeID == "" && afterID == "" {
+		beforeID, afterID = ids[0], ids[1]
+	}
+	if beforeID == "" || afterID == "" || beforeID == afterID || args["sample_rows"] != nil {
+		return nil, fmt.Errorf("before/after needs distinct baseline and current result IDs")
 	}
 	beforePath, afterPath := arg("baseline_rows_path"), arg("rows_path")
 	if _, explicit := args["baseline_rows_path"]; !explicit {
 		beforePath = afterPath
 	}
-	before, err := v.snapshot(s, beforeID, beforePath, key, arg("before_label"), "Before")
+	readRows := func(id, path, argument string) (visualizationSource, []any, error) {
+		source, err := v.read(s, id)
+		if err != nil {
+			return source, nil, err
+		}
+		rows, err := visualizationRowsAt(source.Body, path, argument)
+		return source, rows, err
+	}
+	beforeSource, beforeRows, err := readRows(beforeID, beforePath, "baseline_rows_path")
 	if err != nil {
 		return nil, err
 	}
-	after, err := v.snapshot(s, afterID, afterPath, key, arg("after_label"), "After")
+	afterSource, afterRows, err := readRows(afterID, afterPath, "rows_path")
+	if err != nil {
+		return nil, err
+	}
+	covered := append(slices.Clone(beforeRows[:min(len(beforeRows), visualizationScanRows/2)]),
+		afterRows[:min(len(afterRows), visualizationScanRows/2)]...)
+	stats := visualFields(covered)
+	if key == "" {
+		var keys []string
+		for _, field := range stats {
+			if identifierField(field.name) && field.present == len(covered) {
+				keys = append(keys, field.name)
+			}
+		}
+		if len(keys) != 1 {
+			return nil, fmt.Errorf("choose key for before/after from stable identifiers: %s", strings.Join(keys, ", "))
+		}
+		key = keys[0]
+	} else if _, err := chooseVisualField(covered, nil, "key", key, ""); err != nil {
+		return nil, err
+	}
+	if len(fields) == 0 {
+		stats = slices.DeleteFunc(stats, func(field visualField) bool { return field.name == key })
+	}
+	fields, err = visualizationColumns(covered, stats, fields)
+	if err != nil {
+		return nil, err
+	}
+	before, err := visualSnapshot(beforeSource, beforeRows, key, arg("before_label"), "Before")
+	if err != nil {
+		return nil, err
+	}
+	after, err := visualSnapshot(afterSource, afterRows, key, arg("after_label"), "After")
 	if err != nil {
 		return nil, err
 	}
@@ -109,15 +154,7 @@ func (v *Visualization) beforeAfter(s *session.Session, args map[string]any) (*v
 	return data, nil
 }
 
-func (v *Visualization) snapshot(s *session.Session, id, path, key, label, fallback string) (visualizationSnapshot, error) {
-	result, err := v.read(s, id)
-	if err != nil {
-		return visualizationSnapshot{}, err
-	}
-	rows, ok := visualizationField(result.Body, path).([]any)
-	if !ok {
-		return visualizationSnapshot{}, fmt.Errorf("before/after snapshots need arrays at the selected paths")
-	}
+func visualSnapshot(result visualizationSource, rows []any, key, label, fallback string) (visualizationSnapshot, error) {
 	if label == "" {
 		label = fallback
 	}

@@ -286,19 +286,28 @@ A successful Visualization tool row carries `result.visualization`. A live
 `patch` upserts that row at `/chat/tool:<call_id>`. The corresponding agent
 turn names the call in `toolCallIDs`. Apply patches in cursor order. A reopened
 `chat.open` snapshot carries the same row in `body.snapshot.chat`. A `chat.open`
-tail uses the same upserts.
+tail uses the same upserts. A reply can carry multiple successful results. Match
+each result to its own tool call, retain the recorded order, and leave failed
+calls without a chart.
 
-For `view:"bar"` and `view:"table"`, `fields` gives the column labels in
+For chart and table views, `fields` gives the column labels in
 display order and `rows` carries the exact cells in that order. A paired bar's
 first column is the category and its next two columns are the measures in
 series order. Each cell has `text` and may have `number:true` to indicate a
 numeric value. Preserve `text` for Explore breakdown, including precision and
 leading zeros. JSON `null` means a missing value. The chart and table carry
-their breakdown inline in the same bounded result. Show `sample:true` as
-Sample data and use `loaded` and `partial` for the covered results.
+their breakdown inline in the same bounded result. `sample:true` remains
+source metadata. Use `loaded` and `partial` for the covered results.
 
-The chart and table include up to 64 rows. Tables allow up to eight selected
-fields. The no-cursor reopen response carries the newest 50 transcript entries.
+The `rows` preview includes up to 64 rows. Append optional `more_rows` for
+paging and export. Tables allow up to eight selected fields. For a line or
+timeline, the first cell is the time label. It can include `kind:"timestamp"`
+and a numeric `time` coordinate in milliseconds. The `axis_mode` distinguishes
+`date`, `local` and `instant` coordinates. A supplied `timezone` selects the
+display zone for instants. `timeline_end`, when present, is the zero-based
+column of an event's end timestamp. Keep the source `text` for export. A pie
+uses a label followed by an amount for each share. The no-cursor reopen response
+carries the newest 50 transcript entries.
 The existing unit and split limits apply. These are ordinary authorized paired
 chat results. Source resolution uses successful results from the same chat and
 the existing file, network and service permissions. Service responses retain
@@ -318,6 +327,9 @@ are omitted from the capture.
 | --- | --- | --- |
 | Paired chart | [visualization-chart-live.json](../internal/appmessage/testdata/visualization-chart-live.json) | [visualization-chart-reopened.json](../internal/appmessage/testdata/visualization-chart-reopened.json) |
 | Table | [visualization-table-live.json](../internal/appmessage/testdata/visualization-table-live.json) | [visualization-table-reopened.json](../internal/appmessage/testdata/visualization-table-reopened.json) |
+| Line | [visualization-line-live.json](../internal/appmessage/testdata/visualization-line-live.json) | [visualization-line-reopened.json](../internal/appmessage/testdata/visualization-line-reopened.json) |
+| Pie | [visualization-pie-live.json](../internal/appmessage/testdata/visualization-pie-live.json) | [visualization-pie-reopened.json](../internal/appmessage/testdata/visualization-pie-reopened.json) |
+| Timeline | [visualization-timeline-live.json](../internal/appmessage/testdata/visualization-timeline-live.json) | [visualization-timeline-reopened.json](../internal/appmessage/testdata/visualization-timeline-reopened.json) |
 
 `chat.rename` and `chat.delete` call the same handlers as the PC. Rename therefore applies the
 same label validation and retained-folder rename. Delete performs 2py's one act: it stops a running

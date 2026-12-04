@@ -5,6 +5,24 @@ import { test } from "node:test";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { assessRun, caseEnding, drivenStepPlan, proofCases, stubConnection, stubOptions, stubStepMs, stubWindow, journalMessages, notRun, prepareCase, recallAnswer, stepAllowance, waitForStep, measuredStepMaximum, proofPlan, proofSelection, retainJournals, runEnding, sourceHash, startupFailure, startupWaitMs, uniqueEvents, verifyRun } from "../tools/compaction-proof.mjs";
+
+test("proof selects the assigned model and keeps the source profile intact", () => {
+  const machine = { connections: [{ id: "main", model: "first", models: [
+    { model: "first", context: { n_ctx: 32000 } }, { model: "second", context: { n_ctx: 64000 } },
+  ] }, { id: "other", model: "other", context: { n_ctx: 16000 } }] };
+  const modern = { agents: [{ name: "Agent_B", b: "other", model_assignment: { connection_id: "main", model: "second" } }] };
+  const selected = proofSelection(machine, modern);
+  assert.equal(selected.agentID, "agent_b");
+  assert.deepEqual(selected.agent.model_assignment, { connection_id: "main" });
+  assert.equal(selected.connection.model, "second");
+  assert.equal(selected.record.window, 64000);
+  assert.equal(machine.connections[0].model, "first");
+  assert.equal(modern.agents[0].model_assignment.model, "second");
+  assert.equal(stubConnection(machine, modern).connections[0].models[0].context.n_ctx, stubWindow);
+  assert.throws(() => proofSelection(machine, { agents: [{ name: "agent_b", b: "other", model_assignment: { connection_id: "" } }] }), /agent connection is unavailable/);
+  assert.equal(proofSelection(machine, { agents: [{ name: "agent_b", b: "other" }] }).record.window, 16000);
+  assert.equal(proofSelection(machine, { agents: [{ name: "agent_b", model: "second" }] }).record.window, 64000);
+});
 import { removeTreeWithinAllowedRoots } from "../tools/removal-guard.mjs";
 import { promptTokens, startStubModel, stubHandOff, stubTurn } from "../tools/stub-model.mjs";
 import { recordRefusal } from "../tools/tag-release.mjs";

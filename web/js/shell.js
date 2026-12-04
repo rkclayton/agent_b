@@ -506,9 +506,10 @@ function createShell(options = {}) {
     try {
       if (session.closed) {
         await api(`/api/sessions/${encodeURIComponent(id)}/reopen`, {});
-        const target = isCurrent() ? id : store.selection.session_id;
-        const path = target ? `/api/state?session=${encodeURIComponent(target)}` : "/api/state";
-        reduce({ type: "snapshot", data: await api(path, undefined, "GET") });
+        if (!isCurrent()) return;
+        const snapshot = await api(`/api/state?session=${encodeURIComponent(id)}`, undefined, "GET");
+        if (!isCurrent()) return;
+        reduce({ type: "snapshot", data: snapshot });
       }
       if (isCurrent()) show();
     } catch (error) {

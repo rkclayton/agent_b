@@ -247,7 +247,8 @@ function connectionFields(connection, reason, discovery, modelOnly = false) {
   const draftModel = drafts.has(`${p}.model`) ? String(drafts.get(`${p}.model`)).trim() : null;
   const shownModel = draftModel ?? (connection.model || "").trim();
   const modelSettings = (connection.models || []).find((item) => item.model === shownModel) || discovery?.modelDefaults?.[shownModel];
-  const shown = modelSettings ? { ...connection, ...modelSettings, model: shownModel } : connection;
+  const shown = modelSettings ? { ...connection, ...modelSettings, model: shownModel }
+    : shownModel === connection.model ? connection : { ...connection, context: { ...connection.context, n_ctx: 0 }, model: shownModel };
   const caps = shown.capabilities || {};
   const health = store.connection_health?.[id];
   const savedSlots = caps.findings?.some(value => value === "parallel capacity: measured" || value === "parallel capacity: default") ? 0 : caps.parallel_capacity;
@@ -349,7 +350,9 @@ function connectionFields(connection, reason, discovery, modelOnly = false) {
 	const contextProblem = reason?.startsWith("context ") ? reason : "";
 	const contextFact = serverWindow > 0 ? `blank: what the server reports (${serverWindow})` : "";
 	const contextNote = contextFact || !contextProblem ? contextFact ? `<p class="settings-note">${html(contextFact)}</p>` : "" : `<p class="${contextProblem.startsWith("context unknown") ? "settings-note" : "field-error"}">${html(contextProblem)}</p>`;
-	const contextControl = row("context size", `<input class="setting-input number" type="number" step="1" data-path="${attr(`${p}.context.n_ctx`)}" data-kind="number" value="${attr(shown.context.n_ctx || "")}">${contextNote}`, "connection-context", false);
+	const contextPath = `${p}.context.n_ctx`;
+	const contextValue = drafts.get(contextPath) ?? (shown.context.n_ctx || "");
+	const contextControl = row("context size", `<input class="setting-input number" type="number" step="1" data-path="${attr(contextPath)}" data-kind="number" value="${attr(contextValue)}">${contextNote}`, "connection-context", false);
 	const probing = !!discovery?.walking;
 	const primaryActions = `<div class="connection-primary-actions settings-actions"><button type="button" class="connection-test ${probing ? "has-wait" : ""}" data-action="probe" data-id="${attr(id)}" ${probing ? "disabled" : ""}>${probing ? `<span class="probe-wait" data-probe-wait="${attr(id)}"></span>` : "Test"}</button></div>`;
 	const advancedActions = `<div class="settings-actions"><button type="button" class="${discovery?.measureRunning ? "has-wait" : ""}" data-action="measure-connection" data-id="${attr(id)}">${discovery?.measureRunning ? `Stop<span class="probe-wait" data-harness-wait="${attr(id)}"></span>` : "Eval"}</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button></div>`;

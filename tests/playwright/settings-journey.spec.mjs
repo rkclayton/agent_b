@@ -1238,6 +1238,66 @@ test("the model he picks is the one the field shows, through Test and through Sa
   await page.close();
 });
 
+test("context size stays with its model and compaction settings survive restart", async () => {
+  test.setTimeout(90000);
+  const options = { exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "context-persistence"),
+    modelIDs: ["first-model", "second-model"], connectionModel: "first-model" };
+  let fixture = await start({ ...options, configure(config) {
+    const connection = config.connections[0];
+    connection.models = [
+      { model: "first-model", context: { n_ctx: 32768 } },
+      { model: "second-model", context: { n_ctx: 48000 } },
+    ];
+  } });
+  const modelField = '[data-path="connections.ui.model"]';
+  const contextField = '[data-path="connections.ui.context.n_ctx"]';
+  const summaryField = '[data-path="context.summary_pct"]';
+  try {
+    let page = await fixture.context.newPage();
+    page.setDefaultTimeout(8000);
+    await page.goto(`${fixture.base}/chat?setup=skip#settings/models`);
+    await openModelFixture(page, "ui");
+    await expect(page.locator(modelField)).toHaveJSProperty("tagName", "SELECT");
+    await page.locator('[data-connection-advanced="ui"] > summary').click();
+    await page.locator(contextField).fill("52000");
+    await page.locator(modelField).selectOption("second-model");
+    await expect(page.locator(contextField)).toHaveValue("48000");
+    await page.locator(modelField).selectOption("first-model");
+    await expect(page.locator(contextField)).toHaveValue("52000");
+    await page.locator('[data-action="edit-connection-save"][data-id="ui"]').click();
+    await expect.poll(async () => (await fixture.getState()).config.connections[0].models.map(model => model.context.n_ctx)).toEqual([52000, 48000]);
+    await page.locator('.settings-nav [data-id="advanced"]').click();
+    const summary = page.locator(summaryField);
+    await summary.fill("83.5");
+    await summary.press("Tab");
+    await expect.poll(async () => (await fixture.getState()).config.context.summary_pct).toBe(.835);
+    await summary.fill("0");
+    await summary.press("Tab");
+    await expect(page.getByText("Enter a percentage greater than 0 and at most 100", { exact: true })).toBeVisible();
+    await expect(summary).toHaveValue("83.5");
+    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await summary.scrollIntoViewIfNeeded();
+      const box = await summary.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: test.info().outputPath(`context-settings-${width}x${height}.png`) });
+    }
+    await fixture.stop();
+    fixture = await start({ ...options, reuseConfig: true, reportedContext: 24000 });
+    page = await fixture.context.newPage();
+    page.setDefaultTimeout(8000);
+    await page.goto(`${fixture.base}/chat?setup=skip#settings/advanced`);
+    await expect(page.locator(summaryField)).toHaveValue("83.5");
+    await page.locator('.settings-nav [data-id="models"]').click();
+    await openModelFixture(page, "ui");
+    await page.locator('[data-connection-advanced="ui"] > summary').click();
+    await expect(page.locator(contextField)).toHaveValue("52000");
+  } finally {
+    await fixture.stop();
+  }
+});
+
 test("a held preference save times out and restores the saved value", async () => {
   test.setTimeout(30000);
   const page = await harness.context.newPage();

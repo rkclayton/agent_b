@@ -2072,10 +2072,10 @@ test("fresh context leaves every transcript entry visible and says how much and 
     await expect(log).toContainText("FIRST VISIBLE TURN");
     await expect(log).toContainText("SECOND VISIBLE TURN");
     const line = "fresh context · 1000 → 100 tokens · window full · earlier turns searchable";
-    const fallback = "Earlier work was put aside without a summary because of error; the record can be searched with recall.";
+    const fallback = "fresh context · summary failed · 1100 → 120 tokens · earlier turns searchable";
     const stopped = "stopped: context exhausted · newest result is 17000 tokens and does not fit the 16000-token window";
-    const pruned = "compacted · 7 results, 800 tokens removed · nothing summarized · 1200 → 400 tokens";
-    const prunedFresh = "fresh context · 1300 → 150 tokens · 3 results, 500 tokens removed first · window full · earlier turns searchable";
+    const pruned = "compacted · 1200 → 400 tokens · 7 results, 800 tokens removed";
+    const prunedFresh = "fresh context · 1300 → 150 tokens · 3 results, 500 tokens removed · window full · earlier turns searchable";
     await expect(log).toContainText(line);
     await expect(log).toContainText(fallback);
     await expect(log).toContainText(pruned);

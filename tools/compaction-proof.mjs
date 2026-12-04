@@ -39,14 +39,38 @@ export function measuredStepMaximum(plan, minimum, beforeChangeable, afterChange
 }
 
 export function startupFailure(wait, last) { return `candidate page did not answer after ${(wait / 1000).toFixed(3)} seconds; last log: ${last || "none"}`; }
+const agentID = (name) => {
+  const normalized = String(name || "").trim().toLowerCase();
+  return normalized === "agent_b" ? normalized : normalized.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+};
+
 export function proofSelection(machine, profile) {
-  const original = profile.agents.find((one) => one.name === "agent_b") || profile.agents[0];
-  const connection = machine.connections.find((one) => one.id === original.b);
-  assert.ok(connection, "installed agent connection is unavailable");
-  const model = connection.models.find((one) => one.model === connection.model) || connection.models[0];
+  const original = profile.agents?.find((one) => agentID(one.name) === "agent_b") || profile.agents?.[0];
+  assert.ok(original, "installed agent profile is unavailable");
+  const id = agentID(original.name);
+  const connections = machine.connections || [];
+  const assignment = original.model_assignment;
+  const source = assignment || original.b
+    ? connections.find((one) => one.id === (assignment ? assignment.connection_id : original.b))
+    : connections.find((one) => (agentID(one.agent_profile) || "agent_b") === id);
+  assert.ok(source, "installed agent connection is unavailable");
+  const connection = structuredClone(source);
+  const override = String(assignment ? assignment.model || "" : original.model || "").trim();
+  const legacy = connection.model && connection.context ? { ...connection, models: undefined } : null;
+  const models = connection.models?.length ? connection.models : legacy ? [legacy] : [];
+  const desired = override || connection.model;
+  const model = models.find((one) => one.model === desired) || (!desired ? models[0] : null);
   assert.ok(model, "installed model record is unavailable");
   const window = Number(model.context?.n_ctx || 0); assert.ok(window > 0, "installed model window is unavailable");
-  return { agent: { ...original, c: "", d: "" }, connection, model, record: { connection: "active profile agent_b role b", model: model.model, window } };
+  if (!connection.models?.length) {
+    const { model: name, context, reasoning, sampling, capabilities, attachment_handling, reads_images, system_prompt_override, measurement } = model;
+    connection.models = [{ model: name, context, reasoning, sampling, capabilities, attachment_handling, reads_images, system_prompt_override, measurement }];
+  }
+  const selected = connection.models.find((one) => one.model === model.model);
+  connection.model = selected.model;
+  const { b, model: legacyModel, ...agent } = original;
+  return { agent: { ...agent, c: "", d: "", model_assignment: { connection_id: connection.id } }, agentID: id,
+    connection, model: selected, record: { connection: "active profile agent_b role b", model: selected.model, window } };
 }
 
 export function proofPlan(machine, profile) {
@@ -86,6 +110,11 @@ export function stubConnection(machine, profile, url = "") {
   connection.models = [{ ...structuredClone(selected.model), model: stubModel, context: { n_ctx: stubWindow }, reasoning: { ...selected.model.reasoning, enabled: false },
     capabilities: { server: stubModel, n_ctx: stubWindow, tokenize: false, apply_template: false, streaming: true, tool_calls: true, probed_at: new Date().toISOString(), findings: [] } }];
   return { ...machine, connections: machine.connections.map((one) => one.id === connection.id ? connection : one) };
+}
+
+function stubProfile(machine, profile, url = "") {
+  const selected = proofSelection(machine, profile);
+  return { machine: stubConnection(machine, profile, url), profile: { ...profile, agents: [selected.agent] } };
 }
 
 async function filesBelow(directory) {
@@ -304,8 +333,8 @@ export async function prepareCase(created, fileCount) {
 async function prepare(sourceData, root, window, stubURL = "") {
   let machine = JSON.parse(await readFile(join(sourceData, "harness.json"), "utf8"));
   const active = machine.profiles.active;
-  const profile = JSON.parse(await readFile(join(sourceData, "profiles", active, "profile.json"), "utf8"));
-  if (stubURL) machine = stubConnection(machine, profile, stubURL);
+  let profile = JSON.parse(await readFile(join(sourceData, "profiles", active, "profile.json"), "utf8"));
+  if (stubURL) ({ machine, profile } = stubProfile(machine, profile, stubURL));
   const selected = proofSelection(machine, profile), { agent, connection, model } = selected;
   if (stubURL) selected.record.connection = "stand-in model";
   const declaredWindow = window || selected.record.window; model.context.n_ctx = declaredWindow;
@@ -319,7 +348,7 @@ async function prepare(sourceData, root, window, stubURL = "") {
   await writeFile(join(root, "data", "harness.json"), JSON.stringify(machine));
   await writeFile(join(root, "data", "profiles", active, "profile.json"), JSON.stringify(profile));
   if (connection.credential) await copyFile(join(sourceData, `.agentb-connection-credential-${connection.credential}.dpapi`), join(root, "data", `.agentb-connection-credential-${connection.credential}.dpapi`));
-  return { active, port: Number(machine.listen.split(":").at(-1)), task: proofTask, step: proofStep, workspace: machine.workspace, data: join(root, "data"), record: { ...selected.record, window: declaredWindow }, redactions: [connection.id, connection.label, connection.base_url, connection.credential].filter(Boolean) };
+  return { active, agentID: selected.agentID, port: Number(machine.listen.split(":").at(-1)), task: proofTask, step: proofStep, workspace: machine.workspace, data: join(root, "data"), record: { ...selected.record, window: declaredWindow }, redactions: [connection.id, connection.label, connection.base_url, connection.credential].filter(Boolean) };
 }
 
 // The reads the stand-in makes after each user message: three for a driven step; every planted
@@ -365,7 +394,7 @@ async function runGroup(app, sourceData, window, specs, startOnly = false, timin
     const rows = [];
     for (const spec of specs) {
       caseDeadline = Date.now() + realCaseMs;
-      const created = await json(`${base}/api/sessions`, { method: "POST", headers, body: JSON.stringify({ agent_id: "agent_b" }) });
+      const created = await json(`${base}/api/sessions`, { method: "POST", headers, body: JSON.stringify({ agent_id: prepared.agentID }) });
       const planted = await prepareCase(created, spec.files);
       const id = created.session.id, send = (text) => json(`${base}/api/message`, { method: "POST", headers, body: JSON.stringify({ session_id: id, text }) });
       let runError, lowered = null, ask = null;
@@ -453,8 +482,8 @@ export async function dryStart({ app, sourceData, window, stub = false }) {
 export async function prove({ app, sourceData, root = here, record, only = "", evidence = "", real = false }) {
   const started = Date.now();
   let machine = JSON.parse(await readFile(join(sourceData, "harness.json"), "utf8")); const active = machine.profiles.active;
-  const profile = JSON.parse(await readFile(join(sourceData, "profiles", active, "profile.json"), "utf8"));
-  if (!real) machine = stubConnection(machine, profile);
+  let profile = JSON.parse(await readFile(join(sourceData, "profiles", active, "profile.json"), "utf8"));
+  if (!real) ({ machine, profile } = stubProfile(machine, profile));
   const plan = proofPlan(machine, profile), stub = !real;
   const sample = await dryStart({ app, sourceData, window: plan.window, stub }), timing = { startupMs: sample.startupMs, slowestStartupMs: sample.startupMs };
   process.stdout.write(`COMPACTION PROOF CALIBRATION: ${real ? "real model" : "stand-in model"}; startup ${(sample.startupMs / 1000).toFixed(3)} seconds; first scored-start allowance ${(timing.slowestStartupMs * 3 / 1000).toFixed(3)} seconds\n`);

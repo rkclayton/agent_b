@@ -25,6 +25,7 @@ const expanded = new Set();
 const advancedConnections = new Set();
 const drafts = new Map();
 const draftKinds = new Map();
+const contextDrafts = new Map();
 const serverDraftPaths = new Set();
 const errors = new Map();
 let shareableNotes = [];
@@ -219,6 +220,9 @@ export function initSettings(entry = {}) {
     }
     if (event.target.matches(".setting-input[data-path]")) {
       const path = event.target.dataset.path;
+      const model = /^connections\.([^.]+)\.model$/.exec(path);
+      if (model && event.target.value === "__type__") return;
+      if (model) switchContextDraft(model[1], event.target.value);
       drafts.set(path, event.target.value);
       draftKinds.set(path, event.target.dataset.kind || "text");
       appliedSettings.delete(path);
@@ -822,11 +826,30 @@ function fillFromPickedModel(id, model) {
   const discovered = probeMessages.get(id) || {};
   const known = (connection.models || []).some((item) => item.model === model);
   const modelDefaults = discovered.modelDefaults?.[model];
-  if (!known && modelDefaults) {
+  if (!known && modelDefaults && !drafts.has(prefix + "context.n_ctx")) {
     drafts.set(prefix + "context.n_ctx", String(modelDefaults.context.n_ctx));
     draftKinds.set(prefix + "context.n_ctx", "number");
   }
   render();
+}
+
+function switchContextDraft(id, next) {
+  const prefix = `connections.${id}.`;
+  const previous = drafts.get(prefix + "model") ?? connectionList().find(connection => connection.id === id)?.model ?? "";
+  if (previous.trim() === next.trim()) return;
+  const path = prefix + "context.n_ctx";
+  const key = JSON.stringify([id, previous.trim()]);
+  if (drafts.has(path) && !proposedFields.has(path)) {
+    contextDrafts.set(key, drafts.get(path));
+    if (contextDrafts.size > 64) contextDrafts.delete(contextDrafts.keys().next().value);
+  }
+  discardConnectionDrafts([path]);
+  const restored = JSON.stringify([id, next.trim()]);
+  if (contextDrafts.has(restored)) {
+    drafts.set(path, contextDrafts.get(restored));
+    draftKinds.set(path, "number");
+    contextDrafts.delete(restored);
+  }
 }
 
 function applyProposedValues(id, discovered) {
@@ -1195,6 +1218,7 @@ async function runAction(event, button, action, id) {
     const paths = [...drafts.keys()].filter((path) => path.startsWith(prefix) && !serverDraftPaths.has(path));
     if (action === "edit-connection-save" && !await saveSettings(paths, true)) return;
     if (action === "edit-connection-cancel") discardConnectionDrafts(paths);
+    for (const key of contextDrafts.keys()) if (JSON.parse(key)[0] === id) contextDrafts.delete(key);
     expanded.delete(id);
     return render();
   }
@@ -2243,7 +2267,6 @@ async function change(event) {
   if (event.target.matches('.setting-input[data-path^="connections."][data-path$=".model"]') && event.target.value === "__type__") {
     const id = event.target.dataset.path.split(".")[1];
     typedModels.add(id);
-    drafts.delete(event.target.dataset.path);
     render();
     return;
   }
@@ -2261,6 +2284,7 @@ async function change(event) {
   if (event.target.matches('.setting-input[data-path^="connections."][data-path$=".model"]') && event.target.value && event.target.value !== "__type__") {
 		const path = event.target.dataset.path;
 		const id = path.split(".")[1];
+		switchContextDraft(id, event.target.value);
 		drafts.set(path, event.target.value);
 		draftKinds.set(path, "text");
     fillFromPickedModel(id, event.target.value);

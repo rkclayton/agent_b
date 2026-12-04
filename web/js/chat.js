@@ -68,6 +68,8 @@ let readingDetail = false;
 let readingAnchor = null;
 let jumpFrame = 0;
 let readingSession = "";
+const readingPositions = new Map();
+let pendingReadingPosition = null;
 let messageSearch = null;
 let highlightedSearchMessage = null;
 let searchHighlightTimer = 0;
@@ -162,7 +164,12 @@ function applyReadingSettings() {
 }
 
 subscribe((_state, event) => {
-  if (event.type === "selection.changed") cancelMessageSearch();
+  if (event.type === "selection.changed") {
+    cancelMessageSearch();
+    if (mounted && renderTimer) { clearTimeout(renderTimer); renderTimer = 0; }
+    if (mounted && !frame) frame = requestAnimationFrame(renderNow);
+    return;
+  }
 	if (event.type === "attachment.ocr_progress" && activeUpload?.id === event.data?.upload_id) {
 		activeUpload.page = event.data.page; activeUpload.total = event.data.total;
 	}
@@ -257,11 +264,21 @@ function render() {
   if (!mounted) return;
   const session = store.sessions[selectedID()];
   if ((session?.id || "") !== readingSession) {
+    if (readingSession && !pendingReadingPosition) {
+      readingPositions.delete(readingSession);
+      if (!follow || readingDetail) {
+        const top = log.getBoundingClientRect().top;
+        const row = [...log.children].find((child) => child.dataset.entryKey && child.getBoundingClientRect().bottom > top);
+        readingPositions.set(readingSession, { scroll: log.scrollTop, key: row?.dataset.entryKey, offset: row?.getBoundingClientRect().top - top });
+        if (readingPositions.size > 64) readingPositions.delete(readingPositions.keys().next().value);
+      }
+    }
     readingSession = session?.id || "";
     withdrawnDraft = session ? readWithdrawnDraft(session.id) : null;
+    pendingReadingPosition = readingPositions.get(readingSession) || null;
     readingDetail = false;
     readingAnchor = null;
-    follow = true;
+    follow = !pendingReadingPosition;
   }
   const anchor = readingAnchor;
   const before = anchor && log.contains(anchor) ? anchor.getBoundingClientRect().top : null;
@@ -269,6 +286,13 @@ function render() {
   renderBudget(session);
   renderLog(session);
   renderComposer(session);
+  if (pendingReadingPosition && session?.chat?.length) {
+    const { scroll, key, offset } = pendingReadingPosition;
+    pendingReadingPosition = null;
+    const row = key && log.querySelector(`[data-entry-key="${CSS.escape(key)}"]`);
+    if (row) scrollTranscript(row.getBoundingClientRect().top - log.getBoundingClientRect().top - offset);
+    else log.scrollTop = scroll;
+  }
   if (before !== null && log.contains(anchor)) scrollTranscript(anchor.getBoundingClientRect().top - before);
   else if (anchor) readingAnchor = null;
   syncJumpAfterLayout();
@@ -542,14 +566,15 @@ function groupResponses(entries, activeID) {
   const byRun = new Map();
   let response = null;
   let boundary = "orphan";
-  const forRun = (id, role) => {
-    const key = `response:run:${id}`;
-    if (!byRun.has(key)) {
-      const entry = { type: "response", key, agent_role: role, run_id: id, items: [] };
-      byRun.set(key, entry);
-      grouped.push(entry);
-    }
-    return byRun.get(key);
+  const forRun = (id, role, continueAtBoundary = false) => {
+    const previous = byRun.get(id);
+    if (previous && (!continueAtBoundary || previous.boundary === boundary)) return previous;
+    if (previous) previous.continued = true;
+    const key = previous ? `${previous.rootKey}:${boundary}` : `response:run:${id}`;
+    const entry = { type: "response", key, rootKey: previous?.rootKey || key, boundary, agent_role: role, run_id: id, items: [] };
+    byRun.set(id, entry);
+    grouped.push(entry);
+    return entry;
   };
   for (const entry of entries) {
     if (entry?.type === "user" || entry?.type === "summary") {
@@ -589,11 +614,17 @@ function groupResponses(entries, activeID) {
 			boundary = entry.key;
 			continue;
 		}
-    if (entry.type === "notice" && (entry.event?.type === "approval.required" && !answeredQuestion(entry) || entry.event?.type === "compaction" && ["fresh", "prune", "prune+fresh"].includes(entry.event?.data?.kind))) {
+    if (entry.type === "notice" && entry.event?.type === "compaction") {
+      grouped.push(entry);
+      boundary = entry.key;
+      response = null;
+      continue;
+    }
+    if (entry.type === "notice" && entry.event?.type === "approval.required" && !answeredQuestion(entry)) {
       grouped.push(entry);
       continue;
     }
-    if (entry.run_id) response = forRun(entry.run_id, entry.type === "notice" ? "b" : role);
+    if (entry.run_id) response = forRun(entry.run_id, role, true);
     else if (response && entryRole(response) !== role) { boundary = entry.key || `${role}:${grouped.length}`; response = null; }
     if (!response) {
 			response = { type: "response", key: `response:${boundary}`, agent_role: role, run_id: entry.run_id || "", items: [] };
@@ -601,7 +632,7 @@ function groupResponses(entries, activeID) {
     }
     response.items.push(entry);
   }
-  if (activeID) forRun(activeID, "b");
+  if (activeID) forRun(activeID, "b", true);
   return grouped;
 }
 
@@ -744,13 +775,15 @@ function renderResponse(session, entry) {
     entryViews.set(viewKey, view);
   }
   usedEntryViews.add(viewKey);
-	const author = agentAuthor(session, entryRole(entry));
+	const role = entryRole(entry);
+	const author = role === "c" || role === "d" ? `agent_${role}` : agentAuthor(session, role);
+	setAttribute(view.row, "data-entry-key", entry.key);
 	setAttribute(view.row, "aria-label", author);
 	if (author !== "agent_b") {
 		if (!view.label) { view.label = document.createElement("span"); view.label.className = "chat-notice-author chat-response-author"; }
 		setText(view.label, author); reconcileChildren(view.content, [view.label, view.rows]);
 	} else reconcileChildren(view.content, [view.rows]);
-  const active = isRunning(session) && !!entry.run_id && entry.run_id === session.run.run_id;
+  const active = !entry.continued && isRunning(session) && !!entry.run_id && entry.run_id === session.run.run_id;
   const answered = new Set(entry.items.filter((item) => item?.type === "tool" && item.name === "ask" && item.callID && item.result?.ok).map((item) => item.callID));
   const blocks = responseBlocks(entry.items.filter((item) => item?.event?.type !== "files.delivered" && (!answeredQuestion(item) || !answered.has(item.event.data.call_id))));
   const stream = session?.activity?.stream;
@@ -825,7 +858,7 @@ function renderResponse(session, entry) {
   reconcileChildren(view.rows, nodes);
   for (const key of view.blocks.keys()) if (!usedBlocks.has(key)) view.blocks.delete(key);
   for (const key of view.visualizations.keys()) if (!visibleVisuals.has(key)) view.visualizations.delete(key);
-  setTranscriptCopyRecord(view.row, responseTranscriptRecord(entry, expanded, agentAuthor(session), active));
+  setTranscriptCopyRecord(view.row, responseTranscriptRecord(entry, expanded, author, active));
   return view.row;
 }
 
@@ -1439,6 +1472,7 @@ function renderNotice(session, entry) {
     entryViews.set(viewKey, view);
   }
   usedEntryViews.add(viewKey);
+	setAttribute(view.row, "data-entry-key", entry.key);
 	setAttribute(view.row, "aria-label", agentAuthor(session, entryRole(entry)));
   const reason = entry.event?.data?.reason;
   setTranscriptCopyRecord(view.row, entry.event?.type === "run.stopped"
@@ -1512,16 +1546,18 @@ function noticeContent(session, entry, actionable) {
     : data.reason === "truncated_tool_call" ? `harness: retrying truncated ${data.tool || "tool"} call (${data.attempt || 1}/${data.max_attempts || 1})`
       : `harness: repaired malformed ${data.tool || "tool"} history and retried`;
   else if (event.type === "cycle.detected") content.textContent = data.line || "";
-  else if (event.type === "compaction") content.textContent = data.trigger === "byte_limit_trim"
-    ? `trimmed ${data.trimmed_results || 0} old result(s) · removed ${formatBytes(data.bytes_removed || 0)} · server size limit`
-    : data.kind === "prune"
-      ? `compacted · ${data.pruned_results || 0} results, ${data.pruned_tokens || 0} tokens removed · nothing summarized · ${data.before || 0} → ${data.after || 0} tokens`
-    : data.kind === "fresh" || data.kind === "prune+fresh"
-      ? data.fallback_reason
-        ? `Earlier work was put aside without a summary because of ${data.fallback_reason}; the record can be searched with recall.`
-        : `fresh context · ${data.before || 0} → ${data.after || 0} tokens · ${data.kind === "prune+fresh" ? `${data.pruned_results || 0} results, ${data.pruned_tokens || 0} tokens removed first · ` : ""}${{ byte_limit: "server size limit", message_limit: "server message limit", server_window_refusal: "server refused the window", server_refusal: "server refused the request" }[data.trigger] || "window full"} · earlier turns searchable`
-	      : `compacted ${signed((data.after || 0) - (data.before || 0))} tokens · window full · older tool output and file-write bodies stubbed${data.connection_id ? ` via ${data.connection_id}` : ""}`;
-  if (event.type === "compaction" && data.trigger !== "byte_limit_trim" && data.before === data.after) content.hidden = true;
+  else if (event.type === "compaction") {
+    const counts = `${data.before || 0} → ${data.after || 0} tokens`;
+    const pruned = data.pruned_results ? ` · ${data.pruned_results} results, ${data.pruned_tokens || 0} tokens removed` : "";
+    if (data.trigger === "byte_limit_trim") content.textContent = `trimmed ${data.trimmed_results || 0} old result(s) · removed ${formatBytes(data.bytes_removed || 0)} · server size limit`;
+    else if (data.kind === "prune") content.textContent = `compacted · ${counts}${pruned}`;
+    else if (data.fallback_reason) content.textContent = `fresh context · ${{ refusal: "summary refused", empty: "empty summary", error: "summary failed" }[data.fallback_reason] || "summary unavailable"} · ${counts}${pruned} · earlier turns searchable`;
+    else if (["fresh", "prune+fresh"].includes(data.kind)) {
+      const trigger = { byte_limit: "server size limit", message_limit: "server message limit", server_window_refusal: "server refused the window", server_refusal: "server refused the request" }[data.trigger] || "window full";
+      content.textContent = `fresh context · ${counts}${pruned} · ${trigger} · earlier turns searchable`;
+    }
+    else content.textContent = `compacted · ${counts} · older tool output and file-write bodies stubbed`;
+  }
   else if (event.type === "workspace.conflict") {
     content.textContent = `conflict: ${data.path} written by ${data.other_label} ${data.age_s} s ago`;
     content.classList.add("alarm");
@@ -2257,9 +2293,6 @@ function delegateDetail(args, delegated) {
 function capResult(value) {
   const lines = String(value || "").split("\n");
   return lines.length <= 200 ? lines.join("\n") : [...lines.slice(0, 199), "[… open in timeline for the rest]"].join("\n");
-}
-function signed(value) {
-  return `${value < 0 ? "−" : value > 0 ? "+" : "±"}${format(Math.abs(value))}`;
 }
 function format(value) {
   return Number(value || 0).toLocaleString("en-US");

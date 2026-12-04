@@ -96,7 +96,7 @@ export function createChatsWindow({ getTree, getSession, onTreeAction, onDelete,
       menu.append(choice);
     }
     sheet.append(menu);
-    const controller = registerMenu(menu, { anchor: returnFocus, escapeFocus: () => returnFocus, onClose: () => {
+    const controller = registerMenu(menu, { anchor: returnFocus, align: "end", escapeFocus: () => returnFocus, onClose: () => {
       menu.remove();
       folderMenu = null;
     } });
@@ -110,7 +110,7 @@ export function createChatsWindow({ getTree, getSession, onTreeAction, onDelete,
     const menu = element("div", "shell-menu chat-list-row-menu"); menu.hidden = true; const meta = row, session = getSession(row.id) || {};
     const openMenu = () => {
       host.append(menu);
-      const controller = registerMenu(menu, { anchor, escapeFocus: () => anchor, onClose: () => {
+      const controller = registerMenu(menu, { anchor, align: "end", escapeFocus: () => anchor, onClose: () => {
         menu.remove();
         anchor.setAttribute("aria-expanded", "false");
         if (activeRowMenu?.menu === menu) activeRowMenu = null;

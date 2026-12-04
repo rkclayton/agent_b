@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
@@ -181,5 +181,106 @@ test("View all stays within its layout at the three standard sizes", async ({ pa
     expect(measured.bottom).toBeLessThanOrEqual(height);
     expect(measured.listHeight).toBeGreaterThan(28);
     await page.screenshot({ path: test.info().outputPath(`view-all-${width}x${height}.png`) });
+    const trigger = app.row(0).getByRole("button", { name: "Chat 0 menu" });
+    await trigger.click();
+    const menu = app.row(0).locator(".chat-list-row-menu");
+    const anchor = await trigger.boundingBox(), popup = await menu.boundingBox();
+    expect(Math.abs(popup.x + popup.width - anchor.x - anchor.width)).toBeLessThanOrEqual(2);
+    expect(popup.y).toBeGreaterThanOrEqual(0);
+    expect(popup.y + popup.height).toBeLessThanOrEqual(height);
+    await page.screenshot({ path: test.info().outputPath(`view-all-menu-${width}x${height}.png`) });
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
   }
+});
+
+test("two busy chats retain turn activity and compaction position across a replay", async ({ page }) => {
+  const app = await fixture(page);
+  const ids = ["chat-0", "chat-1"], patches = [], prepared = {}, navigation = [];
+  const log = page.locator("#chat-log");
+  for (const id of ids) {
+    const session = app.sessions[id];
+    session.cursor = { generation: `${id}.jsonl`, offset: 1 };
+    prepared[id] = structuredClone(session);
+  }
+  await app.update();
+  const append = async (id, entry, run = null) => {
+    const session = app.sessions[id];
+    const cursor = { ...session.cursor, offset: session.cursor.offset + 1 };
+    const operations = [{ op: "append", path: "/chat", value: entry }];
+    if (run) operations.push({ op: "set", path: "/run", value: run });
+    const patch = { schema_version: 1, session_id: id, previous_cursor: session.cursor, cursor, operations };
+    patches.push(patch);
+    session.cursor = cursor;
+    session.chat.push(entry);
+    if (run) session.run = run;
+    await app.push("projection.patch", patch);
+    return patch;
+  };
+  const open = async (index) => {
+    await app.open();
+    const button = app.row(index).getByRole("button", { name: `Chat ${index}`, exact: true });
+    await button.evaluate((node, id) => {
+      node.addEventListener("click", () => {
+        const start = performance.now();
+        window.fixtureNavigation = new Promise(resolve => {
+          let firstSelection;
+          const sample = (at) => {
+            const elapsed = at - start;
+            const selection = JSON.parse(sessionStorage.getItem("agentb.selection"));
+            if (selection.session_id === id && firstSelection === undefined) firstSelection = elapsed;
+            if (document.querySelector(`[data-entry-key="${id}-user-1"]`) || elapsed > 1000) resolve({ firstSelection, firstContent: elapsed });
+            else requestAnimationFrame(sample);
+          };
+          requestAnimationFrame(sample);
+        });
+      }, { once: true, capture: true });
+    }, ids[index]);
+    await button.click();
+    const timing = await page.evaluate(() => window.fixtureNavigation);
+    expect(timing.firstSelection).toBeLessThan(100);
+    expect(timing.firstContent).toBeLessThan(1000);
+    navigation.push({ id: ids[index], ...timing });
+  };
+  for (const turn of [1, 2]) {
+    const run = id => `${id}-run-${turn}`;
+    for (const id of ids) await append(id, { type: "user", key: `${id}-user-${turn}`, text: `${id} task ${turn}` }, { status: "running", run_id: run(id) });
+    for (let index = 0; index < 53; index++) {
+      for (const id of ids) {
+        const key = `${run(id)}-tool-${index}`;
+        await append(id, { type: "tool", key, callID: key, run_id: run(id), name: "read_file", args: { path: `${key}.txt` }, result: { ok: true, ms: 10 } });
+        if (turn === 1 && index === 25) {
+          const data = { kind: "fresh", before: 24000, after: id === ids[0] ? 6000 : 24000,
+            ...(id === ids[1] ? { fallback_reason: "refusal" } : {}) };
+          const patch = await append(id, { type: "notice", key: `${id}-compaction`, run_id: run(id), event: { type: "compaction", data } });
+          await app.push("projection.patch", patch);
+        }
+      }
+      if (turn === 1 && index === 26) {
+        await open(1);
+        await expect(log).toContainText("chat-1 task 1");
+        await expect(log).toContainText("summary refused · 24000 → 24000 tokens");
+        await expect(log).not.toContainText("chat-0 task 1");
+      }
+    }
+    for (const id of ids) await append(id, { type: "agent", key: `${run(id)}-answer`, run_id: run(id), text: `${id} answer ${turn}`, done: true }, { status: "idle" });
+  }
+  await app.push("projection.patch", patches[0]);
+  const rootKeys = () => log.locator(":scope > [data-entry-key]").evaluateAll(nodes => nodes.map(node => node.dataset.entryKey));
+  const expected = id => [`${id}-user-1`, `response:run:${id}-run-1`, `${id}-compaction`, `response:run:${id}-run-1:${id}-compaction`, `${id}-user-2`, `response:run:${id}-run-2`];
+  for (const index of [1, 0]) {
+    const id = ids[index];
+    if (index === 0) await open(index);
+    await expect.poll(rootKeys).toEqual(expected(id));
+    const summaries = log.locator(".chat-work-summary-toggle");
+    await expect(summaries).toHaveCount(3);
+    for (const [position, steps] of [26, 27, 53].entries()) await expect(summaries.nth(position)).toContainText(`read ${steps} files`);
+    await summaries.last().click();
+    await expect(summaries.last()).toHaveAttribute("aria-expanded", "true");
+    await app.update();
+    await expect.poll(rootKeys).toEqual(expected(id));
+    await expect(summaries.last()).toHaveAttribute("aria-expanded", "true");
+  }
+  const replay = { initial: prepared, patches, reopened: Object.fromEntries(ids.map(id => [id, app.sessions[id]])), expected: Object.fromEntries(ids.map(id => [id, expected(id)])), navigation };
+  await writeFile(test.info().outputPath("paired-chat-replay.json"), JSON.stringify(replay));
 });

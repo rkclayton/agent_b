@@ -734,6 +734,16 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "the API key field still holds the placeholder for a stored key; type the key to replace it, or leave it alone", field)
 			return
 		}
+		if context, ok := patch["context"].(map[string]any); ok {
+			for _, key := range []string{"soft_pct", "summary_pct"} {
+				if value, present := context[key]; present {
+					if fraction, valid := value.(float64); !valid || fraction <= 0 || fraction > 1 {
+						writeError(w, http.StatusBadRequest, "Enter a percentage greater than 0 and at most 100", "context."+key)
+						return
+					}
+				}
+			}
+		}
 		s.mu.Lock()
 		currentBytes, _ := json.Marshal(s.cfg)
 		var current map[string]any
@@ -745,6 +755,11 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 			s.mu.Unlock()
 			writeError(w, 400, err.Error(), "config")
 			return
+		}
+		if context, ok := patch["context"].(map[string]any); ok && context["summary_pct"] == .85 && next.Context.SoftPct == .75 {
+			// The retired soft threshold used to identify the old default pair.
+			// Migrate that half so an explicit 85% survives the next load.
+			next.Context.SoftPct = config.Defaults("").Context.SoftPct
 		}
 		config.ApplyDefaults(&next)
 		next.NormalizeAgentModels()

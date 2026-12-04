@@ -1,9 +1,30 @@
 const menus = new Set();
 const roots = new WeakSet();
 
+// Keep the popup inside its owning control's DOM while escaping scroll clips.
+function placePopup(menu, anchor, align) {
+  const view = menu.ownerDocument.defaultView;
+  const viewport = view.visualViewport;
+  const gutter = 8, gap = 4;
+  const left = (viewport?.offsetLeft || 0) + gutter;
+  const top = (viewport?.offsetTop || 0) + gutter;
+  const right = left + (viewport?.width || view.innerWidth) - 2 * gutter;
+  const bottom = top + (viewport?.height || view.innerHeight) - 2 * gutter;
+  const rect = anchor?.getBoundingClientRect() || { left, right: left, top, bottom: top };
+  menu.style.maxWidth = `${Math.max(0, right - left)}px`;
+  menu.style.maxHeight = `${Math.max(0, bottom - top)}px`;
+  const width = menu.offsetWidth, height = menu.offsetHeight;
+  const x = align === "end" ? rect.right - width : rect.left;
+  const below = bottom - rect.bottom - gap, above = rect.top - top - gap;
+  const y = height > below && above > below ? rect.top - gap - height : rect.bottom + gap;
+  menu.style.left = `${Math.max(left, Math.min(x, right - width))}px`;
+  menu.style.top = `${Math.max(top, Math.min(y, bottom - height))}px`;
+}
+
 const live = (entry) => entry.menu.isConnected !== false && !entry.menu.hidden;
 const close = (entry) => {
   if (!live(entry)) return;
+  entry.stopPositioning?.();
   entry.menu.hidden = true;
   entry.onClose?.();
 };
@@ -35,7 +56,7 @@ function install(root) {
   });
 }
 
-export function registerMenu(menu, { anchor = null, onClose = null, escapeFocus = null, root = document } = {}) {
+export function registerMenu(menu, { anchor = null, align = null, onClose = null, escapeFocus = null, root = document } = {}) {
   for (const old of menus) if (old.menu.isConnected === false) menus.delete(old);
   const entry = { menu, anchor, onClose, escapeFocus };
   menus.add(entry);
@@ -43,6 +64,26 @@ export function registerMenu(menu, { anchor = null, onClose = null, escapeFocus 
   const open = () => {
     for (const other of menus) if (other !== entry) close(other);
     menu.hidden = false;
+    if (align && !entry.stopPositioning) {
+      const view = root.defaultView, viewport = view.visualViewport;
+      const place = () => placePopup(menu, anchor, align);
+      menu.setAttribute("popover", "manual");
+      Object.assign(menu.style, { position: "fixed", inset: "auto", margin: "0", overflow: "auto" });
+      menu.showPopover();
+      place();
+      root.addEventListener("scroll", place, true);
+      view.addEventListener("resize", place);
+      viewport?.addEventListener("scroll", place);
+      viewport?.addEventListener("resize", place);
+      entry.stopPositioning = () => {
+        root.removeEventListener("scroll", place, true);
+        view.removeEventListener("resize", place);
+        viewport?.removeEventListener("scroll", place);
+        viewport?.removeEventListener("resize", place);
+        menu.hidePopover();
+        entry.stopPositioning = null;
+      };
+    }
   };
   if (!menu.hidden) open();
   return { open, close: () => close(entry), toggle: () => menu.hidden ? open() : close(entry) };
@@ -62,17 +103,17 @@ function questionBox({ message, anchor, className = "", input = null, confirmLab
   const cancel = document.createElement("button"); cancel.type = "button"; cancel.textContent = "Cancel";
   const proceed = document.createElement("button"); proceed.type = "button"; proceed.textContent = confirmLabel; if (danger) proceed.className = "confirm alarm";
   actions.append(cancel, proceed); box.append(actions);
-  box.setAttribute("popover", "manual"); document.body.append(box); box.showPopover();
-  const rect = anchor?.getBoundingClientRect?.() || { left: 8, right: 240, bottom: 8 };
-  box.style.position = "fixed"; box.style.margin = "0"; box.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - 240))}px`; box.style.top = `${Math.max(8, Math.min(rect.bottom + 4, innerHeight - box.offsetHeight - 8))}px`;
+  box.hidden = true;
+  document.body.append(box);
   return { box, field, cancel, proceed };
 }
 
 function ask(options) {
   return new Promise((resolve) => {
     const view = questionBox(options); let settled = false;
-    const finish = (value) => { if (settled) return; settled = true; activeQuestion = null; view.box.remove(); resolve(value); };
-    const controller = registerMenu(view.box, { anchor: options.anchor || document.activeElement, onClose: () => finish(options.input ? null : false) });
+    const anchor = options.anchor || document.activeElement;
+    const finish = (value) => { if (settled) return; settled = true; activeQuestion = null; controller.close(); view.box.remove(); resolve(value); };
+    const controller = registerMenu(view.box, { anchor, align: "start", escapeFocus: () => anchor, onClose: () => finish(options.input ? null : false) });
     activeQuestion = { cancel: () => finish(options.input ? null : false) };
     view.cancel.onclick = () => finish(options.input ? null : false);
     view.proceed.onclick = () => finish(options.input ? view.field.value.trim() || null : true);

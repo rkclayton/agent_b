@@ -825,6 +825,87 @@ func TestChatOpenAnswersOnlyWhatThePhoneLacks2rf(t *testing.T) {
 	}
 }
 
+func TestPairedChatOpenKeepsInterleavedActivityInJournalOrder(t *testing.T) {
+	server := measuredServer(t, 2, 0)
+	ids := []string{"chat-0", "chat-1"}
+	before := server.projector.CurrentSnapshot()
+	for turn := 1; turn <= 2; turn++ {
+		for _, id := range ids {
+			run := fmt.Sprintf("%s-run-%d", id, turn)
+			server.bus.Publish(events.New(events.MessageAppended, id, run, map[string]any{"message": events.Message{ID: run + "-task", Role: "user", Content: "Fixture task"}}))
+		}
+		for step := 0; step < 53; step++ {
+			for _, id := range ids {
+				run := fmt.Sprintf("%s-run-%d", id, turn)
+				call := fmt.Sprintf("%s-step-%d", run, step)
+				server.bus.Publish(events.New(events.ToolCallEvent, id, run, map[string]any{"call_id": call, "name": "read_file", "args": map[string]any{"path": "fixture.txt"}}))
+				server.bus.Publish(events.New(events.ToolResult, id, run, map[string]any{"call_id": call, "name": "read_file", "ok": true, "preview": "Fixture result", "ms": 1}))
+				if turn == 2 && step == 36 {
+					data := map[string]any{"kind": "fresh", "before": 24000, "after": 6000}
+					if id == "chat-1" {
+						data["fallback_reason"], data["after"] = "refusal", 24000
+					}
+					server.bus.Publish(events.New(events.Compaction, id, run, data))
+				}
+			}
+		}
+	}
+
+	type replay struct {
+		Initial  projection.Snapshot `json:"initial"`
+		Patches  []projection.Patch  `json:"patches"`
+		Reopened projection.Snapshot `json:"reopened"`
+	}
+	fixture := make(map[string]replay, len(ids))
+	for _, id := range ids {
+		current := server.projector.CurrentSnapshot()[id]
+		path := server.writers.SessionCursors()[id].Path
+		retained, patches, err := projection.ProjectTailPatches(path, before[id].Cursor.Offset, before[id])
+		retainedJSON, _ := json.Marshal(retained.Chat)
+		liveJSON, _ := json.Marshal(current.Chat)
+		if err != nil || !bytes.Equal(retainedJSON, liveJSON) || retained.Cursor != current.Cursor {
+			t.Fatalf("%s retained order differs from live order: entries %d/%d, cursor %v/%v, error %v", id, len(retained.Chat), len(current.Chat), retained.Cursor, current.Cursor, err)
+		}
+		request := fmt.Sprintf(`{"v":1,"kind":"request","id":%q,"route":"chat.open","body":{"session_id":%q}}`, "open-"+id, id)
+		answer := dispatch(t, server, request)
+		var body struct{ Snapshot projection.Snapshot }
+		if err := json.Unmarshal(answer.Body, &body); answer.Status != http.StatusOK || err != nil {
+			t.Fatalf("%s paired open: %d %v", id, answer.Status, err)
+		}
+		opened := body.Snapshot
+		found := 0
+		for i, entry := range opened.Chat {
+			if entry.Event == nil || entry.Event.Type != events.Compaction {
+				continue
+			}
+			found++
+			if i == 0 || i+1 == len(opened.Chat) {
+				t.Fatalf("%s compaction index %d at edge of %d paired entries", id, i, len(opened.Chat))
+			}
+			if !strings.HasSuffix(opened.Chat[i-1].CallID, "-step-36") || !strings.HasSuffix(opened.Chat[i+1].CallID, "-step-37") || entry.RunID != id+"-run-2" {
+				t.Fatalf("%s compaction run %q follows %q and precedes %q", id, entry.RunID, opened.Chat[i-1].CallID, opened.Chat[i+1].CallID)
+			}
+			data, ok := entry.Event.Data.(map[string]any)
+			if !ok || (data["fallback_reason"] == "refusal") != (id == "chat-1") {
+				t.Fatalf("%s compaction lost its outcome", id)
+			}
+		}
+		if found != 1 || opened.Cursor != current.Cursor {
+			t.Fatalf("%s paired open has %d notices and cursor %v", id, found, opened.Cursor)
+		}
+		fixture[id] = replay{before[id], patches, opened}
+	}
+	if path := os.Getenv("AGENTB_PAIRED_REPLAY_EVIDENCE"); path != "" {
+		data, err := json.Marshal(fixture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestChatOpenMakesOnlyThatChatLive2rf(t *testing.T) {
 	server := measuredServer(t, 2, 100)
 	live, device := newPhoneStreamState(), &recordingDevice{}

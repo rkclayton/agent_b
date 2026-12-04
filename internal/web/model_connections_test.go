@@ -337,6 +337,7 @@ func TestPickingModelsThroughConfigKeepsTheirOwnSettings2s5(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "harness.json")
 	cfg := config.Defaults(root)
+	cfg.Context.SoftPct = .75
 	connection := runnableTestConnection("local")
 	connection.Model = "first"
 	connection.Context.NCtx, connection.Context.ReserveOutput = 32000, 4000
@@ -363,6 +364,12 @@ func TestPickingModelsThroughConfigKeepsTheirOwnSettings2s5(t *testing.T) {
 	}
 	if response := postConfigPatch(t, server, `{"connections":[{"id":"local","context":{"n_ctx":88000}}]}`); response.Code != http.StatusOK {
 		t.Fatalf("edit second: %d %s", response.Code, response.Body)
+	}
+	if response := postConfigPatch(t, server, `{"context":{"summary_pct":0.85,"accounting":"estimated"}}`); response.Code != http.StatusOK {
+		t.Fatalf("save compaction settings: %d %s", response.Code, response.Body)
+	}
+	if response := postConfigPatch(t, server, `{"context":{"summary_pct":0},"connections":[{"id":"local","context":{"n_ctx":-1}}]}`); response.Code != http.StatusBadRequest {
+		t.Fatalf("refuse invalid context settings: %d %s", response.Code, response.Body)
 	}
 	secondResult := &config.Measurement{Passed: 3, Total: 3, Decision: &config.ReasoningDecision{Enabled: false, ReasoningCap: 777}}
 	if err := server.storeMeasurement("local", secondResult); err != nil {
@@ -397,6 +404,18 @@ func TestPickingModelsThroughConfigKeepsTheirOwnSettings2s5(t *testing.T) {
 	}
 	if len(document.Connections) != 1 || document.Connections[0]["models"] == nil || document.Connections[0]["context"] != nil || document.Connections[0]["measurement"] != nil {
 		t.Fatalf("model settings were not nested: %s", persisted)
+	}
+	reloaded, _, _, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Context.SummaryPct != .85 || reloaded.Context.Accounting != "estimated" {
+		t.Fatalf("reloaded compaction settings = %+v", reloaded.Context)
+	}
+	saved, _ := reloaded.Connection("local")
+	saved.SelectModel("second", 48000)
+	if saved.Context.NCtx != 88000 {
+		t.Fatalf("new advertised capacity replaced the saved setting: %d", saved.Context.NCtx)
 	}
 }
 

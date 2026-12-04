@@ -435,8 +435,9 @@ try {
       await dialog.waitFor();
       const widthCheck=await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1);
       assert.equal(widthCheck,true,"dialog horizontal fit "+width);
-      await dialog.locator("summary").focus();await page.keyboard.press("Enter");
-      assert.equal(await dialog.locator("tbody tr").count(),4);
+      const contributing=dialog.locator("section").filter({hasText:"Contributing rows"});
+      assert.equal(await contributing.locator("tbody tr").count(),4);
+      assert.equal(await dialog.locator("tbody tr").count(),6);
       await page.screenshot({path:join(evidence,"breakdown-"+width+".png")});
       if(via==="button")await dialog.getByRole("button",{name:"Back to chat"}).click();
       else await page.keyboard.press("Escape");

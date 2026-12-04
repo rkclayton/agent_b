@@ -35,11 +35,16 @@ func TestArtifactPreviewUsesTheExistingFileScopeAndKeepsTheDownload(t *testing.T
 		}
 	}
 	write("report.csv", []byte(csv.String()))
+	write("wide.csv", []byte(strings.Repeat("Label,", 80)+"Last\n"+strings.Repeat("value,", 80)+"Late cell\n"))
 	write("details.json", []byte(`{"section":{"amount":42},"items":[1,null]}`))
 	write("unsupported.md", []byte("ordinary file"))
 	writer := tools.NewWriteFile(tools.NewFileCoordinator(session.NewWorkspaceRegistry(), nil, nil))
 	const book = "## First\n\n| Name | Count |\n| --- | --- |\n| Apr | 7 |\n\n## Second\n\n| Team | Notes |\n| --- | --- |\n| Blue | café |"
 	if _, err := writer.Call(context.Background(), &session.Session{Workspace: workspace, LastSeen: map[string]time.Time{}}, map[string]any{"path": "report.xlsx", "content": book}); err != nil {
+		t.Fatal(err)
+	}
+	wideBook := strings.Repeat("| Label ", 80) + "| Last |\n" + strings.Repeat("| --- ", 81) + "|\n" + strings.Repeat("| value ", 80) + "| Late cell |"
+	if _, err := writer.Call(context.Background(), &session.Session{Workspace: workspace, LastSeen: map[string]time.Time{}}, map[string]any{"path": "wide.xlsx", "content": wideBook}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -60,11 +65,25 @@ func TestArtifactPreviewUsesTheExistingFileScopeAndKeepsTheDownload(t *testing.T
 		Headers, Sheets []string
 		Rows            [][]string
 		Next            int
+		NextColumn      int `json:"next_column"`
 	}
 	var result preview
 	csvPage := request("/api/files/report.csv?session=fixture&preview=1&expanded=1&offset=11900", http.StatusOK)
 	if err := json.Unmarshal(csvPage.Body.Bytes(), &result); err != nil || len(result.Rows) != 80 || result.Rows[0][0] != "Row 11901" || result.Rows[0][2] != "Unicode café, quoted" || result.Next != 11980 {
 		t.Fatalf("late CSV page: %v, %s", err, csvPage.Body.String())
+	}
+	for _, path := range []string{"wide.csv", "wide.xlsx"} {
+		address := "/api/files/" + path + "?session=fixture&preview=1&expanded=1"
+		var wide preview
+		firstColumns := request(address, http.StatusOK)
+		if err := json.Unmarshal(firstColumns.Body.Bytes(), &wide); err != nil || wide.NextColumn != 80 || len(wide.Headers) != 80 {
+			t.Fatalf("%s first columns: %v, %+v", path, err, wide)
+		}
+		laterColumns := request(address+"&column=80", http.StatusOK)
+		wide = preview{}
+		if err := json.Unmarshal(laterColumns.Body.Bytes(), &wide); err != nil || wide.NextColumn != 0 || len(wide.Headers) != 1 || wide.Headers[0] != "Last" || len(wide.Rows) != 1 || wide.Rows[0][0] != "Late cell" {
+			t.Fatalf("%s later columns: %v, %+v", path, err, wide)
+		}
 	}
 	xlsxPage := request("/api/files/report.xlsx?session=fixture&preview=1&sheet=1", http.StatusOK)
 	if err := json.Unmarshal(xlsxPage.Body.Bytes(), &result); err != nil || len(result.Sheets) != 2 || result.Sheets[1] != "Second" || result.Headers[0] != "Team" || result.Rows[0][1] != "café" {

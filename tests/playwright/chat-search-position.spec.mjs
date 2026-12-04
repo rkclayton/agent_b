@@ -382,11 +382,13 @@ test("artifact previews and ordinary tables stay inside the centered chat column
     if (!address.searchParams.has("preview")) return route.fulfill({ body: "original fixture bytes" });
     const index = Number(address.searchParams.get("page") || 1);
     const offset = Number(address.searchParams.get("offset") || 0);
+    const column = Number(address.searchParams.get("column") || 0);
     const sheet = Number(address.searchParams.get("sheet") || 0);
     const data = name === "document.pdf" ? { kind: "pdf", image: png[index - 1], page: index, pages: 2 }
       : name === "details.json" ? { kind: "json", value: { report: { status: "Ready", rows: ["One", "Two"] } } }
-      : { kind: "sheet", headers: ["Label", "Count"], rows: [[name === "model.xlsx" ? (sheet === 0 ? "First worksheet" : "Second worksheet") : `CSV row ${offset + 1}`, "42"]],
-        ...(name === "model.xlsx" ? { sheets: ["First", "Second"], sheet } : {}), next: !offset && name === "report.csv" ? 80 : 0 };
+      : { kind: "sheet", headers: [column ? "Late column" : "Label", "Count"], rows: [[name === "model.xlsx" ? (sheet === 0 ? "First worksheet" : "Second worksheet") : `CSV row ${offset + 1}`, "42"]],
+        ...(name === "model.xlsx" ? { sheets: ["First", "Second"], sheet } : {}), next: !offset && name === "report.csv" ? 80 : 0,
+        next_column: !column && name === "report.csv" ? 80 : 0 };
     return route.fulfill({ json: data });
   });
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => { window.copiedTable = text; } } }));
@@ -423,6 +425,9 @@ test("artifact previews and ordinary tables stay inside the centered chat column
   const csv = await open("report.csv");
   await expect(csv.dialog.getByText("CSV row 1", { exact: true })).toBeVisible();
   await csv.dialog.getByRole("button", { name: "Next rows" }).click();
+  await expect(csv.dialog.getByText("CSV row 81", { exact: true })).toBeVisible();
+  await csv.dialog.getByRole("button", { name: "Next columns" }).click();
+  await expect(csv.dialog.getByRole("columnheader", { name: "Late column" })).toBeVisible();
   await expect(csv.dialog.getByText("CSV row 81", { exact: true })).toBeVisible();
   await csv.dialog.getByRole("button", { name: "Close" }).click();
   await expect(csv.trigger).toBeFocused();

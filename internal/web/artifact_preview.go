@@ -18,7 +18,10 @@ import (
 	"harness/internal/ocr"
 )
 
-const artifactFileLimit = 32 << 20
+const (
+	artifactFileLimit  = 32 << 20
+	artifactLastColumn = 16383
+)
 
 var artifactPreviewSlots = make(chan struct{}, 3)
 
@@ -31,7 +34,8 @@ func serveArtifactPreview(w http.ResponseWriter, r *http.Request, file *os.File,
 	offset, _ := strconv.Atoi(query.Get("offset"))
 	sheet, _ := strconv.Atoi(query.Get("sheet"))
 	page, _ := strconv.Atoi(query.Get("page"))
-	if offset < 0 || offset > 1048575 || sheet < 0 || page < 0 {
+	column, _ := strconv.Atoi(query.Get("column"))
+	if offset < 0 || offset > 1048575 || sheet < 0 || page < 0 || column < 0 || column > artifactLastColumn {
 		writeError(w, http.StatusBadRequest, "Preview position is outside the artifact", "preview")
 		return
 	}
@@ -45,11 +49,14 @@ func serveArtifactPreview(w http.ResponseWriter, r *http.Request, file *os.File,
 	var err error
 	switch strings.ToLower(filepath.Ext(info.Name())) {
 	case ".csv", ".tsv":
+		if info.Size() > artifactFileLimit {
+			break
+		}
 		separator := ','
 		if strings.EqualFold(filepath.Ext(info.Name()), ".tsv") {
 			separator = '\t'
 		}
-		body, err = csvPreview(r, file, separator, offset, limit, columns)
+		body, err = csvPreview(r, file, separator, offset, limit, column, columns)
 	case ".xlsx":
 		if info.Size() > artifactFileLimit {
 			break
@@ -58,7 +65,7 @@ func serveArtifactPreview(w http.ResponseWriter, r *http.Request, file *os.File,
 		archive, err = zip.NewReader(file, info.Size())
 		if err == nil {
 			var table attachment.WorkbookPage
-			table, err = attachment.PreviewWorkbook(archive, sheet, offset, limit, columns, 16<<20)
+			table, err = attachment.PreviewWorkbook(archive, sheet, offset, limit, column, columns, 16<<20)
 			body = struct {
 				Kind string `json:"kind"`
 				attachment.WorkbookPage
@@ -95,7 +102,7 @@ func serveArtifactPreview(w http.ResponseWriter, r *http.Request, file *os.File,
 	writeJSON(w, http.StatusOK, body)
 }
 
-func csvPreview(request *http.Request, file io.Reader, separator rune, offset, limit, columns int) (any, error) {
+func csvPreview(request *http.Request, file io.Reader, separator rune, offset, limit, column, columns int) (any, error) {
 	reader := csv.NewReader(io.LimitReader(file, artifactFileLimit))
 	reader.Comma = separator
 	reader.FieldsPerRecord = -1
@@ -105,18 +112,28 @@ func csvPreview(request *http.Request, file io.Reader, separator rune, offset, l
 		return nil, err
 	}
 	truncated := false
+	nextColumn := 0
 	bound := func(cells []string) []string {
-		truncated = truncated || len(cells) > columns
-		result := append([]string(nil), cells[:min(len(cells), columns)]...)
+		if len(cells) > column+columns {
+			if column+columns <= artifactLastColumn {
+				nextColumn = column + columns
+			} else {
+				truncated = true
+			}
+		}
+		result := append([]string(nil), cells[min(column, len(cells)):min(len(cells), column+columns)]...)
 		for column, text := range result {
 			if len(text) > 256 {
+				truncated = true
 				result[column] = strings.ToValidUTF8(text[:256], "") + "…"
 			}
 		}
 		return result
 	}
 	headers, rows := bound(headings), make([][]string, 0, limit)
-	headers[0] = strings.TrimPrefix(headers[0], "\uFEFF")
+	if column == 0 {
+		headers[0] = strings.TrimPrefix(headers[0], "\uFEFF")
+	}
 	next := 0
 	for index := 0; index <= offset+limit; index++ {
 		if err := request.Context().Err(); err != nil {
@@ -138,7 +155,7 @@ func csvPreview(request *http.Request, file io.Reader, separator rune, offset, l
 		}
 		rows = append(rows, bound(cells))
 	}
-	return map[string]any{"kind": "sheet", "headers": headers, "rows": rows, "next": next, "truncated": truncated}, nil
+	return map[string]any{"kind": "sheet", "headers": headers, "rows": rows, "next": next, "next_column": nextColumn, "truncated": truncated}, nil
 }
 
 func pdfPreview(file io.Reader, page, maxPixels int) (any, error) {

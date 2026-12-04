@@ -116,16 +116,17 @@ func workbookMarkdown(files map[string]*zip.File, budget *zipBudget) (string, er
 type sheetRef struct{ name, part string }
 
 type WorkbookPage struct {
-	Sheets    []string   `json:"sheets"`
-	Sheet     int        `json:"sheet"`
-	Headers   []string   `json:"headers"`
-	Rows      [][]string `json:"rows"`
-	Next      int        `json:"next,omitempty"`
-	Truncated bool       `json:"truncated,omitempty"`
+	Sheets     []string   `json:"sheets"`
+	Sheet      int        `json:"sheet"`
+	Headers    []string   `json:"headers"`
+	Rows       [][]string `json:"rows"`
+	Next       int        `json:"next,omitempty"`
+	NextColumn int        `json:"next_column,omitempty"`
+	Truncated  bool       `json:"truncated,omitempty"`
 }
 
 // PreviewWorkbook reads one worksheet using the same cell decoder as attachment ingestion.
-func PreviewWorkbook(reader *zip.Reader, sheet, offset, limit, maxColumns int, maxBytes int64) (WorkbookPage, error) {
+func PreviewWorkbook(reader *zip.Reader, sheet, offset, limit, column, maxColumns int, maxBytes int64) (WorkbookPage, error) {
 	page := WorkbookPage{Sheet: sheet, Headers: []string{}, Rows: [][]string{}}
 	if len(reader.File) > 2048 {
 		return page, fmt.Errorf("too many workbook parts")
@@ -136,7 +137,7 @@ func PreviewWorkbook(reader *zip.Reader, sheet, offset, limit, maxColumns int, m
 	if err != nil {
 		return page, err
 	}
-	if sheet < 0 || sheet >= len(sheets) || len(sheets) > 256 || offset < 0 || limit < 1 || maxColumns < 1 {
+	if sheet < 0 || sheet >= len(sheets) || len(sheets) > 256 || offset < 0 || limit < 1 || column < 0 || maxColumns < 1 {
 		return page, fmt.Errorf("workbook preview is outside its supported range")
 	}
 	for _, entry := range sheets {
@@ -150,16 +151,21 @@ func PreviewWorkbook(reader *zip.Reader, sheet, offset, limit, maxColumns int, m
 	if err != nil || !grid.present {
 		return page, err
 	}
-	width := min(grid.maxCol+1, maxColumns)
+	width := max(0, min(grid.maxCol+1-column, maxColumns))
 	row := func(index int) []string {
 		cells := make([]string, width)
-		for column := range cells {
-			cells[column] = previewCell(grid.cells[[2]int{index, column}])
+		for i := range cells {
+			text := grid.cells[[2]int{index, column + i}]
+			page.Truncated = page.Truncated || len(text) > 256
+			cells[i] = previewCell(text)
 		}
 		return cells
 	}
 	page.Headers = row(grid.minRow)
-	page.Truncated = grid.truncated || width <= grid.maxCol
+	page.Truncated = page.Truncated || grid.truncated
+	if column+width <= grid.maxCol {
+		page.NextColumn = column + width
+	}
 	for index := grid.minRow + 1 + offset; index <= grid.maxRow && len(page.Rows) < limit; index++ {
 		page.Rows = append(page.Rows, row(index))
 	}

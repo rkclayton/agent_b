@@ -67,7 +67,7 @@ function previewContent(document, data, compact = false) {
       for (let column = 0; column < width; column++) {
         const cell = document.createElement(tag);
         if (tag === "th") cell.scope = "col";
-        cell.textContent = items[column] || (tag === "th" ? `Column ${column + 1}` : "");
+        cell.textContent = items[column] || (tag === "th" ? `Column ${(data.column || 0) + column + 1}` : "");
         row.append(cell);
       }
       return row;
@@ -77,6 +77,11 @@ function previewContent(document, data, compact = false) {
     table.append(head, body);
     scroll.append(table);
     if (!width) scroll.textContent = "Empty sheet";
+    if (!compact && data.truncated) {
+      const notice = document.createElement("p");
+      notice.textContent = "Preview shortened. Download for the complete file.";
+      scroll.append(notice);
+    }
     return scroll;
   }
   if (data.kind === "pdf" && typeof data.image === "string") {
@@ -134,7 +139,7 @@ function showArtifact(document, trigger, name, url) {
   download.download = name;
   download.textContent = "Download";
   view.actions.append(download);
-  let request = 0, state = { expanded: 1, offset: 0, sheet: 0, page: 1 };
+  let request = 0, state = { expanded: 1, offset: 0, column: 0, sheet: 0, page: 1 };
   const button = (label, action, enabled) => {
     const control = document.createElement("button");
     control.type = "button";
@@ -160,7 +165,7 @@ function showArtifact(document, trigger, name, url) {
           select.append(option);
         });
         select.value = state.sheet;
-        select.onchange = () => { state = { ...state, sheet: Number(select.value), offset: 0 }; void load(); };
+        select.onchange = () => { state = { ...state, sheet: Number(select.value), offset: 0, column: 0 }; void load(); };
         controls.push(select);
       }
       if (data.kind === "sheet" && (state.offset || data.next)) {
@@ -171,8 +176,12 @@ function showArtifact(document, trigger, name, url) {
         controls.push(button("Previous page", () => { state.page--; void load(); }, state.page > 1),
           button("Next page", () => { state.page++; void load(); }, state.page < data.pages));
       }
+      if (data.kind === "sheet" && (state.column || data.next_column)) {
+        controls.push(button("Previous columns", () => { state.column = Math.max(0, state.column - 80); void load(); }, state.column > 0),
+          button("Next columns", () => { state.column = data.next_column; void load(); }, data.next_column > 0));
+      }
       view.actions.replaceChildren(...controls);
-      view.body.replaceChildren(previewContent(document, data));
+      view.body.replaceChildren(previewContent(document, { ...data, column: state.column }));
     } catch {
       if (serial === request && !view.signal.aborted) view.body.textContent = "Preview unavailable";
     }

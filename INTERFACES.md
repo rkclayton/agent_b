@@ -754,7 +754,7 @@ Other binary types are stored but labeled unreadable. Native bytes are deliberat
 At run end, the file set carried by successful file-producing tool results is copied to the exchange folder in `folder` or `both` mode. Shell and script calls contribute their validated `deliverables` through the same result metadata.
 Basename collisions receive ` (2)`, ` (3)`, and so on; an existing file with the same SHA-256 is reused without overwrite.
 
-`GET /api/files/<path>?session=<id>&preview=1` uses the same workspace authorization as the original download and returns only a bounded preview. CSV and XLSX return headers and rows, optionally selected with `sheet` and `offset`. PDF returns the selected `page`, page count, and a bounded PNG. JSON returns the structured value within its preview size limit. `expanded=1` requests the larger display limit. Unsupported previews preserve the original file actions. Requests without `preview=1` still return the original bytes.
+`GET /api/files/<path>?session=<id>&preview=1` uses the same workspace authorization as the original download and returns only a bounded preview. CSV and XLSX return headers and rows, optionally selected with `sheet`, `offset`, and `column`. PDF returns the selected `page`, page count, and a bounded PNG. JSON returns the structured value within its preview size limit. `expanded=1` requests the larger display limit. Unsupported previews preserve the original file actions. Requests without `preview=1` still return the original bytes.
 Exactly one durable `files.delivered` event is emitted per run with the mode, exchange root, and per-file source path, delivered path, SHA-256,
 and `copied|identical|failed` status. Bytes remain outside JSONL.
 

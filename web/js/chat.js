@@ -1822,6 +1822,10 @@ async function submit() {
   const draft = { text: input.value, attachments: queuedAttachments };
   const text = draft.text.trim();
   if (!text && !draft.attachments.length) return;
+  if (!readingDetail && atLatestBottom()) {
+    follow = true;
+    scrollInputUntil = 0;
+  }
   input.value = "";
   queuedAttachments = [];
   attachmentQueues.set(session.id, queuedAttachments);
@@ -1829,6 +1833,7 @@ async function submit() {
   localAlarm = false;
   resize();
   renderComposer(session);
+  syncJumpAfterLayout();
   try {
     await api("/api/message", { session_id: session.id, text, attachments: draft.attachments.map(attachmentMetadata) });
   } catch (error) {

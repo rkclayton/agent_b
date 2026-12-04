@@ -398,18 +398,10 @@ function createShell(options = {}) {
       };
       name.addEventListener("pointerenter", updateNameTitle);
       name.addEventListener("focus", updateNameTitle);
-      name.onclick = async () => {
-        const session = row._session;
-        try {
-          if (session.closed) await api(`/api/sessions/${encodeURIComponent(session.id)}/reopen`, {});
-          if (session.closed) reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
-          setSelection("agent_b", session.id);
-          const settingsOpen = !!document.querySelector("#settings-page:not([hidden])");
-          if (settingsOpen) document.dispatchEvent(new CustomEvent("settings.close", { detail: { surface: "chat", after: () => openSide("agent_b", session.id, "chat") } }));
-          else if (page !== "chat") openSide("agent_b", session.id, "chat");
-          else render();
-        } catch (error) { listError = { kind: "chat", id: session.id, message: error.message }; renderChatPanel(); }
-      };
+      name.onclick = () => openIndexedChat(row._session.id, "", (error) => {
+        listError = { kind: "chat", id: row._session.id, message: error.message };
+        renderChatPanel();
+      });
       const more = button("⋮", `${displayedName(session)} menu`, "chat-list-more");
       more.removeAttribute("title");
       more.setAttribute("aria-label", `${displayedName(session)} menu`);
@@ -492,10 +484,15 @@ function createShell(options = {}) {
     return chatTreeRefresh;
   }
 
-  function openIndexedChat(id, entryKey) {
+  let chatOpenRequest = 0;
+  async function openIndexedChat(id, entryKey, reportFailure) {
     const session = store.sessions[id];
     if (!session) return;
+    const request = ++chatOpenRequest;
+    const from = store.selection;
+    const isCurrent = () => request === chatOpenRequest && from === store.selection;
     const showChat = () => {
+      if (!isCurrent()) return;
       if (page !== "chat") return openSide("agent_b", id, "chat");
       setSelection("agent_b", id, { deferHistory: Boolean(entryKey && options.openMessage) });
       if (entryKey) void options.openMessage?.(id, entryKey);
@@ -503,11 +500,22 @@ function createShell(options = {}) {
     };
     const show = () => {
       if (document.body.classList.contains("settings-open")) {
-        document.dispatchEvent(new CustomEvent("settings.close", { detail: { after: showChat } }));
+        document.dispatchEvent(new CustomEvent("settings.close", { detail: { surface: "chat", after: showChat } }));
       } else showChat();
     };
-    if (!session.closed) return show();
-    void api(`/api/sessions/${encodeURIComponent(id)}/reopen`, {}).then(() => api("/api/state", undefined, "GET")).then((data) => { reduce({ type:"snapshot", data }); show(); }).catch((error) => report(error.message));
+    try {
+      if (session.closed) {
+        await api(`/api/sessions/${encodeURIComponent(id)}/reopen`, {});
+        const target = isCurrent() ? id : store.selection.session_id;
+        const path = target ? `/api/state?session=${encodeURIComponent(target)}` : "/api/state";
+        reduce({ type: "snapshot", data: await api(path, undefined, "GET") });
+      }
+      if (isCurrent()) show();
+    } catch (error) {
+      if (!isCurrent()) return;
+      if (reportFailure) reportFailure(error);
+      else report(error.message);
+    }
   }
 
   async function deleteIndexedChat(id) {

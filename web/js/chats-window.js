@@ -1,4 +1,4 @@
-import { menuLabels } from "./chat-list.js";
+import { menuLabels, recentFirst } from "./chat-list.js";
 import { chatName } from "./chat-lifecycle.js";
 import { registerMenu, requestConfirmation, requestText } from "./menu-behavior.js";
 
@@ -16,10 +16,8 @@ export function virtualRange(scrollTop, viewport, total, height = rowHeight, mar
 }
 
 const element = (tag, className = "", text = "") => { const value = document.createElement(tag); value.className = className; value.textContent = text; return value; };
-const newestFirst = (left, right) => Date.parse(right.last_activity || 0) - Date.parse(left.last_activity || 0) || String(left.id).localeCompare(String(right.id));
-
 function activityLabel(value) {
-  const at = Date.parse(value || 0), elapsed = Date.now() - at;
+  const at = Date.parse(value), elapsed = Date.now() - at;
   if (!Number.isFinite(at)) return "";
   if (elapsed < 60 * 60 * 1000) return `${Math.max(1, Math.floor(elapsed / 60000))} min ago`;
   if (elapsed < 24 * 60 * 60 * 1000) return `${Math.floor(elapsed / 3600000)} h ago`;
@@ -51,7 +49,7 @@ export function createChatsWindow({ getTree, getSession, onTreeAction, onDelete,
     const session = getSession(row.id);
     return { ...row, folder: session?.origin === "scheduled" && row.folder === "Scheduled" ? "" : row.folder,
       name: chatName(session, row.name), last_activity: session?.last_activity || row.last_activity };
-  }).sort(newestFirst);
+  }).sort(recentFirst);
   const updateBar = () => { count.textContent = `${selected.size} selected`; bar.hidden = selected.size === 0; errorLine.textContent = errors.values().next().value || ""; sheet.classList.toggle("picking", selected.size > 0); };
   const visibleMessageMatches = () => { const names = new Set(filtered.map((row) => row.id)); return messageMatches.filter((row) => !names.has(row.id)); };
   const refresh = () => {

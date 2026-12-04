@@ -30,6 +30,27 @@ test("replay selection never jumps ahead of its streamed projection patches", as
 	assert.equal(fetched, false);
 });
 
+test("a cold live chat keeps its cursor and turn time across metadata updates", () => {
+  snapshot({ chat: null, messages: null, timeline: null, history_total: 21, last_activity: "2026-12-01T10:00:00Z" });
+  let reads = 0;
+  globalThis.fetch = async () => { reads++; throw new Error("an unselected cold chat does not fetch"); };
+  patch(11, [
+    { op: "append", path: "/chat", value: { key: "next" } },
+    { op: "append", path: "/messages", value: { role: "assistant", content: "answer" } },
+    { op: "append", path: "/timeline", value: { type: "message.appended" } },
+    { op: "replace", path: "/run/status", value: "running" },
+  ]);
+  assert.equal(store.sessions.main.cursor.offset, 11);
+  assert.equal(store.sessions.main.run.status, "running");
+  assert.equal(store.sessions.main.history_total, 22);
+  assert.equal(store.sessions.main.chat, null);
+  const partial = { ...store.sessions.main };
+  delete partial.last_activity;
+  reduce({ type: "snapshot", data: { incremental: true, sessions: { main: partial } } });
+  assert.equal(store.sessions.main.last_activity, "2026-12-01T10:00:00Z");
+  assert.equal(reads, 0);
+});
+
 test("older chat history prepends one fifty-entry page at a time 2qc", async () => {
 	const calls = [];
 	globalThis.fetch = async (path) => {

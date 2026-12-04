@@ -1,4 +1,6 @@
-const recentFirst = (left, right) => Date.parse(right.last_activity || 0) - Date.parse(left.last_activity || 0);
+const activityTime = (value) => Date.parse(value) || -Infinity;
+export const recentFirst = (left, right) =>
+  (activityTime(right.last_activity) - activityTime(left.last_activity)) || String(left.id).localeCompare(String(right.id));
 const needsAttention = (chat) => !!(chat.pending_approval || ["running", "queued", "stopping", "paused"].includes(chat.run?.status));
 
 export function arrangeChats(sessions = {}, tree = {}) {

@@ -62,23 +62,29 @@ export function reduce(event) {
     // the snapshot's cursor (same generation, later offset) keeps its newer
     // state: replacing it moved the page backwards, the patches it lost were
     // gap, so its approval card was never drawn.
-	if (data.incremental && store.loaded && data.sessions && store.sessions) {
-		for (const [id, incoming] of Object.entries(data.sessions)) {
-			const current = store.sessions[id];
-			if (current) data.sessions[id] = { ...incoming, chat: current.chat || [], messages: current.messages || [], timeline: current.timeline || [], history_start: current.history_start, history_end: current.history_end, history_total: current.history_total };
-		}
-		data.sessions = { ...store.sessions, ...data.sessions };
-	}
     if (data.sessions && store.sessions) {
       for (const [id, current] of Object.entries(store.sessions)) {
         const incoming = data.sessions[id];
-        if (incoming && current?.cursor && incoming.cursor &&
-          (current.cursor.generation || "") === (incoming.cursor.generation || "") &&
-          Number(current.cursor.offset || 0) > Number(incoming.cursor.offset || 0)) {
+        if (!incoming || !current) continue;
+        const sameGeneration = current.cursor?.generation === incoming.cursor?.generation;
+        const currentOffset = Number(current.cursor?.offset || 0);
+        const incomingOffset = Number(incoming.cursor?.offset || 0);
+        if (sameGeneration && currentOffset > incomingOffset) {
           data.sessions[id] = current;
+          continue;
+        }
+        if (sameGeneration && currentOffset === incomingOffset && Array.isArray(current.chat) && !Array.isArray(incoming.chat)) {
+          Object.assign(incoming, {
+            chat: current.chat, messages: current.messages, timeline: current.timeline,
+            history_start: current.history_start, history_end: current.history_end, history_total: current.history_total,
+          });
+        }
+        if (current.last_activity && (!incoming.last_activity || Date.parse(current.last_activity) > Date.parse(incoming.last_activity))) {
+          incoming.last_activity = current.last_activity;
         }
       }
     }
+    if (data.incremental && store.loaded && data.sessions) data.sessions = { ...store.sessions, ...data.sessions };
     Object.assign(store, data);
     for (const session of Object.values(store.sessions || {})) indexChat(session);
     store.loaded = true;
@@ -99,6 +105,10 @@ export function reduce(event) {
     operatorReconciler.observed();
     applyBackground(store.config.background_color);
     notify(event);
+    const selectedSession = store.sessions[store.selection.session_id];
+    if (!store.replay && selectedSession?.history_total && selectedSession.chat === null && selectedSession.messages === null) {
+      requestSessionProjection(selectedSession.id);
+    }
     return;
   }
   if (event.type === "projection.patch") {
@@ -149,7 +159,9 @@ export function reduce(event) {
     // The persistent desktop chat list rereads its filesystem metadata only
     // when a structural chat-list operation says that view changed.
     case "chat.list.patch":
-      if (data.operation === "activity" && store.sessions[data.session_id]) store.sessions[data.session_id].last_activity = data.last_activity;
+      if (data.operation === "activity" && data.last_activity && store.sessions[data.session_id]) {
+        store.sessions[data.session_id].last_activity = data.last_activity;
+      }
       break;
     case "operator.context":
       store.shell_identity = { ...store.shell_identity, operator_context: !!data.enabled,
@@ -182,10 +194,15 @@ function applyProjectionPatch(patch) {
   if (patch.transient && !target) return;
   if (!target) { target = store.sessions[patch.session_id] = { id: patch.session_id, cursor: previous }; indexChat(target); }
 	for (const fn of beforePatchListeners) fn(store, { type: "projection.patch", data: patch });
+	const metadataOnly = target.chat === null && target.messages === null;
 	const boundedHistory = Number(target.history_total || 0) > 0;
 	const wasAtLatest = boundedHistory && Number(target.history_end || target.history_total) >= Number(target.history_total);
 	let appendedChat = 0;
   for (const operation of patch.operations || []) {
+    if (metadataOnly && /^\/(?:chat|messages|timeline)(?:\/|$)/.test(operation.path)) {
+      if (operation.path === "/chat" && operation.op === "append") appendedChat++;
+      continue;
+    }
     if (boundedHistory && !wasAtLatest && operation.path.startsWith("/chat")) {
       if (operation.path === "/chat" && operation.op === "append") { appendedChat++; continue; }
       const [, root, encodedKey] = operation.path.split("/");
@@ -195,7 +212,11 @@ function applyProjectionPatch(patch) {
     if (!applyOperation(target, operation)) { void resync(); return; }
 		if (operation.op === "append" && operation.path === "/chat") appendedChat++;
   }
-	if (boundedHistory && appendedChat) {
+  if (metadataOnly && appendedChat) {
+    target.history_total = Number(target.history_total || 0) + appendedChat;
+    target.history_start = target.history_end = target.history_total;
+    if (!store.replay && store.selection.session_id === patch.session_id) requestSessionProjection(patch.session_id);
+  } else if (boundedHistory && appendedChat) {
 		target.history_total += appendedChat;
 		if (wasAtLatest) target.history_end = Number(target.history_end || target.history_total - appendedChat) + appendedChat;
 	}
@@ -215,7 +236,8 @@ function applyProjectionPatch(patch) {
     store.active = firstOpenSessionID(store.selection.agent_id);
     store.selection.session_id = store.active;
     persistSelection();
-  } else if (!store.active && !target.closed && roleAgentID(target) === store.selection.agent_id && !(target.messages || []).length) {
+  } else if (!store.active && !store.selection.session_id && !target.closed &&
+    roleAgentID(target) === store.selection.agent_id && !target.history_total && !(target.messages || []).length) {
     store.active = patch.session_id;
     store.selection.session_id = patch.session_id;
     persistSelection();
@@ -286,7 +308,8 @@ function roleAgentID(session) { return "agent_b"; }
 // retained chat restored at startup) is never picked for the operator — they
 // select its tab. Only an empty chat may become the target on its own.
 function firstOpenSessionID(agentID = "agent_b", { freshOnly = false } = {}) {
-  return Object.values(store.sessions).find((session) => !session.closed && roleAgentID(session) === agentID && (!freshOnly || !(session.messages || []).length))?.id || "";
+  return Object.values(store.sessions).find((session) => !session.closed && roleAgentID(session) === agentID &&
+    (!freshOnly || !session.history_total && !(session.messages || []).length))?.id || "";
 }
 export function setActive(id) { setSelection(store.selection.agent_id || "agent_b", id); }
 export function setSelection(agentID, sessionID = "", { deferHistory = false } = {}) {
@@ -312,18 +335,27 @@ export function setSelection(agentID, sessionID = "", { deferHistory = false } =
 	// those rows must ask for the bounded session projection, not just its Chat
 	// rows: the selected chat's transcript is fetched on demand.
 	if (target && !store.replay && Number(session?.history_total || 0) > 0 && !Array.isArray(session?.messages)) {
-		void loadSessionProjection(target).catch((error) => reduce({ type: "error", data: { where: "session_projection", message: error.message } }));
+		requestSessionProjection(target);
 	} else if (target && !store.replay && Number(session?.history_total || 0) > 0 && !(session?.chat || []).length) void loadSessionHistory(target);
+}
+
+function requestSessionProjection(id) {
+  void loadSessionProjection(id).catch((error) => reduce({ type: "error", data: { where: "session_projection", message: error.message } }));
 }
 
 async function loadSessionProjection(id) {
 	if (!id) return false;
 	if (projectionLoads.has(id)) return projectionLoads.get(id);
-	const pending = api(`/api/state?session=${encodeURIComponent(id)}`, undefined, "GET").then((snapshot) => {
-		if (store.selection.session_id !== id) return false;
-		reduce({ type: "snapshot", data: snapshot });
-		return true;
-	}).finally(() => projectionLoads.delete(id));
+	const pending = (async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const snapshot = await api(`/api/state?session=${encodeURIComponent(id)}`, undefined, "GET");
+      if (store.selection.session_id !== id) return false;
+      reduce({ type: "snapshot", data: snapshot });
+      if (Array.isArray(store.sessions[id]?.chat)) return true;
+      if (!Array.isArray(snapshot.sessions?.[id]?.chat)) return false;
+    }
+    return false;
+  })().finally(() => projectionLoads.delete(id));
 	projectionLoads.set(id, pending);
 	return pending;
 }

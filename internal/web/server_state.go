@@ -144,6 +144,7 @@ func (s *Server) firstScreenSessions(sessions map[string]projection.Snapshot, se
 	}
 	result := make(map[string]projection.Snapshot, len(sessions))
 	for id, value := range sessions {
+		value.LastActivity = latestChatActivity(value)
 		value.HistoryTotal = max(value.HistoryTotal, len(value.Chat))
 		value.HistoryStart = value.HistoryTotal
 		value.HistoryEnd = value.HistoryTotal

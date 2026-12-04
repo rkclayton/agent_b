@@ -250,7 +250,8 @@ test("Chat navigation owns Escape and Settings commits its active field on leavi
 	assert.match(shell, /event\.key === "Escape" && page !== "chat"/);
 	assert.match(settings, /sheet.contains\(document.activeElement\)\) document.activeElement.blur\(\);/);
 	assert.match(settings, /openedFrom = "";\s*closeSettings\("chat"\)/);
-	assert.match(shell, /after: \(\) => openSide\("agent_b", session\.id, "chat"\)/);
+	assert.match(shell, /surface: "chat", after: showChat/);
+	assert.match(shell, /const showChat = \(\) => \{\s*if \(!isCurrent\(\)\) return;/);
 });
 
 test("No-agent and empty folder states are explicit and Console links to active tools", () => {

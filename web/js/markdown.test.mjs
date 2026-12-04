@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { renderMarkdown } from "./markdown.js";
+import { recordCitationSource } from "./chat-citations.js";
 
 class FakeNode {
   constructor(ownerDocument, tagName = "") {
@@ -46,6 +47,25 @@ class FakeDocument {
     return node;
   }
 }
+
+test("numbered citations resolve only through the recorded sources in the response", () => {
+  const document = new FakeDocument(), root = new FakeNode(document);
+  const sources = new Map();
+  recordCitationSource(sources, { type: "tool", name: "fetch_url", result: { ok: true, sources: [
+    { url: "https://example.test/initial", final_url: "https://example.test/final" }, { url: "https://example.test/second" },
+  ] } });
+  recordCitationSource(sources, { type: "tool", name: "fetch_url", result: { ok: false, url: "https://example.test/failed" } });
+  recordCitationSource(sources, { type: "tool", name: "read_file", args: { path: "notes.txt" }, result: { ok: true } });
+  renderMarkdown(root, "Finding [1] [2] [3] [4]. [Other](https://example.test/other)\n\n[1] First — https://example.test/initial\n[2] Second — https://example.test/second\n[3] Failed — https://example.test/failed\n[4] Notebook — notes.txt#L12", { sources, sessionID: "chat" });
+  const links = root.children.flatMap(paragraph => paragraph.children).filter(child => child.tagName === "a");
+  assert.deepEqual(links.map(link => [link.textContent, link.attributes?.href || link.href]), [
+    ["[1]", "https://example.test/final"], ["[2]", "https://example.test/second"], ["[4]", "/api/files/notes.txt?session=chat"],
+    ["Other", "https://example.test/other"], ["[1] First", "https://example.test/final"], ["[2] Second", "https://example.test/second"], ["[4] Notebook", "/api/files/notes.txt?session=chat"],
+  ]);
+  assert.match(root.textContent, /\[3\] Failed — https:\/\/example.test\/failed/);
+  renderMarkdown(root, "Finding [1]\n\n[1] First — https://example.test/initial");
+  assert.equal(root.children.flatMap(paragraph => paragraph.children).filter(child => child.tagName === "a").length, 0);
+});
 
 test("successive cumulative stream renders replace rather than append", () => {
   const document = new FakeDocument();

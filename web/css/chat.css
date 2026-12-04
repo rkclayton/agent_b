@@ -75,6 +75,12 @@ html[data-chat-list-wrap="true"] .chat-list-row .chat-list-more { height:100%; }
 .chat-list-main-menu a.chat-list-menu-action:hover { background:rgba(232,238,244,.12); }
 .chat-list-menu-action.alarm { color: var(--alarm); }
 .chats-window .chat-list-menu-action:not(.alarm) { color: var(--ink); }
+.chat-citation-source { display: block; width: fit-content; }
+.chat-source-viewer { width: min(640px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: var(--s2); border: 1px solid var(--raised-edge); border-radius: var(--raised-radius); background: var(--raised-fill); color: var(--ink); }
+.chat-source-viewer header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); }
+.chat-source-viewer strong { overflow-wrap: anywhere; }
+.chat-source-viewer pre { overflow: auto; max-height: min(440px, 65dvh); margin: var(--s2) 0 0; }
+.chat-source-viewer mark { background: var(--well); color: var(--ink); }
 .chat-list-move-choices { border-top: 1px solid rgba(112,125,139,.28); }
 .chat-list-resize { position: absolute; z-index:3; top: 0; right: -4px; bottom: 0; width: 8px; cursor: ew-resize; }
 .chat-list-handle { position: fixed; z-index: 29; top: var(--app-header-height); bottom: 0; left: 0; width: 8px; cursor: ew-resize; background: rgba(112,125,139,.28); }

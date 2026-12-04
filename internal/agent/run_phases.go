@@ -33,7 +33,6 @@ type runState struct {
 	cancelWall                                      context.CancelFunc
 	wallTimer                                       *time.Timer
 	produced                                        map[string]delivery.Source
-	workspaceBefore                                 map[string]workspaceFileState
 	publishFinalBudget                              bool
 	turn                                            int
 	answeredThisRun                                 bool
@@ -215,7 +214,6 @@ func (x *runState) start() runOutcome {
 		return r.stopped(x.s, x.runID, turn, fallback)
 	}
 	x.produced = map[string]delivery.Source{}
-	x.workspaceBefore = workspaceFileSnapshot(x.s.Workspace)
 	x.deliveryReady = true
 	x.shellReady = true
 	x.fileReady = true
@@ -1001,9 +999,6 @@ func (x *runState) cleanupShellGrants() {
 func (x *runState) cleanupDelivery(reason, detail *string, turns int) {
 	if !x.deliveryReady {
 		return
-	}
-	for key, source := range workspaceFileChanges(x.s.Workspace, x.workspaceBefore) {
-		x.produced[key] = source
 	}
 	x.r.stage(x.s, x.runID, turns, "append", func() {
 		if x.r.deliver != nil {

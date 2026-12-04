@@ -593,60 +593,11 @@ func byteLimitError(err error) (int, string, bool) {
 	return limit, strings.TrimSpace(strings.Trim(match[1], `\"`)), true
 }
 
-type workspaceFileState struct {
-	Path    string
-	Size    int64
-	ModTime int64
-}
-
 func harnessOwnedChatPath(relative string) bool {
 	clean := strings.ToLower(filepath.ToSlash(filepath.Clean(relative)))
 	return clean == "chat.json" || clean == ".chat.json.tmp" ||
 		clean == "attachments" || strings.HasPrefix(clean, "attachments/") ||
 		clean == savedToolResultDir || strings.HasPrefix(clean, savedToolResultDir+"/")
-}
-
-func workspaceFileSnapshot(root string) map[string]workspaceFileState {
-	out := map[string]workspaceFileState{}
-	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err == nil {
-			if rel, relErr := filepath.Rel(root, path); relErr == nil && rel != "." && harnessOwnedChatPath(rel) {
-				if entry.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-		}
-		if err == nil && entry.IsDir() && path != root && strings.EqualFold(filepath.Base(path), savedToolResultDir) {
-			return filepath.SkipDir
-		}
-		if err != nil || entry.IsDir() {
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() {
-			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err == nil {
-			clean := filepath.Clean(rel)
-			out[strings.ToLower(clean)] = workspaceFileState{Path: filepath.ToSlash(clean), Size: info.Size(), ModTime: info.ModTime().UnixNano()}
-		}
-		return nil
-	})
-	return out
-}
-
-func workspaceFileChanges(root string, before map[string]workspaceFileState) map[string]delivery.Source {
-	after := workspaceFileSnapshot(root)
-	out := map[string]delivery.Source{}
-	for key, state := range after {
-		if prior, existed := before[key]; existed && prior == state {
-			continue
-		}
-		out[key] = delivery.Source{Path: state.Path, Bytes: state.Size}
-	}
-	return out
 }
 
 func producedFileMetadata(s *session.Session, name string, args map[string]any) map[string]any {
@@ -738,7 +689,15 @@ func toolResultEventData(turn int, callID, name, content string, ok, operatorCon
 	return data
 }
 
-func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, callID, name string, args map[string]any) tools.CallOutcome {
+func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, callID, name string, args map[string]any) (final tools.CallOutcome) {
+	if outputs, ok := args["deliverables"].([]any); ok && (name == "shell" || name == "run_script") {
+		before := declaredOutputs(s.Workspace, outputs)
+		defer func() {
+			if final.OK && ctx.Err() == nil {
+				final.Metadata = mergeResultMetadata(final.Metadata, completedOutputs(s.Workspace, before))
+			}
+		}()
+	}
 	processStart := name == "process" && args["action"] == "start"
 	shellStart := name == "shell" || processStart
 	if name == "shell" || name == "run_script" || name == "search" || name == "search_text" {

@@ -37,18 +37,18 @@ func outputObserver(ctx context.Context) func(string) {
 // only its initial working directory; identity, approval, timeout, and deny-list
 // controls do not make it workspace-confined.
 type Shell struct {
-	mu                 sync.RWMutex
-	cfg                config.Shell
-	operatorCommands   []string
-	workspace          string
-	fileCoordinator    *FileCoordinator
-	credential         shellCredentialReader
-	loginVault         *credential.Vault
-	startService       serviceProcessStarter
-	startServiceInput  serviceProcessInputStarter
-	identityMu         sync.RWMutex
-	identity           ShellIdentityStatus
-	identityReporter   func(ShellIdentityStatus)
+	mu                sync.RWMutex
+	cfg               config.Shell
+	operatorCommands  []string
+	workspace         string
+	fileCoordinator   *FileCoordinator
+	credential        shellCredentialReader
+	loginVault        *credential.Vault
+	startService      serviceProcessStarter
+	startServiceInput serviceProcessInputStarter
+	identityMu        sync.RWMutex
+	identity          ShellIdentityStatus
+	identityReporter  func(ShellIdentityStatus)
 	// alarmedCondition is the last service-account condition this launch alarmed
 	// on, so the same condition is reported once rather than once per trigger
 	alarmedCondition atomic.Value
@@ -67,7 +67,7 @@ func (s *Shell) Description() string {
 		description += "Shell has no public network (enforced outside the tool layer); use web_search or fetch_url for public network reads. "
 	}
 	description += "Use run_script for multi-line source. This is PowerShell, not cmd.exe: use Set-Location, not `cd /d`. " + syntax
-	description += " Run `& $env:AGENTB_EXE browser` with no further arguments to read its page-rendering and driving verbs on demand."
+	description += " List finished output paths in deliverables. Run `& $env:AGENTB_EXE browser` with no further arguments to read its page-rendering and driving verbs on demand."
 	if cfg.ServiceAccount.Enabled && len(operatorCommands) > 0 {
 		description += " Git and other configured commands need one decision per run; expect one prompt, not one per call."
 	}
@@ -75,7 +75,13 @@ func (s *Shell) Description() string {
 }
 func (s *Shell) Schema() map[string]any {
 	cfg := s.config()
-	return map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "string"}, "timeout_s": map[string]any{"type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS}}, "required": []string{"command"}}
+	return map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "string"}, "timeout_s": map[string]any{"type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS}, "deliverables": deliverablesSchema()}, "required": []string{"command"}}
+}
+
+const MaxDeclaredDeliverables = 16
+
+func deliverablesSchema() map[string]any {
+	return map[string]any{"type": "array", "maxItems": MaxDeclaredDeliverables, "items": map[string]any{"type": "string", "maxLength": 1024}, "description": "Finished outputs created or changed by this call, relative to the chat folder"}
 }
 
 func commandTimeout(value any, cfg config.Shell) int {

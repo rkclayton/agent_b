@@ -191,7 +191,7 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
 - `search_text {pattern,path?,glob?}` recursively applies a regular expression to text, optionally filters by basename glob,
   skips configured ignored directories, inaccessible descendants, inaccessible files, and NUL-detected binary files, and returns `path:line: text`.
   Skipped inaccessible entries are counted. Results use the configured match count and per-line rune caps; no matches is a successful `no matches` result.
-- `shell {command,timeout_s?}` starts an unconfined command in the workspace directory with bounded combined stdout/stderr.
+- `shell {command,timeout_s?,deliverables?}` starts an unconfined command in the workspace directory with bounded combined stdout/stderr.
   Its model-facing description names the dialect it actually runs in (item 2gb): a configured Windows PowerShell resolves to PowerShell 7 when the host has one,
   on PATH or at the standard install path, and the description says `&&` and `||` work;
   with only Windows PowerShell 5.1 the tool rewrites those two operators before execution — `a && b` to `a; if ($?) { b }` and `a || b` to `a;
@@ -227,7 +227,8 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
 - `find_files {pattern,path?}` recursively matches filenames or relative paths, supports `**`, skips its fixed ignored directories, configured protected roots,
   and inaccessible descendants, reports the inaccessible count, sorts results, and returns at most 200 paths with an explicit truncation marker;
   no matches is a successful `no matches` result.
-- `run_script {language:powershell|python|node,source,timeout_s?}` sends source over stdin without creating or executing a script file.
+- `run_script {language:powershell|python|node,source,timeout_s?,deliverables?}` sends source over stdin without creating or executing a script file.
+  Both script tools accept up to 16 workspace-relative output paths. When the call succeeds, newly created or changed regular files that resolve inside the workspace appear in the existing result `files` list and respect the configured delivery mode. Missing files, unchanged files, intermediate files without a declaration, and paths outside the workspace are excluded.
   PowerShell is invoked exactly as `-NoProfile -NonInteractive -Command -`; `-File` and `-EncodedCommand` are never used. It shares shell's identity,
   split-mode confirmation, configured approval policy, timeout/output limits, working directory, process-tree handling, and once-approved operator override.
   Full source remains in `tool.call` arguments and assistant tool-call history in JSONL/replay.
@@ -750,7 +751,7 @@ Native documents retain their conservative data-URL character bound. Images are 
 OCR sidecars are labeled untrusted and state that layout was not preserved; a no-text result is reported explicitly and creates no sidecar.
 Other binary types are stored but labeled unreadable. Native bytes are deliberately omitted from durable `model.request.body` diagnostics.
 
-At run end, the file set carried by successful `write_file`/`edit_file` results is copied to the exchange folder in `folder` or `both` mode.
+At run end, the file set carried by successful file-producing tool results is copied to the exchange folder in `folder` or `both` mode. Shell and script calls contribute their validated `deliverables` through the same result metadata.
 Basename collisions receive ` (2)`, ` (3)`, and so on; an existing file with the same SHA-256 is reused without overwrite.
 Exactly one durable `files.delivered` event is emitted per run with the mode, exchange root, and per-file source path, delivered path, SHA-256,
 and `copied|identical|failed` status. Bytes remain outside JSONL.

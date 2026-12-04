@@ -17,7 +17,7 @@ description: Answer a question from several web sources with numbered citations.
 - The answer first, in 3 to 6 sentences.
 - Then what you found, grouped by the things from step 1, each with its numbers.
 - Then "Not confirmed:" — what you could not find or could not check.
-- Then "Sources:" — `[n] title — address`, one per line, only ones you opened.
+- Then "Sources:" — `[n] title — address`, one per line. Use the recorded `fetch_url` address, or the workspace-relative path you read with `read_file`. Add `#L12` to a text path when citing a specific line.
 
 ## Rules
 - Never cite a page you did not open. Never invent an address.

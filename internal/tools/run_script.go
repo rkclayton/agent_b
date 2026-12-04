@@ -24,7 +24,7 @@ func (t *RunScript) Description() string {
 		}
 	}
 	languages := "powershell for multi-line " + dialect + " (chain operators are not rewritten in script source; use `if`), or python/node for host interpreter source"
-	return "Run source from standard input without creating a script file. Use " + languages + "; script files are not created or executed."
+	return "Run source from standard input without creating a script file. Use " + languages + "; script files are not created or executed. List finished output paths in deliverables."
 }
 
 func (t *RunScript) Schema() map[string]any {
@@ -32,9 +32,10 @@ func (t *RunScript) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"language":  map[string]any{"type": "string", "enum": languages},
-			"source":    map[string]any{"type": "string"},
-			"timeout_s": map[string]any{"type": "integer"},
+			"language":     map[string]any{"type": "string", "enum": languages},
+			"source":       map[string]any{"type": "string"},
+			"timeout_s":    map[string]any{"type": "integer"},
+			"deliverables": deliverablesSchema(),
 		},
 		"required": []string{"language", "source"},
 	}

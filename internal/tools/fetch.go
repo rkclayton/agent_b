@@ -121,6 +121,7 @@ func (f *Fetch) CallDetailed(ctx context.Context, s *session.Session, args map[s
 		group.Wait()
 		parts := make([]string, len(results))
 		failures := []string{}
+		var sources []any
 		for index, result := range results {
 			parts[index] = result.Content
 			if result.Err != nil {
@@ -128,9 +129,14 @@ func (f *Fetch) CallDetailed(ctx context.Context, s *session.Session, args map[s
 				if parts[index] == "" {
 					parts[index] = "[BEGIN UNTRUSTED FETCHED CONTENT]\n" + fetchWarning + "\nsource: " + addresses[index] + "\nerror: " + result.Err.Error() + "\n[END UNTRUSTED FETCHED CONTENT]"
 				}
+			} else if status, _ := result.Metadata["status"].(int); status >= http.StatusOK && status < http.StatusMultipleChoices {
+				sources = append(sources, map[string]any{"url": addresses[index], "final_url": result.Metadata["final_url"]})
 			}
 		}
 		detail = CallDetail{Category: "fetched", Untrusted: true, Content: strings.Join(parts, "\n\n"), Metadata: map[string]any{"url_count": len(results)}}
+		if len(sources) > 0 {
+			detail.Metadata["sources"] = sources
+		}
 		if len(failures) == len(results) {
 			detail.Err = fmt.Errorf("all URL fetches failed: %s", strings.Join(failures, "; "))
 		}

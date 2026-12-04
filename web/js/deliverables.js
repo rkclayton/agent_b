@@ -1,6 +1,6 @@
-const producingTools = new Set(["write_file", "edit_file", "call_service", "image"]);
+const producingTools = new Set(["write_file", "edit_file", "call_service", "image", "shell", "run_script"]);
 
-export function filesFromResponse(items) {
+export function filesFromResponse(items, recordedDelivery) {
   const callRuns = new Map();
   for (const item of items || []) {
     try {
@@ -16,7 +16,7 @@ export function filesFromResponse(items) {
       // A service route is a request argument. Only explicit download metadata
       // can turn it into a delivered file.
       const legacy = item.name === "write_file" || item.name === "edit_file";
-      const recordedFiles = Array.isArray(item.result?.files) ? item.result.files : [recorded || (legacy ? { path: legacyRelativePath(item.args?.path) } : null)];
+      const recordedFiles = Array.isArray(item.result?.files) ? [recorded, ...item.result.files] : [recorded || (legacy ? { path: legacyRelativePath(item.args?.path) } : null)];
       for (const entry of recordedFiles) {
         const path = entry?.path;
         if (typeof path !== "string" || !path) continue;
@@ -24,14 +24,14 @@ export function filesFromResponse(items) {
           path,
           bytes: Number.isFinite(entry?.bytes) ? entry.bytes : null,
           callID: item.callID || "",
-          runID: callRuns.get(item.callID) || "",
+          runID: item.run_id || callRuns.get(item.callID) || "",
           openScope: "workspace",
           openPath: path,
         });
       }
     } catch {}
   }
-  const delivery = (items || []).find((item) => {
+  const delivery = recordedDelivery || (items || []).find((item) => {
     try { return item?.type === "notice" && item.event?.type === "files.delivered"; }
     catch { return false; }
   })?.event?.data;
@@ -149,11 +149,11 @@ export function createDeliveredFile(document, file, status, actions, url, svg = 
   if (!missing) {
     const controls = document.createElement("div");
     controls.className = "chat-delivered-actions";
-    if (svg && status.state === "ready") {
+    if (status.state === "ready") {
       const download = document.createElement("a");
       download.href = url;
       download.download = name;
-      download.textContent = "Download SVG";
+      download.textContent = svg ? "Download SVG" : "Download";
       controls.append(download);
     }
     for (const [label, click] of [["Open", openableFile(file.path) && actions.openFile], ["Show in folder", actions.openFolder]]) {

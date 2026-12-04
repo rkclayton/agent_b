@@ -70,7 +70,7 @@ func TestHugeScriptResultIsCutSavedAndReadable2q9(t *testing.T) {
 	if err != nil || !strings.Contains(window, "01234567890123456789") {
 		t.Fatalf("middle window: %v %q", err, window)
 	}
-	if files := workspaceFileSnapshot(root); len(files) != 0 {
+	if files := declaredOutputs(root, []any{path}); len(files) != 0 {
 		t.Fatalf("saved result entered delivery set: %v", files)
 	}
 }

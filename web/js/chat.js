@@ -1,6 +1,7 @@
 import { installComposerResize } from "./composer-resize.js";
 import { api, loadHistoryEntry, loadSessionHistory, reduce, setSelection, store, subscribe, subscribeBeforePatch } from "./bus.js";
 import { renderMarkdown } from "./markdown.js";
+import { recordCitationSource } from "./chat-citations.js";
 import { createVisualization } from "./visualization.js";
 import { setWaitProgress, waitElement } from "./wait.js";
 import { operatorLogEntry } from "./operator-log.js";
@@ -566,12 +567,15 @@ function groupResponses(entries, activeID) {
   const byRun = new Map();
   let response = null;
   let boundary = "orphan";
+  let userBoundary = boundary;
   const forRun = (id, role, continueAtBoundary = false) => {
     const previous = byRun.get(id);
     if (previous && (!continueAtBoundary || previous.boundary === boundary)) return previous;
     if (previous) previous.continued = true;
     const key = previous ? `${previous.rootKey}:${boundary}` : `response:run:${id}`;
-    const entry = { type: "response", key, rootKey: previous?.rootKey || key, boundary, agent_role: role, run_id: id, items: [] };
+    const run = previous?.run || { delivery: null };
+    const sources = previous?.userBoundary === userBoundary ? previous.sources : new Map();
+    const entry = { type: "response", key, rootKey: previous?.rootKey || key, boundary, userBoundary, agent_role: role, run_id: id, run, sources, items: [] };
     byRun.set(id, entry);
     grouped.push(entry);
     return entry;
@@ -580,6 +584,7 @@ function groupResponses(entries, activeID) {
     if (entry?.type === "user" || entry?.type === "summary") {
       grouped.push(entry);
       boundary = entry.key || `${entry.type}:${grouped.length}`;
+      if (entry.type === "user") userBoundary = boundary;
       response = null;
       continue;
     }
@@ -629,6 +634,10 @@ function groupResponses(entries, activeID) {
     if (!response) {
 			response = { type: "response", key: `response:${boundary}`, agent_role: role, run_id: entry.run_id || "", items: [] };
       grouped.push(response);
+    }
+    if (response.run) {
+      recordCitationSource(response.sources, entry);
+      if (entry.event?.type === "files.delivered") response.run.delivery = entry.event.data;
     }
     response.items.push(entry);
   }
@@ -807,10 +816,11 @@ function renderResponse(session, entry) {
   const nodes = [];
   const changedFiles = new Set(classified.flatMap(block => block.steps.flatMap(changedWorkFiles)).filter(Boolean));
   const last = entry.items.at(-1);
-  if (!active && (view.deliveryLast !== last || view.deliveryCount !== entry.items.length)) {
+  if (!active && (view.deliveryLast !== last || view.deliveryCount !== entry.items.length || view.deliveryEvent !== entry.run?.delivery)) {
     view.deliveryLast = last;
     view.deliveryCount = entry.items.length;
-    view.delivered = filesFromResponse(entry.items);
+    view.deliveryEvent = entry.run?.delivery;
+    view.delivered = filesFromResponse(entry.items, view.deliveryEvent);
   }
   const orderedDelivery = entry.items.some(item => item?.type === "tool" && item.result?.visualization);
   const remainingFiles = new Set(view.delivered || []);
@@ -820,7 +830,7 @@ function renderResponse(session, entry) {
   for (const block of classified) {
     if (block.prose) {
       if (block.lastTurn && !block.interstitial && !active) finalBlock = block;
-      else nodes.push(renderResponseBlock(view, block, false));
+      else nodes.push(renderResponseBlock(view, block, false, session.id, entry.sources));
     }
     for (const item of block.steps) {
       if (item?.type !== "tool") continue;
@@ -851,7 +861,7 @@ function renderResponse(session, entry) {
     nodes.push(renderTurnWork(session, view, `${entry.key}:worked`, entry.run_id, classified, active, entry.outcome, changedFiles));
     if (active) activeWorkRendered = true;
   }
-  if (finalBlock) nodes.push(renderResponseBlock(view, finalBlock, true));
+  if (finalBlock) nodes.push(renderResponseBlock(view, finalBlock, true, session.id, entry.sources));
   if (!active && remainingFiles.size) {
     nodes.push(renderDeliveredFiles(session, view, Array.from(remainingFiles)));
   }
@@ -1087,10 +1097,10 @@ function renderFileUndoList(session, work) {
   return list;
 }
 
-function renderResponseBlock(view, block, final) {
+function renderResponseBlock(view, block, final, sessionID, sources) {
   const blockView = ensureResponseBlockView(view, block.key);
   setAttribute(blockView.root, "class", `chat-response-block${final ? " chat-response-final" : ""}`);
-  const prose = block.prose ? renderResponseProse(blockView, block.prose) : null;
+  const prose = block.prose ? renderResponseProse(blockView, block.prose, sessionID, sources) : null;
   reconcileChildren(blockView.root, prose ? [prose] : []);
   return blockView.root;
 }
@@ -1106,7 +1116,7 @@ function ensureResponseBlockView(view, key) {
   return blockView;
 }
 
-function renderResponseProse(view, item) {
+function renderResponseProse(view, item, sessionID, sources) {
   if (!view.prose) {
     view.prose = document.createElement("div");
     view.prose.className = "chat-response-prose";
@@ -1114,8 +1124,16 @@ function renderResponseProse(view, item) {
     view.answer.className = "chat-response-answer";
   }
   setAttribute(view.prose, "data-entry-key", item.key);
-  if (view.proseText !== item.text) renderMarkdown(view.answer, item.text);
+  const oldSources = view.sources;
+  const sourcesChanged = sources?.size !== oldSources?.size || sources?.size > 0 && [...sources].some(([key, value]) => {
+    const previous = oldSources?.get(key);
+    return !previous || previous.url !== value.url || previous.path !== value.path;
+  });
+  if (view.proseText !== item.text || sourcesChanged) {
+    renderMarkdown(view.answer, item.text, { sessionID, sources });
+  }
   view.proseText = item.text;
+  view.sources = sources;
   const nodes = [view.answer];
   if (showsStreamCaret(item)) {
     if (!view.proseCaret) {

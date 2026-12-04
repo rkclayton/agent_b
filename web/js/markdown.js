@@ -1,12 +1,14 @@
 import { externalHTTPLink } from "./external-link.js";
+import { citationLink, findCitations } from "./chat-citations.js";
 
-export function renderMarkdown(root, text) {
+export function renderMarkdown(root, text, { sources, sessionID } = {}) {
   const document = root.ownerDocument || globalThis.document;
   root.replaceChildren();
-  renderBlocks(document, root, String(text).split("\n"), 0);
+  const lines = String(text).split("\n");
+  renderBlocks(document, root, lines, 0, { citations: findCitations(lines, sources), sessionID });
 }
 
-function renderBlocks(document, root, lines, depth) {
+function renderBlocks(document, root, lines, depth, context) {
   const parseLists = depth < 24;
   let index = 0;
   while (index < lines.length) {
@@ -15,18 +17,18 @@ function renderBlocks(document, root, lines, depth) {
       root.append(parsed.node);
       index = parsed.next;
     } else if (parseLists && listLine(lines[index])) {
-      const parsed = listBlock(document, lines, index, depth);
+      const parsed = listBlock(document, lines, index, depth, context);
       root.append(parsed.node);
       index = parsed.next;
     } else if (headingLine(lines[index])) {
       const heading = headingLine(lines[index]);
       const node = document.createElement(`h${heading.level}`);
       node.className = "chat-markdown-heading";
-      inline(document, node, heading.text);
+      inline(document, node, heading.text, context);
       root.append(node);
       index++;
     } else if (tableAt(lines, index)) {
-      const parsed = tableBlock(document, lines, index);
+      const parsed = tableBlock(document, lines, index, context);
       root.append(parsed.node);
       index = parsed.next;
     } else if (ruleLine(lines[index])) {
@@ -37,7 +39,7 @@ function renderBlocks(document, root, lines, depth) {
       while (index < lines.length && lines[index].trim() &&
           !startsBlock(lines, index, parseLists)) paragraph.push(lines[index++]);
       const p = document.createElement("p");
-      inline(document, p, paragraph.join("\n"));
+      inline(document, p, paragraph.join("\n"), context);
       root.append(p);
     } else index++;
   }
@@ -74,7 +76,7 @@ function tableAt(lines, index) {
   return !!header && !!separator && header.length === separator.length && separator.every((cell) => /^:?-{3,}:?$/.test(cell));
 }
 
-function tableBlock(document, lines, start) {
+function tableBlock(document, lines, start, context) {
   const headings = tableCells(lines[start]);
   const separators = tableCells(lines[start + 1]);
   const alignments = separators.map((cell) => cell.startsWith(":") && cell.endsWith(":") ? "center" : cell.endsWith(":") ? "right" : "left");
@@ -82,7 +84,7 @@ function tableBlock(document, lines, start) {
   table.className = "chat-markdown-table";
   const thead = document.createElement("thead");
   const headingRow = document.createElement("tr");
-  for (const [index, text] of headings.entries()) headingRow.append(tableCell(document, "th", text, alignments[index]));
+  for (const [index, text] of headings.entries()) headingRow.append(tableCell(document, "th", text, alignments[index], context));
   thead.append(headingRow);
   const tbody = document.createElement("tbody");
   let index = start + 2;
@@ -90,7 +92,7 @@ function tableBlock(document, lines, start) {
     const cells = tableCells(lines[index]);
     if (!cells) break;
     const row = document.createElement("tr");
-    for (let column = 0; column < headings.length; column++) row.append(tableCell(document, "td", cells[column] || "", alignments[column]));
+    for (let column = 0; column < headings.length; column++) row.append(tableCell(document, "td", cells[column] || "", alignments[column], context));
     tbody.append(row);
     index++;
   }
@@ -102,10 +104,10 @@ function tableBlock(document, lines, start) {
   return { node: scroll, next: index };
 }
 
-function tableCell(document, tagName, text, alignment) {
+function tableCell(document, tagName, text, alignment, context) {
   const cell = document.createElement(tagName);
   cell.style.textAlign = alignment;
-  inline(document, cell, text);
+  inline(document, cell, text, context);
   return cell;
 }
 
@@ -117,7 +119,7 @@ function listLine(line) {
     start: /^\d/.test(marker) ? marker.slice(0, -1) : null, text };
 }
 
-function listBlock(document, lines, start, depth) {
+function listBlock(document, lines, start, depth, context) {
   const first = listLine(lines[start]);
   const ordered = first.start !== null;
   const list = document.createElement(ordered ? "ol" : "ul");
@@ -148,7 +150,7 @@ function listBlock(document, lines, start, depth) {
       }
       index++;
     }
-    renderBlocks(document, item, body, depth + 1);
+    renderBlocks(document, item, body, depth + 1, context);
     list.append(item);
   }
   if (ordered) list.setAttribute("style", `--list-digits:${String(Number(first.start) + list.children.length - 1).length}`);
@@ -201,8 +203,8 @@ function fencedBlock(document, lines, start, indent) {
   return { node: wrapper, next: index };
 }
 
-function inline(document, root, text) {
-  const pattern = /`[^`]+`|\*\*[^*]+\*\*|\[([^\]\r\n]+)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)/g;
+function inline(document, root, text, context) {
+  const pattern = /`[^`]+`|\*\*[^*]+\*\*|\[([^\]\r\n]+)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)|^[ \t]*\[(\d{1,3})\][ \t]+([^\r\n]+?)[ \t]+[—–-][ \t]+(\S+)[ \t]*$|\[(\d{1,3})\]/gm;
   let at = 0;
   for (const match of text.matchAll(pattern)) {
     root.append(document.createTextNode(text.slice(at, match.index)));
@@ -211,6 +213,13 @@ function inline(document, root, text) {
       const link = externalHTTPLink(document, match[2]);
       if (link) { inline(document, link, match[1]); root.append(link); }
       else root.append(document.createTextNode(value));
+    } else if (match[3] || match[6]) {
+      const source = context?.citations.get(match[3] || match[6]);
+      const exact = match[6] || source?.title === match[4] && source?.address === match[5];
+      const label = match[3] ? `[${match[3]}] ${match[4]}` : value;
+      const link = source && exact && citationLink(document, source, label, context.sessionID);
+      if (link && match[3]) link.setAttribute("class", "chat-citation-source");
+      root.append(link || document.createTextNode(value));
     } else {
       const code = value.startsWith("`");
       const node = document.createElement(code ? "code" : "strong");

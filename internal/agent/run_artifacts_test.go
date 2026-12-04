@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -60,7 +62,18 @@ func TestChosenFolderDoesNotHoldSavedToolResults32z(t *testing.T) {
 	}
 }
 
-func TestWorkspaceFileChangesIncludesCreatedAndModifiedFiles(t *testing.T) {
+func declaredSources(workspace string, before []declaredOutput) map[string]delivery.Source {
+	files, _ := completedOutputs(workspace, before)["files"].([]any)
+	result := make(map[string]delivery.Source, len(files))
+	for _, file := range files {
+		entry := file.(map[string]any)
+		path := entry["path"].(string)
+		result[path] = delivery.Source{Path: path, Bytes: entry["bytes"].(int64)}
+	}
+	return result
+}
+
+func TestDeclaredOutputIncludesOnlyCreatedAndModifiedFiles(t *testing.T) {
 	root := t.TempDir()
 	keep := filepath.Join(root, "keep.txt")
 	changed := filepath.Join(root, "changed.txt")
@@ -70,20 +83,23 @@ func TestWorkspaceFileChangesIncludesCreatedAndModifiedFiles(t *testing.T) {
 	if err := os.WriteFile(changed, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	before := workspaceFileSnapshot(root)
+	before := declaredOutputs(root, []any{"keep.txt", "changed.txt", "created.txt", "./created.txt", "missing.txt", filepath.Join(t.TempDir(), "outside.txt")})
 	if err := os.WriteFile(changed, []byte("new and longer"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "created.txt"), []byte("new"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := workspaceFileChanges(root, before)
+	if err := os.WriteFile(filepath.Join(root, "intermediate.txt"), []byte("temporary"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := declaredSources(root, before)
 	if len(got) != 2 || got["changed.txt"].Path != "changed.txt" || got["created.txt"].Path != "created.txt" {
 		t.Fatalf("changes=%#v", got)
 	}
 }
 
-func TestWorkspaceFileChangesNeverDeliversHarnessOwnedChatFiles2ux(t *testing.T) {
+func TestDeclaredOutputNeverDeliversHarnessOwnedChatFiles2ux(t *testing.T) {
 	root := t.TempDir()
 	owned := []string{
 		"chat.json",
@@ -103,13 +119,17 @@ func TestWorkspaceFileChangesNeverDeliversHarnessOwnedChatFiles2ux(t *testing.T)
 			t.Fatal(err)
 		}
 	}
-	before := workspaceFileSnapshot(root)
+	paths := make([]any, len(owned))
+	for i, path := range owned {
+		paths[i] = path
+	}
+	before := declaredOutputs(root, paths)
 	for _, relative := range owned {
 		if err := os.WriteFile(filepath.Join(root, relative), []byte("changed by harness"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := workspaceFileChanges(root, before); len(got) != 0 {
+	if got := declaredSources(root, before); len(got) != 0 {
 		t.Fatalf("harness-owned changes reached delivery: %#v", got)
 	}
 }
@@ -120,22 +140,22 @@ func TestMetadataRewriteIsNotDeliveredButRunOutputIs2ux(t *testing.T) {
 	if err := os.WriteFile(metadata, []byte("before"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	before := workspaceFileSnapshot(root)
+	before := declaredOutputs(root, []any{"chat.json", "report.xlsx"})
 	if err := os.WriteFile(metadata, []byte("rewritten metadata"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := workspaceFileChanges(root, before); len(got) != 0 {
+	if got := declaredSources(root, before); len(got) != 0 {
 		t.Fatalf("metadata-only turn delivered files: %#v", got)
 	}
 
-	before = workspaceFileSnapshot(root)
+	before = declaredOutputs(root, []any{"chat.json", "report.xlsx"})
 	if err := os.WriteFile(metadata, []byte("rewritten again"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "report.xlsx"), []byte("workbook"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := workspaceFileChanges(root, before)
+	got := declaredSources(root, before)
 	if len(got) != 1 || got["report.xlsx"].Path != "report.xlsx" {
 		t.Fatalf("run output and metadata changes = %#v", got)
 	}
@@ -152,22 +172,24 @@ func TestRunScriptRasterReachesExistingDeliveryPath(t *testing.T) {
 	cfg.Deliver.ExchangeFolder = exchange
 	shell := tools.NewShell(cfg.Shell)
 	shell.Configure(cfg)
-	before := workspaceFileSnapshot(workspace)
 	source := `Add-Type -AssemblyName System.Drawing
 $bitmap = New-Object System.Drawing.Bitmap 3,2
 $bitmap.SetPixel(1,1,[System.Drawing.Color]::FromArgb(12,34,56))
 $bitmap.Save((Join-Path (Get-Location) 'render.png'), [System.Drawing.Imaging.ImageFormat]::Png)
 $bitmap.Dispose()`
 	item := &session.Session{ID: "raster", Workspace: workspace}
-	if detail := tools.NewRunScript(shell).CallDetailed(context.Background(), item, map[string]any{"language": "powershell", "source": source}); detail.Err != nil {
-		t.Fatal(detail.Err)
+	runner := NewRunner(events.NewBus(), tools.New(shell, tools.NewRunScript(shell)), &PromptRenderer{}, cfg.Connection, func() config.Config { return cfg })
+	item.ToolsEnabled = map[string]bool{"shell": true, "run_script": true}
+	raster := runner.executeTool(context.Background(), item, "raster-run", "raster-call", "run_script", map[string]any{"language": "powershell", "source": source, "deliverables": []any{"render.png", "missing.png"}})
+	if !raster.OK {
+		t.Fatal(raster.Content)
 	}
-	changes := workspaceFileChanges(workspace, before)
-	created, ok := changes["render.png"]
-	if !ok || created.Bytes == 0 {
-		t.Fatalf("workspace changes=%#v", changes)
+	files, _ := raster.Metadata["files"].([]any)
+	if len(files) != 1 || files[0].(map[string]any)["path"] != "render.png" {
+		t.Fatalf("raster metadata: %v", raster.Metadata)
 	}
-	result := delivery.New(nil, func() config.Config { return cfg }).Deliver(item, "raster-run", delivery.SortedSources(changes))
+	created := files[0].(map[string]any)
+	result := delivery.New(nil, func() config.Config { return cfg }).Deliver(item, "raster-run", []delivery.Source{{Path: "render.png", Bytes: created["bytes"].(int64)}})
 	if len(result.Items) != 1 || result.Items[0].SourcePath != "render.png" || result.Items[0].Status != "copied" {
 		t.Fatalf("delivery=%+v", result)
 	}
@@ -177,6 +199,24 @@ $bitmap.Dispose()`
 	}
 	if len(data) < 8 || string(data[:8]) != "\x89PNG\r\n\x1a\n" {
 		t.Fatalf("delivered raster is not PNG: % x", data)
+	}
+	workbook, _, err := tools.VisualizationWorkbook(map[string]any{"view": "table", "title": "Fixture", "fields": []string{"Name", "Value"}, "rows": []any{[]any{map[string]any{"text": "one"}, map[string]any{"text": "1"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := `[IO.File]::WriteAllBytes((Join-Path (Get-Location) 'report.xlsx'),[Convert]::FromBase64String('` + base64.StdEncoding.EncodeToString(workbook) + `'))`
+	book := runner.executeTool(context.Background(), item, "raster-run", "workbook-call", "shell", map[string]any{"command": command, "deliverables": []any{"report.xlsx", "./report.xlsx", "../outside.xlsx"}})
+	files, _ = book.Metadata["files"].([]any)
+	if !book.OK || len(files) != 1 || files[0].(map[string]any)["path"] != "report.xlsx" {
+		t.Fatalf("workbook output: %s %v", book.Content, book.Metadata)
+	}
+	download, err := os.ReadFile(filepath.Join(workspace, "report.xlsx"))
+	if err != nil || !bytes.Equal(download, workbook) {
+		t.Fatalf("shell workbook bytes differ from the generated fixture: %v", err)
+	}
+	failed := runner.executeTool(context.Background(), item, "raster-run", "failed-call", "shell", map[string]any{"command": `[IO.File]::WriteAllText((Join-Path (Get-Location) 'failed.txt'),'partial'); exit 3`, "deliverables": []any{"failed.txt"}})
+	if failed.OK || failed.Metadata["files"] != nil {
+		t.Fatalf("failed command output: %s %v", failed.Content, failed.Metadata)
 	}
 }
 

@@ -426,8 +426,9 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		ProjectBlock: saved.ProjectContent, ProjectFiles: append([]string(nil), saved.ProjectFiles...), ProjectNotes: append([]string(nil), saved.ProjectNotes...), ProjectRoots: append([]string(nil), saved.ProjectRoots...),
 		Run: run, ToolsEnabled: tools, ToolCalls: calls, LastSeen: map[string]time.Time{}, CreatedAt: createdAt,
 		Closed: saved.Closed, ReadOnlyHistory: readOnlyHistory, NamePinned: saved.NamePinned, Origin: saved.Origin, Owner: saved.Owner, Messages: append([]events.Message(nil), saved.Messages...), Budget: saved.Budget,
-		tasks:   append([]events.TaskItem(nil), saved.Tasks...),
-		LogPath: logPath, Runnable: runnable, NotRunnableReason: notRunnableReason,
+		tasks:               append([]events.TaskItem(nil), saved.Tasks...),
+		externalContentSeen: saved.ExternalContentSeen,
+		LogPath:             logPath, Runnable: runnable, NotRunnableReason: notRunnableReason,
 		toolResultDirectory: r.writers.ToolResultDirectory(saved.ID),
 		retainedResults:     r.writers.RetainedResults(),
 		LoadFolderMemory:    r.folderLoader(connectionID), MemoryBlock: saved.MemoryContent, MemoryPath: saved.MemoryPath, AgentMemoryBlock: saved.AgentMemoryContent, AgentMemoryPath: saved.AgentMemoryPath,
@@ -1017,6 +1018,7 @@ func (r *Registry) ApplyMirrored(event events.Event) error {
 	_ = json.Unmarshal(raw, &data)
 	switch event.Type {
 	case events.MessageAppended:
+		item.externalContentSeen = item.externalContentSeen || len(data.Message.Attachments) > 0
 		item.Messages = append(item.Messages, data.Message)
 		if data.Reply != nil {
 			item.Messages = append(item.Messages, *data.Reply)
@@ -1442,6 +1444,7 @@ func (r *Registry) Reset(id string) (string, error) {
 	s.mu.Lock()
 	s.Messages = nil
 	s.tasks = nil
+	s.externalContentSeen, s.untrustedInTurn = false, false
 	s.ToolCalls = map[string]int{}
 	s.queuedMessages = 0
 	s.modelTurns = 0

@@ -1493,6 +1493,17 @@ async function runAction(event, button, action, id) {
     catch (error) { errors.set("shell", error.message); render(); }
     return;
   }
+  if (action === "untrusted-operator-toggle") {
+    const enabled = button.getAttribute("aria-checked") !== "true";
+    const previousConfig = store.config;
+    button.disabled = true;
+    try {
+      const config = await api("/api/config", { shell: { ask_untrusted_operator: enabled } });
+      errors.delete("shell.ask_untrusted_operator");
+      if (store.config === previousConfig) reduce({ type: "config.changed", data: { config } });
+    } catch (error) { errors.set("shell.ask_untrusted_operator", error.message); }
+    return render();
+  }
 	if (action === "local-network-toggle") {
 		const enabled = button.getAttribute("aria-checked") !== "true";
 		button.setAttribute("aria-checked", String(enabled));

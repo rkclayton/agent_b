@@ -32,6 +32,7 @@ A folder change requested during a run waits for the worker to return. The pendi
 
 With the service identity disabled, built-in file tools run directly with the non-elevated operator's OS reach. With the split enabled,
 those tools impersonate the configured low-privilege Windows account and raise **Run as you** only when that identity is denied or unavailable.
+With **Ask before running as me after reading untrusted content** enabled, an exposed chat needs a fresh one-time confirmation before either shell tool starts under the operator's identity. The prompt names the operation, arguments and working folder. A folder grant or operator session leaves that check enabled. The setting defaults on and an explicit opt-out persists.
 The separately governed `shell` and `run_script` literal-path card remains:
 a command naming a path outside the working folder can hold for one exact operator retry, its card names the paths it found (up to twelve, then a count),
 and a run_script card carries the source. Its fourth choice persists the resolved parent folder in `shell.trusted_folders`;

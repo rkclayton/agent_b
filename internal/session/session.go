@@ -90,7 +90,8 @@ type Snapshot struct {
 	CompactionPrompt      int      `json:"compaction_prompt_tokens"`
 	CompactionCompletion  int      `json:"compaction_completion_tokens"`
 
-	Tasks []events.TaskItem `json:"-"`
+	Tasks               []events.TaskItem `json:"-"`
+	ExternalContentSeen bool              `json:"external_content_seen,omitempty"`
 }
 type Session struct {
 	ID, Label, AgentID, ConnectionID, Workspace string
@@ -125,10 +126,11 @@ type Session struct {
 	Run                    RunState
 	ToolsEnabled           map[string]bool
 	// set when an untrusted tool result lands in this turn.
-	untrustedInTurn bool
-	generatedImages int
-	ToolCalls       map[string]int
-	LastSeen        map[string]time.Time
+	untrustedInTurn     bool
+	externalContentSeen bool
+	generatedImages     int
+	ToolCalls           map[string]int
+	LastSeen            map[string]time.Time
 	// LoadFolderMemory loads one folder's memory layer for this chat's connection.
 	LoadFolderMemory  func(folder string) (string, string, error)
 	CreatedAt         time.Time
@@ -209,7 +211,7 @@ func (s *Session) SnapshotUnlocked() Snapshot {
 			tools = append(tools, ToolState{Name: name, Enabled: enabled, Calls: s.ToolCalls[name], SchemaTokens: s.SchemaTokens[name], MarginalTokens: s.MarginalTokens[name]})
 		}
 	}
-	return Snapshot{Tasks: append([]events.TaskItem(nil), s.tasks...), ID: s.ID, Label: s.Label, AgentID: s.AgentID, ConnectionID: s.ConnectionID, AgentName: s.AgentName, BConnection: s.BConnection, Role: s.Role, ReadOnlyHistory: s.ReadOnlyHistory, CreatedAt: s.CreatedAt.Format(time.RFC3339Nano), Closed: s.Closed, NamePinned: s.NamePinned, Origin: s.Origin, Owner: s.Owner, Workspace: s.Workspace, WorkspaceDir: s.Workspace, WorkspaceMissing: s.WorkspaceMissing, Scratch: s.Scratch, ProjectContent: s.ProjectBlock, ProjectFiles: append([]string(nil), s.ProjectFiles...), ProjectNotes: append([]string(nil), s.ProjectNotes...), ProjectRoots: append([]string(nil), s.ProjectRoots...), Run: s.Run, Tools: tools, Messages: append([]events.Message{}, s.Messages...), Budget: s.Budget, QueuedMessages: s.queuedMessages, QueuedMessageIDs: append([]string(nil), s.queuedMessageIDs...), Runnable: s.Runnable, NotRunnableReason: s.NotRunnableReason, DegradedNotes: append([]string(nil), s.DegradedNotes...), MemoryPath: s.MemoryPath, MemoryContent: s.MemoryBlock, AgentMemoryPath: s.AgentMemoryPath, AgentMemoryContent: s.AgentMemoryBlock, MemoryTokens: estimateMemoryTokens(s.MemoryBlock), AgentMemoryTokens: estimateMemoryTokens(s.AgentMemoryBlock), MemoryMaxTokens: s.MemoryMaxTokens, MemoryOverBudget: overBudget(s.MemoryBlock, s.MemoryMaxTokens), AgentMemoryOverBudget: overBudget(s.AgentMemoryBlock, s.MemoryMaxTokens), PromptAddendum: s.PromptAddendum, NetworkBoundary: s.NetworkBoundary, NetworkBoundarySet: s.NetworkBoundarySet, MediaCapabilities: s.MediaCapabilities, MediaCapabilitiesSet: s.MediaCapabilitiesSet, LogPath: s.LogPath, ModelTurns: s.modelTurns, CompactionCount: s.compactionCount, CompactionTokenDelta: s.compactionTokenDelta, CompactionModelCalls: s.compactionModelCalls, CompactionPrompt: s.compactionPrompt, CompactionCompletion: s.compactionCompletion}
+	return Snapshot{ExternalContentSeen: s.externalContentSeen, Tasks: append([]events.TaskItem(nil), s.tasks...), ID: s.ID, Label: s.Label, AgentID: s.AgentID, ConnectionID: s.ConnectionID, AgentName: s.AgentName, BConnection: s.BConnection, Role: s.Role, ReadOnlyHistory: s.ReadOnlyHistory, CreatedAt: s.CreatedAt.Format(time.RFC3339Nano), Closed: s.Closed, NamePinned: s.NamePinned, Origin: s.Origin, Owner: s.Owner, Workspace: s.Workspace, WorkspaceDir: s.Workspace, WorkspaceMissing: s.WorkspaceMissing, Scratch: s.Scratch, ProjectContent: s.ProjectBlock, ProjectFiles: append([]string(nil), s.ProjectFiles...), ProjectNotes: append([]string(nil), s.ProjectNotes...), ProjectRoots: append([]string(nil), s.ProjectRoots...), Run: s.Run, Tools: tools, Messages: append([]events.Message{}, s.Messages...), Budget: s.Budget, QueuedMessages: s.queuedMessages, QueuedMessageIDs: append([]string(nil), s.queuedMessageIDs...), Runnable: s.Runnable, NotRunnableReason: s.NotRunnableReason, DegradedNotes: append([]string(nil), s.DegradedNotes...), MemoryPath: s.MemoryPath, MemoryContent: s.MemoryBlock, AgentMemoryPath: s.AgentMemoryPath, AgentMemoryContent: s.AgentMemoryBlock, MemoryTokens: estimateMemoryTokens(s.MemoryBlock), AgentMemoryTokens: estimateMemoryTokens(s.AgentMemoryBlock), MemoryMaxTokens: s.MemoryMaxTokens, MemoryOverBudget: overBudget(s.MemoryBlock, s.MemoryMaxTokens), AgentMemoryOverBudget: overBudget(s.AgentMemoryBlock, s.MemoryMaxTokens), PromptAddendum: s.PromptAddendum, NetworkBoundary: s.NetworkBoundary, NetworkBoundarySet: s.NetworkBoundarySet, MediaCapabilities: s.MediaCapabilities, MediaCapabilitiesSet: s.MediaCapabilitiesSet, LogPath: s.LogPath, ModelTurns: s.modelTurns, CompactionCount: s.compactionCount, CompactionTokenDelta: s.compactionTokenDelta, CompactionModelCalls: s.compactionModelCalls, CompactionPrompt: s.compactionPrompt, CompactionCompletion: s.compactionCompletion}
 }
 
 const staleNetworkBoundaryNote = "network boundary text is stale until reopened"
@@ -616,6 +618,18 @@ func (s *Session) MarkUntrustedInTurn() {
 	s.mu.Unlock()
 }
 
+func (s *Session) ExternalContentSeen() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.externalContentSeen
+}
+
+func (s *Session) MarkExternalContentSeen() {
+	s.mu.Lock()
+	s.externalContentSeen = true
+	s.mu.Unlock()
+}
+
 func (s *Session) BeginTurnTrust() {
 	s.mu.Lock()
 	s.untrustedInTurn = false
@@ -691,6 +705,10 @@ func (s *Session) Append(message events.Message, following ...events.Message) {
 	s.mu.Lock()
 	if message.Role == "user" {
 		s.credentialActivity(time.Now())
+	}
+	s.externalContentSeen = s.externalContentSeen || len(message.Attachments) > 0
+	for _, next := range following {
+		s.externalContentSeen = s.externalContentSeen || len(next.Attachments) > 0
 	}
 	s.Messages = append(s.Messages, message)
 	s.Messages = append(s.Messages, following...)

@@ -166,7 +166,9 @@ func applyDefaults(c *Config) {
 		c.Tools.Shell.OperatorCommands = append([]string(nil), d.Tools.Shell.OperatorCommands...)
 	}
 	if len(c.Shell.Command) == 0 {
+		askUntrustedOperator := c.Shell.AskUntrustedOperator
 		c.Shell = d.Shell
+		c.Shell.AskUntrustedOperator = askUntrustedOperator
 	}
 	if c.Signing.TimestampURL == "" {
 		c.Signing.TimestampURL = d.Signing.TimestampURL

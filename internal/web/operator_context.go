@@ -211,7 +211,7 @@ func protectedShellConfigField(patch map[string]any) string {
 	if !ok {
 		return ""
 	}
-	for _, field := range []string{"operator_context", "operator_context_idle_timeout_minutes", "service_account", "allow_local_network", "confirmed_local_subnets", "allowed_model_ranges"} {
+	for _, field := range []string{"operator_context", "operator_context_idle_timeout_minutes", "ask_untrusted_operator", "service_account", "allow_local_network", "confirmed_local_subnets", "allowed_model_ranges"} {
 		if _, present := shell[field]; present {
 			return "shell." + field
 		}

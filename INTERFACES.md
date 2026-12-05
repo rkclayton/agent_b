@@ -383,6 +383,11 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
 - `approval.required` [6] `{call_id,name,args,boundary_escape}`;
   `approval.decided` [6] `{call_id,decision:approve|once|run|session|operator_mode|deny|superseded|dismissed}`. At most one decision is pending per session;
   a newer decision durably supersedes the prior one and cancellation durably dismisses it.
+  `shell.ask_untrusted_operator` defaults to true when omitted. After a chat receives untrusted content, a `shell` or `run_script` launch
+  as the signed-in user requires a fresh confirmation even with an existing grant. The chat retains exposure across turns, compaction,
+  delegation, and reopen while the contributing content remains in its retained history. A matching pending identity review can serve as
+  this confirmation. Its `args.untrusted_operator_confirmation` flag identifies a one-time decision with the full command or script,
+  arguments, and working folder. The restricted account continues using its existing grants.
   `shell.grant` / `shell.grant_lapsed` are
   `{run_id,scope:run|session,rule:shell_policy|shell_boundary|operator_command,identity:service|operator,executable?,reason?}`;
   `file.grant` / `file.grant_lapsed` are `{run_id,scope:run|session,identity:operator,reason?}`.

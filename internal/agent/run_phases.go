@@ -817,7 +817,15 @@ func (x *runState) runRawTool(item *runToolResult) {
 		if item.args["visualization_only"] != true {
 			r.setFlightToolOutput(x.s.ID, x.runID, item.content)
 		}
-		if outcome.Untrusted {
+		if item.ok {
+			if item.call.Name == "read_file" && (untrustedAttachmentRead(x.s, item.args) || savedToolResultRead(item.args)) {
+				item.untrusted = true
+			}
+			if item.untrusted || item.call.Name == "call_service" && item.metadata["status"] != nil {
+				x.s.MarkExternalContentSeen()
+			}
+		}
+		if item.untrusted {
 			x.s.MarkUntrustedInTurn()
 		}
 	}
@@ -888,9 +896,6 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 		for index := range x.results {
 			item := &x.results[index]
 			if item.argErr == nil {
-				if item.ok && item.call.Name == "read_file" && (untrustedAttachmentRead(x.s, item.args) || savedToolResultRead(item.args)) {
-					item.untrusted = true
-				}
 				if item.ok {
 					fileMetadata := producedFileMetadata(x.s, item.call.Name, item.args)
 					item.metadata = mergeResultMetadata(item.metadata, fileMetadata)

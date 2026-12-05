@@ -50,6 +50,7 @@ const (
 	approvalCycle
 	approvalQuestion
 	approvalCredential
+	approvalOperatorOnce
 )
 
 type Gate struct {
@@ -199,7 +200,8 @@ func (g *Gate) WaitBoundaryDecision(ctx context.Context, s *session.Session, run
 		return g.refuseUnattended(s, runID, callID, boundaryEscape, name, args), nil
 	}
 	grant := standingGrant(s, name, args)
-	if g.standingPath == "" {
+	once, _ := args["untrusted_operator_confirmation"].(bool)
+	if g.standingPath == "" || once {
 		grant = StandingGrant{}
 	}
 	if grant.ID != "" && g.hasStandingGrant(grant.ID) {
@@ -209,10 +211,15 @@ func (g *Gate) WaitBoundaryDecision(ctx context.Context, s *session.Session, run
 	if name == "shell.operator_override" || name == "shell.operator_command" {
 		kind = approvalShellScopes
 	}
+	if once {
+		kind = approvalOperatorOnce
+	}
 	g.sequenceMu.Lock()
 	wait, cleanup := g.beginWait(s, runID, callID, kind, grant)
 	wait.name = name
-	_, wait.folder = args["outside_folders"]
+	if !once {
+		_, wait.folder = args["outside_folders"]
+	}
 	g.publishApprovalRequired(s, runID, callID, name, args, true, grant)
 	g.sequenceMu.Unlock()
 	defer cleanup()
@@ -378,6 +385,9 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 	wait, ok := g.waiting[approvalKey(sessionID, callID)]
 	if !ok {
 		return fmt.Errorf("approval not found")
+	}
+	if wait.scopeKind == approvalOperatorOnce && decision != "approve" && decision != "once" && decision != "deny" {
+		return fmt.Errorf("this confirmation can only approve one execution")
 	}
 	if decision == "run" && wait.scopeKind != approvalShellScopes && wait.scopeKind != approvalFileScopes {
 		return fmt.Errorf("decision %s requires a run-scoped shell or file-tool approval", decision)

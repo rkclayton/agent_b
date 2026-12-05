@@ -105,7 +105,15 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 			return CallDetail{Content: "script was not started: " + outside.card, OperatorOverrideReason: outside.card, Metadata: outsideMetadata(outside.folders, true)}
 		}
 	}
-	process, usedService, err := t.shell.startInput(cfg, executable, argv, []byte(source), item.Workspace, output, forceOperator)
+	workspace, _ := item.WorkspaceLocation()
+	if forceOperator || cfg.OperatorContext || !cfg.ServiceAccount.Enabled {
+		if err := confirmOperatorExecution(ctx, cfg, item, OperatorInvocation{
+			Tool: "run_script", Workspace: workspace, Executable: executable, Arguments: argv, Args: args,
+		}); err != nil {
+			return CallDetail{Err: err}
+		}
+	}
+	process, usedService, err := t.shell.startInput(cfg, executable, argv, []byte(source), workspace, output, forceOperator)
 	if err != nil {
 		var required *operatorOverrideRequired
 		if errors.As(err, &required) {

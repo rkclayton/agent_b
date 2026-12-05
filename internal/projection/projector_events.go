@@ -358,6 +358,17 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 	} else if previous.ID == next.ID && previous.CreatedAt != "" && previous.CreatedAt == next.CreatedAt {
 		next.Chat, next.Timeline = previous.Chat, previous.Timeline
 	}
+	if previous.ID == next.ID {
+		next.ExternalContentSeen = next.ExternalContentSeen || previous.ExternalContentSeen
+	}
+	if !next.ExternalContentSeen {
+		for _, entry := range next.Chat {
+			if len(entry.Attachments) > 0 || exposedToolResult(entry.Result) {
+				next.ExternalContentSeen = true
+				break
+			}
+		}
+	}
 	next.taskCard = currentTaskCard(next.Chat)
 	if next.taskCard > 0 {
 		next.taskCallID = next.Chat[next.taskCard-1].CallID
@@ -451,6 +462,7 @@ func projectWorkspaceBound(next Snapshot, data map[string]any) Snapshot {
 }
 
 func projectSessionReset(next Snapshot, data map[string]any) Snapshot {
+	next.ExternalContentSeen = false
 	next.Messages = []events.Message{}
 	next.Tools = cloneTools(next.Tools)
 	for index := range next.Tools {
@@ -638,6 +650,9 @@ func projectToolProgress(next Snapshot, record Record, data map[string]any) Snap
 }
 
 func projectToolResult(next Snapshot, record Record, data map[string]any, live bool) Snapshot {
+	if exposedToolResult(data) {
+		next.ExternalContentSeen = true
+	}
 	next.Activity.StateStartedAt = eventMillis(record.Event)
 	next.Activity.ActiveTool = ""
 	next.Activity.ToolStartedAt, next.Activity.ToolTarget, next.Activity.ToolLastLine = 0, "", ""
@@ -674,6 +689,11 @@ func projectToolResult(next Snapshot, record Record, data map[string]any, live b
 	return next
 }
 
+func exposedToolResult(data map[string]any) bool {
+	return boolValue(data["ok"]) &&
+		(boolValue(data["untrusted"]) || (stringValue(data["name"]) == "call_service" && data["status"] != nil))
+}
+
 func hasSVGOutput(entry ChatEntry) bool {
 	isSVG := func(path any) bool {
 		name, _ := path.(string)
@@ -697,6 +717,9 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	var wrapper events.MessageAppendData
 	if err := decode(record.Event.Data, &wrapper); err != nil {
 		return previous, err
+	}
+	if len(wrapper.Message.Attachments) > 0 {
+		next.ExternalContentSeen = true
 	}
 	next.Messages = cloneMessages(next.Messages)
 	if wrapper.Message.Category == "summary" {

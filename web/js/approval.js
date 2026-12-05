@@ -8,6 +8,7 @@ export function shellGrantApproval(data = {}) {
 }
 
 export function approvalChoices(data = {}) {
+	if (data.args?.untrusted_operator_confirmation) return [["once", "Run once"], ["deny", "No"]];
 	if (data.kind === "credential") return [["session", "Yes, for this chat"], ["once", "Just once"], ["deny", "No"]];
 	if (data.kind === "cycle" || data.name === "run.cycle") return [["continue", "Continue"], ["stop", "Stop"]];
 	// the folder question is three buttons; Always trusts the folder
@@ -72,6 +73,18 @@ function skillProposalDetail(args = {}) {
 
 export function approvalText(data = {}) {
 	if (data.kind === "credential") return { title: "", request: "Use a stored credential?", reason: "", detail: "" };
+	if (data.args?.untrusted_operator_confirmation) {
+		const review = data.args;
+		const { command, source, ...parameters } = review.arguments || {};
+		const detail = [
+			`Working folder ${review.working_folder || "."}`,
+			review.executable && `Executable ${review.executable}`,
+			command || source,
+			Object.keys(parameters).length && JSON.stringify(parameters, null, 2),
+			review.launch_arguments?.length && JSON.stringify(review.launch_arguments, null, 2),
+		].filter(Boolean).join("\n");
+		return { title: "Run as you", request: "Run this operation after reading untrusted content?", reason: "", detail };
+	}
 	const human = data.human && typeof data.human === "object" ? data.human : null;
 	const imported = boundCredential(data) + importedOperations(data);
 	if (data.kind === "question") return { title: "Question", request: data.question || "Agent_b asked a question.", reason: "The run is waiting for your answer.", detail: "" };
@@ -171,8 +184,9 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 	 for(const [label,value] of [["credential",`${data.args?.credential || ""} · ${data.args?.credential_kind || ""}`],["goes to",data.args?.destination || ""],["for",data.args?.call || ""]]) { const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value;rows.append(dt,dd); } content.append(rows);
 	}
 	const technical = document.createElement("details");
+	if (data.args?.untrusted_operator_confirmation) technical.className = "approval-command-review";
 	const summary = document.createElement("summary");
-	summary.textContent = "Approval required";
+	summary.textContent = data.args?.untrusted_operator_confirmation ? "Command and working folder" : "Approval required";
 	const pre = document.createElement("pre");
 	pre.textContent = wording.detail;
 	technical.append(summary, pre);

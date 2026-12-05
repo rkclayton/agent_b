@@ -61,6 +61,9 @@ func TestNewChatAfterRestartCarriesNothingFromARetainedChat(t *testing.T) {
 	firstBus.Publish(events.New(events.ToolResult, retained.ID, "r3", map[string]any{
 		"name": "todo", "call_id": "task-write", "ok": true, "preview": "task list updated",
 	}))
+	firstBus.Publish(events.New(events.ToolResult, retained.ID, "r3", map[string]any{
+		"name": "fetch_url", "call_id": "external-read", "ok": true, "untrusted": true,
+	}))
 	for _, message := range []events.Message{
 		{ID: "m-7", Role: "user", Category: "history", Content: "work on the runbook"},
 		{ID: "m-8", Role: "tool", Category: "files", Content: "[byte window: offset=1 bytes=12 total=12 more=false]\n1: runbook text", Tokens: 900},
@@ -131,6 +134,9 @@ func TestNewChatAfterRestartCarriesNothingFromARetainedChat(t *testing.T) {
 		if !got.OK || got.Content != want {
 			t.Fatalf("chat %q task list: %+v, want %s", chat.ID, got, want)
 		}
+	}
+	if !restored[0].ExternalContentSeen() || fresh.ExternalContentSeen() {
+		t.Fatal("external provenance was lost after restart or shared with a fresh chat")
 	}
 
 	template := filepath.Join(root, "system.md")

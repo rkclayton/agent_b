@@ -304,6 +304,8 @@ func (w *WebSearchTool) UnmarshalJSON(data []byte) error {
 }
 
 type Shell struct {
+	AskUntrustedOperator *bool `json:"ask_untrusted_operator,omitempty"`
+
 	Command            []string `json:"command"`
 	TimeoutS           int      `json:"timeout_s"`
 	MaxTimeoutS        int      `json:"max_timeout_s"`
@@ -319,6 +321,10 @@ type Shell struct {
 	AllowedModelRanges                []string            `json:"allowed_model_ranges"`
 	Deny                              []string            `json:"deny"`
 	TrustedFolders                    []TrustedFolder     `json:"trusted_folders"`
+}
+
+func (s Shell) ConfirmUntrustedOperator() bool {
+	return s.AskUntrustedOperator == nil || *s.AskUntrustedOperator
 }
 
 type TrustedFolder struct {

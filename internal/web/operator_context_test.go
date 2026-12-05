@@ -372,6 +372,35 @@ func TestCredentialConsentSettingsRequireOperator2ye(t *testing.T) {
 	}
 }
 
+func TestUntrustedOperatorConfirmationSettingRequiresVerifiedUser(t *testing.T) {
+	server, _, path := operatorTestServer(t)
+	for _, verified := range []bool{false, true} {
+		server.operatorState.request = func(*http.Request) error {
+			if !verified {
+				return errors.New("service identity")
+			}
+			return nil
+		}
+		request := httptest.NewRequest(http.MethodPost, "/api/config", strings.NewReader(`{"shell":{"ask_untrusted_operator":false}}`))
+		authorizeMutation(request, server)
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, request)
+		if !verified {
+			if response.Code != http.StatusForbidden || !server.ConfigSnapshot().Shell.ConfirmUntrustedOperator() {
+				t.Fatalf("unverified update status=%d body=%s", response.Code, response.Body)
+			}
+			continue
+		}
+		if response.Code != http.StatusOK || server.ConfigSnapshot().Shell.ConfirmUntrustedOperator() {
+			t.Fatalf("verified update status=%d body=%s", response.Code, response.Body)
+		}
+		restored, _, _, err := config.Load(path)
+		if err != nil || restored.Shell.ConfirmUntrustedOperator() {
+			t.Fatalf("explicit false did not survive reload: %v", err)
+		}
+	}
+}
+
 func TestOperatorContextPatchMustBeIsolatedAndTimeoutIsProtected(t *testing.T) {
 	server, _, _ := operatorTestServer(t)
 	server.operatorState.request = func(*http.Request) error { return nil }

@@ -247,6 +247,32 @@ func TestFreshContextKeepsVisibleTranscriptAndHidesHandOff2qh(t *testing.T) {
 	}
 }
 
+func TestUntrustedExposureSurvivesCompactionAndClearsOnReset(t *testing.T) {
+	state := seeded(t)
+	apply := func(kind string, data map[string]any) {
+		t.Helper()
+		next, _, err := Next(state, Record{
+			Cursor: Cursor{Generation: "exposure.events", Offset: state.Cursor.Offset + 200},
+			Event:  events.Event{SessionID: "main", RunID: "run", Type: kind, Data: data},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		state = next
+	}
+	apply(events.ToolResult, map[string]any{"name": "fetch_url", "call_id": "read", "ok": true, "untrusted": true})
+	apply(events.MessageAppended, map[string]any{"message": events.Message{ID: "old", Role: "tool", Category: "fetched", Content: "external content"}})
+	apply(events.Compaction, map[string]any{"kind": "fresh", "affected_ids": []string{"old"}, "summary_message_id": "handoff"})
+	apply(events.MessageAppended, map[string]any{"message": events.Message{ID: "handoff", Role: "harness", Category: "summary", Content: "derived summary"}})
+	if !state.ExternalContentSeen || len(state.Messages) != 1 || state.Messages[0].ID != "handoff" {
+		t.Fatalf("compacted state exposure=%v messages=%+v", state.ExternalContentSeen, state.Messages)
+	}
+	apply(events.SessionReset, nil)
+	if state.ExternalContentSeen {
+		t.Fatal("reset inherited exposure from the old chat contents")
+	}
+}
+
 func TestEmptyToolArgumentsRemainAnObjectInProjectedJSON(t *testing.T) {
 	state := seeded(t)
 	next, _, err := Next(state, Record{Cursor: Cursor{Generation: "empty-args.events", Offset: 200}, Event: events.Event{

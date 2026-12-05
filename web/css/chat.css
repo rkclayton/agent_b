@@ -216,6 +216,8 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .approval-card details { color: var(--mute); }
 .approval-card summary { cursor: pointer; }
 .approval-card pre { margin: 2px 0; color: var(--trace); }
+.approval-command-review { min-width: 0; }
+.approval-command-review pre { max-height: min(35dvh, 16rem); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-actions { display: flex; gap: 6px; }
 .approval-actions button { margin-left: 0 !important; }
 .approval-actions button.default { color: var(--ink); }

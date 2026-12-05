@@ -407,6 +407,9 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 		child.ToolsEnabled["write_file"], child.ToolsEnabled["edit_file"], child.ToolsEnabled["shell"], child.ToolsEnabled["run_script"] = true, true, true, true
 		child.Scratch, child.IsolatedHelper = true, true
 	}
+	if parent.ExternalContentSeen() {
+		child.MarkExternalContentSeen()
+	}
 	r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "status": "running"}))
 	defer r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "status": "completed"}))
 	connection, ok := r.currentConnection(child)
@@ -416,6 +419,7 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 	message, _ := r.makeMessage(ctx, connection, "user", request.Task, "history", 0)
 	child.Append(message)
 	r.bus.Publish(events.New(events.MessageAppended, child.ID, "", map[string]any{"message": message, "parent_session_id": parent.ID}))
+	ctx = context.WithValue(ctx, operatorReviewOwnerKey{}, operatorReviewOwner{chat: parent, runID: parentState.Run.RunID})
 	reason, detail, _ := r.Run(ctx, child, r.id("delegate"))
 	if ctx.Err() != nil {
 		return tools.DelegateResult{}, ctx.Err()
@@ -446,7 +450,7 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 	for _, tool := range child.Snapshot().Tools {
 		toolCalls += tool.Calls
 	}
-	result := tools.DelegateResult{Summary: summary, Partial: partial, DurationMS: time.Since(started).Milliseconds(), ToolCalls: toolCalls, Transcript: transcript}
+	result := tools.DelegateResult{Summary: summary, Partial: partial, DurationMS: time.Since(started).Milliseconds(), ToolCalls: toolCalls, Transcript: transcript, Untrusted: child.ExternalContentSeen()}
 	if request.Connection != "" {
 		result.Connection = connectionLabel
 	}
@@ -713,6 +717,9 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	}
 	cfg := r.cfg()
 	eventArgs := sanitizedToolArguments(name, args)
+	if name == "shell" || name == "run_script" {
+		ctx = r.reviewOperatorInvocation(ctx, s, runID, callID)
+	}
 	if cfg.Credentials.AskBeforeUse {
 		text, _ := json.Marshal(args)
 		callText := name + " " + string(text)
@@ -1045,10 +1052,23 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 	// storing them here left a grant that woke up if the posture changed.
 	overrideDecision := "deny"
 	var overrideErr error
+	reviewedWorkspace := ""
+	reuseReview := false
 	if outsideCard && r.hasPolicyChatGrant(s.ID, outsideFolderChatGrant) {
 		overrideDecision = "once"
 	} else {
-		overrideDecision, overrideErr = r.gate.WaitBoundaryDecision(ctx, s, runID, overrideID, name+".operator_override", overrideArgs)
+		if (name == "shell" || name == "run_script") && cfg.Shell.ConfirmUntrustedOperator() && s.ExternalContentSeen() {
+			reviewedWorkspace, _ = s.WorkspaceLocation()
+			for key, value := range operatorReviewArgs(name, reviewedWorkspace, args) {
+				overrideArgs[key] = value
+			}
+			reuseReview = true
+		}
+		if reuseReview {
+			overrideDecision, overrideErr = r.waitOperatorReview(ctx, s, runID, overrideID, name+".operator_override", overrideArgs)
+		} else {
+			overrideDecision, overrideErr = r.gate.WaitBoundaryDecision(ctx, s, runID, overrideID, name+".operator_override", overrideArgs)
+		}
 	}
 	if overrideErr != nil {
 		outcome.OK, outcome.OperatorContext = false, false
@@ -1062,6 +1082,9 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 		outcome.Metadata = withHarnessNote(outcome.Metadata, "user-identity override was offered and denied by the user")
 		outcome.Content = withModelNote(outcome.Content, "user-identity override was offered and denied by the user")
 		return outcome
+	}
+	if reuseReview {
+		ctx = tools.WithReviewedOperatorCall(ctx, name, reviewedWorkspace, args)
 	}
 	outsideScope := overrideDecision
 	if len(outsideFolders) > 0 {

@@ -639,6 +639,34 @@ func TestUpdateCheckDefaultsOnButPersistsOff(t *testing.T) {
 	}
 }
 
+func TestUntrustedOperatorConfirmationDefaultsOnAndPersistsOff(t *testing.T) {
+	if !Defaults(t.TempDir()).Shell.ConfirmUntrustedOperator() {
+		t.Fatal("fresh configuration did not enable the review")
+	}
+	for _, fixture := range []struct {
+		source string
+		want   bool
+	}{
+		{`{"config_version":6}`, true},
+		{`{"config_version":6,"shell":{"ask_untrusted_operator":false}}`, false},
+		{`{"shell":{"ask_untrusted_operator":true}}`, true},
+	} {
+		var cfg Config
+		if err := json.Unmarshal([]byte(fixture.source), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		applyDefaults(&cfg)
+		body, err := json.Marshal(cfg)
+		if err != nil || cfg.Shell.ConfirmUntrustedOperator() != fixture.want {
+			t.Fatalf("migration of %s: %v", fixture.source, err)
+		}
+		var restored Config
+		if err := json.Unmarshal(body, &restored); err != nil || restored.Shell.ConfirmUntrustedOperator() != fixture.want {
+			t.Fatalf("restart after %s: %v", fixture.source, err)
+		}
+	}
+}
+
 func TestServiceAllowlistValidation(t *testing.T) {
 	valid := Service{BaseURL: "https://broker.example/api", Auth: "exec:entra-token --scope broker", AllowedMethods: []string{"GET", "post"}, TimeoutS: 30, MaxBodyKB: 256, RequireConfirmation: true}
 	cfg := Defaults(t.TempDir())

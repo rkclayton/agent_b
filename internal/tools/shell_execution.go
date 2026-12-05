@@ -136,21 +136,6 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 	}
 	argv := append(append([]string(nil), cfg.Command[1:]...), executed)
 	output := newLockedBuffer(ctx)
-	s.mu.RLock()
-	loginVault := s.loginVault
-	s.mu.RUnlock()
-	var login loginCall
-	if loginVault != nil && newLoginCall != nil {
-		var loginErr error
-		login, loginErr = newLoginCall(ctx, loginVault, output)
-		if loginErr != nil {
-			return CallDetail{Err: loginErr}
-		}
-		if login != nil {
-			output.loginEnv = login.Environment()
-			defer func() { login.Close(); detail = login.Result(detail) }()
-		}
-	}
 	var process runningShellProcess
 	var usedService bool
 	var err error
@@ -175,10 +160,33 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 			return CallDetail{Content: reason, OperatorOverrideReason: reason}
 		}
 	}
+	workspace, _ := item.WorkspaceLocation()
+	if forceOperator || cfg.OperatorContext || !cfg.ServiceAccount.Enabled {
+		if err := confirmOperatorExecution(ctx, cfg, item, OperatorInvocation{
+			Tool: "shell", Workspace: workspace, Executable: host.Executable, Arguments: argv, Args: args,
+		}); err != nil {
+			return CallDetail{Err: err}
+		}
+	}
+	s.mu.RLock()
+	loginVault := s.loginVault
+	s.mu.RUnlock()
+	var login loginCall
+	if loginVault != nil && newLoginCall != nil {
+		var loginErr error
+		login, loginErr = newLoginCall(ctx, loginVault, output)
+		if loginErr != nil {
+			return CallDetail{Err: loginErr}
+		}
+		if login != nil {
+			output.loginEnv = login.Environment()
+			defer func() { login.Close(); detail = login.Result(detail) }()
+		}
+	}
 	if forceOperator {
-		process, err = startHarnessProcess(host.Executable, argv, item.Workspace, output)
+		process, err = startHarnessProcess(host.Executable, argv, workspace, output)
 	} else {
-		process, usedService, err = s.start(cfg, item.Workspace, argv, output)
+		process, usedService, err = s.start(cfg, workspace, argv, output)
 	}
 	if err != nil {
 		var required *operatorOverrideRequired

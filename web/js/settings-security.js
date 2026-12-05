@@ -112,6 +112,8 @@ function shell(page, context) {
 	};
 	const operatorView = operatorStatusView(operatorIdentity);
 	const operatorExpiry = operatorExpiryText(operatorIdentity);
+	const askUntrustedOperator = store.config.shell?.ask_untrusted_operator !== false;
+	const untrustedOperatorLabel = "Ask before running as me after reading untrusted content.";
 	const lanEnabled = !!store.config.shell?.allow_local_network;
 	const trustedFolders = Array.isArray(store.config.shell?.trusted_folders) ? store.config.shell.trusted_folders : [];
   const folderEditor = (path, uses, added) => `<tr><td><input id="trusted-folder-path" aria-label="Allowed directory" value="${attr(path)}"></td><td>${uses}</td><td>${added}</td><td><button type="button" data-action="trusted-folder-save">Save</button><button type="button" data-action="trusted-folder-cancel">Cancel</button></td></tr>`;
@@ -147,6 +149,8 @@ function shell(page, context) {
 	const serviceStepLines = serviceAccountSteps.map((line) => `<p class="account-status">${html(line)}</p>`).join("");
   const parts = {
 	permissions: () => `${row("run as me", `<button type="button" class="settings-operator-status" data-action="operator-context" aria-pressed="${operatorView.active}" aria-label="${attr(operatorView.label)}"><img src="${operatorView.src}" srcset="${operatorView.srcset}" width="24" height="24" alt=""><span>${operatorView.active ? "Stop running everything as me" : "Run everything as me for 20 minutes"}</span></button><div class="settings-run-as-you-caption">${operatorExpiry ? html(operatorExpiry) : "Runs the command as you, outside the service account's limits."}</div>`, "settings-run-as-you")}
+	${row(untrustedOperatorLabel, `<button type="button" role="switch" aria-label="${attr(untrustedOperatorLabel)}" aria-checked="${askUntrustedOperator}" class="switch ${askUntrustedOperator ? "on" : ""}" data-action="untrusted-operator-toggle"></button>`)}
+	${errors.get("shell.ask_untrusted_operator") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("shell.ask_untrusted_operator"))}</p>` : ""}
 	<div class="settings-table-title">${subhead("Folder access (includes subfolders)")}<button type="button" data-action="trusted-folder-add" ${context.trustedFolderEditor != null ? "disabled" : ""}>Add folder</button></div>
 	<table class="allowed-directories"><thead><tr><th>Folder</th><th>Use</th><th>Added</th><th></th></tr></thead><tbody>${accessRows}${newFolder}</tbody></table>
 	${!accessRows && !newFolder ? '<p class="settings-chip-empty">No folders</p>' : ""}
@@ -356,7 +360,7 @@ import { actionTable } from "./settings-action-table.js";
 export const securityActions = actionTable([
   "browser-data-clear", "connector-add", "connector-edit", "connector-save", "connector-cancel", "connector-remove",
   "revoke-standing-grant", "revoke-all-standing-grants", "trusted-folder-add", "trusted-folder-change",
-  "trusted-folder-delete", "trusted-folder-save", "trusted-folder-cancel", "registered-folder-remove", "operator-context", "local-network-toggle",
+  "trusted-folder-delete", "trusted-folder-save", "trusted-folder-cancel", "registered-folder-remove", "operator-context", "untrusted-operator-toggle", "local-network-toggle",
   "open-setup", "session-tool-toggle", "store-shell-credential",
   "test-shell-credential", "clear-shell-credential", "setup-service-account",
   "service-identity-toggle", "disable-service-account", "refresh-service-account",

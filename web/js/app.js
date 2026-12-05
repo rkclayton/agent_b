@@ -323,10 +323,11 @@ function renderAgentConnection(agent) {
     renderAgentConnection(agent);
     roleTable.querySelector(showingPicker ? "[aria-expanded]" : "select:not(:disabled), [data-action=open-setup]")?.focus();
   };
-  const current = hasModel ? button(optionLabel(assigned, modelName), "Model details") : text("No model assigned");
+  const currentLabel = model.selectedOptions[0]?.textContent || "";
+  const current = hasModel ? button(currentLabel, "Model details") : text("No model assigned");
   if (hasModel) {
     current.classList.add("agent-current-model");
-    current.replaceChildren(text(optionLabel(assigned, modelName)));
+    current.replaceChildren(text(currentLabel));
     current.dataset.action = "settings-section";
     current.dataset.id = "models";
     current.dataset.modelId = assigned.id;

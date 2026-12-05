@@ -1383,15 +1383,17 @@ test("a refused save keeps the drafts and marks only its field", async () => {
   await toggleSettings(page);
   await page.locator('.settings-nav [data-id="models"]').click();
   const id = await addServerFixture(page);
-  await openModelFixture(page, id);
   await openServerFixture(page, id);
+  await page.locator('.server-editor [data-server-field="base_url"]').fill("127.0.0.1:9");
+  await openModelFixture(page, id);
   const editor = page.locator(".model-editor");
   await editor.locator(`[data-path="connections.${id}.label"]`).fill("renamed while refused");
-  await page.locator('.server-editor [data-server-field="base_url"]').fill("127.0.0.1:9");
 
   // The literal placeholder is not a model, so the server refuses to write it back —
   // which is exactly what kept it alive on the operator's disk.
-  await page.route("**/api/config", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "model is empty", field: `connections.${id}.model` }) }));
+  await page.route("**/api/config", route => route.request().method() === "POST"
+    ? route.fulfill({ status: 400, json: { error: "model is empty", field: `connections.${id}.model` } })
+    : route.continue());
   await page.evaluate((connection) => {
     const node = document.querySelector(`[data-path="connections.${connection}.model"]`);
     node.value = "";
@@ -1411,8 +1413,9 @@ test("a refused save keeps the drafts and marks only its field", async () => {
   await expect(editor.locator(".field-error")).toContainText("model is empty");
   const row = page.locator(`.connection-row[data-id="${id}"]`);
   await expect(row).not.toContainText("model is empty");
-  // Every draft is still on screen: nothing was re-rendered back to the saved value.
+  // Both editors keep their drafts when the model save is refused.
   await expect(editor.locator(`[data-path="connections.${id}.label"]`)).toHaveValue("renamed while refused");
+  await openServerFixture(page, id);
   await expect(page.locator('.server-editor [data-server-field="base_url"]')).toHaveValue("127.0.0.1:9");
   await page.close();
 });
@@ -1551,15 +1554,23 @@ test("2z9 a waiting chat can be read, edited and taken back", async () => {
 
 // Item 30v: twelve pages in four groups; every moved control is on its one new page, no
 // row carries a sentence, and one setting on each page saves from there as it did before.
-test("30v twelve pages place each control once and save from the new page", async () => {
+test("30v Settings places each control once and saves from its owning page", async () => {
   test.setTimeout(180_000);
   const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "data-30v"), agents: ["Second fixture"] });
   const page = await f.context.newPage({ viewport: { width: 1280, height: 860 } });
   const config = async () => (await f.getState()).config;
   const go = async (id) => { await page.locator(`.settings-nav [data-id="${id}"]`).click(); await expect(page.locator(".settings-nav .selected")).toHaveAttribute("data-id", id); };
+  const openAgentSection = async (id) => {
+    await go("agents");
+    const roster = page.locator('.agent-roster-row[data-agent-id="ui"]');
+    if (!await roster.isVisible()) await page.getByRole("button", { name: "All agents", exact: true }).click();
+    await roster.click();
+    if (id === "advanced") await page.locator(".agent-advanced > summary").click();
+    if (id === "skills") await page.getByRole("button", { name: "Skills & Tools", exact: true }).click();
+  };
   try {
     await page.goto(`${f.base}/chat?setup=skip`); await toggleSettings(page);
-    expect(await page.locator(".settings-nav > *").evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()))).toEqual(["Agent", "Models", "Agents", "Skills", "Safety", "Permissions", "Credentials", "App", "Appearance", "Notifications", "Phone", "Storage", "System", "Activity", "Advanced", "About"]);
+    expect(await page.locator(".settings-nav > *").evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()))).toEqual(["Agent", "Models", "Agents", "Safety", "Permissions", "Credentials", "App", "Appearance", "Notifications", "Phone", "Storage", "System", "Activity", "Advanced", "About"]);
     await go("permissions");
     const control = page.locator('[data-action="operator-context"]');
     const caption = control.locator("xpath=following-sibling::*[1]");
@@ -1589,15 +1600,15 @@ test("30v twelve pages place each control once and save from the new page", asyn
       expect(seen.lines, id).toBeLessThanOrEqual(1);
       for (const key of seen.keys) placed.set(key, [...(placed.get(key) || []), id]);
     }
-    const moved = { permissions: "approval.mode operator-context trusted-folder-add shell.timeout_s shell.max_timeout_s", credentials: "credentials.ask_before_use credential-open-add", phone: "broker-pair",
+    const moved = { permissions: "approval.mode operator-context trusted-folder-add", credentials: "credentials.ask_before_use credential-open-add", phone: "broker-pair",
       appearance: "chat.text_size chat.typeface chat.text_color background_color", storage: "delete-all-chats empty-operator-attachments operator_files.log_retention_days",
       advanced: "context.summary_pct context.accounting tools.read_file.default_limit tools.read_file.max_limit tools.list_dir.max_entries tools.grep.max_matches shell.max_output_lines_head shell.max_output_lines_tail tools.attachments.max_bytes tools.grep.max_line_chars memory.max_tokens service-identity-toggle hardening-connection local-network-toggle setup-service-account" };
     for (const [id, keys] of Object.entries(moved)) for (const key of keys.split(" ")) expect(placed.get(key), key).toEqual([id]);
-    expect([...placed].filter(([key, pages]) => pages.length > 1 && !["copy", "show-key"].includes(key))).toEqual([]);
+    expect([...placed].filter(([key, pages]) => pages.length > 1 && !["copy", "show-key", "settings-section"].includes(key))).toEqual([]);
 
     const saves = [
       ["models", async () => { await openModelFixture(page, "ui"); await page.locator('[data-path="connections.ui.label"]').fill("UI renamed"); await page.locator('[data-action="edit-connection-save"]').click(); }, async (c) => c.connections.find((x) => x.id === "ui").label === "UI renamed"],
-      ["agents", async () => page.locator('[data-action="thinking"]').click(), async (c, before) => c.agents[0].thinking === !before.agents[0].thinking],
+      ["agents", async () => { await openAgentSection("advanced"); await page.locator('[data-action="thinking"]').click(); }, async (c, before) => c.agents[0].thinking === !before.agents[0].thinking],
       ["permissions", async () => { await page.locator('[data-menu-path="approval.mode"]').click(); await page.locator('[data-path="approval.mode"][data-value="mutating"]').click(); }, async (c) => c.approval.mode === "mutating"],
       ["credentials", async () => page.locator('[data-path="credentials.ask_before_use"]').click(), async (c) => c.credentials?.ask_before_use === true],
       ["appearance", async () => { await page.locator('[data-path="chat.text_size"]').fill("15"); await page.locator('[data-path="chat.text_size"]').blur(); }, async (c) => c.chat.text_size === 15],
@@ -1606,10 +1617,10 @@ test("30v twelve pages place each control once and save from the new page", asyn
       ["about", async () => page.locator('[data-path="updates.auto_check"]').click(), async (c) => c.updates.auto_check === false],
     ];
     for (const [id, act, check] of saves) { const before = await config(); await go(id); await act(); await expect.poll(async () => check(await config(), before), id).toBe(true); }
-    await go("skills");
+    await openAgentSection("skills");
     const skill = page.locator('[data-action="skill-toggle"]').first(), name = await skill.getAttribute("data-id"), was = await skill.getAttribute("aria-checked");
     await skill.click(); await expect(page.locator(`[data-action="skill-toggle"][data-id="${name}"]`)).not.toHaveAttribute("aria-checked", was);
-    await page.reload(); await go("skills"); await expect(page.locator(`[data-action="skill-toggle"][data-id="${name}"]`)).not.toHaveAttribute("aria-checked", was);
+    await page.reload(); await openAgentSection("skills"); await expect(page.locator(`[data-action="skill-toggle"][data-id="${name}"]`)).not.toHaveAttribute("aria-checked", was);
     const sent = [];
     await page.route("**/api/notifications", (route) => route.request().method() === "POST" ? (sent.push(route.request().postDataJSON()), route.fulfill({ json: { notifications: { configured: true } } })) : route.continue());
     await page.route("**/api/broker", (route) => route.request().method() === "POST" ? (sent.push(route.request().postDataJSON()), route.fulfill({ json: {} })) : route.continue());

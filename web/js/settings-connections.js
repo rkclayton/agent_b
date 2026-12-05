@@ -398,10 +398,16 @@ function modelDetail(connection, choice, context) {
 }
 
 function models(context) {
-  const rows = connectionList().map(connection => {
+  const choices = connectionList().map(connection => ({ connection, choice: modelChoice(connection) }));
+  const counts = new Map();
+  for (const { choice } of choices) {
+    const key = `${choice.name}\u0000${choice.server}`;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const rows = choices.map(({ connection, choice }) => {
     const { id } = connection;
-    const choice = modelChoice(connection);
     if (!choice.name || choice.name === "model") return "";
+    if (counts.get(`${choice.name}\u0000${choice.server}`) > 1) choice.server = `${choice.server} · ${id}`;
     const opened = expanded.has(id);
     const health = connectionHealth(store, id);
     const managed = store.model_states?.[id];

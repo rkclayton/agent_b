@@ -88,6 +88,16 @@ func (s *Server) VisualizationSource(item *session.Session, id string) (string, 
 		path = retained
 		offset, size = storedResultInt(entry.Result["visualization_saved_offset"]), storedResultInt(entry.Result["visualization_saved_bytes"])
 	}
+	if session.IsImmutableResultID(path) {
+		if offset != 1 || size < 1 || size > tools.VisualizationSourceBytes+4096 {
+			return "", false
+		}
+		content, err := item.ReadRetainedResult(path)
+		if err != nil || len(content) != size || fmt.Sprintf("%x", sha256.Sum256(content)) != digest {
+			return "", false
+		}
+		return visualizationEntrySource(entry, string(content))
+	}
 	if path != session.SavedToolResultDir+"/results-1.txt" && path != session.SavedToolResultDir+"/results-2.txt" {
 		return "", false
 	}

@@ -25,6 +25,7 @@ func (a *harnessApp) onProfileChanged(nextRoot string) error {
 	if openErr != nil {
 		return openErr
 	}
+	nextWriters.SetRetainedResults(a.writers.RetainedResults())
 	nextNotificationStore, openErr := credential.NewNamed(nextRoot, a.cfg.Notifications.DiscordCredential)
 	if openErr != nil {
 		_ = nextWriters.Close()
@@ -37,6 +38,7 @@ func (a *harnessApp) onProfileChanged(nextRoot string) error {
 		a.web.ApplyTelemetry()
 		return switchErr
 	}
+	reclaimRetainedResults(nextWriters)
 	if operatorRoot, err := a.cfg.ResolvedExchangeFolder(); err == nil {
 		a.registry.SetOperatorRoot(operatorRoot)
 	}
@@ -107,6 +109,7 @@ func (a *harnessApp) onProfileChanged(nextRoot string) error {
 // and their queued messages.
 func (a *harnessApp) restoreAtStartup() {
 	recordWindowFate("startup: reading retained chats")
+	reclaimRetainedResults(a.writers)
 	if len(a.cfg.Connections) == 0 {
 		paths, cleanupErr := a.writers.DurableChatPaths()
 		if cleanupErr != nil {
@@ -171,6 +174,12 @@ func (a *harnessApp) restoreAtStartup() {
 		if count := a.scheduler.RestoreQueue(item); count > 0 {
 			log.Printf("restored chat %s came back with %d queued message(s), held until your next message", item.ID, count)
 		}
+	}
+}
+
+func reclaimRetainedResults(writers *events.Writers) {
+	if err := writers.RetainedResults().ReclaimUnjournaled(writers.ChatDir()); err != nil {
+		log.Printf("Retained result cleanup could not finish: %v", err)
 	}
 }
 

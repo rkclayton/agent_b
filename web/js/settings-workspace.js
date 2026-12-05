@@ -27,11 +27,14 @@ function operatorFilesFolder() {
   const browserMessage = errors.get("browser-data");
   const browserError = browserMessage ? errorMarkup(browserMessage, "storage:browser-data") : "";
   const browserAction = browserDataBytes > 0 ? '<button type="button" data-action="browser-data-clear" data-confirm="browser data">Clear</button>' : "";
+  const retained = Number.isSafeInteger(storageUsage?.retained_install_limit_bytes) ? `
+        <tr><th scope="row">Retained results</th><td>${bytes(storageUsage.retained_result_bytes)} / ${bytes(storageUsage.retained_install_limit_bytes)}<details><summary>Limits</summary><div>Per result · ${bytes(storageUsage.retained_result_limit_bytes)}</div><div>Per chat · ${bytes(storageUsage.retained_chat_limit_bytes)}</div><div>Keep · ${storageUsage.retained_result_days} days</div></details></td><td></td><td></td></tr>` : "";
   return `${subhead("On this PC")}${errorsShown}${storageDeleteResult ? `<p role="status">${html(storageDeleteResult)}</p>` : ""}
     <table class="storage-table">
       <thead><tr><th>What</th><th>Size</th><th>Keep</th><th></th></tr></thead>
       <tbody>
         <tr><th scope="row">Chats</th><td>${chatCount} · ${bytes(storageUsage?.chat_bytes)}</td><td></td><td><button type="button" class="delete-all-chats" data-action="delete-all-chats" data-confirm="all chats" ${chatCount ? "" : "disabled"}>Delete all</button></td></tr>
+        ${retained}
         <tr><th scope="row">Attachments</th><td>${bytes(operatorFileState.attachment_bytes)}</td><td></td><td><button type="button" data-action="empty-operator-attachments" data-confirm="${files} attached files" ${files ? "" : "disabled"}>Empty</button></td></tr>
         <tr><th scope="row">Browser data</th><td>${browserDataBytes === 0 ? "empty" : bytes(browserDataBytes)}${browserError}</td><td></td><td>${browserAction}</td></tr>
         <tr><th scope="row">Logs</th><td>${bytes(storageUsage?.log_bytes)}</td><td><input class="setting-input number" type="number" step="1" data-path="${retentionPath}" data-kind="number" value="${attr(retention)}" aria-label="Log retention in days"> days${errors.get(retentionPath) ? errorMarkup(errors.get(retentionPath), "storage:retention") : ""}</td><td></td></tr>

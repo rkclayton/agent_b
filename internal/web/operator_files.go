@@ -74,7 +74,20 @@ func (s *Server) storageUsage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Chat or log sizes could not be read", "storage")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]int64{"chat_bytes": chats, "log_bytes": logs})
+	response := struct {
+		ChatBytes int64 `json:"chat_bytes"`
+		LogBytes  int64 `json:"log_bytes"`
+		*events.RetainedUsage
+	}{ChatBytes: chats, LogBytes: logs}
+	if results := s.retainedResults.Load(); results != nil {
+		usage, usageErr := results.Usage()
+		if usageErr != nil {
+			writeError(w, http.StatusInternalServerError, "Retained result usage could not be read", "storage")
+			return
+		}
+		response.RetainedUsage = &usage
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (s *Server) operatorFileState(w http.ResponseWriter, r *http.Request) {

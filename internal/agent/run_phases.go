@@ -359,7 +359,7 @@ func (x *runState) buildRequest() runOutcome {
 		}
 		if x.showRecovery {
 			if note := x.recovery.note(); note != "" {
-				messages = append(messages, llm.Message{Role: llm.RoleUser, Content: "[harness note]\n" + note})
+				messages = append(messages, llm.Message{Role: llm.RoleHarness, Content: note})
 				requestRecords = append(requestRecords, events.Message{Role: llm.RoleHarness, Category: "summary", Content: note})
 			}
 		}

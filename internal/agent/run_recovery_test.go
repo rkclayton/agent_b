@@ -134,6 +134,12 @@ func verifySavedResultRecovery(t *testing.T, emptySummary bool) {
 		}
 		streams++
 		all, _ := json.Marshal(request.Messages)
+		if strings.Contains(string(all), "unexpected scratch material") {
+			t.Error("scratch test log appeared in a model request")
+		}
+		if streams >= 7 && streams <= 9 && request.Messages[len(request.Messages)-1].Role != llm.RoleTool {
+			t.Error("recovery note displaced the live tool result")
+		}
 		switch streams {
 		case 1:
 			recoveryToolCall(t, w, "read", "read_file", map[string]any{"path": resultID, "offset": 1, "limit": 10})
@@ -193,6 +199,13 @@ func verifySavedResultRecovery(t *testing.T, emptySummary bool) {
 		t.Fatal(err)
 	}
 	resultID = first.RetainedResultID(path, offset, source)
+	testLog := filepath.Join(first.RecoveryRecordDirectory(), "fixture-test.jsonl")
+	if err := os.MkdirAll(filepath.Dir(testLog), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(testLog, []byte("{\"version\":1,\"task\":\"unexpected scratch material\"}\n{malformed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	first.Append(events.Message{ID: "task", Role: "user", Content: "Read the saved result and check the target."})
 	if reason, detail, _ := runner.Run(t.Context(), first, "before"); reason != "done" {
 		t.Fatalf("first run: %s %s", reason, detail)
@@ -225,6 +238,9 @@ func verifySavedResultRecovery(t *testing.T, emptySummary bool) {
 		t.Fatal(err)
 	}
 	runner, registry, journal = launch()
+	if err := journal.RetainedResults().ReclaimUnjournaled(journal.ChatDir()); err != nil {
+		t.Fatal(err)
+	}
 	reopened, err := registry.Restore(snapshot)
 	if err != nil {
 		t.Fatal(err)

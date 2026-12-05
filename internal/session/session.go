@@ -102,6 +102,7 @@ type Session struct {
 	WorkspaceMissing       bool
 	Scratch                bool
 	toolResultDirectory    string
+	retainedResults        *events.RetainedResults
 	IsolatedHelper         bool
 	ProjectBlock           string
 	ProjectFiles           []string

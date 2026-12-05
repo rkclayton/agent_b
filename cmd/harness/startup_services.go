@@ -35,6 +35,7 @@ func (a *harnessApp) openJournal() {
 		startupFatal(err)
 	}
 	a.writers = writers
+	writers.SetRetainedResults(events.NewRetainedResults(a.paths.Data))
 	a.cleanup(func() {
 		if err := a.writers.Close(); err != nil {
 			log.Printf("close event logs: %v", err)

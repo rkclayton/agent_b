@@ -115,6 +115,9 @@ func (r *Runner) saveToolResult(s *session.Session, content string) (string, int
 	if s == nil || s.Workspace == "" {
 		return "", 0, fmt.Errorf("chat scratch is unavailable")
 	}
+	if path, managed, err := s.SaveRetainedResult(content); managed {
+		return path, 1, err
+	}
 	if len(content) > savedToolResultSegmentBytes {
 		return "", 0, fmt.Errorf("tool result exceeds the retained byte limit")
 	}

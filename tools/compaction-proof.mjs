@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { removeTreeWithinAllowedRoots } from "./removal-guard.mjs";
+import { openTestScratch } from "./test-scratch.mjs";
 import { startStubModel, stubModel } from "./stub-model.mjs";
 
 const here = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -357,7 +356,8 @@ async function prepare(sourceData, root, window, stubURL = "") {
 export const stubOptions = (spec) => spec.lowered ? { calls: [spec.files, 0] } : spec.interrupt ? { calls: [spec.files, 3], delayMs: 100 } : spec.queue ? { calls: [12, 3], delayMs: 100 } : { calls: [3] };
 
 async function runGroup(app, sourceData, window, specs, startOnly = false, timing = {}, evidenceRoot = "", stub = false) {
-  const root = await mkdtemp(join(tmpdir(), "agentb-compaction-proof-"));
+  const scratch = await openTestScratch();
+  const root = scratch.path;
   let child, eventsAbort, model;
   try {
     if (stub) model = await startStubModel(stubOptions(specs[0]));
@@ -366,6 +366,7 @@ async function runGroup(app, sourceData, window, specs, startOnly = false, timin
     const startupAt = Date.now();
     child = spawn(app, ["--config", join(prepared.data, "harness.json"), "--app-root", here, "--data-root", prepared.data], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
     child.stderr.on("data", (part) => { lastLine = String(part).trim().split(/\r?\n/).filter(Boolean).at(-1)?.replaceAll(root, "<isolated root>") || lastLine; for (const value of prepared.redactions) lastLine = lastLine.replaceAll(value, "<connection>"); });
+    await scratch.setWriter(child.pid);
     const base = `http://127.0.0.1:${prepared.port}`;
     let document;
     const startAllowance = timing.slowestStartupMs ? Math.ceil(timing.slowestStartupMs * 3) : startupWaitMs;
@@ -469,7 +470,7 @@ COMPACTION PROOF CASE: ${spec.name} ${caseEnding(runError)}
     eventsAbort?.abort();
     if (child && child.exitCode === null) { child.kill(); await Promise.race([new Promise((done) => child.once("exit", done)), sleep(5000)]); }
     await model?.close();
-    removeTreeWithinAllowedRoots(root, [tmpdir()], "compaction proof cleanup");
+    await scratch.close();
   }
 }
 

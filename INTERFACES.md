@@ -401,8 +401,16 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
 ### Retained results and run recovery
 
 A cut tool result records a chat-scoped `saved_path` that is also its result ID. Use that ID as `read_file.path` with a one-based byte or line cursor.
-The ID binds the segment range, length, and a digest of the original bytes and chat ID. A reused or missing segment and a legacy offset without a
-verifiable identity report that the result is unavailable. The separate storage coordinates are for internal consumers that verify the bytes.
+New result IDs bind the original bytes, size, profile and chat. The store publishes each result atomically after writing it to a private staging file.
+Previously recorded segment IDs continue to verify the original range and chat digest. Reused or missing segments, expired IDs and legacy offsets
+without a verifiable identity report that the result is unavailable.
+
+Spill storage accepts up to 64 MiB per result, 128 MiB per chat, and 512 MiB or 4,096 files across desktop profiles. A spill expires after 30 days.
+The first store access after startup clears abandoned staging files. Profile restore removes spills whose owning journal and pending flight are both
+absent. Other cleanup checks expired spills on store access, at most hourly after a successful sweep. Reads enforce the expiry directly and hold the
+store lock until the result has been verified. Filled quotas leave other live results readable and report the reason in the visible cut notice.
+Deleting a chat removes its spills. Older segment files stay with their existing chat or scratch folder. Settings Storage reports the new store's usage
+and limits. The compaction test runner keeps closed scratch data for at most 48 hours or 128 MiB at its next sweep and lets live writers finish.
 
 Retained reads report `read_receipts` in tool metadata. Each window names its result, unit, requested and delivered half-open ranges, effective
 allowance in that unit, and its next position or end. Ranges describe the final model-visible bytes or complete lines. A context trim reports an

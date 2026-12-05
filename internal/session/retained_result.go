@@ -2,18 +2,20 @@ package session
 
 import (
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"harness/internal/events"
 )
 
-const RetainedResultBytes = 64 << 20
+const RetainedResultBytes = events.RetainedResultLimit
 const retainedResultPrefix = SavedToolResultDir + "/v1/"
+const immutableResultPrefix = SavedToolResultDir + "/v2/"
 
-var ErrRetainedResultUnavailable = errors.New("saved tool result unavailable")
+var ErrRetainedResultUnavailable = events.ErrRetainedUnavailable
 
 func (s *Session) RecoveryRecordDirectory() string {
 	if s.toolResultDirectory != "" {
@@ -38,12 +40,38 @@ func (s *Session) retainedDigest(content []byte) string {
 }
 
 func (s *Session) RetainedResultID(path string, offset int, content string) string {
+	if IsImmutableResultID(path) {
+		return path
+	}
 	return fmt.Sprintf("%s%s/%d/%d/%s", retainedResultPrefix, filepath.Base(path), offset, len(content), s.retainedDigest([]byte(content)))
+}
+
+func IsImmutableResultID(path string) bool { return strings.HasPrefix(path, immutableResultPrefix) }
+
+func (s *Session) SaveRetainedResult(content string) (path string, managed bool, err error) {
+	if s.retainedResults == nil {
+		return "", false, nil
+	}
+	id, err := s.retainedResults.Save(s.resultNamespace(), s.ID, content)
+	if err != nil {
+		return "", true, err
+	}
+	return immutableResultPrefix + id, true, nil
+}
+
+func (s *Session) resultNamespace() string {
+	return filepath.Dir(filepath.Dir(s.toolResultDirectory))
 }
 
 // ReadRetainedResult verifies one stored record. It never exposes adjacent
 // records from the segment or treats an unverified legacy offset as a result.
 func (s *Session) ReadRetainedResult(id string) ([]byte, error) {
+	if tail, ok := strings.CutPrefix(id, immutableResultPrefix); ok {
+		if s.retainedResults == nil {
+			return nil, events.ErrRetainedUnavailable
+		}
+		return s.retainedResults.Read(s.resultNamespace(), s.ID, tail)
+	}
 	tail, ok := strings.CutPrefix(id, retainedResultPrefix)
 	if !ok || len(tail) > 128 {
 		return nil, ErrRetainedResultUnavailable

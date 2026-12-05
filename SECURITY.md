@@ -522,6 +522,7 @@ Writable delegated helpers receive an isolated bounded folder copy and the paren
 
 `logs/*.jsonl` and retained `chats/*.jsonl` contain complete prompts and responses, including file contents and command output, and are ignored for that reason.
 Operational logs may rotate; retained chat journals remain until the operator explicitly confirms deletion of that chat.
+Recent tool-result spills live under the protected data root. A virtual result ID resolves only within its originating profile and chat. The store verifies the original bytes before reporting a saved window or a Visualization source.
 
 An HTTP(S) source link becomes clickable when it appears in rendered Markdown or a visualization. Clicking it opens a separate browser context with opener and referrer isolation. Other schemes, URLs with credentials, and Markdown inside code remain plain text.
 

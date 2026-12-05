@@ -157,6 +157,7 @@ write internal/credential/store.go 7
 write internal/cron/cron.go 6
 write internal/delivery/delivery.go 3
 write internal/events/jsonl.go 12
+write internal/events/retained.go 10
 write internal/hardening/manager_windows.go 1
 write internal/memory/memory.go 21
 write internal/memory/note_layers.go 2

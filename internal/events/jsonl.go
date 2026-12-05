@@ -24,6 +24,7 @@ type Writers struct {
 	paths               map[string]string
 	sizes               map[string]int64
 	history             map[string]*historyIndex
+	results             *RetainedResults
 }
 
 // LogCursor identifies a complete record boundary in one JSONL generation.
@@ -71,7 +72,7 @@ func NewWriters(dir string) (*Writers, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Writers{dir: dir, chatDir: chatDir, start: stamp, global: file, sessions: map[string]*os.File{}, chats: map[string]*os.File{}, pending: map[string]*os.File{}, paths: map[string]string{}, sizes: map[string]int64{}, history: map[string]*historyIndex{}}, nil
+	return &Writers{dir: dir, chatDir: chatDir, start: stamp, global: file, sessions: map[string]*os.File{}, chats: map[string]*os.File{}, pending: map[string]*os.File{}, paths: map[string]string{}, sizes: map[string]int64{}, history: map[string]*historyIndex{}, results: NewRetainedResults(filepath.Dir(dir))}, nil
 }
 
 const retainedLogCount = 128
@@ -158,6 +159,16 @@ func (w *Writers) ProjectionCacheDir() string {
 	return filepath.Join(filepath.Dir(dir), "cache", "projection")
 }
 func (w *Writers) ChatDir() string { w.mu.Lock(); defer w.mu.Unlock(); return w.chatDir }
+
+// SetRetainedResults connects profile writers to one installation quota before
+// the writer is handed to a registry.
+func (w *Writers) SetRetainedResults(results *RetainedResults) { w.results = results }
+func (w *Writers) RetainedResults() *RetainedResults {
+	if w == nil {
+		return nil
+	}
+	return w.results
+}
 
 func (w *Writers) ToolResultDirectory(id string) string {
 	if w == nil || !filepath.IsLocal(id) || filepath.Base(id) != id {
@@ -595,6 +606,11 @@ func (w *Writers) DeleteSession(id string) (SessionInventory, error) {
 	}
 	if _, err := DeleteOperationalPaths(inventory.Paths); err != nil {
 		return SessionInventory{}, err
+	}
+	if w.results != nil {
+		if err := w.results.DeleteChat(w.ChatDir(), id); err != nil {
+			return SessionInventory{}, err
+		}
 	}
 	if path := w.ToolResultDirectory(id); path != "" {
 		if err := os.RemoveAll(path); err != nil {

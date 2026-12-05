@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"harness/internal/agent"
@@ -67,6 +68,7 @@ type Server struct {
 	replay             *projection.Replay
 	projector          *projection.Store
 	writers            *events.Writers
+	retainedResults    atomic.Pointer[events.RetainedResults]
 	credential         *credential.Store
 	notifications      notificationManager
 	notificationStore  *credential.Store
@@ -231,6 +233,7 @@ func (s *Server) SetOperatorFiles(manager *operatorfiles.Manager) { s.operatorFi
 func (s *Server) SetReplay(replay *projection.Replay)             { s.replay = replay }
 func (s *Server) SetProjection(projector *projection.Store, writers *events.Writers) {
 	s.projector, s.writers = projector, writers
+	s.retainedResults.Store(writers.RetainedResults())
 }
 func (s *Server) SetShellSecurity(store *credential.Store, shell *tools.Shell) {
 	s.credential = store

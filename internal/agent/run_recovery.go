@@ -67,11 +67,20 @@ func openRecovery(s *session.Session) runRecovery {
 	if dir == "" {
 		return runRecovery{Version: 1}
 	}
-	file, err := os.Open(filepath.Join(dir, "recovery.json"))
+	path := filepath.Join(dir, "recovery.json")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > recoveryRecordBytes {
+		return runRecovery{Version: 1}
+	}
+	file, err := os.Open(path)
 	if err != nil {
 		return runRecovery{Version: 1}
 	}
 	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return runRecovery{Version: 1}
+	}
 	body, err := io.ReadAll(io.LimitReader(file, recoveryRecordBytes+1))
 	var record runRecovery
 	if err != nil || len(body) > recoveryRecordBytes || json.Unmarshal(body, &record) != nil || record.Version != 1 {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -99,6 +100,9 @@ func TestFileChangesObserveShellAndScriptTrackedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Defaults(root)
+	if runtime.GOOS != "windows" {
+		cfg.Shell.Command = []string{"sh", "-c"}
+	}
 	shell := NewShell(cfg.Shell)
 	chat := &session.Session{ID: "fixture", Workspace: root}
 	run := func(tool Tool, args map[string]any, expected string) {

@@ -45,6 +45,8 @@ type runState struct {
 	primaryWindow                                   int
 	compacted, recheckSummary                       bool
 	compactionBefore                                int
+	recovery                                        runRecovery
+	showRecovery                                    bool
 	guards                                          *runGuards
 	currentReasoning                                map[string]bool
 	connection                                      *config.Connection
@@ -180,6 +182,11 @@ func (x *runState) start() runOutcome {
 	// here to the end of the history is the task, and it is never summarised,
 	// elided or superseded away.
 	x.s.SetRunPin(session.RunPinFromTail(x.s.MessagesCopy()))
+	x.recovery = openRecovery(x.s)
+	x.showRecovery = x.recovery.active()
+	if x.recovery.Task == "" {
+		x.recovery.Task = x.s.RunPin()
+	}
 	x.pinReady = true
 	r.beginFlight(x.s.ID, x.runID)
 	x.flightReady = true
@@ -349,6 +356,12 @@ func (x *runState) buildRequest() runOutcome {
 			}
 			messages = append(messages, converted)
 			requestRecords = append(requestRecords, message)
+		}
+		if x.showRecovery {
+			if note := x.recovery.note(); note != "" {
+				messages = append(messages, llm.Message{Role: llm.RoleUser, Content: "[harness note]\n" + note})
+				requestRecords = append(requestRecords, events.Message{Role: llm.RoleHarness, Category: "summary", Content: note})
+			}
 		}
 		if x.autoContinue {
 			messages = append(messages, llm.Message{Role: llm.RoleUser, Content: "[harness note]\nContinue from the recorded context."})
@@ -604,6 +617,10 @@ func (x *runState) callModelStep() runOutcome {
 			return x.stop("length", answerCeilingDetail(x.connection, time.Since(x.answerStarted)), x.turn)
 		}
 		if sentence, matched := sizeRefusalSentence(x.callErr); matched {
+			if tokenWindowRefusal(x.callErr) {
+				x.recovery.Compact = x.compactionFailure("request", x.callErr, false)
+				x.saveRecovery()
+			}
 			detail := fmt.Sprintf("%s\nEstimated prompt %d tokens · requested reply %d tokens", sentence, x.budget.UsedEst, x.request.MaxTokens)
 			return x.stop("model_error", detail, x.turn)
 		}
@@ -920,6 +937,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 	r.stage(x.s, x.runID, x.turn, "append", func() {
 		x.s.Append(x.assistant)
 		r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, map[string]any{"message": x.assistant}))
+		recoveryChanged := false
 		for _, item := range x.results {
 			if item.ok && item.call.Name == "read_file" && r.skills != nil {
 				if path, ok := item.args["path"].(string); ok {
@@ -946,9 +964,13 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 			}
 			x.s.Append(message)
 			r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, map[string]any{"message": message}))
+			recoveryChanged = x.recordToolRecovery(item, message.ID) || recoveryChanged
 			if item.ok && item.call.Name == "remember" && strings.HasPrefix(item.content, "ok: noted;") {
 				r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, "Memory was saved for new chats; this chat's system prompt remains unchanged.")
 			}
+		}
+		if recoveryChanged {
+			x.saveRecovery()
 		}
 	})
 	for _, item := range x.results {

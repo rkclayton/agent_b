@@ -84,9 +84,10 @@ func (t *identityFileTool) Call(ctx context.Context, s *session.Session, args ma
 }
 
 func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) CallDetail {
-	if path, _ := args["path"].(string); t.tool.Name() == "read_file" && s.PrivateToolResult(path) != "" {
-		result, err := t.tool.Call(ctx, s, args)
-		return CallDetail{Content: result, Err: err}
+	if path, _ := args["path"].(string); t.tool.Name() == "read_file" && session.IsRetainedResultPath(path) {
+		if reader, ok := t.tool.(*ReadFile); ok {
+			return reader.retained(ctx, s, path, args)
+		}
 	}
 	service, operatorContext, trusted, credential, runner := t.identity.snapshot()
 	t.identity.mu.RLock()

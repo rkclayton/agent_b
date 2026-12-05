@@ -53,6 +53,7 @@
 | A tool or delivery produces files | Records the resulting work, keeps undo data where available, and copies delivered files when the configured delivery mode calls for it. | Chat, Undo file changes and file delivery settings. |
 | A delivered PDF preview loads | Writes bounded temporary render files and removes them when the preview request finishes. | Chat file preview. |
 | The model saves a folder note or a tool result exceeds its window | Notes and saved large results live in app data for chosen folders. First access can copy older repository notes, leaving their original files intact. | Memory and the saved-result reference in Chat. |
+| A run reads a saved result or needs to recover from a tool failure | A bounded chat record keeps the cursor and evidence references. A later request in the same chat can continue from the first unseen unit. | Tool receipts, the retained chat journal, and the compaction timeline detail. |
 | The model adds or corrects a grouped fact | Writes the current value and its bounded revisions together before replacing the existing memory file. | Agents → Memory. |
 | Working data reaches its retention limit | Removes eligible logs, expired exports and temporary files. The local chat folder watcher updates the index after changes. | Storage and log retention. |
 | Window placement or layout changes | Stores the dimensions of the native window and the browser's local chat layout preferences. | The displayed layout. |
@@ -144,6 +145,7 @@ write cmd/harness/main.go 8
 write cmd/harness/startup_launch.go 1
 write internal/agent/delegate_write.go 12
 write internal/agent/gate.go 2
+write internal/agent/run_recovery.go 4
 write internal/agent/tool_window.go 2
 write internal/attachment/attachment.go 1
 write internal/chatstore/store.go 23

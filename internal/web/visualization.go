@@ -81,6 +81,9 @@ func (s *Server) VisualizationSource(item *session.Session, id string) (string, 
 	// an overwritten location can never be mistaken for this response.
 	path, _ := entry.Result["saved_path"].(string)
 	offset, size := storedResultInt(entry.Result["saved_offset"]), storedResultInt(entry.Result["saved_bytes"])
+	if retained, _ := entry.Result["saved_storage_path"].(string); retained != "" {
+		path, offset = retained, storedResultInt(entry.Result["saved_storage_offset"])
+	}
 	if retained, _ := entry.Result["visualization_saved_path"].(string); retained != "" {
 		path = retained
 		offset, size = storedResultInt(entry.Result["visualization_saved_offset"]), storedResultInt(entry.Result["visualization_saved_bytes"])

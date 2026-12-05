@@ -256,19 +256,20 @@ type ModelUsage struct {
 }
 
 type CompactionSummaryData struct {
-	Role                  string     `json:"role"`
-	ConnectionID          string     `json:"connection_id"`
-	Model                 string     `json:"model"`
-	Outcome               string     `json:"outcome"`
-	Reason                string     `json:"reason,omitempty"`
-	FallbackReason        string     `json:"fallback_reason,omitempty"`
-	Dispatched            bool       `json:"dispatched"`
-	EstimatedPromptTokens int        `json:"estimated_prompt_tokens"`
-	Estimated             bool       `json:"estimated"`
-	NCtx                  int        `json:"n_ctx"`
-	Usage                 ModelUsage `json:"usage"`
-	DurationMS            int64      `json:"duration_ms"`
-	Trigger               string     `json:"trigger,omitempty"`
+	Role                  string             `json:"role"`
+	ConnectionID          string             `json:"connection_id"`
+	Model                 string             `json:"model"`
+	Outcome               string             `json:"outcome"`
+	Reason                string             `json:"reason,omitempty"`
+	FallbackReason        string             `json:"fallback_reason,omitempty"`
+	Dispatched            bool               `json:"dispatched"`
+	EstimatedPromptTokens int                `json:"estimated_prompt_tokens"`
+	Estimated             bool               `json:"estimated"`
+	NCtx                  int                `json:"n_ctx"`
+	Usage                 ModelUsage         `json:"usage"`
+	DurationMS            int64              `json:"duration_ms"`
+	Trigger               string             `json:"trigger,omitempty"`
+	Recovery              *CompactionFailure `json:"recovery,omitempty"`
 	// the bytes the harness carried into the note itself, reported
 	// beside the model's own accounting so the two halves of a compaction are
 	// visible separately. CarriedDropped is 2mm (c)'s condition, stated rather
@@ -276,6 +277,16 @@ type CompactionSummaryData struct {
 	CarriedBytes        int `json:"carried_bytes,omitempty"`
 	CarriedDropped      int `json:"carried_dropped,omitempty"`
 	CarriedDroppedBytes int `json:"carried_dropped_bytes,omitempty"`
+}
+
+type CompactionFailure struct {
+	Stage         string   `json:"stage"`
+	Reason        string   `json:"reason"`
+	Status        int      `json:"status,omitempty"`
+	Window        int      `json:"reported_window,omitempty"`
+	LimitEvidence string   `json:"limit_evidence,omitempty"`
+	References    []string `json:"evidence,omitempty"`
+	Recovery      string   `json:"action"`
 }
 
 func New(eventType, sessionID, runID string, data any) Event {

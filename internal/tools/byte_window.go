@@ -17,39 +17,41 @@ type byteWindow struct {
 }
 
 func windowUTF8(text string, offset, limit int) (byteWindow, error) {
+	if !utf8.ValidString(text) {
+		return byteWindow{}, fmt.Errorf("text is not valid UTF-8")
+	}
+	return windowValidUTF8(text, offset, limit)
+}
+
+func windowValidUTF8(text string, offset, limit int) (byteWindow, error) {
 	if offset < 1 {
 		return byteWindow{}, fmt.Errorf("offset must be at least 1")
 	}
 	if limit < 1 {
 		return byteWindow{}, fmt.Errorf("limit must be positive")
 	}
-	if !utf8.ValidString(text) {
-		return byteWindow{}, fmt.Errorf("text is not valid UTF-8")
-	}
-
-	data := []byte(text)
-	if offset > len(data)+1 {
-		return byteWindow{}, fmt.Errorf("offset %d exceeds text byte length %d", offset, len(data))
+	if offset > len(text)+1 {
+		return byteWindow{}, fmt.Errorf("offset %d exceeds text byte length %d", offset, len(text))
 	}
 	start := offset - 1
-	if start < len(data) && !utf8.RuneStart(data[start]) {
+	if start < len(text) && !utf8.RuneStart(text[start]) {
 		return byteWindow{}, fmt.Errorf("offset %d is inside a multi-byte UTF-8 rune", offset)
 	}
-	end := min(len(data), start+limit)
-	for end > start && end < len(data) && !utf8.RuneStart(data[end]) {
+	end := start + min(limit, len(text)-start)
+	for end > start && end < len(text) && !utf8.RuneStart(text[end]) {
 		end--
 	}
-	if end == start && start < len(data) {
-		_, width := utf8.DecodeRune(data[start:])
+	if end == start && start < len(text) {
+		_, width := utf8.DecodeRuneInString(text[start:])
 		return byteWindow{}, fmt.Errorf("limit %d is too small for the %d-byte UTF-8 rune at offset %d", limit, width, offset)
 	}
 
 	window := byteWindow{
-		Content:    string(data[start:end]),
+		Content:    text[start:end],
 		Offset:     offset,
 		Bytes:      end - start,
-		TotalBytes: len(data),
-		More:       end < len(data),
+		TotalBytes: len(text),
+		More:       end < len(text),
 	}
 	if window.More {
 		window.NextOffset = end + 1

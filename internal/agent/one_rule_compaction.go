@@ -45,13 +45,30 @@ func (x *runState) compactBeforeRequest() contextmgr.OneRuleResult {
 		source.DurationMS = time.Since(started).Milliseconds()
 		if err != nil {
 			source.Outcome, source.Reason = "error", err.Error()
+			source.Recovery = x.compactionFailure("summary", err, false)
 			return "", err
 		}
 		source.Usage = events.ModelUsage{PromptTokens: response.Usage.PromptTokens, CompletionTokens: response.Usage.CompletionTokens, CachedTokens: nullableInt(response.Usage.CachedTokens)}
 		x.s.RecordCompactionModel(response.Usage.PromptTokens, response.Usage.CompletionTokens)
-		return strings.TrimSpace(response.Content), nil
+		text := strings.TrimSpace(response.Content)
+		if text == "" && x.ctx.Err() == nil {
+			source.Recovery = x.compactionFailure("summary", nil, true)
+		}
+		return text, nil
 	}
-	return x.r.compact.Compact(x.ctx, x.s, x.runID, input)
+	result := x.r.compact.Compact(x.ctx, x.s, x.runID, input)
+	if source.Recovery != nil {
+		x.recovery.Compact = source.Recovery
+	} else if result.Triggered && result.Stop != "" {
+		failure := x.compactionFailure("fit", nil, false)
+		failure.Reason, failure.Recovery = "context_did_not_fit", "reduce_request_or_change_model"
+		x.recovery.Compact = failure
+	}
+	if result.Triggered && x.recovery.active() {
+		x.showRecovery = true
+		x.saveRecovery()
+	}
+	return result
 }
 
 func (x *runState) trimAfterSummary() bool {

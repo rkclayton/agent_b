@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -43,11 +44,12 @@ func TestChosenFolderDoesNotHoldSavedToolResults32z(t *testing.T) {
 		t.Fatalf("chosen folder contains unexpected files: %v, %v", entries, err)
 	}
 	read := tools.NewReadFile(cfg.Tools.ReadFile)
-	got, err := read.Call(context.Background(), item, map[string]any{"path": path, "offset": float64(offset), "limit": float64(13)})
+	id := item.RetainedResultID(path, offset, content)
+	got, err := read.Call(context.Background(), item, map[string]any{"path": id, "offset": float64(1), "limit": float64(13)})
 	if err != nil || !strings.Contains(got, "first-window") {
 		t.Fatalf("first saved window = %q %v", got, err)
 	}
-	got, err = read.Call(context.Background(), item, map[string]any{"path": path, "offset": float64(offset + 13), "limit": float64(14)})
+	got, err = read.Call(context.Background(), item, map[string]any{"path": id, "offset": float64(14), "limit": float64(14)})
 	if err != nil || !strings.Contains(got, "second-window") {
 		t.Fatalf("second saved window = %q %v", got, err)
 	}
@@ -57,7 +59,7 @@ func TestChosenFolderDoesNotHoldSavedToolResults32z(t *testing.T) {
 	if _, err := registry.Delete(item.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := read.Call(context.Background(), item, map[string]any{"path": path}); !os.IsNotExist(err) {
+	if _, err := read.Call(context.Background(), item, map[string]any{"path": id}); !errors.Is(err, session.ErrRetainedResultUnavailable) {
 		t.Fatalf("saved result remained after chat deletion: %v", err)
 	}
 }

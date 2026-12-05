@@ -398,6 +398,22 @@ Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `sea
 - `chat.deleted` `{session_id}` is published with an empty envelope session ID when the chat record is deleted (item 2py), so every client, the paired phone included,
   drops what it holds of that chat. Deletion writes no export. Memory notes and files the chat produced in a chosen workspace remain there.
 - `compaction.summary` [8] remains `{role,connection_id,model,outcome,reason?,fallback_reason?,dispatched,estimated_prompt_tokens,estimated,n_ctx,usage:{prompt_tokens,completion_tokens,cached_tokens},duration_ms,trigger?}` and records the one hand-off attempt, including error, refusal, and empty fallbacks. `compaction` [8] remains `{kind,trigger,before,after,affected_ids,summary_message_id?,role?,connection_id?,model?,fallback_reason?,usage?}`; context replacements use `kind:fresh`, `kind:prune` or `kind:prune+fresh` (the last two add `pruned_results` and `pruned_tokens`), and legacy settled records remain readable. No new telemetry event or field is introduced. The projector applies `after` to the meter immediately. The immutable journal, read by `recall`, retains what the model-visible context replaced. A retained chat restored at startup still carries tool results older than the newest journal-named user message as stubs, and duplicate restored message IDs are reminted by position; both are restore behavior, not compaction. A snapshot (`GET /api/state` or an SSE connect) never advances the store's broadcast cursor for a session it has already been sent; only the fold of an appended record does, so a record appended but not yet folded when a snapshot is taken still reaches every subscriber as a patch, and a client whose snapshot is newer resyncs on the `previous_cursor` mismatch. `memory.noted` [8] is `{note,path}`.
+### Retained results and run recovery
+
+A cut tool result records a chat-scoped `saved_path` that is also its result ID. Use that ID as `read_file.path` with a one-based byte or line cursor.
+The ID binds the segment range, length, and a digest of the original bytes and chat ID. A reused or missing segment and a legacy offset without a
+verifiable identity report that the result is unavailable. The separate storage coordinates are for internal consumers that verify the bytes.
+
+Retained reads report `read_receipts` in tool metadata. Each window names its result, unit, requested and delivered half-open ranges, effective
+allowance in that unit, and its next position or end. Ranges describe the final model-visible bytes or complete lines. A context trim reports an
+empty delivered range if no payload fit. The initial cut can deliver a prefix and suffix and points to the first missing byte.
+
+A chat keeps a bounded versioned recovery record with result cursors and the message IDs that `recall` can open as evidence. Process checks distinguish
+a successful exit from a successful file read. Matching recovery attempts retain their original run and evidence, and one matching completion resolves
+an outstanding operation. A request after compaction or reopen can carry that record. A failed compacting summary attaches the structured
+`recovery` detail to the local summary journal event. It records the stage, bounded reason, any reported window and its evidence, surviving reference
+IDs, and the recovery action. This detail can be expanded in the timeline.
+
 ## HTTP API
 
 Desktop `GET /api/chats/search?q=<words>` returns the first matching retained user or assistant message per chat, up to 50 chats. Its `entry_key` identifies the projected transcript row and can be passed as `GET /api/sessions/{id}/history?entry_key=<key>` to receive the bounded 50-entry page around that row. A missing row returns HTTP 404. The paired chat search and history routes keep their existing fields and paging.

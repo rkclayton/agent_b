@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"harness/internal/config"
 	"harness/internal/events"
@@ -16,7 +17,7 @@ import (
 
 const (
 	savedToolResultDir          = session.SavedToolResultDir
-	savedToolResultSegmentBytes = 64 << 20
+	savedToolResultSegmentBytes = session.RetainedResultBytes
 )
 
 // Leave room for the assistant tool-call message and request framing that are
@@ -48,26 +49,44 @@ func (r *Runner) fitWindowResult(
 	availableTokens int,
 	operatorContext bool,
 ) (string, bool, map[string]any, int) {
+	count := func(value string) int { return r.textTokens(ctx, connection, value) }
+	if page, retained := metadata[tools.RetainedReadMetadata].(*tools.RetainedRead); retained {
+		content, receipts, tokens := page.Fit(availableTokens, count)
+		bounded := cloneMetadata(metadata)
+		delete(bounded, tools.RetainedReadMetadata)
+		bounded["read_receipts"] = receipts
+		return content, ok, bounded, tokens
+	}
 	if availableTokens < 0 || resultTokens <= availableTokens {
 		return content, ok, metadata, resultTokens
 	}
 	path, offset, saveErr := r.saveToolResult(s, content)
-	note := fmt.Sprintf("[tool result cut: %d bytes; full output saved at %s; read_file path=%s offset=%d to page the omitted middle]", len(content), path, path, offset)
+	id := ""
+	note := ""
+	if saveErr == nil {
+		id = s.RetainedResultID(path, offset, content)
+	}
 	if saveErr != nil {
 		note = fmt.Sprintf("[tool result cut: %d bytes; saving the full output failed: %v]", len(content), saveErr)
 	}
-	cut := cutResultToTokens(content, note, availableTokens, func(value string) int { return r.textTokens(ctx, connection, value) })
+	cut, ranges := cutResultToTokens(content, note, id, availableTokens, count)
 	bounded := cloneMetadata(metadata)
 	bounded["result_too_large"] = true
 	bounded["original_result_tokens"] = resultTokens
 	bounded["result_token_limit"] = availableTokens
 	if saveErr == nil {
-		bounded["saved_path"], bounded["saved_offset"], bounded["saved_bytes"] = path, offset, len(content)
+		bounded["saved_path"], bounded["saved_offset"], bounded["saved_bytes"] = id, 1, len(content)
+		bounded["saved_storage_path"], bounded["saved_storage_offset"] = path, offset
+		first := 1
+		if len(ranges) > 0 && ranges[0].Start == 1 {
+			first = ranges[0].End
+		}
+		bounded["read_receipts"] = []tools.ResultReceipt{{ID: id, Unit: "bytes", Requested: tools.ResultRange{Start: 1, End: len(content) + 1}, Delivered: ranges, Next: first, Limit: "context"}}
 		if (name == "call_service" || name == "read_file" || name == "fetch_url") && ok && len(content) <= tools.VisualizationSourceBytes+4096 && bounded["visualization_source_sha256"] == nil {
 			bounded["visualization_source_sha256"] = fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
 		}
 	}
-	return cut, ok, bounded, r.textTokens(ctx, connection, cut)
+	return cut, ok, bounded, count(cut)
 }
 
 func (r *Runner) retainVisualizationInput(s *session.Session, item *runToolResult) {
@@ -95,6 +114,9 @@ func (r *Runner) retainVisualizationInput(s *session.Session, item *runToolResul
 func (r *Runner) saveToolResult(s *session.Session, content string) (string, int, error) {
 	if s == nil || s.Workspace == "" {
 		return "", 0, fmt.Errorf("chat scratch is unavailable")
+	}
+	if len(content) > savedToolResultSegmentBytes {
+		return "", 0, fmt.Errorf("tool result exceeds the retained byte limit")
 	}
 	dir := s.ToolResultDirectory()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -136,23 +158,40 @@ func savedToolResultRead(args map[string]any) bool {
 	return path == savedToolResultDir || strings.HasPrefix(path, savedToolResultDir+"/")
 }
 
-func cutResultToTokens(content, note string, limit int, count func(string) int) string {
-	build := func(keep int) string {
+func cutResultToTokens(content, note, id string, limit int, count func(string) int) (string, []tools.ResultRange) {
+	valid := utf8.ValidString(content)
+	build := func(keep int) (string, []tools.ResultRange) {
 		head := strings.ToValidUTF8(content[:keep*2/3], "")
 		tail := strings.ToValidUTF8(content[len(content)-(keep-keep*2/3):], "")
-		return head + "\n\n" + note + "\n\n" + tail
+		ranges := []tools.ResultRange{}
+		if valid && len(head) > 0 {
+			ranges = append(ranges, tools.ResultRange{Start: 1, End: len(head) + 1})
+		}
+		if valid && len(tail) > 0 {
+			ranges = append(ranges, tools.ResultRange{Start: len(content) - len(tail) + 1, End: len(content) + 1})
+		}
+		message := note
+		if id != "" {
+			offset := 1
+			if valid {
+				offset = len(head) + 1
+			}
+			message = fmt.Sprintf("[tool result cut: %d bytes; full output saved; use read_file path=%s offset=%d]", len(content), id, offset)
+		}
+		return head + "\n\n" + message + "\n\n" + tail, ranges
 	}
-	low, high, best := 0, len(content), note
+	low, high, best := 0, len(content), ""
+	var ranges []tools.ResultRange
 	for low <= high {
 		keep := low + (high-low)/2
-		candidate := build(keep)
+		candidate, delivered := build(keep)
 		if count(candidate) <= limit {
-			best, low = candidate, keep+1
+			best, ranges, low = candidate, delivered, keep+1
 		} else {
 			high = keep - 1
 		}
 	}
-	return best
+	return best, ranges
 }
 
 func cloneMetadata(source map[string]any) map[string]any {

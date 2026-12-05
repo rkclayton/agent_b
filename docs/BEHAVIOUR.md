@@ -9,6 +9,7 @@
 | A request needs exact token accounting | The request messages and tool definitions go to the model server's template renderer. It may also receive the rendered text or individual text for token counts and a short calibration sample. | Accounting mode controls whether estimates can be used. Chat shows the count and its source. |
 | Compaction needs a summary | Selected earlier messages and a hand-off instruction go to the run's model server. The summary uses the connection’s non-thinking sampling settings. | Chat shows the compaction. The context threshold controls when it begins. |
 | You choose Test, Eval or connect in Setup | The server receives model-list and metadata checks and short synthetic test messages. Eval can send sample tools, documents or images to check support. Its measurement uses sample task briefs. | Test, Eval and Setup. Probe mode controls Eval coverage. |
+| You choose Check again in Models | The app reads the configured server's model list and slot metadata. Its observed window updates the live budget while the requested size stays saved. | Models shows the last verified window, when it was checked, and the resulting input and output budgets. |
 | A saved job runs | The saved job text and its selected skill instructions go to the assigned model server. | Schedules. Open Sent to the model under a completed job's message. |
 | A run delegates or uses image generation | The selected helper connection gets the brief and its instructions, or the image connection gets the requested image prompt. | Agent profiles, tool settings and the image connection. |
 | A chat's first reply needs a title | The first user message and reply can go back to that chat's connection with a short title request. | A manual name takes precedence. No setting. |
@@ -76,7 +77,7 @@ model internal/probe/probe.go 16
 model internal/tools/image.go 1
 model internal/web/connection_health.go 2
 model internal/web/measure.go 1
-model internal/web/server_connections.go 6
+model internal/web/server_connections.go 7
 model internal/web/skill_author.go 1
 timer cmd/harness/browser_command.go 3
 timer cmd/harness/cron.go 1

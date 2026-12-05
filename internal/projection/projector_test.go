@@ -277,18 +277,50 @@ func TestEmptyToolArgumentsRemainAnObjectInProjectedJSON(t *testing.T) {
 
 func TestTodoToolCallReplacesItsOneVisibleChatBlock2rj(t *testing.T) {
 	state := seeded(t)
-	for index, text := range []string{"old", "current"} {
-		var err error
-		state, _, err = Next(state, Record{Cursor: Cursor{Generation: "todo.events", Offset: int64(index + 1)}, Event: events.Event{
-			Seq: int64(index + 1), SessionID: "main", RunID: "run", Type: events.ToolCallEvent,
-			Data: map[string]any{"call_id": fmt.Sprintf("todo-%d", index), "name": "todo", "args": map[string]any{"items": []any{map[string]any{"text": text, "status": "doing"}}}},
-		}})
+	apply := func(kind string, data map[string]any) Patch {
+		t.Helper()
+		cursor := Cursor{Generation: "todo.events", Offset: state.Cursor.Offset + 1}
+		next, patch, err := nextLive(state, Record{Cursor: cursor, Event: events.New(kind, "main", "run", data)})
 		if err != nil {
 			t.Fatal(err)
 		}
+		state = next
+		return patch
 	}
-	if len(state.Chat) != 1 || state.Chat[0].Name != "todo" || state.Chat[0].CallID != "todo-1" || !strings.Contains(fmt.Sprint(*state.Chat[0].Args), "current") {
-		t.Fatalf("chat=%+v", state.Chat)
+	call := func(id string, args map[string]any) {
+		t.Helper()
+		apply(events.ToolCallEvent, map[string]any{"call_id": id, "name": "todo", "args": args})
+	}
+	result := func(id string, ok bool) Patch {
+		t.Helper()
+		return apply(events.ToolResult, map[string]any{"call_id": id, "name": "todo", "ok": ok})
+	}
+	items := func(text string) map[string]any {
+		return map[string]any{"items": []any{map[string]any{"text": text, "status": "doing"}}}
+	}
+	call("old", items("old"))
+	result("old", true)
+	call("read", map[string]any{"action": "read"})
+	result("read", true)
+	call("rejected", items("invalid"))
+	result("rejected", false)
+	call("new", items("current"))
+	if tasks := LastTaskItems(state.Chat); len(tasks) != 1 || tasks[0].Text != "old" {
+		t.Fatalf("pending call, read or failure changed the card: %v", tasks)
+	}
+	patch := result("new", true)
+	if tasks := LastTaskItems(state.Chat); len(tasks) != 1 || tasks[0].Text != "current" || !boolValue(state.Chat[0].Result["task_list_replaced"]) {
+		t.Fatalf("successful write did not replace the card: %v", tasks)
+	}
+	for _, operation := range patch.Operations {
+		if operation.Path == "/chat" && operation.Op == "replace" {
+			t.Fatal("task result replaced the entire transcript")
+		}
+	}
+	call("clear", map[string]any{"items": []any{}})
+	result("clear", true)
+	if tasks := LastTaskItems(state.Chat); len(tasks) != 0 || tasks == nil {
+		t.Fatalf("clear did not persist an empty list: %#v", tasks)
 	}
 }
 

@@ -181,6 +181,9 @@ func (r *Registry) Reads(name string, args map[string]any) bool {
 		method, _ := args["method"].(string)
 		return serviceReadMethod(method)
 	}
+	if name == "todo" {
+		return args["action"] == "read"
+	}
 	return toolEffects[name].parallelRead
 }
 func (r *Registry) Schemas(enabled map[string]bool, windows ...int) []any {

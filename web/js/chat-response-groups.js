@@ -133,6 +133,8 @@ export function responseSummary(items = []) {
 
 function toolActionKind(item) {
   const name = String(item?.name || "tool");
+  if (name === "todo" && item.result?.ok === false) return "task_failed";
+  if (name === "todo" && item.args?.action === "read") return "task_read";
   if (name === "list_dir" || name === "search") return "looked_around";
   if (name === "write_file") return item.result?.file?.existed === true ? "changed_file" : "created_file";
   if (name === "edit_file") return "changed_file";
@@ -163,6 +165,8 @@ function actionClause({ kind, count }) {
   case "recall": return one ? "recalled" : `recalled ${count} things`;
   case "chat_history": return one ? "looked back" : `looked back ${count} times`;
   case "todo": return one ? "listed tasks" : `listed tasks ${count} times`;
+  case "task_read": return one ? "read tasks" : `read tasks ${count} times`;
+  case "task_failed": return one ? "1 task action failed" : `${count} task actions failed`;
   case "ask": return one ? "asked you" : `asked you ${count} times`;
   case "delegate": return one ? "delegated a task" : `delegated ${count} tasks`;
   case "files.delivered": return one ? "shared a file" : `shared ${count} files`;
@@ -283,6 +287,9 @@ export function shortToolTarget(name, args) {
 }
 
 export function concreteToolLabel(entry) {
+  if (entry.name === "todo") {
+    return entry.args?.action === "read" ? "Read tasks" : "Update tasks";
+  }
   const verb = { read_file: "Read", edit_file: "Edited", write_file: entry.result?.file?.existed === false ? "Created" : entry.result?.file?.existed === true ? "Updated" : "Wrote",
     shell: "Ran", run_script: "Ran", fetch_url: "Fetched" }[entry.name];
   if (typeof verb !== "string") return "";

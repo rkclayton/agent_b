@@ -262,15 +262,6 @@ func projectToolCallEvent(next Snapshot, record Record, data map[string]any) Sna
 		ms := max(0, intValue(value))
 		entry.ArgumentMS = &ms
 	}
-	if entry.Name == "todo" {
-		kept := make([]ChatEntry, 0, len(next.Chat))
-		for _, existing := range next.Chat {
-			if existing.Name != "todo" {
-				kept = append(kept, existing)
-			}
-		}
-		next.Chat = kept
-	}
 	next.Chat = appendChat(next.Chat, entry)
 	return next
 }
@@ -366,6 +357,10 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 		applyToolWorkspaces(next.Chat, wrapper.ToolWorkspaces)
 	} else if previous.ID == next.ID && previous.CreatedAt != "" && previous.CreatedAt == next.CreatedAt {
 		next.Chat, next.Timeline = previous.Chat, previous.Timeline
+	}
+	next.taskCard = currentTaskCard(next.Chat)
+	if next.taskCard > 0 {
+		next.taskCallID = next.Chat[next.taskCard-1].CallID
 	}
 	return next, nil
 }
@@ -658,7 +653,18 @@ func projectToolResult(next Snapshot, record Record, data map[string]any, live b
 	if !live {
 		next.Chat = cloneChat(next.Chat)
 	}
-	if entry := chatCall(next.Chat, stringValue(data["call_id"])); entry != nil {
+	if index := chatCallIndex(next.Chat, stringValue(data["call_id"])); index >= 0 {
+		entry := &next.Chat[index]
+		if taskWriteArgs(entry) != nil && boolValue(data["ok"]) {
+			// A task write changes only the old and new cards. Keep the old
+			// tool row for replay and mark it superseded in the live patch.
+			if priorIndex := next.taskIndex(); priorIndex >= 0 && priorIndex != index {
+				prior := &next.Chat[priorIndex]
+				prior.Result = cloneMap(prior.Result)
+				prior.Result["task_list_replaced"] = true
+			}
+			next.taskCard, next.taskCallID = index+1, entry.CallID
+		}
 		entry.Result = cloneMap(data)
 		entry.Content = stringValue(data["preview"])
 		if boolValue(data["ok"]) && hasSVGOutput(*entry) {

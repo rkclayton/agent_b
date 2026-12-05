@@ -28,7 +28,7 @@ var toolEffects = map[string]toolEffect{
 	"visualization": {"Creates a chart from supplied or retained data.", false},
 	"code":          {"Reads source and can start a configured language server.", false},
 	"cronjob":       {"Reads or changes scheduled jobs.", false},
-	"todo":          {"Changes the chat's task list.", false},
+	"todo":          {"Reads or changes the chat's task list.", false},
 	"ask":           {"Asks the user for input.", false},
 }
 
@@ -47,6 +47,11 @@ func (r *Registry) Effect(name string, args map[string]any) string {
 		return fallback
 	}
 	switch name {
+	case "todo":
+		if args["action"] == "read" {
+			return "Reads the chat's task list."
+		}
+		return "Changes the chat's task list."
 	case "shell", "run_script", "process":
 		if name == "process" && args["action"] != "start" {
 			break

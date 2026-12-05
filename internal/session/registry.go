@@ -426,6 +426,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		ProjectBlock: saved.ProjectContent, ProjectFiles: append([]string(nil), saved.ProjectFiles...), ProjectNotes: append([]string(nil), saved.ProjectNotes...), ProjectRoots: append([]string(nil), saved.ProjectRoots...),
 		Run: run, ToolsEnabled: tools, ToolCalls: calls, LastSeen: map[string]time.Time{}, CreatedAt: createdAt,
 		Closed: saved.Closed, ReadOnlyHistory: readOnlyHistory, NamePinned: saved.NamePinned, Origin: saved.Origin, Owner: saved.Owner, Messages: append([]events.Message(nil), saved.Messages...), Budget: saved.Budget,
+		tasks:   append([]events.TaskItem(nil), saved.Tasks...),
 		LogPath: logPath, Runnable: runnable, NotRunnableReason: notRunnableReason,
 		toolResultDirectory: r.writers.ToolResultDirectory(saved.ID),
 		retainedResults:     r.writers.RetainedResults(),
@@ -1440,6 +1441,7 @@ func (r *Registry) Reset(id string) (string, error) {
 	}
 	s.mu.Lock()
 	s.Messages = nil
+	s.tasks = nil
 	s.ToolCalls = map[string]int{}
 	s.queuedMessages = 0
 	s.modelTurns = 0

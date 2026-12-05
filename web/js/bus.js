@@ -268,6 +268,7 @@ function applyOperation(target, operation) {
     const key = parts[1];
     if (operation.op === "upsert" && Array.isArray(parent)) {
       const position = parts[0] === "chat" ? chatIndexes.get(target)?.get(key) : parent.findIndex((value) => value.key === key || value.id === key || value.name === key);
+      if (parts[0] === "chat" && position === undefined && operation.value?.result?.task_list_replaced) return true;
       if (position !== undefined && position >= 0) parent[position] = operation.value; else parent.push(operation.value);
       if (parts[0] === "chat") chatIndexes.get(target)?.set(key, position !== undefined && position >= 0 ? position : parent.length - 1);
       return true;

@@ -226,29 +226,43 @@ func TestRememberUpdatesSharedLegacyFactFromPrivateAgent(t *testing.T) {
 	}
 	write(manager.SharedPath(), "Gateway address was gateway-old.example.test")
 	write(manager.AgentPath("reviewer"), "Reviewer gateway address is different.example.test")
-	agent := &session.Session{ID: "private-chat", AgentID: "reviewer", Workspace: root, ToolsEnabled: map[string]bool{"recall": true}}
+	agent := &session.Session{ID: "private-chat", AgentID: "reviewer", Workspace: root, ToolsEnabled: map[string]bool{"recall": true, "remember": true}}
 	recall := NewRecall(manager, nil)
-	result := callRecall(t, recall, agent, map[string]any{"query": "Gateway address"})
+	remember := NewRemember(manager, events.NewBus())
+	registry := New(recall, remember)
+	read := registry.CallDetailed(t.Context(), agent, "recall", map[string]any{"query": "Gateway address"})
+	var result struct {
+		Entries []recallEntry `json:"entries"`
+	}
+	if err := json.Unmarshal([]byte(read.Content), &result); err != nil || !read.OK {
+		t.Fatalf("registered recall: %+v, %v", read, err)
+	}
 	if len(result.Entries) != 2 {
 		t.Fatalf("recall returned %d entries", len(result.Entries))
 	}
-	reference := ""
+	reference, privateReference := "", ""
 	for _, entry := range result.Entries {
 		if entry.Store == "shared" {
 			reference = entry.Reference
+		} else if entry.Store == "private" {
+			privateReference = entry.Reference
 		}
 	}
 	if reference == "" {
 		t.Fatal("the shared result has no reference")
 	}
-	remember := NewRemember(manager, events.NewBus())
 	update := map[string]any{"note": "Use gateway-new.example.test", "scope": "user", "reference": reference, "subject": "Gateway", "fact": "Address"}
-	for i := 0; i < 2; i++ {
-		if _, err := remember.Call(context.Background(), agent, update); err != nil {
-			t.Fatal(err)
+	for _, want := range []string{"ok: updated the existing user fact", "ok: the fact already has that value"} {
+		outcome := registry.CallDetailed(t.Context(), agent, "remember", update)
+		if !outcome.OK || outcome.Content != want {
+			t.Fatalf("registered update: %+v, want %s", outcome, want)
 		}
 	}
-	other := &session.Session{ID: "other-chat", AgentID: "agent_b", Workspace: root}
+	other := &session.Session{ID: "other-chat", AgentID: "agent_b", Workspace: root, ToolsEnabled: map[string]bool{"recall": true, "remember": true}}
+	if privateReference == "" || registry.CallDetailed(t.Context(), other, "remember", map[string]any{"scope": "user", "note": "cross-profile write", "reference": privateReference}).OK {
+		t.Fatal("a shared agent can write to the private store")
+	}
+	recall = NewRecall(memory.New(root, func() config.Config { return cfg }, nil), nil)
 	plain, err := recall.Call(context.Background(), other, nil)
 	if err != nil || !strings.Contains(plain, "gateway-new.example.test") || strings.Contains(plain, "gateway-old.example.test") || strings.Contains(plain, "different.example.test") {
 		t.Fatalf("other agent recall: %q, %v", plain, err)
@@ -266,6 +280,37 @@ func TestRememberUpdatesSharedLegacyFactFromPrivateAgent(t *testing.T) {
 	}
 	if _, err := remember.Call(context.Background(), agent, update); !errors.Is(err, memory.ErrNoteNotFound) {
 		t.Fatalf("deleted reference reused: %v", err)
+	}
+}
+
+func TestRememberRejectsAnAmbiguousRecalledReference(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	manager := memory.New(root, func() config.Config { return cfg }, nil)
+	if _, err := manager.WriteNote(manager.SharedPath(), memory.Write{Note: "Fixture fact", Scope: "user"}); err != nil {
+		t.Fatal(err)
+	}
+	chat := &session.Session{ID: "fixture", AgentID: "agent_b", ToolsEnabled: map[string]bool{"remember": true}}
+	facts, err := manager.Facts(chat.AgentID, "", false)
+	if err != nil || len(facts) != 1 || facts[0].Reference == "" {
+		t.Fatalf("fixture fact: %v, %v", facts, err)
+	}
+	original, err := os.ReadFile(manager.SharedPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	duplicate := append(append([]byte(nil), original...), original...)
+	if err := os.WriteFile(manager.SharedPath(), duplicate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	registry := New(NewRemember(manager, events.NewBus()))
+	result := registry.CallDetailed(t.Context(), chat, "remember", map[string]any{"scope": "user", "note": "Changed fact", "reference": facts[0].Reference})
+	if result.OK || !strings.Contains(result.Content, "ambiguous") {
+		t.Fatalf("duplicate reference accepted: %+v", result)
+	}
+	after, err := os.ReadFile(manager.SharedPath())
+	if err != nil || string(after) != string(duplicate) {
+		t.Fatalf("ambiguous update wrote to the store: %v", err)
 	}
 }
 

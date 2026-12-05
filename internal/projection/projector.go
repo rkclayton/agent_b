@@ -145,6 +145,9 @@ type ChatEntry struct {
 // Snapshot is the serializable session projection. Complete is false when the log has no
 // session.created seed, so callers cannot mistake guessed defaults for reconstructed state.
 type Snapshot struct {
+	taskCard   int
+	taskCallID string
+
 	LegacyFolderTools bool `json:"-"`
 	workClock         bool
 	waitStartedAt     int64
@@ -328,6 +331,7 @@ func NextState(previous Snapshot, record Record) (Snapshot, error) {
 // storage because exposed snapshots isolate the mutable chat entries and all
 // other retained values are immutable after publication. Next/NextState stay pure.
 func nextLive(previous Snapshot, record Record) (Snapshot, Patch, error) {
+	data := eventMap(record.Event.Data)
 	next, err := nextState(previous, record, true)
 	if err != nil {
 		return previous, Patch{}, err
@@ -337,7 +341,6 @@ func nextLive(previous Snapshot, record Record) (Snapshot, Patch, error) {
 		comparison.Chat = next.Chat
 	}
 	patch := diff(comparison, next)
-	data := eventMap(record.Event.Data)
 	if record.Event.Type == events.ModelDelta {
 		if entry := chatTurn(next.Chat, record.Event.RunID, intValue(data["turn"])); entry != nil && stringValue(data["text"]) != "" {
 			field := "text"
@@ -348,6 +351,15 @@ func nextLive(previous Snapshot, record Record) (Snapshot, Patch, error) {
 			patch.Operations = append(patch.Operations, Operation{Op: "append", Path: "/chat/" + pointer(entry.Key) + "/" + field, Value: value})
 		}
 	} else if record.Event.Type == events.ToolResult {
+		if previous.taskCallID != next.taskCallID {
+			if priorIndex := previous.taskIndex(); priorIndex >= 0 {
+				prior := next.Chat[priorIndex]
+				if boolValue(prior.Result["task_list_replaced"]) {
+					value, _ := json.Marshal(prior)
+					patch.Operations = append(patch.Operations, Operation{Op: "upsert", Path: "/chat/" + pointer(prior.Key), Value: value})
+				}
+			}
+		}
 		if entry := chatCall(next.Chat, stringValue(data["call_id"])); entry != nil {
 			value, _ := json.Marshal(entry)
 			patch.Operations = append(patch.Operations, Operation{Op: "upsert", Path: "/chat/" + pointer(entry.Key), Value: value})
@@ -965,12 +977,18 @@ func chatTurnAny(values []ChatEntry, turn int) *ChatEntry {
 	return nil
 }
 func chatCall(values []ChatEntry, callID string) *ChatEntry {
-	for index := len(values) - 1; index >= 0; index-- {
-		if values[index].Type == "tool" && values[index].CallID == callID {
-			return &values[index]
-		}
+	if index := chatCallIndex(values, callID); index >= 0 {
+		return &values[index]
 	}
 	return nil
+}
+func chatCallIndex(values []ChatEntry, callID string) int {
+	for index := len(values) - 1; index >= 0; index-- {
+		if values[index].Type == "tool" && values[index].CallID == callID {
+			return index
+		}
+	}
+	return -1
 }
 func toolCalls(value any) []events.ToolCall {
 	var result []events.ToolCall

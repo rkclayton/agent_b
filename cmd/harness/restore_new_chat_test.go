@@ -51,6 +51,16 @@ func TestNewChatAfterRestartCarriesNothingFromARetainedChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Legacy tool records carry the task list in the transcript without
+	// relying on a live tool instance or the model's retained message window.
+	firstBus.Publish(events.New(events.ToolCallEvent, retained.ID, "r3", map[string]any{
+		"name": "todo", "call_id": "task-write", "args": map[string]any{
+			"items": []any{map[string]any{"text": "review the runbook", "status": "doing"}},
+		},
+	}))
+	firstBus.Publish(events.New(events.ToolResult, retained.ID, "r3", map[string]any{
+		"name": "todo", "call_id": "task-write", "ok": true, "preview": "task list updated",
+	}))
 	for _, message := range []events.Message{
 		{ID: "m-7", Role: "user", Category: "history", Content: "work on the runbook"},
 		{ID: "m-8", Role: "tool", Category: "files", Content: "[byte window: offset=1 bytes=12 total=12 more=false]\n1: runbook text", Tokens: 900},
@@ -113,6 +123,14 @@ func TestNewChatAfterRestartCarriesNothingFromARetainedChat(t *testing.T) {
 	}
 	if fresh.ID == restored[0].ID || len(fresh.Snapshot().Messages) != 0 || fresh.Workspace == restored[0].Workspace {
 		t.Fatalf("new chat id=%s messages=%d workspace=%s (retained %s at %s)", fresh.ID, len(fresh.Snapshot().Messages), fresh.Workspace, restored[0].ID, restored[0].Workspace)
+	}
+	taskTools := tools.New(tools.NewTodo())
+	for chat, want := range map[*session.Session]string{restored[0]: `[{"text":"review the runbook","status":"doing"}]`, fresh: "[]"} {
+		chat.ToolsEnabled["todo"] = true
+		got := taskTools.CallDetailed(t.Context(), chat, "todo", map[string]any{"action": "read"})
+		if !got.OK || got.Content != want {
+			t.Fatalf("chat %q task list: %+v, want %s", chat.ID, got, want)
+		}
 	}
 
 	template := filepath.Join(root, "system.md")

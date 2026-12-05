@@ -128,6 +128,9 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		return "", err
 	}
 	if duplicate {
+		if reference != "" {
+			return "ok: the fact already has that value", nil
+		}
 		return "ok: already noted", nil
 	}
 	replaced := ""
@@ -146,6 +149,9 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		"scope": scope, "replaced": reference != "" || strings.TrimSpace(write.Replaces) != "", "replaced_note": firstWords(write.Replaces, 8),
 		"untrusted_in_turn": write.UntrustedInTurn,
 	}))
+	if reference != "" {
+		return fmt.Sprintf("ok: updated the existing %s fact", scope), nil
+	}
 	return fmt.Sprintf("ok: noted as %s; active next session.%s%s", scope, replaced, trimmed), nil
 }
 

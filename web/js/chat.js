@@ -538,6 +538,7 @@ function buildEntries(session) {
   const pending = session?.pending_approval?.key;
   return groupResponses(chat.filter((entry) =>
     (!pending || entry?.key !== pending) &&
+    !entry?.result?.task_list_replaced &&
     !["operator.context", "message.queued", "run.queued"].includes(entry?.event?.type) &&
     hasVisibleChatContent(entry)), activeID);
 }
@@ -1187,7 +1188,8 @@ function renderResponseProse(view, item, sessionID, sources) {
 function renderResponseItem(session, view, item, key) {
   if (!item || typeof item !== "object") throw new Error("entry is missing or is not an object");
   if (!item.key) throw new Error("entry key is missing");
-	if (item.type === "tool" && item.name === "todo") {
+	if (item.type === "tool" && item.name === "todo" && item.result?.ok === true &&
+		item.args?.action !== "read" && Array.isArray(item.args?.items)) {
 		let todo = view.items.get(key);
 		if (!todo) { todo = createWorkDisclosure(); todo.root.classList.add("chat-todo"); view.items.set(key, todo); }
 		const tasks = item.args?.items || [];

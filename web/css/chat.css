@@ -1029,6 +1029,8 @@ summary.chat-work-row { list-style: none; }
 summary.chat-work-row::-webkit-details-marker { display: none; }
 summary.chat-work-row::before { content: "▸"; flex: none; }
 details[open] > summary.chat-work-row::before { content: "▾"; }
+.chat-work-repeat > summary.chat-work-row { color: var(--signal); }
+.chat-work-repeat > .chat-work-detail { white-space: normal; }
 .chat-work-row[hidden] { display: none; }
 .chat-work-phrase, .chat-notice-text, .chat-plain-notice { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tool-tick.chat-work-row > span { white-space: nowrap; overflow-wrap: normal; }

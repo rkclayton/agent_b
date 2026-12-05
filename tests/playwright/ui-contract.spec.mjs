@@ -2248,7 +2248,7 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   await expect(finished.page.locator(".chat-step-fold.alarm")).toHaveCount(0);
   await expect(finished.page.locator(".thinking-line .chat-work-phrase")).toHaveText(["Thought", "Thought"]);
   await expect(finished.page.locator(".thinking-body").filter({ hasText: "7 tokens" })).toHaveCount(1);
-  await expect(finished.page.locator(".tool-tick").first()).toContainText(/ran a command\s*·\s*git stash pop/i);
+  await expect(finished.page.locator(".tool-tick").first()).toHaveAttribute("title", "Failed · Ran git stash pop");
   expect(await auditDisclosures(finished.page)).toEqual([]);
   await finished.page.evaluate(() => document.querySelector(".chat-response").insertAdjacentHTML("beforeend", '<button aria-expanded="false">ignored disclosure</button>'));
   expect(await auditDisclosures(finished.page)).toEqual(["ignored disclosure"]);

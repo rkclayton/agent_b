@@ -16,7 +16,7 @@ import { attachmentReadability } from "./attachment-readability.js";
 import { agentAuthor, isRunning, openSessions } from "./chat-lifecycle.js";
 import { renderSendStop } from "./stop-state.js";
 import { activeRunMS, runTimeHover } from "./run-summary.js";
-import { classifyResponseBlocks, finishedWorkSentence, hasVisibleChatContent, responseBlocks, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
+import { classifyResponseBlocks, concreteToolLabel, finishedWorkSentence, hasVisibleChatContent, lastActivityLabel, repeatedWorkRows, responseBlocks, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
 import { mountFolderChoices } from "./repositories.js";
@@ -616,6 +616,7 @@ function groupResponses(entries, activeID) {
     // it is a transcript notice in its own right; between response steps it
     // stays with those steps and uses the same renderer there.
     if (entry.type === "notice" && (!entry.event || typeof entry.event !== "object") && (!response || !entry.text)) {
+      if (response) response.items.push({ type: "work-boundary" });
       grouped.push(entry);
       continue;
     }
@@ -632,6 +633,7 @@ function groupResponses(entries, activeID) {
       continue;
     }
     if (entry.type === "notice" && entry.event?.type === "approval.required" && !answeredQuestion(entry)) {
+      if (response) response.items.push({ type: "work-boundary" });
       grouped.push(entry);
       continue;
     }
@@ -800,7 +802,8 @@ function renderResponse(session, entry) {
 	} else reconcileChildren(view.content, [view.rows]);
   const active = !entry.continued && isRunning(session) && !!entry.run_id && entry.run_id === session.run.run_id;
   const answered = new Set(entry.items.filter((item) => item?.type === "tool" && item.name === "ask" && item.callID && item.result?.ok).map((item) => item.callID));
-  const blocks = responseBlocks(entry.items.filter((item) => item?.event?.type !== "files.delivered" && (!answeredQuestion(item) || !answered.has(item.event.data.call_id))));
+  const workItems = entry.items.map(item => item?.event?.type === "files.delivered" || answeredQuestion(item) && answered.has(item.event.data.call_id) ? { type: "work-boundary" } : item);
+  const blocks = responseBlocks(workItems, { keepWorkBoundaries: true });
   const stream = session?.activity?.stream;
   if (active && !stream?.done && stream?.tool_calls?.length) {
     const turnKey = `turn:${stream.key}`;
@@ -967,8 +970,9 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const usage = outcome?.usage;
   const tokens = usage ? ` · ${(usage.sent - usage.cached + usage.written).toLocaleString()} tokens` : "";
   const liveTotals = active ? ` · ${items.length} ${items.length === 1 ? "step" : "steps"} · ${formatClock(elapsed)}` : "";
+  const lastAction = active && !session.pending_approval && liveActivityLook(session) === "thinking" ? lastActivityLabel(items) : "";
   const prefix = active
-    ? liveActivityText(session, now, blocker?.label, false)
+    ? [liveActivityText(session, now, blocker?.label, false), lastAction].filter(Boolean).join(" · ")
     : `Worked ${formatDuration(duration) || "0 s"}${actions ? ` · ${actions}` : ""}`;
   const tokenDetail = usage ? `${usage.sent.toLocaleString()} sent · ${usage.cached.toLocaleString()} cached · ${usage.written.toLocaleString()} written${usage.cache_unknown ? ` · cache not reported for ${usage.cache_unknown} ${usage.cache_unknown === 1 ? "call" : "calls"}` : ""}` : "";
   const title = active ? prefix + liveTotals : [tokenDetail, runTimeHover(outcome), finishedWorkSentence(summary)].filter(Boolean).join("\n");
@@ -1021,7 +1025,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
 }
 
 function showsWorkStep(item) {
-  return item?.type !== "agent" || item.reasoning || item.reasoningTokens;
+  return item?.type !== "work-boundary" && (item?.type !== "agent" || item.reasoning || item.reasoningTokens);
 }
 
 function renderFlatWorkRows(session, view, blocks) {
@@ -1029,21 +1033,45 @@ function renderFlatWorkRows(session, view, blocks) {
   for (const block of blocks) {
     const blockView = ensureResponseBlockView(view, block.key);
     const usedItems = new Set();
-    for (const [index, item] of block.steps.entries()) {
-      if (!showsWorkStep(item)) continue;
+    const usedGroups = new Set();
+    const renderItem = (item, index) => {
       const itemKey = item?.key || `invalid:${index}`;
       usedItems.add(itemKey);
       try {
-        const node = renderResponseItem(session, blockView, item, itemKey);
-        nodes.push(node);
+        return renderResponseItem(session, blockView, item, itemKey);
       } catch (error) {
-        const node = renderFailure(item, error, index, true);
-        nodes.push(node);
+        return renderFailure(item, error, index, true);
       }
+    };
+    for (const [index, item] of repeatedWorkRows(block.steps).entries()) {
+      if (item?.kind === "adjacent-group") {
+        const first = item.items[0];
+        usedGroups.add(first.key);
+        nodes.push(renderRepeatedWork(blockView, item.items, renderItem));
+      } else if (showsWorkStep(item)) nodes.push(renderItem(item, index));
     }
     for (const itemKey of blockView.items.keys()) if (!usedItems.has(itemKey)) blockView.items.delete(itemKey);
+    for (const groupKey of blockView.repeats.keys()) if (!usedGroups.has(groupKey)) blockView.repeats.delete(groupKey);
   }
   return nodes;
+}
+
+function renderRepeatedWork(blockView, items, renderItem) {
+  const first = items[0];
+  let repeat = blockView.repeats.get(first.key);
+  if (!repeat) {
+    repeat = createWorkDisclosure();
+    repeat.root.classList.add("chat-work-repeat");
+    // A completed single step can become a group while its details are open.
+    repeat.root.open = items.some(item => expanded.has(item.key));
+    repeat.summary.onclick = () => holdReadingPosition(repeat.summary);
+    repeat.root.ontoggle = () => render();
+    blockView.repeats.set(first.key, repeat);
+  }
+  const elapsed = items.reduce((total, item) => total + Number(item.result.ms || 0) + Number(item.argumentMS || 0), 0);
+  updateWorkDisclosure(repeat, `${concreteToolLabel(first)} ${items.length} times`, formatDuration(elapsed), false);
+  reconcileChildren(repeat.detail, repeat.root.open ? items.map(renderItem) : []);
+  return repeat.root;
 }
 
 function renderFileUndoList(session, work) {
@@ -1119,7 +1147,7 @@ function ensureResponseBlockView(view, key) {
   if (blockView) return blockView;
   const root = document.createElement("div");
   root.className = "chat-response-block";
-  blockView = { root, items: new Map(), prose: null, proseText: "", proseCaret: null, fold: null, head: null, rows: null, narration: null };
+  blockView = { root, items: new Map(), repeats: new Map(), prose: null, proseText: "", proseCaret: null, fold: null, head: null, rows: null, narration: null };
   root.addEventListener("pointerdown", () => { if (blockView.head?.getAttribute("aria-expanded") === "true") { touched.add(key); expanded.add(key); } }, true);
   view.blocks.set(key, blockView);
   return blockView;
@@ -1360,7 +1388,8 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false) {
   const shortened = entry.result?.model_shortened ? ` · model kept ${formatBytes(entry.result.model_kept_bytes || 0)}` : "";
   const target = delegated ? delegateKey(entry.args) : entry.name === "ask" && entry.result?.ok ? entry.content || "answered" : shortToolTarget(entry.name, entry.args);
   const action = entry.result ? responseSummarySentence(responseSummary([entry])) || entry.name : `Running ${entry.name}`;
-  const phrase = `${failed ? "Failed · " : ""}${action}${target ? ` · ${target}` : ""}${recovered ? " · retried" : ""}`;
+  const label = (entry.result && concreteToolLabel(entry)) || (target ? `${action} · ${target}` : action);
+  const phrase = `${failed ? "Failed · " : ""}${label}${recovered ? " · retried" : ""}`;
   setText(view.button.children[0], open ? "▾" : "▸");
   setText(view.button.children[1], phrase);
   setAttribute(view.button, "title", phrase);

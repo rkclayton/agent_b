@@ -49,7 +49,7 @@ export function groupResponseRows(items = []) {
   }));
 }
 
-export function responseBlocks(items = []) {
+export function responseBlocks(items = [], { keepWorkBoundaries = false } = {}) {
   const blocks = [];
   let block = null;
   const finish = () => {
@@ -61,6 +61,7 @@ export function responseBlocks(items = []) {
     return block;
   };
   for (const [index, item] of items.entries()) {
+    if (item?.type === "work-boundary" && !keepWorkBoundaries) continue;
     if (item?.type === "agent" && item.text) {
       finish();
       block = { key: `response-block:${item.key || index}`, prose: item, steps: [] };
@@ -233,9 +234,43 @@ export function responseStepOutcome(items = [], { movedPast = false } = {}) {
   return { alarm, retried: alarm ? 0 : failures };
 }
 
+function literalPowerShellScript(command) {
+  // Paths mentioned inside -Command may be data. Require a literal script invocation.
+  const match = /^(?:powershell|pwsh)(?:\.exe)?\s+(?:(?:-noprofile|-nologo|-noninteractive|-executionpolicy\s+\w+)\s+)*-file\s+(?:[\x22]([^\x22$\x60]+\.ps1)\x22|[\x27]([^\x27]+\.ps1)\x27|([^\s\x22\x27;&|$\x60]+\.ps1))(?=\s|$)/i.exec(command);
+  return match && (match[1] || match[2] || match[3]);
+}
+
+export function repeatedWorkRows(items) {
+  return groupAdjacentRuns(items, item => {
+    if (item?.type !== "tool" || !item.key || item.result?.ok !== true) return null;
+    const args = item.args;
+    if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+    let target;
+    switch (item.name) {
+    case "read_file":
+    case "edit_file":
+    case "write_file": target = args.path || args.file || args.filename; break;
+    case "fetch_url": target = args.url || args.uri; break;
+    case "shell": target = typeof args.command === "string" && literalPowerShellScript(args.command.trim()); break;
+    }
+    if (typeof target !== "string" || !target.trim()) return null;
+    return { key: JSON.stringify([item.run_id, item.name, toolActionKind(item), item.result.file?.existed, target]), id: item.key };
+  });
+}
+
 export function shortToolTarget(name, args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return "";
-  if (name === "shell") return String(args.command || "").trim().split(/\s+/).slice(0, 3).join(" ");
+  if (name === "shell") {
+    const command = String(args.command || "").trim();
+    const script = literalPowerShellScript(command);
+    if (script) return script.split(/[\\/]/).at(-1);
+    if (/^(?:powershell|pwsh)(?:\.exe)?(?:\s|$)/i.test(command)) return "PowerShell command";
+    return command.split(/\s+/).slice(0, 3).join(" ");
+  }
+  if (name === "run_script") {
+    const language = { powershell: "PowerShell", node: "Node", python: "Python" }[args.language];
+    return typeof language === "string" ? language + " script" : "";
+  }
   const rawURL = args.url || args.uri;
   if (rawURL) {
     try { return new URL(String(rawURL)).host; } catch { return String(rawURL).slice(0, 48); }
@@ -245,6 +280,22 @@ export function shortToolTarget(name, args) {
   if (args.task) return String(args.task).trim().split(/\s+/).slice(0, 5).join(" ");
   const first = Object.values(args)[0];
   return first === undefined ? "" : String(first).trim().split(/\s+/).slice(0, 5).join(" ");
+}
+
+export function concreteToolLabel(entry) {
+  const verb = { read_file: "Read", edit_file: "Edited", write_file: entry.result?.file?.existed === false ? "Created" : entry.result?.file?.existed === true ? "Updated" : "Wrote",
+    shell: "Ran", run_script: "Ran", fetch_url: "Fetched" }[entry.name];
+  if (typeof verb !== "string") return "";
+  const target = shortToolTarget(entry.name, entry.args);
+  return target ? verb + " " + target : "";
+}
+
+export function lastActivityLabel(items) {
+  const entry = items.findLast(item => item.type === "tool" && item.result);
+  if (!entry) return "";
+  const label = concreteToolLabel(entry) || responseSummarySentence(responseSummary([entry]));
+  if (!label) return "";
+  return "last " + label[0].toLowerCase() + label.slice(1) + (entry.result.ok === false ? " (failed)" : "");
 }
 
 function itemDuration(item) {

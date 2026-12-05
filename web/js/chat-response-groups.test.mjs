@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { classifyResponseBlocks, finishedWorkKey, finishedWorkSentence, groupResponseRows, hasVisibleChatContent, isIdenticalSingleStepFold, isThinThought, responseBlocks, responseHasOnlyThoughts, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget, thinThoughtTokenLimit } from "./chat-response-groups.js";
+import { classifyResponseBlocks, concreteToolLabel, finishedWorkKey, finishedWorkSentence, groupResponseRows, hasVisibleChatContent, isIdenticalSingleStepFold, isThinThought, lastActivityLabel, repeatedWorkRows, responseBlocks, responseHasOnlyThoughts, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget, thinThoughtTokenLimit } from "./chat-response-groups.js";
 
 const tool = (key, name, ok = true, ms = 1) => ({ type: "tool", key, name, args: {}, result: { ok, ms } });
 const thought = (key, tokens, text = "") => ({ type: "agent", key, reasoning: "x", reasoningTokens: tokens, text, done: true, thinkingMS: 2 });
@@ -60,6 +60,22 @@ test("only an explicit failed tool result counts as a tool failure", () => {
   assert.equal(responseSummary([{ type: "tool", key: "bad", name: "read_file" }]).failed, 0);
   assert.equal(responseSummary([{ type: "notice", key: "bad-render", event: { type: "error", data: { where: "ui" } } }]).failed, 0);
   assert.equal(responseSummary([tool("failed", "read_file", false)]).failed, 1);
+});
+
+test("repeated work partitions successful actions by full target, turn and intervening steps", () => {
+  const edit = (key, path = "first/cat-draw.ps1", run_id = "run-a", ok = true) => ({ ...tool(key, "edit_file", ok), run_id, args: { path } });
+  const otherPath = "second/cat-draw.ps1";
+  const notice = { type: "notice", key: "notice" };
+  const rows = repeatedWorkRows([
+    edit("a"), edit("b"), edit("c", otherPath), edit("d", otherPath), thought("thought", 1),
+    edit("e", otherPath), edit("failure", otherPath, "run-a", false), edit("f", otherPath), notice,
+    edit("g", otherPath), edit("h", otherPath, "run-b"), { ...edit("i", otherPath, "run-b"), name: "read_file" },
+    tool("inline-a", "run_script"), tool("inline-b", "run_script"),
+    { ...edit("pending", otherPath), result: undefined },
+  ]);
+  assert.deepEqual(rows.map(row => row.items?.map(item => item.key) ?? row.key), [
+    ["a", "b"], ["c", "d"], "thought", "e", "failure", "f", "notice", "g", "h", "i", "inline-a", "inline-b", "pending",
+  ]);
 });
 
 test("2ql recovered failures are retries and only a terminal failed group alarms", () => {
@@ -214,4 +230,15 @@ test("a live thought keeps one key from its first delta to its last", () => {
 
   // And through to done.
   assert.deepEqual(keysFor({ ...answering, text: "Here is the answer.", done: true }), whileThinking);
+});
+
+test("activity labels use recorded targets and the latest tool outcome", () => {
+  const edit = { ...tool("edit", "edit_file"), args: { path: "out/audit.ps1" } };
+  const shell = { ...tool("run", "shell"), args: { command: 'pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "out/my audit.ps1" -Quick' } };
+  assert.equal(concreteToolLabel(shell), "Ran my audit.ps1");
+  assert.equal(concreteToolLabel({ ...shell, args: { command: 'pwsh -Command "Get-Content audit.ps1"' } }), "Ran PowerShell command");
+  assert.equal(concreteToolLabel({ ...edit, name: "fetch_url", args: { url: "https://example.org/a" } }), "Fetched example.org");
+  assert.equal(lastActivityLabel([shell, edit, thought("later", 4)]), "last edited audit.ps1");
+  assert.equal(lastActivityLabel([{ ...edit, result: { ok: false } }]), "last edited audit.ps1 (failed)");
+  assert.equal(lastActivityLabel([thought("first", 1)]), "");
 });

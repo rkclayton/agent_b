@@ -290,6 +290,113 @@ test("two busy chats retain turn activity and compaction position across a repla
   await writeFile(test.info().outputPath("paired-chat-replay.json"), JSON.stringify(replay));
 });
 
+test("repeated successful work regroups live and retained steps without closing details", async ({ page }) => {
+  const app = await fixture(page);
+  const session = app.sessions["chat-0"];
+  const runID = "repeat-run";
+  session.run = { status: "running", run_id: runID };
+  session.activity = { stage: "call_model", stage_state: "enter", started_at: Date.now(), stream: { total_chars: 15, reasoning_chars: 15 } };
+  session.cursor = { generation: "repeat.jsonl", offset: 1 };
+  session.chat = [
+    { type: "user", key: "repeat-user", text: "Review the recorded edits." },
+    { type: "agent", key: "repeat-prose", run_id: runID, text: "Updated the drawing script.", done: true },
+  ];
+  const edit = (index, path = "first/cat-draw.ps1", ok = true) => ({
+    type: "tool", key: `repeat-edit-${index}`, run_id: runID, name: "edit_file", args: { path },
+    result: { ok, ms: 100 + index }, content: `Edit result ${index}`,
+  });
+  const append = async (...entries) => {
+    const previous = session.cursor;
+    session.cursor = { ...previous, offset: previous.offset + entries.length };
+    session.chat.push(...entries);
+    await app.push("projection.patch", { schema_version: 1, session_id: session.id, previous_cursor: previous, cursor: session.cursor,
+      operations: entries.map(value => ({ op: "append", path: "/chat", value })) });
+  };
+  await app.update();
+  await append(edit(1));
+  const work = page.locator(".chat-work-fold");
+  const repeats = work.locator(".chat-work-repeat");
+  const toggle = work.locator(".chat-work-summary-toggle");
+  await expect(toggle).toContainText("thinking");
+  await expect(toggle).toContainText("last edited cat-draw.ps1");
+  await toggle.click();
+  const single = work.getByRole("button", { name: "Edited cat-draw.ps1 101 ms" });
+  await expect(repeats).toHaveCount(0);
+  await single.click();
+  await expect(work.locator(".tool-detail")).toContainText("Edit result 1");
+  await append(...[2, 3, 4, 5].map(index => edit(index)));
+  const first = repeats.first();
+  await expect(first.locator("summary")).toContainText("Edited cat-draw.ps1 5 times");
+  await expect(first).toHaveAttribute("open", "");
+  await expect(first.locator(".tool-ms")).toHaveText(["101 ms", "102 ms", "103 ms", "104 ms", "105 ms"]);
+  await expect(first.locator(".tool-detail")).toContainText("Edit result 1");
+  await append(edit(6));
+  await expect(first.locator("summary")).toContainText("Edited cat-draw.ps1 6 times");
+
+  const other = "second/cat-draw.ps1";
+  await append(
+    { type: "agent", key: "repeat-thought", run_id: runID, reasoning: "Checked the next changes.", reasoningTokens: 6, done: true },
+    edit(7, other), edit(8, other), edit(9, other, false), edit(10, other),
+    { type: "notice", key: "repeat-notice", run_id: runID, event: { type: "model.retry", data: { reason: "announced_action" } } },
+    edit(11, other), edit(12, other),
+  );
+  await expect(repeats.locator("summary > .chat-work-phrase")).toHaveText([
+    "Edited cat-draw.ps1 6 times", "Edited cat-draw.ps1 2 times", "Edited cat-draw.ps1 2 times",
+  ]);
+  await expect(work.locator(".tool-tick.alarm")).toContainText("Failed · Edited cat-draw.ps1");
+  const second = repeats.nth(1);
+  await second.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(second).toHaveAttribute("open", "");
+  await expect(first).toHaveAttribute("open", "");
+  const third = repeats.last();
+  const anchor = third.locator("summary");
+  await anchor.click();
+  await expect(third.locator(".tool-ms")).toHaveText(["111 ms", "112 ms"]);
+  const before = await anchor.evaluate(node => node.getBoundingClientRect().top);
+  await append(edit(13, other));
+  await expect(anchor).toContainText("Edited cat-draw.ps1 3 times");
+  await expect(anchor).toBeFocused();
+  await expect(first).toHaveAttribute("open", "");
+  await expect(second).toHaveAttribute("open", "");
+  expect(Math.abs(await anchor.evaluate(node => node.getBoundingClientRect().top) - before)).toBeLessThanOrEqual(1);
+
+  session.run = { status: "idle" };
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("button", { name: "View all", exact: true })).toBeVisible();
+  await app.update();
+  await expect(toggle).toContainText("Worked");
+  await toggle.click();
+  await expect(repeats.locator("summary > .chat-work-phrase")).toHaveText([
+    "Edited cat-draw.ps1 6 times", "Edited cat-draw.ps1 2 times", "Edited cat-draw.ps1 3 times",
+  ]);
+  await expect(work.locator(".chat-work-rows > *").locator(".chat-work-phrase").filter({ hasText: "Continued once" })).toHaveCount(1);
+  await third.locator("summary").click();
+  await expect(third.locator(".tool-ms")).toHaveText(["111 ms", "112 ms", "113 ms"]);
+  for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    if (width === 304) {
+      const edge = await page.locator(".chat-list-resize").boundingBox();
+      await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(0, edge.y + edge.height / 2);
+      await page.mouse.up();
+    }
+    await anchor.scrollIntoViewIfNeeded();
+    const layout = await anchor.evaluate(node => {
+      const log = document.querySelector("#chat-log"), phrase = node.querySelector(".chat-work-phrase");
+      const reference = document.createElement("span");
+      reference.style.color = "var(--signal)";
+      node.append(reference);
+      const green = getComputedStyle(node).color === getComputedStyle(reference).color;
+      reference.remove();
+      return { green, paneSpill: log.scrollWidth - log.clientWidth, textSpill: phrase.scrollWidth - phrase.clientWidth };
+    });
+    expect(layout).toEqual({ green: true, paneSpill: 0, textSpill: 0 });
+    await page.screenshot({ path: test.info().outputPath(`repeat-${width}x${height}.png`) });
+  }
+});
+
 test("recorded sources and declared outputs stay with their reply after reopening", async ({ page }) => {
   const report = createServer((request, response) => {
     if (!request.url.startsWith("/api/files/report.xlsx?")) { response.writeHead(404).end(); return; }

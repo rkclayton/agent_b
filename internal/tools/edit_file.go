@@ -70,6 +70,7 @@ func (e *EditFile) Call(ctx context.Context, s *session.Session, args map[string
 	if err != nil {
 		return fail(err)
 	}
+	original := raw
 	// AN EDIT BASED ON A READ CARRIES WHAT IT READ. The coordinator
 	// above catches another SESSION's write; this catches every other way a file
 	// moves under an edit - the operator's own editor, a shell command, a tool this
@@ -157,6 +158,11 @@ func (e *EditFile) Call(ctx context.Context, s *session.Session, args map[string
 	if err := e.coordinator.prepareUndo(s, resolved); err != nil {
 		return fail(err)
 	}
+	record := changeRecorder(ctx)
+	var before fileVersion
+	if record != nil {
+		before = captureFileVersion(resolved)
+	}
 	if err := AtomicReplace(tempPath, resolved); err != nil {
 		return fail(err)
 	}
@@ -165,6 +171,9 @@ func (e *EditFile) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	commitState(true)
 	e.coordinator.record(s, resolved)
+	if record != nil {
+		record.recordWrite(displayPath, before, original, true, writtenFileVersion(data))
+	}
 	newLines := 0
 	if replacement == "" {
 		newLines = 0

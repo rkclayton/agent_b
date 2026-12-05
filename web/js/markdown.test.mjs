@@ -108,6 +108,34 @@ test("prose-only messages have no copy control", () => {
   assert.equal(root.children[0].tagName, "p");
 });
 
+test("known fences highlight source without changing streamed text or copy", async () => {
+  const document = new FakeDocument();
+  const root = new FakeNode(document, "div");
+  let copied;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async (value) => { copied = value; } } } });
+  const samples = [
+    ["powershell", "if ($name) { '<tag>' } # comment"],
+    ["python", "def demo():\n    return '<tag>' # comment"],
+    ["javascript", "const value = '<tag>'; // comment"],
+    ["typescript", "interface Result { value: string }"],
+    ["go", "func demo() string { return \"<tag>\" }"],
+    ["json", '{"count": 4, "value": "<tag>"}'],
+    ["unknown", "<tag>"],
+    ["", "<tag>"],
+  ];
+  for (const [language, source] of samples) {
+    const fence = String.fromCharCode(96).repeat(3);
+    renderMarkdown(root, fence + language + "\n" + source.slice(0, 12));
+    renderMarkdown(root, fence + language + "\n" + source + "\n" + fence);
+    const [copy, pre] = root.children[0].children;
+    assert.equal(pre.textContent, source);
+    assert.equal(pre.children.some(child => child.tagName === "span"), Boolean(language && language !== "unknown"));
+    assert.equal(pre.children.some(child => child.tagName && child.tagName !== "span"), false);
+    await copy.onclick();
+    assert.equal(copied, source);
+  }
+});
+
 test("2w0 headings, pipe tables and rules render without changing pipe prose", () => {
   const document = new FakeDocument();
   const root = new FakeNode(document, "div");

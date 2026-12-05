@@ -1,6 +1,7 @@
 import { installComposerResize } from "./composer-resize.js";
 import { api, loadHistoryEntry, loadSessionHistory, reduce, setSelection, store, subscribe, subscribeBeforePatch } from "./bus.js";
 import { renderMarkdown } from "./markdown.js";
+import { renderFileChanges } from "./file-changes.js";
 import { recordCitationSource } from "./chat-citations.js";
 import { createVisualization } from "./visualization.js";
 import { setWaitProgress, waitElement } from "./wait.js";
@@ -951,7 +952,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
     };
     const robot = createAgentRobot(document, { place: "chat" });
     summaryToggle.prepend(caret, robot);
-    work = view.work = { root, head, summaryToggle, summaryText, liveTotals, robot, fileLabel, rows, controls };
+    work = view.work = { root, head, summaryToggle, summaryText, liveTotals, robot, fileLabel, rows, controls, changes: new Map() };
   }
   work.runID = runID || "";
   toggleClass(work.root, "finished", !active);
@@ -1021,6 +1022,24 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const children = [work.controls, work.rows];
   if (work.filesOpen && work.runID) children.push(renderFileUndoList(session, work));
   else if (work.fileRows) { work.fileRows.clear(); work.fileList = null; }
+  const visibleChanges = new Set();
+  for (const item of items) {
+    const changes = item.result?.file_changes;
+    if (!Array.isArray(changes) || changes.length === 0) continue;
+    visibleChanges.add(item.key);
+    let displayed = work.changes.get(item.key);
+    if (!displayed) {
+      const command = item.name === "shell" || item.name === "run_script";
+      const node = renderFileChanges(document, changes, command, anchor => {
+        holdReadingPosition(anchor);
+        requestAnimationFrame(() => render());
+      });
+      displayed = node;
+      work.changes.set(item.key, node);
+    }
+    children.push(displayed);
+  }
+  for (const key of work.changes.keys()) if (!visibleChanges.has(key)) work.changes.delete(key);
   reconcileChildren(work.root, children);
   reconcileChildren(work.rows, open ? renderFlatWorkRows(session, view, blocks) : []);
   return work.root;

@@ -696,6 +696,20 @@ func toolResultEventData(turn int, callID, name, content string, ok, operatorCon
 }
 
 func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, callID, name string, args map[string]any) (final tools.CallOutcome) {
+	switch name {
+	case "write_file", "edit_file", "shell", "run_script":
+		var observed func() []tools.FileChange
+		ctx, observed = tools.WithFileChanges(ctx)
+		defer func() {
+			changes := observed()
+			if final.OK && (name == "write_file" || name == "edit_file") && changes == nil {
+				changes = []tools.FileChange{}
+			}
+			if final.OK && changes != nil {
+				final.Metadata = mergeResultMetadata(final.Metadata, map[string]any{"file_changes": changes})
+			}
+		}()
+	}
 	if outputs, ok := args["deliverables"].([]any); ok && (name == "shell" || name == "run_script") {
 		before := declaredOutputs(s.Workspace, outputs)
 		defer func() {

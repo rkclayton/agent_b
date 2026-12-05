@@ -242,3 +242,13 @@ test("activity labels use recorded targets and the latest tool outcome", () => {
   assert.equal(lastActivityLabel([{ ...edit, result: { ok: false } }]), "last edited audit.ps1 (failed)");
   assert.equal(lastActivityLabel([thought("first", 1)]), "");
 });
+test("file summaries distinguish observed writes from unchanged and failed calls", () => {
+  const write = (key, diff) => ({ ...tool(key, "write_file"), result: { ok: true, file_changes: diff ? [{ diff }] : [] } });
+  const summary = responseSummary([
+    write("overwrite", "--- a/file.txt\n+++ b/file.txt"),
+    write("unchanged", ""),
+    tool("failure", "edit_file", false),
+    write("create", "--- /dev/null\n+++ b/file.txt"),
+  ]);
+  assert.deepEqual(summary.actions.map(action => action.kind), ["changed_file", "file_failed", "created_file"]);
+});

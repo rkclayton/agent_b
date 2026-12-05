@@ -253,6 +253,11 @@ func (w *WriteFile) Call(ctx context.Context, s *session.Session, args map[strin
 	if err := w.coordinator.prepareUndo(s, resolved); err != nil {
 		return fail(err)
 	}
+	record := changeRecorder(ctx)
+	var before fileVersion
+	if record != nil {
+		before = captureFileVersion(resolved)
+	}
 	if err := AtomicReplace(tempPath, resolved); err != nil {
 		return fail(err)
 	}
@@ -261,6 +266,13 @@ func (w *WriteFile) Call(ctx context.Context, s *session.Session, args map[strin
 	}
 	commitState(true)
 	w.coordinator.record(s, resolved)
+	if record != nil {
+		after := fileVersion{status: "size_limit"}
+		if len(content) <= changeFileBytes {
+			after = writtenFileVersion([]byte(content))
+		}
+		record.recordWrite(workspaceRel(root, resolved), before, nil, false, after)
+	}
 	lines := 0
 	if content != "" {
 		lines = strings.Count(content, "\n") + 1

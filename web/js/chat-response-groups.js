@@ -113,7 +113,7 @@ export function responseSummary(items = []) {
   const actions = [];
   const byKind = new Map();
   const add = (kind, count = 1) => {
-    if (!count) return;
+    if (!kind || !count) return;
     let action = byKind.get(kind);
     if (!action) {
       action = { kind, count: 0 };
@@ -136,6 +136,15 @@ function toolActionKind(item) {
   if (name === "todo" && item.result?.ok === false) return "task_failed";
   if (name === "todo" && item.args?.action === "read") return "task_read";
   if (name === "list_dir" || name === "search") return "looked_around";
+  if (name === "write_file" || name === "edit_file") {
+    if (item.result?.ok === false) return "file_failed";
+    if (Array.isArray(item.result?.file_changes)) {
+      const [change] = item.result.file_changes;
+      if (!change) return "";
+      if (change.diff?.startsWith("--- /dev/null\n")) return "created_file";
+      return name === "edit_file" || change.diff ? "changed_file" : "used:write_file";
+    }
+  }
   if (name === "write_file") return item.result?.file?.existed === true ? "changed_file" : "created_file";
   if (name === "edit_file") return "changed_file";
   if (name === "run_script") return "ran_script";
@@ -153,6 +162,7 @@ function actionClause({ kind, count }) {
   case "looked_around": return one ? "looked around" : `looked around ${count} times`;
   case "created_file": return one ? "created a file" : `created ${count} files`;
   case "changed_file": return one ? "changed a file" : `changed ${count} files`;
+  case "file_failed": return one ? "1 file change failed" : `${count} file changes failed`;
   case "ran_command": return one ? "ran a command" : `ran ${count} commands`;
   case "ran_script": return one ? "ran a script" : `ran ${count} scripts`;
   case "web_search": return one ? "searched the web" : `searched the web ${count} times`;

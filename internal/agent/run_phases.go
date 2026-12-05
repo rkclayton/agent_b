@@ -918,7 +918,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 				}
 			}
 			if x.ctx.Err() != nil {
-				if item.call.Name == "search" && item.metadata["search_status"] != nil {
+				if item.call.Name == "search" && item.metadata["search_status"] != nil || item.metadata["file_changes"] != nil {
 					data := toolResultEventData(x.turn, item.call.ID, item.call.Name, item.content, item.ok, item.operatorContext, item.untrusted, item.ms, 0, item.metadata)
 					r.bus.Publish(events.New(events.ToolResult, x.s.ID, x.runID, data))
 				}

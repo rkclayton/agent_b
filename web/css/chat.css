@@ -465,6 +465,19 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   background: var(--well);
   white-space: pre;
 }
+.code-token-keyword { color: var(--trace); }
+.code-token-string { color: var(--signal); }
+.code-token-number { color: var(--trace); }
+.code-token-variable { color: var(--signal); font-weight: 500; }
+.code-token-comment { color: var(--mute); }
+.chat-file-changes { display: grid; gap: var(--s1); min-width: 0; }
+.chat-file-change { min-width: 0; border-inline-start: 1px solid var(--mute); padding-inline-start: var(--s2); }
+.chat-file-change strong { display: block; overflow-wrap: anywhere; }
+.chat-file-change pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--ct)/var(--lead) var(--mono); }
+.chat-file-change summary { cursor: pointer; color: var(--trace); }
+.chat-file-change-note, .file-diff-heading { color: var(--mute); }
+.file-diff-added { color: var(--signal); }
+.file-diff-removed { color: var(--alarm); }
 .chat-page > :where(:not(.app-shell)) .code-copy {
   grid-area: copy;
   position: static;

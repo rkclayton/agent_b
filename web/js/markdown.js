@@ -2,6 +2,7 @@ import { externalHTTPLink } from "./external-link.js";
 import { citationLink, findCitations } from "./chat-citations.js";
 import { openArtifactDialog } from "./artifact-dialog.js";
 import { copyTableText, delimitedRows } from "./tabular-values.js";
+import { renderCode } from "./code-highlight.js";
 
 let tableSizeObserver;
 
@@ -210,10 +211,6 @@ function listBlock(document, lines, start, depth, context) {
 
 function fencedBlock(document, lines, start, indent) {
   const code = [];
-  // KEEP THE INFO STRING. The opening fence may carry a language
-  // and it was thrown away, so a reader could not tell PowerShell from JSON
-  // without reading the code. No highlighting in this item — the label, and the
-  // hook for it.
   const info = lines[start].trimStart().replace(/^`+/, "").trim().split(/\s+/)[0] || "";
   let index = start + 1;
   while (index < lines.length && !lines[index].trimStart().startsWith("```")) {
@@ -236,15 +233,9 @@ function fencedBlock(document, lines, start, indent) {
   const value = code.join("\n");
   button.onclick = () => navigator.clipboard?.writeText(value);
   const pre = document.createElement("pre");
-  pre.textContent = value;
-  // (b) and (c): a labelled fence says what it is; an UNLABELLED one renders
-  // exactly as it does today, because a local model will not always comply and
-  // the reader must never be worse off than before the instruction existed.
+  renderCode(document, pre, value, info);
   wrapper.append(button, pre);
   if (info) {
-    // The hook for future highlighting is the attribute; the label is what a
-    // reader sees. Appended AFTER the control so the block's first child stays
-    // the copy button, which is what everything else reads it as.
     wrapper.setAttribute?.("data-language", info);
     const label = document.createElement("span");
     label.className = "code-language";

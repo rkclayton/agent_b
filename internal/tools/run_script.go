@@ -113,6 +113,7 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 			return CallDetail{Err: err}
 		}
 	}
+	changes := beginCommandChanges(ctx, workspace, source, args)
 	process, usedService, err := t.shell.startInput(cfg, executable, argv, []byte(source), workspace, output, forceOperator)
 	if err != nil {
 		var required *operatorOverrideRequired
@@ -121,5 +122,7 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 		}
 		return CallDetail{Err: err}
 	}
-	return powerShellTextWriteNotice(powerShell, source, waitShellProcess(ctx, process, usedService, timeout, cfg, output, executable))
+	detail = waitShellProcess(ctx, process, usedService, timeout, cfg, output, executable)
+	changes.finish(ctx, detail)
+	return powerShellTextWriteNotice(powerShell, source, detail)
 }

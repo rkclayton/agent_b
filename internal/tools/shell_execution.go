@@ -183,6 +183,7 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 			defer func() { login.Close(); detail = login.Result(detail) }()
 		}
 	}
+	changes := beginCommandChanges(ctx, workspace, command, args)
 	if forceOperator {
 		process, err = startHarnessProcess(host.Executable, argv, workspace, output)
 	} else {
@@ -204,7 +205,9 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 			login.Arm(p.PID())
 		}
 	}
-	return powerShellTextWriteNotice(host, command, waitShellProcess(ctx, process, usedService, timeout, cfg, output, command))
+	detail = waitShellProcess(ctx, process, usedService, timeout, cfg, output, command)
+	changes.finish(ctx, detail)
+	return powerShellTextWriteNotice(host, command, detail)
 }
 
 // deniedCommand matches entries only at shell command positions. Separators in

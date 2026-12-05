@@ -6,6 +6,8 @@ The current `Budget.categories` set is `{system,project,skills,workspace_memory,
 `skills` is the enabled profile-skill index inserted into the same system message between project instructions and memory. Each `skill:/` path identifies the profile skill definition that `read_file` opens.
 An empty index costs zero and adds no block. The older compact schema description below predates these additive fixed-prefix categories.
 
+Skill frontmatter can add a single-line `exclusion` for overlapping intent. An exclusion is at most 120 characters and its description is at most 160 characters. Those two fields appear together and in full in the skill index. Existing descriptions without an exclusion still use the compact form. Selection follows the model's reading of the request.
+
 ## Event envelope and transport
 
 A streamed tool call can carry `argument_ms` on its recorded call event. A projected tool row exposes it as optional `argumentMS`, separate from execution time.
@@ -158,6 +160,8 @@ a stale-view or routing refusal may instead start with `note:` while remaining a
 Documented empty/no-match results are successful outcomes.
 
 Tool calls are classified as `reads` or `changes`. `read_file`, `list_dir`, `search`, `recall`, `fetch_url`, `web_search`, `delegate`, and `call_service` with GET or HEAD are reads; every other call is a change. Each tool has a loop key, the argument that makes two calls the same for the repeat rule: `path` for `list_dir`, `read_file`, `write_file` and `edit_file`; the command for `shell`; the url or urls for `fetch_url`; the query for `web_search`; service and operation for `call_service`; every argument for any other tool. Within a run, the same key giving the same result again, with any calls between, counts once more; a different result starts the count again. At three the model gets one harness line, `<tool> on <key> has given the same result 3 times; say what you need from the user, or finish.`, shown in the chat as a `cycle.detected` notice with `stage:steer`, once per key per run; at six the cycle decision runs as for five consecutive identical calls. A `cycle_window` of 0 turns both off. Neighbouring reads in one model reply run together, no more than four at once. A change waits for all earlier calls and blocks every later call until it finishes. Calls and results remain recorded and appended to model context in the model's written order even when reads finish in another order. A call waiting on an approval card does not hold its read siblings; Stop cancels every live call, and one failed call does not cancel its siblings.
+
+Offered tool descriptions include an effects sentence. The local `tool.call` record can refine it to match the known command or request method. Effect annotations describe possible file, process, and network activity. The ordering rule and existing approval decisions apply independently.
 
 - `read_file {path,offset?,limit?,line?,lines?,windows?}` reads numbered UTF-8 source text. Item 2mn (b):
   every answer begins with one `[file sha256=<12 hex>]` line — the digest of the WHOLE file, not of the window — which `edit_file` takes back as `read_sha256`.

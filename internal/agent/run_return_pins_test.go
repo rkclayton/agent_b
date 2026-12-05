@@ -112,10 +112,11 @@ func TestUncoveredModelAnswerReturnsPinWholeRequestsAndEvents2uf(t *testing.T) {
 		name, reason, want string
 		answers            []answer
 	}{
-		{name: "empty tool turn", reason: "malformed_turn", answers: []answer{{finish: "tool_calls"}}, want: "c5a8ac8cf34ef4d7101764550e752403c9ea18bc7b80a57f81c7a7ddd9fbe25d"},
-		{name: "truncated tool", reason: "length", answers: []answer{{finish: "length", tool: "c1", name: "write_file"}}, want: "0f406307b24b8d2e99a90a82ff7a6d566167a1a1e39297e30f2227785c74a867"},
-		{name: "unoffered tool", reason: "malformed_turn", answers: []answer{{finish: "tool_calls", tool: "c1", name: "unknown"}}, want: "71f02be397721fc799cb2098627e3c18093b22d40ba38f4ab1ead0141156f4da"},
-		{name: "truncated final answer", reason: "length", answers: []answer{{finish: "length", text: "partial answer"}}, want: "7b6c3226ccab6a3d02c91a6d8f045520185bed65589531b36e9850ed9cd07630"},
+		// The exact wire pins include the tool effect descriptions and their budget.
+		{name: "empty tool turn", reason: "malformed_turn", answers: []answer{{finish: "tool_calls"}}, want: "f89a8f7e66a737adeb056bf0c7c7358cfaf47fa250d3acf510b4f75050b27b39"},
+		{name: "truncated tool", reason: "length", answers: []answer{{finish: "length", tool: "c1", name: "write_file"}}, want: "8f4d1c6c1d4f3ba801aa5320f0524d010dede741fc83c84231ab2b7f0afdf69a"},
+		{name: "unoffered tool", reason: "malformed_turn", answers: []answer{{finish: "tool_calls", tool: "c1", name: "unknown"}}, want: "53f40d99149dcb005b7d7ca586b6022326b3117094ead677ca627ae25fba8d6f"},
+		{name: "truncated final answer", reason: "length", answers: []answer{{finish: "length", text: "partial answer"}}, want: "ec5482d2b99b67d2c174d3039ba525c6a7d894846a01827294206c1505a79e8b"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

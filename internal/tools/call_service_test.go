@@ -547,7 +547,8 @@ func TestCallServiceToolsBlockByteDelta(t *testing.T) {
 	// A connector that has imported a document adds its operations on top, which is the
 	// point of (d) and is paid for only by the installs that have one.
 	// Item 2ze documents the proposal shape and both service addressing forms.
-	const wantDelta = 2604
+	// Item 33x adds the modeled HTTP and MCP effects to the offered description.
+	const wantDelta = 2695
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("call_service tools-block byte delta=%d, want %d", delta, wantDelta)
 	}

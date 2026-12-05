@@ -1,6 +1,7 @@
 ---
 name: summarize
-description: Summarize a file, a web page or pasted text faithfully, at the length asked. Use for "summarize", "tl;dr", "what does this say", "key points".
+description: Summarize supplied material faithfully.
+exclusion: Independent fact-finding.
 ---
 # Summarize
 

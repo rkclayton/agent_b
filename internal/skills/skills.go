@@ -21,6 +21,7 @@ type Setting = config.SkillSetting
 type Skill struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
+	Exclusion   string   `json:"exclusion,omitempty"`
 	Path        string   `json:"path"`
 	Source      string   `json:"source"`
 	LastRead    string   `json:"last_read"`
@@ -93,7 +94,7 @@ func Load(root, stateRoot, name string) (body, skillPath, statePath string, err 
 	if readErr != nil {
 		return "", "", "", readErr
 	}
-	parsedName, _, state, reason := frontmatter(string(data))
+	parsedName, _, _, state, reason := frontmatter(string(data))
 	if reason != "" || parsedName != name {
 		if reason == "" {
 			reason = "frontmatter name does not match folder"
@@ -112,8 +113,8 @@ func Inspect(source string) (Skill, string, []string, error) {
 	if err != nil {
 		return Skill{}, "", nil, err
 	}
-	name, description, _, reason := frontmatter(string(data))
-	item := Skill{Name: name, Description: description, Path: path, Valid: reason == "", Reason: reason}
+	name, description, exclusion, _, reason := frontmatter(string(data))
+	item := Skill{Name: name, Description: description, Exclusion: exclusion, Path: path, Valid: reason == "", Reason: reason}
 	files := []string{}
 	err = filepath.WalkDir(source, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -160,8 +161,8 @@ func inspectZIP(source string, max int64) (Skill, string, []string, map[string]a
 		return Skill{}, "", nil, nil, "", fmt.Errorf("SKILL.md is missing")
 	}
 	sort.Strings(files)
-	name, description, _, reason := frontmatter(body)
-	return Skill{Name: name, Description: description, Path: source, Valid: reason == "", Reason: reason}, body, files, entries, top, nil
+	name, description, exclusion, _, reason := frontmatter(body)
+	return Skill{Name: name, Description: description, Exclusion: exclusion, Path: source, Valid: reason == "", Reason: reason}, body, files, entries, top, nil
 }
 
 var validName = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
@@ -202,7 +203,7 @@ func Scan(root, stateRoot string, settings map[string]Setting) ([]Skill, string)
 		if err != nil {
 			skill.Name, skill.Reason = folder, "SKILL.md is missing"
 		} else {
-			skill.Name, skill.Description, skill.State, skill.Reason = frontmatter(string(data))
+			skill.Name, skill.Description, skill.Exclusion, skill.State, skill.Reason = frontmatter(string(data))
 			skill.Valid = skill.Reason == ""
 			skill.Warnings = warnings(filepath.Dir(path), string(data))
 			if skill.State {
@@ -240,10 +241,10 @@ func Scan(root, stateRoot string, settings map[string]Setting) ([]Skill, string)
 	return list, header + "\n" + strings.Join(lines, "\n")
 }
 
-func frontmatter(text string) (name, description string, state bool, reason string) {
+func frontmatter(text string) (name, description, exclusion string, state bool, reason string) {
 	s := bufio.NewScanner(strings.NewReader(text))
 	if !s.Scan() || strings.TrimSpace(s.Text()) != "---" || !strings.Contains(text[3:], "\n---") {
-		return "", "", false, "frontmatter must start with ---"
+		return "", "", "", false, "frontmatter must start with ---"
 	}
 	for s.Scan() {
 		line := strings.TrimSpace(s.Text())
@@ -256,18 +257,23 @@ func frontmatter(text string) (name, description string, state bool, reason stri
 				name = strings.Trim(strings.TrimSpace(value), `"'`)
 			case "description":
 				description = strings.Trim(strings.TrimSpace(value), `"'`)
+			case "exclusion":
+				exclusion = strings.Trim(strings.TrimSpace(value), `"'`)
 			case "state":
 				state = strings.EqualFold(strings.TrimSpace(value), "true")
 			}
 		}
 	}
 	if !ValidName(name) {
-		return name, description, state, "name must be 1-64 lowercase letters, digits, or hyphens"
+		return name, description, exclusion, state, "name must be 1-64 lowercase letters, digits, or hyphens"
 	}
 	if description == "" || len(description) > 1024 {
-		return name, description, state, "description must be 1-1024 characters"
+		return name, description, exclusion, state, "description must be 1-1024 characters"
 	}
-	return name, description, state, ""
+	if exclusion != "" && (len([]rune(exclusion)) > 120 || len([]rune(description)) > 160 || strings.Contains(description+exclusion, "|")) {
+		return name, description, exclusion, state, "exclusion requires a description of at most 160 characters and an exclusion of at most 120, without |"
+	}
+	return name, description, exclusion, state, ""
 }
 
 var link = regexp.MustCompile(`\]\(([^)]+)\)`)
@@ -302,7 +308,11 @@ func promptIndexLine(s Skill) string {
 	if s.Included {
 		folder = ".included/" + folder
 	}
-	line := "skill:/" + folder + "/SKILL.md | " + s.Name + " | " + conciseDescription(s.Description, 77)
+	intent := conciseDescription(s.Description, 77)
+	if s.Exclusion != "" && s.Valid {
+		intent = s.Description + " | Exclusion: " + s.Exclusion
+	}
+	line := "skill:/" + folder + "/SKILL.md | " + s.Name + " | " + intent
 	if s.StatePath != "" {
 		line += " | s"
 	}
@@ -342,7 +352,7 @@ func Import(root, source string, max int64) (Setting, error) {
 	if err != nil {
 		return Setting{}, err
 	}
-	name, _, _, reason := frontmatter(string(data))
+	name, _, _, _, reason := frontmatter(string(data))
 	if reason != "" {
 		return Setting{}, fmt.Errorf("%s", reason)
 	}

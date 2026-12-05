@@ -177,15 +177,11 @@ func (r *Registry) LoopKey(name string, args map[string]any) string {
 // Reads reports whether a call may share an execution group. Every other call
 // is a change and remains a full ordering barrier.
 func (r *Registry) Reads(name string, args map[string]any) bool {
-	switch name {
-	case "read_file", "list_dir", "search", "recall", "fetch_url", "web_search", "delegate":
-		return true
-	case "call_service":
+	if name == "call_service" {
 		method, _ := args["method"].(string)
-		return strings.EqualFold(method, "GET") || strings.EqualFold(method, "HEAD")
-	default:
-		return false
+		return serviceReadMethod(method)
 	}
+	return toolEffects[name].parallelRead
 }
 func (r *Registry) Schemas(enabled map[string]bool, windows ...int) []any {
 	out := []any{}
@@ -195,7 +191,7 @@ func (r *Registry) Schemas(enabled map[string]bool, windows ...int) []any {
 			if dynamic, ok := tool.(enabledDescription); ok {
 				description = dynamic.DescriptionFor(enabled)
 			}
-			out = append(out, map[string]any{"type": "function", "function": map[string]any{"name": tool.Name(), "description": description, "parameters": windowSchema(tool, windows)}})
+			out = append(out, r.schema(tool, description, windows))
 		}
 	}
 	return out
@@ -203,9 +199,16 @@ func (r *Registry) Schemas(enabled map[string]bool, windows ...int) []any {
 func (r *Registry) AllSchemas(windows ...int) map[string]any {
 	out := make(map[string]any, len(r.ordered))
 	for _, tool := range r.ordered {
-		out[tool.Name()] = map[string]any{"type": "function", "function": map[string]any{"name": tool.Name(), "description": tool.Description(), "parameters": windowSchema(tool, windows)}}
+		out[tool.Name()] = r.schema(tool, tool.Description(), windows)
 	}
 	return out
+}
+
+func (r *Registry) schema(tool Tool, description string, windows []int) map[string]any {
+	return map[string]any{"type": "function", "function": map[string]any{
+		"name": tool.Name(), "description": description + " Effects: " + r.Effect(tool.Name(), nil),
+		"parameters": windowSchema(tool, windows),
+	}}
 }
 func (r *Registry) Call(ctx context.Context, s *session.Session, name string, args map[string]any) (string, bool) {
 	outcome := r.CallDetailed(ctx, s, name, args)

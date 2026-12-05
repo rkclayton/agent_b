@@ -220,6 +220,28 @@ func TestAgentHelpRebuildReadsTheShippedDocs(t *testing.T) {
 	}
 }
 
+func TestExclusionKeepsFullIntentAndLegacySkills33x(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	intent := "Summarize a supplied policy with its assumptions intact, including an exception described in the middle of the source."
+	fixture(t, root, "routed", "---\nname: routed\ndescription: "+intent+"\nexclusion: Seeking new evidence.\n---\nbody\n")
+	fixture(t, root, "legacy", "---\nname: legacy\ndescription: Summarize these notes.\n---\nbody\n")
+	fixture(t, root, "oversized", "---\nname: oversized\ndescription: Summarize these notes.\nexclusion: "+strings.Repeat("x", 121)+"\n---\nbody\n")
+	items, index := Scan(root, state, nil)
+	if !strings.Contains(index, intent+" | Exclusion: Seeking new evidence.") || !strings.Contains(index, "legacy | Summarize these notes.") {
+		t.Fatalf("the unabridged intent or legacy item is missing: %s", index)
+	}
+	if items[1].Name != "oversized" || items[1].Valid || strings.Contains(index, "oversized |") {
+		t.Fatalf("non-concise exclusion was accepted: %+v", items[1])
+	}
+	item, _, _, err := Inspect(filepath.Join(root, "routed"))
+	if err != nil || item.Exclusion != "Seeking new evidence." || !item.Valid {
+		t.Fatalf("import preview: %+v %v", item, err)
+	}
+	if _, _, _, err := Load(root, state, "legacy"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestIncludedSkillsOverrideUpdateAndIndexBudget(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "skills")
 	stateRoot := filepath.Join(t.TempDir(), "state")

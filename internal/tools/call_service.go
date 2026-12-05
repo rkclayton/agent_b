@@ -354,14 +354,18 @@ func (c *CallService) PolicyApprovalRequired(mode string, args map[string]any) b
 	if mode != config.ApprovalModeMutating {
 		return false
 	}
+	method := c.approvalMethod(name, service, registered, args)
+	return method != "" && !serviceReadMethod(method)
+}
+
+func (c *CallService) approvalMethod(name string, service config.Service, registered bool, args map[string]any) string {
 	method, _ := requiredString(args, "method")
 	if registered && service.OpenAPI != nil {
 		if rewritten, err := c.operationArgs(name, service, args); err == nil {
 			method, _ = requiredString(rewritten, "method")
 		}
 	}
-	method = strings.ToUpper(method)
-	return method != "" && method != http.MethodGet && method != http.MethodHead
+	return method
 }
 
 func serviceNetworkFailure(err error) (label, class string) {

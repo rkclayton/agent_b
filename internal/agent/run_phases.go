@@ -844,6 +844,7 @@ func (x *runState) runRawTools() {
 			for index := base; index < limit; index++ {
 				item := &x.results[index]
 				data := map[string]any{"turn": x.turn, "call_id": item.call.ID, "name": item.call.Name, "args": sanitizedToolArguments(item.call.Name, item.args), "args_invalid": item.argErr != nil}
+				data["effect"] = r.tools.Effect(item.call.Name, item.args)
 				if ms, ok := x.toolArgumentMS[item.call.ID]; ok {
 					data["argument_ms"] = ms
 				}

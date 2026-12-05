@@ -1,6 +1,7 @@
 ---
 name: research
-description: Answer a question from several web sources with numbered citations. Use for research, comparisons, or anything needing current facts.
+description: Research outside sources or current facts.
+exclusion: Supplied-only summaries.
 ---
 # Research
 

@@ -15,9 +15,9 @@ import { renderSecurityPage, securityActions } from "./settings-security.js";
 import { renderWorkspacePage, workspaceActions } from "./settings-workspace.js";
 import { setWaitProgress, waitElement } from "./wait.js";
 import { agentKey } from "./panel-lifetime.js";
-import { chooseSettingsAgent, mountPanels, settingsAgentID, unmountPanels } from "./app.js";
+import { chooseSettingsAgent, editAgent, mountPanels, settingsAgentID, unmountPanels } from "./app.js";
 import { listRegisteredFolders } from "./repositories.js";
-import { registerMenu } from "./menu-behavior.js";
+import { registerMenu, requestConfirmation } from "./menu-behavior.js";
 
 const sheet = document.getElementById("settings-page");
 const backdrop = document.getElementById("settings-backdrop");
@@ -62,7 +62,9 @@ let credentialList = [];
 let browserDataBytes = null;
 let storageUsage = null;
 let storageDeleteResult = "";
-let newConnection = null, connectionFormBusy = false;
+let manageServers = false;
+const modelEdits = new Set(), checkingWindows = new Set(), windowErrors = new Map();
+const capabilityWrites = new Set();
 let trustedFolderEditor = null;
 let connectorEditor = null, connectorBusy = false;
 let credentialMessage = "";
@@ -101,7 +103,7 @@ const settingMenus = new WeakMap();
 // opened from inside this one, where it closes onto the chat beneath it.
 let openedFrom = "";
 let hardeningConnectionID = "";
-let agentTab = "overview";
+let agentTab = "roster";
 let skillPreview = null;
 let skillPreviewPath = "";
 let workspaceState = [];
@@ -150,6 +152,13 @@ export function initSettings(entry = {}) {
   document.addEventListener("settings.close", (event) => {
 		if (open) void leaveSettingsForChat().finally(() => event.detail?.after?.());
 	});
+  document.addEventListener("agent-detail-changed", (event) => {
+    if (!open || activeSection !== "agents") return;
+    if (event.detail.action === "delete") agentTab = "roster";
+    else if (event.detail.id) { chooseSettingsAgent(event.detail.id); agentTab = "detail"; }
+    writeSettingsAddress();
+    render();
+  });
   document.addEventListener("release-history.error", () => {
     if (!open) return;
     settingsSaveMessage = "Could not open GitHub Releases.";
@@ -157,7 +166,7 @@ export function initSettings(entry = {}) {
     render();
   });
   document.addEventListener("keydown", (event) => {
-		if (open && event.key === "Enter" && !event.shiftKey && sheet.contains(event.target) && event.target.matches('input.setting-input[data-path], textarea.setting-input[data-path], input[data-field], textarea[data-field], #discord-webhook-url') && !event.target.closest(".connection-editor")) {
+		if (open && event.key === "Enter" && !event.shiftKey && sheet.contains(event.target) && event.target.matches('input.setting-input[data-path], textarea.setting-input[data-path], input[data-field], #discord-webhook-url') && !event.target.closest(".connection-editor")) {
 			event.preventDefault();
 			event.target.blur();
 			return;
@@ -374,7 +383,12 @@ export function closeSettings(surface = "chat") {
   open = false;
   cancelConfirmation(false);
   pressedControl = null;
-  if (!connectionFormBusy) clearNewConnection();
+  modelEdits.clear();
+  windowErrors.clear();
+  for (const timer of revealTimers.values()) clearTimeout(timer);
+  revealTimers.clear();
+  revealedKeys.clear();
+  shownKeys.clear();
   if (!connectorBusy) clearConnectorEditor();
   trustedFolderEditor = null;
   actionDrafts.delete("trusted-folder-path");
@@ -443,7 +457,7 @@ function render(force = false) {
     models: () => renderConnectionsPage(settingsPageContext(active)),
     agents: () => {
       const context = settingsPageContext(active);
-      return renderProfilesPage({ ...context, agentTab, renderSkills: () => renderSkillsPage(context) });
+      return renderProfilesPage({ ...context, agentTab: visibleAgentTab(), renderSkills: () => renderSkillsPage(context) });
     },
     sessions: () => renderGeneralPage("sessions", active, settingsPageContext(active)),
     tools: () => renderGeneralPage("tools", active, settingsPageContext(active)),
@@ -623,9 +637,9 @@ function adoptPanels() {
   else unmountPanels();
   const agentPanel = sheet.querySelector("#agents-panel");
   if (agentPanel) {
-    agentPanel.querySelector("#panel-roles").hidden = agentTab !== "overview";
-    agentPanel.querySelector("#panel-agent-actions").hidden = agentTab !== "overview";
-    agentPanel.querySelector("#panel-tools-panel").hidden = agentTab !== "skills";
+    const tab = visibleAgentTab();
+    agentPanel.querySelector(".panel-agent-group").hidden = tab !== "detail";
+    agentPanel.querySelector("#panel-agent-memory").hidden = tab !== "memory";
   }
   void adopted;
 }
@@ -634,7 +648,7 @@ function settingsPageContext(active) {
   const currentProfile = (store.profiles || store.config.profiles)?.active || "";
   const currentPermissions = permissionProfile === currentProfile;
   return {
-    active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, newConnection, connectionFormBusy, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillPreview, shareableNotes,
+    active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, manageServers, modelEdits, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillPreview, shareableNotes,
     memoryFacts: memorySelectionKey === agentMemorySelection().key ? memoryFacts : null, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
     brokerStatus, brokerMessage, brokerAlarm,
     credentialList, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
@@ -740,15 +754,21 @@ function selectSettingsSection(section, agentID = "") {
   const target = requested === "skills" ? "agents" : sectionAliases[requested] || requested;
   if (!sectionLabels.some(([id]) => id === target)) return;
   activeSection = target;
+  if (target === "models") manageServers = tab === "servers";
   if (target === "agents") {
-    agentTab = requested === "skills" ? "skills" : ["skills", "memory"].includes(tab) ? tab : "overview";
-    chooseSettingsAgent(agentID || new URLSearchParams(query).get("agent"));
+    const chosen = agentID || new URLSearchParams(query).get("agent");
+    chooseSettingsAgent(chosen);
+    agentTab = requested === "skills" ? "skills" : ["skills", "memory"].includes(tab) ? tab : chosen || tab === "overview" || tab === "detail" ? "detail" : "roster";
   }
 }
 
+function visibleAgentTab() {
+  return agentTab === "roster" && (store.config.agents?.length || 0) === 1 ? "detail" : agentTab;
+}
+
 function writeSettingsAddress() {
-  const suffix = activeSection === "agents" && agentTab !== "overview" ? `/${agentTab}` : "";
-  const agent = activeSection === "agents" && settingsAgentID();
+  const suffix = activeSection === "agents" && ["skills", "memory"].includes(agentTab) ? `/${agentTab}` : activeSection === "models" && manageServers ? "/servers" : "";
+  const agent = activeSection === "agents" && visibleAgentTab() !== "roster" && settingsAgentID();
   history.replaceState(null, "", `#settings/${activeSection}${suffix}${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`);
 }
 
@@ -1012,20 +1032,16 @@ function textarea(path, label, value) {
   return field(path, label, `<textarea class="setting-input" rows="8" data-path="${attr(path)}" data-kind="text">${html(current(path, value))}</textarea>`);
 }
 
-// THE KEY IS NEVER TEXT ON THE PAGE. The field used to be rendered with
-// the server's mask as its VALUE, so the placeholder for a stored key was a string in
-// an input that could be submitted, shown, copied or half-edited. The field is empty
-// now, a note beside it says a key is stored, and what "show" reveals is only what was
-// typed this session, because that is the only thing the field ever holds.
-function secret(path, label, value, id) {
+function secret(connection, group, ids) {
+  const id = connection.id;
+  const path = `connections.${id}.api_key`;
   const shown = shownKeys.has(id);
-  const type = shown ? "text" : "password";
-  const stored = typeof value === "string" && value.includes("••••");
-	const typedThisSession = drafts.has(path) ? String(drafts.get(path)) : (revealedKeys.get(id) || "");
-  const note = stored
-    ? `<span class="control-note">${typedThisSession ? "replacing the stored key" : "stored"}</span>`
-    : "";
-  return field(path, label, `<span class="secret-control"><input class="setting-input" type="${type}" data-path="${attr(path)}" data-kind="secret" value="${attr(typedThisSession)}"><button type="button" data-action="show-key" data-id="${attr(id)}">${shown ? "hide" : "show"}</button>${note}</span>`);
+  const value = drafts.get(path) ?? (shown ? revealedKeys.get(id) || "" : "");
+  const stored = String(connection.api_key || "").includes("••••");
+  return `<span class="secret-control"><input aria-label="API key" class="setting-input" type="${shown ? "text" : "password"}"
+    autocomplete="off" data-server-key="${attr(group)}" data-server-ids="${attr(ids)}" data-server-field="api_key"
+    data-kind="secret" value="${attr(value)}" placeholder="${stored ? "stored" : ""}"><button type="button" data-action="show-key"
+    data-id="${attr(id)}">${shown ? "Hide" : "Show"}</button></span>`;
 }
 
 function toggle(path, label, value, beside = "") {
@@ -1198,9 +1214,20 @@ async function runAction(event, button, action, id) {
     catch (error) { errors.set("browser-data", error.message); }
     render(); return;
   }
+  if (action === "agent-add") return editAgent("add");
   if (action === "settings-section" || action === "agent-tab") {
     if (action === "agent-tab") agentTab = id;
-    else selectSettingsSection(id, button.dataset.agentId || button.dataset.skillProfile);
+    else {
+      const previousAgent = settingsAgentID();
+      selectSettingsSection(id, button.dataset.agentId || button.dataset.skillProfile);
+      if (id === "models" && button.dataset.modelId) expanded.add(button.dataset.modelId);
+      if (previousAgent !== settingsAgentID()) {
+        skillPreview = null;
+        skillPreviewPath = "";
+        errors.delete("profiles");
+        errors.delete("skills");
+      }
+    }
     if (activeSection === "storage") void refreshStorage();
     if (activeSection === "permissions") void refreshPermissionLists();
     if (agentMemoryVisible()) void refreshAgentMemory();
@@ -1219,7 +1246,7 @@ async function runAction(event, button, action, id) {
     if (action === "edit-connection-save" && !await saveSettings(paths, true)) return;
     if (action === "edit-connection-cancel") discardConnectionDrafts(paths);
     for (const key of contextDrafts.keys()) if (JSON.parse(key)[0] === id) contextDrafts.delete(key);
-    expanded.delete(id);
+    modelEdits.delete(id);
     return render();
   }
   if (action === "edit-server-save" || action === "edit-server-cancel") {
@@ -1247,8 +1274,31 @@ async function runAction(event, button, action, id) {
     for (const key of [...expanded]) if (!String(key).startsWith("server:")) expanded.delete(key);
     if (!wasOpen) {
       expanded.add(id);
-      void listConnectionModels(id);
     }
+    return render();
+  }
+  if (action === "manage-servers" || action === "model-list") {
+    manageServers = action === "manage-servers";
+    writeSettingsAddress();
+    render();
+    sheet.querySelector(".settings-content")?.scrollTo(0, 0);
+    return;
+  }
+  if (action === "edit-model") {
+    modelEdits.add(id);
+    void listConnectionModels(id);
+    return render();
+  }
+  if (action === "check-model-window") {
+    if (checkingWindows.has(id)) return;
+    checkingWindows.add(id);
+    windowErrors.delete(id);
+    render();
+    try {
+      const health = await api(`/api/connections/${encodeURIComponent(id)}/check-window`, {});
+      reduce({ type: "connection.health", data: { connection_id: id, health } });
+    } catch (error) { windowErrors.set(id, error.message); }
+    finally { checkingWindows.delete(id); }
     return render();
   }
   if (action === "server-toggle") {
@@ -1315,12 +1365,28 @@ async function runAction(event, button, action, id) {
     catch (error) { errors.set("profiles", error.message); }
     return render();
   }
-	if (action === "skill-toggle") {
-		try { await api("/api/skills", {action:"enable", name:id, agent_id:button.dataset.agentId || settingsAgentID(), enabled:button.dataset.value === "true"}); reduce({type:"snapshot", data:await api("/api/state",undefined,"GET")}); }
-		catch(error) { errors.set("skills",error.message); }
-		return render();
+	if (action === "skill-toggle" || action === "tool-toggle") {
+    const skill = action === "skill-toggle";
+    const agent_id = button.dataset.agentId || settingsAgentID();
+    const key = `${agent_id}:${skill ? "skill" : "tool"}:${id}`;
+    if (button.disabled || capabilityWrites.has(key)) return;
+    capabilityWrites.add(key);
+    errors.delete(key);
+    const enabled = button.dataset.value === "true";
+    try {
+      const result = skill ? await api("/api/skills", { action: "enable", name: id, agent_id, enabled })
+        : await api(`/api/tools/${encodeURIComponent(id)}`, { agent_id, enabled });
+      reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
+      if (result.deferred_chats) { settingsSaveMessage = "Saved for new chats. Existing chats keep their tools."; settingsSaveAlarm = false; }
+    } catch (error) { errors.set(key, error.message); }
+    finally { capabilityWrites.delete(key); }
+    return render();
 	}
-	if (action === "skill-row-toggle") { const key=`skill:${id}`; if(expanded.has(key))expanded.delete(key);else expanded.add(key); return render(); }
+	if (action === "skill-row-toggle" || action === "tool-row-toggle") {
+    const key = `${action === "skill-row-toggle" ? "skill" : "tool"}:${id}`;
+    if (!expanded.delete(key)) expanded.add(key);
+    return render();
+  }
 	if (action === "skill-add-pick") {
 		try { const picked=await api("/api/folder-picker",{initial:""}); skillPreviewPath=picked.path; const result=await api("/api/skills",{action:"preview-folder",path:picked.path,agent_id:settingsAgentID()}); skillPreview=result.preview; }
 		catch(error){errors.set("skills",error.message)} return render();
@@ -1434,7 +1500,14 @@ async function runAction(event, button, action, id) {
 		for (const input of sheet.querySelectorAll("[data-local-subnet]")) input.disabled = !enabled;
 		return;
 	}
-  if (action === "open-setup") { location.href = "/setup?from=settings"; return; }
+  if (action === "open-setup") {
+    const params = new URLSearchParams({ from: "settings" });
+    if (button.dataset.serverId) params.set("server", button.dataset.serverId);
+    if (button.dataset.agentId) params.set("agent", button.dataset.agentId);
+    if (drafts.size && !await requestConfirmation("Discard edits and open setup?", { confirmLabel: "Discard" })) return;
+    location.href = `/setup?${params}`;
+    return;
+  }
   if (action === "model-start" || action === "model-stop" || action === "model-remove") {
     try {
       if (action === "model-remove") {
@@ -1522,18 +1595,6 @@ async function runAction(event, button, action, id) {
 			const changed = applyRecommendedValues(id, answer);
 			probeMessages.set(id, { ...(probeMessages.get(id) || {}), message: `Proposed: ${changed.join(", ")}`, alarm: false });
     } catch (error) { probeMessages.set(id, { ...(probeMessages.get(id) || {}), message: error.message, alarm: true }); }
-    return render();
-  }
-  if (action === "add-connection" || action === "add-server-model") {
-    if (connectionFormBusy || newConnection) return;
-    newConnection = { source: id || "", error: "" };
-    render();
-    sheet.querySelector("#new-connection-name")?.focus();
-    return;
-  }
-  if (action === "save-new-connection") return saveNewConnection();
-  if (action === "cancel-new-connection") {
-    if (!connectionFormBusy) clearNewConnection();
     return render();
   }
   if (action === "duplicate-connection") return duplicateConnection(id);
@@ -2208,16 +2269,6 @@ async function blur(event) {
 
 async function change(event) {
   if (protectedSelect === event.target) protectedSelect = null;
-  if (event.target.matches("#panel-agent")) {
-    skillPreview = null;
-    skillPreviewPath = "";
-    errors.delete("profiles");
-    errors.delete("skills");
-    writeSettingsAddress();
-    render();
-    if (agentMemoryVisible()) return refreshAgentMemory();
-    return;
-  }
   if (event.target.matches("#connector-kind")) {
     actionDrafts.set("connector-kind", event.target.value);
     return render();
@@ -2428,55 +2479,18 @@ function clearConnectorEditor() {
   }
 }
 
-function clearNewConnection() {
-  newConnection = null;
-  for (const key of actionDrafts.keys()) {
-    if (key.startsWith("new-connection-")) actionDrafts.delete(key);
-  }
-}
-
-async function saveNewConnection() {
-  if (!newConnection || connectionFormBusy) return;
-  const form = newConnection;
-  const value = (field) => sheet.querySelector("#new-connection-" + field)?.value || "";
-  const source = connectionList().find((item) => item.id === form.source);
-  if (form.source && !source) { form.error = "The server was removed"; return render(); }
-  const id = uniqueID(source ? `${source.id}-model` : "server");
-  const label = value("name").trim();
-  const model = value("model").trim();
-  const base_url = value("address").trim();
-  const api_key = value("key");
-  connectionFormBusy = true;
-  form.error = "";
-  render();
-  try {
-    const result = source
-      ? await api(`/api/connections/${encodeURIComponent(source.id)}/duplicate`, { id, label, model })
-      : await api("/api/config", { connections: [{ id, label, model, base_url, api_key }] });
-    clearNewConnection();
-    settingsSaveMessage = "Saved";
-    settingsSaveAlarm = false;
-    reduce({ type: "config.changed", data: { config: result } });
-  } catch (error) {
-    form.error = error.message;
-  } finally {
-    connectionFormBusy = false;
-    if (open) render();
-  }
-}
-
 async function duplicateConnection(id) {
   const source = connectionList().find((x) => x.id === id);
   if (!source) return;
   const copyID = uniqueID(`${id}-2`);
-  expanded.clear();
-  expanded.add(copyID);
 	try {
 		const result = await api(`/api/connections/${encodeURIComponent(id)}/duplicate`, { id: copyID, label: `${source.label} copy` });
+		for (const key of expanded) if (!String(key).startsWith("server:")) expanded.delete(key);
+		expanded.add(copyID);
+		modelEdits.add(copyID);
 		reduce({ type: "config.changed", data: { config: result } });
 		void listConnectionModels(copyID);
 	} catch (error) {
-		expanded.delete(copyID);
 		errors.set(`connections.${id}`, error.message);
 		render();
 	}
@@ -2492,6 +2506,10 @@ function uniqueID(base) {
 async function removeConnection(id) {
   try {
     await api(`/api/connections/${encodeURIComponent(id)}`, undefined, "DELETE");
+    expanded.delete(id);
+    advancedConnections.delete(id);
+    modelEdits.delete(id);
+    windowErrors.delete(id);
     errors.delete(`connections.${id}`);
     discardConnectionDrafts([...drafts.keys()].filter((path) => path.startsWith(`connections.${id}.`)));
   } catch (error) {

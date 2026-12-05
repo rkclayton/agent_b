@@ -13,7 +13,7 @@ const state = await readFile(new URL("./state.js", import.meta.url), "utf8");
 const tokens = await readFile(new URL("../css/tokens.css", import.meta.url), "utf8");
 const settings = (await Promise.all([
   "settings.js", "settings-chats.js", "settings-connections.js", "settings-general.js", "settings-context.js", "settings-run.js",
-  "settings-about.js", "settings-workspace.js", "settings-security.js",
+  "settings-about.js", "settings-workspace.js", "settings-security.js", "settings-skills.js",
 ].map((name) => readFile(new URL(`./${name}`, import.meta.url), "utf8")))).join("\n");
 const consoleHTML = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const pageSources = { app, chat, shell, settings, repositories: await readFile(new URL("./repositories.js", import.meta.url), "utf8"), timeline: await readFile(new URL("./timeline.js", import.meta.url), "utf8") };
@@ -23,8 +23,8 @@ const serverSources = Object.fromEntries(await Promise.all(serverFiles.map(async
 test("every page request body stays inside its route contract", () => {
   const rows = [
     "sessions/:id/messages/drop-last|||app|server_sessions.go", "stop|session_id|session_id|app,chat|server_actions.go", "sessions/:id/result-label|label,run_id|label,run_id|app|server_sessions.go",
-    "agents|action,id,source_id,name,connection_id,model,prompt,tools,private|action,id,source_id,name,connection_id,model,prompt,tools,private|app|agents.go", "agents/:id/connection|action,role,connection_id|action,role,connection_id|app|agent_connection.go",
-    "tools/:id|agent_id,enabled|agent_id,enabled|app,settings|server_actions.go", "stats/:id/clear|confirm|confirm|app|server_actions.go", "agents/:id/memory/flush|workspace,confirm|workspace,confirm|app|server_actions.go",
+    "agents|action,id,source_id,name,prompt,private|action,id,source_id,name,prompt,tools,private|app|agents.go", "agents/:id/connection|action,role,connection_id|action,role,connection_id|app|agent_connection.go",
+    "tools/:id|agent_id,enabled|agent_id,enabled|settings|server_actions.go", "stats/:id/clear|confirm|confirm|app|server_actions.go", "agents/:id/memory/flush|workspace,confirm|workspace,confirm|app|server_actions.go",
     "approve|session_id,call_id,decision|session_id,call_id,decision|app,chat|server_actions.go", "sessions/:id/rebind|||chat|server_sessions.go",
     "open-folder|session_id,path,scope|session_id,path,scope|chat,timeline|files.go", "open-file|session_id,path,scope|session_id,path,scope|chat|files.go", "service-account|action,connection_id,allow_local_network,local_subnets|action,connection_id,allow_local_network,local_subnets|chat,settings|service_account.go",
     "update|action,session_id|action,session_id|chat,settings|update.go", "message|session_id,text,attachments|session_id,text,attachments|chat|server_actions.go", "attachments/stop|upload_id|upload_id|chat|attachments.go", "speech/stop|||chat|server_actions.go",
@@ -254,18 +254,17 @@ test("Chat navigation owns Escape and Settings commits its active field on leavi
 	assert.match(shell, /const showChat = \(\) => \{\s*if \(!isCurrent\(\)\) return;/);
 });
 
-test("No-agent and empty folder states are explicit and Console links to active tools", () => {
+test("No-agent and empty folder states are explicit and Agents links to its tools", () => {
   assert.match(chat, /No agent connected — add one in/);
   assert.doesNotMatch(chat, /operator-off-48\.png/);
   assert.match(settings, />No folders<\/p>/);
-  // Item 2iq (b): the tools link became the summary of the fold that now holds
-  // the toggles, because they have no other home and stay on Agents behind it.
-  assert.match(consoleHTML, /id="panel-tools-count"[^>]*>0 of 0 on<\/span>/);
+  assert.match(settings, /renderSkillsPage\(context\)/);
+  assert.doesNotMatch(consoleHTML, /id="panel-tools-count"/);
 });
 
 test("file-configured and profile-owned tools have no duplicate Settings controls", () => {
-	assert.match(app, /\["web_search", "delegate"\]\.includes\(tool\.name\)/);
-	assert.match(app, /body\.replaceChildren\(\.\.\.configurable\.map/);
+	assert.match(settings, /tool\.name === "web_search" \|\| tool\.name === "delegate"/);
+	assert.match(settings, /kind: "tool", name: label, selected/);
 	assert.match(app, /getElementById\(`activity-\$\{kind\}`\)\.replaceChildren\(\.\.\.\(current\?\.\[kind\] \|\| \[\]\)\.map/);
 });
 

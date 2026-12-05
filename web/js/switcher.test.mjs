@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import { modelChoice } from "./panel-lifetime.js";
 
 // Item 2mh: what the switcher shows. Read from source, the convention the other
 // shell contract tests follow — shell.js reaches for the DOM at import time.
@@ -12,21 +13,22 @@ test("each agent row names its connection and model", () => {
   assert.match(row, /for \(const agent of store\.config\.agents/);
   assert.match(row, /shell-agent-name/);
   assert.match(row, /shell-connection-model/);
-  assert.match(row, /String\(connection\?\.model \|\| ""\)/);
+  assert.match(row, /modelChoice\(connection, agent\.model_assignment\?\.model/);
+  assert.match(row, /escapeHTML\(choice\.server\)/);
 });
 
 test("a path is shown by its basename, with the whole string on hover", () => {
-  // (d): llama.cpp models are full GGUF paths.
+  const model = "C:/fixture/example.gguf";
+  assert.deepEqual(modelChoice({ model, label: "Fixture" }), { name: "example.gguf", server: "Fixture", fullName: model });
   const row = shell.slice(shell.indexOf("function renderConnectionMenu"), shell.indexOf("row.onclick"));
-  assert.match(row, /split\(/, "the path is not reduced");
-  assert.match(row, /title="\$\{escapeHTML\(named \? rawModel/, "the full string is not kept on hover");
+  assert.match(row, /title="\$\{escapeHTML\(choice\.fullName\)/);
 });
 
 test("an untested connection says so rather than naming a model that does not exist", () => {
   // (e): "model" is not a model.
   const row = shell.slice(shell.indexOf("function renderConnectionMenu"), shell.indexOf("row.onclick"));
-  assert.match(row, /rawModel !== "model"/);
-  assert.match(row, /not tested/);
+  assert.match(row, /choice\.name !== "model"/);
+  assert.match(row, /Choose a model/);
 });
 
 test("the agent name is largest and the model is not ellipsised", () => {

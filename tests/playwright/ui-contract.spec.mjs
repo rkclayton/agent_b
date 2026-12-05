@@ -2738,7 +2738,7 @@ test("the Profiles page leaves no empty column at 1250px", async ({ page }) => {
     const row = (role, what) => `<div class="panel-role-row"><span class="panel-role-name">${role}</span><span class="panel-role-what">${what}</span><select><option>local</option></select><span class="panel-role-state">takes effect on the next run that reads it</span></div>`;
     document.querySelector("#panel-roles").innerHTML =
       row("b", "the one you talk to") + row("c", "the worker") + row("d", "the planner");
-    document.querySelector("#panel-tools").innerHTML =
+    document.querySelector("#panel-agent-memory").innerHTML =
       Array.from({ length: 13 }, (_, i) => `<div class="panel-line"><span>tool ${i}</span><span>on</span></div>`).join("");
   });
 

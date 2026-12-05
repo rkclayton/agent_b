@@ -35,14 +35,15 @@ test("each connection row carries duplicate and delete at its right, and no inpu
   }
   assert.equal((row.match(/aria-label=/g) || []).length, 2, "not every icon action is labelled");
   // Item 2px CHECK 1: the header holds no input element.
-  const headerStart = source.indexOf('<div class="connection-row model-row');
-  const header = source.slice(headerStart, source.indexOf("</div>${editor}`;", headerStart));
+  const headerStart = source.indexOf('<div class="${rowClass}"');
+  const header = source.slice(headerStart, source.indexOf("</div>${opened ? modelDetail", headerStart));
+  assert.ok(headerStart >= 0 && header.includes("connection-summary"), "model row is missing");
   assert.doesNotMatch(header, /<input|<select|<textarea/, "the header holds an input");
 });
 
 test("the editor has no Save, Duplicate or Remove controls", () => {
   const source = sources["settings-connections.js"];
-  const editor = source.slice(source.indexOf("function connectionFields("));
+  const editor = source.slice(source.indexOf("function connectionFields("), source.indexOf("function models("));
 	assert.doesNotMatch(editor, /data-action="save-connection"/, "Save survived in the editor");
 	assert.doesNotMatch(editor, /data-action="duplicate-connection"/, "Duplicate survived in the editor");
 	assert.doesNotMatch(editor, /data-action="remove-connection"/, "Remove moved into the editor");

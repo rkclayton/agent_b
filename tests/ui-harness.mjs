@@ -39,9 +39,10 @@ export async function waitFor(check, label, timeout = 15000) {
 async function stopChild(child) {
   // Hard stop (12): a process this harness started is ended by its PID and by
   // nothing else. child.kill() signals exactly that PID.
-  if (!child || child.exitCode !== null) return;
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise(done => child.once("exit", done));
   child.kill();
-  await Promise.race([new Promise((done) => child.once("exit", done)), sleep(3000)]);
+  await Promise.race([exited, sleep(3000)]);
 }
 
 const TOOLSET = ["read_file", "list_dir", "write_file", "edit_file", "search", "shell", "remember", "recall", "fetch_url", "web_search", "run_script", "call_service"];
@@ -73,7 +74,7 @@ function configFor({ appPort, modelPort, data, workspace, agents = [], connectio
 // start brings up the harness. `reachable: false` leaves the model port unbound,
 // which is what the operator had. `routeFailures` is a set of API path prefixes
 // the browser context fails, so a scenario can break `/api/plan` alone.
-export async function start({ exe, appRoot, data, reachable = true, viewport = { width: 1250, height: 975 }, readyTimeout = 15000, agents = [], modelIDs = ["ui-harness"], connectionModel = "ui-harness", brokerURL = "", streamDelayMs = 0, memoryEnabled = false, reuseConfig = false, validEfforts = [], contextSize = 32768, reportedContext = 32768, freshSetup = false, browserSite = "", isolatedBrowser = false, configure }) {
+export async function start({ exe, appRoot, data, reachable = true, viewport = { width: 1250, height: 975 }, readyTimeout = 15000, agents = [], modelIDs = ["ui-harness"], connectionModel = "ui-harness", brokerURL = "", streamDelayMs = 0, memoryEnabled = false, reuseConfig = false, validEfforts = [], contextSize = 32768, reportedContext = 32768, runtimeWindow, freshSetup = false, browserSite = "", isolatedBrowser = false, configure }) {
   const dataRoot = resolve(data);
   const workspace = join(dataRoot, "workspace");
   await mkdir(workspace, { recursive: true });
@@ -83,7 +84,10 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
   let model = null;
   if (reachable) {
     model = createServer(async (request, response) => {
-      if (request.url === "/props") return void response.end(JSON.stringify({ connection: "ui-harness", n_ctx: reportedContext }));
+      if (request.url === "/props") {
+        const props = runtimeWindow ? { total_slots: 4, default_generation_settings: { n_ctx: runtimeWindow() } } : { connection: "ui-harness", n_ctx: reportedContext };
+        return void response.end(JSON.stringify(props));
+      }
       if (request.url === "/v1/models") return void response.end(JSON.stringify({ data: modelIDs.map((id) => ({ id })) }));
       if (request.url === "/tokenize") return void response.end(JSON.stringify({ tokens: [1] }));
       if (request.url === "/apply-template") return void response.end(JSON.stringify({ prompt: "ui harness" }));

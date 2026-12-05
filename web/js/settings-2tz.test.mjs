@@ -14,6 +14,7 @@ const context = () => ({
     active: "s",
     sessions: { s: { agent_memory_content: "- 2026-10-12 preference text [scope: user]" } },
     config: {
+      agents: [{ name: "agent_b" }],
       profiles: { active: "one", names: ["one", "two"] },
       shell: { trusted_folders: [{ path: "C:\\work", added_at: "2026-10-12T00:00:00Z", source: "settings" }] },
       approval: { unattended: true },
@@ -27,8 +28,8 @@ const context = () => ({
 });
 
 test("Agents shows scoped facts only on the Memory tab", () => {
-  const view = { ...context(), memoryFacts: [{ date: "2026-10-12", layer: "private", text: "preference text", reference: "fixture" }] };
-  assert.doesNotMatch(renderProfilesPage({ ...view, agentTab: "overview" }), /preference text/);
+  const view = { ...context(), selectedAgent: "agent_b", memoryFacts: [{ date: "2026-10-12", layer: "private", text: "preference text", reference: "fixture" }] };
+  assert.doesNotMatch(renderProfilesPage({ ...view, agentTab: "detail" }), /preference text/);
   const page = renderProfilesPage({ ...view, agentTab: "memory" });
   assert.match(page, /Date[\s\S]*Scope[\s\S]*Fact[\s\S]*Actions/);
   assert.match(page, /2026-10-12[\s\S]*Agent private[\s\S]*preference text/);

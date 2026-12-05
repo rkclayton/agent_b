@@ -43,7 +43,8 @@ test("Console header omits build identity and Settings owns About", () => {
 
 test("Settings navigation remains install-global while agent controls live on Agents", () => {
   assert.doesNotMatch(settings, /\["sessions", "Sessions"\]|\["tools", "Tools"\]|\["memory", "Memory"\]|\["session", "Current session"\]/);
-  assert.match(index, /id="panel-agent"/);
+  assert.match(index, /id="panel-agent-name"/);
+  assert.doesNotMatch(index, /id="panel-agent"/);
   // Item 2iq (a): the single connection row became one table, a row per role,
   // built from state rather than sitting in the markup. What the markup must
   // still carry is the agent picker and the table its rows go into.
@@ -52,12 +53,14 @@ test("Settings navigation remains install-global while agent controls live on Ag
   // Item 2iq (a): the state reads lowercase beside its own picker now, in the row
   // for the role it belongs to, rather than as one page-level readout.
   assert.match(script, /data\.field|dataset\.field/);
-  assert.match(index, /id="panel-tools"/);
+  assert.match(settings, /renderSkillsPage\(context\)/);
+  assert.doesNotMatch(index, /id="panel-tools"/);
   assert.match(index, /id="flush-memory"/);
 });
 
-test("thinking is a prominent agent-profile switch and not a connection switch 2tp", () => {
-  assert.match(script, /field\("thinking", thinkingControl/);
+test("thinking is an agent-profile switch under Advanced", () => {
+  assert.match(script, /field\("Thinking", thinkingControl/);
+  assert.match(script, /advanced\.append\(summary, field\("Thinking"/);
   assert.match(script, /setAttribute\("role", "switch"\)/);
   assert.match(script, /action === "thinking"[\s\S]{0,160}thinking: !agent\.thinking/);
   assert.match(script, /profile-effort/);

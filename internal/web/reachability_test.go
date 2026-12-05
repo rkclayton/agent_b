@@ -98,6 +98,7 @@ func TestReachabilityRetryUsesOnlyTheCompletionFreeHealthCheck2qw(t *testing.T) 
 type healthFixture struct {
 	server *httptest.Server
 	mode   atomic.Value
+	window atomic.Int32
 	mu     sync.Mutex
 	paths  []string
 }
@@ -105,6 +106,7 @@ type healthFixture struct {
 func newHealthFixture(t *testing.T, window int) *healthFixture {
 	fixture := &healthFixture{}
 	fixture.mode.Store("up")
+	fixture.window.Store(int32(window))
 	fixture.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fixture.mu.Lock()
 		fixture.paths = append(fixture.paths, r.URL.Path)
@@ -116,7 +118,7 @@ func newHealthFixture(t *testing.T, window int) *healthFixture {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 		default:
 			if r.URL.Path == "/props" {
-				fmt.Fprintf(w, `{"default_generation_settings":{"n_ctx":%d}}`, window)
+				fmt.Fprintf(w, `{"total_slots":4,"default_generation_settings":{"n_ctx":%d}}`, fixture.window.Load())
 				return
 			}
 			fmt.Fprint(w, `{"data":[{"id":"alpha"},{"id":"beta"},{"id":"gamma"}]}`)
@@ -124,6 +126,46 @@ func newHealthFixture(t *testing.T, window int) *healthFixture {
 	}))
 	t.Cleanup(fixture.server.Close)
 	return fixture
+}
+
+func TestModelWindowCheckKeepsRequestedAndVerifiesAfterReload(t *testing.T) {
+	fixture := newHealthFixture(t, 8192)
+	server := newProbeServer(t)
+	connection := runnableTestConnection("fixture")
+	connection.BaseURL, connection.Model, connection.Context.NCtx = fixture.server.URL, "beta", 90000
+	connection.Capabilities.NCtx = 18192
+	server.cfg.Connections = []config.Connection{connection}
+	check := func() connectionHealth {
+		response := httptest.NewRecorder()
+		server.connection(response, httptest.NewRequest(http.MethodPost, "/api/connections/fixture/check-window", nil))
+		var health connectionHealth
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &health) != nil {
+			t.Fatalf("health check: %d %s", response.Code, response.Body.String())
+		}
+		return health
+	}
+	first := check()
+	if first.Window != 8192 || first.Effective != 8192 || first.OutputReserve != 4096 || !first.WindowCurrent || first.WindowAt == "" {
+		t.Fatalf("initial verification %+v", first)
+	}
+	fixture.mode.Store("down")
+	down := check()
+	if down.Word != "unreachable" || down.Window != first.Window || down.WindowCurrent || down.WindowAt != first.WindowAt {
+		t.Fatalf("unavailable server lost the last verified finding: %+v", down)
+	}
+	fixture.window.Store(100000)
+	fixture.mode.Store("up")
+	reloaded := check()
+	if reloaded.Window != 100000 || reloaded.Effective != 90000 || !reloaded.WindowCurrent || server.reportedWindow(&connection) != 100000 {
+		t.Fatalf("reloaded server verification: %+v", reloaded)
+	}
+	if saved := server.ConfigSnapshot().Connections[0]; saved.Context.NCtx != 90000 || saved.Capabilities.NCtx != 18192 {
+		t.Fatalf("window check edited settings or probe evidence: %+v", saved.Context)
+	}
+	connection.Model = "gamma"
+	if server.reportedWindow(&connection) != 0 {
+		t.Fatal("a window verified for another model was reused")
+	}
 }
 
 // Item 2px CHECKS 5, 6, 7 and 10 (health): one state per connection from model-list

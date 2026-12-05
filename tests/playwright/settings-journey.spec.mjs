@@ -36,17 +36,22 @@ const toggleSettings = async (page) => {
 };
 
 async function addServerFixture(page, { address = "", model = "", name = "" } = {}) {
-  const before = new Set(await page.locator(".model-row").evaluateAll((rows) => rows.map((row) => row.dataset.id)));
-  await page.locator('[data-action="add-connection"]').click();
-  await page.locator("#new-connection-name").fill(name);
-  await page.locator("#new-connection-address").fill(address);
-  await page.locator("#new-connection-model").fill(model);
-  await page.locator('[data-action="save-new-connection"]').click();
-  await expect(page.locator(".model-row")).toHaveCount(before.size + 1);
-  return (await page.locator(".model-row").evaluateAll((rows) => rows.map((row) => row.dataset.id))).find((id) => !before.has(id));
+  // The model editor tests seed servers that are purposely unreachable.
+  return page.evaluate(async ({ address, model, name }) => {
+    const bus = await import("/static/js/bus.js");
+    const connections = (await bus.api("/api/config", undefined, "GET")).connections;
+    let number = connections.length;
+    while (connections.some(item => item.id === `fixture-server-${number}`)) number++;
+    const id = `fixture-server-${number}`;
+    await bus.api("/api/config", { connections: [{ id, base_url: address, model: model || "fixture-model", label: name || "Fixture model" }] });
+    bus.reduce({ type: "snapshot", data: await bus.api("/api/state", undefined, "GET") });
+    return id;
+  }, { address, model, name });
 }
 
 async function openServerFixture(page, id) {
+  const models = page.getByRole("button", { name: "Manage servers", exact: true });
+  if (await models.isVisible()) await models.click();
   const group = await page.evaluate(async (id) => {
     const config = await (await fetch("/api/config")).json();
     return config.connections.find((item) => item.id === id).server_group;
@@ -56,8 +61,31 @@ async function openServerFixture(page, id) {
 }
 
 async function openModelFixture(page, id) {
+  const back = page.getByRole("button", { name: "Back to Models", exact: true });
+  if (await back.isVisible()) await back.click();
   const model = page.locator(`[data-action="connection-toggle"][data-id="${id}"]`);
   if (await model.getAttribute("aria-expanded") !== "true") await model.click();
+  const edit = page.locator(`[data-action="edit-model"][data-id="${id}"]`);
+  if (await edit.isVisible()) await edit.click();
+}
+
+async function enterSetupServer(page, { address, model, name }) {
+  await page.getByRole("button", { name: "Add model", exact: true }).click();
+  await page.getByRole("button", { name: /More options/ }).click();
+  await page.getByLabel("Address").fill(address);
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByLabel("Model", { exact: true }).fill(model);
+}
+
+async function checkSetupServer(page) {
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Save model" })).toBeVisible();
+}
+
+async function saveSetupServer(page) {
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page).toHaveURL(/#settings\/models$/);
 }
 
 test("Activity fits a profile with 40 connections and 60 tools 2zv", async () => {
@@ -306,6 +334,14 @@ test.describe("setup wizard 2xz", () => {
 			if (request.url !== "/v1/chat/completions") { response.statusCode = 404; return void response.end(JSON.stringify({ error: "fixture route" })); }
 			state.requests += 1;
 			if (state.mode === "empty") return void response.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "" } }] }));
+			let body = "";
+			for await (const chunk of request) body += chunk;
+			if (JSON.parse(body).stream) {
+				response.setHeader("Content-Type", "text/event-stream");
+				response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "wizard answer" }, finish_reason: null }] })}\n\n`);
+				response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`);
+				return void response.end("data: [DONE]\n\n");
+			}
 			response.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "wizard answer" } }] }));
 		});
 		await new Promise((done) => server.listen(options.port || 0, "127.0.0.1", done));
@@ -314,7 +350,7 @@ test.describe("setup wizard 2xz", () => {
 
 	const openSetup = async (page) => {
 		await page.goto(`${wizardHarness.base}/setup?from=settings`);
-		await expect(page.getByRole("heading", { name: "Set up a model" })).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Add model", exact: true })).toBeVisible();
 	};
 
 	const connect = async (page, url, { key = "", model = "" } = {}) => {
@@ -408,13 +444,22 @@ test.describe("setup wizard 2xz", () => {
 		} finally {releasePoll(); await page.close();}
 	});
 
-	test("2xz CHECK 2 connects, saves the reported window, finishes and answers", async () => {
+	test("2xz CHECK 2 connects, saves the reported window and answers with the assigned model", async () => {
 		const model = await standIn({ window: 32768 }); const page = await wizardHarness.context.newPage();
 		try {
 			await openSetup(page); await connect(page, model.url); await expect(page.getByText("32,768", { exact: true })).toBeVisible();
-			await page.getByRole("button", { name: "Next" }).click(); await page.getByRole("button", { name: "Finish" }).click(); await page.waitForURL(/\/chat/);
-			const state = await wizardHarness.getState(); expect(state.config.connections.find((item) => item.base_url === model.url)?.context?.n_ctx).toBe(32768); expect(model.state.requests).toBe(1);
-			await page.locator("#chat-task").fill("setup wizard answer"); await page.locator("#chat-send").click(); await expect(page.locator("#chat-log")).toContainText("ui harness reply");
+			await page.getByRole("button", { name: "Next" }).click(); await saveSetupServer(page);
+			const state = await wizardHarness.getState();
+			const added = state.config.connections.find(item => item.base_url === model.url && item.id !== "ui");
+			expect(added?.context?.n_ctx).toBe(32768);
+			expect(model.state.requests).toBe(1);
+			await page.locator('.model-row[data-id="ui"] .connection-agent-view button').first().click();
+			await page.getByRole("button", { name: "Change", exact: true }).click();
+			await page.locator('#panel-roles select[data-role="b"]').selectOption(added.id);
+			await expect.poll(async () => (await wizardHarness.getState()).config.agents[0].model_assignment.connection_id).toBe(added.id);
+			await toggleSettings(page);
+			await page.locator("#chat-task").fill("setup wizard answer"); await page.locator("#chat-send").click(); await expect(page.locator("#chat-log")).toContainText("wizard answer");
+			expect(model.state.requests).toBeGreaterThan(1);
 		} finally { await page.close(); await model.close(); }
 	});
 
@@ -422,7 +467,8 @@ test.describe("setup wizard 2xz", () => {
 		const model = await standIn(); const page = await wizardHarness.context.newPage();
 		try {
 			await openSetup(page); await connect(page, model.url); const context = page.getByLabel("Context size"); await expect(context).toHaveValue("8192");
-			await context.fill("0"); await expect(page.getByRole("button", { name: "Next" })).toHaveCount(0); await context.fill(""); await expect(page.getByRole("button", { name: "Next" })).toHaveCount(0); await context.fill("16384"); await expect(page.getByRole("button", { name: "Next" })).toBeVisible();
+			await expect(page.getByRole("button", { name: "Next" })).toBeEnabled();
+			await context.fill("0"); await expect(page.getByRole("button", { name: "Next" })).toBeDisabled(); await context.fill(""); await expect(page.getByRole("button", { name: "Next" })).toBeDisabled(); await context.fill("16384"); await expect(page.getByRole("button", { name: "Next" })).toBeEnabled();
 		} finally { await page.close(); await model.close(); }
 	});
 
@@ -450,7 +496,7 @@ test.describe("setup wizard 2xz", () => {
 	test("2xz CHECK 6 closes every screen and cancels a download", async () => {
 		const model = await standIn({ window: 32768 });
 		for (const screen of [1, 2, 3]) {
-			const page = await wizardHarness.context.newPage(); await openSetup(page); if (screen > 1) await connect(page, model.url); if (screen > 2) await page.getByRole("button", { name: "Next" }).click(); await page.getByTitle("Close setup").click(); await page.waitForURL(/\/chat\?setup=skip/); await expect(page.locator("#chat-task")).toBeVisible(); await page.goto(`${wizardHarness.base}/chat#settings/models`); await expect(page.getByRole("button", { name: "Open setup guide" })).toBeVisible(); await page.close();
+			const page = await wizardHarness.context.newPage(); await openSetup(page); if (screen > 1) await connect(page, model.url); if (screen > 2) await page.getByRole("button", { name: "Next" }).click(); await page.getByTitle("Close setup").click(); await page.waitForURL(/\/chat\?setup=skip/); await expect(page.locator("#chat-task")).toBeVisible(); await page.goto(`${wizardHarness.base}/chat#settings/models`); await expect(page.getByRole("button", { name: "Add model", exact: true })).toBeVisible(); await page.close();
 		}
 		const page = await wizardHarness.context.newPage(); let cancelled = false;
 		await page.route("**/api/local-detection", (route) => route.fulfill({ json: { system_memory_bytes: 16 * 2 ** 30, gpus: [], accelerators: {} } }));
@@ -461,8 +507,8 @@ test.describe("setup wizard 2xz", () => {
 	test("2xz CHECK 7 keeps setup to its three screens and Settings keeps advanced controls", async () => {
 		const model = await standIn({ window: 32768 }); const page = await wizardHarness.context.newPage();
 		try {
-			await openSetup(page); await expect(page.locator("body")).not.toContainText(/Skip|Later|Open Chat|Evaluation Harness|separate Windows account/); await connect(page, model.url); await page.getByRole("button", { name: "Next" }).click(); await expect(page.getByRole("heading", { name: "Agent_b is ready" })).toBeVisible(); await expect(page.locator(".setup-main button.setup-primary")).toHaveText("Finish");
-			await page.goto(`${wizardHarness.base}/chat#settings/models`); await page.locator('.model-row[data-id="ui"]').click(); await page.locator('.connection-defaults > summary').click(); await expect(page.getByRole("button", { name: "Eval", exact: true }).first()).toBeVisible(); await page.locator('.settings-nav [data-id="advanced"]').click(); await expect(page.locator(".settings-content")).toContainText("Experimental");
+			await openSetup(page); await expect(page.locator("body")).not.toContainText(/Skip|Later|Open Chat|Evaluation Harness|separate Windows account/); await connect(page, model.url); await page.getByRole("button", { name: "Next" }).click(); await expect(page.getByRole("heading", { name: "Save model" })).toBeVisible(); await expect(page.locator(".setup-main button.setup-primary")).toHaveText("Save");
+			await page.goto(`${wizardHarness.base}/chat#settings/models`); await openModelFixture(page, "ui"); await page.locator('.connection-defaults > summary').click(); await expect(page.getByRole("button", { name: "Eval", exact: true }).first()).toBeVisible(); await page.locator('.settings-nav [data-id="advanced"]').click(); await expect(page.locator(".settings-content")).toContainText("Experimental");
 		} finally { await page.close(); await model.close(); }
 	});
 
@@ -687,9 +733,9 @@ test("a live run keeps drawing beneath Settings 2sy", async () => {
 });
 
 test("the setup document uses an X, lands on chat, and reopens from Settings 2sy", async () => {
-	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat`); await toggleSettings(page); await page.locator('[data-action="open-setup"]').click();
+	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat`); await toggleSettings(page); await page.locator('.settings-nav [data-id="models"]').click(); await page.getByRole("button", { name: "Add model", exact: true }).click();
 	await expect(page).toHaveURL(/\/setup\?from=settings/); await expect(page.locator(".setup-x")).toHaveText("×"); await expect(page.locator(".setup-x")).toHaveAttribute("title", "Close setup"); await expect(page.locator("body")).not.toContainText("⚙");
-	await page.locator(".setup-x").click(); await expect(page).toHaveURL(/\/chat\?setup=skip/); await expect(page.locator("#chat-task")).toBeVisible(); await toggleSettings(page); await page.locator('.settings-nav [data-id="models"]').click(); await expect(page.locator('[data-action="open-setup"]')).toBeVisible(); await page.close();
+	await page.locator(".setup-x").click(); await expect(page).toHaveURL(/\/chat\?setup=skip#settings\/models/); await expect(page.getByRole("button", { name: "Add model", exact: true })).toBeVisible(); await page.close();
 });
 
 test("the settings journey: type a host, pick a model, Test, save, chat, delete, remove", async () => {
@@ -707,24 +753,18 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   await page.locator('.settings-nav [data-id="models"]').click();
   const rowsBefore = await page.locator(".model-row").count();
 
-  // Save the complete server form, then reopen its model editor for Test.
-  const id = await addServerFixture(page, {
-    address: `http://127.0.0.1:${harness.modelPort}`, model: "second-model", name: "second-model",
-  });
+  await enterSetupServer(page, { address: `http://127.0.0.1:${harness.modelPort}`, model: "second-model", name: "second-model" });
+  await checkSetupServer(page);
+  expect((await harness.getState()).config.connections).toHaveLength(rowsBefore);
+  await saveSetupServer(page);
   await expect(page.locator(".model-row")).toHaveCount(rowsBefore + 1);
+  const id = (await harness.getState()).config.connections.find(connection => connection.label === "second-model").id;
   await openModelFixture(page, id);
+  await expect(page.locator(`[data-path="connections.${id}.label"]`)).toHaveValue("second-model");
+  await page.locator(`.connection-editor [data-action="probe"][data-id="${id}"]`).click();
+  await expect(page.locator(".connection-editor .discovery-note")).toContainText("Test passed in", { timeout: 60000 });
   await openServerFixture(page, id);
-  const editor = page.locator(".model-editor");
-  const serverEditor = page.locator(".server-editor");
-  await expect(editor.locator(`[data-path="connections.${id}.label"]`)).toHaveValue("second-model");
-  await expect.poll(async () => (await harness.getState()).config.connections.find((connection) => connection.id === id)?.label).toBe("second-model");
-
-	// Test checks the selected connection without changing its draft fields.
-	// The loaded page can receive a fresh snapshot between pointerdown and click,
-	// which detached this button 234 times. Dispatch the click to the current
-	// button; the journey already proved above that the draft finished saving.
-	await page.locator(`.connection-editor [data-action="probe"][data-id="${id}"]`).dispatchEvent("click");
-	await expect(page.locator(".connection-editor .discovery-note")).toContainText("Test passed in", { timeout: 60000 });
+  const serverEditor = page.locator(".server-editor").last();
 
   // 6. THE STORED-KEY FIELD ROUND TRIP. What is typed is never read back: the field
   // returns saying a key is stored, and the key itself is not in it.
@@ -735,18 +775,15 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   await expect(page.locator('[data-action="save-connection"]')).toHaveCount(0);
   await page.locator('.settings-nav [data-id="about"]').click();
   await page.locator('.settings-nav [data-id="models"]').click();
-  // The editor opens when its row is clicked; clicking an already-open one would
-  // collapse it, which is the state this step needs to be in.
-  if (!await page.locator('[data-server-field="api_key"]').count()) {
-    await page.locator(`[data-action="server-toggle"]`).last().click();
-  }
+  await openServerFixture(page, id);
   const reopened = page.locator('[data-server-field="api_key"]').last();
   await expect(reopened).toBeVisible();
   await expect(reopened).toHaveValue("");
   await expect(reopened).toHaveAttribute("placeholder", "stored");
 
   // 7. This tested connection stays unused until an agent selects it.
-  await expect(editor.getByText("Unused", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Back to Models", exact: true }).click();
+  await expect(page.locator(`.model-row[data-id="${id}"]`).getByText("Unused", { exact: true })).toBeVisible();
   await toggleSettings(page);
   await expect(page.locator("#settings-page")).toBeHidden();
   await expect(page.locator(".chat-list-row.selected .chat-list-name")).toHaveText("UI harness");
@@ -1004,8 +1041,14 @@ test("the confirmation popover stays with its control on a scrolled sheet", asyn
   await expect(popover).toHaveCount(0); await expect(page.locator('.settings-nav [data-id="about"]')).toHaveClass(/selected/);
   await page.locator('.settings-nav [data-id="models"]').click(); await page.locator('.connection-row [data-action="remove-connection"]').last().click();
   await page.keyboard.press("Escape"); await expect(popover).toHaveCount(0);
-  await page.locator('.connection-row [data-action="remove-connection"]').last().click(); await page.locator(".shell-session-title").click();
-  await expect(popover).toHaveCount(0); await expect(page.locator(".shell-connection-menu")).toBeVisible(); await page.keyboard.press("Escape");
+  await page.locator('.connection-row [data-action="remove-connection"]').last().click();
+  await toggleSettings(page);
+  await expect(popover).toHaveCount(0);
+  await page.locator(".shell-session-title").click();
+  await expect(page.locator(".shell-connection-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await toggleSettings(page);
+  await page.locator('.settings-nav [data-id="models"]').click();
   await page.locator('.connection-row [data-action="remove-connection"]').last().click();
   await page.locator('.confirm-popover [data-action="confirm-cancel"]').click();
   await expect(popover).toHaveCount(0);
@@ -1084,7 +1127,7 @@ test("the saved vision verdict stays dated and Test sends one message 32t", asyn
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
   await page.locator('.settings-nav [data-id="models"]').click();
-  await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+  await openModelFixture(page, "ui");
   await page.locator('.connection-defaults > summary').click();
   await expect(page.locator(".connection-capabilities li").filter({ hasText: "probe: rejected" })).toHaveText(/^probe: rejected · \d{4}-\d{2}-\d{2}$/);
   await page.screenshot({ path: join(repo, "test-results", "2wb-verdict.png") });
@@ -1126,7 +1169,7 @@ test("the model sheet keeps required fields above Test and derived controls unde
   const editor = page.locator(".model-editor");
 
 	const labels = async () => (await editor.locator(":scope > .connection-fields > .connection-primary > .setting-row > label").allTextContents()).filter(Boolean);
-	expect(await labels()).toEqual(["name", "agent profile", "model", "context size"]);
+	expect(await labels()).toEqual(["name", "Used by", "model", "context size"]);
   await expect(page.locator(".connection-defaults")).not.toHaveAttribute("open", /.*/);
   await expect(page.locator(".connection-defaults > summary")).toHaveText("Advanced");
   await expect(editor.locator(".connection-primary-actions button")).toHaveText(["Test"]);
@@ -1134,7 +1177,7 @@ test("the model sheet keeps required fields above Test and derived controls unde
 	// Unknown context stays required; Eval is available one fold deeper.
   await page.locator(".connection-defaults > summary").click();
 	await expect(page.locator(`.connection-editor [data-action="measure-connection"][data-id="${id}"]`)).toBeVisible();
-	expect(await labels()).toEqual(["name", "agent profile", "model", "context size"]);
+	expect(await labels()).toEqual(["name", "Used by", "model", "context size"]);
   await page.close();
 });
 
@@ -1156,35 +1199,42 @@ test("servers group their models and add one without repeating server fields 2y4
   });
   await toggleSettings(page);
   await page.locator('.settings-nav [data-id="models"]').click();
-  await expect(page.locator(".server-row")).toHaveCount(2);
   await expect(page.locator(".model-row")).toHaveCount(3);
-  await expect(page.locator(".server-row").first()).toContainText("2 models");
   for (const [name, width, height] of [["narrow", 304, 700], ["medium", 1280, 800], ["wide", 1920, 1080]]) { await page.setViewportSize({ width, height }); expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]); await page.screenshot({ path: join(evidence, `2y4-list-${name}.png`) }); }
-  await page.locator('.model-row[data-id="ui-second"]').click();
+  await openModelFixture(page, "ui-second");
   const editor = page.locator(".model-editor");
   await expect(editor.locator('[data-path$=".base_url"], [data-path$=".api_key"], [data-path$=".protocol"], [data-path$=".request_timeout_s"]')).toHaveCount(0);
   for (const [name, width, height] of [["narrow", 304, 700], ["medium", 1280, 800], ["wide", 1920, 1080]]) { await page.setViewportSize({ width, height }); expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]); await page.screenshot({ path: join(evidence, `2y4-model-open-${name}.png`) }); }
-  await page.locator('.model-row[data-id="ui-second"]').click();
-  await page.locator(".server-row").first().click();
+  await openServerFixture(page, "ui-second");
+  await expect(page.locator(".server-row")).toHaveCount(2);
+  await expect(page.locator(".server-row").filter({ hasText: "2 models" })).toHaveCount(1);
   const server = page.locator(".server-editor");
-  expect(await server.locator("[data-server-field]").evaluateAll(fields => fields.map(field => field.dataset.serverField))).toEqual(["base_url", "api_key", "protocol", "request_timeout_s", "start_command", "stop_command"]);
+  expect(await server.locator("[data-server-field]").evaluateAll(fields => fields.map(field => field.dataset.serverField))).toEqual(["base_url", "credential", "api_key", "protocol", "request_timeout_s", "start_command", "stop_command"]);
   for (const [name, width, height] of [["narrow", 304, 700], ["medium", 1280, 800], ["wide", 1920, 1080]]) { await page.setViewportSize({ width, height }); expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]); await page.screenshot({ path: join(evidence, `2y4-server-open-${name}.png`) }); }
   const address = server.locator('[data-server-field="base_url"]');
   const original = await address.inputValue();
   await address.fill("http://127.0.0.1:19090"); await server.locator('[data-action="edit-server-save"]').click();
   await expect.poll(async () => (await harness.getState()).config.connections.filter((item) => ["ui", "ui-second"].includes(item.id)).map((item) => item.base_url)).toEqual(["http://127.0.0.1:19090", "http://127.0.0.1:19090"]);
   await expect(page.locator("[data-save-status]")).toHaveText("Saved");
+  await openServerFixture(page, "ui-second");
+  await address.fill(original);
+  await server.locator('[data-action="edit-server-save"]').click();
+  await expect.poll(async () => (await harness.getState()).config.connections.find(item => item.id === "ui-second").base_url).toBe(original);
   network.length = 0;
-  await page.locator('.connection-add-model[data-id="ui"]').evaluate((node) => node.click());
-  await expect(page.locator("#new-connection-model")).toBeVisible();
+  await page.locator('.connection-add-model[data-server-id="ui"]').click();
+  await expect(page.getByLabel("Server", { exact: true })).toHaveValue("ui");
   expect((await harness.getState()).config.connections).toHaveLength(3);
-  await page.locator("#new-connection-name").fill("Fixture model");
-  await page.locator('[data-action="save-new-connection"]').click();
+  await page.getByRole("button", { name: /More options/ }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Fixture model");
+  await page.getByLabel("Model", { exact: true }).fill("journey-model");
+  await checkSetupServer(page);
+  expect((await harness.getState()).config.connections).toHaveLength(3);
+  await saveSetupServer(page);
   await expect(page.locator(".model-row")).toHaveCount(4);
   const addedID = (await harness.getState()).config.connections.find((item) => item.label === "Fixture model").id;
   const added = (await harness.getState()).config.connections.find((item) => item.id === addedID);
-  expect(added).toMatchObject({ base_url: "http://127.0.0.1:19090", model: "" });
-  expect(network, "Add model contacted a model server").toEqual([]);
+  expect(added).toMatchObject({ base_url: original, model: "journey-model" });
+  expect(network.map(url => new URL(url).pathname)).toEqual(["/api/connections/ui/models", "/api/connections/ui/probe"]);
   await page.evaluate(async ({ ids, original }) => {
     const bus = await import("/static/js/bus.js");
     await bus.api("/api/config", { connections: [{ id: "ui", base_url: original }] });
@@ -1228,7 +1278,7 @@ test("the model he picks is the one the field shows, through Test and through Sa
 
   // Save writes the draft and reopening the form shows the new value.
   await editor.locator('[data-action="edit-connection-save"]').click();
-  await expect(editor).toHaveCount(0);
+  await expect(editor.getByRole("button", { name: "Edit settings", exact: true })).toBeVisible();
   await openModelFixture(page, id);
   await expect(page.locator('[data-action="save-connection"]')).toHaveCount(0);
   await expect(model).toHaveValue("second-model");
@@ -1319,7 +1369,7 @@ test("a held preference save times out and restores the saved value", async () =
   await page.locator('.settings-nav [data-id="about"]').click();
   await expect(page.locator(".settings-build-text")).toBeVisible();
   await toggleSettings(page);
-  await expect(page.locator("#chat-log")).toBeVisible();
+  await expect(page.locator("#chat-task")).toBeVisible();
   release();
   await page.close();
 });
@@ -1546,7 +1596,7 @@ test("30v twelve pages place each control once and save from the new page", asyn
     expect([...placed].filter(([key, pages]) => pages.length > 1 && !["copy", "show-key"].includes(key))).toEqual([]);
 
     const saves = [
-      ["models", async () => { await page.locator('[data-action="connection-toggle"][data-id="ui"]').click(); await page.locator('[data-path="connections.ui.label"]').fill("UI renamed"); await page.locator('[data-action="edit-connection-save"]').click(); }, async (c) => c.connections.find((x) => x.id === "ui").label === "UI renamed"],
+      ["models", async () => { await openModelFixture(page, "ui"); await page.locator('[data-path="connections.ui.label"]').fill("UI renamed"); await page.locator('[data-action="edit-connection-save"]').click(); }, async (c) => c.connections.find((x) => x.id === "ui").label === "UI renamed"],
       ["agents", async () => page.locator('[data-action="thinking"]').click(), async (c, before) => c.agents[0].thinking === !before.agents[0].thinking],
       ["permissions", async () => { await page.locator('[data-menu-path="approval.mode"]').click(); await page.locator('[data-path="approval.mode"][data-value="mutating"]').click(); }, async (c) => c.approval.mode === "mutating"],
       ["credentials", async () => page.locator('[data-path="credentials.ask_before_use"]').click(), async (c) => c.credentials?.ask_before_use === true],
@@ -1653,25 +1703,22 @@ test("30w preferences commit and server forms save or cancel before the write", 
 
     await section("models");
     const total = await connectionCount();
-    await button("add-connection").click();
-    await page.locator("#new-connection-name").fill("Fixture server");
-    await page.locator("#new-connection-address").fill(`http://127.0.0.1:${f.modelPort}/v1`);
-    await page.locator("#new-connection-model").fill("fixture-model");
+    const draft = { name: "Fixture server", address: `http://127.0.0.1:${f.modelPort}/v1`, model: "ui-harness" };
+    await enterSetupServer(page, draft);
     expect(await connectionCount()).toBe(total);
-    await button("cancel-new-connection").click();
+    await page.getByRole("button", { name: "Close setup" }).click();
+    await expect(page).toHaveURL(/#settings\/models$/);
     expect(await connectionCount()).toBe(total);
-    await button("add-connection").click();
-    await expect(page.locator("#new-connection-name")).toHaveValue("");
-    await page.locator("#new-connection-name").fill("Fixture server");
-    await page.locator("#new-connection-address").fill(`http://127.0.0.1:${f.modelPort}/v1`);
-    await page.locator("#new-connection-model").fill("fixture-model");
-    await button("save-new-connection").click();
+    await enterSetupServer(page, draft);
+    await checkSetupServer(page);
+    expect(await connectionCount()).toBe(total);
+    await saveSetupServer(page);
     await expect.poll(connectionCount).toBe(total + 1);
     const saved = (await f.getState()).config.connections.find((connection) => connection.label === "Fixture server");
     const remove = page.locator(`[data-action="remove-connection"][data-id="${saved.id}"]`);
     await remove.click();
     await expect(page.locator(".confirm-popover")).toHaveCount(1);
-    await expect(remove).toHaveAttribute("aria-label", "Delete Fixture server");
+    await expect(remove).toHaveAttribute("aria-label", /^Delete ui-harness · Fixture server/);
     await button("confirm-cancel").click();
     expect(await connectionCount()).toBe(total + 1);
     await remove.click();
@@ -1768,8 +1815,8 @@ test("30w a skill preview saves only on confirmation", async () => {
     await page.goto(`${f.base}/chat?setup=skip`);
     await toggleSettings(page);
     await page.locator('.settings-nav [data-id="agents"]').click();
-    await page.locator('.agent-tabs [data-id="skills"]').click();
-    const row = page.locator(".skill-table-row").filter({ hasText: "fixture-skill" });
+    await page.locator('.agent-navigation [data-id="skills"]').click();
+    const row = page.locator('[data-capability-id="skill:fixture-skill"]');
     await action("skill-add-pick").click();
     await expect(page.locator(".skill-add-preview")).toContainText("fixture-skill");
     await expect(row).toHaveCount(0);
@@ -1779,6 +1826,7 @@ test("30w a skill preview saves only on confirmation", async () => {
     await action("skill-add-pick").click();
     await action("skill-add-confirm").click();
     await expect(row).toHaveCount(1);
+    await row.getByRole("button", { name: "fixture-skill", exact: true }).click();
     await row.locator('[data-action="skill-remove"]').click();
     await expect(page.locator(".confirm-popover")).toHaveCount(1);
     await action("confirm-cancel").click();
@@ -1998,7 +2046,136 @@ test("Memory groups current facts and opens a single fact's dated history", asyn
   } finally { await f.stop(); }
 });
 
-test("33m Models and the shared Agents selector stay in sync through restart", async ({}, testInfo) => {
+test("Models verifies the served window again and uses it without overwriting the requested window", async ({}, testInfo) => {
+  let available = 8192;
+  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "verified-model-window"),
+    contextSize: 90000, reportedContext: 18192, runtimeWindow: () => available, modelIDs: ["ui-harness", "second-model"] });
+  try {
+    const page = await f.context.newPage();
+    await page.goto(f.base + "/chat#settings/models");
+    const models = page.getByRole("table", { name: "Assignable models" });
+    await expect(models.locator(".model-row")).toHaveCount(1);
+    await models.locator(".model-row").click();
+    const detail = page.getByRole("region", { name: "ui-harness model detail" });
+    await detail.getByRole("button", { name: "Check again" }).click();
+    const facts = detail.locator(".model-context-facts");
+    await expect(facts).toContainText("8,192 tokens");
+    await expect(facts).toContainText("90,000 tokens");
+    await expect(facts).toContainText("4,096 tokens");
+    await expect(facts.locator("time")).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
+    await expect(detail.locator("input[data-path]")).toHaveCount(0);
+    await detail.getByRole("button", { name: "Edit settings" }).click();
+    await expect(detail.locator('[data-path="connections.ui.context.n_ctx"]')).toHaveValue("90000");
+    await detail.getByRole("button", { name: "Cancel", exact: true }).click();
+    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await facts.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`verified-model-${width}.png`) });
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+    }
+    available = 100000;
+    await detail.getByRole("button", { name: "Check again" }).click();
+    await expect(facts).toContainText("100,000 tokens");
+    expect((await f.getState()).config.connections[0].context.n_ctx).toBe(90000);
+    await page.getByRole("button", { name: "Add model", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Add model" })).toBeVisible();
+    await page.getByRole("combobox", { name: "Server" }).selectOption("ui");
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await page.getByRole("combobox", { name: "Model" }).selectOption("second-model");
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    expect((await f.getState()).config.connections).toHaveLength(1);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(models.locator(".model-row")).toHaveCount(2);
+    const configs = (await f.getState()).config.connections;
+    expect(configs.map(item => [item.model, item.base_url])).toEqual([["ui-harness", configs[0].base_url], ["second-model", configs[0].base_url]]);
+  } finally {
+    await f.stop();
+  }
+});
+
+test("agent instructions survive restart with the existing model template and selected binding", async ({}, testInfo) => {
+  test.setTimeout(100_000);
+  const data = join(root, "agent-instruction-persistence");
+  const legacy = "Legacy template.\nWorkspace: {{workspace}}\n{{agent}}";
+  const options = { exe: join(root, "Agent_b.exe"), appRoot: repo, data, modelIDs: ["ui-harness", "spare-model"] };
+  let f = await start({ ...options, configure(cfg) {
+    cfg.agents[0].name = "agent_b";
+    cfg.connections[0].system_prompt_override = legacy;
+    cfg.connections.push({ ...cfg.connections[0], id: "unused", label: "Spare", model: "spare-model", system_prompt_override: "Unused legacy template" });
+  } });
+  const submit = async (name, id) => {
+    const page = await f.context.newPage();
+    await page.goto(f.base + `/chat?session=${encodeURIComponent(id)}`);
+    await page.locator("#chat-task").fill(name);
+    await page.locator("#chat-send").click();
+    const request = () => f.modelRequests.find(item => item.stream && item.messages?.some(message => message.content === name));
+    await expect.poll(request).toBeTruthy();
+    await expect(page.locator("#chat-log")).toContainText("ui harness reply");
+    await page.close();
+    return request();
+  };
+  try {
+    const existing = Object.values((await f.getState()).sessions)[0];
+    const baseline = await submit("Read the existing template", existing.id);
+    const baseText = baseline.messages.find(message => message.role === "system").content;
+    expect(baseText).toContain("Legacy template.\nWorkspace: ");
+    expect(baseText).not.toContain("{{workspace}}");
+    const page = await f.context.newPage();
+    await page.goto(f.base + "/chat#settings/agents");
+    await expect(page.locator("#panel-agent-name")).toHaveText("agent_b");
+    await expect(page.getByRole("textbox", { name: "Instructions" })).toBeDisabled();
+    for (const [name, content] of [["First fixture", "First opening line\nFirst additional line"], ["Second fixture", "Second opening line"]]) {
+      await page.getByRole("button", { name: "Add agent", exact: true }).click();
+      await page.getByRole("textbox", { name: "Agent name", exact: true }).fill(name);
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.locator("#panel-agent-name")).toHaveText(name);
+      await page.getByRole("button", { name: "Change", exact: true }).click();
+      await page.getByRole("combobox", { name: "Model", exact: true }).selectOption("ui");
+      await expect(page.getByRole("button", { name: "ui-harness", exact: false }).first()).toBeVisible();
+      const instructions = page.getByRole("textbox", { name: "Instructions" });
+      await instructions.fill(content);
+      await page.getByRole("button", { name: "Memory", exact: true }).click();
+      await page.getByRole("button", { name: "Back to agent", exact: true }).click();
+      await expect(instructions).toHaveValue(content);
+      expect((await f.getState()).config.agents.find(agent => agent.name === name).prompt || "").toBe("");
+      await page.getByRole("button", { name: "Save instructions" }).click();
+      await expect.poll(async () => (await f.getState()).config.agents.find(agent => agent.name === name).prompt).toBe(content);
+    }
+    await page.getByRole("button", { name: "All agents", exact: true }).click();
+    await page.locator('.agent-roster-row[data-agent-id="agent_b"]').click();
+    await page.getByTitle("Agent actions").click();
+    await page.getByRole("button", { name: "Duplicate", exact: true }).click();
+    await page.getByRole("textbox", { name: "Duplicate name", exact: true }).fill("Built-in copy");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.locator("#panel-agent-name")).toHaveText("Built-in copy");
+    await expect(page.getByRole("textbox", { name: "Instructions" })).toBeEditable();
+    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await page.getByRole("textbox", { name: "Instructions" }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`agent-detail-${width}.png`) });
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+    }
+    await f.stop();
+    f = await start({ ...options, reuseConfig: true });
+    const state = await f.getState();
+    expect(state.config.connections.map(connection => connection.system_prompt_override)).toEqual([legacy, "Unused legacy template"]);
+    const reread = await submit("Read the original after restart", existing.id);
+    expect(reread.messages.find(message => message.role === "system").content).toBe(baseText);
+    for (const [id, own, other] of [["first-fixture", "First opening line\nFirst additional line", "Second opening line"], ["second-fixture", "Second opening line", "First opening line"]]) {
+      const response = await f.context.request.post(f.base + "/api/sessions", { headers: { "X-AgentB-Mutation-Token": f.mutationToken }, data: { label: id, agent_id: id } });
+      expect(response.ok(), await response.text()).toBe(true);
+      const chat = (await response.json()).session;
+      const request = await submit(`Check instructions for ${id}`, chat.id);
+      const text = request.messages.find(message => message.role === "system").content;
+      expect(request.model).toBe("ui-harness");
+      expect(text).toContain("Legacy template.");
+      expect(text).toContain(own);
+      expect(text).not.toContain(other);
+    }
+  } finally { await f.stop(); }
+});
+
+test("Models and agent-scoped Skills & Tools preserve assignments, requests and restrictions through restart", async ({}, testInfo) => {
   test.setTimeout(120_000);
   const data = join(root, "model-assignment-33m");
   const options = { exe: join(root, "Agent_b.exe"), appRoot: repo, data, modelIDs: ["fixture-model", "retained-model"], connectionModel: "fixture-model", agents: ["Review", "Compare", "Unassigned", "agent_b"], memoryEnabled: true };
@@ -2007,6 +2184,10 @@ test("33m Models and the shared Agents selector stay in sync through restart", a
     cfg.connections = [{ ...first, label: "Shared label" }, { ...first, id: "same-name", label: "Shared label" }, { ...first, id: "retained", label: "Retained model", model: "retained-model" }];
     Object.assign(cfg.agents.find(agent => agent.name === "Review"), { prompt: "Review opening prompt", private: true });
     Object.assign(cfg.agents.find(agent => agent.name === "Compare"), { prompt: "Comparison prompt", model_assignment: { connection_id: "ui" } });
+    for (const agent of cfg.agents.filter(item => ["Review", "Compare"].includes(item.name))) {
+      agent.toolset = agent.toolset.filter(name => name !== "visualization");
+      agent.toolset_customized = true;
+    }
     cfg.agents.find(agent => agent.name === "Unassigned").b = "missing";
   } });
   const send = async (endpoint, data) => {
@@ -2036,35 +2217,40 @@ test("33m Models and the shared Agents selector stay in sync through restart", a
     const page = await f.context.newPage();
     await page.goto(f.base + "/chat?session=" + folderChat.id + "#settings/models");
     const nav = id => page.locator(`.settings-nav [data-id="${id}"]`);
-    const tab = id => page.locator(`.agent-tabs [data-id="${id}"]`);
-    const picker = page.locator("#panel-agent");
+    const tab = id => page.locator(`.agent-navigation [data-id="${id}"]`);
+    const selectAgent = async id => {
+      await nav("agents").click();
+      await page.locator(`.agent-roster-row[data-agent-id="${id}"]`).click();
+    };
     const model = page.locator("#panel-roles select[data-role=b]");
     const used = id => page.locator(`.model-row[data-id="${id}"] .connection-agent-view`);
-    const tool = page.getByRole("checkbox", { name: "visualization" });
+    const tool = page.getByRole("switch", { name: "visualization" });
     const toggleSkill = page.locator('[data-action="skill-toggle"][data-id="assignment-fixture"]');
     await expect(nav("skills")).toHaveCount(0);
     await expect(used("same-name")).toHaveText("Unused");
     await expect(used("ui").getByRole("button", { name: "Compare", exact: true })).toBeVisible();
     await used("ui").getByRole("button", { name: "Review", exact: true }).click();
-    await expect(picker).toHaveValue("review");
+    await expect(page.locator("#panel-agent-name")).toHaveText("Review");
+    await page.getByRole("button", { name: "Change", exact: true }).click();
     await expect(model).toHaveValue("ui");
     await model.selectOption("same-name");
     await expect.poll(async () => (await f.getState()).config.agents.find(agent => agent.name === "Review").model_assignment.connection_id).toBe("same-name");
     await nav("models").click();
     await expect(used("ui").getByRole("button", { name: "Review", exact: true })).toHaveCount(0);
-    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+    for (const [width, height] of [[304, 254], [640, 430], [1280, 860], [1920, 1080]]) {
       await page.setViewportSize({ width, height });
       await expect(used("same-name")).toContainText("Review");
       await page.evaluate(() => document.querySelector('.model-row[data-id="same-name"]')?.scrollIntoView({ block: "center" }));
       await page.screenshot({ path: testInfo.outputPath(`models-${width}.png`) });
       expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
       await used("same-name").getByRole("button", { name: "Review", exact: true }).click();
-      for (const id of ["overview", "skills", "memory"]) {
-        await tab(id).click();
-        await expect(picker).toHaveValue("review");
-        await expect(picker).toHaveCount(1);
-        if (id === "overview") {
-          await expect(model.locator("option:checked")).toHaveText("fixture-model · Shared label · same-name");
+      for (const id of ["detail", "skills", "memory"]) {
+        if (id !== "detail") await tab(id).click();
+        await expect(page.getByRole("heading", { name: "Review", exact: true })).toBeVisible();
+        if (id === "detail") {
+          await page.getByRole("button", { name: "Change", exact: true }).click();
+          await expect(model.locator("option:checked")).toHaveText(/^fixture-model · Shared label · 127\.0\.0\.1:\d+ · same-name$/);
+          await page.getByRole("button", { name: "Cancel", exact: true }).click();
           await expect(page.locator("#panel-roles textarea")).toHaveValue("Review opening prompt");
         }
         if (id === "skills") await expect(toggleSkill).toHaveAttribute("aria-checked", "false");
@@ -2074,7 +2260,7 @@ test("33m Models and the shared Agents selector stay in sync through restart", a
           await expect(page.locator(".profile-memory-note", { hasText: "Fixture folder fact" })).toContainText("Folder");
         }
         if (width === 304) {
-          const detail = id === "overview" ? model : id === "skills" ? toggleSkill : page.locator(".profile-memory-note").last();
+          const detail = id === "detail" ? page.locator("#panel-roles textarea") : id === "skills" ? toggleSkill : page.locator(".profile-memory-note").last();
           await detail.evaluate(node => node.scrollIntoView({ block: "center" }));
         }
         await page.screenshot({ path: testInfo.outputPath(`${id}-${width}.png`) });
@@ -2084,28 +2270,43 @@ test("33m Models and the shared Agents selector stay in sync through restart", a
     }
 
     await used("same-name").getByRole("button", { name: "Review", exact: true }).click();
-    await page.getByRole("button", { name: "Open Skills", exact: true }).click();
+    await page.getByRole("button", { name: "Skills & Tools", exact: true }).click();
     await expect(tab("skills")).toHaveAttribute("aria-current", "page");
-    await page.locator("#panel-tools-fold > summary").click();
-    await tool.setChecked(false);
-    await tool.setChecked(true);
-    await toggleSkill.click();
+    await expect(tool).toHaveAttribute("aria-checked", "false");
+    await f.context.route("**/api/tools/visualization", route => route.fulfill({ status: 409, json: { error: "Could not save the tool" } }));
+    await tool.click();
+    await expect(page.locator('[data-capability-id="tool:visualization"]')).toContainText("Could not save the tool");
+    await expect(tool).toHaveAttribute("aria-checked", "false");
+    await f.context.unroute("**/api/tools/visualization");
+    await tool.click();
+    await expect(tool).toHaveAttribute("aria-checked", "true");
+    await toggleSkill.focus();
+    await expect(toggleSkill).toBeFocused();
+    await page.keyboard.press("Space");
     await expect(toggleSkill).toHaveAttribute("aria-checked", "true");
-    await picker.selectOption("compare");
+    await selectAgent("compare");
+    await tab("skills").click();
     await expect(toggleSkill).toHaveAttribute("aria-checked", "false");
+    await expect(tool).toHaveAttribute("aria-checked", "false");
     await tab("memory").click();
     await expect(page.locator(".profile-memory-table")).toContainText("Shared fixture fact");
     await expect(page.locator(".profile-memory-table")).not.toContainText("Review private fact");
-    await picker.selectOption("unassigned");
-    await tab("overview").click();
+    await selectAgent("unassigned");
+    await page.getByRole("button", { name: "Change", exact: true }).click();
     await expect(model.locator("option:checked")).toHaveText("Choose a model");
-    await picker.selectOption("agent_b");
+    await selectAgent("agent_b");
     await expect(page.locator("#panel-roles textarea")).toBeDisabled();
     await tab("skills").click();
     await expect(tool).toBeDisabled();
+    const image = page.locator('[data-capability-id="tool:image"]');
+    await image.getByRole("button", { name: "image", exact: true }).click();
+    await image.getByRole("combobox", { name: "Image server" }).selectOption("retained");
+    await expect.poll(async () => (await f.getState()).config.images.connection).toBe("retained");
+    await expect(image.getByRole("switch", { name: "image" })).toBeDisabled();
 
     const kept = (await send("/api/sessions", { agent_id: "review", label: "Retained fixture", connection_id: "retained" })).session;
     const fresh = (await send("/api/sessions", { agent_id: "review", label: "Fresh fixture" })).session;
+    const comparison = (await send("/api/sessions", { agent_id: "compare", label: "Comparison fixture" })).session;
     expect(kept.connection_id).toBe("retained");
     expect(fresh.connection_id).toBe("same-name");
     await f.stop();
@@ -2114,10 +2315,10 @@ test("33m Models and the shared Agents selector stay in sync through restart", a
     expect(restored.sessions[kept.id].connection_id).toBe("retained");
     const reopened = await f.context.newPage();
     await reopened.goto(f.base + "/chat?setup=skip#settings/skills?agent=review");
-    await expect(reopened.locator("#panel-agent")).toHaveValue("review");
+    await expect(reopened.getByRole("heading", { name: "Review", exact: true })).toBeVisible();
     await expect(reopened.locator('[data-action="skill-toggle"][data-id="assignment-fixture"]')).toHaveAttribute("aria-checked", "true");
-    await reopened.locator("#panel-tools-fold > summary").click();
-    await expect(reopened.getByRole("checkbox", { name: "visualization" })).toBeChecked();
+    await expect(reopened.getByRole("switch", { name: "visualization" })).toHaveAttribute("aria-checked", "true");
+    expect(restored.config.images.connection).toBe("retained");
     await reopened.goto(f.base + "/chat?session=" + kept.id);
     await reopened.locator("#chat-task").fill("Check retained model");
     await reopened.locator("#chat-send").click();
@@ -2125,5 +2326,13 @@ test("33m Models and the shared Agents selector stay in sync through restart", a
     const request = f.modelRequests.find(item => item.stream && item.messages?.some(message => message.content === "Check retained model"));
     expect(request?.model).toBe("retained-model");
     expect(request?.tools?.some(tool => tool.function?.name === "visualization")).toBe(true);
+    expect(request?.messages?.find(message => message.role === "system")?.content).toContain("assignment-fixture");
+    await reopened.goto(f.base + "/chat?session=" + comparison.id);
+    await reopened.locator("#chat-task").fill("Check scoped abilities");
+    await reopened.locator("#chat-send").click();
+    await expect(reopened.locator("#chat-log")).toContainText("ui harness reply");
+    const compare = f.modelRequests.find(item => item.stream && item.messages?.some(message => message.content === "Check scoped abilities"));
+    expect(compare?.tools?.some(tool => tool.function?.name === "visualization")).toBe(false);
+    expect(compare?.messages?.find(message => message.role === "system")?.content).not.toContain("assignment-fixture");
   } finally { await f.stop(); }
 });

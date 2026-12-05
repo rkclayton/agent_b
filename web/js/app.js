@@ -6,11 +6,11 @@ import { renderState } from "./state.js";
 import { renderTimeline } from "./timeline.js";
 import { createMessageDropController } from "./message-drop.js";
 import { createApprovalCard } from "./approval.js";
-import { activitySummary, agentKey, assignedConnection, compactionFigures } from "./panel-lifetime.js";
+import { activitySummary, agentKey, assignedConnection, compactionFigures, modelChoice } from "./panel-lifetime.js";
 import { renderStopState } from "./stop-state.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { liveActivityText } from "./chat-activity.js";
-import { requestConfirmation, requestText } from "./menu-behavior.js";
+import { registerMenu, requestConfirmation, requestText } from "./menu-behavior.js";
 
 const requestedSession = new URLSearchParams(location.search).get("session");
 let initialSession = requestedSession;
@@ -24,13 +24,16 @@ let activityConfirmation = "";
 let activityClearing = false;
 let activityError = "";
 const agentErrors = new Map();
+const instructionDrafts = new Map();
+let modelPickerAgent = "";
+let agentMenuControl = null;
+let drawnAgent;
 let renderFrame = 0;
 let mounted = false;
 const liveContent = document.getElementById("panel-live-content");
 const liveEmpty = document.getElementById("panel-live-empty");
 const liveIdle = document.getElementById("panel-live-idle");
 const dropLastMessage = document.getElementById("drop-last-message");
-const agentSelect = document.getElementById("panel-agent");
 const activityProfile = document.getElementById("activity-profile");
 const activityFeedback = document.getElementById("activity-feedback");
 const clearButton = document.getElementById("clear-stats");
@@ -51,18 +54,6 @@ const dropControl = createMessageDropController(dropLastMessage, {
   drop: (id) => api(`/api/sessions/${encodeURIComponent(id)}/messages/drop-last`, {}), reportError: showError,
 });
 
-agentSelect.addEventListener("change", () => {
-  chooseSettingsAgent(agentSelect.value);
-  agentErrors.clear();
-  const current = store.sessions[store.active];
-  if (current?.agent_id !== selectedAgent) {
-    const next = Object.values(store.sessions).filter((session) => !session.closed && session.agent_id === selectedAgent)
-      .sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0))[0];
-    if (next) setActive(next.id);
-  }
-  void refreshLedger();
-});
-
 export function settingsAgentID() {
   const agents = store.config.agents || [];
   return agents.some((agent) => agentKey(agent) === settingsAgent) ? settingsAgent :
@@ -71,8 +62,9 @@ export function settingsAgentID() {
 
 export function chooseSettingsAgent(id) {
   if (!id) return;
+  if (id !== settingsAgent) agentErrors.clear();
   settingsAgent = id;
-  if (agentSelect.closest("#settings-page")) selectedAgent = settingsAgentID();
+  if (roleTable.closest("#settings-page")) selectedAgent = settingsAgentID();
 }
 activityProfile.addEventListener("change", () => {
   selectedAgent = activityProfile.value;
@@ -84,21 +76,26 @@ activityProfile.addEventListener("change", () => {
 // the table delegates rather than binding a listener per render.
 roleTable.addEventListener("change", (event) => {
   if (event.target instanceof HTMLSelectElement && event.target.dataset.role) void changeAgentConnection(event.target.value, event.target.dataset.role);
-  else if (event.target instanceof HTMLInputElement && event.target.dataset.field === "private") void editAgent("private");
 });
-roleTable.addEventListener("focusout", (event) => {
-  const field = event.target instanceof HTMLElement ? event.target.dataset.field : "";
-  if (field === "name" || field === "prompt") void editAgent(field);
+roleTable.addEventListener("input", (event) => {
+  if (event.target.dataset?.field === "prompt") instructionDrafts.set(selectedAgent, event.target.value);
+});
+roleTable.addEventListener("keydown", (event) => {
+  if (event.target.dataset?.field !== "prompt" || !event.ctrlKey || event.key.toLowerCase() !== "s") return;
+  event.preventDefault(); event.stopPropagation();
+  void editAgent("prompt");
 });
 roleTable.parentElement.addEventListener("click", (event) => {
   const action = event.target instanceof HTMLElement ? event.target.dataset.action : "";
   if (action) void editAgent(action, event.target.dataset.value || "");
 });
+document.getElementById("panel-agent-memory").addEventListener("click", (event) => {
+  if (event.target.closest('[data-action="private"]')) void editAgent("private");
+});
 clearButton.addEventListener("click", () => { activityConfirmation = selectedAgent; renderLifetime(); confirmClearButton.focus(); });
 cancelClearButton.addEventListener("click", () => { activityConfirmation = ""; renderLifetime(); clearButton.focus(); });
 confirmClearButton.addEventListener("click", () => void clearStats());
 document.getElementById("flush-memory").addEventListener("click", () => void flushMemory());
-document.getElementById("panel-tools").addEventListener("change", (event) => void toggleTool(event));
 panelStop.addEventListener("click", () => { const id=store.selection.session_id; if(id&&!store.replay) void api("/api/stop",{session_id:id}); });
 panelRunLabel.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-label]");
@@ -115,7 +112,7 @@ subscribe((_state, event) => {
     if (mounted) { selectedAgent = store.sessions[id]?.agent_id || agentKey(store.config.agents?.[0]); void refreshLedger(false); }
     return;
   }
-  if (!selectedAgent || (["selection.changed", "active.changed"].includes(event.type) && !agentSelect.closest("#settings-page"))) selectedAgent = store.sessions[store.active]?.agent_id || agentKey(store.config.agents?.[0]);
+  if (!selectedAgent || (["selection.changed", "active.changed"].includes(event.type) && !roleTable.closest("#settings-page"))) selectedAgent = store.sessions[store.active]?.agent_id || agentKey(store.config.agents?.[0]);
   if (event.type === "projection.patch" && (event.data?.operations || []).some((operation) => operation.path === "/run/partial" || /^\/chat\/[^/]+\/(reasoning|text)$/.test(operation.path))) {
     if (!liveContent.hidden) scheduleFlowRender();
     return;
@@ -168,14 +165,12 @@ function renderPanels() {
   renderFrame = 0;
   if (!mounted) return;
   const agents = store.config.agents || [];
-  if (agentSelect.closest("#settings-page")) selectedAgent = settingsAgentID();
+  if (roleTable.closest("#settings-page")) selectedAgent = settingsAgentID();
   if (!agents.some((agent) => agentKey(agent) === selectedAgent)) selectedAgent = agentKey(agents[0]);
-  agentSelect.replaceChildren(...agents.map((agent) => option(agentKey(agent), agent.name, agentKey(agent) === selectedAgent)));
+  for (const id of instructionDrafts.keys()) if (!agents.some(agent => agentKey(agent) === id)) instructionDrafts.delete(id);
   activityProfile.replaceChildren(...agents.map((agent) => option(agentKey(agent), agent.name, agentKey(agent) === selectedAgent)));
   const agent = agents.find((candidate) => agentKey(candidate) === selectedAgent);
   renderAgentConnection(agent);
-  document.getElementById("panel-agent-binding").textContent = agent ? "" : store.loaded ? "No configured agents" : "";
-  renderTools(agent);
   renderLifetime();
   const session = store.sessions[store.active];
   const hasSelectedChat = !!session && session.agent_id === selectedAgent;
@@ -261,20 +256,33 @@ function renderAgentConnection(agent) {
   // picker must still offer every configured connection so the operator can
   // move a role away from one that is about to be removed.
   const connections = store.config.connections?.length ? store.config.connections : store.connections || [];
+  const state = [agent, connections, selectedAgent, store.replay, modelPickerAgent, store.agent_connection_changes?.[selectedAgent], ...agentErrors.values()];
+  if (drawnAgent?.length === state.length && drawnAgent.every((value, index) => value === state[index])) return;
+  drawnAgent = state;
   const actions = document.getElementById("panel-agent-actions");
-  if (!agent) { roleTable.replaceChildren(); actions.replaceChildren(); return; }
+  const memory = document.getElementById("panel-agent-memory");
+  const title = document.getElementById("panel-agent-name");
+  title.textContent = agent?.name || "";
+  agentMenuControl?.close();
+  agentMenuControl = null;
+  if (!agent) { roleTable.replaceChildren(); actions.replaceChildren(); memory.replaceChildren(); return; }
   const builtIn = selectedAgent === "agent_b";
   const field = (label, control, errorKey = "") => {
-    const row = node("label", "panel-role-row"); row.append(text(label, "panel-role-name"), control);
+    const row = node("div", "panel-role-row"); row.append(text(label, "panel-role-name"), control);
     const message = agentErrors.get(errorKey);
     if (message) { const error = text(message, "field-error panel-role-error"); error.dataset.agentError = errorKey; row.append(error); }
     return row;
   };
-  const name = document.createElement("input"); name.value = agent.name || ""; name.dataset.field = "name"; name.disabled = builtIn;
-  const prompt = document.createElement("textarea"); prompt.value = builtIn ? "Shipped opening prompt" : (agent.prompt || ""); prompt.dataset.field = "prompt"; prompt.disabled = builtIn;
+  const currentPrompt = roleTable.querySelector('[data-field="prompt"]');
+  const prompt = currentPrompt?.dataset.agent === selectedAgent ? currentPrompt : document.createElement("textarea");
+  const editingPrompt = prompt === document.activeElement;
+  if (!editingPrompt) prompt.value = builtIn ? "Shipped opening instructions" : (instructionDrafts.get(selectedAgent) ?? agent.prompt ?? "");
+  prompt.dataset.field = "prompt"; prompt.dataset.agent = selectedAgent; prompt.disabled = builtIn || store.replay; prompt.rows = 5;
+  prompt.setAttribute("aria-label", "Instructions");
   const thinking = button("", "thinking"); thinking.type = "button"; thinking.dataset.action = "thinking"; thinking.setAttribute("role", "switch"); thinking.setAttribute("aria-checked", String(!!agent.thinking)); thinking.className = `switch ${agent.thinking ? "on" : ""}`;
   const effortOrder = ["low", "medium", "high"];
-  const offeredEfforts = new Set((store.config.connections || []).flatMap((connection) => connection.reasoning?.valid_efforts || connection.capabilities?.valid_efforts || []));
+  const assigned = assignedConnection(agent, connections);
+  const offeredEfforts = new Set(assigned?.reasoning?.valid_efforts || assigned?.capabilities?.valid_efforts || []);
   const effort = node("span", "choice-row profile-effort");
   for (const value of ["", ...effortOrder.filter((value) => offeredEfforts.has(value))]) {
     const choice = button(value || "model default", value || "model default"); choice.dataset.action = "effort"; choice.dataset.value = value;
@@ -282,8 +290,6 @@ function renderAgentConnection(agent) {
     effort.append(choice);
   }
   const thinkingControl = node("span", "profile-thinking-control"); thinkingControl.append(thinking); if (agent.thinking) thinkingControl.append(effort);
-  const rows = [field("name", name, "name"), field("thinking", thinkingControl, "thinking"), field("opening prompt", prompt, "prompt")];
-  const assigned = assignedConnection(agent, connections);
   const model = document.createElement("select");
   const modelName = agent.model_assignment?.model || agent.model || assigned?.model;
   const runnable = connections.filter((connection) => connection.model && connection.model !== "model");
@@ -292,25 +298,45 @@ function renderAgentConnection(agent) {
   const hasModel = !!(assigned && modelName && modelName !== "model");
   const placeholder = option("", "Choose a model", !hasModel);
   placeholder.disabled = true;
-  const candidates = runnable.map((connection) => ({
-    id: connection.id,
-    label: `${connection.id === assigned?.id ? modelName : connection.model} · ${connection.label}`,
-  }));
+  const optionLabel = (connection, name) => {
+    const choice = modelChoice(connection, name);
+    return [choice.name, choice.server].filter(Boolean).join(" · ");
+  };
+  const candidates = runnable.map(connection => ({ id: connection.id, label: optionLabel(connection, connection.id === assigned?.id ? modelName : connection.model) }));
   if (hasModel && !runnable.some((connection) => connection.id === assigned.id)) {
-    candidates.push({ id: assigned.id, label: `${modelName} · ${assigned.label}` });
+    candidates.push({ id: assigned.id, label: optionLabel(assigned, modelName) });
   }
   const counts = new Map();
   for (const { label } of candidates) counts.set(label, (counts.get(label) || 0) + 1);
   model.append(placeholder, ...candidates.map(({ id, label }) =>
     option(id, counts.get(label) > 1 ? `${label} · ${id}` : label, hasModel && id === assigned?.id)));
   model.title = model.selectedOptions[0]?.textContent || "";
+  model.setAttribute("aria-label", "Model");
   const modelControl = node("span", "agent-model-control");
-  modelControl.append(model);
-  if (!runnable.length && !hasModel) {
-    const configure = button("Open Models", "Open Models");
-    configure.dataset.action = "settings-section";
-    configure.dataset.id = "models";
-    modelControl.append(configure);
+  const showingPicker = modelPickerAgent === selectedAgent;
+  const choose = button(showingPicker ? "Cancel" : "Change", showingPicker ? "Cancel model change" : "Change model");
+  choose.type = "button";
+  choose.disabled = store.replay;
+  choose.setAttribute("aria-expanded", String(showingPicker));
+  choose.onclick = () => {
+    modelPickerAgent = showingPicker ? "" : selectedAgent;
+    renderAgentConnection(agent);
+    roleTable.querySelector(showingPicker ? "[aria-expanded]" : "select:not(:disabled), [data-action=open-setup]")?.focus();
+  };
+  const current = hasModel ? button(optionLabel(assigned, modelName), "Model details") : text("No model assigned");
+  if (hasModel) {
+    current.classList.add("agent-current-model");
+    current.replaceChildren(text(optionLabel(assigned, modelName)));
+    current.dataset.action = "settings-section";
+    current.dataset.id = "models";
+    current.dataset.modelId = assigned.id;
+  }
+  modelControl.append(current, choose);
+  if (showingPicker) {
+    const connect = button("Connect a model", "Connect a model");
+    connect.dataset.action = "open-setup";
+    connect.dataset.agentId = selectedAgent;
+    modelControl.append(model, connect);
   }
   const pending = store.agent_connection_changes?.[selectedAgent];
   if (pending) {
@@ -321,22 +347,50 @@ function renderAgentConnection(agent) {
   }
   const modelRow = field("model", modelControl, "b");
   modelRow.classList.add("agent-model-row");
-  rows.splice(1, 0, modelRow);
+  const instructions = node("div", "agent-instructions");
+  instructions.append(prompt);
+  const instructionsRow = field("Instructions", instructions, "prompt");
+  const rows = [modelRow, instructionsRow];
   if (!builtIn) {
-    const privateToggle = document.createElement("input"); privateToggle.type = "checkbox"; privateToggle.checked = !!agent.private; privateToggle.dataset.field = "private";
-    privateToggle.title = "this agent only writes to its own memory but can still read shared";
-    rows.push(field("private", privateToggle, "private"));
+    const save = button("Save instructions", "Save instructions");
+    save.dataset.action = "prompt"; save.disabled = store.replay;
+    rows.push(save);
   }
-  actions.replaceChildren();
-  for (const [action, label] of [["add", "Add"], ["duplicate", "Duplicate"], ["delete", "Delete"]]) {
-    const control = button(label, label); control.dataset.action = action; control.disabled = store.replay || (builtIn && action === "delete"); actions.append(control);
+  const advanced = document.createElement("details");
+  advanced.open = roleTable.querySelector(".agent-advanced")?.open === true;
+  advanced.className = "agent-advanced";
+  const summary = document.createElement("summary"); summary.textContent = "Advanced";
+  advanced.append(summary, field("Thinking", thinkingControl, "thinking"));
+  rows.push(advanced);
+  if (!builtIn) {
+    const privateToggle = button("", "Write only to agent memory");
+    privateToggle.className = `switch ${agent.private ? "on" : ""}`;
+    privateToggle.setAttribute("role", "switch"); privateToggle.setAttribute("aria-checked", String(!!agent.private));
+    privateToggle.dataset.action = "private"; privateToggle.disabled = store.replay;
+    memory.replaceChildren(field("Write only to agent memory", privateToggle, "private"), text("Shared memory stays readable.", "settings-note"));
+  } else memory.replaceChildren();
+  const rename = button("Rename", "Rename agent"); rename.dataset.action = "name"; rename.disabled = store.replay;
+  const menuButton = button("⋯", "Agent actions"); menuButton.setAttribute("aria-expanded", "false"); menuButton.disabled = store.replay;
+  const menu = node("div", "agent-action-menu raised"); menu.hidden = true;
+  const duplicate = button("Duplicate", "Duplicate"); duplicate.dataset.action = "duplicate"; menu.append(duplicate);
+  if (!builtIn) { const remove = button("Delete", "Delete"); remove.dataset.action = "delete"; menu.append(remove); }
+  actions.replaceChildren(...(builtIn ? [] : [rename]), menuButton, menu);
+  for (const key of ["name", "duplicate", "delete"]) {
+    if (!agentErrors.has(key)) continue;
+    const error = text(agentErrors.get(key), "field-error");
+    error.dataset.agentError = key;
+    error.setAttribute("role", "alert");
+    actions.append(error);
   }
+  agentMenuControl = registerMenu(menu, { anchor: menuButton, align: "end", onClose: () => menuButton.setAttribute("aria-expanded", "false"), escapeFocus: () => menuButton });
+  menuButton.onclick = () => { agentMenuControl.toggle(); menuButton.setAttribute("aria-expanded", String(!menu.hidden)); };
   roleTable.replaceChildren(...rows);
+  if (editingPrompt && !prompt.disabled) prompt.focus({ preventScroll: true });
 }
 
-async function editAgent(action, value = "") {
+export async function editAgent(action, value = "") {
   const agent = (store.config.agents || []).find((value) => agentKey(value) === selectedAgent);
-  if (!agent) return;
+  if (!agent && action !== "add") return;
   const read = (field) => roleTable.querySelector(`[data-field="${field}"]`);
   let body;
   const errorKey = action === "effort" ? "thinking" : action;
@@ -346,15 +400,15 @@ async function editAgent(action, value = "") {
   } else if (action === "effort") {
     body = { action: "update", id: selectedAgent, effort: value };
   } else if (action === "name") {
-    const name = read("name")?.value;
-    if (name === undefined || name === agent.name) return;
+    const name = await requestText("Agent name", agent.name);
+    if (!name || name === agent.name) return;
     body = { action: "update", id: selectedAgent, name };
   } else if (action === "prompt") {
     const prompt = read("prompt")?.value;
     if (prompt === undefined || prompt === (agent.prompt || "")) return;
     body = { action: "update", id: selectedAgent, prompt };
   } else if (action === "private") {
-    body = { action: "update", id: selectedAgent, private: !!read("private")?.checked };
+    body = { action: "update", id: selectedAgent, private: !agent.private };
   } else if (action === "add") {
     const name = await requestText("Agent name"); if (!name) return;
     body = { action: "add", name };
@@ -367,11 +421,17 @@ async function editAgent(action, value = "") {
   } else return;
   try {
     const result = await api("/api/agents", body);
+    if (action === "prompt") instructionDrafts.delete(body.id);
+    if (action === "name" && result.agent_id && instructionDrafts.has(body.id)) {
+      instructionDrafts.set(result.agent_id, instructionDrafts.get(body.id));
+      instructionDrafts.delete(body.id);
+    }
     if (result.agent_id) {
       selectedAgent = result.agent_id;
       settingsAgent = result.agent_id;
     }
     reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
+    if (["add", "duplicate", "name", "delete"].includes(action)) document.dispatchEvent(new CustomEvent("agent-detail-changed", { detail: { id: result.agent_id, action } }));
   } catch (error) { agentErrors.set(errorKey, error.message); scheduleRender(); }
 }
 
@@ -379,6 +439,7 @@ async function changeAgentConnection(connectionID, role = "b") {
   if (!selectedAgent || store.replay) return;
   try {
     const result = await api(`/api/agents/${encodeURIComponent(selectedAgent)}/connection`, { action: "set", role, connection_id: connectionID });
+    modelPickerAgent = "";
     showFeedback(result.status === "pending" ? `Server change queued for ${selectedAgent}.` : `Server changed for ${selectedAgent}.`);
     await refreshState();
   } catch (error) { agentErrors.set("b", error.message); scheduleRender(); }
@@ -391,38 +452,6 @@ async function cancelAgentConnectionChange() {
     showFeedback(`Pending connection change cancelled for ${selectedAgent}.`);
     await refreshState();
   } catch (error) { showError(error.message); }
-}
-
-function renderTools(agent) {
-  const root = document.getElementById("panel-tools");
-  const body = root.tBodies[0];
-  if (!agent) { root.hidden = true; body.replaceChildren(); return; }
-  root.hidden = false;
-  const enabled = new Set(agent.toolset || []);
-  const configurable = (store.tools || []).filter((tool) => !["web_search", "delegate"].includes(tool.name));
-  const configurableEnabled = configurable.filter((tool) => enabled.has(tool.name));
-  document.getElementById("panel-tools-count").textContent = `${configurableEnabled.length} of ${configurable.length} on`;
-  body.replaceChildren(...configurable.map((tool) => {
-    const row = node("tr", "panel-tool-line");
-    const name = node("td");
-    const details = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = tool.name;
-    const description = node("div", "panel-tool-description");
-    description.textContent = tool.description || "";
-    details.append(summary, description);
-    name.append(details);
-    const state = node("td");
-    const toggle = document.createElement("input");
-    toggle.type = "checkbox";
-    toggle.checked = enabled.has(tool.name);
-    toggle.dataset.tool = tool.name;
-    toggle.setAttribute("aria-label", tool.name);
-    toggle.disabled = store.replay || selectedAgent === "agent_b";
-    state.append(toggle);
-    row.append(name, state);
-    return row;
-  }));
 }
 
 let drawnActivity;
@@ -451,17 +480,6 @@ function renderLifetime() {
   clearQuestion.hidden = confirmClearButton.hidden = cancelClearButton.hidden = !confirming;
   clearQuestion.textContent = confirming ? `Clear all stats for ${activityProfile.selectedOptions[0]?.textContent || selectedAgent}?` : "";
   confirmClearButton.disabled = cancelClearButton.disabled = activityClearing;
-}
-
-async function toggleTool(event) {
-  const name = event.target?.dataset?.tool;
-  if (!name || !selectedAgent) return;
-  try {
-    const result = await api(`/api/tools/${encodeURIComponent(name)}`, { agent_id: selectedAgent, enabled: event.target.checked });
-    await refreshState();
-    if (result.deferred_chats) showFeedback("Saved for new chats. Existing chats keep their current tools.");
-  }
-  catch (error) { event.target.checked = !event.target.checked; showError(error.message); }
 }
 
 async function clearStats() {

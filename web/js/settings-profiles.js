@@ -1,20 +1,32 @@
-import { agentKey } from "./panel-lifetime.js";
+import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 
 let html, attr, store, errors, expanded;
 
 export function renderProfilesPage(context) {
   ({ html, attr, store, errors, expanded = new Set() } = context);
-  const tabs = `<nav class="agent-tabs" aria-label="Agent sections">${[["overview", "Overview"], ["skills", "Skills & Tools"], ["memory", "Memory"]].map(([id, title]) => `<button type="button" data-action="agent-tab" data-id="${id}" aria-current="${id === context.agentTab ? "page" : "false"}" class="${id === context.agentTab ? "selected" : ""}">${title}</button>`).join("")}</nav>`;
+  const agents = store.config?.agents || [];
+  const agent = agents.find(item => agentKey(item) === context.selectedAgent);
+  const tab = context.agentTab;
+  const add = `<button type="button" data-action="agent-add" ${store.replay ? "disabled" : ""}>Add agent</button>`;
+  if (!agent || tab === "roster") {
+    const connections = context.connectionList();
+    const rows = agents.map(item => {
+      const connection = assignedConnection(item, connections);
+      const choice = modelChoice(connection, item.model_assignment?.model || item.model || connection?.model);
+      const health = store.connection_health?.[connection?.id];
+      const issue = !choice.name || choice.name === "model" ? "Choose a model" : health && health.lamp !== "ready" ? health.word : "";
+      return `<button type="button" class="agent-roster-row" data-action="settings-section" data-id="agents" data-agent-id="${attr(agentKey(item))}"><strong>${html(item.name)}</strong><span>${html(choice.name)}</span><span>${html(choice.server)}</span>${issue ? `<span>${html(issue)}</span>` : ""}</button>`;
+    }).join("");
+    const empty = store.loaded ? "No configured agents" : "";
+    return `<div class="settings-actions agent-navigation">${add}</div><div class="agent-roster">${rows || empty}</div>`;
+  }
+  const nav = `<nav class="settings-actions agent-navigation" aria-label="Agent sections">${agents.length > 1 ? '<button type="button" data-action="agent-tab" data-id="roster">All agents</button>' : ""}${tab === "detail" ? add : '<button type="button" data-action="agent-tab" data-id="detail">Back to agent</button>'}<button type="button" data-action="agent-tab" data-id="skills" aria-current="${tab === "skills" ? "page" : "false"}">Skills &amp; Tools</button><button type="button" data-action="agent-tab" data-id="memory" aria-current="${tab === "memory" ? "page" : "false"}">Memory</button></nav>`;
   const panel = `<div data-adopt="agents-panel"></div>`;
-  if (context.agentTab === "skills") return tabs + panel + context.renderSkills();
-  if (context.agentTab === "memory") return tabs + panel + renderAgentMemory(context);
-  const agentID = context.selectedAgent;
-  const agent = (store.config?.agents || []).find((item) => agentKey(item) === agentID);
-  if (!agent) return tabs + panel;
-  const enabled = agent.skills || {};
-  const skillsOn = (store.skills || []).filter((skill) => skill.valid && (enabled[skill.name]?.enabled ?? skill.enabled)).length;
-  const skills = `<div class="setting-row profile-skills-row"><label>skills</label><div><span>${skillsOn} on</span><button type="button" data-action="settings-section" data-id="skills" data-skill-profile="${attr(agentID)}">Open Skills</button></div></div>`;
-  return tabs + panel + skills;
+  if (tab === "skills" || tab === "memory") {
+    const heading = `<h3>${html(agent.name)}</h3>`;
+    return nav + heading + (tab === "skills" ? context.renderSkills() : panel + renderAgentMemory(context));
+  }
+  return nav + panel;
 }
 
 function renderAgentMemory(context) {
@@ -67,6 +79,6 @@ function groupedFacts(facts, moveIndex) {
 import { actionTable } from "./settings-action-table.js";
 
 export const profileActions = actionTable([
-  "agent-tab", "profile-memory-note-toggle", "create-profile",
+  "agent-tab", "agent-add", "profile-memory-note-toggle", "create-profile",
   "switch-profile", "rename-profile", "remove-agent-memory", "move-agent-memory",
 ]);

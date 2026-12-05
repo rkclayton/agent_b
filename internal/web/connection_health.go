@@ -25,6 +25,10 @@ type connectionHealth struct {
 	Lamp          string `json:"lamp"` // ready, amber, alarm, or "" while checking
 	Word          string `json:"word"`
 	Window        int    `json:"window,omitempty"`
+	WindowAt      string `json:"window_verified_at,omitempty"`
+	WindowCurrent bool   `json:"window_current"`
+	Effective     int    `json:"effective_window,omitempty"`
+	OutputReserve int    `json:"output_reserve,omitempty"`
 	SlotsChecked  bool   `json:"slots_checked,omitempty"`
 	ReportedSlots int    `json:"reported_slots,omitempty"`
 	route         [sha256.Size]byte
@@ -70,7 +74,7 @@ func (s *Server) StartConnectionHealth(ctx context.Context) {
 	}()
 }
 
-func (s *Server) checkConnectionHealth(ctx context.Context, connection config.Connection) {
+func (s *Server) checkConnectionHealth(ctx context.Context, connection config.Connection) connectionHealth {
 	check, cancel := context.WithTimeout(ctx, time.Duration(max(5, min(connection.RequestTimeoutS, 15)))*time.Second)
 	defer cancel()
 	client := llm.New(&connection)
@@ -84,18 +88,39 @@ func (s *Server) checkConnectionHealth(ctx context.Context, connection config.Co
 	case !modelListed(connection.Model, models):
 		health = connectionHealth{Lamp: "amber", Word: "model not listed"}
 	}
-	// The server reports a per-slot window. Keep it as a health finding.
+	health.route = healthRoute(&connection)
+	previous := s.connectionChecks.currentHealth(connection.ID)
+	if previous.route == health.route {
+		health.Window, health.WindowAt = previous.Window, previous.WindowAt
+	}
+	// A slot limit applies to requests for the model this server actually lists.
 	if err == nil {
 		if props, propsErr := client.Props(check); propsErr == nil {
-			health.Window = props.DefaultGenerationSettings.NCtx
 			health.SlotsChecked, health.ReportedSlots = true, max(0, props.TotalSlots)
-			if health.Window > 0 && connection.Context.NCtx > health.Window && health.Lamp == "ready" {
-				health.Lamp, health.Word = "amber", fmt.Sprintf("server allows only %d tokens", health.Window)
+			available := availableSlotWindow(props)
+			if available > 0 && modelListed(connection.Model, models) {
+				health.Window, health.WindowCurrent = available, true
+				health.WindowAt = time.Now().UTC().Format(time.RFC3339)
 			}
 		}
 	}
-	health.route = healthRoute(&connection)
+	settings := connection.Context.WithAvailableWindow(health.Window)
+	health.Effective, health.OutputReserve = settings.NCtx, settings.OutputReserve()
+	if health.Window > 0 && connection.Context.NCtx > health.Window && health.Lamp == "ready" {
+		health.Lamp, health.Word = "amber", fmt.Sprintf("server allows only %d tokens", health.Window)
+	}
 	s.setConnectionHealth(connection.ID, health)
+	return health
+}
+
+func availableSlotWindow(props llm.Props) int {
+	if props.DefaultGenerationSettings.NCtx > 0 {
+		return props.DefaultGenerationSettings.NCtx
+	}
+	if props.TotalSlots <= 1 {
+		return max(0, props.NCtx)
+	}
+	return 0
 }
 
 func healthRoute(connection *config.Connection) [sha256.Size]byte {
@@ -105,6 +130,14 @@ func healthRoute(connection *config.Connection) [sha256.Size]byte {
 func (s *Server) reportedSlots(connection *config.Connection) (int, bool) {
 	health := s.connectionChecks.currentHealth(connection.ID)
 	return health.ReportedSlots, health.SlotsChecked && health.route == healthRoute(connection)
+}
+
+func (s *Server) reportedWindow(connection *config.Connection) int {
+	health := s.connectionChecks.currentHealth(connection.ID)
+	if health.route == healthRoute(connection) {
+		return health.Window
+	}
+	return 0
 }
 
 func healthFailureWord(err error) string {

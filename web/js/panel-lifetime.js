@@ -13,6 +13,16 @@ export function assignedConnection(agent, connections) {
   return connections.find((connection) => (agentKey({ name: connection.agent_profile }) || "agent_b") === agentKey(agent));
 }
 
+export function modelChoice(connection, model = connection?.model) {
+  if (!connection) return { name: "", server: "", fullName: "" };
+  let host = connection.base_url || "";
+  try { host = new URL(host).host; } catch {}
+  const fullName = String(model || "").trim();
+  const name = /^(?:[a-z]:)?[\\/]/i.test(fullName) ? fullName.split(/[\\/]/).pop() || fullName : fullName;
+  const server = connection.id === "installed-local" ? "This computer" : [connection.label, host].filter(Boolean).join(" · ");
+  return { name, server, fullName };
+}
+
 export function ratio(part, whole) {
   return whole > 0 ? `${(100 * part / whole).toFixed(1)}%` : "0.0%";
 }

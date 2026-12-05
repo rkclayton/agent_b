@@ -261,6 +261,7 @@ func (s *Server) SetRuntime(scheduler *agent.Scheduler, runner *agent.Runner, pr
 		runner.SetSkillHost(s)
 		runner.SetManagedModel(s.acquireModel)
 		runner.SetReportedSlots(s.reportedSlots)
+		runner.SetReportedWindow(s.reportedWindow)
 		runner.SetModelUnreachable(func(sessionID, connectionID string) {
 			if scheduler != nil {
 				scheduler.HoldModel(sessionID)

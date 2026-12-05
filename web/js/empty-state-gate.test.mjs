@@ -26,7 +26,8 @@ test("chat and console empty states are gated on the first snapshot or the ledge
   const retainedHistoryGate = chat.indexOf("Number(session.history_total || 0) > 0 && !(session.chat || []).length");
   assert.ok(retainedHistoryGate > gate && retainedHistoryGate < chat.indexOf("Send a task to start the loop."), "retained history must load before the empty transcript state is shown");
   const app = await readFile(new URL("./app.js", import.meta.url), "utf8");
-  assert.match(app, /store\.loaded \? "No configured agents" : ""/);
+  const profiles = await readFile(new URL("./settings-profiles.js", import.meta.url), "utf8");
+  assert.match(profiles, /store\.loaded \? "No configured agents" : ""/);
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
   assert.match(html, /id="activity-empty" class="panel-empty" hidden>This profile has not run yet\.<\/p>/);
   assert.match(app, /getElementById\("activity-empty"\)\.hidden = !store\.loaded \|\| !!current \|\| !ledgerAsked \|\| !!activityError/);

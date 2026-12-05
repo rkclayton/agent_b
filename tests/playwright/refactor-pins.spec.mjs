@@ -11,7 +11,7 @@ const settingsViews = (await Promise.all(
 const shell = await readFile(new URL("../../web/js/shell.js", import.meta.url), "utf8");
 
 const settingsActions = [
-  "add-connection", "adopt-instructions", "apply-hardening", "broker-cancel",
+  "agent-add", "adopt-instructions", "apply-hardening", "broker-cancel",
   "broker-confirm", "broker-pair", "broker-revoke", "check-update",
   "clear-notification", "clear-shell-credential", "close", "close-error-details",
   "close-session", "config-choice", "config-toggle", "connection-toggle", "copy",
@@ -19,7 +19,7 @@ const settingsActions = [
   "credential-remove", "credential-sign-in", "credential-sign-out", "delete-all-chats",
   "disable-service-account", "duplicate-connection", "empty-operator-attachments",
   "error-details", "export-diagnostics", "install-update",
-  "local-network-toggle", "measure-connection",
+  "local-network-toggle", "measure-connection", "manage-servers", "model-list", "edit-model", "check-model-window",
   "new-session", "open-setup", "operator-context", "probe",
   "profile-memory-note-toggle", "agent-tab", "recommended-connection",
   "refresh-hardening", "refresh-service-account", "remove-agent-memory",
@@ -28,7 +28,7 @@ const settingsActions = [
   "service-identity-toggle", "session-tool-toggle",
   "setting-menu-toggle", "settings-section", "setup-service-account", "show-key",
   "sign-in-start", "skill-add-confirm", "skill-add-pick", "skill-import",
-  "skill-remove", "skill-rescan", "skill-row-toggle", "skill-toggle",
+  "skill-remove", "skill-rescan", "skill-row-toggle", "skill-toggle", "tool-row-toggle", "tool-toggle",
   "store-shell-credential", "switch-profile", "test-notification",
   "test-shell-credential", "trusted-folder-add", "trusted-folder-delete",
   "verify-hardening",

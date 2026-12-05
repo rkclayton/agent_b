@@ -46,6 +46,45 @@ test.afterAll(async () => {
   if (root) removeTreeWithinAllowedRoots(root, [tmpdir()], "connection-discovery Playwright cleanup");
 });
 
+async function openModelEditor(page, id = "ui") {
+  const models = page.getByRole("button", { name: "Back to Models", exact: true });
+  if (await models.isVisible()) await models.click();
+  const row = page.locator(`.model-row[data-id="${id}"]`);
+  await expect(row).toBeVisible();
+  if (await row.getAttribute("aria-expanded") !== "true") await row.click();
+  const edit = page.locator(`[data-action="edit-model"][data-id="${id}"]`);
+  if (await edit.isVisible()) await edit.click();
+}
+
+async function manageServers(page) {
+  const show = page.getByRole("button", { name: "Manage servers", exact: true });
+  if (await show.isVisible()) await show.click();
+  await expect(page.getByRole("table", { name: "Servers", exact: true })).toBeVisible();
+}
+
+async function openAgent(page, name) {
+  const heading = page.locator("#panel-agent-name");
+  if (await heading.isVisible() && await heading.textContent() === name) return;
+  const all = page.getByRole("button", { name: "All agents", exact: true });
+  if (await all.isVisible()) await all.click();
+  await page.locator(".agent-roster-row").filter({ has: page.getByText(name, { exact: true }) }).click();
+  await expect(heading).toHaveText(name);
+}
+
+async function openAgentAdvanced(page) {
+  const advanced = page.locator(".agent-advanced");
+  if (await advanced.getAttribute("open") === null) await advanced.locator("summary").click();
+}
+
+async function openChat(page) {
+  const task = page.locator("#chat-task");
+  if (await task.isVisible()) return;
+  const existing = page.locator(".chat-list-row[data-session] .chat-list-name").first();
+  if (await existing.isVisible()) await existing.click();
+  else await page.locator(".chat-list-new").click();
+  await expect(task).toBeVisible();
+}
+
 test("runs at once ignores older measured capacity 32t", async () => {
   const fixture = await start({
     exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "capacity-data"),
@@ -58,7 +97,7 @@ test("runs at once ignores older measured capacity 32t", async () => {
   try {
   const page = await fixture.context.newPage({ viewport: { width: 1280, height: 860 } });
   await page.goto(`${fixture.base}/chat#settings/models`);
-  await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+  await openModelEditor(page);
   await page.locator('[data-connection-advanced="ui"] > summary').click();
   const row = page.locator('[data-path="connections.ui.max_concurrent"]').locator("xpath=ancestor::*[contains(@class,'setting-row')][1]");
   await expect(row).toContainText("1 · default");
@@ -139,6 +178,7 @@ test("removing a dated profile note updates the file and the open Settings list"
     await page.getByRole("button", { name: "Memory removal fixture", exact: true }).click();
     await openSettings(page);
     await page.locator('.settings-nav [data-id="agents"]').click();
+    await openAgent(page, "Private fixture");
     await page.locator('[data-action="agent-tab"][data-id="memory"]').click();
     const note = page.locator(".profile-memory-note").filter({ hasText: "Prefer brief examples" });
     await note.getByRole("button", { name: "Remove", exact: true }).click();
@@ -292,7 +332,7 @@ test("the Profiles editor has no persistent PowerShell row 30d", async () => {
     await page.goto(`${harness.base}/chat`);
     await openSettings(page);
     await page.locator('.settings-nav [data-id="agents"]').click();
-    await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
+    await openAgent(page, "Private fixture");
     await expect(page.locator('[data-field="powershell"]')).toHaveCount(0);
     await expect(page.getByText(/persistent PowerShell/i)).toHaveCount(0);
     await page.screenshot({ path: join(captures, `profiles-${width}.png`) });
@@ -305,14 +345,16 @@ test("custom profile thinking applies alone and a refusal sits beside its switch
   await page.goto(`${harness.base}/chat`);
   await openSettings(page);
   await page.locator('.settings-nav [data-id="agents"]').click();
-  await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
+  await openAgent(page, "Private fixture");
+  await openAgentAdvanced(page);
   const thinking = page.locator('[data-action="thinking"]');
   await expect(thinking).toHaveAttribute("aria-checked", "true");
   await thinking.click();
   await expect(thinking).toHaveAttribute("aria-checked", "false");
   await page.reload();
   await page.locator('.settings-nav [data-id="agents"]').click();
-  await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
+  await openAgent(page, "Private fixture");
+  await openAgentAdvanced(page);
   await expect(page.locator('[data-action="thinking"]')).toHaveAttribute("aria-checked", "false");
   await page.route("**/api/agents", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "profile update refused", field: "thinking" }) }));
   await page.locator('[data-action="thinking"]').click();
@@ -321,26 +363,26 @@ test("custom profile thinking applies alone and a refusal sits beside its switch
 });
 
 test("derived connection controls stay under Advanced 2yg",async()=>{
- const page=await harness.context.newPage();await page.goto(`${harness.base}/chat#settings/models`);await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+ const page=await harness.context.newPage();await page.goto(`${harness.base}/chat#settings/models`);await openModelEditor(page);
  for(const selector of ['[data-path$="context.n_ctx"]','[data-path$="reads_images"]','[data-action="measure-connection"]','[data-action="recommended-connection"]']){await expect(page.locator('.connection-primary').locator(selector)).toHaveCount(0);await expect(page.locator('.connection-defaults').locator(selector)).toHaveCount(1);}
  await expect(page.locator('.connection-defaults')).not.toHaveAttribute('open');await page.close();
 });
 test("General and Context numbers sit open on the Advanced page 2yg 30v",async()=>{
  const page=await harness.context.newPage();await page.goto(`${harness.base}/chat#settings/advanced`);
- const general=page.locator('[data-general-advanced]');await expect(general).toBeVisible();await expect(general.locator('input[type="number"]')).toHaveCount(11);await expect(page.locator('[data-path="run.max_concurrent"]')).toHaveCount(0);
+ const general=page.locator('[data-general-advanced]');await expect(general).toBeVisible();await expect(general.locator('input[type="number"]')).toHaveCount(9);await expect(page.locator('[data-path="run.max_concurrent"]')).toHaveCount(0);
  await expect(page.locator('[data-context-advanced] [data-path="context.summary_pct"]')).toHaveCount(1);
  const bytes=general.locator('[data-path="tools.read_file.default_limit"]');await expect(bytes).toHaveValue('');const overridden=page.waitForResponse(r=>r.url().endsWith('/api/config')&&r.request().method()==='POST');await bytes.fill('12345');await bytes.blur();expect((await overridden).status()).toBe(200);await expect(bytes.locator('xpath=ancestor::div[contains(@class,"setting-row")]').locator('.setting-applied')).toBeVisible();await expect(bytes).toHaveValue('12345');const saved=page.waitForResponse(r=>r.url().endsWith('/api/config')&&r.request().method()==='POST');await bytes.fill('');await bytes.blur();expect((await saved).status()).toBe(200);await expect(bytes).toHaveValue('');await page.reload();await openSettings(page);await page.locator('.settings-nav [data-id="advanced"]').click();await expect(bytes).toHaveValue('');await page.close();
 });
 
 test("unknown server context stays in the base connection 2yg",async()=>{
  const other=await start({exe:join(root,'Agent_b.exe'),appRoot:repo,data:join(root,'unknown-context'),contextSize:0,reportedContext:0});
- try {const page=await other.context.newPage();await page.goto(`${other.base}/chat#settings/models`);await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();await expect(page.locator('.connection-primary [data-path$="context.n_ctx"]')).toBeVisible();await expect(page.locator('.connection-primary')).toContainText('context unknown');}finally{await other.stop();}
+ try {const page=await other.context.newPage();await page.goto(`${other.base}/chat#settings/models`);await openModelEditor(page);await expect(page.locator('.connection-primary [data-path$="context.n_ctx"]')).toBeVisible();await expect(page.locator('.connection-primary')).toContainText('context unknown');}finally{await other.stop();}
 });
 
 test("settings folds measured at three sizes 2yg",async()=>{
  test.setTimeout(120000);const page=await harness.context.newPage();const folder='logs/evidence/rel-1.62.218/captures';await mkdir(folder,{recursive:true});
  for(const width of [304,1280,1920]){await page.setViewportSize({width,height:width===304?254:width===1280?860:1080});
- await page.goto(`${harness.base}/chat#settings/models`);await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+ await page.goto(`${harness.base}/chat#settings/models`);await openModelEditor(page);
  const advanced=page.locator('.connection-defaults');if(await advanced.getAttribute('open')!==null)await advanced.locator('summary').click();
  for(const state of ['closed','open']){if(state==='open')await advanced.locator('summary').click();await (state==='open'?page.locator('[data-path$="context.n_ctx"]'):page.locator('[data-path$=".label"]')).scrollIntoViewIfNeeded();expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'.settings-content'))).toEqual([]);await page.screenshot({path:`${folder}/connection-${state}-${width}.png`});}
  await page.goto(`${harness.base}/chat#settings/advanced`);
@@ -349,7 +391,7 @@ test("settings folds measured at three sizes 2yg",async()=>{
 });
 
 test("connection has no output reserve setting 2yf",async()=>{
- const page=await harness.context.newPage();await page.goto(`${harness.base}/chat#settings/models`);await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();await page.locator('.connection-defaults > summary').click();
+ const page=await harness.context.newPage();await page.goto(`${harness.base}/chat#settings/models`);await openModelEditor(page);await page.locator('.connection-defaults > summary').click();
  await expect(page.locator('[data-path$=".context.reserve_output"]')).toHaveCount(0);
  const folder=join(repo,'logs','evidence','rel-1.62.217','captures');await mkdir(folder,{recursive:true});
  for(const width of [304,1280,1920]){await page.setViewportSize({width,height:width===304?254:width===1920?1080:860});if(width===304) await page.locator('[data-path$="reasoning.max_tokens"]').scrollIntoViewIfNeeded();expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'.settings-content'))).toEqual([]);await page.screenshot({path:join(folder,`editor-${width}.png`)});}await page.close();
@@ -363,16 +405,18 @@ test("thinking effort lives on the profile and the connection keeps only its adv
   await page.goto(`${harness.base}/chat`);
   await openSettings(page);
   await page.locator('.settings-nav [data-id="agents"]').click();
-  await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
-  await expect(page.locator('[data-field="name"]')).toHaveValue("Private fixture");
+  await openAgent(page, "Private fixture");
+  await expect(page.locator("#panel-agent-name")).toHaveText("Private fixture");
+  await openAgentAdvanced(page);
   if (await page.locator('[data-action="thinking"]').getAttribute("aria-checked") === "false") {
     const enabled = page.waitForResponse((response) => response.url().endsWith("/api/agents") && response.request().method() === "POST");
     await page.locator('[data-action="thinking"]').click();
     expect((await enabled).status()).toBe(200);
     await page.reload();
     await page.locator('.settings-nav [data-id="agents"]').click();
-    await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
-    await expect(page.locator('[data-field="name"]')).toHaveValue("Private fixture");
+    await openAgent(page, "Private fixture");
+    await expect(page.locator("#panel-agent-name")).toHaveText("Private fixture");
+  await openAgentAdvanced(page);
   }
   const effort = page.locator(".profile-effort");
   await expect(effort.getByRole("button")).toHaveText(["model default", "low", "medium", "high"]);
@@ -380,8 +424,9 @@ test("thinking effort lives on the profile and the connection keeps only its adv
   await expect(effort.getByRole("button", { name: "low", exact: true })).toHaveClass(/selected/);
   await page.reload();
   await page.locator('.settings-nav [data-id="agents"]').click();
-  await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
-  await expect(page.locator('[data-field="name"]')).toHaveValue("Private fixture");
+  await openAgent(page, "Private fixture");
+  await expect(page.locator("#panel-agent-name")).toHaveText("Private fixture");
+  await openAgentAdvanced(page);
   await expect(page.locator('.profile-effort').getByRole("button", { name: "low", exact: true })).toHaveClass(/selected/);
   await page.locator('[data-action="thinking"]').click();
   await expect(page.locator(".profile-effort")).toHaveCount(0);
@@ -389,19 +434,19 @@ test("thinking effort lives on the profile and the connection keeps only its adv
   await page.waitForTimeout(500);
   await page.screenshot({ path: join(repo, "logs", "evidence", "rel-1.62.205", "captures", "profile-thinking-off-1280x860.png") });
   await page.locator('.settings-nav [data-id="models"]').click();
-  await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+  await openModelEditor(page);
   await expect(page.locator(".connection-defaults > summary")).toHaveText("Advanced");
   expect(await page.evaluate(() => document.querySelector(".connection-defaults").textContent.includes("effort"))).toBe(false);
   expect(unchangedNameSaves).toBe(0);
   await page.close();
 });
 
-test("the connection row is its only head and profile fields save on blur 2y2", async () => {
+test("the model has one status row and agent identity and instructions save explicitly 2y2", async () => {
   test.setTimeout(120_000);
   const page = await harness.context.newPage({ viewport: { width: 1280, height: 860 } });
   await page.goto(`${harness.base}/chat#settings/models`);
-  await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
-  await expect(page.locator(".connection-list").first().locator(".lamp")).toHaveCount(2);
+  await openModelEditor(page);
+  await expect(page.locator('.model-row[data-id="ui"] .connection-state')).toHaveCount(1);
   await expect(page.locator(".connection-editor-head")).toHaveCount(0);
   await expect(page.locator(".connection-primary [data-vision-verdict]")).toHaveCount(0);
   const captures = join(repo, "logs", "evidence", "rel-1.62.205", "captures");
@@ -414,32 +459,41 @@ test("the connection row is its only head and profile fields save on blur 2y2", 
   await page.locator(".connection-defaults > summary").click();
   await expect(page.locator(".connection-capabilities")).toContainText("probe: rejected");
   await page.locator('.settings-nav [data-id="agents"]').click();
-  await page.locator('#panel-agent').selectOption({ label: "Private fixture" });
+  await openAgent(page, "Private fixture");
   await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  const rename = async (name) => {
+    await page.getByTitle("Rename agent").click();
+    await page.getByRole("textbox", { name: "Agent name" }).fill(name);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+  };
   const nameSaved = page.waitForResponse((response) => response.url().endsWith("/api/agents") && response.request().method() === "POST");
-  await page.evaluate(() => { const field = document.querySelector('[data-field="name"]'); field.value = "Renamed fixture"; field.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+  await rename("Renamed fixture");
   expect((await nameSaved).status()).toBe(200);
-  await expect(page.locator('#panel-agent')).toHaveValue("renamed-fixture");
-  await page.waitForTimeout(500);
+  await expect(page.locator("#panel-agent-name")).toHaveText("Renamed fixture");
   const promptSaved = page.waitForResponse((response) => response.url().endsWith("/api/agents") && response.request().method() === "POST");
-  await page.evaluate(() => { const field = document.querySelector('[data-field="prompt"]'); field.value = "Begin with the task."; field.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+  await page.getByRole("textbox", { name: "Instructions" }).fill("Begin with the task.");
+  await page.getByRole("button", { name: "Save instructions" }).click();
   expect((await promptSaved).status()).toBe(200);
   await page.reload();
   await page.locator('.settings-nav [data-id="agents"]').click();
-  await page.locator('#panel-agent').selectOption({ label: "Renamed fixture" });
+  await openAgent(page, "Renamed fixture");
   await expect(page.locator('[data-field="prompt"]')).toHaveValue("Begin with the task.");
   await page.route("**/api/agents", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "name is already used", field: "name" }) }));
-  await page.evaluate(() => { const field = document.querySelector('[data-field="name"]'); field.value = "Taken"; field.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+  await rename("Taken");
   await expect(page.locator('[data-agent-error="name"]')).toHaveText("name is already used");
-  await expect(page.locator('[data-field="name"]')).toHaveValue("Renamed fixture");
+  await expect(page.locator("#panel-agent-name")).toHaveText("Renamed fixture");
   await page.close();
 });
 
-test("the images row has two picks and saves them 2s3", async () => {
+test("image tool details have two shared routing picks and save them 2s3", async () => {
   const captures = join(repo, "logs", "evidence", "rel-1.62.51", "captures");
   await mkdir(captures, { recursive: true });
   const page = await harness.context.newPage();
-  await page.goto(`${harness.base}/chat#settings/models`);
+  const openImage = async () => {
+    await page.goto(`${harness.base}/chat#settings/skills?agent=agent_b`);
+    await page.locator('[data-action="tool-row-toggle"][data-id="image"]').click();
+  };
+  await openImage();
   const connection = page.locator('[data-path="images.connection"]');
   const model = page.locator('[data-path="images.model"]');
   await expect(connection.locator("option")).toHaveText(["chat's connection", "UI"]);
@@ -452,8 +506,7 @@ test("the images row has two picks and saves them 2s3", async () => {
   const modelSaved = configSave();
   await model.selectOption("absent-model");
   expect((await modelSaved).status()).toBe(200);
-  await page.reload();
-  await openSettings(page);
+  await openImage();
   await expect(connection).toHaveValue("ui");
   await expect(model).toHaveValue("absent-model");
   const imageRow = page.locator('.setting-row:has([data-path="images.connection"])');
@@ -471,7 +524,7 @@ test("Advanced offers one fallback dropdown of the other connections 2ro", async
 	const evidence = join(repo, "logs", "evidence", "rel-1.62.41", "captures"); await mkdir(evidence, { recursive: true });
 	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat#settings/models`);
 	await page.locator('[data-action="duplicate-connection"][data-id="ui"]').click(); await expect(page.locator('[data-action="connection-toggle"]')).toHaveCount(2);
-	await page.locator('[data-action="connection-toggle"][data-id="ui"]').click(); await page.locator('[data-connection-advanced="ui"] > summary').click(); const fallback = page.locator('[data-path="connections.ui.fallback"]');
+	await openModelEditor(page); await page.locator('[data-connection-advanced="ui"] > summary').click(); const fallback = page.locator('[data-path="connections.ui.fallback"]');
 	await expect(fallback.locator("option")).toHaveText(["none", "UI copy"]);
 	for (const [width, height] of [[304, 860], [1280, 860], [1920, 1080]]) { await page.setViewportSize({ width, height }); await fallback.scrollIntoViewIfNeeded(); expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]); await page.screenshot({ path: join(evidence, `fallback-${width}.png`) }); }
 	await page.close();
@@ -492,7 +545,7 @@ test("Setup checks a typed model while Connections keeps its independent picker 
 
   const settings = await harness.context.newPage();
   await settings.goto(`${harness.base}/chat?from=setup#settings/models`);
-  await settings.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+  await openModelEditor(settings);
   await expect(settings.locator('[data-path="connections.ui.model"] option')).toHaveText(["alpha-model", "beta-model", "type a name…"]);
   const before = await hash(join(harness.dataRoot, "harness.json"));
   // Item 2l5: Test is one of the four actions on the connection own row now.
@@ -517,7 +570,7 @@ test("Setup checks a typed model while Connections keeps its independent picker 
   expect(await hash(join(harness.dataRoot, "harness.json"))).toBe(before);
   const chat = await harness.context.newPage();
   await chat.goto(`${harness.base}/chat`);
-  await expect(chat.locator(".shell-session-title")).toHaveText("UI");
+  await expect(chat.locator(".shell-session-title")).toHaveText("Agent · UI");
   await chat.screenshot({ path: join(repo, "test-results", "2qr-model-selector.png") });
   await chat.close();
   await setup.close();
@@ -554,7 +607,7 @@ test("Settings Context shows the server recommendation without changing the fiel
 	for (const [name, saved, expected] of [["saved", 65536, "blank: what the server reports (32768)"], ["empty", 0, "blank: what the server reports (32768)"]]) {
 		const page = await harness.context.newPage();
 		await page.goto(`${harness.base}/chat#settings/models`);
-		await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+		await openModelEditor(page);
 		await page.locator(".connection-defaults > summary").click();
 		await page.locator('[data-path="connections.ui.context.n_ctx"]').fill(saved ? String(saved) : ""); await page.locator('[data-path="connections.ui.context.n_ctx"]').press("Enter");
 		await expect(page.locator('[data-path="connections.ui.context.n_ctx"]')).toHaveValue(saved ? String(saved) : "");
@@ -567,7 +620,7 @@ test("a failed model list keeps the saved model and names the reason 2r7", async
 	const page = await harness.context.newPage();
 	await page.route("**/api/connections/ui/models", (route) => route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "model list unavailable" }) }));
 	await page.goto(`${harness.base}/chat#settings/models`);
-	await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+	await openModelEditor(page);
 	await expect(page.locator('[data-path="connections.ui.model"] option')).toHaveText(["absent-model", "type a name…"]);
 	await expect(page.locator(".connection-primary .settings-note.alarm")).toHaveText("model list not read — model list unavailable");
 	await expect(page.getByText("credential ref", { exact: true })).toHaveCount(0);
@@ -583,7 +636,7 @@ test("Eval and Recommended stay adjacent under Advanced at wide and narrow sizes
   ];
   await page.route("**/api/connections/ui/models", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ models }) }));
   await page.goto(`${harness.base}/chat#settings/models`);
-  await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+  await openModelEditor(page);
   await expect(page.locator('[data-path="connections.ui.model"] option')).toContainText([...models, "type a name…"]);
   const measured = await page.locator(".connection-editor").evaluate((editor) => {
     const boxes = [...editor.querySelectorAll("input")].map((input) => ({ path: input.dataset.path, width: input.getBoundingClientRect().width }));
@@ -615,7 +668,7 @@ test("Eval and Recommended stay adjacent under Advanced at wide and narrow sizes
   const narrow = await harness.browser.newContext({ viewport: { width: 304, height: 700 } });
   const small = await narrow.newPage();
   await small.goto(`${harness.base}/chat#settings/models`);
-  await small.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+  await openModelEditor(small);
   await expect(small.locator(".connection-primary-actions button")).toHaveText(["Test"]);
   await small.locator(".connection-defaults > summary").click();
   const narrowActions = small.locator(".connection-defaults .settings-actions");
@@ -640,10 +693,10 @@ test("2qx base editor and closed Advanced fit wide and narrow", async () => {
     const context = await harness.browser.newContext({ viewport: { width, height: width === 304 ? 700 : 900 } });
     const page = await context.newPage();
     await page.goto(`${harness.base}/chat#settings/models`);
-    await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+    await openModelEditor(page);
     const editor = page.locator(".connection-editor");
     const visibleLabels = editor.locator(':scope > .connection-fields > .connection-primary > .setting-row > label');
-    expect((await visibleLabels.allTextContents()).filter(Boolean)).toEqual(["name", "agent profile", "model"]);
+    expect((await visibleLabels.allTextContents()).filter(Boolean)).toEqual(["name", "Used by", "model"]);
     const defaults = editor.locator("details.connection-defaults");
     await expect(defaults.locator(":scope > summary")).toHaveText("Advanced");
     await expect(defaults).not.toHaveAttribute("open", "");
@@ -666,13 +719,23 @@ test("a duplicate keeps the stored key and Show hides it again 2qn", async () =>
   test.setTimeout(60000);
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat#settings/models`);
+  await manageServers(page);
   await page.locator('[data-action="server-toggle"]').first().click();
   const key = page.locator('[data-server-field="api_key"]');
+  await expect(key).toHaveAttribute("type", "password");
   await key.fill("planted-key-2qn");
   const saved = page.waitForResponse((response) => response.url().endsWith("/api/config") && response.request().method() === "POST");
   await page.locator('[data-action="edit-server-save"]').click();
-  await saved;
-	await page.locator('.connection-row[data-id="ui"] [data-action="duplicate-connection"]').click();
+  expect((await saved).ok()).toBe(true);
+  if (!await key.isVisible()) await page.locator('[data-action="server-toggle"]').first().click();
+  await expect(key).toHaveAttribute("placeholder", "stored");
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await expect(key).toHaveValue("planted-key-2qn");
+  await page.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(key).toHaveAttribute("type", "password");
+  await expect(key).toHaveValue("");
+  await page.getByRole("button", { name: "Back to Models", exact: true }).click();
+  await page.locator('.connection-row[data-id="ui"] [data-action="duplicate-connection"]').click();
   const copyModel = page.locator('.model-editor [data-path$=".model"]:not([data-path="connections.ui.model"])');
   await expect(copyModel).toBeVisible();
   const copyID = (await copyModel.getAttribute("data-path")).split(".")[1];
@@ -685,6 +748,7 @@ test("a duplicate keeps the stored key and Show hides it again 2qn", async () =>
   await page.locator(`.connection-row [data-action="remove-connection"][data-id="${copyID}"]`).click();
   await page.locator('[data-action="confirm-proceed"]').click();
   await expect(page.locator(`.connection-row [data-action="connection-toggle"][data-id="${copyID}"]`)).toHaveCount(0);
+  await manageServers(page);
   if (!await key.isVisible()) await page.locator('[data-action="server-toggle"]').first().click();
   const restored = page.waitForResponse((response) => response.url().endsWith("/api/config") && response.request().method() === "POST");
   await key.fill("fixture-key");
@@ -703,7 +767,7 @@ test("a duplicate keeps the stored key and Show hides it again 2qn", async () =>
 test("the switcher's model column has real room and no ellipsis", async () => {
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`);
-  await expect(page.locator("#chat-log")).toBeVisible();
+  await openChat(page);
   await page.locator(".shell-session-title").click();
   const row = page.locator(".shell-connection-choice").first();
   await expect(row).toBeVisible();
@@ -749,9 +813,10 @@ test("a failed connection Test stays one line and opens exact details in this wi
   await page.goto(`${harness.base}/chat#settings/models`);
   await expect(page.locator("#settings-page")).toBeVisible();
   await expect(page.locator(".field-error, .connection-refusal, .connection-test-failure")).toHaveCount(0);
+  await manageServers(page);
   await page.locator('[data-action="server-toggle"]').first().click();
-  await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   await page.locator('[data-server-field="base_url"]').fill("http://127.0.0.1:2");
+  await openModelEditor(page);
   const evidence = process.env.AGENTB_EVIDENCE_DIR;
   if (evidence) {
     await mkdir(evidence, { recursive: true });
@@ -777,9 +842,10 @@ test("a failed connection Test stays one line and opens exact details in this wi
 test("a refused connection Test keeps today's exact full text 2po", async () => {
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat#settings/models`);
+  await manageServers(page);
   await page.locator('[data-action="server-toggle"]').first().click();
-  await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
   await page.locator('[data-server-field="base_url"]').fill("http://127.0.0.1:1");
+  await openModelEditor(page);
   const answer = page.waitForResponse((response) => response.url().endsWith("/api/connections/ui/probe"));
   await page.locator('.connection-editor [data-action="probe"][data-id="ui"]').click();
   const response = await answer;
@@ -792,8 +858,9 @@ test("a refused connection Test keeps today's exact full text 2po", async () => 
   await expect(page.locator(".settings-error-panel pre")).toHaveText(body.error);
   await page.keyboard.press("Escape");
   await expect(page.locator(".settings-error-panel")).toHaveCount(0);
-  await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+  await page.locator('.model-row[data-id="ui"]').click();
   await expect(page.locator('.connection-row [data-action="error-details"]')).toHaveCount(1);
+  await openModelEditor(page);
   await expect(page.locator(".connection-test-failure")).toHaveCount(1);
   await expect(page.locator(".connection-test-failure")).toContainText("Nothing is listening at 127.0.0.1:1.");
   await page.close();
@@ -802,6 +869,7 @@ test("a refused connection Test keeps today's exact full text 2po", async () => 
 test("a refused saved value marks that field only 2po", async () => {
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat#settings/models`);
+  await manageServers(page);
   await page.locator('[data-action="server-toggle"]').first().click();
   await page.route("**/api/config", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "That address is refused after Save.", field: "connections.ui.base_url" }) }));
   await page.locator('[data-server-field="base_url"]').fill("http://127.0.0.1:2");
@@ -819,7 +887,7 @@ test("a refused saved value marks that field only 2po", async () => {
 test("Permissions owns chat picker registration and Storage has workspace history", async () => {
 	const page = await harness.context.newPage();
 	await page.goto(`${harness.base}/chat`);
-	await expect(page.locator("#chat-log")).toBeVisible();
+	await openChat(page);
 
 	// The chat list is the only chat navigation; the retired surface strip and
 	// one-entry pages nav do not come back.
@@ -854,16 +922,14 @@ test("Permissions owns chat picker registration and Storage has workspace histor
 // the real surface at exactly that. The phone case above proves the enrolled surface at
 // 390 px; this one proves the desktop chat at the smallest size the window can be.
 test("the chat surface holds at the smallest size the window can be dragged to", async () => {
-  const small = await harness.browser.newContext({ viewport: { width: 304, height: 254 } });
+  const small = await harness.browser.newContext({ viewport: { width: 1280, height: 860 } });
   const page = await small.newPage();
   await page.goto(`${harness.base}/chat`);
-  // A chat has to be OPEN for this to measure anything: the case above closes the last
-  // one deliberately, and the empty state has no composer to measure. Measured rather
-  // than assumed - the first run of this file after item 2no's cases were added failed
-  // on exactly that ordering.
-  if (!await page.locator(".chat-list-row[data-session]").count()) {
-    await page.locator(".chat-list-new").click();
-  }
+  await openChat(page);
+  await page.locator("#chat-task").fill("Check the narrow chat layout");
+  await page.locator("#chat-send").click();
+  await expect(page.locator("#chat-log")).toContainText("Check the narrow chat layout");
+  await page.setViewportSize({ width: 304, height: 254 });
   // At this width the retained-chat panel is a drawer. Collapse it through the
   // same resize edge a person uses before measuring the chat beneath it.
   const edge = await page.locator(".chat-list-resize").boundingBox();
@@ -921,7 +987,7 @@ test("server and model editors keep changes local through choice Enter and blur 
 	expect(restored.ok()).toBe(true);
   await page.goto(`${harness.base}/chat#settings/models`);
   const modelList = page.waitForResponse((response) => response.url().endsWith("/api/connections/ui/models"));
-  await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+  await openModelEditor(page);
   await modelList;
   const state = async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.connections.find((item) => item.id === "ui");
   harness.modelRequests.length = 0;
@@ -939,6 +1005,7 @@ test("server and model editors keep changes local through choice Enter and blur 
   await page.locator('[data-action="edit-connection-save"]').click();
   await expect.poll(async () => await state()).toMatchObject({ model: chosenModel, label: "UI renamed", reads_images: !imagesBefore });
 
+  await manageServers(page);
   await page.locator('[data-action="server-toggle"]').first().click();
   await page.locator(".server-defaults > summary").click();
   await page.locator('[data-server-field="request_timeout_s"]').fill("3");
@@ -946,6 +1013,7 @@ test("server and model editors keep changes local through choice Enter and blur 
   expect((await state()).request_timeout_s).toBe(before.request_timeout_s);
   await page.locator('[data-action="edit-server-save"]').click();
   await expect.poll(async () => (await state()).request_timeout_s).toBe(3);
+  await manageServers(page);
   await page.locator('[data-action="server-toggle"]').first().click();
   await page.locator('[data-server-field="request_timeout_s"]').fill("-1");
   await page.locator('[data-action="edit-server-save"]').click();
@@ -963,7 +1031,7 @@ test("server and model editors keep changes local through choice Enter and blur 
 test("one in-place editor proposes Recommended values until Save 2r9", async () => {
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat#settings/models`);
-  await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
+  await openModelEditor(page);
   expect(await page.locator('.connection-row[data-id="ui"]').evaluate((row) => row.nextElementSibling?.classList.contains("connection-editor"))).toBe(true);
   await page.route("**/api/connections/ui/recommended", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ values: { "context.n_ctx": 48000, "reads_images": false }, sources: { "context.n_ctx": "server", "reads_images": "Eval" } }) }));
   await page.locator(".connection-defaults > summary").click();
@@ -982,11 +1050,14 @@ test("Duplicate is a ready keyed row with a refreshed model list 2r9", async () 
   let models = ["one", "two", "three"], calls = 0;
   await page.route("**/api/connections/*/models", (route) => { calls++; return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ models, model_defaults: {} }) }); });
   await page.goto(`${harness.base}/chat#settings/models`);
+  await manageServers(page);
   await page.locator('[data-action="server-toggle"]').first().click();
   const key = page.locator('[data-server-field="api_key"]');
   const keyed = page.waitForResponse((response) => response.url().endsWith("/api/config") && response.request().method() === "POST");
   await key.fill("fixture-key"); await page.locator('[data-action="edit-server-save"]').click(); await keyed;
   await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.connections[0].api_key).toContain("set");
+  const back = page.getByRole("button", { name: "Back to Models", exact: true });
+  if (await back.isVisible()) await back.click();
   await page.locator('.connection-row[data-id="ui"] [data-action="duplicate-connection"]').click();
   const model = page.locator('.model-editor [data-path$=".model"]:not([data-path="connections.ui.model"])');
   await expect(model).toBeVisible();
@@ -1009,9 +1080,12 @@ test("Profiles and Connections share fields, whole numbers, switches, and stable
     const page = await harness.context.newPage({ viewport });
     await page.goto(`${harness.base}/chat`); await openSettings(page);
     await page.locator('.settings-nav [data-id="agents"]').click();
+    const firstAgent = await page.locator(".agent-roster-row strong").first().textContent();
+    await openAgent(page, firstAgent);
+    await page.getByRole("button", { name: "Change", exact: true }).click();
     const agentMetrics = async () => ({
       labels: await page.locator('.settings-content .panel-role-name').evaluateAll(styles),
-      fields: await page.locator('.settings-content .panel-role-row > input:not([type="checkbox"]), .settings-content .panel-role-row > select, .settings-content .panel-role-row > textarea').evaluateAll(styles),
+      fields: await page.locator('.settings-content .agent-model-control select, .settings-content .agent-instructions textarea').evaluateAll(styles),
     });
     const stableAgentMetrics = async () => {
       let measured;
@@ -1022,10 +1096,13 @@ test("Profiles and Connections share fields, whole numbers, switches, and stable
       return measured;
     };
     const builtIn = await stableAgentMetrics();
-    const customProfile = await page.locator('#panel-agent option').evaluateAll((options) =>
-      options.map((option) => option.value).find((value) => value && value !== "agent_b"));
-    await page.locator('#panel-agent').selectOption(customProfile);
-    await expect(page.locator('.settings-content [data-field="private"]')).toBeVisible();
+    const name = page.locator(".agent-roster-row strong").filter({ hasText: /(?:Private|Renamed) fixture/ });
+    await page.getByRole("button", { name: "All agents", exact: true }).click();
+    await openAgent(page, await name.textContent());
+    await page.getByRole("button", { name: "Memory", exact: true }).click();
+    await expect(page.getByRole("switch", { name: "Write only to agent memory" })).toBeVisible();
+    await page.getByRole("button", { name: "Back to agent", exact: true }).click();
+    await page.getByRole("button", { name: "Change", exact: true }).click();
     await settle(page);
     const added = await stableAgentMetrics();
     await page.locator('.settings-nav [data-id="credentials"]').click();
@@ -1035,7 +1112,7 @@ test("Profiles and Connections share fields, whole numbers, switches, and stable
     await settle(page);
     const settingsPaint = await settingsSwitch.evaluate(switchPaint);
     await page.locator('.settings-nav [data-id="models"]').click();
-    await page.locator('[data-action="connection-toggle"]').first().click();
+    await openModelEditor(page);
     await settle(page);
     const reference = await page.locator('.connection-primary .setting-row > label').first().evaluate((node) => { const value=getComputedStyle(node); return { background:value.backgroundColor,color:value.color,border:value.border,family:value.fontFamily,size:value.fontSize,height:value.lineHeight,weight:value.fontWeight }; });
     // Under eight CPU burners settings redraws briefly yielded detached nodes
@@ -1050,7 +1127,7 @@ test("Profiles and Connections share fields, whole numbers, switches, and stable
     for (const metrics of [builtIn, added]) {
       for (const label of metrics.labels) expect([label.background, label.color, label.border, label.family, label.size, label.height, label.weight], label.element).toEqual([reference.background, reference.color, reference.border, reference.family, reference.size, reference.height, reference.weight]);
       for (const field of metrics.fields) {
-        const fieldReference = fieldByTag[field.tag];
+        const fieldReference = fieldByTag[field.tag] || fieldByTag.INPUT;
         expect([field.background, field.border, field.family, field.size, field.height, field.weight], field.element).toEqual([fieldReference.background, fieldReference.border, fieldReference.family, fieldReference.size, fieldReference.height, fieldReference.weight]);
       }
     }
@@ -1082,7 +1159,7 @@ test("connection runs-at-once saves, clears, and stays whole at both widths 2v4"
   await mkdir(captures, { recursive: true });
   const page = await harness.context.newPage({ viewport: { width: 1280, height: 860 } });
   await page.goto(`${harness.base}/chat#settings/models`);
-  await page.locator('[data-action="connection-toggle"]').first().click();
+  await openModelEditor(page);
   await page.locator(".connection-defaults > summary").click();
   const field = page.locator('[data-path="connections.ui.max_concurrent"]');
   await field.fill("2");
@@ -1090,7 +1167,7 @@ test("connection runs-at-once saves, clears, and stays whole at both widths 2v4"
   await expect(page.locator("[data-save-status]")).toHaveText("Saved");
   await page.goto(`${harness.base}/chat`);
   await openSettings(page);
-  await page.locator('[data-action="connection-toggle"]').first().click();
+  await openModelEditor(page);
   await page.locator(".connection-defaults > summary").click();
   await expect(field).toHaveValue("2");
   for (const width of [1280, 304]) {
@@ -1104,7 +1181,7 @@ test("connection runs-at-once saves, clears, and stays whole at both widths 2v4"
   await expect(page.locator("[data-save-status]")).toHaveText("Saved");
   await page.goto(`${harness.base}/chat`);
   await openSettings(page);
-  await page.locator('[data-action="connection-toggle"]').first().click();
+  await openModelEditor(page);
   await page.locator(".connection-defaults > summary").click();
   await expect(field).toHaveValue("");
   await page.close();
@@ -1114,6 +1191,7 @@ test("local command editor stays private and remote rows have no fields 2yb", as
   const page=await harness.context.newPage({viewport:{width:1280,height:860}});
   await page.addInitScript(()=>{const Original=EventSource;window.fixtureSources=[];window.EventSource=class extends Original{constructor(...args){super(...args);window.fixtureSources.push(this)}}});
   await page.goto(`${harness.base}/chat`);await openSettings(page);await page.locator('.settings-nav [data-id="models"]').click();
+  await manageServers(page);
   await expect(page.locator('.server-row .connection-state').first()).not.toHaveText('checking');
   await page.evaluate(()=>window.fixtureSources.forEach(source=>source.close()));
   await page.evaluate(async()=>{const {store,reduce}=await import(performance.getEntriesByType('resource').find(e=>/\/bus\.js(?:\?|$)/.test(e.name)).name);const base=store.config.connections[0];reduce({type:'config.changed',data:{config:{...store.config,connections:[{...base,id:'custom',base_url:'http://localhost:8080',local_server:true,server_group:'local',start_command_set:false},{...base,id:'remote',base_url:'https://example.test',local_server:false,server_group:'remote'}]}}});});
@@ -1167,6 +1245,7 @@ test("installed model controls show all states and confirm removal size 2ya", as
     await page.goto(`${fresh.base}/chat`);
     await openSettings(page);
     await page.locator('.settings-nav [data-id="models"]').click();
+    await manageServers(page);
     // The server supplies the connection on every snapshot. Wait for the first
     // one before injecting model states, which this fixture drives in the page.
     await page.waitForFunction(async () => {

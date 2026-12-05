@@ -20,13 +20,14 @@ const row = (label, control, extra = "") => `<div class="setting-row ${extra}"><
 const inputRow = (_path, label) => row(label, "<input>");
 
 function pageContext() {
+  const expanded = new Set();
   return {
     store: {
       active: "", sessions: {}, connections: [], build: { tag: "v0.49.0", commit: "abcdef0" },
       config: { workspace: "C:\\workspace", context: { soft_pct: 0.75, summary_pct: 0.85, accounting: "auto" }, chat: {}, run: {}, approval: {}, deliver: {}, memory: {}, tools: {}, shell: { service_account: {} }, signing: {} },
       shell_credential: {}, shell_identity: {}, serving_facts: {}, signature: { files: [{ status: "Valid", timestamped: true }] },
     },
-    expanded: new Set(), armed: new Set(), drafts: new Map(), errors: new Map(), probeMessages: new Map(), typedModels: new Set(), advancedConnections: new Set(),
+    expanded, modelEdits: expanded, checkingWindows: new Set(), windowErrors: new Map(), armed: new Set(), drafts: new Map(), errors: new Map(), probeMessages: new Map(), typedModels: new Set(), advancedConnections: new Set(),
     workspaceState: [], operatorFileState: { attachment_files: 0, attachment_bytes: 0, instruction_found: [] },
     shellCredentialMessage: "", shellCredentialAlarm: false,
     serviceAccountStatus: { loaded: false, supported: true, exists: false, administrator: false },
@@ -36,7 +37,7 @@ function pageContext() {
     signingStatus: { loaded: false, supported: true, configured: false, can_manage: false, files: [] },
     signingBusy: false, signingMessage: "", signingAlarm: false,
     connectionList: () => [], row, subhead: (label, hint = "") => `<div class="settings-subhead">${label}</div>${hint ? `<p class="settings-subhead-note">${hint}</p>` : ""}`, field: blank, text: inputRow, number: inputRow, numberControl: () => "<input>",
-    textarea: inputRow, secret: inputRow, toggle: inputRow, choices: inputRow, selectSetting: inputRow, menuSetting: inputRow, approvalChoices: () => row("approval", "<button>boundary-only</button>"), copyRow: row,
+    textarea: inputRow, secret: () => '<input data-server-field="api_key" type="password">', toggle: inputRow, choices: inputRow, selectSetting: inputRow, menuSetting: inputRow, approvalChoices: () => row("approval", "<button>boundary-only</button>"), copyRow: row,
     fontFamilies: () => ["IBM Plex Sans", "Atkinson Hyperlegible", "OpenDyslexic"],
     currentValue: (_path, fallback) => fallback, issue: blank, connectionReason: blank,
     html: String, attr: String, errorMarkup: (message, _key, className = "field-error") => `<p class="${className}">${message}</p>`, selectedHardeningConnectionID: blank,
@@ -65,7 +66,7 @@ test("Storage shows the running-chat refusal beside Delete 2vp", () => {
 
 test("Connections offers the saved runs-at-once override and learned default 2v4", () => {
   const context = pageContext();
-  const connection = { id: "local", label: "Local", base_url: "http://fixture.invalid", model: "model", max_concurrent: 2, sampling: { thinking: {}, nonthinking: {} }, context: {}, reasoning: {}, capabilities: { parallel_capacity: 4 } };
+  const connection = { id: "local", label: "Local", base_url: "http://fixture.invalid", model: "fixture-model", max_concurrent: 2, sampling: { thinking: {}, nonthinking: {} }, context: {}, reasoning: {}, capabilities: { parallel_capacity: 4 } };
   context.connectionList = () => [connection];
   context.expanded.add("local");
   context.number = (path, label, value, _step, _disabled, note) => `${path}|${label}|${value}|${note}`;
@@ -78,7 +79,7 @@ test("button-owned text survives a Settings redraw", () => {
   const profiles = fs.readFileSync(new URL("settings-profiles.js", import.meta.url), "utf8");
   assert.match(controller, /actionDrafts\.set\(event\.target\.id, event\.target\.value\)/);
   assert.match(controller, /for \(const \[id, value\] of actionDrafts\)/);
-  assert.match(profiles, /Open Skills/);
+  assert.match(profiles, /Skills &amp; Tools/);
 });
 
 test("Attachment ingest shows the editable disk limit with no sentence on it 30v", () => {
@@ -90,7 +91,8 @@ test("Attachment ingest shows the editable disk limit with no sentence on it 30v
 
 test("Profiles lists agent-layer memory with a named remove action", () => {
 	const context = pageContext();
-	const page = renderProfilesPage({ ...context, agentTab: "memory", memoryFacts: [{ layer: "private", text: "ping output", reference: "fixture" }] });
+	context.store.config.agents = [{ name: "agent_b" }];
+	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", agentTab: "memory", memoryFacts: [{ layer: "private", text: "ping output", reference: "fixture" }] });
 	assert.match(page, /Agent private/);
 	assert.match(page, /ping output/);
 	assert.match(page, /data-action="remove-agent-memory" data-id="fixture"/);
@@ -100,7 +102,8 @@ test("Memory moves note metadata into the headed table", () => {
 	const source = fs.readFileSync(new URL("settings-connections.js", import.meta.url), "utf8");
 	assert.doesNotMatch(source, /data-action=["'`]keep-agent-memory/);
 	const context = pageContext();
-	const page = renderProfilesPage({ ...context, agentTab: "memory", memoryFacts: [{ layer: "folder", scope: "repository", text: "repository gate fact", reference: "fixture" }] });
+	context.store.config.agents = [{ name: "agent_b" }];
+	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", agentTab: "memory", memoryFacts: [{ layer: "folder", scope: "repository", text: "repository gate fact", reference: "fixture" }] });
 	assert.match(page, /<th>Scope<\/th>[\s\S]*<td>Folder · repository<\/td>[\s\S]*>repository gate fact\s*</);
 	assert.match(page, /data-action="remove-agent-memory"/);
 	assert.doesNotMatch(page, /data-action=["'`]keep-agent-memory/);
@@ -109,8 +112,9 @@ test("Memory moves note metadata into the headed table", () => {
 test("Profiles leaves skill management to the Skills page", () => {
 	const context = pageContext();
 	context.store.config.agents = [{ name: "agent_b" }];
-	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", agentTab: "overview" });
-	assert.match(page, /Open Skills/);
+	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", agentTab: "detail" });
+	assert.match(page, /Skills &amp; Tools/);
+	assert.doesNotMatch(page, /Overview|Open Skills/);
 	assert.doesNotMatch(page, /skill-toggle|skill-import|Import from Hermes/);
 });
 
@@ -225,7 +229,7 @@ test("Phone draws exactly one section: broker pairing titled Paired phone 2pl", 
 
 test("Connections summary row never renders decoder detail verbatim", () => {
 	const context = pageContext();
-	const connection = { id: "fake", label: "Fake", base_url: "http://fake/", capabilities: { findings: ["probe failed: Connection returned a web page, not model API JSON. Add the API path to base_url.", "probe detail: invalid character '<' looking for beginning of value"] } };
+	const connection = { id: "fake", label: "Fake", base_url: "http://fake/", model: "fixture-model", capabilities: { findings: ["probe failed: Connection returned a web page, not model API JSON. Add the API path to base_url.", "probe detail: invalid character '<' looking for beginning of value"] } };
 	context.connectionList = () => [connection];
 	context.probeMessages.set("fake", { message: "Test failed — Connection returned a web page, not model API JSON. Add the API path to base_url.", alarm: true });
 	const page = renderConnectionsPage(context);
@@ -297,7 +301,7 @@ test("600-character errors stay one sentence on every Settings page that paints 
   const context = pageContext();
   context.errorMarkup = (message, key, className = "field-error") => `<p class="${className}">${message.split(". ")[0]}. <button data-action="error-details" data-detail-key="${key}">details</button></p>`;
   context.errors.set("connections.held", long);
-  context.connectionList = () => [{ id: "held", label: "Held", base_url: "http://held/", sampling: { thinking: {}, nonthinking: {} }, context: {}, reasoning: {}, capabilities: {} }];
+  context.connectionList = () => [{ id: "held", label: "Held", base_url: "http://held/", model: "fixture-model", sampling: { thinking: {}, nonthinking: {} }, context: {}, reasoning: {}, capabilities: {} }];
   context.errors.set("tools.read_file", long);
   context.errors.set("workspace", long);
   context.errors.set("session.s1", long);
@@ -315,18 +319,14 @@ test("600-character errors stay one sentence on every Settings page that paints 
   assert.match(controller, /chat_root/); // Chats uses the exact field helper.
 });
 
-// Item 2nb (f): THE KEY IS NEVER TEXT. The field used to be rendered with the server's
-// mask as its VALUE, so the placeholder for a stored key was a submittable string in an
-// input that could be shown, copied or half-edited. It is empty now, with a note beside
-// it, and what "show" reveals is only what was typed this session — because that is the
-// only thing the field ever holds. Asserted on the source, because this suite renders
-// pages with a stubbed field helper.
+// A stored key's mask belongs in the input's hint. Explicit Show can request a
+// timed reveal. The server renderer uses a stub of that control in this suite.
 test("the API key field never carries the stored-key mask as its value", () => {
 	const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
 	const secret = controller.slice(controller.indexOf("function secret("), controller.indexOf("function toggle("));
 	assert.doesNotMatch(secret, /value="\$\{attr\(current\(path/, "the field still renders the stored value");
-	assert.match(secret, /typedThisSession/, "the field does not render only what was typed");
-	assert.match(secret, /control-note">\$\{typedThisSession \? "replacing the stored key" : "stored"\}/);
+	assert.match(secret, /drafts\.get\(path\) \?\? \(shown \? revealedKeys\.get\(id\) \|\| "" : ""\)/);
+	assert.match(secret, /placeholder="\$\{stored \? "stored" : ""\}"/);
 	assert.doesNotMatch(secret, /leave empty|paste the API key/);
 });
 
@@ -364,7 +364,7 @@ test("the configuration route refuses an API key that still holds the mask", () 
 // before this, which is why the operator thought Test had done nothing.
 test("a running endpoint walk leaves a seat for the one waiting element, not a second indicator", () => {
 	const context = pageContext();
-	context.connectionList = () => [{ id: "walk", label: "Walk", base_url: "http://walk:8080/", _probing: true, sampling: { thinking: {}, nonthinking: {} }, context: {}, reasoning: {}, capabilities: {} }];
+	context.connectionList = () => [{ id: "walk", label: "Walk", base_url: "http://walk:8080/", model: "fixture-model", _probing: true, sampling: { thinking: {}, nonthinking: {} }, context: {}, reasoning: {}, capabilities: {} }];
 	context.expanded.add("walk");
 	context.probeMessages.set("walk", { walking: { line: "http://walk:8080 — wants an API key", processed: 2, total: 16 } });
 	const page = renderConnectionsPage(context);
@@ -439,7 +439,7 @@ test("the model picker immediately renders the selected model's own settings", (
 // EXPANDED body rendered it, so the reason was never on screen.
 test("a refused removal is shown on the row itself, collapsed or not", () => {
 	const context = pageContext();
-	const connection = { id: "held", label: "Held", base_url: "http://held/", sampling: { thinking: {}, nonthinking: {} }, context: {}, reasoning: {}, capabilities: {} };
+	const connection = { id: "held", label: "Held", base_url: "http://held/", model: "fixture-model", sampling: { thinking: {}, nonthinking: {} }, context: {}, reasoning: {}, capabilities: {} };
 	context.connectionList = () => [connection];
 	// Collapsed: the row is not in `expanded`.
 	context.errors.set("connections.held", "in use by the chat Siri (s12) — close that chat first, then remove this connection");
@@ -607,18 +607,21 @@ test("no service identity message names a control the section does not render", 
 // health state, shown once in the row that is also the form's head.
 test("the connection form is whole before a Test and its models come from the server", () => {
   const context = pageContext();
-  const connection = { id: "acme", label: "acme", base_url: "http://acme:8080/", model: "", api_key: "", context: { n_ctx: 32768, reserve_output: 8192 }, reasoning: { enabled: false, control: "auto", preserve: false }, sampling: { thinking: {}, nonthinking: {} }, capabilities: {} };
+  const connection = { id: "acme", label: "acme", base_url: "http://acme:8080/", model: "alpha", api_key: "", context: { n_ctx: 32768, reserve_output: 8192 }, reasoning: { enabled: false, control: "auto", preserve: false }, sampling: { thinking: {}, nonthinking: {} }, capabilities: {} };
   context.connectionList = () => [connection];
   context.expanded.add("acme");
   context.expanded.add(`server:${connection.base_url}\u0000`);
   context.store.connection_health = { acme: { lamp: "amber", word: "no model chosen" } };
   const typed = renderConnectionsPage(context);
-  for (const label of ["name", "address", "key", "model", "context size", "reads images", "Eval", "Recommended", "Advanced", "reserve"]) {
+  for (const label of ["name", "model", "context size", "reads images", "Eval", "Recommended", "Advanced", "reserve"]) {
     assert.ok(typed.includes(label), `${label} is not on the form before a Test`);
   }
 	assert.doesNotMatch(typed, /credential ref/);
   assert.doesNotMatch(typed, /Test to list models/);
-  assert.equal([...typed.matchAll(/class="lamp amber"/g)].length, 2, "the server and its model do not each show their health lamp");
+  assert.doesNotMatch(typed, /data-server-field=|class="lamp amber"/);
+  assert.match(typed, /class="connection-state">no model chosen/);
+  const server = renderConnectionsPage({ ...context, manageServers: true });
+  for (const field of ["base_url", "api_key", "protocol"]) assert.ok(server.includes(`data-server-field="${field}"`));
   context.probeMessages.set("acme", { models: ["alpha", "beta", "gamma"] });
   const listed = renderConnectionsPage(context);
   for (const model of ["alpha", "beta", "gamma"]) assert.match(listed, new RegExp(`<option value="${model}"`));
@@ -656,7 +659,7 @@ test("a grouped server refusal is shown on its server row 2y4", () => {
   const connection = { id: "acme", label: "acme", base_url: "http://acme:8080/", model: "alpha", api_key: "", context: { n_ctx: 0, reserve_output: 8192 }, reasoning: { control: "auto", preserve: false }, sampling: { thinking: {}, nonthinking: {} }, capabilities: {} };
   context.connectionList = () => [connection];
   context.errors.set(`servers.${connection.base_url}\u0000`, "fixture server refusal");
-  const rendered = renderConnectionsPage(context);
+  const rendered = renderConnectionsPage({ ...context, manageServers: true });
   assert.match(rendered, /server-row[^]*fixture server refusal/);
   assert.doesNotMatch(rendered.match(/model-row[^]*$/)?.[0] || "", /fixture server refusal/);
 });
@@ -672,14 +675,14 @@ test("connection editor keeps server controls and leaves thinking to agent profi
   const defaults = editor.match(/<details class="connection-defaults"[^>]*><summary>([^<]+)<\/summary>/);
   assert.equal(defaults?.[1], "Advanced");
   assert.doesNotMatch(defaults?.[0] || "", /\sopen(?:\s|>)/);
-  const visible = editor.slice(0, editor.indexOf('<details class="connection-defaults"'));
+  const visible = editor.slice(editor.indexOf('<div class="connection-fields">'), editor.indexOf('<details class="connection-defaults"'));
   const labels = [...visible.matchAll(/<label[^>]*>([^<]*)<\/label>/g)].map((match) => match[1]).filter(Boolean);
 	assert.deepEqual(labels, ["name", "Used by", "model", "context size"]);
   assert.match(visible, /context unknown — enter the size/);
   for (const sentence of ["Model endpoints and their current probe state.", "This server runs one model", "The name this connection", "How much the model thinks"]) {
     assert.doesNotMatch(editor, new RegExp(sentence.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
-  const textNodes = [...editor.matchAll(/>([^<>]+)</g)].map((match) => match[1].trim()).filter(Boolean);
+  const textNodes = [...editor.slice(editor.indexOf('<div class="connection-fields">')).matchAll(/>([^<>]+)</g)].map((match) => match[1].trim()).filter(Boolean);
   const allowed = new Set([
     "acme", "http://acme:8080/", "name", "address", "Used by", "Unused", "key", "show", "model", "alpha", "type a name…",
     "context size", "context unknown — enter the size", "reads images",

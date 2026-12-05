@@ -10,7 +10,7 @@ import { arrangeChats, menuLabels, panelDrag } from "./chat-list.js";
 import { registerMenu } from "./menu-behavior.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { createChatsWindow } from "./chats-window.js";
-import { agentKey, assignedConnection } from "./panel-lifetime.js";
+import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 
 const activeRunStates = new Set(["running", "queued", "stopping"]);
 // a chat had two sides and the shell remembered which one
@@ -219,18 +219,17 @@ function createShell(options = {}) {
     for (const agent of store.config.agents || []) {
       const id = agentKey(agent);
       const connection = agentConnection(agent);
-      const connectionLabel = connection ? (connection.label || connection.id) : "no connection";
-      const rawModel = String(connection?.model || "").trim();
-      const named = !!connection && rawModel && rawModel !== "model";
-      const modelLabel = named ? rawModel.split(/[\/]/).pop() : "not tested";
+      const choice = modelChoice(connection, agent.model_assignment?.model || agent.model || connection?.model);
+      const named = !!(choice.name && choice.name !== "model");
+      const modelLabel = named ? choice.name : "Choose a model";
       const selected = (session?.agent_id || store.selection.agent_id) === id;
       const pending = pendingSessionAgents.get(session?.id) === id;
       const row = button("", `Use ${agent.name}`, `shell-connection-choice${selected ? " selected" : ""}${pending ? " pending" : ""}`);
       row.setAttribute("aria-pressed", String(selected));
       row.disabled = !connection || store.replay || session?.owner === "phone" || session?.read_only_history;
       row.innerHTML = `<span class="shell-agent-name">${escapeHTML(agent.name)}</span>`
-        + `<span class="shell-agent-route"><span>${escapeHTML(connectionLabel)}</span>`
-        + `<span class="shell-connection-model${named ? "" : " shell-connection-untested"}" title="${escapeHTML(named ? rawModel : "this agent's model has not been tested")}">${escapeHTML(connection ? modelLabel : "")}</span>`
+        + `<span class="shell-agent-route"><span>${escapeHTML(choice.server)}</span>`
+        + `<span class="shell-connection-model${named ? "" : " shell-connection-untested"}" title="${escapeHTML(choice.fullName)}">${escapeHTML(modelLabel)}</span>`
         + `<span>${escapeHTML(connection ? connectionState(connection) : "")}</span></span>`;
       row.onclick = async () => {
         try {
@@ -249,6 +248,12 @@ function createShell(options = {}) {
         } catch (error) { report(error.message); }
       };
       connectionMenu.append(row);
+    }
+    const id = session?.agent_id || store.selection.agent_id;
+    if (id) {
+      const settings = button("Agent settings", "Agent settings", "shell-menu-action");
+      settings.onclick = () => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: `agents?agent=${encodeURIComponent(id)}` } }));
+      connectionMenu.append(settings);
     }
   }
 

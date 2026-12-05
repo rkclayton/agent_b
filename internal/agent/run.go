@@ -140,6 +140,7 @@ type Runner struct {
 	managedModel       func(context.Context, *config.Connection, string, string) (func(), error)
 	ids                atomic.Int64
 	reportedSlots      func(*config.Connection) (int, bool)
+	reportedWindow     func(*config.Connection) int
 	identityInvitation atomic.Bool
 	trustFolders       func([]string) error
 	skills             SkillHost
@@ -346,6 +347,7 @@ func (r *Runner) SetManagedModel(fn func(context.Context, *config.Connection, st
 }
 
 func (r *Runner) SetReportedSlots(fn func(*config.Connection) (int, bool)) { r.reportedSlots = fn }
+func (r *Runner) SetReportedWindow(fn func(*config.Connection) int)        { r.reportedWindow = fn }
 
 func (r *Runner) connectionLimit(connection *config.Connection) int {
 	if connection.MaxConcurrent > 0 {
@@ -1326,7 +1328,7 @@ func (r *Runner) PublishBudget(ctx context.Context, s *session.Session) {
 	if !ok {
 		return
 	}
-	p, _, windowErr := resolveContextWindow(ctx, p)
+	p, _, windowErr := r.resolveContextWindow(ctx, p)
 	if windowErr != nil {
 		r.operationalError(s, "", "budget", windowErr)
 		return
@@ -1525,6 +1527,17 @@ func tokenWindowRefusal(err error) bool {
 	text := strings.ToLower(fmt.Sprint(err))
 	return strings.Contains(text, "context") && (strings.Contains(text, "window") || strings.Contains(text, "context length") || strings.Contains(text, "context size")) &&
 		(strings.Contains(text, "exceed") || strings.Contains(text, "too long") || strings.Contains(text, "maximum"))
+}
+
+func (r *Runner) resolveContextWindow(ctx context.Context, connection *config.Connection) (*config.Connection, string, error) {
+	if r.reportedWindow != nil {
+		if available := r.reportedWindow(connection); available > 0 {
+			resolved := *connection
+			resolved.Context = connection.Context.WithAvailableWindow(available)
+			return &resolved, "verified per-request window", nil
+		}
+	}
+	return resolveContextWindow(ctx, connection)
 }
 
 func resolveContextWindow(ctx context.Context, connection *config.Connection) (*config.Connection, string, error) {

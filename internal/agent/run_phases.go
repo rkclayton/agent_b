@@ -44,10 +44,12 @@ type runState struct {
 	primaryLabel                                    string
 	primaryWindow                                   int
 	compacted, recheckSummary                       bool
+	compactionBefore                                int
 	guards                                          *runGuards
 	currentReasoning                                map[string]bool
 	connection                                      *config.Connection
 	windowSource                                    string
+	requestedWindow                                 int
 	contextStop                                     func(int, string) (string, string, int)
 	client                                          *llm.Client
 	enabled                                         map[string]bool
@@ -229,7 +231,7 @@ func (x *runState) start() runOutcome {
 			return x.stop("model_unreachable", "Model did not start", 0)
 		}
 	}
-	x.connection, x.windowSource, windowErr = resolveContextWindow(x.ctx, x.connection)
+	x.connection, x.windowSource, windowErr = r.resolveContextWindow(x.ctx, x.connection)
 	if windowErr != nil {
 		return x.stop("connection_not_runnable", windowErr.Error(), 0)
 	}
@@ -266,7 +268,8 @@ func (x *runState) turnBoundary() runOutcome {
 	if !ok {
 		return x.stop("connection_not_runnable", "connection "+connectionID+" no longer exists", x.turn-1)
 	}
-	x.connection, x.windowSource, windowErr = resolveContextWindow(x.ctx, x.connection)
+	x.requestedWindow = x.connection.Context.NCtx
+	x.connection, x.windowSource, windowErr = r.resolveContextWindow(x.ctx, x.connection)
 	if windowErr != nil {
 		return x.stop("connection_not_runnable", windowErr.Error(), x.turn-1)
 	}
@@ -378,6 +381,9 @@ func (x *runState) buildRequest() runOutcome {
 		// what the flight recorder's invoke_agent span names, with
 		// no text: the template's hash, the model's file name, the tools offered.
 		data["connection_kind"], data["model_file"], data["n_ctx"] = connectionKind(x.connection), filepath.Base(filepath.ToSlash(x.connection.Model)), x.budget.NCtx
+		if x.windowSource == "verified per-request window" {
+			data["requested_window"], data["window_source"], data["guarded_prompt_tokens"], data["output_reserve"] = x.requestedWindow, x.windowSource, guardUsed, x.budget.Reserve
+		}
 		data["prompt_hash"], data["tools_offered"] = shortHash(systemBase), x.toolNames
 		x.requestEvent = events.New(events.ModelRequest, x.s.ID, x.runID, data)
 		x.requestEvent.Body = x.body
@@ -417,35 +423,48 @@ func (x *runState) buildRequest() runOutcome {
 }
 
 func (x *runState) fitWindow() runOutcome {
-	if x.fallbackActive && guardedPromptTokens(x.budget) > x.budget.Ceiling {
-		detail := fmt.Sprintf("%s (%d tokens) did not answer; %s (%d tokens) cannot fit the %d-token request", x.primaryLabel, x.primaryWindow, x.connection.Label, x.connection.Context.NCtx, guardedPromptTokens(x.budget))
+	used := guardedPromptTokens(x.budget)
+	exhausted := func(detail string) runOutcome {
+		if x.windowSource == "verified per-request window" {
+			detail = strings.TrimRight(detail, ".") + ". Shorten the message or choose a model with more context."
+		}
 		return x.stop("context_exhausted", detail, x.turn-1)
 	}
-	if x.recheckSummary {
+	if x.fallbackActive && used > x.budget.Ceiling {
+		detail := fmt.Sprintf("%s (%d tokens) did not answer; %s (%d tokens) cannot fit the %d-token request", x.primaryLabel, x.primaryWindow, x.connection.Label, x.connection.Context.NCtx, used)
+		return exhausted(detail)
+	}
+	noProgress := x.compactionBefore > 0 && used >= x.compactionBefore
+	if noProgress && x.request.MaxTokens <= 0 {
+		return exhausted(fmt.Sprintf("Compaction did not reduce the %d-token prompt enough for the %d-token window", used, x.budget.NCtx))
+	}
+	if x.recheckSummary && !noProgress {
 		if x.trimAfterSummary() {
+			x.compactionBefore = used
 			x.turn--
 			return runAgainOutcome
 		}
 		x.recheckSummary = false
 		if guardedPromptTokens(x.budget) >= x.budget.NCtx {
-			return x.stop("context_exhausted", "fixed and retained messages exceed the model window after compaction", x.turn-1)
+			return exhausted("fixed and retained messages exceed the model window after compaction")
 		}
-	} else {
+	} else if !noProgress {
 		result := x.compactBeforeRequest()
 		if result.Stop != "" && !(result.Changed && x.recheckSummary) && x.request.MaxTokens <= 0 {
-			return x.stop("context_exhausted", result.Stop, x.turn-1)
+			return exhausted(result.Stop)
 		}
 		if result.Changed {
 			x.compacted = true
+			x.compactionBefore = used
 			x.turn--
 			return runAgainOutcome
 		}
 	}
 	if x.budget.NCtx > 0 && x.request.MaxTokens <= 0 {
-		return x.stop("context_exhausted", fmt.Sprintf("the estimated prompt needs %d tokens in a %d-token window", guardedPromptTokens(x.budget), x.budget.NCtx), x.turn-1)
+		return exhausted(fmt.Sprintf("the estimated prompt needs %d tokens in a %d-token window", used, x.budget.NCtx))
 	}
 	x.recordPromptPrefix()
-	x.compacted = false
+	x.compacted, x.recheckSummary, x.compactionBefore = false, false, 0
 	x.r.bus.Publish(x.requestEvent)
 	x.r.budget.MarkRequest(x.s.ID, x.budget.UsedEst)
 	return runGoOnOutcome

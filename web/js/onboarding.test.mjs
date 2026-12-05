@@ -48,24 +48,26 @@ test("close is available throughout and cancels an active local install 2xz", ()
   assert.match(script, /data-action="close"[^>]*>×<\/button>/);
   assert.match(script, /if \(installing\) await cancelInstall\(\)/);
   assert.match(script, /request\("\/api\/model-install", undefined, "DELETE"\)/);
-  assert.match(script, /location\.href = "\/chat\?setup=skip&from=setup"/);
+  assert.match(script, /location\.href = addingFromSettings \? settingsReturn\(\) : "\/chat\?setup=skip&from=setup"/);
   assert.match(html, /class="shell-window-controls"/);
   assert.doesNotMatch(html, />Chat<|setup-chat/);
 });
 
-test("connection saves before ready and routing changes only on Finish 2xz", () => {
-  assert.match(script, /await saveCheckedConnection\(\);\s*screen = 3/);
+test("model and agent routing save only after reviewing the test results", () => {
+  assert.match(script, /action === "next" && checksReady\(\)\) \{ screen = 3; return render\(\); \}/);
+  assert.equal((script.match(/await saveCheckedConnection\(\)/g) || []).length, 1);
+  assert.match(script, /async function finish\(\) \{[^]*?await saveCheckedConnection\(\);[^]*?returnAgent.*\/connection/);
   assert.match(script, /model_assignment: \{ connection_id: id \}/);
   assert.doesNotMatch(script, /agent\.d\s*=/);
   assert.match(script, /if \(action === "finish"\) return finish\(\)/);
-  assert.match(script, /const patch = addingFromSettings \? \{\} : \{ agents: savedConnectionAgents\(connectionID\) \}/);
+  assert.match(script, /const patch = \{ agents: savedConnectionAgents\(connectionID\), telemetry:/);
 });
 
 test("Settings setup omits diagnostics while first run offers it 2xz", () => {
-  assert.match(script, /addingFromSettings = new URLSearchParams\(location\.search\)\.get\("from"\) === "settings"/);
+  assert.match(script, /addingFromSettings = query\.get\("from"\) === "settings"/);
   assert.match(script, /addingFromSettings \? "" :/);
   assert.match(script, /Send anonymous diagnostics/);
-  assert.match(script, /if \(!addingFromSettings\) patch\.telemetry/);
+  assert.match(script, /if \(addingFromSettings\) \{[^]*?location\.href = settingsReturn\(\);\s*return;\s*\}\s*const patch = \{ agents:[^]*?telemetry:/);
 });
 
 test("local install chooses an accelerator and sends only a catalog id", () => {

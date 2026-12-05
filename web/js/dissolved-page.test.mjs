@@ -87,9 +87,10 @@ test("the page, its route and its tab-menu entry are gone", async () => {
   // Every group it held has a home: two sections of Settings, and the chat.
   assert.match(settings, /\["agents", "Agents"\]/);
   assert.match(settings, /\["activity", "Activity"/);
-  for (const id of ["panel-agent", "panel-tools", "panel-tools-count"]) {
+  for (const id of ["panel-agent-name", "panel-roles", "panel-agent-memory"]) {
     assert.match(html, new RegExp(`id="${id}"[\\s\\S]*id="activity-panel"`), id);
   }
+  assert.match(settings, /renderSkillsPage\(context\)/);
   for (const id of ["activity-average", "activity-overall", "clear-stats", "panel-live", "panel-run-label", "rail", "flow", "rack", "state-list", "timeline-list", "flush-memory"]) {
     assert.match(html, new RegExp(`id="activity-panel"[\\s\\S]*id="${id}"`), id);
   }

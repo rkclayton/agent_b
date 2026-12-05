@@ -112,6 +112,16 @@ func (s *Server) connections(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 	tail := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/connections/"), "/")
+	if r.Method == http.MethodPost && strings.HasSuffix(tail, "/check-window") {
+		id := strings.TrimSuffix(tail, "/check-window")
+		connection, ok := s.Connection(id)
+		if !ok {
+			writeError(w, http.StatusNotFound, "connection not found", "connections."+id)
+			return
+		}
+		writeJSON(w, http.StatusOK, s.checkConnectionHealth(r.Context(), *connection))
+		return
+	}
 	if r.Method == http.MethodPost && strings.HasSuffix(tail, "/duplicate") {
 		sourceID := strings.TrimSuffix(tail, "/duplicate")
 		var body struct {
@@ -119,6 +129,7 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 			Label      string  `json:"label"`
 			EmptyModel bool    `json:"empty_model"`
 			Model      *string `json:"model"`
+			Context    int     `json:"context_size,omitempty"`
 		}
 		if !decode(w, r, &body) {
 			return
@@ -146,7 +157,11 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		duplicate.ID = strings.TrimSpace(body.ID)
 		duplicate.Label = strings.TrimSpace(body.Label)
 		if body.Model != nil {
-			duplicate.Model = strings.TrimSpace(*body.Model)
+			duplicate.Models = append([]config.ConnectionModel(nil), duplicate.Models...)
+			duplicate.SelectModel(strings.TrimSpace(*body.Model), body.Context)
+			if body.Context > 0 {
+				duplicate.Context.NCtx = body.Context
+			}
 		} else if body.EmptyModel {
 			duplicate.Model = ""
 		}
@@ -306,6 +321,9 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(body.BaseURL) != "" {
 		tested.BaseURL = strings.TrimSpace(body.BaseURL)
 	}
+	if body.Setup && tested.BaseURL != connection.BaseURL {
+		tested.APIKey = ""
+	}
 	if strings.TrimSpace(body.Model) != "" {
 		tested.Model = strings.TrimSpace(body.Model)
 	}
@@ -320,7 +338,9 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "base_url is empty", "connections."+id+".base_url")
 		return
 	}
-	tested.Protocol = config.ProtocolForAddress(tested.BaseURL)
+	if !body.Setup || tested.BaseURL != connection.BaseURL || tested.Protocol == "" {
+		tested.Protocol = config.ProtocolForAddress(tested.BaseURL)
+	}
 	if body.Setup {
 		s.setupConnectionMessage(w, r, id, tested)
 		return
@@ -522,8 +542,9 @@ func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, i
 		connection = &config.Connection{ID: id, RequestTimeoutS: 30}
 	}
 	var body struct {
-		BaseURL string `json:"base_url"`
-		APIKey  string `json:"api_key"`
+		BaseURL     string `json:"base_url"`
+		APIKey      string `json:"api_key"`
+		CheckWindow bool   `json:"check_window"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -534,13 +555,19 @@ func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, i
 		writeError(w, http.StatusBadRequest, "Enter base_url before querying models.", "connections."+id+".base_url")
 		return
 	}
+	if body.CheckWindow && tested.BaseURL != connection.BaseURL {
+		tested.APIKey = ""
+	}
 	if body.APIKey != "" {
 		tested.APIKey = body.APIKey
 	}
-	tested.Protocol = config.ProtocolForAddress(tested.BaseURL)
+	if tested.BaseURL != connection.BaseURL || tested.Protocol == "" {
+		tested.Protocol = config.ProtocolForAddress(tested.BaseURL)
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(max(5, tested.RequestTimeoutS))*time.Second)
 	defer cancel()
-	catalog, err := llm.New(&tested).ModelCatalog(ctx)
+	client := llm.New(&tested)
+	catalog, err := client.ModelCatalog(ctx)
 	queried := strings.TrimRight(tested.BaseURL, "/")
 	if strings.HasSuffix(strings.ToLower(queried), "/v1") {
 		queried += "/models"
@@ -557,11 +584,21 @@ func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, i
 	}
 	models := make([]string, 0, len(catalog))
 	defaults := map[string]config.ConnectionModel{}
+	window := 0
+	if body.CheckWindow && len(catalog) > 0 {
+		if props, err := client.Props(ctx); err == nil {
+			window = availableSlotWindow(props)
+		}
+	}
 	for _, entry := range catalog {
 		models = append(models, entry.ID)
-		defaults[entry.ID] = config.NewConnectionModel(entry.ID, entry.ContextLength)
+		size := entry.ContextLength
+		if window > 0 && (size <= 0 || window < size) {
+			size = window
+		}
+		defaults[entry.ID] = config.NewConnectionModel(entry.ID, size)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"models": models, "model_defaults": defaults, "url": queried, "key_sent": tested.APIKey != "", "message": fmt.Sprintf("%d model(s) from %s (%s)", len(models), queried, keyState)})
+	writeJSON(w, http.StatusOK, map[string]any{"models": models, "model_defaults": defaults, "protocol": tested.Protocol, "url": queried, "key_sent": tested.APIKey != "", "message": fmt.Sprintf("%d model(s) from %s (%s)", len(models), queried, keyState)})
 }
 
 // recommendConnection returns draft values and their evidence. It performs only

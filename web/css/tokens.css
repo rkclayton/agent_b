@@ -68,16 +68,10 @@ button:hover{background:rgba(232,238,244,.12)}button:active{background:rgba(232,
 @media(max-width:360px){.shell-session-lamp{display:none}}
 .shell-connection-menu{min-width:300px}
 .shell-connection-choice{display:grid;gap:2px;width:100%;text-align:left;font:11px/16px var(--mono)}
-.shell-connection-choice span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shell-connection-choice span{min-width:0;white-space:normal;overflow-wrap:anywhere}
 .shell-connection-choice .shell-agent-name{color:var(--ink);font:13px/18px var(--mono)}
-.shell-agent-route{display:grid;grid-template-columns:minmax(100px,auto) minmax(90px,1fr) auto;gap:10px;color:var(--mute)}
-/* (c): NO ELLIPSIS ON A MODEL NAME. The rule above applies to every other cell;
-   this one is allowed to be smaller rather than cut, because a truncated model
-   name identifies nothing and that is the whole defect. */
-/* MEASURED IN THE RUNNING APP at and found not to apply:
- `.shell-connection-choice span` is a class AND an element, so it outranks a bare
- class and the ellipsis it sets won. The rule said clip and the browser computed
- ellipsis. Same selector weight as the rule it must beat, plus one. */
+.shell-agent-route{display:grid;grid-template-columns:minmax(100px,1fr) minmax(180px,1fr) minmax(64px,.65fr);gap:10px;color:var(--mute)}
+@media(max-width:480px){.shell-agent-route{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}.shell-agent-route>span:first-child{grid-column:1/-1}}
 .shell-connection-choice span.shell-connection-model{overflow:visible;text-overflow:clip;font-size:11px}
 .shell-connection-untested{color:var(--mute);font-style:italic}
 .shell-connection-choice.selected{color:var(--trace)}

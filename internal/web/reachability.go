@@ -70,6 +70,9 @@ func (s *connectionCheckState) setHealth(connectionID string, health connectionH
 	previous := s.health[connectionID]
 	if health.route == ([32]byte{}) {
 		health.route, health.SlotsChecked, health.ReportedSlots = previous.route, previous.SlotsChecked, previous.ReportedSlots
+		health.Window, health.WindowAt = previous.Window, previous.WindowAt
+		health.Effective, health.OutputReserve = previous.Effective, previous.OutputReserve
+		health.WindowCurrent = health.Lamp != "alarm" && previous.WindowCurrent
 	}
 	changed := previous != health
 	s.health[connectionID] = health

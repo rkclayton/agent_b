@@ -1,6 +1,7 @@
 import { acquireBrowserSessionToken } from "./browser-session.js";
 import { largestFitting } from "./local-recommendations.js";
 import { applyBackground } from "./settings-chats.js";
+import { agentKey, modelChoice } from "./panel-lifetime.js";
 
 const root = document.getElementById("setup");
 const connectionStatus = document.getElementById("connection");
@@ -10,6 +11,7 @@ let snapshot, detection, catalog, installState;
 let installError = "";
 let dependencyConfirm = "";
 let screen = 1, connectionID = "";
+let serverSource = "", returnAgent = "", saving = false;
 let addingFromSettings = false, more = false, installing = false, checking = false, contextNeedsInput = false;
 let draft = { label: "My model", base_url: "http://127.0.0.1:8080", api_key: "", model: "", context: 0 };
 let checkRows = emptyRows(), models = [], modelDefaults = {}, failure = null, telemetryChoice = true;
@@ -32,7 +34,10 @@ async function load() {
   try {
     snapshot = await request("/api/state", undefined, "GET");
     applyBackground(snapshot.config?.background_color);
-    addingFromSettings = new URLSearchParams(location.search).get("from") === "settings";
+    const query = new URLSearchParams(location.search);
+    addingFromSettings = query.get("from") === "settings";
+    returnAgent = addingFromSettings ? query.get("agent") || "" : "";
+    if (addingFromSettings) selectServer(query.get("server") || "");
     telemetryChoice = snapshot.config?.telemetry?.enabled !== false;
     if (!addingFromSettings) {
       const agent = snapshot.config?.agents?.[0];
@@ -64,11 +69,21 @@ function chooseScreen() {
     ? `<div class="setup-progress"><progress max="${Number(installState?.total_bytes || 1)}" value="${Number(installState?.downloaded_bytes || 0)}"></progress><span class="setup-fact">${html(progressText())}</span><button type="button" data-action="cancel-install">Cancel</button></div>`
     : `<button type="button" class="setup-primary" data-action="install" ${chosen ? "" : "disabled"}>${installState?.phase?.startsWith("dependency_") && installError ? "Retry" : "Install"}</button>`;
   const dependencyStatus = dependencyRunning ? installState.text : installError;
-  return `<h1>Set up a model</h1><div class="setup-option"><strong>Install on this computer</strong><span class="setup-fact">${installFact}</span>${progress}${dependencyStatus ? `<div class="setup-install-error" role="${dependencyRunning ? "status" : "alert"}">${html(dependencyStatus)}</div>` : ""}</div><div class="setup-option"><strong>Connect to a server</strong><div class="setup-line"><input data-field="address" aria-label="Address" value="${attr(draft.base_url)}"><button type="button" data-action="connect">Connect</button></div><button type="button" class="setup-more" data-action="more">More options ${more ? "⌄" : "›"}</button>${more ? `<div class="setup-grid"><label>Name</label><input data-field="name" aria-label="Name" value="${attr(draft.label)}"><label>API key</label><input data-field="api-key" aria-label="API key" type="password" autocomplete="off" value="${attr(draft.api_key)}"><label>Model</label><input data-field="model" aria-label="Model" value="${attr(draft.model)}"><label>Context size</label><input data-field="context" aria-label="Context size" type="number" value="${draft.context > 0 ? draft.context : ""}"></div>` : ""}</div>`;
+  const servers = new Map();
+  for (const connection of snapshot.connections || []) {
+    const key = connection.server_group || connection.id;
+    if (connection.base_url && (!servers.has(key) || connection.id === serverSource)) servers.set(key, connection);
+  }
+  const serverOptions = [...servers.values()].map(connection => `<option value="${attr(connection.id)}" ${connection.id === serverSource ? "selected" : ""}>${html(modelChoice(connection).server)}</option>`).join("");
+  const serverPicker = addingFromSettings && serverOptions ? `<label>Server <select data-field="server" aria-label="Server"><option value="">Add a server</option>${serverOptions}</select></label>` : "";
+  const address = serverSource ? "" : `<input data-field="address" aria-label="Address" value="${attr(draft.base_url)}">`;
+  const key = serverSource ? "" : `<label>API key</label><input data-field="api-key" aria-label="API key" type="password" autocomplete="off" value="${attr(draft.api_key)}">`;
+  const fields = `<div class="setup-grid"><label>Name</label><input data-field="name" aria-label="Name" value="${attr(draft.label)}">${key}<label>Model</label><input data-field="model" aria-label="Model" value="${attr(draft.model)}"><label>Context size</label><input data-field="context" aria-label="Context size" type="number" value="${draft.context > 0 ? draft.context : ""}"></div>`;
+  return `<h1>${addingFromSettings ? "Add model" : "Set up a model"}</h1><div class="setup-option"><strong>Install on this computer</strong><span class="setup-fact">${installFact}</span>${progress}${dependencyStatus ? `<div class="setup-install-error" role="${dependencyRunning ? "status" : "alert"}">${html(dependencyStatus)}</div>` : ""}</div><div class="setup-option"><strong>Connect to a server</strong>${serverPicker}<div class="setup-line">${address}<button type="button" data-action="connect">Connect</button></div><button type="button" class="setup-more" data-action="more">More options ${more ? "⌄" : "›"}</button>${more ? fields : ""}</div>`;
 }
 
 function checkingScreen() {
-  return `<h1>Checking your model</h1><div class="setup-checks">${checkRows.map((row, index) => checkRow(row, index)).join("")}</div><div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back">Back</button>${failure ? `<button type="button" data-action="retry">Try again</button>` : ""}${checksReady() ? `<button type="button" class="setup-primary" data-action="next">Next</button>` : ""}</div>`;
+  return `<h1>Checking your model</h1><div class="setup-checks">${checkRows.map((row, index) => checkRow(row, index)).join("")}</div><div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back">Back</button>${failure ? `<button type="button" data-action="retry">Try again</button>` : ""}${!checking && !failure && checkRows[3].state === "ok" ? `<button type="button" class="setup-primary" data-action="next" ${checksReady() ? "" : "disabled"}>Next</button>` : ""}</div>`;
 }
 
 function checkRow(row, index) {
@@ -82,7 +97,7 @@ function checkRow(row, index) {
 
 function readyScreen() {
   const diagnostics = addingFromSettings ? "" : `<button type="button" class="setup-switch ${telemetryChoice ? "on" : ""}" role="switch" aria-checked="${telemetryChoice}" data-action="telemetry"></button><span>Send anonymous diagnostics</span>`;
-  return `<h1>Agent_b is ready</h1><div class="setup-check ok"><span class="setup-mark">✓</span><span>Model</span><span class="setup-check-value">${html(draft.model)} · ${Number(draft.context).toLocaleString()} context</span></div>${diagnostics ? `<div class="setup-line">${diagnostics}</div>` : ""}<div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back">Back</button><button type="button" class="setup-primary" data-action="finish">Finish</button></div>`;
+  return `<h1>${addingFromSettings ? "Save model" : "Agent_b is ready"}</h1><div class="setup-check ok"><span class="setup-mark">✓</span><span>Model</span><span class="setup-check-value">${html(draft.model)} · ${Number(draft.context).toLocaleString()} context</span></div>${diagnostics ? `<div class="setup-line">${diagnostics}</div>` : ""}<div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back" ${saving ? "disabled" : ""}>Back</button><button type="button" class="setup-primary" data-action="finish" ${saving ? "disabled" : ""}>${addingFromSettings ? "Save" : "Finish"}</button></div>`;
 }
 
 async function click(event) {
@@ -99,23 +114,36 @@ async function click(event) {
   if (action === "cancel-install") return cancelInstall();
   if (action === "back") { screen = Math.max(1, screen - 1); failure = null; return render(); }
   if (action === "retry") return runChecks(failure?.index || 0);
-  if (action === "next") { await saveCheckedConnection(); screen = 3; return render(); }
+  if (action === "next" && checksReady()) { screen = 3; return render(); }
   if (action === "telemetry") { telemetryChoice = !telemetryChoice; return render(); }
   if (action === "finish") return finish();
 }
 
 function change(event) {
+  if (event.target.matches('[data-field="server"]')) {
+    selectServer(event.target.value);
+    render();
+    return;
+  }
   if (event.target.matches('[data-field="model-pick"]')) {
     draft.model = event.target.value;
     if (draft.model) void continueAfterModel();
   }
 }
 
+function selectServer(id) {
+  const source = snapshot.connections?.find(connection => connection.id === id);
+  serverSource = source?.id || "";
+  if (!id && !addingFromSettings) return;
+  draft = { label: source?.label || "My model", base_url: source?.base_url || "http://127.0.0.1:8080", api_key: "", model: "", context: 0 };
+}
+
 function input(event) {
   if (!event.target.matches('[data-field="context-pick"]')) return;
   draft.context = Number(event.target.value || 0);
   checkRows[2] = { label: "Context size", state: draft.context > 0 ? "ok" : "wait", value: draft.context > 0 ? draft.context.toLocaleString() : "" };
-  render();
+  const next = root.querySelector('[data-action="next"]');
+  if (next) next.disabled = !checksReady();
 }
 
 function captureDraft() {
@@ -132,7 +160,10 @@ async function readInstallChoice() {
     const [local, install] = await Promise.all([request("/api/local-detection", undefined, "GET"), request("/api/model-install", undefined, "GET")]);
     detection = local; catalog = install.catalog; installState = install.state;
   } catch { detection = {}; catalog = { models: [] }; }
-  render();
+  if (screen === 1) {
+    captureDraft();
+    render();
+  }
 }
 
 function recommendedModel() {
@@ -160,6 +191,7 @@ async function installModel(confirmation = "") {
     if (!installing || installState.phase === "cancelled") return;
     if (installState.error) throw new Error(installState.error);
     snapshot = await request("/api/state", undefined, "GET");
+    serverSource = "";
     connectionID = installState.connection_id;
     const saved = snapshot.connections?.find((item) => item.id === connectionID);
     draft = { label: saved?.label || "My model", base_url: saved?.base_url || installState.base_url, api_key: "", model: saved?.model || installState.model, context: Number(saved?.context?.n_ctx || installState.context?.n_ctx || 0) };
@@ -175,8 +207,13 @@ async function cancelInstall() {
 }
 
 async function closeSetup() {
+  if (saving) return;
   if (installing) await cancelInstall();
-  location.href = "/chat?setup=skip&from=setup";
+  location.href = addingFromSettings ? settingsReturn() : "/chat?setup=skip&from=setup";
+}
+
+function settingsReturn() {
+  return `/chat?setup=skip#settings/${returnAgent ? `agents?agent=${encodeURIComponent(returnAgent)}` : "models"}`;
 }
 
 async function startChecks() {
@@ -190,10 +227,11 @@ async function runChecks(from) {
   render();
   try {
     if (from <= 1) {
-      const result = await request(`/api/connections/${encodeURIComponent(connectionID || "setup-model")}/models`, { base_url: draft.base_url, api_key: draft.api_key });
+      const result = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/models`, { base_url: draft.base_url, api_key: draft.api_key, check_window: true });
       checkRows[0] = { label: "Server", state: "ok", value: "answered" };
       models = result.models || [];
       modelDefaults = result.model_defaults || {};
+      draft.protocol = result.protocol;
       if (!models.length) return failRow(1, "No model is loaded on that server.", result.message || "The server listed no models.");
       if (!draft.model && models.length > 1) { checkRows[1] = { label: "Model", state: "pick", value: "" }; checking = false; return render(); }
       if (!draft.model) draft.model = models[0];
@@ -216,7 +254,8 @@ async function runChecks(from) {
 async function continueAfterModel() {
   checkRows[1] = { label: "Model", state: "ok", value: draft.model };
   const published = Number(modelDefaults?.[draft.model]?.context?.n_ctx || 0);
-  draft.context = published || suggestedContext; contextNeedsInput = published <= 0;
+  if (draft.context <= 0) draft.context = published || suggestedContext;
+  contextNeedsInput = published <= 0;
   checkRows[2] = { label: "Context size", state: "ok", value: contextNeedsInput ? "" : draft.context.toLocaleString() };
   render();
   await runTestMessage();
@@ -224,10 +263,9 @@ async function continueAfterModel() {
 
 async function runTestMessage() {
   try {
-    const answer = await request(`/api/connections/${encodeURIComponent(connectionID || "setup-model")}/probe`, { base_url: draft.base_url, model: draft.model, api_key: draft.api_key, request_timeout_s: 30, setup: true });
+    const answer = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/probe`, { base_url: draft.base_url, model: draft.model, api_key: draft.api_key, request_timeout_s: 30, setup: true });
     if (answer.status !== "passed") throw new Error(answer.message || "The model returned no text.");
     checkRows[3] = { label: "Test message", state: "ok", value: "answered" };
-    await saveCheckedConnection();
     render();
   } catch (error) {
     const detail = error.message || String(error);
@@ -239,9 +277,19 @@ async function runTestMessage() {
 
 async function saveCheckedConnection() {
   if (!(draft.context > 0)) return;
-  if (!connectionID || !snapshot.config?.connections?.some((item) => item.id === connectionID)) connectionID = uniqueID("setup-model");
+  if (serverSource) {
+    const id = uniqueID("setup-model");
+    snapshot.config = await request(`/api/connections/${encodeURIComponent(serverSource)}/duplicate`, { id, label: draft.label || draft.model, model: draft.model, context_size: draft.context });
+    connectionID = id;
+    serverSource = "";
+    return;
+  }
+  if (!connectionID || !snapshot.config?.connections?.some(item => item.id === connectionID && item.base_url === draft.base_url)) {
+    connectionID = uniqueID("setup-model");
+  }
   const current = snapshot.config?.connections?.find((item) => item.id === connectionID) || {};
   const next = { ...current, id: connectionID, label: draft.label || "My model", base_url: draft.base_url, model: draft.model, context: { ...(current.context || {}), n_ctx: draft.context } };
+  if (draft.protocol) next.protocol = draft.protocol;
   if (String(next.api_key || "").includes("••••")) delete next.api_key;
   if (draft.api_key) next.api_key = draft.api_key;
   const patch = { connections: [next] };
@@ -259,20 +307,29 @@ function failRow(index, line, detail) {
 function checksReady() { return !checking && !failure && draft.context > 0 && checkRows.every((row) => row.state === "ok"); }
 
 async function finish() {
+  if (saving || !checksReady()) return;
+  saving = true;
+  render();
   try {
-    const patch = addingFromSettings ? {} : { agents: savedConnectionAgents(connectionID) };
-    if (!addingFromSettings) patch.telemetry = { ...(snapshot.config?.telemetry || {}), enabled: telemetryChoice };
+    await saveCheckedConnection();
+    if (addingFromSettings) {
+      if (returnAgent) await request(`/api/agents/${encodeURIComponent(returnAgent)}/connection`, { action: "set", role: "b", connection_id: connectionID });
+      location.href = settingsReturn();
+      return;
+    }
+    const patch = { agents: savedConnectionAgents(connectionID), telemetry: { ...(snapshot.config?.telemetry || {}), enabled: telemetryChoice } };
     snapshot.config = await request("/api/config", patch);
     snapshot = await request("/api/state", undefined, "GET");
     const agent = snapshot.config?.agents?.[0];
     if (!Object.keys(snapshot.sessions || {}).length && agent) {
-      const agentID = agent.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      const agentID = agentKey(agent);
       const created = await request("/api/sessions", { label: "main", agent_id: agentID });
       location.href = `/chat?session=${encodeURIComponent(created.id || created.session?.id || "main")}`;
       return;
     }
     location.href = "/chat";
   } catch (error) { showHeaderError(error); }
+  finally { saving = false; render(); }
 }
 
 function savedConnectionAgents(id) {

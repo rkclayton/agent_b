@@ -64,23 +64,10 @@
   <div id="panel-sources" hidden>
   <div id="agents-panel" class="panel-surface">
     <section class="panel-group panel-agent-group" aria-label="Agent profile editor">
-      <!-- Item 2iq (a) and (d): one table, a row per role, and one line saying
-           what a role is. The agent picker stays above it because a role belongs
-           to an agent; everything else that used to sit here is in the table or
-           in the More fold below, each named in the report for veto. -->
-      <div class="panel-selector"><label for="panel-agent">Agent</label><select id="panel-agent"></select><span id="panel-agent-binding"></span><div id="panel-agent-actions" class="settings-actions"></div></div>
+      <div class="agent-detail-head"><h3 id="panel-agent-name"></h3><div id="panel-agent-actions" class="settings-actions"></div></div>
       <div id="panel-roles" class="panel-roles"></div>
     </section>
-    <section id="panel-tools-panel" class="panel-pane panel-group" aria-labelledby="panel-tools-title">
-      <!-- Item 2iq (b) and its @consequence-if-false: the tool toggles have no
-           other home in the product, so they stay on Agents under a fold rather
-           than being moved somewhere they do not belong or deleted. The finding
-           is in the report. -->
-      <details id="panel-tools-fold">
-        <summary><span id="panel-tools-title">Tools</span><span id="panel-tools-count">0 of 0 on</span></summary>
-        <table id="panel-tools"><thead><tr><th>Tool</th><th>On</th></tr></thead><tbody></tbody></table>
-      </details>
-    </section>
+    <div id="panel-agent-memory"></div>
   </div>
   <div id="activity-panel">
     <div class="activity-profile-picker"><label for="activity-profile">profile</label><select id="activity-profile"></select></div>

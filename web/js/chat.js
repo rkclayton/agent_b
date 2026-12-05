@@ -378,7 +378,8 @@ function newestOpenSessions() {
 function renderBudget(session) {
   const value = session?.budget || {};
   const used = value.used_measured || value.used_est || 0;
-  const ceiling = value.ceiling || 0;
+  const health = !isRunning(session) && store.connection_health?.[session?.connection_id];
+  const ceiling = health?.effective_window > 0 ? Math.max(0, health.effective_window - Number(health.output_reserve || 0)) : value.ceiling || 0;
   const ratio = ceiling ? used / ceiling : 0;
   setAttribute(budget, "class", `chat-budget ${ratio > 1 ? "over" : ratio > 0.85 ? "warn" : ""}`);
   const width = `${Math.min(100, ratio * 100)}%`;

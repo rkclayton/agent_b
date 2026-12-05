@@ -2,6 +2,8 @@ package tools
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -10,6 +12,55 @@ import (
 	"harness/internal/config"
 	"harness/internal/session"
 )
+
+func TestPowerShellTextRoundTripAndExplicitFileEncoding(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows PowerShell transport fixture")
+	}
+	legacyHost := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	if _, err := os.Stat(legacyHost); err != nil {
+		t.Fatal(err)
+	}
+	newerHost := powerShell7()
+	original := powerShell7
+	t.Cleanup(func() { powerShell7 = original })
+	powerShell7 = func() string { return "" }
+	for _, executable := range []string{legacyHost, newerHost} {
+		if executable == "" {
+			continue
+		}
+		t.Run(filepath.Base(executable), func(t *testing.T) {
+			root := t.TempDir()
+			cfg := config.Defaults(root)
+			cfg.Shell.Command = []string{executable, "-NoProfile", "-NonInteractive", "-Command"}
+			cfg.Shell.OperatorContext = true
+			shell := NewShell(cfg.Shell)
+			item := &session.Session{ID: "encoding", Workspace: root}
+			result := shell.CallDetailed(t.Context(), item, map[string]any{"command": "'café 東京'"})
+			if result.Err != nil || !strings.Contains(result.Content, "café 東京") {
+				t.Fatalf("shell output: %+v", result)
+			}
+			source := "Set-Content .\\utf8.txt 'café 東京' -Encoding UTF8\n" +
+				"Add-Content .\\utf8.txt '追加'\n" +
+				"Set-Content .\\legacy.txt 'LEGACY' -Encoding Unicode\n" +
+				"[IO.File]::WriteAllBytes((Join-Path $pwd 'binary.dat'), [byte[]](0, 255, 1))\n" +
+				"Get-Content .\\utf8.txt -Encoding UTF8"
+			result = NewRunScript(shell).CallDetailed(t.Context(), item, map[string]any{"language": "powershell", "source": source})
+			if result.Err != nil || !strings.Contains(result.Content, "café 東京\n追加") {
+				t.Fatalf("script output: %+v", result)
+			}
+			for path, want := range map[string]string{"utf8.txt": "café 東京\r\n追加\r\n", "legacy.txt": "\xff\xfeL\x00E\x00G\x00A\x00C\x00Y\x00\r\x00\n\x00", "binary.dat": "\x00\xff\x01"} {
+				if path == "utf8.txt" && executable == legacyHost {
+					want = "\xef\xbb\xbf" + want
+				}
+				body, err := os.ReadFile(filepath.Join(root, path))
+				if err != nil || string(body) != want {
+					t.Fatalf("%s bytes %x, want %x, err=%v", path, body, want, err)
+				}
+			}
+		})
+	}
+}
 
 func TestRunScriptCapabilitySuiteUsesStdinAndExactPowerShellContract(t *testing.T) {
 	root := t.TempDir()
@@ -34,7 +85,7 @@ func TestRunScriptCapabilitySuiteUsesStdinAndExactPowerShellContract(t *testing.
 	// Item 2gb (v1.0.1): powershell source runs in the interpreter the shell
 	// tool resolves — PowerShell 7 where the host has one — with the same
 	// stdin contract.
-	wantArgv := []string{"-NoProfile", "-NonInteractive", "-Command", `$source = [Console]::In.ReadToEnd(); & ([scriptblock]::Create($source))`}
+	wantArgv := []string{"-NoProfile", "-NonInteractive", "-Command", powerShellUTF8Output + powerShellUTF8Stdin}
 	if executable != shellHostFor(cfg.Shell).Executable || !reflect.DeepEqual(argv, wantArgv) || string(input) != source {
 		t.Fatalf("process=%q argv=%v input=%q", executable, argv, input)
 	}

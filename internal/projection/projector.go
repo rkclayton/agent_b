@@ -462,6 +462,7 @@ func nextState(previous Snapshot, record Record, live bool) (Snapshot, error) {
 	case events.WorkspaceConflict:
 		next = projectWorkspaceConflict(next)
 	case events.Compaction:
+		data = cloneMap(data)
 		next = projectCompaction(next, data)
 	case events.CompactionSummary:
 		var err error

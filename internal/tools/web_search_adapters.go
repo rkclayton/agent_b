@@ -90,6 +90,14 @@ func (a htmlSearchAdapter) Parse(body []byte, requestURL string, limit int) ([]w
 			break
 		}
 	}
+	if len(hits) == 0 {
+		empty := firstHTMLNode(root, func(node *xhtml.Node) bool {
+			return hasHTMLClass(node, "no-results") || hasHTMLClass(node, "result--no-result") || hasHTMLClass(node, "b_no")
+		})
+		if empty == nil {
+			return nil, fmt.Errorf("result markup was missing or unreadable")
+		}
+	}
 	return hits, nil
 }
 

@@ -50,6 +50,26 @@ func (r *Runner) fitWindowResult(
 	operatorContext bool,
 ) (string, bool, map[string]any, int) {
 	count := func(value string) int { return r.textTokens(ctx, connection, value) }
+	priority := ""
+	if name == "web_search" {
+		priority = tools.WebSearchStatus(metadata)
+		if priority != "" {
+			if strings.HasPrefix(content, "error: ") {
+				priority = "error: " + priority
+				content = strings.TrimPrefix(content, "error: ")
+			}
+			content = priority + "\n" + content
+			resultTokens = count(content)
+		}
+	}
+	if name == "search" {
+		if heading, _ := metadata["search_heading"].(string); heading != "" {
+			first, _, _ := strings.Cut(content, "\n")
+			if strings.TrimPrefix(first, "error: ") == heading {
+				priority = first
+			}
+		}
+	}
 	if page, retained := metadata[tools.RetainedReadMetadata].(*tools.RetainedRead); retained {
 		content, receipts, tokens := page.Fit(availableTokens, count)
 		bounded := cloneMetadata(metadata)
@@ -69,7 +89,7 @@ func (r *Runner) fitWindowResult(
 	if saveErr != nil {
 		note = fmt.Sprintf("[tool result cut: %d bytes; saving the full output failed: %v]", len(content), saveErr)
 	}
-	cut, ranges := cutResultToTokens(content, note, id, availableTokens, count)
+	cut, ranges := cutResultToTokens(content, note, id, availableTokens, count, priority)
 	bounded := cloneMetadata(metadata)
 	bounded["result_too_large"] = true
 	bounded["original_result_tokens"] = resultTokens
@@ -161,11 +181,12 @@ func savedToolResultRead(args map[string]any) bool {
 	return path == savedToolResultDir || strings.HasPrefix(path, savedToolResultDir+"/")
 }
 
-func cutResultToTokens(content, note, id string, limit int, count func(string) int) (string, []tools.ResultRange) {
+func cutResultToTokens(content, note, id string, limit int, count func(string) int, priority string) (string, []tools.ResultRange) {
 	valid := utf8.ValidString(content)
 	build := func(keep int) (string, []tools.ResultRange) {
-		head := strings.ToValidUTF8(content[:keep*2/3], "")
-		tail := strings.ToValidUTF8(content[len(content)-(keep-keep*2/3):], "")
+		headBytes := max(keep*2/3, len(priority))
+		head := strings.ToValidUTF8(content[:headBytes], "")
+		tail := strings.ToValidUTF8(content[len(content)-max(0, keep-headBytes):], "")
 		ranges := []tools.ResultRange{}
 		if valid && len(head) > 0 {
 			ranges = append(ranges, tools.ResultRange{Start: 1, End: len(head) + 1})
@@ -179,7 +200,7 @@ func cutResultToTokens(content, note, id string, limit int, count func(string) i
 			if valid {
 				offset = len(head) + 1
 			}
-			message = fmt.Sprintf("[tool result cut: %d bytes; full output saved; use read_file path=%s offset=%d]", len(content), id, offset)
+			message = fmt.Sprintf("[tool result cut: %d of %d bytes returned; limit %d tokens; full output saved; use read_file path=%s offset=%d]", len(head)+len(tail), len(content), limit, id, offset)
 		}
 		return head + "\n\n" + message + "\n\n" + tail, ranges
 	}
@@ -193,6 +214,9 @@ func cutResultToTokens(content, note, id string, limit int, count func(string) i
 		} else {
 			high = keep - 1
 		}
+	}
+	if best == "" && priority != "" && count(priority) <= limit {
+		return priority, []tools.ResultRange{{Start: 1, End: len(priority) + 1}}
 	}
 	return best, ranges
 }

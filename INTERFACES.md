@@ -224,18 +224,19 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   The result and event metadata report URL/status/source and window fields. When `more` is true the returned `next_offset` is passed back as `offset`.
 - `web_search {query,kind?:web|news|paper,limit?:1..25,site?,recent?:day|week|month,deep?:0..5}` fans out anonymously through the same domain, redirect, size, timeout, and Chrome-shaped uTLS/HTTP/2 path as `fetch_url`.
   It returns engine-provided titles, URLs, and snippets in the same untrusted result class; `deep` concurrently appends bounded article windows beneath the top results.
-  It names engines that answered or were unavailable/benched, merges normalized URLs, and ranks agreement before source rank.
+  It names engines that answered, failed, were rate limited or were temporarily skipped. It reports contributions to returned hits, merges normalized URLs, and ranks agreement before source rank.
   Paper search queries OpenAlex, Semantic Scholar, arXiv, and PubMed Central without keys and includes bibliography, DOI, and open-access full-text URL when supplied.
-  Three consecutive errors or empty parses bench an engine for `tools.web_search.bench_duration_minutes`.
+  Three consecutive errors bench an engine for `tools.web_search.bench_duration_minutes`. A recognized zero-hit response is successful and unknown HTML markup is a parser error.
   News uses engine news verticals first and then RSS/Atom feed parsing over the checked-in outlet list.
-- `find_files {pattern,path?}` recursively matches filenames or relative paths, supports `**`, skips its fixed ignored directories, configured protected roots,
-  and inaccessible descendants, reports the inaccessible count, sorts results, and returns at most 200 paths with an explicit truncation marker;
-  no matches is a successful `no matches` result.
+- `search {pattern,path?,target?:content|name,glob?,cursor?}` matches text lines or names in traversal order. Name search supports `**` and returns up to 200 paths per page. Content search uses a regular expression and optional filename glob.
+  Pages report completion, result and traversal limits, cancellation or the 30-second timeout. Incomplete pages retain accumulated hits and may provide a cursor.
+  A cursor lasts up to 15 minutes in the current process, requires the same chat, query and identity route, and does not grant folder access. A rejected cursor can be omitted to restart.
 - `run_script {language:powershell|python|node,source,timeout_s?,deliverables?}` sends source over stdin without creating or executing a script file.
   Both script tools accept up to 16 workspace-relative output paths. When the call succeeds, newly created or changed regular files that resolve inside the workspace appear in the existing result `files` list and respect the configured delivery mode. Missing files, unchanged files, intermediate files without a declaration, and paths outside the workspace are excluded.
-  PowerShell is invoked exactly as `-NoProfile -NonInteractive -Command -`; `-File` and `-EncodedCommand` are never used. It shares shell's identity,
+  The PowerShell launcher reads UTF-8 source from stdin as one script block and emits UTF-8 console output. `-File` and `-EncodedCommand` are never used. It shares shell's identity,
   split-mode confirmation, configured approval policy, timeout/output limits, working directory, process-tree handling, and once-approved operator override.
   Full source remains in `tool.call` arguments and assistant tool-call history in JSONL/replay.
+  PowerShell file writers keep their encoding and append semantics. For a new file in Windows PowerShell 5.1, set the writer's `-Encoding UTF8` when Unicode text needs that encoding.
 - `call_service {service,method,path?,query?,body?,headers?,offset?,limit?}` or, for a connector that has imported an OpenAPI document,
   `call_service {service,operation,params?}` accepts either a registered service name or an absolute HTTP(S) URL.
   An unregistered absolute URL is called with no credential, a 60-second timeout and a 64 KiB response window cap. An optional relative path is joined below that URL on the same origin and preserves both queries. An absolute path argument or an escape from the base path is refused. A registered name uses its configured method,
@@ -278,6 +279,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   and write the answer to `<profile>/cron/output/<job-id>/<timestamp>.md`. `[SILENT]` successful answers leave only that file;
   other outcomes retain a named chat under `Scheduled` and use existing run-finished notices.
   `deliver` is retained for Hermes compatibility but does not change delivery.
+  The tool's `list` action returns an array of jobs. With no jobs the result is exactly `[]`.
 - `image {description,pictures?,size?,count?}` calls `POST /v1/images/generations`, or multipart `POST /v1/images/edits` when workspace pictures are supplied. It uses `images.connection`, falling back to the asking chat's connection, and omits `model` when `images.model` is empty. `count` is one to four and no run may save more than eight pictures. Inline base64 and returned-address results are saved in the chat folder; the configured key is sent only to the connection host and never follows a returned address. A missing endpoint, refused key, refused description, timeout, or run limit is one line. The tool is offered when a named image connection exists or the asking connection's Test found the image calls.
 - `todo {items:[{text,status}]}` replaces the chat's one visible task-list block. It accepts at most 20 items, text is at most 120 characters, and status is `pending`, `doing`, or `done`. The outgoing history retains each call's original arguments until ordinary context compaction.
 - `ask {question,choices?}` pauses an attended run for a typed answer or one of up to four 60-character choices. Worker and scheduled runs immediately receive `No one is here to answer. Decide yourself and say what you decided.` instead of pausing.

@@ -94,16 +94,16 @@ func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session,
 	unavailable := t.identity.unavailable
 	t.identity.mu.RUnlock()
 	if operatorContext {
-		result, err := t.tool.Call(withOSPathPolicy(ctx), s, args)
+		result, err := t.tool.Call(withSearchIdentity(withOSPathPolicy(ctx), "operator"), s, args)
 		return CallDetail{Content: result, Err: err, OperatorContext: true}
 	}
 	target := outsideTarget(s, t.tool.Name(), args)
 	if trustedPath(target, trusted) {
-		result, err := t.tool.Call(withOSPathPolicy(ctx), s, args)
+		result, err := t.tool.Call(withSearchIdentity(withOSPathPolicy(ctx), "trusted"), s, args)
 		return CallDetail{Content: result, Err: err, OperatorContext: true}
 	}
 	if !service.Enabled || unavailable != "" {
-		result, err := t.tool.Call(ctx, s, args)
+		result, err := t.tool.Call(withSearchIdentity(ctx, "bound"), s, args)
 		// with no service identity the outside-folder refusal offers
 		// the same operator decision the service posture offers, and holds;
 		// declining leaves the refusal as the tool's result.
@@ -134,7 +134,7 @@ func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session,
 	// stat means the path exists — measured the two apart).
 	missing := false
 	result, err := runner(service, password, func() (string, error) {
-		result, err := t.tool.Call(ctx, s, args)
+		result, err := t.tool.Call(withSearchIdentity(ctx, "service:"+service.Domain+"\\"+service.Account), s, args)
 		// cold review: only the jail's outside-folder refusal is judged;
 		// a permission error inside the folder is the service account's denial
 		// and keeps its card, whether or not the target exists yet.
@@ -213,7 +213,7 @@ func (p *FileIdentity) markUnavailable(reason string) error {
 // service identity and workspace path boundary for one explicitly approved
 // replay of the exact tool call.
 func (t *identityFileTool) CallAsOperator(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
-	return t.tool.Call(withOSPathPolicy(ctx), s, args)
+	return t.tool.Call(withSearchIdentity(withOSPathPolicy(ctx), "approved"), s, args)
 }
 
 // outsideTarget is the call's own path resolved as the tool resolves it: a

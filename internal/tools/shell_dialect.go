@@ -3,8 +3,10 @@ package tools
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
+	"unicode"
 
 	"harness/internal/config"
 )
@@ -213,6 +215,24 @@ func shellCommandForHost(host powerShellHost, command string) string {
 		return command
 	}
 	return rewriteChainOperators(command)
+}
+
+const powerShellUTF8Output = `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); `
+const powerShellUTF8Stdin = `$source = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.UTF8Encoding]::new($false)).ReadToEnd(); & ([scriptblock]::Create($source))`
+
+var implicitTextWriter = regexp.MustCompile(`(?i)\b(?:set-content|add-content|out-file|export-csv|sc|ac)\b|(^|[^>&])>{1,2}\s*[^&]`)
+
+func powerShellTextWriteNotice(host powerShellHost, source string, detail CallDetail) CallDetail {
+	if host.Version != "5.1" || detail.Err != nil || strings.IndexFunc(source, func(r rune) bool { return r > unicode.MaxASCII }) < 0 {
+		return detail
+	}
+	for _, segment := range commandSegments(source) {
+		if implicitTextWriter.MatchString(segment) && !strings.Contains(strings.ToLower(segment), "-encoding") {
+			detail.Content += "\n[Windows PowerShell 5.1 can use a legacy encoding for this text write. For a new text file, specify -Encoding UTF8. For append, match the file's existing encoding.]"
+			break
+		}
+	}
+	return detail
 }
 
 // ShellHostFinding is the capability probe's host finding: which

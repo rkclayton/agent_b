@@ -60,6 +60,19 @@ func finishProjection(next Snapshot, record Record, data map[string]any, live bo
 	}
 	if appendNotice {
 		event := stripDiagnostic(record.Event)
+		if event.Type == events.Compaction {
+			if len(next.Timeline) > 0 {
+				prior := next.Timeline[len(next.Timeline)-1]
+				if prior.Type == events.CompactionSummary && prior.RunID == event.RunID {
+					if retained := eventMap(prior.Data)["retained_results"]; retained != nil {
+						data["retained_results"] = retained
+					}
+				}
+			}
+			if data["retained_results"] != nil {
+				event.Data = data
+			}
+		}
 		role := ""
 		if value := stringValue(data["role"]); value == "c" || value == "aux" {
 			role = "c"
@@ -877,6 +890,7 @@ func projectCompaction(next Snapshot, data map[string]any) Snapshot {
 	}
 	if len(affected) > 0 {
 		next.Chat = cloneChat(next.Chat)
+		var retained []events.CompactionResult
 		for _, message := range next.Messages {
 			if !affected[message.ID] || message.Role != "tool" {
 				continue
@@ -885,7 +899,14 @@ func projectCompaction(next Snapshot, data map[string]any) Snapshot {
 				entry.Result = cloneMap(entry.Result)
 				entry.Result["model_shortened"] = true
 				entry.Result["model_kept_bytes"] = 0
+				path := stringValue(entry.Result["saved_path"])
+				if len(retained) < 6 && (strings.HasPrefix(path, ".agentb-tool-results/v1/") || strings.HasPrefix(path, ".agentb-tool-results/v2/")) {
+					retained = append(retained, events.CompactionResult{Reference: message.ID, Path: path})
+				}
 			}
+		}
+		if data["retained_results"] == nil && len(retained) > 0 {
+			data["retained_results"] = retained
 		}
 	}
 	var cuts []map[string]any

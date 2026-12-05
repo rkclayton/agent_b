@@ -131,6 +131,9 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 		// not only what the model wrote (cold review).
 		log.Printf("shell rewrote the model's chain operators for PowerShell 5.1: as run: %q", executed)
 	}
+	if host.Version != "" && strings.EqualFold(cfg.Command[len(cfg.Command)-1], "-Command") {
+		executed = powerShellUTF8Output + executed
+	}
 	argv := append(append([]string(nil), cfg.Command[1:]...), executed)
 	output := newLockedBuffer(ctx)
 	s.mu.RLock()
@@ -193,7 +196,7 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 			login.Arm(p.PID())
 		}
 	}
-	return waitShellProcess(ctx, process, usedService, timeout, cfg, output, command)
+	return powerShellTextWriteNotice(host, command, waitShellProcess(ctx, process, usedService, timeout, cfg, output, command))
 }
 
 // deniedCommand matches entries only at shell command positions. Separators in
@@ -276,7 +279,7 @@ func waitShellProcess(ctx context.Context, process runningShellProcess, usedServ
 	case <-timer.C:
 		process.KillTree()
 		<-done
-		partial := cutOutput(cleanConsoleOutput(output.String()), cfg.MaxOutputLinesHead, cfg.MaxOutputLinesTail)
+		partial := shellOutput(cleanConsoleOutput(output.String()), cfg, output)
 		if partial != "" {
 			return CallDetail{Err: fmt.Errorf("timed out after %ds; partial output:\n%s", timeout, partial)}
 		}
@@ -286,7 +289,7 @@ func waitShellProcess(ctx context.Context, process runningShellProcess, usedServ
 			return CallDetail{Err: result.err}
 		}
 		raw := output.String()
-		body := cutOutput(cleanConsoleOutput(raw), cfg.MaxOutputLinesHead, cfg.MaxOutputLinesTail)
+		body := shellOutput(cleanConsoleOutput(raw), cfg, output)
 		metadata := map[string]any{"raw_output": cutOutput(raw, cfg.MaxOutputLinesHead, cfg.MaxOutputLinesTail)}
 		if result.code != 0 {
 			content := fmt.Sprintf("exit=%d", result.code)
@@ -367,20 +370,33 @@ type lockedBuffer struct {
 	total        int64
 	partial      string
 	observer     func(string)
+	capture      bool
 }
 
+const shellCaptureHalfBytes = 512 << 10
+
 func newLockedBuffer(ctx context.Context) *lockedBuffer {
-	return &lockedBuffer{observer: outputObserver(ctx)}
+	return &lockedBuffer{observer: outputObserver(ctx), capture: true}
 }
 func newProcessWindow(size int) *lockedBuffer { return &lockedBuffer{ring: make([]byte, size)} }
 
 func (b *lockedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	n, err := len(p), error(nil)
-	if len(b.ring) == 0 {
+	window := p
+	if b.capture {
+		head := min(len(window), max(0, shellCaptureHalfBytes-b.b.Len()))
+		_, _ = b.b.Write(window[:head])
+		window = window[head:]
+		if len(window) > 0 && len(b.ring) == 0 {
+			b.ring = make([]byte, shellCaptureHalfBytes)
+		}
+	} else if len(b.ring) == 0 {
 		n, err = b.b.Write(p)
-	} else {
-		for _, value := range p {
+		window = nil
+	}
+	if len(b.ring) > 0 {
+		for _, value := range window {
 			if b.size < len(b.ring) {
 				b.ring[(b.start+b.size)%len(b.ring)] = value
 				b.size++
@@ -389,8 +405,8 @@ func (b *lockedBuffer) Write(p []byte) (int, error) {
 				b.start = (b.start + 1) % len(b.ring)
 			}
 		}
-		b.total += int64(len(p))
 	}
+	b.total += int64(len(p))
 	observer := b.observer
 	// No live output after a login is released: a remote server may reflect it,
 	// including across writes. The final bounded output is scrubbed before use.
@@ -432,10 +448,22 @@ func (b *lockedBuffer) String() string {
 		return value
 	}
 	value := string(b.ringBytes())
+	if b.capture {
+		head := b.b.String()
+		if omitted := b.total - int64(b.b.Len()+b.size); omitted > 0 {
+			if len(b.loginSecrets) > 0 {
+				return ""
+			}
+			// Keep a truncation marker on its own line so reported line
+			// windows can never join fragments into an apparent whole line.
+			value = fmt.Sprintf("\n[output capture limit %d bytes; %d bytes retained, %d omitted]\n", 2*shellCaptureHalfBytes, b.b.Len()+b.size, omitted) + value
+		}
+		value = head + value
+	}
 	for _, secret := range b.loginSecrets {
 		value = strings.ReplaceAll(value, secret, "[redacted]")
 	}
-	if len(b.loginEnv) > 0 && b.total > int64(b.size) {
+	if !b.capture && len(b.loginEnv) > 0 && b.total > int64(b.size) {
 		value = fmt.Sprintf("[... %d output bytes omitted at the 1 MiB capture bound ...]\n", b.total-int64(b.size)) + value
 	}
 	return value
@@ -473,4 +501,23 @@ func cutOutput(value string, head, tail int) string {
 	kept = append(kept, fmt.Sprintf("[… %d lines omitted …]", omitted))
 	kept = append(kept, lines[len(lines)-tail:]...)
 	return strings.Join(kept, "\n")
+}
+
+func shellOutput(value string, cfg config.Shell, buffer *lockedBuffer) string {
+	result := cutOutput(value, cfg.MaxOutputLinesHead, cfg.MaxOutputLinesTail)
+	if strings.Contains(result, "[… ") && strings.Contains(result, "lines omitted …]") && result != strings.TrimRight(normalizeLF(value), "\n") {
+		result += fmt.Sprintf("\n[returned first %d and last %d lines; save full output to a file on a safe-to-repeat run]", cfg.MaxOutputLinesHead, cfg.MaxOutputLinesTail)
+	}
+	buffer.mu.Lock()
+	omitted := buffer.total - int64(buffer.b.Len()+buffer.size)
+	login := len(buffer.loginSecrets) > 0
+	buffer.mu.Unlock()
+	if buffer.capture && omitted > 0 {
+		detail := fmt.Sprintf("output capture limit %d bytes; %d bytes omitted", 2*shellCaptureHalfBytes, omitted)
+		if login {
+			detail += "; captured output withheld after sign-in"
+		}
+		result = strings.TrimSpace("[" + detail + "]\n" + result)
+	}
+	return result
 }

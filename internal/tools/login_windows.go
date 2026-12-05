@@ -71,6 +71,7 @@ func startSSHLogin(ctx context.Context, v *credential.Vault, out *lockedBuffer) 
 	ctx, cancel := context.WithCancel(ctx)
 	c := &sshLoginCall{ctx: ctx, cancel: cancel, vault: v, output: out, path: `\\.\pipe\AgentB-login-` + hex.EncodeToString(id), exe: exe, armed: make(chan struct{}), done: make(chan struct{}), attempts: map[uint32]*sshLoginAttempt{}, notices: map[string]bool{}, ready: make(chan error, 1)}
 	out.ring = make([]byte, 1<<20)
+	out.capture = false
 	go c.serve()
 	if err = <-c.ready; err != nil {
 		cancel()

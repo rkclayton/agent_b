@@ -72,7 +72,11 @@ func (c *Cronjob) Call(ctx context.Context, item *session.Session, raw map[strin
 	if err != nil {
 		return "", err
 	}
-	data, err := json.Marshal(reply)
+	var result any = reply
+	if a.Action == "list" {
+		result = append([]cron.Job{}, reply.Jobs...)
+	}
+	data, err := json.Marshal(result)
 	if err != nil {
 		return "", fmt.Errorf("encode cronjob result: %w", err)
 	}

@@ -255,26 +255,46 @@ func (s *RetainedResults) Save(profile, chat, content string) (string, error) {
 	return id, nil
 }
 
-func (s *RetainedResults) Read(profile, chat, id string) ([]byte, error) {
+// locate is called with the store locked, so a reclaim cannot remove the
+// file between the index and filesystem checks.
+func (s *RetainedResults) locate(profile, chat, id string) (path, digest string, info os.FileInfo, err error) {
 	digest, sizeText, ok := strings.Cut(id, "/")
 	size, err := strconv.ParseInt(sizeText, 10, 32)
 	if !validRetainedChat(chat) || !ok || !validResultDigest(digest) || err != nil || size < 1 || size > s.resultMax {
-		return nil, ErrRetainedUnavailable
+		return "", "", nil, ErrRetainedUnavailable
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := s.refresh(s.now()); err != nil {
-		return nil, ErrRetainedUnavailable
+		return "", "", nil, ErrRetainedUnavailable
 	}
-	path := filepath.Join(s.chatDirectory(profile, chat), digest+".spill")
+	path = filepath.Join(s.chatDirectory(profile, chat), digest+".spill")
 	item, ok := s.files[path]
 	if !ok || item.bytes != size || !s.now().Before(item.expires) {
-		return nil, ErrRetainedUnavailable
+		return "", "", nil, ErrRetainedUnavailable
 	}
-	info, err := os.Lstat(path)
+	info, err = os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() != size {
-		return nil, ErrRetainedUnavailable
+		return "", "", nil, ErrRetainedUnavailable
 	}
+	return path, digest, info, nil
+}
+
+// Available checks the scoped index, expiry and file shape. Read still checks
+// the digest before it returns any data.
+func (s *RetainedResults) Available(profile, chat, id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, _, _, err := s.locate(profile, chat, id)
+	return err == nil
+}
+
+func (s *RetainedResults) Read(profile, chat, id string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path, digest, info, err := s.locate(profile, chat, id)
+	if err != nil {
+		return nil, err
+	}
+	size := info.Size()
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, ErrRetainedUnavailable

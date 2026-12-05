@@ -97,6 +97,10 @@ func (g *Glob) CallDetailed(ctx context.Context, s *session.Session, args map[st
 		return CallDetail{Err: err}
 	}
 	rootRel := workspaceRel(workspaceRoot, root)
+	page, err := pageForSearch(ctx, root, cfg)
+	if err != nil {
+		return CallDetail{Err: err}
+	}
 	if containsIgnoredDir(rootRel) {
 		return CallDetail{Content: "no matches"}
 	}
@@ -108,6 +112,12 @@ func (g *Glob) CallDetailed(ctx context.Context, s *session.Session, args map[st
 	started := time.Now()
 	walkCtx, cancel := context.WithTimeout(ctx, g.timeout)
 	defer cancel()
+	if page != nil {
+		page.mu.Lock()
+		page.deadline = min(page.deadline, g.timeout)
+		page.mu.Unlock()
+	}
+	visited := 0
 	err = g.walkDir(walkCtx, root, func(filePath string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if filePath != root && isInaccessible(walkErr) {
@@ -119,7 +129,18 @@ func (g *Glob) CallDetailed(ctx context.Context, s *session.Session, args map[st
 		if err := walkCtx.Err(); err != nil {
 			return err
 		}
+		relative := filepath.ToSlash(workspaceRel(root, filePath))
+		if skip, err := page.skip(relative, entry); skip {
+			return err
+		}
+		visited++
+		if page != nil && visited > contentSearchEntryLimit {
+			return errContentSearchLimit
+		}
 		if entry.IsDir() {
+			if page != nil && relative != "." && !strings.HasPrefix(page.resume.path, relative+"/") {
+				page.checkpoint(relative)
+			}
 			lastDirectory = workspaceRel(workspaceRoot, filePath)
 			if filePath != root && globIgnoredDirs[entry.Name()] {
 				return filepath.SkipDir
@@ -138,15 +159,24 @@ func (g *Glob) CallDetailed(ctx context.Context, s *session.Session, args map[st
 		}
 		matched := globMatches(pattern, filepath.ToSlash(matchPath), entry.Name())
 		if !matched {
+			page.checkpoint(relative)
 			return nil
 		}
 		rel := workspaceRel(workspaceRoot, filePath)
+		if page != nil {
+			return page.appendMatch(relative, 0, nil, filepath.ToSlash(rel), globMaxResults)
+		}
 		total++
 		if len(matches) < globMaxResults {
 			matches = append(matches, filepath.ToSlash(rel))
 		}
 		return nil
 	})
+	if page != nil && (err == nil || errors.Is(err, errSearchPageLimit) || errors.Is(err, errContentSearchLimit) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+		page.finish(err, skipped, fmt.Sprintf("%d entries", contentSearchEntryLimit), 0)
+		s.TouchProject(path)
+		return CallDetail{}
+	}
 	timedOut := errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
 	if err != nil {
 		if !timedOut {

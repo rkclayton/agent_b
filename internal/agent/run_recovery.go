@@ -30,6 +30,7 @@ type runRecovery struct {
 
 type recoveryResult struct {
 	ID       string              `json:"id"`
+	Path     string              `json:"path,omitempty"`
 	Unit     string              `json:"unit"`
 	Evidence string              `json:"evidence"`
 	Ranges   []tools.ResultRange `json:"delivered"`
@@ -141,7 +142,24 @@ func (h runRecovery) note() string {
 	if err != nil || len(data) > recoveryRecordBytes {
 		return ""
 	}
-	return "Recorded run recovery. Evidence IDs are chat message IDs for recall. Saved result IDs are read_file paths. A receipt records delivery only.\n" + string(data)
+	return "Recorded run recovery. Evidence IDs are chat message IDs for recall. Open retained results with read_file at path. A receipt records delivery only.\n" + string(data)
+}
+
+func (h *runRecovery) compactionResults(chat *session.Session) []events.CompactionResult {
+	result := make([]events.CompactionResult, 0, len(h.Results))
+	for index := range h.Results {
+		saved := &h.Results[index]
+		if !session.IsRetainedResultPath(saved.ID) {
+			continue
+		}
+		if saved.State != "unavailable" && chat.RetainedResultAvailable(saved.ID) {
+			saved.Path = saved.ID
+		} else {
+			saved.Path, saved.State, saved.Next = "", "unavailable", 0
+		}
+		result = append(result, events.CompactionResult{Reference: saved.Evidence, Path: saved.Path, State: saved.State})
+	}
+	return result
 }
 
 func (h *runRecovery) recordReceipt(receipt tools.ResultReceipt, evidence string) {
@@ -161,6 +179,9 @@ func (h *runRecovery) recordReceipt(receipt tools.ResultReceipt, evidence string
 	}
 	result := &h.Results[index]
 	result.Evidence = evidence
+	if session.IsRetainedResultPath(receipt.ID) {
+		result.Path = receipt.ID
+	}
 	result.State = ""
 	if receipt.End {
 		result.EndAt = receipt.Requested.Start
@@ -202,8 +223,7 @@ func (x *runState) recordToolRecovery(item runToolResult, evidence string) bool 
 	if item.metadata["retained_result_status"] == "unavailable" {
 		for index := range h.Results {
 			if h.Results[index].ID == item.args["path"] {
-				h.Results[index].State = "unavailable"
-				h.Results[index].Next = 0
+				h.Results[index].Path, h.Results[index].State, h.Results[index].Next = "", "unavailable", 0
 			}
 		}
 	}

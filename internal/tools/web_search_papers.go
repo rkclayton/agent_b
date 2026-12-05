@@ -6,11 +6,13 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"harness/internal/session"
 )
@@ -77,6 +79,11 @@ func (w *WebSearch) searchPapers(ctx context.Context, s *session.Session, query 
 				return
 			}
 			defer response.Body.Close()
+			if response.StatusCode == http.StatusTooManyRequests || (response.StatusCode == http.StatusServiceUnavailable && response.Header.Get("Retry-After") != "") {
+				report := &webSearchRateLimited{status: response.StatusCode, after: rateLimitWindow(response.Header.Get("Retry-After"), time.Duration(w.configuredBenchMinutes())*time.Minute)}
+				results <- outcome{index.name, nil, report}
+				return
+			}
 			if response.StatusCode < 200 || response.StatusCode >= 300 {
 				results <- outcome{index.name, nil, fmt.Errorf("HTTP status %d", response.StatusCode)}
 				return
@@ -100,10 +107,14 @@ func (w *WebSearch) searchPapers(ctx context.Context, s *session.Session, query 
 	}
 	group.Wait()
 	close(results)
-	answered, unavailable := []string{}, []string{}
+	answered, unavailable, limited := []string{}, []string{}, []string{}
 	byIndex := map[string][]paperHit{}
 	for result := range results {
 		if result.err != nil {
+			if rate, ok := result.err.(*webSearchRateLimited); ok {
+				limited = append(limited, result.name+":"+rate.Error())
+				continue
+			}
 			unavailable = append(unavailable, result.name+":"+result.err.Error())
 			continue
 		}
@@ -112,6 +123,7 @@ func (w *WebSearch) searchPapers(ctx context.Context, s *session.Session, query 
 	}
 	sort.Strings(answered)
 	sort.Strings(unavailable)
+	sort.Strings(limited)
 	hits := []paperHit{}
 	positions := map[string]int{}
 	for rank := 0; len(hits) < limit; rank++ {
@@ -141,7 +153,13 @@ func (w *WebSearch) searchPapers(ctx context.Context, s *session.Session, query 
 			break
 		}
 	}
-	detail.Metadata = map[string]any{"query": query, "kind": "paper", "engines_answered": answered, "engines_unavailable": unavailable, "result_count": len(hits)}
+	contributions := map[string]int{}
+	for _, hit := range hits {
+		for _, index := range strings.Split(hit.Index, ",") {
+			contributions[index]++
+		}
+	}
+	detail.Metadata = map[string]any{"query": query, "kind": "paper", "engines_answered": answered, "engines_unavailable": unavailable, "engines_rate_limited": limited, "engine_contributions": contributions, "result_count": len(hits), "partial": len(answered) > 0 && len(unavailable)+len(limited) > 0}
 	var out strings.Builder
 	out.WriteString(fetchWarning + "\n")
 	fmt.Fprintf(&out, "WEB_SEARCH query=%q kind=paper results=%d\nengines_answered: %s\n", query, len(hits), strings.Join(answered, ", "))
@@ -152,8 +170,8 @@ func (w *WebSearch) searchPapers(ctx context.Context, s *session.Session, query 
 		fmt.Fprintf(&out, "\n%d. %s\nauthors: %s\nyear: %s\nvenue: %s\ndoi: %s\nurl: %s\nopen_access: %s\nindex: %s\n", i+1, hit.Title, hit.Authors, hit.Year, hit.Venue, hit.DOI, hit.URL, hit.OpenAccessURL, hit.Index)
 	}
 	detail.Content = strings.TrimSpace(out.String())
-	if len(hits) == 0 {
-		detail.Err = fmt.Errorf("no scholarly index returned results; %s", strings.Join(unavailable, "; "))
+	if len(answered) == 0 {
+		detail.Err = fmt.Errorf("no scholarly index answered; retry later or use fetch_url for a known DOI")
 	}
 	return detail
 }

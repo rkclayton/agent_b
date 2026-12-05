@@ -2,8 +2,9 @@ package tools
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"harness/internal/session"
@@ -24,12 +25,15 @@ type Search struct {
 	content Tool
 	names   Tool
 	walks   chan struct{}
+	timeout time.Duration
+	mu      sync.Mutex
+	cursors map[string]searchCursor
 }
 
 // The two it dispatches to are taken as they are already built and wrapped, so
 // the file-identity wrapper and everything else around them still applies.
 func NewSearch(content, names Tool) *Search {
-	return &Search{content: content, names: names, walks: make(chan struct{}, 16)}
+	return &Search{content: content, names: names, walks: make(chan struct{}, 16), timeout: contentSearchTimeout, cursors: make(map[string]searchCursor)}
 }
 
 func (*Search) Name() string { return "search" }
@@ -45,6 +49,7 @@ func (*Search) Schema() map[string]any {
 		"path":    map[string]any{"type": "string", "default": "."},
 		"target":  map[string]any{"type": "string", "enum": []string{"content", "name"}, "default": "content"},
 		"glob":    map[string]any{"type": "string", "description": "with target=content only: limit to filenames matching this glob"},
+		"cursor":  map[string]any{"type": "string", "description": "resume a partial search with the same arguments"},
 	}, "required": []string{"pattern"}}
 }
 
@@ -65,7 +70,7 @@ func (s *Search) Call(ctx context.Context, item *session.Session, args map[strin
 // CallDetailed passes through when the tool behind the target has one, so a
 // narrowly scoped operator retry is still offered exactly as it was.
 func (s *Search) CallDetailed(ctx context.Context, item *session.Session, args map[string]any) CallDetail {
-	return s.run(ctx, func(ctx context.Context) CallDetail {
+	return s.run(ctx, item, args, func(ctx context.Context) CallDetail {
 		tool := s.pick(args)
 		if detailed, ok := tool.(DetailedTool); ok {
 			return detailed.CallDetailed(ctx, item, args)
@@ -81,7 +86,7 @@ func (s *Search) CallAsOperator(ctx context.Context, item *session.Session, args
 	if !ok {
 		return "", fmt.Errorf("search target has no user-identity override")
 	}
-	detail := s.run(ctx, func(ctx context.Context) CallDetail {
+	detail := s.run(ctx, item, args, func(ctx context.Context) CallDetail {
 		content, err := override.CallAsOperator(ctx, item, args)
 		return CallDetail{Content: content, Err: err}
 	})
@@ -90,25 +95,29 @@ func (s *Search) CallAsOperator(ctx context.Context, item *session.Session, args
 
 // The walk stops cooperatively. Keep a second deadline around the OS calls,
 // and limit the number of walks that can still be waiting for an OS response.
-func (s *Search) run(parent context.Context, walk func(context.Context) CallDetail) CallDetail {
-	if err := parent.Err(); err != nil {
-		return CallDetail{Err: err}
+func (s *Search) run(parent context.Context, item *session.Session, args map[string]any, walk func(context.Context) CallDetail) CallDetail {
+	cursor, _ := args["cursor"].(string)
+	var resume searchCursor
+	if cursor != "" {
+		s.mu.Lock()
+		resume = s.cursors[cursor]
+		s.mu.Unlock()
+		if !resume.expires.After(time.Now()) {
+			return CallDetail{Err: invalidSearchCursor()}
+		}
+	}
+	page := &searchPage{resume: resume, request: searchRequestKey(item, args), deadline: s.timeout}
+	if deadline, ok := parent.Deadline(); ok {
+		page.deadline = min(page.deadline, max(0, time.Until(deadline)))
 	}
 	select {
 	case s.walks <- struct{}{}:
 	default:
 		return CallDetail{Err: fmt.Errorf("search unavailable: previous filesystem requests are still pending")}
 	}
-	ctx, cancel := context.WithTimeout(parent, contentSearchTimeout+time.Second)
+	ctx, cancel := context.WithTimeout(parent, s.timeout)
 	defer cancel()
-	var progress atomic.Pointer[string]
-	publish := outputObserver(ctx)
-	observed := WithOutputObserver(ctx, func(line string) {
-		progress.Store(&line)
-		if publish != nil && ctx.Err() == nil {
-			publish(line)
-		}
-	})
+	observed := context.WithValue(ctx, searchPageKey{}, page)
 	done := make(chan CallDetail, 1)
 	go func() {
 		defer func() { <-s.walks }()
@@ -116,17 +125,38 @@ func (s *Search) run(parent context.Context, walk func(context.Context) CallDeta
 	}()
 	select {
 	case detail := <-done:
+		if detail.OperatorOverrideReason == "" && ctx.Err() != nil {
+			partial := s.searchPageResult(page, searchStopReason(ctx.Err()))
+			partial.OperatorContext = detail.OperatorContext
+			return partial
+		}
+		if page.finished != "" && detail.Err == nil {
+			result := s.searchPageResult(page, page.finished)
+			result.OperatorContext = detail.OperatorContext
+			return result
+		}
 		return detail
 	case <-ctx.Done():
-		if err := parent.Err(); err != nil {
-			return CallDetail{Err: err}
-		}
-		last := "no completed files counted"
-		if line := progress.Load(); line != nil {
-			last = *line
-		}
-		return CallDetail{Content: fmt.Sprintf("Search stopped waiting for the filesystem [covered: %s; skipped: remaining entries]", last)}
+		return s.searchPageResult(page, searchStopReason(ctx.Err()))
 	}
+}
+
+func (s *Search) saveCursor(cursor searchCursor) string {
+	token := rand.Text()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.cursors) >= 128 {
+		var oldest string
+		for key, value := range s.cursors {
+			if oldest == "" || value.expires.Before(s.cursors[oldest].expires) {
+				oldest = key
+			}
+		}
+		delete(s.cursors, oldest)
+	}
+	cursor.expires = time.Now().Add(15 * time.Minute)
+	s.cursors[token] = cursor
+	return token
 }
 
 func (s *Search) pick(args map[string]any) Tool {

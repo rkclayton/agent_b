@@ -281,18 +281,15 @@ func (w *WebSearch) CallDetailed(ctx context.Context, s *session.Session, args m
 	}
 	group.Wait()
 	close(outcomes)
-	answered, unavailable := []string{}, []string{}
+	answered, unavailable, limited := []string{}, []string{}, []string{}
 	allHits := []webSearchHit{}
 	for outcome := range outcomes {
-		if outcome.Err != nil || len(outcome.Hits) == 0 {
-			if outcome.Err == nil {
-				outcome.Err = fmt.Errorf("empty parse")
-			}
+		if outcome.Err != nil {
 			w.recordWebSearchFailure(outcome.Name, outcome.Err, cfg)
-			var limited *webSearchRateLimited
-			if errors.As(outcome.Err, &limited) {
+			var rateLimit *webSearchRateLimited
+			if errors.As(outcome.Err, &rateLimit) {
 				health, _ := w.healthSnapshot(outcome.Name)
-				benched = append(benched, fmt.Sprintf("%s(until %s: %s)", outcome.Name, health.BenchedUntil.UTC().Format(time.RFC3339), health.BenchReason))
+				limited = append(limited, fmt.Sprintf("%s(until %s: %s)", outcome.Name, health.BenchedUntil.UTC().Format(time.RFC3339), health.BenchReason))
 				continue
 			}
 			unavailable = append(unavailable, outcome.Name+":"+outcome.Err.Error())
@@ -319,10 +316,7 @@ func (w *WebSearch) CallDetailed(ctx context.Context, s *session.Session, args m
 		group.Wait()
 		close(feedOutcomes)
 		for outcome := range feedOutcomes {
-			if outcome.Err != nil || len(outcome.Hits) == 0 {
-				if outcome.Err == nil {
-					outcome.Err = fmt.Errorf("empty parse")
-				}
+			if outcome.Err != nil {
 				unavailable = append(unavailable, outcome.Name+":"+outcome.Err.Error())
 				continue
 			}
@@ -334,6 +328,7 @@ func (w *WebSearch) CallDetailed(ctx context.Context, s *session.Session, args m
 	sort.Strings(answered)
 	sort.Strings(unavailable)
 	sort.Strings(benched)
+	sort.Strings(limited)
 	merged := mergeWebSearchHits(allHits, limit)
 	articles := make([]string, min(deep, len(merged)))
 	if len(articles) > 0 {
@@ -352,12 +347,50 @@ func (w *WebSearch) CallDetailed(ctx context.Context, s *session.Session, args m
 		}
 		articleGroup.Wait()
 	}
-	detail.Metadata = map[string]any{"query": query, "kind": string(kind), "engines_answered": answered, "engines_unavailable": unavailable, "engines_benched": benched, "result_count": len(merged)}
-	detail.Content = formatWebSearchResult(query, kind, merged, answered, unavailable, benched, site, recent, articles)
-	if len(merged) == 0 {
-		detail.Err = fmt.Errorf("no search engine returned results; %s", strings.Join(append(unavailable, benched...), "; "))
+	contributions := map[string]int{}
+	for _, hit := range merged {
+		for _, engine := range hit.Engines {
+			contributions[engine]++
+		}
+	}
+	allBenched := append(append([]string{}, benched...), limited...)
+	detail.Metadata = map[string]any{"query": query, "kind": string(kind), "engines_answered": answered, "engines_unavailable": unavailable, "engines_benched": allBenched, "engines_rate_limited": limited, "engines_skipped": benched, "engine_contributions": contributions, "result_count": len(merged), "partial": len(answered) > 0 && len(unavailable)+len(allBenched) > 0}
+	detail.Content = formatWebSearchResult(query, kind, merged, answered, unavailable, allBenched, site, recent, articles)
+	if len(answered) == 0 {
+		detail.Err = fmt.Errorf("no search engine answered; retry later or use fetch_url for a known URL")
 	}
 	return detail
+}
+
+// WebSearchStatus gives the model a bounded provider summary even if the
+// result body is retained or the search itself fails.
+func WebSearchStatus(metadata map[string]any) string {
+	var parts []string
+	contributions, _ := metadata["engine_contributions"].(map[string]int)
+	for _, group := range []struct{ key, label string }{
+		{"engines_answered", "answered"},
+		{"engines_unavailable", "failed"},
+		{"engines_rate_limited", "rate limited"},
+		{"engines_skipped", "skipped"},
+	} {
+		values, _ := metadata[group.key].([]string)
+		names := make([]string, 0, len(values))
+		for _, value := range values {
+			name := strings.SplitN(value, ":", 2)[0]
+			name, _, _ = strings.Cut(name, "(")
+			if group.key == "engines_answered" {
+				name = fmt.Sprintf("%s %d", name, contributions[name])
+			}
+			names = append(names, name)
+		}
+		if len(names) > 0 {
+			parts = append(parts, group.label+": "+strings.Join(names, ", "))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "[web search providers — " + strings.Join(parts, " · ") + "]"
 }
 
 func generalSearchEngine(name string) bool {
@@ -404,7 +437,7 @@ func (w *WebSearch) searchOne(ctx context.Context, client *http.Client, cfg conf
 	}
 	defer response.Body.Close()
 	// a rate limit is a distinct outcome, not one more failure.
-	if response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusServiceUnavailable {
+	if response.StatusCode == http.StatusTooManyRequests || (response.StatusCode == http.StatusServiceUnavailable && response.Header.Get("Retry-After") != "") {
 		fallback := time.Duration(w.configuredBenchMinutes()) * time.Minute
 		return nil, &webSearchRateLimited{
 			status: response.StatusCode,

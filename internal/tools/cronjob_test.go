@@ -2,6 +2,8 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +12,25 @@ import (
 	"harness/internal/cron"
 	"harness/internal/session"
 )
+
+func TestCronjobListReturnsArrayThroughRegistry(t *testing.T) {
+	manager := cron.New(t.TempDir(), time.Now, nil)
+	registry := New(NewCronjob(manager))
+	item := &session.Session{ToolsEnabled: map[string]bool{"cronjob": true}}
+	for size := 0; size <= 2; size++ {
+		outcome := registry.CallDetailed(t.Context(), item, "cronjob", map[string]any{"action": "list"})
+		var jobs []cron.Job
+		if err := json.Unmarshal([]byte(outcome.Content), &jobs); !outcome.OK || err != nil || len(jobs) != size || jobs == nil || size == 0 && outcome.Content != "[]" {
+			t.Fatalf("list at %d: %+v, jobs=%v, err=%v", size, outcome, jobs, err)
+		}
+		if size < 2 {
+			_, err := manager.Apply(t.Context(), cron.Args{Action: "create", Name: fmt.Sprintf("job %d", size), Schedule: "every 6h", Prompt: "fixture"})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
 
 func TestCronjobHermesCallShape2qs(t *testing.T) {
 	m := cron.New(t.TempDir(), func() time.Time { return time.Date(2026, 10, 6, 12, 0, 0, 0, time.Local) }, nil)

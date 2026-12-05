@@ -89,6 +89,57 @@ func TestWebSearchHealthBenchesAndExpires(t *testing.T) {
 	}
 }
 
+func TestWebSearchProviderOutcomesAndReturnedContributions(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/limited" {
+			w.Header().Set("Retry-After", "240")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		fmt.Fprint(w, "fixture")
+	}))
+	defer server.Close()
+	providers := []string{"brave", "duckduckgo_lite", "bing", "duckduckgo_html"}
+	fetch, cfg := webSearchTestConfig(providers...)
+	hit := []webSearchHit{{Title: "A result", URL: "https://example.org/result"}}
+	tool := newWebSearch(NewFetch(fetch), cfg, []webSearchAdapter{
+		fixedSearchAdapter{name: "brave", url: server.URL + "/limited"},
+		fixedSearchAdapter{name: "duckduckgo_lite", url: server.URL, err: errors.New("fixture parse failure")},
+		fixedSearchAdapter{name: "bing", url: server.URL, hits: hit},
+		fixedSearchAdapter{name: "duckduckgo_html", url: server.URL, hits: hit},
+	}, false)
+	for call := range 2 {
+		result := tool.CallDetailed(t.Context(), &session.Session{}, map[string]any{"query": "fixture query"})
+		status := WebSearchStatus(result.Metadata)
+		if result.Err != nil || result.Metadata["partial"] != true || result.Metadata["result_count"] != 1 {
+			t.Fatalf("partial call %d: %+v", call, result)
+		}
+		want := "rate limited: brave"
+		if call > 0 {
+			want = "skipped: brave"
+		}
+		for _, text := range []string{"answered: bing 1, duckduckgo_html 1", "failed: duckduckgo_lite", want} {
+			if !strings.Contains(status, text) {
+				t.Errorf("%q missing in %q", text, status)
+			}
+		}
+	}
+	_, cfg = webSearchTestConfig("bing")
+	for _, empty := range []bool{false, true} {
+		var hits []webSearchHit
+		if !empty {
+			hits = hit
+		}
+		healthy := newWebSearch(NewFetch(fetch), cfg, []webSearchAdapter{
+			fixedSearchAdapter{name: "bing", url: server.URL, hits: hits},
+		}, false)
+		result := healthy.CallDetailed(t.Context(), &session.Session{}, map[string]any{"query": "fixture query"})
+		if result.Err != nil || result.Metadata["partial"] != false || result.Metadata["result_count"] != len(hits) {
+			t.Fatalf("healthy result: %+v", result)
+		}
+	}
+}
+
 func TestWebSearchPerEngineTimeoutDegrades(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		time.Sleep(1200 * time.Millisecond)

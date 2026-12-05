@@ -1415,9 +1415,17 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false) {
     }
     if (!view.pre.textContent || view.args !== entry.args || view.result !== entry.result || view.content !== entry.content || view.displayedResult !== view.loaded || view.displayedError !== view.loadError) {
       const result = callServiceStatus(entry.name, entry.result);
-      const content = entry.detail_deferred ? view.loaded?.content ?? view.loadError ?? "Loading result…" : capResult(entry.content);
+      let content = entry.detail_deferred ? view.loaded?.content ?? view.loadError ?? "Loading result…" : capResult(entry.content);
       const child = view.loaded?.delegate || (!entry.detail_deferred && delegated);
-      view.pre.textContent = child ? delegateDetail(entry.args, child) : `${entry.name}${result ? ` · ${result}` : ""}${shortened}\narguments\n${JSON.stringify(entry.args, null, 2)}\n\nresult\n${content}`;
+      const partial = entry.name === "web_search" && entry.result?.partial;
+      let providers = "";
+      if (partial && content.startsWith("[web search providers — ")) {
+        const split = content.indexOf("\n");
+        const line = split < 0 ? content : content.slice(0, split);
+        providers = "\n" + line.slice("[web search providers — ".length, -1);
+        content = split < 0 ? "" : content.slice(split + 1);
+      }
+      view.pre.textContent = child ? delegateDetail(entry.args, child) : `${entry.name}${result ? ` · ${result}` : ""}${partial ? " · partial" : ""}${shortened}${providers}\narguments\n${JSON.stringify(entry.args, null, 2)}\n\nresult\n${content}`;
       view.displayedResult = view.loaded;
       view.displayedError = view.loadError;
     }
@@ -1616,6 +1624,13 @@ function noticeContent(session, entry, actionable) {
       content.textContent = `fresh context · ${counts}${pruned} · ${trigger} · earlier turns searchable`;
     }
     else content.textContent = `compacted · ${counts} · older tool output and file-write bodies stubbed`;
+    if (Array.isArray(data.retained_results)) {
+      for (const result of data.retained_results) {
+        const line = document.createElement("div");
+        line.textContent = result.path ? `${result.reference} · read_file ${result.path}` : `${result.reference} · saved result unavailable`;
+        content.append(line);
+      }
+    }
   }
   else if (event.type === "workspace.conflict") {
     content.textContent = `conflict: ${data.path} written by ${data.other_label} ${data.age_s} s ago`;

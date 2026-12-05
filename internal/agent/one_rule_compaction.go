@@ -32,6 +32,7 @@ func (x *runState) compactBeforeRequest() contextmgr.OneRuleResult {
 	}
 	input.Summarize = func(records []events.Message, maxTokens int) (string, error) {
 		x.recheckSummary = true
+		source.RetainedResults = x.recovery.compactionResults(x.s)
 		messages := make([]llm.Message, 0, len(records))
 		for _, record := range records {
 			messages = append(messages, requestMessageAt(x.connection, x.s, record, false))
@@ -114,6 +115,7 @@ func (x *runState) trimAfterSummary() bool {
 	x.r.bus.Publish(events.New(events.Compaction, x.s.ID, x.runID, map[string]any{
 		"kind": "prune", "trigger": "summary_pct", "before": before, "after": before - freed,
 		"affected_ids": ids, "pruned_results": len(ids), "pruned_tokens": original,
+		"retained_results": x.recovery.compactionResults(x.s),
 	}))
 	return true
 }

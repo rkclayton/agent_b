@@ -63,6 +63,14 @@ func (s *Session) resultNamespace() string {
 	return filepath.Dir(filepath.Dir(s.toolResultDirectory))
 }
 
+func (s *Session) RetainedResultAvailable(id string) bool {
+	if tail, ok := strings.CutPrefix(id, immutableResultPrefix); ok {
+		return s.retainedResults != nil && s.retainedResults.Available(s.resultNamespace(), s.ID, tail)
+	}
+	_, _, _, _, err := s.locateLegacyResult(id)
+	return err == nil
+}
+
 // ReadRetainedResult verifies one stored record. It never exposes adjacent
 // records from the segment or treats an unverified legacy offset as a result.
 func (s *Session) ReadRetainedResult(id string) ([]byte, error) {
@@ -72,23 +80,9 @@ func (s *Session) ReadRetainedResult(id string) ([]byte, error) {
 		}
 		return s.retainedResults.Read(s.resultNamespace(), s.ID, tail)
 	}
-	tail, ok := strings.CutPrefix(id, retainedResultPrefix)
-	if !ok || len(tail) > 128 {
-		return nil, ErrRetainedResultUnavailable
-	}
-	part := strings.Split(tail, "/")
-	if len(part) != 4 || (part[0] != "results-1.txt" && part[0] != "results-2.txt") || len(part[3]) != 64 {
-		return nil, ErrRetainedResultUnavailable
-	}
-	offset, offsetErr := strconv.Atoi(part[1])
-	size, sizeErr := strconv.Atoi(part[2])
-	if offsetErr != nil || sizeErr != nil || offset < 1 || size < 1 || offset > RetainedResultBytes || size > RetainedResultBytes-offset+1 {
-		return nil, ErrRetainedResultUnavailable
-	}
-	path := filepath.Join(s.ToolResultDirectory(), part[0])
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() < int64(offset-1+size) {
-		return nil, ErrRetainedResultUnavailable
+	path, offset, size, info, err := s.locateLegacyResult(id)
+	if err != nil {
+		return nil, err
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -100,8 +94,30 @@ func (s *Session) ReadRetainedResult(id string) ([]byte, error) {
 		return nil, ErrRetainedResultUnavailable
 	}
 	content := make([]byte, size)
-	if _, err := file.ReadAt(content, int64(offset-1)); err != nil || s.retainedDigest(content) != part[3] {
+	if _, err := file.ReadAt(content, int64(offset-1)); err != nil || s.retainedDigest(content) != id[len(id)-64:] {
 		return nil, ErrRetainedResultUnavailable
 	}
 	return content, nil
+}
+
+func (s *Session) locateLegacyResult(id string) (string, int, int, os.FileInfo, error) {
+	tail, ok := strings.CutPrefix(id, retainedResultPrefix)
+	if !ok || len(tail) > 128 {
+		return "", 0, 0, nil, ErrRetainedResultUnavailable
+	}
+	part := strings.Split(tail, "/")
+	if len(part) != 4 || (part[0] != "results-1.txt" && part[0] != "results-2.txt") || len(part[3]) != 64 {
+		return "", 0, 0, nil, ErrRetainedResultUnavailable
+	}
+	offset, offsetErr := strconv.Atoi(part[1])
+	size, sizeErr := strconv.Atoi(part[2])
+	if offsetErr != nil || sizeErr != nil || offset < 1 || size < 1 || offset > RetainedResultBytes || size > RetainedResultBytes-offset+1 {
+		return "", 0, 0, nil, ErrRetainedResultUnavailable
+	}
+	path := filepath.Join(s.ToolResultDirectory(), part[0])
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() < int64(offset-1+size) {
+		return "", 0, 0, nil, ErrRetainedResultUnavailable
+	}
+	return path, offset, size, info, nil
 }

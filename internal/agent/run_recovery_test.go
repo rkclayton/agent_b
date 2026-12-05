@@ -252,7 +252,7 @@ func verifySavedResultRecovery(t *testing.T, emptySummary bool) {
 	if reason, detail, _ := runner.Run(t.Context(), reopened, "after"); reason != "done" {
 		t.Fatalf("reopened run: %s %s", reason, detail)
 	}
-	wants := []string{resultID, `\"next\":11`, record.Checks[0].Evidence, "change_approach_or_ask"}
+	wants := []string{resultID, `\"path\":\"` + resultID + `\"`, `\"next\":11`, record.Checks[0].Evidence, "change_approach_or_ask"}
 	if emptySummary {
 		wants = append(wants, "empty_summary")
 	}

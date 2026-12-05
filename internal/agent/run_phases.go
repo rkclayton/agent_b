@@ -183,6 +183,7 @@ func (x *runState) start() runOutcome {
 	// elided or superseded away.
 	x.s.SetRunPin(session.RunPinFromTail(x.s.MessagesCopy()))
 	x.recovery = openRecovery(x.s)
+	x.recovery.compactionResults(x.s)
 	x.showRecovery = x.recovery.active()
 	if x.recovery.Task == "" {
 		x.recovery.Task = x.s.RunPin()
@@ -912,7 +913,11 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 				}
 			}
 			if x.ctx.Err() != nil {
-				break
+				if item.call.Name == "search" && item.metadata["search_status"] != nil {
+					data := toolResultEventData(x.turn, item.call.ID, item.call.Name, item.content, item.ok, item.operatorContext, item.untrusted, item.ms, 0, item.metadata)
+					r.bus.Publish(events.New(events.ToolResult, x.s.ID, x.runID, data))
+				}
+				continue
 			}
 			r.retainVisualizationInput(x.s, item)
 			resultTokens := r.textTokens(x.ctx, x.connection, item.content)

@@ -270,6 +270,7 @@ type CompactionSummaryData struct {
 	DurationMS            int64              `json:"duration_ms"`
 	Trigger               string             `json:"trigger,omitempty"`
 	Recovery              *CompactionFailure `json:"recovery,omitempty"`
+	RetainedResults       []CompactionResult `json:"retained_results,omitempty"`
 	// the bytes the harness carried into the note itself, reported
 	// beside the model's own accounting so the two halves of a compaction are
 	// visible separately. CarriedDropped is 2mm (c)'s condition, stated rather
@@ -277,6 +278,12 @@ type CompactionSummaryData struct {
 	CarriedBytes        int `json:"carried_bytes,omitempty"`
 	CarriedDropped      int `json:"carried_dropped,omitempty"`
 	CarriedDroppedBytes int `json:"carried_dropped_bytes,omitempty"`
+}
+
+type CompactionResult struct {
+	Reference string `json:"reference"`
+	Path      string `json:"path,omitempty"`
+	State     string `json:"state,omitempty"`
 }
 
 type CompactionFailure struct {

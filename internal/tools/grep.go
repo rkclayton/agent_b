@@ -88,6 +88,10 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 	if err != nil {
 		return "", err
 	}
+	page, err := pageForSearch(ctx, root, []any{cfg, ignore})
+	if err != nil {
+		return "", err
+	}
 	search, cancel := context.WithTimeout(ctx, contentSearchTimeout)
 	defer cancel()
 	progress := outputObserver(ctx)
@@ -98,6 +102,7 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 	total := 0
 	skipped := 0
 	covered, scanned, visited, limited, omitted := 0, 0, 0, 0, 0
+	limitReason := ""
 	err = g.walkDir(root, func(filePath string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if filePath != root && isInaccessible(walkErr) {
@@ -109,11 +114,19 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 		if err := search.Err(); err != nil {
 			return err
 		}
+		relative := filepath.ToSlash(workspaceRel(root, filePath))
+		if skip, err := page.skip(relative, entry); skip {
+			return err
+		}
 		visited++
-		if visited > contentSearchEntryLimit || scanned >= contentSearchByteLimit {
+		if visited > contentSearchEntryLimit {
+			limitReason = fmt.Sprintf("%d entries", contentSearchEntryLimit)
 			return errContentSearchLimit
 		}
 		if entry.IsDir() {
+			if page != nil && relative != "." && !strings.HasPrefix(page.resume.path, relative+"/") {
+				page.checkpoint(relative)
+			}
 			if filePath != root && ignore[entry.Name()] {
 				return filepath.SkipDir
 			}
@@ -121,11 +134,13 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 		}
 		if !entry.Type().IsRegular() || credential.IsStoragePath(filePath) {
 			omitted++
+			page.checkpoint(relative)
 			return nil
 		}
 		if glob != "" {
 			matched, _ := filepath.Match(glob, entry.Name())
 			if !matched {
+				page.checkpoint(relative)
 				return nil
 			}
 		}
@@ -138,8 +153,11 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 			return readErr
 		}
 		if err := search.Err(); err != nil {
-			skipped++
 			return err
+		}
+		if page != nil && min(len(data), contentSearchFileLimit) > contentSearchByteLimit-scanned {
+			limitReason = fmt.Sprintf("%d bytes per page", contentSearchByteLimit)
+			return errContentSearchLimit
 		}
 		covered++
 		limit := min(contentSearchFileLimit, contentSearchByteLimit-scanned)
@@ -159,10 +177,12 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 			sample = sample[:8192]
 		}
 		if strings.IndexByte(string(sample), 0) >= 0 {
+			page.checkpoint(relative)
 			return nil
 		}
 		rel := workspaceRel(readRoot, filePath)
 		index := 0
+		var info fs.FileInfo
 		for line := range strings.SplitSeq(normalizeLF(string(data)), "\n") {
 			index++
 			if index%256 == 0 && search.Err() != nil {
@@ -171,18 +191,37 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 			if !re.MatchString(line) {
 				continue
 			}
+			if page != nil && relative == page.resume.path && index <= page.resume.line {
+				continue
+			}
 			total++
-			if len(matches) >= cfg.MaxMatches {
+			if page == nil && len(matches) >= cfg.MaxMatches {
 				continue
 			}
 			runes := []rune(line)
 			if len(runes) > cfg.MaxLineChars {
 				line = string(runes[:cfg.MaxLineChars]) + "…"
 			}
-			matches = append(matches, fmt.Sprintf("%s:%d: %s", filepath.ToSlash(rel), index, line))
+			result := fmt.Sprintf("%s:%d: %s", filepath.ToSlash(rel), index, line)
+			if page == nil {
+				matches = append(matches, result)
+				continue
+			}
+			if info == nil {
+				info, _ = entry.Info()
+			}
+			if err := page.appendMatch(relative, index, info, result, cfg.MaxMatches); err != nil {
+				return err
+			}
 		}
+		page.checkpoint(relative)
 		return nil
 	})
+	if page != nil && (err == nil || errors.Is(err, errSearchPageLimit) || errors.Is(err, errContentSearchLimit) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+		page.finish(err, skipped, limitReason, limited)
+		s.TouchProject(path)
+		return "", nil
+	}
 	bounded := errors.Is(err, errContentSearchLimit) || (errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil)
 	if err != nil && !bounded {
 		return "", err

@@ -67,16 +67,18 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 	}
 	var executable string
 	var argv []string
+	var powerShell powerShellHost
 	switch strings.ToLower(strings.TrimSpace(language)) {
 	case "powershell":
 		// the same interpreter the shell tool resolves.
-		executable = shellHostFor(cfg).Executable
+		powerShell = shellHostFor(cfg)
+		executable = powerShell.Executable
 		// -Command - consumes standard input as an interactive command stream.
 		// Windows PowerShell accepts a line at a time there and silently leaves a
 		// multiline construct unexecuted at EOF. Read the complete source first,
 		// compile it as one script block, and invoke that block. The source itself
 		// still travels on stdin and no script file is created.
-		argv = []string{"-NoProfile", "-NonInteractive", "-Command", `$source = [Console]::In.ReadToEnd(); & ([scriptblock]::Create($source))`}
+		argv = []string{"-NoProfile", "-NonInteractive", "-Command", powerShellUTF8Output + powerShellUTF8Stdin}
 	case "python":
 		resolved, reason := usableInterpreter("python")
 		if reason != "" {
@@ -111,5 +113,5 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 		}
 		return CallDetail{Err: err}
 	}
-	return waitShellProcess(ctx, process, usedService, timeout, cfg, output, executable)
+	return powerShellTextWriteNotice(powerShell, source, waitShellProcess(ctx, process, usedService, timeout, cfg, output, executable))
 }

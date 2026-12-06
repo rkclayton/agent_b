@@ -64,7 +64,7 @@ to the second.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `name` | string | the tool's registered name, from the fixed list of eighteen |
+| `name` | string | the tool's registered name, from the fixed list of twenty |
 | `ok` | bool | |
 | `ms` | int | |
 | `class` | string, optional | present only when `ok` is false: the error's class, from the fixed list below. Never the error text. |
@@ -178,7 +178,7 @@ Any remaining string is cut to 200 characters.
 
 ## Off means off
 
-The switch is in **Settings → About**: *Send diagnostic telemetry*, on by
+The switch is in **Settings → About**: *Send anonymous diagnostics*, on by
 default.
 
 Off does not mean "sends less". Off means:

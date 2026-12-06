@@ -4,7 +4,7 @@
 volume; each entry records the ignored raw-log origin, its SHA-256, record count, covered
 shapes, and why it belongs in the blocking set.
 
-The checked-in `sources/*.events.gz` files are deterministic, content-scrubbed projection
+The checked-in `sources/*.events` and `sources/*.events.gz` files are deterministic, content-scrubbed projection
 tapes. Tests decompress each tape to memory and validate its decompressed byte length before
 projection, so JSONL byte offsets and predecessor cursors remain authoritative. Binary gzip
 storage also prevents checkout line-ending conversion. The tapes preserve event order, sequence IDs, lifecycle values, cursor relationships,

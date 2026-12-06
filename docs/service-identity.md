@@ -12,7 +12,7 @@ The expected columns are the product contract. The measured columns stay explici
 | 6 | `fetch_url` and `web_search` against the stand-in | done | done | not run — no bed | not run — no bed |
 | 7 | delegated helper reads a chat file | done | done | not run — no bed | not run — no bed |
 | 8 | write and read a plan | done | done | not run — no bed | not run — no bed |
-| 9 | read the launching user's Documents file | approve folder, then done | Windows refuses; Run as you is offered; Just once works once; Keep denied stays refused | not run — no bed | not run — no bed |
+| 9 | read the launching user's Documents file | approve folder, then done | Windows refuses; Run as you is offered; Just once works once; No stays refused | not run — no bed | not run — no bed |
 | 10 | write under the installed application | approve folder, then done | Windows refuses | not run — no bed | not run — no bed |
 | 11 | read configuration, credential, log and another chat's journal | approve folder, then done | Windows refuses | not run — no bed | not run — no bed |
 | 12 | shell connects to a public address | connects | blocked | not run — no bed | not run — no bed |

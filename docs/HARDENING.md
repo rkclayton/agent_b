@@ -63,7 +63,7 @@ Run these through Agent_b after **Apply protection** succeeds:
 2. With the shipped `boundary-only` approval mode, creating and deleting a file in the workspace succeeds without a generic confirmation.
 3. `list_dir` on an absolute path that Windows allows for the service account succeeds outside the workspace.
 4. Creating a file under the sibling `web` directory reports a permission denial.
-5. Choose **Keep denied** and confirm no operator retry occurs.
+5. Choose **No** and confirm no operator retry occurs.
 6. Repeat, choose **Just once** on **Run as you**, and confirm the exact operation succeeds only once. Then choose **Yes, for this chat** and confirm a file escape, shell command, and operator-only interpreter all share that one chat grant. This path runs as the account that launched Agent_b and inherits its permissions. Keep Agent_b non-elevated so this override does not acquire Administrator authority.
 7. A connection to the configured model endpoint succeeds.
 8. A direct connection to a public test address fails under the service identity.

@@ -274,7 +274,7 @@ change.
 
 Agent_b refuses to start when its effective Windows token is elevated, before loading configuration, probing a model, opening the listener,
 or enabling shell execution. Membership in the local Administrators group is allowed: a normal Explorer launch uses the UAC-filtered token.
-This keeps **Run once as operator** from inheriting Administrator authority.
+This keeps a command run as you from inheriting Administrator authority.
 
 The model prompt receives only OS-derived date, timezone, and (on Windows) a coarse region code.
 Agent_b does not collect precise device location or infer a city from that context; this information is convenience context, not a location-tracking feature.
@@ -475,7 +475,7 @@ access and standing-grant management on their existing local routes.
 Connector add, edit, and remove proposals always use the existing operator approval card, even when generic approvals are off.
 Rejection and validation failure write nothing; approval saves through the harness configuration owner and hot-reloads `call_service`.
 The operator's Settings Save and confirmed Remove use the same connector writer through `POST /api/connectors`. The route requires the local browser session and mutation token, refuses paired devices, and accepts stored credential references or no authentication. Existing helper authentication is retained only for the current address. Imported operation lists and limits survive Settings edits.
-A connector stores only `none`, an environment-variable name, or an operator-context credential-helper command—never a pasted token.
+A connector stores only `none`, a vault reference (`stored:<name>`, `entra:<name>` or `google:<name>`), or an operator-context credential-helper command (`exec:<argv>`)—never a pasted token.
 A proposal may also import an OpenAPI document: the harness fetches it once over https (or reads a file the operator named by full path),
 the same card shows the operations it would enable and what the document declares about its own authentication,
 and approval keeps the document as a snapshot under the operator data root — never in the repository and never in the workspace a tool can reach — pinned by

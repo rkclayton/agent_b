@@ -25,7 +25,7 @@ The setup executable is `Agent_b.exe` with its files appended; started under tha
    or over the top; the in-app update does the same and reopens his chat.
 
 Any failure shows a message box naming the reason and the install log
-(`%LOCALAPPDATA%\Agent_b\logs\install-*.log`); it is safe to run the setup again.
+(`%LOCALAPPDATA%\Agent_b\logs\installer-*.log`); it is safe to run the setup again.
 
 ## A configuration from an older release
 

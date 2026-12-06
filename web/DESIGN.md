@@ -3,25 +3,26 @@
 
 **Never by default:** cream background with serif and terracotta; uniform near-black with an acid accent; newspaper hairline columns; identical rounded cards with the same shadow; tracked-out caps eyebrow labels; middle-dot meta strings; arrows appended to button text; monospace for every small label; gradients.
 
-**Palette — six values, everything else derived with alpha; never add a seventh hex.**
+**Palette — seven values (the six below and Signal), everything else derived with alpha; never add an eighth hex.** The values live in `web/css/tokens.css`.
 
-- Bezel `#2A2E35` — the chassis: page background, header, composer.
-- Well `#15181C` — recessed display surfaces: panel bodies, code, the chat log.
-- Ink `#D8DDE3` — primary text.
-- Mute `#7D8794` — secondary text; at 28% alpha it is the only hairline.
-- Trace `#F2B233` — amber phosphor; live state only: the active node, the traveling trace, the streaming caret, the running robot beside Chat's live line, the meter's fill edge, the focus ring.
+- Bezel `#0D1014` — the chassis: page background, header, composer.
+- Well `#080A0D` — recessed display surfaces: panel bodies, code, the chat log.
+- Ink `#E8EEF4` — primary text.
+- Mute `#707D8B` — secondary text; at 28% alpha it is the only hairline.
+- Trace `#F2B233` — amber phosphor; live state only: the active node, the traveling trace, the streaming caret, the running robot beside Chat's live line.
+- Signal `#3CF08A` — the focus ring, the open chat's edge, the context meter's fill, a lamp that is live.
 - Alarm `#E4624F` — stop button, errors, ceiling breach, cycle detected.
 Colour carries state, never identity. Budget categories are Ink at 90/75/60/45/30% opacity with 1px Well gaps and labels beneath; the reserve zone is a 45° hatch of Mute at 30%. Button surface = Ink at 8% over Well; hover = 12%; pressed = 16%.
 
 **Type.** IBM Plex Sans for UI text, labels, prose, captions. IBM Plex Mono for code, message bodies, tool arguments and every number, with `font-variant-numeric: tabular-nums`. Sizes 12 / 13 / 14 / 18 only; weights 400 and 500 only; line-height 20px (16px at size 12). Sentence case everywhere; letter-spacing 0; no caps labels; no eyebrows; numbering only where content is a sequence (timeline turn numbers). Fallbacks: `system-ui` and `ui-monospace, "Cascadia Mono", Consolas, monospace`. The four latin 400/500 WOFF2 files are vendored under `assets/fonts/` with their SIL OFL license, so builds never fetch fonts or require a package registry.
 
-**Surfaces.** Panels are wells set into the bezel: `background: var(--well); box-shadow: inset 0 1px 0 rgba(0,0,0,.6);` radius 2px; no outer shadow anywhere; no borders except the single hairline. Grouping is alignment and one hairline, never a box. New regions are wells added to the grid, never cards.
+**Surfaces.** Panels are wells set into the bezel: `background: var(--well); box-shadow: inset 0 1px 0 rgba(0,0,0,.6);` radius 2px; no outer shadow except the one shared raised style (`--raised-shadow` in `tokens.css`) that every raised element takes; no borders except the single hairline. Grouping is alignment and one hairline, never a box. New regions are wells added to the grid, never cards.
 
 **Etching (item 2cz, v1.0.0).** The one texture: the operator's circuit image, embossed and faded, as a single fixed layer over the whole window (`body::before` in `tokens.css`, `pointer-events: none`, its own compositor layer, so scrolling does not repaint it). It adds no colour: each pixel of the map (`assets/etching.png`, built by `the historical v1.0.0 order evidence`, byte-reproducible from the source image) is white or black at a few percent, so every surface shows its own tone lightened on one edge and darkened on the other. One dial, `--etch-fade`: `.165` low (the default since v1.2.5), `.33` next, `.66` high, `0` off. **Item 2gr (v1.2.5):** the operator judged the v1.0.0 low "about twice" what he wanted, so the default halved; the amplitude is this number alone, so the positions rescaled and the map was not rebuilt. It lies over text too, and `the historical v1.2.5 order evidence` re-measures what that costs: at the new default the worst text tile loses **1.47%** of its contrast range and the median tile gains 1.13% (the overlay adds both a light and a dark edge); at the old default the worst tile lost 1.84%. Those figures use that script's method and are comparable with each other, not with v1.0.0/W3's one-off numbers. Nothing animates.
 
 **Layout.** Fixed viewport: `height: 100dvh; overflow: hidden` on body. Chat and the Settings panels are resident views in one workspace document and retain their DOM and application state. Console normally uses a dense lifetime register: named-agent selector, per-tool rows, lifetime rows, then its two destructive maintenance actions. It switches to the existing 12-column live-instrument grid only while the selected agent's viewed chat is running, queued, paused, or stopping. The live grid keeps 8px gutters and the 4/8/12/16/24/32 spacing scale: Activity spans eight columns beside the four-column Tool rack; Context spans five columns beside seven-column History. Text is left-aligned, numbers are right-aligned, and captions align to panel content. Panel captions are 13px Plex Sans 500 with a bare count or state in Mute.
 
-**Application header (36px, bezel).** `web/js/shell.js` is the only owner of header controls. Chat navigation and New chat live in the fixed left panel, leaving the header's right-side connection, Settings, and window controls unchanged. Version, signature, run state, Stop, and identity controls are absent here. Edge app mode retains its native window controls, and Window Controls Overlay keeps its reserved system region clear.
+**Application header (32px, bezel).** `web/js/shell.js` is the only owner of header controls. Chat navigation and New chat live in the fixed left panel, leaving the header's right-side connection, Settings, and window controls unchanged. Version, signature, run state, Stop, and identity controls are absent here. Edge app mode retains its native window controls, and Window Controls Overlay keeps its reserved system region clear.
 
 **Controls contract.**
 

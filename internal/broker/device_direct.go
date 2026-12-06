@@ -140,16 +140,20 @@ func (d *DeviceClient) directFrame(ctx context.Context, t Transport, frame Frame
 	}
 	d.mu.Lock()
 	state := d.directNow
+	var attempt *direct.Attempt
+	if state != nil {
+		attempt = state.attempt
+	}
 	d.mu.Unlock()
-	if state != nil && state.attempt != nil {
-		state.attempt.Handle(frame.Type, signal)
+	if attempt != nil {
+		attempt.Handle(frame.Type, signal)
 		if frame.Type == direct.FrameEnd {
 			go func() {
 				// the agent ended the attempt (its Noise session did not complete)
 				time.Sleep(10 * time.Millisecond)
-				if state.attempt.Stage() != direct.StagePinned {
+				if attempt.Stage() != direct.StagePinned {
 					state.route.detach()
-					d.directDone(state, direct.Result{Stage: state.attempt.Stage(), Class: direct.ClassUnknown})
+					d.directDone(state, direct.Result{Stage: attempt.Stage(), Class: direct.ClassUnknown})
 				}
 			}()
 		}
@@ -162,15 +166,19 @@ func (d *DeviceClient) directPinned(t Transport) {
 	route := asRoute(t)
 	d.mu.Lock()
 	state := d.directNow
+	var attempt *direct.Attempt
+	if state != nil {
+		attempt = state.attempt
+	}
 	d.mu.Unlock()
-	if route == nil || state == nil || state.attempt == nil {
+	if route == nil || attempt == nil {
 		return
 	}
 	route.pin()
 	d.mu.Lock()
 	state.pinned = true
 	d.mu.Unlock()
-	d.directDone(state, state.attempt.Pinned())
+	d.directDone(state, attempt.Pinned())
 }
 
 func (d *DeviceClient) directDone(state *deviceDirect, result direct.Result) {
@@ -215,13 +223,17 @@ func (d *DeviceClient) endDirect() {
 	d.mu.Lock()
 	state := d.directNow
 	d.directNow, d.helloSent = nil, false
+	var attempt *direct.Attempt
+	if state != nil {
+		attempt = state.attempt
+	}
 	d.mu.Unlock()
 	if state != nil {
 		select {
 		case <-state.decided:
 		default:
-			if state.attempt != nil {
-				state.attempt.Lost()
+			if attempt != nil {
+				attempt.Lost()
 			}
 			d.directDone(state, direct.Result{Stage: direct.StageEligible, Class: direct.ClassSignalingLost})
 		}

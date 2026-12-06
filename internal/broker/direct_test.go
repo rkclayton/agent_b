@@ -188,9 +188,10 @@ func TestRevocationClosesTheDirectRouteWithinASecond(t *testing.T) {
 // transport session ends, a new one negotiates afresh, and the session resumes
 // on a direct route with nothing delivered twice.
 func TestALostRouteEndsTheTransportSessionAndANewOneGoesDirect(t *testing.T) {
-	keepalive, loss := routeKeepaliveEvery, routeLossAfter
-	routeKeepaliveEvery, routeLossAfter = 100*time.Millisecond, 1500*time.Millisecond
-	t.Cleanup(func() { routeKeepaliveEvery, routeLossAfter = keepalive, loss })
+	keepalive, loss := routeKeepaliveEvery.Load(), routeLossAfter.Load()
+	routeKeepaliveEvery.Store(int64(100 * time.Millisecond))
+	routeLossAfter.Store(int64(1500 * time.Millisecond))
+	t.Cleanup(func() { routeKeepaliveEvery.Store(keepalive); routeLossAfter.Store(loss) })
 	b := newStandIn(t)
 	replies := make(chan string, 8)
 	received := func(plaintext []byte) { replies <- string(plaintext) }

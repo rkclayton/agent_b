@@ -114,6 +114,10 @@ func (c *Client) offerDirect(ctx context.Context, transport Transport, hello hel
 func (c *Client) directFrame(frame Frame) error {
 	c.mu.Lock()
 	state := c.directNow
+	var attempt *direct.Attempt
+	if state != nil {
+		attempt = state.attempt
+	}
 	c.mu.Unlock()
 	if frame.Type == direct.FrameRefused {
 		var refused direct.Refused
@@ -121,8 +125,8 @@ func (c *Client) directFrame(frame Frame) error {
 			return err
 		}
 		c.recordEvent("direct refused reason=" + refused.Reason)
-		if state != nil && state.attempt != nil {
-			state.attempt.Refused(refused)
+		if attempt != nil {
+			attempt.Refused(refused)
 		}
 		return nil
 	}
@@ -130,8 +134,8 @@ func (c *Client) directFrame(frame Frame) error {
 	if err := DecodeInto(frame.Payload, &signal); err != nil {
 		return err
 	}
-	if state != nil && state.attempt != nil {
-		state.attempt.Handle(frame.Type, signal)
+	if attempt != nil {
+		attempt.Handle(frame.Type, signal)
 	}
 	return nil
 }
@@ -141,8 +145,12 @@ func (c *Client) directFrame(frame Frame) error {
 func (c *Client) directOpened(ctx context.Context, transport Transport) error {
 	c.mu.Lock()
 	state := c.directNow
+	var attempt *direct.Attempt
+	if state != nil {
+		attempt = state.attempt
+	}
 	c.mu.Unlock()
-	if state == nil || state.attempt == nil {
+	if attempt == nil {
 		return nil
 	}
 	if err := c.establish(ctx, transport); err != nil {
@@ -150,12 +158,12 @@ func (c *Client) directOpened(ctx context.Context, transport Transport) error {
 			return ctx.Err()
 		}
 		state.route.detach()
-		c.directDone(state, state.attempt.Fail(direct.ClassUnknown))
+		c.directDone(state, attempt.Fail(direct.ClassUnknown))
 		return nil
 	}
 	state.route.pin()
 	c.recordEvent("direct route pinned")
-	c.directDone(state, state.attempt.Pinned())
+	c.directDone(state, attempt.Pinned())
 	if err := c.resendDropped(transport); err != nil {
 		return err
 	}
@@ -199,13 +207,17 @@ func (c *Client) endDirect() {
 	c.mu.Lock()
 	state := c.directNow
 	c.directNow = nil
+	var attempt *direct.Attempt
+	if state != nil {
+		attempt = state.attempt
+	}
 	c.mu.Unlock()
 	if state != nil {
 		select {
 		case <-state.decided:
 		default:
-			if state.attempt != nil {
-				state.attempt.Lost()
+			if attempt != nil {
+				attempt.Lost()
 			}
 			c.directDone(state, direct.Result{Stage: direct.StageEligible, Class: direct.ClassSignalingLost})
 		}

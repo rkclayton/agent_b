@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"harness/internal/direct"
@@ -180,10 +181,12 @@ func (r *routeTransport) Pinned() bool {
 }
 
 // The direct route's keepalive and loss timings (§ 8); tests shorten them.
-var (
-	routeKeepaliveEvery = direct.KeepaliveInterval
-	routeLossAfter      = direct.LossAfter
-)
+var routeKeepaliveEvery, routeLossAfter atomic.Int64
+
+func init() {
+	routeKeepaliveEvery.Store(int64(direct.KeepaliveInterval))
+	routeLossAfter.Store(int64(direct.LossAfter))
+}
 
 // errRouteLost ends a transport session whose direct route went silent (§ 8).
 var errRouteLost = errors.New("direct: route lost after 45 seconds silent")
@@ -191,7 +194,8 @@ var errRouteLost = errors.New("direct: route lost after 45 seconds silent")
 // keepalive sends one empty message on stream 1 every 15 seconds and ends the
 // transport session when nothing has arrived for 45 (§ 8).
 func (r *routeTransport) keepalive(endpoint *direct.Endpoint) {
-	ticker := time.NewTicker(min(time.Second, routeKeepaliveEvery))
+	every, lossAfter := time.Duration(routeKeepaliveEvery.Load()), time.Duration(routeLossAfter.Load())
+	ticker := time.NewTicker(min(time.Second, every))
 	defer ticker.Stop()
 	last := time.Now()
 	for {
@@ -205,11 +209,11 @@ func (r *routeTransport) keepalive(endpoint *direct.Endpoint) {
 			if current != endpoint {
 				return
 			}
-			if now.Sub(last) >= routeKeepaliveEvery {
+			if now.Sub(last) >= every {
 				_ = endpoint.Keepalive()
 				last = now
 			}
-			if endpoint.Silent(now) >= routeLossAfter {
+			if endpoint.Silent(now) >= lossAfter {
 				select {
 				case r.failed <- errRouteLost:
 				default:

@@ -414,18 +414,6 @@ func (s *Scheduler) connectionRunsLocked(connectionID string) (int, string, stri
 	return count, role, holder
 }
 
-// runningLocked counts the runs using a model slot: every active run except
-// one paused on a card.
-func (s *Scheduler) runningLocked() int {
-	count := 0
-	for sessionID := range s.active {
-		if !s.paused[sessionID] {
-			count++
-		}
-	}
-	return count
-}
-
 func (s *Scheduler) admitLocked(item *session.Session) bool {
 	count, _, _ := s.connectionRunsLocked(item.ConnectionID)
 	return count < s.connectionLimit(item.ConnectionID)

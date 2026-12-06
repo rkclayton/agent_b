@@ -150,16 +150,6 @@ func (i *Image) CallDetailed(ctx context.Context, item *session.Session, args ma
 	return CallDetail{Content: content, Metadata: map[string]any{"files": files}}
 }
 
-func imageConnection(connections []config.Connection, id string) *config.Connection {
-	for index := range connections {
-		if connections[index].ID == id {
-			value := connections[index]
-			return &value
-		}
-	}
-	return nil
-}
-
 func imageInputs(ctx context.Context, item *session.Session, raw any) ([]llm.ImageInput, error) {
 	values, ok := raw.([]any)
 	if raw == nil {

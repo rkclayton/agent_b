@@ -1314,15 +1314,6 @@ func preserveReasoning(connection *config.Connection) bool {
 	return connection.Reasoning.Preserve
 }
 
-func containsFinding(connection *config.Connection, finding string) bool {
-	for _, value := range connection.Capabilities.Findings {
-		if value == finding {
-			return true
-		}
-	}
-	return false
-}
-
 func (r *Runner) appendHarnessLine(ctx context.Context, connection *config.Connection, s *session.Session, runID string, turn int, content string) {
 	message, _ := r.makeMessage(ctx, connection, llm.RoleHarness, content, "history", turn)
 	s.Append(message)
@@ -1673,9 +1664,6 @@ func requestTokenLimit(budget events.Budget, promptTokens int) int {
 	return max(0, budget.NCtx-promptTokens)
 }
 
-func outputFloor(p *config.Connection) int {
-	return min(minimumOutputFloor, p.Context.NCtx)
-}
 func nullable(value int) any {
 	if value < 0 {
 		return nil

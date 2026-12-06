@@ -105,8 +105,6 @@ const (
 	wsOverlappedWindow = 0x00CF0000
 	cwUseDefault       = ^uintptr(0x7FFFFFFF) // CW_USEDEFAULT
 
-	smCXScreen = 0
-	smCYScreen = 1
 	smCXIcon   = 11
 	smCYIcon   = 12
 	smCXSmIcon = 49
@@ -121,7 +119,6 @@ var (
 	procUpdateWindow        = user32.NewProc("UpdateWindow")
 	procGetClientRect       = user32.NewProc("GetClientRect")
 	procGetWindowRect       = user32.NewProc("GetWindowRect")
-	procScreenToClient      = user32.NewProc("ScreenToClient")
 	procIsZoomed            = user32.NewProc("IsZoomed")
 	procGetSystemMetric     = user32.NewProc("GetSystemMetrics")
 	procLoadCursor          = user32.NewProc("LoadCursorW")

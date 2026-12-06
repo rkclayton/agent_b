@@ -15,11 +15,6 @@ import (
 // configuration, so there is one answer to how long this installation keeps things.
 const TombstoneRetention = 30 * 24 * time.Hour
 
-// ParseNoteLine reads one stored line into its parts. It exists so a caller outside
-// this package can check what the LOADER will see, rather than re-implementing the
-// line format and drifting from it.
-func ParseNoteLine(line string) Note { return parseNote(line) }
-
 // normalizedNote is (d): the comparison that decides whether a correction is one the
 // layer already holds. Case and run-length of whitespace are not meaning, so two
 // corrections differing only in those are one note rather than two.

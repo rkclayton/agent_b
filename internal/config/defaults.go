@@ -507,16 +507,6 @@ func (r Reasoning) TokenCap() int {
 	return DefaultReasoningTokenCap
 }
 
-// reserveOutputBound is the hard limit: half the context window, but
-// never less than the default every shipped version used, so a configuration with
-// a small window keeps loading.
-func reserveOutputBound(nCtx int) int {
-	if nCtx <= 0 {
-		return 0
-	}
-	return max(nCtx/2, DefaultReserveOutput)
-}
-
 // MigrateConnectorCredentials is. Each `static_bearer:<ENV>` connector is
 // moved into the credential store ONCE, on load: the variable is read, stored, bound to
 // the connector's own origin, and READ BACK — and only then is the connector rewritten to

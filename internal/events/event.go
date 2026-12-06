@@ -1,6 +1,7 @@
 package events
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 )
@@ -314,4 +315,52 @@ func AttachedFileSource(path string) string {
 		return "an attached file"
 	}
 	return "the attached file " + name
+}
+
+// RecoveryNoteHeader opens the run recovery record the harness sends the model.
+const RecoveryNoteHeader = "Recorded run recovery. Evidence IDs are chat message IDs for recall. Open retained results with read_file at path. A receipt records delivery only."
+
+// StripRecoveryEcho removes a copy of the recovery record from a model's reply:
+// the exact header line followed by a JSON object that carries "version". Only
+// that pair is removed — a reply that merely mentions the header's words, a
+// user's quotation of them, or any other JSON stays as written (item 343).
+func StripRecoveryEcho(text string) string {
+	for {
+		at := strings.Index(text, RecoveryNoteHeader)
+		if at < 0 {
+			return text
+		}
+		rest := strings.TrimLeft(text[at+len(RecoveryNoteHeader):], " \t\r\n")
+		end, ok := recoveryJSONEnd(rest)
+		if !ok {
+			return text
+		}
+		before := strings.TrimRight(text[:at], " \t\r\n")
+		after := strings.TrimLeft(rest[end:], " \t\r\n")
+		switch {
+		case before == "":
+			text = after
+		case after == "":
+			text = before
+		default:
+			text = before + "\n\n" + after
+		}
+	}
+}
+
+// recoveryJSONEnd reports where a recovery JSON object at the start of text
+// ends, and whether it is one (an object with a "version" member).
+func recoveryJSONEnd(text string) (int, bool) {
+	if !strings.HasPrefix(text, "{") {
+		return 0, false
+	}
+	decoder := json.NewDecoder(strings.NewReader(text))
+	var record map[string]json.RawMessage
+	if err := decoder.Decode(&record); err != nil {
+		return 0, false
+	}
+	if _, ok := record["version"]; !ok {
+		return 0, false
+	}
+	return int(decoder.InputOffset()), true
 }

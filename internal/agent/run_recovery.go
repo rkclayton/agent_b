@@ -142,7 +142,7 @@ func (h runRecovery) note() string {
 	if err != nil || len(data) > recoveryRecordBytes {
 		return ""
 	}
-	return "Recorded run recovery. Evidence IDs are chat message IDs for recall. Open retained results with read_file at path. A receipt records delivery only.\n" + string(data)
+	return events.RecoveryNoteHeader + "\n" + string(data)
 }
 
 func (h *runRecovery) compactionResults(chat *session.Session) []events.CompactionResult {

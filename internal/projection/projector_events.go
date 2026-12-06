@@ -618,7 +618,9 @@ func projectModelResponse(next Snapshot, record Record, data map[string]any) Sna
 		next.Chat = append(next.Chat, ChatEntry{Type: "agent", Key: "turn:" + turnKey(record.Event, data), RunID: record.Event.RunID, Turn: intValue(data["turn"]), AgentRole: "b"})
 		entry = &next.Chat[len(next.Chat)-1]
 	}
-	if content := stringValue(data["content"]); content != "" {
+	// item 343: a model's copy of the recovery record is not its prose; journals
+	// written before the fix still hold it, so the projection drops it on replay.
+	if content := events.StripRecoveryEcho(stringValue(data["content"])); content != "" {
 		entry.Text = content
 	}
 	entry.ReasoningTokens = intValue(data["reasoning_tokens"])
@@ -754,8 +756,8 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	}
 	if wrapper.Message.Role == "assistant" {
 		if entry := chatTurnAny(next.Chat, wrapper.Message.Turn); entry != nil {
-			if wrapper.Message.Content != "" {
-				entry.Text = wrapper.Message.Content
+			if content := events.StripRecoveryEcho(wrapper.Message.Content); content != "" {
+				entry.Text = content
 			}
 			entry.Reasoning = wrapper.Message.Reasoning
 			entry.ToolCallIDs = entry.ToolCallIDs[:0]

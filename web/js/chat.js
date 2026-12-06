@@ -36,6 +36,8 @@ const log = document.getElementById("chat-log");
 const input = document.getElementById("chat-task");
 const statusLine = document.getElementById("chat-status-line");
 const resizeHandle = document.getElementById("chat-resize-handle");
+// the composer's size controller (item 343): set once the composer is wired, read by renderComposer.
+let composerSize = null;
 const send = document.getElementById("chat-send");
 const notice = document.getElementById("chat-notice");
 const pendingApproval = document.getElementById("chat-pending-approval");
@@ -1820,6 +1822,7 @@ function renderComposer(session) {
     (!session.history_total || !!session.chat?.length);
   const start = empty && session.runnable && !session.pending_approval && !isRunning(session);
   document.body.classList.toggle("chat-start", start);
+  composerSize?.setStart(start);
   folderChoices.render(session);
 	document.body.classList.toggle("no-open-chats", !session);
 	document.body.classList.toggle("run-active", isRunning(session));
@@ -2305,7 +2308,8 @@ document.body.addEventListener("drop", (event) => {
     void queueFiles([...event.dataTransfer.files]);
   }
 });
-installComposerResize({ handle: resizeHandle, composer, input, log });
+composerSize = installComposerResize({ handle: resizeHandle, composer, input, log });
+composerSize?.setStart(document.body.classList.contains("chat-start"));
 
 input.addEventListener("paste", (event) => {
   const files = [...(event.clipboardData?.files || [])];

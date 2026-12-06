@@ -1639,7 +1639,7 @@ test("the Plan page has no intro prose and its navigation artwork resolves", asy
 // displays that you can resize the chat input? and remove the [expand control]".
 // Item 2oc: the input row goes all the way to zero while the strip stays as the
 // reversible handle, and zero is remembered just like every other height.
-test("the composer collapses to zero, remembers it, and opens from the same handle", async ({ page }) => {
+test("the composer collapses to zero, opens from the same handle, and a saved zero reopens at the standard height", async ({ page }) => {
   const chatCSS = await readFile(new URL("../../web/css/chat.css", import.meta.url), "utf8");
   const body = `<!doctype html><html><head><style>
     :root { --bezel:#2A2E35; --well:#15181C; --ink:#D8DDE3; --mute:#7D8794; --mono:monospace; }
@@ -1688,10 +1688,11 @@ test("the composer collapses to zero, remembers it, and opens from the same hand
   const smallest = await page.locator("#chat-resize-handle").boundingBox();
   expect(smallest.height, "the handle disappeared at the smallest size").toBe(4);
 
+  // Item 343 check 6: a saved zero is not restored on the next load — the
+  // composer opens at its standard height, so the input is never lost.
   await page.reload();
-  expect(await page.evaluate(() => Number.parseFloat(document.getElementById("chat-composer").style.getPropertyValue("--composer-height"))), "zero was not restored after reload").toBe(0);
-  expect((await page.locator("#chat-input").boundingBox()).height).toBe(0);
-  expect((await page.locator(".chat-composer-row").boundingBox()).height).toBe(0);
+  expect(await page.evaluate(() => document.getElementById("chat-composer").style.getPropertyValue("--composer-height")), "a saved zero was restored after reload").toBe("");
+  expect((await page.locator("#chat-input").boundingBox()).height, "the input is hidden after reload").toBeGreaterThan(0);
 
   // And it comes back: the drag is reversible from the floor.
   const restoredStrip = await page.locator("#chat-resize-handle").boundingBox();

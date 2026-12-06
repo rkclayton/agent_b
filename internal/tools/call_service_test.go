@@ -548,7 +548,9 @@ func TestCallServiceToolsBlockByteDelta(t *testing.T) {
 	// point of (d) and is paid for only by the installs that have one.
 	// Item 2ze documents the proposal shape and both service addressing forms.
 	// Item 33x adds the modeled HTTP and MCP effects to the offered description.
-	const wantDelta = 2695
+	// Item 343 drops the top-level anyOf (the shapes are checked in CallDetailed) and
+	// says a leading / is the same path under an origin: 2608.
+	const wantDelta = 2608
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("call_service tools-block byte delta=%d, want %d", delta, wantDelta)
 	}

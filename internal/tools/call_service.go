@@ -151,15 +151,40 @@ func (c *CallService) Schema() map[string]any {
 			"arguments": map[string]any{"type": "object", "description": "Arguments for an MCP tool", "additionalProperties": true},
 			"schema":    map[string]any{"type": "boolean", "description": "Return the named MCP tool's input schema instead of calling it"},
 			"method":    map[string]any{"type": "string", "description": "HTTP method allowed by the service"},
-			"path":      map[string]any{"type": "string", "description": "Relative path for a service name or URL. A registered service also accepts a URL on its host."},
+			"path":      map[string]any{"type": "string", "description": "Path relative to the service's base, for a service name or URL; where the base is a bare origin a leading / is the same path. A registered service also accepts a URL on its host."},
 			"query":     map[string]any{"type": "object", "description": "Query parameters", "additionalProperties": true},
 			"body":      map[string]any{"description": "JSON request body"},
 			"headers":   map[string]any{"type": "object", "description": "Optional Accept, Content-Type, If-Match, If-None-Match, or Idempotency-Key values", "additionalProperties": map[string]any{"type": "string"}},
 			"offset":    map[string]any{"type": "integer", "description": "One-based response-body byte offset for a repeated request", "default": 1},
 			"limit":     map[string]any{"type": "integer", "description": "Maximum response-body bytes, capped by the configured service maximum"},
 		},
-		"anyOf": []any{map[string]any{"required": []string{"connector"}}, map[string]any{"required": []string{"service", "list"}}, map[string]any{"required": []string{"service", "tool"}}, map[string]any{"required": []string{"service", "operation"}}, map[string]any{"required": []string{"service", "method"}}},
 	}
+}
+
+// The valid shapes of a call, checked in CallDetailed rather than declared as a
+// top-level anyOf: a schema-to-grammar converter that reads anyOf before
+// properties can steer a constrained model to an empty object (item 343).
+const callServiceShapes = `send one of: {"service":"<registered name or https URL>","method":"GET","path":"<relative path>"}; {"service":"<name>","operation":"<operation>"}; {"service":"<MCP name>","list":true}; {"service":"<MCP name>","tool":"<tool>","arguments":{}}; or a connector proposal`
+
+// missingCallFields names what an incomplete call lacked and a minimal call
+// that would work, with the registered service names (never a URL or a
+// credential) as the safe destinations to choose from.
+func (c *CallService) missingCallFields(missing string, hint ...string) error {
+	c.mu.Lock()
+	names := make([]string, 0, len(c.services))
+	for name := range c.services {
+		names = append(names, name)
+	}
+	c.mu.Unlock()
+	sort.Strings(names)
+	registered := "none registered; use an absolute https URL in service"
+	if len(names) > 0 {
+		registered = "registered services: " + strings.Join(names, ", ")
+	}
+	if len(hint) > 0 {
+		return fmt.Errorf("%s is required; %s; %s (%s)", missing, hint[0], callServiceShapes, registered)
+	}
+	return fmt.Errorf("%s is required; %s (%s)", missing, callServiceShapes, registered)
 }
 
 func (c *CallService) SetConnectorWriter(change func(ConnectorChange) error) { c.change = change }
@@ -434,7 +459,7 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 	}
 	serviceName, ok := requiredString(args, "service")
 	if !ok {
-		detail.Err = fmt.Errorf("service is required")
+		detail.Err = c.missingCallFields("service")
 		return detail
 	}
 	if service, registered := c.service(serviceName); registered && service.Kind == "mcp" {
@@ -456,7 +481,7 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 	}
 	method, ok := requiredString(args, "method")
 	if !ok {
-		detail.Err = fmt.Errorf("method is required; send method (for example GET) and the HTTPS URL in service, or send service name, method and relative path")
+		detail.Err = c.missingCallFields("method", "send method (for example GET) and the HTTPS URL in service, or send service name, method and relative path")
 		return detail
 	}
 	method = strings.ToUpper(method)
@@ -1259,6 +1284,20 @@ func resolveServiceTarget(baseURL, requested string) (*url.URL, error) {
 		return nil, fmt.Errorf("configured service base_url is invalid")
 	}
 	raw := strings.TrimSpace(requested)
+	// item 343 check 4: when the base is an origin (no path, or "/"), a single
+	// leading slash names the same place as none, so "/agent/v1/alerts" and
+	// "agent/v1/alerts" are one request. Under a base with a path prefix the
+	// slash would leave the prefix, so it is refused with the base-relative form
+	// and the URL that form reaches.
+	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
+		if prefix := strings.Trim(base.Path, "/"); prefix == "" {
+			raw = strings.TrimPrefix(raw, "/")
+		} else {
+			example := strings.TrimPrefix(raw, "/")
+			reached := strings.TrimSuffix(base.Scheme+"://"+base.Host+"/"+prefix, "/") + "/" + example
+			return nil, fmt.Errorf("path must be relative to the configured base_url (it ends in /%s/); send %q to reach %s", prefix, example, reached)
+		}
+	}
 	relative, err := url.Parse(raw)
 	if err != nil {
 		return nil, fmt.Errorf("path is invalid")

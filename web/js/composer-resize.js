@@ -43,16 +43,25 @@ export function installComposerResize({ handle, strip = handle, composer, input,
     return value;
   };
 
-  try {
-    const remembered = Number.parseFloat(store?.getItem(HEIGHT_KEY) ?? "");
-    if (Number.isFinite(remembered)) composer.style.setProperty("--composer-height", `${Math.max(COMPOSER_MIN, remembered)}px`);
-  } catch { /* the composer simply keeps the height it has always had */ }
+  // item 343 check 6: before a chat's first accepted message the composer uses
+  // its standard height, ignores any saved drag height and has no handle; after
+  // it, the saved height returns, and a saved zero gives the standard height.
+  let start = false;
+  const remembered = () => {
+    try { return Number.parseFloat(store?.getItem(HEIGHT_KEY) ?? ""); } catch { return Number.NaN; }
+  };
+  const restore = () => {
+    const saved = remembered();
+    if (Number.isFinite(saved) && saved > COMPOSER_MIN) composer.style.setProperty("--composer-height", `${saved}px`);
+    else composer.style.removeProperty("--composer-height");
+  };
+  restore();
   applyLayout(currentHeight());
   const measuredBox = input.closest?.(".chat-input-wrap") || input;
   new ResizeObserver(() => applyLayout(currentHeight())).observe(measuredBox);
 
   strip.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || start) return;
     const startY = event.clientY;
     const startHeight = currentHeight();
     event.preventDefault();
@@ -70,4 +79,14 @@ export function installComposerResize({ handle, strip = handle, composer, input,
     strip.addEventListener("pointerup", finish);
     strip.addEventListener("pointercancel", finish);
   });
+  const setStart = (next) => {
+      next = Boolean(next);
+      if (next === start) return;
+      start = next;
+      strip.hidden = start;
+      if (start) composer.style.removeProperty("--composer-height");
+      else restore();
+      applyLayout(currentHeight());
+  };
+  return { setStart };
 }

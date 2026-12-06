@@ -678,6 +678,9 @@ func (x *runState) beginFallback(err error) bool {
 }
 func (x *runState) readAnswer() runOutcome {
 	r := x.r
+	// item 343 check 5: the recovery record is sent to the model; when the model
+	// repeats it in its reply, that copy is not the model's prose and is not kept.
+	x.response.Content = events.StripRecoveryEcho(x.response.Content)
 	r.budget.RecordUsage(x.s.ID, x.response.Usage.PromptTokens, x.response.Usage.CachedTokens)
 	if r.modelAnswered != nil {
 		r.modelAnswered(x.connection.ID)

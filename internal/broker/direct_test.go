@@ -159,3 +159,165 @@ func TestALostAnswerFallsBackToTheRelay(t *testing.T) {
 		t.Fatalf("a second attempt in the same transport session: %d offers", b.count("agent 0x50", b.frames))
 	}
 }
+
+// Item 34d § 10: the existing revocation on the broker connection closes the
+// direct channel within one second.
+func TestRevocationClosesTheDirectRouteWithinASecond(t *testing.T) {
+	b := newStandIn(t)
+	replies := make(chan string, 4)
+	agent, device := linkDirect(t, b, true, true, echoPrefix, func(plaintext []byte) { replies <- string(plaintext) })
+	waitRoute(t, agent, device, "direct", 10*time.Second)
+	agent.mu.Lock()
+	route := agent.directNow.route
+	agent.mu.Unlock()
+	route.mu.Lock()
+	endpoint := route.endpoint
+	route.mu.Unlock()
+	revoked := time.Now()
+	b.sendTo("agent", FrameRevoked, revokePayload{PairingID: hexID(agent.pairing.PairingID), Reason: "user"})
+	for endpoint.Send([]byte("x")) == nil {
+		if time.Since(revoked) > time.Second {
+			t.Fatal("the direct channel was still open a second after REVOKED")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Logf("direct channel closed %s after REVOKED", time.Since(revoked).Round(time.Millisecond))
+}
+
+// Item 34d § 8 and check 3: a pinned route that goes silent is lost; the
+// transport session ends, a new one negotiates afresh, and the session resumes
+// on a direct route with nothing delivered twice.
+func TestALostRouteEndsTheTransportSessionAndANewOneGoesDirect(t *testing.T) {
+	keepalive, loss := routeKeepaliveEvery, routeLossAfter
+	routeKeepaliveEvery, routeLossAfter = 100*time.Millisecond, 1500*time.Millisecond
+	t.Cleanup(func() { routeKeepaliveEvery, routeLossAfter = keepalive, loss })
+	b := newStandIn(t)
+	replies := make(chan string, 8)
+	received := func(plaintext []byte) { replies <- string(plaintext) }
+	agent, device := linkDirect(t, b, true, true, echoPrefix, received)
+	waitRoute(t, agent, device, "direct", 10*time.Second)
+	roundTrip(t, device, replies, "before the loss")
+	// the phone's network goes away: its end of the route stops without a word
+	device.mu.Lock()
+	deviceRoute := device.directNow.route
+	device.mu.Unlock()
+	deviceRoute.mu.Lock()
+	gone := deviceRoute.endpoint
+	deviceRoute.mu.Unlock()
+	_ = gone.Close()
+	lostAt := time.Now()
+	for agent.Status().State == "phone connected" {
+		if time.Since(lostAt) > 5*time.Second {
+			t.Fatal("the agent kept a silent route")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Logf("the agent ended the transport session %s after the route went silent", time.Since(lostAt).Round(time.Millisecond))
+	device.Close()
+	// the phone comes back: a new transport session, a fresh negotiation
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	ready := make(chan struct{}, 4)
+	for deadline := time.Now().Add(10 * time.Second); agent.Status().State != "holding"; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the agent did not return to holding: %+v", agent.Status())
+		}
+	}
+	again := NewDeviceClient(device.identity, device.Pairing())
+	again.EnableDirect("")
+	again.directLoop = true
+	if err := again.Connect(ctx, Dial(b.address), received, func(line string) {
+		if strings.HasPrefix(line, "session ") {
+			ready <- struct{}{}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(again.Close)
+	<-ready
+	waitRoute(t, agent, again, "direct", 10*time.Second)
+	roundTrip(t, again, replies, "after the loss")
+	select {
+	case extra := <-replies:
+		t.Fatalf("a unit arrived twice: %q", extra)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if offers := b.count("agent 0x50", b.frames); offers != 2 {
+		t.Fatalf("offers=%d, want one per transport session", offers)
+	}
+}
+
+// transfer sends count units of size bytes from the agent and measures how long
+// the device takes to receive them all, and a command's round trip meanwhile.
+func transfer(t *testing.T, direct bool, count, size int) (time.Duration, time.Duration, int, int) {
+	t.Helper()
+	b := newStandIn(t)
+	b.mu.Lock()
+	b.deadline = 30 * time.Second
+	b.mu.Unlock()
+	var got sync.WaitGroup
+	got.Add(count)
+	replies := make(chan string, 4)
+	bulk := strings.Repeat("x", size)
+	received := func(plaintext []byte) {
+		if strings.HasPrefix(string(plaintext), "echo:") {
+			replies <- string(plaintext)
+			return
+		}
+		got.Done()
+	}
+	agent, device := linkDirect(t, b, direct, direct, echoPrefix, received)
+	if direct {
+		waitRoute(t, agent, device, "direct", 10*time.Second)
+	}
+	for deadline := time.Now().Add(5 * time.Second); agent.Status().State != "phone connected"; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the agent's session is not up: %+v", agent.Status())
+		}
+	}
+	before := b.count("agent 0x20", b.frames)
+	started := time.Now()
+	go func() {
+		for index := range count {
+			if err := agent.Deliver([]byte(fmt.Sprintf("%06d%s", index, bulk))); err != nil {
+				t.Errorf("unit %d: %v; status=%+v route=%s events=%v closes=%v", index, err, agent.Status(), agent.Route(), b.events, b.closes)
+				return
+			}
+		}
+	}()
+	time.Sleep(50 * time.Millisecond)
+	asked := time.Now()
+	roundTrip(t, device, replies, "stop")
+	latency := time.Since(asked)
+	done := make(chan struct{})
+	go func() { got.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(60 * time.Second):
+		t.Fatal("the transfer did not finish")
+	}
+	return time.Since(started), latency, b.count("agent 0x20", b.frames) - before, b.count("agent 0x50", b.frames) + b.count("agent 0x52", b.frames) + b.count("agent 0x53", b.frames)
+}
+
+// Item 34d check 4: on a verified direct route the relay's client-side pacing
+// (200 frames a second) does not apply and the broker carries none of the
+// payload; the relay still paces. A command answered during the transfer is
+// not queued behind it. The figures are logged for the report.
+func TestADirectRouteHasNoRelayPacing(t *testing.T) {
+	const count, size = 1000, 1024
+	directTook, directLatency, directBroker, signaling := transfer(t, true, count, size)
+	relayTook, relayLatency, relayBroker, _ := transfer(t, false, 400, size)
+	t.Logf("direct: %d units of %d B in %s (%.0f units/s), broker CIPHERTEXT frames %d, signaling frames %d, command round trip during the transfer %s",
+		count, size, directTook.Round(time.Millisecond), float64(count)/directTook.Seconds(), directBroker, signaling, directLatency.Round(time.Millisecond))
+	t.Logf("relay: 400 units of %d B in %s (%.0f units/s), broker CIPHERTEXT frames %d, command round trip during the transfer %s",
+		size, relayTook.Round(time.Millisecond), 400/relayTook.Seconds(), relayBroker, relayLatency.Round(time.Millisecond))
+	if directBroker != 0 {
+		t.Fatalf("the broker carried %d CIPHERTEXT frames on a direct route", directBroker)
+	}
+	if rate := float64(count) / directTook.Seconds(); rate <= SendFrameRate {
+		t.Fatalf("the direct route ran at %.0f units/s, under the relay's %d", rate, SendFrameRate)
+	}
+	if relayBroker < 400 {
+		t.Fatalf("the relay carried %d of 400", relayBroker)
+	}
+}

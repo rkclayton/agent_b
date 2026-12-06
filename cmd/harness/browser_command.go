@@ -119,7 +119,10 @@ func stopBrowser(statePath, profile string, state browserState, kept ...bool) {
 	}
 	cancel()
 	created := state.Created
-	deadline := time.Now().Add(3 * time.Second)
+	// Edge closing its profile can take several seconds on a busy machine; killing
+	// it sooner leaves its child processes holding the profile, and the next start
+	// on that profile then never opens its endpoint (item 34v).
+	deadline := time.Now().Add(10 * time.Second)
 	for processRunning(state.PID, created) && time.Now().Before(deadline) {
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -175,7 +178,8 @@ func startBrowser(statePath, profile, cwd string, owned ...bool) error {
 		killBrowserProcess(pid)
 		return err
 	}
-	deadline := time.Now().Add(15 * time.Second)
+	// a cold Edge start on a busy machine took more than 15 s (item 34v).
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		_, err = browserPageURL(ctx, port)
@@ -728,8 +732,11 @@ func (b *keptBrowser) Fetch(ctx context.Context, address string) (string, error)
 	if _, err = socket.call(ctx, "Page.navigate", map[string]any{"url": address}); err != nil {
 		return "", err
 	}
+	// The tab opens on about:blank, which is already "complete"; right after
+	// Page.navigate the check can still see that page, so wait until the
+	// navigation has left it AND the new document is complete (item 34v).
 	for {
-		value, err := browserEval(ctx, socket, `document.readyState`)
+		value, err := browserEval(ctx, socket, `location.href === "about:blank" ? "blank" : document.readyState`)
 		if err != nil {
 			return "", err
 		}

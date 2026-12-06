@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 
 	productdocs "harness"
 	"harness/internal/attachment"
@@ -334,13 +335,22 @@ func ResolveIndexPath(root, value string) string {
 	return filepath.Join(root, filepath.FromSlash(rel))
 }
 
+// conciseDescription keeps a skill's index line within limit characters. A
+// longer description ends at the last whole word that fits, followed by "…" to
+// say it continues; it is never cut inside a word (item 34v).
 func conciseDescription(value string, limit int) string {
-	runes := []rune(value)
+	runes := []rune(strings.TrimSpace(value))
 	if len(runes) <= limit {
-		return value
+		return string(runes)
 	}
-	tail := limit / 2
-	return strings.TrimSpace(string(runes[:limit-tail-3])) + " … " + strings.TrimSpace(string(runes[len(runes)-tail:]))
+	cut := limit - 1
+	for cut > 0 && !unicode.IsSpace(runes[cut]) {
+		cut--
+	}
+	if cut == 0 {
+		return string(runes[:limit-1]) + "…"
+	}
+	return strings.TrimRight(string(runes[:cut]), " ,;:-–—") + "…"
 }
 func estimateTokens(text string) int { n := len([]rune(text)); return (n + 3) / 4 }
 

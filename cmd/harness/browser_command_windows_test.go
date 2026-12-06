@@ -309,18 +309,27 @@ func TestKeptBrowserLifecycle2yj(t *testing.T) {
 		t.Fatalf("bounded text bytes=%d error=%v", len(text), err)
 	}
 	t.Logf("full output bound: %d bytes in %s", len(text), time.Since(started))
-	response, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/json/list", b.state.Port))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var tabs []map[string]any
-	json.NewDecoder(response.Body).Decode(&tabs)
-	response.Body.Close()
+	// Edge answers /json/close with "Target is closing" and removes the tab a
+	// moment later; on a busy machine the list can still show it (item 34v).
 	pages := 0
-	for _, tab := range tabs {
-		if tab["type"] == "page" {
-			pages++
+	for wait := time.Now().Add(5 * time.Second); ; {
+		response, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/json/list", b.state.Port))
+		if err != nil {
+			t.Fatal(err)
 		}
+		var tabs []map[string]any
+		json.NewDecoder(response.Body).Decode(&tabs)
+		response.Body.Close()
+		pages = 0
+		for _, tab := range tabs {
+			if tab["type"] == "page" {
+				pages++
+			}
+		}
+		if pages == 1 || time.Now().After(wait) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 	if pages != 1 {
 		t.Fatalf("fetch pages left behind: %d", pages)
@@ -540,6 +549,11 @@ func TestBrowserProfileAtCacheWorkload2yj(t *testing.T) {
 	text, err := b.Fetch(ctx, server.URL)
 	if err != nil || !strings.Contains(text, "cache bound fixture") {
 		t.Fatalf("cache fixture: %v", err)
+	}
+	// the page is ready before every stylesheet has arrived; on a busy machine
+	// the fixture is still being served when Fetch returns (item 34v).
+	for wait := time.Now().Add(30 * time.Second); served.Load() < 80<<20 && time.Now().Before(wait); {
+		time.Sleep(100 * time.Millisecond)
 	}
 	statePath, profile := b.paths()
 	stateInfo, stateErr := os.Stat(statePath)

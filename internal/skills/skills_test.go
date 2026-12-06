@@ -351,3 +351,29 @@ func TestIndexGivesExistingSkillPaths(t *testing.T) {
 		t.Fatal("index changed between scans")
 	}
 }
+
+// Item 34v: an index line is never cut inside a word and never ends in a
+// fragment; a long description ends at a whole word with a mark that it goes on.
+func TestIndexDescriptionEndsAtAWord34v(t *testing.T) {
+	long := "Turn notes, a transcript, an email thread or a meeting recap into a short list of action items, next steps, owners and follow-ups."
+	got := conciseDescription(long, 77)
+	if len([]rune(got)) > 77 || !strings.HasSuffix(got, "…") || strings.Contains(got, " … ") {
+		t.Fatalf("long description: %q", got)
+	}
+	words := strings.Fields(strings.TrimSuffix(got, "…"))
+	whole := map[string]bool{}
+	for _, word := range strings.Fields(long) {
+		whole[strings.TrimRight(word, ",.;:")] = true
+	}
+	for _, word := range words {
+		if !whole[strings.TrimRight(word, ",.;:")] {
+			t.Fatalf("a word was cut: %q in %q", word, got)
+		}
+	}
+	if short := "Summarize supplied material faithfully."; conciseDescription(short, 77) != short {
+		t.Fatal("a short description was changed")
+	}
+	if got := conciseDescription(strings.Repeat("x", 100), 77); len([]rune(got)) != 77 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("one long word: %q", got)
+	}
+}

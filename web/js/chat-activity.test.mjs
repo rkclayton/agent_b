@@ -118,9 +118,29 @@ test("a pending card is named in plain words on the working line", async () => {
     [{ name: "run.cycle", kind: "cycle" }, "loop check"], [{ name: "ask", kind: "question" }, "question"], [{ name: "credential", kind: "credential" }, "credential"],
     [{ name: "read_file.operator_override", args: { outside_folder_card: true } }, "folder access"], [{ name: "write_file.operator_override" }, "run as you"],
     [{ name: "shell.operator_command" }, "run as you"], [{ name: "delegate connection" }, "helper connection"], [{ name: "shell" }, "command"],
-    [{ name: "write_file" }, "file change"], [{ name: "call_service" }, "service call"], [{ name: "cronjob" }, "approval"], [{}, "approval"],
+    [{ name: "write_file" }, "file change"], [{ name: "call_service" }, "service call"], [{ name: "cronjob" }, "scheduled job"], [{}, "approval"],
   ]) assert.equal(pendingWords(data), words);
   for (const raw of ["operator_override", "run.cycle", "delegate connection", "_"]) {
     assert.doesNotMatch(liveActivityText(pending({ name: raw }), Date.now(), "", false), /operator_override|run\.cycle|_/);
+  }
+});
+
+// Item 34v: every registered tool has plain words on the waiting line; none is printed raw.
+test("the waiting line names every registered tool in plain words", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { pendingWords } = await import("./chat-activity.js");
+  const source = readFileSync(new URL("../../internal/config/types.go", import.meta.url), "utf8");
+  const listed = /return \[\]string\{("read_file"[^}]*)\}/.exec(source);
+  assert.ok(listed, "the registered tool list was read from internal/config/types.go");
+  const names = [...listed[1].matchAll(/"([a-z_]+)"/g)].map((match) => match[1]);
+  assert.ok(names.length >= 19, `${names.length} tools`);
+  for (const name of [...names, "visualization"]) {
+    const words = pendingWords({ name });
+    assert.notEqual(words, name.includes("_") ? name : `__${name}`, name);
+    assert.doesNotMatch(words, /_/, `${name} -> ${words}`);
+    assert.notEqual(words, "approval", `${name} has no plain words`);
+  }
+  for (const [name, words] of [["cronjob", "scheduled job"], ["code", "code navigation"], ["image", "image"], ["todo", "task list"], ["process", "process"], ["remember", "saving a memory"]]) {
+    assert.equal(pendingWords({ name }), words);
   }
 });

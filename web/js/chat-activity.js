@@ -8,6 +8,8 @@ const toolWords = {
   shell: "command", run_script: "script", write_file: "file change", edit_file: "file change",
   read_file: "file access", list_dir: "folder access", fetch_url: "web page", call_service: "service call",
   web_search: "web search", delegate: "helper",
+  cronjob: "scheduled job", code: "code navigation", image: "image", todo: "task list", process: "process", remember: "saving a memory",
+  search: "search", recall: "recall", ask: "question", visualization: "chart",
 };
 
 export function pendingWords(data = {}) {

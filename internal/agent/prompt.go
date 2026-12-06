@@ -77,6 +77,11 @@ func (r *PromptRenderer) RenderMemoryParts(connection *config.Connection, s *ses
 	return r.RenderSkillParts(connection, s, toolNames, project, "", layers...)
 }
 
+// RenderSkillParts fills a prompt template. The placeholders a template may use
+// are: {{date}} {{os_context}} {{folders}} {{workspace}} {{folder}} {{tools}}
+// {{network_boundary}} {{media_capabilities}} {{agent}} {{project}} {{memory}}.
+// This list lives here, not in prompts/system.md: a note in the template is
+// filled in like everything else and sent to the model (item 34v).
 func (r *PromptRenderer) RenderSkillParts(connection *config.Connection, s *session.Session, toolNames []string, project, skills string, layers ...string) string {
 	r.mu.RLock()
 	template := r.text

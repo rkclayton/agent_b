@@ -1426,8 +1426,11 @@
 .agent-detail-head, .settings-actions.agent-navigation { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: var(--s2); }
 .agent-detail-head h3 { margin: 0; overflow-wrap: anywhere; }
 .agent-detail-head .settings-actions { margin: 0; }
-.agent-roster { display: grid; gap: var(--s1); margin-block: var(--s2); }
-.agent-roster-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, max-content); gap: var(--s2); text-align: start; overflow-wrap: anywhere; }
+/* item 34v: the list owns the columns, each as wide as its content and packed to
+   the start; every row takes them as a subgrid, so values line up and sit beside
+   each other instead of spreading across the row. */
+.agent-roster { display: grid; grid-template-columns: repeat(4, minmax(0, max-content)); justify-content: start; gap: var(--s1) var(--s3); margin-block: var(--s2); }
+.agent-roster-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; text-align: start; overflow-wrap: anywhere; }
 .agent-instructions textarea { min-height: 6lh; resize: vertical; }
 .agent-instructions textarea:disabled { color: var(--mute); opacity: 1; }
 .agent-instructions textarea:focus-visible { outline: 1px solid var(--trace); outline-offset: 1px; }
@@ -1449,7 +1452,7 @@
 .capability-detail > button { margin-inline-start: var(--s2); }
 .capability-detail .choice-row { flex-wrap: wrap; }
 @media (max-width: 680px) {
-  .agent-roster-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agent-roster { grid-template-columns: repeat(2, minmax(0, max-content)); }
   .agent-roster-row strong { grid-column: 1 / -1; }
   .capability-purpose, .capability-restriction { flex-basis: 100%; }
 }

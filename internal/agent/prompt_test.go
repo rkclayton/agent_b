@@ -148,3 +148,23 @@ func TestNoOperatorWordInWhatTheModelIsTold34u(t *testing.T) {
 		}
 	}
 }
+
+// Item 34v: the opening prompt carries each harness block once.
+func TestEachHarnessBlockIsSentOnce34v(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "prompts", "system.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer := &PromptRenderer{text: string(raw)}
+	item := &session.Session{Workspace: "WORKSPACE-MARK", PromptAddendum: "ADDENDUM-MARK", ProjectBlock: "PROJECT-MARK",
+		NetworkBoundary: "NETWORK-MARK", MediaCapabilities: "MEDIA-MARK"}
+	filled := renderer.RenderMemoryParts(&config.Connection{}, item, []string{"TOOL-MARK"}, item.ProjectBlock, "- MEMORY-MARK", "- AGENT-MEMORY-MARK")
+	for _, mark := range []string{"Current date:", "WORKSPACE-MARK", "ADDENDUM-MARK", "PROJECT-MARK", "NETWORK-MARK", "MEDIA-MARK", "TOOL-MARK"} {
+		if count := strings.Count(filled, mark); count != 1 {
+			t.Errorf("%s appears %d times", mark, count)
+		}
+	}
+	if strings.Contains(filled, "<!--") || strings.Contains(filled, "{{") {
+		t.Fatalf("a template note or placeholder reached the model:\n%s", filled)
+	}
+}

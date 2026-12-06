@@ -96,6 +96,9 @@ type runToolResult struct {
 	untrusted       bool
 	metadata        map[string]any
 	ms              int64
+	// held names why a call was left undispatched behind a write helper that
+	// did not apply (2rt check 11); the call is reported, never run.
+	held string
 }
 
 func (r *Runner) runInPhases(ctx context.Context, s *session.Session, runID string, modelRetries *atomic.Int32) (reason string, detail string, turns int) {
@@ -833,7 +836,10 @@ func (x *runState) finishOrRunTools() runOutcome {
 func (x *runState) runRawTool(item *runToolResult) {
 	r := x.r
 	start := time.Now()
-	if item.argErr != nil {
+	if item.held != "" {
+		item.content = item.held
+		item.metadata = map[string]any{"delegate_status": "pending"}
+	} else if item.argErr != nil {
 		item.content = "error: " + item.argErr.Error()
 	} else if before := r.runHooks(x.ctx, x.s, x.runID, x.hooks, hookInput{event: "before_tool", tool: item.call.Name, arguments: item.args}); before.refusal != "" {
 		item.content = before.refusal
@@ -923,8 +929,38 @@ func (x *runState) runRawTools() {
 			}
 			wait.Wait()
 		}
+		// 2rt check 11: a write helper is a barrier. When its writes did not
+		// apply — a collision, a failure or a cancellation — a later helper in
+		// this batch may depend on them, so it is reported and left undispatched.
+		for index := start; index < end; index++ {
+			if why := unappliedWrite(&x.results[index]); why != "" {
+				for later := end; later < len(x.results); later++ {
+					if x.results[later].call.Name == "delegate" && x.results[later].held == "" {
+						x.results[later].held = fmt.Sprintf("not dispatched: the write helper before it in this reply %s, so a task that reads its output would read the old files; settle that first, then send this task again", why)
+					}
+				}
+			}
+		}
 		start = end
 	}
+}
+
+// unappliedWrite says how a write helper ended when its writes are not in the
+// workspace, or "" when it is not a write helper or they applied.
+func unappliedWrite(item *runToolResult) string {
+	if item.call.Name != "delegate" || item.args["write"] != true {
+		return ""
+	}
+	if result, ok := item.metadata["delegate"].(tools.DelegateResult); ok && len(result.Collided) > 0 {
+		return "collided with a change made meanwhile"
+	}
+	if item.ok {
+		return ""
+	}
+	if strings.Contains(item.content, context.Canceled.Error()) {
+		return "was cancelled"
+	}
+	return "failed"
 }
 
 func (x *runState) finishOrRunToolsStep() runOutcome {

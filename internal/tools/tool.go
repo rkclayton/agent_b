@@ -184,6 +184,9 @@ func (r *Registry) Reads(name string, args map[string]any) bool {
 	if name == "todo" {
 		return args["action"] == "read"
 	}
+	if name == "delegate" { // 2rt check 11: a write helper waits for earlier calls and later ones wait for it
+		return args["write"] != true
+	}
 	return toolEffects[name].parallelRead
 }
 func (r *Registry) Schemas(enabled map[string]bool, windows ...int) []any {

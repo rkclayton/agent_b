@@ -467,6 +467,7 @@
       "run_id": "r1",
       "turn": 1,
       "text": "Done.",
+      "responded_at": "2020-01-01T00:01:03Z",
       "done": true,
       "agent_role": "b"
      }

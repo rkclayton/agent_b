@@ -118,6 +118,7 @@ type ChatEntry struct {
 	RunID                    string              `json:"run_id,omitempty"`
 	Turn                     int                 `json:"turn,omitempty"`
 	Text                     string              `json:"text,omitempty"`
+	RespondedAt              string              `json:"responded_at,omitempty"`
 	Reasoning                string              `json:"reasoning,omitempty"`
 	ReasoningTokens          int                 `json:"reasoningTokens,omitempty"`
 	ReasoningTokensEstimated bool                `json:"reasoningTokensEstimated,omitempty"`

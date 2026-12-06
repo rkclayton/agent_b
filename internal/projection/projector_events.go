@@ -622,6 +622,8 @@ func projectModelResponse(next Snapshot, record Record, data map[string]any) Sna
 	// written before the fix still hold it, so the projection drops it on replay.
 	if content := events.StripRecoveryEcho(stringValue(data["content"])); content != "" {
 		entry.Text = content
+		// item 343: the recorded time of this answer, the same on every replay.
+		entry.RespondedAt = record.Event.TS
 	}
 	entry.ReasoningTokens = intValue(data["reasoning_tokens"])
 	entry.ReasoningTokensEstimated = boolValue(data["reasoning_tokens_estimated"])

@@ -1,16 +1,16 @@
 import { externalHTTPLink } from "./external-link.js";
-import { citationLink, findCitations } from "./chat-citations.js";
+import { citationLink, findCitations, openSourceCard, sourceCardID } from "./chat-citations.js";
 import { openArtifactDialog } from "./artifact-dialog.js";
 import { copyTableText, delimitedRows } from "./tabular-values.js";
 import { renderCode } from "./code-highlight.js";
 
 let tableSizeObserver;
 
-export function renderMarkdown(root, text, { sources, sessionID } = {}) {
+export function renderMarkdown(root, text, { sources, sessionID, sourceKey } = {}) {
   const document = root.ownerDocument || globalThis.document;
   root.replaceChildren();
   const lines = String(text).split("\n");
-  renderBlocks(document, root, lines, 0, { citations: findCitations(lines, sources), sessionID });
+  renderBlocks(document, root, lines, 0, { citations: findCitations(lines, sources), sessionID, sourceKey });
 }
 
 function renderBlocks(document, root, lines, depth, context) {
@@ -259,7 +259,19 @@ function inline(document, root, text, context) {
       const source = context?.citations.get(match[3] || match[6]);
       const exact = match[6] || source?.title === match[4] && source?.address === match[5];
       const label = match[3] ? `[${match[3]}] ${match[4]}` : value;
-      const link = source && exact && citationLink(document, source, label, context.sessionID);
+      // item 343: an inline [n] opens and focuses its source card below the
+      // answer; a link goes only to a source this turn actually read.
+      const read = source && source.kind !== "reference" && source.state !== "unavailable";
+      let link = null;
+      if (source && exact && match[6] && context?.sourceKey) {
+        link = document.createElement("a");
+        link.className = "chat-citation-marker";
+        link.href = `#${sourceCardID(context.sourceKey, match[6])}`;
+        link.textContent = value;
+        link.onclick = (event) => { if (openSourceCard(document, context.sourceKey, match[6])) event.preventDefault(); };
+      } else if (read && exact) {
+        link = citationLink(document, source, label, context.sessionID);
+      }
       if (link && match[3]) link.setAttribute("class", "chat-citation-source");
       root.append(link || document.createTextNode(value));
     } else {

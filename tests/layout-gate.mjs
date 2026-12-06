@@ -283,6 +283,39 @@ async function capture(exe, evidence, only = "") {
 		for (let depth = 0; depth < 3; depth++) { await page.evaluate(() => { for (const node of document.querySelectorAll("#chat-log [aria-expanded=\"false\"]")) node.click(); for (const node of document.querySelectorAll("#chat-log details")) node.open = true; }); await page.waitForTimeout(150); }
 		assert.equal(await page.locator("#chat-log .chat-response .approval-decided").count(), 5, "five decided lines drawn inside the turn");
 		await captureState(page, "Chat", "decided-in-turn-open", size, true, "#chat-log");
+		// Item 343: a finished answer with numbered sources, its source folds and its
+		// controls (Copy, Speak, the recorded time); pointing at it moves no text.
+		await page.evaluate(async () => {
+			const busURL = performance.getEntriesByType("resource").map((entry) => entry.name).find((name) => name.endsWith("/js/bus.js"));
+			const { store, reduce } = await import(busURL);
+			const id = store.active, old = store.sessions[id], runID = "layout-sources-run";
+			const chat = [
+				{ type: "user", key: "layout-sources-ask", text: "Summarize the release page and our notes.", run_id: runID },
+				{ type: "tool", key: "layout-sources-fetch", run_id: runID, name: "fetch_url", args: { url: "http://docs.example.test/release" }, result: { ok: true, ms: 120, sources: [{ url: "http://docs.example.test/release", final_url: "https://docs.example.test/release" }], preview: "Release 4.2 ships the new importer and drops the legacy export path." } },
+				{ type: "tool", key: "layout-sources-read", run_id: runID, name: "read_file", args: { path: "notes/plan.md", line: 12, lines: 8 }, result: { ok: true, ms: 4, preview: "12 Importer first, export second.\n13 Keep the old path one release." } },
+				{ type: "agent", key: "layout-sources-answer", run_id: runID, done: true, responded_at: "2026-12-06T06:10:00Z",
+					text: "Release 4.2 ships the importer and drops the legacy export [1]; our plan keeps the old path one more release [2].\n\n[1] Release notes — http://docs.example.test/release\n[2] Plan — notes/plan.md#L12" },
+			];
+			reduce({ type: "snapshot", data: { ...store, incremental: false, sessions: { ...store.sessions, [id]: { ...old, history_start: 0, history_end: chat.length, history_total: chat.length, cursor: { generation: "layout-sources", offset: Date.now() }, chat, pending_approval: null, run: { ...old.run, run_id: runID, status: "idle" } } } } });
+		});
+		await page.locator("#chat-log .chat-sources").waitFor();
+		assert.equal(await page.locator("#chat-log .chat-source-card").count(), 2, "two source folds");
+		assert.equal(await page.locator("#chat-log .chat-response-actions button").count(), 2, "Copy and Speak");
+		const prose = page.locator("#chat-log .chat-response-final").first();
+		// the answer's place in the transcript's content, so a scroll by the hover
+		// itself is not mistaken for text moving.
+		const placeOf = () => prose.evaluate((node) => {
+			const log = document.getElementById("chat-log"), box = node.getBoundingClientRect(), frame = log.getBoundingClientRect();
+			return { top: Math.round(box.top - frame.top + log.scrollTop), left: Math.round(box.left), width: Math.round(box.width), height: Math.round(box.height) };
+		});
+		await prose.scrollIntoViewIfNeeded();
+		const beforeHover = await placeOf();
+		await prose.hover();
+		const afterHover = await placeOf();
+		assert.deepEqual(afterHover, beforeHover, "pointing at the answer moved its text");
+		await captureState(page, "Chat", "answer-sources", size, true, "#chat-log");
+		await page.evaluate(() => { for (const fold of document.querySelectorAll("#chat-log .chat-source-card")) fold.open = true; });
+		await captureState(page, "Chat", "answer-sources-open", size, true, "#chat-log");
       await page.close();
     }
     await writeFile(join(root, "layout-report.json"), `${JSON.stringify(report, null, 2)}\n`);

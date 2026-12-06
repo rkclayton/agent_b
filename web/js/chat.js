@@ -2,7 +2,8 @@ import { installComposerResize } from "./composer-resize.js";
 import { api, loadHistoryEntry, loadSessionHistory, reduce, setSelection, store, subscribe, subscribeBeforePatch } from "./bus.js";
 import { renderMarkdown } from "./markdown.js";
 import { renderFileChanges } from "./file-changes.js";
-import { recordCitationSource } from "./chat-citations.js";
+import { createSourceCards, recordCitationSource } from "./chat-citations.js";
+import { createResponseActions, speech } from "./response-actions.js";
 import { createVisualization } from "./visualization.js";
 import { setWaitProgress, waitElement } from "./wait.js";
 import { operatorLogEntry } from "./operator-log.js";
@@ -38,6 +39,10 @@ const statusLine = document.getElementById("chat-status-line");
 const resizeHandle = document.getElementById("chat-resize-handle");
 // the composer's size controller (item 343): set once the composer is wired, read by renderComposer.
 let composerSize = null;
+// the chat the page last showed, so a switch can stop speech (item 343).
+let speechChat = "";
+// typing in the composer stops any answer being spoken, sent or not (item 343).
+input?.addEventListener("input", () => speech.stop());
 const send = document.getElementById("chat-send");
 const notice = document.getElementById("chat-notice");
 const pendingApproval = document.getElementById("chat-pending-approval");
@@ -885,7 +890,15 @@ function renderResponse(session, entry) {
     nodes.push(renderTurnWork(session, view, `${entry.key}:worked`, entry.run_id, classified, active, entry.outcome, changedFiles));
     if (active) activeWorkRendered = true;
   }
-  if (finalBlock) nodes.push(renderResponseBlock(view, finalBlock, true, session.id, entry.sources));
+  if (finalBlock) {
+    nodes.push(renderResponseBlock(view, finalBlock, true, session.id, entry.sources));
+    // item 343: a finished answer carries its source cards and its controls.
+    if (!active && finalBlock.prose?.text) {
+      const cards = responseSourceCards(view, finalBlock, session.id, entry.sources);
+      if (cards) nodes.push(cards);
+      nodes.push(responseActionsRow(view, finalBlock));
+    }
+  }
   if (!active && remainingFiles.size) {
     nodes.push(renderDeliveredFiles(session, view, Array.from(remainingFiles)));
   }
@@ -894,6 +907,25 @@ function renderResponse(session, entry) {
   for (const key of view.visualizations.keys()) if (!visibleVisuals.has(key)) view.visualizations.delete(key);
   setTranscriptCopyRecord(view.row, responseTranscriptRecord(entry, expanded, author, active));
   return view.row;
+}
+
+function responseActionsRow(view, block) {
+  const item = block.prose;
+  const fingerprint = `${item.key}|${item.text}|${item.responded_at || ""}`;
+  if (view.actions?.fingerprint !== fingerprint) {
+    const spoken = () => view.blocks.get(block.key)?.prose?.textContent || item.text;
+    view.actions = { fingerprint, node: createResponseActions(document, { id: item.key, markdown: item.text, spoken, respondedAt: item.responded_at }) };
+  }
+  return view.actions.node;
+}
+
+function responseSourceCards(view, block, sessionID, sources) {
+  const item = block.prose;
+  const fingerprint = `${item.key}|${item.text}|${sources?.size || 0}`;
+  if (view.sourceCards?.fingerprint !== fingerprint) {
+    view.sourceCards = { fingerprint, node: createSourceCards(document, item.text, sources, item.key, sessionID) };
+  }
+  return view.sourceCards.node;
 }
 
 function changedWorkFiles(item) {
@@ -1197,7 +1229,7 @@ function renderResponseProse(view, item, sessionID, sources) {
     return !previous || previous.url !== value.url || previous.path !== value.path;
   });
   if (view.proseText !== item.text || sourcesChanged) {
-    renderMarkdown(view.answer, item.text, { sessionID, sources });
+    renderMarkdown(view.answer, item.text, { sessionID, sources, sourceKey: item.key });
   }
   view.proseText = item.text;
   view.sources = sources;
@@ -1823,6 +1855,8 @@ function renderComposer(session) {
   const start = empty && session.runnable && !session.pending_approval && !isRunning(session);
   document.body.classList.toggle("chat-start", start);
   composerSize?.setStart(start);
+  // switching or closing the chat stops any answer being spoken (item 343).
+  if ((session?.id || "") !== speechChat) { speechChat = session?.id || ""; speech.stop(); }
   folderChoices.render(session);
 	document.body.classList.toggle("no-open-chats", !session);
 	document.body.classList.toggle("run-active", isRunning(session));
@@ -1976,6 +2010,7 @@ function loadedSession() {
 }
 
 async function submit() {
+  speech.stop(); // a new message stops any answer being spoken (item 343)
   if (micState.listening) stopDictation();
   await folderChoices.pending();
   let session = await loadedSession();

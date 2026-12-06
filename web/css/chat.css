@@ -1421,3 +1421,23 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
   .visualization-changes dl { grid-template-columns:1fr; }
 }
 .visualization-groups summary,.visualization-content summary { cursor:pointer; padding-block:4px; }
+
+/* item 343: an answer's sources, one fold per source, closed at rest. */
+.chat-sources { display: grid; gap: 2px; margin-top: var(--s1); font-size: calc(var(--ct) * .92); color: var(--mute); }
+.chat-source-card > summary { cursor: pointer; color: var(--ink); overflow-wrap: anywhere; }
+.chat-source-card.unavailable > summary, .chat-source-card.reference > summary { color: var(--mute); }
+.chat-source-facts { display: flex; flex-wrap: wrap; gap: 2px var(--s2); padding-inline-start: var(--s3); }
+.chat-source-facts a { overflow-wrap: anywhere; }
+.chat-sources .chat-source-card .chat-source-excerpt { margin: 2px 0 0 var(--s3); padding: 0; border: 0; background: transparent; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--trace); font: calc(var(--ct) * .92)/var(--lead-tight) var(--mono); }
+.chat-citation-marker { text-decoration: none; }
+
+/* item 343: Copy, Speak/Stop and the answer's time. The row keeps its height at
+   all times and only its opacity changes, so pointing at an answer moves nothing. */
+.chat-response-actions { display: flex; align-items: center; gap: var(--s1); min-height: 20px; opacity: 0; transition: none; }
+.chat-response:hover .chat-response-actions, .chat-response:focus-within .chat-response-actions, .chat-response-actions:focus-within { opacity: 1; }
+@media (hover: none) { .chat-response-actions { opacity: 1; } }
+.chat-response-actions .chat-response-action { display: inline-grid; place-items: center; width: 20px; height: 20px; min-height: 20px; margin: 0; padding: 0; border: 0; box-shadow: none; background: transparent; color: var(--mute); }
+.chat-response-action:hover, .chat-response-action:focus-visible, .chat-response-action[aria-pressed="true"] { color: var(--ink); }
+.chat-response-action:disabled { opacity: .5; }
+.chat-response-action svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.chat-response-actions time { margin-inline-start: var(--s1); color: var(--mute); font-size: calc(var(--ct) * .85); }

@@ -709,6 +709,7 @@
               "agent_role": "b",
               "done": true,
               "key": "turn:fixture-run:2",
+              "responded_at": "2026-01-01T00:00:07Z",
               "run_id": "fixture-run",
               "text": "North and South are shown in the sample.",
               "turn": 2,

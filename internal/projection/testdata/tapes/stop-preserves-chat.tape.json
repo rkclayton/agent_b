@@ -433,7 +433,7 @@
        "reasoning_chars": 0,
        "total_chars": 0,
        "rate": 0,
-       "rate_started_at": 1577836803000,
+       "rate_started_at": 0,
        "rate_chars": 0,
        "done": false,
        "reasoning_tokens": 0
@@ -517,7 +517,7 @@
        "reasoning_chars": 0,
        "total_chars": 0,
        "rate": 0,
-       "rate_started_at": 1577836803000,
+       "rate_started_at": 0,
        "rate_chars": 0,
        "done": true,
        "reasoning_tokens": 4
@@ -613,7 +613,7 @@
        "reasoning_chars": 0,
        "total_chars": 0,
        "rate": 0,
-       "rate_started_at": 1577836803000,
+       "rate_started_at": 0,
        "rate_chars": 0,
        "done": true,
        "reasoning_tokens": 4
@@ -688,7 +688,7 @@
        "reasoning_chars": 0,
        "total_chars": 0,
        "rate": 0,
-       "rate_started_at": 1577836803000,
+       "rate_started_at": 0,
        "rate_chars": 0,
        "done": true,
        "reasoning_tokens": 4
@@ -763,7 +763,7 @@
        "reasoning_chars": 0,
        "total_chars": 0,
        "rate": 0,
-       "rate_started_at": 1577836803000,
+       "rate_started_at": 0,
        "rate_chars": 0,
        "done": true,
        "reasoning_tokens": 4
@@ -862,7 +862,7 @@
        "reasoning_chars": 0,
        "total_chars": 0,
        "rate": 0,
-       "rate_started_at": 1577836803000,
+       "rate_started_at": 0,
        "rate_chars": 0,
        "done": true,
        "reasoning_tokens": 4
@@ -975,7 +975,7 @@
        "reasoning_chars": 0,
        "total_chars": 0,
        "rate": 0,
-       "rate_started_at": 1577836803000,
+       "rate_started_at": 0,
        "rate_chars": 0,
        "done": true,
        "reasoning_tokens": 4
@@ -1091,7 +1091,7 @@
        "reasoning_chars": 0,
        "total_chars": 0,
        "rate": 0,
-       "rate_started_at": 1577836803000,
+       "rate_started_at": 0,
        "rate_chars": 0,
        "done": true,
        "reasoning_tokens": 4
@@ -1210,7 +1210,7 @@
        "reasoning_chars": 0,
        "total_chars": 0,
        "rate": 0,
-       "rate_started_at": 1577836803000,
+       "rate_started_at": 0,
        "rate_chars": 0,
        "done": true,
        "reasoning_tokens": 4
@@ -1329,7 +1329,7 @@
        "reasoning_chars": 0,
        "total_chars": 0,
        "rate": 0,
-       "rate_started_at": 1577836803000,
+       "rate_started_at": 0,
        "rate_chars": 0,
        "done": true,
        "reasoning_tokens": 4
@@ -1877,7 +1877,7 @@
        "reasoning_chars": 0,
        "total_chars": 0,
        "rate": 0,
-       "rate_started_at": 1577836803000,
+       "rate_started_at": 0,
        "rate_chars": 0,
        "done": true,
        "reasoning_tokens": 4

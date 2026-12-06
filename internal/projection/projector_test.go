@@ -845,3 +845,42 @@ func TestRequestIdentitySurvivesRowUpsert2yo(t *testing.T) {
 		t.Fatal("old reader rejected optional field", err)
 	}
 }
+
+// Item 34p: the stream rate is this response's average since its first token:
+// not a short window, no waiting before the first token, and a new model call
+// starts again.
+func TestStreamRateIsTheResponseAverage34p(t *testing.T) {
+	state := seeded(t)
+	offset := int64(1000)
+	apply := func(ts, kind string, data map[string]any) {
+		t.Helper()
+		offset += 10
+		next, _, err := Next(state, Record{Cursor: Cursor{Generation: "main-a.jsonl", Offset: offset}, Event: events.Event{TS: ts, SessionID: "main", RunID: "r1", Type: kind, Data: data}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		state = next
+	}
+	text := strings.Repeat("x", 360) // 100 estimated tokens
+	apply("2026-09-05T00:00:00Z", events.ModelRequest, map[string]any{"turn": 1})
+	// ten seconds of waiting and prefill before the first token count for nothing
+	apply("2026-09-05T00:00:10Z", events.ModelDelta, map[string]any{"turn": 1, "kind": "reasoning", "text": text})
+	apply("2026-09-05T00:00:14Z", events.ModelDelta, map[string]any{"turn": 1, "kind": "text", "text": text})
+	if got := state.Activity.Stream.Rate; got != 50 {
+		t.Fatalf("200 tokens over the 4 s since the first token: rate %d, want 50", got)
+	}
+	// past the old 5 s window: still the whole response's average, not a reset
+	apply("2026-09-05T00:00:20Z", events.ModelDelta, map[string]any{"turn": 1, "kind": "text", "text": text})
+	if got := state.Activity.Stream.Rate; got != 30 {
+		t.Fatalf("300 tokens over 10 s since the first token: rate %d, want 30", got)
+	}
+	// the next model call starts its own figure
+	apply("2026-09-05T00:01:00Z", events.ModelRequest, map[string]any{"turn": 2})
+	if state.Activity.Stream.Rate != 0 || state.Activity.Stream.RateStartedAt != 0 {
+		t.Fatalf("a new call carried the last call's figure: %+v", state.Activity.Stream)
+	}
+	apply("2026-09-05T00:01:30Z", events.ModelDelta, map[string]any{"turn": 2, "kind": "text", "text": text})
+	if got := state.Activity.Stream.Rate; got != 400 {
+		t.Fatalf("a first token alone uses the 0.25 s floor: rate %d, want 400", got)
+	}
+}

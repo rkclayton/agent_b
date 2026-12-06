@@ -228,7 +228,7 @@ func projectDelegatedUsage(next Snapshot, data map[string]any) Snapshot {
 
 func projectModelRequest(next Snapshot, record Record, data map[string]any) Snapshot {
 	at := eventMillis(record.Event)
-	next.Activity.Stream = &StreamTelemetry{Key: turnKey(record.Event, data), StartedAt: at, LastChunkAt: at, RateStartedAt: at}
+	next.Activity.Stream = &StreamTelemetry{Key: turnKey(record.Event, data), StartedAt: at, LastChunkAt: at}
 	next.Chat = appendChat(next.Chat, ChatEntry{Type: "agent", Key: "turn:" + turnKey(record.Event, data), RunID: record.Event.RunID, Turn: intValue(data["turn"]), AgentRole: "b"})
 	return next
 }

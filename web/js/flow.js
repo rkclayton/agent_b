@@ -1,5 +1,5 @@
 import { store } from "./bus.js";
-import { liveTelemetry, recordedTelemetry } from "./telemetry.js";
+import { modelReadout, recordedTelemetry } from "./telemetry.js";
 import { callServiceFlowReadout } from "./call-service-display.js";
 
 const root = document.getElementById("flow");
@@ -62,16 +62,8 @@ function readoutFor(session, name) {
     if (!recorded) return "recorded";
     return `recorded · think ${recorded.reasoningTokensEstimated ? "~" : ""}${number(recorded.reasoningTokens)}${recorded.rate === null ? "" : ` · ${recorded.rate} tok/s`}`;
   }
-  const telemetry = liveTelemetry(session);
-  if (telemetry) {
-    if (!telemetry.hasChunk)
-      return `waiting ${telemetry.ageSeconds}s · think ~0 · rate —`;
-    const progress = session?.activity?.progress;
-    if (telemetry.rate === null && telemetry.reasoningTokens === 0 && progress?.total)
-      return `prefill ${number(progress.cache || progress.processed || 0)}/${number(progress.total)} · chunk ${telemetry.ageSeconds}s`;
-    const rate = telemetry.rate === null ? "rate —" : `~${telemetry.rate} tok/s`;
-    return `chunk ${telemetry.ageSeconds}s · think ~${number(telemetry.reasoningTokens)} · ${rate}`;
-  }
+  const readout = modelReadout(session, Date.now(), number);
+  if (readout) return readout;
   const progress = session?.activity?.progress;
   if (progress?.total) return `${progress.cache || progress.processed || 0} / ${progress.total}`;
   return "";

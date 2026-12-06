@@ -543,7 +543,7 @@ func touchStream(current *StreamTelemetry, event events.Event, data map[string]a
 	}
 	at, key := eventMillis(event), turnKey(event, data)
 	if value.Key != key {
-		value = &StreamTelemetry{Key: key, StartedAt: at, LastChunkAt: at, RateStartedAt: at}
+		value = &StreamTelemetry{Key: key, StartedAt: at, LastChunkAt: at}
 	}
 	value.LastChunkAt, value.HasChunk = at, true
 	if delta {
@@ -552,12 +552,18 @@ func touchStream(current *StreamTelemetry, event events.Event, data map[string]a
 			value.ReasoningChars += chars
 		}
 		value.TotalChars += chars
-		if at-value.RateStartedAt > 5000 {
-			value.RateStartedAt, value.RateChars = at, 0
+		// item 34p: the AVERAGE of this response so far — every token since its
+		// first token, over the seconds since that first token. Waiting, prefill,
+		// tools and approvals come before the first token or after the call, so
+		// none of them is in it, and each model call starts a new stream.
+		if value.RateStartedAt == 0 && chars > 0 {
+			value.RateStartedAt = at
 		}
 		value.RateChars += chars
-		seconds := math.Max(.25, float64(at-value.RateStartedAt)/1000)
-		value.Rate = int(math.Round(float64(value.RateChars) / 3.6 / seconds))
+		if value.RateStartedAt > 0 {
+			seconds := math.Max(.25, float64(at-value.RateStartedAt)/1000)
+			value.Rate = int(math.Round(float64(value.RateChars) / 3.6 / seconds))
+		}
 		if stringValue(data["kind"]) == "tool_call" {
 			index := intValue(data["index"])
 			position := -1

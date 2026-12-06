@@ -1,0 +1,231 @@
+package broker
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"harness/internal/buildinfo"
+	"harness/internal/direct"
+)
+
+// directState is the agent's direct route for one transport session
+// (docs/direct-transport-v1.md, item 34d).
+type directState struct {
+	attempt *direct.Attempt
+	route   *routeTransport
+	decided chan struct{} // closed when the route is selected
+	started time.Time
+}
+
+// EnableDirect lets the agent offer a direct route when the device says it can
+// (§ 3); stun is the broker host's STUN address, "host:3478".
+func (c *Client) EnableDirect(stun string) {
+	c.mu.Lock()
+	c.directSTUN, c.directOn = stun, true
+	c.mu.Unlock()
+}
+
+// Route is the route this transport session pinned: "direct" or "relay".
+func (c *Client) Route() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.directNow != nil && c.directNow.route != nil && c.directNow.route.Pinned() {
+		return "direct"
+	}
+	return "relay"
+}
+
+// helloUnit is the device's direct.hello (§ 3).
+type helloUnit struct {
+	Kind    string   `json:"kind"`
+	Version int      `json:"version"`
+	Caps    []string `json:"caps"`
+}
+
+func isDirectHello(plaintext []byte) (helloUnit, bool) {
+	if !strings.Contains(string(plaintext[:min(len(plaintext), 64)]), `"direct.hello"`) {
+		return helloUnit{}, false
+	}
+	var unit helloUnit
+	if json.Unmarshal(plaintext, &unit) != nil || unit.Kind != "direct.hello" {
+		return helloUnit{}, false
+	}
+	return unit, true
+}
+
+// offerDirect starts this transport session's one attempt (§ 2 step 3, § 7: no
+// second attempt in the same transport session). Application units wait until
+// the route is selected.
+func (c *Client) offerDirect(ctx context.Context, transport Transport, hello helloUnit) {
+	route := asRoute(transport)
+	c.mu.Lock()
+	enabled, stun, session := c.directOn, c.directSTUN, c.session
+	if !enabled || route == nil || session == nil || c.directNow != nil {
+		c.mu.Unlock()
+		return
+	}
+	state := &directState{route: route, decided: make(chan struct{}), started: c.now()}
+	c.directNow = state
+	c.mu.Unlock()
+	sessionID, err := hex.DecodeString(session.SessionID())
+	compatible := hello.Version == direct.Version && contains(hello.Caps, direct.CapDirect)
+	if err != nil || !compatible {
+		c.directDone(state, direct.Result{Stage: direct.StageEligible, Class: direct.ClassVersion})
+		return
+	}
+	config := direct.Config{Role: direct.Agent, STUN: stun,
+		Peer: direct.Peer{PairingID: c.pairing.PairingID, LocalKeyID: c.identity.KeyID(), PeerKeyID: c.pairing.DeviceKeyID,
+			Identity: ed25519.NewKeyFromSeed(c.identity.SigningSeed), PeerKey: ed25519.PublicKey(c.pairing.DeviceSigning)},
+		Relay: direct.Relay{ChannelBinding: session.HandshakeHash(), SessionID: sessionID},
+		Send: func(kind byte, frame direct.Frame) error {
+			encoded, err := Encode(kind, frame)
+			if err != nil {
+				return err
+			}
+			return route.broker.Send(encoded)
+		},
+		Receive:  route.fromDirect,
+		Loopback: c.directLoop,
+	}
+	attempt, err := direct.Offer(config)
+	if err != nil {
+		c.directDone(state, direct.Result{Stage: direct.StageEligible, Class: direct.ClassUnknown})
+		return
+	}
+	c.mu.Lock()
+	state.attempt = attempt
+	c.mu.Unlock()
+	c.recordEvent("direct offered")
+	endpoint, result := attempt.Wait(ctx)
+	if endpoint == nil {
+		c.directDone(state, result)
+		return
+	}
+	// the reader runs the new Noise session on the channel (frameDirectOpen)
+	route.attach(endpoint)
+}
+
+// directFrame takes a signaling frame the broker forwarded (§ 4).
+func (c *Client) directFrame(frame Frame) error {
+	c.mu.Lock()
+	state := c.directNow
+	c.mu.Unlock()
+	if frame.Type == direct.FrameRefused {
+		var refused direct.Refused
+		if err := DecodeInto(frame.Payload, &refused); err != nil {
+			return err
+		}
+		c.recordEvent("direct refused reason=" + refused.Reason)
+		if state != nil && state.attempt != nil {
+			state.attempt.Refused(refused)
+		}
+		return nil
+	}
+	var signal direct.Frame
+	if err := DecodeInto(frame.Payload, &signal); err != nil {
+		return err
+	}
+	if state != nil && state.attempt != nil {
+		state.attempt.Handle(frame.Type, signal)
+	}
+	return nil
+}
+
+// directOpened runs the protocol-v1 Noise session on the open channel (§ 6). It
+// runs on the reader, in order with everything else it reads.
+func (c *Client) directOpened(ctx context.Context, transport Transport) error {
+	c.mu.Lock()
+	state := c.directNow
+	c.mu.Unlock()
+	if state == nil || state.attempt == nil {
+		return nil
+	}
+	if err := c.establish(ctx, transport); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		state.route.detach()
+		c.directDone(state, state.attempt.Fail(direct.ClassUnknown))
+		return nil
+	}
+	state.route.pin()
+	c.recordEvent("direct route pinned")
+	c.directDone(state, state.attempt.Pinned())
+	if err := c.resendDropped(transport); err != nil {
+		return err
+	}
+	c.sendRefused(transport)
+	return nil
+}
+
+// directDone selects the route, releases the waiting units and sends one
+// direct.attempt record (§ 9.1).
+func (c *Client) directDone(state *directState, result direct.Result) {
+	select {
+	case <-state.decided:
+		return
+	default:
+		close(state.decided)
+	}
+	if result.Class != direct.ClassNone {
+		c.recordEvent("direct fell back stage=" + result.Stage + " class=" + result.Class)
+	}
+	c.observe("direct.attempt", attemptRecord(result, "windows-"+strings.TrimPrefix(buildinfo.Current().Tag, "v")))
+}
+
+// waitRoute holds an application unit while this transport session's route is
+// being selected (§ 2 step 4), at most the setup budget and its handshake.
+func (c *Client) waitRoute() {
+	c.mu.Lock()
+	state := c.directNow
+	c.mu.Unlock()
+	if state == nil {
+		return
+	}
+	select {
+	case <-state.decided:
+	case <-time.After(direct.SetupBudget + handshakeLimit):
+	}
+}
+
+// endDirect forgets the transport session's attempt; the next transport
+// session may try again.
+func (c *Client) endDirect() {
+	c.mu.Lock()
+	state := c.directNow
+	c.directNow = nil
+	c.mu.Unlock()
+	if state != nil {
+		select {
+		case <-state.decided:
+		default:
+			if state.attempt != nil {
+				state.attempt.Lost()
+			}
+			c.directDone(state, direct.Result{Stage: direct.StageEligible, Class: direct.ClassSignalingLost})
+		}
+	}
+}
+
+// attemptRecord is the direct.attempt fields: fixed words and numbers only.
+func attemptRecord(result direct.Result, client string) map[string]any {
+	fellBack := result.Class != direct.ClassNone
+	// one STUN server cannot tell NAT behaviour apart; the class stays unknown
+	nat := "unknown"
+	return map[string]any{"stage": result.Stage, "class": result.Class, "nat": nat,
+		"cand_host": min(result.Counts["host"], direct.MaxCandidates), "cand_srflx": min(result.Counts["srflx"], direct.MaxCandidates),
+		"family": "unknown", "net": "unknown", "ms": min(result.Took.Milliseconds(), 600000), "fell_back": fellBack, "client": client}
+}
+
+func contains(list []string, value string) bool {
+	for _, item := range list {
+		if item == value {
+			return true
+		}
+	}
+	return false
+}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"harness/internal/direct"
 	"log"
 	"sort"
 	"strings"
@@ -135,6 +136,13 @@ type Client struct {
 	telemetry func(string, map[string]any)
 	silence   func(time.Duration)
 	link      *linkSessionStats
+
+	// item 34d: the direct route (client_direct.go)
+	directOn   bool
+	directSTUN string
+	directNow  *directState
+	connection context.Context
+	directLoop bool // tests: loopback candidates only
 }
 
 type linkSessionStats struct {
@@ -246,6 +254,7 @@ func (c *Client) safeReason(err error) string {
 // returns an error if the session ends meanwhile. A handler, which runs on the reader
 // that receives those ACKs, uses DeliverNow.
 func (c *Client) Deliver(plaintext []byte) error {
+	c.waitRoute()
 	transport, messageID, err := c.live()
 	if err != nil {
 		return err
@@ -462,7 +471,15 @@ func (c *Client) once(ctx context.Context) (result error) {
 		socket.silence, socket.lastWrite = c.silence, time.Now()
 		socket.mu.Unlock()
 	}
+	c.mu.Lock()
+	directOn := c.directOn
+	c.mu.Unlock()
+	if directOn {
+		// item 34d: one transport session's two paths, the broker and a direct route
+		transport = newRouteTransport(transport)
+	}
 	defer func() {
+		c.endDirect()
 		c.dropSession(linkCloseReason(result, ctx), linkRefusalCode(result))
 		c.mu.Lock()
 		c.transport = nil
@@ -470,6 +487,7 @@ func (c *Client) once(ctx context.Context) (result error) {
 		_ = transport.Close(1000, "done")
 	}()
 	c.mu.Lock()
+	c.connection = ctx
 	c.transport = transport
 	c.pushHead, c.pushLen = 0, 0
 	c.mu.Unlock()
@@ -952,6 +970,14 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 			if err := c.deliver(frame, transport, work); err != nil {
 				return err
 			}
+		case direct.FrameOffer, direct.FrameAnswer, direct.FrameCandidate, direct.FrameEnd, direct.FrameRefused:
+			if err := c.directFrame(frame); err != nil {
+				return err
+			}
+		case frameDirectOpen:
+			if err := c.directOpened(ctx, transport); err != nil {
+				return err
+			}
 		case FrameAck:
 			var ack IDOnlyFrame
 			if err := DecodeInto(frame.Payload, &ack); err != nil {
@@ -1112,6 +1138,14 @@ func (c *Client) deliver(frame Frame, transport Transport, work chan<- func()) e
 	}
 	if err := transport.Send(ack); err != nil {
 		return err
+	}
+	if hello, ok := isDirectHello(plaintext); ok {
+		c.mu.Lock()
+		connection := c.connection
+		c.mu.Unlock()
+		if connection != nil {
+			go c.offerDirect(connection, transport, hello)
+		}
 	}
 
 	// DEDUPLICATED AT THE EXECUTION BOUNDARY. A retried request never

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"harness/internal/direct"
 	"slices"
 	"strings"
 	"sync"
@@ -54,6 +55,15 @@ type DeviceClient struct {
 	telemetry func(string, map[string]any)
 	closed    func(error)
 	stats     *deviceSessionStats
+
+	// item 34d: the direct route (device_direct.go)
+	directOn     bool
+	directSTUN   string
+	directNow    *deviceDirect
+	helloSent    bool
+	seenAttempts map[string]bool
+	routeChanged func(string)
+	directLoop   bool // tests: loopback candidates only
 }
 
 type devicePending struct {
@@ -211,6 +221,12 @@ func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([
 	}
 	ctx, stop := context.WithCancel(ctx)
 	t, err := d.dialDevice(ctx, dial)
+	d.mu.Lock()
+	directOn := d.directOn
+	d.mu.Unlock()
+	if err == nil && directOn {
+		t = newRouteTransport(t) // item 34d
+	}
 	if err == nil {
 		started := d.now()
 		err = d.authenticate(ctx, t)
@@ -244,6 +260,7 @@ func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([
 	}()
 	go func() {
 		err := d.serve(ctx, t, inbox, event)
+		d.endDirect()
 		close(inbox)
 		_ = t.Close(1000, "done")
 		d.mu.Lock()
@@ -366,6 +383,13 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 					d.observe("link.session", record)
 				}
 				go d.resendStale(ctx, t, opening)
+				// item 34d: a handshake that came on the direct channel pins the route;
+				// one on the relay is where the device offers to go direct
+				if route := asRoute(t); route != nil && route.endpointMode() == routePinning {
+					d.directPinned(t)
+				} else {
+					d.sayHello(ctx, t)
+				}
 				opening = nil
 				openedAt = time.Time{}
 				event("session " + out.SessionID[:8])
@@ -481,6 +505,12 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 			if in.Fatal {
 				return &Problem{Code: in.Code, Detail: in.Detail, Fatal: true}
 			}
+		case direct.FrameOffer, direct.FrameAnswer, direct.FrameCandidate, direct.FrameEnd, direct.FrameRefused:
+			if err := d.directFrame(ctx, t, frame); err != nil {
+				return err
+			}
+		case frameDirectOpen:
+			// the agent runs the Noise session on the channel; nothing to do here
 		default:
 			return fmt.Errorf("broker: unexpected frame 0x%02x", frame.Type)
 		}
@@ -561,6 +591,17 @@ func (d *DeviceClient) Send(ctx context.Context, plaintext []byte) error {
 // message was retained, even if the first wire write returned an error. An
 // expired outcome also covers the existing five-minute local expiry fallback.
 func (d *DeviceClient) SendWithHandle(ctx context.Context, plaintext []byte) (*DeviceDelivery, error) {
+	d.waitRoute(ctx) // item 34d: units wait until the route is selected
+	return d.sendWithHandle(ctx, plaintext)
+}
+
+// sendNow sends without waiting for the route (direct.hello itself).
+func (d *DeviceClient) sendNow(ctx context.Context, plaintext []byte) error {
+	_, err := d.sendWithHandle(ctx, plaintext)
+	return err
+}
+
+func (d *DeviceClient) sendWithHandle(ctx context.Context, plaintext []byte) (*DeviceDelivery, error) {
 	select {
 	case d.slots <- struct{}{}:
 	default:

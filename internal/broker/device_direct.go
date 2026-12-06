@@ -1,0 +1,228 @@
+package broker
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/hex"
+	"strings"
+	"time"
+
+	"harness/internal/direct"
+)
+
+// deviceDirect is the device's direct route for one transport session (item 34d).
+type deviceDirect struct {
+	attempt *direct.Attempt
+	route   *routeTransport
+	decided chan struct{}
+	result  direct.Result
+	pinned  bool
+}
+
+// DirectHello is the app unit the device sends upstream on a new relay session
+// to say it can take a direct route (§ 3).
+var DirectHello = []byte(`{"v":1,"kind":"direct.hello","version":1,"caps":["dc-v1","keepalive-15"]}`)
+
+// EnableDirect lets the device answer the agent's offers (§ 3); stun is the
+// broker host's STUN address, "host:3478". The device then sends DirectHello
+// itself on each relay session.
+func (d *DeviceClient) EnableDirect(stun string) {
+	d.mu.Lock()
+	d.directOn, d.directSTUN = true, stun
+	d.mu.Unlock()
+}
+
+// Route is the route this transport session pinned: "direct" or "relay" — the
+// label the app shows (§ 7.1: the client's own state, never the broker's).
+func (d *DeviceClient) Route() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.directNow != nil && d.directNow.pinned {
+		return "direct"
+	}
+	return "relay"
+}
+
+// OnRoute is told the route each time a transport session selects one.
+func (d *DeviceClient) OnRoute(route func(string)) {
+	d.mu.Lock()
+	d.routeChanged = route
+	d.mu.Unlock()
+}
+
+// sayHello sends direct.hello once per transport session, on its relay session.
+func (d *DeviceClient) sayHello(ctx context.Context, t Transport) {
+	route := asRoute(t)
+	d.mu.Lock()
+	if !d.directOn || route == nil || d.helloSent {
+		d.mu.Unlock()
+		return
+	}
+	d.helloSent = true
+	d.mu.Unlock()
+	go func() { _ = d.sendNow(ctx, DirectHello) }()
+}
+
+// answerDirect takes the agent's offer (§ 4) and runs the route to an open
+// channel; the agent then runs the Noise session on it.
+func (d *DeviceClient) answerDirect(ctx context.Context, t Transport, offer direct.Frame) {
+	route := asRoute(t)
+	agent := d.Pairing()
+	d.mu.Lock()
+	enabled, stun, session := d.directOn, d.directSTUN, d.session
+	if !enabled || route == nil || session == nil || d.directNow != nil || d.seenAttempts[offer.AttemptID] {
+		d.mu.Unlock()
+		return
+	}
+	if d.seenAttempts == nil {
+		d.seenAttempts = map[string]bool{}
+	}
+	d.seenAttempts[offer.AttemptID] = true
+	state := &deviceDirect{route: route, decided: make(chan struct{})}
+	d.directNow = state
+	d.mu.Unlock()
+	sessionID, err := hex.DecodeString(session.SessionID())
+	if err != nil {
+		d.directDone(state, direct.Result{Stage: direct.StageOffered, Class: direct.ClassUnknown})
+		return
+	}
+	config := direct.Config{Role: direct.Device, STUN: stun,
+		Peer: direct.Peer{PairingID: agent.PairingID, LocalKeyID: d.identity.KeyID(), PeerKeyID: agent.DeviceKeyID,
+			Identity: ed25519.NewKeyFromSeed(d.identity.SigningSeed), PeerKey: ed25519.PublicKey(agent.DeviceSigning)},
+		Relay: direct.Relay{ChannelBinding: session.HandshakeHash(), SessionID: sessionID},
+		Send: func(kind byte, frame direct.Frame) error {
+			encoded, err := Encode(kind, frame)
+			if err != nil {
+				return err
+			}
+			return route.broker.Send(encoded)
+		},
+		Receive:  route.fromDirect,
+		Loopback: d.directLoop,
+	}
+	attempt, err := direct.Answer(config, offer)
+	if err != nil {
+		d.directDone(state, direct.Result{Stage: direct.StageOffered, Class: direct.ClassProof})
+		return
+	}
+	d.mu.Lock()
+	state.attempt = attempt
+	d.mu.Unlock()
+	endpoint, result := attempt.Wait(ctx)
+	if endpoint == nil {
+		d.directDone(state, result)
+		return
+	}
+	route.attach(endpoint)
+	// the agent runs the Noise session; give up if it has not pinned in time
+	select {
+	case <-state.decided:
+	case <-time.After(handshakeLimit):
+		route.detach()
+		d.directDone(state, attempt.Fail(direct.ClassUnknown))
+	case <-ctx.Done():
+	}
+}
+
+// directFrame takes a signaling frame the broker forwarded to the device.
+func (d *DeviceClient) directFrame(ctx context.Context, t Transport, frame Frame) error {
+	if frame.Type == direct.FrameRefused {
+		return nil
+	}
+	var signal direct.Frame
+	if err := DecodeInto(frame.Payload, &signal); err != nil {
+		return err
+	}
+	if frame.Type == direct.FrameOffer {
+		go d.answerDirect(ctx, t, signal)
+		return nil
+	}
+	d.mu.Lock()
+	state := d.directNow
+	d.mu.Unlock()
+	if state != nil && state.attempt != nil {
+		state.attempt.Handle(frame.Type, signal)
+		if frame.Type == direct.FrameEnd {
+			go func() {
+				// the agent ended the attempt (its Noise session did not complete)
+				time.Sleep(10 * time.Millisecond)
+				if state.attempt.Stage() != direct.StagePinned {
+					state.route.detach()
+					d.directDone(state, direct.Result{Stage: state.attempt.Stage(), Class: direct.ClassUnknown})
+				}
+			}()
+		}
+	}
+	return nil
+}
+
+// directPinned is the device's SESSION_READY having gone out on the channel.
+func (d *DeviceClient) directPinned(t Transport) {
+	route := asRoute(t)
+	d.mu.Lock()
+	state := d.directNow
+	d.mu.Unlock()
+	if route == nil || state == nil || state.attempt == nil {
+		return
+	}
+	route.pin()
+	d.mu.Lock()
+	state.pinned = true
+	d.mu.Unlock()
+	d.directDone(state, state.attempt.Pinned())
+}
+
+func (d *DeviceClient) directDone(state *deviceDirect, result direct.Result) {
+	d.mu.Lock()
+	select {
+	case <-state.decided:
+		d.mu.Unlock()
+		return
+	default:
+		close(state.decided)
+	}
+	state.result = result
+	client, changed := d.client, d.routeChanged
+	route := "relay"
+	if state.pinned {
+		route = "direct"
+	}
+	d.mu.Unlock()
+	if changed != nil {
+		changed(route)
+	}
+	d.observe("direct.attempt", attemptRecord(result, strings.ReplaceAll(client, "/", "-")))
+}
+
+// waitRoute holds an upstream unit while the route is being selected (§ 2 step 4).
+func (d *DeviceClient) waitRoute(ctx context.Context) {
+	d.mu.Lock()
+	state := d.directNow
+	d.mu.Unlock()
+	if state == nil {
+		return
+	}
+	select {
+	case <-state.decided:
+	case <-ctx.Done():
+	case <-time.After(direct.SetupBudget + handshakeLimit):
+	}
+}
+
+// endDirect forgets the transport session's route.
+func (d *DeviceClient) endDirect() {
+	d.mu.Lock()
+	state := d.directNow
+	d.directNow, d.helloSent = nil, false
+	d.mu.Unlock()
+	if state != nil {
+		select {
+		case <-state.decided:
+		default:
+			if state.attempt != nil {
+				state.attempt.Lost()
+			}
+			d.directDone(state, direct.Result{Stage: direct.StageEligible, Class: direct.ClassSignalingLost})
+		}
+	}
+}

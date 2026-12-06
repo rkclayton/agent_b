@@ -1,6 +1,6 @@
 # Direct paired transport — `agentb-direct-v1`
 
-Version 1, revision 2 (item 34t, 2026-12-06): the five signaling frames are renumbered `0x50`–`0x54` because the first text gave them `0x30`–`0x34`, and `0x30`/`0x31` are protocol v1's live `REVOKE`/`REVOKED`; § 7.1 says where the route a user sees comes from; § 9.1 gives the telemetry `client` form; § 5 names the STUN service as new public host work. Nothing was built against revision 1. Status: the contract the PC, the broker and both phone clients build against for item
+Version 1, revision 3 (item 34d check 7, 2026-12-06): the vectors' refusal expectations name the broker frame `DIRECT_REFUSED` and its `reason` (they read "ERROR direct_stale" and "ERROR direct_replay", which no table row names; the server followed the table). Revision 2 (item 34t, 2026-12-06): the five signaling frames are renumbered `0x50`–`0x54` because the first text gave them `0x30`–`0x34`, and `0x30`/`0x31` are protocol v1's live `REVOKE`/`REVOKED`; § 7.1 says where the route a user sees comes from; § 9.1 gives the telemetry `client` form; § 5 names the STUN service as new public host work. Nothing was built against revision 1. Status: the contract the PC, the broker and both phone clients build against for item
 34d. The vectors are [`direct-transport-v1-vectors.json`](direct-transport-v1-vectors.json). Where
 this document and an order differ, this document wins. The decisions it makes that item 34d left
 open are listed at the end, and the ones that wait for the operator are marked PROPOSAL there.

@@ -128,7 +128,7 @@
         "frame_type": "0x50"
       },
       "expect": {
-        "broker": "ERROR direct_stale, nonfatal, not forwarded",
+        "broker": "DIRECT_REFUSED reason=direct_stale, nonfatal, not forwarded",
         "recipient_if_forwarded": "discard: expires_at passed"
       }
     },
@@ -183,7 +183,7 @@
         "frame_type": "0x50"
       },
       "expect": {
-        "broker": "ERROR direct_replay, nonfatal, not forwarded",
+        "broker": "DIRECT_REFUSED reason=direct_replay, nonfatal, not forwarded",
         "recipient_if_forwarded": "discard: attempt_id already used in this relay session"
       }
     },
@@ -469,7 +469,7 @@
       }
     }
   ],
-  "revision": 2,
+  "revision": 3,
   "frame_types": {
     "DIRECT_OFFER": "0x50",
     "DIRECT_ANSWER": "0x51",

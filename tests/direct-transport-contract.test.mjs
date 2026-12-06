@@ -37,3 +37,31 @@ test("the contract's table and its vectors agree", () => {
   const frames = [...vectors.accepted_setup.frames, ...vectors.refusals.map((refusal) => refusal.frame)];
   for (const frame of frames) assert.equal(parseInt(frame.frame_type, 16), contract.get(frame.frame), `${frame.frame} in the vectors`);
 });
+
+// Item 34d check 7: a vector expects only what the table names — a DIRECT_ frame
+// the table lists, and a refusal reason from its reason column; a direct-transport
+// reason never arrives as a protocol ERROR.
+export function tableReasons(text) {
+  return new Set([...text.matchAll(/^\| [^|]+ \| `(direct_[a-z_]+|peer_absent)` \|$/gm)].map((match) => match[1]));
+}
+
+export function expectationProblems(text, vectors) {
+  const frames = contractFrames(text), reasons = tableReasons(text), problems = [];
+  const expectations = [vectors.expect, ...vectors.refusals.map((refusal) => refusal.expect)].filter(Boolean);
+  for (const expect of expectations) for (const said of Object.values(expect)) {
+    for (const [, frame] of String(said).matchAll(/\b(DIRECT_[A-Z]+)\b/g)) if (!frames.has(frame)) problems.push(`${frame} is not in the table`);
+    for (const [, reason] of String(said).matchAll(/\bERROR (direct_[a-z_]+)/g)) problems.push(`ERROR ${reason}: the table sends it as DIRECT_REFUSED`);
+    for (const [, reason] of String(said).matchAll(/reason=([a-z_]+)/g)) if (!reasons.has(reason)) problems.push(`reason ${reason} is not in the table`);
+  }
+  return problems;
+}
+
+test("every vector expects only frames and reasons the table names", () => {
+  const text = readFileSync(document, "utf8");
+  const vectors = JSON.parse(readFileSync(vectorsPath, "utf8"));
+  assert.ok(tableReasons(text).has("direct_stale") && tableReasons(text).has("direct_replay"), "the table's reasons were read");
+  assert.deepEqual(expectationProblems(text, vectors), []);
+  // the guard fails on revision 2's wording
+  const old = { refusals: [{ expect: { broker: "ERROR direct_stale, nonfatal, not forwarded" } }, { expect: { broker: "DIRECT_REJECTED reason=direct_nope" } }] };
+  assert.deepEqual(expectationProblems(text, old), ["ERROR direct_stale: the table sends it as DIRECT_REFUSED", "DIRECT_REJECTED is not in the table", "reason direct_nope is not in the table"]);
+});

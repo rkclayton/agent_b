@@ -2445,7 +2445,7 @@ async function change(event) {
   }
   const select = event.target.closest("[data-session-connection]");
   if (!select) return;
-  const id = select.dataset.sessionServer;
+  const id = select.dataset.sessionConnection; // item 345: the attribute the select carries
   try {
     await api(`/api/sessions/${encodeURIComponent(id)}`, { connection_id: select.value });
     errors.delete(`session.${id}`);

@@ -496,8 +496,9 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   the install happened and this window did not become it, which is reported in those words rather than as a success or a failure.
   A finish older than the running version is a stale progress file and is not reported at all. An updater switched off says so instead of checking silently.
 - `GET /api/sessions`; `POST /api/sessions {label?,agent_id?,connection_id?,role?}` → 201 `{session}`. A chat stores its agent, not a model;
-  each message resolves that agent's current connection, model, opening prompt and tools. `POST /api/sessions/{id} {label?,agent_id?,connection_id?,notify?}` changes only that chat,
+  each message resolves that agent's current connection, model, opening prompt and tools. `POST /api/sessions/{id} {label?,agent_id?,connection_id?,model?,notify?}` changes only that chat,
   preserving its complete history and adding one visible change line; during a run it returns 202 and applies binding changes at idle.
+  `model` (item 345) is "Model for this chat": a connection id routes the chat to that model and keeps its agent, tools and prompt, and the agent's later default changes no longer move it (`model_override:true`); `agent-default` returns it to the agent's default. During a run the choice is kept as `pending_model` and applied when that chat's run ends; the turn in flight keeps the model it started on.
   `notify` is `auto|on|off` in durable `chat.json`. Auto notices come only from the chat with the newest user message, whether sent by PC or phone;
   on/off override that choice for every chat notice channel, while scheduled-job notices remain outside the chat policy. The setting and newest-user time
   are not part of the paired-phone snapshot or patch protocol.

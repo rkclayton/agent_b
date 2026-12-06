@@ -153,6 +153,10 @@ type Snapshot struct {
 	OutsideSource       string `json:"-"`
 	UntrustedConfirmOff bool   `json:"-"`
 
+	// item 345: the chat's own model, and a choice waiting for the run to end
+	ModelOverride bool   `json:"model_override,omitempty"`
+	PendingModel  string `json:"pending_model,omitempty"`
+
 	LegacyFolderTools bool `json:"-"`
 	workClock         bool
 	waitStartedAt     int64
@@ -620,6 +624,8 @@ type seed struct {
 	ExternalContentSeen  bool             `json:"external_content_seen,omitempty"`
 	OutsideSource        string           `json:"outside_source,omitempty"`
 	UntrustedConfirmOff  bool             `json:"untrusted_confirm_off,omitempty"`
+	ModelOverride        bool             `json:"model_override,omitempty"`
+	PendingModel         string           `json:"pending_model,omitempty"`
 	LegacyFolderTools    bool             `json:"-"`
 	ID                   string           `json:"id"`
 	Label                string           `json:"label"`
@@ -690,6 +696,7 @@ func (value seed) snapshot(cursor Cursor) Snapshot {
 	return Snapshot{
 		SchemaVersion: SchemaVersion, Cursor: cursor, Complete: true,
 		ExternalContentSeen: value.ExternalContentSeen, OutsideSource: value.OutsideSource, UntrustedConfirmOff: value.UntrustedConfirmOff,
+		ModelOverride: value.ModelOverride, PendingModel: value.PendingModel,
 		ID:                  value.ID, Label: value.Label, AgentID: value.AgentID, ConnectionID: value.ConnectionID, AgentName: value.AgentName, BConnection: value.BConnection, Role: firstString(value.Role, "b"), ReadOnlyHistory: value.ReadOnlyHistory, CreatedAt: value.CreatedAt, Closed: value.Closed, NamePinned: value.NamePinned, Origin: value.Origin, Owner: value.Owner, Workspace: value.Workspace, WorkspaceDir: firstString(value.WorkspaceDir, value.Workspace), WorkspaceMissing: value.WorkspaceMissing, Scratch: value.Scratch, ProjectContent: value.ProjectContent, ProjectFiles: append([]string(nil), value.ProjectFiles...), ProjectNotes: append([]string(nil), value.ProjectNotes...), ProjectRoots: append([]string(nil), value.ProjectRoots...), LegacyFolderTools: value.LegacyFolderTools,
 		Run: value.Run, Tools: cloneTools(value.Tools), Messages: cloneMessages(value.Messages), Budget: value.Budget,
 		QueuedMessages: value.QueuedMessages, QueuedMessageIDs: append([]string(nil), value.QueuedMessageIDs...), Runnable: value.Runnable, NotRunnableReason: value.NotRunnableReason,

@@ -230,3 +230,16 @@ func (s *Server) applyPendingSessionConnections() {
 		}
 	}
 }
+
+// applyPendingChatModels applies "Model for this chat" choices made during a
+// run, for every chat that is no longer running (item 345).
+func (s *Server) applyPendingChatModels() {
+	if s.registry == nil {
+		return
+	}
+	for _, item := range s.registry.List() {
+		if snapshot := item.Snapshot(); snapshot.PendingModel != "" && !item.IsRunning() {
+			_ = s.registry.ApplyPendingModel(snapshot.ID)
+		}
+	}
+}

@@ -68,6 +68,10 @@ func (s *Server) StartConnectionHealth(ctx context.Context) {
 					if event.Type == events.ConfigChanged {
 						break wait
 					}
+					if event.Type == events.RunStopped {
+						// item 345: a chat's model choice made during its run applies now
+						go s.applyPendingChatModels()
+					}
 				}
 			}
 		}

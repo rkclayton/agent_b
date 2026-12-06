@@ -258,6 +258,7 @@ func (s *Server) SetRuntime(scheduler *agent.Scheduler, runner *agent.Runner, pr
 			s.applyPendingAgentConnection(agentID)
 			s.applyPendingSessionAgents()
 			s.applyPendingSessionConnections()
+			s.applyPendingChatModels()
 		})
 		s.tryAgentIdle = scheduler.TryAgentIdle
 	}

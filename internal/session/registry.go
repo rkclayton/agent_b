@@ -430,6 +430,8 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		externalContentSeen: saved.ExternalContentSeen,
 		outsideSource:       saved.OutsideSource,
 		untrustedConfirmOff: saved.UntrustedConfirmOff,
+		modelOverride:       saved.ModelOverride,
+		pendingModel:        saved.PendingModel,
 		LogPath:             logPath, Runnable: runnable, NotRunnableReason: notRunnableReason,
 		toolResultDirectory: r.writers.ToolResultDirectory(saved.ID),
 		retainedResults:     r.writers.RetainedResults(),
@@ -1245,6 +1247,73 @@ func (r *Registry) SetAgent(id, agentID string) error {
 	return r.setAgentConnection(id, agentID, "")
 }
 
+// AgentDefault is the PendingModel word for "use the agent's default".
+const AgentDefault = "agent-default"
+
+// SetChatModel is "Model for this chat" (item 345): a connection id keeps the
+// chat's agent, tools and prompt and routes the chat to that model; "" or
+// AgentDefault returns it to the agent's default. A running chat keeps its
+// current model for this run and records the choice as pending.
+func (r *Registry) SetChatModel(id, connectionID string) (pending bool, err error) {
+	item, ok := r.Get(id)
+	if !ok {
+		return false, fmt.Errorf("session not found")
+	}
+	if connectionID == AgentDefault {
+		connectionID = ""
+	}
+	if connectionID != "" {
+		connection, ok := r.connections(connectionID)
+		if !ok {
+			return false, fmt.Errorf("connection_id: unknown connection %s", connectionID)
+		}
+		if runnable, reason := runnable(connection, r.config().Context.Accounting); !runnable {
+			return false, fmt.Errorf("connection_id: %s", reason)
+		}
+	}
+	if item.IsRunning() {
+		word := connectionID
+		if word == "" {
+			word = AgentDefault
+		}
+		item.mu.Lock()
+		item.pendingModel = word
+		item.mu.Unlock()
+		r.publishModelChoice(item)
+		return true, nil
+	}
+	if err := r.setAgentConnection(id, item.AgentIDCopy(), connectionID); err != nil {
+		return false, err
+	}
+	item.mu.Lock()
+	item.modelOverride, item.pendingModel = connectionID != "", ""
+	item.mu.Unlock()
+	r.publishModelChoice(item)
+	return false, nil
+}
+
+// ApplyPendingModel applies a choice made during a run, once the run has ended.
+func (r *Registry) ApplyPendingModel(id string) error {
+	item, ok := r.Get(id)
+	if !ok {
+		return nil
+	}
+	item.mu.Lock()
+	pending := item.pendingModel
+	item.mu.Unlock()
+	if pending == "" || item.IsRunning() {
+		return nil
+	}
+	_, err := r.SetChatModel(id, pending)
+	return err
+}
+
+func (r *Registry) publishModelChoice(item *Session) {
+	snapshot := item.Snapshot()
+	r.bus.Publish(events.New(events.SessionUpdated, snapshot.ID, "", map[string]any{"session_id": snapshot.ID,
+		"model_override": snapshot.ModelOverride, "pending_model": snapshot.PendingModel}))
+}
+
 // RebindConnection changes the chat's route while retaining its agent.
 func (r *Registry) RebindConnection(id, connectionID string) error {
 	item, ok := r.Get(id)
@@ -1361,8 +1430,11 @@ func (r *Registry) applyAgentProfile(agentID string, keepConnection bool) error 
 		if snapshot.Run.Status == "running" || snapshot.Run.Status == "stopping" {
 			return fmt.Errorf("agent_id: session %s is running", snapshot.ID)
 		}
+		if snapshot.ModelOverride && !keepConnection {
+			continue // item 345: a chat with its own model keeps it when the default changes
+		}
 		connection, ok := r.agentConnection(agentID, snapshot.Role)
-		if keepConnection && snapshot.ConnectionID != "" && (!ok || connection.ID != snapshot.ConnectionID) {
+		if (keepConnection || snapshot.ModelOverride) && snapshot.ConnectionID != "" && (!ok || connection.ID != snapshot.ConnectionID) {
 			connection, ok = r.connections(snapshot.ConnectionID)
 		}
 		connectionID := ""

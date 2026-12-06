@@ -249,12 +249,53 @@ function createShell(options = {}) {
       };
       connectionMenu.append(row);
     }
+    if (session && !session.read_only_history && session.owner !== "phone") connectionMenu.append(...chatModelRows(session));
     const id = session?.agent_id || store.selection.agent_id;
     if (id) {
       const settings = button("Agent settings", "Agent settings", "shell-menu-action");
       settings.onclick = () => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: `agents?agent=${encodeURIComponent(id)}` } }));
       connectionMenu.append(settings);
     }
+  }
+
+  // item 345: "Model for this chat" — the agent's default or a configured model,
+  // for this chat only; a choice during a run is pending for the next one.
+  function chatModelRows(session) {
+    const connections = (store.connections?.length ? store.connections : store.config.connections || [])
+      .filter((connection) => connection.model && connection.model !== "model");
+    const agent = configuredAgent(session);
+    const fallback = agent ? agentConnection(agent) : null;
+    const heading = node("span", "shell-menu-empty shell-model-heading");
+    heading.textContent = "Model for this chat";
+    const pending = session.pending_model || "";
+    const row = (value, label, detail, selected, missing = false) => {
+      const choice = button("", label, `shell-connection-choice shell-model-choice${selected ? " selected" : ""}${pending === value ? " pending" : ""}`);
+      choice.setAttribute("aria-pressed", String(selected));
+      choice.dataset.model = value;
+      choice.disabled = store.replay || missing;
+      choice.innerHTML = `<span class="shell-agent-name">${escapeHTML(label)}</span><span class="shell-agent-route"><span>${escapeHTML(detail)}</span>${pending === value ? "<span>next run</span>" : ""}</span>`;
+      choice.onclick = async () => {
+        try {
+          const result = await api(`/api/sessions/${encodeURIComponent(session.id)}`, { model: value });
+          if (result.status !== "pending" && result.session && store.sessions[session.id]) {
+            reduce({ type: "snapshot", data: { sessions: { ...store.sessions, [session.id]: { ...store.sessions[session.id], ...result.session } } } });
+          }
+          menuControllers.get(connectionMenu).close();
+        } catch (error) { report(error.message); }
+      };
+      return choice;
+    };
+    const defaultChoice = modelChoice(fallback, fallback?.model);
+    const rows = [heading, row("agent-default", "Agent default", [defaultChoice.name, fallback ? connectionState(fallback) : ""].filter(Boolean).join(" · "), !session.model_override)];
+    for (const connection of connections) {
+      const choice = modelChoice(connection, connection.model);
+      rows.push(row(connection.id, choice.name || connection.label || connection.id, [choice.server, connectionState(connection)].filter(Boolean).join(" · "), !!session.model_override && session.connection_id === connection.id));
+    }
+    // a chosen model that is no longer configured stays visible until he picks another
+    if (session.model_override && !connections.some((connection) => connection.id === session.connection_id)) {
+      rows.push(row(session.connection_id, session.connection_id, "not configured — choose another", true, true));
+    }
+    return rows;
   }
 
   function chatState(session) {

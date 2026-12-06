@@ -644,13 +644,32 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 			AgentID      *string `json:"agent_id"`
 			ConnectionID *string `json:"connection_id"`
 			Notify       *string `json:"notify"`
+			// item 345: "Model for this chat" — a connection id, or "agent-default"
+			Model *string `json:"model"`
 		}
 		if !decode(w, r, &body) {
 			return
 		}
-		if body.Label == nil && body.AgentID == nil && body.ConnectionID == nil && body.Notify == nil {
-			writeError(w, 400, "label, agent_id, connection_id, or notify is required", "session")
+		if body.Label == nil && body.AgentID == nil && body.ConnectionID == nil && body.Notify == nil && body.Model == nil {
+			writeError(w, 400, "label, agent_id, connection_id, model, or notify is required", "session")
 			return
+		}
+		if body.Model != nil {
+			pending, err := s.registry.SetChatModel(id, *body.Model)
+			if err != nil {
+				status, field := http.StatusBadRequest, "model"
+				if strings.Contains(err.Error(), "session not found") {
+					status, field = http.StatusNotFound, "session"
+				} else if strings.Contains(err.Error(), "closed") || strings.Contains(err.Error(), "read-only") {
+					status, field = http.StatusConflict, "session"
+				}
+				writeError(w, status, err.Error(), field)
+				return
+			}
+			if pending {
+				writeJSON(w, http.StatusAccepted, map[string]any{"status": "pending", "model": *body.Model})
+				return
+			}
 		}
 		if body.Notify != nil {
 			manager, ok := s.notifications.(chatNotificationManager)

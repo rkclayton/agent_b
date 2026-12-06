@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"harness/internal/direct"
+	"harness/internal/events"
 )
 
 // deviceDirect is the device's direct route for one transport session (item 34d).
@@ -191,7 +192,7 @@ func (d *DeviceClient) directDone(state *deviceDirect, result direct.Result) {
 	if changed != nil {
 		changed(route)
 	}
-	d.observe("direct.attempt", attemptRecord(result, strings.ReplaceAll(client, "/", "-")))
+	d.observe(events.DirectAttempt, attemptRecord(result, strings.ReplaceAll(client, "/", "-")))
 }
 
 // waitRoute holds an upstream unit while the route is being selected (§ 2 step 4).

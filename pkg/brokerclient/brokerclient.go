@@ -27,6 +27,15 @@ type (
 	Transport       = broker.Transport
 )
 
+// DirectHello is the unit a device sends upstream to say it can take a direct
+// route (docs/direct-transport-v1.md § 3); DeviceClient.EnableDirect sends it
+// itself on each relay session (item 34d).
+var DirectHello = broker.DirectHello
+
+// DefaultSTUN is the STUN service on the broker's host (§ 5): the address a
+// device passes to DeviceClient.EnableDirect.
+const DefaultSTUN = "broker.agentb.app:3478"
+
 const (
 	DefaultURL    = broker.DefaultURL // the one broker address (item 2wv)
 	SendFrameRate = broker.SendFrameRate

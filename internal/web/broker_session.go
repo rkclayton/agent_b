@@ -75,6 +75,8 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		server.app.Link(message) // its shape only
 	})
 	client.OnWriteSilence(server.app.NoteWriteSilence)
+	// item 34d: a phone that says direct.hello is offered a direct route
+	client.EnableDirect(c.stun)
 	client.OnTelemetry(func(kind string, fields map[string]any) {
 		server.queueRunTelemetry(kind, fields)
 	})

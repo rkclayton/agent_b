@@ -232,7 +232,7 @@ var RecorderTypes = map[string]bool{"trace": true, "run.summary": true, "compact
 // beside it. Most are recorder-built; link.session and link.handshake are built
 // at the live link sites instead.
 var IsolatedTypes = func() map[string]bool {
-	out := map[string]bool{"link.session": true, "link.handshake": true, "chat.restore_failed": true}
+	out := map[string]bool{"link.session": true, "link.handshake": true, "chat.restore_failed": true, "direct.attempt": true}
 	for kind := range RecorderTypes {
 		out[kind] = true
 	}

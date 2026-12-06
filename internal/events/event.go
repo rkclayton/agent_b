@@ -134,6 +134,7 @@ const (
 	LinkHealth    = "link.health"
 	LinkSession   = "link.session"
 	LinkHandshake = "link.handshake"
+	DirectAttempt = "direct.attempt" // item 34d: one per direct-route attempt
 	Install       = "install"
 	Resource      = "resource"
 	FeatureUse    = "feature.use"

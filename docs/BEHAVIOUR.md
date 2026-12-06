@@ -34,7 +34,7 @@
 | Run as you is active | The idle timer expires locally. Qualifying use moves the expiry. Restart clears it. | Permissions shows the expiry. No separate setting is exposed for restart. |
 | The update check is on | A check runs at startup, hourly and on a stale window attach. It reads the configured release source. Update verifies the downloaded installer before launch. | About, Check for updates and Update. |
 | You start Setup or an update | Setup stages and verifies files, applies the install, and can restore the previous copy after failure. A requested managed model install downloads its runtime and model from the configured publisher. | Setup progress, update outcome and local model installer. |
-| A phone is paired | The broker connection carries paired requests, chat updates and keepalives. It reconnects and retries delivery within bounds. | Link status and pairing controls. |
+| A phone is paired | The broker connection carries paired requests, chat updates and keepalives. It reconnects and retries delivery within bounds. When the phone's app can, the two set up a direct route through the broker for up to five seconds; on it each end sends a keepalive every 15 seconds and ends the route after 45 seconds of silence. Unpairing ends it at once. | Link status and pairing controls. |
 | A notification is due | Agent_b delivers it to the selected Windows, paired-device or configured notification destination, after the set delay. A paired phone is not alerted for a chat while this PC's window is in front, unlocked, showing that chat and used in the last two minutes; nothing held back is sent later, and one approval or one run's end alerts once. | Notifications. |
 | Diagnostics or maintenance is due | Local health and resource samples are recorded. Enabled anonymous diagnostics go to the configured receiver in bounded batches or during shutdown. Local log retention and temporary file cleanup run on their own schedules. | Diagnostics and log retention. |
 | The desktop view is open | The browser refreshes status and the loopback event stream sends keepalives. Window placement, chat lists and notification status settle after changes. | Visible status. No refresh interval setting. |
@@ -90,8 +90,11 @@ timer internal/agent/run.go 1
 timer internal/agent/run_phases.go 2
 timer internal/agent/scheduler.go 1
 timer internal/broker/client.go 1
+timer internal/broker/client_direct.go 1
 timer internal/broker/device.go 1
+timer internal/broker/device_direct.go 2
 timer internal/broker/dial.go 2
+timer internal/broker/route.go 1
 timer internal/chatstore/watch.go 1
 timer internal/cron/cron.go 1
 timer internal/modelinstall/install.go 1

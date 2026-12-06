@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,6 +48,7 @@ type storedBrokerPairing struct {
 type BrokerClient struct {
 	identity      broker.Identity
 	dial          broker.Dialer
+	stun          string // item 34d: the broker host's STUN service, host:3478
 	client        *broker.Client
 	identityStore *credential.Store
 	pairingStore  *credential.Store
@@ -138,7 +141,7 @@ func (c *BrokerClient) deliverMirrorResponse(unit []byte) bool {
 // NewBrokerClient loads or creates this install's identity and prepares to dial. The
 // optional data root is omitted only by isolated tests that need an ephemeral identity.
 func NewBrokerClient(address string, dataRoot ...string) (*BrokerClient, error) {
-	client := &BrokerClient{dial: broker.Dial(address), status: broker.Status{State: "not paired"}}
+	client := &BrokerClient{dial: broker.Dial(address), stun: stunAddress(address), status: broker.Status{State: "not paired"}}
 	if len(dataRoot) > 1 {
 		return nil, errors.New("one broker data root is allowed")
 	}
@@ -649,4 +652,14 @@ func (c *BrokerClient) RevokePairing() error {
 	c.status = broker.Status{State: "not paired"}
 	c.mu.Unlock()
 	return nil
+}
+
+// stunAddress is the STUN service on the broker's host, UDP 3478
+// (docs/direct-transport-v1.md § 5); empty when the address has no host.
+func stunAddress(address string) string {
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Hostname() == "" {
+		return ""
+	}
+	return net.JoinHostPort(parsed.Hostname(), "3478")
 }

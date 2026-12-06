@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	broker "harness/pkg/brokerclient"
@@ -92,4 +93,26 @@ func TestPhoneSubmitRowVector2yo(t *testing.T) {
 		}
 	}
 	t.Fatal("row vector missing")
+}
+
+// Item 34d check 6: the device role of agentb-direct-v1 is reachable through the
+// public names a phone app imports — enable it, learn the pinned route, and the
+// hello unit is the contract's.
+func TestTheDirectRouteIsReachableThroughThePublicNames34d(t *testing.T) {
+	var unit struct {
+		V       int      `json:"v"`
+		Kind    string   `json:"kind"`
+		Version int      `json:"version"`
+		Caps    []string `json:"caps"`
+	}
+	if err := json.Unmarshal(broker.DirectHello, &unit); err != nil || unit.Kind != "direct.hello" || unit.Version != 1 || !slices.Contains(unit.Caps, "dc-v1") {
+		t.Fatalf("hello=%s", broker.DirectHello)
+	}
+	if !strings.HasSuffix(broker.DefaultSTUN, ":3478") || !strings.Contains(broker.DefaultURL, strings.TrimSuffix(broker.DefaultSTUN, ":3478")) {
+		t.Fatalf("STUN %s is not the broker host's", broker.DefaultSTUN)
+	}
+	var device *broker.DeviceClient
+	var _ func(string) = device.EnableDirect
+	var _ func() string = device.Route
+	var _ func(func(string)) = device.OnRoute
 }

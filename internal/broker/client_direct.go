@@ -10,6 +10,7 @@ import (
 
 	"harness/internal/buildinfo"
 	"harness/internal/direct"
+	"harness/internal/events"
 )
 
 // directState is the agent's direct route for one transport session
@@ -174,7 +175,7 @@ func (c *Client) directDone(state *directState, result direct.Result) {
 	if result.Class != direct.ClassNone {
 		c.recordEvent("direct fell back stage=" + result.Stage + " class=" + result.Class)
 	}
-	c.observe("direct.attempt", attemptRecord(result, "windows-"+strings.TrimPrefix(buildinfo.Current().Tag, "v")))
+	c.observe(events.DirectAttempt, attemptRecord(result, "windows-"+strings.TrimPrefix(buildinfo.Current().Tag, "v")))
 }
 
 // waitRoute holds an application unit while this transport session's route is

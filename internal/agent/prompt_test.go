@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -90,7 +91,7 @@ func TestAgentAddendumPrecedesTheMemoryCount(t *testing.T) {
 	item := &session.Session{Workspace: "workspace", PromptAddendum: "Prefer terse reports."}
 	value := renderer.RenderMemoryParts(&config.Connection{}, item, []string{"read_file"}, "PROJECT", "- workspace fixture", "- agent fixture")
 	toolsAt := strings.Index(value, "tools=read_file")
-	addendumAt := strings.Index(value, "BEGIN OPERATOR AGENT ADDENDUM")
+	addendumAt := strings.Index(value, "BEGIN THE USER'S AGENT PROFILE")
 	projectAt := strings.Index(value, "PROJECT")
 	memoryAt := strings.Index(value, "This folder has 1 saved notes")
 	if toolsAt < 0 || addendumAt <= toolsAt || projectAt <= addendumAt || memoryAt <= projectAt || strings.Contains(value, "workspace fixture") || strings.Contains(value, "agent fixture") {
@@ -127,5 +128,23 @@ func TestSplitOffPromptContainsNoNetworkBoundaryLine(t *testing.T) {
 	value := renderer.RenderMemoryParts(&config.Connection{}, item, nil, "", "", "")
 	if strings.Contains(value, "Network boundary") || value != "before\n\nafter" {
 		t.Fatalf("split-off prompt=%q", value)
+	}
+}
+
+// Item 34u: the opening prompt as filled in — with an agent profile, project
+// instructions and memory — and the helper prompt never say "operator".
+func TestNoOperatorWordInWhatTheModelIsTold34u(t *testing.T) {
+	word := regexp.MustCompile(`(?i)operator`)
+	for _, name := range []string{"system.md", "delegate.md", "skill-author.md"} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "prompts", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		renderer := &PromptRenderer{text: string(raw)}
+		item := &session.Session{Workspace: "workspace", PromptAddendum: "Prefer terse reports.", ProjectBlock: "PROJECT"}
+		filled := renderer.RenderMemoryParts(&config.Connection{}, item, []string{"read_file", "shell"}, item.ProjectBlock, "- note", "- agent note")
+		if match := word.FindString(filled); match != "" {
+			t.Fatalf("%s as filled in says %q:\n%s", name, match, filled)
+		}
 	}
 }

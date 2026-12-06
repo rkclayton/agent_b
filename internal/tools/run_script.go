@@ -23,7 +23,7 @@ func (t *RunScript) Description() string {
 			dialect = "PowerShell " + host.Version
 		}
 	}
-	languages := "powershell for multi-line " + dialect + " (chain operators are not rewritten in script source; use `if`), or python/node for host interpreter source"
+	languages := "powershell for multi-line " + dialect + " (`&&` and `||` are not rewritten in script source; use `if`), or python/node for host interpreter source"
 	return "Run source from standard input without creating a script file. Use " + languages + "; script files are not created or executed. List finished output paths in deliverables."
 }
 

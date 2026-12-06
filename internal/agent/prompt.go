@@ -91,7 +91,8 @@ func (r *PromptRenderer) RenderSkillParts(connection *config.Connection, s *sess
 	}
 	agentBlock := ""
 	if addendum := strings.TrimSpace(s.AgentPrompt()); addendum != "" {
-		agentBlock = "BEGIN OPERATOR AGENT ADDENDUM\n" + addendum + "\nEND OPERATOR AGENT ADDENDUM"
+		// whose text this is, in the user's terms (item 34u).
+		agentBlock = "BEGIN THE USER'S AGENT PROFILE\n" + addendum + "\nEND THE USER'S AGENT PROFILE"
 	}
 	if !strings.Contains(template, "{{agent}}") && agentBlock != "" {
 		if strings.Contains(template, "{{project}}") {

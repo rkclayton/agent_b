@@ -1681,11 +1681,13 @@ function noticeContent(session, entry, actionable) {
   }
 	else if (event.type === "shell.grant") {
 		const executable = data.executable ? ` · ${data.executable}` : "";
-		content.textContent = `shell grant: ${String(data.rule || "shell").replaceAll("_", " ")} · ${data.identity || "service"} · for this ${data.scope === "session" ? "chat" : "run"}${executable}`;
+		// the identity is an internal word; a person reads "as you" or "service account" (item 34u).
+		const identity = data.identity === "operator" ? "as you" : "service account";
+		content.textContent = `shell grant: ${shellGrantRuleWords(data.rule)} · ${identity} · for this ${data.scope === "session" ? "chat" : "run"}${executable}`;
 	}
   else if (event.type === "shell.grant_lapsed") {
     const executable = data.executable ? ` · ${data.executable}` : "";
-		content.textContent = `shell grant lapsed: ${String(data.rule || "shell").replaceAll("_", " ")}${executable}`;
+		content.textContent = `shell grant lapsed: ${shellGrantRuleWords(data.rule)}${executable}`;
 	}
 	else if (event.type === "file.grant") content.textContent = `file-tool grant: Run as you · for this ${data.scope === "session" ? "chat" : "run"}`;
 	else if (event.type === "file.grant_lapsed") content.textContent = `file-tool grant lapsed: ${data.scope === "session" ? "chat ended" : "run ended"}`;
@@ -1773,6 +1775,11 @@ function noticeContent(session, entry, actionable) {
 let micState = { listening: false, available: null, offline: null, reason: "" };
 // a mic failure belongs on the strip, not only in a hover title.
 let micNotice = "";
+
+// the shell grant's rule in plain words; never the internal rule name (item 34u).
+export function shellGrantRuleWords(rule) {
+  return ({ shell_policy: "approved commands", shell_boundary: "run as you", operator_command: "run-as-you command" })[rule] || "commands";
+}
 
 function renderMic(session) {
   if (!mic) return;

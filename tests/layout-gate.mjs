@@ -130,6 +130,10 @@ async function capture(exe, evidence, only = "") {
     await page.screenshot({ path: file, animations: "disabled" });
     const snapshot = await page.evaluate(collectLayoutSnapshot, rootSelector);
     const failures = auditLayoutSnapshot(snapshot).map((failure) => ({ ...failure }));
+    // Item 34u: no rendered page calls the person, or anything he reads, "operator".
+    const shown = await page.evaluate(() => document.body.innerText);
+    const said = /(?<![\w-])operators?(?:'s)?(?![\w-])/i.exec(shown);
+    if (said) failures.push({ rule: "WORDS", element: said[0], detail: `the page says "${said[0]}"` });
     report.results.push({ page: pageName, state, size: size.name, capture: file, blocking, control_count: snapshot.elements.length, failures });
     if (!blocking) for (const failure of failures) report.other_page_failures.push(`${pageName} ${state} ${size.name} ${failure.rule} ${failure.element}`);
   };

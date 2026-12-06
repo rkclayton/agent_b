@@ -7,7 +7,7 @@ description: Write a new skill for Agent_b from a task the user repeats. Use for
 A skill is a folder holding `SKILL.md`. The index shows its name, description, and optional exclusion. The body is read when the request matches the skill's intent.
 
 1. Ask what the task is and when it should be used, if the user has not said. Look at how it was done in this chat if it was.
-2. Make `~\Agent_b\skills\<name>\` for the draft, with a name of lowercase letters, digits and hyphens. Agent_b resolves that path to the operator's Agent_b folder.
+2. Make `~\Agent_b\skills\<name>\` for the draft, with a name of lowercase letters, digits and hyphens. Agent_b resolves that path to the user's Agent_b folder.
 3. Write `SKILL.md`:
 
 ```markdown

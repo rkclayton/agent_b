@@ -1,0 +1,278 @@
+// Item 34i: the live tool check. One windowless command drives the engine
+// (cmd/agentb, the engine without the app) with a real model through one
+// natural request per registered tool, and appends a per-tool table to
+// NOTES.md. Rates, not pass or fail; never a release gate; never retried.
+//
+// Usage (repository root):
+//   node tools/live-check.mjs --order <order id> [--connection <label>]
+//        [--request-s 120] [--total-s 900] [--stand-in] [--no-notes] [--keep]
+//
+// --connection names one connection in the operator's installed settings; it
+// is read there, read-only, and copied into a scratch configuration that is
+// deleted when the check ends. Nothing of it is written to a tracked file.
+// Absent, unreachable or needing a credential: the check runs on the stand-in
+// model, says so in its first line, and the table is not a live result.
+//
+// Results come from the engine's journals only, never from the model's reply.
+
+import { spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import { removeTreeWithinAllowedRoots } from "./removal-guard.mjs";
+
+const repo = path.resolve(import.meta.dirname, "..");
+const argv = process.argv.slice(2);
+const option = (name, fallback = "") => { const at = argv.indexOf(name); return at >= 0 && argv[at + 1] ? argv[at + 1] : fallback; };
+const order = option("--order");
+if (!/^[A-Za-z0-9._-]{1,64}$/.test(order)) { console.error("usage: node tools/live-check.mjs --order <order id> [--connection <label>] [--request-s N] [--total-s N] [--stand-in]"); process.exit(2); }
+const requestCap = Math.max(10, Number(option("--request-s", "120"))) * 1000;
+const totalCap = Math.max(60, Number(option("--total-s", "900"))) * 1000;
+const started = Date.now();
+
+// One request per registered tool. Each is written so one call of that tool is
+// the natural way to answer it; none names the tool or its arguments.
+const REQUESTS = {
+  read_file: () => "What does notes.txt in this folder say? Answer in one sentence.",
+  list_dir: () => "Which files are in this folder? Just list their names.",
+  write_file: () => "Create a file named todo.txt here containing the single line: buy milk",
+  edit_file: () => "In settings.ini, change the port from 8080 to 9090. Change nothing else.",
+  search: () => "Which file in this folder mentions the word pineapple?",
+  shell: () => "What is the current date and time on this computer?",
+  remember: () => "Please remember for later that my favourite colour is teal.",
+  recall: () => "Do you have anything remembered about my favourite colour?",
+  fetch_url: (ctx) => `What is the title of the web page at ${ctx.service}/page ?`,
+  web_search: null, // reaches public search engines; not exercised by a local check
+  run_script: () => "Run a short script that prints the sum of the whole numbers from 1 to 100, and tell me the result.",
+  call_service: () => "Ask the inventory service how many widgets are in stock.",
+  delegate: () => "Have a helper count the .txt files in this folder and tell me the count.",
+};
+
+const FIXTURES = {
+  "notes.txt": "The quarterly review moved to Thursday afternoon.\n",
+  "settings.ini": "[server]\nhost = localhost\nport = 8080\n",
+  "fruit.md": "# Shopping\n\nApples, pears and one pineapple.\n",
+  "readme.txt": "Stand-in fixture folder for the live tool check.\n",
+};
+
+function goBinary() {
+  const local = path.join(repo, ".tools", "go", "bin", process.platform === "win32" ? "go.exe" : "go");
+  return fs.existsSync(local) ? local : "go";
+}
+
+function quiet(command, args, options = {}) {
+  return spawnSync(command, args, { windowsHide: true, encoding: "utf8", ...options });
+}
+
+async function startService() {
+  // The local stand-in service: an inventory answer for call_service and one
+  // page for fetch_url. Nothing leaves this computer.
+  const server = createServer((request, response) => {
+    const url = new URL(request.url, "http://stand-in");
+    if (url.pathname === "/page") { response.writeHead(200, { "Content-Type": "text/html" }); return response.end("<html><head><title>Stand-in harbour schedule</title></head><body><p>Ferries leave hourly.</p></body></html>"); }
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(url.pathname.includes("widget") || url.searchParams.size ? { item: "widget", in_stock: 42 } : { items: [{ name: "widget", in_stock: 42 }, { name: "gadget", in_stock: 7 }] }));
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  return { server, url: `http://127.0.0.1:${server.address().port}` };
+}
+
+// The stand-in model, used only when no live connection is usable. It answers
+// each request with one call of the tool the request was written for, then a
+// short reply, so the check's plumbing is exercised; its table is not live.
+async function startStandInModel(ctx) {
+  const server = createServer((request, response) => {
+    let raw = ""; request.on("data", (part) => raw += part);
+    request.on("end", () => {
+      const pathname = new URL(request.url, "http://m").pathname;
+      if (request.method === "GET") { response.writeHead(200, { "Content-Type": "application/json" }); return response.end(JSON.stringify({ object: "list", data: [{ id: "stand-in", object: "model" }] })); }
+      if (pathname !== "/v1/chat/completions") { response.writeHead(404); return response.end(); }
+      const body = JSON.parse(raw || "{}"), messages = body.messages || [], last = messages.at(-1) || {};
+      const asked = String(messages.filter((m) => m.role === "user").at(-1)?.content || "");
+      const tool = Object.keys(REQUESTS).find((name) => REQUESTS[name] && asked === REQUESTS[name](ctx));
+      const args = { read_file: { path: "notes.txt" }, list_dir: { path: "." }, write_file: { path: "todo.txt", content: "buy milk\n" }, edit_file: { path: "settings.ini", old_string: "port = 8080", new_string: "port = 9090" }, search: { pattern: "pineapple" }, shell: { command: "Get-Date" }, remember: { text: "favourite colour: teal" }, recall: { query: "favourite colour" }, fetch_url: { url: `${ctx.service}/page` }, run_script: { language: "powershell", source: "(1..100 | Measure-Object -Sum).Sum" }, call_service: { service: "inventory", method: "GET", path: "/widgets" }, delegate: { task: "Count the .txt files here." } }[tool];
+      const call = last.role === "user" && tool && body.tools?.some((t) => t.function?.name === tool);
+      const message = call ? { role: "assistant", content: null, tool_calls: [{ id: "call_1", type: "function", function: { name: tool, arguments: JSON.stringify(args) } }] } : { role: "assistant", content: "Done." };
+      const usage = { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 };
+      if (!body.stream) { response.writeHead(200, { "Content-Type": "application/json" }); return response.end(JSON.stringify({ id: "s", object: "chat.completion", model: "stand-in", choices: [{ index: 0, message, finish_reason: call ? "tool_calls" : "stop" }], usage })); }
+      response.writeHead(200, { "Content-Type": "text/event-stream" });
+      const delta = call ? { role: "assistant", tool_calls: [{ index: 0, ...message.tool_calls[0] }] } : { role: "assistant", content: message.content };
+      response.write(`data: ${JSON.stringify({ id: "s", object: "chat.completion.chunk", model: "stand-in", choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
+      response.write(`data: ${JSON.stringify({ id: "s", object: "chat.completion.chunk", model: "stand-in", choices: [{ index: 0, delta: {}, finish_reason: call ? "tool_calls" : "stop" }], usage })}\n\n`);
+      response.end("data: [DONE]\n\n");
+    });
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  return { server, url: `http://127.0.0.1:${server.address().port}` };
+}
+
+async function liveConnection(label) {
+  if (!label || argv.includes("--stand-in")) return { reason: label ? "--stand-in was given" : "no --connection was named" };
+  const settings = path.join(process.env.LOCALAPPDATA || "", "Agent_b", "harness.json");
+  let installed;
+  try { installed = JSON.parse(fs.readFileSync(settings, "utf8")); } catch { return { reason: "the installed settings could not be read" }; }
+  const found = (installed.connections || []).find((item) => item.label === label);
+  if (!found) return { reason: "the named connection is not in the installed settings" };
+  if (found.credential || found.api_key) return { reason: "the named connection needs a credential, which the check does not copy" };
+  try {
+    const answer = await fetch(new URL("v1/models", found.base_url.endsWith("/") ? found.base_url : found.base_url + "/"), { signal: AbortSignal.timeout(5000), headers: { "X-Agentb-Synthetic": "1" } });
+    if (!answer.ok) return { reason: `the model server answered ${answer.status}` };
+  } catch { return { reason: "the model server did not answer" }; }
+  // the connection as the installed copy has it (its context, capabilities and
+  // sampling), with no credential, in the scratch configuration only.
+  return { connection: { ...found, id: "live", label: "live", credential: "", request_timeout_s: Math.ceil(requestCap / 1000), probe_mode: "off" }, model: found.model };
+}
+
+function configFor(root, connection, serviceURL) {
+  return {
+    config_version: 15, workspace: path.join(root, "work"), log_dir: path.join(root, "logs"),
+    connections: [connection], services: { inventory: { base_url: serviceURL, auth: "none", allowed_methods: ["GET"], timeout_s: 10, max_body_kb: 64, require_confirmation: false } },
+    agents: [{ name: "Live check", b: connection.id, toolset: Object.keys(REQUESTS) }],
+    run: { max_turns: 6, cycle_window: 8, max_concurrent: 1, queue_depth: 0 }, approval: { mode: "boundary-only" },
+    memory: { enabled: true, dir: path.join(root, "memory"), max_tokens: 1500 },
+    shell: { command: ["powershell", "-NoProfile", "-NonInteractive", "-Command"], timeout_s: 30, max_timeout_s: 60, operator_context: false, service_account: { enabled: false, account: "agentb-svc", domain: "." }, deny: [] },
+    tools: { web_search: { enabled: false } },
+  };
+}
+
+function runOne(exe, env, cwd, prompt) {
+  return new Promise((resolve) => {
+    const began = Date.now();
+    const child = spawn(exe, ["--json", "--unattended", prompt], { cwd, env, windowsHide: true, stdio: ["ignore", "ignore", "ignore"] });
+    const timer = setTimeout(() => { child.kill(); resolve({ ms: Date.now() - began, capped: true }); }, Math.min(requestCap, Math.max(1000, totalCap - (Date.now() - started))));
+    child.on("exit", (code) => { clearTimeout(timer); resolve({ ms: Date.now() - began, code, capped: false }); });
+    child.on("error", () => { clearTimeout(timer); resolve({ ms: Date.now() - began, code: -1, capped: false }); });
+  });
+}
+
+// Each request runs in its own folder, so the engine keeps its journals under
+// its own cli/<folder hash>; one event can appear in more than one journal file
+// there (the chat's journal and the run's tape), so an event counts once per
+// (request folder, session, run, sequence).
+function journalRecords(dir) {
+  const out = [], seen = new Set();
+  const walk = (folder, origin) => {
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      const full = path.join(folder, entry.name);
+      if (entry.isDirectory()) { walk(full, origin || entry.name); continue; }
+      if (!entry.name.endsWith(".jsonl")) continue;
+      for (const line of fs.readFileSync(full, "utf8").split(/\r?\n/)) {
+        if (!line) continue;
+        let event; try { const record = JSON.parse(line); event = record.event || record; } catch { continue; }
+        if (!event || !event.type) continue;
+        const key = `${origin}|${event.session_id}|${event.run_id}|${event.seq}|${event.type}`;
+        if (event.seq !== undefined && seen.has(key)) continue;
+        seen.add(key); out.push(event);
+      }
+    }
+  };
+  if (fs.existsSync(dir)) walk(dir, "");
+  return out;
+}
+
+// An argument object with no keys, or with only empty values, is an empty call.
+const emptyArgs = (args) => !args || typeof args !== "object" || Object.values(args).every((value) => value === "" || value === null || (typeof value === "object" && !Object.keys(value || {}).length));
+
+function tally(events, requested) {
+  const rows = new Map();
+  const row = (name) => { if (!rows.has(name)) rows.set(name, { calls: 0, ok: 0, classes: {}, empty: 0, repeats: 0, ms: 0, requested_for: 0 }); return rows.get(name); };
+  for (const name of requested) row(name).requested_for++;
+  let previous = "", offered = [];
+  const pending = new Map();
+  for (const event of events) {
+    const data = event.data || {};
+    if (event.type === "model.request" && Array.isArray(data.tools_offered) && data.tools_offered.length > offered.length) offered = data.tools_offered;
+    if (event.type === "tool.call") {
+      const r = row(data.name); r.calls++;
+      if (emptyArgs(data.args) || data.args_invalid) r.empty++;
+      const key = data.name + JSON.stringify(data.args || {});
+      if (key === previous) r.repeats++;
+      previous = key; pending.set(data.call_id, data.name);
+    }
+    if (event.type === "tool.result") {
+      const r = row(data.name || pending.get(data.call_id)); r.ms += Number(data.ms) || 0;
+      if (data.ok) r.ok++; else { const cls = data.class || "unclassified"; r.classes[cls] = (r.classes[cls] || 0) + 1; }
+    }
+    if (event.type === "run.stopped") previous = "";
+  }
+  return { rows, offered };
+}
+
+function table(rows, offered, model, live) {
+  const names = [...new Set([...offered, ...rows.keys()])];
+  const lines = ["| tool | requested | calls | ok rate | failures by class | empty-argument calls | immediate repeats | tool ms |", "|---|---:|---:|---:|---|---:|---:|---:|"];
+  for (const name of names) {
+    const r = rows.get(name) || { calls: 0, ok: 0, classes: {}, empty: 0, repeats: 0, ms: 0, requested_for: 0 };
+    const requested = REQUESTS[name] === null ? "not exercised" : (name in REQUESTS ? String(r.requested_for) : "uncovered");
+    const rate = r.calls ? `${Math.round(100 * r.ok / r.calls)}%` : "—";
+    const classes = Object.entries(r.classes).map(([cls, n]) => `${cls} ${n}`).join(", ") || "—";
+    lines.push(`| ${name} | ${requested} | ${r.calls} | ${rate} | ${classes} | ${r.empty} | ${r.repeats} | ${r.ms} |`);
+  }
+  return lines.join("\n");
+}
+
+async function main() {
+  const scratch = path.join(os.tmpdir(), "agentb-worker", order);
+  const root = path.join(scratch, `live-check-${crypto.randomBytes(4).toString("hex")}`);
+  fs.mkdirSync(root, { recursive: true });
+  const servers = [];
+  try {
+    const exe = path.join(root, process.platform === "win32" ? "agentb.exe" : "agentb");
+    const built = quiet(goBinary(), ["build", "-o", exe, "./cmd/agentb"], { cwd: repo });
+    if (built.status !== 0) throw new Error(`the engine did not build: ${(built.stderr || "").split("\n")[0]}`);
+    const commit = quiet("git", ["rev-parse", "--short", "HEAD"], { cwd: repo }).stdout.trim();
+    const service = await startService(); servers.push(service.server);
+    const ctx = { service: service.url };
+    const live = await liveConnection(option("--connection"));
+    let connection = live.connection, model = live.model, first;
+    if (connection) first = `LIVE: model ${model} at commit ${commit}`;
+    else {
+      const standIn = await startStandInModel(ctx); servers.push(standIn.server);
+      connection = { id: "live", label: "live", base_url: standIn.url, model: "stand-in", credential: "", request_timeout_s: 30, probe_mode: "off",
+        context: { n_ctx: 32768, reserve_output: 4096 },
+        capabilities: { connection: "stand-in", props: true, n_ctx: 32768, tokenize: false, apply_template: false, apply_template_tools: false, streaming: true, tool_calls: true, grammar_constrained: false, cached_tokens: false, timings: false, prompt_progress: false, document_input: false, image_input: false, vision: "rejected", reasoning_control: "", valid_efforts: [], overflow_behavior: "error", probed_at: new Date().toISOString(), findings: [] } };
+      model = "stand-in"; first = `STAND-IN, NOT A LIVE RESULT: ${live.reason}; commit ${commit}`;
+    }
+    console.log(first);
+    const configDir = path.join(root, "config");
+    fs.mkdirSync(configDir, { recursive: true });
+    const configPath = path.join(configDir, "harness.json");
+    fs.writeFileSync(configPath, JSON.stringify(configFor(root, connection, service.url), null, 2));
+    const env = { ...process.env, AGENTB_CONFIG: configPath, AGENTB_PROMPTS: path.join(repo, "prompts") };
+    const requested = [], timings = [];
+    for (const [name, make] of Object.entries(REQUESTS)) {
+      if (!make) continue;
+      if (Date.now() - started > totalCap) { timings.push({ name, skipped: "whole-check cap reached" }); continue; }
+      const folder = path.join(root, "fixtures", name);
+      fs.mkdirSync(folder, { recursive: true });
+      for (const [file, content] of Object.entries(FIXTURES)) fs.writeFileSync(path.join(folder, file), content);
+      requested.push(name);
+      const result = await runOne(exe, env, folder, make(ctx));
+      timings.push({ name, ms: result.ms, capped: result.capped, exit: result.code });
+      console.log(`${name}: ${result.ms} ms${result.capped ? " (request cap)" : ""}`);
+    }
+    const { rows, offered } = tally(journalRecords(path.join(configDir, "cli")), requested);
+    const used = Date.now() - started;
+    const report = [
+      "", `### live-check ${order}`, "",
+      first, "",
+      `Model: ${model}. Per-request cap ${requestCap / 1000} s, whole-check cap ${totalCap / 1000} s, used ${Math.round(used / 1000)} s. Requests capped: ${timings.filter((t) => t.capped).length}; skipped at the whole-check cap: ${timings.filter((t) => t.skipped).length}. Tools offered by the engine: ${offered.length}.`, "",
+      table(rows, offered, model, Boolean(live.connection)), "",
+    ].join("\n");
+    // --no-notes: a trial of the check itself prints its table and appends nothing.
+    if (!argv.includes("--no-notes")) fs.appendFileSync(path.join(repo, "NOTES.md"), report);
+    const evidence = path.join(repo, "logs", "evidence");
+    fs.mkdirSync(evidence, { recursive: true });
+    const raw = { order, commit, live: Boolean(live.connection), model, request_cap_s: requestCap / 1000, total_cap_s: totalCap / 1000, used_s: Math.round(used / 1000), offered, timings,
+      rows: Object.fromEntries([...rows].map(([name, r]) => [name, r])) };
+    fs.writeFileSync(path.join(evidence, `live-check-${order}.json`), JSON.stringify(raw, null, 2) + "\n");
+    console.log(report);
+  } finally {
+    for (const server of servers) server.close();
+    if (argv.includes("--keep")) console.log(`kept: ${root}`); else try { removeTreeWithinAllowedRoots(root, [path.join(os.tmpdir(), "agentb-worker")], "live check cleanup"); } catch (error) { console.error(`cleanup: ${error.message}`); }
+  }
+}
+
+main().catch((error) => { console.error(error.message); process.exit(1); });

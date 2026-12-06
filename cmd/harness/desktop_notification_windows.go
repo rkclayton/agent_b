@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"harness/internal/notifications"
@@ -89,6 +90,38 @@ func (desktopNotifier) Viewing(session string) bool {
 	foreground := foregroundWindow()
 	return hwnd != 0 && foreground == hwnd && selected == session
 }
+
+// presenceIdle is how long without keyboard or mouse input the desktop still
+// counts as being used (item 344). Only the time of the last input is read,
+// never what was typed.
+const presenceIdle = 2 * time.Minute
+
+type lastInputInfo struct {
+	Size uint32
+	Time uint32
+}
+
+var (
+	procGetLastInputInfo = syscall.NewLazyDLL("user32.dll").NewProc("GetLastInputInfo")
+	procGetTickCount     = syscall.NewLazyDLL("kernel32.dll").NewProc("GetTickCount")
+	// idleFor is the time since the last input on this session; a lock or a
+	// failed read counts as idle.
+	idleFor = func() time.Duration {
+		info := lastInputInfo{Size: uint32(unsafe.Sizeof(lastInputInfo{}))}
+		if ok, _, _ := procGetLastInputInfo.Call(uintptr(unsafe.Pointer(&info))); ok == 0 {
+			return presenceIdle
+		}
+		now, _, _ := procGetTickCount.Call()
+		return time.Duration(uint32(now)-info.Time) * time.Millisecond
+	}
+)
+
+// Attending: the window is in front (so not minimized and the session not
+// locked), it shows this chat, and it was used within presenceIdle (item 344).
+func (notifier desktopNotifier) Attending(session string) bool {
+	return notifier.Viewing(session) && idleFor() < presenceIdle
+}
+
 func (desktopNotifier) Show(notice notifications.DesktopNotice) error {
 	hostWindowState.RLock()
 	hwnd := hostWindowState.hwnd

@@ -357,7 +357,8 @@ func TestOnlyLatestChatNotifiesAndModesOverrideIt2re(t *testing.T) {
 	}
 	manager.deliverEvent(context.Background(), events.New(events.RunStopped, "second", "run", map[string]any{"reason": "done"}))
 	manager.deliverEvent(context.Background(), events.New(events.RunStopped, "third", "run", map[string]any{"reason": "done"}))
-	manager.deliverEvent(context.Background(), events.New(events.RunStopped, "second", "run", map[string]any{"reason": "done", "scheduled_job": "watch"}))
+	// a later run of its own (item 344: one alert per logical run end)
+	manager.deliverEvent(context.Background(), events.New(events.RunStopped, "second", "run-2", map[string]any{"reason": "done", "scheduled_job": "watch"}))
 	if len(desktop.notices) != 3 || phone.sent != 3 || posts != 3 {
 		t.Fatalf("overrides desktop=%+v phone=%d posts=%d", desktop.notices, phone.sent, posts)
 	}

@@ -36,6 +36,29 @@ type Desktop interface {
 	Select(string)
 	Show(DesktopNotice) error
 }
+
+// Attending is the desktop's presence for one chat (item 344): its window is in
+// front, unlocked, showing that chat and was used recently. A desktop that
+// implements it keeps the phone quiet for that chat while it is true; it is read
+// when an alert is due, so nothing suppressed is sent later.
+type Attending interface {
+	Attending(string) bool
+}
+
+// Alert is what a phone alert was for (item 344): its kind, chat, run and, for
+// an approval, the call. A tapped phone asks for it to open the response.
+type Alert struct {
+	Kind   string `json:"kind"`
+	ChatID string `json:"chat_id"`
+	RunID  string `json:"run_id,omitempty"`
+	CallID string `json:"call_id,omitempty"`
+	At     string `json:"at"`
+}
+
+// alertMemory bounds the logical alerts remembered for de-duplication and the
+// targets kept for taps.
+const alertMemory = 256
+
 type Phone interface {
 	NotificationState() string
 	Notify(context.Context, string, string, string) (string, error)
@@ -69,6 +92,12 @@ type Manager struct {
 	latestChat     string
 	latestChatTime time.Time
 	persistChat    func(string, string, time.Time) error
+
+	// item 344: logical alerts already sent to the phone, oldest first, and the
+	// last alert per chat for a tap to open.
+	sentAlerts  map[string]bool
+	sentOrder   []string
+	alertTarget map[string]Alert
 }
 
 func (m *Manager) SetChannels(desktop Desktop, phone Phone, enabled func(string) bool) {
@@ -323,13 +352,62 @@ func (m *Manager) deliverEvent(ctx context.Context, event events.Event) {
 	if webhook {
 		_ = m.deliver(ctx, event.Type, m.message(event))
 	}
-	if phone != nil {
+	if phone != nil && m.phoneAlertDue(desktop, event, data) {
 		message := strings.ReplaceAll(body, "\n", " ")
 		if job, _ := data["scheduled_job"].(string); strings.TrimSpace(job) != "" {
 			message = events.HumanNoticeFor(events.ScheduledFinished, map[string]any{"scheduled_job": job, "reason": data["reason"]}).Happened
 		}
 		_, _ = phone.Notify(ctx, pushKind(event.Type), event.SessionID, message)
 	}
+}
+
+// phoneAlertDue decides on this PC, before anything is sealed for the phone,
+// whether this alert goes out (item 344): not while the desktop is attending to
+// the same chat, and once per logical alert — a retry or a repeated event for the
+// same approval or the same run's end is not a second alert.
+func (m *Manager) phoneAlertDue(desktop Desktop, event events.Event, data map[string]any) bool {
+	if present, ok := desktop.(Attending); ok && event.SessionID != "" && present.Attending(event.SessionID) {
+		return false
+	}
+	kind := pushKind(event.Type)
+	callID, _ := data["call_id"].(string)
+	key := kind + "\x00" + event.SessionID + "\x00" + event.RunID
+	if kind == "approval_required" {
+		key += "\x00" + callID
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sentAlerts == nil {
+		m.sentAlerts, m.alertTarget = map[string]bool{}, map[string]Alert{}
+	}
+	if m.sentAlerts[key] {
+		return false
+	}
+	m.sentAlerts[key] = true
+	m.sentOrder = append(m.sentOrder, key)
+	if len(m.sentOrder) > alertMemory {
+		delete(m.sentAlerts, m.sentOrder[0])
+		m.sentOrder = m.sentOrder[1:]
+	}
+	if event.SessionID != "" {
+		if _, known := m.alertTarget[event.SessionID]; !known && len(m.alertTarget) >= alertMemory {
+			for id := range m.alertTarget {
+				delete(m.alertTarget, id)
+				break
+			}
+		}
+		m.alertTarget[event.SessionID] = Alert{Kind: kind, ChatID: event.SessionID, RunID: event.RunID, CallID: callID, At: event.TS}
+	}
+	return true
+}
+
+// AlertTarget is the last phone alert sent for a chat, for a tap to open the
+// response that raised it (item 344).
+func (m *Manager) AlertTarget(chatID string) (Alert, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	alert, ok := m.alertTarget[chatID]
+	return alert, ok
 }
 
 func (m *Manager) observe(event events.Event) {
@@ -533,3 +611,7 @@ func safeFailure(err error) string {
 	}
 	return strings.TrimSpace(err.Error())
 }
+
+// DeliverForTest runs one event through the delivery path, as the bus worker
+// does; for tests in other packages.
+func DeliverForTest(m *Manager, event events.Event) { m.deliverEvent(context.Background(), event) }

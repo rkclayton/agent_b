@@ -495,6 +495,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/code/setup", s.replayGuard(s.codeSetup))
 	mux.HandleFunc("/api/connectors", s.replayGuard(s.settingsConnector))
 	mux.HandleFunc("/api/notifications", s.replayGuard(s.notificationSettings))
+	mux.HandleFunc("/api/notifications/target", s.replayGuard(s.notificationTarget))
 	mux.HandleFunc("/api/update", s.replayGuard(s.updateEndpoint))
 	mux.HandleFunc("/api/shell-credential", s.replayGuard(s.shellCredential))
 	mux.HandleFunc("/api/service-account", s.replayGuard(s.serviceAccount))

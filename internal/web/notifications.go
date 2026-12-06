@@ -20,6 +20,34 @@ type notificationManager interface {
 
 type chatNotificationManager interface{ SetChatMode(string, string) error }
 
+// alertTargets is the notification manager's record of what each chat's last
+// phone alert was for (item 344).
+type alertTargets interface {
+	AlertTarget(string) (notifications.Alert, bool)
+}
+
+// notificationTarget answers a tapped phone: the kind, run and call of the last
+// alert sent for a chat, so it opens the response that raised it even after
+// newer messages; 404 when this PC sent none, and the phone opens the chat.
+func (s *Server) notificationTarget(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "notification target is read with GET", "method")
+		return
+	}
+	targets, ok := s.notifications.(alertTargets)
+	chatID := strings.TrimSpace(r.URL.Query().Get("chat_id"))
+	if !ok || chatID == "" {
+		writeError(w, http.StatusNotFound, "no alert was sent for this chat", "chat_id")
+		return
+	}
+	alert, found := targets.AlertTarget(chatID)
+	if !found {
+		writeError(w, http.StatusNotFound, "no alert was sent for this chat", "chat_id")
+		return
+	}
+	writeJSON(w, http.StatusOK, alert)
+}
+
 func (s *Server) ChatNoticeStates() (map[string]notifications.ChatNoticeState, error) {
 	stored, err := s.chatState.storeSnapshot().NoticeStates()
 	states := make(map[string]notifications.ChatNoticeState, len(stored))

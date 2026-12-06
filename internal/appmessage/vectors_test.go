@@ -329,12 +329,13 @@ func TestASeededDisagreementFails(t *testing.T) {
 // Items 2my, 2ow, 2qc, 2qk and 2wy: the explicitly published chat routes do not widen
 // the rest of the lifecycle surface.
 //
-// The exact published names are the authority, including the chat controls in item 321.
+// The exact published names are the authority, including the chat controls in item 321
+// and the tap target in item 344.
 func TestOnlyPublishedChatRoutesWereAddedAndTheRestStayRefused2my(t *testing.T) {
 	file, document := load(t)
 
 	// The closed set, exactly.
-	want := []string{"message", "stop", "approve", "tool", "state", "resync", "chat.create", "chat.history", "chat.mirror", "chat.mirror.since", "chat.mirror.take", "chat.rename", "chat.delete", "chat.open", "chat.list.page", "skill.author", "model.start", "model.stop", "chat.close", "chat.reopen", "chat.archive", "chat.unarchive", "chat.archived", "chat.delete.all", "chat.search", "chat.file", "chat.attachment.upload"}
+	want := []string{"message", "stop", "approve", "tool", "state", "resync", "chat.create", "chat.history", "chat.mirror", "chat.mirror.since", "chat.mirror.take", "chat.rename", "chat.delete", "chat.open", "chat.list.page", "skill.author", "model.start", "model.stop", "chat.close", "chat.reopen", "chat.archive", "chat.unarchive", "chat.archived", "chat.delete.all", "chat.search", "notification.target", "chat.file", "chat.attachment.upload"} // item 344 adds notification.target
 	if len(file.Routes) != len(want) {
 		t.Fatalf("the route set is %v, want %v", file.Routes, want)
 	}

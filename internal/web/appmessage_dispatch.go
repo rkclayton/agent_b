@@ -70,6 +70,7 @@ var appMessageRoutes = map[string]struct {
 	"chat.archived":          {http.MethodGet, "/api/chats/tree"},
 	"chat.delete.all":        {http.MethodPost, "/api/chats/delete-all"},
 	"chat.search":            {http.MethodGet, "/api/chats/search"},
+	"notification.target":    {http.MethodGet, "/api/notifications/target"},
 	"chat.file":              {http.MethodPost, ""},
 	"chat.attachment.upload": {http.MethodPost, "/api/attachments"},
 	"chat.history":           {http.MethodGet, "/api/sessions/"},
@@ -280,6 +281,17 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 			return s.appProblem(request.ID, http.StatusBadRequest, "chat search requires only query")
 		}
 		path += "?q=" + url.QueryEscape(asked.Query)
+		body = nil
+	case "notification.target":
+		// item 344: a tapped phone asks which response its last alert for a chat
+		// was for; the push itself stays {kind, chat_id, notice}.
+		var asked struct {
+			ChatID string `json:"chat_id"`
+		}
+		if !decodePhoneFields(body, &asked) || strings.TrimSpace(asked.ChatID) == "" {
+			return s.appProblem(request.ID, http.StatusBadRequest, "notification.target requires only chat_id")
+		}
+		path += "?chat_id=" + url.QueryEscape(asked.ChatID)
 		body = nil
 	case "chat.file":
 		return s.readPhoneDelivery(deviceID, request)

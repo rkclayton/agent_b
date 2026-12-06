@@ -191,6 +191,7 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `chat.archived` | GET /api/chats/tree | `{}` — 200 {chats:[{id,name,last_activity}]}, added 2026-11-30 |
 | `chat.delete.all` | POST /api/chats/delete-all | `{confirm:true}` — 200 {deleted}, added 2026-11-30 |
 | `chat.search` | GET /api/chats/search | `{query}` — 200 {matches}, added 2026-11-30 |
+| `notification.target` | GET /api/notifications/target | `{chat_id}` — 200 `{kind,chat_id,run_id?,call_id?,at}`: what the last phone alert this PC sent for that chat was for, so a tap opens that response; 404 when none (open the chat). Added 2026-12-06 (item 344) |
 | `chat.file` | one recorded exchange delivery | `{session_id,run_id,item}` — 200 {name,bytes,sha256,content}, added 2026-11-30 |
 | `chat.attachment.upload` | POST /api/attachments | `{session_id,name,content}` — 200 attachment receipt {path,bytes,sha256,...}, added 2026-11-30 |
 

@@ -779,9 +779,29 @@ try {
         throw "Orphaned alternate copy was not archived and removed with a transcript path.`n$freshTranscript"
     }
     Write-MatrixProof "PROOF orphan archive: $($archiveMatch.Groups[1].Value.Trim()); original removed"
+    # Item 32s, the operator 2026-12-01: "every start of Agent_b made by an install or an update opens
+    # the window - whoever started the install, whatever flags arrived, whether or not a copy had to be
+    # stopped"; the only windowless starts are sign-in and -NoStart, "which starts nothing". So an
+    # install over a stopped copy STARTS it (item 34m: this check expected the rule before 32s). The
+    # disposable copy it started is then stopped by its exact PID, so the steps below begin from a
+    # stopped copy as before.
     $freshProcesses = @(Get-AgentBProcessesAtPath -Executable (Join-Path $testApplication 'Agent_b.exe'))
-    if ($freshProcesses.Count -ne 0 -or $freshTranscript -notmatch 'AUTOSTART SKIPPED: the installed copy was not running') {
-        throw "Install over a stopped copy did not leave it stopped.`n$freshTranscript"
+    if ($freshProcesses.Count -ne 1 -or $freshTranscript -notmatch 'AUTOSTART COMPLETE: Agent_b started natively from') {
+        throw "Install over a stopped copy did not start exactly one copy, as item 32s requires.`n$freshTranscript"
+    }
+    Write-MatrixProof "PROOF install over a stopped copy: started one copy (PID $($freshProcesses[0].Id)), item 32s"
+    # The copy at this disposable path is the test's own; each one found there is stopped by its exact
+    # PID until none is left (a start in progress can still be leaving its launcher for a moment).
+    $stopDeadline = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+        $left = @(Get-AgentBProcessesAtPath -Executable (Join-Path $testApplication 'Agent_b.exe'))
+        foreach ($started in $left) { Stop-Process -Id $started.Id -Force -ErrorAction SilentlyContinue; Wait-Process -Id $started.Id -Timeout 5 -ErrorAction SilentlyContinue }
+        if ($left.Count -eq 0) { break }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $stopDeadline)
+    $left = @(Get-AgentBProcessesAtPath -Executable (Join-Path $testApplication 'Agent_b.exe'))
+    if ($left.Count -ne 0) {
+        throw "The disposable copy the install started did not stop (PIDs $(@($left | ForEach-Object Id) -join ', '))."
     }
     & (Get-WindowsPowerShell) -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File (Join-Path $PSScriptRoot 'test-one-window-invariant.ps1') -Exe (Join-Path $testApplication 'Agent_b.exe') -Setup $singleSetup -ApplicationRoot $testApplication -CheckStartupOrder
     if ($LASTEXITCODE -ne 0) { throw 'Fresh installation did not show its own window on the private desktop.' }
@@ -960,8 +980,10 @@ try {
     # now lives. The assertion moves with the contract each time.
     # Item 2v1 removed the title-bar timestamp, so the right slot no longer holds sessionActivity;
     # the literal here was not moved with it and failed every installed run since v1.60.84 (item 2x1).
+    # 01bf80fe (2026-12-02) moved the session lamp, heading and connection menu out of the
+    # right slot, which now holds only the window controls; the literal moves with it (item 34m).
     if ($shellSource -notmatch 'root\.append\(left, right\)' -or
-        $shellSource -notmatch 'right\.append\(sessionLamp, sessionHeading, connectionMenu, windowControls\)' -or
+        $shellSource -notmatch 'right\.append\(windowControls\)' -or
         $shellSource -match 'visibleStaticSurfaces' -or
         $shellSource -match 'shell-pages' -or
         $shellSource -match 'shell-operator-status' -or

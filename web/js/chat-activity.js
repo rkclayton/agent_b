@@ -1,6 +1,27 @@
 // run.paused_for's fixed words (docs/app-message-v1.md); "approval" keeps the plain wording.
 const pausedWords = { credential: "credential needed", answer: "waiting for your answer" };
 
+// what a pending card is, in plain words, for the turn's working line (item
+// 34m): never a raw tool or event name. A tool whose wording is not obvious
+// says "approval".
+const toolWords = {
+  shell: "command", run_script: "script", write_file: "file change", edit_file: "file change",
+  read_file: "file access", list_dir: "folder access", fetch_url: "web page", call_service: "service call",
+  web_search: "web search", delegate: "helper",
+};
+
+export function pendingWords(data = {}) {
+  const name = String(data.name || "");
+  if (data.args?.untrusted_operator_confirmation) return "command confirmation";
+  if (data.kind === "question" || name === "ask") return "question";
+  if (data.kind === "credential" || name === "credential") return "credential";
+  if (data.kind === "cycle" || name === "run.cycle") return "loop check";
+  if (data.args?.outside_folder_card) return "folder access";
+  if (name === "delegate connection") return "helper connection";
+  if (/\.operator_(override|command)$/.test(name)) return "run as you";
+  return toolWords[name] || "approval";
+}
+
 export function liveActivityText(session, now = Date.now(), waitingFor = "", showStageTime = true) {
   const status = session?.run?.status;
   const activity = session?.activity || {};
@@ -12,7 +33,7 @@ export function liveActivityText(session, now = Date.now(), waitingFor = "", sho
   if (session?.pending_approval) {
     const pending = session.pending_approval.event;
     const event = pending?.event || pending || {};
-    return withElapsed(`${why} — ${event.data?.name || event.type || "decision"}`);
+    return withElapsed(`${why} — ${pendingWords(event.data || {})}`);
   }
   if (!new Set(["running", "queued", "paused", "stopping"]).has(status)) return "";
   if (status === "queued" && waitingFor) return withElapsed(`waiting for ${waitingFor}`);

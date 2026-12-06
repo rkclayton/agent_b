@@ -75,7 +75,7 @@ test("elapsed time restarts for the current state 2st", () => {
 	const now = 21_000;
 	assert.equal(liveActivityText(running({ started_at: 1_000, state_started_at: 16_000, stage: "execute", stage_state: "enter", active_tool: "shell" }), now), "running shell · 5s");
 	assert.equal(liveActivityText({ run: { status: "queued" }, activity: { started_at: 1_000, state_started_at: 21_000 } }, now), "queued — waiting for a model slot · 0s");
-	assert.equal(liveActivityText({ ...running({ started_at: 1_000, state_started_at: 11_000 }), pending_approval: { event: { type: "approval.required", data: { name: "shell" } } } }, now), "waiting for you — shell · 10s");
+	assert.equal(liveActivityText({ ...running({ started_at: 1_000, state_started_at: 11_000 }), pending_approval: { event: { type: "approval.required", data: { name: "shell" } } } }, now), "waiting for you — command · 10s");
 });
 
 test("an accelerated replay of long waits stays truthful at every sampled second 2qf", () => {
@@ -106,5 +106,21 @@ test("a one-minute pause preserves the ten seconds already worked", () => {
     };
     assert.match(liveActivityText(paused, 11_000), / · 10s$/);
     assert.equal(liveActivityText(paused, 71_000), liveActivityText(paused, 11_000));
+  }
+});
+
+// Item 34m: the waiting line names a pending card in plain words, never a raw name.
+test("a pending card is named in plain words on the working line", async () => {
+  const { pendingWords } = await import("./chat-activity.js");
+  const pending = (data) => ({ run: { status: "paused", paused_for: "approval" }, activity: {}, pending_approval: { event: { type: "approval.required", data } } });
+  assert.equal(liveActivityText(pending({ name: "shell.operator_override", args: { untrusted_operator_confirmation: true } }), Date.now(), "", false), "waiting for you — command confirmation");
+  for (const [data, words] of [
+    [{ name: "run.cycle", kind: "cycle" }, "loop check"], [{ name: "ask", kind: "question" }, "question"], [{ name: "credential", kind: "credential" }, "credential"],
+    [{ name: "read_file.operator_override", args: { outside_folder_card: true } }, "folder access"], [{ name: "write_file.operator_override" }, "run as you"],
+    [{ name: "shell.operator_command" }, "run as you"], [{ name: "delegate connection" }, "helper connection"], [{ name: "shell" }, "command"],
+    [{ name: "write_file" }, "file change"], [{ name: "call_service" }, "service call"], [{ name: "cronjob" }, "approval"], [{}, "approval"],
+  ]) assert.equal(pendingWords(data), words);
+  for (const raw of ["operator_override", "run.cycle", "delegate connection", "_"]) {
+    assert.doesNotMatch(liveActivityText(pending({ name: raw }), Date.now(), "", false), /operator_override|run\.cycle|_/);
   }
 });

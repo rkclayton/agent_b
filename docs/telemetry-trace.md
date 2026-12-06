@@ -310,6 +310,21 @@ waited, and `outcome` (`answered`, `denied`, `dismissed`,
 {"type":"approval.wait","at":"2026-10-04T21:00:05Z","card_kind":"shell.operator_override","seconds":21409,"outcome":"dismissed"}
 ```
 
+Proposed for the command confirmation (item 34m; no client sends these until the intake admits them):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `outcome` | enum, two more values | `once` (Run once) and `chat` (Don't ask again in this chat), in place of `answered`, on the command confirmation only |
+| `outside_kind` | enum | the outside content the card named: `web_page`, `attachment`, `service`, `search`, `saved_result`, `helper`, `other` |
+| `purpose_present` | bool | the agent supplied its one-sentence purpose |
+
+```json proposed-vector:approval.wait
+{"type":"approval.wait","at":"2026-12-06T00:00:05Z","card_kind":"shell.operator_override","seconds":9,"outcome":"once","outside_kind":"web_page","purpose_present":true}
+```
+```json proposed-vector:approval.wait
+{"type":"approval.wait","at":"2026-12-06T00:00:05Z","card_kind":"shell.operator_override","seconds":9,"outcome":"chat","outside_kind":"attachment","purpose_present":false}
+```
+
 ### `model.refused`
 
 One per distinct refusal in the run, at most four: the HTTP `status`, the

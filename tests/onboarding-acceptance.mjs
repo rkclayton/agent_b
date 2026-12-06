@@ -156,7 +156,8 @@ try {
   await page.locator("#chat-send").click();
   await page.waitForFunction(() => document.querySelector("#chat-log")?.innerText.includes("onboarding fake response"), undefined, { timeout: 15000 });
   let state = await waitJSON(`${baseURL}/api/state`);
-  assert.equal(state.config.agents?.[0]?.b, "setup-model");
+  // agents bind their model through model_assignment since 7963a179; b is the legacy field (item 34m).
+  assert.equal(state.config.agents?.[0]?.model_assignment?.connection_id ?? state.config.agents?.[0]?.b, "setup-model");
   assert.equal(state.config.agents?.[0]?.c || "", "");
   assert.equal(state.config.agents?.[0]?.d || "", "");
   assert.equal(state.config.connections?.[0]?.context?.n_ctx, 32768);
@@ -169,11 +170,13 @@ try {
   await page.getByRole("button", { name: "Next" }).waitFor({ timeout: 60000 });
   await page.getByRole("button", { name: "Next" }).click();
   assert.equal(await page.getByRole("switch").count(), 0, "Settings setup must not show the diagnostics switch");
-  await page.getByRole("button", { name: "Finish" }).click();
-  await page.waitForURL(/\/chat$/);
+  // Adding a model from Settings ends with Save and returns to Settings > Models (item 34m).
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.waitForURL(/\/chat\?setup=skip#settings\/models$/);
   state = await waitJSON(`${baseURL}/api/state`);
   assert.equal(state.config.connections?.length, 2);
-  assert.equal(state.config.agents?.[0]?.b, "setup-model");
+  // agents bind their model through model_assignment since 7963a179; b is the legacy field (item 34m).
+  assert.equal(state.config.agents?.[0]?.model_assignment?.connection_id ?? state.config.agents?.[0]?.b, "setup-model");
   // The agent's second and third slots were removed with in-product planning (rel-1.62.269);
   // the second tested connection is kept as its own connection.
   assert.equal(state.config.connections?.[1]?.id, "setup-model-2");

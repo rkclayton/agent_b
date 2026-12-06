@@ -177,7 +177,7 @@ const emptyArgs = (args) => !args || typeof args !== "object" || Object.values(a
 
 function tally(events, requested) {
   const rows = new Map();
-  const row = (name) => { if (!rows.has(name)) rows.set(name, { calls: 0, ok: 0, classes: {}, empty: 0, repeats: 0, ms: 0, requested_for: 0 }); return rows.get(name); };
+  const row = (name) => { if (!rows.has(name)) rows.set(name, { calls: 0, ok: 0, classes: {}, empty: 0, repeats: 0, ms: 0, requested_for: 0, purpose: 0 }); return rows.get(name); };
   for (const name of requested) row(name).requested_for++;
   let previous = "", offered = [];
   const pending = new Map();
@@ -187,6 +187,8 @@ function tally(events, requested) {
     if (event.type === "tool.call") {
       const r = row(data.name); r.calls++;
       if (emptyArgs(data.args) || data.args_invalid) r.empty++;
+      // item 34m: the optional one-sentence purpose the command confirmation shows.
+      if (typeof data.args?.purpose === "string" && data.args.purpose.trim()) r.purpose++;
       const key = data.name + JSON.stringify(data.args || {});
       if (key === previous) r.repeats++;
       previous = key; pending.set(data.call_id, data.name);
@@ -259,6 +261,7 @@ async function main() {
       "", `### live-check ${order}`, "",
       first, "",
       `Model: ${model}. Per-request cap ${requestCap / 1000} s, whole-check cap ${totalCap / 1000} s, used ${Math.round(used / 1000)} s. Requests capped: ${timings.filter((t) => t.capped).length}; skipped at the whole-check cap: ${timings.filter((t) => t.skipped).length}. Tools offered by the engine: ${offered.length}.`, "",
+      `Purpose supplied: ${["shell", "run_script"].map((name) => { const r = rows.get(name); return `${name} ${r ? r.purpose : 0} of ${r ? r.calls : 0} calls`; }).join(", ")}.`, "",
       table(rows, offered, model, Boolean(live.connection)), "",
     ].join("\n");
     // --no-notes: a trial of the check itself prints its table and appends nothing.

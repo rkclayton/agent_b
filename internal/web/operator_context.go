@@ -194,6 +194,9 @@ func protectedShellConfigField(patch map[string]any) string {
 	}
 	if rawTools, ok := patch["tools"]; ok {
 		if toolConfig, ok := rawTools.(map[string]any); ok {
+			if _, present := toolConfig["diagnostics"]; present {
+				return "tools.diagnostics"
+			}
 			if rawShell, ok := toolConfig["shell"]; ok {
 				if shellTool, ok := rawShell.(map[string]any); ok {
 					if _, present := shellTool["operator_commands"]; present {

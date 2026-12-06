@@ -93,17 +93,27 @@ func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session,
 	t.identity.mu.RLock()
 	unavailable := t.identity.unavailable
 	t.identity.mu.RUnlock()
+	target := outsideTarget(s, t.tool.Name(), args)
+	callContext := func(ctx context.Context, name, mode string) context.Context {
+		if t.tool.Name() == "code" {
+			root := codeTrustedRoot(target, trusted)
+			if root == "" && mode == "operator" && target != "" {
+				root, _ = session.RealPath(holdingFolder(target))
+			}
+			ctx = withLSPIdentity(ctx, mode, root)
+		}
+		return withSearchIdentity(ctx, name)
+	}
 	if operatorContext {
-		result, err := t.tool.Call(withSearchIdentity(withOSPathPolicy(ctx), "operator"), s, args)
+		result, err := t.tool.Call(callContext(withOSPathPolicy(ctx), "operator", "operator"), s, args)
 		return CallDetail{Content: result, Err: err, OperatorContext: true}
 	}
-	target := outsideTarget(s, t.tool.Name(), args)
 	if trustedPath(target, trusted) {
-		result, err := t.tool.Call(withSearchIdentity(withOSPathPolicy(ctx), "trusted"), s, args)
+		result, err := t.tool.Call(callContext(withOSPathPolicy(ctx), "trusted", "trusted"), s, args)
 		return CallDetail{Content: result, Err: err, OperatorContext: true}
 	}
 	if !service.Enabled || unavailable != "" {
-		result, err := t.tool.Call(withSearchIdentity(ctx, "bound"), s, args)
+		result, err := t.tool.Call(callContext(ctx, "bound", "bound"), s, args)
 		// with no service identity the outside-folder refusal offers
 		// the same operator decision the service posture offers, and holds;
 		// declining leaves the refusal as the tool's result.
@@ -113,7 +123,7 @@ func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session,
 			// own view decides here, since there is no service account.
 			if target := outsideTarget(s, t.tool.Name(), args); targetMissing(target) {
 				return missingOutside(t.tool.Name(), target)
-			} else if processCanRead(target) && t.tool.Name() != "write_file" && t.tool.Name() != "edit_file" {
+			} else if processCanRead(target) && t.tool.Name() != "write_file" && t.tool.Name() != "edit_file" && t.tool.Name() != "code" {
 				return CallDetail{Err: err}
 			}
 			folder := holdingFolder(target)
@@ -134,7 +144,7 @@ func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session,
 	// stat means the path exists — measured the two apart).
 	missing := false
 	result, err := runner(service, password, func() (string, error) {
-		result, err := t.tool.Call(withSearchIdentity(ctx, "service:"+service.Domain+"\\"+service.Account), s, args)
+		result, err := t.tool.Call(callContext(ctx, "service:"+service.Domain+"\\"+service.Account, "service"), s, args)
 		// cold review: only the jail's outside-folder refusal is judged;
 		// a permission error inside the folder is the service account's denial
 		// and keeps its card, whether or not the target exists yet.
@@ -213,6 +223,13 @@ func (p *FileIdentity) markUnavailable(reason string) error {
 // service identity and workspace path boundary for one explicitly approved
 // replay of the exact tool call.
 func (t *identityFileTool) CallAsOperator(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
+	if t.tool.Name() == "code" {
+		target := outsideTarget(s, t.tool.Name(), args)
+		if target != "" {
+			root, _ := session.RealPath(holdingFolder(target))
+			ctx = withLSPIdentity(ctx, "approved", root)
+		}
+	}
 	return t.tool.Call(withSearchIdentity(withOSPathPolicy(ctx), "approved"), s, args)
 }
 

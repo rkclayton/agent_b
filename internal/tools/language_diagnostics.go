@@ -1,13 +1,9 @@
 package tools
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,33 +14,48 @@ import (
 const diagnosticOutputLimit = 1 << 20
 
 type languageDiagnostics struct {
-	shell         *Shell
-	mu            sync.Mutex
-	commands      map[string][]string
-	servers       map[string]*languageServer
-	timeout, idle time.Duration
-	done          chan struct{}
+	shell               *Shell
+	mu                  sync.Mutex
+	commands            map[string][]string
+	servers             map[string]*languageServer
+	timeout, cold, idle time.Duration
+	done                chan struct{}
+	closeOnce           sync.Once
+	managedRoot         string
+	ignore              []string
+	scope               string
 }
 
 type languageServer struct {
-	mu       sync.Mutex
-	process  runningShellProcess
-	output   *lockedBuffer
-	cursor   int64
-	pending  string
-	last     time.Time
-	nextID   int
-	versions map[string]int
+	lifecycle    sync.Mutex
+	gate         chan struct{}
+	dead         chan struct{}
+	stopOnce     sync.Once
+	process      runningShellProcess
+	output       *lockedBuffer
+	cursor       int64
+	pending      string
+	last         time.Time
+	nextID       int
+	inUse        int
+	documents    map[string]lspDocument
+	ready        bool
+	encoding     string
+	capabilities map[string]json.RawMessage
+	syncKind     int
+	root         string
+	label        string
+	indexing     map[string]bool
+	observed     map[string]lspFileStamp
+	invalidFrame bool
 }
 
 type lspMessage struct {
 	ID     any             `json:"id"`
 	Method string          `json:"method"`
 	Result json.RawMessage `json:"result"`
-	Params struct {
-		URI         string          `json:"uri"`
-		Diagnostics []lspDiagnostic `json:"diagnostics"`
-	} `json:"params"`
+	Params json.RawMessage `json:"params"`
+	Error  *lspError       `json:"error"`
 }
 
 type lspQueryStatus int
@@ -53,6 +64,12 @@ const (
 	lspQueryOK lspQueryStatus = iota
 	lspQueryMissing
 	lspQueryTimeout
+	lspQueryUnsupported
+	lspQueryStartup
+	lspQueryFailed
+	lspQueryBusy
+	lspQueryCanceled
+	lspQueryBadPosition
 )
 
 type lspDiagnostic struct {
@@ -67,7 +84,7 @@ type lspDiagnostic struct {
 }
 
 func NewLanguageDiagnostics(shell *Shell, commands map[string][]string) *languageDiagnostics {
-	m := &languageDiagnostics{shell: shell, commands: commands, servers: map[string]*languageServer{}, timeout: 3 * time.Second, idle: 10 * time.Minute, done: make(chan struct{})}
+	m := &languageDiagnostics{shell: shell, commands: commands, servers: map[string]*languageServer{}, timeout: 3 * time.Second, cold: 12 * time.Second, idle: 10 * time.Minute, done: make(chan struct{})}
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
@@ -83,191 +100,17 @@ func NewLanguageDiagnostics(shell *Shell, commands map[string][]string) *languag
 	return m
 }
 
-func (m *languageDiagnostics) Check(ctx context.Context, root, path string) (string, bool) {
-	command := m.commands[strings.ToLower(filepath.Ext(path))]
-	if len(command) == 0 {
-		return "", false
-	}
-	executable, err := exec.LookPath(command[0])
-	if err != nil {
-		return "", false
-	}
-	key := filepath.Clean(root) + "\x00" + strings.Join(command, "\x00")
-	m.mu.Lock()
-	server := m.servers[key]
-	if server == nil {
-		if len(m.servers) >= 16 {
-			m.evictOldestLocked()
-		}
-		output := newProcessWindow(diagnosticOutputLimit)
-		process, startErr := m.start(executable, command[1:], root, output)
-		if startErr == nil {
-			server = &languageServer{process: process, output: output, last: time.Now(), nextID: 1, versions: map[string]int{}}
-			m.servers[key] = server
-			go func() { _, _ = process.Wait() }()
-		}
-	}
-	m.mu.Unlock()
-	if server == nil {
-		return "diagnostics: no diagnostics in 3 s", true
-	}
-	server.mu.Lock()
-	defer server.mu.Unlock()
-	server.last = time.Now()
-	if err := server.initialize(ctx, root, m.timeout); err != nil {
-		return "diagnostics: no diagnostics in 3 s", true
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "diagnostics: no diagnostics in 3 s", true
-	}
-	uri := fileURI(path)
-	version := server.versions[uri] + 1
-	server.versions[uri] = version
-	if version == 1 {
-		server.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": uri, "languageId": languageID(path), "version": version, "text": string(data)}})
-	} else {
-		server.notify("textDocument/didChange", map[string]any{"textDocument": map[string]any{"uri": uri, "version": version}, "contentChanges": []any{map[string]any{"text": string(data)}}})
-	}
-	message, err := server.wait(ctx, m.timeout, func(message lspMessage) bool {
-		return message.Method == "textDocument/publishDiagnostics" && message.Params.URI == uri
-	})
-	if err != nil {
-		return "diagnostics: no diagnostics in 3 s", true
-	}
-	return formatDiagnostics(message.Params.Diagnostics), true
-}
-
-func (m *languageDiagnostics) Query(ctx context.Context, root, path, method string, params any) (json.RawMessage, lspQueryStatus) {
-	command := m.commands[strings.ToLower(filepath.Ext(path))]
-	if len(command) == 0 {
-		return nil, lspQueryMissing
-	}
-	executable, err := exec.LookPath(command[0])
-	if err != nil {
-		return nil, lspQueryMissing
-	}
-	key := filepath.Clean(root) + "\x00" + strings.Join(command, "\x00")
-	m.mu.Lock()
-	server := m.servers[key]
-	if server == nil {
-		if len(m.servers) >= 16 {
-			m.evictOldestLocked()
-		}
-		output := newProcessWindow(diagnosticOutputLimit)
-		process, startErr := m.start(executable, command[1:], root, output)
-		if startErr == nil {
-			server = &languageServer{process: process, output: output, last: time.Now(), nextID: 1, versions: map[string]int{}}
-			m.servers[key] = server
-			go func() { _, _ = process.Wait() }()
-		}
-	}
-	m.mu.Unlock()
-	if server == nil {
-		return nil, lspQueryTimeout
-	}
-	server.mu.Lock()
-	defer server.mu.Unlock()
-	server.last = time.Now()
-	if server.initialize(ctx, root, m.timeout) != nil {
-		return nil, lspQueryTimeout
-	}
-	if path != "" && method != "workspace/symbol" {
-		data, readErr := os.ReadFile(path)
-		if readErr != nil {
-			return nil, lspQueryTimeout
-		}
-		uri := fileURI(path)
-		if server.versions[uri] == 0 {
-			server.versions[uri] = 1
-			if server.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": uri, "languageId": languageID(path), "version": 1, "text": string(data)}}) != nil {
-				return nil, lspQueryTimeout
-			}
-		}
-	}
-	id := server.nextID
-	server.nextID++
-	if server.send(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}) != nil {
-		return nil, lspQueryTimeout
-	}
-	message, waitErr := server.wait(ctx, m.timeout, func(message lspMessage) bool { return numericID(message.ID) == id })
-	if waitErr != nil {
-		return nil, lspQueryTimeout
-	}
-	return message.Result, lspQueryOK
-}
-
-func (m *languageDiagnostics) start(executable string, args []string, root string, output *lockedBuffer) (runningShellProcess, error) {
-	cfg := m.shell.config()
-	service := cfg.ServiceAccount
-	if cfg.OperatorContext || !service.Enabled {
-		return startHarnessBackgroundProcess(executable, args, root, output)
-	}
-	if m.shell.credential == nil {
-		return nil, errors.New("service-account credential is unavailable")
-	}
-	password, err := m.shell.credential.Read()
-	if err != nil {
-		return nil, err
-	}
-	defer clearBytes(password)
-	return startServiceAccountBackgroundProcess(executable, args, root, minimalShellEnvironment(service, root), service, password, output)
-}
-
-func (s *languageServer) initialize(ctx context.Context, root string, timeout time.Duration) error {
-	if s.nextID > 1 {
-		return nil
-	}
-	id := s.nextID
-	s.nextID++
-	if err := s.send(map[string]any{"jsonrpc": "2.0", "id": id, "method": "initialize", "params": map[string]any{"processId": os.Getpid(), "rootUri": fileURI(root), "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "agent_b"}}}); err != nil {
-		return err
-	}
-	if _, err := s.wait(ctx, timeout, func(message lspMessage) bool { return numericID(message.ID) == id }); err != nil {
-		return err
-	}
-	return s.notify("initialized", map[string]any{})
-}
-
-func (s *languageServer) notify(method string, params any) error {
-	return s.send(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
-}
-func (s *languageServer) send(value any) error {
-	data, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	return s.process.(interactiveShellProcess).WriteInput([]byte(fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(data), data)))
-}
-
-func (s *languageServer) wait(ctx context.Context, timeout time.Duration, accept func(lspMessage) bool) (lspMessage, error) {
-	deadline := time.NewTimer(timeout)
-	defer deadline.Stop()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		if message, ok := s.next(accept); ok {
-			return message, nil
-		}
-		select {
-		case <-ctx.Done():
-			return lspMessage{}, ctx.Err()
-		case <-deadline.C:
-			return lspMessage{}, errors.New("timeout")
-		case <-ticker.C:
-		}
-	}
-}
-
 func (s *languageServer) next(accept func(lspMessage) bool) (lspMessage, bool) {
 	chunk, base, next := s.output.Read(s.cursor)
 	if base > s.cursor {
-		s.pending = ""
+		s.pending, s.invalidFrame = "", true
+		return lspMessage{}, false
 	}
 	s.cursor = next
 	s.pending += chunk
 	if len(s.pending) > diagnosticOutputLimit {
-		s.pending = s.pending[len(s.pending)-diagnosticOutputLimit:]
+		s.pending, s.invalidFrame = "", true
+		return lspMessage{}, false
 	}
 	for {
 		head := strings.Index(s.pending, "\r\n\r\n")
@@ -283,6 +126,10 @@ func (s *languageServer) next(accept func(lspMessage) bool) (lspMessage, bool) {
 		if length < 0 {
 			s.pending = s.pending[head+4:]
 			continue
+		}
+		if length > diagnosticOutputLimit {
+			s.invalidFrame = true
+			return lspMessage{}, false
 		}
 		if len(s.pending) < head+4+length {
 			return lspMessage{}, false
@@ -333,44 +180,4 @@ func numericID(value any) int {
 		return int(number)
 	}
 	return -1
-}
-
-func (m *languageDiagnostics) ReapIdle() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	now := time.Now()
-	for key, server := range m.servers {
-		if now.Sub(server.last) >= m.idle {
-			server.process.KillTree()
-			delete(m.servers, key)
-		}
-	}
-}
-func (m *languageDiagnostics) evictOldestLocked() {
-	var key string
-	var oldest time.Time
-	for candidate, server := range m.servers {
-		if key == "" || server.last.Before(oldest) {
-			key, oldest = candidate, server.last
-		}
-	}
-	if key != "" {
-		m.servers[key].process.KillTree()
-		delete(m.servers, key)
-	}
-}
-func (m *languageDiagnostics) Active() int { m.mu.Lock(); defer m.mu.Unlock(); return len(m.servers) }
-func (m *languageDiagnostics) Close() {
-	select {
-	case <-m.done:
-		return
-	default:
-		close(m.done)
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for key, server := range m.servers {
-		server.process.KillTree()
-		delete(m.servers, key)
-	}
 }

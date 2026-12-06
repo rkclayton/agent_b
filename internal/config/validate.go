@@ -42,6 +42,19 @@ func (c Config) Validate() error {
 	if err := c.validateTools(); err != nil {
 		return err
 	}
+	if len(c.Tools.Diagnostics) > 64 {
+		return fmt.Errorf("tools.diagnostics: at most 64 file extensions")
+	}
+	for extension, command := range c.Tools.Diagnostics {
+		if len(extension) > 16 || !strings.HasPrefix(extension, ".") || len(command) > 24 {
+			return fmt.Errorf("tools.diagnostics: use file extensions and at most 24 command fields")
+		}
+		for _, part := range command {
+			if len(part) > 2048 || strings.ContainsRune(part, 0) {
+				return fmt.Errorf("tools.diagnostics: command field exceeds the allowed length or contains a null")
+			}
+		}
+	}
 	return c.validateShellAndOutput()
 }
 

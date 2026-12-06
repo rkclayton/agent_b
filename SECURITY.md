@@ -66,6 +66,8 @@ whether or not that path exists yet, for both `shell` and `run_script`. Approval
 trusted folders and service identity keep their existing meanings. The scan is routing ergonomics, not containment:
 assembled paths and interpreter code may evade it, while the operating-system identity and ACLs remain the reach boundary.
 
+Code navigation selects a canonical project inside an existing chat or folder grant. It rejects returned locations outside that project and discards warm servers when shell identity or trusted folders change. The language server runs under the selected file identity. Only the verified local desktop can save server commands or request a built-in install. Installation uses fixed package recipes and never runs project-supplied installers. A server's own filesystem reach remains subject to its Windows identity and ACLs.
+
 **Agent_b's own folders, and regex escapes (item 2q3, v1.60.5).** With the service identity disabled,
 a shell or `run_script` path under Agent_b's own data folder (`%LOCALAPPDATA%\Agent_b`) or install folder (`%LOCALAPPDATA%\Programs\Agent_b`) raises no card
 when no writing, moving or deleting form appears in its statement or later in the source (`Set-Content`, `Out-File`, `New-Item`, `Remove-Item`, `del`, `move`,

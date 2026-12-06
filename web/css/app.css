@@ -1441,6 +1441,11 @@
 .capability-purpose { color: var(--mute); min-width: 0; flex: 1 1 24ch; }
 .capability-restriction { color: var(--mute); font-size: 12px; }
 .capability-detail, .agent-capability-row > .field-error { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
+.code-server-row { display: grid; gap: var(--s1); margin-block-end: var(--s2); min-width: 0; }
+.code-server-row p { margin: 0; color: var(--mute); overflow-wrap: anywhere; }
+.code-server-state, .code-server-command { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s2); }
+.code-server-state progress { width: 8ch; accent-color: var(--trace); }
+.code-server-command input { width: min(28ch, 100%); min-width: 0; padding: var(--s1); border: 1px solid var(--line); background: var(--well); color: var(--ink); font-family: var(--mono); }
 .capability-detail > button { margin-inline-start: var(--s2); }
 .capability-detail .choice-row { flex-wrap: wrap; }
 @media (max-width: 680px) {

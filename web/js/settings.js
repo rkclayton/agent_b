@@ -32,6 +32,7 @@ let shareableNotes = [];
 let memoryFacts = null;
 let memoryRequest = 0;
 let memorySelectionKey = "";
+let languageSetup = { key: "", rows: [], error: "" }, languageRequest = 0, languageTimer;
 const detailTexts = new Map();
 let errorPanel = "";
 // the connections whose model the operator chose to type by hand. Not a
@@ -525,6 +526,7 @@ function render(force = false) {
     settingMenus.set(anchor, registerMenu(menu, { anchor, onClose: () => anchor.setAttribute("aria-expanded", "false") }));
   }
   if (activeSection === "appearance" && !fontsLoaded) void refreshFonts(false);
+  syncLanguageSetup();
   // THE BAR, NOT THE WORD. Test showed the bare text "testing" on the
   // control and, unless the walk happened to emit events, nothing else — "there are
   // still no loading bars. i hit test and it just says testing and goes back to that
@@ -648,7 +650,7 @@ function settingsPageContext(active) {
   const currentProfile = (store.profiles || store.config.profiles)?.active || "";
   const currentPermissions = permissionProfile === currentProfile;
   return {
-    active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, manageServers, modelEdits, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillPreview, shareableNotes,
+    active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, manageServers, modelEdits, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillPreview, shareableNotes, languageSetup,
     memoryFacts: memorySelectionKey === agentMemorySelection().key ? memoryFacts : null, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
     brokerStatus, brokerMessage, brokerAlarm,
     credentialList, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
@@ -668,6 +670,44 @@ function refreshSaveStatus() {
     status.classList.toggle("alarm", settingsSaveAlarm);
   }
 
+}
+
+function currentCodeProject() {
+  const id = store.selection.session_id || store.active;
+  const dir = store.sessions[id]?.workspace_dir || store.sessions[id]?.workspace || "";
+  return open && activeSection === "agents" && agentTab === "skills" && expanded.has("tool:code") && !store.replay && id && dir
+    ? { id, key: id + "\n" + dir } : null;
+}
+
+function syncLanguageSetup() {
+  const project = currentCodeProject();
+  if (!project) {
+    clearTimeout(languageTimer);
+    languageTimer = undefined;
+    languageSetup = { key: "", rows: [], error: "" };
+    languageRequest++;
+  } else if (languageSetup.key !== project.key) {
+    languageSetup = { key: project.key, rows: [], error: "" };
+    void refreshLanguageSetup(project);
+  }
+}
+
+async function refreshLanguageSetup(project) {
+  clearTimeout(languageTimer);
+  const request = ++languageRequest;
+  let data;
+  try {
+    const result = await api(`/api/code/setup?session_id=${encodeURIComponent(project.id)}`, undefined, "GET");
+    data = { key: project.key, rows: result.rows || [], error: "" };
+  } catch (error) { data = { key: project.key, rows: [], error: error.message }; }
+  if (request !== languageRequest || currentCodeProject()?.key !== project.key) return;
+  if (JSON.stringify(data) !== JSON.stringify(languageSetup)) {
+    languageSetup = data;
+    render();
+  }
+  if (data.rows.some(row => row.state === "installing" || row.state === "checking")) {
+    languageTimer = setTimeout(() => { if (currentCodeProject()?.key === project.key) void refreshLanguageSetup(project); }, 1000);
+  }
 }
 function controlKey(node) {
   if (!node || !sheet.contains(node)) return "";
@@ -1385,6 +1425,37 @@ async function runAction(event, button, action, id) {
 	if (action === "skill-row-toggle" || action === "tool-row-toggle") {
     const key = `${action === "skill-row-toggle" ? "skill" : "tool"}:${id}`;
     if (!expanded.delete(key)) expanded.add(key);
+    return render();
+  }
+  if (action === "code-override") {
+    const key = "code-server:" + id;
+    if (!expanded.delete(key)) expanded.add(key);
+    return render();
+  }
+  if (action === "code-install" || action === "code-verify" || action === "code-server-save") {
+    const project = currentCodeProject();
+    if (!project) return;
+    const field = "language_server_" + id;
+    errors.delete(field);
+    try {
+      if (action === "code-server-save") {
+        const row = languageSetup.rows.find(value => value.language === id);
+        if (!row) return;
+        const path = sheet.querySelector("#code-executable-" + CSS.escape(id)).value.trim();
+        const raw = sheet.querySelector("#code-arguments-" + CSS.escape(id)).value.trim() || "[]";
+        let args;
+        try { args = JSON.parse(raw); } catch { throw new Error("Enter arguments as a JSON array of strings"); }
+        if (!path || !Array.isArray(args) || args.some(value => typeof value !== "string")) throw new Error("Enter an executable and a JSON array of arguments");
+        const config = await api("/api/config", { tools: { diagnostics: { [row.extension]: [path, ...args] } } });
+        actionDrafts.delete("code-executable-" + id);
+        actionDrafts.delete("code-arguments-" + id);
+        reduce({ type: "config.changed", data: { config } });
+      } else {
+        button.disabled = true;
+        await api("/api/code/setup", { session_id: project.id, language: id, action: action === "code-install" ? "install" : "verify" });
+      }
+      await refreshLanguageSetup(project);
+    } catch (error) { errors.set(field, error.message); }
     return render();
   }
 	if (action === "skill-add-pick") {

@@ -42,6 +42,7 @@ func (a *harnessApp) wireTools() {
 	shellTool.Configure(*a.cfg)
 	shellTool.SetCredentialStore(credentialStore)
 	diagnostics := tools.NewLanguageDiagnostics(shellTool, a.cfg.Tools.Diagnostics)
+	a.web.SetLanguageSetup(tools.NewLanguageSetup(diagnostics, a.paths.Application))
 	coordinator.SetDiagnostics(diagnostics)
 	a.cleanup(func() { diagnostics.Close() })
 	a.web.SetShellSecurity(credentialStore, shellTool)

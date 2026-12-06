@@ -38,7 +38,7 @@ export function renderSkillsPage(context) {
     const locked = store.replay ? "Read-only" : selected === "agent_b" ? "Built-in agent" : fixed ? "Always enabled" : "";
     return capabilityRow(context, {
       kind: "tool", name: label, selected, purpose: tool.description || "", locked,
-      enabled: fixed || enabledTools.has(label), detail: label === "image" && expanded.has("tool:image") ? renderImageRouting(context) : label === "image" ? "Image routing" : "",
+      enabled: fixed || enabledTools.has(label), detail: label === "image" && expanded.has("tool:image") ? renderImageRouting(context) : label === "image" ? "Image routing" : label === "code" ? renderLanguageSetup(context) : "",
     });
   }).join("");
   const preview = context.skillPreview;
@@ -48,9 +48,38 @@ export function renderSkillsPage(context) {
   const previewBlock = preview ? `<table class="skill-add-preview"><tbody>${previewRows}</tbody></table>${eligible.length ? `<button type="button" data-action="skill-add-confirm">Save</button>` : ""}<button type="button" data-action="skill-add-cancel">Cancel</button>` : "";
   return `<section aria-label="Skills"><div class="settings-table-title">${context.subhead("Skills")}<div class="settings-actions"><button type="button" data-action="skill-add-pick" ${store.replay ? "disabled" : ""}>Add skill folder</button></div></div>${rows}${previewBlock}</section><section aria-label="Tools">${context.subhead("Tools")}${tools}</section>`;
 }
+
+function renderLanguageSetup(context) {
+  if (store.replay) return "Read-only";
+  const setup = context.languageSetup || {};
+  if (setup.error) return `<p role="status">${html(setup.error)}</p>`;
+  if (!setup.rows?.length) return "<p>Open a folder with supported source files.</p>";
+  const labels = { go: "Go", python: "Python", typescript: "TypeScript / JavaScript", rust: "Rust", csharp: "C#" };
+  const states = { found: "Found", missing: "Missing", missing_prerequisite: "Needs setup", installing: "Installing", checking: "Checking", ready: "Ready", install_failed: "Install failed", verification_failed: "Verification failed" };
+  return setup.rows.map(row => {
+    const language = attr(row.language);
+    const busy = row.state === "installing" || row.state === "checking";
+    const editing = expanded.has("code-server:" + row.language);
+    const install = row.can_install && ["missing", "install_failed", "missing_prerequisite"].includes(row.state);
+    const title = [row.project, row.identity, row.detail].filter(Boolean).join(" · ");
+    const buttons = busy ? '<progress aria-label="Language server setup"></progress>' :
+      `<button type="button" data-action="${install ? "code-install" : "code-verify"}" data-id="${language}" ${row.state === "missing_prerequisite" ? "disabled" : ""}>${install ? row.state === "install_failed" ? "Retry" : "Install" : "Recheck"}</button>`;
+    return `<div class="code-server-row">
+      <div class="code-server-state" title="${attr(title)}"><strong>${html(labels[row.language] || row.language)}</strong><span role="status">${html(states[row.state] || row.state)}</span>${buttons}<button type="button" data-action="code-override" data-id="${language}" aria-expanded="${editing}">Edit</button></div>
+      ${row.detail ? `<p>${html(row.detail)}</p>` : ""}
+      ${editing ? `<div class="code-server-command">
+      <label for="code-executable-${language}">Executable</label><input id="code-executable-${language}" value="${attr(row.command?.[0] || "")}">
+      <label for="code-arguments-${language}">Arguments</label><input id="code-arguments-${language}" value="${attr(JSON.stringify(row.command?.slice(1) || []))}">
+      <button type="button" data-action="code-server-save" data-id="${language}">Save</button>
+      </div>` : ""}
+      ${context.errors?.get("language_server_" + row.language) ? context.errorMarkup(context.errors.get("language_server_" + row.language), "language_server_" + row.language) : ""}
+      </div>`;
+  }).join("");
+}
 import { actionTable } from "./settings-action-table.js";
 
 export const skillActions = actionTable([
   "skill-toggle", "skill-row-toggle", "skill-add-pick", "skill-add-confirm", "skill-add-cancel",
   "skill-remove", "skill-import", "skill-rescan", "tool-toggle", "tool-row-toggle",
+  "code-install", "code-verify", "code-override", "code-server-save",
 ]);

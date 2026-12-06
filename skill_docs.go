@@ -1,3 +1,5 @@
+// Package productdocs embeds the user documents the app serves and gives the
+// agent: connectors, skills and installation.
 package productdocs
 
 import (

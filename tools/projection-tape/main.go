@@ -1,5 +1,5 @@
-// Item 2lo: the projector can emit a tape, so another client can be tested
-// against the real wire.
+// Command projection-tape emits the projector's patches for a recorded chat as a
+// tape, so another client can be tested against the real wire.
 //
 // The projector's goldens are FINAL snapshots. Patches are produced in flight by
 // Next and nothing records the sequence, so no artifact describes a session as it

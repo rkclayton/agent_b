@@ -1,5 +1,5 @@
 // Package direct is the direct paired route of `agentb-direct-v1`
-// (docs/direct-transport-v1.md, item 34d): signaling sealed under the relay
+// (docs/direct-transport-v1.md): signaling sealed under the relay
 // session and carried by the broker, a WebRTC data channel between the PC and
 // the phone, and a fresh protocol-v1 Noise session on it. Both roles live here
 // — the agent (the PC) and the device (the phone, through pkg/brokerclient).

@@ -670,12 +670,12 @@ test("33j streamed and reopened findings preserve paragraphs, nesting and source
       await expect(answer.locator("h2")).toBeInViewport();
       await page.screenshot({ path: testInfo.outputPath(`findings-${width}x${height}.png`) });
       if (width === 304) {
+        // item 349 check 2: at phone width the table reflows to labelled rows
+        // instead of scrolling sideways, every value kept
         const scroll = table.locator("..");
-        await scroll.evaluate(node => {
-          node.scrollIntoView({ block: "start" });
-          node.scrollLeft = node.scrollWidth;
-        });
-        expect(await scroll.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+        await scroll.evaluate(node => node.scrollIntoView({ block: "start" }));
+        expect(await scroll.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+        expect(await table.evaluate(node => getComputedStyle(node).display)).toBe("block");
         await page.screenshot({ path: testInfo.outputPath("findings-table-narrow.png") });
       }
     }

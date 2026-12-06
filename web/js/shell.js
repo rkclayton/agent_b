@@ -758,8 +758,14 @@ function createShell(options = {}) {
     menu.style.top = `${Math.max(8, Math.min(top, innerHeight - menuRect.height - 8))}px`;
   }
 
+  // item 34b check 5: an open chat with no turn yet is the new chat; asking for
+  // another does nothing — no new session, no focus move, no redraw.
+  const unstarted = (session) => !!session && session.role === "b" && !session.read_only_history &&
+    !(session.chat || []).length && !(session.messages || []).some((message) => message.role === "user") &&
+    !["running", "queued", "stopping", "paused"].includes(session.run?.status);
   async function createChat(agentID = "agent_b", configured = null) {
     const source = store.sessions[store.selection.session_id] || null;
+    if (!configured && unstarted(source)) return source;
     try {
       const configuredID = configured ? agentKey(configured) : agentKey(configuredAgent(source));
       const body = { agent_id: configuredID || agentID };

@@ -76,6 +76,7 @@ type CallService struct {
 	shell      *Shell
 	mcpStop    chan struct{}
 	mcpOnce    sync.Once
+	batches    serviceBatchState // item 348
 }
 
 // SetHTTPClientForTest lets a case dial its own TLS stub. Nothing in the product sets it.
@@ -157,9 +158,33 @@ func (c *CallService) Schema() map[string]any {
 			"headers":   map[string]any{"type": "object", "description": "Optional Accept, Content-Type, If-Match, If-None-Match, or Idempotency-Key values", "additionalProperties": map[string]any{"type": "string"}},
 			"offset":    map[string]any{"type": "integer", "description": "One-based response-body byte offset for a repeated request", "default": 1},
 			"limit":     map[string]any{"type": "integer", "description": "Maximum response-body bytes, capped by the configured service maximum"},
+			"reads":     readsSchema,
+			"aggregate": aggregateSchema,
 		},
 	}
 }
+
+// aggregateSchema counts retained rows exactly (item 348 check 5).
+var aggregateSchema = map[string]any{"type": "object", "description": "Count a retained result's rows exactly instead of counting by hand; use these figures in prose, tables and charts", "properties": map[string]any{
+	"result_id": map[string]any{"type": "string"},
+	"rows":      map[string]any{"type": "string", "description": "Dotted path to the rows, [] for a list and * for every value of a receipt's results, such as body.items[] or results.*"},
+	"group_by":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+	"repeated":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Fields whose shared values to list, such as target and rule"},
+	"window":    map[string]any{"type": "object", "description": "{field, from, to}: rows opened in the window, apart from all rows open at query"},
+	"names":     map[string]any{"type": "object", "description": "{id, name?, lookup?: {result_id, rows, id, name}}: names for each distinct id"},
+}}
+
+// readsSchema is item 348's keyed batch read.
+var readsSchema = map[string]any{"type": "object", "description": "Read many keyed targets of this service in one call (GET only); the result is a coverage receipt with each target's state and data", "properties": map[string]any{
+	"path":        map[string]any{"type": "string", "description": "Path with {id}, such as tickets/{id}"},
+	"ids":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+	"ids_from":    map[string]any{"type": "object", "description": "Take ids from a retained result: {result_id, field} with a dotted field and [] for lists, such as body.items[].id"},
+	"query":       map[string]any{"type": "object", "additionalProperties": true},
+	"page":        map[string]any{"type": "object", "description": "{param, start, max}: read pages until an empty page"},
+	"concurrency": map[string]any{"type": "integer", "default": batchDefaultWorkers, "maximum": batchMaxConcurrency},
+	"deadline_s":  map[string]any{"type": "integer", "default": 60, "maximum": 300},
+	"resume":      map[string]any{"type": "string", "description": "A receipt to continue: completed targets are not read again"},
+}}
 
 // The valid shapes of a call, checked in CallDetailed rather than declared as a
 // top-level anyOf: a schema-to-grammar converter that reads anyOf before
@@ -468,6 +493,12 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 			detail.Content += "; its Entra definition was stored—ask the user to complete sign-in in Settings → Security → Credentials"
 		}
 		return detail
+	}
+	if _, batch := args["reads"]; batch {
+		return c.batchReads(ctx, item, args)
+	}
+	if _, counting := args["aggregate"]; counting {
+		return c.aggregate(item, args)
 	}
 	serviceName, ok := requiredString(args, "service")
 	if !ok {

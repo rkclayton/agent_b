@@ -178,6 +178,12 @@ func (r *Registry) LoopKey(name string, args map[string]any) string {
 // is a change and remains a full ordering barrier.
 func (r *Registry) Reads(name string, args map[string]any) bool {
 	if name == "call_service" {
+		if _, batch := args["reads"]; batch { // item 348: keyed GET reads
+			return true
+		}
+		if _, counting := args["aggregate"]; counting {
+			return true
+		}
 		method, _ := args["method"].(string)
 		return serviceReadMethod(method)
 	}

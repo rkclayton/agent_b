@@ -123,6 +123,18 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			const text = user === "helper service fixture" ? "the helper finished" : `notes read: ${last.slice(0, 200)}`;
 			return void response.end("data: " + JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n");
 		}
+		// item 348: one batch read of 145 keyed targets, then an answer
+		if (modelRequest.stream && user === "batch read fixture") {
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			if (!toolAfterUser) {
+				const ids = Array.from({ length: 145 }, (_, index) => String(index + 1));
+				const call = { index: 0, id: "batch-read-fixture", type: "function", function: { name: "call_service", arguments: JSON.stringify({ service: "tickets", reads: { path: "tickets/{id}", ids: [...ids, "7", "7"] } }) } };
+				return void response.end("data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] }) + "\n\ndata: [DONE]\n\n");
+			}
+			const last = String(messages.findLast(message => message.role === "tool")?.content || "");
+			const coverage = /"coverage":"([^"]*)"/.exec(last)?.[1] || "no coverage line";
+			return void response.end("data: " + JSON.stringify({ choices: [{ delta: { content: `batch answer — ${coverage}` }, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n");
+		}
 		const undoCase = /acceptance: undo-files ([a-z]+)/.exec(user)?.[1];
 		if (modelRequest.stream && undoCase) {
 			const results = messages.slice(userAt + 1).filter((message) => message.role === "tool").length;

@@ -12,6 +12,7 @@
 | You choose Check again in Models | The app reads the configured server's model list and slot metadata. Its observed window updates the live budget while the requested size stays saved. | Models shows the last verified window, when it was checked, and the resulting input and output budgets. |
 | A saved job runs | The saved job text and its selected skill instructions go to the assigned model server. | Schedules. Open Sent to the model under a completed job's message. |
 | A run delegates or uses image generation | The selected helper connection gets the brief and its instructions, or the image connection gets the requested image prompt. | Agent profiles, tool settings and the image connection. |
+| A run reads many keyed targets of one service in one call | Each target is a GET to that service, at most four at once (eight if asked) within one deadline of up to five minutes. When the service answers 429, every pending read of it waits out the Retry-After or a backoff of up to 30 seconds; other services carry on. | The service's connector under Credentials; the chat's activity row. |
 | A picture is made with ComfyUI, or you press Test in Image routing | The picture description goes into the chosen workflow, which is sent to the ComfyUI server named in Image routing; the job is followed until its pictures are ready, up to 5 minutes, and a picture to change is uploaded first. Test sends one sample description. | Image routing under the image tool. |
 | A chat's first reply needs a title | The first user message and reply can go back to that chat's connection with a short title request. | A manual name takes precedence. No setting. |
 | A paired device asks to draft a skill | That request's example texts go to the selected connection with an instruction to extract fields. | Requested by the paired device. No background drafting. |
@@ -118,6 +119,7 @@ timer internal/tools/language_protocol.go 1
 timer internal/tools/login_windows.go 1
 timer internal/tools/mcp_transport.go 2
 timer internal/tools/process.go 4
+timer internal/tools/service_batch.go 1
 timer internal/tools/shell_execution.go 1
 timer internal/updater/manager.go 2
 timer internal/web/appmessage_dispatch.go 1

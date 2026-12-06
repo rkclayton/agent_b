@@ -1453,7 +1453,10 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false) {
   const action = entry.result ? responseSummarySentence(responseSummary([entry])) || entry.name : `Running ${entry.name}`;
   // item 347: a helper with a read-only service grant says so, live and reopened
   const granted = entry.name === "delegate" && entry.args?.read_service ? delegated?.grant || grantLabel(entry.args.read_service) : "";
-  const label = granted ? `Helper · ${granted} · read-only` : (entry.result && concreteToolLabel(entry)) || (target ? `${action} · ${target}` : action);
+  // item 348: a batch read names its coverage, partial in so many words
+  const coverage = entry.name === "call_service" ? entry.result?.coverage : null;
+  const covered = coverage ? `Read ${coverage.complete} of ${coverage.expected} · ${entry.result?.service || entry.args?.service || "service"}${coverage.state === "complete" ? "" : " · partial"}` : "";
+  const label = granted ? `Helper · ${granted} · read-only` : covered || (entry.result && concreteToolLabel(entry)) || (target ? `${action} · ${target}` : action);
   const phrase = `${failed ? "Failed · " : ""}${label}${recovered ? " · retried" : ""}`;
   setText(view.button.children[0], open ? "▾" : "▸");
   setText(view.button.children[1], phrase);

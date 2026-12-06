@@ -104,7 +104,8 @@ timer internal/recorder/app.go 2
 timer internal/recorder/recorder.go 1
 timer internal/telemetry/sender.go 1
 timer internal/tools/call_service.go 1
-timer internal/tools/language_diagnostics.go 3
+timer internal/tools/language_diagnostics.go 1
+timer internal/tools/language_protocol.go 1
 timer internal/tools/login_windows.go 1
 timer internal/tools/mcp_transport.go 2
 timer internal/tools/process.go 4
@@ -125,7 +126,7 @@ timer web/js/chat.js 3
 timer web/js/chats-window.js 1
 timer web/js/navigation-guard.js 1
 timer web/js/page-health.js 1
-timer web/js/settings.js 7
+timer web/js/settings.js 8
 timer web/js/setup.js 1
 timer web/js/shell.js 1
 timer web/js/ui-error-relay.js 1
@@ -183,6 +184,7 @@ write internal/tools/edit_file.go 2
 write internal/tools/fetch.go 2
 write internal/tools/file_undo.go 5
 write internal/tools/image.go 1
+write internal/tools/language_setup.go 3
 write internal/tools/write_file.go 9
 write internal/updater/manager.go 10
 write internal/updater/progress.go 1

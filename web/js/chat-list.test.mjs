@@ -1,58 +1,69 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { arrangeChats, menuLabels, panelDrag } from "./chat-list.js";
+import { arrangeChats, folderGroups, menuLabels, panelDrag, OWN_FOLDER } from "./chat-list.js";
 
-test("chat list is pinned, folders, then root; newest first and workers absent 2qz", () => {
+const chat = (id, at, extra = {}) => ({ id, role: "b", last_activity: at, ...extra });
+
+test("Recent is every chat by turn, categorized ones included, and workers absent 346", () => {
   const sessions = {
-    p1: { id: "p1", role: "b", last_activity: "2026-10-06T04:00:00Z" },
-    p2: { id: "p2", role: "b", read_only_history: true, last_activity: "2026-10-06T05:00:00Z" },
-    f1: { id: "f1", role: "b", last_activity: "2026-10-06T03:00:00Z" },
-    f2: { id: "f2", role: "b", last_activity: "2026-10-06T02:00:00Z", closed: true },
-    r1: { id: "r1", role: "b", read_only_history: true, last_activity: "2026-10-06T02:30:00Z" },
-    r2: { id: "r2", role: "b", created_at: "2026-10-06T01:00:00Z" },
-    worker: { id: "worker", role: "c", last_activity: "2026-10-06T06:00:00Z" },
+    a: chat("a", "2026-12-01T04:00:00Z", { workspace_dir: "C:/work/app" }),
+    b: chat("b", "2026-12-01T05:00:00Z", { workspace_dir: "C:/work/app" }),
+    c: chat("c", "2026-12-01T03:00:00Z", { scratch: true, workspace: "C:/data/scratch/c" }),
+    worker: chat("worker", "2026-12-01T06:00:00Z", { role: "c" }),
   };
-  const tree = { folders: ["Work"], chats: [
-    { id: "p1", folder: "Work", pinned: true }, { id: "p2", folder: "", pinned: true },
-    { id: "f1", folder: "Work" }, { id: "f2", folder: "Work" },
-    { id: "r1", folder: "" }, { id: "r2", folder: "" }, { id: "worker", folder: "" },
-  ] };
+  const tree = { categories: [{ id: "pinned", name: "Pinned" }, { id: "t1", name: "Clients" }], chats: [{ id: "a", categories: ["pinned"] }, { id: "b" }, { id: "c", categories: ["t1"] }] };
   const list = arrangeChats(sessions, tree);
-  assert.deepEqual(list.pinned.map((chat) => chat.id), ["p2", "p1"]);
-  assert.deepEqual(list.folders[0].chats.map((chat) => chat.id), ["f1", "f2"]);
-  assert.deepEqual(list.root.map((chat) => chat.id), ["r1", "r2"]);
-  sessions.r2.last_activity = "2026-10-06T06:00:00Z"; assert.deepEqual(arrangeChats(sessions, tree).root.map((chat) => chat.id), ["r2", "r1"]);
-  assert.deepEqual([...list.pinned, ...list.folders.flatMap((group) => group.chats), ...list.root].map((chat) => chat.id).sort(), ["f1", "f2", "p1", "p2", "r1", "r2"]);
+  assert.deepEqual(list.recent.map(({ id }) => id), ["b", "a", "c"]);
+  assert.deepEqual(list.recentGroups.map((item) => item.kind === "chat" ? item.chat.id : item.name), ["app", "c"]);
+  assert.deepEqual(list.recentGroups[0].chats.map(({ id }) => id), ["b", "a"]);
+  assert.deepEqual(list.categories.map(({ id }) => id), ["pinned", "t1"]);
+  assert.deepEqual(list.categories[0].chats.map(({ id }) => id), ["a"]);
+  assert.equal(list.recentGroups.some((item) => item.kind === "folder" && /scratch/.test(item.path)), false, "a scratch path is never a group");
 });
 
-test("row menu is exactly pin rename move delete in order 2qz", () => {
-  assert.deepEqual(menuLabels(false), ["Pin", "Rename", "Move to folder", "Archive", "Delete"]);
-  assert.deepEqual(menuLabels(true), ["Unpin", "Rename", "Move to folder", "Archive", "Delete"]);
+test("Pinned shows only while it holds chats; an empty user category stays 346", () => {
+  const sessions = { a: chat("a", "2026-12-01T00:00:00Z") };
+  const list = arrangeChats(sessions, { categories: [{ id: "pinned", name: "Pinned" }, { id: "t1", name: "Empty" }], chats: [{ id: "a" }] });
+  assert.deepEqual(list.categories.map(({ id }) => id), ["t1"]);
 });
 
-test("archived chats are omitted from every list group including pinned 2xt", () => {
-  const sessions = { archived: { id:"archived", role:"b", last_activity:"2026-11-10T00:00:00Z" }, kept: { id:"kept", role:"b", last_activity:"2026-11-09T00:00:00Z" } };
-  const arranged = arrangeChats(sessions, { folders:["Work"], chats:[{ id:"archived", folder:"Work", pinned:true, archived:true }, { id:"kept", folder:"", pinned:false }] });
-  assert.deepEqual(arranged.pinned, []); assert.deepEqual(arranged.folders[0].chats, []); assert.deepEqual(arranged.recent.map(({id})=>id), ["kept"]);
+test("folder groups rank by newest chat, tell same-named folders apart, ties stable 346", () => {
+  const chats = [
+    chat("x1", "2026-12-01T01:00:00Z", { workspace_dir: "C:/one/site" }),
+    chat("x2", "2026-12-01T03:00:00Z", { workspace_dir: "D:/two/site" }),
+    chat("x3", "2026-12-01T02:00:00Z", { workspace_dir: "C:/one/site" }),
+    chat("n1", "2026-12-01T02:00:00Z", { workspace_dir: "C:/one/site/nested" }),
+  ];
+  const groups = folderGroups(chats);
+  assert.deepEqual(groups.map((group) => group.path), ["D:/two/site", "C:/one/site/nested", "C:/one/site"], "newest first; a tie (02:00) falls back to the newest chats' ids");
+  assert.equal(groups[0].label, "site · two");
+  assert.equal(groups.find((group) => group.path === "C:/one/site").label, "site · one");
+  assert.deepEqual(groups.find((group) => group.path === "C:/one/site").chats.map(({ id }) => id), ["x3", "x1"]);
+  assert.ok(groups.some((group) => group.label === "nested"), "a nested workspace stays its own group");
+  assert.equal(OWN_FOLDER, "This chat's own folder");
 });
 
-test("Recent keeps twenty newest roots plus an older active chat 2xs", () => {
+test("archived chats are omitted everywhere 2xt", () => {
+  const sessions = { archived: chat("archived", "2026-11-10T00:00:00Z"), kept: chat("kept", "2026-11-09T00:00:00Z") };
+  const arranged = arrangeChats(sessions, { categories: [{ id: "pinned", name: "Pinned" }], chats: [{ id: "archived", categories: ["pinned"], archived: true }, { id: "kept" }] });
+  assert.deepEqual(arranged.categories, []); assert.deepEqual(arranged.recent.map(({ id }) => id), ["kept"]);
+});
+
+test("Recent keeps twenty newest plus an older active chat 2xs", () => {
   const sessions = {};
-  const chats = [];
   for (let index = 0; index < 30; index++) {
     const id = `root-${index}`;
-    sessions[id] = { id, role: "b", last_activity: `2026-11-${String(30 - index).padStart(2, "0")}T00:00:00Z`, run: { status: index === 24 ? "running" : "idle" } };
-    chats.push({ id, folder: "", pinned: false });
+    sessions[id] = chat(id, `2026-11-${String(30 - index).padStart(2, "0")}T00:00:00Z`, { run: { status: index === 24 ? "running" : "idle" } });
   }
-  sessions.pinned = { id: "pinned", role: "b", last_activity: "2026-10-01T00:00:00Z" };
-  sessions.foldered = { id: "foldered", role: "b", last_activity: "2026-10-01T00:00:00Z" };
-  chats.push({ id: "pinned", folder: "", pinned: true }, { id: "foldered", folder: "Work", pinned: false });
-  const arranged = arrangeChats(sessions, { folders: ["Work"], chats });
+  const arranged = arrangeChats(sessions, { chats: [] });
   assert.equal(arranged.recent.length, 21);
   assert.deepEqual(arranged.recent.slice(0, 3).map(({ id }) => id), ["root-0", "root-1", "root-2"]);
   assert.equal(arranged.recent.at(-1).id, "root-24");
-  assert.deepEqual(arranged.pinned.map(({ id }) => id), ["pinned"]);
-  assert.deepEqual(arranged.folders[0].chats.map(({ id }) => id), ["foldered"]);
+});
+
+test("row menu: Add to category from Recent; Move or Remove inside one 346", () => {
+  assert.deepEqual(menuLabels(false), ["Add to category…", "Rename", "Archive", "Delete"]);
+  assert.deepEqual(menuLabels(true), ["Move to category…", "Remove from category", "Rename", "Archive", "Delete"]);
 });
 
 test("panel drag resizes, hides at the edge, and reopens 2qz", () => {
@@ -62,23 +73,12 @@ test("panel drag resizes, hides at the edge, and reopens 2qz", () => {
   assert.deepEqual(panelDrag({ width: 240, hidden: true }, 80, 1000), { width: 80, hidden: false });
 });
 
-test("scheduled conversation edits share Recent ordering without duplicating a pinned row", () => {
-  const job = { id: "job", role: "b", origin: "scheduled", last_activity: "2026-11-10T08:00:00Z" };
-  const ordinary = { id: "chat", role: "b", last_activity: "2026-11-10T09:00:00Z" };
+test("a scheduled turn moves its chat in Recent like any other 346", () => {
+  const job = chat("job", "2026-11-10T08:00:00Z", { origin: "scheduled" });
+  const ordinary = chat("chat", "2026-11-10T09:00:00Z");
   const sessions = { job, chat: ordinary };
-  const entry = { id: "job", folder: "Scheduled" };
-  const tree = { folders: ["Scheduled"], chats: [entry, { id: "chat" }] };
-  assert.deepEqual(arrangeChats(sessions, tree).folders, []);
-  assert.deepEqual(arrangeChats(sessions, tree).recent.map(({ id }) => id), ["chat", "job"]);
-  job.run = { status: "running" };
+  const tree = { chats: [{ id: "job" }, { id: "chat" }] };
   assert.deepEqual(arrangeChats(sessions, tree).recent.map(({ id }) => id), ["chat", "job"]);
   job.last_activity = "2026-11-10T10:00:00Z";
   assert.deepEqual(arrangeChats(sessions, tree).recent.map(({ id }) => id), ["job", "chat"]);
-  ordinary.last_activity = "2026-11-10T11:00:00Z";
-  const restored = JSON.parse(JSON.stringify(sessions));
-  assert.deepEqual(arrangeChats(restored, tree).recent.map(({ id }) => id), ["chat", "job"]);
-  entry.pinned = true;
-  const pinned = arrangeChats(restored, tree);
-  assert.deepEqual(pinned.pinned.map(({ id }) => id), ["job"]);
-  assert.deepEqual(pinned.recent.map(({ id }) => id), ["chat"]);
 });

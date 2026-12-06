@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -127,6 +128,8 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Action, Parent, Path, Name, ID, Folder string
 		Pinned                                 bool
+		Category, From, To, Workspace          string // item 346: category actions
+
 	}
 	if !decode(w, r, &body) {
 		return
@@ -160,7 +163,16 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 			changed = map[string]any{"operation": "move", "session_id": body.ID, "folder": s.relativeChatPath(filepath.Dir(destination))}
 		}
 	case "pin":
-		err = store.SetPinned(body.ID, body.Pinned)
+		// item 346: Pinned is a category; the phone's pin keeps working through it
+		assignment := chatstore.Assignment{Chat: body.ID, ChatWorkspace: s.chatWorkspaceKey(body.ID)}
+		if body.Pinned {
+			assignment.To = chatstore.PinnedCategory
+		} else {
+			assignment.From = chatstore.PinnedCategory
+		}
+		_, err = store.Categories().Assign(assignment)
+	case "category-create", "category-rename", "category-delete", "category-assign":
+		changed, err = s.chatCategoryAction(store, body.Action, body.Category, body.Name, body.ID, body.Workspace, body.From, body.To)
 	case "archive", "restore":
 		err = store.SetArchived(body.ID, body.Action == "archive")
 		if err == nil {
@@ -408,7 +420,14 @@ func (s *Server) writeChatTree(w http.ResponseWriter) {
 			chat["folder"] = ""
 		}
 	}
-	writeJSON(w, 200, map[string]any{"root": root, "folders": folders, "chats": chats})
+	categories, keys := s.chatCategories(store, entries)
+	for _, chat := range chats {
+		id, _ := chat["id"].(string)
+		chat["workspace_key"] = keys[id]
+		chat["categories"] = categories.Memberships[id]
+		chat["pinned"] = slices.Contains(categories.Memberships[id], chatstore.PinnedCategory)
+	}
+	writeJSON(w, 200, map[string]any{"root": root, "folders": folders, "chats": chats, "categories": categories.Categories, "workspaces": categories.Workspaces, "exceptions": categories.Exceptions})
 }
 
 func (s *Server) deleteAllChats(w http.ResponseWriter, r *http.Request) {

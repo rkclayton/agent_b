@@ -83,7 +83,7 @@ try {
     if (await page.locator('#settings-page').isVisible()) await page.locator('#settings-page [data-action="close"]').click();
     await attempt(`header ${width}`, async () => { await page.locator('.chat-list-menu-button').click(); await capture(page, 'header-menu', 'Open main menu'); await page.keyboard.press('Escape'); });
     await attempt(`row menu ${width}`, async () => { await page.locator('.chat-list-more').first().evaluate(node => node.click()); await capture(page, 'chat-row-menu', 'Stand-in chat > menu'); await page.keyboard.press('Escape'); });
-    for (const action of ['Rename', 'Move to folder', 'Delete']) await attempt(`chat ${action} ${width}`, async () => {
+    for (const action of ['Rename', 'Add to category…', 'Delete']) await attempt(`chat ${action} ${width}`, async () => {
       await page.locator('.chat-list-more').first().evaluate(node => node.click()); await page.locator('.chat-list-row-menu:visible').getByRole('button', { name: action, exact: true }).evaluate(node => node.click()); await capture(page, `chat-${action}`, `Chat menu > ${action}`); await page.keyboard.press('Escape');
     });
     await attempt(`Chats ${width}`, async () => { await page.getByText('View all', { exact: true }).click(); await capture(page, 'chats-window', 'Chat list > View all'); await page.locator('.chats-window-tabs button').last().click(); await capture(page, 'chats-archived', 'Chats > Archived'); await page.getByRole('button', { name: 'Close Chats', exact: true }).click(); });

@@ -430,6 +430,7 @@ func (s *Session) AgentMemory() string {
 // ListEntry contains the state used by registry-wide readers.
 type ListEntry struct {
 	ID, Label, AgentID, Workspace string
+	Scratch                       bool // the chat works in its own folder
 	Status                        string
 	QueuedMessages                int
 	Closed                        bool
@@ -439,7 +440,7 @@ func (s *Session) listEntry() ListEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return ListEntry{
-		ID: s.ID, Label: s.Label, AgentID: s.AgentID, Workspace: s.Workspace,
+		ID: s.ID, Label: s.Label, AgentID: s.AgentID, Workspace: s.Workspace, Scratch: s.Scratch,
 		Status: s.Run.Status, QueuedMessages: s.queuedMessages, Closed: s.Closed,
 	}
 }

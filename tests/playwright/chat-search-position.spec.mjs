@@ -66,7 +66,7 @@ test("View all keeps a visible row menu through scrolling and refresh", async ({
   await app.open();
   await app.row(5).getByRole("button", { name: "Chat 5 menu" }).click();
   await page.keyboard.press("ArrowDown");
-  const pin = app.row(5).getByRole("button", { name: "Pin", exact: true });
+  const pin = app.row(5).getByRole("button", { name: "Add to category…", exact: true });
   await expect(pin).toBeFocused();
   await app.list.evaluate(list => { list.scrollTop = 60; });
   app.sessions["chat-35"].label = "Updated chat";
@@ -143,7 +143,7 @@ test("Escape from a row menu over Settings closes one layer and returns focus", 
   await more.focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("ArrowDown");
-  await expect(app.row(0).getByRole("button", { name: "Pin", exact: true })).toBeFocused();
+  await expect(app.row(0).getByRole("button", { name: "Add to category…", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(more).toBeFocused();
   await page.keyboard.press("Escape");

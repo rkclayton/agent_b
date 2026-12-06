@@ -907,7 +907,7 @@ test("two quick sends survive a delayed chat list refresh 2zn", async ({ browser
     holdRefresh = null;
     const name = `Refresh ${++refreshes}`;
     if (hold) { hold.started(name); await hold.released; }
-    await route.fulfill({ json: { chats: [], folders: [name] } });
+    await route.fulfill({ json: { chats: [], folders: [], categories: [{ id: "refresh", name }] } }); // item 346: a category names the refresh
   });
   let reject;
   const rejection = new Promise(done => { reject = done; });
@@ -930,11 +930,11 @@ test("two quick sends survive a delayed chat list refresh 2zn", async ({ browser
     const second = `Second fixture message ${index}.`;
     await input.fill(second);
     release();
-    await expect(page.locator(".chat-list-folder-name")).toHaveText(firstRefresh);
+    await expect(page.locator(".chat-list-group.category .chat-list-folder-name")).toHaveText(firstRefresh);
     const secondRefresh = `Refresh ${refreshes + 1}`;
     await input.press("Enter");
     await expect.poll(() => posts.length).toBe(index * 2);
-    await expect(page.locator(".chat-list-folder-name")).toHaveText(secondRefresh);
+    await expect(page.locator(".chat-list-group.category .chat-list-folder-name")).toHaveText(secondRefresh);
   }
   const expected = Array.from({ length: 50 }, (_, index) => ["First", "Second"].map(order => ({ session_id: "thought", text: `${order} fixture message ${index + 1}.` }))).flat();
   expect(posts).toEqual(expected);

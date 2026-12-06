@@ -1,31 +1,61 @@
-const activityTime = (value) => Date.parse(value) || -Infinity;
+const activityTime = (value) => Date.parse(value || "") || 0;
 export const recentFirst = (left, right) =>
   (activityTime(right.last_activity) - activityTime(left.last_activity)) || String(left.id).localeCompare(String(right.id));
 const needsAttention = (chat) => !!(chat.pending_approval || ["running", "queued", "stopping", "paused"].includes(chat.run?.status));
 
-export function arrangeChats(sessions = {}, tree = {}) {
-  const metadata = new Map((tree.chats || []).map((chat) => [chat.id, chat]));
-  const chats = Object.values(sessions).filter((chat) => chat && chat.role === "b" && !metadata.get(chat.id)?.archived);
-  const pinned = chats.filter((chat) => metadata.get(chat.id)?.pinned).sort(recentFirst);
-  const unpinned = chats.filter((chat) => !metadata.get(chat.id)?.pinned);
-  const folderFor = (chat) => {
-    const path = metadata.get(chat.id)?.folder;
-    return chat.origin === "scheduled" && path === "Scheduled" ? "" : path;
-  };
-  const groupedFolders = tree.folders || [];
-  const hasScheduledChats = chats.some((chat) => chat.origin === "scheduled");
-  const showScheduledFolder = !hasScheduledChats || unpinned.some((chat) => folderFor(chat) === "Scheduled") ||
-    groupedFolders.some((folder) => folder.startsWith("Scheduled/"));
-  const folders = [...groupedFolders].sort().filter((path) => path !== "Scheduled" || showScheduledFolder).map((path) => ({
-    path,
-    chats: unpinned.filter((chat) => folderFor(chat) === path).sort(recentFirst),
-  }));
-  const root = unpinned.filter((chat) => !folderFor(chat)).sort(recentFirst);
-  const recent = root.filter((chat, index) => index < 20 || needsAttention(chat));
-  return { pinned, folders, root, recent };
+export const OWN_FOLDER = "This chat's own folder";
+export const RECENT_LIMIT = 20;
+
+// A chat's working folder is the one shown below the composer; a chat in its
+// own folder is standalone and its scratch path is never shown (item 346).
+export function chatFolder(chat = {}, meta = {}) {
+  if (chat.scratch) return { key: "", path: "", name: "" };
+  const path = chat.workspace_dir || chat.workspace || "";
+  if (!path) return { key: "", path: "", name: "" };
+  const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/);
+  return { key: meta.workspace_key || path.replace(/\\/g, "/").toLowerCase(), path, name: parts.at(-1) || path, parent: parts.at(-2) || "" };
 }
 
-export const menuLabels = (pinned) => [pinned ? "Unpin" : "Pin", "Rename", "Move to folder", "Archive", "Delete"];
+// Groups chats by working folder: groups ranked by their newest chat, chats
+// newest first, ties by id. Standalone chats are their own leaf rows. Two
+// folders with one name are told apart by their parent folder's name.
+export function folderGroups(chats, metadata = new Map()) {
+  const groups = new Map(); const standalone = [];
+  for (const chat of [...chats].sort(recentFirst)) {
+    const folder = chatFolder(chat, metadata.get(chat.id));
+    if (!folder.key) { standalone.push(chat); continue; }
+    if (!groups.has(folder.key)) groups.set(folder.key, { ...folder, chats: [] });
+    groups.get(folder.key).chats.push(chat);
+  }
+  const items = [...groups.values()].map((group) => ({ kind: "folder", ...group, newest: group.chats[0] }));
+  for (const chat of standalone) items.push({ kind: "chat", chat, newest: chat });
+  items.sort((left, right) => recentFirst(left.newest, right.newest) || String(left.key || "").localeCompare(String(right.key || "")));
+  const names = new Map();
+  for (const item of items) if (item.kind === "folder") names.set(item.name.toLowerCase(), (names.get(item.name.toLowerCase()) || 0) + 1);
+  for (const item of items) if (item.kind === "folder") item.label = names.get(item.name.toLowerCase()) > 1 && item.parent ? `${item.name} · ${item.parent}` : item.name;
+  return items;
+}
+
+// The sidebar: Recent (automatic, by turn activity), then each category —
+// Pinned only while it holds chats. Category membership never removes a chat
+// from Recent.
+export function arrangeChats(sessions = {}, tree = {}) {
+  const metadata = new Map((tree.chats || []).map((chat) => [chat.id, chat]));
+  const chats = Object.values(sessions).filter((chat) => chat && chat.role === "b" && !metadata.get(chat.id)?.archived).sort(recentFirst);
+  const recent = chats.filter((chat, index) => index < RECENT_LIMIT || needsAttention(chat));
+  const categories = (tree.categories || []).map((category) => {
+    const members = chats.filter((chat) => (metadata.get(chat.id)?.categories || []).includes(category.id));
+    return { ...category, pinned: category.id === "pinned", chats: members, groups: folderGroups(members, metadata) };
+  }).filter((category) => !category.pinned || category.chats.length);
+  categories.sort((left, right) => (right.pinned - left.pinned) || left.name.localeCompare(right.name));
+  return { recent, recentGroups: folderGroups(recent, metadata), categories };
+}
+
+// A row's menu: from Recent a chat is added to a category; inside one it is
+// moved or removed. Rename, Archive and Delete stay.
+export const menuLabels = (inCategory) => inCategory
+  ? ["Move to category…", "Remove from category", "Rename", "Archive", "Delete"]
+  : ["Add to category…", "Rename", "Archive", "Delete"];
 
 export function panelDrag(state, delta, available) {
   if (state.hidden) return delta > 0 ? { width: Math.min(delta, Math.max(0, available - 128)), hidden: false } : state;

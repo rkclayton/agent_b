@@ -53,7 +53,7 @@ function createShell(options = {}) {
   const newChatButton = iconButton("plus", "New chat", "chat-list-primary-action chat-list-new");
   const searchChatsButton = iconButton("search", "Search chats", "chat-list-primary-action chat-list-search");
   const viewAll = button("View all", "View all", "chat-list-view-all");
-  const newFolderButton = iconButton("folder-plus", "New folder", "chat-list-new-folder");
+  const newFolderButton = iconButton("tag-plus", "New category", "chat-list-new-folder");
   const listActions = node("div", "chat-list-top-actions"); listActions.append(listMenuButton, newChatButton, searchChatsButton);
   const newChatMenu = node("div", "shell-menu shell-new-menu chat-list-main-menu");
   newChatMenu.hidden = true;
@@ -100,9 +100,9 @@ function createShell(options = {}) {
   if (page === "chat") { root.after(chatPanel); document.body.append(panelHandle); }
 
   const panelKey = "agentb.chat-list";
-  let panel = { width: 240, hidden: false, openFolders: [] };
+  let panel = { width: 240, hidden: false, closedGroups: [] };
   try { panel = { ...panel, ...JSON.parse(localStorage.getItem(panelKey) || "{}") }; } catch {}
-  if (!Array.isArray(panel.openFolders)) panel.openFolders = [];
+  if (!Array.isArray(panel.closedGroups)) panel.closedGroups = [];
   const savePanel = () => { try { localStorage.setItem(panelKey, JSON.stringify(panel)); } catch {} };
   const applyPanel = () => {
     document.documentElement.style.setProperty("--chat-list-width", `${panel.width}px`);
@@ -344,8 +344,13 @@ function createShell(options = {}) {
     revealMenu(newChatMenu, listMenuButton);
   }
 
+  // A menu he opened in the list stays open: a redraw that arrives meanwhile
+  // waits until it closes (item 346; the list is rebuilt on every tree refresh).
+  let deferredListRender = false;
+  const listMenuClosed = () => { if (deferredListRender) { deferredListRender = false; queueMicrotask(() => renderChatPanel()); } };
   function renderChatPanel() {
     if (page !== "chat") return;
+    if (chatList.querySelector(".chat-list-row-menu:not([hidden])")) { deferredListRender = true; return; }
     setAttr(newChatButton, "title", "New chat");
     setAttr(newChatButton, "aria-label", newChatButton.title);
     setProperty(newChatButton, "disabled", store.replay || !(store.config.agents || []).length);
@@ -361,12 +366,9 @@ function createShell(options = {}) {
       }
     }
     if (folderEditState) { const live = chatList.querySelector(".chat-list-folder-editor input"); if (live) folderEditState.draft = live.value; }
-    const oldRows = new Map([...chatList.querySelectorAll(".chat-list-row[data-session]")].map((row) => [row.dataset.session, row]));
+    const oldRows = new Map([...chatList.querySelectorAll(".chat-list-row[data-session]")].map((row) => [`${row.dataset.place}|${row.dataset.session}`, row]));
     const scrollTop = chatList.scrollTop;
-    const folders = new Set(chatTree.folders || []);
-    const nextOpen = panel.openFolders.filter((path) => folders.has(path));
-    if (chatTreeReady && nextOpen.length !== panel.openFolders.length) { panel.openFolders = nextOpen; savePanel(); }
-    const openFolders = new Set(panel.openFolders);
+    const closedGroups = new Set(panel.closedGroups || []);
     const arranged = arrangeChats(store.sessions, chatTree);
     // The keyed row nodes persist, but their groups are detached briefly while order is reconciled.
     // Keep a working row on the wall-clock phase through that detach (2wn).
@@ -380,58 +382,103 @@ function createShell(options = {}) {
         chatTree = await api("/api/chats/tree", body); chatTreeReady = true;
         if (state) reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
         renderChatPanel();
-      } catch (error) { listError = { ...target, message: /folder must be empty/i.test(error.message) ? "Folder is not empty" : error.message }; renderChatPanel(); }
+      } catch (error) { listError = { ...target, message: error.message }; renderChatPanel(); }
     };
     const folderEditor = () => {
       const form = node("form", "agent-chat-rename-form chat-list-folder-editor"); const input = document.createElement("input");
-      input.className = "agent-chat-rename-input"; input.value = folderEditState.draft || ""; input.setAttribute("aria-label", "Folder name");
+      input.className = "agent-chat-rename-input"; input.value = folderEditState.draft || ""; input.setAttribute("aria-label", "Category name");
       input.addEventListener("input", () => { if (folderEditState) folderEditState.draft = input.value; });
       input.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); void finishFolderEdit(false); } });
       form.onsubmit = (event) => { event.preventDefault(); void finishFolderEdit(true); }; form.append(input);
       queueMicrotask(() => { if (!input.isConnected) return; input.focus(); input.select(); }); return form;
     };
-    if (folderEditState?.mode === "add" && !folderEditState.parent) chatList.append(folderEditor());
-    newFolderButton.onclick = () => beginFolderEdit({ mode: "add", parent: "", draft: "" });
+    if (folderEditState?.mode === "add") chatList.append(folderEditor());
+    newFolderButton.onclick = () => beginFolderEdit({ mode: "add", draft: "" });
     listMenuButton.onclick = () => {
       if (!newChatMenu.hidden) return void menuControllers.get(newChatMenu)?.close();
-      const current = configuredAgent(store.sessions[store.selection.session_id]);
       showListMenu();
     };
-    const folderTargets = new Map();
-    const folderHeading = (path, parent) => {
-      const details = document.createElement("details"); details.className = "chat-list-folder"; details.dataset.folder = path; details.open = openFolders.has(path);
-      const heading = document.createElement("summary"); const label = node("span", "chat-list-folder-name"); label.textContent = path.split("/").at(-1); heading.append(folderEditState?.mode === "rename" && folderEditState.path === path ? folderEditor() : label);
-      heading.addEventListener("click", (event) => { if (event.target.closest("button, form")) return; const values = new Set(panel.openFolders); if (!details.open) values.add(path); else values.delete(path); panel.openFolders = [...values]; savePanel(); });
-      const add = iconButton("folder-plus", `New folder in ${label.textContent}`, "chat-list-folder-action");
-      add.onclick = (event) => { event.preventDefault(); beginFolderEdit({ mode: "add", parent: path, draft: "" }); };
-      const rename = iconButton("pencil", `Rename ${label.textContent}`, "chat-list-folder-action");
-      rename.onclick = (event) => { event.preventDefault(); beginFolderEdit({ mode: "rename", path, parent, draft: label.textContent }); };
-      const remove = button("×", `Delete ${path}`, "chat-list-folder-delete");
-      remove.onclick = (event) => { event.preventDefault(); void act({ action: "delete", path }, false, { kind: "folder", path }); };
-      heading.append(add, rename, remove); details.append(heading);
-      if (folderEditState?.mode === "add" && folderEditState.parent === path) details.append(folderEditor());
-      details.ondragover = (event) => event.preventDefault();
-      details.ondrop = (event) => { event.preventDefault(); const id = event.dataTransfer.getData("text/plain"); if (id) void act({ action: "move", id, folder: path }); };
-      (folderTargets.get(parent) || chatList).append(details); folderTargets.set(path, details);
-      return details;
+    // Item 346: categories are organization only. A picker offers every other
+    // category and New category…; creating and assigning are one action, and
+    // Escape or a click away changes nothing.
+    const toggleGroup = (key, open) => { const values = new Set(panel.closedGroups || []); if (open) values.delete(key); else values.add(key); panel.closedGroups = [...values]; savePanel(); };
+    const picker = (menu, exclude, apply) => {
+      let choices = menu.querySelector(".chat-list-move-choices");
+      if (choices) return void choices.remove();
+      choices = node("div", "chat-list-move-choices");
+      const close = () => menuControllers.get(menu)?.close();
+      for (const category of chatTree.categories || []) { // live: a reused row outlives the render that made it
+        if (category.id === exclude) continue;
+        const choice = button(category.name, category.name, "chat-list-menu-action"); choice.prepend(shapeIcon(category.id === "pinned" ? "pin" : "tag"));
+        choice.onclick = () => { close(); void apply({ to: category.id }); }; choices.append(choice);
+      }
+      const fresh = button("New category…", "New category…", "chat-list-menu-action");
+      fresh.onclick = () => {
+        const form = node("form", "chat-list-category-editor"); const input = document.createElement("input");
+        input.className = "agent-chat-rename-input"; input.setAttribute("aria-label", "New category name"); form.append(input);
+        form.onsubmit = (event) => { event.preventDefault(); const name = input.value.trim(); close(); if (name) void apply({ name }); };
+        input.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } });
+        fresh.replaceWith(form); input.focus();
+      };
+      choices.append(fresh); menu.append(choices); revealMenu(menu, menu._anchor);
     };
-    const renderRow = (session, parent) => {
+    const assign = (subject, from) => ({ to = "", name = "" }) => act({ action: "category-assign", ...subject, from, to, name }, false, subject.id ? { kind: "chat", id: subject.id } : null);
+    const sectionMenu = (anchorLabel, fill) => {
+      const more = button("⋮", anchorLabel, "chat-list-more chat-list-group-more"); more.setAttribute("aria-label", anchorLabel); more.removeAttribute("title");
+      const menu = node("div", "shell-menu chat-list-row-menu"); menu.hidden = true; menu._anchor = more;
+      menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: listMenuClosed }));
+      more.onclick = (event) => {
+        event.preventDefault(); event.stopPropagation();
+        for (const open of chatList.querySelectorAll(".chat-list-row-menu")) if (open !== menu) menuControllers.get(open)?.close();
+        if (!menu.hidden) return void menuControllers.get(menu)?.close();
+        menu.replaceChildren(); fill(menu); revealMenu(menu, more);
+      };
+      return [more, menu];
+    };
+    const section = (key, name, icon, place, extra = []) => {
+      const details = document.createElement("details"); details.className = `chat-list-group ${place === "recent" ? "root recent" : "category"}`; details.dataset.group = key; details.open = !closedGroups.has(key);
+      if (place !== "recent") details.dataset.category = place;
+      const heading = document.createElement("summary"); heading.className = "chat-list-group-name";
+      const label = node("span", "chat-list-folder-name"); label.textContent = name;
+      heading.append(shapeIcon(icon), folderEditState?.mode === "rename" && folderEditState.id === place ? folderEditor() : label, ...extra.filter((item) => !item.classList.contains("shell-menu")));
+      details.addEventListener("toggle", () => toggleGroup(key, details.open));
+      details.append(heading, ...extra.filter((item) => item.classList.contains("shell-menu"))); chatList.append(details); return details;
+    };
+    const folderRow = (item, place, parent) => {
+      const key = `${place}:${item.key}`;
+      const details = document.createElement("details"); details.className = "chat-list-folder"; details.dataset.folder = item.key; details.dataset.group = key; details.open = !closedGroups.has(key);
+      const heading = document.createElement("summary"); heading.title = item.path;
+      const label = node("span", "chat-list-folder-name"); label.textContent = item.label;
+      const icon = shapeIcon(details.open ? "folder-open" : "folder");
+      const subject = { workspace: item.key };
+      const [more, menu] = sectionMenu(`${item.label} folder menu`, (menu) => {
+        if (place === "recent") { const add = button("Add to category…", "Add this folder's chats to a category", "chat-list-menu-action"); add.dataset.menuReveal = ""; add.onclick = () => picker(menu, "", assign(subject, "")); menu.append(add); return; }
+        const move = button("Move to category…", "Move this folder to another category", "chat-list-menu-action"); move.dataset.menuReveal = ""; move.onclick = () => picker(menu, place, assign(subject, place));
+        const removal = button("Remove from category", "Remove this folder from the category", "chat-list-menu-action"); removal.onclick = () => { menuControllers.get(menu)?.close(); void assign(subject, place)({}); };
+        menu.append(move, removal);
+      });
+      heading.append(icon, label, more);
+      details.addEventListener("toggle", () => { toggleGroup(key, details.open); icon.replaceWith(shapeIcon(details.open ? "folder-open" : "folder")); });
+      details.append(heading, menu); parent.append(details); return details;
+    };
+    const renderRow = (session, parent, place, standalone = false) => {
       const meta = (chatTree.chats || []).find((chat) => chat.id === session.id) || {};
       const status = chatState(session);
-      const signature = JSON.stringify([session.id, chatRowText(session), displayedName(session), status, session.id === store.selection.session_id, !!meta.pinned, meta.folder || "", !!renameState && renameState.id === session.id]);
-      const existing = oldRows.get(session.id);
+      const renaming = !!renameState && renameState.id === session.id && (renameState.place || "recent") === place;
+      const signature = JSON.stringify([session.id, place, standalone, chatRowText(session), displayedName(session), status, session.id === store.selection.session_id, (meta.categories || []).join(","), renaming]);
+      const existing = oldRows.get(`${place}|${session.id}`);
       const existingRename = !!existing?.querySelector(".agent-chat-rename-form");
-      if (existing && existing.dataset.renderSignature === signature && existingRename === (renameState?.id === session.id)) {
-        existing._session = session; existing._meta = meta; oldRows.delete(session.id); parent.append(existing);
+      if (existing && existing.dataset.renderSignature === signature && existingRename === renaming) {
+        existing._session = session; existing._meta = meta; oldRows.delete(`${place}|${session.id}`); parent.append(existing);
         if (status === "running") existing.querySelector(".chat-list-name")?.style.setProperty("--chat-pulse-delay", pulseDelay);
         const menu = existing.querySelector(".chat-list-row-menu"), more = existing.querySelector(".chat-list-more");
-        if (menu && more) menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => { existing.classList.remove("menu-open"); } }));
+        if (menu && more) menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => { existing.classList.remove("menu-open"); listMenuClosed(); } }));
         return existing;
       }
-      const row = node("div", `chat-list-row ${session.id === store.selection.session_id ? "selected" : ""}`); row.dataset.session = session.id;
+      const row = node("div", `chat-list-row ${session.id === store.selection.session_id ? "selected" : ""}${standalone ? " standalone" : ""}`); row.dataset.session = session.id; row.dataset.place = place;
       row.dataset.renderSignature = signature; row._session = session; row._meta = meta;
-      row.draggable = true; row.ondragstart = (event) => event.dataTransfer.setData("text/plain", row._session.id);
       const name = button(optimisticNames.has(session.id) ? displayedName(session) : chatRowText(session), displayedName(session), "chat-list-name");
+      if (standalone) name.prepend(shapeIcon("bubble"));
       if (status === "offline") { name.classList.add("offline"); name.setAttribute("aria-description", "Model unreachable"); }
       if (status === "running") {
         name.classList.add("working");
@@ -451,31 +498,31 @@ function createShell(options = {}) {
       const more = button("⋮", `${displayedName(session)} menu`, "chat-list-more");
       more.removeAttribute("title");
       more.setAttribute("aria-label", `${displayedName(session)} menu`);
-      const menu = node("div", "shell-menu chat-list-row-menu"); menu.hidden = true;
-      menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => { row.classList.remove("menu-open"); updateNameTitle(); } }));
+      const menu = node("div", "shell-menu chat-list-row-menu"); menu.hidden = true; menu._anchor = more;
+      menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => { row.classList.remove("menu-open"); updateNameTitle(); listMenuClosed(); } }));
       more.onclick = (event) => {
-        const session = row._session, meta = row._meta;
+        const session = row._session;
         event.stopPropagation();
         for (const open of chatList.querySelectorAll(".chat-list-row-menu")) if (open !== menu) menuControllers.get(open)?.close();
         menu.replaceChildren();
-        const labels = menuLabels(!!meta.pinned);
-        const pin = button(labels[0], labels[0], "chat-list-menu-action"); pin.onclick = () => void act({ action: "pin", id: session.id, pinned: !meta.pinned }, false, { kind: "chat", id: session.id });
-        const rename = button(labels[1], labels[1], "chat-list-menu-action"); rename.onclick = () => { menu.hidden = true; beginRename(row, session); };
-        const move = button(labels[2], labels[2], "chat-list-menu-action");
-        move.dataset.menuReveal = "";
-        move.onclick = () => {
-          let choices = menu.querySelector(".chat-list-move-choices");
-          if (choices) return void choices.remove();
-          choices = node("div", "chat-list-move-choices");
-          for (const folder of ["", ...(chatTree.folders || [])]) { const choice = button(folder || "No folder", folder || "No folder", "chat-list-menu-action"); choice.onclick = () => void act({ action: "move", id: session.id, folder }, false, { kind: "chat", id: session.id }); choices.append(choice); }
-          menu.append(choices);
-        };
-        const archive = button(labels[3], labels[3], "chat-list-menu-action"); archive.onclick = () => void act({ action:"archive", id:session.id }, false, { kind:"chat", id:session.id });
-        const remove = button(labels[4], labels[4], "chat-list-menu-action alarm"); remove.onclick = () => { menuControllers.get(menu)?.close(); deletePending = session.id; renderChatPanel(); };
-        menu.append(pin, rename, move); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); revealMenu(menu, more);
+        const inCategory = place !== "recent";
+        const labels = menuLabels(inCategory);
+        const subject = { id: session.id };
+        const actions = [];
+        if (inCategory) {
+          const move = button(labels[0], labels[0], "chat-list-menu-action"); move.dataset.menuReveal = ""; move.onclick = () => picker(menu, place, assign(subject, place));
+          const removal = button(labels[1], labels[1], "chat-list-menu-action"); removal.onclick = () => { menuControllers.get(menu)?.close(); void assign(subject, place)({}); };
+          actions.push(move, removal);
+        } else {
+          const add = button(labels[0], labels[0], "chat-list-menu-action"); add.dataset.menuReveal = ""; add.onclick = () => picker(menu, "", assign(subject, ""));
+          actions.push(add);
+        }
+        const rename = button("Rename", "Rename", "chat-list-menu-action"); rename.onclick = () => { menuControllers.get(menu)?.close(); beginRename(row, session); };
+        const archive = button("Archive", "Archive", "chat-list-menu-action"); archive.onclick = () => { menuControllers.get(menu)?.close(); void act({ action:"archive", id:session.id }, false, { kind:"chat", id:session.id }); };
+        const remove = button("Delete", "Delete", "chat-list-menu-action alarm"); remove.onclick = () => { menuControllers.get(menu)?.close(); deletePending = session.id; renderChatPanel(); };
+        menu.append(...actions, rename); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); revealMenu(menu, more);
       };
-      if (renameState?.id === session.id) {
-        row.draggable = false;
+      if (renaming) {
         row.append(renameEditor(session));
       } else {
         row.append(name);
@@ -486,13 +533,30 @@ function createShell(options = {}) {
         }
         row.append(more, menu);
       }
-      parent.append(row); oldRows.delete(session.id); return row;
+      parent.append(row); oldRows.delete(`${place}|${session.id}`); return row;
     };
-    if (arranged.pinned.length) { const group = node("section", "chat-list-group pinned"); const heading = node("strong", "chat-list-group-name"); heading.textContent = "Pinned"; group.append(heading); arranged.pinned.forEach((chat) => renderRow(chat, group)); chatList.append(group); }
-    for (const group of arranged.folders) folderHeading(group.path, group.path.split("/").slice(0, -1).join("/"));
-    for (const group of arranged.folders) { const target = folderTargets.get(group.path); group.chats.forEach((chat) => renderRow(chat, target)); }
-    const root = node("section", "chat-list-group root recent"); const recentHeading = node("strong", "chat-list-group-name"); recentHeading.textContent = "Recent"; root.append(recentHeading); root.ondragover = (event) => event.preventDefault(); root.ondrop = (event) => { event.preventDefault(); const id = event.dataTransfer.getData("text/plain"); if (id) void act({ action: "move", id, folder: "" }); };
-    arranged.recent.forEach((chat) => renderRow(chat, root)); root.append(viewAll); chatList.append(root);
+    const fill = (target, groups, place) => {
+      for (const item of groups) {
+        if (item.kind === "chat") { renderRow(item.chat, target, place, true); continue; }
+        const folder = folderRow(item, place, target);
+        for (const chat of item.chats) renderRow(chat, folder, place);
+      }
+    };
+    const recent = section("recent", "Recent", "clock", "recent");
+    fill(recent, arranged.recentGroups, "recent"); recent.append(viewAll);
+    for (const category of arranged.categories) {
+      const extra = [];
+      if (!category.pinned) {
+        const [more, menu] = sectionMenu(`${category.name} category menu`, (menu) => {
+          const rename = button("Rename category", "Rename category", "chat-list-menu-action"); rename.onclick = () => { menuControllers.get(menu)?.close(); beginFolderEdit({ mode: "rename", id: category.id, draft: category.name }); };
+          const remove = button("Delete category", "Delete category; its chats stay", "chat-list-menu-action alarm"); remove.onclick = () => { menuControllers.get(menu)?.close(); void act({ action: "category-delete", category: category.id }); };
+          menu.append(rename, remove);
+        });
+        extra.push(more, menu);
+      }
+      const group = section(`category:${category.id}`, category.name, category.pinned ? "pin" : "tag", category.id, extra);
+      fill(group, category.groups, category.id);
+    }
     for (const error of chatList.querySelectorAll(".chat-list-row-error")) error.remove();
     if (listError) {
       const target = listError.kind === "chat" ? chatList.querySelector(`.chat-list-row[data-session="${CSS.escape(listError.id)}"]`) : chatList.querySelector(`.chat-list-folder[data-folder="${CSS.escape(listError.path)}"]`);
@@ -577,8 +641,7 @@ function createShell(options = {}) {
 
   function beginRename(row, session) {
     const value = displayedName(session);
-    renameState = { id: session.id, old: value, draft: value, start: 0, end: value.length, focused: true };
-    row.draggable = false;
+    renameState = { id: session.id, place: row.dataset.place || "recent", old: value, draft: value, start: 0, end: value.length, focused: true };
     const state = row.querySelector(".chat-list-state");
     row.replaceChildren(state, renameEditor(session));
     const input = row.querySelector(".agent-chat-rename-input");
@@ -588,21 +651,20 @@ function createShell(options = {}) {
 
   function beginFolderEdit(next) {
     folderEditState = next;
-    if (next.mode === "add" && next.parent) { const values = new Set(panel.openFolders); values.add(next.parent); panel.openFolders = [...values]; savePanel(); }
     renderChatPanel();
   }
 
   async function finishFolderEdit(save) {
     const state = folderEditState; if (!state) return; const name = state.draft.trim(); folderEditState = null;
     if (!save || !name) return void renderChatPanel();
-    if (state.mode === "rename") await actFolder({ action: "rename", path: state.path, name }, { kind: "folder", path: state.path });
-    else await actFolder({ action: "add", parent: state.parent || "", name }, state.parent ? { kind: "folder", path: state.parent } : null);
+    if (state.mode === "rename") await actFolder({ action: "category-rename", category: state.id, name }, null);
+    else await actFolder({ action: "category-create", name }, null);
   }
 
   async function actFolder(body, target) {
     listError = null;
     try { chatTree = await api("/api/chats/tree", body); chatTreeReady = true; renderChatPanel(); }
-    catch (error) { listError = { ...target, message: /folder must be empty/i.test(error.message) ? "Folder is not empty" : error.message }; renderChatPanel(); }
+    catch (error) { listError = { ...target, message: error.message }; renderChatPanel(); }
   }
 
   function renameEditor(session) {
@@ -767,7 +829,9 @@ function createShell(options = {}) {
     // visible fields can have changed.
     if (event.type === "projection.patch") {
       const operations = event.data?.operations || [];
-      const panelChanged = operations.some((operation) => /^\/(label|closed|last_activity|model_unreachable|pending_approval|run(?:\/status)?)$/.test(operation.path));
+      // item 346: a changed working folder regroups the chat wherever it shows
+      if (operations.some((operation) => /^\/(workspace|workspace_dir|scratch)$/.test(operation.path))) void refreshChatTree();
+      const panelChanged = operations.some((operation) => /^\/(label|closed|last_activity|model_unreachable|pending_approval|workspace_dir|scratch|run(?:\/status)?)$/.test(operation.path));
       render(panelChanged);
       return;
     }
@@ -822,13 +886,13 @@ function iconButton(kind, title, className) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
-  const paths = kind === "folder-plus"
+  const paths = iconPaths[kind] || (kind === "folder-plus"
     ? ["M3.5 6.5h6l2 2h9v10h-17z", "M12 11v5M9.5 13.5h5"]
 	: kind === "page-plus" ? ["M5 3.5h9l5 5v12H5zM14 3.5v5h5", "M12 11v6M9 14h6"]
 	: kind === "menu" ? ["M4 6h16M4 12h16M4 18h16"]
 	: kind === "plus" ? ["M12 5v14M5 12h14"]
     : kind === "search" ? ["M17 17l3 3", "M15.5 15.5a6 6 0 1 1 0-9 6 6 0 0 1 0 9"]
-    : ["M5 19l3.5-.8L19 6.7 16.3 4 5.8 15.5z", "M14.8 5.5l2.7 2.7"];
+    : ["M5 19l3.5-.8L19 6.7 16.3 4 5.8 15.5z", "M14.8 5.5l2.7 2.7"]);
   for (const shape of paths) {
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", shape);
@@ -836,6 +900,23 @@ function iconButton(kind, title, className) {
   }
   value.append(svg);
   return value;
+}
+// Item 346: the chat list's line icons on the shell's 24-unit grid, one stroke
+// weight; the folder is the same silhouette as the one below the composer.
+const iconPaths = {
+  clock: ["M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17z", "M12 7.5V12l3 2"],
+  pin: ["M9 3.5h6M10 3.5v6l-3 3.5h10l-3-3.5v-6", "M12 13v7.5"],
+  tag: ["M3.5 4h8.5l8.5 8.5-8 8-9-9z", "M8 7.5h.01"],
+  "tag-plus": ["M3.5 4h7l8 8-7 7-8-8z", "M7.5 7.5h.01", "M19 2.5v5M16.5 5h5"],
+  folder: ["M3.5 6.5h6l2 2h9v10h-17z"],
+  "folder-open": ["M3.5 18.5v-12h6l2 2h7v2.5", "M3.5 18.5l2.5-8h15l-2.5 8z"],
+  bubble: ["M4.5 5.5h15v10h-9l-4 3.5v-3.5h-2z"],
+};
+function shapeIcon(kind) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", `chat-list-icon icon-${kind}`);
+  for (const shape of iconPaths[kind] || []) { const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", shape); svg.append(path); }
+  return svg;
 }
 function setAttr(node, name, value) {
   if (node.getAttribute(name) !== value) node.setAttribute(name, value);

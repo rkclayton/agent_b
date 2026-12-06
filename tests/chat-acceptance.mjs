@@ -1170,9 +1170,10 @@ if (realModel) {
     console.log(`W7 EXPLORER PATH: ${chatRoot}`);
     console.log(listing.join("\n"));
     await page.goto(`http://127.0.0.1:${appPort}/chat?session=${migrated.id}`);
-    const explorerRow = page.locator('.chat-list-folder[data-folder="W7 Explorer"]');
+    // item 346: the sidebar groups by working folder and category, not by where
+    // the chat is stored; a chat moved in Explorer keeps its row and identity
+    const explorerRow = page.locator(`.chat-list-group.recent .chat-list-row[data-session="${migrated.id}"]`);
     await explorerRow.waitFor({ state: "visible" });
-    assert.equal(await explorerRow.locator(`[data-session="${migrated.id}"]`).count(), 1, "moved chat missing from menu folder");
     await openSettings();
     assert.equal(await clickText(".settings-nav button", "Storage"), true);
     await page.locator(".delete-all-chats").click();
@@ -1480,8 +1481,8 @@ if (realModel) {
   await page.locator('.chat-list-row.selected .chat-list-more').click();
   const toggleMenu = page.locator('.chat-list-row.selected .chat-list-row-menu');
   await toggleMenu.waitFor({ state: "visible" });
-  // Item 2xt added Archive between Move to folder and Delete for a closed chat.
-  assert.deepEqual(await toggleMenu.locator(":scope > button").allInnerTexts(), ["Pin", "Rename", "Move to folder", "Archive", "Delete"]);
+  // Item 346: a Recent row is added to a category; Archive stays for a closed chat.
+  assert.deepEqual(await toggleMenu.locator(":scope > button").allInnerTexts(), ["Add to category…", "Rename", "Archive", "Delete"]);
   const menuPalette = await toggleMenu.evaluate((menu) => {
     const rgb = (value) => value.match(/[\d.]+/g).slice(0, 3).map(Number);
     const luminance = (value) => rgb(value).map((part) => part / 255).map((part) => part <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4).reduce((sum, part, index) => sum + part * [.2126, .7152, .0722][index], 0);
@@ -1520,14 +1521,10 @@ if (realModel) {
   await toggleMenu.evaluate((menu) => { menu.hidden = true; });
   await page.reload();
   await page.locator("#chat-task").waitFor({ state: "visible" });
-  const folderRow = page.locator(`.chat-list-folder[data-folder="${renamedFolder}"]`);
-  await folderRow.waitFor({ state: "visible" });
-  await folderRow.locator(`[data-session="${sessionID}"]`).waitFor({ state: "attached" });
-  assert.equal(await folderRow.getAttribute("open"), null, "folders must be collapsed by default");
-  assert.equal(await folderRow.locator(`[data-session="${sessionID}"]`).count(), 1);
-  await folderRow.locator("summary").hover();
-  await folderRow.locator("summary > .chat-list-folder-delete").click();
-  await folderRow.locator(".chat-list-row-error").filter({ hasText: "Folder is not empty" }).waitFor({ state: "visible", timeout: 12000 });
+  // item 346: storage folders are no longer drawn; the chat keeps its row after
+  // the Explorer rename, and a non-empty storage folder is still refused
+  await page.locator(`.chat-list-group.recent .chat-list-row[data-session="${sessionID}"]`).waitFor({ state: "visible" });
+  await assert.rejects(treeAction({ action: "delete", path: renamedFolder }), /folder must be empty/i);
   await treeAction({ action: "move", id: sessionID, folder: "" });
   await treeAction({ action: "delete", path: renamedFolder });
   assert.equal((await readdir(chatRoot)).includes(renamedFolder), false);
@@ -1683,7 +1680,7 @@ if (realModel) {
   await page.locator(`.chat-list-row[data-session="${sessionID}"]`).hover();
   await page.locator(`.chat-list-row[data-session="${sessionID}"] .chat-list-more`).click();
   await page.locator(`.chat-list-row[data-session="${sessionID}"] .chat-list-row-menu`).waitFor({ state: "visible" });
-  assert.deepEqual(await page.locator('.chat-list-row.selected .chat-list-row-menu > button').allInnerTexts(), ["Pin", "Rename", "Move to folder", "Archive", "Delete"]);
+  assert.deepEqual(await page.locator('.chat-list-group.recent .chat-list-row.selected .chat-list-row-menu > button').allInnerTexts(), ["Add to category…", "Rename", "Archive", "Delete"]);
   await captureWithMasks(page, join(baselineDirectory, "tab-menu-open.png"));
   await openPanel("activity", sessionID);
   const finished = (await state()).sessions[sessionID].run;

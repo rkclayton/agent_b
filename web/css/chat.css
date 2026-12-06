@@ -1441,3 +1441,25 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-response-action:disabled { opacity: .5; }
 .chat-response-action svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; }
 .chat-response-actions time { margin-inline-start: var(--s1); color: var(--mute); font-size: calc(var(--ct) * .85); }
+
+/* item 346: category → working folder → chat. One 16px line-icon grid, one
+   stroke; section headings keep their rule, folder rows read as rows. */
+.chat-list-group > summary,.chat-list-folder > summary { list-style:none; }
+.chat-list-group > summary::-webkit-details-marker,.chat-list-folder > summary::-webkit-details-marker { display:none; }
+.chat-list-group > summary { cursor:pointer; }
+.chat-list-icon { flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:square;stroke-linejoin:miter;color:var(--mute); }
+.chat-list-folder > summary { gap:6px;padding-inline:8px 0;color:var(--ink);font:500 var(--ct)/var(--lead-tight) var(--sans);letter-spacing:0;text-transform:none; }
+.chat-list-folder > summary::after { content:none; }
+.chat-list-folder > summary .chat-list-folder-name { flex:1; }
+.chat-list-folder > .chat-list-row .chat-list-name { padding-inline-start:30px; }
+.chat-list-row .chat-list-name .chat-list-icon { display:inline-block;width:14px;height:14px;margin-inline-end:6px;vertical-align:-2px; }
+.chat-list-row.selected { box-shadow:inset 2px 0 0 var(--signal); }
+.chat-list-row.selected .chat-list-name .chat-list-icon { color:var(--signal); }
+.chat-list .chat-list-group-more { position:static;flex:none;width:24px;min-height:0;align-self:stretch;visibility:hidden;padding:0;color:var(--mute);background:transparent;text-align:center;letter-spacing:0; }
+.chat-list summary:is(:hover,:focus-visible,:focus-within) .chat-list-group-more,.chat-list-group-more[aria-expanded="true"] { visibility:visible; }
+.chat-list-group-name > .chat-list-group-more { order:3; }
+.chat-list-move-choices .chat-list-icon { display:inline-block;width:14px;height:14px;margin-inline-end:6px;vertical-align:-2px; }
+.chat-list-category-editor { padding:2px 4px; }
+.chat-list-category-editor input { width:100%; }
+.chat-list-new-folder svg { fill:none;stroke:currentColor;stroke-width:1.7; }
+@media (hover:none) { .chat-list-row .chat-list-more,.chat-list .chat-list-group-more { visibility:visible; } }

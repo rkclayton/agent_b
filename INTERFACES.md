@@ -875,7 +875,7 @@ or token-window refusal ends that run without changing its limits. The retired `
 
 Every `[prompt N]` tag and every record/API shape above now has an implementation. Session state has one pure versioned projector shared by live snapshots,
 live patches, and replay; browser-local expansion, scrolling, chat selection, chat-list width/visibility, and Settings drafts remain view state.
-Desktop pin state is durable `chat.json` metadata exposed by `/api/chats/tree`; it is not part of the paired-phone snapshot or patch protocol.
+Chat categories (item 346) are durable metadata in the chat store's `.agentb-categories.json`, exposed by `/api/chats/tree` as `categories [{id,name}]`, `workspaces {key:[id]}`, `exceptions {chat:[id]}` and, per chat, `workspace_key` and `categories [id]`; `pinned` is membership of the `pinned` category. Actions on the same route: `category-create {name}`, `category-rename {category,name}`, `category-delete {category}` (Pinned is kept) and `category-assign {id | workspace, from?, to? | name?}` — a workspace key is the working folder's cleaned path (case-folded on Windows), a name creates the destination in the same write, and a chat leaving a category it holds through its workspace keeps that as its exception. The phone's `pin` maps to Pinned. Pins and chat-list folders migrate once, nested folders as `A / B`, app-owned storage excluded; no file moves. None of it is part of the paired-phone snapshot or patch protocol.
 `read_file` lists bounded `.zip` archives in memory and reads `<archive>.zip/<member>` only after resolving the archive through the normal file jail;
 unsafe member names and over-limit archives are refused.
 

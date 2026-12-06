@@ -23,51 +23,51 @@ import (
 )
 
 type runState struct {
-	releaseModel                                    func()
-	r                                               *Runner
-	ctx                                             context.Context
-	s                                               *session.Session
-	runID                                           string
-	runCfg                                          config.RunConfig
-	wallExceeded                                    atomic.Bool
-	cancelWall                                      context.CancelFunc
-	wallTimer                                       *time.Timer
-	produced                                        map[string]delivery.Source
-	publishFinalBudget                              bool
-	turn                                            int
-	answeredThisRun                                 bool
-	announcedActionContinued, autoContinue          bool
-	attachmentsAsTextTurn                           int
-	accountingRepairTried, templateRetryTried       bool
-	fallbackActive                                  bool
-	fallbackID                                      string
-	primaryLabel                                    string
-	primaryWindow                                   int
-	compacted, recheckSummary                       bool
-	compactionBefore                                int
-	recovery                                        runRecovery
-	showRecovery                                    bool
-	guards                                          *runGuards
-	currentReasoning                                map[string]bool
-	connection                                      *config.Connection
-	windowSource                                    string
-	requestedWindow                                 int
-	contextStop                                     func(int, string) (string, string, int)
-	client                                          *llm.Client
-	enabled                                         map[string]bool
-	request                                         llm.Request
-	budget                                          events.Budget
-	requestEvent                                    events.Event
-	response                                        llm.Response
-	callErr                                         error
-	partial                                         string
-	answerBegan                                     bool
-	callCtx                                         context.Context
-	answerStarted                                   time.Time
+	releaseModel                              func()
+	r                                         *Runner
+	ctx                                       context.Context
+	s                                         *session.Session
+	runID                                     string
+	runCfg                                    config.RunConfig
+	wallExceeded                              atomic.Bool
+	cancelWall                                context.CancelFunc
+	wallTimer                                 *time.Timer
+	produced                                  map[string]delivery.Source
+	publishFinalBudget                        bool
+	turn                                      int
+	answeredThisRun                           bool
+	announcedActionContinued, autoContinue    bool
+	attachmentsAsTextTurn                     int
+	accountingRepairTried, templateRetryTried bool
+	fallbackActive                            bool
+	fallbackID                                string
+	primaryLabel                              string
+	primaryWindow                             int
+	compacted, recheckSummary                 bool
+	compactionBefore                          int
+	recovery                                  runRecovery
+	showRecovery                              bool
+	guards                                    *runGuards
+	currentReasoning                          map[string]bool
+	connection                                *config.Connection
+	windowSource                              string
+	requestedWindow                           int
+	contextStop                               func(int, string) (string, string, int)
+	client                                    *llm.Client
+	enabled                                   map[string]bool
+	request                                   llm.Request
+	budget                                    events.Budget
+	requestEvent                              events.Event
+	response                                  llm.Response
+	callErr                                   error
+	partial                                   string
+	answerBegan                               bool
+	callCtx                                   context.Context
+	answerStarted                             time.Time
 	// item 34x: the first streamed token and the end of the call, so the time
 	// the model spent generating is known apart from waiting and prefill.
-	firstToken, answerEnded time.Time
-	capacityWaits           int // item 345: waits behind another chat on a busy server
+	firstToken, answerEnded                         time.Time
+	capacityWaits                                   int // item 345: waits behind another chat on a busy server
 	modelRetries                                    *atomic.Int32
 	toolCalls, durableToolCalls                     []events.ToolCall
 	toolArgumentMS                                  map[string]int

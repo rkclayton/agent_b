@@ -28,11 +28,11 @@ import (
 )
 
 type tape struct {
-	Source  string               `json:"source"`
-	Session string               `json:"session"`
-	Start   projection.Snapshot  `json:"start"`
-	Patches []projection.Patch   `json:"patches"`
-	Counts  tapeCounts           `json:"counts"`
+	Source  string              `json:"source"`
+	Session string              `json:"session"`
+	Start   projection.Snapshot `json:"start"`
+	Patches []projection.Patch  `json:"patches"`
+	Counts  tapeCounts          `json:"counts"`
 }
 
 // (a): the patch already carries previous_cursor and cursor, which is what the

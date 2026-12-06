@@ -47,7 +47,7 @@ func (i *Image) DescriptionFor(map[string]bool) string {
 	}
 	return i.Description()
 }
-func (i *Image) config() config.Config       { i.mu.RLock(); defer i.mu.RUnlock(); return i.cfg }
+func (i *Image) config() config.Config { i.mu.RLock(); defer i.mu.RUnlock(); return i.cfg }
 
 func (i *Image) Call(ctx context.Context, item *session.Session, args map[string]any) (string, error) {
 	description, _ := args["description"].(string)

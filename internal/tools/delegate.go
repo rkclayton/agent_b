@@ -63,7 +63,7 @@ func (d *Delegate) DescriptionFor(enabled map[string]bool) string {
 	}
 	return d.Description() + " " + d.describe(enabled)
 }
-func (*Delegate) Name() string                   { return "delegate" }
+func (*Delegate) Name() string { return "delegate" }
 func (*Delegate) Description() string {
 	return "Delegate a precise, self-contained task to an isolated helper. Set write true only when it must change files; name another connection by label when wanted."
 }

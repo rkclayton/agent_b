@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	shellGrantPolicy          = "shell_policy"
-	shellGrantBoundary        = "shell_boundary"
-	shellGrantOperatorCommand = "operator_command"
+	shellGrantPolicy                = "shell_policy"
+	shellGrantBoundary              = "shell_boundary"
+	shellGrantOperatorCommand       = "operator_command"
 	shellGrantUntrustedConfirmation = "untrusted_confirmation"
 )
 

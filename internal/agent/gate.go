@@ -56,6 +56,7 @@ func cardChoices(args map[string]any, grant StandingGrant) map[string]bool {
 	}
 	return allowed
 }
+
 type StandingGrant struct {
 	ID       string `json:"id"`
 	Kind     string `json:"kind"`
@@ -75,6 +76,7 @@ func (g StandingGrant) legacyID() string {
 	}
 	return g.Kind + ":" + g.Subject
 }
+
 type approvalSignal struct {
 	decision string
 	answer   string

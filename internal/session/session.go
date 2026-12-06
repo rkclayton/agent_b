@@ -113,15 +113,15 @@ type Session struct {
 	ParentSessionID                             string
 	Unattended                                  bool
 	// cards refused while unattended, for this run.
-	boundaryHits           []string
-	WorkspaceMissing       bool
-	Scratch                bool
-	toolResultDirectory    string
-	retainedResults        *events.RetainedResults
-	IsolatedHelper         bool
+	boundaryHits        []string
+	WorkspaceMissing    bool
+	Scratch             bool
+	toolResultDirectory string
+	retainedResults     *events.RetainedResults
+	IsolatedHelper      bool
 	// ReadGrant is a helper's one read-only service grant (item 347): a
 	// registered HTTP service's name or an https origin. Empty for everyone else.
-	ReadGrant string `json:"-"`
+	ReadGrant              string `json:"-"`
 	ProjectBlock           string
 	ProjectFiles           []string
 	ProjectNotes           []string

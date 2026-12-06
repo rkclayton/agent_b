@@ -19,5 +19,5 @@ test("the shipped baseline is byte-identical to the approved model after its har
   const approved = (await readFile(new URL("../docs/agents-fixtures/baseline.txt", import.meta.url), "utf8")).replace(/\r\n/g, "\n"), prompt = await readFile(new URL("../prompts/system.md", import.meta.url), "utf8");
   const shipped = prompt.replace(/^<!-- Harness blocks: ([^>]+) -->\r?\n/, "").replace(/\r\n/g, "\n");
   assert.equal(shipped, approved);
-  assert.deepEqual([...prompt.matchAll(/\{\{([a-z_]+)\}\}/g)].map(x => x[1]).slice(0, 10), ["date","os_context","folders","workspace","tools","network_boundary","media_capabilities","agent","project","memory"]);
+  assert.deepEqual([...prompt.matchAll(/\{\{([a-z_]+)\}\}/g)].map(x => x[1]).slice(0, 10), ["date","os_context","folders","workspace","network_boundary","media_capabilities","agent","project","memory"]); // item 34y: the approved text names no tool list
 });

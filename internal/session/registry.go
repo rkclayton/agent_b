@@ -620,7 +620,8 @@ func MediaCapabilities(settings config.Config, connection *config.Connection, en
 	if enabled["image"] && (settings.Images.Connection != "" || connection != nil && connection.Capabilities.Images) {
 		makePictures = "You can make and change pictures with the image tool."
 	}
-	return "Image capabilities: " + render + " " + read + " " + makePictures + " Do not prefer SVG or any other format by default."
+	// item 34y: no format preference by instruction (approved 2026-12-06).
+	return "Image capabilities: " + render + " " + read + " " + makePictures
 }
 
 func (r *Registry) excludeProjectPath(workspace string, scratch bool) func(string) bool {

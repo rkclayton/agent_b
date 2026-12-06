@@ -30,8 +30,9 @@ func TestShippedPromptCarriesMemoryAndResolutionGuidanceAndIsByteStable(t *testi
 	text := string(shipped)
 
 	for _, want := range []string{
-		"Remember only a correction the user gave, a preference they stated, or a fact about their project you had to discover. Saved notes stay in recall, not this prompt. Recall first; one note per fact; give it a scope.",
-		"Rules: work in the repo or folder the user names; ask when more than one could match; nothing named → this chat's folder.",
+		// item 34y: the approved text (2026-12-06)
+		"Remember only a correction the user gave, a preference they stated, or a fact about their project you had to discover.",
+		"Work in the repo or folder the user names; ask when more than one could match; nothing named → this chat's folder.",
 	} {
 		if strings.Count(text, want) != 1 {
 			t.Errorf("shipped prompt does not carry this sentence exactly once:\n%s", want)
@@ -39,7 +40,7 @@ func TestShippedPromptCarriesMemoryAndResolutionGuidanceAndIsByteStable(t *testi
 	}
 
 	// The working-directory rule precedes durable-memory guidance and notes.
-	resolutionAt := strings.Index(text, "Rules: work in the repo or folder")
+	resolutionAt := strings.Index(text, "Work in the repo or folder")
 	rememberAt := strings.Index(text, "Remember only a correction")
 	memoryAt := strings.LastIndex(text, "{{memory}}")
 	if !(resolutionAt >= 0 && resolutionAt < rememberAt && rememberAt < memoryAt) {
@@ -82,8 +83,10 @@ func TestMemorySentenceAgreesWithTheRememberAndRecallDescriptions(t *testing.T) 
 		t.Fatal(err)
 	}
 	text := string(shipped)
-	if !strings.Contains(text, "Recall first") {
-		t.Error("the sentence does not send the model to recall before writing, which is what the tool text already says")
+	// item 34y: the approved text leaves "recall first" to the recall and remember
+	// descriptions, which say it; the prompt must only not contradict them.
+	if strings.Contains(text, "never recall") || strings.Contains(text, "without recall") {
+		t.Error("the prompt contradicts the recall description")
 	}
 	if strings.Contains(text, "delete") || strings.Contains(text, "prune it by hand") {
 		t.Error("the prompt implies the harness removes notes; it never does")
@@ -130,11 +133,13 @@ func TestAChatRequestNeverSaysOperator2pz(t *testing.T) {
 	_, _ = runner.AddUser(context.Background(), item, "what is in this folder?")
 	go func() { _, _, _ = runner.Run(context.Background(), item, "run-word") }()
 	sent := <-body
-	const gitGuidance = "In Git repos, check status and relevant history before editing, preserve unrelated changes, and follow the repo’s workflow for commits, pushes, and releases."
+	const gitGuidance = "In Git repos, check status first, preserve unrelated changes, and follow the repo's workflow for commits, pushes and releases."
 	if strings.Count(sent, gitGuidance) != 1 {
 		t.Fatal("the fresh base-agent model request must carry the Git guidance once")
 	}
-	const replyGuidance = "Lead with the finding. Use bullets for distinct findings, numbers for steps, and a small table for exact comparisons. Default to text. Add a visual when it helps explain the answer."
+	// item 34y: the approved text; the visual clause is settled by measurement
+	// (removed: no variant changed how often data was presented with the tool).
+	const replyGuidance = "Lead with the finding. Use bullets for distinct findings, numbers for steps, and a small table for exact comparisons."
 	if strings.Count(sent, replyGuidance) != 1 {
 		t.Fatal("the fresh base-agent model request must carry the reply guidance once")
 	}

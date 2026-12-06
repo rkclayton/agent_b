@@ -159,10 +159,14 @@ func TestEachHarnessBlockIsSentOnce34v(t *testing.T) {
 	item := &session.Session{Workspace: "WORKSPACE-MARK", PromptAddendum: "ADDENDUM-MARK", ProjectBlock: "PROJECT-MARK",
 		NetworkBoundary: "NETWORK-MARK", MediaCapabilities: "MEDIA-MARK"}
 	filled := renderer.RenderMemoryParts(&config.Connection{}, item, []string{"TOOL-MARK"}, item.ProjectBlock, "- MEMORY-MARK", "- AGENT-MEMORY-MARK")
-	for _, mark := range []string{"Current date:", "WORKSPACE-MARK", "ADDENDUM-MARK", "PROJECT-MARK", "NETWORK-MARK", "MEDIA-MARK", "TOOL-MARK"} {
+	for _, mark := range []string{"Current date:", "WORKSPACE-MARK", "ADDENDUM-MARK", "PROJECT-MARK", "NETWORK-MARK", "MEDIA-MARK"} {
 		if count := strings.Count(filled, mark); count != 1 {
 			t.Errorf("%s appears %d times", mark, count)
 		}
+	}
+	// item 34y: the approved text carries no tool list; the tools describe themselves.
+	if count := strings.Count(filled, "TOOL-MARK"); count > 1 {
+		t.Errorf("the tool list appears %d times", count)
 	}
 	if strings.Contains(filled, "<!--") || strings.Contains(filled, "{{") {
 		t.Fatalf("a template note or placeholder reached the model:\n%s", filled)

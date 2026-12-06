@@ -150,7 +150,10 @@ func TestNetworkBoundaryStaysStableUntilReopen(t *testing.T) {
 
 func TestMediaCapabilitiesFollowConnectionAndToolset(t *testing.T) {
 	textOnly := MediaCapabilities(config.Config{}, &config.Connection{}, map[string]bool{})
-	for _, want := range []string{"run_script is not enabled", "sent as its OCR text", "Making pictures is not set up", "Do not prefer SVG"} {
+	if strings.Contains(textOnly, "Do not prefer SVG") {
+		t.Fatalf("the media block still prefers a format by instruction: %q", textOnly)
+	}
+	for _, want := range []string{"run_script is not enabled", "sent as its OCR text", "Making pictures is not set up"} {
 		if !strings.Contains(textOnly, want) {
 			t.Fatalf("text-only capabilities %q do not contain %q", textOnly, want)
 		}

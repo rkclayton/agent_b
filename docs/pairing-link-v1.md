@@ -5,6 +5,8 @@ the Windows harness that shows it, the iOS app that scans it — implements exac
 more. Where an implementation and this document disagree, this document is wrong or the
 implementation is; they do not both get to be right.
 
+A pairing made from this link is also what authorizes a direct route; see [`direct-transport-v1.md`](direct-transport-v1.md).
+
 ## The link
 
 ```

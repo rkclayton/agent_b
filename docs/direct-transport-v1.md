@@ -1,0 +1,319 @@
+# Direct paired transport — `agentb-direct-v1`
+
+Version 1. Status: the contract the PC, the broker and both phone clients build against for item
+34d. The vectors are [`direct-transport-v1-vectors.json`](direct-transport-v1-vectors.json). Where
+this document and an order differ, this document wins. The decisions it makes that item 34d left
+open are listed at the end, and the ones that wait for the operator are marked PROPOSAL there.
+
+Terms: the **agent** is the PC, the **device** is the phone, the **broker** is the server. "Relay"
+means today's path: ciphertext frames through the broker, as in the server repository's
+`docs/protocol-v1.md`. "Direct route" means a path between the agent and the device that the
+broker does not carry. Every byte string below is raw bytes unless it is named hex or base64url;
+`||` is concatenation; `SHA256`, `HKDF-SHA-256`, Ed25519 and ChaCha20-Poly1305 are the standard
+functions; `uint64be(n)` is eight big-endian bytes.
+
+## 1 What does not change
+
+- Pairing, identities, key ids, broker authentication, `PEER_QUERY`/`PEER`, push and revocation are
+  exactly protocol v1.
+- The end-to-end session is the protocol-v1 Noise session, with its prologue, signatures,
+  `session_id`, `CIPHERTEXT`, `ACK`, counters, epochs and rekey. On a direct route the same frames
+  travel on the direct channel instead of through the broker. Nothing inside them changes.
+- The application layer is `agentb-app-message-v1` ([`app-message-v1.md`](app-message-v1.md)),
+  with its request ids, its once-per-pairing response window, `chat.open` with `have`, and `resync`.
+- Delivery is at-least-once with deduplication by `message_id`, as in protocol v1.
+
+## 2 Order of a connection
+
+1. The end connects to the broker and authenticates, as today.
+2. The agent opens a relay session (protocol-v1 Noise handshake through the broker), as today.
+3. When both ends support `dc-v1` (section 3), the agent starts ONE direct setup (section 4). It
+   has a budget of 5 seconds, counted from its `DIRECT_OFFER`.
+4. Application units wait until a route is selected. The route is direct if the setup reaches
+   `route_pinned` within the budget; otherwise it is the relay.
+5. The selected route is pinned for the life of this transport session. No unit moves between
+   routes inside one session.
+6. A new transport session (reconnect, app resume, network change, route lost) repeats steps 2 to 5.
+
+A device whose app is suspended sends nothing. A direct route therefore lasts at most one
+foreground session; resume and every network change start again from step 1 or step 2.
+
+## 3 Version and capability negotiation
+
+`DIRECT_OFFER` and `DIRECT_ANSWER` carry `version` (integer, this document is `1`) and `caps`, an
+array of fixed words:
+
+| Word | Meaning |
+| --- | --- |
+| `dc-v1` | direct route as this document defines it |
+| `keepalive-15` | sends a direct keepalive every 15 seconds (section 8) |
+
+An offer whose `version` the answerer does not support, or whose `caps` lacks `dc-v1`, ends the
+attempt with class `version_mismatch`. A device that predates this document never receives a
+`DIRECT_OFFER`: the agent sends one only after the device's relay session has sent the app unit
+`{"v":1,"kind":"direct.hello","version":1,"caps":[...]}` upstream. An agent that predates this
+document ignores that unit, as app-message v1 already requires for an unknown kind, and the session
+stays on the relay.
+
+## 4 Signaling through the broker
+
+### 4.1 Frames
+
+Five new broker frame types, all JSON payloads under protocol v1's frame header and limits:
+
+| Hex | Name | Sender | Body (sealed, section 4.3) |
+| ---: | --- | --- | --- |
+| `30` | `DIRECT_OFFER` | agent | offer |
+| `31` | `DIRECT_ANSWER` | device | answer |
+| `32` | `DIRECT_CANDIDATE` | either | one ICE candidate |
+| `33` | `DIRECT_END` | either | why this end stopped the attempt |
+| `34` | `DIRECT_REFUSED` | broker | none; carries `pairing_id`, `attempt_id`, `reason` in clear |
+
+Every frame from an endpoint is exactly:
+
+```
+{"pairing_id":"<32 hex>","attempt_id":"<32 hex>","sender_key_id":"<32 hex>",
+ "recipient_key_id":"<32 hex>","seq":<uint>,"expires_at":<unix ms>,"body":"<base64url>"}
+```
+
+`attempt_id` is 16 fresh random bytes per setup attempt. `seq` starts at 0 for each sender in each
+attempt and increases by one per frame. `expires_at` is the sender's clock plus 30,000 ms for an
+offer and the offer's `expires_at` for every later frame of that attempt.
+
+### 4.2 What the broker carries, checks and keeps
+
+The broker forwards an endpoint's `DIRECT_*` frame unchanged to the other endpoint of the same
+active pairing, and only while both endpoints are authenticated. It checks, in this order, and
+refuses with `DIRECT_REFUSED` (nonfatal; the frame is not forwarded):
+
+| Check | `reason` |
+| --- | --- |
+| sender is an endpoint of `pairing_id` and the pairing is active | existing fatal `not_paired` path, not `DIRECT_REFUSED` |
+| recipient is the other endpoint and is connected | `peer_absent` |
+| `expires_at` is after the broker clock and at most 60,000 ms after it | `direct_stale` |
+| a `DIRECT_OFFER`'s `attempt_id` has not been seen for this pairing in the last 10 minutes | `direct_replay` |
+| at most 4 offers per pairing per minute | `direct_rate` |
+| at most 40 frames per sender per attempt | `direct_rate` |
+| `body` decodes to at most 4,096 bytes | `direct_size` |
+
+The broker keeps, per pairing, the attempt ids of the last 10 minutes and nothing else: no body,
+no candidate, no address beyond the network metadata it already sees. Signaling frames do not
+count against the relay's payload rate or daily allowance; they count against the limits above.
+The broker never learns or records whether a direct route was selected, and it never reduces relay
+accounting because an end says it is direct: an end on a direct route simply sends no
+`CIPHERTEXT` through the broker.
+
+### 4.3 The sealed body
+
+The body is sealed end to end under the relay session, so the broker cannot read candidates.
+
+```
+signal_key = HKDF-SHA-256(ikm = h, salt = SHA256("agentb-direct-v1" || pairing_id[16] || attempt_id[16]),
+                          info = "agentb-direct-signal-v1", L = 32)
+nonce      = direction[1] || 0x00 0x00 0x00 || uint64be(seq)
+aad        = the frame's header as canonical JSON (below)
+body       = base64url( ChaCha20-Poly1305(signal_key, nonce, aad, plaintext) )
+```
+
+`h` is the relay session's Noise channel binding (protocol v1). `direction` is `0x01` agent to
+device and `0x02` device to agent. The canonical header is the six header fields in the order
+`pairing_id, attempt_id, sender_key_id, recipient_key_id, seq, expires_at`, no whitespace, numbers
+as JSON integers. The plaintext is canonical JSON with the key order below. A body that does not
+open is discarded and ends the attempt with `proof_rejected`.
+
+| Body | Keys, in this order |
+| --- | --- |
+| offer, answer | `type` (`offer` or `answer`), `version`, `caps`, `ice_ufrag`, `ice_pwd`, `dtls_fingerprint`, `signature` |
+| candidate | `type` (`candidate`), `candidate` (one RFC 8839 `candidate` attribute value, without `a=`) |
+| end | `type` (`end`), `stage`, `class` (section 9 words) |
+
+### 4.4 Proofs that bind a setup to one pairing and one attempt
+
+The offer and the answer are each signed by the sender's Ed25519 identity key:
+
+```
+proof_input = SHA256("agentb-direct-<kind>-v1" || 0x01 || pairing_id[16] || session_id[16] ||
+                     attempt_id[16] || sender_key_id[16] || recipient_key_id[16] ||
+                     uint64be(expires_at) || SHA256(body_without_signature))
+signature   = base64url( Ed25519.sign(sender_identity_key, proof_input) )
+```
+
+`<kind>` is `offer` or `answer`. `body_without_signature` is the canonical body JSON with the
+`signature` key left out. The recipient verifies against the identity key it was paired with, and
+rejects (class `proof_rejected`): a signature that does not verify; a `session_id` other than its
+current relay session's; an `attempt_id` it has seen in this relay session; an `expires_at` before
+its own clock; an answer whose `attempt_id` is not its current offer's. Because the signature
+covers the DTLS fingerprint, the DTLS handshake on the direct route is bound to this pairing and
+this attempt: an end aborts a DTLS connection whose peer certificate fingerprint differs from the
+signed one.
+
+## 5 Candidate exchange
+
+Each end gathers UDP host candidates and server-reflexive candidates. Reflexive candidates come from
+the STUN service the broker host runs at the broker's public name, UDP port 3478. There are no relay
+(TURN) candidates: the relay of last resort is the broker's ciphertext path. An end sends each
+candidate in its own `DIRECT_CANDIDATE` as soon as it has it (trickle), at most 16 per attempt, and
+sends an `end` body with `stage` `gathering` when it has none to send.
+
+Candidates and addresses never enter telemetry, a log line or a report. A log may record the count
+of each candidate type.
+
+## 6 Route selection and pinning
+
+The direct channel is a WebRTC data channel: ICE (RFC 8445) for the path, DTLS 1.2 or later for the
+transport keys, SCTP over DTLS (RFC 8831) for one reliable, ordered channel labelled `agentb-v1`.
+The agent is the ICE controlling agent and the DTLS client.
+
+When the channel opens, the agent runs a NEW protocol-v1 Noise session on it, with a fresh
+`handshake_id` and fresh ephemerals, sending the same `SESSION_INIT` through `SESSION_READY` frames
+on the channel instead of through the broker. When `SESSION_READY` decrypts, the route is selected
+and pinned, and the setup's stage is `route_pinned`. From then until the transport session ends:
+
+- every `CIPHERTEXT` and `ACK` of this pairing travels on the direct channel, and none through the
+  broker;
+- the agent closes the relay session as soon as the direct session is ready; a relay session is
+  opened again only by a new transport session that falls back (section 7);
+- the broker connection stays open for its heartbeat, revocation, status and signaling.
+
+## 7 Fallback to the relay
+
+An attempt that has not reached `route_pinned` 5 seconds after its `DIRECT_OFFER`, or that ends at
+any stage with a failure class, selects the relay for this transport session. The end that stops
+the attempt sends `DIRECT_END` with the stage and the class, if its broker connection is up. The
+relay session from step 2 carries the application traffic. No second attempt is made in the same
+transport session.
+
+### 7.1 The relay as a limited fallback (PROPOSAL — see decision D9)
+
+The route is known per transport session, and every chat on that session is on that route. The
+sending client decides what it sends on the relay; the broker carries ciphertext and cannot tell one
+kind from another, so the kind list below is the SENDING CLIENT's duty.
+
+| On the relay | App-message kinds |
+| --- | --- |
+| Carried | `snapshot`, `patch`, `event`, `response` to a carried request; upstream `message`, `stop`, `approve`, `state`, `resync`, `chat.open`, `chat.history`, `chat.list.page`, `chat.create`, `chat.rename`, `chat.delete`, `chat.close`, `chat.reopen`, `chat.archive`, `chat.unarchive`, `chat.archived`, `chat.search`, `tool`, `model.start`, `model.stop`, `direct.hello` |
+| Waits for a direct route | `chat.attachment.upload`, `chat.file`, `part`, `chat.mirror`, `chat.mirror.since`, `chat.mirror.take`, `skill.author`, `chat.delete.all` |
+
+A kind that waits is not sent on the relay. Its request is answered locally with the app-message
+error word `direct_route_required`, and the client says so where the action was taken. The list is
+set from sizes measured on 2026-12-05 across 342 retained journals on one PC: chat text, approvals,
+stops and state are under 35 KB a unit at the 99th percentile; the waiting kinds are the bulk
+transfers (an attachment or a delivered file up to the 8 MiB unit, split parts, whole-journal
+mirrors). `chat.delete.all` waits because it is destructive and rare, not for its size.
+
+The broker limits bytes and rate per pairing on the relay and reports the pairing's relay standing,
+one of `ok`, `slowed`, `over_allowance`, `blocked`, through the server repository's status answer.
+Every client shows which route a chat is on, and says so when the chat has fallen back to the relay.
+On a direct route a client sends no payload through the relay at all.
+
+## 8 Keepalives
+
+Each end of a direct route sends its own keepalive every 15 seconds on the direct channel,
+independently of the other end and of chat traffic: a zero-length SCTP message on stream 1 of the
+channel's association (stream 0 carries the session frames). A keepalive carries no content and is
+not chat activity. 15 seconds is below the shortest common carrier UDP mapping timeout (about 30
+seconds), so the route's NAT mapping stays open on cellular.
+
+The route is LOST when nothing — keepalive or frame — has arrived on it for 45 seconds, three
+intervals. Then the end closes the channel and starts a fresh setup through the broker (a new
+transport session, section 2) and resumes with `chat.open` `have` its cursor and the request ids it
+already used; the response window and `message_id` deduplication make a resend safe. If the setup
+does not reach `route_pinned`, the relay carries the session.
+
+Each end ALSO keeps its broker connection's existing heartbeat (`PING` every 30 seconds, closed
+after 90 seconds silent) for the whole direct session: revocation, status, signaling and fallback
+need it. The two keepalives are separate: the direct one never passes through the broker.
+
+| Direct route | Broker connection | What the end does |
+| --- | --- | --- |
+| healthy | lost | keep the direct route; reconnect to the broker with the existing backoff; if it has not re-authenticated with an active pairing within 120 seconds, close the direct route (section 10) |
+| lost | healthy | fresh setup through the broker, then relay if it fails |
+| lost | lost | reconnect to the broker; then section 2 |
+
+## 9 Stages and failure classes
+
+Every attempt ends at one stage, in this order:
+
+`eligible` → `offered` → `answered` → `gathering` → `checking` → `connecting` (DTLS and SCTP) →
+`session` (Noise on the channel) → `route_pinned`.
+
+A failure has exactly one class from this fixed list. The table says which end decides it and
+whose it is to fix: OURS (a defect or gap in the product, the broker or this contract) or the
+USER's alone (something on his network or device that no change of ours can adjust). A class
+that could be either is ours until telemetry shows otherwise.
+
+| Class | Decided by | Owner | User sentence (PROPOSAL, D10) |
+| --- | --- | --- | --- |
+| `no_candidates` | the end that gathered none, while it has no network interface up | user | This device has no network connection. |
+| `udp_blocked` | the end whose STUN requests got no answer while its broker connection works | ours | — |
+| `nat_both_dependent` | the agent, when both ends report `address_dependent` | ours | — |
+| `peer_timeout` | the agent, when no answer arrives before `expires_at` | ours | — |
+| `signaling_lost` | either end, when its broker connection closes mid-setup | ours | — |
+| `proof_rejected` | the end whose open or verification failed | ours | — |
+| `version_mismatch` | the device, from the offer's `version` and `caps` | user | Update Agent_b on both devices to connect directly. |
+| `pairing_revoked` | the broker's existing revocation | user | This PC is no longer paired. |
+| `route_lost` | either end, after 45 seconds silent on a pinned route | ours | — |
+| `unknown` | either end, when no other class fits | ours | — |
+
+Each end decides its own class from what it saw and sends it in `DIRECT_END`. When the two ends
+name different classes, each end's telemetry record carries its own; the earlier stage wins for the
+route label. A class that is ours shows no sentence: the route label says relay, the record carries
+the class, and the fix is queued. No client shows a sentence until the operator has accepted the
+proposal.
+
+### 9.1 One telemetry record per attempt
+
+Each end sends one `direct.attempt` record per attempt, defined in
+[`telemetry-trace.md`](telemetry-trace.md): stage reached, class, its own NAT behaviour as a class,
+candidate counts by type, address family, network kind, elapsed time, whether it fell back, and the
+client name and version. Fixed words and numbers only. The document comes first, then the broker's
+intake, then the clients; no client sends it before the intake admits it.
+
+## 10 Revocation on an established direct session
+
+Revocation is the broker's, as today. An end that receives the existing revocation on its broker
+connection closes the direct channel within 1 second and erases the direct session's keys. An end
+whose broker connection is lost keeps its direct route for at most 120 seconds without
+re-authenticating with an active pairing (section 8), so a revocation that cannot be delivered is
+enforced within 120 seconds. A transfer in progress at revocation is abandoned; its sender keeps
+the message for nothing, because the pairing is gone.
+
+## 11 Throughput on a direct route
+
+A direct route has no relay rate cap, daily allowance, relay pacing or quota display. It keeps the
+application's own bounds: units at most 8 MiB, oversize units split into `part` units, one bounded
+send queue per pairing, chunk validation and integrity checks as app-message v1 defines, fair
+interleaving of large transfers with control units, and cancellation. A `stop` or `approve` is
+never queued behind more than one part of a transfer.
+
+## 12 Two PCs, one phone
+
+Routes, attempts and sessions are per pairing. A device paired with two PCs runs two independent
+transport sessions and may have one direct and one on the relay. Chat ids are scoped by pairing on
+the device, so two PCs with the same chat id never share a route, a cursor or a request id.
+
+## Decisions
+
+Item 34d left these open; this document makes them.
+
+- D1. Direct transport is a WebRTC data channel (ICE, DTLS, SCTP), because both phone platforms and
+  Go have maintained implementations of it; no new transport is defined.
+- D2. The application frames on the direct route are the protocol-v1 session frames, unchanged, under
+  a fresh Noise session; the data channel's DTLS is not trusted for end-to-end secrecy on its own.
+- D3. Signaling is five broker frames with a clear header and a body sealed under the relay session,
+  so the broker can enforce pairing, expiry, replay and rate without reading candidates.
+- D4. A setup has 5 seconds; signaling frames expire 30 seconds after the offer; attempt ids are
+  remembered by the broker for 10 minutes.
+- D5. Reflexive candidates come from a STUN service on the broker host; there is no TURN, because the
+  broker's ciphertext path is the relay.
+- D6. One attempt per transport session, and the route is pinned for that session.
+- D7. Keepalive every 15 seconds on stream 1; route lost after 45 seconds silent.
+- D8. Revocation is enforced within 1 second when delivered and within 120 seconds when the broker
+  connection is lost.
+- D9. PROPOSAL for the operator: the relay kind list in section 7.1, the error word
+  `direct_route_required`, and the route words `direct` and `relay` that clients show. No client
+  builds a limit or a label from it until he accepts it.
+- D10. PROPOSAL for the operator: the owners and the three user sentences in section 9. No client
+  shows a sentence until he accepts it.
+- D11. The `direct.attempt` telemetry record (section 9.1) is proposed in `telemetry-trace.md`; the
+  broker's intake admits it before any client sends it.

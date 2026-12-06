@@ -655,6 +655,34 @@ and `dependency_run`, with fixed result reasons and bounded byte counts.
 {"type":"model.install","at":"2026-10-04T21:00:05Z","step":"runtime_check","outcome":"failed","error":"runtime_not_loadable","elapsed_s":1,"bytes_done":1024,"bytes_total":2048,"backend":"cpu","ram_bytes":17179869184,"gpu_bytes":0}
 ```
 
+### `direct.attempt` (proposed; the intake admits it before any client sends it)
+
+One record per direct-route setup attempt from each end, as [`direct-transport-v1.md`](direct-transport-v1.md) section 9 defines the stages and classes. No address, port, candidate, network name, pairing id or chat id is carried.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `stage` | enum | `eligible`, `offered`, `answered`, `gathering`, `checking`, `connecting`, `session`, `route_pinned` — the last stage this end reached |
+| `class` | enum | `none` (reached `route_pinned`), `no_candidates`, `udp_blocked`, `nat_both_dependent`, `peer_timeout`, `signaling_lost`, `proof_rejected`, `version_mismatch`, `pairing_revoked`, `route_lost`, `unknown` |
+| `nat` | enum | this end's own NAT behaviour: `none`, `endpoint_independent`, `address_dependent`, `unknown` |
+| `cand_host`, `cand_srflx` | int | candidates of each type this end gathered, 0–16 |
+| `family` | enum | `ipv4`, `ipv6`, `dual`, `unknown` |
+| `net` | enum | `wired`, `wifi`, `cellular`, `unknown` |
+| `ms` | int | from the offer to the end of the attempt, 0–600000 |
+| `fell_back` | bool | the session used the relay |
+| `client` | string | `<os>/<version>` as protocol v1 `HELLO` names it, at most 32 bytes |
+
+```json proposed-vector:direct.attempt
+{"type":"direct.attempt","at":"2026-12-06T00:00:00Z","stage":"route_pinned","class":"none","nat":"endpoint_independent","cand_host":1,"cand_srflx":1,"family":"ipv4","net":"wifi","ms":740,"fell_back":false,"client":"windows/1.60.143"}
+```
+
+```json proposed-vector:direct.attempt
+{"type":"direct.attempt","at":"2026-12-06T00:00:00Z","stage":"gathering","class":"udp_blocked","nat":"unknown","cand_host":1,"cand_srflx":0,"family":"ipv4","net":"wifi","ms":5000,"fell_back":true,"client":"windows/1.60.143"}
+```
+
+```json proposed-vector:direct.attempt
+{"type":"direct.attempt","at":"2026-12-06T00:00:00Z","stage":"route_pinned","class":"route_lost","nat":"endpoint_independent","cand_host":1,"cand_srflx":1,"family":"ipv4","net":"cellular","ms":61000,"fell_back":false,"client":"android/0.1.22"}
+```
+
 ### `resource`
 
 | Field | Type | Meaning |

@@ -14,6 +14,8 @@ Normative vectors: `internal/appmessage/testdata/vectors-v1.json`. The gate is
 `internal/appmessage/vectors_test.go`. An implementation in another repository verifies against
 those bytes, not against this prose.
 
+A direct route between the PC and the phone carries these same units; [`direct-transport-v1.md`](direct-transport-v1.md) says how a route is chosen and which kinds wait for it.
+
 ## What sits above and below
 
 Below: one `CIPHERTEXT` frame per broker message, sealed under the pairing's traffic key with AAD

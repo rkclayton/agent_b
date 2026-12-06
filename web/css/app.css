@@ -2737,3 +2737,16 @@
   .activity-top-name { grid-column: 1 / -1; }
   .activity-top-head span:first-child { display: none; }
 }
+
+/* item 34g: an info mark whose one or two sentences open on hover or keyboard
+   focus, whole at the narrowest window, on the shared raised surface */
+.setting-tip { position: relative; display: inline-grid; place-items: center; inline-size: 18px; block-size: 18px; margin-inline-start: 6px; color: var(--mute); cursor: help; }
+.setting-tip:focus-visible { outline: 1px solid var(--signal); outline-offset: 1px; }
+.setting-tip:is(:hover, :focus)::after {
+  content: attr(data-tip);
+  /* fixed, so no scroller clips it; placed by placeSettingTip inside the window */
+  position: fixed; z-index: 60; left: var(--tip-x, 16px); top: var(--tip-y, 16px);
+  inline-size: var(--tip-width, min(280px, calc(100vw - 32px))); box-sizing: border-box; padding: 6px 8px;
+  color: var(--ink); background: var(--raised-fill, var(--well)); border: 1px solid var(--raised-edge, var(--line)); border-radius: var(--raised-radius, 2px); box-shadow: var(--raised-shadow, none);
+  font: 400 var(--ct, 12px)/var(--lead-tight, 1.35) var(--sans); white-space: normal; text-align: start;
+}

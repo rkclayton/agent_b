@@ -147,6 +147,9 @@ function shell(page, context) {
 	const identityAlarm = (identityOn || serviceAccountBusy) && serviceAccountStatus.loaded && serviceAccountStatus.state !== "ready";
 	const serviceLogHref = serviceAccountLog ? encodeURI(`file:///${serviceAccountLog.replaceAll("\\", "/")}`) : "";
 	const serviceStepLines = serviceAccountSteps.map((line) => `<p class="account-status">${html(line)}</p>`).join("");
+  // item 34g: experimental, off unless he turns it on
+  const quickCheck = !!store.config.shell?.quick_check_untrusted;
+  const quickCheckTip = "Makes one extra model call before each approval prompt that follows untrusted content, to check the command against what you asked for. Fewer prompts while on; more load on the model.";
   const parts = {
 	permissions: () => `${row("run as me", `<button type="button" class="settings-operator-status" data-action="operator-context" aria-pressed="${operatorView.active}" aria-label="${attr(operatorView.label)}"><img src="${operatorView.src}" srcset="${operatorView.srcset}" width="24" height="24" alt=""><span>${operatorView.active ? "Stop running everything as me" : "Run everything as me for 20 minutes"}</span></button><div class="settings-run-as-you-caption">${operatorExpiry ? html(operatorExpiry) : "Runs the command as you, outside the service account's limits."}</div>`, "settings-run-as-you")}
 	${row(untrustedOperatorLabel, `<button type="button" role="switch" aria-label="${attr(untrustedOperatorLabel)}" aria-checked="${askUntrustedOperator}" class="switch ${askUntrustedOperator ? "on" : ""}" data-action="untrusted-operator-toggle"></button>`)}
@@ -160,6 +163,7 @@ function shell(page, context) {
 	phone: () => brokerRows(),
 	credentials: () => credentialRows() + connectors(context),
 	advanced: () => `${subhead("Experimental")}
+	${row("quick check", `<button type="button" role="switch" aria-checked="${quickCheck}" aria-label="Quick check before confirmations" aria-describedby="quick-check-tip" class="switch ${quickCheck ? "on" : ""}" data-action="config-toggle" data-path="shell.quick_check_untrusted" data-value="${!quickCheck}"><span></span></button><span class="setting-tip" tabindex="0" role="note" id="quick-check-tip" aria-label="${attr(quickCheckTip)}" data-tip="${attr(quickCheckTip)}">ⓘ</span>`)}
 	${row("service identity", `<button type="button" role="switch" aria-checked="${identityOn}" aria-label="Service identity" class="switch ${identityOn ? "on" : ""}" data-action="service-identity-toggle" ${serviceAccountBusy ? "disabled" : ""}></button><span class="account-status">${serviceAccountBusy ? "Turning on — Windows will ask once" : identityOn ? "on" : "off"}</span>`)}
 	${feedback(serviceAccountMessage, serviceAccountAlarm)}
 	${serviceAccountStatus.execution_policy_message ? `<p class="settings-feedback alarm" role="status">${html(serviceAccountStatus.execution_policy_message)}</p>` : ""}

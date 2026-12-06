@@ -15,6 +15,7 @@
 | A run reads many keyed targets of one service in one call | Each target is a GET to that service, at most four at once (eight if asked) within one deadline of up to five minutes. When the service answers 429, every pending read of it waits out the Retry-After or a backoff of up to 30 seconds; other services carry on. | The service's connector under Credentials; the chat's activity row. |
 | A picture is made with ComfyUI, or you press Test in Image routing | The picture description goes into the chosen workflow, which is sent to the ComfyUI server named in Image routing; the job is followed until its pictures are ready, up to 5 minutes, and a picture to change is uploaded first. Test sends one sample description. | Image routing under the image tool. |
 | A chat's first reply needs a title | The first user message and reply can go back to that chat's connection with a short title request. | A manual name takes precedence. No setting. |
+| The experimental quick check is on and a command would need the confirmation after outside content | Your own messages in that chat, the tool, the command and its working folder go to the chat's connection in one short request, at most 15 seconds, never retried. No tool result, attachment, web or service content, assistant text or memory is sent. | Permissions → Advanced → quick check; off by default. |
 | A paired device asks to draft a skill | That request's example texts go to the selected connection with an instruction to extract fields. | Requested by the paired device. No background drafting. |
 | A model call fails temporarily | The active run can retry a lost connection or use its configured fallback. Chat reports the failure or fallback. | Connection fallback and request limits. |
 | Thinking reaches the output limit before answering | The run ends and names the output limit. | Chat shows Answer cut off. Models shows the reasoning cap for servers that accept one. |
@@ -71,6 +72,7 @@ The test compares the source inventory below against model-client calls and raw 
 model cmd/harness/startup_services.go 1
 model internal/agent/budget.go 3
 model internal/agent/chat_first_name.go 1
+model internal/agent/command_check.go 1
 model internal/agent/one_rule_compaction.go 1
 model internal/agent/run.go 3
 model internal/agent/run_phases.go 1

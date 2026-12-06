@@ -105,7 +105,7 @@ var allowList = map[string]Classification{
 	"chat.list.snapshot": dropped, "chat.list.patch": dropped,
 	"run.queued": dropped, "run.started": dropped, "run.stopping": dropped,
 	"run.resumed": dropped, "run.labeled": dropped, "run.aborted": dropped,
-	"approval.required": dropped, "approval.decided": dropped, "cycle.detected": dropped,
+	"approval.required": dropped, "approval.decided": dropped, "cycle.detected": dropped, "command.checked": dropped,
 	"policy.approved": dropped, "policy.denied": dropped, "policy.revoked": dropped,
 	"workspace.conflict": dropped, "workspace.bound": dropped,
 	"memory.noted": dropped, "memory.cleared": dropped, "memory.flushed": dropped,

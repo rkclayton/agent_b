@@ -305,6 +305,11 @@ func (w *WebSearchTool) UnmarshalJSON(data []byte) error {
 
 type Shell struct {
 	AskUntrustedOperator *bool `json:"ask_untrusted_operator,omitempty"`
+	// QuickCheckUntrusted (item 34g, experimental, off by default) asks one
+	// separate model call whether a command matches the person's own request
+	// before the confirmation after outside content; only a clean "matches"
+	// skips the card.
+	QuickCheckUntrusted bool `json:"quick_check_untrusted,omitempty"`
 
 	Command            []string `json:"command"`
 	TimeoutS           int      `json:"timeout_s"`

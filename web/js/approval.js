@@ -83,7 +83,7 @@ export function approvalText(data = {}) {
 			review.launch_arguments?.length && JSON.stringify(review.launch_arguments, null, 2),
 		].filter(Boolean).join("\n");
 		return {
-			title: "", request: "Run this command?", reason: untrustedReason(review.outside_source),
+			title: "", request: "Run this command?", reason: untrustedReason(review.outside_source) + (review.quick_check === "unmatched" ? ` ${review.quick_check_reason || ""}`.trimEnd() : ""),
 			command: String(command ?? source ?? ""), folder: review.working_folder || ".",
 			purpose: commandPurpose(review.purpose), detail,
 		};

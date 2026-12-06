@@ -2685,3 +2685,42 @@ function html(value) {
 function attr(value) {
   return html(value);
 }
+
+// item 34g: an info mark's tooltip is placed inside the window, at most 280px
+// wide, before it opens on hover or keyboard focus.
+// The nearest ancestor that makes a fixed element relative to itself (a
+// transform, filter or containment), or the window.
+function fixedFrame(node) {
+	for (let element = node.parentElement; element; element = element.parentElement) {
+		const style = getComputedStyle(element);
+		if (style.transform !== "none" || style.filter !== "none" || /paint|layout|strict|content/.test(style.contain) || /transform|filter/.test(style.willChange)) {
+			return element.getBoundingClientRect();
+		}
+	}
+	return { left: 0, top: 0, right: innerWidth, bottom: innerHeight, width: innerWidth, height: innerHeight };
+}
+
+function placeSettingTip(event) {
+	const mark = event.target?.closest?.(".setting-tip");
+	if (!mark) return;
+	const place = () => {
+		const rect = mark.getBoundingClientRect(), frame = fixedFrame(mark);
+		const lo = { x: Math.max(0, frame.left) + 8, y: Math.max(0, frame.top) + 4 };
+		const hi = { x: Math.min(innerWidth, frame.right) - 8, y: Math.min(innerHeight, frame.bottom) - 4 };
+		const width = Math.min(280, hi.x - lo.x);
+		const height = parseFloat(getComputedStyle(mark, "::after").height) || 96;
+		const x = Math.max(lo.x, Math.min(rect.right - width, hi.x - width));
+		// below the mark when it fits, otherwise above, always inside the frame
+		const below = rect.bottom + 4, above = rect.top - 4 - height;
+		const y = below + height <= hi.y || above < lo.y ? Math.max(lo.y, Math.min(below, hi.y - height)) : above;
+		mark.style.setProperty("--tip-width", `${width}px`);
+		mark.style.setProperty("--tip-x", `${x - frame.left}px`);
+		mark.style.setProperty("--tip-y", `${y - frame.top}px`);
+		mark.dataset.tipLeft = String(Math.round(x));
+		mark.dataset.tipTop = String(Math.round(y));
+	};
+	place();
+	requestAnimationFrame(place); // again once the tip is open and its height is known
+}
+document.addEventListener("focusin", placeSettingTip);
+document.addEventListener("pointerover", placeSettingTip);

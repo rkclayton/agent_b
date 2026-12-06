@@ -1692,6 +1692,7 @@ function noticeContent(session, entry, actionable) {
     : data.reason === "truncated_tool_call" ? `harness: retrying truncated ${data.tool || "tool"} call (${data.attempt || 1}/${data.max_attempts || 1})`
       : `harness: repaired malformed ${data.tool || "tool"} history and retried`;
   else if (event.type === "cycle.detected") content.textContent = data.line || "";
+  else if (event.type === "command.checked") content.textContent = data.line || "checked against your request"; // item 34g
   else if (event.type === "compaction") {
     const counts = `${data.before || 0} → ${data.after || 0} tokens`;
     const pruned = data.pruned_results ? ` · ${data.pruned_results} results, ${data.pruned_tokens || 0} tokens removed` : "";

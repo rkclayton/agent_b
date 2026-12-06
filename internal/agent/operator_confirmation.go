@@ -114,6 +114,17 @@ func (r *Runner) reviewOperatorInvocation(ctx context.Context, chat *session.Ses
 			return nil
 		}
 		args := operatorReviewArgs(invocation.Tool, invocation.Workspace, invocation.Args)
+		// item 34g: with the experimental check on (and someone there to ask),
+		// a clean "matches" runs the command without the card
+		if r.cfg().Shell.QuickCheckUntrusted && !chat.Unattended {
+			target, targetRun, _ := operatorReviewTarget(wait, chat, runID, callID)
+			verdict := r.quickCheckCommand(wait, target, invocation.Tool, commandText(invocation.Args), invocation.Workspace)
+			r.recordCommandCheck(target, targetRun, invocation.Tool, verdict)
+			if verdict.Verdict == "matches" && verdict.Failure == "" {
+				return nil
+			}
+			args["quick_check"], args["quick_check_reason"] = "unmatched", quickCheckUnmatched
+		}
 		args["executable"] = invocation.Executable
 		args["launch_arguments"] = invocation.Arguments
 		decision, err := r.waitOperatorReview(wait, chat, runID, callID+":untrusted-operator", invocation.Tool+".operator_override", args)
@@ -154,4 +165,14 @@ func outsideSource(name string, args map[string]any) string {
 		return "a helper's report"
 	}
 	return "a " + name + " result"
+}
+
+// commandText is the command or script a launch would run, for the check.
+func commandText(args map[string]any) string {
+	for _, key := range []string{"command", "script", "source", "code"} {
+		if value, ok := args[key].(string); ok && strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }

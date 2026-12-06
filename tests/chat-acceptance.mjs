@@ -813,7 +813,7 @@ async function loopSteer(sessionID) {
 
 if (args.journey && !["scheduled-work", "skills", "chat-management", "chat-folders"].includes(args.journey)) {
   const name = args.journey;
-  const sessionID = await page.locator(".chat-list-row.selected").getAttribute("data-session");
+  const sessionID = await page.locator(".chat-list-row.selected").first().getAttribute("data-session");
   assert.ok(sessionID, `${name} has no selected chat`);
   if (name === "chat-and-reply") {
     await setTask("acceptance: journey chat and reply");
@@ -829,17 +829,16 @@ if (args.journey && !["scheduled-work", "skills", "chat-management", "chat-folde
     await writeFile(join(repo, "AGENT_B.md"), "Use the fixture convention.\n");
     await page.route("**/api/folder-picker", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ path: repo }) }));
     await page.locator(".chat-list-new").click();
-    await page.waitForFunction((before) => {
-      const id = document.querySelector(".chat-list-row.selected")?.getAttribute("data-session");
-      return Boolean(id) && id !== before;
-    }, sessionID, { timeout: 15000 });
+    // item 34b: New chat keeps a chat that has no turn yet, so the selection
+    // may stay; any selected chat without a turn serves here
+    await page.waitForFunction(() => Boolean(document.querySelector(".chat-list-row.selected")?.getAttribute("data-session")), null, { timeout: 15000 });
     await page.locator(".chat-folder-choices").getByRole("button", { name: /^Folder/ }).click();
     await page.getByRole("button", { name: "Choose folder…" }).click();
     await page.locator("#chat-task").waitFor({ state: "visible" });
     await page.locator(".chat-folder-choices").getByRole("button", { name: /Folder.*fixture-repo/ }).waitFor({ state: "visible" });
     assert.deepEqual(await readdir(repo), ["AGENT_B.md"]);
     record("repository-registration-preserves-files");
-    const selected = await page.locator(".chat-list-row.selected").getAttribute("data-session");
+    const selected = await page.locator(".chat-list-row.selected").first().getAttribute("data-session");
     const current = (await state()).sessions[selected];
     assert.equal(current.workspace_dir.toLowerCase(), repo.toLowerCase());
     assert.deepEqual(current.project_files, [join(repo, "AGENT_B.md")]);
@@ -898,7 +897,7 @@ if (args.journey && !["scheduled-work", "skills", "chat-management", "chat-folde
 }
 
 if (args["release-short"] === "true") {
-  const sessionID = await page.locator(".chat-list-row.selected").getAttribute("data-session");
+  const sessionID = await page.locator(".chat-list-row.selected").first().getAttribute("data-session");
   assert.ok(sessionID, "short run has no selected chat");
   await setTask("release short run");
   await waitProjectedChatText(sessionID, "Acceptance response.", "stand-in model answer", 20000);
@@ -1290,7 +1289,7 @@ if (realModel) {
 		const createAndAnswer = async (message) => {
 			await page.locator(".chat-list-new").click();
 			await browser.wait(`Boolean(document.querySelector('.chat-list-row.selected')?.dataset.session)`, "new chat after deletion");
-			const id = await page.locator(".chat-list-row.selected").getAttribute("data-session");
+			const id = await page.locator(".chat-list-row.selected").first().getAttribute("data-session");
 			const beforeRun = (await sessionEvents(id)).at(-1)?.seq || 0;
 			await page.locator("#chat-task").fill(message); await page.locator("#chat-send").click();
 			await waitProjectedChatText(id, "Acceptance response.", "new chat after deletion answered");
@@ -1305,10 +1304,10 @@ if (realModel) {
 			await browser.wait(`!document.querySelector('[data-session="${id}"]')`, "open chat deleted");
 		};
 		await deleteOne(firstAfterDelete); await createAndAnswer("acceptance: new after open delete");
-		const open = await page.locator(".chat-list-row.selected").getAttribute("data-session"); await deleteOne(open);
+		const open = await page.locator(".chat-list-row.selected").first().getAttribute("data-session"); await deleteOne(open);
 		await page.locator("#chat-task").fill("acceptance: first message creates chat"); await page.locator("#chat-send").click();
 		await browser.wait(`document.querySelectorAll('.chat-list-row[data-session]').length === 1`, "first message made one chat");
-		const messageChat = await page.locator(".chat-list-row.selected").getAttribute("data-session"); await waitProjectedChatText(messageChat, "Acceptance response.", "first message answered");
+		const messageChat = await page.locator(".chat-list-row.selected").first().getAttribute("data-session"); await waitProjectedChatText(messageChat, "Acceptance response.", "first message answered");
 		record("settings-delete-all-new-chat-open-delete-and-first-message-2sc");
 		record("journey-chat-management");
 		await finishJourney("chat-management", messageChat);
@@ -3052,7 +3051,7 @@ if (realModel) {
   await closedRow.locator(".chat-list-name").click();
   await page.waitForFunction((id) => document.querySelector(".chat-list-row.selected")?.dataset.session === id, idleCloseID);
   assert.equal((await state()).sessions[idleCloseID]?.closed, false, "closed row click must reopen the chat");
-  assert.equal(await page.locator(".chat-list-row.selected").getAttribute("data-session"), idleCloseID);
+  assert.equal(await page.locator(".chat-list-row.selected").first().getAttribute("data-session"), idleCloseID);
   const stateAfterReopen = await state();
   assert.deepEqual(otherOpen.filter((id) => stateAfterReopen.sessions[id]?.closed), [], "showing one chat must not close another");
   await closedRow.hover();

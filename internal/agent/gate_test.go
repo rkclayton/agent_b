@@ -178,7 +178,8 @@ func TestSkillWriteAlwaysRaisesCardAndHonorsDecision2vh(t *testing.T) {
 	if cardArgs["path"] != target || cardArgs["content"] != args["content"] || cardArgs["skill"] != "fixture" {
 		t.Fatalf("new-skill card=%#v", required)
 	}
-	if err := runner.gate.Decide(item.ID, "approved", "approve"); err != nil {
+	// item 34w: a card without a saved-grant scope offers no "Always allow"; "once" is its yes.
+	if err := runner.gate.Decide(item.ID, "approved", "once"); err != nil {
 		t.Fatal(err)
 	}
 	if outcome := <-done; !outcome.OK {
@@ -222,7 +223,7 @@ func TestSkillEditCardShowsChangeAndApprovedEditLands2vh(t *testing.T) {
 	if card["old_string"] != "before" || card["new_string"] != "after" || card["skill"] != "fixture" {
 		t.Fatalf("edit card=%#v", card)
 	}
-	if err := runner.gate.Decide(item.ID, "edit", "approve"); err != nil {
+	if err := runner.gate.Decide(item.ID, "edit", "once"); err != nil {
 		t.Fatal(err)
 	}
 	if outcome := <-done; !outcome.OK {
@@ -637,8 +638,10 @@ func TestNewApprovalSupersedesExistingSessionDecision(t *testing.T) {
 	}
 }
 
-func TestFileBoundaryAcceptsRunAndSessionButNotOperatorMode(t *testing.T) {
-	for _, decision := range []string{"run", "session"} {
+// Item 34w (audit rows 4 and 8): a Run-as-you card takes only the words its own
+// buttons send — "for this chat", "once" or "no" — never run or operator_mode.
+func TestFileBoundaryAcceptsOnlyItsOwnChoices(t *testing.T) {
+	for _, decision := range []string{"session", "once"} {
 		t.Run(decision, func(t *testing.T) {
 			bus := events.NewBus()
 			eventCh, unsubscribe := bus.Subscribe()
@@ -652,8 +655,10 @@ func TestFileBoundaryAcceptsRunAndSessionButNotOperatorMode(t *testing.T) {
 				done <- value
 			}()
 			<-eventCh
-			if err := gate.Decide(s.ID, "call", "operator_mode"); err == nil {
-				t.Fatal("file approval accepted operator mode")
+			for _, refused := range []string{"operator_mode", "run", "folder", "continue"} {
+				if err := gate.Decide(s.ID, "call", refused); err == nil {
+					t.Fatalf("file approval accepted %s, which no button on it sends", refused)
+				}
 			}
 			if err := gate.Decide(s.ID, "call", decision); err != nil {
 				t.Fatal(err)
@@ -729,7 +734,7 @@ func TestPolicyApprovalEventIsNotBoundaryEscape(t *testing.T) {
 		<-eventCh
 	}
 	ask("adjacent", "sibling.txt")
-	if err := gate.RevokeStandingGrant("folder:file.txt"); err != nil {
+	if err := gate.RevokeStandingGrant("policy|write_file|folder:file.txt"); err != nil { // item 34w: grants name their card and tool
 		t.Fatal(err)
 	}
 	ask("revoked", "file.txt")

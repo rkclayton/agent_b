@@ -3,7 +3,7 @@
 This page lists every rule that can end a run, refuse a call, or change a result.
 A rule that is not on this page does not exist; the build enforces the list, and adding a row requires your word named in that row.
 Read each row as its exact trigger, visible words, setting, and authority.
-This page describes the build of 2026-11-30.
+This page describes the build of 2026-12-06.
 
 ## 1 THE RUN ENDS
 
@@ -40,13 +40,15 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | **Your approval** |  |  |  |  |
 | Elevated application start | Agent_b starts with an elevated Administrator token. | SECURITY: Agent_b refuses to run with an elevated Administrator token; local administrators can launch it normally by double-clicking start-Agent_b.cmd in File Explorer (do not use Run as administrator) | always | item 2as |
 | User override unavailable | A tool has no implementation for running as the signed-in user. | `error: tool %s has no user-identity override` | always | built-in |
-| You decline | You answer No on a call approval card. | `error: call denied by user` | each card | not asked for; found 2026-11-29 |
-| Run as you declined | You deny a command that matches a Run as you rule. | `Run as you command rule` | Security → Run as you | not asked for; found 2026-11-29 |
-| Confirm running as you after untrusted content | Shell or script execution would run as you after the chat received untrusted content. The one-time review is on by default in Permissions. The card offers Run once, Don't ask again in this chat, or No; Don't ask again in this chat ends this review for that chat and its helpers and for no other chat. | `your confirmation is required to run this after reading untrusted content` | Permissions; the card, per chat | you 340; you 2026-12-05 |
+| You decline | You answer No on a call approval card. No is never remembered: the next call asks again. | `error: call denied by user` | each card | not asked for; found 2026-11-29 |
+| Choice the card does not offer | An answer names a choice the card does not show; it is refused and the card stays open. What each choice grants: Just once — this one call. Yes, for this chat — on a tool's card, later calls of that tool in this chat; on a service call, that service and method (or operation, or connector tool) only; on a Run as you card, later calls of the same kind of tool (file tools, or commands) run as you in this chat and no other kind; on a configured Run as you command, that command only; on a credential, that credential. Always allow this exact scope — that tool on that path, host, repository or connector, in every chat, for that kind of card only (a tool's card or a Run as you card), until you revoke it in Security; one saved before 2026-12-06 keeps covering every tool on its target. Always (outside the folder) — that folder and everything under it until you remove it. Chat answers end when the chat closes, when you press Revoke, or at restart. | `this card does not offer` | each card; Security → remembered approvals | item 34w |
+| Helper connection declined | A helper would use another connection and you answer No. Only Yes, for this chat is remembered, until the chat closes, you press Revoke, or restart; Just once covers one helper and No is not remembered. | `was not approved` | the card, per chat | item 34w |
+| Run as you declined | You deny a command that matches a Run as you rule. Yes, for this chat on it runs that command as you in this chat and nothing else. | `Run as you command rule` | Security → Run as you | not asked for; found 2026-11-29 |
+| Confirm running as you after untrusted content | Shell or script execution would run as you after the chat received untrusted content. The one-time review is on by default in Permissions. The card offers Run once, Don't ask again in this chat, or No; Don't ask again in this chat ends this review for that chat and its helpers and for no other chat, until you press Revoke on the chat or reset it. | `your confirmation is required to run this after reading untrusted content` | Permissions; the card, per chat | you 340; you 2026-12-05 |
 | Delegate changes declined | You decline the writing helper’s changes. | `helper changes were not applied` | delegate approval card | not asked for; found 2026-11-29 |
 | Service account denied | The service account is denied a path or command. An applicable Run as you override can be offered. | `service account was denied permission` | Security → service identity | not asked for; found 2026-11-29 |
 | Service identity unavailable | A call requires service identity and it has not been set up. | `error: service identity not set up` | Security → service identity | not asked for; found 2026-11-29 |
-| Identity override declined | You deny the offered Run as you override. | `override was offered and denied by the user` | override card | not asked for; found 2026-11-29 |
+| Identity override declined | You deny the offered Run as you override. Yes, for this chat on it covers later calls of the same kind of tool (file tools, or commands) as you in this chat, not every tool. | `override was offered and denied by the user` | override card | not asked for; found 2026-11-29 |
 | Unattended boundary | A scheduled or unattended run reaches a call that would ask you; it is denied without asking. | `[!] boundary: ` | always | not asked for; found 2026-11-29 |
 | Hook refuses | A `before_tool` hook exits 2; the call does not run. | `error: hook refused ` | hooks | not asked for; found 2026-11-29 |
 | **Your folders and files** |  |  |  |  |

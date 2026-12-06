@@ -38,7 +38,7 @@ func TestOperatorCommandUsesNativeExitCodeWhenPowerShellWrapsStderr(t *testing.T
 		done <- runner.executeTool(context.Background(), s, "run", "call", "shell", map[string]any{"command": command})
 	}()
 	nextApprovalEvent(t, eventCh)
-	if err := runner.gate.Decide(s.ID, "call", "run"); err != nil {
+	if err := runner.gate.Decide(s.ID, "call", "session"); err != nil {
 		t.Fatal(err)
 	}
 	select {

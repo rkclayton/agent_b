@@ -1955,6 +1955,8 @@ test("Remembered approvals list exact target types and revoke one or all", async
   const grants = [["connector", "tickets", "connector"], ["folder", sampleFolder, "Folder"], ["folder", sampleFile, "File"],
     ["folder", join(f.dataRoot, "missing"), "Path"], ["host", "api.example.com", "host"]]
     .map(([kind, subject, display]) => ({ id: `${kind}:${subject}`, kind, subject, display }));
+  // item 34w: a grant made now names the tool and kind of card it covers
+  grants.push({ id: "boundary|write_file|host:files.example.com", kind: "host", subject: "files.example.com", tool: "write_file", card: "boundary", display: "host · write_file as you" });
   await writeFile(store, JSON.stringify({ [(await f.getState()).profiles.active]: Object.fromEntries(grants.map((g) => [g.id, g])) }));
   const page = await f.context.newPage({ viewport: { width: 1280, height: 860 } });
   const rows = page.locator(".standing-grants tbody tr");
@@ -1975,7 +1977,7 @@ test("Remembered approvals list exact target types and revoke one or all", async
     await expect(folderRow(accessOnly).getByRole("button", { name: "Remove from chat picker" })).toHaveCount(0);
     await expect(folderRow(dualUse)).toHaveCount(1);
     await expect(folderRow(dualUse)).toContainText("Chat picker · Folder access");
-    await expect(rows).toHaveCount(5);
+    await expect(rows).toHaveCount(6);
     for (const grant of grants) await expect(rows.filter({ hasText: grant.subject }).first().locator("td").first()).toHaveText(grant.display);
     for (const [width, height] of [[1280, 860], [390, 844]]) {
       await page.setViewportSize({ width, height });
@@ -1996,7 +1998,7 @@ test("Remembered approvals list exact target types and revoke one or all", async
     await page.locator(`[data-action="revoke-standing-grant"][data-id="host:api.example.com"]`).click();
     await expect(page.locator(".confirm-popover")).toContainText("host api.example.com");
     await page.locator(".confirm-popover .confirm").click();
-    await expect(rows).toHaveCount(4);
+    await expect(rows).toHaveCount(5);
     expect(await readFile(store, "utf8")).not.toContain("api.example.com");
     await page.locator('[data-action="revoke-all-standing-grants"]').click();
     await page.locator(".confirm-popover .confirm").click();

@@ -130,7 +130,7 @@ type Runner struct {
 	fileRunGrants      map[string]bool
 	fileSessionGrants  map[string]string
 	identityGrantMu    sync.Mutex
-	identityChatGrants map[string]string
+	identityChatGrants map[string]map[string]string // chat → kind of tool → run that granted it
 	policyGrantMu      sync.Mutex
 	policyChatGrants   map[string]map[string]bool
 	flights            *flightBook
@@ -875,7 +875,9 @@ func (r *Runner) routeByIdentity(ctx context.Context, s *session.Session, runID,
 			}
 		}
 	}
-	if cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext && r.hasIdentityChatGrant(s.ID) {
+	// item 34w: a Run-as-you "for this chat" covers the kind of tool its card was
+	// raised for — file tools, or commands — and no other kind.
+	if cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext && r.hasIdentityChatGrant(s.ID, identityKind(name)) {
 		if fileGrantTool(name) {
 			return r.callFileAsOperator(ctx, s, name, args), true
 		}
@@ -946,9 +948,9 @@ func (r *Runner) approveTool(ctx context.Context, s *session.Session, runID, cal
 		}
 	} else if name == "process" && !processStart && cfg.Approval.Mode != config.ApprovalModeAll {
 		// Managing a process already approved for this run is not a new execution.
-	} else if !r.hasPolicyChatGrant(s.ID, name) && r.tools.PolicyApprovalRequired(name, cfg.Approval.Mode, args) {
+	} else if !r.hasPolicyChatGrant(s.ID, policyChatKey(name, args)) && r.tools.PolicyApprovalRequired(name, cfg.Approval.Mode, args) {
 		decision, gateErr = r.gate.WaitPolicyDecision(ctx, s, runID, callID, name, eventArgs)
-	} else if r.hasPolicyChatGrant(s.ID, name) {
+	} else if r.hasPolicyChatGrant(s.ID, policyChatKey(name, args)) {
 		// The operator already allowed this policy-governed action for the chat.
 	} else {
 		decision, gateErr = r.gate.WaitDecision(ctx, s, runID, callID, name, eventArgs)
@@ -966,7 +968,7 @@ func (r *Runner) approveTool(ctx context.Context, s *session.Session, runID, cal
 		r.grantShellSession(s, runID, shellRunGrant{Rule: shellGrantPolicy, Identity: "service"})
 	}
 	if decision == "session" && !connectorChange && !skillMutation {
-		r.grantPolicyChat(s.ID, name)
+		r.grantPolicyChat(s.ID, policyChatKey(name, args))
 	}
 	return nil
 }
@@ -1127,7 +1129,7 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 		r.grantFileSession(s, runID)
 	}
 	if overrideDecision == "session" {
-		r.grantIdentityChat(s.ID, runID)
+		r.grantIdentityChat(s.ID, runID, identityKind(name))
 	}
 	log.Printf("SECURITY: %s operator-identity override approved: session=%s call=%s command=%q path=%q", name, s.ID, callID, command, path)
 	overrideContent, overrideOK := r.tools.CallAsOperator(ctx, s, name, args)

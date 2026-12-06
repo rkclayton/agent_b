@@ -101,7 +101,7 @@ func TestChatSkillRequestRaisesTheExistingCard2pc(t *testing.T) {
 	go func() { detail, _ := server.Proposal(context.Background(), chat, "run"); done <- detail }()
 	event := <-eventsCh
 	data := event.Data.(map[string]any)
-	if err := runner.Gate().Decide(chat.ID, "skill-proposal-report-kit", "approve"); err != nil {
+	if err := runner.Gate().Decide(chat.ID, "skill-proposal-report-kit", "once"); err != nil {
 		t.Fatal(err)
 	}
 	unsubscribe()
@@ -185,7 +185,7 @@ func TestSkillDraftProposalScansOnlyTheOperatorFolder2xo(t *testing.T) {
 	if data["name"] != "Add skill demo?" {
 		t.Fatalf("card=%+v", data)
 	}
-	if err := runner.Gate().Decide(chat.ID, "skill-proposal-demo", "approve"); err != nil {
+	if err := runner.Gate().Decide(chat.ID, "skill-proposal-demo", "once"); err != nil {
 		t.Fatal(err)
 	}
 	if detail := <-done; detail != "skill demo added" {

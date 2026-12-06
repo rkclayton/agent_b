@@ -665,6 +665,16 @@ func (s *Session) UntrustedConfirmOff() bool {
 	return s.untrustedConfirmOff
 }
 
+// ClearUntrustedConfirmOff turns the confirmation back on and reports whether
+// it had been off (item 34w: Revoke clears it with the chat's other grants).
+func (s *Session) ClearUntrustedConfirmOff() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was := s.untrustedConfirmOff
+	s.untrustedConfirmOff = false
+	return was
+}
+
 func (s *Session) SetUntrustedConfirmOff() {
 	s.mu.Lock()
 	s.untrustedConfirmOff = true

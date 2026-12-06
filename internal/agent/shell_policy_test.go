@@ -138,7 +138,7 @@ func TestShellApprovalMatrixByServiceAccountPosture(t *testing.T) {
 				if tool.normalCalls != 0 || tool.overrideCalls != 0 {
 					t.Fatalf("shell executed before approval: normal=%d operator=%d", tool.normalCalls, tool.overrideCalls)
 				}
-				if err := runner.gate.Decide(s.ID, "call", "approve"); err != nil {
+				if err := runner.gate.Decide(s.ID, "call", "once"); err != nil {
 					t.Fatal(err)
 				}
 				select {
@@ -173,7 +173,7 @@ func TestRunScriptRetainsSplitModeConfirmation(t *testing.T) {
 	if data := required.Data.(map[string]any); data["name"] != "run_script" || data["boundary_escape"] != false || tool.calls != 0 {
 		t.Fatalf("required=%#v calls=%d", required, tool.calls)
 	}
-	if err := runner.gate.Decide(s.ID, "call", "approve"); err != nil {
+	if err := runner.gate.Decide(s.ID, "call", "once"); err != nil {
 		t.Fatal(err)
 	}
 	if outcome := <-done; !outcome.OK || tool.calls != 1 {
@@ -387,7 +387,7 @@ func TestApprovedServiceShellDenialStillRequiresOperatorEscape(t *testing.T) {
 	if tool.normalCalls != 1 || tool.overrideCalls != 0 {
 		t.Fatalf("before escape approval normal=%d operator=%d", tool.normalCalls, tool.overrideCalls)
 	}
-	if err := runner.gate.Decide(s.ID, "call:operator", "approve"); err != nil {
+	if err := runner.gate.Decide(s.ID, "call:operator", "once"); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -403,7 +403,9 @@ func TestApprovedServiceShellDenialStillRequiresOperatorEscape(t *testing.T) {
 	}
 }
 
-func TestShellPolicyGrantLastsForRunAndLapses(t *testing.T) {
+// Item 34w: no shell card sends "run"; "for this chat" covers later shell calls
+// in the chat and lapses with the chat's other grants.
+func TestShellPolicyChatGrantCoversLaterCallsAndLapsesOnClose(t *testing.T) {
 	cfg := config.Defaults(t.TempDir())
 	cfg.Approval.Mode = config.ApprovalModeMutating
 	cfg.Shell.ServiceAccount.Enabled = true
@@ -417,7 +419,10 @@ func TestShellPolicyGrantLastsForRunAndLapses(t *testing.T) {
 		done <- runner.executeTool(context.Background(), s, "run-1", "call-1", "shell", map[string]any{"command": "Write-Output first"})
 	}()
 	nextApprovalEvent(t, eventCh)
-	if err := runner.gate.Decide(s.ID, "call-1", "run"); err != nil {
+	if err := runner.gate.Decide(s.ID, "call-1", "run"); err == nil {
+		t.Fatal("the shell card accepted run, which no button on it sends")
+	}
+	if err := runner.gate.Decide(s.ID, "call-1", "session"); err != nil {
 		t.Fatal(err)
 	}
 	if outcome := <-done; !outcome.OK || outcome.OperatorContext {
@@ -427,7 +432,7 @@ func TestShellPolicyGrantLastsForRunAndLapses(t *testing.T) {
 	if !second.OK || second.OperatorContext || tool.normalCalls != 2 {
 		t.Fatalf("second outcome=%+v calls=%d", second, tool.normalCalls)
 	}
-	runner.lapseShellGrants(s, "run-1")
+	runner.LapseSessionGrants(s.ID)
 	types := []string{}
 	for len(eventCh) > 0 {
 		types = append(types, (<-eventCh).Type)
@@ -471,7 +476,7 @@ func TestConfiguredOperatorCommandNeverUsesServiceIdentity(t *testing.T) {
 	if tool.normalCalls != 0 || tool.overrideCalls != 0 {
 		t.Fatal("Run as you command ran before grant")
 	}
-	if err := runner.gate.Decide(s.ID, "git-1", "run"); err != nil {
+	if err := runner.gate.Decide(s.ID, "git-1", "session"); err != nil {
 		t.Fatal(err)
 	}
 	if outcome := <-done; !outcome.OK || !outcome.OperatorContext {
@@ -479,6 +484,11 @@ func TestConfiguredOperatorCommandNeverUsesServiceIdentity(t *testing.T) {
 	}
 	if got := tool.operatorArgs["command"]; got != `git status; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }` {
 		t.Fatalf("Run as you command=%q", got)
+	}
+	// item 34w (audit row 2): "for this chat" on the configured command covers
+	// that command and grants no identity to anything else.
+	if runner.hasIdentityChatGrant(s.ID, "files") || runner.hasIdentityChatGrant(s.ID, "commands") {
+		t.Fatal("a configured command's chat answer granted Run as you to other tools")
 	}
 	second := runner.executeTool(context.Background(), s, "run", "git-2", "shell", map[string]any{"command": "git status --short"})
 	if !second.OK || !second.OperatorContext || tool.normalCalls != 0 || tool.overrideCalls != 2 {
@@ -534,7 +544,7 @@ func TestShellBoundaryGrantRerunsAndCoversLaterShellCalls(t *testing.T) {
 	if data["name"] != "shell.operator_override" || tool.normalCalls != 1 {
 		t.Fatalf("required=%#v normal=%d", required, tool.normalCalls)
 	}
-	if err := runner.gate.Decide(s.ID, "call:operator", "run"); err != nil {
+	if err := runner.gate.Decide(s.ID, "call:operator", "session"); err != nil {
 		t.Fatal(err)
 	}
 	if outcome := <-done; !outcome.OK || !outcome.OperatorContext {

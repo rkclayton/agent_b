@@ -422,7 +422,9 @@ func TestOperatorContextPatchMustBeIsolatedAndTimeoutIsProtected(t *testing.T) {
 	}
 }
 
-func TestApprovalOperatorModeRequiresVerifiedOperatorAndShellWait(t *testing.T) {
+// Item 34w (audit row 4): no card offers operator_mode; a per-call card refuses
+// it from anyone, and the global Run as you setting is left as it was.
+func TestApprovalOperatorModeIsRefusedOnEveryCard(t *testing.T) {
 	server, _, _ := operatorTestServer(t)
 	runner := agent.NewRunner(server.bus, tools.New(), nil, server.Connection, server.ConfigSnapshot)
 	server.SetRuntime(nil, runner, nil)
@@ -454,10 +456,13 @@ func TestApprovalOperatorModeRequiresVerifiedOperatorAndShellWait(t *testing.T) 
 	authorizeMutation(request, server)
 	response = httptest.NewRecorder()
 	server.Handler().ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !server.ConfigSnapshot().Shell.OperatorContext {
+	if response.Code != http.StatusBadRequest || server.ConfigSnapshot().Shell.OperatorContext {
 		t.Fatalf("verified status=%d body=%s", response.Code, response.Body)
 	}
-	if decision := <-done; decision != "operator_mode" {
+	if err := runner.Gate().Decide(s.ID, "call", "deny"); err != nil {
+		t.Fatal(err)
+	}
+	if decision := <-done; decision != "deny" {
 		t.Fatalf("decision=%q", decision)
 	}
 }
@@ -575,7 +580,7 @@ func TestAlwaysAllowedListsRevokesAndStaysPerProfile30x(t *testing.T) {
 			t.Fatalf("grant %d not listed at once: %v", i, listed())
 		}
 	}
-	if rows := listed(); strings.Join(rows, "|") != "connector tickets|folder "+filepath.Join(filepath.Dir(store), "notes")+"|host api.example.com" {
+	if rows := listed(); strings.Join(rows, "|") != "connector tickets|host api.example.com|folder "+filepath.Join(filepath.Dir(store), "notes") {
 		t.Fatalf("rows=%v", rows)
 	}
 	for _, c := range calls {
@@ -583,7 +588,7 @@ func TestAlwaysAllowedListsRevokesAndStaysPerProfile30x(t *testing.T) {
 			t.Fatal("a granted call asked again")
 		}
 	}
-	call(http.MethodPost, "/api/standing-grants", `{"id":"host:api.example.com"}`)
+	call(http.MethodPost, "/api/standing-grants", `{"id":"policy|fetch_url|host:api.example.com"}`) // item 34w: ids name card and tool
 	data, _ := os.ReadFile(store)
 	if len(listed()) != 2 || strings.Contains(string(data), "api.example.com") || !ask(calls[2].name, calls[2].args, "deny") {
 		t.Fatalf("revoke one: rows=%v store=%s", listed(), data)

@@ -202,6 +202,11 @@ func projectFileGrant(next Snapshot, data map[string]any) Snapshot {
 }
 
 func projectShellGrantLapsed(next Snapshot, data map[string]any) Snapshot {
+	// item 34w: Revoke turns the command confirmation back on for the chat.
+	if stringValue(data["rule"]) == "untrusted_confirmation" {
+		next.UntrustedConfirmOff = false
+		return next
+	}
 	return projectOperatorGrant(next, data, false)
 }
 

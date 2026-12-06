@@ -114,10 +114,10 @@ func TestScheduledRunAsksUnlessUnattendedWasChosen2vf(t *testing.T) {
 		select {
 		case event := <-stream:
 			if event.Type == events.ApprovalRequired {
-				if err := gate.Decide(item.ID, "c1", "approve"); err != nil {
+				if err := gate.Decide(item.ID, "c1", "once"); err != nil {
 					t.Fatal(err)
 				}
-				if decision := <-result; decision != "approve" {
+				if decision := <-result; decision != "once" {
 					t.Fatalf("decision=%q", decision)
 				}
 				return
@@ -160,9 +160,9 @@ func TestAnUnansweredCardWaitsUntilTheRunIsStopped2vf(t *testing.T) {
 drained:
 	go func() {
 		time.Sleep(100 * time.Millisecond)
-		_ = gate.Decide(chat.ID, "c2", "approve")
+		_ = gate.Decide(chat.ID, "c2", "once")
 	}()
-	if decision, err := gate.WaitPolicyDecision(context.Background(), chat, "r1", "c2", "shell", nil); decision != "approve" || err != nil {
+	if decision, err := gate.WaitPolicyDecision(context.Background(), chat, "r1", "c2", "shell", nil); decision != "once" || err != nil {
 		t.Fatalf("a card answered in time must keep its answer: %q %v", decision, err)
 	}
 }

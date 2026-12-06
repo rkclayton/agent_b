@@ -182,7 +182,8 @@ func TestDelegateConnectionApprovalOnceAndUnattendedRefusal2rt(t *testing.T) {
 	if data["name"] != "delegate connection" || args["connection"] != second.Label {
 		t.Fatalf("card=%#v", data)
 	}
-	if err := runner.Gate().Decide(parent.ID, data["call_id"].(string), "once"); err != nil {
+	// item 34w: only "Yes, for this chat" is remembered for the chat
+	if err := runner.Gate().Decide(parent.ID, data["call_id"].(string), "session"); err != nil {
 		t.Fatal(err)
 	}
 	<-stream

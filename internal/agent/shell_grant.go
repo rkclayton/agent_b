@@ -15,6 +15,7 @@ const (
 	shellGrantPolicy          = "shell_policy"
 	shellGrantBoundary        = "shell_boundary"
 	shellGrantOperatorCommand = "operator_command"
+	shellGrantUntrustedConfirmation = "untrusted_confirmation"
 )
 
 type shellRunGrant struct {
@@ -112,6 +113,16 @@ func (r *Runner) RevokeSessionGrants(sessionID string) {
 	r.lapseSessionGrants(sessionID, "revoked by the user")
 }
 
+// RevokeChatGrants is the chat's Revoke (item 34w, audit row 7): it lapses the
+// chat's grants and turns the command confirmation's "Don't ask again in this
+// chat" back on, recording that with the same lapse event the grants use.
+func (r *Runner) RevokeChatGrants(s *session.Session) {
+	r.RevokeSessionGrants(s.ID)
+	if s.ClearUntrustedConfirmOff() && r.bus != nil {
+		r.bus.Publish(events.New(events.ShellGrantLapsed, s.ID, "", map[string]any{"scope": "session", "rule": shellGrantUntrustedConfirmation, "identity": "operator", "reason": "revoked by the user"}))
+	}
+}
+
 func (r *Runner) lapseSessionGrants(sessionID, reason string) {
 	r.identityGrantMu.Lock()
 	delete(r.identityChatGrants, sessionID)
@@ -119,6 +130,13 @@ func (r *Runner) lapseSessionGrants(sessionID, reason string) {
 	r.policyGrantMu.Lock()
 	delete(r.policyChatGrants, sessionID)
 	r.policyGrantMu.Unlock()
+	r.delegateMu.Lock()
+	for key := range r.delegateApproved {
+		if strings.HasPrefix(key, sessionID+"\x00") {
+			delete(r.delegateApproved, key)
+		}
+	}
+	r.delegateMu.Unlock()
 
 	r.shellGrantMu.Lock()
 	shellGrants := append([]shellSessionGrant(nil), r.shellSessionGrants[sessionID]...)
@@ -157,7 +175,7 @@ func shellGrantData(runID, scope string, grant shellRunGrant, reason string) map
 }
 
 func (r *Runner) executeOperatorCommand(ctx context.Context, s *session.Session, runID, callID, name string, args map[string]any, command tools.OperatorCommand) tools.CallOutcome {
-	if r.hasIdentityChatGrant(s.ID) {
+	if r.hasIdentityChatGrant(s.ID, identityKind(name)) {
 		return r.callConfiguredCommandAsOperator(ctx, s, name, args)
 	}
 	if !r.hasShellGrant(s.ID, runID, shellGrantOperatorCommand, command.Executable) {
@@ -177,27 +195,66 @@ func (r *Runner) executeOperatorCommand(ctx context.Context, s *session.Session,
 		if decision == "run" {
 			r.grantShellRun(s, runID, shellRunGrant{Rule: shellGrantOperatorCommand, Identity: "operator", Executable: command.Executable})
 		}
+		// item 34w: "for this chat" on a configured command covers that command,
+		// through its own grant; it grants no identity to anything else.
 		if decision == "session" {
 			r.grantShellSession(s, runID, shellRunGrant{Rule: shellGrantOperatorCommand, Identity: "operator", Executable: command.Executable})
-			r.grantIdentityChat(s.ID, runID)
 		}
 	}
 	return r.callConfiguredCommandAsOperator(ctx, s, name, args)
 }
 
-func (r *Runner) hasIdentityChatGrant(sessionID string) bool {
-	r.identityGrantMu.Lock()
-	defer r.identityGrantMu.Unlock()
-	return r.identityChatGrants[sessionID] != ""
+// policyChatKey is what a policy card's "Yes, for this chat" covers (item 34w,
+// audit row 5): a service call covers the service and method its card showed;
+// any other tool keeps its name.
+func policyChatKey(name string, args map[string]any) string {
+	if name != "call_service" {
+		return name
+	}
+	service, _ := args["service"].(string)
+	method, _ := args["method"].(string)
+	what := strings.ToUpper(strings.TrimSpace(method))
+	if operation, _ := args["operation"].(string); what == "" && strings.TrimSpace(operation) != "" {
+		what = "operation " + strings.TrimSpace(operation)
+	}
+	if tool, _ := args["tool"].(string); what == "" && strings.TrimSpace(tool) != "" {
+		what = "tool " + strings.TrimSpace(tool)
+	}
+	if list, _ := args["list"].(bool); what == "" && list {
+		what = "list"
+	}
+	return name + "\x00" + strings.TrimSpace(service) + "\x00" + what
 }
 
-func (r *Runner) grantIdentityChat(sessionID, runID string) {
+// identityKind groups tools for a Run-as-you chat grant (item 34w): the file
+// tools are one kind, the command tools another, and any other tool is its own.
+func identityKind(name string) string {
+	switch {
+	case fileGrantTool(name):
+		return "files"
+	case name == "shell" || name == "run_script" || name == "process":
+		return "commands"
+	default:
+		return name
+	}
+}
+
+func (r *Runner) hasIdentityChatGrant(sessionID, kind string) bool {
+	r.identityGrantMu.Lock()
+	defer r.identityGrantMu.Unlock()
+	return r.identityChatGrants[sessionID][kind] != ""
+}
+
+func (r *Runner) grantIdentityChat(sessionID, runID, kind string) {
 	r.identityGrantMu.Lock()
 	defer r.identityGrantMu.Unlock()
 	if r.identityChatGrants == nil {
-		r.identityChatGrants = map[string]string{}
+		r.identityChatGrants = map[string]map[string]string{}
 	}
-	r.identityChatGrants[sessionID] = runID
+	if r.identityChatGrants[sessionID] == nil {
+		r.identityChatGrants[sessionID] = map[string]string{}
+	}
+	r.identityChatGrants[sessionID][kind] = runID
 }
 
 // outsideFolderChatGrant is "Yes, for this chat" on the outside-folder card

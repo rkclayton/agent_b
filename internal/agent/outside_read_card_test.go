@@ -56,7 +56,7 @@ func TestOutsideReadIdentityChoiceWithNoServiceIdentity(t *testing.T) {
 		{"shell", map[string]any{"command": `[System.IO.File]::ReadAllText('` + outside + `')`}},
 	}
 	for index, call := range calls {
-		for _, decision := range []string{"deny", "approve"} {
+		for _, decision := range []string{"deny", "once"} {
 			eventCh, unsubscribe := bus.Subscribe()
 			callID := call.name + "-" + decision
 			done := make(chan string, 1)
@@ -84,7 +84,7 @@ func TestOutsideReadIdentityChoiceWithNoServiceIdentity(t *testing.T) {
 			if decision == "deny" && read {
 				t.Fatalf("%s: declining the card still read the file: %q", call.name, content)
 			}
-			if decision == "approve" && !read {
+			if decision == "once" && !read {
 				t.Fatalf("%s: approving the card did not read the file once: %q", call.name, content)
 			}
 		}
@@ -95,7 +95,7 @@ func TestOutsideReadIdentityChoiceWithNoServiceIdentity(t *testing.T) {
 // "Yes, for this chat" with no service identity holds for the chat's later
 // outside reads and stores no identity grant that would wake up once the
 // service identity is turned on.
-func TestTheOutsideReadCardShowsTheScriptAndItsChatGrantStaysInItsPosture(t *testing.T) {
+func TestTheOutsideReadCardShowsTheScriptAndOnceIsOnce(t *testing.T) {
 	requireWindowsPathFixture(t)
 	workspace, outsideDir := t.TempDir(), t.TempDir()
 	outside := filepath.Join(outsideDir, "win.ini")
@@ -135,34 +135,41 @@ func TestTheOutsideReadCardShowsTheScriptAndItsChatGrantStaysInItsPosture(t *tes
 	if args["source"] != source || !strings.Contains(human.Happened, "outside the folder") || !strings.Contains(human.Happened, outside) {
 		t.Fatalf("the card must carry the script and say why: args=%v human=%+v", args, human)
 	}
-	if err := runner.gate.Decide(s.ID, "first:operator", "session"); err != nil {
+	// item 34w: this card draws Always / Once / No; "for this chat" is not on it.
+	if err := runner.gate.Decide(s.ID, "first:operator", "session"); err == nil {
+		t.Fatal("the outside-folder card accepted a chat grant it does not offer")
+	}
+	if err := runner.gate.Decide(s.ID, "first:operator", "once"); err != nil {
 		t.Fatal(err)
 	}
 	if content := <-done; !strings.Contains(content, "16-bit app support") {
 		t.Fatalf("approving did not read the file: %q", content)
 	}
-	if runner.hasIdentityChatGrant(s.ID) || runner.hasFileGrant(s.ID, "run") {
-		t.Fatal("a no-identity chat grant stored an identity grant")
+	if runner.hasIdentityChatGrant(s.ID, "files") || runner.hasIdentityChatGrant(s.ID, "commands") || runner.hasFileGrant(s.ID, "run") {
+		t.Fatal("a no-identity answer stored an identity grant")
 	}
 
-	// The chat's next outside read runs without a card.
+	// Once is once: the chat's next outside read asks again.
 	eventCh, unsubscribe = bus.Subscribe()
 	defer unsubscribe()
 	second := make(chan string, 1)
 	go func() {
 		second <- runner.executeTool(context.Background(), s, "run", "second", "shell", map[string]any{"command": `[System.IO.File]::ReadAllText('` + outside + `')`}).Content
 	}()
-	select {
-	case content := <-second:
-		if !strings.Contains(content, "16-bit app support") {
-			t.Fatalf("the chat grant did not hold: %q", content)
-		}
-	case <-time.After(20 * time.Second):
-		t.Fatal("the second outside read waited on a card after Yes, for this chat")
-	}
-	for len(eventCh) > 0 {
-		if data, ok := (<-eventCh).Data.(map[string]any); ok && data["type"] == events.ApprovalRequired {
-			t.Fatalf("a card was raised: %v", data)
+	for {
+		select {
+		case content := <-second:
+			t.Fatalf("the second outside read ran without a card: %q", content)
+		case event := <-eventCh:
+			if data, ok := event.Data.(map[string]any); ok && data["name"] == "shell.operator_override" {
+				if err := runner.gate.Decide(s.ID, "second:operator", "deny"); err != nil {
+					t.Fatal(err)
+				}
+				<-second
+				return
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("no card for the second outside read")
 		}
 	}
 }

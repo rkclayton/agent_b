@@ -115,7 +115,7 @@ func testOperatorOverrideRequiresApproval(t *testing.T, approvalMode string) {
 	if status := s.Snapshot().Run.Status; status != "paused" {
 		t.Fatalf("run status=%q, want paused", status)
 	}
-	if err := runner.gate.Decide(s.ID, "call:operator", "approve"); err != nil {
+	if err := runner.gate.Decide(s.ID, "call:operator", "once"); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -207,7 +207,7 @@ func TestFileToolOperatorOverrideUsesPathAndExactCall(t *testing.T) {
 	if data["name"] != "read_file.operator_override" || args["path"] != `C:\allowed.txt` || args["scope"] != "rerun this exact tool call once" {
 		t.Fatalf("approval data=%#v", data)
 	}
-	if err := runner.gate.Decide(s.ID, "call:operator", "approve"); err != nil {
+	if err := runner.gate.Decide(s.ID, "call:operator", "once"); err != nil {
 		t.Fatal(err)
 	}
 	got := <-done
@@ -216,7 +216,9 @@ func TestFileToolOperatorOverrideUsesPathAndExactCall(t *testing.T) {
 	}
 }
 
-func TestFileToolRunGrantCoversLaterFileCallsAndLapses(t *testing.T) {
+// Item 34w (audit row 8): no button on a Run-as-you file card sends "run", so the
+// gate refuses it; "Just once" covers only its own call and the next call asks.
+func TestFileToolCardRefusesRunAndOnceCoversOneCall(t *testing.T) {
 	bus := events.NewBus()
 	eventCh, unsubscribe := bus.Subscribe()
 	defer unsubscribe()
@@ -231,28 +233,25 @@ func TestFileToolRunGrantCoversLaterFileCallsAndLapses(t *testing.T) {
 		done <- runner.executeTool(context.Background(), s, "run-1", "call-1", "read_file", map[string]any{"path": `C:\outside.txt`})
 	}()
 	nextApprovalEvent(t, eventCh)
-	if err := runner.gate.Decide(s.ID, "call-1:operator", "run"); err != nil {
+	if err := runner.gate.Decide(s.ID, "call-1:operator", "run"); err == nil {
+		t.Fatal("the card accepted run, which no button on it sends")
+	}
+	if err := runner.gate.Decide(s.ID, "call-1:operator", "once"); err != nil {
 		t.Fatal(err)
 	}
 	if outcome := <-done; !outcome.OK || !outcome.OperatorContext {
 		t.Fatalf("first=%+v", outcome)
 	}
-	second := runner.executeTool(context.Background(), s, "run-1", "call-2", "read_file", map[string]any{"path": `C:\other.txt`})
-	if !second.OK || !second.OperatorContext || tool.normalCalls != 1 || tool.overrideCalls != 2 {
-		t.Fatalf("second=%+v normal=%d operator=%d", second, tool.normalCalls, tool.overrideCalls)
-	}
-	runner.lapseFileRunGrant(s, "run-1")
 	done = make(chan tools.CallOutcome, 1)
 	go func() {
-		done <- runner.executeTool(context.Background(), s, "run-2", "call-3", "read_file", map[string]any{"path": `C:\again.txt`})
+		done <- runner.executeTool(context.Background(), s, "run-1", "call-2", "read_file", map[string]any{"path": `C:\other.txt`})
 	}()
 	nextApprovalEvent(t, eventCh)
-	if err := runner.gate.Decide(s.ID, "call-3:operator", "deny"); err != nil {
+	if err := runner.gate.Decide(s.ID, "call-2:operator", "deny"); err != nil {
 		t.Fatal(err)
 	}
-	<-done
-	if tool.normalCalls != 2 {
-		t.Fatalf("lapsed grant skipped service attempt: %d", tool.normalCalls)
+	if second := <-done; second.OK && second.OperatorContext {
+		t.Fatalf("a once answer covered a second call: %+v", second)
 	}
 }
 
@@ -296,7 +295,10 @@ func TestFileToolSessionGrantPersistsAcrossRunsAndLapsesOnClose(t *testing.T) {
 	}
 }
 
-func TestRunAsYouChatGrantCoversFileShellAndInterpreterWithoutAnotherPrompt(t *testing.T) {
+// Item 34w (audit row 1): "Yes, for this chat" on a Run-as-you card raised for a
+// file tool covers later file calls in the chat; a shell call is another kind of
+// tool and raises its own card instead of running as the user.
+func TestRunAsYouChatGrantCoversOnlyItsKindOfTool(t *testing.T) {
 	bus := events.NewBus()
 	eventCh, unsubscribe := bus.Subscribe()
 	defer unsubscribe()
@@ -318,13 +320,33 @@ func TestRunAsYouChatGrantCoversFileShellAndInterpreterWithoutAnotherPrompt(t *t
 	if outcome := <-done; !outcome.OK || !outcome.OperatorContext {
 		t.Fatalf("file outcome=%+v", outcome)
 	}
-	outcome := runner.executeTool(context.Background(), s, "run-2", "call-2", "shell", map[string]any{"command": "whoami"})
-	if !outcome.OK || !outcome.OperatorContext || shellTool.normalCalls != 0 || shellTool.overrideCalls != 1 {
-		t.Fatalf("shell outcome=%+v normal=%d operator=%d", outcome, shellTool.normalCalls, shellTool.overrideCalls)
+	again := runner.executeTool(context.Background(), s, "run-2", "call-2", "read_file", map[string]any{"path": `C:\other.txt`})
+	if !again.OK || !again.OperatorContext || fileTool.overrideCalls != 2 {
+		t.Fatalf("a later file call was not covered: %+v operator=%d", again, fileTool.overrideCalls)
 	}
-	interpreter := runner.executeTool(context.Background(), s, "run-3", "call-3", "shell", map[string]any{"command": "python -V"})
-	if !interpreter.OK || !interpreter.OperatorContext || shellTool.normalCalls != 0 || shellTool.overrideCalls != 2 {
-		t.Fatalf("interpreter outcome=%+v normal=%d operator=%d", interpreter, shellTool.normalCalls, shellTool.overrideCalls)
+	if runner.hasIdentityChatGrant(s.ID, "commands") {
+		t.Fatal("a file card's chat grant reached the command tools")
+	}
+	shellDone := make(chan tools.CallOutcome, 1)
+	go func() {
+		shellDone <- runner.executeTool(context.Background(), s, "run-3", "call-3", "shell", map[string]any{"command": "whoami"})
+	}()
+	select {
+	case <-shellDone:
+		if shellTool.overrideCalls != 0 {
+			t.Fatalf("the shell call ran as the user without a card: operator=%d", shellTool.overrideCalls)
+		}
+	case event := <-eventCh:
+		for event.Type != events.ApprovalRequired {
+			event = <-eventCh
+		}
+		if err := runner.gate.Decide(s.ID, "call-3:operator", "deny"); err != nil {
+			t.Fatal(err)
+		}
+		<-shellDone
+		if shellTool.overrideCalls != 0 {
+			t.Fatalf("a denied shell card still ran as the user: %d", shellTool.overrideCalls)
+		}
 	}
 }
 
@@ -378,7 +400,7 @@ func TestFailedApprovedOverrideIsLabeledOperatorContext(t *testing.T) {
 				done <- runner.executeTool(context.Background(), s, "run", "call", tc.tool, map[string]any{"path": `C:\`, "source": "exit 7"})
 			}()
 			<-eventCh
-			if err := runner.gate.Decide(s.ID, "call:operator", "approve"); err != nil {
+			if err := runner.gate.Decide(s.ID, "call:operator", "once"); err != nil {
 				t.Fatal(err)
 			}
 			outcome := <-done
@@ -406,7 +428,7 @@ func TestSuccessfulEmptyOperatorOverrideIsUnambiguous(t *testing.T) {
 		done <- note + "\n" + outcome.Content
 	}()
 	<-eventCh
-	if err := runner.gate.Decide(s.ID, "call:operator", "approve"); err != nil {
+	if err := runner.gate.Decide(s.ID, "call:operator", "once"); err != nil {
 		t.Fatal(err)
 	}
 	got := <-done
@@ -416,7 +438,7 @@ func TestSuccessfulEmptyOperatorOverrideIsUnambiguous(t *testing.T) {
 }
 
 func TestBoundaryOnlyIdentityWrappedFileDenialRequiresOneExplicitOperatorRetry(t *testing.T) {
-	for _, decision := range []string{"deny", "approve"} {
+	for _, decision := range []string{"deny", "once"} {
 		t.Run(decision, func(t *testing.T) {
 			workspace := t.TempDir()
 			bus := events.NewBus()

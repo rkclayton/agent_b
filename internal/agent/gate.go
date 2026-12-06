@@ -28,12 +28,52 @@ type approvalWait struct {
 	grant     StandingGrant
 	folder    bool
 	name      string
+	// allowed is the decision words this card's own choices send (item 34w);
+	// nil means the card kind checks its words itself.
+	allowed map[string]bool
+}
+
+// cardChoices are the decision words a policy or Run-as-you card offers, the
+// same set web/js/approval.js approvalChoices draws for it.
+func cardChoices(args map[string]any, grant StandingGrant) map[string]bool {
+	folders := 0
+	if list, ok := args["outside_folders"].([]string); ok {
+		folders = len(list)
+	} else if list, ok := args["outside_folders"].([]any); ok {
+		folders = len(list)
+	}
+	// the outside-folder card draws Always / Once / No only when it names a folder
+	// (approvalChoices); otherwise it draws the general choices.
+	if outside, _ := args["outside_folder_card"].(bool); outside && folders > 0 {
+		return map[string]bool{"folder": true, "once": true, "deny": true}
+	}
+	// "approve" is "Always allow this exact scope" where the card offers a scope,
+	// and a plain yes for this call where it does not (the paired phone sends it
+	// as its yes); it grants nothing more there.
+	allowed := map[string]bool{"session": true, "once": true, "deny": true, "approve": true}
+	if folders > 0 {
+		allowed["folder"] = true
+	}
+	return allowed
 }
 type StandingGrant struct {
 	ID       string `json:"id"`
 	Kind     string `json:"kind"`
 	Subject  string `json:"subject"`
 	PathType string `json:"path_type,omitempty"`
+	// Tool and Card (item 34w): an "Always allow" is kept for the tool and the
+	// kind of card it was given on. A grant saved before them has neither and
+	// keeps matching as it always did.
+	Tool string `json:"tool,omitempty"`
+	Card string `json:"card,omitempty"`
+}
+
+// legacyID is the id a grant had before it named its tool and card.
+func (g StandingGrant) legacyID() string {
+	if g.Kind == "" || g.Subject == "" {
+		return ""
+	}
+	return g.Kind + ":" + g.Subject
 }
 type approvalSignal struct {
 	decision string
@@ -101,6 +141,7 @@ func (g *Gate) WaitCredential(ctx context.Context, s *session.Session, runID, ca
 	g.sequenceMu.Lock()
 	wait, cleanup := g.beginWait(s, runID, callID, approvalCredential, StandingGrant{})
 	wait.name = "credential"
+	wait.allowed = map[string]bool{"session": true, "once": true, "deny": true, "approve": true}
 	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, map[string]any{"call_id": callID, "name": "credential", "kind": "credential", "args": args, "boundary_escape": false}))
 	g.sequenceMu.Unlock()
 	defer cleanup()
@@ -168,11 +209,11 @@ func (g *Gate) WaitPolicyDecision(ctx context.Context, s *session.Session, runID
 	if g.unattended(s) {
 		return g.refuseUnattended(s, runID, callID, boundaryPolicy, name, args), nil
 	}
-	grant := standingGrant(s, name, args)
+	grant := standingGrant(s, name, args, "policy")
 	if g.standingPath == "" {
 		grant = StandingGrant{}
 	}
-	if grant.ID != "" && g.hasStandingGrant(grant.ID) {
+	if grant.ID != "" && (g.hasStandingGrant(grant.ID) || g.hasLegacyStandingGrant(grant)) {
 		return "approve", nil
 	}
 	kind := approvalPolicyScopes
@@ -182,6 +223,7 @@ func (g *Gate) WaitPolicyDecision(ctx context.Context, s *session.Session, runID
 	g.sequenceMu.Lock()
 	wait, cleanup := g.beginWait(s, runID, callID, kind, grant)
 	wait.name = name
+	wait.allowed = cardChoices(args, grant)
 	g.publishApprovalRequired(s, runID, callID, name, args, false, grant)
 	g.sequenceMu.Unlock()
 	defer cleanup()
@@ -199,12 +241,12 @@ func (g *Gate) WaitBoundaryDecision(ctx context.Context, s *session.Session, run
 	if g.unattended(s) {
 		return g.refuseUnattended(s, runID, callID, boundaryEscape, name, args), nil
 	}
-	grant := standingGrant(s, name, args)
+	grant := standingGrant(s, name, args, "boundary")
 	once, _ := args["untrusted_operator_confirmation"].(bool)
 	if g.standingPath == "" || once {
 		grant = StandingGrant{}
 	}
-	if grant.ID != "" && g.hasStandingGrant(grant.ID) {
+	if grant.ID != "" && (g.hasStandingGrant(grant.ID) || g.hasLegacyStandingGrant(grant)) {
 		return "approve", nil
 	}
 	kind := approvalFileScopes
@@ -219,6 +261,9 @@ func (g *Gate) WaitBoundaryDecision(ctx context.Context, s *session.Session, run
 	wait.name = name
 	if !once {
 		_, wait.folder = args["outside_folders"]
+		wait.allowed = cardChoices(args, grant)
+	} else {
+		wait.allowed = map[string]bool{"once": true, "session": true, "deny": true, "approve": true}
 	}
 	g.publishApprovalRequired(s, runID, callID, name, args, true, grant)
 	g.sequenceMu.Unlock()
@@ -236,6 +281,7 @@ func (g *Gate) WaitCycleDecision(ctx context.Context, s *session.Session, runID,
 	g.sequenceMu.Lock()
 	wait, cleanup := g.beginWait(s, runID, callID, approvalCycle, StandingGrant{})
 	wait.name = "run.cycle"
+	wait.allowed = map[string]bool{"continue": true, "stop": true}
 	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, events.WithHuman(events.ApprovalRequired, map[string]any{
 		"call_id": callID, "name": "run.cycle", "kind": "cycle", "args": args, "boundary_escape": false,
 	})))
@@ -390,6 +436,9 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 	if !ok {
 		return fmt.Errorf("approval not found")
 	}
+	if wait.allowed != nil && !wait.allowed[decision] {
+		return fmt.Errorf("this card does not offer %s", decision)
+	}
 	if wait.scopeKind == approvalOperatorOnce && decision != "approve" && decision != "once" && decision != "session" && decision != "deny" {
 		return fmt.Errorf("this confirmation can only run once, stop asking in this chat, or deny")
 	}
@@ -439,7 +488,20 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 	return nil
 }
 
-func standingGrant(s *session.Session, name string, args map[string]any) StandingGrant {
+// hasLegacyStandingGrant answers for a grant saved before grants named their
+// tool and card: it keeps exactly the reach it was given (item 34w).
+func (g *Gate) hasLegacyStandingGrant(grant StandingGrant) bool {
+	id := grant.legacyID()
+	if id == "" {
+		return false
+	}
+	g.standingMu.Lock()
+	defer g.standingMu.Unlock()
+	saved, ok := g.grantCatalog()[g.profile()][id]
+	return ok && saved.Tool == "" && saved.Card == ""
+}
+
+func standingGrant(s *session.Session, name string, args map[string]any, card string) StandingGrant {
 	kind, subject := "", ""
 	for _, candidate := range []struct{ key, kind string }{{"repo", "repo"}, {"path", "folder"}, {"host", "host"}, {"url", "host"}} {
 		if value, ok := args[candidate.key].(string); ok && strings.TrimSpace(value) != "" {
@@ -467,7 +529,8 @@ func standingGrant(s *session.Session, name string, args map[string]any) Standin
 	if subject == "" {
 		return StandingGrant{}
 	}
-	return StandingGrant{ID: kind + ":" + subject, Kind: kind, Subject: subject}
+	tool := strings.TrimSuffix(strings.TrimSuffix(name, ".operator_override"), ".operator_command")
+	return StandingGrant{ID: card + "|" + tool + "|" + kind + ":" + subject, Kind: kind, Subject: subject, Tool: tool, Card: card}
 }
 
 func (g *Gate) grantCatalog() map[string]map[string]StandingGrant {

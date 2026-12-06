@@ -1359,7 +1359,13 @@ func TestProductPhoneCasesMatchVectors(t *testing.T) {
 			callID := required.Data.(map[string]any)["call_id"].(string)
 			err := gate.Decide("s1", callID, word)
 			closeCard()
-			if err != nil {
+			// item 34w: run and operator_mode stay words of the wire, but no card
+			// offers them, so the gate refuses them; the request shape is unchanged.
+			if example.kind == "tool" && (word == "run" || word == "operator_mode") {
+				if err == nil || !strings.Contains(err.Error(), "this card does not offer") {
+					t.Fatalf("%s decision %s was accepted: %v", example.kind, word, err)
+				}
+			} else if err != nil {
 				t.Fatalf("%s decision %s: %v", example.kind, word, err)
 			}
 			name := "approve-" + example.kind + "-" + word

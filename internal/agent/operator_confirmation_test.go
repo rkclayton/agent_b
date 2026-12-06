@@ -117,7 +117,7 @@ func TestOperatorConfirmationProtectsShellAndScriptAfterUntrustedInput(t *testin
 			cfg.Shell.OperatorContext = false
 			cfg.Shell.ServiceAccount.Enabled = true
 			shell.Configure(cfg)
-			runner.grantIdentityChat(chat.ID, "run")
+			runner.grantIdentityChat(chat.ID, "run", identityKind(name))
 			standingCtx, cancelStanding := context.WithTimeout(t.Context(), 10*time.Second)
 			doneStanding := make(chan tools.CallOutcome, 1)
 			go func() { doneStanding <- runner.executeTool(standingCtx, chat, "run", "standing", name, args) }()
@@ -231,7 +231,7 @@ func TestOperatorConfirmationChatChoice(t *testing.T) {
 	if !chat.UntrustedConfirmOff() {
 		t.Fatal("chat choice was not recorded on the chat")
 	}
-	if runner.hasIdentityChatGrant(chat.ID) || runner.hasPolicyChatGrant(chat.ID, outsideFolderChatGrant) {
+	if runner.hasIdentityChatGrant(chat.ID, "commands") || runner.hasPolicyChatGrant(chat.ID, outsideFolderChatGrant) {
 		t.Fatal("chat choice granted more than this confirmation")
 	}
 	decided := false

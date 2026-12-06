@@ -265,36 +265,46 @@ func (r *Runner) delegateConnection(ctx context.Context, parent *session.Session
 	if selected == nil {
 		return "", "", fmt.Errorf("delegate connection %s is unavailable", label)
 	}
+	// item 34w (audit row 6): only "Yes, for this chat" is remembered, and the
+	// chat's other grants clear it; "Just once" covers one helper and "No" is
+	// never remembered. A call that waited on another call's card asks again
+	// unless that answer was for the chat.
 	if selected.ID != state.ConnectionID {
 		key := parent.ID + "\x00" + selected.ID
-		r.delegateMu.Lock()
-		if r.delegateApproved[key] {
-			r.delegateMu.Unlock()
-			return selected.ID, selected.Label, nil
-		}
-		wait, waiting := r.delegateApprovals[key]
-		if !waiting {
+		for {
+			r.delegateMu.Lock()
+			if r.delegateApproved[key] {
+				r.delegateMu.Unlock()
+				return selected.ID, selected.Label, nil
+			}
+			wait, waiting := r.delegateApprovals[key]
+			if waiting {
+				r.delegateMu.Unlock()
+				select {
+				case <-ctx.Done():
+					return "", "", ctx.Err()
+				case <-wait:
+				}
+				continue
+			}
 			wait = make(chan struct{})
 			r.delegateApprovals[key] = wait
 			r.delegateMu.Unlock()
-			approved, err := r.gate.WaitPolicyRequired(ctx, parent, state.Run.RunID, r.id("delegate-connection"), "delegate connection", map[string]any{"connection": selected.Label})
+			decision, err := r.gate.WaitPolicyDecision(ctx, parent, state.Run.RunID, r.id("delegate-connection"), "delegate connection", map[string]any{"connection": selected.Label})
 			r.delegateMu.Lock()
-			r.delegateApproved[key] = approved && err == nil
+			if err == nil && decision == "session" {
+				r.delegateApproved[key] = true
+			}
 			delete(r.delegateApprovals, key)
 			close(wait)
-		} else {
 			r.delegateMu.Unlock()
-			select {
-			case <-ctx.Done():
-				return "", "", ctx.Err()
-			case <-wait:
+			if err != nil {
+				return "", "", err
 			}
-			r.delegateMu.Lock()
-		}
-		approved := r.delegateApproved[key]
-		r.delegateMu.Unlock()
-		if !approved {
-			return "", "", fmt.Errorf("delegate connection %s was not approved", selected.Label)
+			if !approvalGranted(decision) {
+				return "", "", fmt.Errorf("delegate connection %s was not approved", selected.Label)
+			}
+			break
 		}
 	}
 	return selected.ID, selected.Label, nil

@@ -389,7 +389,8 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   this confirmation. Its `args.untrusted_operator_confirmation` flag identifies a one-time decision with the full command or script,
   arguments, and working folder. The restricted account continues using its existing grants.
   `shell.grant` / `shell.grant_lapsed` are
-  `{run_id,scope:run|session,rule:shell_policy|shell_boundary|operator_command,identity:service|operator,executable?,reason?}`;
+  `{run_id,scope:run|session,rule:shell_policy|shell_boundary|operator_command|untrusted_confirmation,identity:service|operator,executable?,reason?}`
+  (`untrusted_confirmation` appears only on a lapse: the chat's Revoke turning the command confirmation's "Don't ask again in this chat" back on);
   `file.grant` / `file.grant_lapsed` are `{run_id,scope:run|session,identity:operator,reason?}`.
   Run grants lapse at run end and session grants lapse on `session.closed`; neither scope is global, shell grants never cover file tools,
   and file grants never cover shell. `cycle.detected` [6] is `{call_id,name,args,prior_call_id}`;
@@ -620,7 +621,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   `POST /api/stop {session_id?,all?}` holds queued messages until the operator's next message releases them in order. A single-chat Stop before dispatch returns the removed draft as `{draft:{text,attachments}}` alongside `stopped`.
   `GET /api/file-undo?session_id=&run_id=` lists the still-held file-tool changes in a finished run; adding `file_id=` returns its bounded, line-numbered three-context diff. Both reads are requested only when their disclosure opens and are not journal or phone records. `POST /api/file-undo {session_id,run_id,confirm:true[,file_id]}` restores all held files or only the named file from its first pre-write bytes and removes paths those tools created. A path whose current digest no longer matches the run's last file-tool write is left untouched and returned in `skipped`. The append-only store lives under the profile data root, keeps at most 20 runs per chat and 256 MiB overall, oldest first, and is deleted with its chat; shell and script writes never enter it.
   `POST /api/tools/{name} {session_id,enabled}` takes effect on the next request.
-  `POST /api/approve {session_id,call_id,decision?:approve|once|session|folder|deny,answer?:string}` resolves the existing card; `answer` supplies a choice or typed answer for an `ask` card;
+  `POST /api/approve {session_id,call_id,decision?:approve|once|session|folder|deny,answer?:string}` resolves the existing card; a decision the card's own choices do not offer is refused and the card stays open (item 34w); `answer` supplies a choice or typed answer for an `ask` card;
   `folder` exists only on an outside-folder boundary and persists every folder named by that card, while `approve` records the card's exact repo, folder,
   connector, or host subject as a profile-scoped standing grant when one is present. An unknown call is 404.
   The state snapshot lists those exact grants as `standing_grants`; `POST /api/standing-grants {id}` revokes one.

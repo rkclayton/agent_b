@@ -516,12 +516,13 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "Run as you can be revoked only by the verified local process of the user", "session_id")
 			return
 		}
-		if _, ok := s.registry.Get(id); !ok {
+		chat, ok := s.registry.Get(id)
+		if !ok {
 			writeError(w, http.StatusNotFound, "session not found", "session_id")
 			return
 		}
 		if s.runner != nil {
-			s.runner.RevokeSessionGrants(id)
+			s.runner.RevokeChatGrants(chat)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"session_id": id, "revoked": true})
 		return

@@ -22,25 +22,47 @@ type DelegateResult struct {
 	Collided   []string         `json:"collided,omitempty"`
 	Scratch    string           `json:"scratch,omitempty"`
 	Connection string           `json:"connection,omitempty"`
+	// Tools are the helper's effective tools and Grant its read-only service
+	// (2rt check 12, item 347).
+	Tools []string `json:"tools,omitempty"`
+	Grant string   `json:"grant,omitempty"`
 }
 
 type DelegateRequest struct {
 	Task, Thoroughness, Connection string
 	Write                          bool
+	Tools                          []string // capabilities the parent requires the helper to have
+	ReadService                    string   // one registered HTTP service or https origin to read (item 347)
 }
 
 type DelegateRunner func(context.Context, *session.Session, DelegateRequest) (DelegateResult, error)
 
-type Delegate struct{ run DelegateRunner }
+type Delegate struct {
+	run      DelegateRunner
+	describe func(map[string]bool) string
+}
 
 func NewDelegate() *Delegate                     { return &Delegate{} }
 func (d *Delegate) SetRunner(run DelegateRunner) { d.run = run }
+
+// SetHelperTools names, for the delegate's description, the tools a helper
+// gets for the parent's enabled tools.
+func (d *Delegate) SetHelperTools(describe func(map[string]bool) string) { d.describe = describe }
+
+func (d *Delegate) DescriptionFor(enabled map[string]bool) string {
+	if d.describe == nil {
+		return d.Description()
+	}
+	return d.Description() + " " + d.describe(enabled)
+}
 func (*Delegate) Name() string                   { return "delegate" }
 func (*Delegate) Description() string {
 	return "Delegate a precise, self-contained task to an isolated helper. Set write true only when it must change files; name another connection by label when wanted."
 }
 func (*Delegate) Schema() map[string]any {
-	return map[string]any{"type": "object", "properties": map[string]any{"task": map[string]any{"type": "string"}, "thoroughness": map[string]any{"type": "string", "enum": []string{"quick", "thorough"}, "default": "quick"}, "write": map[string]any{"type": "boolean", "default": false}, "connection": map[string]any{"type": "string"}}, "required": []string{"task"}}
+	return map[string]any{"type": "object", "properties": map[string]any{"task": map[string]any{"type": "string"}, "thoroughness": map[string]any{"type": "string", "enum": []string{"quick", "thorough"}, "default": "quick"}, "write": map[string]any{"type": "boolean", "default": false}, "connection": map[string]any{"type": "string"},
+		"tools":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Tools the helper must have, such as web_search; one it cannot have is named with why before it starts"},
+		"read_service": map[string]any{"type": "string", "description": "One registered HTTP service name or https origin the helper may read with GET or HEAD"}}, "required": []string{"task"}}
 }
 func (d *Delegate) Call(context.Context, *session.Session, map[string]any) (string, error) {
 	return "", errors.New("delegate requires detailed dispatch")
@@ -63,7 +85,16 @@ func (d *Delegate) CallDetailed(ctx context.Context, parent *session.Session, ar
 	}
 	write, _ := args["write"].(bool)
 	connection, _ := args["connection"].(string)
-	result, err := d.run(ctx, parent, DelegateRequest{Task: task, Thoroughness: thoroughness, Write: write, Connection: strings.TrimSpace(connection)})
+	readService, _ := args["read_service"].(string)
+	var wanted []string
+	if list, ok := args["tools"].([]any); ok {
+		for _, value := range list {
+			if name, ok := value.(string); ok {
+				wanted = append(wanted, name)
+			}
+		}
+	}
+	result, err := d.run(ctx, parent, DelegateRequest{Task: task, Thoroughness: thoroughness, Write: write, Connection: strings.TrimSpace(connection), Tools: wanted, ReadService: strings.TrimSpace(readService)})
 	if err != nil {
 		return CallDetail{Err: err}
 	}

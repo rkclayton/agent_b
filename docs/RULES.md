@@ -96,6 +96,10 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Built-in skill replacement | A replace or a skill proposal names an included skill. | `cannot be replaced` | always | you 2026-11-29, item 30s |
 | Skill proposal | A proposed skill folder has no valid SKILL.md or cannot be read. | `skill proposal refused` | always | planner 2026-11-29, kept by you |
 | Delegate helper | The writing helper cannot start. | `writing helper refused` | always | not asked for; found 2026-11-29 |
+| Helper tools | A helper is asked to have a tool it would not get: one that is off for the agent, a writing tool without write, or call_service on its own. Named with its reason before the helper starts. | `the helper cannot have` | the agent's tools; delegate tools | planner 2026-12-05, item 2rt check 12 |
+| Helper read service | read_service names an MCP service, a service without GET or HEAD, something that is not an https origin, or call_service is off. Refused before the helper starts. | `read_service` | delegate read_service | planner 2026-12-05, item 347 |
+| Helper read grant | A helper with a read-only service calls anything but GET or HEAD on that one service, or another destination. Checked before any key or network use; a redirect to another origin is not followed. | `this helper may only read` | delegate read_service | planner 2026-12-05, item 347 |
+| Helper connector change | A helper with a read-only service proposes a connector change. | `a read-only helper cannot` | delegate read_service | planner 2026-12-05, item 347 |
 | **Paired chat requests** |  |  |  |  |
 | Chat action fields | A paired chat action contains an unexpected field, a path, invalid encoding or lacks its required confirmation or identifiers. | 400 | app-message v1 | you 2026-11-29 and 2026-11-30 |
 | Delivered item unavailable | The item lacks a matching PC-origin delivery record or the exchange copy is missing or changed. | 404 | app-message v1 | you 2026-11-29 |

@@ -423,6 +423,18 @@ func (c *CallService) Call(ctx context.Context, item *session.Session, args map[
 
 func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, args map[string]any) (detail CallDetail) {
 	originalArgs := args
+	grant := ""
+	if item != nil {
+		grant = item.ReadGrant
+	}
+	if grant != "" {
+		// item 347: a helper's grant is checked before any credential or network use
+		if err := c.checkReadGrant(grant, args); err != nil {
+			detail.Err = err
+			detail.Metadata = map[string]any{"service_error": "outside the helper's read-only grant", "class": "denied"}
+			return detail
+		}
+	}
 	if change, present, err := ParseConnectorChange(args); present {
 		if err != nil {
 			detail.Err = err
@@ -485,6 +497,11 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 		return detail
 	}
 	method = strings.ToUpper(method)
+	if grant != "" && !serviceReadMethod(method) {
+		detail.Err = fmt.Errorf("refused: this helper may only read %s (GET or HEAD), not %s", grant, method)
+		detail.Metadata = map[string]any{"service_error": "outside the helper's read-only grant", "class": "denied"}
+		return detail
+	}
 	requestedPath, _ := args["path"].(string)
 	requestedPath = strings.TrimSpace(requestedPath)
 
@@ -655,6 +672,19 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 
 	started := c.now()
 	client := c.serviceClient(service, credentialHost, credentialOrigin)
+	if grant != "" {
+		// a read-only helper never follows a redirect to another origin
+		origin, check := credential.OriginOf(target), client.CheckRedirect
+		client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+			if credential.OriginOf(next.URL) != origin {
+				return fmt.Errorf("the redirect was not followed: a read-only helper stays on %s", origin)
+			}
+			if check != nil {
+				return check(next, via)
+			}
+			return nil
+		}
+	}
 	response, err := client.Do(request)
 	duration := c.now().Sub(started).Milliseconds()
 	if err != nil {

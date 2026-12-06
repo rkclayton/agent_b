@@ -108,6 +108,21 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			response.writeHead(200, { "Content-Type": "text/event-stream" });
 			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "browser-fixture", type: "function", function: { name: "fetch_url", arguments: JSON.stringify({ url: browserSite, via: "browser" }) } }] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
 		}
+		// item 347: a delegated turn with a read-only service grant. The parent
+		// sends the helper; the helper reads the granted service once and reports.
+		const toolAfterUser = messages.slice(userAt + 1).some(message => message.role === "tool");
+		if (modelRequest.stream && (user === "helper service fixture" || user === "list the notes via the service")) {
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			if (!toolAfterUser) {
+				const call = user === "helper service fixture"
+					? { index: 0, id: "helper-grant-fixture", type: "function", function: { name: "delegate", arguments: JSON.stringify({ task: "list the notes via the service", read_service: "notes" }) } }
+					: { index: 0, id: "helper-read-fixture", type: "function", function: { name: "call_service", arguments: JSON.stringify({ service: "notes", method: "GET", path: "items" }) } };
+				return void response.end("data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] }) + "\n\ndata: [DONE]\n\n");
+			}
+			const last = String(messages.findLast(message => message.role === "tool")?.content || "");
+			const text = user === "helper service fixture" ? "the helper finished" : `notes read: ${last.slice(0, 200)}`;
+			return void response.end("data: " + JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n");
+		}
 		const undoCase = /acceptance: undo-files ([a-z]+)/.exec(user)?.[1];
 		if (modelRequest.stream && undoCase) {
 			const results = messages.slice(userAt + 1).filter((message) => message.role === "tool").length;

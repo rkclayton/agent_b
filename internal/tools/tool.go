@@ -210,6 +210,27 @@ func (r *Registry) AllSchemas(windows ...int) map[string]any {
 	return out
 }
 
+// Tool returns a registered tool by name.
+func (r *Registry) Tool(name string) (Tool, bool) {
+	tool, ok := r.byName[name]
+	return tool, ok
+}
+
+// ScopeReadGrant replaces call_service in schemas with the one granted
+// destination a helper may read (item 347).
+func ScopeReadGrant(schemas []any, grant string) []any {
+	for _, item := range schemas {
+		schema, _ := item.(map[string]any)
+		function, _ := schema["function"].(map[string]any)
+		if function == nil || function["name"] != "call_service" {
+			continue
+		}
+		description, parameters := ReadGrantSchema(grant)
+		function["description"], function["parameters"] = description+" Effects: Sends an HTTP read request.", parameters
+	}
+	return schemas
+}
+
 func (r *Registry) schema(tool Tool, description string, windows []int) map[string]any {
 	return map[string]any{"type": "function", "function": map[string]any{
 		"name": tool.Name(), "description": description + " Effects: " + r.Effect(tool.Name(), nil),

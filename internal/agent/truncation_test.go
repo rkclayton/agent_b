@@ -220,7 +220,8 @@ func TestDelegateQuickContinuesUntilTheModelFinishes2vf(t *testing.T) {
 	connection.Context.NCtx, connection.Capabilities.NCtx = 32768, 32768
 	connection.Capabilities.Server, connection.Capabilities.OverflowBehavior = "openai-compatible", "error"
 	runner := NewRunner(events.NewBus(), tools.New(delegateFixtureTool{"read_file"}), &PromptRenderer{text: "parent", delegate: "read-only sub-task worker {{tools}}"}, func(string) (*config.Connection, bool) { return &connection, true }, func() config.Config { return cfg })
-	parent := &session.Session{ID: "parent", AgentID: "main", ConnectionID: connection.ID, Workspace: t.TempDir(), Runnable: true}
+	// 2rt check 12: a helper gets the reading tools its parent's agent has on
+	parent := &session.Session{ID: "parent", AgentID: "main", ConnectionID: connection.ID, Workspace: t.TempDir(), Runnable: true, ToolsEnabled: map[string]bool{"read_file": true}}
 	result, err := runner.runDelegate(context.Background(), parent, tools.DelegateRequest{Task: "keep reading", Thoroughness: "quick"})
 	if err != nil || result.Partial || result.ToolCalls != 10 || calls.Load() != 11 || !strings.Contains(result.Summary, "Complete finding") {
 		t.Fatalf("result=%+v err=%v", result, err)

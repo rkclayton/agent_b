@@ -323,6 +323,9 @@ func (x *runState) turnBoundary() runOutcome {
 		x.enabled[name] = true
 	}
 	x.schemas = r.tools.Schemas(x.enabled, x.connection.Context.NCtx)
+	if x.s.ReadGrant != "" {
+		x.schemas = tools.ScopeReadGrant(x.schemas, x.s.ReadGrant)
+	}
 	x.system = ""
 	x.budgetBusy = false
 	// the trust flag is per TURN, so it clears here. A note is

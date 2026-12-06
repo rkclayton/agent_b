@@ -366,7 +366,10 @@ func (r *Runner) SetTrustedFolderWriter(fn func([]string) error)          { r.tr
 func (r *Runner) SetSkillHost(host SkillHost)                             { r.skills = host }
 func (r *Runner) SetQueuedBoundary(fn func(*session.Session, string))     { r.takeQueued = fn }
 func (r *Runner) SetMessageReturn(fn func(*session.Session, string) bool) { r.returnMessage = fn }
-func (r *Runner) BindDelegate(tool *tools.Delegate)                       { tool.SetRunner(r.runDelegate) }
+func (r *Runner) BindDelegate(tool *tools.Delegate) {
+	tool.SetRunner(r.runDelegate)
+	tool.SetHelperTools(r.describeHelperTools)
+}
 func (r *Runner) SetDelegateFileCoordinator(value *tools.FileCoordinator) { r.delegateFiles = value }
 
 func (r *Runner) id(prefix string) string { return fmt.Sprintf("%s-%d", prefix, r.ids.Add(1)) }
@@ -374,9 +377,17 @@ func (r *Runner) id(prefix string) string { return fmt.Sprintf("%s-%d", prefix, 
 func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, request tools.DelegateRequest) (tools.DelegateResult, error) {
 	started := time.Now()
 	parentState := parent.Snapshot()
+	// the plan is checked before any connection approval or helper turn
+	plan, err := r.planHelper(parent, request)
+	if err != nil {
+		return tools.DelegateResult{}, err
+	}
 	connectionID, connectionLabel, err := r.delegateConnection(ctx, parent, request.Connection)
 	if err != nil {
 		return tools.DelegateResult{}, err
+	}
+	if chosen, ok := r.cfg().Connection(connectionID); ok && !chosen.Capabilities.ToolCalls && (len(request.Tools) > 0 || plan.Grant != "") {
+		return tools.DelegateResult{}, fmt.Errorf("the helper cannot have its tools: connection %s does not call tools", connectionLabel)
 	}
 	release, err := r.acquireDelegate(ctx, parent.ID, parentState.Run.RunID, connectionID)
 	if err != nil {
@@ -401,12 +412,14 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 		SkillsRoot: parent.SkillsRoot, SkillStateRoot: parent.SkillStateRoot,
 		NetworkBoundary: parentState.NetworkBoundary, NetworkBoundarySet: true,
 		MediaCapabilities: parentState.MediaCapabilities, MediaCapabilitiesSet: true, Runnable: true,
-		Run: session.RunState{Status: "idle"}, Unattended: parent.Unattended, ToolsEnabled: map[string]bool{
-			"read_file": true, "list_dir": true, "search": true, "fetch_url": true, "recall": true,
-		}, ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{},
+		Run: session.RunState{Status: "idle"}, Unattended: parent.Unattended, ToolsEnabled: map[string]bool{},
+		ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{},
+		ReadGrant: plan.Grant,
+	}
+	for _, name := range plan.Tools {
+		child.ToolsEnabled[name] = true
 	}
 	if request.Write {
-		child.ToolsEnabled["write_file"], child.ToolsEnabled["edit_file"], child.ToolsEnabled["shell"], child.ToolsEnabled["run_script"] = true, true, true, true
 		child.Scratch, child.IsolatedHelper = true, true
 	}
 	if parent.ExternalContentSeen() {
@@ -452,7 +465,7 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 	for _, tool := range child.Snapshot().Tools {
 		toolCalls += tool.Calls
 	}
-	result := tools.DelegateResult{Summary: summary, Partial: partial, DurationMS: time.Since(started).Milliseconds(), ToolCalls: toolCalls, Transcript: transcript, Untrusted: child.ExternalContentSeen()}
+	result := tools.DelegateResult{Summary: summary, Partial: partial, DurationMS: time.Since(started).Milliseconds(), ToolCalls: toolCalls, Transcript: transcript, Untrusted: child.ExternalContentSeen(), Tools: plan.Tools, Grant: plan.GrantLabel}
 	if request.Connection != "" {
 		result.Connection = connectionLabel
 	}

@@ -1451,7 +1451,9 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false) {
   const shortened = entry.result?.model_shortened ? ` · model kept ${formatBytes(entry.result.model_kept_bytes || 0)}` : "";
   const target = delegated ? delegateKey(entry.args) : entry.name === "ask" && entry.result?.ok ? entry.content || "answered" : shortToolTarget(entry.name, entry.args);
   const action = entry.result ? responseSummarySentence(responseSummary([entry])) || entry.name : `Running ${entry.name}`;
-  const label = (entry.result && concreteToolLabel(entry)) || (target ? `${action} · ${target}` : action);
+  // item 347: a helper with a read-only service grant says so, live and reopened
+  const granted = entry.name === "delegate" && entry.args?.read_service ? delegated?.grant || grantLabel(entry.args.read_service) : "";
+  const label = granted ? `Helper · ${granted} · read-only` : (entry.result && concreteToolLabel(entry)) || (target ? `${action} · ${target}` : action);
   const phrase = `${failed ? "Failed · " : ""}${label}${recovered ? " · retried" : ""}`;
   setText(view.button.children[0], open ? "▾" : "▸");
   setText(view.button.children[1], phrase);
@@ -2423,6 +2425,10 @@ document.addEventListener("keydown", (event) => {
 function resize() {}
 function busy(session) {
   return !!session && ["running", "queued", "paused", "stopping"].includes(session.run?.status);
+}
+function grantLabel(value) {
+  try { const url = new URL(String(value)); if (url.protocol === "https:") return url.host; } catch {}
+  return String(value || "").trim();
 }
 function delegateKey(args) {
   return String(args?.task || "").trim().split(/\s+/).slice(0, 8).join(" ");

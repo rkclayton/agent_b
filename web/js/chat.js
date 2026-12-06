@@ -383,16 +383,28 @@ function newestOpenSessions() {
     .sort((left, right) => Date.parse(right.created_at || 0) - Date.parse(left.created_at || 0));
 }
 
+let budgetShown = null;
 function renderBudget(session) {
   const value = session?.budget || {};
   const used = value.used_measured || value.used_est || 0;
   const health = !isRunning(session) && store.connection_health?.[session?.connection_id];
   const ceiling = health?.effective_window > 0 ? Math.max(0, health.effective_window - Number(health.output_reserve || 0)) : value.ceiling || 0;
   const ratio = ceiling ? used / ceiling : 0;
-  setAttribute(budget, "class", `chat-budget ${ratio > 1 ? "over" : ratio > 0.85 ? "warn" : ""}`);
+  // item 34c: the edge eases only on a real change in the same chat — forward
+  // when usage grows, back (with a brief soft endpoint) on a confirmed
+  // compaction. First paint, a switch, or a new limit or estimate alone jump
+  // straight to the value. Rapid updates retarget the same transition.
+  const compactions = Number(session?.compaction_count || 0);
+  const previous = budgetShown;
+  const motion = !previous || previous.id !== session?.id ? "" : used > previous.used && ceiling === previous.ceiling ? "grow"
+    : used < previous.used && compactions > previous.compactions ? "compact" : "";
+  budgetShown = { id: session?.id, used, ceiling, compactions };
+  const state = ratio > 1 ? "over" : ratio > 0.85 ? "warn" : "";
+  setAttribute(budget, "class", `chat-budget ${state} ${motion ? `easing ${motion}` : ""}`.replace(/\s+/g, " ").trim());
   const width = `${Math.min(100, ratio * 100)}%`;
   const fill = budget.querySelector(".chat-budget-fill");
   if (fill.style.width !== width) fill.style.width = width;
+  if (motion === "compact") fill.addEventListener("transitionend", () => budget.classList.remove("compact"), { once: true });
   setText(budget.querySelector(".chat-budget-tip"), `${value.estimated ? "estimated · " : ""}${format(used)} / ${format(ceiling)}`);
 }
 

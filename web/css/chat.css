@@ -284,7 +284,8 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
  the bottom of that row. */
 .chat-budget {
   position: relative;
-  background: var(--well);
+  /* item 34c: a faint track that stays visible when empty */
+  background: color-mix(in srgb, var(--ink) 8%, var(--well));
   min-height: 4px;
   display: flex;
   align-items: flex-end;
@@ -293,13 +294,20 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   display: block;
   width: 0;
   height: 4px;
-  background: rgba(232, 238, 244, 0.6);
+  /* muted signal green with a crisp endpoint */
+  background: color-mix(in srgb, var(--signal) 45%, var(--well));
+  box-shadow: inset -2px 0 0 var(--signal);
 }
+.chat-budget.easing .chat-budget-fill { transition: width 200ms ease-out, box-shadow 300ms ease-out; }
+.chat-budget.compact .chat-budget-fill { box-shadow: inset -2px 0 0 color-mix(in srgb, var(--signal) 40%, transparent); }
+@media (prefers-reduced-motion: reduce) { .chat-budget.easing .chat-budget-fill { transition: none; } }
 .chat-budget.warn .chat-budget-fill {
   background: var(--trace);
+  box-shadow: none;
 }
 .chat-budget.over .chat-budget-fill {
   background: var(--alarm);
+  box-shadow: none;
 }
 .chat-budget-tip {
   display: none;

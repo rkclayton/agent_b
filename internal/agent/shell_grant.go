@@ -107,6 +107,7 @@ func (r *Runner) lapseShellGrants(s *session.Session, runID string) {
 // retain their existing run-end lifecycle.
 func (r *Runner) LapseSessionGrants(sessionID string) {
 	r.lapseSessionGrants(sessionID, "session closed")
+	r.ForgetHelpers(sessionID) // 2rt check 13: a closed chat's helper results go with it
 }
 
 func (r *Runner) RevokeSessionGrants(sessionID string) {

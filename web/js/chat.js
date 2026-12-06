@@ -2441,7 +2441,9 @@ function delegateDetail(args, delegated) {
     if (message.content) parts.push(String(message.content));
     return parts.join("\n");
   }).join("\n\n") : "";
-  const outcome = [delegated.connection ? `connection: ${delegated.connection}` : "", delegated.applied?.length ? `applied: ${delegated.applied.join(", ")}` : "", delegated.collided?.length ? `collided: ${delegated.collided.join(", ")}` : "", delegated.scratch ? `helper versions: ${delegated.scratch}` : ""].filter(Boolean).join("\n");
+  // 2rt check 13: the settled outcome and what the helper checked through its tools
+  const checks = Array.isArray(delegated.checks) ? delegated.checks.map((check) => `${check.tool} ${check.target || ""} (${check.ok ? "ok" : "failed"})`.replace(/\s+\(/, " (")) : [];
+  const outcome = [delegated.outcome ? `outcome: ${delegated.outcome}${delegated.reason ? ` — ${delegated.reason}` : ""}` : "", delegated.ref ? `helper: ${delegated.ref}` : "", checks.length ? `checked: ${checks.join("; ")}${delegated.more_checks ? `; and ${delegated.more_checks} more` : ""}` : "", delegated.connection ? `connection: ${delegated.connection}` : "", delegated.applied?.length ? `applied: ${delegated.applied.join(", ")}` : "", delegated.collided?.length ? `collided: ${delegated.collided.join(", ")}` : "", delegated.scratch ? `helper versions: ${delegated.scratch}` : ""].filter(Boolean).join("\n");
   return `arguments\n${JSON.stringify(args, null, 2)}${outcome ? `\n\nresult\n${outcome}` : ""}\n\nchild transcript\n${transcript}\n\nsummary\n${delegated.summary || ""}`;
 }
 function capResult(value) {

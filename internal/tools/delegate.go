@@ -26,6 +26,13 @@ type DelegateResult struct {
 	// (2rt check 12, item 347).
 	Tools []string `json:"tools,omitempty"`
 	Grant string   `json:"grant,omitempty"`
+	// Outcome, Reason, Checks and Ref are 2rt check 13: the settled outcome,
+	// what the helper checked through tools, and its chat-scoped reference.
+	Outcome    string          `json:"outcome,omitempty"`
+	Reason     string          `json:"reason,omitempty"`
+	Checks     []DelegateCheck `json:"checks,omitempty"`
+	MoreChecks int             `json:"more_checks,omitempty"`
+	Ref        string          `json:"ref,omitempty"`
 }
 
 type DelegateRequest struct {
@@ -33,6 +40,7 @@ type DelegateRequest struct {
 	Write                          bool
 	Tools                          []string // capabilities the parent requires the helper to have
 	ReadService                    string   // one registered HTTP service or https origin to read (item 347)
+	Evidence                       []string // earlier helpers' refs in this chat whose findings this helper starts from
 }
 
 type DelegateRunner func(context.Context, *session.Session, DelegateRequest) (DelegateResult, error)
@@ -62,7 +70,8 @@ func (*Delegate) Description() string {
 func (*Delegate) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{"task": map[string]any{"type": "string"}, "thoroughness": map[string]any{"type": "string", "enum": []string{"quick", "thorough"}, "default": "quick"}, "write": map[string]any{"type": "boolean", "default": false}, "connection": map[string]any{"type": "string"},
 		"tools":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Tools the helper must have, such as web_search; one it cannot have is named with why before it starts"},
-		"read_service": map[string]any{"type": "string", "description": "One registered HTTP service name or https origin the helper may read with GET or HEAD"}}, "required": []string{"task"}}
+		"read_service": map[string]any{"type": "string", "description": "One registered HTTP service name or https origin the helper may read with GET or HEAD"},
+		"evidence":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Refs of earlier helpers in this chat whose checked findings this helper starts from"}}, "required": []string{"task"}}
 }
 func (d *Delegate) Call(context.Context, *session.Session, map[string]any) (string, error) {
 	return "", errors.New("delegate requires detailed dispatch")
@@ -94,20 +103,29 @@ func (d *Delegate) CallDetailed(ctx context.Context, parent *session.Session, ar
 			}
 		}
 	}
-	result, err := d.run(ctx, parent, DelegateRequest{Task: task, Thoroughness: thoroughness, Write: write, Connection: strings.TrimSpace(connection), Tools: wanted, ReadService: strings.TrimSpace(readService)})
-	if err != nil {
+	var evidence []string
+	if list, ok := args["evidence"].([]any); ok {
+		for _, value := range list {
+			if ref, ok := value.(string); ok {
+				evidence = append(evidence, strings.TrimSpace(ref))
+			}
+		}
+	}
+	result, err := d.run(ctx, parent, DelegateRequest{Task: task, Thoroughness: thoroughness, Write: write, Connection: strings.TrimSpace(connection), Tools: wanted, ReadService: strings.TrimSpace(readService), Evidence: evidence})
+	if err != nil && result.Outcome == "" {
 		return CallDetail{Err: err}
 	}
 	status := "ok"
 	if result.Partial {
 		status = "partial"
 	}
-	content := DelegateHeader + "\n" + result.Summary
-	if len(result.Applied) > 0 {
-		content += "\napplied whole: " + strings.Join(result.Applied, ", ")
+	if result.Outcome != "" && result.Outcome != DelegateDone {
+		status = result.Outcome
 	}
-	if len(result.Collided) > 0 {
-		content += "\nnot applied; collided: " + strings.Join(result.Collided, ", ") + "\nhelper versions: " + result.Scratch
+	metadata := map[string]any{"delegate": result, "delegate_status": status, "delegate_tool_calls": result.ToolCalls}
+	if err != nil {
+		// a failed or cancelled helper still returns what it checked (2rt check 13)
+		return CallDetail{Err: errors.New(strings.TrimPrefix(result.Evidence(), DelegateHeader+"\n")), Category: "delegated", Untrusted: result.Untrusted, Metadata: metadata}
 	}
-	return CallDetail{Content: content, Category: "delegated", Untrusted: result.Untrusted, Metadata: map[string]any{"delegate": result, "delegate_status": status, "delegate_tool_calls": result.ToolCalls}}
+	return CallDetail{Content: result.Evidence(), Category: "delegated", Untrusted: result.Untrusted, Metadata: metadata}
 }

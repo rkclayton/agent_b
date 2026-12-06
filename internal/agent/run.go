@@ -154,6 +154,7 @@ type Runner struct {
 	delegateWake       chan struct{}
 	delegateApprovals  map[string]chan struct{}
 	delegateApproved   map[string]bool
+	helperResults      map[string][]keptHelper // guarded by delegateMu
 	// item 345: waits for another chat's run on a busy connection
 	connectionWaiter func(ctx context.Context, sessionID, connectionID string, limit time.Duration) bool
 }
@@ -425,56 +426,93 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 	if parent.ExternalContentSeen() {
 		child.MarkOutsideContent(parent.OutsideSource())
 	}
-	r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "status": "running"}))
-	defer r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "status": "completed"}))
+	ref := "helper-" + strings.TrimPrefix(child.ID, parent.ID+"-delegate-e-")
+	task := request.Task
+	if len(request.Evidence) > 0 {
+		earlier, err := r.helperEvidence(parent.ID, request.Evidence)
+		if err != nil {
+			return tools.DelegateResult{}, err
+		}
+		task = earlier + "\n\nTask:\n" + task
+	}
+	// 2rt check 13: the status that ends the activity is the settled outcome,
+	// never an unconditional "completed".
+	r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "ref": ref, "status": "running"}))
+	result := tools.DelegateResult{Ref: ref, Tools: plan.Tools, Grant: plan.GrantLabel}
+	if request.Connection != "" {
+		result.Connection = connectionLabel
+	}
+	settle := func(outcome, reason string) {
+		result.Outcome, result.Reason = outcome, reason
+		result.Transcript = child.MessagesCopy()
+		result.Checks, result.MoreChecks = tools.DelegateChecks(result.Transcript)
+		result.DurationMS = time.Since(started).Milliseconds()
+		result.ToolCalls = 0
+		for _, tool := range child.Snapshot().Tools {
+			result.ToolCalls += tool.Calls
+		}
+		result.Untrusted = child.ExternalContentSeen()
+		if result.Summary == "" {
+			result.Summary = lastAssistantSummary(result.Transcript)
+		}
+		r.keepHelperResult(parent.ID, result)
+		r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "ref": ref, "status": outcome, "tool_calls": result.ToolCalls, "checks": len(result.Checks)}))
+	}
 	connection, ok := r.currentConnection(child)
 	if !ok {
-		return tools.DelegateResult{}, fmt.Errorf("delegate connection %s is unavailable", child.ConnectionID)
+		err := fmt.Errorf("delegate connection %s is unavailable", child.ConnectionID)
+		settle(tools.DelegateFailed, err.Error())
+		return result, err
 	}
-	message, _ := r.makeMessage(ctx, connection, "user", request.Task, "history", 0)
+	message, _ := r.makeMessage(ctx, connection, "user", task, "history", 0)
 	child.Append(message)
 	r.bus.Publish(events.New(events.MessageAppended, child.ID, "", map[string]any{"message": message, "parent_session_id": parent.ID}))
 	ctx = context.WithValue(ctx, operatorReviewOwnerKey{}, operatorReviewOwner{chat: parent, runID: parentState.Run.RunID})
 	reason, detail, _ := r.Run(ctx, child, r.id("delegate"))
 	if ctx.Err() != nil {
-		return tools.DelegateResult{}, ctx.Err()
+		settle(tools.DelegateCancelled, "stopped before it finished")
+		result.Partial = true
+		return result, ctx.Err()
 	}
-	partial := false
 	if reason != "done" {
-		return tools.DelegateResult{}, fmt.Errorf("delegate stopped: %s: %s", reason, detail)
+		err := fmt.Errorf("delegate stopped: %s: %s", reason, detail)
+		settle(tools.DelegateFailed, reason+": "+detail)
+		result.Partial = true
+		return result, err
 	}
 	transcript := child.MessagesCopy()
 	summary := lastAssistantSummary(transcript)
 	if summary == "" {
 		summary = "No summary was produced before the child stopped."
-		partial = true
+		result.Partial = true
 	}
-	if tokens, _ := r.count(ctx, connection, summary); !partial && parentRoom > 0 && tokens > parentRoom {
+	if tokens, _ := r.count(ctx, connection, summary); !result.Partial && parentRoom > 0 && tokens > parentRoom {
 		message, _ := r.makeMessage(ctx, connection, "user", fmt.Sprintf("Tool access is now withdrawn. Rewrite your final answer within %d tokens and end on a complete sentence; do not request or call another tool.", parentRoom), "history", 0)
 		child.Append(message)
 		child.DisableTools()
 		child.SetRun(session.RunState{Status: "idle"})
 		if finalReason, finalDetail, _ := r.Run(ctx, child, r.id("delegate-fit")); finalReason != "done" {
-			return tools.DelegateResult{}, fmt.Errorf("delegate shorten stopped: %s: %s", finalReason, finalDetail)
+			err := fmt.Errorf("delegate shorten stopped: %s: %s", finalReason, finalDetail)
+			settle(tools.DelegateFailed, finalReason+": "+finalDetail)
+			return result, err
 		}
-		transcript = child.MessagesCopy()
-		summary = "[helper answer shortened to fit the parent context]\n" + lastAssistantSummary(transcript)
-		partial = true
+		summary = "[helper answer shortened to fit the parent context]\n" + lastAssistantSummary(child.MessagesCopy())
+		result.Partial = true
 	}
-	toolCalls := 0
-	for _, tool := range child.Snapshot().Tools {
-		toolCalls += tool.Calls
-	}
-	result := tools.DelegateResult{Summary: summary, Partial: partial, DurationMS: time.Since(started).Milliseconds(), ToolCalls: toolCalls, Transcript: transcript, Untrusted: child.ExternalContentSeen(), Tools: plan.Tools, Grant: plan.GrantLabel}
-	if request.Connection != "" {
-		result.Connection = connectionLabel
-	}
+	result.Summary = summary
 	if copy != nil {
+		var err error
 		result.Applied, result.Collided, result.Scratch, err = r.finishHelperCopy(ctx, parent, child.ID, copy)
 		if err != nil {
-			return tools.DelegateResult{}, err
+			settle(tools.DelegateFailed, "its files could not be applied: "+err.Error())
+			return result, err
+		}
+		if len(result.Collided) > 0 {
+			settle(tools.DelegateCollided, "its files were kept aside because the workspace changed meanwhile")
+			return result, nil
 		}
 	}
+	settle(tools.DelegateDone, "")
 	return result, nil
 }
 

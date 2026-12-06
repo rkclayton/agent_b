@@ -8,7 +8,7 @@ export function shellGrantApproval(data = {}) {
 }
 
 export function approvalChoices(data = {}) {
-	if (data.args?.untrusted_operator_confirmation) return [["once", "Run once"], ["deny", "No"]];
+	if (data.args?.untrusted_operator_confirmation) return [["once", "Run once"], ["session", "Don't ask again in this chat"], ["deny", "No"]];
 	if (data.kind === "credential") return [["session", "Yes, for this chat"], ["once", "Just once"], ["deny", "No"]];
 	if (data.kind === "cycle" || data.name === "run.cycle") return [["continue", "Continue"], ["stop", "Stop"]];
 	// the folder question is three buttons; Always trusts the folder
@@ -75,15 +75,18 @@ export function approvalText(data = {}) {
 	if (data.kind === "credential") return { title: "", request: "Use a stored credential?", reason: "", detail: "" };
 	if (data.args?.untrusted_operator_confirmation) {
 		const review = data.args;
-		const { command, source, ...parameters } = review.arguments || {};
+		const { command, source, language, ...parameters } = review.arguments || {};
 		const detail = [
-			`Working folder ${review.working_folder || "."}`,
 			review.executable && `Executable ${review.executable}`,
-			command || source,
+			language && `Language ${language}`,
 			Object.keys(parameters).length && JSON.stringify(parameters, null, 2),
 			review.launch_arguments?.length && JSON.stringify(review.launch_arguments, null, 2),
 		].filter(Boolean).join("\n");
-		return { title: "Run as you", request: "Run this operation after reading untrusted content?", reason: "", detail };
+		return {
+			title: "", request: "Run this command?", reason: untrustedReason(review.outside_source),
+			command: String(command ?? source ?? ""), folder: review.working_folder || ".",
+			purpose: commandPurpose(review.purpose), detail,
+		};
 	}
 	const human = data.human && typeof data.human === "object" ? data.human : null;
 	const imported = boundCredential(data) + importedOperations(data);
@@ -135,6 +138,108 @@ export function approvalText(data = {}) {
 	};
 }
 
+// the harness's own line on the command confirmation: what outside content
+// this chat read, from what the harness recorded. Nothing the model wrote.
+export function untrustedReason(source) {
+	const named = typeof source === "string" && source.trim() ? source.trim() : "outside content";
+	return `This chat read ${named}. Outside content can carry instructions, so check this is what you asked for.`;
+}
+
+export const COMMAND_PURPOSE_LIMIT = 160;
+
+// the agent's one sentence, made inert a second time on the page: no control,
+// format or direction-changing character, one line, cut at the limit.
+export function commandPurpose(value) {
+	if (typeof value !== "string") return "";
+	const text = value.replace(/[<>]/g, "").replace(/\s+/gu, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim();
+	const chars = Array.from(text);
+	return chars.length > COMMAND_PURPOSE_LIMIT ? `${chars.slice(0, COMMAND_PURPOSE_LIMIT - 1).join("").trimEnd()}…` : text;
+}
+
+export const COMMAND_PREVIEW_LINES = 4;
+
+function commandBlock(document, text) {
+	const wrap = document.createElement("div");
+	wrap.className = "approval-command";
+	const pre = document.createElement("pre");
+	const lines = text.split(/\r?\n/);
+	const clipped = lines.length > COMMAND_PREVIEW_LINES;
+	const preview = lines.slice(0, COMMAND_PREVIEW_LINES).join("\n");
+	pre.textContent = clipped ? preview : text;
+	wrap.append(pre);
+	if (clipped) {
+		const more = document.createElement("button");
+		more.type = "button";
+		more.className = "approval-command-more";
+		const hidden = lines.length - COMMAND_PREVIEW_LINES;
+		const closed = `+${hidden} ${hidden === 1 ? "line" : "lines"}`;
+		more.textContent = closed;
+		more.setAttribute("aria-expanded", "false");
+		more.onclick = () => {
+			const open = more.getAttribute("aria-expanded") !== "true";
+			pre.textContent = open ? text : preview;
+			more.textContent = open ? "Fewer lines" : closed;
+			more.setAttribute("aria-expanded", String(open));
+		};
+		wrap.append(more);
+	}
+	return wrap;
+}
+
+function createCommandConfirmation(document, data, wording, options) {
+	const content = document.createElement("section");
+	content.className = "approval-card chat-approval command-confirmation";
+	if (data.boundary_escape) content.classList.add("alarm");
+	const request = document.createElement("strong");
+	request.textContent = wording.request;
+	const reason = document.createElement("span");
+	reason.className = "approval-reason";
+	reason.textContent = wording.reason;
+	const body = document.createElement("div");
+	body.className = "approval-body";
+	body.append(reason, commandBlock(document, wording.command));
+	content.append(request, body);
+	const folder = document.createElement("span");
+	folder.className = "approval-folder";
+	folder.textContent = wording.folder;
+	body.append(folder);
+	if (wording.purpose) {
+		const purpose = document.createElement("span");
+		purpose.className = "approval-purpose";
+		purpose.textContent = `Agent says: ${wording.purpose}`;
+		body.append(purpose);
+	}
+	if (wording.detail) {
+		const technical = document.createElement("details");
+		technical.className = "approval-command-review";
+		const summary = document.createElement("summary");
+		summary.textContent = "Launch details";
+		const pre = document.createElement("pre");
+		pre.textContent = wording.detail;
+		technical.append(summary, pre);
+		body.append(technical);
+	}
+	if (!options.replay && options.decide) {
+		const actions = document.createElement("div");
+		actions.className = "approval-actions";
+		for (const [decision, label] of approvalChoices(data)) {
+			const button = document.createElement("button");
+			button.type = "button";
+			button.textContent = label;
+			if (decision === "once") {
+				button.className = "default";
+				button.autofocus = true;
+			}
+			// Enter never chooses to stop asking: only a deliberate click or Space does.
+			if (decision === "session") button.onkeydown = (event) => { if (event.key === "Enter") event.preventDefault(); };
+			button.onclick = () => options.decide(data.call_id, decision);
+			actions.append(button);
+		}
+		content.append(actions);
+	}
+	return content;
+}
+
 export function approvalDecisionText(decision) {
 	return ({
 		session: "allowed for this chat",
@@ -158,9 +263,11 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 	if (entry.decision) {
 		const decided = document.createElement("div");
 		decided.className = "approval-decided";
-		decided.textContent = `${wording.title || "Folder access"}: ${approvalDecisionText(entry.decision)}`;
+		const subject = data.args?.untrusted_operator_confirmation ? "Command" : (wording.title || "Folder access");
+		decided.textContent = `${subject}: ${approvalDecisionText(entry.decision)}`;
 		return decided;
 	}
+	if (data.args?.untrusted_operator_confirmation) return createCommandConfirmation(document, data, wording, options);
 	const content = document.createElement("section");
 	content.className = "approval-card chat-approval";
 	if (data.kind === "question") content.classList.add("question");

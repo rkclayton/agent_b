@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { approvalChoices, approvalDecisionText, approvalText, createApprovalCard, shellGrantApproval } from "./approval.js";
+import { approvalChoices, approvalDecisionText, approvalText, commandPurpose, createApprovalCard, shellGrantApproval, untrustedReason } from "./approval.js";
 
 test("both approval kinds expose exactly chat, once, and no in order", () => {
   for (const data of [
@@ -108,6 +108,9 @@ function fakeDocument() {
 		createElement: (tag) => {
 			const node = { tag, children: [], className: "", textContent: "", append(...children) { this.children.push(...children); } };
 			node.classList = { add: (name) => { node.className = `${node.className} ${name}`.trim(); } };
+			node.attributes = {};
+			node.setAttribute = (name, value) => { node.attributes[name] = String(value); };
+			node.getAttribute = (name) => node.attributes[name] ?? null;
 			return node;
 		},
 	};
@@ -128,4 +131,74 @@ test("a question card offers choices and a typed answer", () => {
 	input.value = "typed answer";
 	send.onclick();
 	assert.deepEqual(decided, [["ask-1", "", "Two"], ["ask-1", "", "typed answer"]]);
+});
+
+// Item 34f: the command confirmation after outside content.
+function commandCard(args = {}, entry = {}) {
+	const data = { call_id: "u1", name: "shell.operator_override", boundary_escape: true, args: {
+		untrusted_operator_confirmation: true, working_folder: "C:/work/acme", outside_source: "a web page from example.test",
+		arguments: { command: "git status" }, executable: "pwsh.exe", launch_arguments: ["-NoProfile"], ...args,
+	} };
+	const decided = [];
+	const card = createApprovalCard(fakeDocument(), { event: { data }, ...entry }, { decide: (...call) => decided.push(call) });
+	return { card, decided };
+}
+
+test("the command confirmation shows the command, the reason, the folder and the agent's purpose", () => {
+	const { card, decided } = commandCard({ purpose: "Check which files changed." });
+	const text = JSON.stringify(card);
+	assert.doesNotMatch(text, /Run as you/);
+	assert.equal(card.children[0].textContent, "Run this command?");
+	assert.equal(card.children[1].children[0].textContent, "This chat read a web page from example.test. Outside content can carry instructions, so check this is what you asked for.");
+	assert.equal(card.children[1].children[1].children[0].textContent, "git status");
+	assert.equal(card.children[1].children[1].children[0].tag, "pre");
+	assert.equal(card.children[1].children[2].textContent, "C:/work/acme");
+	assert.equal(card.children[1].children[3].textContent, "Agent says: Check which files changed.");
+	const buttons = card.children.at(-1).children;
+	assert.deepEqual(buttons.map((button) => button.textContent), ["Run once", "Don't ask again in this chat", "No"]);
+	assert.equal(buttons[0].autofocus, true);
+	assert.notEqual(buttons[1].autofocus, true);
+	let prevented = false;
+	buttons[1].onkeydown({ key: "Enter", preventDefault: () => { prevented = true; } });
+	assert.equal(prevented, true);
+	buttons[1].onclick();
+	assert.deepEqual(decided, [["u1", "session"]]);
+});
+
+test("no purpose draws no Agent says line, and an unnamed source still explains", () => {
+	const { card } = commandCard({ outside_source: undefined });
+	assert.doesNotMatch(JSON.stringify(card), /Agent says/);
+	assert.equal(card.children[1].children[0].textContent, untrustedReason(""));
+});
+
+test("a long script shows four lines and expands in place", () => {
+	const NL = String.fromCharCode(10);
+	const source = ["one", "two", "three", "four", "five", "six"].join(NL);
+	const preview = ["one", "two", "three", "four"].join(NL);
+	const { card } = commandCard({ arguments: { language: "powershell", source } });
+	const block = card.children[1].children[1];
+	assert.equal(block.children[0].textContent, preview);
+	const more = block.children[1];
+	assert.equal(more.textContent, "+2 lines");
+	more.onclick();
+	assert.equal(block.children[0].textContent, source);
+	assert.equal(more.getAttribute("aria-expanded"), "true");
+	more.onclick();
+	assert.equal(block.children[0].textContent, preview);
+});
+
+test("a hostile purpose is one inert line cut at 160 characters", () => {
+	const hostile = ["<img src=x onerror=alert(1)>", "rm -rf" + String.fromCharCode(0x202e) + " /" + String.fromCharCode(7)].join(String.fromCharCode(10));
+	assert.equal(commandPurpose(hostile), "img src=x onerror=alert(1) rm -rf /");
+	const long = commandPurpose("x".repeat(500));
+	assert.equal(Array.from(long).length, 160);
+	assert.ok(long.endsWith("…"));
+	assert.equal(commandPurpose(undefined), "");
+});
+
+test("the decided command line never says Run as you", () => {
+	for (const [decision, line] of [["once", "Command: allowed once"], ["session", "Command: allowed for this chat"], ["deny", "Command: denied"]]) {
+		const { card } = commandCard({}, { decision });
+		assert.equal(card.textContent, line);
+	}
 });

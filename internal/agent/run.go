@@ -408,7 +408,7 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 		child.Scratch, child.IsolatedHelper = true, true
 	}
 	if parent.ExternalContentSeen() {
-		child.MarkExternalContentSeen()
+		child.MarkOutsideContent(parent.OutsideSource())
 	}
 	r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "status": "running"}))
 	defer r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "status": "completed"}))
@@ -1071,7 +1071,7 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 	if outsideCard && r.hasPolicyChatGrant(s.ID, outsideFolderChatGrant) {
 		overrideDecision = "once"
 	} else {
-		if (name == "shell" || name == "run_script") && cfg.Shell.ConfirmUntrustedOperator() && s.ExternalContentSeen() {
+		if (name == "shell" || name == "run_script") && cfg.Shell.ConfirmUntrustedOperator() && s.ExternalContentSeen() && !untrustedConfirmOff(ctx, s) {
 			reviewedWorkspace, _ = s.WorkspaceLocation()
 			for key, value := range operatorReviewArgs(name, reviewedWorkspace, args) {
 				overrideArgs[key] = value

@@ -195,7 +195,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
 - `search_text {pattern,path?,glob?}` recursively applies a regular expression to text, optionally filters by basename glob,
   skips configured ignored directories, inaccessible descendants, inaccessible files, and NUL-detected binary files, and returns `path:line: text`.
   Skipped inaccessible entries are counted. Results use the configured match count and per-line rune caps; no matches is a successful `no matches` result.
-- `shell {command,timeout_s?,deliverables?}` starts an unconfined command in the workspace directory with bounded combined stdout/stderr.
+- `shell {command,timeout_s?,deliverables?,purpose?}` starts an unconfined command in the workspace directory with bounded combined stdout/stderr.
   Its model-facing description names the dialect it actually runs in (item 2gb): a configured Windows PowerShell resolves to PowerShell 7 when the host has one,
   on PATH or at the standard install path, and the description says `&&` and `||` work;
   with only Windows PowerShell 5.1 the tool rewrites those two operators before execution — `a && b` to `a; if ($?) { b }` and `a || b` to `a;
@@ -231,7 +231,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
 - `search {pattern,path?,target?:content|name,glob?,cursor?}` matches text lines or names in traversal order. Name search supports `**` and returns up to 200 paths per page. Content search uses a regular expression and optional filename glob.
   Pages report completion, result and traversal limits, cancellation or the 30-second timeout. Incomplete pages retain accumulated hits and may provide a cursor.
   A cursor lasts up to 15 minutes in the current process, requires the same chat, query and identity route, and does not grant folder access. A rejected cursor can be omitted to restart.
-- `run_script {language:powershell|python|node,source,timeout_s?,deliverables?}` sends source over stdin without creating or executing a script file.
+- `run_script {language:powershell|python|node,source,timeout_s?,deliverables?,purpose?}` sends source over stdin without creating or executing a script file. `purpose`, on both, is one optional sentence the command confirmation shows as "Agent says:"; the tool never reads it, and its absence changes nothing.
   Both script tools accept up to 16 workspace-relative output paths. When the call succeeds, newly created or changed regular files that resolve inside the workspace appear in the existing result `files` list and respect the configured delivery mode. Missing files, unchanged files, intermediate files without a declaration, and paths outside the workspace are excluded.
   The PowerShell launcher reads UTF-8 source from stdin as one script block and emits UTF-8 console output. `-File` and `-EncodedCommand` are never used. It shares shell's identity,
   split-mode confirmation, configured approval policy, timeout/output limits, working directory, process-tree handling, and once-approved operator override.

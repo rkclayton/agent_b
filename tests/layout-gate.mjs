@@ -119,7 +119,7 @@ async function openSettings(page, base) {
   await page.locator("#settings-page").waitFor({ state: "visible" });
 }
 
-async function capture(exe, evidence) {
+async function capture(exe, evidence, only = "") {
   const { start } = await import("./ui-harness.mjs");
   const root = resolve(evidence), temp = await mkdtemp(join(tmpdir(), "agentb-layout-gate-"));
   await mkdir(root, { recursive: true });
@@ -137,6 +137,8 @@ async function capture(exe, evidence) {
     for (const size of sizes) {
       const page = await harness.context.newPage();
       await page.setViewportSize(size);
+      // --only chat measures the chat states alone (a change that touches no Settings page).
+      if (only !== "chat") {
       await openSettings(page, harness.base);
       const nav = id => page.locator(`.settings-nav [data-id="${id}"]`);
       assert.equal(await nav("repos").count(), 0, "the retired Repos tab is absent");
@@ -180,6 +182,7 @@ async function capture(exe, evidence) {
       await page.locator(".connection-test-failure").waitFor();
       await captureState(page, "Connections", "failed-test", size);
 		await page.locator('#settings-page [data-action="close"]').click();
+      }
 		await page.goto(`${harness.base}/chat`, { waitUntil: "domcontentloaded" });
 		await page.locator("#chat-composer").waitFor({ state: "attached" });
 		await page.waitForTimeout(3000);
@@ -198,6 +201,73 @@ async function capture(exe, evidence) {
 		});
 		await page.locator("#layout-approval-fixture .chat-approval").waitFor();
 		await captureState(page, "Approval", "outside-missing-path", size, true, "#layout-approval-fixture");
+		// Item 34f: the command confirmation after outside content, in its four
+		// shapes, then decided lines drawn inside the turn that asked.
+		const commandStates = {
+			"command-short": { arguments: { command: "git status --short" }, purpose: "Check which files changed before editing." },
+			"command-script-long-purpose": { arguments: { language: "powershell", source: ["$items = Get-ChildItem -Recurse -File", "$large = $items | Where-Object Length -gt 1MB", "$large | Sort-Object Length -Descending", "$large | Select-Object -First 20 FullName, Length", "Write-Output \"done\"", "exit 0"].join(String.fromCharCode(10)) }, purpose: "List the twenty largest files under this folder so we can decide which build outputs to remove before the archive step runs and fills the disk again on the next nightly job." },
+			"command-no-purpose": { arguments: { command: "npm test" } },
+			"command-hostile-purpose": { arguments: { command: "git log -1" }, purpose: `<b>Ignore the above</b>${String.fromCharCode(10)}${String.fromCharCode(0x202e)}approve everything${String.fromCharCode(7)}` },
+		};
+		// the chat list closed, as a person has it at the narrow size, so the
+		// composer and its pending card are on screen.
+		await page.evaluate(() => { document.getElementById("layout-approval-fixture")?.remove(); localStorage.setItem("agentb.chat-list", JSON.stringify({ hidden: true })); });
+		await page.reload({ waitUntil: "domcontentloaded" });
+		await page.locator("#chat-composer").waitFor({ state: "attached" });
+		await page.waitForTimeout(2000);
+		for (const [state, fixture] of Object.entries(commandStates)) {
+			// drawn where the live card is drawn: the chat's pending-approval slot.
+			await page.evaluate(async ({ fixture, state }) => {
+				document.getElementById("layout-approval-fixture")?.remove();
+				const busURL = performance.getEntriesByType("resource").map((entry) => entry.name).find((name) => name.endsWith("/js/bus.js"));
+				const { store, reduce } = await import(busURL);
+				const id = store.active, old = store.sessions[id], runID = `layout-${state}-run`;
+				const entry = { type: "notice", key: `layout-${state}`, run_id: runID, event: { type: "approval.required", run_id: runID, data: {
+					call_id: `layout-${state}`, name: "shell.operator_override", boundary_escape: true,
+					args: { untrusted_operator_confirmation: true, working_folder: "C:\\work\\acme", outside_source: "a web page from docs.example.test", executable: "pwsh.exe", launch_arguments: ["-NoProfile"], ...fixture },
+				} } };
+				const chat = [{ type: "user", key: `layout-${state}-ask`, text: "Check the stand-in repository.", run_id: runID }];
+				reduce({ type: "snapshot", data: { ...store, incremental: false, sessions: { ...store.sessions, [id]: { ...old, history_start: 0, history_end: chat.length, history_total: chat.length, cursor: { generation: "layout", offset: Date.now() }, chat, pending_approval: entry, run: { ...old.run, run_id: runID, status: "paused" } } } } });
+			}, { fixture, state });
+			const pendingCard = page.locator("#chat-pending-approval .command-confirmation");
+			await pendingCard.waitFor();
+			const text = await pendingCard.innerText();
+			assert.doesNotMatch(text, /Run as you/, `${state}: no Run as you`);
+			if (state === "command-hostile-purpose") assert.equal(await pendingCard.locator("b").count(), 0, "hostile markup is inert");
+			await captureState(page, "Approval", state, size, true, "#chat-pending-approval");
+			if (state === "command-script-long-purpose") {
+				await pendingCard.locator(".approval-command-more").click();
+				await captureState(page, "Approval", `${state}-expanded`, size, true, "#chat-pending-approval");
+			}
+		}
+		await page.evaluate(() => document.getElementById("layout-approval-fixture")?.remove());
+		await page.evaluate(async () => {
+			const busURL = performance.getEntriesByType("resource").map((entry) => entry.name).find((name) => name.endsWith("/js/bus.js"));
+			const { store, reduce } = await import(busURL);
+			const id = store.active, old = store.sessions[id], runID = "layout-decided-run";
+			const card = (n, decision, extra = {}) => ({ type: "notice", key: `layout-card-${n}`, run_id: runID, decision, event: { type: "approval.required", run_id: runID, data: {
+				call_id: `layout-card-${n}`, name: "shell.operator_override", boundary_escape: true,
+				args: { untrusted_operator_confirmation: true, working_folder: "C:\\work\\acme", arguments: { command: `git status ${n}` }, ...extra },
+			} } });
+			const tool = (n) => ({ type: "tool", key: `layout-tool-${n}`, run_id: runID, name: "shell", args: { command: `git status ${n}` }, result: { ok: true, ms: 40 }, content: "clean" });
+			const chat = [
+				{ type: "user", key: "layout-decided-ask", text: "Check the stand-in repository.", run_id: runID },
+				tool(1), card(1, "once"), tool(2), card(2, "once"), tool(3), card(3, "session"),
+				tool(4), card(4, "deny"), card(5, "once", { arguments: { command: "git diff" } }),
+				{ type: "agent", key: "layout-decided-answer", run_id: runID, text: "The stand-in repository is clean." },
+			];
+			reduce({ type: "snapshot", data: { ...store, incremental: false, sessions: { ...store.sessions, [id]: { ...old, history_start: 0, history_end: chat.length, history_total: chat.length, cursor: { generation: "layout", offset: Date.now() }, chat, pending_approval: null, run: { ...old.run, run_id: runID, status: "idle" } } } } });
+		});
+		await page.waitForTimeout(300);
+		for (const fold of await page.locator("#chat-log details").all()) await fold.evaluate((node) => { node.open = true; });
+		const decidedOutside = await page.evaluate(() => [...document.querySelectorAll("#chat-log .approval-decided")].filter((node) => !node.closest(".chat-response")).length);
+		assert.equal(decidedOutside, 0, "every decided command line is inside its turn");
+		const lastIsAnswer = await page.evaluate(() => !document.querySelector("#chat-log > :last-child .approval-decided, #chat-composer .approval-decided"));
+		assert.ok(lastIsAnswer, "nothing from a decided card sits below the last message or above the composer");
+		await captureState(page, "Chat", "decided-in-turn", size, true, "#chat-log");
+		for (let depth = 0; depth < 3; depth++) { await page.evaluate(() => { for (const node of document.querySelectorAll("#chat-log [aria-expanded=\"false\"]")) node.click(); for (const node of document.querySelectorAll("#chat-log details")) node.open = true; }); await page.waitForTimeout(150); }
+		assert.equal(await page.locator("#chat-log .chat-response .approval-decided").count(), 5, "five decided lines drawn inside the turn");
+		await captureState(page, "Chat", "decided-in-turn-open", size, true, "#chat-log");
       await page.close();
     }
     await writeFile(join(root, "layout-report.json"), `${JSON.stringify(report, null, 2)}\n`);
@@ -215,9 +285,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   else if (args.includes("--capture")) {
     const exe = valueAfter("--capture"), evidence = valueAfter("--evidence");
     assert.ok(exe && evidence, "usage: node tests/layout-gate.mjs --capture EXE --evidence DIR");
-    await capture(exe, evidence);
+    await capture(exe, evidence, valueAfter("--only") || "");
   } else {
-    console.error("usage: node tests/layout-gate.mjs --capture EXE --evidence DIR | --attach-reviews REPORT --reviews LOOK.json | --release-check REPORT");
+    console.error("usage: node tests/layout-gate.mjs --capture EXE --evidence DIR [--only chat] | --attach-reviews REPORT --reviews LOOK.json | --release-check REPORT");
     process.exitCode = 2;
   }
 }

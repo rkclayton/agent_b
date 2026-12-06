@@ -635,6 +635,13 @@ function groupResponses(entries, activeID) {
       response = null;
       continue;
     }
+    // A decided card belongs to the turn that asked: its line is drawn among
+    // that turn's steps, at the call it answered, live and after reopen, and
+    // never stacks below the last message (item 34f).
+    if (entry.type === "notice" && entry.event?.type === "approval.required" && entry.decision && entry.run_id && !answeredQuestion(entry)) {
+      forRun(entry.run_id, role, true).items.push(entry);
+      continue;
+    }
     if (entry.type === "notice" && entry.event?.type === "approval.required" && !answeredQuestion(entry)) {
       if (response) response.items.push({ type: "work-boundary" });
       grouped.push(entry);

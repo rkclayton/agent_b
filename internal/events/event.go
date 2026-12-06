@@ -1,6 +1,9 @@
 package events
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 type Event struct {
 	Seq       int64  `json:"seq"`
@@ -298,4 +301,17 @@ type CompactionFailure struct {
 
 func New(eventType, sessionID, runID string, data any) Event {
 	return Event{TS: time.Now().UTC().Format("2006-01-02T15:04:05.000Z07:00"), SessionID: sessionID, RunID: runID, Type: eventType, Data: data}
+}
+
+// AttachedFileSource names an attached file for the command confirmation's
+// outside-content line: the file's name only, never its folder.
+func AttachedFileSource(path string) string {
+	name := path
+	if index := strings.LastIndexAny(name, `/\`); index >= 0 {
+		name = name[index+1:]
+	}
+	if name == "" {
+		return "an attached file"
+	}
+	return "the attached file " + name
 }

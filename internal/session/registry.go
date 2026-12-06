@@ -428,6 +428,8 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		Closed: saved.Closed, ReadOnlyHistory: readOnlyHistory, NamePinned: saved.NamePinned, Origin: saved.Origin, Owner: saved.Owner, Messages: append([]events.Message(nil), saved.Messages...), Budget: saved.Budget,
 		tasks:               append([]events.TaskItem(nil), saved.Tasks...),
 		externalContentSeen: saved.ExternalContentSeen,
+		outsideSource:       saved.OutsideSource,
+		untrustedConfirmOff: saved.UntrustedConfirmOff,
 		LogPath:             logPath, Runnable: runnable, NotRunnableReason: notRunnableReason,
 		toolResultDirectory: r.writers.ToolResultDirectory(saved.ID),
 		retainedResults:     r.writers.RetainedResults(),
@@ -1018,7 +1020,10 @@ func (r *Registry) ApplyMirrored(event events.Event) error {
 	_ = json.Unmarshal(raw, &data)
 	switch event.Type {
 	case events.MessageAppended:
-		item.externalContentSeen = item.externalContentSeen || len(data.Message.Attachments) > 0
+		if attached := data.Message.Attachments; len(attached) > 0 {
+			item.externalContentSeen = true
+			item.outsideSource = events.AttachedFileSource(attached[len(attached)-1].Path)
+		}
 		item.Messages = append(item.Messages, data.Message)
 		if data.Reply != nil {
 			item.Messages = append(item.Messages, *data.Reply)
@@ -1445,6 +1450,7 @@ func (r *Registry) Reset(id string) (string, error) {
 	s.Messages = nil
 	s.tasks = nil
 	s.externalContentSeen, s.untrustedInTurn = false, false
+	s.outsideSource, s.untrustedConfirmOff = "", false
 	s.ToolCalls = map[string]int{}
 	s.queuedMessages = 0
 	s.modelTurns = 0

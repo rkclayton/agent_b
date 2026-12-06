@@ -360,6 +360,10 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 	}
 	if previous.ID == next.ID {
 		next.ExternalContentSeen = next.ExternalContentSeen || previous.ExternalContentSeen
+		next.UntrustedConfirmOff = next.UntrustedConfirmOff || previous.UntrustedConfirmOff
+		if next.OutsideSource == "" {
+			next.OutsideSource = previous.OutsideSource
+		}
 	}
 	if !next.ExternalContentSeen {
 		for _, entry := range next.Chat {
@@ -463,6 +467,7 @@ func projectWorkspaceBound(next Snapshot, data map[string]any) Snapshot {
 
 func projectSessionReset(next Snapshot, data map[string]any) Snapshot {
 	next.ExternalContentSeen = false
+	next.OutsideSource, next.UntrustedConfirmOff = "", false
 	next.Messages = []events.Message{}
 	next.Tools = cloneTools(next.Tools)
 	for index := range next.Tools {
@@ -652,6 +657,9 @@ func projectToolProgress(next Snapshot, record Record, data map[string]any) Snap
 func projectToolResult(next Snapshot, record Record, data map[string]any, live bool) Snapshot {
 	if exposedToolResult(data) {
 		next.ExternalContentSeen = true
+		if source := stringValue(data["outside_source"]); source != "" {
+			next.OutsideSource = source
+		}
 	}
 	next.Activity.StateStartedAt = eventMillis(record.Event)
 	next.Activity.ActiveTool = ""
@@ -718,8 +726,9 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	if err := decode(record.Event.Data, &wrapper); err != nil {
 		return previous, err
 	}
-	if len(wrapper.Message.Attachments) > 0 {
+	if attached := wrapper.Message.Attachments; len(attached) > 0 {
 		next.ExternalContentSeen = true
+		next.OutsideSource = events.AttachedFileSource(attached[len(attached)-1].Path)
 	}
 	next.Messages = cloneMessages(next.Messages)
 	if wrapper.Message.Category == "summary" {
@@ -885,6 +894,9 @@ func projectBudgetEvent(next, previous Snapshot, record Record) (Snapshot, error
 func projectApprovalDecided(next Snapshot, record Record, data map[string]any) Snapshot {
 	next.Activity.StateStartedAt = eventMillis(record.Event)
 	decision := stringValue(data["decision"])
+	if decision == "session" && data["untrusted_operator"] == true {
+		next.UntrustedConfirmOff = true
+	}
 	if decision != "superseded" && decision != "dismissed" {
 		next.Run.Status = "running"
 	}

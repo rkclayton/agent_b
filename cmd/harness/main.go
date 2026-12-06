@@ -410,6 +410,7 @@ func restoreProjectedChat(registry *session.Registry, bus *events.Bus, snapshot 
 	saved.RestoreConfiguredTools = snapshot.LegacyFolderTools
 	saved.Tasks = projection.LastTaskItems(snapshot.Chat)
 	saved.ExternalContentSeen = snapshot.ExternalContentSeen
+	saved.OutsideSource, saved.UntrustedConfirmOff = snapshot.OutsideSource, snapshot.UntrustedConfirmOff
 	saved.Run = closeRunCutByProcessDeath(saved.Run, snapshot.Timeline)
 	// A journal that starts with no creation record takes its first record's time, at every
 	// restore and with no write to it; the restore's own record then carries it (30u).

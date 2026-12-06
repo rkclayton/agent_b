@@ -260,15 +260,33 @@ func TestUntrustedExposureSurvivesCompactionAndClearsOnReset(t *testing.T) {
 		}
 		state = next
 	}
-	apply(events.ToolResult, map[string]any{"name": "fetch_url", "call_id": "read", "ok": true, "untrusted": true})
+	apply(events.ToolResult, map[string]any{"name": "fetch_url", "call_id": "read", "ok": true, "untrusted": true, "outside_source": "a web page from example.test"})
 	apply(events.MessageAppended, map[string]any{"message": events.Message{ID: "old", Role: "tool", Category: "fetched", Content: "external content"}})
+	// item 34f: the command confirmation's per-chat choice and the named
+	// source are kept through compaction and on reopen.
+	apply(events.ApprovalDecided, map[string]any{"call_id": "c1", "decision": "once", "untrusted_operator": true})
+	if state.UntrustedConfirmOff {
+		t.Fatal("run once ended the confirmation for the chat")
+	}
+	apply(events.ApprovalDecided, map[string]any{"call_id": "c2", "decision": "session"})
+	if state.UntrustedConfirmOff {
+		t.Fatal("another card's chat decision ended the command confirmation")
+	}
+	apply(events.ApprovalDecided, map[string]any{"call_id": "c3", "decision": "session", "untrusted_operator": true})
 	apply(events.Compaction, map[string]any{"kind": "fresh", "affected_ids": []string{"old"}, "summary_message_id": "handoff"})
 	apply(events.MessageAppended, map[string]any{"message": events.Message{ID: "handoff", Role: "harness", Category: "summary", Content: "derived summary"}})
 	if !state.ExternalContentSeen || len(state.Messages) != 1 || state.Messages[0].ID != "handoff" {
 		t.Fatalf("compacted state exposure=%v messages=%+v", state.ExternalContentSeen, state.Messages)
 	}
+	if !state.UntrustedConfirmOff || state.OutsideSource != "a web page from example.test" {
+		t.Fatalf("compaction lost the chat choice or source: off=%v source=%q", state.UntrustedConfirmOff, state.OutsideSource)
+	}
+	apply(events.MessageAppended, map[string]any{"message": events.Message{ID: "u2", Role: "user", Content: "see file", Attachments: []events.Attachment{{Path: `C:\work\acme\notes.txt`}}}})
+	if state.OutsideSource != "the attached file notes.txt" {
+		t.Fatalf("attachment source=%q", state.OutsideSource)
+	}
 	apply(events.SessionReset, nil)
-	if state.ExternalContentSeen {
+	if state.ExternalContentSeen || state.UntrustedConfirmOff || state.OutsideSource != "" {
 		t.Fatal("reset inherited exposure from the old chat contents")
 	}
 }

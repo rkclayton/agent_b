@@ -347,7 +347,11 @@ func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, cal
 
 func (g *Gate) publishDecision(wait *approvalWait, decision string) {
 	if g.bus != nil {
-		g.bus.Publish(events.New(events.ApprovalDecided, wait.sessionID, wait.runID, map[string]any{"call_id": wait.callID, "decision": decision}))
+		data := map[string]any{"call_id": wait.callID, "decision": decision}
+		if wait.scopeKind == approvalOperatorOnce {
+			data["untrusted_operator"] = true
+		}
+		g.bus.Publish(events.New(events.ApprovalDecided, wait.sessionID, wait.runID, data))
 	}
 }
 func (g *Gate) Decide(sessionID, callID, decision string) error {
@@ -386,8 +390,8 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 	if !ok {
 		return fmt.Errorf("approval not found")
 	}
-	if wait.scopeKind == approvalOperatorOnce && decision != "approve" && decision != "once" && decision != "deny" {
-		return fmt.Errorf("this confirmation can only approve one execution")
+	if wait.scopeKind == approvalOperatorOnce && decision != "approve" && decision != "once" && decision != "session" && decision != "deny" {
+		return fmt.Errorf("this confirmation can only run once, stop asking in this chat, or deny")
 	}
 	if decision == "run" && wait.scopeKind != approvalShellScopes && wait.scopeKind != approvalFileScopes {
 		return fmt.Errorf("decision %s requires a run-scoped shell or file-tool approval", decision)

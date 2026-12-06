@@ -218,7 +218,15 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .approval-card pre { margin: 2px 0; color: var(--trace); }
 .approval-command-review { min-width: 0; }
 .approval-command-review pre { max-height: min(35dvh, 16rem); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.approval-actions { display: flex; gap: 6px; }
+.command-confirmation { color: var(--ink); }
+.command-confirmation .approval-body { display: grid; gap: 2px; min-width: 0; }
+.command-confirmation .approval-reason { color: var(--trace); }
+.approval-command { display: grid; justify-items: start; min-width: 0; }
+.approval-command pre { margin: 2px 0 0; color: var(--ink); font: var(--ct)/var(--lead-tight) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-approval .approval-command button.approval-command-more { margin-left: 0; color: var(--mute); }
+.approval-folder { color: var(--mute); font: var(--ct)/var(--lead-tight) var(--mono); overflow-wrap: anywhere; }
+.approval-purpose { color: var(--mute); overflow-wrap: anywhere; }
+.approval-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .approval-actions button { margin-left: 0 !important; }
 .approval-actions button.default { color: var(--ink); }
 .approval-card.question .approval-actions input { min-width:0; background:var(--well); border:1px solid var(--bezel); color:var(--ink); font:inherit; }

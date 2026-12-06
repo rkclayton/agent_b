@@ -75,10 +75,16 @@ func (s *Shell) Description() string {
 }
 func (s *Shell) Schema() map[string]any {
 	cfg := s.config()
-	return map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "string"}, "timeout_s": map[string]any{"type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS}, "deliverables": deliverablesSchema()}, "required": []string{"command"}}
+	return map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "string"}, "timeout_s": map[string]any{"type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS}, "deliverables": deliverablesSchema(), "purpose": purposeSchema()}, "required": []string{"command"}}
 }
 
 const MaxDeclaredDeliverables = 16
+
+// purposeSchema is the optional sentence the command confirmation shows as
+// "Agent says:". The tool never reads it; a call without it runs the same.
+func purposeSchema() map[string]any {
+	return map[string]any{"type": "string", "maxLength": 300, "description": "One sentence saying why this is needed"}
+}
 
 func deliverablesSchema() map[string]any {
 	return map[string]any{"type": "array", "maxItems": MaxDeclaredDeliverables, "items": map[string]any{"type": "string", "maxLength": 1024}, "description": "Finished outputs created or changed by this call, relative to the chat folder"}

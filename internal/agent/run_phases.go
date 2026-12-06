@@ -818,11 +818,28 @@ func (x *runState) runRawTool(item *runToolResult) {
 			r.setFlightToolOutput(x.s.ID, x.runID, item.content)
 		}
 		if item.ok {
-			if item.call.Name == "read_file" && (untrustedAttachmentRead(x.s, item.args) || savedToolResultRead(item.args)) {
+			attachmentRead := item.call.Name == "read_file" && untrustedAttachmentRead(x.s, item.args)
+			if attachmentRead || item.call.Name == "read_file" && savedToolResultRead(item.args) {
 				item.untrusted = true
 			}
 			if item.untrusted || item.call.Name == "call_service" && item.metadata["status"] != nil {
-				x.s.MarkExternalContentSeen()
+				// the command confirmation names this source; reading an
+				// attachment keeps the attachment's own name, recorded when it
+				// arrived, rather than its extracted text's file.
+				source := ""
+				if !attachmentRead {
+					source = outsideSource(item.call.Name, item.args)
+					if savedToolResultRead(item.args) {
+						source = "a saved tool result"
+					}
+				}
+				x.s.MarkOutsideContent(source)
+				if source != "" {
+					if item.metadata == nil {
+						item.metadata = map[string]any{}
+					}
+					item.metadata["outside_source"] = source
+				}
 			}
 		}
 		if item.untrusted {

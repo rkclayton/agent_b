@@ -3,6 +3,10 @@ package agent
 import (
 	"context"
 	"errors"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"unicode"
 
 	"harness/internal/session"
 	"harness/internal/tools"
@@ -15,25 +19,100 @@ type operatorReviewOwner struct {
 	runID string
 }
 
-func (r *Runner) waitOperatorReview(ctx context.Context, chat *session.Session, runID, callID, name string, args map[string]any) (string, error) {
+// operatorReviewTarget is the chat whose person answers this confirmation: a
+// helper's card goes to the chat that started the helper.
+func operatorReviewTarget(ctx context.Context, chat *session.Session, runID, callID string) (*session.Session, string, string) {
 	owner, _ := ctx.Value(operatorReviewOwnerKey{}).(operatorReviewOwner)
 	if owner.chat != nil && chat.ParentSessionID == owner.chat.ID {
-		return r.gate.WaitBoundaryDecision(ctx, owner.chat, owner.runID, chat.ID+":"+callID, name, args)
+		return owner.chat, owner.runID, chat.ID + ":" + callID
 	}
-	return r.gate.WaitBoundaryDecision(ctx, chat, runID, callID, name, args)
+	return chat, runID, callID
+}
+
+// untrustedConfirmOff reports whether the person chose "Don't ask again in
+// this chat" for this chat or for the chat that started this helper.
+func untrustedConfirmOff(ctx context.Context, chat *session.Session) bool {
+	target, _, _ := operatorReviewTarget(ctx, chat, "", "")
+	return chat.UntrustedConfirmOff() || target.UntrustedConfirmOff()
+}
+
+func (r *Runner) waitOperatorReview(ctx context.Context, chat *session.Session, runID, callID, name string, args map[string]any) (string, error) {
+	target, targetRun, targetCall := operatorReviewTarget(ctx, chat, runID, callID)
+	source := chat.OutsideSource()
+	if source == "" {
+		source = target.OutsideSource()
+	}
+	if source != "" {
+		args["outside_source"] = source
+	}
+	decision, err := r.gate.WaitBoundaryDecision(ctx, target, targetRun, targetCall, name, args)
+	// "Don't ask again in this chat" ends this confirmation for the chat and
+	// its helpers, and runs this one command exactly as "Run once" does. It
+	// grants nothing else: no identity, shell or file grant follows from it.
+	if err == nil && decision == "session" {
+		target.SetUntrustedConfirmOff()
+		decision = "once"
+	}
+	return decision, err
+}
+
+// MaxCommandPurpose is the longest purpose sentence the confirmation shows.
+const MaxCommandPurpose = 160
+
+// commandPurpose is the model's optional one sentence about why it needs the
+// command, made inert: control, format and direction-changing characters
+// go, line breaks and runs of space become one space, markup brackets are
+// dropped, and the result is cut at MaxCommandPurpose characters.
+func commandPurpose(args map[string]any) string {
+	raw, _ := args["purpose"].(string)
+	var out strings.Builder
+	space := false
+	for _, char := range raw {
+		switch {
+		case char == '<' || char == '>':
+			continue
+		case unicode.IsSpace(char):
+			space = out.Len() > 0
+			continue
+		case unicode.IsControl(char) || unicode.Is(unicode.Cf, char) || unicode.In(char, unicode.Bidi_Control):
+			continue
+		}
+		if space {
+			out.WriteByte(' ')
+			space = false
+		}
+		out.WriteRune(char)
+	}
+	text := []rune(out.String())
+	if len(text) > MaxCommandPurpose {
+		return strings.TrimSpace(string(text[:MaxCommandPurpose-1])) + "…"
+	}
+	return string(text)
 }
 
 func operatorReviewArgs(name, workspace string, args map[string]any) map[string]any {
-	return map[string]any{
+	arguments := map[string]any{}
+	for key, value := range sanitizedToolArguments(name, args) {
+		if key != "purpose" {
+			arguments[key] = value
+		}
+	}
+	review := map[string]any{
 		"untrusted_operator_confirmation": true,
 		"working_folder":                  workspace,
-		"arguments":                       sanitizedToolArguments(name, args),
-		"reason":                          "This chat used untrusted content.",
+		"arguments":                       arguments,
 	}
+	if purpose := commandPurpose(args); purpose != "" {
+		review["purpose"] = purpose
+	}
+	return review
 }
 
 func (r *Runner) reviewOperatorInvocation(ctx context.Context, chat *session.Session, runID, callID string) context.Context {
 	return tools.WithOperatorConfirmation(ctx, func(wait context.Context, invocation tools.OperatorInvocation) error {
+		if untrustedConfirmOff(wait, chat) {
+			return nil
+		}
 		args := operatorReviewArgs(invocation.Tool, invocation.Workspace, invocation.Args)
 		args["executable"] = invocation.Executable
 		args["launch_arguments"] = invocation.Arguments
@@ -46,4 +125,33 @@ func (r *Runner) reviewOperatorInvocation(ctx context.Context, chat *session.Ses
 		}
 		return nil
 	})
+}
+
+// outsideSource names, in the harness's own words, the outside content a tool
+// result brought into the chat. It uses only what the harness recorded about
+// the call — a host, a file name, a service name — never the content itself.
+func outsideSource(name string, args map[string]any) string {
+	text := func(key string) string { value, _ := args[key].(string); return strings.TrimSpace(value) }
+	switch name {
+	case "fetch_url":
+		if parsed, err := url.Parse(text("url")); err == nil && parsed.Hostname() != "" {
+			return "a web page from " + parsed.Hostname()
+		}
+		return "a web page"
+	case "web_search":
+		return "web search results"
+	case "read_file":
+		if base := filepath.Base(filepath.FromSlash(text("path"))); base != "" && base != "." {
+			return "the file " + base
+		}
+		return "a file"
+	case "call_service":
+		if service := text("service"); service != "" {
+			return "a reply from " + service
+		}
+		return "a service reply"
+	case "delegate":
+		return "a helper's report"
+	}
+	return "a " + name + " result"
 }

@@ -63,8 +63,10 @@ func TestOperatorConfirmationProtectsShellAndScriptAfterUntrustedInput(t *testin
 					t.Fatalf("incomplete review: %+v", fields)
 				}
 				checkAbsent()
-				if err := runner.gate.Decide(chat.ID, callID, "session"); err == nil {
-					t.Fatal("the one-time review allowed a chat grant")
+				for _, wider := range []string{"run", "operator_mode", "folder", "approve_all"} {
+					if err := runner.gate.Decide(chat.ID, callID, wider); err == nil {
+						t.Fatalf("the review allowed the wider decision %s", wider)
+					}
 				}
 				if decision == "cancel" {
 					cancel()
@@ -176,5 +178,114 @@ func waitOperatorCard(t *testing.T, ctx context.Context, notices <-chan events.E
 		case <-ctx.Done():
 			t.Fatal("operator review did not appear")
 		}
+	}
+}
+
+// Item 34f: "Don't ask again in this chat" runs the command, ends the
+// confirmation for that chat and its helpers, grants nothing wider, and a
+// second chat still asks.
+func TestOperatorConfirmationChatChoice(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Shell.OperatorContext = true
+	command := "Set-Content -LiteralPath 'chat-marker.txt' -Value 'ran' -Encoding UTF8"
+	if runtime.GOOS != "windows" {
+		cfg.Shell.Command = []string{"sh", "-c"}
+		command = "printf ran > chat-marker.txt"
+	}
+	args := map[string]any{"command": command, "purpose": "Write the marker\nfile <b>now</b>‮."}
+	bus := events.NewBus()
+	eventCh, unsubscribe := bus.Subscribe()
+	defer unsubscribe()
+	shell := tools.NewShell(cfg.Shell)
+	runner := &Runner{bus: bus, tools: tools.New(shell, tools.NewRunScript(shell)), cfg: func() config.Config { return cfg }}
+	runner.gate = NewGate(bus, runner.cfg)
+	chat := &session.Session{ID: "first", Workspace: root, Run: session.RunState{Status: "running"}, ToolsEnabled: map[string]bool{"shell": true}}
+	chat.MarkOutsideContent("a web page from example.test")
+	other := &session.Session{ID: "second", Workspace: root, Run: session.RunState{Status: "running"}, ToolsEnabled: map[string]bool{"shell": true}}
+	other.MarkOutsideContent("the attached file notes.txt")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	done := make(chan tools.CallOutcome, 1)
+	go func() { done <- runner.executeTool(ctx, chat, "run", "c1", "shell", args) }()
+	card := waitOperatorCard(t, ctx, eventCh)
+	data := card.Data.(map[string]any)
+	fields := data["args"].(map[string]any)
+	if fields["outside_source"] != "a web page from example.test" {
+		t.Fatalf("card did not name the outside source: %+v", fields)
+	}
+	if fields["purpose"] != "Write the marker file bnow/b." {
+		t.Fatalf("purpose was not made inert: %q", fields["purpose"])
+	}
+	if arguments := fields["arguments"].(map[string]any); arguments["purpose"] != nil {
+		t.Fatalf("purpose repeated in the command arguments: %+v", arguments)
+	}
+	if err := runner.gate.Decide(chat.ID, data["call_id"].(string), "session"); err != nil {
+		t.Fatal(err)
+	}
+	if outcome := <-done; !outcome.OK {
+		t.Fatalf("chat choice did not run the command: %+v", outcome)
+	}
+	if !chat.UntrustedConfirmOff() {
+		t.Fatal("chat choice was not recorded on the chat")
+	}
+	if runner.hasIdentityChatGrant(chat.ID) || runner.hasPolicyChatGrant(chat.ID, outsideFolderChatGrant) {
+		t.Fatal("chat choice granted more than this confirmation")
+	}
+	decided := false
+	for !decided {
+		select {
+		case event := <-eventCh:
+			if event.Type == events.ApprovalDecided {
+				payload := event.Data.(map[string]any)
+				if payload["decision"] != "session" || payload["untrusted_operator"] != true {
+					t.Fatalf("decision event does not carry the chat choice: %+v", payload)
+				}
+				decided = true
+			}
+		case <-ctx.Done():
+			t.Fatal("no decision event")
+		}
+	}
+
+	// the same chat no longer asks, nor does its helper.
+	if outcome := runner.executeTool(ctx, chat, "run", "c2", "shell", args); !outcome.OK {
+		t.Fatalf("the chat asked again: %+v", outcome)
+	}
+	helper := &session.Session{ID: "first-helper", ParentSessionID: chat.ID, Workspace: root, Run: session.RunState{Status: "running"}, ToolsEnabled: map[string]bool{"shell": true}}
+	helper.MarkExternalContentSeen()
+	helperCtx := context.WithValue(ctx, operatorReviewOwnerKey{}, operatorReviewOwner{chat: chat, runID: "run"})
+	if outcome := runner.executeTool(helperCtx, helper, "helper-run", "h1", "shell", args); !outcome.OK {
+		t.Fatalf("the chat's helper asked again: %+v", outcome)
+	}
+
+	// another chat still asks.
+	otherDone := make(chan tools.CallOutcome, 1)
+	go func() { otherDone <- runner.executeTool(ctx, other, "run", "o1", "shell", args) }()
+	otherCard := waitOperatorCard(t, ctx, eventCh)
+	otherFields := otherCard.Data.(map[string]any)["args"].(map[string]any)
+	if otherFields["outside_source"] != "the attached file notes.txt" {
+		t.Fatalf("second chat card: %+v", otherFields)
+	}
+	if err := runner.gate.Decide(other.ID, otherCard.Data.(map[string]any)["call_id"].(string), "deny"); err != nil {
+		t.Fatal(err)
+	}
+	if outcome := <-otherDone; outcome.OK {
+		t.Fatalf("second chat ran without its own answer: %+v", outcome)
+	}
+}
+
+func TestCommandPurposeBounds(t *testing.T) {
+	long := strings.Repeat("a", 400)
+	if got := commandPurpose(map[string]any{"purpose": long}); len([]rune(got)) != MaxCommandPurpose || !strings.HasSuffix(got, "…") {
+		t.Fatalf("long purpose not cut at %d: %d", MaxCommandPurpose, len([]rune(got)))
+	}
+	if got := commandPurpose(map[string]any{}); got != "" {
+		t.Fatalf("absent purpose: %q", got)
+	}
+	if got := commandPurpose(map[string]any{"purpose": "a\x00b‏c\r\n\td"}); got != "abc d" {
+		t.Fatalf("control and direction characters: %q", got)
 	}
 }

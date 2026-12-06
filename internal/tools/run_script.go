@@ -36,6 +36,7 @@ func (t *RunScript) Schema() map[string]any {
 			"source":       map[string]any{"type": "string"},
 			"timeout_s":    map[string]any{"type": "integer"},
 			"deliverables": deliverablesSchema(),
+			"purpose":      purposeSchema(),
 		},
 		"required": []string{"language", "source"},
 	}

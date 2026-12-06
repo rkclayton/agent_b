@@ -127,6 +127,13 @@ func hasCodeMarker(root string, markers []string) bool {
 }
 
 func (c *Code) sourceFiles(ctx context.Context, root string, limit int) ([]string, bool) {
+	if ctx.Err() != nil {
+		return nil, true
+	}
+	root, err := session.RealPath(root)
+	if err != nil {
+		return nil, false
+	}
 	var result []string
 	pending := []string{root}
 	remaining := codeScanEntries
@@ -149,6 +156,9 @@ func (c *Code) sourceFiles(ctx context.Context, root string, limit int) ([]strin
 		remaining -= len(entries)
 		slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 		for _, entry := range entries {
+			if ctx.Err() != nil {
+				return result, true
+			}
 			child := filepath.Join(dir, entry.Name())
 			relative, _ := filepath.Rel(root, child)
 			if entry.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 || codeIgnored(ignored, filepath.ToSlash(relative), entry.Name()) {

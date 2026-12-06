@@ -13,6 +13,7 @@ import (
 
 	"harness/internal/config"
 	"harness/internal/quietproc"
+	"harness/internal/session"
 )
 
 func TestCodeProjectsKeepCanonicalAuthorizedRootsSeparate(t *testing.T) {
@@ -41,7 +42,11 @@ func TestCodeProjectsKeepCanonicalAuthorizedRootsSeparate(t *testing.T) {
 	}
 	for _, root := range []string{first, second} {
 		got := lookup(filepath.Join(root, "main.go"))
-		if !got.OK || !strings.Contains(got.Content, "project "+root) || !strings.Contains(got.Content, "main.go:10") {
+		canonicalRoot, err := session.RealPath(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.OK || !strings.Contains(got.Content, "project "+canonicalRoot+"\n") || !strings.Contains(got.Content, "main.go:10") {
 			t.Fatalf("wrong project: %+v", got)
 		}
 	}

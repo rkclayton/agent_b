@@ -69,8 +69,8 @@ looks the same after a restart as it did live.
   may work in.
 - `internal/context` — fits a long conversation into the model's window by
   summarising older parts. It is deliberately left alone; see below.
-- `internal/llm` — the client for model servers (OpenAI-compatible, Anthropic
-  and Responses protocols).
+- `internal/llm` — the client for model servers, speaking the chat
+  completions, messages and responses protocols.
 - `internal/probe` — asks a model server what it can do.
 - `internal/tools` — every tool the model can call, and the folder guard they
   share.

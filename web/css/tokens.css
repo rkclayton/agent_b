@@ -112,3 +112,6 @@ button:hover{background:rgba(232,238,244,.12)}button:active{background:rgba(232,
 .release-history time{margin-inline-start:var(--s2);color:var(--mute);font-weight:400}
 .release-history ul{margin-block:var(--s1) var(--s4);padding-inline-start:var(--s5,20px)}
 .release-history a,.release-note a,.release-notes-link{color:var(--signal)}
+/* item 34b check 7: Plex Sans and Mono are bundled at 400 and 500 only; bold
+   requests use the real 500 face instead of a synthetic bold that blurs. */
+:root { font-synthesis-weight: none; }

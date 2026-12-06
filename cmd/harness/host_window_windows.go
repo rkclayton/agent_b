@@ -78,6 +78,7 @@ const (
 	wmNCLButtonDown = 0x00A1
 	wmSetIcon       = 0x0080
 	wmGetMinMaxInfo = 0x0024
+	wmDPIChanged    = 0x02E0
 	swShowNormal    = 1
 	swMinimize      = 6
 	swMaximize      = 3
@@ -132,6 +133,7 @@ var (
 	procCreateIconResource  = user32.NewProc("CreateIconFromResourceEx")
 	procIsIconic            = user32.NewProc("IsIconic")
 	procGetDpiForWindow     = user32.NewProc("GetDpiForWindow")
+	procSetWindowPosDPI     = user32.NewProc("SetWindowPos")
 	procMonitorFromRect     = user32.NewProc("MonitorFromRect")
 	procSetAppUserModelID   = syscall.NewLazyDLL("shell32.dll").NewProc("SetCurrentProcessExplicitAppUserModelID")
 )
@@ -382,6 +384,17 @@ func (w *hostWindow) windowProcedure(hwnd, message, wParam, lParam uintptr) uint
 		w.resizeController()
 		return 0
 
+	case wmDPIChanged:
+		// item 34b: moved to a monitor with another scale, the window takes the
+		// size Windows suggests for it there; the page follows on WM_SIZE.
+		var suggested rect
+		procRtlMoveMemory.Call(uintptr(unsafe.Pointer(&suggested)), lParam, unsafe.Sizeof(suggested))
+		const swpNoZOrder, swpNoActivate = 0x0004, 0x0010
+		procSetWindowPosDPI.Call(hwnd, 0, uintptr(suggested.left), uintptr(suggested.top),
+			uintptr(suggested.right-suggested.left), uintptr(suggested.bottom-suggested.top), swpNoZOrder|swpNoActivate)
+		w.resizeController()
+		return 0
+
 	case wmGetMinMaxInfo:
 		// Answering it is
 		// what lets the bottom and right edges drag all the way to the stated
@@ -554,6 +567,23 @@ type hostPlacement struct {
 	Y      int32 `json:"y"`
 	Width  int32 `json:"width"`
 	Height int32 `json:"height"`
+	// Physical marks a placement written by a DPI-aware build (item 34b), in
+	// physical pixels; older ones were in 96-DPI units and are scaled on read.
+	Physical bool `json:"physical,omitempty"`
+}
+
+var procGetDpiForSystem = user32.NewProc("GetDpiForSystem")
+
+// systemScale is the system DPI over 96, 1 where it cannot be read.
+func systemScale(value int32) int32 {
+	if procGetDpiForSystem.Find() != nil {
+		return value
+	}
+	dpi, _, _ := procGetDpiForSystem.Call()
+	if dpi < 96 {
+		return value
+	}
+	return int32(int64(value) * int64(dpi) / 96)
 }
 
 // savePlacement records where the window is, so the next launch opens it there.
@@ -568,7 +598,7 @@ func (w *hostWindow) savePlacement() {
 	if ok, _, _ := procGetWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&window))); ok == 0 {
 		return
 	}
-	placement := hostPlacement{X: window.left, Y: window.top, Width: window.right - window.left, Height: window.bottom - window.top}
+	placement := hostPlacement{X: window.left, Y: window.top, Width: window.right - window.left, Height: window.bottom - window.top, Physical: true}
 	if placement.Width <= 0 || placement.Height <= 0 {
 		return
 	}
@@ -596,6 +626,10 @@ func (w *hostWindow) readPlacement() hostPlacement {
 	var placement hostPlacement
 	if err := json.Unmarshal(data, &placement); err != nil {
 		return hostPlacement{}
+	}
+	if !placement.Physical {
+		placement.X, placement.Y = systemScale(placement.X), systemScale(placement.Y)
+		placement.Width, placement.Height = systemScale(placement.Width), systemScale(placement.Height)
 	}
 	if placement.Width < hostMinWidth || placement.Height < hostMinHeight {
 		return hostPlacement{}
@@ -776,7 +810,7 @@ func (w *hostWindow) create(title string) error {
 	// including a small one. Nothing remembered it before this: every launch was
 	// 1280 x 860 whatever the operator had dragged it to.
 	x, y := uintptr(cwUseDefault), uintptr(cwUseDefault)
-	width, height := uintptr(hostDefaultWidth), uintptr(hostDefaultHeight)
+	width, height := uintptr(systemScale(hostDefaultWidth)), uintptr(systemScale(hostDefaultHeight))
 	if placement := w.readPlacement(); placement.Width > 0 {
 		x, y = uintptr(placement.X), uintptr(placement.Y)
 		width, height = uintptr(placement.Width), uintptr(placement.Height)

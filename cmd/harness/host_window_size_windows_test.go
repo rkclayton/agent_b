@@ -222,17 +222,23 @@ func TestASmallSizeIsRemembered2nm(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(hostPlacement{X: 100, Y: 120, Width: hostMinWidth, Height: hostMinHeight})
+	write(hostPlacement{X: 100, Y: 120, Width: hostMinWidth, Height: hostMinHeight, Physical: true})
 	if got := window.readPlacement(); got.Width != hostMinWidth || got.Height != hostMinHeight || got.X != 100 {
 		t.Fatalf("the smallest allowed size did not come back: %+v", got)
 	}
+	// item 34b: a placement from a build before DPI awareness was in 96-DPI
+	// units and comes back scaled to this system's DPI.
+	write(hostPlacement{X: 100, Y: 120, Width: 800, Height: 600})
+	if got := window.readPlacement(); got.Width != systemScale(800) || got.Height != systemScale(600) || !(got.Physical || got.Width >= 800) {
+		t.Fatalf("an old placement was not scaled: %+v", got)
+	}
 	// Smaller than the stated minimum is not a size this window can open at.
-	write(hostPlacement{X: 100, Y: 120, Width: 40, Height: 30})
+	write(hostPlacement{X: 100, Y: 120, Width: 40, Height: 30, Physical: true})
 	if got := window.readPlacement(); got.Width != 0 {
 		t.Fatalf("a size below the minimum came back: %+v", got)
 	}
 	// A monitor that is no longer there.
-	write(hostPlacement{X: -30000, Y: -30000, Width: 800, Height: 600})
+	write(hostPlacement{X: -30000, Y: -30000, Width: 800, Height: 600, Physical: true})
 	if got := window.readPlacement(); got.Width != 0 {
 		t.Fatalf("a placement off every screen came back: %+v", got)
 	}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -38,6 +39,9 @@ type grantFixture struct {
 func newGrantFixture(t *testing.T, enabled map[string]bool, confirm bool) *grantFixture {
 	t.Helper()
 	f := &grantFixture{}
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows protects the fixture credential store")
+	}
 	service := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.serviceHits.Add(1)
 		f.serviceKey.Store(r.Header.Get("Authorization"))

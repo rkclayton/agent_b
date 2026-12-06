@@ -68,9 +68,39 @@ export function activitySummary(counters = {}) {
     overall: [
       ["chats", whole.format(counters.chats || 0)], ["runs", whole.format(runs)], ["turns", whole.format(turns)],
       ["tokens in / out", `${compact.format(input)} / ${compact.format(output)}`],
-      ["tool calls", whole.format(calls)], ["time working", wall >= 3_600_000 ? `${(wall / 3_600_000).toFixed(1)} h` : duration(wall)],
+      ["tool calls", whole.format(calls)], ["time working", workingTime(wall)],
     ],
     since: [first && `since ${first}`, last && `last used ${last === today ? "today" : last}`].filter(Boolean).join(" · "),
+  };
+}
+
+export function workingTime(wall) {
+  return wall >= 3_600_000 ? `${(wall / 3_600_000).toFixed(1)} h` : duration(wall);
+}
+
+// item 34q: the five most-used agents under the two activity cards, by time
+// working, then runs, then name. Each measure is scaled within itself; the
+// figures use the cards' own formatting, and every agent's figures, shown or
+// not, add up to the totals.
+export function topAgents(entries = [], limit = 5) {
+  const used = entries.map(({ name = "", model = "", counters = {} }) => ({
+    name, model, chats: Number(counters.chats || 0), runs: Number(counters.runs || 0), wall: Number(counters.wall_ms || 0),
+  })).filter((entry) => entry.runs > 0 || entry.chats > 0 || entry.wall > 0);
+  used.sort((a, b) => b.wall - a.wall || b.runs - a.runs || a.name.localeCompare(b.name));
+  const rows = used.slice(0, limit);
+  const sum = (list, key) => list.reduce((total, entry) => total + entry[key], 0);
+  const most = { chats: Math.max(0, ...rows.map((row) => row.chats)), runs: Math.max(0, ...rows.map((row) => row.runs)), wall: Math.max(0, ...rows.map((row) => row.wall)) };
+  const shown = rows.map((row) => ({
+    ...row,
+    figures: { chats: whole.format(row.chats), runs: whole.format(row.runs), wall: workingTime(row.wall) },
+    scale: { chats: most.chats ? row.chats / most.chats : 0, runs: most.runs ? row.runs / most.runs : 0, wall: most.wall ? row.wall / most.wall : 0 },
+    sentence: `${row.name}${row.model ? `, ${row.model}` : ""}: ${whole.format(row.chats)} ${row.chats === 1 ? "chat" : "chats"}, ${whole.format(row.runs)} ${row.runs === 1 ? "run" : "runs"}, ${workingTime(row.wall)} working.`,
+  }));
+  const rest = used.slice(limit);
+  return {
+    rows: shown,
+    rest: { agents: rest.length, chats: sum(rest, "chats"), runs: sum(rest, "runs"), wall: sum(rest, "wall") },
+    total: { chats: sum(used, "chats"), runs: sum(used, "runs"), wall: sum(used, "wall") },
   };
 }
 

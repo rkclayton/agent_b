@@ -2714,3 +2714,26 @@
 }
 .image-comfy-label { display: contents; color: var(--muted, inherit); }
 .image-comfy-row > button { grid-column: 2; justify-self: start; }
+
+/* item 34q: the most-used agents under the two activity cards — the chart
+   palette's first three colours, no motion, one compact row per agent */
+.activity-top { margin-top: var(--s2, 8px); grid-template-columns: max-content repeat(3, minmax(0, 1fr)); column-gap: 8px; }
+.activity-top:not([hidden]) { display: grid; }
+.activity-top h3 { grid-column: 1 / -1; margin: 0 0 4px; }
+.activity-top-head, #activity-top-rows, .activity-top-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
+.activity-top-head span { color: var(--mute); font-size: calc(var(--ct, 12px) * 5 / 6); }
+.activity-top-row { min-height: 20px; }
+.activity-top-name { display: flex; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.activity-top-name > span { overflow: hidden; text-overflow: ellipsis; }
+.activity-top-model { color: var(--mute); }
+.activity-top-bar { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.activity-top-fill { flex: 0 1 auto; width: calc(var(--share) * 70%); min-width: 1px; height: 6px; }
+.activity-top-bar.chats .activity-top-fill { background: var(--signal); }
+.activity-top-bar.runs .activity-top-fill { background: var(--trace); }
+.activity-top-bar.wall .activity-top-fill { background: var(--ink); }
+.activity-top-figure { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 600px) {
+  .activity-top { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .activity-top-name { grid-column: 1 / -1; }
+  .activity-top-head span:first-child { display: none; }
+}

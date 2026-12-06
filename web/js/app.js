@@ -6,7 +6,7 @@ import { renderState } from "./state.js";
 import { renderTimeline } from "./timeline.js";
 import { createMessageDropController } from "./message-drop.js";
 import { createApprovalCard } from "./approval.js";
-import { activitySummary, agentKey, assignedConnection, compactionFigures, modelChoice } from "./panel-lifetime.js";
+import { activitySummary, agentKey, assignedConnection, compactionFigures, modelChoice, topAgents } from "./panel-lifetime.js";
 import { renderStopState } from "./stop-state.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { liveActivityText } from "./chat-activity.js";
@@ -17,6 +17,7 @@ let initialSession = requestedSession;
 let selectedAgent = "";
 let settingsAgent = "";
 let activity = null;
+let usage = null, drawnUsage = null; // item 34q: the most-used agents, from the counters that exist
 let ledgerRequest = 0;
 let ledgerAgent = "";
 let ledgerAsked = false;
@@ -154,6 +155,7 @@ async function refreshLedger(render = true) {
     activity = activitySummary(ledger.agent);
     activityError = "";
     ledgerAsked = true;
+    void refreshUsage();
   } catch (error) {
     if (sequence !== ledgerRequest || askedFor !== selectedAgent) return;
     activityError = error.message;
@@ -456,7 +458,49 @@ async function cancelAgentConnectionChange() {
 }
 
 let drawnActivity;
+// Every agent's existing counters, read from the same local route the cards use.
+async function refreshUsage() {
+  const agents = store.config.agents || [];
+  const connections = store.config.connections || [];
+  const entries = await Promise.all(agents.map(async (agent) => {
+    try {
+      const ledger = await api(`/api/stats/${encodeURIComponent(agentKey(agent))}`, undefined, "GET");
+      return { name: agent.name, model: modelChoice(assignedConnection(agent, connections)).name, counters: ledger.agent || {} };
+    } catch { return null; }
+  }));
+  usage = topAgents(entries.filter(Boolean));
+  scheduleRender();
+}
+
+function renderUsage() {
+  const root = document.getElementById("activity-top");
+  if (!root || drawnUsage === usage) return;
+  drawnUsage = usage;
+  root.hidden = !usage?.rows.length;
+  document.getElementById("activity-top-rows").replaceChildren(...(usage?.rows || []).map((row) => {
+    const line = node("div", "activity-top-row");
+    line.setAttribute("role", "listitem");
+    line.setAttribute("aria-label", row.sentence);
+    const who = node("span", "activity-top-name");
+    const name = node("span"); name.textContent = row.name;
+    const model = node("span", "activity-top-model"); model.textContent = row.model;
+    who.append(name, model);
+    who.setAttribute("aria-hidden", "true");
+    line.append(who, ...["chats", "runs", "wall"].map((measure) => {
+      const cell = node("span", `activity-top-bar ${measure}`);
+      cell.setAttribute("aria-hidden", "true");
+      const bar = node("span", "activity-top-fill");
+      bar.style.setProperty("--share", String(row.scale[measure]));
+      const figure = node("span", "activity-top-figure"); figure.textContent = row.figures[measure];
+      cell.append(bar, figure);
+      return cell;
+    }));
+    return line;
+  }));
+}
+
 function renderLifetime() {
+  renderUsage();
   const root = document.getElementById("panel-stats");
   const current = ledgerAgent === selectedAgent ? activity : null;
   root.hidden = !current;

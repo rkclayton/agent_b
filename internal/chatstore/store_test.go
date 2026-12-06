@@ -447,3 +447,15 @@ func TestMoveRetriesATransientWindowsSharingDenial2vp(t *testing.T) {
 		t.Fatalf("err=%v attempts=%d", err, attempts)
 	}
 }
+
+func TestAppOwnedFolderKeepsPersonalFolders(t *testing.T) {
+	for relative, owned := range map[string]bool{
+		"tool-results": true, "tool-results/s69": true, "Work/.agentb-tool-results": true,
+		"Work/.agentb-tool-results/v2": true, ".agentb-tool-results": true,
+		"Work": false, "Projects/tool-results": false, "tool-results notes": false, "my-tool-results": false,
+	} {
+		if got := AppOwnedFolder(relative); got != owned {
+			t.Errorf("AppOwnedFolder(%q)=%v, want %v", relative, got, owned)
+		}
+	}
+}

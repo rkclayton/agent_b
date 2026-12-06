@@ -231,7 +231,13 @@ func (s *Server) chatFolders() ([]string, error) {
 		if _, err := os.Stat(filepath.Join(path, chatstore.MetadataFile)); err == nil {
 			return filepath.SkipDir
 		}
-		folders = append(folders, s.relativeChatPath(path))
+		// saved tool results are stored here too; they are not chat folders,
+		// so the sidebar, View all and every folder picker leave them out.
+		relative := s.relativeChatPath(path)
+		if chatstore.AppOwnedFolder(relative) {
+			return filepath.SkipDir
+		}
+		folders = append(folders, relative)
 		return nil
 	})
 	return folders, err

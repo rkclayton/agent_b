@@ -655,3 +655,30 @@ func (s *Store) NoteActivity(id string, now time.Time, live, pending *bool) erro
 	}
 	return WriteMetadata(entry.Path, entry.Metadata)
 }
+
+// ToolResultsFolder is where each chat's saved tool results live, directly
+// under the chat store root (events.Writers.ToolResultDirectory).
+// SavedToolResultsFolder is the same store inside a working folder
+// (session.SavedToolResultDir). Both are app-owned storage, never a chat
+// folder a person made.
+const (
+	ToolResultsFolder      = "tool-results"
+	SavedToolResultsFolder = ".agentb-tool-results"
+)
+
+// AppOwnedFolder reports whether relative (a slash path under the chat store
+// root) is app-owned storage: the root's tool-results folder or a
+// .agentb-tool-results folder at any depth, and everything beneath either.
+// A person's folder that merely has "tool-results" in its name is not.
+func AppOwnedFolder(relative string) bool {
+	parts := strings.Split(filepath.ToSlash(relative), "/")
+	if len(parts) > 0 && parts[0] == ToolResultsFolder {
+		return true
+	}
+	for _, part := range parts {
+		if part == SavedToolResultsFolder {
+			return true
+		}
+	}
+	return false
+}

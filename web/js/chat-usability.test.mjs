@@ -91,7 +91,8 @@ test("whole-run projection replacements redraw chat-list state", () => assert.ma
 
 test("fenced code is one aligned panel with a header row and internal overflow", () => {
   assert.match(css, /\.code-block\s*\{[^}]*display:\s*grid[^}]*grid-template-areas:\s*"language copy"\s*"code code"[^}]*background:\s*var\(--bezel\)[^}]*border:\s*1px solid rgba\(112,\s*125,\s*139,\s*\.28\)[^}]*border-radius:\s*2px/s);
-  assert.match(css, /\.chat-content \.code-block pre\s*\{[^}]*grid-area:\s*code[^}]*margin:\s*0[^}]*overflow-x:\s*auto[^}]*white-space:\s*pre/s);
+  // item 349: long lines wrap on screen instead of scrolling sideways
+  assert.match(css, /\.chat-content \.code-block pre\s*\{[^}]*grid-area:\s*code[^}]*margin:\s*0[^}]*overflow-x:\s*visible[^}]*white-space:\s*pre-wrap[^}]*overflow-wrap:\s*anywhere/s);
   assert.match(css, /\.code-language\s*\{[^}]*grid-area:\s*language[^}]*padding:\s*4px 8px/s);
   assert.match(css, /\.chat-page > :where\(:not\(\.app-shell\)\) \.code-copy\s*\{[^}]*grid-area:\s*copy[^}]*position:\s*static/s);
 });

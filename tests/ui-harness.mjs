@@ -135,6 +135,14 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			const coverage = /"coverage":"([^"]*)"/.exec(last)?.[1] || "no coverage line";
 			return void response.end("data: " + JSON.stringify({ choices: [{ delta: { content: `batch answer — ${coverage}` }, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n");
 		}
+		// item 349 check 2: wide content that must not scroll sideways
+		if (modelRequest.stream && user === "wide content fixture") {
+			const header = "| Service name | Region | Owner team | Alerts open | Critical | Warning | First seen | Last seen | Notes |\n|---|---|---|---:|---:|---:|---|---|---|\n";
+			const rows = Array.from({ length: 7 }, (_, index) => `| checkout-payments-gateway-${index} | eu-west-${index} | platform-reliability-team-${index} | ${1200 + index * 37} | ${index + 3} | ${index * 2} | 2026-11-0${index + 1} 08:15 | 2026-12-0${index % 6 + 1} 17:42 | A long note about the incident history and the follow-up that is still open for this service ${index} |`).join("\n");
+			const text = `Summary first.\n\n${header}${rows}\n\nSee https://status.example.org/incidents/2026/12/06/checkout-payments-gateway-long-identifier-0123456789abcdef0123456789abcdef for details.\n\n\`\`\`\nconst veryLongLine = "${"x".repeat(240)}";\n\`\`\``;
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			return void response.end("data: " + JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n");
+		}
 		const undoCase = /acceptance: undo-files ([a-z]+)/.exec(user)?.[1];
 		if (modelRequest.stream && undoCase) {
 			const results = messages.slice(userAt + 1).filter((message) => message.role === "tool").length;

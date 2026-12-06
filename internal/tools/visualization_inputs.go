@@ -48,7 +48,7 @@ func (v *Visualization) inputs(s *session.Session, args map[string]any) (visuali
 	var rows []any
 	data := &visualizationData{View: visualizationArg(args, "view")}
 	if mode != 1 {
-		return primary, nil, nil, fmt.Errorf("select one source mode for visualization")
+		return primary, nil, nil, visualizationSourceError(args)
 	}
 	if args["sample_rows"] != nil {
 		sample, _ := args["sample_rows"].([]any)
@@ -262,4 +262,39 @@ func visualizationLabels(fields []string, overrides any) []string {
 		labels[i] = strings.Join(parts, " ")
 	}
 	return labels
+}
+
+// visualizationSourceError names what was sent and the one retry that works
+// (item 349 check 3); it never suggests that anything was drawn.
+func visualizationSourceError(args map[string]any) error {
+	given := []string{}
+	for _, key := range []string{"result_id", "result_ids", "sample_rows"} {
+		if args[key] != nil {
+			given = append(given, key)
+		}
+	}
+	keep := []string{}
+	for _, key := range []string{"view", "label", "value", "value2", "rows_path"} {
+		if value := visualizationArg(args, key); value != "" {
+			keep = append(keep, fmt.Sprintf("%s %q", key, value))
+		}
+	}
+	fields := ""
+	if len(keep) > 0 {
+		fields = ", keeping " + strings.Join(keep, ", ")
+	}
+	if len(given) == 0 {
+		return fmt.Errorf("nothing was drawn: visualization needs one source; send result_id (one retained JSON result of this chat), result_ids (up to %d of them) or sample_rows%s", visualizationInputLimit, fields)
+	}
+	retry := ""
+	switch {
+	case args["result_ids"] != nil && len(visualizationIDs(args["result_ids"])) > 0:
+		encoded, _ := json.Marshal(visualizationIDs(args["result_ids"]))
+		retry = "result_ids " + string(encoded)
+	case args["result_id"] != nil && visualizationArg(args, "result_id") != "":
+		retry = fmt.Sprintf("result_id %q", visualizationArg(args, "result_id"))
+	default:
+		retry = "sample_rows"
+	}
+	return fmt.Errorf("nothing was drawn: visualization takes one source and this call sent %s; send again with only %s%s", strings.Join(given, " and "), retry, fields)
 }

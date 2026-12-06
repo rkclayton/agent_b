@@ -22,6 +22,8 @@ type aggregateGroup struct {
 
 type aggregateResult struct {
 	Summary        string           `json:"summary"`
+	Status         int              `json:"status"`
+	Cursor         sourceCursor     `json:"cursor"`
 	SourceComplete bool             `json:"source_complete"`
 	Total          int              `json:"total"`
 	Groups         []aggregateGroup `json:"groups,omitempty"`
@@ -84,6 +86,7 @@ func (c *CallService) aggregate(item *session.Session, args map[string]any) (det
 		}
 	}
 	out.Summary = aggregateSummary(out, groupBy)
+	out.Status, out.Cursor.More = 200, !complete
 	encoded, err := json.Marshal(out)
 	if err != nil {
 		detail.Err = err
@@ -294,4 +297,31 @@ func (c *CallService) resolveNames(item *session.Session, rows []map[string]any,
 		out["note"] = fmt.Sprintf("%d ids have no name from the rows or the lookup; show them by id", len(unresolved))
 	}
 	return out, nil
+}
+
+// A group is a flat row, {"severity":"Critical","count":18}, so a chart or a
+// table reads its fields directly.
+func (g aggregateGroup) MarshalJSON() ([]byte, error) {
+	row := map[string]any{"count": g.Count}
+	for field, value := range g.Key {
+		row[field] = value
+	}
+	return json.Marshal(row)
+}
+
+func (g *aggregateGroup) UnmarshalJSON(raw []byte) error {
+	var row map[string]any
+	if err := json.Unmarshal(raw, &row); err != nil {
+		return err
+	}
+	g.Key = map[string]string{}
+	for field, value := range row {
+		if field == "count" {
+			number, _ := value.(float64)
+			g.Count = int(number)
+			continue
+		}
+		g.Key[field] = fmt.Sprint(value)
+	}
+	return nil
 }

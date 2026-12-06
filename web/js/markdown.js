@@ -105,7 +105,12 @@ function tableBlock(document, lines, start, context) {
     const cells = tableCells(lines[index]);
     if (!cells) break;
     const row = document.createElement("tr");
-    for (let column = 0; column < headings.length; column++) row.append(tableCell(document, "td", cells[column] || "", alignments[column], context));
+    for (let column = 0; column < headings.length; column++) {
+      const cell = tableCell(document, "td", cells[column] || "", alignments[column], context);
+      // item 349: a narrow table reflows to labelled rows; the label is its column's heading
+      cell.setAttribute("data-label", headings[column].replace(/[*_\x60]/g, "").trim());
+      row.append(cell);
+    }
     tbody.append(row);
     index++;
   }
@@ -148,7 +153,12 @@ function tableControls(document, scroll, table) {
       for (const { target } of entries) {
         if (!target.isConnected) { tableSizeObserver.unobserve(target); continue; }
         const control = target.parentElement.querySelector(".chat-table-controls button:nth-child(2)");
-        control.hidden = target.scrollWidth <= target.clientWidth + 1;
+        // item 349: the table never scrolls sideways; Expand opens it wider
+        // when it reflowed to labelled rows or has many columns
+        const table = target.querySelector("table");
+        const reflowed = table && view.getComputedStyle(table).display === "block";
+        const wide = (table?.rows[0]?.cells.length || 0) > 6;
+        control.hidden = !(reflowed || wide || target.scrollWidth > target.clientWidth + 1);
       }
     });
     tableSizeObserver.observe(scroll);

@@ -75,6 +75,8 @@ type readTarget struct {
 
 type coverageReceipt struct {
 	Coverage     string         `json:"coverage"`
+	Status       int            `json:"status"`
+	Cursor       sourceCursor   `json:"cursor"`
 	Receipt      string         `json:"receipt"`
 	Service      string         `json:"service"`
 	ListSource   string         `json:"list_source"`
@@ -460,6 +462,8 @@ func (c *CallService) batchReads(ctx context.Context, item *session.Session, arg
 		receipt.Resume = receipt.Receipt
 	}
 	receipt.Coverage = coverageLine(receipt)
+	// as a retained source, its coverage travels with it into charts (item 349)
+	receipt.Status, receipt.Cursor.More = http.StatusOK, receipt.Complete != receipt.Expected || !receipt.ListComplete
 	c.keepReceipt(receipt)
 	encoded, err := json.Marshal(receipt)
 	if err != nil {
@@ -639,4 +643,9 @@ func emptyBody(body any) bool {
 		return lists > 0 || len(typed) == 0
 	}
 	return false
+}
+
+// sourceCursor marks a receipt or a count as partial wherever it is read again.
+type sourceCursor struct {
+	More bool `json:"more"`
 }

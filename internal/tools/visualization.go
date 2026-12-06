@@ -175,6 +175,13 @@ func (v *Visualization) read(s *session.Session, id string) (visualizationSource
 	if err := decoder.Decode(&source); err != nil || source.Status < 200 || source.Status >= 300 {
 		return source, fmt.Errorf("visualization requires successful structured JSON")
 	}
+	if source.Body == nil {
+		// a batch receipt or an exact count is its own body (item 349 check 3);
+		// its cursor carries its coverage
+		whole := json.NewDecoder(strings.NewReader(content))
+		whole.UseNumber()
+		_ = whole.Decode(&source.Body)
+	}
 	return source, nil
 }
 

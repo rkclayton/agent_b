@@ -405,8 +405,8 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .chat-markdown-table-scroll {
   min-inline-size: 0;
   max-inline-size: 100%;
-  overflow-x: auto;
   margin-block: 0 var(--s2);
+  container-type: inline-size;
 }
 .chat-markdown-table-wrap { min-width: 0; width: 100%; }
 .chat-table-controls,.artifact-dialog-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s1); }
@@ -421,7 +421,8 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .artifact-dialog-body .artifact-pdf-page { text-align:center; }
 .artifact-dialog-body .artifact-pdf-page img { margin-inline:auto; width:auto; max-height:72dvh; }
 .chat-markdown-table {
-  inline-size: max-content;
+  inline-size: auto;
+  max-inline-size: 100%;
   border-collapse: collapse;
 }
 .chat-markdown-table th,
@@ -443,6 +444,7 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   background: var(--well);
 }
 .chat-content pre {
+  overflow-wrap: anywhere;
   margin: 4px 0 8px;
   padding: 8px;
   overflow-x: hidden;
@@ -468,10 +470,12 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   max-width: 100%;
   margin: 0;
   padding: 8px;
-  overflow-x: auto;
+  overflow-x: visible;
   overflow-y: auto;
   background: var(--well);
-  white-space: pre;
+  /* item 349: long lines wrap on screen; copying keeps the exact bytes */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .code-token-keyword { color: var(--trace); }
 .code-token-string { color: var(--signal); }
@@ -1463,3 +1467,13 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-list-category-editor input { width:100%; }
 .chat-list-new-folder svg { fill:none;stroke:currentColor;stroke-width:1.7; }
 @media (hover:none) { .chat-list-row .chat-list-more,.chat-list .chat-list-group-more { visibility:visible; } }
+
+/* item 349 check 2: a table wider than its column reflows to labelled rows
+   instead of scrolling sideways; every value and its heading stay. */
+@container (max-width: 640px) {
+  .chat-markdown-table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .chat-markdown-table, .chat-markdown-table tbody, .chat-markdown-table tr, .chat-markdown-table td { display: block; inline-size: 100%; max-inline-size: none; }
+  .chat-markdown-table tr { padding-block: 4px; border-top: 1px solid var(--line); }
+  .chat-markdown-table td { padding: 1px 8px; border-top: 0; text-align: start !important; }
+  .chat-markdown-table td::before { content: attr(data-label) "  "; color: var(--mute); }
+}

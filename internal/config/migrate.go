@@ -58,3 +58,20 @@ func migrateSchemaVersion(data []byte, version int) (bool, []byte, error) {
 	out, err := json.Marshal(raw)
 	return true, out, err
 }
+
+// previousSearchEngines is the default engine list before item 34a.
+var previousSearchEngines = []string{"duckduckgo_html", "duckduckgo_lite", "bing", "brave", "wikipedia", "github", "hacker_news", "arxiv", "stackexchange", "pkg_go_dev", "npm"}
+
+// migrateSearchEngines adds the specialist sources of item 34a to a saved list
+// that is still the previous default; a list the person changed is kept as it is.
+func migrateSearchEngines(engines []string) []string {
+	if len(engines) != len(previousSearchEngines) {
+		return engines
+	}
+	for index, name := range previousSearchEngines {
+		if engines[index] != name {
+			return engines
+		}
+	}
+	return append(append([]string(nil), engines...), "mdn", "microsoft_learn")
+}

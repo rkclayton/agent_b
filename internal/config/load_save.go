@@ -144,6 +144,7 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	for i := range cfg.Agents {
 		cfg.Agents[i].Toolset = migrateToolset(cfg.Agents[i].Toolset)
 	}
+	cfg.Tools.WebSearch.Engines = migrateSearchEngines(cfg.Tools.WebSearch.Engines)
 	if err := cfg.Validate(); err != nil {
 		return nil, false, created, err
 	}

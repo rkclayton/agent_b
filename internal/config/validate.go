@@ -357,7 +357,7 @@ func (c Config) validateTools() error {
 	// names one of them predates the retirement, and refusing to load it would stop
 	// the agent over an engine it simply no longer has an adapter for. They are
 	// accepted, they match no adapter, and nothing runs for them.
-	knownSearchEngines := map[string]bool{"duckduckgo_html": true, "duckduckgo_lite": true, "bing": true, "brave": true, "startpage": true, "mojeek": true, "wikipedia": true, "github": true, "hacker_news": true, "arxiv": true, "stackexchange": true, "pkg_go_dev": true, "npm": true}
+	knownSearchEngines := map[string]bool{"duckduckgo_html": true, "duckduckgo_lite": true, "bing": true, "brave": true, "startpage": true, "mojeek": true, "wikipedia": true, "github": true, "hacker_news": true, "arxiv": true, "stackexchange": true, "pkg_go_dev": true, "npm": true, "mdn": true, "microsoft_learn": true}
 	seenSearchEngines := map[string]bool{}
 	for _, engine := range c.Tools.WebSearch.Engines {
 		if !knownSearchEngines[engine] {

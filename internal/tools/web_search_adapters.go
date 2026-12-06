@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"encoding/base64"
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
@@ -187,6 +188,10 @@ func defaultWebSearchAdapters() []webSearchAdapter {
 			values := url.Values{"text": {q}, "size": {fmt.Sprint(n)}}
 			return "https://registry.npmjs.org/-/v1/search?" + values.Encode()
 		}, parse: parseNPMResults},
+		// item 34a: specialist documentation, asked only for matching requests.
+		// mwmbl was measured and held back (see web_search_candidates.go).
+		mdnAdapter(),
+		microsoftLearnAdapter(),
 	}
 }
 
@@ -474,6 +479,18 @@ func resolveSearchURL(base *url.URL, raw string) string {
 			if err != nil {
 				return ""
 			}
+		}
+	}
+	// item 34a: Bing's results are /ck/a redirects whose u parameter is "a1"
+	// and the destination in unpadded URL-safe base64; hand out the destination.
+	if strings.HasSuffix(target.Hostname(), "bing.com") && target.Path == "/ck/a" {
+		encoded := strings.TrimPrefix(target.Query().Get("u"), "a1")
+		decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(encoded, "="))
+		if err != nil {
+			return ""
+		}
+		if target, err = url.Parse(string(decoded)); err != nil {
+			return ""
 		}
 	}
 	if target.Scheme != "http" && target.Scheme != "https" {

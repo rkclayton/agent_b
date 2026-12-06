@@ -67,11 +67,15 @@ type webSearchHealth struct {
 // (bounded, because Retry-After is attacker-adjacent input), and it records that
 // it was rate-limited rather than that it failed.
 type webSearchRateLimited struct {
-	status int
-	after  time.Duration
+	status    int
+	after     time.Duration
+	challenge bool // item 34a: a challenge page instead of results, not a broken parser
 }
 
 func (e *webSearchRateLimited) Error() string {
+	if e.challenge {
+		return fmt.Sprintf("challenge page instead of results (HTTP %d)", e.status)
+	}
 	if e.after > 0 {
 		return fmt.Sprintf("HTTP status %d (rate limited, waiting %s)", e.status, e.after)
 	}
@@ -464,6 +468,11 @@ func (w *WebSearch) searchOne(ctx context.Context, client *http.Client, cfg conf
 		finalURL = response.Request.URL.String()
 	}
 	hits, err := adapter.Parse(body, finalURL, limit)
+	if err != nil || len(hits) == 0 {
+		if searchChallenge(body) {
+			return nil, &webSearchRateLimited{status: response.StatusCode, after: time.Duration(w.configuredBenchMinutes()) * time.Minute, challenge: true}
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("parse: %w", err)
 	}
@@ -498,6 +507,9 @@ func (w *WebSearch) recordWebSearchFailure(name string, err error, cfg config.We
 	if errors.As(err, &limited) {
 		health.BenchedUntil = w.now().Add(limited.after)
 		health.BenchReason = fmt.Sprintf("rate limited (HTTP %d) on %s", limited.status, w.now().UTC().Format("2006-01-02"))
+		if limited.challenge {
+			health.BenchReason = fmt.Sprintf("challenge page instead of results (HTTP %d) on %s", limited.status, w.now().UTC().Format("2006-01-02"))
+		}
 		w.health[name] = health
 		w.mu.Unlock()
 		return
@@ -712,4 +724,16 @@ func (f webSearchNewsFeed) Parse(body []byte, _ string, limit int) ([]webSearchH
 		}
 	}
 	return hits, nil
+}
+
+// searchChallenge recognises a bot check or proof-of-work page served in place
+// of results (item 34a), so it is reported as such and not as a broken parser.
+func searchChallenge(body []byte) bool {
+	lower := strings.ToLower(string(body[:min(len(body), 64<<10)]))
+	for _, marker := range []string{"anomaly-modal", "anomaly.js", "challenge-form", "cf-chl", "g-recaptcha", "h-captcha", "captcha", "unusual traffic", "are you a robot", "complete the following challenge", "anubis"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }

@@ -5,7 +5,7 @@
 //
 // Usage (repository root):
 //   node tools/live-check.mjs --order <order id> [--connection <label>]
-//        [--request-s 120] [--total-s 900] [--stand-in] [--no-notes] [--keep]
+//        [--request-s 120] [--total-s 900] [--stand-in] [--no-notes] [--keep] [--prompts <dir>]
 //
 // --connection names one connection in the operator's installed settings; it
 // is read there, read-only, and copied into a scratch configuration that is
@@ -242,7 +242,15 @@ async function main() {
     fs.mkdirSync(configDir, { recursive: true });
     const configPath = path.join(configDir, "harness.json");
     fs.writeFileSync(configPath, JSON.stringify(configFor(root, connection, service.url), null, 2));
-    const env = { ...process.env, AGENTB_CONFIG: configPath, AGENTB_PROMPTS: path.join(repo, "prompts") };
+    // --prompts <dir>: a proposed prompt folder is copied into this check's
+    // scratch root and used from there; the repository's prompts are not touched.
+    let prompts = path.join(repo, "prompts");
+    if (option("--prompts")) {
+      prompts = path.join(root, "prompts");
+      fs.cpSync(path.resolve(option("--prompts")), prompts, { recursive: true });
+      first += " — PROPOSED PROMPTS";
+    }
+    const env = { ...process.env, AGENTB_CONFIG: configPath, AGENTB_PROMPTS: prompts };
     const requested = [], timings = [];
     for (const [name, make] of Object.entries(REQUESTS)) {
       if (!make) continue;

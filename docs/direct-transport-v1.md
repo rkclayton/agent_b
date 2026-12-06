@@ -1,6 +1,6 @@
 # Direct paired transport — `agentb-direct-v1`
 
-Version 1. Status: the contract the PC, the broker and both phone clients build against for item
+Version 1, revision 2 (item 34t, 2026-12-06): the five signaling frames are renumbered `0x50`–`0x54` because the first text gave them `0x30`–`0x34`, and `0x30`/`0x31` are protocol v1's live `REVOKE`/`REVOKED`; § 7.1 says where the route a user sees comes from; § 9.1 gives the telemetry `client` form; § 5 names the STUN service as new public host work. Nothing was built against revision 1. Status: the contract the PC, the broker and both phone clients build against for item
 34d. The vectors are [`direct-transport-v1-vectors.json`](direct-transport-v1-vectors.json). Where
 this document and an order differ, this document wins. The decisions it makes that item 34d left
 open are listed at the end, and the ones that wait for the operator are marked PROPOSAL there.
@@ -59,15 +59,15 @@ stays on the relay.
 
 ### 4.1 Frames
 
-Five new broker frame types, all JSON payloads under protocol v1's frame header and limits:
+Five new broker frame types, all JSON payloads under protocol v1's frame header and limits. Their numbers are used by no protocol v1 frame (in use today: `0x01`–`0x09`, `0x10`–`0x14`, `0x18`–`0x1b`, `0x20`–`0x28`, `0x30`, `0x31`, `0x40`, `0x41`, `0x7f`); a test in this repository keeps it so:
 
 | Hex | Name | Sender | Body (sealed, section 4.3) |
 | ---: | --- | --- | --- |
-| `30` | `DIRECT_OFFER` | agent | offer |
-| `31` | `DIRECT_ANSWER` | device | answer |
-| `32` | `DIRECT_CANDIDATE` | either | one ICE candidate |
-| `33` | `DIRECT_END` | either | why this end stopped the attempt |
-| `34` | `DIRECT_REFUSED` | broker | none; carries `pairing_id`, `attempt_id`, `reason` in clear |
+| `50` | `DIRECT_OFFER` | agent | offer |
+| `51` | `DIRECT_ANSWER` | device | answer |
+| `52` | `DIRECT_CANDIDATE` | either | one ICE candidate |
+| `53` | `DIRECT_END` | either | why this end stopped the attempt |
+| `54` | `DIRECT_REFUSED` | broker | none; carries `pairing_id`, `attempt_id`, `reason` in clear |
 
 Every frame from an endpoint is exactly:
 
@@ -150,7 +150,7 @@ signed one.
 ## 5 Candidate exchange
 
 Each end gathers UDP host candidates and server-reflexive candidates. Reflexive candidates come from
-the STUN service the broker host runs at the broker's public name, UDP port 3478. There are no relay
+the STUN service the broker host runs at the broker's public name, UDP port 3478. That service is new public host work for the server repository: a STUN listener on UDP 3478 and the firewall rules that admit it. There are no relay
 (TURN) candidates: the relay of last resort is the broker's ciphertext path. An end sends each
 candidate in its own `DIRECT_CANDIDATE` as soon as it has it (trickle), at most 16 per attempt, and
 sends an `end` body with `stage` `gathering` when it has none to send.
@@ -203,7 +203,7 @@ mirrors). `chat.delete.all` waits because it is destructive and rare, not for it
 
 The broker limits bytes and rate per pairing on the relay and reports the pairing's relay standing,
 one of `ok`, `slowed`, `over_allowance`, `blocked`, through the server repository's status answer.
-Every client shows which route a chat is on, and says so when the chat has fallen back to the relay.
+Every client shows which route a chat is on, and says so when the chat has fallen back to the relay. The route shown comes from the client's own state: each end knows which route its transport session pinned (section 6). The broker never learns the route (section 4.2), so the server's status answer never reports `direct`; it reports the relay standing only.
 On a direct route a client sends no payload through the relay at all.
 
 ## 8 Keepalives
@@ -266,7 +266,7 @@ proposal.
 Each end sends one `direct.attempt` record per attempt, defined in
 [`telemetry-trace.md`](telemetry-trace.md): stage reached, class, its own NAT behaviour as a class,
 candidate counts by type, address family, network kind, elapsed time, whether it fell back, and the
-client name and version. Fixed words and numbers only. The document comes first, then the broker's
+client name and version. The client value is `<os>-<version>` (for example `windows-1.60.143`, `android-0.1.22`), a hyphen and not a slash, so it passes the intake's existing rule for a short diagnostic word. Fixed words and numbers only. The document comes first, then the broker's
 intake, then the clients; no client sends it before the intake admits it.
 
 ## 10 Revocation on an established direct session

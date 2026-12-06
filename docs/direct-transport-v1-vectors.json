@@ -42,7 +42,8 @@
         "signal_key": "7e71b7b29d0df442069d6a06eebb562c455311480d9a952f78c0e03c54f9d640",
         "nonce": "010000000000000000000000",
         "aad": "{\"pairing_id\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"attempt_id\":\"c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\",\"sender_key_id\":\"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"recipient_key_id\":\"0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d\",\"seq\":0,\"expires_at\":1764979230000}",
-        "body": "1ahSs9Gwqbr4jtRaTGsiC9UlN_SDX1u6TzoG3lPm0j3K2oj7tCVVaN8TRIj1HEt9AdRBvQJvimxsjsK3sfVM4VEenuS-dr3S0EYfKXLAqURRPEV3X-Bl8xCK7PMAZLeBVpu7myDVRVDpcWxtauZlcLL1YVaZRWrf9A8A47etRDVckOyYNRlcyzCDs6g-Vc46XMVDEGK5F9-5UxQp8HLZyBFs7tIKBLVhFFeAzqjYwyRzedo2J1KM5C7CDsLLAzwIftOo7BT-n_wU3urAWUyOEGHdvBxWr0ZUPMFKKy3Z-Hi4mzSVY9xYVdRpFUd_czV1dgyv4Yq1IdB_sVGtHoXjYpsCBqz6GLQKJ-GYPdtU0F4_kaLQw6ir0OreqbXG6oqiCsTdgV7cvckr0W_GSlxjOXFuZfjR7tMv3rsOgM2R3Rk4j-gUo9K-zN0e_1CVT3LZsc95LKJFLgePFZaSSxO8k4V1GdetXbdO"
+        "body": "1ahSs9Gwqbr4jtRaTGsiC9UlN_SDX1u6TzoG3lPm0j3K2oj7tCVVaN8TRIj1HEt9AdRBvQJvimxsjsK3sfVM4VEenuS-dr3S0EYfKXLAqURRPEV3X-Bl8xCK7PMAZLeBVpu7myDVRVDpcWxtauZlcLL1YVaZRWrf9A8A47etRDVckOyYNRlcyzCDs6g-Vc46XMVDEGK5F9-5UxQp8HLZyBFs7tIKBLVhFFeAzqjYwyRzedo2J1KM5C7CDsLLAzwIftOo7BT-n_wU3urAWUyOEGHdvBxWr0ZUPMFKKy3Z-Hi4mzSVY9xYVdRpFUd_czV1dgyv4Yq1IdB_sVGtHoXjYpsCBqz6GLQKJ-GYPdtU0F4_kaLQw6ir0OreqbXG6oqiCsTdgV7cvckr0W_GSlxjOXFuZfjR7tMv3rsOgM2R3Rk4j-gUo9K-zN0e_1CVT3LZsc95LKJFLgePFZaSSxO8k4V1GdetXbdO",
+        "frame_type": "0x50"
       },
       {
         "frame": "DIRECT_CANDIDATE",
@@ -58,7 +59,8 @@
         "signal_key": "7e71b7b29d0df442069d6a06eebb562c455311480d9a952f78c0e03c54f9d640",
         "nonce": "010000000000000000000001",
         "aad": "{\"pairing_id\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"attempt_id\":\"c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\",\"sender_key_id\":\"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"recipient_key_id\":\"0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d\",\"seq\":1,\"expires_at\":1764979230000}",
-        "body": "x_1h-6hRdtkc9SNbmMhwbJn9NmCTIBo3MDxRcyAYeb1Qe5AnUAg9QwS23y_vanv8RAsI2BViaQJGSNhTk08rlqg-v-_cQJKDZ1XpV5bXyKHwb_hVpMIuPaCcL6clsQngzBV5SJLyjR3QjNk"
+        "body": "x_1h-6hRdtkc9SNbmMhwbJn9NmCTIBo3MDxRcyAYeb1Qe5AnUAg9QwS23y_vanv8RAsI2BViaQJGSNhTk08rlqg-v-_cQJKDZ1XpV5bXyKHwb_hVpMIuPaCcL6clsQngzBV5SJLyjR3QjNk",
+        "frame_type": "0x52"
       },
       {
         "frame": "DIRECT_CANDIDATE",
@@ -74,7 +76,8 @@
         "signal_key": "7e71b7b29d0df442069d6a06eebb562c455311480d9a952f78c0e03c54f9d640",
         "nonce": "010000000000000000000002",
         "aad": "{\"pairing_id\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"attempt_id\":\"c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\",\"sender_key_id\":\"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"recipient_key_id\":\"0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d\",\"seq\":2,\"expires_at\":1764979230000}",
-        "body": "IPbFS2UIAUsUZv0IVlwAR59jACsRqZzl2lmNs8FdQlxriFrsa2CKCBrEzYLVSVrLXHWZxrjFLhOJV0eotNrSn0tHSEKeat59UlUbLZkZuP0uQrfRSmcKM81obin5pjg2UBitPXPp-GmlbxFfzwoKlHYKNLrkenTJ3T_mUJLx7mg3W3ifopI74nvh"
+        "body": "IPbFS2UIAUsUZv0IVlwAR59jACsRqZzl2lmNs8FdQlxriFrsa2CKCBrEzYLVSVrLXHWZxrjFLhOJV0eotNrSn0tHSEKeat59UlUbLZkZuP0uQrfRSmcKM81obin5pjg2UBitPXPp-GmlbxFfzwoKlHYKNLrkenTJ3T_mUJLx7mg3W3ifopI74nvh",
+        "frame_type": "0x52"
       },
       {
         "frame": "DIRECT_ANSWER",
@@ -91,7 +94,8 @@
         "signal_key": "7e71b7b29d0df442069d6a06eebb562c455311480d9a952f78c0e03c54f9d640",
         "nonce": "020000000000000000000000",
         "aad": "{\"pairing_id\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"attempt_id\":\"c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\",\"sender_key_id\":\"0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d\",\"recipient_key_id\":\"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"seq\":0,\"expires_at\":1764979230000}",
-        "body": "Z2UYsY2SZAo9WIiGpb5SXwLUrcEE8lOKgFUrGfzoW4Z_1U1de-L5M5hJFqz2V8CZV99qAFRpIXyhQKGn1pp80tdaVES0O_OQk_gt3NOh5XxeGZM46avDjSVeMVOxVXt5TK74DfhvNahp1Dj6W4gLYFdmiPS3yupr_8mEWumYl7NsYtTuIDNRwAlVHXxK2xbXJanS_7j-IzWfOrvGbR-jX1O47lTYTsNzjixqfq6AUDXGJoUsASjt6hkzX6du8WbWns0o8icdOL5YFY9bQeMUgsAa8s9g0PLXuAAYYeIoU9foMPRowhka6HDf5bVDKXfoesxwI8iRQ5CNZNRLWujiN8ADgz7iEGdPn2l9vzTHi1dqvL1xxPRxjKTHCQs-NsWfHNwOSJFQWyTRnrgcrXTHILrObrY-L1lEULHSc59GDzBJzJwQrOfBvPRR8Gj0TkIXj8iaLMbChel15WtmmIK6m0nreQ_YeXJ3gw"
+        "body": "Z2UYsY2SZAo9WIiGpb5SXwLUrcEE8lOKgFUrGfzoW4Z_1U1de-L5M5hJFqz2V8CZV99qAFRpIXyhQKGn1pp80tdaVES0O_OQk_gt3NOh5XxeGZM46avDjSVeMVOxVXt5TK74DfhvNahp1Dj6W4gLYFdmiPS3yupr_8mEWumYl7NsYtTuIDNRwAlVHXxK2xbXJanS_7j-IzWfOrvGbR-jX1O47lTYTsNzjixqfq6AUDXGJoUsASjt6hkzX6du8WbWns0o8icdOL5YFY9bQeMUgsAa8s9g0PLXuAAYYeIoU9foMPRowhka6HDf5bVDKXfoesxwI8iRQ5CNZNRLWujiN8ADgz7iEGdPn2l9vzTHi1dqvL1xxPRxjKTHCQs-NsWfHNwOSJFQWyTRnrgcrXTHILrObrY-L1lEULHSc59GDzBJzJwQrOfBvPRR8Gj0TkIXj8iaLMbChel15WtmmIK6m0nreQ_YeXJ3gw",
+        "frame_type": "0x51"
       }
     ],
     "expect": {
@@ -120,7 +124,8 @@
         "signal_key": "7e71b7b29d0df442069d6a06eebb562c455311480d9a952f78c0e03c54f9d640",
         "nonce": "010000000000000000000000",
         "aad": "{\"pairing_id\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"attempt_id\":\"c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\",\"sender_key_id\":\"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"recipient_key_id\":\"0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d\",\"seq\":0,\"expires_at\":1764979230000}",
-        "body": "1ahSs9Gwqbr4jtRaTGsiC9UlN_SDX1u6TzoG3lPm0j3K2oj7tCVVaN8TRIj1HEt9AdRBvQJvimxsjsK3sfVM4VEenuS-dr3S0EYfKXLAqURRPEV3X-Bl8xCK7PMAZLeBVpu7myDVRVDpcWxtauZlcLL1YVaZRWrf9A8A47etRDVckOyYNRlcyzCDs6g-Vc46XMVDEGK5F9-5UxQp8HLZyBFs7tIKBLVhFFeAzqjYwyRzedo2J1KM5C7CDsLLAzwIftOo7BT-n_wU3urAWUyOEGHdvBxWr0ZUPMFKKy3Z-Hi4mzSVY9xYVdRpFUd_czV1dgyv4Yq1IdB_sVGtHoXjYpsCBqz6GLQKJ-GYPdtU0F4_kaLQw6ir0OreqbXG6oqiCsTdgV7cvckr0W_GSlxjOXFuZfjR7tMv3rsOgM2R3Rk4j-gUo9K-zN0e_1CVT3LZsc95LKJFLgePFZaSSxO8k4V1GdetXbdO"
+        "body": "1ahSs9Gwqbr4jtRaTGsiC9UlN_SDX1u6TzoG3lPm0j3K2oj7tCVVaN8TRIj1HEt9AdRBvQJvimxsjsK3sfVM4VEenuS-dr3S0EYfKXLAqURRPEV3X-Bl8xCK7PMAZLeBVpu7myDVRVDpcWxtauZlcLL1YVaZRWrf9A8A47etRDVckOyYNRlcyzCDs6g-Vc46XMVDEGK5F9-5UxQp8HLZyBFs7tIKBLVhFFeAzqjYwyRzedo2J1KM5C7CDsLLAzwIftOo7BT-n_wU3urAWUyOEGHdvBxWr0ZUPMFKKy3Z-Hi4mzSVY9xYVdRpFUd_czV1dgyv4Yq1IdB_sVGtHoXjYpsCBqz6GLQKJ-GYPdtU0F4_kaLQw6ir0OreqbXG6oqiCsTdgV7cvckr0W_GSlxjOXFuZfjR7tMv3rsOgM2R3Rk4j-gUo9K-zN0e_1CVT3LZsc95LKJFLgePFZaSSxO8k4V1GdetXbdO",
+        "frame_type": "0x50"
       },
       "expect": {
         "broker": "ERROR direct_stale, nonfatal, not forwarded",
@@ -145,7 +150,8 @@
         "signal_key": "7e71b7b29d0df442069d6a06eebb562c455311480d9a952f78c0e03c54f9d640",
         "nonce": "010000000000000000000000",
         "aad": "{\"pairing_id\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"attempt_id\":\"c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\",\"sender_key_id\":\"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"recipient_key_id\":\"0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d\",\"seq\":0,\"expires_at\":1764979230000}",
-        "body": "1ahSs9Gwqbr4jtRaTGsiC9UlN_SDX1u6TzoG3lPm0j3K2oj7tCVVaN8TRIj1HEt9AdRBvQJvimxsjsK3sfVM4VEenuS-dr3S0EYfKXLAqURRPEV3X-Bl8xCK7PMAZLeBVpu7myDVRVDpcWxtauZlcLL1YVaZRWrf9A8A47etRDVckOyYNRlcyzCDs6g-Vc46XMVDEGK5F9-5UxQp8HLZyBFs7tIKBLVhFFeAzqjYwyRzedo2J1KM5C7CDsLLAzwIftOo7BT-n_wU3urAWUyOEGHdvBxWr0ZUPMFKKy3Z-Hi4mzSVY9xYVdRpFUd_czV1dgyv4Yq1IdB_sVGtHoXjYpsCBqz6GLQKJ-GYPdtU0F4_kaLQw6ir0OreqbXG6oqiCsTdgV7cvckr0W_GSlxjOXFuZfjR7tMv3rsOgM2R3Rk4j-gUo9K-zN0e_1CVT3LZsc95LKJFLgePFZaSSxO8k4V1GdetXbdO"
+        "body": "1ahSs9Gwqbr4jtRaTGsiC9UlN_SDX1u6TzoG3lPm0j3K2oj7tCVVaN8TRIj1HEt9AdRBvQJvimxsjsK3sfVM4VEenuS-dr3S0EYfKXLAqURRPEV3X-Bl8xCK7PMAZLeBVpu7myDVRVDpcWxtauZlcLL1YVaZRWrf9A8A47etRDVckOyYNRlcyzCDs6g-Vc46XMVDEGK5F9-5UxQp8HLZyBFs7tIKBLVhFFeAzqjYwyRzedo2J1KM5C7CDsLLAzwIftOo7BT-n_wU3urAWUyOEGHdvBxWr0ZUPMFKKy3Z-Hi4mzSVY9xYVdRpFUd_czV1dgyv4Yq1IdB_sVGtHoXjYpsCBqz6GLQKJ-GYPdtU0F4_kaLQw6ir0OreqbXG6oqiCsTdgV7cvckr0W_GSlxjOXFuZfjR7tMv3rsOgM2R3Rk4j-gUo9K-zN0e_1CVT3LZsc95LKJFLgePFZaSSxO8k4V1GdetXbdO",
+        "frame_type": "0x50"
       },
       "expect": {
         "broker": "ERROR not_paired, fatal (protocol-v1 rule for a pairing the sender is not an endpoint of)",
@@ -173,7 +179,8 @@
         "signal_key": "7e71b7b29d0df442069d6a06eebb562c455311480d9a952f78c0e03c54f9d640",
         "nonce": "010000000000000000000000",
         "aad": "{\"pairing_id\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"attempt_id\":\"c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\",\"sender_key_id\":\"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"recipient_key_id\":\"0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d\",\"seq\":0,\"expires_at\":1764979230000}",
-        "body": "1ahSs9Gwqbr4jtRaTGsiC9UlN_SDX1u6TzoG3lPm0j3K2oj7tCVVaN8TRIj1HEt9AdRBvQJvimxsjsK3sfVM4VEenuS-dr3S0EYfKXLAqURRPEV3X-Bl8xCK7PMAZLeBVpu7myDVRVDpcWxtauZlcLL1YVaZRWrf9A8A47etRDVckOyYNRlcyzCDs6g-Vc46XMVDEGK5F9-5UxQp8HLZyBFs7tIKBLVhFFeAzqjYwyRzedo2J1KM5C7CDsLLAzwIftOo7BT-n_wU3urAWUyOEGHdvBxWr0ZUPMFKKy3Z-Hi4mzSVY9xYVdRpFUd_czV1dgyv4Yq1IdB_sVGtHoXjYpsCBqz6GLQKJ-GYPdtU0F4_kaLQw6ir0OreqbXG6oqiCsTdgV7cvckr0W_GSlxjOXFuZfjR7tMv3rsOgM2R3Rk4j-gUo9K-zN0e_1CVT3LZsc95LKJFLgePFZaSSxO8k4V1GdetXbdO"
+        "body": "1ahSs9Gwqbr4jtRaTGsiC9UlN_SDX1u6TzoG3lPm0j3K2oj7tCVVaN8TRIj1HEt9AdRBvQJvimxsjsK3sfVM4VEenuS-dr3S0EYfKXLAqURRPEV3X-Bl8xCK7PMAZLeBVpu7myDVRVDpcWxtauZlcLL1YVaZRWrf9A8A47etRDVckOyYNRlcyzCDs6g-Vc46XMVDEGK5F9-5UxQp8HLZyBFs7tIKBLVhFFeAzqjYwyRzedo2J1KM5C7CDsLLAzwIftOo7BT-n_wU3urAWUyOEGHdvBxWr0ZUPMFKKy3Z-Hi4mzSVY9xYVdRpFUd_czV1dgyv4Yq1IdB_sVGtHoXjYpsCBqz6GLQKJ-GYPdtU0F4_kaLQw6ir0OreqbXG6oqiCsTdgV7cvckr0W_GSlxjOXFuZfjR7tMv3rsOgM2R3Rk4j-gUo9K-zN0e_1CVT3LZsc95LKJFLgePFZaSSxO8k4V1GdetXbdO",
+        "frame_type": "0x50"
       },
       "expect": {
         "broker": "ERROR direct_replay, nonfatal, not forwarded",
@@ -199,7 +206,8 @@
         "signal_key": "7e71b7b29d0df442069d6a06eebb562c455311480d9a952f78c0e03c54f9d640",
         "nonce": "010000000000000000000000",
         "aad": "{\"pairing_id\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"attempt_id\":\"c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\",\"sender_key_id\":\"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"recipient_key_id\":\"0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d\",\"seq\":0,\"expires_at\":1764979230000}",
-        "body": "1ahSs9Gwqbr4jtRaTGsiC9UlN_SDX1u6TzoG3lPm0j3K2oj7tCVVaN8TRIj1HEt9AdRBvQJvimxsjsK3sfVM4VEenuS-dr3S0EYfKXLAqURRPEV3X-Bl8xCK7PMAZLeBVpu7myDVRVDpcWxtauZlcLL1YVaZRWrf9A8A47etRDVckOyYNRlcyzCDs6g-Vc46XMVDEGK5F9-5UxQp8HLZyBFs7tIKBLVhFFeAzqjYwyRzedo2J1KM5C7CDsLLAzwIftOo7BT-n_wU3urAWUyOEGHdvBxWr0ZUPMFKKy3Z-Hi4mzSVY9xYVdRpFUd_czV1dgyv4Yq1IdB_sVGtHoXjYpsCBqz6GLQKJ-GYPdtU0F4_kaLQw6ir0OreqbXG6oqiCsTdgV7cvckr0W_GSlxjOXFuZfjR7tMv3rsOgM2R3Rk4j-gUo9K-zN0e_1CVT3LZsc95LKJFLgePFZaSSxO8k4V1GdetXbdO"
+        "body": "1ahSs9Gwqbr4jtRaTGsiC9UlN_SDX1u6TzoG3lPm0j3K2oj7tCVVaN8TRIj1HEt9AdRBvQJvimxsjsK3sfVM4VEenuS-dr3S0EYfKXLAqURRPEV3X-Bl8xCK7PMAZLeBVpu7myDVRVDpcWxtauZlcLL1YVaZRWrf9A8A47etRDVckOyYNRlcyzCDs6g-Vc46XMVDEGK5F9-5UxQp8HLZyBFs7tIKBLVhFFeAzqjYwyRzedo2J1KM5C7CDsLLAzwIftOo7BT-n_wU3urAWUyOEGHdvBxWr0ZUPMFKKy3Z-Hi4mzSVY9xYVdRpFUd_czV1dgyv4Yq1IdB_sVGtHoXjYpsCBqz6GLQKJ-GYPdtU0F4_kaLQw6ir0OreqbXG6oqiCsTdgV7cvckr0W_GSlxjOXFuZfjR7tMv3rsOgM2R3Rk4j-gUo9K-zN0e_1CVT3LZsc95LKJFLgePFZaSSxO8k4V1GdetXbdO",
+        "frame_type": "0x50"
       },
       "expect": {
         "broker": "existing revoked-pairing close; nothing forwarded",
@@ -224,7 +232,8 @@
         "signal_key": "e9a438d3e9a95543e63fa0edbc06664e564674c3bb23d25e9ebee09099a9a4b4",
         "nonce": "010000000000000000000000",
         "aad": "{\"pairing_id\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"attempt_id\":\"d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4\",\"sender_key_id\":\"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"recipient_key_id\":\"0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d\",\"seq\":0,\"expires_at\":1764979230000}",
-        "body": "6Ht8zkxusyMwcZw0oENQtURVQdSPdI0XGQLe3u74NBLYEspvFZ974GReZN58VRqYsMdEAhKQNttD9sJ83DHsvyq_Wv-e6NgbRttL7kZDjd2bo06cTPIbUwgqWG2au9X4Xj-UVx44L0TPISx-KgZYTD8N8rq3qxLAxcpT47etTEVcmgaUAZA91yHeZ8WRUjmjAEKhq9tSIr8XoYfD_gkUsFpiNUGPlQDEa0gTDX6x3LLgi2ZCpMGuaMHXe45dR0dpw8dl0X_NZO15lI3S3q_ROVm3unEYnJymmzocHDlUv7XYScsQWtgg6LBPEsNUdjcMyqlbKyoexyonHGEp9hmZBpcK93g1weAky3ZtRC4kqV-1D5d9Co2VJqHLiG6aGLWJjcNe3UrKXe98jMb4f8WOSZ0vqu0BijfmSp8VSKYPHRrkS1zkHyzbJXciN6lUfQMI38o-N0KqyL8zpnbPiSOPCRDkhK5YVI-D"
+        "body": "6Ht8zkxusyMwcZw0oENQtURVQdSPdI0XGQLe3u74NBLYEspvFZ974GReZN58VRqYsMdEAhKQNttD9sJ83DHsvyq_Wv-e6NgbRttL7kZDjd2bo06cTPIbUwgqWG2au9X4Xj-UVx44L0TPISx-KgZYTD8N8rq3qxLAxcpT47etTEVcmgaUAZA91yHeZ8WRUjmjAEKhq9tSIr8XoYfD_gkUsFpiNUGPlQDEa0gTDX6x3LLgi2ZCpMGuaMHXe45dR0dpw8dl0X_NZO15lI3S3q_ROVm3unEYnJymmzocHDlUv7XYScsQWtgg6LBPEsNUdjcMyqlbKyoexyonHGEp9hmZBpcK93g1weAky3ZtRC4kqV-1D5d9Co2VJqHLiG6aGLWJjcNe3UrKXe98jMb4f8WOSZ0vqu0BijfmSp8VSKYPHRrkS1zkHyzbJXciN6lUfQMI38o-N0KqyL8zpnbPiSOPCRDkhK5YVI-D",
+        "frame_type": "0x50"
       },
       "expect": {
         "broker": "forward (the broker cannot see the body)",
@@ -288,7 +297,7 @@
         "net": "unknown",
         "ms": 300,
         "fell_back": true,
-        "client": "windows/1.60.143"
+        "client": "windows-1.60.143"
       }
     },
     {
@@ -309,7 +318,7 @@
         "net": "wifi",
         "ms": 5000,
         "fell_back": true,
-        "client": "windows/1.60.143"
+        "client": "windows-1.60.143"
       }
     },
     {
@@ -330,7 +339,7 @@
         "net": "cellular",
         "ms": 5000,
         "fell_back": true,
-        "client": "windows/1.60.143"
+        "client": "windows-1.60.143"
       }
     },
     {
@@ -351,7 +360,7 @@
         "net": "wifi",
         "ms": 30000,
         "fell_back": true,
-        "client": "windows/1.60.143"
+        "client": "windows-1.60.143"
       }
     },
     {
@@ -372,7 +381,7 @@
         "net": "wifi",
         "ms": 5000,
         "fell_back": true,
-        "client": "windows/1.60.143"
+        "client": "windows-1.60.143"
       }
     },
     {
@@ -393,7 +402,7 @@
         "net": "wifi",
         "ms": 400,
         "fell_back": true,
-        "client": "windows/1.60.143"
+        "client": "windows-1.60.143"
       }
     },
     {
@@ -414,7 +423,7 @@
         "net": "wifi",
         "ms": 200,
         "fell_back": true,
-        "client": "windows/1.60.143"
+        "client": "windows-1.60.143"
       }
     },
     {
@@ -435,7 +444,7 @@
         "net": "wifi",
         "ms": 0,
         "fell_back": false,
-        "client": "windows/1.60.143"
+        "client": "windows-1.60.143"
       }
     },
     {
@@ -456,8 +465,16 @@
         "net": "wifi",
         "ms": 5000,
         "fell_back": true,
-        "client": "windows/1.60.143"
+        "client": "windows-1.60.143"
       }
     }
-  ]
+  ],
+  "revision": 2,
+  "frame_types": {
+    "DIRECT_OFFER": "0x50",
+    "DIRECT_ANSWER": "0x51",
+    "DIRECT_CANDIDATE": "0x52",
+    "DIRECT_END": "0x53",
+    "DIRECT_REFUSED": "0x54"
+  }
 }

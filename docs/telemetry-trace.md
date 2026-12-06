@@ -684,18 +684,18 @@ One record per direct-route setup attempt from each end, as [`direct-transport-v
 | `net` | enum | `wired`, `wifi`, `cellular`, `unknown` |
 | `ms` | int | from the offer to the end of the attempt, 0–600000 |
 | `fell_back` | bool | the session used the relay |
-| `client` | string | `<os>/<version>` as protocol v1 `HELLO` names it, at most 32 bytes |
+| `client` | string | `<os>-<version>`, for example `windows-1.60.143`: the protocol v1 `HELLO` client name with its `/` replaced by `-`, at most 32 bytes |
 
 ```json proposed-vector:direct.attempt
-{"type":"direct.attempt","at":"2026-12-06T00:00:00Z","stage":"route_pinned","class":"none","nat":"endpoint_independent","cand_host":1,"cand_srflx":1,"family":"ipv4","net":"wifi","ms":740,"fell_back":false,"client":"windows/1.60.143"}
+{"type":"direct.attempt","at":"2026-12-06T00:00:00Z","stage":"route_pinned","class":"none","nat":"endpoint_independent","cand_host":1,"cand_srflx":1,"family":"ipv4","net":"wifi","ms":740,"fell_back":false,"client":"windows-1.60.143"}
 ```
 
 ```json proposed-vector:direct.attempt
-{"type":"direct.attempt","at":"2026-12-06T00:00:00Z","stage":"gathering","class":"udp_blocked","nat":"unknown","cand_host":1,"cand_srflx":0,"family":"ipv4","net":"wifi","ms":5000,"fell_back":true,"client":"windows/1.60.143"}
+{"type":"direct.attempt","at":"2026-12-06T00:00:00Z","stage":"gathering","class":"udp_blocked","nat":"unknown","cand_host":1,"cand_srflx":0,"family":"ipv4","net":"wifi","ms":5000,"fell_back":true,"client":"windows-1.60.143"}
 ```
 
 ```json proposed-vector:direct.attempt
-{"type":"direct.attempt","at":"2026-12-06T00:00:00Z","stage":"route_pinned","class":"route_lost","nat":"endpoint_independent","cand_host":1,"cand_srflx":1,"family":"ipv4","net":"cellular","ms":61000,"fell_back":false,"client":"android/0.1.22"}
+{"type":"direct.attempt","at":"2026-12-06T00:00:00Z","stage":"route_pinned","class":"route_lost","nat":"endpoint_independent","cand_host":1,"cand_srflx":1,"family":"ipv4","net":"cellular","ms":61000,"fell_back":false,"client":"android-0.1.22"}
 ```
 
 ### `resource`

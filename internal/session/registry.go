@@ -619,7 +619,11 @@ func MediaCapabilities(settings config.Config, connection *config.Connection, en
 		read = "An attached image or PDF is sent as its extracted text."
 	}
 	makePictures := "Making pictures is not set up."
-	if enabled["image"] && (settings.Images.Connection != "" || connection != nil && connection.Capabilities.Images) {
+	chatConnection := ""
+	if connection != nil {
+		chatConnection = connection.ID
+	}
+	if _, found := config.ResolveImageBackend(settings, chatConnection); enabled["image"] && found { // item 345
 		makePictures = "You can make and change pictures with the image tool."
 	}
 	// item 34y: no format preference by instruction (approved 2026-12-06).

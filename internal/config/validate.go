@@ -30,6 +30,16 @@ func (c Config) Validate() error {
 	if c.Images.Connection == "" && c.Images.Model != "" {
 		return fmt.Errorf("images.model: must be empty while images.connection uses the chat's connection")
 	}
+	// item 345: ComfyUI as the picture provider
+	switch strings.ToLower(strings.TrimSpace(c.Images.Provider)) {
+	case "":
+	case "comfyui":
+		if address := strings.TrimSpace(c.Images.ComfyUI.URL); address != "" && !strings.HasPrefix(address, "http://") && !strings.HasPrefix(address, "https://") {
+			return fmt.Errorf("images.comfyui.url: must be an http or https address")
+		}
+	default:
+		return fmt.Errorf("images.provider: must be empty or comfyui")
+	}
 	if err := c.validateAgents(connections); err != nil {
 		return err
 	}

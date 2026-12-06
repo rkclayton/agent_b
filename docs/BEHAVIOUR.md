@@ -12,6 +12,7 @@
 | You choose Check again in Models | The app reads the configured server's model list and slot metadata. Its observed window updates the live budget while the requested size stays saved. | Models shows the last verified window, when it was checked, and the resulting input and output budgets. |
 | A saved job runs | The saved job text and its selected skill instructions go to the assigned model server. | Schedules. Open Sent to the model under a completed job's message. |
 | A run delegates or uses image generation | The selected helper connection gets the brief and its instructions, or the image connection gets the requested image prompt. | Agent profiles, tool settings and the image connection. |
+| A picture is made with ComfyUI, or you press Test in Image routing | The picture description goes into the chosen workflow, which is sent to the ComfyUI server named in Image routing; the job is followed until its pictures are ready, up to 5 minutes, and a picture to change is uploaded first. Test sends one sample description. | Image routing under the image tool. |
 | A chat's first reply needs a title | The first user message and reply can go back to that chat's connection with a short title request. | A manual name takes precedence. No setting. |
 | A paired device asks to draft a skill | That request's example texts go to the selected connection with an instruction to extract fields. | Requested by the paired device. No background drafting. |
 | A model call fails temporarily | The active run can retry a lost connection or use its configured fallback. Chat reports the failure or fallback. | Connection fallback and request limits. |
@@ -72,11 +73,13 @@ model internal/agent/one_rule_compaction.go 1
 model internal/agent/run.go 3
 model internal/agent/run_phases.go 1
 model internal/llm/client.go 10
+model internal/llm/comfyui.go 4
 model internal/llm/native_protocol.go 1
 model internal/probe/discover.go 1
 model internal/probe/probe.go 16
 model internal/tools/image.go 1
 model internal/web/connection_health.go 2
+model internal/web/image_test_route.go 1
 model internal/web/measure.go 1
 model internal/web/server_connections.go 7
 model internal/web/skill_author.go 1
@@ -98,6 +101,7 @@ timer internal/broker/dial.go 2
 timer internal/broker/route.go 1
 timer internal/chatstore/watch.go 1
 timer internal/cron/cron.go 1
+timer internal/llm/comfyui.go 1
 timer internal/modelinstall/install.go 1
 timer internal/modelinstall/lifecycle.go 3
 timer internal/modelinstall/start_other.go 1

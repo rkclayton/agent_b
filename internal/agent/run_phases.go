@@ -309,8 +309,9 @@ func (x *runState) turnBoundary() runOutcome {
 	x.s.SetRun(state)
 	x.enabled = x.s.EnabledTools()
 	if x.enabled["image"] {
-		cfg := r.cfg()
-		x.enabled["image"] = cfg.Images.Connection != "" || x.connection.Capabilities.Images
+		// item 345: offered exactly when the image tool would find a backend
+		_, found := tools.ResolveImageBackend(r.cfg(), x.connection.ID)
+		x.enabled["image"] = found
 	}
 	x.toolNames = r.tools.Names(x.enabled)
 	// Non-configurable read-only tools are returned by Names even when they

@@ -130,19 +130,33 @@ function servers(context) {
     </div>`;
 }
 
+// item 345: where pictures are made — automatic (the chat's image model, else a
+// configured one, local first), one named model, or a ComfyUI workflow — and a
+// test that makes one picture the same way.
+export let imageTestLine = "";
+export function setImageTestLine(value) { imageTestLine = value; }
+
 export function renderImageRouting(context) {
   useSettingsContext(context);
   const connections = connectionList();
-  const connectionPath = "images.connection";
-  const modelPath = "images.model";
-  const selectedConnection = String(drafts.has(connectionPath) ? drafts.get(connectionPath) : store.config?.images?.connection || "");
-  const selectedModel = String(drafts.has(modelPath) ? drafts.get(modelPath) : store.config?.images?.model || "");
+  const value = (path, fallback = "") => String(drafts.has(path) ? drafts.get(path) : fallback);
+  const provider = value("images.provider", store.config?.images?.provider || "");
+  const selectedConnection = value("images.connection", store.config?.images?.connection || "");
+  const selectedModel = value("images.model", store.config?.images?.model || "");
+  const choice = provider === "comfyui" ? "comfyui" : selectedConnection;
   const imageConnection = connections.find((item) => item.id === selectedConnection);
-  const connectionOptions = [`<option value="" ${selectedConnection ? "" : "selected"}>chat's connection</option>`]
-    .concat(connections.map((item) => `<option value="${attr(item.id)}" ${selectedConnection === item.id ? "selected" : ""}>${html(item.label)}</option>`));
+  const options = [`<option value="" ${choice ? "" : "selected"}>automatic</option>`]
+    .concat(connections.map((item) => `<option value="${attr(item.id)}" ${choice === item.id ? "selected" : ""}>${html(item.label)}</option>`))
+    .concat([`<option value="comfyui" ${choice === "comfyui" ? "selected" : ""}>ComfyUI</option>`]);
   const modelOptions = [`<option value="" ${selectedModel ? "" : "selected"}>server default</option>`]
     .concat((imageConnection?.models || []).map((item) => `<option value="${attr(item.model)}" ${selectedModel === item.model ? "selected" : ""}>${html(item.model)}</option>`));
-  return row("Image routing · all agents", `<span class="choice-row"><select class="setting-input" aria-label="Image server" data-path="${connectionPath}" data-kind="text">${connectionOptions.join("")}</select><select class="setting-input" aria-label="Image model" data-path="${modelPath}" data-kind="text">${modelOptions.join("")}</select></span>`);
+  const comfy = store.config?.images?.comfyui || {};
+  const field = (key, label, placeholder) => `<label class="image-comfy-label">${html(label.replace(" (API format)", ""))} <input class="setting-input image-comfy-field" data-path="images.comfyui.${key}" data-kind="text" aria-label="${attr(label)}" placeholder="${attr(placeholder)}" value="${attr(value(`images.comfyui.${key}`, comfy[key] || ""))}"></label>`;
+  const comfyFields = choice === "comfyui"
+    ? `<span class="choice-row image-comfy-row">${field("url", "ComfyUI address", "http://127.0.0.1:8188")}${field("workflow", "Workflow file (API format)", "workflow.json")}${field("prompt_node", "Prompt node", "prompt node")}${field("output_node", "Output node", "output node")}${field("image_node", "Image input node", "image node (optional)")}<button type="button" data-action="images-save">Save</button></span>`
+    : "";
+  const test = `<button type="button" data-action="image-test">Test</button>${imageTestLine ? `<span class="settings-note inline" role="status">${html(imageTestLine)}</span>` : ""}`;
+  return row("Image routing · all agents", `<span class="choice-row"><select class="setting-input" aria-label="Image server" data-path="images.connection" data-kind="text">${options.join("")}</select>${choice && choice !== "comfyui" ? `<select class="setting-input" aria-label="Image model" data-path="images.model" data-kind="text">${modelOptions.join("")}</select>` : ""}${test}</span>${comfyFields}`);
 }
 
 

@@ -2,7 +2,7 @@ import { api, reduce, setActive, store, subscribe } from "./bus.js";
 import { operatorStatusView } from "./operator-status.js";
 import { navigationSurfaceReady, recordViewMount } from "./navigation-telemetry.js";
 import { notePage } from "./page-health.js";
-import { connectionActions, connectionFailureSentence, renderConnectionsPage, updateManagedModelRow } from "./settings-connections.js";
+import { connectionActions, connectionFailureSentence, renderConnectionsPage, updateManagedModelRow, setImageTestLine } from "./settings-connections.js";
 import { aboutActions, renderAboutPage } from "./settings-about.js";
 import { chatActions, renderChatsPage } from "./settings-chats.js";
 import { generalActions, renderGeneralPage } from "./settings-general.js";
@@ -1235,6 +1235,21 @@ async function runAction(event, button, action, id) {
 		return;
 	}
 	if (action === "error-details") { errorPanel = button.dataset.detailKey || ""; return render(); }
+	if (action === "images-save") {
+		// the ComfyUI fields are saved with the provider they belong to
+		for (const [path, next] of [["images.provider", "comfyui"], ["images.connection", ""], ["images.model", ""]]) { drafts.set(path, next); draftKinds.set(path, "text"); }
+		await saveSettings("images.");
+		return;
+	}
+	if (action === "image-test") {
+		setImageTestLine("Testing…"); render();
+		try {
+			const result = await api("/api/images/test", {});
+			const size = result.bytes < 1024 ? `${result.bytes} B` : `${Math.round(result.bytes / 1024)} KB`;
+			setImageTestLine(`Made a picture with ${result.where} (${size}, ${(result.ms / 1000).toFixed(1)} s)${result.edit ? "" : " · makes pictures only"}`);
+		} catch (error) { setImageTestLine(error.message); }
+		return render();
+	}
 	if (action === "close-error-details") { errorPanel = ""; return render(); }
 	if (action === "close") return void leaveSettingsForChat();
 	if (action === "delete-all-chats") {
@@ -2371,11 +2386,19 @@ async function change(event) {
     return;
   }
 	if (event.target.matches('.setting-input[data-path="images.connection"]')) {
-		drafts.set("images.connection", event.target.value);
-		draftKinds.set("images.connection", "text");
-		drafts.set("images.model", "");
-		draftKinds.set("images.model", "text");
+		// item 345: "comfyui" chooses the ComfyUI provider; anything else a model or automatic
+		const comfy = event.target.value === "comfyui";
+		for (const [path, next] of [["images.provider", comfy ? "comfyui" : ""], ["images.connection", comfy ? "" : event.target.value], ["images.model", ""]]) {
+			drafts.set(path, next);
+			draftKinds.set(path, "text");
+		}
+		if (comfy) return render(); // its fields are filled, then saved with Save
 		await saveSettings("images.");
+		return;
+	}
+	if (event.target.matches(".image-comfy-field")) {
+		drafts.set(event.target.dataset.path, event.target.value);
+		draftKinds.set(event.target.dataset.path, "text");
 		return;
 	}
 	if (event.target.matches('.setting-input[data-path="images.model"]')) {

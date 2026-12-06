@@ -2703,3 +2703,14 @@
 
 .setting-row .browser-data-actions { flex-wrap:wrap; justify-content:flex-start; max-width:100%; }
 .browser-data-actions button.alarm { color:var(--alarm); }
+
+/* item 345: ComfyUI's fields under the image routing, each value beside its label */
+.image-comfy-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 28ch);
+  gap: var(--space-2, 6px) var(--space-3, 10px);
+  align-items: center;
+  margin-top: var(--space-2, 6px);
+}
+.image-comfy-label { display: contents; color: var(--muted, inherit); }
+.image-comfy-row > button { grid-column: 2; justify-self: start; }

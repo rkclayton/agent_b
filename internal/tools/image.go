@@ -37,6 +37,16 @@ func (*Image) Schema() map[string]any {
 	}, "required": []string{"description"}}
 }
 func (i *Image) Configure(cfg config.Config) { i.mu.Lock(); i.cfg = cfg; i.mu.Unlock() }
+
+// DescriptionFor offers changing pictures only when the backend can (item 345:
+// a ComfyUI workflow without an image input makes pictures only).
+func (i *Image) DescriptionFor(map[string]bool) string {
+	cfg := i.config()
+	if strings.EqualFold(strings.TrimSpace(cfg.Images.Provider), "comfyui") && cfg.Images.ComfyUI.ImageNode == "" {
+		return "Make pictures from a description. Returned pictures are saved in the chat folder."
+	}
+	return i.Description()
+}
 func (i *Image) config() config.Config       { i.mu.RLock(); defer i.mu.RUnlock(); return i.cfg }
 
 func (i *Image) Call(ctx context.Context, item *session.Session, args map[string]any) (string, error) {
@@ -53,23 +63,34 @@ func (i *Image) Call(ctx context.Context, item *session.Session, args map[string
 		return "", fmt.Errorf("count must be from one to four")
 	}
 	cfg := i.config()
-	connectionID := strings.TrimSpace(cfg.Images.Connection)
-	explicit := connectionID != ""
-	if !explicit {
-		connectionID = item.ConnectionID
-	}
-	connection := imageConnection(cfg.Connections, connectionID)
-	if connection == nil || (!explicit && !connection.Capabilities.Images) {
-		return "", fmt.Errorf("making pictures is not set up")
+	// item 345: one resolver for offering the tool and for running it
+	backend, ok := ResolveImageBackend(cfg, item.ConnectionID)
+	if !ok {
+		return "", fmt.Errorf("making pictures is not set up: no image model or ComfyUI workflow is configured; set one up under Models, or ask for a simple drawing instead")
 	}
 	input, err := imageInputs(ctx, item, args["pictures"])
 	if err != nil {
 		return "", err
 	}
+	if len(input) > 0 && !backend.Edit {
+		return "", fmt.Errorf("the configured ComfyUI workflow has no image input, so it cannot change a picture")
+	}
 	if !item.ReserveGeneratedImages(count) {
 		return "", fmt.Errorf("picture limit is eight per run")
 	}
-	results, err := llm.New(connection).Images(ctx, llm.ImageRequest{Prompt: description, Model: strings.TrimSpace(cfg.Images.Model), Size: strings.TrimSpace(stringArg(args, "size")), Count: count, Images: input})
+	var results []llm.ImageResult
+	if backend.Kind == "comfyui" {
+		comfy := cfg.Images.ComfyUI
+		workflow, loadErr := LoadComfyWorkflow(comfy.Workflow)
+		if loadErr != nil {
+			item.ReleaseGeneratedImages(count)
+			return "", fmt.Errorf("the ComfyUI workflow could not be read: %v", loadErr)
+		}
+		results, err = llm.ComfyImages(ctx, llm.ComfyRequest{BaseURL: comfy.URL, Workflow: workflow, PromptNode: comfy.PromptNode, PromptField: comfy.PromptField,
+			OutputNode: comfy.OutputNode, ImageNode: comfy.ImageNode, ImageField: comfy.ImageField, Prompt: description, Count: count, Images: input})
+	} else {
+		results, err = llm.New(backend.Connection).Images(ctx, llm.ImageRequest{Prompt: description, Model: strings.TrimSpace(cfg.Images.Model), Size: strings.TrimSpace(stringArg(args, "size")), Count: count, Images: input})
+	}
 	if err != nil {
 		item.ReleaseGeneratedImages(count)
 		return "", imageCallError(err)

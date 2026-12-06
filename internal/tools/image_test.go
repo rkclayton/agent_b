@@ -217,7 +217,7 @@ func TestImageErrorsAreOneLineAndLeaveNoFile2s3(t *testing.T) {
 	cfg := tool.config()
 	cfg.Connections[0].Capabilities.Images = false
 	tool.Configure(cfg)
-	if _, err := tool.Call(context.Background(), item, map[string]any{"description": "x"}); err == nil || err.Error() != "making pictures is not set up" {
+	if _, err := tool.Call(context.Background(), item, map[string]any{"description": "x"}); err == nil || !strings.HasPrefix(err.Error(), "making pictures is not set up") || strings.Contains(err.Error(), "\n") { // item 345: one line, with what to do
 		t.Fatalf("unsupported err=%v", err)
 	}
 }

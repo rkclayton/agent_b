@@ -64,6 +64,24 @@ type Hook struct {
 type Images struct {
 	Connection string `json:"connection"`
 	Model      string `json:"model"`
+	// item 345: "comfyui" makes pictures with the ComfyUI workflow below;
+	// empty uses an image-generating model connection.
+	Provider string  `json:"provider,omitempty"`
+	ComfyUI  ComfyUI `json:"comfyui,omitempty"`
+}
+
+// ComfyUI is one private ComfyUI server and the API-format workflow it runs:
+// the prompt goes into PromptNode's PromptField, pictures come from
+// OutputNode, and ImageNode (a LoadImage node, optional) takes a picture to
+// change. Every other input stays as the workflow has it.
+type ComfyUI struct {
+	URL         string `json:"url,omitempty"`
+	Workflow    string `json:"workflow,omitempty"` // path to the API-format workflow JSON
+	PromptNode  string `json:"prompt_node,omitempty"`
+	PromptField string `json:"prompt_field,omitempty"`
+	OutputNode  string `json:"output_node,omitempty"`
+	ImageNode   string `json:"image_node,omitempty"`
+	ImageField  string `json:"image_field,omitempty"`
 }
 
 type SkillSetting struct {

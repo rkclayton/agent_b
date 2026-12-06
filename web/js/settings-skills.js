@@ -82,4 +82,5 @@ export const skillActions = actionTable([
   "skill-toggle", "skill-row-toggle", "skill-add-pick", "skill-add-confirm", "skill-add-cancel",
   "skill-remove", "skill-import", "skill-rescan", "tool-toggle", "tool-row-toggle",
   "code-install", "code-verify", "code-override", "code-server-save",
+  "images-save", "image-test", // item 345: the image routing
 ]);

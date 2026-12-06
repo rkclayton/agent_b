@@ -159,7 +159,8 @@ func TestMediaCapabilitiesFollowConnectionAndToolset(t *testing.T) {
 		}
 	}
 	vision := config.Connection{AttachmentHandling: "native", ReadsImages: true}
-	native := MediaCapabilities(config.Config{Images: config.Images{Connection: "pictures"}}, &vision, map[string]bool{"run_script": true, "image": true})
+	// item 345: a named image connection counts only when it is configured
+	native := MediaCapabilities(config.Config{Images: config.Images{Connection: "pictures"}, Connections: []config.Connection{{ID: "pictures"}}}, &vision, map[string]bool{"run_script": true, "image": true})
 	for _, want := range []string{"render PNG or JPEG", "System.Drawing", "An attached image or PDF is included in the message", "make and change pictures"} {
 		if !strings.Contains(native, want) {
 			t.Fatalf("native capabilities %q do not contain %q", native, want)

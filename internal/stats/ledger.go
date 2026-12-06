@@ -47,6 +47,12 @@ type Counters struct {
 	DelegatedToolCalls        int64           `json:"delegated_tool_calls,omitempty"`
 	WallMS                    int64           `json:"wall_ms"`
 	ModelResponseMS           []int64         `json:"model_response_ms"`
+	// item 34x: time the model spent generating (first token to end of the
+	// call, or the server's own figure), the completion tokens of those answers,
+	// and how many finished runs had any — so a rate is only over runs that have it.
+	GenerationMS     int64 `json:"generation_ms,omitempty"`
+	GenerationTokens int64 `json:"generation_tokens,omitempty"`
+	GenerationRuns   int64 `json:"generation_runs,omitempty"`
 	// the per-connection row. RunTimeMS is one entry per finished
 	// run, so the median is a real median rather than a mean pretending to be one.
 	// The three time sums are what the run.stopped event reported, which
@@ -96,6 +102,7 @@ type Ledger struct {
 type run struct {
 	started    time.Time
 	evidence   bool
+	generated  bool
 	connection string
 	wallMS     int64
 	// run.stopped carries no tool counts, so the tool-error rate for
@@ -220,6 +227,13 @@ func add(c *Counters, event events.Event, r *run) {
 		if ms > 0 {
 			c.ModelResponseMS = append(c.ModelResponseMS, ms)
 		}
+		if generation, tokens := int64Value(d["generation_ms"]), int64Value(eventData(d["usage"])["completion_tokens"]); generation > 0 && tokens > 0 {
+			c.GenerationMS += generation
+			c.GenerationTokens += tokens
+			if r != nil {
+				r.generated = true
+			}
+		}
 		calls, _ := d["tool_calls"].([]any)
 		if len(calls) == 0 && d["content"] != "" && r != nil {
 			r.evidence = true
@@ -257,6 +271,9 @@ func add(c *Counters, event events.Event, r *run) {
 		reason, _ := d["reason"].(string)
 		if r != nil {
 			c.WallMS += r.wallMS
+			if r.generated {
+				c.GenerationRuns++
+			}
 		}
 		// the run's own figures, as the event reports them.
 		recordRun(c, d, r, event.TS)

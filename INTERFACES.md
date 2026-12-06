@@ -359,7 +359,8 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   preventing header values from leaking through incremental JSONL.
   The projector exposes the cumulative measures on the current Activity stream so Chat can draw the live call without reconstructing or receiving its arguments.
 - `model.response` [4]
-  `{turn,finish_reason,content,reasoning_tokens,reasoning_tokens_estimated,tool_calls:[{id,name,arguments}],usage:{prompt_tokens,completion_tokens,cached_tokens:null|int},timings:null|object,duration_ms}`.
+  `{turn,finish_reason,content,reasoning_tokens,reasoning_tokens_estimated,tool_calls:[{id,name,arguments}],usage:{prompt_tokens,completion_tokens,cached_tokens:null|int},timings:null|object,duration_ms,generation_ms?,generation_source?:server|measured}`.
+  `generation_ms` (item 34x) is the time the model spent generating: the server's `timings.predicted_ms` where it gave one, else first streamed token to the end of the call; absent when no token streamed.
 - `model.retry` `{turn,next_turn?,reason:truncated_tool_call|malformed_tool_history|announced_action,tool,attempt,max_attempts}` is a visible harness-authored event.
   `announced_action` adds the user-role harness note `[harness note]\nContinue from the recorded context.` once; the other retry reasons never create a user-role message or other mid-run prompt injection.
 - `tool.call` [4] `{turn,call_id,name,args}`; `tool.result` [4] `{turn,call_id,name,ok,operator_context,untrusted,ms,bytes,tokens,preview,...tool_metadata}`;

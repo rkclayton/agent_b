@@ -52,12 +52,17 @@ export function activitySummary(counters = {}) {
   const turns = Number(counters.turns || 0);
   const input = Number(counters.prompt_tokens || 0), output = Number(counters.completion_tokens || 0);
   const wall = Number(counters.wall_ms || 0);
+  // item 34x: tokens per second only over the time the model was generating,
+  // and only over the runs that recorded it, with their count beside it.
+  const generationRuns = Number(counters.generation_runs || 0), generationMS = Number(counters.generation_ms || 0);
+  const speed = generationRuns && generationMS > 0
+    ? [["tokens / s", `${(Number(counters.generation_tokens || 0) / (generationMS / 1000)).toFixed(1)} · ${whole.format(generationRuns)} ${generationRuns === 1 ? "run" : "runs"}`]] : [];
   const first = String(counters.first_use || "").slice(0, 10), last = String(counters.last_use || "").slice(0, 10);
   const today = new Date().toISOString().slice(0, 10);
   return {
     average: [
       ["time", duration(wall / runs)], ["turns", (turns / runs).toFixed(1)],
-      ["tokens", whole.format((input + output) / runs)], ["tool calls", (calls / runs).toFixed(1)],
+      ["tokens", whole.format((input + output) / runs)], ...speed, ["tool calls", (calls / runs).toFixed(1)],
       ["tool calls that failed", ratio(failures, calls)], ["runs that finished", ratio(counters.worker_reliability?.completed || 0, runs)],
     ],
     overall: [

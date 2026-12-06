@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { liveActivityLook, liveActivityText, modelRequestText, showsStreamCaret } from "./chat-activity.js";
+import { liveActivityLook, liveActivityText, modelRequestText, settledTokens, showsStreamCaret } from "./chat-activity.js";
+
+// item 34x: the head's three states — waiting, answering, settled.
+test("the head line waits, then shows the answer's rate, then its total", () => {
+  assert.equal(modelRequestText({ stream: {} }, { detail: "connected; waiting for model response" }), "waiting for model response");
+  assert.equal(modelRequestText({ stream: { total_chars: 360, reasoning_chars: 0, rate: 52, rate_started_at: 10 } }), "writing · ~52 tok/s");
+  assert.equal(settledTokens({ sent: 9000, cached: 8000, written: 1234 }), " · 1,234 tokens");
+  assert.equal(settledTokens({ sent: 10, cached: 0, written: 0 }), "", "no figure when the server reported none");
+  assert.equal(settledTokens(undefined), "");
+});
 
 const running = (activity) => ({ run: { status: "running" }, activity });
 
@@ -25,8 +34,10 @@ test("live activity gives each model phase a measured status", () => {
 	assert.equal(liveActivityText(running({ stage: "call_model", stage_state: "enter", progress: {}, stream: {} })), "connecting · 0s");
 	assert.equal(liveActivityText({ ...running({ stage: "call_model", stage_state: "enter", progress: {}, stream: {} }), model_busy: { detail: "connected; waiting for model response" } }), "waiting for model response · 0s");
 	assert.equal(liveActivityText({ ...running({ stage: "call_model", stage_state: "enter", progress: {}, stream: {} }), model_busy: { detail: "loading model" } }), "loading model · 0s");
-  assert.equal(modelRequestText({ stream: { reasoning_chars: 605, total_chars: 605 } }), "thinking · 169 tokens");
-  assert.equal(modelRequestText({ stream: { reasoning_chars: 605, total_chars: 750 } }), "writing · 41 tokens");
+  // item 34x: the response's average rate, estimated, replaces the growing count
+  assert.equal(modelRequestText({ stream: { reasoning_chars: 605, total_chars: 605, rate: 37, rate_started_at: 1 } }), "thinking · ~37 tok/s");
+  assert.equal(modelRequestText({ stream: { reasoning_chars: 605, total_chars: 750, rate: 41, rate_started_at: 1 } }), "writing · ~41 tok/s");
+  assert.equal(modelRequestText({ stream: { reasoning_chars: 0, total_chars: 4, rate: 0, rate_started_at: 0 } }), "writing");
   assert.equal(modelRequestText({ stream: { tool_calls: [{ name: "run_script", argument_bytes: 12400, started_at: 1000, last_chunk_at: 131000 }] } }), "calling run_script · 12 kB · 2m10s");
   assert.equal(modelRequestText({}, { detail: "model unreachable · trying again · try 2 of 4" }), "model unreachable · trying again · try 2 of 4");
   assert.equal(liveActivityText(running({ stage: "execute", stage_state: "enter", active_tool: "read_file" })), "running read_file · 0s");

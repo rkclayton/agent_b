@@ -100,8 +100,11 @@ export function modelRequestText(activity = {}, busy = null) {
   if (call) return `calling ${call.name || "tool"} · ${formatBytes(call.argument_bytes)} · ${formatElapsed(call.started_at, call.last_chunk_at)}`;
   const reasoning = Number(stream.reasoning_chars || 0);
   const written = Math.max(0, Number(stream.total_chars || 0) - reasoning);
-  if (written > 0) return `writing · ${estimatedTokens(written)} tokens`;
-  if (reasoning > 0) return `thinking · ${estimatedTokens(reasoning)} tokens`;
+  // item 34x: the response's average tokens per second (item 34p's figure,
+  // an estimate from the streamed text) where a growing count showed.
+  const rate = Number(stream.rate_started_at) > 0 && Number(stream.rate) > 0 ? ` · ~${Number(stream.rate)} tok/s` : "";
+  if (written > 0) return `writing${rate}`;
+  if (reasoning > 0) return `thinking${rate}`;
   const processed = Number(activity.progress?.processed || 0);
   const total = Number(activity.progress?.total || 0);
   const cached = Number(activity.progress?.cache || 0);
@@ -110,6 +113,13 @@ export function modelRequestText(activity = {}, busy = null) {
 	if (busy?.detail?.startsWith("model unreachable · trying again")) return busy.detail;
 	if (busy?.detail === "connected; waiting for model response") return "waiting for model response";
 	return busy ? "waiting for model" : "connecting";
+}
+
+// item 34x: once a run settles, its head shows the tokens the model wrote beside
+// the time it took ("Worked …"); sent and cached stay in the hover. The count is
+// the server's, so it carries no "~".
+export function settledTokens(usage) {
+  return usage?.written ? ` · ${Number(usage.written).toLocaleString("en-US")} tokens` : "";
 }
 
 export function firstResponseElapsed(activity, now) {
@@ -122,7 +132,6 @@ export function firstResponseElapsed(activity, now) {
 
 function formatK(value) { return `${Math.max(0.1, Number(value) / 1000).toFixed(1).replace(/\.0$/, "")}k`; }
 
-function estimatedTokens(characters) { return Math.max(0, Math.ceil(characters / 3.6)); }
 function formatBytes(value) {
   const bytes = Math.max(0, Number(value || 0));
   return bytes < 1000 ? `${bytes} B` : `${(bytes / 1000).toFixed(bytes < 10000 ? 1 : 0)} kB`;

@@ -22,7 +22,7 @@ import { classifyResponseBlocks, concreteToolLabel, finishedWorkSentence, hasVis
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
 import { mountFolderChoices } from "./repositories.js";
-import { firstResponseElapsed, formatClock, liveActivityLook, liveActivityText, showsStreamCaret } from "./chat-activity.js";
+import { firstResponseElapsed, formatClock, liveActivityLook, liveActivityText, showsStreamCaret, settledTokens } from "./chat-activity.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { installTranscriptCopy, responseTranscriptRecord, setTranscriptCopyRecord } from "./transcript-copy.js";
 
@@ -1012,7 +1012,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const actions = finishedWorkSentence(summary, { narrow: narrowWorkHead.matches });
   const duration = outcome?.time ? activeRunMS(outcome.time) : summary.duration;
   const usage = outcome?.usage;
-  const tokens = usage ? ` · ${(usage.sent - usage.cached + usage.written).toLocaleString()} tokens` : "";
+  const tokens = settledTokens(usage);
   const liveTotals = active ? ` · ${items.length} ${items.length === 1 ? "step" : "steps"} · ${formatClock(elapsed)}` : "";
   const lastAction = active && !session.pending_approval && liveActivityLook(session) === "thinking" ? lastActivityLabel(items) : "";
   const prefix = active

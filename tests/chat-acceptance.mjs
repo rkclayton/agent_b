@@ -1405,7 +1405,7 @@ if (realModel) {
   assert.match(partialProse.text, /VISIBLE PARTIAL/);
   assert.equal(partialProse.responseHeaders, 0);
   assert.equal(partialProse.caret, true);
-  assert.match(partialProse.status, /^writing · \d+ tokens(?: ·|$)/);
+  assert.match(partialProse.status, /^writing(?: · ~\d+ tok\/s)?(?: ·|$)/);
   releaseProse();
   await waitProjectedChatText(sessionID, "VISIBLE PARTIAL COMPLETE", "completed prose stream");
   // Item 2xt omits Archive during a run; final text can precede its stopped event.

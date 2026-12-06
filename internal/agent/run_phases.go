@@ -64,6 +64,9 @@ type runState struct {
 	answerBegan                                     bool
 	callCtx                                         context.Context
 	answerStarted                                   time.Time
+	// item 34x: the first streamed token and the end of the call, so the time
+	// the model spent generating is known apart from waiting and prefill.
+	firstToken, answerEnded time.Time
 	modelRetries                                    *atomic.Int32
 	toolCalls, durableToolCalls                     []events.ToolCall
 	toolArgumentMS                                  map[string]int
@@ -493,7 +496,7 @@ func (x *runState) callModelStep() runOutcome {
 	x.response = llm.Response{}
 	x.callErr = nil
 	x.partial = ""
-	x.answerBegan = false
+	x.answerBegan, x.firstToken = false, time.Time{}
 	type argumentStream struct {
 		bytes, runes int
 		first, last  time.Time
@@ -518,6 +521,9 @@ func (x *runState) callModelStep() runOutcome {
 				stopStatus()
 				if delta.Kind != "progress" {
 					x.answerBegan = true
+					if x.firstToken.IsZero() && delta.Text != "" {
+						x.firstToken = time.Now()
+					}
 				}
 				r.addFlightDelta(x.s.ID, x.runID, delta)
 				if delta.Kind == "progress" {
@@ -557,6 +563,7 @@ func (x *runState) callModelStep() runOutcome {
 					r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": detail}))
 				})
 			})
+			x.answerEnded = time.Now()
 			stopStatus()
 			kind := llm.TransportKindOf(x.callErr)
 			tries := len(r.modelRetryDelays) + 1
@@ -578,7 +585,7 @@ func (x *runState) callModelStep() runOutcome {
 			}
 			r.bus.Publish(events.New(events.ModelRetry, x.s.ID, x.runID, map[string]any{"turn": x.turn, "reason": "model_connection", "class": reason, "attempt": next, "max_attempts": tries, "partial": x.answerBegan, "delay_ms": r.modelRetryDelays[attempt].Milliseconds()}))
 			r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": fmt.Sprintf("model unreachable · trying again · try %d of %d", next, tries)}))
-			x.partial, x.answerBegan = "", false
+			x.partial, x.answerBegan, x.firstToken = "", false, time.Time{}
 			x.s.UpdatePartial("")
 			clear(arguments)
 			r.setFlightStage(x.s.ID, x.runID, x.turn, "assemble")
@@ -718,6 +725,9 @@ func (x *runState) readAnswer() runOutcome {
 	}
 	x.durableToolCalls = sanitizedToolCalls(x.toolCalls)
 	responseData := map[string]any{"turn": x.turn, "finish_reason": x.response.FinishReason, "content": x.response.Content, "reasoning_tokens": reasoningTokens, "reasoning_tokens_estimated": reasoningTokensEstimated, "tool_calls": x.durableToolCalls, "usage": map[string]any{"prompt_tokens": x.response.Usage.PromptTokens, "completion_tokens": x.response.Usage.CompletionTokens, "cached_tokens": nullable(x.response.Usage.CachedTokens)}, "timings": x.response.Timings, "duration_ms": x.response.DurationMS}
+	if ms, source := generationMS(x.response.Timings, x.firstToken, x.answerEnded); ms > 0 {
+		responseData["generation_ms"], responseData["generation_source"] = ms, source
+	}
 	responseEvent := events.New(events.ModelResponse, x.s.ID, x.runID, responseData)
 	responseEvent.Raw = redactToolCallHeaders(string(x.response.Raw), rawToolCalls)
 	r.bus.Publish(responseEvent)
@@ -1093,4 +1103,17 @@ func (x *runState) cleanupPin() {
 	if x.pinReady {
 		x.s.SetRunPin("")
 	}
+}
+
+// generationMS is the time the model spent generating one answer (item 34x):
+// the server's own figure where it reported one, else from the first streamed
+// token to the end of the call — never waiting, prefill, tools or approvals.
+func generationMS(timings llm.Timings, first, ended time.Time) (int64, string) {
+	if value, ok := timings["predicted_ms"].(float64); ok && value > 0 {
+		return int64(math.Round(value)), "server"
+	}
+	if first.IsZero() || ended.Before(first) {
+		return 0, ""
+	}
+	return ended.Sub(first).Milliseconds(), "measured"
 }

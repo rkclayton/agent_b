@@ -76,6 +76,7 @@ func NewScheduler(runner *Runner, registry *session.Registry, bus *events.Bus, c
 	if runner != nil {
 		runner.SetQueuedBoundary(s.takeQueuedAtBoundary)
 		runner.SetMessageReturn(s.returnActiveMessage)
+		runner.SetConnectionWaiter(s.waitConnectionFree) // item 345
 	}
 	if runner != nil && runner.gate != nil {
 		runner.gate.setModelHooks(s.releaseForCard, s.reacquireAfterCard)

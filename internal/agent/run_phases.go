@@ -67,6 +67,7 @@ type runState struct {
 	// item 34x: the first streamed token and the end of the call, so the time
 	// the model spent generating is known apart from waiting and prefill.
 	firstToken, answerEnded time.Time
+	capacityWaits           int // item 345: waits behind another chat on a busy server
 	modelRetries                                    *atomic.Int32
 	toolCalls, durableToolCalls                     []events.ToolCall
 	toolArgumentMS                                  map[string]int
@@ -565,6 +566,26 @@ func (x *runState) callModelStep() runOutcome {
 			})
 			x.answerEnded = time.Now()
 			stopStatus()
+			// item 345 check 3: a busy server's explicit refusal of a request it had
+			// not accepted, while another chat's run holds the same connection,
+			// waits behind that run (visible, cancellable, bounded) and is sent again
+			if x.callErr != nil && x.callCtx.Err() == nil && !x.answerBegan && x.capacityWaits < capacityWaits &&
+				r.connectionWaiter != nil && modelFailureClass(x.callErr) == failureCapacity {
+				r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": "waiting for model · busy with another chat"}))
+				if r.connectionWaiter(x.callCtx, x.s.ID, x.connection.ID, capacityWaitLimit) {
+					if x.callCtx.Err() != nil {
+						x.callErr = x.callCtx.Err()
+						return
+					}
+					x.capacityWaits++
+					r.bus.Publish(events.New(events.ModelRetry, x.s.ID, x.runID, map[string]any{"turn": x.turn, "reason": "model_connection", "class": failureCapacity, "attempt": x.capacityWaits + 1, "max_attempts": capacityWaits + 1, "partial": false, "delay_ms": 0}))
+					x.partial, x.firstToken = "", time.Time{}
+					x.s.UpdatePartial("")
+					clear(arguments)
+					attempt--
+					continue
+				}
+			}
 			kind := llm.TransportKindOf(x.callErr)
 			tries := len(r.modelRetryDelays) + 1
 			if kind == llm.TransportStream {
@@ -652,7 +673,12 @@ func (x *runState) callModelStep() runOutcome {
 		if !x.answerBegan && !x.answeredThisRun && r.returnMessage != nil && r.returnMessage(x.s, x.runID) {
 			x.callErr = fmt.Errorf("%w\nyour message is back in the box", x.callErr)
 		}
-		return x.stop("model_error", x.callErr.Error(), x.turn)
+		detail := x.callErr.Error()
+		// item 345 check 3: the class of failure, in words, ahead of the server's own
+		if sentence := failureSentence(modelFailureClass(x.callErr)); sentence != "" {
+			detail = sentence + "\n" + detail
+		}
+		return x.stop("model_error", detail, x.turn)
 	}
 	if len(arguments) > 0 {
 		x.toolArgumentMS = make(map[string]int, len(arguments))

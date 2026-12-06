@@ -86,6 +86,8 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Stored SSH password once | The verified SSH child repeats its password prompt after receiving a stored login. | stored login for user@host `was refused` | stored login | you 2026-11-16, item 2yd |
 | Only the matching SSH password prompt | A prompt is for another user/host/port, a host key, a key passphrase or anything else. No password is sent; only this call's verified SSH child is ended so Windows SSH cannot send an empty password instead. No command option is refused. | no stored login for user@host for a password mismatch; otherwise the SSH failure | stored login | you 2026-11-16, item 2yd |
 | **The model's context** |  |  |  |  |
+| Busy model server | Another chat's run holds the same model server and the server refuses this chat's request as busy (503 naming a slot or busy, or 529). The turn waits until that run ends, up to 10 minutes, at most 3 times in one call, and is sent again; Stop ends the wait. A refusal it cannot wait out ends the run with the sentence. | `The model server refused the request because it was busy.` | the connection's runs at once | item 345 |
+| Quota or rate limit | The model provider refuses with 429 or 402, or names a quota or rate limit. The run ends with the sentence ahead of the provider's own words. | `The model provider refused the request: quota or rate limit.` | the provider's account | item 345 |
 | Call error | A tool returns an error to the model. | `error: ` | always | built-in |
 | **Memory and skills** |  |  |  |  |
 | Scope invalid | A saved note names a scope outside the offered choices. | `error: scope %q is not one of user, repository or environment` | always | you 2026-10-08 |

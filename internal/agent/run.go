@@ -154,6 +154,8 @@ type Runner struct {
 	delegateWake       chan struct{}
 	delegateApprovals  map[string]chan struct{}
 	delegateApproved   map[string]bool
+	// item 345: waits for another chat's run on a busy connection
+	connectionWaiter func(ctx context.Context, sessionID, connectionID string, limit time.Duration) bool
 }
 
 var resolveNamedPath = tools.ResolveNamedPath

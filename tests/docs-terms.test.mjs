@@ -493,6 +493,12 @@ test("link extension vectors keep closed fields, causes and bounded counts befor
   const valid = v => {
     const row = document.split("\n").find(line => line.startsWith(`| \`${v.type}\` |`));
     if (!row || Object.keys(v).some(k => !["type", "at"].includes(k) && !row.includes(`\`${k}\``))) return false;
+    if (v.type === "link.handshake" && v.step === "peer" && ["ready", "abandoned", "refused"].includes(v.outcome)) {
+      if (!integer(v.elapsed_ms) || ["error", "attempt", "backoff_ms"].some(k => k in v)) return false;
+      if ("wait" in v ? v.outcome !== "abandoned" || !["response", "ready"].includes(v.wait) : v.outcome === "abandoned") return false;
+      return !("code" in v) || (v.outcome === "refused" && codes.includes(v.code));
+    }
+    if ("wait" in v) return false;
     if (v.code !== undefined && (!codes.includes(v.code) || (v.type === "link.session" ? v.close : v.error) !== "refused")) return false;
     if (v.type === "link.session") return closes.includes(v.close) && ["agent", "device"].includes(v.role);
     if (v.type === "link.health") return [v.drops, v.refused].every(map => Object.entries(map).every(([k, n]) => reasons.has(k) && Number.isSafeInteger(n) && n >= 0));
@@ -504,7 +510,10 @@ test("link extension vectors keep closed fields, causes and bounded counts befor
   for (const v of vectors) { assert.ok(valid(v), JSON.stringify(v)); assert.equal(valid({ ...v, free_text: "fixture" }), false); }
   assert.deepEqual(new Set(vectors.filter(v => v.type === "link.session").map(v => v.close)), new Set(["network", "wake_done", "timeout", "server_closed", "refused"]));
   assert.deepEqual(new Set(vectors.filter(v => v.type === "link.replaced").map(v => v.second)), new Set(["same_process", "other_process", "unknown"]));
-  assert.deepEqual(new Set(vectors.filter(v => v.type === "link.handshake").map(v => v.outcome)), new Set([undefined, "ok", "failed"]));
+  assert.deepEqual(new Set(vectors.filter(v => v.type === "link.handshake").map(v => v.outcome)), new Set([undefined, "ok", "failed", "ready", "abandoned", "refused"]));
+  const abandoned = vectors.find(v => v.type === "link.handshake" && v.outcome === "abandoned");
+  for (const patch of [{ wait: "fixture" }, { wait: undefined }, { error: "timeout" }, { code: "revoked" }]) assert.equal(valid(Object.fromEntries(Object.entries({ ...abandoned, ...patch }).filter(([, value]) => value !== undefined))), false);
+  assert.equal(valid({ ...vectors.find(v => v.type === "link.handshake" && v.outcome === "ready"), wait: "response" }), false);
   assert.ok(vectors.some(v => v.type === "link.health" && v.drops.server_closed === 1 && v.drops.dns === 2 && v.refused.auth_failed === 1));
   assert.equal(valid({ ...vectors.find(v => v.type === "link.handshake" && v.error === "refused"), code: "fixture" }), false);
   const failed = vectors.find(v => v.type === "link.handshake" && v.error === "timeout");

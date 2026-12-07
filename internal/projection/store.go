@@ -65,10 +65,7 @@ func (s *Store) Apply(event events.Event, cursor events.LogCursor) {
 	s.sources[event.SessionID] = cursor
 	delete(s.deferred, event.SessionID)
 	if !s.initialized[event.SessionID] {
-		// item 351: a chat begins here whether or not a page is subscribed; one created
-		// by a scheduled or phone-started run with no window open was never projected,
-		// and its tool results could not be found (a chart was refused its source)
-		if event.Type != events.SessionCreated {
+		if len(s.subscribers) == 0 || event.Type != events.SessionCreated {
 			return
 		}
 		s.states[event.SessionID] = Empty(event.SessionID)
@@ -79,19 +76,6 @@ func (s *Store) Apply(event events.Event, cursor events.LogCursor) {
 		return
 	}
 	record := Record{Cursor: fromLogCursor(cursor), Event: event}
-	if len(s.subscribers) == 0 {
-		// item 351: nobody receives a patch, so only the fold is paid; a page that
-		// subscribes later is sent a snapshot first
-		next, err := nextState(previous, record, true)
-		if err != nil {
-			s.stale[event.SessionID] = err.Error()
-			return
-		}
-		next.Stale, next.StaleReason = false, ""
-		delete(s.stale, event.SessionID)
-		s.states[event.SessionID] = next
-		return
-	}
 	next, patch, err := nextLive(previous, record)
 	if err != nil {
 		s.stale[event.SessionID] = err.Error()
@@ -232,9 +216,29 @@ func (s *Store) ToolResult(sessionID, key string) (ChatEntry, bool) {
 // RecentToolResult bounds in-run presentation lookup to the recent transcript.
 func (s *Store) RecentToolResult(sessionID, key string) (ChatEntry, bool) {
 	s.mu.RLock()
+	seeded := s.initialized[sessionID]
+	if !seeded {
+		s.mu.RUnlock()
+		s.seed(sessionID)
+		s.mu.RLock()
+	}
 	defer s.mu.RUnlock()
 	chat := s.states[sessionID].Chat
 	return FindToolResult(chat[max(0, len(chat)-512):], key)
+}
+
+// seed projects a chat nobody has subscribed to from its journal, through the
+// boundary already folded, once; Apply folds it from then on. Item 351: a chat
+// started with no page open (a scheduled or phone-started run) was never projected,
+// so its tool results could not be found and a chart was refused its source.
+func (s *Store) seed(sessionID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	source, known := s.sources[sessionID]
+	if s.initialized[sessionID] || !known || source.Path == "" {
+		return
+	}
+	_, _ = s.snapshotLocked(map[string]events.LogCursor{sessionID: source}, false)
 }
 
 func FindToolResult(chat []ChatEntry, key string) (ChatEntry, bool) {

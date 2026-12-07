@@ -1,36 +1,36 @@
 package projection
 
 import (
+	"path/filepath"
 	"testing"
 
 	"harness/internal/events"
 )
 
 // Item 351 check 2: a chat created while no page is subscribed (a scheduled run, a
-// phone-started run with the desktop window closed) is projected all the same, so a tool
-// result in it can be found — the visualization tool's source — without a page open.
+// phone-started run with the desktop window closed) has its tool results found all the
+// same — the visualization tool's source — by projecting it once from its journal.
 func TestAChatCreatedWithNoPageOpenIsProjected351(t *testing.T) {
-	store := NewStore()
-	offset := int64(0)
-	apply := func(kind string, data map[string]any) {
-		offset += 100
-		store.Apply(events.Event{SessionID: "headless", RunID: "run", Type: kind, Data: data}, events.LogCursor{Generation: "headless.events", Offset: offset})
+	writers, err := events.NewWriters(filepath.Join(t.TempDir(), "logs"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	apply(events.SessionCreated, map[string]any{"session": map[string]any{"id": "headless"}})
-	apply(events.ToolCallEvent, map[string]any{"name": "call_service", "call_id": "read", "args": map[string]any{}})
-	apply(events.ToolResult, map[string]any{"name": "call_service", "call_id": "read", "ok": true, "preview": "{}"})
-	state := store.CurrentSnapshot()["headless"]
-	if state.ID != "headless" || len(state.Chat) == 0 {
-		t.Fatalf("the chat was not projected: %+v", state)
+	t.Cleanup(func() { _ = writers.Close() })
+	if _, err := writers.OpenSession("headless"); err != nil {
+		t.Fatal(err)
 	}
-	key := ""
-	for _, entry := range state.Chat {
-		if entry.Type == "tool" && entry.Result != nil {
-			key = entry.Key
-		}
+	store, bus := NewStore(), events.NewBus()
+	bus.SetDurableSink(writers.WriteRecord, store.Apply, store.MarkStale)
+	bus.Publish(events.New(events.SessionCreated, "headless", "", map[string]any{"session": map[string]any{"id": "headless", "label": "headless", "run": map[string]any{"status": "idle"}, "tools": []any{}, "messages": []any{}}}))
+	bus.Publish(events.New(events.ToolCallEvent, "headless", "run", map[string]any{"name": "call_service", "call_id": "read", "args": map[string]any{}}))
+	bus.Publish(events.New(events.ToolResult, "headless", "run", map[string]any{"name": "call_service", "call_id": "read", "ok": true, "preview": "{}"}))
+	if _, found := store.RecentToolResult("headless", "tool:read"); !found {
+		t.Fatalf("the tool result is not found; chat=%+v", store.CurrentSnapshot()["headless"].Chat)
 	}
-	if _, found := store.RecentToolResult("headless", key); key == "" || !found {
-		t.Fatalf("the tool result is not found: key=%q chat=%+v", key, state.Chat)
+	bus.Publish(events.New(events.ToolCallEvent, "headless", "run", map[string]any{"name": "call_service", "call_id": "again", "args": map[string]any{}}))
+	bus.Publish(events.New(events.ToolResult, "headless", "run", map[string]any{"name": "call_service", "call_id": "again", "ok": true, "preview": "{}"}))
+	if _, found := store.RecentToolResult("headless", "tool:again"); !found {
+		t.Fatal("a result after the seed is not folded")
 	}
 }
 

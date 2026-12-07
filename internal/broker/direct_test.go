@@ -14,10 +14,16 @@ import (
 // direct route enabled on the ends that ask for it (loopback candidates only).
 func linkDirect(t *testing.T, b *standInBroker, agentDirect, deviceDirect bool, handle func(_, plaintext []byte) []byte, received func([]byte)) (*Client, *DeviceClient) {
 	t.Helper()
+	return linkDirectVia(t, b, Dial(b.address), agentDirect, deviceDirect, handle, received)
+}
+
+// linkDirectVia is linkDirect with the agent's own dialer.
+func linkDirectVia(t *testing.T, b *standInBroker, dial Dialer, agentDirect, deviceDirect bool, handle func(_, plaintext []byte) []byte, received func([]byte)) (*Client, *DeviceClient) {
+	t.Helper()
 	agentID, deviceID, pairingID := newIdentity(t), newIdentity(t), make([]byte, 16)
 	_, _ = rand.Read(pairingID)
 	agent := NewClient(agentID, Pairing{PairingID: pairingID, DeviceKeyID: deviceID.KeyID(), DeviceSigning: deviceID.SigningPublic(), DeviceAgreement: deviceID.AgreementPublic()},
-		Dial(b.address), handle)
+		dial, handle)
 	if agentDirect {
 		agent.EnableDirect("")
 		agent.directLoop = true

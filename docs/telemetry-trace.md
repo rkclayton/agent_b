@@ -546,6 +546,21 @@ or `peer`; `elapsed_ms` is the elapsed time in that step. Legacy events without
 | `attempt` | int, failed only | consecutive failures including this one, 1–999, saturated at 999; success resets the counter |
 | `backoff_ms` | int, failed only | wait before the next attempt, 0 when none is scheduled; saturated at 2147483647 |
 
+A `peer` handshake — the session handshake with the paired phone over a broker
+connection that is already open — says how it ended with one of three words of
+its own instead of `ok` or `failed`, and carries no `error`, `attempt` or
+`backoff_ms` (item 350):
+
+| `outcome` with `step: peer` | Meaning |
+|---|---|
+| `ready` | the session was established; `elapsed_ms` is SESSION_INIT to SESSION_READY |
+| `abandoned` | this side's bound ran out; only that handshake ended, the broker connection stays open and the next handshake starts on it |
+| `refused` | the peer's proof failed or the broker refused the handshake; `code` as above when the broker gave one |
+
+| Field | Type | Meaning |
+|---|---|---|
+| `wait` | string, `abandoned` only | which wait ran out: exactly `response` (no SESSION_RESPONSE) or `ready` (no SESSION_READY after SESSION_FINISH) |
+
 New failed events require `error`, `attempt` and `backoff_ms`. Successful events
 carry none of those fields or `code`. `error` describes the cause; `step` says
 where it happened. For a failed event with `step: dial`, `error` is one of
@@ -562,6 +577,15 @@ correlation, it may use a prefix only.
 ```
 ```json vector:link.handshake
 {"type":"link.handshake","at":"2026-10-04T21:00:05Z","step":"peer","elapsed_ms":240,"outcome":"ok"}
+```
+```json vector:link.handshake
+{"type":"link.handshake","at":"2026-10-04T21:00:05Z","step":"peer","elapsed_ms":6120,"outcome":"ready"}
+```
+```json vector:link.handshake
+{"type":"link.handshake","at":"2026-10-04T21:00:05Z","step":"peer","elapsed_ms":5000,"outcome":"abandoned","wait":"response"}
+```
+```json vector:link.handshake
+{"type":"link.handshake","at":"2026-10-04T21:00:05Z","step":"peer","elapsed_ms":40,"outcome":"refused"}
 ```
 ```json vector:link.handshake
 {"type":"link.handshake","at":"2026-10-04T21:00:05Z","step":"dial","elapsed_ms":15000,"outcome":"failed","error":"timeout","attempt":999,"backoff_ms":30000}
@@ -832,7 +856,7 @@ dropped by the allow-list in `internal/telemetry` before it can.
 | `link.health` | `connects`, `drops`, `reconnect_ms`, `refused`, `pushes`, `join_bytes`, `join_parts`, `silence_s`, `queue_full`, `inflight_bytes` |
 | `link.session` | `role`, `sent`, `acked`, `unacked`, `received`, `received_unacked`, `ack_p50_ms`, `ack_max_ms`, `age_s`, `close`, `wake_to_connect_ms`, `state`, `code`, `queued_or_offline`, `peer_absent`, `peer_handshakes` |
 | `chat.resync` | `cause` |
-| `link.handshake` | `step`, `elapsed_ms`, `outcome`, `error`, `code`, `attempt`, `backoff_ms` |
+| `link.handshake` | `step`, `elapsed_ms`, `outcome`, `wait`, `error`, `code`, `attempt`, `backoff_ms` |
 | `link.replaced` | `role`, `age_s`, `second` |
 | `install` | `step`, `class`, `from`, `to` |
 | `resource` | `memory_peak_bytes`, `data_bytes`, `chats_bytes`, `chats`, `ram_bytes`, `arch`, `os_version` |

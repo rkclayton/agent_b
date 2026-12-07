@@ -111,6 +111,10 @@ func hostOf(endpoint string) string {
 // connection until the second turns (item 2wo).
 const SendFrameRate = 200
 
+// controlRunMax is how many ACK and PONG frames the writer sends in a row while a data
+// frame waits; then the data frame goes (item 350).
+const controlRunMax = 4
+
 // SendByteRate is the most data a connection writes in a second, a quarter of the broker's
 // 16 MiB, which it refuses fatally: bursts after a stall stay under it (item 309).
 const SendByteRate = 4 << 20
@@ -133,6 +137,9 @@ type socketTransport struct {
 	lastWrite     time.Time
 	silence       func(time.Duration)
 	generation    uint64 // advanced by DropData
+	readOnce      sync.Once
+	reads         chan brokerRead
+	written       *sync.Cond // on mu: a data frame was written or dropped, or the link ended
 }
 
 var errDroppedSession = errors.New("broker: the frame's session was dropped")
@@ -157,6 +164,9 @@ func (t *socketTransport) DropData() (dropped [][]byte) {
 			drained = true
 		}
 	}
+	if t.written != nil {
+		t.written.Broadcast()
+	}
 	t.mu.Unlock()
 	select {
 	case t.drained <- struct{}{}:
@@ -167,12 +177,25 @@ func (t *socketTransport) DropData() (dropped [][]byte) {
 
 func (t *socketTransport) Send(frame []byte) error { return t.send(frame, false, 0) }
 
+// WaitBacklog returns once fewer than frames data frames and bytes bytes wait for the
+// writer, or the link has ended. A bulk sender calls it before it seals its next unit,
+// so a response sealed after it waits behind at most that much (item 350).
+func (t *socketTransport) WaitBacklog(frames, bytes int) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for t.written != nil && t.err == nil && (len(t.data) >= frames || t.queuedBytes >= bytes) {
+		t.written.Wait()
+	}
+	return t.err
+}
+
 func (t *socketTransport) SendFor(generation uint64, frame []byte) error {
 	return t.send(frame, true, generation)
 }
 
 func newSocketTransport(connection *websocket.Conn) *socketTransport {
 	t := &socketTransport{connection: connection, control: make(chan []byte, maxQueuedFrames), data: make(chan []byte, maxQueuedFrames), done: make(chan struct{}), drained: make(chan struct{}, 1)}
+	t.written = sync.NewCond(&t.mu)
 	go t.write()
 	return t
 }
@@ -218,20 +241,37 @@ func (t *socketTransport) write() {
 	pace := time.NewTicker(time.Second / SendFrameRate)
 	defer pace.Stop()
 	var window time.Time
-	spent := 0
+	spent, controlRun := 0, 0
 	for {
 		var frame []byte
 		data := false
-		select {
-		case frame = <-t.control:
-		default:
+		// ACK and PONG go first, but never more than controlRunMax in a row while data
+		// waits: a link ACKing a transfer at the full pace would otherwise never send a
+		// request of its own until the transfer ended (item 350).
+		if controlRun >= controlRunMax {
 			select {
-			case frame = <-t.control:
 			case frame = <-t.data:
 				data = true
-			case <-t.done:
-				return
+			default:
 			}
+		}
+		if frame == nil {
+			select {
+			case frame = <-t.control:
+			default:
+				select {
+				case frame = <-t.control:
+				case frame = <-t.data:
+					data = true
+				case <-t.done:
+					return
+				}
+			}
+		}
+		if data {
+			controlRun = 0
+		} else {
+			controlRun++
 		}
 		if data {
 			if time.Since(window) >= time.Second {
@@ -260,6 +300,7 @@ func (t *socketTransport) write() {
 		if data {
 			t.mu.Lock()
 			t.queuedBytes -= len(frame)
+			t.written.Broadcast()
 			t.mu.Unlock()
 			select {
 			case t.drained <- struct{}{}:
@@ -297,8 +338,11 @@ func (t *socketTransport) end(err error) {
 		t.err = err
 		observe, gap := t.silence, time.Since(t.lastWrite)
 		t.silence = nil
-		t.mu.Unlock()
 		close(t.done)
+		if t.written != nil {
+			t.written.Broadcast()
+		}
+		t.mu.Unlock()
 		_ = t.connection.Close()
 		if observe != nil {
 			observe(gap)
@@ -306,19 +350,42 @@ func (t *socketTransport) end(err error) {
 	})
 }
 
+// Receive returns the next frame. One reader drains the connection for its life, so a
+// caller's context that ends — a handshake's bound — returns from the wait and leaves
+// the connection open: a cancelled WebSocket read would close the socket (item 350).
 func (t *socketTransport) Receive(ctx context.Context) ([]byte, error) {
-	stop := context.AfterFunc(ctx, func() { t.end(ctx.Err()) })
-	defer stop()
-	deadline := time.Now().Add(90 * time.Second)
-	if callerDeadline, ok := ctx.Deadline(); ok && callerDeadline.Before(deadline) {
-		deadline = callerDeadline
+	t.readOnce.Do(func() {
+		t.reads = make(chan brokerRead)
+		go t.read()
+	})
+	select {
+	case read := <-t.reads:
+		return read.frame, read.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	_ = t.connection.SetReadDeadline(deadline)
-	var frame []byte
-	if err := websocket.Message.Receive(t.connection, &frame); err != nil {
-		return nil, err
+}
+
+// socketReadLimit is how long the connection may be silent; the broker pings well inside it.
+const socketReadLimit = 90 * time.Second
+
+func (t *socketTransport) read() {
+	for {
+		_ = t.connection.SetReadDeadline(time.Now().Add(socketReadLimit))
+		var frame []byte
+		err := websocket.Message.Receive(t.connection, &frame)
+		if err != nil {
+			frame = nil
+		}
+		select {
+		case t.reads <- brokerRead{frame: frame, err: err}:
+		case <-t.done:
+			return
+		}
+		if err != nil {
+			return
+		}
 	}
-	return frame, nil
 }
 
 func (t *socketTransport) Close(int, string) error {

@@ -740,11 +740,17 @@ Each side keeps at most 64 messages unacknowledged, the broker's
 intent bound (`Client.Deliver` and `DeviceClient.Send` wait; a handler on the reader uses `DeliverNow`); a device frees one at DELIVERY_EXPIRED
 or after the broker's five-minute lifetime. A RESEND for a message no longer held is answered once with RESEND_DECLINED (frame 28), never an ERROR;
 after a nonfatal `queue_full` the agent sends the refused message again, same message id, under the next session, a second after its READY.
-Frames of the old session and PEER during a handshake do not end it; SESSION_INIT to SESSION_READY is bounded at 5 s, then abandoned with one
-event line and the reconnect backoff; a fatal refusal backs off 1 s doubling to 60 s. `web.Server.Close` stops the background work `New` and
+Frames of the old session and PEER during a handshake do not end it; SESSION_INIT to SESSION_READY is bounded at 5 s, then that handshake
+alone is abandoned with one event line: the broker connection stays open, the abandoned handshake's late frames are ignored by its id, and
+the next handshake starts on the same connection at the next PEER or 1 s later, its bound doubled up to 20 s (item 350); a fatal refusal
+backs off 1 s doubling to 60 s. A caller's context that ends returns from a receive without closing the connection. `web.Server.Close` stops the background work `New` and
 `SetRegistry` start, plus telemetry when it runs; every `internal/web` test server closes in its cleanup.
 The live transport has one writer per connection, paced to `SendFrameRate` (200 frames a second, under the broker's 240); ACK and PONG go first,
-so whoever reads the link never waits on a write, and Send waits only when the bounded queue is full.
+so whoever reads the link never waits on a write, but never more than four in a row while a data frame waits; Send waits only when the bounded
+queue is full. `Client.Deliver` (stream units) also waits until fewer than 16 data frames and 256 KiB are queued on the relay, so a response,
+which is sent without that wait, is never queued behind a transfer (item 350). With the broker connection lost under a pinned, healthy direct
+route the session stays on the route and the agent dials the broker again with its backoff; a connection that re-authenticates within 120 s is
+put under the route, and otherwise the route closes (docs/direct-transport-v1.md § 8, § 10).
 TCP, TLS and WebSocket upgrade share a 15 s dial deadline, shortened by the caller's context. Every receive has a 90 s idle deadline,
 shortened by the caller's deadline; broker PINGs keep a held link alive. The device's caller owns reconnection after its closure event.
 Cancelling a receive context closes its socket immediately, so a locally ended session is recorded within two seconds without waiting for idle expiry.

@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -87,7 +88,7 @@ func (c *Client) offerDirect(ctx context.Context, transport Transport, hello hel
 			if err != nil {
 				return err
 			}
-			return route.broker.Send(encoded)
+			return route.currentBroker().Send(encoded)
 		},
 		Receive:  route.fromDirect,
 		Loopback: c.directLoop,
@@ -241,4 +242,72 @@ func contains(list []string, value string) bool {
 		}
 	}
 	return false
+}
+
+// errSignalingLost ends a direct route whose broker connection did not come back
+// within direct.BrokerLostHold (§ 8, § 10).
+var errSignalingLost = errors.New("direct: the broker connection did not re-authenticate within the hold")
+
+// holdDirect keeps a pinned, healthy direct route while the broker connection is
+// lost (§ 8): application traffic stays on the route, the broker is dialled again
+// with the reconnect backoff, and a connection that re-authenticates is put under
+// the route. When the hold passes first, or the broker refuses this pairing, the
+// route ends and so does the transport session (item 350).
+func (c *Client) holdDirect(ctx context.Context, route *routeTransport, lost error) {
+	c.recordEvent("broker lost; the direct route holds the session")
+	hold := time.Duration(routeBrokerHold.Load())
+	deadline := time.Now().Add(hold)
+	go func() {
+		backoff := time.Second
+		for {
+			wait := min(backoff, time.Until(deadline))
+			select {
+			case <-ctx.Done():
+				return
+			case <-route.stopped:
+				return
+			case <-time.After(max(wait, 0)):
+			}
+			if !time.Now().Before(deadline) {
+				c.recordEvent("broker not back within " + hold.String() + "; the direct route closed")
+				route.fail(errSignalingLost)
+				return
+			}
+			attempt, cancel := context.WithDeadline(ctx, deadline)
+			socket, err := c.dial(attempt)
+			if err == nil {
+				if err = c.authenticate(attempt, socket); err == nil {
+					var query []byte
+					if query, err = Encode(FramePeerQuery, peerQueryPayload{PairingID: hexID(c.pairing.PairingID)}); err == nil {
+						err = socket.Send(query)
+					}
+				}
+				if err != nil {
+					_ = socket.Close(1000, "done")
+				}
+			}
+			cancel()
+			if err == nil {
+				if tracked, ok := socket.(*socketTransport); ok && c.silence != nil {
+					tracked.mu.Lock()
+					tracked.silence, tracked.lastWrite = c.silence, time.Now()
+					tracked.mu.Unlock()
+				}
+				c.brokerRegained.Store(true)
+				route.replaceBroker(socket)
+				c.mu.Lock()
+				c.status.Reconnects++
+				c.mu.Unlock()
+				c.recordEvent("broker again; the direct route kept")
+				return
+			}
+			var problem *Problem
+			if errors.As(err, &problem) && problem.Fatal {
+				c.recordEvent("broker refused while the direct route held: " + problem.Code)
+				route.fail(problem)
+				return
+			}
+			backoff = nextReconnectBackoff(backoff, false)
+		}
+	}()
 }

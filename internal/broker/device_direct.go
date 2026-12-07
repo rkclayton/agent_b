@@ -96,7 +96,7 @@ func (d *DeviceClient) answerDirect(ctx context.Context, t Transport, offer dire
 			if err != nil {
 				return err
 			}
-			return route.broker.Send(encoded)
+			return route.currentBroker().Send(encoded)
 		},
 		Receive:  route.fromDirect,
 		Loopback: d.directLoop,

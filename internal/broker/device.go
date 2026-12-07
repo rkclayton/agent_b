@@ -485,8 +485,9 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 			d.expireLocked()
 			d.mu.Unlock()
 			// The device never waits on a handshake, but an opening the agent left is
-			// dropped at the agent's bound (item 2wr).
-			if opening != nil && d.now().Sub(openedAt) >= handshakeLimit {
+			// dropped at the agent's longest bound (item 2wr; item 350 lets the agent's
+			// next attempt on one connection wait up to handshakeLimitMax).
+			if opening != nil && d.now().Sub(openedAt) >= handshakeLimitMax {
 				d.reportHandshake("peer", openedAt, context.DeadlineExceeded)
 				opening = nil
 				openedAt = time.Time{}

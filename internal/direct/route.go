@@ -27,6 +27,9 @@ const (
 	SetupBudget       = 5 * time.Second
 	KeepaliveInterval = 15 * time.Second
 	LossAfter         = 3 * KeepaliveInterval
+	// BrokerLostHold is how long a healthy direct route is kept while the broker
+	// connection is lost and has not re-authenticated (§ 8, § 10).
+	BrokerLostHold = 120 * time.Second
 	MaxCandidates     = 16
 	sessionLabel      = "agentb-v1"
 	keepaliveLabel    = "agentb-keepalive"

@@ -26,7 +26,7 @@ const frameDirectOpen byte = 0xF1
 // which always carries heartbeat, revocation, status and signaling, and, once a
 // direct route opens, the data channel, which carries the session's frames.
 type routeTransport struct {
-	broker Transport
+	broker Transport // the current broker connection; replaced after a loss (item 350)
 
 	mu       sync.Mutex
 	mode     int
@@ -75,7 +75,53 @@ func (r *routeTransport) Send(frame []byte) error {
 	if endpoint, ok := r.direct(frame); ok {
 		return endpoint.Send(frame)
 	}
-	return r.broker.Send(frame)
+	return r.currentBroker().Send(frame)
+}
+
+func (r *routeTransport) currentBroker() Transport {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.broker
+}
+
+// brokerLost is the broker connection failing under a pinned direct route: the
+// session holds on the route while the agent dials the broker again (§ 8, item 350).
+type brokerLost struct{ err error }
+
+func (e *brokerLost) Error() string { return "broker: connection lost under a direct route: " + e.err.Error() }
+func (e *brokerLost) Unwrap() error { return e.err }
+
+// replaceBroker puts a re-authenticated broker connection under the route; its
+// frames join the reader from now on.
+func (r *routeTransport) replaceBroker(broker Transport) {
+	r.mu.Lock()
+	old := r.broker
+	r.broker = broker
+	r.mu.Unlock()
+	if old != nil && old != broker {
+		_ = old.Close(1000, "replaced")
+	}
+	go r.readFrom(broker)
+}
+
+// WaitBacklog is the broker connection's, on the relay; a pinned route's frames are
+// written at once and never wait behind bulk data.
+func (r *routeTransport) WaitBacklog(frames, bytes int) error {
+	if r.Pinned() {
+		return nil
+	}
+	if queue, ok := r.currentBroker().(backlogged); ok {
+		return queue.WaitBacklog(frames, bytes)
+	}
+	return nil
+}
+
+// fail ends the transport session with err at the reader's next read.
+func (r *routeTransport) fail(err error) {
+	select {
+	case r.failed <- err:
+	default:
+	}
 }
 
 // Receive merges the two paths: a frame from either, in each path's order. One
@@ -94,6 +140,9 @@ func (r *routeTransport) Receive(ctx context.Context) ([]byte, error) {
 	case frame := <-r.inbox:
 		return frame, nil
 	case read := <-r.brokerFrames:
+		if read.err != nil && r.Pinned() {
+			return nil, &brokerLost{err: read.err}
+		}
 		return read.frame, read.err
 	case err := <-r.failed:
 		return nil, err
@@ -107,14 +156,16 @@ type brokerRead struct {
 	err   error
 }
 
-func (r *routeTransport) readBroker() {
+func (r *routeTransport) readBroker() { r.readFrom(r.currentBroker()) }
+
+func (r *routeTransport) readFrom(broker Transport) {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		<-r.stopped
 		cancel()
 	}()
 	for {
-		frame, err := r.broker.Receive(ctx)
+		frame, err := broker.Receive(ctx)
 		select {
 		case r.brokerFrames <- brokerRead{frame: frame, err: err}:
 		case <-r.stopped:
@@ -183,9 +234,13 @@ func (r *routeTransport) Pinned() bool {
 // The direct route's keepalive and loss timings (§ 8); tests shorten them.
 var routeKeepaliveEvery, routeLossAfter atomic.Int64
 
+// routeBrokerHold is direct.BrokerLostHold; tests shorten it.
+var routeBrokerHold atomic.Int64
+
 func init() {
 	routeKeepaliveEvery.Store(int64(direct.KeepaliveInterval))
 	routeLossAfter.Store(int64(direct.LossAfter))
+	routeBrokerHold.Store(int64(direct.BrokerLostHold))
 }
 
 // errRouteLost ends a transport session whose direct route went silent (§ 8).
@@ -234,23 +289,30 @@ func (r *routeTransport) Close(code int, reason string) error {
 	if endpoint != nil {
 		_ = endpoint.Close()
 	}
-	return r.broker.Close(code, reason)
+	return r.currentBroker().Close(code, reason)
 }
 
 // generationalRoute keeps the broker socket's generations for relay frames: a
 // frame on the direct channel is written at once and never queued.
 type generationalRoute struct {
 	*routeTransport
-	queue generational
+	queue generational // the first broker connection's; currentQueue follows a replacement
 }
 
-func (g *generationalRoute) Generation() uint64 { return g.queue.Generation() }
-func (g *generationalRoute) DropData() [][]byte { return g.queue.DropData() }
+func (g *generationalRoute) currentQueue() generational {
+	if queue, ok := g.currentBroker().(generational); ok {
+		return queue
+	}
+	return g.queue
+}
+
+func (g *generationalRoute) Generation() uint64 { return g.currentQueue().Generation() }
+func (g *generationalRoute) DropData() [][]byte { return g.currentQueue().DropData() }
 func (g *generationalRoute) SendFor(generation uint64, frame []byte) error {
 	if endpoint, ok := g.direct(frame); ok {
 		return endpoint.Send(frame)
 	}
-	return g.queue.SendFor(generation, frame)
+	return g.currentQueue().SendFor(generation, frame)
 }
 
 // asRoute finds the route transport under a transport, if direct is enabled.

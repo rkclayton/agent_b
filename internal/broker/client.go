@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"sync/atomic"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -43,6 +44,16 @@ type Transport interface {
 	Receive(ctx context.Context) ([]byte, error)
 	Close(code int, reason string) error
 }
+
+// backlogged is a transport whose unsent data a bulk sender can wait on (item 350).
+type backlogged interface {
+	WaitBacklog(frames, bytes int) error
+}
+
+// bulkAheadFrames and bulkAheadBytes bound how much stream data is sealed and waiting for
+// the relay's paced writer: at SendFrameRate that is 80 ms, so a command's response,
+// sealed after it, is not held behind a transfer (item 350; rel-1.62.372 measured 1.95 s).
+const bulkAheadFrames, bulkAheadBytes = 16, 256 << 10
 
 // Dialer opens one. A live dialer speaks WebSocket to wss://<broker>/v1/connect.
 type Dialer func(ctx context.Context) (Transport, error)
@@ -143,6 +154,14 @@ type Client struct {
 	directNow  *directState
 	connection context.Context
 	directLoop bool // tests: loopback candidates only
+
+	// item 350: the reader's own handshake state for one broker connection. A handshake
+	// that runs out of its bound ends alone: its id is kept so its late frames are
+	// ignored, the next one waits a little longer, and the connection stays open.
+	handshakeBound time.Duration
+	abandonedIDs   [8]string
+	abandonedNext  int
+	brokerRegained atomic.Bool // the next PEER answers a broker connection made under a held route
 }
 
 type linkSessionStats struct {
@@ -155,9 +174,10 @@ type linkSessionStats struct {
 }
 
 type handshakeFailure struct {
-	step    string
-	elapsed time.Duration
-	err     error
+	step     string
+	elapsed  time.Duration
+	err      error
+	reported bool // the peer step already sent its own link.handshake
 }
 
 func (e *handshakeFailure) Error() string { return e.err.Error() }
@@ -176,6 +196,15 @@ const deliveryIntentLimit = 64
 // 5 s floor. A handshake not done by then is abandoned and the reconnect backoff runs, so a
 // phone that dropped mid-handshake is never left at "holding" (item 2wr).
 const handshakeLimit = 5 * time.Second
+
+// handshakeLimitMax is the most an attempt waits: each handshake abandoned on one broker
+// connection doubles the next one's bound up to this, so a phone that always answers
+// late still gets its session on the same connection (item 350).
+const handshakeLimitMax = 4 * handshakeLimit
+
+// handshakeRetry is how long after an abandoned handshake the next one starts on the
+// same connection, when no PEER has started one first (item 350).
+const handshakeRetry = time.Second
 
 // queueFullWait is how long, after the session that follows a queue_full, the sender
 // waits for the broker's RESENDs before it sends the refused messages again (item 2wr).
@@ -217,7 +246,7 @@ func (c *Client) handshakeError(step string, started time.Time, err error) error
 
 func (c *Client) reportHandshake(err error) {
 	var failure *handshakeFailure
-	if !errors.As(err, &failure) {
+	if !errors.As(err, &failure) || failure.reported {
 		return
 	}
 	ms := failure.elapsed.Milliseconds()
@@ -268,6 +297,11 @@ func (c *Client) Deliver(plaintext []byte) error {
 	c.mu.Unlock()
 	if ended {
 		return errors.New("broker: no session")
+	}
+	if queue, ok := transport.(backlogged); ok {
+		if err := queue.WaitBacklog(bulkAheadFrames, bulkAheadBytes); err != nil {
+			return err
+		}
 	}
 	return c.Send(messageID, plaintext, transport)
 }
@@ -491,6 +525,7 @@ func (c *Client) once(ctx context.Context) (result error) {
 	c.transport = transport
 	c.pushHead, c.pushLen = 0, 0
 	c.mu.Unlock()
+	c.handshakeBound = handshakeLimit
 
 	helloStarted := c.now()
 	if err := c.authenticate(ctx, transport); err != nil {
@@ -674,11 +709,16 @@ func (c *Client) establish(ctx context.Context, transport Transport) error {
 	if err := transport.Send(init); err != nil {
 		return err
 	}
-	bounded, cancel := context.WithTimeout(ctx, handshakeLimit)
+	started := c.now()
+	bound := c.handshakeBound
+	if bound <= 0 {
+		bound = handshakeLimit
+	}
+	bounded, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	frame, err := c.readHandshake(bounded, transport, hexID(handshakeID))
 	if err != nil {
-		return c.abandoned(ctx, bounded, err)
+		return c.abandoned(ctx, bounded, err, "response", hexID(handshakeID), bound, started)
 	}
 	if frame.Type != FrameSessionResp {
 		return fmt.Errorf("broker: expected SESSION_RESPONSE, got frame 0x%02x", frame.Type)
@@ -696,7 +736,7 @@ func (c *Client) establish(ctx context.Context, transport Transport) error {
 		return fmt.Errorf("broker: the response signature is not base64url: %w", err)
 	}
 	if err := session.ReadResponse(messageTwo, c.pairing.DeviceSigning, signature); err != nil {
-		return err
+		return &handshakeRefused{err: err}
 	}
 	finish, err := session.SealFinish()
 	if err != nil {
@@ -717,7 +757,7 @@ func (c *Client) establish(ctx context.Context, transport Transport) error {
 	}
 	frame, err = c.readHandshake(bounded, transport, hexID(handshakeID))
 	if err != nil {
-		return c.abandoned(ctx, bounded, err)
+		return c.abandoned(ctx, bounded, err, "ready", hexID(handshakeID), bound, started)
 	}
 	if frame.Type != FrameSessionReady {
 		return fmt.Errorf("broker: expected SESSION_READY, got frame 0x%02x", frame.Type)
@@ -731,11 +771,13 @@ func (c *Client) establish(ctx context.Context, transport Transport) error {
 		return fmt.Errorf("broker: the ready confirmation is not base64url: %w", err)
 	}
 	if err := session.OpenReady(confirmation); err != nil {
-		return err
+		return &handshakeRefused{err: err}
 	}
 	if readyFrame.SessionID != session.SessionID() {
-		return fmt.Errorf("broker: the device names session %s, this side derived %s", readyFrame.SessionID, session.SessionID())
+		return &handshakeRefused{err: fmt.Errorf("broker: the device names session %s, this side derived %s", readyFrame.SessionID, session.SessionID())}
 	}
+	c.handshakeBound = handshakeLimit
+	c.observe("link.handshake", map[string]any{"step": "peer", "elapsed_ms": max(int64(0), c.now().Sub(started).Milliseconds()), "outcome": "ready"})
 	c.mu.Lock()
 	c.session = session
 	if queue, ok := transport.(generational); ok {
@@ -912,10 +954,85 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 			stopSession()
 		}
 	}()
+	// openSession runs one handshake with the phone. An abandoned one ends alone and
+	// the next starts after handshakeRetry on this same connection (item 350).
+	var retryAt time.Time
+	openSession := func() error {
+		retryAt = time.Time{}
+		peerStarted := c.now()
+		if err := c.establish(ctx, transport); err != nil {
+			if errors.Is(err, errOpeningUndeliverable) {
+				return nil
+			}
+			if errors.Is(err, errHandshakeAbandoned) {
+				c.heldPeer = nil
+				retryAt = time.Now().Add(handshakeRetry)
+				return nil
+			}
+			failure := c.handshakeError("peer", peerStarted, err)
+			var refused *handshakeRefused
+			var problem *Problem
+			if errors.As(err, &refused) || errors.As(err, &problem) {
+				fields := map[string]any{"step": "peer", "elapsed_ms": max(int64(0), c.now().Sub(peerStarted).Milliseconds()), "outcome": "refused"}
+				if code := linkRefusalCode(err); code != "" {
+					fields["code"] = code
+				}
+				c.observe("link.handshake", fields)
+				var marked *handshakeFailure
+				if errors.As(failure, &marked) {
+					marked.reported = true
+				}
+			}
+			return failure
+		}
+		// A PEER that came during the handshake came before the device's
+		// SESSION_READY, and the broker relays one connection's frames in order:
+		// connected=true is the connection the handshake just reached, and
+		// connected=false describes an older connection, never this one (item 2wv).
+		if held := c.heldPeer; held != nil {
+			c.heldPeer = nil
+			if !held.Connected {
+				c.recordEvent("PEER connected=false ignored: it came before this handshake's SESSION_READY")
+			}
+		}
+		if err := c.resendDropped(transport); err != nil {
+			return err
+		}
+		c.setState("phone connected", nil)
+		c.recordEvent("session ready")
+		c.sendRefused(transport)
+		if c.connected != nil {
+			stopSession = c.startConnected(ctx)
+		}
+		return nil
+	}
 	for {
-		frame, err := c.read(ctx, transport)
+		readCtx, stopRead := ctx, context.CancelFunc(func() {})
+		if !retryAt.IsZero() {
+			readCtx, stopRead = context.WithDeadline(ctx, retryAt)
+		}
+		frame, err := c.read(readCtx, transport)
+		stopRead()
+		var lost *brokerLost
+		if errors.As(err, &lost) && ctx.Err() == nil {
+			if route := asRoute(transport); route != nil {
+				c.holdDirect(ctx, route, lost)
+				continue
+			}
+		}
+		if err != nil && ctx.Err() == nil && readCtx.Err() != nil {
+			c.recordEvent("handshake again on the same connection")
+			if err := openSession(); err != nil {
+				return err
+			}
+			continue
+		}
 		if err != nil {
 			return err
+		}
+		if c.lateHandshake(frame) {
+			c.recordEvent("late frame of an abandoned handshake ignored")
+			continue
 		}
 		switch frame.Type {
 		case FramePeer:
@@ -927,6 +1044,14 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 				return errors.New("broker: PEER names another pairing")
 			}
 			c.recordEvent(fmt.Sprintf("PEER received connected=%t", peer.Connected))
+			// The answer to the PEER_QUERY of a broker connection made again under a
+			// held direct route: the session is on the route, and stays (item 350).
+			if c.brokerRegained.Swap(false) {
+				if route := asRoute(transport); route != nil && route.Pinned() {
+					c.recordEvent("PEER kept: the direct route holds the session")
+					continue
+				}
+			}
 			if stopSession != nil {
 				stopSession()
 				stopSession = nil
@@ -938,33 +1063,11 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 			c.dropSession(reason, "")
 			c.setState("holding", nil)
 			if !peer.Connected {
+				retryAt = time.Time{}
 				continue
 			}
-			peerStarted := c.now()
-			if err := c.establish(ctx, transport); err != nil {
-				if errors.Is(err, errOpeningUndeliverable) {
-					continue
-				}
-				return c.handshakeError("peer", peerStarted, err)
-			}
-			// A PEER that came during the handshake came before the device's
-			// SESSION_READY, and the broker relays one connection's frames in order:
-			// connected=true is the connection the handshake just reached, and
-			// connected=false describes an older connection, never this one (item 2wv).
-			if held := c.heldPeer; held != nil {
-				c.heldPeer = nil
-				if !held.Connected {
-					c.recordEvent("PEER connected=false ignored: it came before this handshake's SESSION_READY")
-				}
-			}
-			if err := c.resendDropped(transport); err != nil {
+			if err := openSession(); err != nil {
 				return err
-			}
-			c.setState("phone connected", nil)
-			c.recordEvent("session ready")
-			c.sendRefused(transport)
-			if c.connected != nil {
-				stopSession = c.startConnected(ctx)
 			}
 		case FrameCiphertext:
 			if err := c.deliver(frame, transport, work); err != nil {
@@ -1433,13 +1536,47 @@ func (c *Client) retainPendingLocked(delivery *Delivery) {
 
 var errOpeningUndeliverable = errors.New("broker: session opening recipient absent")
 
-// abandoned names a handshake that ran out of handshakeLimit; other errors pass through.
-func (c *Client) abandoned(ctx, bounded context.Context, err error) error {
+// errHandshakeAbandoned is a handshake that ran out of its bound. Only that handshake
+// ended: the broker connection stays open and the next handshake starts on it (item 350).
+var errHandshakeAbandoned = errors.New("broker: handshake abandoned")
+
+// handshakeRefused is a handshake the peer's proof failed.
+type handshakeRefused struct{ err error }
+
+func (e *handshakeRefused) Error() string { return e.err.Error() }
+func (e *handshakeRefused) Unwrap() error { return e.err }
+
+// abandoned names a handshake that ran out of its bound; other errors pass through. wait
+// says which answer did not come: "response" or "ready".
+func (c *Client) abandoned(ctx, bounded context.Context, err error, wait, handshakeID string, bound time.Duration, started time.Time) error {
 	if deadline, _ := bounded.Deadline(); ctx.Err() != nil || time.Now().Before(deadline) {
 		return err
 	}
-	c.recordEvent("handshake abandoned: no SESSION_READY within " + handshakeLimit.String())
-	return fmt.Errorf("broker: no SESSION_READY within %s: %w", handshakeLimit, err)
+	c.abandonedIDs[c.abandonedNext] = handshakeID
+	c.abandonedNext = (c.abandonedNext + 1) % len(c.abandonedIDs)
+	c.handshakeBound = min(bound*2, handshakeLimitMax)
+	name := map[string]string{"response": "SESSION_RESPONSE", "ready": "SESSION_READY"}[wait]
+	c.recordEvent("handshake abandoned: no " + name + " within " + bound.String() + "; the connection stays open")
+	c.observe("link.handshake", map[string]any{"step": "peer", "elapsed_ms": max(int64(0), c.now().Sub(started).Milliseconds()), "outcome": "abandoned", "wait": wait})
+	return fmt.Errorf("%w: no %s within %s", errHandshakeAbandoned, name, bound)
+}
+
+// lateHandshake says whether a session frame belongs to a handshake this connection
+// abandoned; such a frame is ignored.
+func (c *Client) lateHandshake(frame Frame) bool {
+	if frame.Type != FrameSessionResp && frame.Type != FrameSessionReady {
+		return false
+	}
+	var session SessionFrame
+	if DecodeInto(frame.Payload, &session) != nil || session.HandshakeID == "" {
+		return false
+	}
+	for _, id := range c.abandonedIDs {
+		if id == session.HandshakeID {
+			return true
+		}
+	}
+	return false
 }
 
 // sendRefused follows a queue_full. The broker refuses only for a recipient with no
@@ -1475,6 +1612,10 @@ func (c *Client) sendRefused(transport Transport) {
 func (c *Client) readHandshake(ctx context.Context, transport Transport, handshakeID string) (Frame, error) {
 	for {
 		frame, err := c.read(ctx, transport)
+		if err == nil && c.lateHandshake(frame) {
+			c.recordEvent("late frame of an abandoned handshake ignored")
+			continue
+		}
 		if err == nil && (frame.Type == FramePushAccepted || frame.Type == FrameError) {
 			if handled, answerErr := c.pushAnswer(frame); handled || answerErr != nil {
 				if answerErr != nil {

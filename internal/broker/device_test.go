@@ -876,7 +876,10 @@ func (b *standInBroker) serve(ws *websocket.Conn) {
 	}()
 	window, count := time.Now(), 0
 	for {
-		_ = ws.SetReadDeadline(time.Now().Add(b.deadline))
+		b.mu.Lock()
+		deadline := b.deadline
+		b.mu.Unlock()
+		_ = ws.SetReadDeadline(time.Now().Add(deadline))
 		var raw []byte
 		if err := websocket.Message.Receive(ws, &raw); err != nil {
 			var timeout net.Error

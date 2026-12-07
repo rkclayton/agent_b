@@ -194,21 +194,26 @@ func TestThePCGivesUpOnAMessageTheRelayNeverAllows34z(t *testing.T) {
 	if err := agent.Deliver([]byte("never")); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); agent.Pending() != 0; time.Sleep(10 * time.Millisecond) {
+	// The frame leaves the pending list before its line is recorded: wait for the line.
+	gaveUp := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		count := 0
+		for _, line := range events {
+			if strings.HasPrefix(line, "rate limited: 1 messages given up after ") {
+				count++
+			}
+		}
+		return count
+	}
+	for deadline := time.Now().Add(10 * time.Second); gaveUp() == 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("never given up; arrivals %d", len(arrivals()))
+			t.Fatalf("never given up; arrivals %d, pending %d", len(arrivals()), agent.Pending())
 		}
 	}
-	mu.Lock()
-	gaveUp := 0
-	for _, line := range events {
-		if strings.HasPrefix(line, "rate limited: 1 messages given up after ") {
-			gaveUp++
-		}
-	}
-	mu.Unlock()
-	if gaveUp != 1 || agent.Status().State != "phone connected" || agent.Status().Reconnects != 0 {
-		t.Fatalf("given-up lines %d, %+v", gaveUp, agent.Status())
+	time.Sleep(200 * time.Millisecond)
+	if gaveUp() != 1 || agent.Pending() != 0 || agent.Status().State != "phone connected" || agent.Status().Reconnects != 0 {
+		t.Fatalf("given-up lines %d, pending %d, %+v", gaveUp(), agent.Pending(), agent.Status())
 	}
 	select {
 	case got := <-received:

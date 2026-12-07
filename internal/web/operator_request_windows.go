@@ -137,19 +137,45 @@ func processDescendsFrom(pid, ancestor uint32) (bool, error) {
 			return false, err
 		}
 	}
+	return descendsFrom(pid, ancestor, parents, processCreated), nil
+}
+
+// descendsFrom walks pid's parents up to ancestor. Windows keeps a process's parent id
+// after the parent exits, and that id can be reused by a newer process; a link whose
+// "parent" was created after its child is such a stale id, and the walk stops there.
+// A creation time that cannot be read (created returns 0) keeps the link, so the check
+// can only refuse more, never less.
+func descendsFrom(pid, ancestor uint32, parents map[uint32]uint32, created func(uint32) int64) bool {
 	seen := map[uint32]bool{}
 	for pid != 0 && !seen[pid] {
 		if pid == ancestor {
-			return true, nil
+			return true
 		}
 		seen[pid] = true
 		parent, present := parents[pid]
 		if !present || parent == pid {
 			break
 		}
+		if child, born := created(pid), created(parent); child != 0 && born != 0 && born > child {
+			break
+		}
 		pid = parent
 	}
-	return false, nil
+	return false
+}
+
+// processCreated is a process's creation time in 100-ns units, or 0 when unreadable.
+func processCreated(pid uint32) int64 {
+	handle, err := syscall.OpenProcess(processQueryLimitedInformation, false, pid)
+	if err != nil {
+		return 0
+	}
+	defer syscall.CloseHandle(handle)
+	var creation, exit, kernel, user syscall.Filetime
+	if syscall.GetProcessTimes(handle, &creation, &exit, &kernel, &user) != nil {
+		return 0
+	}
+	return int64(creation.HighDateTime)<<32 | int64(creation.LowDateTime)
 }
 
 func tcpRequestAddress(value string) (*net.TCPAddr, error) {

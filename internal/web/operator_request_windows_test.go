@@ -126,3 +126,26 @@ func TestOperatorRequestHelper(t *testing.T) {
 	}
 	_ = server.Close()
 }
+
+// Item 351 check 8: hosted CI once refused the parent test process as "Agent_b or one of
+// its descendants". The parent cannot descend from its own child, so the walk had followed
+// a stale parent id: Windows keeps an exited parent's id, and the child here had reused it.
+// A parent created after its child is not its parent.
+func TestAStaleParentIDIsNotAncestry351(t *testing.T) {
+	// 300 is the helper; 100 is the test process, whose parent 50 exited and whose id
+	// the helper reused — so 50's slot now reads as 300's.
+	parents := map[uint32]uint32{100: 300, 300: 100}
+	created := map[uint32]int64{100: 10, 300: 20}
+	at := func(pid uint32) int64 { return created[pid] }
+	if descendsFrom(100, 300, parents, at) {
+		t.Fatal("a stale parent id made the parent a descendant of its child")
+	}
+	// a real descendant is still one
+	if !descendsFrom(300, 100, parents, at) {
+		t.Fatal("the child is no longer a descendant")
+	}
+	// an unreadable creation time keeps the link: the check only refuses more
+	if !descendsFrom(100, 300, parents, func(uint32) int64 { return 0 }) {
+		t.Fatal("an unreadable time dropped a link")
+	}
+}

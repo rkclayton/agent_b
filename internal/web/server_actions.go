@@ -191,6 +191,12 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 		}
 		before = func() { s.setOperatorContext(true, "enabled from shell approval card", 0) }
 	}
+	// item 351: a paired phone's "approve" is its plain yes (docs/app-message-v1.md). On a
+	// card that offers a saved scope the desktop's "approve" is "Always allow"; the phone
+	// draws no such button, so its yes grants what the desktop's "Just once" grants.
+	if pairedDeviceAuthenticated(r) && body.Decision == "approve" {
+		body.Decision = "once"
+	}
 	var err error
 	if strings.TrimSpace(body.Answer) != "" {
 		err = s.runner.Gate().AnswerQuestion(body.SessionID, body.CallID, body.Answer)

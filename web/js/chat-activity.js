@@ -148,3 +148,21 @@ export function formatClock(milliseconds) {
 export function showsStreamCaret(entry) {
   return entry?.type === "agent" && !entry.done && !!entry.text;
 }
+
+// item 351: the run's recovery record is stripped from a finished reply by the harness
+// (events.StripRecoveryEcho); while a reply streams it is not finished, so the shown text
+// stops where an echo of that record begins, or where its first words may be arriving.
+// The header is events.RecoveryNoteHeader, word for word (held equal by a test).
+export const RECOVERY_NOTE_HEADER = "Recorded run recovery. Evidence IDs are chat message IDs for recall. Open retained results with read_file at path. A receipt records delivery only.";
+const heldPrefix = "Recorded run".length;
+
+export function streamingAnswerText(entry) {
+  const text = String(entry?.text || "");
+  if (entry?.done) return text;
+  const at = text.indexOf(RECOVERY_NOTE_HEADER);
+  if (at >= 0) return text.slice(0, at).trimEnd();
+  for (let length = Math.min(text.length, RECOVERY_NOTE_HEADER.length - 1); length >= heldPrefix; length--) {
+    if (text.endsWith(RECOVERY_NOTE_HEADER.slice(0, length))) return text.slice(0, text.length - length).trimEnd();
+  }
+  return text;
+}

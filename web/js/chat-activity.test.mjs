@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { liveActivityLook, liveActivityText, modelRequestText, settledTokens, showsStreamCaret } from "./chat-activity.js";
+import { RECOVERY_NOTE_HEADER, liveActivityLook, liveActivityText, modelRequestText, settledTokens, showsStreamCaret, streamingAnswerText } from "./chat-activity.js";
+import { readFileSync } from "node:fs";
 
 // item 34x: the head's three states — waiting, answering, settled.
 test("the head line waits, then shows the answer's rate, then its total", () => {
@@ -154,4 +155,18 @@ test("the waiting line names every registered tool in plain words", async () => 
   for (const [name, words] of [["cronjob", "scheduled job"], ["code", "code navigation"], ["image", "image"], ["todo", "task list"], ["process", "process"], ["remember", "saving a memory"]]) {
     assert.equal(pendingWords({ name }), words);
   }
+});
+
+// item 351 check 7: an echo of the recovery record never shows while a reply streams.
+test("a streaming reply stops where an echo of the recovery record begins", () => {
+  const go = readFileSync(new URL("../../internal/events/event.go", import.meta.url), "utf8");
+  assert.ok(go.includes(`const RecoveryNoteHeader = "${RECOVERY_NOTE_HEADER}"`), "the header matches the harness word for word");
+  const answer = "The file is saved.";
+  const live = text => streamingAnswerText({ type: "agent", done: false, text });
+  assert.equal(live(answer), answer);
+  assert.equal(live(answer + "\n\n" + RECOVERY_NOTE_HEADER + "\n{\"version\":1"), answer);
+  assert.equal(live(answer + "\n\nRecorded run reco"), answer, "the header's first words are held back as they arrive");
+  assert.equal(live(answer + " Recorded"), answer + " Recorded", "a word alone is not held");
+  const done = { type: "agent", done: true, text: answer + " " + RECOVERY_NOTE_HEADER };
+  assert.equal(streamingAnswerText(done), done.text, "a finished reply is the harness's to strip");
 });

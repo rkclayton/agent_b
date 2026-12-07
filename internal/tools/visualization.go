@@ -28,7 +28,7 @@ func NewVisualization(source func(*session.Session, string) (string, bool)) *Vis
 
 func (*Visualization) Name() string { return "visualization" }
 func (*Visualization) Description() string {
-	return "Answer in prose by default. Emit one view per call using authorized JSON result IDs from read_file, fetch_url or call_service, or sample_rows for requested invented data. Call again for another useful view. Give each distinct view a title and explain the finding in the turn that requests it. Chat presents charts and delivered files in recorded order. Use comparison with result_id for two labeled observations or a category plus a planned/actual pair. Use comparison with result_ids in baseline, current order for two named results. Use before_after for matched record snapshots. Honor text-only requests."
+	return "Answer in prose by default. Emit one view per call using authorized JSON result IDs from read_file, fetch_url or call_service, or sample_rows for figures the user typed or requested invented data. Call again for another useful view. Give each distinct view a title and explain the finding in the turn that requests it. Chat presents charts and delivered files in recorded order. Use comparison with result_id for two labeled observations or a category plus a planned/actual pair. Use comparison with result_ids in baseline, current order for two named results. Use before_after for matched record snapshots. Honor text-only requests."
 }
 
 func (v *Visualization) Schema() map[string]any {
@@ -39,7 +39,8 @@ func (v *Visualization) Schema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"view"}, "properties": map[string]any{
 		"result_id":          field("One authorized JSON result from this chat"),
 		"result_ids":         map[string]any{"type": "array", "items": field("Authorized result ID, in source order"), "minItems": 1, "maxItems": 16},
-		"sample_rows":        map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "minItems": 1, "maxItems": visualizationRows, "description": "Invented examples only, when requested."},
+		"sample_rows":        map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "minItems": 1, "maxItems": visualizationRows, "description": "Rows to draw when no result holds them: figures the user typed in this chat, or invented examples when requested. Say which in rows_source."},
+		"rows_source":        map[string]any{"type": "string", "enum": []string{"invented", "user"}, "description": "For sample_rows: user for the user's own figures, drawn as theirs; invented (the default) for examples, drawn as sample data."},
 		"view":               map[string]any{"type": "string", "enum": []string{"table", "bar", "line", "timeline", "comparison", "grouped", "summary", "before_after", "pie"}},
 		"title":              field("Optional descriptive title; omit redundant labels"),
 		"column_labels":      map[string]any{"type": "object", "additionalProperties": field("Readable field label")},
@@ -101,6 +102,7 @@ type visualizationData struct {
 	SourceLabels  []string               `json:"source_labels,omitempty"`
 	Title         string                 `json:"title,omitempty"`
 	Sample        bool                   `json:"sample,omitempty"`
+	UserFigures   bool                   `json:"user_figures,omitempty"` // item 351: sample_rows the user typed, not invented
 	CoveredInputs int                    `json:"covered_inputs,omitempty"`
 	Skipped       int                    `json:"skipped,omitempty"`
 	Observed      int                    `json:"observed,omitempty"`

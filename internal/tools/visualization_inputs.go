@@ -64,7 +64,15 @@ func (v *Visualization) inputs(s *session.Session, args map[string]any) (visuali
 		if err := decoder.Decode(&rows); err != nil {
 			return primary, nil, nil, err
 		}
-		data.Sample, data.Observed = true, len(rows)
+		// item 351: figures the user typed are drawn as theirs; anything else is an example
+		if source, _ := args["rows_source"].(string); source == "user" {
+			data.UserFigures = true
+		} else if source != "" && source != "invented" {
+			return primary, nil, nil, fmt.Errorf("rows_source must be user or invented")
+		} else {
+			data.Sample = true
+		}
+		data.Observed = len(rows)
 		return primary, rows, data, nil
 	}
 	ids := visualizationIDs(args["result_ids"])

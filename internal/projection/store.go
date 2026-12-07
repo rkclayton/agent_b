@@ -65,7 +65,10 @@ func (s *Store) Apply(event events.Event, cursor events.LogCursor) {
 	s.sources[event.SessionID] = cursor
 	delete(s.deferred, event.SessionID)
 	if !s.initialized[event.SessionID] {
-		if len(s.subscribers) == 0 || event.Type != events.SessionCreated {
+		// item 351: a chat begins here whether or not a page is subscribed; one created
+		// by a scheduled or phone-started run with no window open was never projected,
+		// and its tool results could not be found (a chart was refused its source)
+		if event.Type != events.SessionCreated {
 			return
 		}
 		s.states[event.SessionID] = Empty(event.SessionID)
@@ -76,6 +79,19 @@ func (s *Store) Apply(event events.Event, cursor events.LogCursor) {
 		return
 	}
 	record := Record{Cursor: fromLogCursor(cursor), Event: event}
+	if len(s.subscribers) == 0 {
+		// item 351: nobody receives a patch, so only the fold is paid; a page that
+		// subscribes later is sent a snapshot first
+		next, err := nextState(previous, record, true)
+		if err != nil {
+			s.stale[event.SessionID] = err.Error()
+			return
+		}
+		next.Stale, next.StaleReason = false, ""
+		delete(s.stale, event.SessionID)
+		s.states[event.SessionID] = next
+		return
+	}
 	next, patch, err := nextLive(previous, record)
 	if err != nil {
 		s.stale[event.SessionID] = err.Error()

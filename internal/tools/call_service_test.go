@@ -551,7 +551,8 @@ func TestCallServiceToolsBlockByteDelta(t *testing.T) {
 	// Item 343 drops the top-level anyOf (the shapes are checked in CallDetailed) and
 	// says a leading / is the same path under an origin: 2608.
 	// Item 348 adds the keyed batch read and the exact row count: 4240.
-	const wantDelta = 4240
+	// Item 351 says list is for MCP services only: 4256.
+	const wantDelta = 4256
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("call_service tools-block byte delta=%d, want %d", delta, wantDelta)
 	}

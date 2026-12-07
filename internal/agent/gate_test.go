@@ -575,7 +575,10 @@ func TestAskPausesForTypedOrChoiceAnswerAndNeverPausesUnattended2rj(t *testing.T
 		if err := runner.Gate().AnswerQuestion(s.ID, "ask-1", answer); err != nil {
 			t.Fatal(err)
 		}
-		<-stream
+		// item 351: the answer is journaled with the decision
+		if decided := <-stream; decided.Type != events.ApprovalDecided || decided.Data.(map[string]any)["answer"] != answer {
+			t.Fatalf("decision event=%+v", decided)
+		}
 		if outcome := <-done; !outcome.OK || outcome.Content != answer {
 			t.Fatalf("answer=%q outcome=%+v", answer, outcome)
 		}

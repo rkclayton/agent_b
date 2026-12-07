@@ -35,12 +35,14 @@ func (*Recall) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"query":   map[string]any{"type": "string", "description": "Optional case-insensitive text to find in this chat's record and your saved notes. Without any argument, every saved note is returned."},
+			"query":   map[string]any{"type": "string", "description": "A word or phrase from the detail you need, found case-insensitively in this chat's record and your saved notes. To list every saved note instead, send only limit."},
 			"offset":  map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based matching result offset."},
 			"limit":   map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "description": "Results to return; defaults to 20."},
 			"history": map[string]any{"type": "string", "description": "Return the dated revisions for one saved note reference."},
 		},
 		"additionalProperties": false,
+		// item 351: an empty call is not offered; listing every note is sent as limit
+		"minProperties": 1,
 	}
 }
 

@@ -128,6 +128,12 @@ func stopBrowser(statePath, profile string, state browserState, kept ...bool) {
 	}
 	if processRunning(state.PID, created) {
 		killBrowserProcess(state.PID)
+		// item 351: wait for the kill to land; a browser still listed as running makes
+		// the cache trim that follows refuse ("browser is still running") and leave the
+		// cache over its bound — the one loaded failure of TestBrowserCacheSetting2ym
+		for kill := time.Now().Add(2 * time.Second); processRunning(state.PID, created) && time.Now().Before(kill); {
+			time.Sleep(25 * time.Millisecond)
+		}
 	}
 	_ = os.Remove(statePath)
 	if len(kept) == 0 || !kept[0] {

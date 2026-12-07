@@ -147,7 +147,7 @@ func (c *CallService) Schema() map[string]any {
 			"accept":    map[string]any{"type": "string", "description": "One response content type declared by the chosen imported operation"},
 			"params":    map[string]any{"type": "object", "description": "Parameters for operation, by the document's own names", "additionalProperties": true},
 			"service":   map[string]any{"type": "string", "description": service},
-			"list":      map[string]any{"type": "boolean", "description": "List an MCP service's tools"},
+			"list":      map[string]any{"type": "boolean", "description": "MCP services only: list the service's tools"},
 			"tool":      map[string]any{"type": "string", "description": "MCP tool name to call or inspect"},
 			"arguments": map[string]any{"type": "object", "description": "Arguments for an MCP tool", "additionalProperties": true},
 			"schema":    map[string]any{"type": "boolean", "description": "Return the named MCP tool's input schema instead of calling it"},
@@ -189,7 +189,7 @@ var readsSchema = map[string]any{"type": "object", "description": "Read many key
 // The valid shapes of a call, checked in CallDetailed rather than declared as a
 // top-level anyOf: a schema-to-grammar converter that reads anyOf before
 // properties can steer a constrained model to an empty object (item 343).
-const callServiceShapes = `send one of: {"service":"<registered name or https URL>","method":"GET","path":"<relative path>"}; {"service":"<name>","operation":"<operation>"}; {"service":"<MCP name>","list":true}; {"service":"<MCP name>","tool":"<tool>","arguments":{}}; or a connector proposal`
+const callServiceShapes = `send one of: {"service":"<registered name or https URL>","method":"GET","path":"<relative path>"}; {"service":"<name>","operation":"<operation>"}; {"service":"<MCP name>","list":true} (MCP only); {"service":"<MCP name>","tool":"<tool>","arguments":{}}; or a connector proposal`
 
 // missingCallFields names what an incomplete call lacked and a minimal call
 // that would work, with the registered service names (never a URL or a
@@ -507,6 +507,15 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 	}
 	if service, registered := c.service(serviceName); registered && service.Kind == "mcp" {
 		return c.callMCP(ctx, item, serviceName, service, args)
+	}
+	// item 351: list is an MCP word; an HTTP service is told what to send instead
+	if listing, _ := args["list"].(bool); listing {
+		if service, registered := c.service(serviceName); registered && service.OpenAPI != nil {
+			detail.Err = fmt.Errorf("service %q is an HTTP service: list is for MCP services; send operation with one of its operations, or method and path", serviceName)
+		} else {
+			detail.Err = fmt.Errorf("service %q is an HTTP service: list is for MCP services; send method (for example GET) and path", serviceName)
+		}
+		return detail
 	}
 	operationName, _ := args["operation"].(string)
 	// the operation form, and the document as the allow-list. Both
@@ -1353,6 +1362,12 @@ func resolveServiceTarget(baseURL, requested string) (*url.URL, error) {
 	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
 		if prefix := strings.Trim(base.Path, "/"); prefix == "" {
 			raw = strings.TrimPrefix(raw, "/")
+			if raw == "" {
+				// item 351: a bare "/" under an origin is the origin's root
+				root := *base
+				root.Path, root.RawPath, root.RawQuery, root.Fragment = "/", "", "", ""
+				return &root, nil
+			}
 		} else {
 			example := strings.TrimPrefix(raw, "/")
 			reached := strings.TrimSuffix(base.Scheme+"://"+base.Host+"/"+prefix, "/") + "/" + example

@@ -308,7 +308,7 @@ func (g *Gate) beginWait(s *session.Session, runID, callID string, kind approval
 	g.pendingBySession[s.ID] = key
 	g.mu.Unlock()
 	if superseded != nil {
-		g.publishDecision(superseded, "superseded")
+		g.publishDecision(superseded, "superseded", "")
 		superseded.decision <- approvalSignal{decision: "superseded", logged: true}
 	}
 	cleanup := func() {
@@ -358,7 +358,7 @@ func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, cal
 			} else {
 				wait.decided = true
 				g.mu.Unlock()
-				g.publishDecision(wait, "dismissed")
+				g.publishDecision(wait, "dismissed", "")
 				return "dismissed", ctx.Err()
 			}
 		case signal = <-wait.decision:
@@ -370,7 +370,7 @@ func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, cal
 		if wait.scopeKind == approvalQuestion && signal.answer != "" {
 			decision = "answered"
 		}
-		g.publishDecision(wait, decision)
+		g.publishDecision(wait, decision, signal.answer)
 	}
 	// Every path out of a wait takes the model slot back before the run goes
 	// on, the superseded one included (cold review).
@@ -393,9 +393,14 @@ func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, cal
 	return signal.decision, nil
 }
 
-func (g *Gate) publishDecision(wait *approvalWait, decision string) {
+func (g *Gate) publishDecision(wait *approvalWait, decision, answer string) {
 	if g.bus != nil {
 		data := map[string]any{"call_id": wait.callID, "decision": decision}
+		// item 351: a question's answer is journaled with its decision, so the card shows
+		// it after reopen and after compaction; AnswerQuestion holds it to 4000 characters
+		if decision == "answered" && answer != "" {
+			data["answer"] = answer
+		}
 		if wait.scopeKind == approvalOperatorOnce {
 			data["untrusted_operator"] = true
 		}

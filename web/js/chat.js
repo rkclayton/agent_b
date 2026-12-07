@@ -22,7 +22,7 @@ import { classifyResponseBlocks, concreteToolLabel, finishedWorkSentence, hasVis
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
 import { mountFolderChoices } from "./repositories.js";
-import { firstResponseElapsed, formatClock, liveActivityLook, liveActivityText, showsStreamCaret, settledTokens } from "./chat-activity.js";
+import { firstResponseElapsed, formatClock, liveActivityLook, liveActivityText, showsStreamCaret, settledTokens, streamingAnswerText } from "./chat-activity.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { installTranscriptCopy, responseTranscriptRecord, setTranscriptCopyRecord } from "./transcript-copy.js";
 
@@ -1240,10 +1240,11 @@ function renderResponseProse(view, item, sessionID, sources) {
     const previous = oldSources?.get(key);
     return !previous || previous.url !== value.url || previous.path !== value.path;
   });
-  if (view.proseText !== item.text || sourcesChanged) {
-    renderMarkdown(view.answer, item.text, { sessionID, sources, sourceKey: item.key });
+  const proseText = streamingAnswerText(item);
+  if (view.proseText !== proseText || sourcesChanged) {
+    renderMarkdown(view.answer, proseText, { sessionID, sources, sourceKey: item.key });
   }
-  view.proseText = item.text;
+  view.proseText = proseText;
   view.sources = sources;
   const nodes = [view.answer];
   if (showsStreamCaret(item)) {
@@ -1294,13 +1295,14 @@ function renderResponseItem(session, view, item, key) {
     if (item.type === "agent") {
       const tokens = item.reasoningTokens || Math.ceil(Array.from(item.reasoning || "").length / 3.6);
       if (tokens > 0 || !item.done) stepNodes.push(thinking(item, tokens));
-      if (item.text) {
+      const answerText = streamingAnswerText(item);
+      if (answerText) {
         if (!itemView.answer) {
           itemView.answer = document.createElement("div");
           itemView.answer.className = "chat-response-answer";
         }
-        if (itemView.answerText !== item.text) renderMarkdown(itemView.answer, item.text);
-        itemView.answerText = item.text;
+        if (itemView.answerText !== answerText) renderMarkdown(itemView.answer, answerText);
+        itemView.answerText = answerText;
         stepNodes.push(itemView.answer);
       }
       if (showsStreamCaret(item)) {
@@ -1802,7 +1804,8 @@ function noticeContent(session, entry, actionable) {
 		if (answeredQuestion(entry)) {
 			const row = createWorkDisclosure();
 			updateWorkDisclosure(row, "Asked you · answered", "", false);
-			setText(row.detail, data.question || "");
+			// item 351: the answer is journaled with the decision and shown after reopen
+			setText(row.detail, entry.answer ? `${data.question || ""}\n${entry.answer}` : data.question || "");
 			return row.root;
 		}
 		return createApprovalCard(document, entry, {

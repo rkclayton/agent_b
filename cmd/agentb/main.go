@@ -99,7 +99,7 @@ func run(options cli.Options) int {
 	snapshot := func() config.Config { return cfg }
 
 	registry := session.NewRegistry(bus, writers, connections, 0, snapshot)
-	toolRegistry, err := buildTools(cfg, bus, registry, workspace, options)
+	toolRegistry, helpers, err := buildTools(cfg, bus, registry, workspace, options)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
@@ -112,6 +112,10 @@ func run(options cli.Options) int {
 	}
 
 	runner := agent.NewRunner(bus, toolRegistry, prompt, connections, snapshot)
+	// item 351: delegate starts helpers here as it does in the app; without this its
+	// runner was never set and every call ended "delegate runner is unavailable"
+	runner.SetDelegateFileCoordinator(helpers.files)
+	runner.BindDelegate(helpers.delegate)
 	item, err := registry.Create("agentb", cfg.DefaultAgentID(), workspace)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -223,7 +227,14 @@ func promptPath() string {
 	return filepath.Join(filepath.Dir(executable), "prompts", "system.md")
 }
 
-func buildTools(cfg config.Config, bus *events.Bus, registry *session.Registry, workspace string, options cli.Options) (*tools.Registry, error) {
+// engineHelpers is what the runner binds after buildTools: the delegate tool and the
+// file coordinator its helpers share with the parent.
+type engineHelpers struct {
+	delegate *tools.Delegate
+	files    *tools.FileCoordinator
+}
+
+func buildTools(cfg config.Config, bus *events.Bus, registry *session.Registry, workspace string, options cli.Options) (*tools.Registry, engineHelpers, error) {
 	credentials := credential.New(filepath.Dir(mustConfigPath()))
 	workspaces := session.NewWorkspaceRegistry()
 	coordinator := tools.NewFileCoordinator(workspaces, registry.Label, bus)
@@ -240,6 +251,7 @@ func buildTools(cfg config.Config, bus *events.Bus, registry *session.Registry, 
 		rememberTool = readOnlyRemember{}
 	}
 	fetchTool := tools.NewFetch(cfg.Tools.Fetch)
+	delegateTool := tools.NewDelegate()
 	return tools.New(
 		fileIdentity.Wrap(tools.NewReadFile(cfg.Tools.ReadFile)),
 		fileIdentity.Wrap(tools.NewListDir(cfg.Tools.ListDir)),
@@ -256,8 +268,8 @@ func buildTools(cfg config.Config, bus *events.Bus, registry *session.Registry, 
 		tools.NewWebSearch(fetchTool, cfg.Tools.WebSearch),
 		tools.NewRunScript(shellTool),
 		tools.NewCallService(cfg.Services),
-		tools.NewDelegate(),
-	), nil
+		delegateTool,
+	), engineHelpers{delegate: delegateTool, files: coordinator}, nil
 }
 
 // readOnlyRemember stands in for the remember tool when --memory was not given.

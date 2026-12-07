@@ -919,6 +919,7 @@ func projectApprovalDecided(next Snapshot, record Record, data map[string]any) S
 	for index := len(next.Chat) - 1; index >= 0; index-- {
 		if next.Chat[index].Type == "notice" && next.Chat[index].Event != nil && stringValue(eventMap(next.Chat[index].Event.Data)["call_id"]) == stringValue(data["call_id"]) {
 			next.Chat[index].Decision = stringValue(data["decision"])
+			next.Chat[index].Answer = stringValue(data["answer"])
 			// he reads in the morning what was asked and why it was refused.
 			if data["unanswered"] == true {
 				next.Chat[index].Decision = "unanswered"

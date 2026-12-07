@@ -385,7 +385,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   control.
 - `budget` [4] uses the `Budget` shape. Prompt 4 emits a rough estimate; prompt 8 resolves exact versus estimated accounting.
 - `approval.required` [6] `{call_id,name,args,boundary_escape}`;
-  `approval.decided` [6] `{call_id,decision:approve|once|run|session|operator_mode|deny|superseded|dismissed}`. At most one decision is pending per session;
+  `approval.decided` [6] `{call_id,decision:approve|once|run|session|operator_mode|deny|superseded|dismissed|answered,answer?}`; `answer` is a question's answer (at most 4000 characters, journal only, never telemetry; item 351). At most one decision is pending per session;
   a newer decision durably supersedes the prior one and cancellation durably dismisses it.
   `shell.ask_untrusted_operator` defaults to true when omitted. After a chat receives untrusted content, a `shell` or `run_script` launch
   as the signed-in user requires a fresh confirmation even with an existing grant. The chat retains exposure across turns, compaction,
@@ -673,7 +673,7 @@ Enter to send, Shift+Enter for a newline, and Escape to clear the draft. Every i
   The desktop `visualization` tool can summarize data for prose or emit one table, bar, line, pie, timeline, comparison, grouped or before/after view per call. A reply can carry several results in call order. Each result carries its own fields, values and coverage. Explicit mappings take precedence and the tool reports unresolved choices by field name.
   Desktop `GET /api/visualization-workbook?session=<id>&entry_key=tool:<call-id>` returns an Excel attachment from the successful visualization retained in that chat. Chart series reference the workbook cells. Source timestamps are stored as text and exported with their original precision.
   It can read up to 16 sources from the same chat's 512 most recent transcript entries, within 256 KiB per source and 16,384 scanned records.
-  The journal retains up to 64 selected rows and eight fields for the view. Chat renders it under the answer. Invented examples use `sample_rows` and are marked Sample data.
+  The journal retains up to 64 selected rows and eight fields for the view. Chat renders it under the answer. Rows the model supplies use `sample_rows` with `rows_source`: `invented` (the default) records `sample: true`, `user` — figures the user typed — records `user_figures: true`; the record keeps the mark and the chart shows no badge (item 33i).
   `before_after` takes `baseline_result_id` and `result_id`, a unique string or numeric `key` path, and the `fields` to compare. Snapshot labels default to Before and After.
   It scans up to 8,192 records per snapshot. Missing keys and incomplete sources mark coverage as partial. An incomplete snapshot cannot establish a record's absence.
   Change rows distinguish an absent field from JSON null. Exact values are retained within the row cap and a 128 KiB value budget.

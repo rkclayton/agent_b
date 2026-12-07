@@ -58,6 +58,7 @@ type App struct {
 	joinParts  map[string]int64
 	silenceS   int
 	queueFull  int
+	rateLimits map[string]int // nonfatal rate_limited by detail word (item 34z)
 	counts     map[string]int
 	tools      map[string]int
 	attachment map[string]int
@@ -85,7 +86,7 @@ func (a *App) reset() {
 	a.stateBytes, a.stateMS, a.pageLoad, a.freeze = 0, nil, nil, 0
 	a.jsErrors, a.drops, a.refused, a.pushes = map[jsError]int{}, map[string]int{}, map[string]int{}, map[string]int{}
 	a.connects, a.reconnect, a.joinBytes = 0, nil, 0
-	a.joinParts, a.silenceS, a.queueFull = nil, 0, 0
+	a.joinParts, a.silenceS, a.queueFull, a.rateLimits = nil, 0, 0, map[string]int{}
 	a.counts, a.tools, a.attachment, a.settings, a.approvals = map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}
 	a.installs = nil
 	if a.asked == nil {
@@ -185,12 +186,14 @@ func (a *App) NoteWriteSilence(gap time.Duration) {
 }
 
 var (
-	pagePattern  = regexp.MustCompile(`^[a-z]{1,24}$`)
-	errorName    = regexp.MustCompile(`^[A-Za-z]{1,40}$`)
-	ourFile      = regexp.MustCompile(`^[a-z0-9-]{1,40}\.m?js$`)
-	refusalCode  = regexp.MustCompile(`^ERROR code=([a-z_]{1,40})`)
-	pushAnswer   = regexp.MustCompile(`^PUSH kind=[a-z_]+ answer=([a-z_]{1,24})`)
-	dropReasonIs = []struct{ class, needle string }{{"eof", "EOF"}, {"timeout", "timeout"}, {"timeout", "deadline"}, {"reset", "reset"}, {"refused", "refused"}, {"closed", "closed"}}
+	pagePattern = regexp.MustCompile(`^[a-z]{1,24}$`)
+	errorName   = regexp.MustCompile(`^[A-Za-z]{1,40}$`)
+	ourFile     = regexp.MustCompile(`^[a-z0-9-]{1,40}\.m?js$`)
+	refusalCode = regexp.MustCompile(`^ERROR code=([a-z_]{1,40})`)
+	// the broker client's own fixed words (internal/broker/rate_limit.go)
+	rateLimitDetail = regexp.MustCompile(`^ERROR code=rate_limited detail=(blocked|over_allowance|other)$`)
+	pushAnswer      = regexp.MustCompile(`^PUSH kind=[a-z_]+ answer=([a-z_]{1,24})`)
+	dropReasonIs    = []struct{ class, needle string }{{"eof", "EOF"}, {"timeout", "timeout"}, {"timeout", "deadline"}, {"reset", "reset"}, {"refused", "refused"}, {"closed", "closed"}}
 )
 
 // Link is (c): one line of the broker session's own record. Only the shape of
@@ -221,6 +224,9 @@ func (a *App) Link(message string) {
 			code := match[1]
 			if code == "queue_full" && a.queueFull < 100000 {
 				a.queueFull++
+			}
+			if detail := rateLimitDetail.FindStringSubmatch(message); detail != nil && a.rateLimits[detail[1]] < 1000000 {
+				a.rateLimits[detail[1]]++
 			}
 			if _, present := a.refused[code]; present || len(a.refused) < maxErrorKinds {
 				a.refused[code]++
@@ -393,7 +399,7 @@ func (a *App) Flush() []emitted {
 		page["page_load_ms"] = spread(a.pageLoad, false)
 	}
 	out = append(out, emitted{events.PageHealth, page})
-	if a.connects+len(a.drops)+len(a.refused)+len(a.pushes) > 0 || a.joinParts != nil || a.silenceS > 0 || a.queueFull > 0 {
+	if a.connects+len(a.drops)+len(a.refused)+len(a.pushes) > 0 || a.joinParts != nil || a.silenceS > 0 || a.queueFull > 0 || len(a.rateLimits) > 0 {
 		link := map[string]any{"connects": a.connects, "drops": a.drops, "refused": a.refused, "pushes": a.pushes, "join_bytes": Bucket(a.joinBytes)}
 		if a.joinParts != nil {
 			link["join_parts"] = a.joinParts
@@ -403,6 +409,9 @@ func (a *App) Flush() []emitted {
 		}
 		if a.queueFull > 0 {
 			link["queue_full"] = a.queueFull
+		}
+		if len(a.rateLimits) > 0 {
+			link["rate_limited"] = a.rateLimits
 		}
 		if len(a.reconnect) > 0 {
 			link["reconnect_ms"] = spread(a.reconnect, false)

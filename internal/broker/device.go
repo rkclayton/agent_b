@@ -2,6 +2,7 @@ package broker
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -64,6 +65,14 @@ type DeviceClient struct {
 	seenAttempts map[string]bool
 	routeChanged func(string)
 	directLoop   bool // tests: loopback candidates only
+
+	// item 34z: a nonfatal rate_limited, as the agent handles it (rate_limit.go)
+	rateRefusals int
+	rateBefore   uint64
+	rateTries    int
+	rateSince    time.Time
+	rateTimer    *time.Timer
+	rateCounts   rateCounts
 }
 
 type devicePending struct {
@@ -71,6 +80,9 @@ type devicePending struct {
 	sent      time.Time
 	session   string // the one it was last sealed under
 	delivery  *DeviceDelivery
+	wire      []byte // the frame as last sent, for a rate_limited resend of the same bytes
+	counter   uint64
+	queued    bool // the broker answered QUEUED: it holds an intent, so it was not refused
 }
 
 type devicePairing struct {
@@ -452,6 +464,11 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 					d.ackLocked(in.MessageID)
 				}
 				d.endLocked(in.MessageID, outcome)
+				d.rateSettledLocked()
+			}
+			if held && frame.Type == FrameQueued {
+				retained.queued = true
+				d.pending[in.MessageID] = retained
 			}
 			d.mu.Unlock()
 			if frame.Type == FrameResend && held {
@@ -502,10 +519,17 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 		case FrameError:
 			var in ErrorPayload
 			_ = DecodeInto(frame.Payload, &in)
-			event("error " + in.Code + " " + in.Detail)
 			if in.Fatal {
+				event("error " + in.Code + " " + in.Detail)
 				return &Problem{Code: in.Code, Detail: in.Detail, Fatal: true}
 			}
+			if in.Code == "rate_limited" {
+				// item 34z: the refused frame is sent again, never dropped
+				event("error rate_limited " + d.rateCounts.add(in.Detail))
+				d.retryRateLimited(t)
+				continue
+			}
+			event("error " + in.Code + " " + in.Detail)
 		case direct.FrameOffer, direct.FrameAnswer, direct.FrameCandidate, direct.FrameEnd, direct.FrameRefused:
 			if err := d.directFrame(ctx, t, frame); err != nil {
 				return err
@@ -662,6 +686,10 @@ func (d *DeviceClient) seal(t Transport, messageID, plaintext []byte, resend boo
 		return err
 	}
 	frame := CiphertextFrame{PairingID: hexID(p.PairingID), SessionID: s.SessionID(), MessageID: hexID(messageID), SenderKeyID: hexID(me), RecipientKeyID: hexID(p.DeviceKeyID), Counter: counter, PlaintextBytes: len(plaintext), Ciphertext: base64.RawURLEncoding.EncodeToString(sealed)}
+	wire, err := Encode(FrameCiphertext, frame)
+	if err != nil {
+		return err
+	}
 	d.mu.Lock()
 	if resend {
 		if _, held := d.pending[frame.MessageID]; !held {
@@ -670,14 +698,14 @@ func (d *DeviceClient) seal(t Transport, messageID, plaintext []byte, resend boo
 		}
 	}
 	if retained, held := d.pending[frame.MessageID]; held {
-		retained.plaintext, retained.session = plaintext, frame.SessionID
+		retained.plaintext, retained.session, retained.wire, retained.counter, retained.queued = plaintext, frame.SessionID, wire, counter, false
 		d.pending[frame.MessageID] = retained
 	} else {
 		var h *DeviceDelivery
 		if len(handles) > 0 {
 			h = handles[0]
 		}
-		d.pending[frame.MessageID] = devicePending{plaintext: plaintext, sent: d.now(), session: frame.SessionID, delivery: h}
+		d.pending[frame.MessageID] = devicePending{plaintext: plaintext, sent: d.now(), session: frame.SessionID, delivery: h, wire: wire, counter: counter}
 	}
 	if d.stats != nil {
 		d.stats.sent++
@@ -689,8 +717,97 @@ func (d *DeviceClient) seal(t Transport, messageID, plaintext []byte, resend boo
 		d.counts.Sent++
 	}
 	d.mu.Unlock()
-	return deviceSend(t, FrameCiphertext, frame)
+	return t.Send(wire)
 }
+
+// retryRateLimited is the agent's rule on the device (item 34z): the broker refused a
+// frame of this session before its counter was spent; once every frame still held from
+// before the refusal has been refused, the same bytes go again after a pause that doubles
+// while the refusal repeats, and past rateGiveUpAfter they end with the outcome
+// rate_limited.
+func (d *DeviceClient) retryRateLimited(t Transport) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.session == nil || len(d.pending) == 0 {
+		return
+	}
+	d.rateRefusals = min(d.rateRefusals+1, deliveryIntentLimit+1)
+	d.rateBefore = d.counter
+	if d.rateSince.IsZero() {
+		d.rateSince = d.now()
+	}
+	if d.rateTimer == nil {
+		session := d.session
+		delay := rateRetryDelay(d.rateTries)
+		d.rateTries++
+		d.rateTimer = time.AfterFunc(delay, func() { d.retryRefused(session, t) })
+	}
+}
+
+func (d *DeviceClient) retryRefused(session *Session, t Transport) {
+	d.sendMu.Lock()
+	defer d.sendMu.Unlock()
+	d.mu.Lock()
+	if d.session != session {
+		d.rateTimer, d.rateRefusals, d.rateTries, d.rateSince = nil, 0, 0, time.Time{}
+		d.mu.Unlock()
+		return
+	}
+	type refused struct {
+		id      string
+		wire    []byte
+		counter uint64
+	}
+	var frames []refused
+	for id, held := range d.pending {
+		if !held.queued && held.session == session.SessionID() && held.counter < d.rateBefore && held.wire != nil {
+			frames = append(frames, refused{id, held.wire, held.counter})
+		}
+	}
+	if d.rateRefusals > 0 && len(frames) > d.rateRefusals {
+		// the far end's ACK can come after the broker's refusal
+		d.rateTimer.Reset(queueFullWait)
+		d.mu.Unlock()
+		return
+	}
+	count := d.rateRefusals
+	d.rateTimer, d.rateRefusals = nil, 0
+	if len(frames) == count && count > 0 && d.now().Sub(d.rateSince) >= time.Duration(rateGiveUpAfter.Load()) {
+		for _, frame := range frames {
+			d.endLocked(frame.id, "rate_limited")
+		}
+		d.rateTries, d.rateSince = 0, time.Time{}
+		d.mu.Unlock()
+		return
+	}
+	d.mu.Unlock()
+	if len(frames) != count {
+		return
+	}
+	slices.SortFunc(frames, func(a, b refused) int { return cmp.Compare(a.counter, b.counter) })
+	for _, frame := range frames {
+		if t.Send(frame.wire) != nil {
+			return
+		}
+	}
+}
+
+// rateSettledLocked ends a refusal episode once nothing it refused is still held.
+func (d *DeviceClient) rateSettledLocked() {
+	if d.rateTries == 0 || d.rateTimer != nil || d.session == nil {
+		return
+	}
+	for _, held := range d.pending {
+		if held.session == d.session.SessionID() && held.counter < d.rateBefore {
+			return
+		}
+	}
+	d.rateTries, d.rateSince = 0, time.Time{}
+}
+
+// RateLimited is how many nonfatal rate_limited answers came, by detail word: the
+// phone's own telemetry carries it as link.health's rate_limited (item 34z).
+func (d *DeviceClient) RateLimited() map[string]int64 { return d.rateCounts.snapshot() }
 
 // resendStale follows the agent's rule (item 2wr) on the device (item 2wv): once a new
 // session's RESENDs have had queueFullWait to arrive, whatever is still retained under

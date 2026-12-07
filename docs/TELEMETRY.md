@@ -96,10 +96,13 @@ fatal stderr without absolute program counters stays local and is not sent.
 
 `trace`, `run.summary`, `model.perf`, `tool.perf`, `model.behaviour`,
 `budget.drift`, `compaction`, `approval.wait`, `model.refused`,
-`connection.state`, `update`, `settings.shape`, `app.start`, `app.lifecycle`, `page.health`,
-`link.health`, `install`, `resource` and `feature.use` (items 2pw, 2q6 and 2q7) are
+`connection.state`, `update`, `settings.shape`, `header.state`, `chat.restore_failed`,
+`app.start`, `app.lifecycle`, `page.health`, `link.health`, `link.session`, `link.handshake`,
+`direct.attempt`, `install`, `resource` and `feature.use` (items 2pw, 2q6, 2q7, 2xl, 34d) are
 specified in [`docs/telemetry-trace.md`](telemetry-trace.md), with their fields,
-their vectors and their allow-list. They are built per run or per change, never
+their vectors and their allow-list. With the three above, these are every event
+this PC sends; a test fails when this list, that document's allow-list and the
+sender's own differ. They are built per run or per change, never
 per request. With anonymous diagnostics on, `trace` is sent automatically for a
 run that exhausts context, fires a detector, has two tool errors, calls an
 unoffered tool, is refused by the model server, or is stopped by the person.

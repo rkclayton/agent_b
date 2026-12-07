@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -146,6 +147,12 @@ func TestTheNewTypesVectorsValidateAgainstTheBuilder2q6(t *testing.T) {
 		collect(replay(t, name))
 	}
 	_, bus, out := recorded()
+	// item 34z: a command confirmation answered "Run once", as approval.wait's vector
+	bus.Publish(events.New(events.RunStarted, "c9", "r9", nil))
+	bus.Publish(events.New(events.ApprovalRequired, "c9", "r9", map[string]any{"call_id": "k9", "name": "shell.operator_override",
+		"args": map[string]any{"untrusted_operator_confirmation": true, "outside_kind": "web_page", "purpose": "a reason"}}))
+	bus.Publish(events.New(events.ApprovalDecided, "c9", "r9", map[string]any{"call_id": "k9", "decision": "once"}))
+	bus.Publish(events.New(events.RunStopped, "c9", "r9", map[string]any{"reason": "done"}))
 	everySpan(bus)
 	bus.Publish(events.New(events.ConnectionHealth, "", "", map[string]any{"connection_id": "a", "health": map[string]any{"lamp": "alarm", "word": "unreachable"}}))
 	bus.Publish(events.New(events.UpdateChanged, "", "", map[string]any{"current_version": "v1.60.11", "checked_at": "x", "available": true, "version": "v1.60.12",
@@ -644,5 +651,64 @@ func TestUpdateFailurePhases2y6(t *testing.T) {
 				t.Fatalf("success=%#v", got)
 			}
 		})
+	}
+}
+
+// Item 34z check 2: the broker client's nonfatal rate_limited lines count by their fixed
+// detail word; a line that carries anything else counts as a refusal and nothing more.
+func TestRateLimitedDetailWordsAreCounted34z(t *testing.T) {
+	app := NewApp(time.Now())
+	app.Link("connected")
+	app.Link("ERROR code=rate_limited detail=over_allowance")
+	app.Link("ERROR code=rate_limited detail=over_allowance")
+	app.Link("ERROR code=rate_limited detail=blocked")
+	app.Link("ERROR code=rate_limited detail=ZEBRA secret")
+	var link map[string]any
+	for _, item := range app.Flush() {
+		if item.kind == events.LinkHealth {
+			link = item.data
+		}
+	}
+	counts, ok := link["rate_limited"].(map[string]int)
+	if !ok || len(counts) != 2 || counts["over_allowance"] != 2 || counts["blocked"] != 1 {
+		t.Fatalf("rate_limited = %v", link["rate_limited"])
+	}
+	if link["refused"].(map[string]int)["rate_limited"] != 4 {
+		t.Fatalf("refused = %v", link["refused"])
+	}
+}
+
+// Item 34z check 3: the command confirmation's approval.wait carries its two answers as
+// once and chat, its fixed outside word and whether a purpose was given; another card
+// carries none of them.
+func TestTheCommandConfirmationsWaitCarriesItsAdditions34z(t *testing.T) {
+	h := newHealth()
+	at := time.Now()
+	confirm := func(id, kind, purpose string) map[string]any {
+		return map[string]any{"call_id": id, "name": "shell.operator_override", "args": map[string]any{"untrusted_operator_confirmation": true, "outside_kind": kind, "purpose": purpose}}
+	}
+	h.observe(events.ApprovalRequired, confirm("a", "web_page", "why"), at)
+	h.observe(events.ApprovalDecided, map[string]any{"call_id": "a", "decision": "once"}, at.Add(9*time.Second))
+	h.observe(events.ApprovalRequired, confirm("b", "ZEBRA", ""), at)
+	h.observe(events.ApprovalDecided, map[string]any{"call_id": "b", "decision": "session"}, at)
+	h.observe(events.ApprovalRequired, map[string]any{"call_id": "d", "name": "write_file"}, at)
+	h.observe(events.ApprovalDecided, map[string]any{"call_id": "d", "decision": "once"}, at)
+	want := []string{
+		"card_kind=shell.operator_override outcome=once outside_kind=web_page purpose_present=true seconds=9",
+		"card_kind=shell.operator_override outcome=chat outside_kind=other purpose_present=false seconds=0",
+		"card_kind=write_file outcome=answered seconds=0",
+	}
+	if len(h.waits) != len(want) {
+		t.Fatalf("waits %v", h.waits)
+	}
+	for index, wait := range h.waits {
+		keys := make([]string, 0, len(wait))
+		for key, value := range wait {
+			keys = append(keys, fmt.Sprintf("%s=%v", key, value))
+		}
+		sort.Strings(keys)
+		if got := strings.Join(keys, " "); got != want[index] {
+			t.Errorf("wait %d: %s, want %s", index, got, want[index])
+		}
 	}
 }

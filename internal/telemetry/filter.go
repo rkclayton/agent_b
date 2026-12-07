@@ -69,7 +69,7 @@ var allowList = map[string]Classification{
 	"tool.perf":       sent("tools"),
 	"model.behaviour": sent("empty_replies", "unparseable_tool_calls", "unoffered_tool_calls", "cut_by_length", "thinking_only_answers"),
 	"budget.drift":    sent("max_pct"),
-	"approval.wait":   sent("card_kind", "seconds", "outcome"),
+	"approval.wait":   sent("card_kind", "seconds", "outcome", "outside_kind", "purpose_present"),
 	// item 34d: one record per direct-route attempt, fixed words and numbers only
 	"direct.attempt":   sent("stage", "class", "nat", "cand_host", "cand_srflx", "family", "net", "ms", "fell_back", "client"),
 	"model.refused":    sent("status", "error_type", "connection_kind", "count"),
@@ -80,7 +80,7 @@ var allowList = map[string]Classification{
 	"app.start":           sent("listen_ms", "window_ms", "first_answer_ms", "previous_exit"),
 	"app.lifecycle":       sent("phase", "cause", "uptime_s", "previous_exit"),
 	"page.health":         sent("state_bytes", "state_ms", "page_load_ms", "longest_freeze_ms", "js_errors"),
-	"link.health":         sent("connects", "drops", "reconnect_ms", "refused", "pushes", "join_bytes", "join_parts", "silence_s", "queue_full"),
+	"link.health":         sent("connects", "drops", "reconnect_ms", "refused", "pushes", "join_bytes", "join_parts", "silence_s", "queue_full", "rate_limited"),
 	"link.session":        sent("role", "sent", "acked", "unacked", "received", "received_unacked", "ack_p50_ms", "ack_max_ms", "age_s", "close", "code", "wake_to_connect_ms", "state"),
 	"link.handshake":      sent("step", "elapsed_ms", "outcome", "wait", "code"),
 	"chat.restore_failed": sent("stage", "reason"),

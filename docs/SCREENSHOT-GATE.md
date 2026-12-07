@@ -1,6 +1,6 @@
 # Screenshot release gate
 
-`tests/chat-acceptance.mjs` captures the twelve release surfaces with a
+`tests/chat-acceptance.mjs` captures the fourteen release surfaces with a
 1250×975 headless Edge viewport and software rendering. Compare two independent
 captures with:
 

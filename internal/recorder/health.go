@@ -53,7 +53,14 @@ type toolHealth struct {
 type approval struct {
 	kind string
 	at   time.Time
+	// the command confirmation's (item 34z): its fixed outside word and whether the
+	// agent gave a purpose; confirmation marks the card
+	confirmation   bool
+	outsideKind    string
+	purposePresent bool
 }
+
+var outsideKinds = map[string]bool{"web_page": true, "attachment": true, "service": true, "search": true, "saved_result": true, "helper": true, "other": true}
 
 func newHealth() *health {
 	return &health{samples: map[string][]int{}, tools: map[string]*toolHealth{}, seenCalls: map[string]bool{}, callTool: map[string]string{},
@@ -125,7 +132,17 @@ func (h *health) observe(eventType string, data map[string]any, at time.Time) {
 		if kind == "" {
 			kind = word(data["name"])
 		}
-		h.approvals[text(data["call_id"])] = approval{kind: kind, at: at}
+		card := approval{kind: kind, at: at}
+		if args, ok := data["args"].(map[string]any); ok && args["untrusted_operator_confirmation"] == true {
+			card.confirmation = true
+			card.outsideKind = word(args["outside_kind"])
+			if !outsideKinds[card.outsideKind] {
+				card.outsideKind = "other"
+			}
+			purpose, _ := args["purpose"].(string)
+			card.purposePresent = purpose != ""
+		}
+		h.approvals[text(data["call_id"])] = card
 	case events.ApprovalDecided:
 		h.decided(data, at)
 	case events.ModelRefused:
@@ -203,9 +220,17 @@ func (h *health) decided(data map[string]any, at time.Time) {
 		outcome = "denied"
 	case decision == "dismissed":
 		outcome = "dismissed"
+	case waiting.confirmation && decision == "once":
+		outcome = "once"
+	case waiting.confirmation && decision == "session":
+		outcome = "chat"
 	}
 	if len(h.waits) < maxWaits {
-		h.waits = append(h.waits, map[string]any{"card_kind": waiting.kind, "seconds": seconds, "outcome": outcome})
+		wait := map[string]any{"card_kind": waiting.kind, "seconds": seconds, "outcome": outcome}
+		if waiting.confirmation {
+			wait["outside_kind"], wait["purpose_present"] = waiting.outsideKind, waiting.purposePresent
+		}
+		h.waits = append(h.waits, wait)
 	}
 }
 

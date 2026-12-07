@@ -93,15 +93,13 @@ is defined under Run health.
 
 ## Run health (item 2q6)
 
-### `header.state` and `import.hermes`
+### `header.state`
 
-These change-boundary events contain no displayed or imported text. `header.state`
+This change-boundary event contains no displayed text. `header.state`
 has `state` (`named`, `not_runnable`, or `no_chat`). Its reason_code values are
 `none`, `missing_reason`, `no_connection`, `missing_connection`, `missing_workspace`,
 `workspace_unavailable`, `missing_endpoint`, `missing_model`, and `other`.
 `reason_code` is `none` exactly when `state` is `named` or `no_chat`.
-`import.hermes` has integer `skills`, `memory_files`, and `secret_names` counts,
-plus `result` (`ok`, `refused`, or `failed`).
 
 ```json vector:header.state
 {"type":"header.state","at":"2026-10-06T15:59:58Z","state":"named","reason_code":"none"}
@@ -111,9 +109,6 @@ plus `result` (`ok`, `refused`, or `failed`).
 ```
 ```json vector:header.state
 {"type":"header.state","at":"2026-10-06T16:00:01Z","state":"no_chat","reason_code":"none"}
-```
-```json vector:import.hermes
-{"type":"import.hermes","at":"2026-10-06T16:00:02Z","skills":2,"memory_files":2,"secret_names":2,"result":"ok"}
 ```
 
 These are what went wrong, said without anyone relaying it. They are sent in
@@ -310,7 +305,7 @@ waited, and `outcome` (`answered`, `denied`, `dismissed`,
 {"type":"approval.wait","at":"2026-10-04T21:00:05Z","card_kind":"shell.operator_override","seconds":21409,"outcome":"dismissed"}
 ```
 
-Proposed for the command confirmation (item 34m; no client sends these until the intake admits them):
+For the command confirmation (item 34m), admitted by the intake from v0.25.66 and sent from item 34z; other cards carry none of these:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -318,10 +313,10 @@ Proposed for the command confirmation (item 34m; no client sends these until the
 | `outside_kind` | enum | the outside content the card named: `web_page`, `attachment`, `service`, `search`, `saved_result`, `helper`, `other` |
 | `purpose_present` | bool | the agent supplied its one-sentence purpose |
 
-```json proposed-vector:approval.wait
+```json vector:approval.wait
 {"type":"approval.wait","at":"2026-12-06T00:00:05Z","card_kind":"shell.operator_override","seconds":9,"outcome":"once","outside_kind":"web_page","purpose_present":true}
 ```
-```json proposed-vector:approval.wait
+```json vector:approval.wait
 {"type":"approval.wait","at":"2026-12-06T00:00:05Z","card_kind":"shell.operator_override","seconds":9,"outcome":"chat","outside_kind":"attachment","purpose_present":false}
 ```
 
@@ -452,9 +447,14 @@ any client emits them and do not authorize an emitter change. All are optional.
 | `silence_s` | int, optional | the longest time this end went without sending a frame while connected, seconds, 0 to 86,400 |
 | `queue_full` | int, optional | how many frames the broker refused as `queue_full`, 0 to 100,000 |
 | `inflight_bytes` | int, optional | the most data this end had sent and not had acknowledged when the far end left, bytes, bucketed as `join_bytes`, 0 to 16,777,216 |
+| `rate_limited` | object, optional | nonfatal `ERROR rate_limited` answers by the broker's `detail` word: exactly `blocked`, `over_allowance` or `other` (any other detail), each 0 to 1,000,000 (item 34z). The refused frame is sent again, so this counts refusals, not lost messages |
 
 ```json vector:link.health
 {"type":"link.health","at":"2026-10-04T21:00:05Z","connects":3,"drops":{"eof":1},"reconnect_ms":{"p50":1200,"p95":4100},"refused":{"queue_full":2},"pushes":{"accepted":4},"join_bytes":67108864,"join_parts":{"list":65536,"snapshots":33554432,"patches":33554432},"silence_s":12,"queue_full":2,"inflight_bytes":2097152}
+```
+
+```json vector:link.health
+{"type":"link.health","at":"2026-12-06T21:00:05Z","connects":1,"drops":{},"refused":{"rate_limited":3},"pushes":{},"join_bytes":65536,"rate_limited":{"over_allowance":3}}
 ```
 
 The additive link extensions below are admitted by the broker before any client
@@ -828,24 +828,22 @@ are `context_size`, `instructions`, `tool_schemas`, `transcript`, `prompt`,
 
 These types travel in batches of their own, never beside the older types: a
 receiver that does not know them yet refuses their batch (`422
-unknown_event_type`) and not the rest. Exactly these leave; any other field is
-dropped by the allow-list in `internal/telemetry` before it can.
+unknown_event_type`) and not the rest. Exactly these types leave this PC; a field the
+table names that the PC's allow-list does not keep is another client's, and any
+field the allow-list does not keep is dropped in `internal/telemetry` before it can. A test fails when this table, the list in
+`docs/TELEMETRY.md` and the allow-list differ (item 34z).
 
 | Type | Fields |
 |---|---|
 | `trace` | `report_id`, `runs` |
 | `run.summary` | `inference_calls`, `tool_calls`, `max_fill_pct`, `loop`, `stop_reason`, `ttft_ms`, `reasoning_tokens`, `compactions`, `approval_wait_seconds`, `wall_seconds` |
-| `scheduled.outcome` | `outcome`, `reason`, `tries`, `waited_seconds`, `worked_seconds` |
-| `model_retry` | `cause`, `attempt`, `answered` |
 | `chat.restore_failed` | `stage`, `reason` |
-| `run.not_sent` | `cause`, `waited_seconds` |
-| `credential.setup` | `kind`, `provider`, `outcome`, `failure_class`, `elapsed_seconds` |
 | `model.perf` | `connection_kind`, `calls`, `ttft_ms`, `prompt_ms`, `tokens_per_second`, `prompt_tokens`, `cached_tokens`, `completion_tokens`, `reasoning_tokens`, `cache_hit_pct`, `cache_hit_pct_after_compaction`, `reasoning_share_pct` |
 | `tool.perf` | `tools` |
 | `model.behaviour` | `empty_replies`, `unparseable_tool_calls`, `unoffered_tool_calls`, `cut_by_length`, `thinking_only_answers` |
 | `budget.drift` | `max_pct` |
 | `compaction` | `count`, `kind`, `trigger`, `before`, `after`, `outcomes` |
-| `approval.wait` | `card_kind`, `seconds`, `outcome` |
+| `approval.wait` | `card_kind`, `seconds`, `outcome`, `outside_kind`, `purpose_present` |
 | `model.refused` | `status`, `error_type`, `connection_kind`, `count` |
 | `connection.state` | `from`, `to`, `cause` |
 | `update` | `check`, `install`, `from`, `to` |
@@ -853,13 +851,25 @@ dropped by the allow-list in `internal/telemetry` before it can.
 | `app.start` | `listen_ms`, `window_ms`, `first_answer_ms`, `previous_exit` |
 | `app.lifecycle` | `phase`, `previous_exit`, `cause`, `uptime_s` |
 | `page.health` | `state_bytes`, `state_ms`, `page_load_ms`, `longest_freeze_ms`, `js_errors` |
-| `link.health` | `connects`, `drops`, `reconnect_ms`, `refused`, `pushes`, `join_bytes`, `join_parts`, `silence_s`, `queue_full`, `inflight_bytes` |
+| `link.health` | `connects`, `drops`, `reconnect_ms`, `refused`, `pushes`, `join_bytes`, `join_parts`, `silence_s`, `queue_full`, `inflight_bytes`, `rate_limited` |
 | `link.session` | `role`, `sent`, `acked`, `unacked`, `received`, `received_unacked`, `ack_p50_ms`, `ack_max_ms`, `age_s`, `close`, `wake_to_connect_ms`, `state`, `code`, `queued_or_offline`, `peer_absent`, `peer_handshakes` |
-| `chat.resync` | `cause` |
 | `link.handshake` | `step`, `elapsed_ms`, `outcome`, `wait`, `error`, `code`, `attempt`, `backoff_ms` |
-| `link.replaced` | `role`, `age_s`, `second` |
 | `install` | `step`, `class`, `from`, `to` |
 | `resource` | `memory_peak_bytes`, `data_bytes`, `chats_bytes`, `chats`, `ram_bytes`, `arch`, `os_version` |
-| `model.install` | `step`, `outcome`, `error`, `elapsed_s`, `bytes_done`, `bytes_total`, `backend`, `ram_bytes`, `gpu_bytes` |
 | `feature.use` | `chats_created`, `messages_sent`, `tools`, `attachments`, `voice`, `settings_pages`, `approvals` |
+| `header.state` | `state`, `reason_code` |
+| `direct.attempt` | `stage`, `class`, `nat`, `cand_host`, `cand_srflx`, `family`, `net`, `ms`, `fell_back`, `client` |
+
+Defined in this document and NOT sent by this PC — a phone client's, or still
+awaiting the intake; the PC's allow-list does not send them:
+
+| Type | Fields |
+|---|---|
+| `scheduled.outcome` | `outcome`, `reason`, `tries`, `waited_seconds`, `worked_seconds` |
+| `model_retry` | `cause`, `attempt`, `answered` |
+| `run.not_sent` | `cause`, `waited_seconds` |
+| `credential.setup` | `kind`, `provider`, `outcome`, `failure_class`, `elapsed_seconds` |
+| `chat.resync` | `cause` |
+| `link.replaced` | `role`, `age_s`, `second` |
+| `model.install` | `step`, `outcome`, `error`, `elapsed_s`, `bytes_done`, `bytes_total`, `backend`, `ram_bytes`, `gpu_bytes` |
 | `ondevice.run` | `availability`, `errors`, `pictures`, `prewarm`, `routes`, `sizes` |

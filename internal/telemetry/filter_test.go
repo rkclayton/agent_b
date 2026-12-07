@@ -249,3 +249,73 @@ func TestTheDocumentAndTheAllowListAgree2jg(t *testing.T) {
 		}
 	}
 }
+
+// Item 34z check 4: docs/TELEMETRY.md, docs/telemetry-trace.md's allow-list and the
+// allow-list itself name the same sent events.
+func TestTheSentEventListsAgree34z(t *testing.T) {
+	read := func(name string) string {
+		body, err := os.ReadFile(filepath.Join("..", "..", "docs", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.ReplaceAll(string(body), "\r\n", "\n")
+	}
+	names := regexp.MustCompile("`([a-z_]+(?:[.][a-z_]+)*)`")
+	set := func(text string) map[string]bool {
+		out := map[string]bool{}
+		for _, match := range names.FindAllStringSubmatch(text, -1) {
+			out[match[1]] = true
+		}
+		return out
+	}
+	// docs/TELEMETRY.md: its own three events and the flight recorder's list
+	overview := read("TELEMETRY.md")
+	documented := map[string]bool{}
+	for _, match := range regexp.MustCompile("(?m)^### `([a-z._]+)`$").FindAllStringSubmatch(overview, -1) {
+		documented[match[1]] = true
+	}
+	start := strings.Index(overview, "### The flight recorder's events")
+	end := strings.Index(overview, " are\nspecified in")
+	if start < 0 || end < start {
+		t.Fatal("docs/TELEMETRY.md has no flight recorder list")
+	}
+	for name := range set(overview[start:end]) {
+		documented[name] = true
+	}
+	// docs/telemetry-trace.md: the PC's allow-list table, up to the not-sent table
+	trace := read("telemetry-trace.md")
+	start = strings.Index(trace, "## The allow-list")
+	end = strings.Index(trace, "NOT sent by this PC")
+	if start < 0 || end < start {
+		t.Fatal("docs/telemetry-trace.md has no allow-list table")
+	}
+	table := map[string]bool{}
+	for _, match := range regexp.MustCompile("(?m)^[|] `([a-z._]+)` [|]").FindAllStringSubmatch(trace[start:end], -1) {
+		table[match[1]] = true
+	}
+	sent := map[string]bool{}
+	for _, name := range ClassifiedTypes() {
+		if class, _ := Classify(name); class.Sent {
+			sent[name] = true
+		}
+	}
+	own := map[string]bool{"run.stopped": true, "tool.result": true, "error": true}
+	for name := range sent {
+		if !documented[name] {
+			t.Errorf("%s is sent and docs/TELEMETRY.md does not list it", name)
+		}
+		if !own[name] && !table[name] {
+			t.Errorf("%s is sent and docs/telemetry-trace.md's allow-list does not list it", name)
+		}
+	}
+	for name := range documented {
+		if !sent[name] {
+			t.Errorf("docs/TELEMETRY.md lists %s, which is not sent", name)
+		}
+	}
+	for name := range table {
+		if !sent[name] {
+			t.Errorf("docs/telemetry-trace.md's allow-list lists %s, which is not sent", name)
+		}
+	}
+}

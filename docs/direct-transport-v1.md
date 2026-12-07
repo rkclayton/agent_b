@@ -266,8 +266,8 @@ proposal.
 Each end sends one `direct.attempt` record per attempt, defined in
 [`telemetry-trace.md`](telemetry-trace.md): stage reached, class, its own NAT behaviour as a class,
 candidate counts by type, address family, network kind, elapsed time, whether it fell back, and the
-client name and version. The client value is `<os>-<version>` (for example `windows-1.60.143`, `android-0.1.22`), a hyphen and not a slash, so it passes the intake's existing rule for a short diagnostic word. Fixed words and numbers only. The document comes first, then the broker's
-intake, then the clients; no client sends it before the intake admits it.
+client name and version. The client value is `<os>-<version>` (for example `windows-1.60.143`, `android-0.1.22`), a hyphen and not a slash, so it passes the intake's existing rule for a short diagnostic word. Fixed words and numbers only. The intake admits it from broker v0.25.66; the PC sends it from
+v1.60.145.
 
 ## 10 Revocation on an established direct session
 
@@ -315,5 +315,5 @@ Item 34d left these open; this document makes them.
   builds a limit or a label from it until he accepts it.
 - D10. PROPOSAL for the operator: the owners and the three user sentences in section 9. No client
   shows a sentence until he accepts it.
-- D11. The `direct.attempt` telemetry record (section 9.1) is proposed in `telemetry-trace.md`; the
-  broker's intake admits it before any client sends it.
+- D11. The `direct.attempt` telemetry record (section 9.1) is defined in `telemetry-trace.md`, admitted
+  by the broker's intake from v0.25.66, and sent by the PC from v1.60.145.

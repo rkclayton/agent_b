@@ -18,12 +18,15 @@ func linkDirect(t *testing.T, b *standInBroker, agentDirect, deviceDirect bool, 
 }
 
 // linkDirectVia is linkDirect with the agent's own dialer.
-func linkDirectVia(t *testing.T, b *standInBroker, dial Dialer, agentDirect, deviceDirect bool, handle func(_, plaintext []byte) []byte, received func([]byte)) (*Client, *DeviceClient) {
+func linkDirectVia(t *testing.T, b *standInBroker, dial Dialer, agentDirect, deviceDirect bool, handle func(_, plaintext []byte) []byte, received func([]byte), setup ...func(*Client)) (*Client, *DeviceClient) {
 	t.Helper()
 	agentID, deviceID, pairingID := newIdentity(t), newIdentity(t), make([]byte, 16)
 	_, _ = rand.Read(pairingID)
 	agent := NewClient(agentID, Pairing{PairingID: pairingID, DeviceKeyID: deviceID.KeyID(), DeviceSigning: deviceID.SigningPublic(), DeviceAgreement: deviceID.AgreementPublic()},
 		dial, handle)
+	for _, configure := range setup {
+		configure(agent)
+	}
 	if agentDirect {
 		agent.EnableDirect("")
 		agent.directLoop = true

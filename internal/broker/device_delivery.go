@@ -10,7 +10,8 @@ import (
 )
 
 // DeviceDelivery is a retained send, including one whose first wire write failed. Done
-// closes exactly once; Outcome then remains delivered, expired, or dropped. The
+// closes exactly once; Outcome then remains delivered, expired, dropped, or rate_limited
+// (the broker's relay refused it until rateGiveUpAfter passed; item 34z). The
 // handle contains no message content. Only the caller retains completed handles.
 type DeviceDelivery struct {
 	id      string

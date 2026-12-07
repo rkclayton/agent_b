@@ -45,6 +45,7 @@ func (r *Runner) waitOperatorReview(ctx context.Context, chat *session.Session, 
 	if source != "" {
 		args["outside_source"] = source
 	}
+	args["outside_kind"] = outsideKind(source)
 	decision, err := r.gate.WaitBoundaryDecision(ctx, target, targetRun, targetCall, name, args)
 	// "Don't ask again in this chat" ends this confirmation for the chat and
 	// its helpers, and runs this one command exactly as "Run once" does. It
@@ -165,6 +166,26 @@ func outsideSource(name string, args map[string]any) string {
 		return "a helper's report"
 	}
 	return "a " + name + " result"
+}
+
+// outsideKind is the fixed word for an outsideSource sentence, for telemetry's
+// approval.wait (docs/telemetry-trace.md, item 34z): never the sentence itself.
+func outsideKind(source string) string {
+	switch {
+	case strings.HasPrefix(source, "a web page"):
+		return "web_page"
+	case source == "web search results":
+		return "search"
+	case strings.HasPrefix(source, "the attached file") || source == "an attached file":
+		return "attachment"
+	case strings.HasPrefix(source, "a reply from ") || source == "a service reply":
+		return "service"
+	case source == "a saved tool result":
+		return "saved_result"
+	case source == "a helper's report":
+		return "helper"
+	}
+	return "other"
 }
 
 // commandText is the command or script a launch would run, for the check.

@@ -1,7 +1,6 @@
 package broker
 
 import (
-	"sync/atomic"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -14,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"harness/internal/buildinfo"
@@ -126,6 +126,9 @@ type Client struct {
 	heldPeer     *peerPayload
 	rateRefusals int
 	rateBefore   uint64
+	rateTries    int       // resends of this refusal episode (item 34z)
+	rateSince    time.Time // the episode's first refusal
+	rateCounts   rateCounts
 	retryTimer   *time.Timer
 	queueRefused bool // a queue_full came; the next session sends the refused again
 	// handled remembers request ids already executed, so a RESEND after a reconnect
@@ -1107,6 +1110,7 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 				}
 			}
 			c.removePendingLocked(ack.MessageID)
+			c.rateSettledLocked()
 			c.mu.Unlock()
 		case FrameQueued:
 			// The device is offline; the broker holds an intent. The plaintext stays
@@ -1170,7 +1174,7 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 				Fatal *bool `json:"fatal"`
 			}
 			if problem.Code == "rate_limited" && json.Unmarshal(frame.Payload, &flags) == nil && flags.Fatal != nil {
-				c.recordEvent("ERROR code=rate_limited")
+				c.recordEvent("ERROR code=rate_limited detail=" + c.rateCounts.add(problem.Detail))
 				c.retryRateLimited(transport)
 				continue
 			}
@@ -1363,7 +1367,9 @@ func (c *Client) Send(messageID, plaintext []byte, transport Transport) error {
 }
 
 // ERROR has no frame ID. After the pause, ACKed or queued frames have a
-// positive disposition. Replay only when every remaining candidate was refused.
+// positive disposition. Replay only when every remaining candidate was refused. The pause
+// doubles while the refusal repeats, and past rateGiveUpAfter the refused frames are
+// given up (item 34z).
 func (c *Client) retryRateLimited(transport Transport) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -1372,10 +1378,28 @@ func (c *Client) retryRateLimited(transport Transport) {
 	}
 	c.rateRefusals = min(c.rateRefusals+1, maxPendingDeliveries+1)
 	c.rateBefore = c.sendCount
+	if c.rateSince.IsZero() {
+		c.rateSince = c.now()
+	}
 	if c.retryTimer == nil {
 		session := c.session
-		c.retryTimer = time.AfterFunc(queueFullWait, func() { c.retryRefusedFrames(session, transport) })
+		delay := rateRetryDelay(c.rateTries)
+		c.rateTries++
+		c.retryTimer = time.AfterFunc(delay, func() { c.retryRefusedFrames(session, transport) })
 	}
+}
+
+// rateSettledLocked ends a refusal episode once nothing it refused is still held.
+func (c *Client) rateSettledLocked() {
+	if c.rateTries == 0 || c.retryTimer != nil {
+		return
+	}
+	for _, d := range c.pending {
+		if d.session == c.session && d.Counter < c.rateBefore {
+			return
+		}
+	}
+	c.rateTries, c.rateSince = 0, time.Time{}
 }
 
 func (c *Client) retryRefusedFrames(session *Session, transport Transport) {
@@ -1401,6 +1425,16 @@ func (c *Client) retryRefusedFrames(session *Session, transport Transport) {
 	count, generation := c.rateRefusals, c.generation
 	c.retryTimer = nil
 	c.rateRefusals = 0
+	if len(frames) == count && count > 0 && c.now().Sub(c.rateSince) >= time.Duration(rateGiveUpAfter.Load()) {
+		for _, d := range frames {
+			c.removePendingLocked(hexID(d.MessageID))
+		}
+		waited := c.now().Sub(c.rateSince).Round(time.Second)
+		c.rateTries, c.rateSince = 0, time.Time{}
+		c.mu.Unlock()
+		c.recordEvent(fmt.Sprintf("rate limited: %d messages given up after %s", count, waited))
+		return
+	}
 	c.mu.Unlock()
 	if len(frames) != count {
 		return
@@ -1419,6 +1453,9 @@ func (c *Client) retryRefusedFrames(session *Session, transport Transport) {
 		}
 	}
 }
+
+// RateLimited is how many nonfatal rate_limited answers came, by detail word.
+func (c *Client) RateLimited() map[string]int64 { return c.rateCounts.snapshot() }
 
 // resend encrypts a retained message again under the CURRENT session, which is what
 // RESEND means after a reconnect: the same message id, new keys and a new counter.

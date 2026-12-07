@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ type directState struct {
 	route   *routeTransport
 	decided chan struct{} // closed when the route is selected
 	started time.Time
+	session *Session // the relay session it was offered on
 }
 
 // EnableDirect lets the agent offer a direct route when the device says it can
@@ -39,6 +41,88 @@ func (c *Client) Route() string {
 		return "direct"
 	}
 	return "relay"
+}
+
+// routeShownLocked is the word Settings shows for the linked phone: empty while this
+// transport session's route is being selected, else "direct" or "relay" (§ 7.1).
+func (c *Client) routeShownLocked() string {
+	if state := c.directNow; state != nil {
+		select {
+		case <-state.decided:
+		default:
+			return ""
+		}
+		if state.route != nil && state.route.Pinned() {
+			return RouteDirect
+		}
+	}
+	return RouteRelay
+}
+
+// DeliverWhenDirect is Deliver for a unit that may wait (item 352). On a direct route it
+// is Deliver. On the relay a unit of a waiting kind is held, in order and within the
+// held bound, and nil is returned; it starts by itself when a direct route is pinned, in
+// this transport session or a later one. A full held list keeps nothing and returns an
+// error that errors.Is finds as ErrDirectRouteRequired. A unit of any other kind is Deliver.
+func (c *Client) DeliverWhenDirect(plaintext []byte) error {
+	if !WaitsForDirect(plaintext) {
+		return c.Deliver(plaintext)
+	}
+	c.waitRoute()
+	c.mu.Lock()
+	if c.held.busy() || c.routeShownLocked() != RouteDirect {
+		added := c.held.add(heldUnit{plaintext: append([]byte(nil), plaintext...)})
+		c.mu.Unlock()
+		if !added {
+			return errHeldFull
+		}
+		return nil
+	}
+	c.mu.Unlock()
+	return c.deliverUnit(plaintext, true)
+}
+
+// flushHeld sends the held units, oldest first, once a direct route is pinned; it stops
+// and keeps the rest when the route is no longer direct.
+func (c *Client) flushHeld() {
+	c.mu.Lock()
+	if c.held.flushing {
+		c.mu.Unlock()
+		return
+	}
+	c.held.flushing = true
+	c.mu.Unlock()
+	sent := 0
+	defer func() {
+		c.mu.Lock()
+		c.held.flushing = false
+		c.mu.Unlock()
+		if sent > 0 {
+			c.recordEvent(fmt.Sprintf("%d units that waited for a direct route were sent", sent))
+		}
+	}()
+	for {
+		c.mu.Lock()
+		unit, ok := c.held.front()
+		c.mu.Unlock()
+		if !ok {
+			return
+		}
+		if err := c.deliverUnit(unit.plaintext, true); err != nil {
+			c.mu.Lock()
+			c.held.putBack(unit)
+			c.mu.Unlock()
+			return
+		}
+		sent++
+	}
+}
+
+// Held is how many units wait for a direct route.
+func (c *Client) Held() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.held.units)
 }
 
 // helloUnit is the device's direct.hello (§ 3).
@@ -66,11 +150,17 @@ func (c *Client) offerDirect(ctx context.Context, transport Transport, hello hel
 	route := asRoute(transport)
 	c.mu.Lock()
 	enabled, stun, session := c.directOn, c.directSTUN, c.session
+	if previous := c.directNow; previous != nil && previous.session != session && previous.fellBack() {
+		// item 352: the broker connection outlived a transport session whose setup fell
+		// back to the relay (item 350); the phone's new session is a new transport
+		// session and gets its own attempt (§ 7: one per transport session)
+		c.directNow = nil
+	}
 	if !enabled || route == nil || session == nil || c.directNow != nil {
 		c.mu.Unlock()
 		return
 	}
-	state := &directState{route: route, decided: make(chan struct{}), started: c.now()}
+	state := &directState{route: route, decided: make(chan struct{}), started: c.now(), session: session}
 	c.directNow = state
 	c.mu.Unlock()
 	sessionID, err := hex.DecodeString(session.SessionID())
@@ -109,6 +199,16 @@ func (c *Client) offerDirect(ctx context.Context, transport Transport, hello hel
 	}
 	// the reader runs the new Noise session on the channel (frameDirectOpen)
 	route.attach(endpoint)
+}
+
+// fellBack is an attempt that ended on the relay: decided and not pinned.
+func (s *directState) fellBack() bool {
+	select {
+	case <-s.decided:
+		return s.route == nil || !s.route.Pinned()
+	default:
+		return false
+	}
 }
 
 // directFrame takes a signaling frame the broker forwarded (§ 4).
@@ -169,6 +269,7 @@ func (c *Client) directOpened(ctx context.Context, transport Transport) error {
 		return err
 	}
 	c.sendRefused(transport)
+	go c.flushHeld()
 	return nil
 }
 

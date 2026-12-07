@@ -65,3 +65,32 @@ test("every vector expects only frames and reasons the table names", () => {
   const old = { refusals: [{ expect: { broker: "ERROR direct_stale, nonfatal, not forwarded" } }, { expect: { broker: "DIRECT_REJECTED reason=direct_nope" } }] };
   assert.deepEqual(expectationProblems(text, old), ["ERROR direct_stale: the table sends it as DIRECT_REFUSED", "DIRECT_REJECTED is not in the table", "reason direct_nope is not in the table"]);
 });
+
+// Item 352: D9 and D10 are decided. The § 7.1 kind table, the vectors' relay_kinds and the
+// shared client's list (internal/broker/relay_kinds.go, held to the vectors by its own test)
+// agree, and no PROPOSAL mark is left on § 7.1, § 9 or the two decisions.
+export function relayKindTable(text) {
+  const plain = text.replace(/\r\n/g, "\n");
+  const row = (label) => [...(plain.split("\n").find((line) => line.startsWith(`| ${label} | `)) ?? "").matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+  return { carried: row("Carried"), waits: row("Waits for a direct route") };
+}
+
+test("the relay kind table and the vectors agree, and D9 and D10 are decided", () => {
+  const text = readFileSync(document, "utf8");
+  const vectors = JSON.parse(readFileSync(vectorsPath, "utf8"));
+  const table = relayKindTable(text);
+  assert.ok(table.carried.length > 20 && table.waits.length === 8, "the table's two rows were read");
+  assert.deepEqual(vectors.relay_kinds.carried, table.carried);
+  assert.deepEqual(vectors.relay_kinds.waits, table.waits);
+  assert.equal(vectors.relay_kinds.error_word, "direct_route_required");
+  assert.ok(text.includes("`direct_route_required`"), "the document names the error word");
+  assert.deepEqual(vectors.relay_kinds.route_words, ["direct", "relay"]);
+  assert.equal(vectors.relay_kinds.refused_answer.answer.body.error, vectors.relay_kinds.error_word);
+  assert.ok(table.waits.includes(vectors.relay_kinds.refused_answer.request.route));
+  for (const line of text.replace(/\r\n/g, "\n").split("\n")) {
+    if (/^### 7\.1 |^\| Class \| |^- D9\. |^- D10\. /.test(line)) assert.ok(!line.includes("PROPOSAL"), `still a proposal: ${line}`);
+  }
+  assert.match(text, /^- D9\. DECIDED by the operator, 2026-12-06/m);
+  assert.match(text, /^- D10\. DECIDED by the operator, 2026-12-06/m);
+  assert.match(text, /Deferred, not built: some accounts/);
+});

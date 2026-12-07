@@ -86,6 +86,7 @@ type Delivery struct {
 	Queued    bool
 	wire      []byte
 	session   *Session // the one it was last sealed under
+	hold      bool     // item 352: sent by DeliverWhenDirect; back to the held list if the route falls to the relay
 }
 
 // Status is what Settings shows.
@@ -100,6 +101,10 @@ type Status struct {
 	Reconnects    int    `json:"reconnects"`
 	PairedDevice  string `json:"paired_device,omitempty"`
 	LogPath       string `json:"log_path,omitempty"`
+	// Route is the linked phone's route while it is connected, "direct" or "relay", from
+	// the route this PC pinned (docs/direct-transport-v1.md § 7.1; item 352). Empty while
+	// the route is being selected or no phone is connected.
+	Route string `json:"route,omitempty"`
 }
 
 // Client holds the one session.
@@ -156,7 +161,8 @@ type Client struct {
 	directSTUN string
 	directNow  *directState
 	connection context.Context
-	directLoop bool // tests: loopback candidates only
+	directLoop bool     // tests: loopback candidates only
+	held       heldList // item 352: units of a waiting kind, until a direct route is pinned
 
 	// item 350: the reader's own handshake state for one broker connection. A handshake
 	// that runs out of its bound ends alone: its id is kept so its late frames are
@@ -286,6 +292,10 @@ func (c *Client) safeReason(err error) string {
 // returns an error if the session ends meanwhile. A handler, which runs on the reader
 // that receives those ACKs, uses DeliverNow.
 func (c *Client) Deliver(plaintext []byte) error {
+	return c.deliverUnit(plaintext, false)
+}
+
+func (c *Client) deliverUnit(plaintext []byte, hold bool) error {
 	c.waitRoute()
 	transport, messageID, err := c.live()
 	if err != nil {
@@ -306,7 +316,7 @@ func (c *Client) Deliver(plaintext []byte) error {
 			return err
 		}
 	}
-	return c.Send(messageID, plaintext, transport)
+	return c.send(messageID, plaintext, transport, hold)
 }
 
 // DeliverNow is Deliver without the wait, for a handler on the reader's goroutine.
@@ -384,7 +394,11 @@ func NewClient(identity Identity, pairing Pairing, dial Dialer, handle func(mess
 func (c *Client) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.status
+	status := c.status
+	if status.State == "phone connected" {
+		status.Route = c.routeShownLocked()
+	}
+	return status
 }
 
 func (c *Client) setState(state string, err error) {
@@ -1258,7 +1272,20 @@ func (c *Client) deliver(frame Frame, transport Transport, work chan<- func()) e
 	// DEDUPLICATED AT THE EXECUTION BOUNDARY. A retried request never
 	// executes twice; the answer it produced the first time is sent again. The
 	// worker runs requests in arrival order, so a retry is checked after its first.
+	// item 352: a request of a waiting kind that came on the relay is not executed; it is
+	// answered here with the error word (§ 7.1). A device on the shared client never sends one.
+	refusedOnRelay, onRelay := []byte(nil), false
+	if WaitsForDirect(plaintext) && c.Route() != RouteDirect {
+		refusedOnRelay, onRelay = directRouteRequiredAnswer(plaintext)
+	}
 	work <- func() {
+		if onRelay {
+			c.recordEvent("a request that waits for a direct route came on the relay; answered " + DirectRouteRequired)
+			if err := c.Send(messageID, refusedOnRelay, transport); err != nil {
+				log.Printf("broker: an answer was not sent: %v", err)
+			}
+			return
+		}
 		c.mu.Lock()
 		answer, already := c.handled[payload.MessageID]
 		c.mu.Unlock()
@@ -1289,6 +1316,14 @@ func (c *Client) rememberHandled(id string, answer []byte) {
 // Send seals one application message to the device and retains it until it is
 // acknowledged.
 func (c *Client) Send(messageID, plaintext []byte, transport Transport) error {
+	return c.send(messageID, plaintext, transport, false)
+}
+
+func (c *Client) send(messageID, plaintext []byte, transport Transport, hold bool) error {
+	// item 352: a unit of a waiting kind is never sealed for the relay (§ 7.1)
+	if WaitsForDirect(plaintext) && c.Route() != RouteDirect {
+		return ErrDirectRouteRequired
+	}
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
 	c.mu.Lock()
@@ -1325,7 +1360,7 @@ func (c *Client) Send(messageID, plaintext []byte, transport Transport) error {
 		return errors.New("broker: no session")
 	}
 	c.sendCount++
-	c.retainPendingLocked(&Delivery{MessageID: messageID, Plaintext: plaintext, Counter: counter, Epoch: epoch, session: session})
+	c.retainPendingLocked(&Delivery{MessageID: messageID, Plaintext: plaintext, Counter: counter, Epoch: epoch, session: session, hold: hold})
 	c.mu.Unlock()
 	aad := TransportAAD(c.pairing.PairingID, sessionID, epoch, DirectionAgentToDevice,
 		c.identity.KeyID(), c.pairing.DeviceKeyID, messageID, counter)
@@ -1476,7 +1511,30 @@ func (c *Client) resend(messageID string, transport Transport) error {
 	if err != nil {
 		return err
 	}
-	return c.Send(raw, delivery.Plaintext, transport)
+	return c.relayRefusedResend(messageID, c.Send(raw, delivery.Plaintext, transport))
+}
+
+// relayRefusedResend is a retained unit of a waiting kind that the route, now the relay,
+// will not carry (item 352): one sent by DeliverWhenDirect waits again for a direct route,
+// any other is given up, as the request it answered is answered again when it is asked
+// again. Any other error is returned unchanged.
+func (c *Client) relayRefusedResend(id string, err error) error {
+	if !errors.Is(err, ErrDirectRouteRequired) {
+		return err
+	}
+	c.mu.Lock()
+	delivery := c.pending[id]
+	held := delivery != nil && delivery.hold && c.held.add(heldUnit{plaintext: delivery.Plaintext})
+	if delivery != nil {
+		c.removePendingLocked(id)
+	}
+	c.mu.Unlock()
+	if held {
+		c.recordEvent("a unit that waits for a direct route is held again; the route is the relay")
+	} else if delivery != nil {
+		c.recordEvent("a unit that waits for a direct route was given up on the relay")
+	}
+	return nil
 }
 
 // resendDropped offers again, under the session just made and before anything new, each
@@ -1494,7 +1552,7 @@ func (c *Client) resendDropped(transport Transport) error {
 		if delivery == nil || err != nil {
 			continue
 		}
-		if err := c.Send(raw, delivery.Plaintext, transport); err != nil {
+		if err := c.relayRefusedResend(id, c.Send(raw, delivery.Plaintext, transport)); err != nil {
 			return err
 		}
 	}

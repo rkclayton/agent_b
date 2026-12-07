@@ -712,3 +712,19 @@ test("Permissions lists what is always allowed with Revoke and Revoke all 30x", 
   assert.match(empty, /No remembered approvals/);
   assert.doesNotMatch(empty, /revoke-all-standing-grants|revoke-standing-grant/);
 });
+
+// Item 352 check 5: the linked phone's route is shown beside its connection, as the word
+// the PC pinned — direct or relay — and nothing when no phone is connected or the word is
+// anything else. No new row.
+test("the paired phone's connection shows its route as direct or relay 352", () => {
+  const rows = (status) => {
+    const context = pageContext();
+    context.brokerStatus = { paired_device: "Phone", ...status };
+    return renderSecurityPage("phone", null, context);
+  };
+  assert.match(rows({ state: "phone connected", route: "direct" }), /PHONE CONNECTED · direct/);
+  assert.match(rows({ state: "phone connected", route: "relay" }), /PHONE CONNECTED · relay/);
+  assert.doesNotMatch(rows({ state: "holding", route: "relay" }), /· relay/);
+  assert.doesNotMatch(rows({ state: "phone connected", route: "<b>" }), /· &lt;b&gt;|· <b>/);
+  assert.equal((rows({ state: "phone connected", route: "direct" }).match(/class="setting-row/g) ?? []).length, (rows({ state: "phone connected" }).match(/class="setting-row/g) ?? []).length);
+});

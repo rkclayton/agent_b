@@ -73,6 +73,9 @@ func (d *DeviceClient) CloseAndDrop() {
 	for id := range d.pending {
 		d.endLocked(id, "dropped")
 	}
+	for unit, ok := d.held.front(); ok; unit, ok = d.held.front() {
+		unit.handle.end("dropped") // item 352: a unit that waited for a direct route
+	}
 	d.mu.Unlock()
 	if t != nil {
 		_ = t.Close(1000, "closed")

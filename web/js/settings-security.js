@@ -300,6 +300,8 @@ function brokerRows() {
 		"phone connected": "PAIRED — PHONE CONNECTED",
 	}[status.state] || String(status.state || "NOT PAIRED").toUpperCase();
 	const lamp = status.state === "phone connected" ? "live" : status.state === "broker unreachable" ? "alarm" : "";
+	// item 352: the linked phone's route as this PC pinned it — `direct` or `relay`, nothing else
+	const route = status.state === "phone connected" && (status.route === "direct" || status.route === "relay") ? status.route : "";
 	const connectionEvidence = [
 		status.last_error ? html(status.last_error) : "",
 		status.next_attempt_at ? `next try ${html(status.next_attempt_at)}` : "",
@@ -311,7 +313,7 @@ function brokerRows() {
 		? `${html(status.paired_device)}<button type="button" data-action="broker-revoke" data-confirm="the paired phone">Unpair</button>`
 		: "none paired";
 	return `${subhead("Paired phone")}
-	${row("connection", `<span class="account-status"><span class="lamp ${lamp}"></span>${html(state)}${status.broker_build ? ` · build ${html(status.broker_build)}` : ""}${connectionEvidence ? `<small>${connectionEvidence}</small>` : ""}</span>`)}
+	${row("connection", `<span class="account-status"><span class="lamp ${lamp}"></span>${html(state)}${route ? ` · ${html(route)}` : ""}${status.broker_build ? ` · build ${html(status.broker_build)}` : ""}${connectionEvidence ? `<small>${connectionEvidence}</small>` : ""}</span>`)}
 	${row("pairing", offer.code
 		// THE QR IS THE PAIRING DISPLAY. "this code is waaay too long its
 		// insane" — the code is unchanged, because its length is its margin and three

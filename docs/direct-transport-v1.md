@@ -1,9 +1,9 @@
 # Direct paired transport — `agentb-direct-v1`
 
-Version 1, revision 3 (item 34d check 7, 2026-12-06): the vectors' refusal expectations name the broker frame `DIRECT_REFUSED` and its `reason` (they read "ERROR direct_stale" and "ERROR direct_replay", which no table row names; the server followed the table). Revision 2 (item 34t, 2026-12-06): the five signaling frames are renumbered `0x50`–`0x54` because the first text gave them `0x30`–`0x34`, and `0x30`/`0x31` are protocol v1's live `REVOKE`/`REVOKED`; § 7.1 says where the route a user sees comes from; § 9.1 gives the telemetry `client` form; § 5 names the STUN service as new public host work. Nothing was built against revision 1. Status: the contract the PC, the broker and both phone clients build against for item
+Version 1, revision 4 (item 352, 2026-12-07): decisions D9 and D10 are DECIDED by the operator on 2026-12-06 — the relay kind list, the error word, the route words, the failure owners and the user sentences stand as written, the PROPOSAL marks are gone from § 7.1 and § 9, and § 7.1 gives the error's status and says a waiting unit starts by itself. Revision 3 (item 34d check 7, 2026-12-06): the vectors' refusal expectations name the broker frame `DIRECT_REFUSED` and its `reason` (they read "ERROR direct_stale" and "ERROR direct_replay", which no table row names; the server followed the table). Revision 2 (item 34t, 2026-12-06): the five signaling frames are renumbered `0x50`–`0x54` because the first text gave them `0x30`–`0x34`, and `0x30`/`0x31` are protocol v1's live `REVOKE`/`REVOKED`; § 7.1 says where the route a user sees comes from; § 9.1 gives the telemetry `client` form; § 5 names the STUN service as new public host work. Nothing was built against revision 1. Status: the contract the PC, the broker and both phone clients build against for item
 34d. The vectors are [`direct-transport-v1-vectors.json`](direct-transport-v1-vectors.json). Where
 this document and an order differ, this document wins. The decisions it makes that item 34d left
-open are listed at the end, and the ones that wait for the operator are marked PROPOSAL there.
+open are listed at the end; the ones that waited for the operator are marked DECIDED there.
 
 Terms: the **agent** is the PC, the **device** is the phone, the **broker** is the server. "Relay"
 means today's path: ciphertext frames through the broker, as in the server repository's
@@ -183,7 +183,7 @@ the attempt sends `DIRECT_END` with the stage and the class, if its broker conne
 relay session from step 2 carries the application traffic. No second attempt is made in the same
 transport session.
 
-### 7.1 The relay as a limited fallback (PROPOSAL — see decision D9)
+### 7.1 The relay as a limited fallback (decision D9)
 
 The route is known per transport session, and every chat on that session is on that route. The
 sending client decides what it sends on the relay; the broker carries ciphertext and cannot tell one
@@ -195,7 +195,16 @@ kind from another, so the kind list below is the SENDING CLIENT's duty.
 | Waits for a direct route | `chat.attachment.upload`, `chat.file`, `part`, `chat.mirror`, `chat.mirror.since`, `chat.mirror.take`, `skill.author`, `chat.delete.all` |
 
 A kind that waits is not sent on the relay. Its request is answered locally with the app-message
-error word `direct_route_required`, and the client says so where the action was taken. The list is
+error word `direct_route_required`, and the client says so where the action was taken. A request
+of a waiting kind that arrives on the relay anyway is not executed: the receiving end answers it
+`{"v":1,"kind":"response","id":"<its id>","status":409,"body":{"error":"direct_route_required"}}`.
+A unit that waits is kept, in the order sent and within a bound, and starts by itself when a direct
+route is pinned, in that transport session or a later one; the user does not ask twice. The shared
+client (`pkg/brokerclient`) does this for the device: a send of a waiting kind on the relay returns
+the error `direct_route_required` with a delivery handle that ends when the unit is delivered.
+Deferred, not built: some accounts (administrators, for example) may later be allowed files on the
+relay (operator, 2026-12-06: "we will asses it for later use over relay - perhaps a few accts can
+(admins ect)"). Nothing in any client or the broker checks an account for it. The list is
 set from sizes measured on 2026-12-05 across 342 retained journals on one PC: chat text, approvals,
 stops and state are under 35 KB a unit at the 99th percentile; the waiting kinds are the bulk
 transfers (an attachment or a delivered file up to the 8 MiB unit, split parts, whole-journal
@@ -242,7 +251,7 @@ whose it is to fix: OURS (a defect or gap in the product, the broker or this con
 USER's alone (something on his network or device that no change of ours can adjust). A class
 that could be either is ours until telemetry shows otherwise.
 
-| Class | Decided by | Owner | User sentence (PROPOSAL, D10) |
+| Class | Decided by | Owner | User sentence (D10) |
 | --- | --- | --- | --- |
 | `no_candidates` | the end that gathered none, while it has no network interface up | user | This device has no network connection. |
 | `udp_blocked` | the end whose STUN requests got no answer while its broker connection works | ours | — |
@@ -258,8 +267,7 @@ that could be either is ours until telemetry shows otherwise.
 Each end decides its own class from what it saw and sends it in `DIRECT_END`. When the two ends
 name different classes, each end's telemetry record carries its own; the earlier stage wins for the
 route label. A class that is ours shows no sentence: the route label says relay, the record carries
-the class, and the fix is queued. No client shows a sentence until the operator has accepted the
-proposal.
+the class, and the fix is queued.
 
 ### 9.1 One telemetry record per attempt
 
@@ -310,10 +318,11 @@ Item 34d left these open; this document makes them.
 - D7. Keepalive every 15 seconds on stream 1; route lost after 45 seconds silent.
 - D8. Revocation is enforced within 1 second when delivered and within 120 seconds when the broker
   connection is lost.
-- D9. PROPOSAL for the operator: the relay kind list in section 7.1, the error word
-  `direct_route_required`, and the route words `direct` and `relay` that clients show. No client
-  builds a limit or a label from it until he accepts it.
-- D10. PROPOSAL for the operator: the owners and the three user sentences in section 9. No client
-  shows a sentence until he accepts it.
+- D9. DECIDED by the operator, 2026-12-06: the relay kind list in section 7.1, the error word
+  `direct_route_required`, and the route words `direct` and `relay` that clients show. His words:
+  "files wait for direct . we will asses it for later use over relay - perhaps a few accts can
+  (admins ect)"; and, 2026-12-05, "it should be evident to the end user what state they are in" and
+  "zero when paired direct". Files on the relay for some accounts is deferred and not built.
+- D10. DECIDED by the operator, 2026-12-06: the owners and the user sentences in section 9.
 - D11. The `direct.attempt` telemetry record (section 9.1) is defined in `telemetry-trace.md`, admitted
   by the broker's intake from v0.25.66, and sent by the PC from v1.60.145.

@@ -38,10 +38,59 @@ func (d *DeviceClient) EnableDirect(stun string) {
 func (d *DeviceClient) Route() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.directNow != nil && d.directNow.pinned {
-		return "direct"
+	if d.pinnedLocked() {
+		return RouteDirect
 	}
-	return "relay"
+	return RouteRelay
+}
+
+func (d *DeviceClient) pinnedLocked() bool { return d.directNow != nil && d.directNow.pinned }
+
+// Held is how many units wait for a direct route (item 352).
+func (d *DeviceClient) Held() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.held.units)
+}
+
+// flushHeld sends the held units, oldest first, once a direct route is pinned, each under
+// its own handle; it stops and keeps the rest when the route is no longer direct.
+func (d *DeviceClient) flushHeld() {
+	d.mu.Lock()
+	if d.held.flushing {
+		d.mu.Unlock()
+		return
+	}
+	d.held.flushing = true
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		d.held.flushing = false
+		d.mu.Unlock()
+	}()
+	for {
+		d.mu.Lock()
+		unit, ok := d.held.front()
+		d.mu.Unlock()
+		if !ok {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), deliveryLifetime)
+		_, err := d.sendHandle(ctx, unit.plaintext, unit.handle)
+		cancel()
+		if err != nil {
+			// retained means sealed and kept for RESEND; anything else waits again
+			d.mu.Lock()
+			_, retained := d.pending[unit.handle.id]
+			if !retained && unit.handle.Outcome() == "" {
+				d.held.putBack(unit)
+			}
+			d.mu.Unlock()
+			if !retained {
+				return
+			}
+		}
+	}
 }
 
 // OnRoute is told the route each time a transport session selects one.
@@ -179,6 +228,7 @@ func (d *DeviceClient) directPinned(t Transport) {
 	state.pinned = true
 	d.mu.Unlock()
 	d.directDone(state, attempt.Pinned())
+	go d.flushHeld() // item 352: what waited for a direct route starts by itself
 }
 
 func (d *DeviceClient) directDone(state *deviceDirect, result direct.Result) {

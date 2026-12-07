@@ -469,12 +469,75 @@
       }
     }
   ],
-  "revision": 3,
+  "revision": 4,
   "frame_types": {
     "DIRECT_OFFER": "0x50",
     "DIRECT_ANSWER": "0x51",
     "DIRECT_CANDIDATE": "0x52",
     "DIRECT_END": "0x53",
     "DIRECT_REFUSED": "0x54"
+  },
+  "relay_kinds": {
+    "decision": "D9, decided 2026-12-06",
+    "carried": [
+      "snapshot",
+      "patch",
+      "event",
+      "response",
+      "message",
+      "stop",
+      "approve",
+      "state",
+      "resync",
+      "chat.open",
+      "chat.history",
+      "chat.list.page",
+      "chat.create",
+      "chat.rename",
+      "chat.delete",
+      "chat.close",
+      "chat.reopen",
+      "chat.archive",
+      "chat.unarchive",
+      "chat.archived",
+      "chat.search",
+      "tool",
+      "model.start",
+      "model.stop",
+      "direct.hello"
+    ],
+    "waits": [
+      "chat.attachment.upload",
+      "chat.file",
+      "part",
+      "chat.mirror",
+      "chat.mirror.since",
+      "chat.mirror.take",
+      "skill.author",
+      "chat.delete.all"
+    ],
+    "error_word": "direct_route_required",
+    "refused_answer": {
+      "request": {
+        "v": 1,
+        "kind": "request",
+        "id": "r-file-1",
+        "route": "chat.file",
+        "body": {}
+      },
+      "answer": {
+        "v": 1,
+        "kind": "response",
+        "id": "r-file-1",
+        "status": 409,
+        "body": {
+          "error": "direct_route_required"
+        }
+      }
+    },
+    "route_words": [
+      "direct",
+      "relay"
+    ]
   }
 }

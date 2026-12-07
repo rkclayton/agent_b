@@ -64,7 +64,8 @@ type DeviceClient struct {
 	helloSent    bool
 	seenAttempts map[string]bool
 	routeChanged func(string)
-	directLoop   bool // tests: loopback candidates only
+	directLoop   bool     // tests: loopback candidates only
+	held         heldList // item 352: units of a waiting kind, until a direct route is pinned
 
 	// item 34z: a nonfatal rate_limited, as the agent handles it (rate_limit.go)
 	rateRefusals int
@@ -615,8 +616,30 @@ func (d *DeviceClient) Send(ctx context.Context, plaintext []byte) error {
 // SendWithHandle is Send with a delivery handle. A non-nil handle means the
 // message was retained, even if the first wire write returned an error. An
 // expired outcome also covers the existing five-minute local expiry fallback.
+//
+// A unit of a kind docs/direct-transport-v1.md § 7.1 keeps off the relay (WaitsForDirect)
+// is never sent on the relay (item 352): while the route is the relay it is held and the
+// error is ErrDirectRouteRequired, with a handle that ends when it is delivered — it
+// starts by itself when a direct route is pinned, in this transport session or a later
+// one. A nil handle with that error means the held list was full and nothing was kept.
 func (d *DeviceClient) SendWithHandle(ctx context.Context, plaintext []byte) (*DeviceDelivery, error) {
 	d.waitRoute(ctx) // item 34d: units wait until the route is selected
+	if WaitsForDirect(plaintext) {
+		d.mu.Lock()
+		if d.held.busy() || !d.pinnedLocked() {
+			h := &DeviceDelivery{id: "held", done: make(chan struct{})}
+			if messageID := make([]byte, 16); readRandom(messageID) == nil {
+				h.id = hexID(messageID)
+			}
+			added := d.held.add(heldUnit{plaintext: append([]byte(nil), plaintext...), handle: h})
+			d.mu.Unlock()
+			if !added {
+				return nil, errHeldFull
+			}
+			return h, ErrDirectRouteRequired
+		}
+		d.mu.Unlock()
+	}
 	return d.sendWithHandle(ctx, plaintext)
 }
 
@@ -626,7 +649,14 @@ func (d *DeviceClient) sendNow(ctx context.Context, plaintext []byte) error {
 	return err
 }
 
+func readRandom(into []byte) error { _, err := rand.Read(into); return err }
+
 func (d *DeviceClient) sendWithHandle(ctx context.Context, plaintext []byte) (*DeviceDelivery, error) {
+	return d.sendHandle(ctx, plaintext, nil)
+}
+
+// sendHandle sends under a given handle (a held unit's) or a new one.
+func (d *DeviceClient) sendHandle(ctx context.Context, plaintext []byte, given *DeviceDelivery) (*DeviceDelivery, error) {
 	select {
 	case d.slots <- struct{}{}:
 	default:
@@ -644,7 +674,12 @@ func (d *DeviceClient) sendWithHandle(ctx context.Context, plaintext []byte) (*D
 	d.mu.Unlock()
 	messageID := make([]byte, 16)
 	_, err := rand.Read(messageID)
-	h := &DeviceDelivery{id: hexID(messageID), done: make(chan struct{})}
+	h := given
+	if h == nil {
+		h = &DeviceDelivery{id: hexID(messageID), done: make(chan struct{})}
+	} else if raw, bad := hex.DecodeString(h.id); bad == nil && len(raw) == 16 {
+		messageID = raw
+	}
 	if err == nil && t == nil {
 		err = errors.New("broker: no link")
 	}
@@ -655,7 +690,9 @@ func (d *DeviceClient) sendWithHandle(ctx context.Context, plaintext []byte) (*D
 		d.mu.Lock()
 		if _, held := d.pending[hexID(messageID)]; !held && h.Outcome() == "" {
 			<-d.slots
-			h = nil
+			if given == nil {
+				h = nil
+			}
 		}
 		d.mu.Unlock()
 	}
@@ -663,6 +700,9 @@ func (d *DeviceClient) sendWithHandle(ctx context.Context, plaintext []byte) (*D
 }
 
 func (d *DeviceClient) seal(t Transport, messageID, plaintext []byte, resend bool, handles ...*DeviceDelivery) error {
+	if WaitsForDirect(plaintext) && d.Route() != RouteDirect {
+		return ErrDirectRouteRequired // item 352: never sealed for the relay
+	}
 	d.sendMu.Lock()
 	defer d.sendMu.Unlock()
 	d.mu.Lock()
@@ -836,10 +876,39 @@ func (d *DeviceClient) resendStale(ctx context.Context, t Transport, s *Session)
 	slices.SortFunc(resend, func(a, b stale) int { return a.sent.Compare(b.sent) })
 	for _, message := range resend {
 		messageID, _ := hex.DecodeString(message.id)
-		if d.seal(t, messageID, message.plaintext, true) != nil {
+		err := d.seal(t, messageID, message.plaintext, true)
+		if errors.Is(err, ErrDirectRouteRequired) {
+			d.holdAgain(message.id)
+			continue
+		}
+		if err != nil {
 			return
 		}
 	}
+}
+
+// holdAgain moves a retained unit of a waiting kind back to the held list when the route
+// it would be resent on is the relay (item 352); its handle stays open. A full held list
+// ends it as dropped.
+func (d *DeviceClient) holdAgain(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	retained, ok := d.pending[id]
+	if !ok {
+		return
+	}
+	if retained.delivery == nil {
+		retained.delivery = &DeviceDelivery{id: id, done: make(chan struct{})}
+	}
+	if !d.held.add(heldUnit{plaintext: retained.plaintext, handle: retained.delivery}) {
+		d.endLocked(id, "dropped")
+		return
+	}
+	delete(d.pending, id)
+	if d.stats != nil {
+		delete(d.stats.sentAt, id)
+	}
+	<-d.slots
 }
 
 // expireLocked frees what the broker has dropped by its own lifetime without saying so.

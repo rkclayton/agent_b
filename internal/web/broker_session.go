@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -497,6 +499,22 @@ type handlerSink struct{ client *broker.Client }
 
 func (s handlerSink) Deliver(plaintext []byte) error { return s.client.DeliverNow(plaintext) }
 
+// whenDirectSink sends a unit that may wait for a direct route (item 352): a mirrored
+// chat's append is held on the relay and goes by itself when a direct route is pinned.
+type whenDirectSink struct {
+	client interface{ DeliverWhenDirect([]byte) error }
+}
+
+func (s whenDirectSink) Deliver(plaintext []byte) error { return s.client.DeliverWhenDirect(plaintext) }
+
+// mirrorSink is the holding send for a mirrored chat's append and client for anything else.
+func mirrorSink(client deviceSink, unit map[string]any) deviceSink {
+	if holding, ok := client.(interface{ DeliverWhenDirect([]byte) error }); ok && unit["route"] == "chat.mirror" {
+		return whenDirectSink{holding}
+	}
+	return client
+}
+
 // appWireMax is what one PC unit or part may be on the wire: a 90-second broker read
 // deadline is then met on a slow uplink. The document's split rule takes any budget.
 const appWireMax = 1 << 20
@@ -531,6 +549,10 @@ func deliverPhoneAnswer(client deviceSink, server *Server, requestID string, ans
 	if err = live.sendParts(client, parts); err != nil {
 		if prepared {
 			live.cancelPrepared()
+		}
+		if errors.Is(err, broker.ErrDirectRouteRequired) {
+			// item 352: an answer in parts waits for a direct route (§ 7.1)
+			return server.appProblem(requestID, http.StatusConflict, broker.DirectRouteRequired)
 		}
 		log.Printf("broker: request %q response delivery failed: %v", requestID, err)
 		return server.appProblem(requestID, 503, "response delivery failed: "+err.Error())
@@ -672,10 +694,11 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 	joining := true
 	deliver := func(unit map[string]any) int {
 		encoded, err := appCanonical(unit)
+		sink := mirrorSink(client, unit)
 		if err == nil {
 			var parts [][]byte
 			if parts, err = appSplit(encoded, appWireMax); err == nil {
-				err = live.sendParts(client, parts)
+				err = live.sendParts(sink, parts)
 			}
 		}
 		if err != nil {

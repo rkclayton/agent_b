@@ -68,6 +68,7 @@ func (x *runState) compactBeforeRequest() contextmgr.OneRuleResult {
 	if result.Triggered && x.recovery.active() {
 		x.showRecovery = true
 		x.saveRecovery()
+		x.journalRecovery()
 	}
 	return result
 }

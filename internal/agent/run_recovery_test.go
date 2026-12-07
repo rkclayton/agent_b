@@ -261,7 +261,10 @@ func verifySavedResultRecovery(t *testing.T, emptySummary bool) {
 			t.Errorf("resumed request lacks %s", want)
 		}
 	}
-	if !strings.Contains(resolvedInput, "first unseen") || !strings.Contains(resolvedInput, "resolved_by") || strings.Contains(resolvedInput, "change_approach_or_ask") {
+	// Item 35b: the record shown at the run's start stays where it was sent; the
+	// resolution is told after it, and the latest recovery text holds no stale advice.
+	latest := resolvedInput[max(0, strings.LastIndex(resolvedInput, "Recorded run recovery")):]
+	if !strings.Contains(resolvedInput, "first unseen") || !strings.Contains(latest, "resolved_by") || strings.Contains(latest, "change_approach_or_ask") {
 		t.Fatal("the resumed bytes or matching resolution are missing")
 	}
 	freshWorkspace := filepath.Join(root, "fresh")

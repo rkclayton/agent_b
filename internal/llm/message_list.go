@@ -29,47 +29,86 @@ func BuildMessageList(system string, history []Message) ([]Message, error) {
 	return out, nil
 }
 
-// PrepareHistory places notes before the latest user message, without changing
-// journal records. The index map keeps token accounting aligned after the move;
-// -1 identifies the existing no-user continuation message.
+// AbortRecordPrefix opens the harness's record of a stopped run. That record is
+// written after whatever the stopped request already sent, so it stays in place.
+const AbortRecordPrefix = "[HARNESS ABORT RECORD"
+
+// PrepareHistory gives every note a request position that depends only on what
+// precedes it in the journal, so a message the server has already been sent is sent
+// again byte for byte and a new request only adds to the end (item 35b):
+//   - notes that directly follow a user message are sent just before it; they are
+//     journaled with that message, before it is first sent (the prior-run line, the
+//     run's recovery record);
+//   - notes that directly follow a tool message are added to its content; they are
+//     journaled with that result, before it is first sent;
+//   - abort records and every other note stay where they are.
+//
+// A request never ends with a note, which a server would continue as the model's own
+// words: one that would ends with the request-only continuation message, as a history
+// with no user message does. The index map keeps token accounting aligned; -1 is that
+// continuation message. Journal records are never changed.
 func PrepareHistory(history []Message) ([]Message, []int) {
-	lastUser := -1
-	for i, m := range history {
+	originalLen := len(history)
+	hasUser := false
+	for _, m := range history {
 		if m.Role == RoleUser {
-			lastUser = i
+			hasUser = true
+			break
 		}
 	}
-	originalLen := len(history)
-	if lastUser < 0 {
+	if !hasUser {
 		history = append(append([]Message(nil), history...), Message{Role: RoleUser, Content: harnessNotePrefix + "Continue from the recorded context."})
-		lastUser = len(history) - 1
 	}
 	note := func(m Message) bool { return m.Role == RoleHarness || m.Role == RoleSystem }
-	order := make([]int, 0, len(history))
-	for i, m := range history {
-		if i == lastUser {
-			for j := lastUser + 1; j < len(history); j++ {
-				if note(history[j]) {
-					order = append(order, j)
-				}
-			}
-		}
-		if i > lastUser && note(m) {
-			continue
-		}
-		order = append(order, i)
+	movable := func(m Message) bool {
+		text, _ := m.Content.(string)
+		return note(m) && !strings.HasPrefix(text, AbortRecordPrefix)
 	}
-	out := make([]Message, 0, len(order))
-	for n, i := range order {
+	render := func(m Message) Message {
+		m.Role = RoleAssistant
+		m.Content = harnessNotePrefix + plainPriorRunNote(fmt.Sprint(m.Content))
+		return m
+	}
+	out := make([]Message, 0, len(history)+1)
+	order := make([]int, 0, len(history)+1)
+	emit := func(m Message, index int) {
+		if index == originalLen {
+			index = -1
+		}
+		out, order = append(out, m), append(order, index)
+	}
+	for i := 0; i < len(history); i++ {
 		m := history[i]
-		if note(m) {
-			m.Role = RoleAssistant
-			m.Content = harnessNotePrefix + plainPriorRunNote(fmt.Sprint(m.Content))
+		end := i + 1
+		for end < len(history) && movable(history[end]) {
+			end++
 		}
-		out = append(out, m)
-		if i == originalLen {
-			order[n] = -1
+		switch {
+		case m.Role == RoleUser && end > i+1:
+			for j := i + 1; j < end; j++ {
+				emit(render(history[j]), j)
+			}
+			emit(m, i)
+			i = end - 1
+		case m.Role == RoleTool && end > i+1:
+			if text, ok := m.Content.(string); ok {
+				for j := i + 1; j < end; j++ {
+					text += "\n\n" + render(history[j]).Content.(string)
+				}
+				m.Content = text
+				emit(m, i)
+				i = end - 1
+			} else {
+				emit(m, i)
+			}
+		case note(m):
+			emit(render(m), i)
+		default:
+			emit(m, i)
 		}
+	}
+	if last := len(out) - 1; last >= 0 && out[last].Role == RoleAssistant && strings.HasPrefix(fmt.Sprint(out[last].Content), harnessNotePrefix) {
+		emit(Message{Role: RoleUser, Content: harnessNotePrefix + "Continue from the recorded context."}, originalLen)
 	}
 	return out, order
 }

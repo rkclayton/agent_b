@@ -101,7 +101,9 @@ func TestHarnessNoteTailReplays2yh(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantAnswer := "ANSWER: next task"
-			if tc.name == "no user" {
+			// item 35b: an abort record stays after what the stopped request sent, so a
+			// run with no new message ends with the continuation message, not the note
+			if tc.name == "no user" || tc.name == "abort tail" {
 				wantAnswer = "ANSWER: [harness note]\nContinue from the recorded context."
 			}
 			if response.Content != wantAnswer {
@@ -134,6 +136,7 @@ func TestHarnessNoteTailReplays2yh(t *testing.T) {
 func TestPreparedHistoryKeepsAccountingIdentity2yh(t *testing.T) {
 	history := []Message{{Role: RoleUser, Content: "old"}, {Role: RoleAssistant, Content: "reply"}, {Role: RoleUser, Content: "new"}, {Role: RoleHarness, Content: "note"}}
 	messages, order := PrepareHistory(history)
+	// item 35b: a note journaled after its user message is sent just before it
 	if !reflect.DeepEqual(order, []int{0, 1, 3, 2}) || messages[len(messages)-1].Content != "new" {
 		t.Fatal(order, messages)
 	}
@@ -164,5 +167,41 @@ func TestEveryWireAdapterOrdersLegacyNotes2yh(t *testing.T) {
 		if len(list) == 0 || list[len(list)-1].(map[string]any)["role"] != RoleUser {
 			t.Fatalf("protocol %s last message is not user: %s", protocol, raw)
 		}
+	}
+}
+
+// Item 35b: a note's request position depends only on what precedes it, so the request
+// built after more messages are journaled still begins with the one built before.
+func TestNotePlacementDoesNotChangeWhenTheChatGrows35b(t *testing.T) {
+	journal := []Message{
+		{Role: RoleUser, Content: "first task"},
+		{Role: RoleHarness, Content: AbortRecordPrefix + "] stopped"},
+		{Role: RoleUser, Content: "second task"},
+		{Role: RoleHarness, Content: "The prior run ended because you stopped it."},
+		{Role: RoleAssistant, ToolCalls: []ToolCall{{ID: "a", Type: "function", Function: FunctionCall{Name: "one", Arguments: "{}"}}}},
+		{Role: RoleTool, ToolCallID: "a", Content: "failed"},
+		{Role: RoleHarness, Content: "steer note"},
+		{Role: RoleAssistant, Content: "answer"},
+		{Role: RoleUser, Content: "third task"},
+	}
+	for cut := 1; cut < len(journal); cut++ {
+		before, _ := PrepareHistory(journal[:cut])
+		after, _ := PrepareHistory(journal)
+		// the request-only continuation message is the one thing allowed to go
+		if last := before[len(before)-1]; last.Role == RoleUser && last.Content == harnessNotePrefix+"Continue from the recorded context." {
+			before = before[:len(before)-1]
+		}
+		// a message whose notes are not journaled yet is the one that changes; it has
+		// not been sent before they are (they are journaled with it)
+		if next := journal[cut]; next.Role == RoleHarness || next.Role == RoleSystem {
+			continue
+		}
+		if !reflect.DeepEqual(before, after[:len(before)]) {
+			t.Fatalf("cut %d: %+v is not the start of %+v", cut, before, after)
+		}
+	}
+	messages, _ := PrepareHistory(journal)
+	if fmt.Sprint(messages[1].Content) != harnessNotePrefix+AbortRecordPrefix+"] stopped" || messages[2].Content != harnessNotePrefix+"The prior run was stopped by you." || messages[3].Content != "second task" || messages[5].Content != "failed\n\n"+harnessNotePrefix+"steer note" {
+		t.Fatalf("placement: %+v", messages)
 	}
 }

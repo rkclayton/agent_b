@@ -94,6 +94,67 @@ func (h runRecovery) active() bool {
 	return len(h.Results) > 0 || len(h.Failures) > 0 || h.Compact != nil
 }
 
+// journalRecovery writes the run's recovery record into the chat once, at the run's
+// start and after a compaction, when there is one to show and it differs from the last
+// one written. Item 35b: it used to be rebuilt at the end of every request and moved
+// ahead of the user's message, so every recorded failure changed text the server had
+// already read. Written once, it is sent where it was written, as every note is.
+func (x *runState) journalRecovery() {
+	if !x.showRecovery {
+		return
+	}
+	note := x.recovery.note()
+	if note == "" {
+		return
+	}
+	// what the model is told from here; tellRecoveryChanges adds only what changes
+	x.toldFailures = map[string]string{}
+	for _, failure := range x.recovery.Failures {
+		data, _ := json.Marshal(failure)
+		x.toldFailures[failure.Key] = string(data)
+	}
+	messages := x.s.MessagesCopy()
+	for index := len(messages) - 1; index >= 0; index-- {
+		if messages[index].Role == llm.RoleHarness && strings.HasPrefix(messages[index].Content, events.RecoveryNoteHeader) {
+			if messages[index].Content == note {
+				return
+			}
+			break
+		}
+	}
+	x.r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, note)
+}
+
+// recoveryUpdateHeader opens the line that tells the model, at the end of the chat,
+// which recorded failures changed during a run that was shown its record.
+const recoveryUpdateHeader = "Recorded run recovery update. Failures whose state changed since the record above."
+
+// tellRecoveryChanges appends one short line naming the failures that changed since the
+// model was last told, when this run was shown its record. The record itself is not
+// written again: its other parts matter after a compaction or a restart, and are
+// shown then.
+func (x *runState) tellRecoveryChanges() {
+	if !x.showRecovery || x.toldFailures == nil {
+		return
+	}
+	var changed []recoveryFailure
+	for _, failure := range x.recovery.Failures {
+		data, _ := json.Marshal(failure)
+		if x.toldFailures[failure.Key] != string(data) {
+			changed = append(changed, failure)
+			x.toldFailures[failure.Key] = string(data)
+		}
+	}
+	if len(changed) == 0 {
+		return
+	}
+	data, err := json.Marshal(map[string]any{"failures": changed})
+	if err != nil || len(data) > recoveryRecordBytes {
+		return
+	}
+	x.r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, recoveryUpdateHeader+"\n"+string(data))
+}
+
 func (x *runState) saveRecovery() {
 	if !x.recovery.active() {
 		return

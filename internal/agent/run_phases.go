@@ -47,6 +47,8 @@ type runState struct {
 	compactionBefore                          int
 	recovery                                  runRecovery
 	showRecovery                              bool
+	guardLines                                []string
+	toldFailures                              map[string]string
 	guards                                    *runGuards
 	currentReasoning                          map[string]bool
 	connection                                *config.Connection
@@ -262,6 +264,7 @@ func (x *runState) start() runOutcome {
 	x.templateRetryTried = false
 	x.guards = newRunGuards(x.runCfg.CycleWindow).withLoopKey(x.r.tools.LoopKey)
 	x.currentReasoning = map[string]bool{}
+	x.journalRecovery()
 	return runGoOnOutcome
 }
 func (x *runState) turnBoundary() runOutcome {
@@ -351,16 +354,11 @@ func (x *runState) buildRequest() runOutcome {
 		messages := []llm.Message{}
 		requestRecords := make([]events.Message, 0, len(records))
 		current := runningTurnIDs(records, x.s.RunPin())
+		// item 35b: an abort record is sent where it was journaled, after what the
+		// stopped request had already sent, never ahead of it
 		for _, message := range records {
 			if isHarnessAbortRecord(message) {
 				message = abortRequestSummary(message)
-				messages = append(messages, requestMessageAt(x.connection, x.s, message, current[message.ID]))
-				requestRecords = append(requestRecords, message)
-			}
-		}
-		for _, message := range records {
-			if isHarnessAbortRecord(message) {
-				continue
 			}
 			converted := requestMessageAt(x.connection, x.s, message, current[message.ID])
 			if preserveReasoning(x.connection) {
@@ -368,12 +366,6 @@ func (x *runState) buildRequest() runOutcome {
 			}
 			messages = append(messages, converted)
 			requestRecords = append(requestRecords, message)
-		}
-		if x.showRecovery {
-			if note := x.recovery.note(); note != "" {
-				messages = append(messages, llm.Message{Role: llm.RoleHarness, Content: note})
-				requestRecords = append(requestRecords, events.Message{Role: llm.RoleHarness, Category: "summary", Content: note})
-			}
 		}
 		if x.autoContinue {
 			messages = append(messages, llm.Message{Role: llm.RoleUser, Content: "[harness note]\nContinue from the recorded context."})
@@ -748,9 +740,10 @@ func (x *runState) readAnswer() runOutcome {
 	if len(x.response.ToolCalls) > 0 && len(x.toolCalls) == 0 {
 		return x.stop("malformed_turn", "The model named a tool that is not offered", x.turn)
 	}
-	for _, line := range guardLines {
-		r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, line)
-	}
+	// item 35b: written after this step's tool results, which are not sent yet, so
+	// the request adds them to the last result instead of moving them ahead of text
+	// the server has already read
+	x.guardLines = guardLines
 	visibleReasoning := llm.VisibleReasoning(x.response.Reasoning)
 	reasoningTokens, reasoningTokensEstimated := r.count(x.ctx, x.connection, visibleReasoning)
 	if x.response.Usage.ReasoningTokens > 0 {
@@ -1078,7 +1071,12 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 		}
 		if recoveryChanged {
 			x.saveRecovery()
+			x.tellRecoveryChanges()
 		}
+		for _, line := range x.guardLines {
+			r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, line)
+		}
+		x.guardLines = nil
 	})
 	for _, item := range x.results {
 		eventArgs := sanitizedToolArguments(item.call.Name, item.args)

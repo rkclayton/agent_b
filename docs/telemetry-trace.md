@@ -131,6 +131,8 @@ and 2 KiB. `connection.state` and `update` are built once per change.
 | `approval_wait_seconds` | int | seconds spent waiting on approval cards |
 | `wall_seconds` | int | the run's length |
 | `struggling` | array of fixed strings, optional | conditions that qualify this run for a trace. Omit for clients that have not adopted the split. |
+| `cache_lost_requests` | int, proposed | model requests in the run whose reported cached prompt tokens were under half the prompt; requests whose server reported no cached count are not counted (item 35b). Sent once the intake admits it. |
+| `cache_lost_wait_seconds` | int, proposed | seconds before the first token, summed over those requests (item 35b). Sent once the intake admits it. |
 
 Count each condition independently once per run. The same run can qualify
 under multiple conditions, so their totals can overlap. Emit values in the
@@ -149,6 +151,10 @@ the field after the intake admits it. The proposed vectors below become release-
 
 ```json vector:run.summary
 {"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":2,"tool_calls":3,"max_fill_pct":41,"loop":true,"stop_reason":"done","ttft_ms":410,"reasoning_tokens":1193,"compactions":1,"approval_wait_seconds":0,"wall_seconds":45}
+```
+
+```json proposed-vector:run.summary
+{"type":"run.summary","at":"2026-10-04T21:00:05Z","inference_calls":48,"tool_calls":51,"max_fill_pct":72,"loop":false,"stop_reason":"aborted_mid_model","ttft_ms":2100,"reasoning_tokens":9100,"compactions":0,"approval_wait_seconds":0,"wall_seconds":1690,"cache_lost_requests":8,"cache_lost_wait_seconds":848}
 ```
 
 ```json proposed-vector:run.summary

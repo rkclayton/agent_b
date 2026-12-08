@@ -141,6 +141,13 @@ func (c *CallService) retainedRows(item *session.Session, resultID, path string)
 		if coverage, ok := object["coverage"].(string); ok && !strings.HasPrefix(coverage, "complete") {
 			complete = false
 		}
+		// item 368: a receipt that did not keep every body it read is not a whole source,
+		// whatever its coverage line says (receipts before v1.60.160 said complete)
+		for _, field := range []string{"bodies_omitted", "bodies_elsewhere"} {
+			if number, ok := object[field].(json.Number); ok && number.String() != "0" {
+				complete = false
+			}
+		}
 	}
 	rows := []map[string]any{}
 	for _, value := range walkRows(decoded, strings.Split(path, ".")) {

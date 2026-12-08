@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -98,6 +99,7 @@ type readTarget struct {
 	Reason   string `json:"reason,omitempty"`
 	NextPage int    `json:"next_page,omitempty"`
 	Retries  int    `json:"retries,omitempty"`
+	Body     string `json:"body,omitempty"`
 	bodies   []any
 }
 
@@ -123,6 +125,46 @@ type coverageReceipt struct {
 	Targets      []readTarget   `json:"targets"`
 	Results      map[string]any `json:"results,omitempty"`
 	Omitted      int            `json:"bodies_omitted,omitempty"`
+	// Elsewhere counts targets read whole whose bodies stay in the receipt this one resumed
+	// (item 368): carrying them would pass the size limit.
+	Elsewhere int `json:"bodies_elsewhere,omitempty"`
+	// request is what the receipt was a request for; a resume must ask for the same (item 368)
+	request batchRequest
+}
+
+// batchRequest is what a resume must repeat: the same service, path, query, paging and
+// source of the list of targets.
+type batchRequest struct {
+	service, path, query, paging, listSource string
+}
+
+func (p batchPlan) request() batchRequest {
+	query, _ := json.Marshal(p.query)
+	if len(p.query) == 0 {
+		query = nil
+	}
+	paging := ""
+	if p.pageParam != "" {
+		paging = fmt.Sprintf("param=%s cursor=%s start=%d max=%d", p.pageParam, p.cursorField, p.pageStart, p.maxPages)
+	}
+	return batchRequest{service: p.service, path: strings.TrimSpace(p.path), query: string(query), paging: paging, listSource: p.listSource}
+}
+
+// differs names what differs between a receipt's request and a resume's.
+func (r batchRequest) differs(other batchRequest, listGiven bool) []string {
+	out := []string{}
+	for _, field := range []struct {
+		name      string
+		was, asks string
+	}{{"service", r.service, other.service}, {"path", r.path, other.path}, {"query", r.query, other.query}, {"paging", r.paging, other.paging}} {
+		if field.was != field.asks {
+			out = append(out, field.name)
+		}
+	}
+	if listGiven && r.listSource != other.listSource {
+		out = append(out, "list of targets")
+	}
+	return out
 }
 
 type batchPlan struct {
@@ -185,6 +227,7 @@ func (c *CallService) planBatch(item *session.Session, args map[string]any) (bat
 		return plan, errors.New(`reads.path is required, for example "tickets/{id}", or "devices" with page to read one list to its end`)
 	}
 	raw := []string{}
+	listGiven := false
 	if list, ok := reads["ids"].([]any); ok {
 		for _, value := range list {
 			raw = append(raw, idText(value))
@@ -206,10 +249,8 @@ func (c *CallService) planBatch(item *session.Session, args map[string]any) (bat
 		if !ok {
 			return plan, fmt.Errorf("receipt %s is not one this app kept; read the list again", resume)
 		}
-		if previous.Service != plan.service {
-			return plan, fmt.Errorf("receipt %s is for service %s", resume, previous.Service)
-		}
 		plan.resume = &previous
+		listGiven = len(raw) > 0
 		if len(raw) == 0 {
 			for _, target := range previous.Targets {
 				raw = append(raw, target.ID)
@@ -263,6 +304,11 @@ func (c *CallService) planBatch(item *session.Session, args map[string]any) (bat
 	}
 	if seconds, ok := reads["deadline_s"].(float64); ok && seconds > 0 {
 		plan.deadline = min(time.Duration(seconds*float64(time.Second)), batchMaxDeadline)
+	}
+	if plan.resume != nil {
+		if differs := plan.resume.request.differs(plan.request(), listGiven); len(differs) > 0 {
+			return plan, fmt.Errorf("invalid argument: reads.resume %s was for another request: its %s differ; start a new batch without resume", plan.resume.Receipt, strings.Join(differs, ", "))
+		}
 	}
 	return plan, nil
 }
@@ -425,7 +471,8 @@ func (c *CallService) batchReads(ctx context.Context, item *session.Session, arg
 	done := map[string]readTarget{}
 	if plan.resume != nil {
 		for _, target := range plan.resume.Targets {
-			if target.State == "complete" {
+			// a body that was not kept is read again (item 368)
+			if target.State == "complete" && !strings.HasPrefix(target.Body, "not kept") {
 				done[target.ID] = target
 			}
 		}
@@ -449,11 +496,14 @@ func (c *CallService) batchReads(ctx context.Context, item *session.Session, arg
 			targets[index] = previous
 			continue
 		}
+		// a slot handed to a worker is the worker's alone (item 368)
+		if ctx.Err() != nil {
+			targets[index] = readTarget{ID: id, State: "unattempted", Reason: "cancelled before it was read"}
+			continue
+		}
 		select {
 		case work <- index:
 		case <-ctx.Done():
-		}
-		if ctx.Err() != nil {
 			targets[index] = readTarget{ID: id, State: "unattempted", Reason: "cancelled before it was read"}
 		}
 	}
@@ -465,48 +515,87 @@ func (c *CallService) batchReads(ctx context.Context, item *session.Session, arg
 	receipt := coverageReceipt{Receipt: fmt.Sprintf("receipt-%d", c.batches.serial)}
 	c.batches.mu.Unlock()
 	receipt.Service, receipt.ListSource, receipt.ListComplete = plan.service, plan.listSource, plan.listComplete
+	receipt.request = plan.request()
 	receipt.Supplied, receipt.Expected, receipt.Duplicates = plan.supplied, len(plan.ids), plan.duplicates
 	receipt.ElapsedMS = now().Sub(started).Milliseconds()
 	receipt.Results = map[string]any{}
+	// One size limit for the receipt (item 368): the bodies read now are kept first, in
+	// order; a body that does not fit is not kept, is named, and a resume reads it again.
+	// Bodies carried from the resumed receipt are kept only if all of them fit; otherwise
+	// they stay in that receipt, which this one names, so the two count every row once.
 	bytes := 0
-	if plan.resume != nil {
-		for id, body := range plan.resume.Results {
-			if _, kept := done[id]; kept {
-				receipt.Results[id] = body
-			}
+	keep := func(id string, body any) bool {
+		encoded, _ := json.Marshal(body)
+		if bytes+len(encoded) > batchMaxBodyBytes {
+			return false
 		}
+		bytes += len(encoded)
+		receipt.Results[id] = body
+		return true
 	}
 	for index := range targets {
 		target := &targets[index]
 		if target.State == "" {
 			target.ID, target.State, target.Reason = plan.ids[index], "unattempted", "cancelled before it was read"
 		}
+		if _, carried := done[target.ID]; carried || len(target.bodies) == 0 {
+			continue
+		}
+		var body any = target.bodies[0]
+		if len(target.bodies) > 1 {
+			body = target.bodies
+		}
+		if !keep(target.ID, body) {
+			target.Body = fmt.Sprintf("not kept: past this batch's %d-byte limit; resume reads it again", batchMaxBodyBytes)
+		}
+	}
+	if plan.resume != nil {
+		carried := 0
+		for id := range done {
+			if body, ok := plan.resume.Results[id]; ok {
+				encoded, _ := json.Marshal(body)
+				carried += len(encoded)
+			}
+		}
+		whole := bytes+carried <= batchMaxBodyBytes
+		for index := range targets {
+			target := &targets[index]
+			if _, ok := done[target.ID]; !ok {
+				continue
+			}
+			body, ok := plan.resume.Results[target.ID]
+			switch {
+			case !ok:
+				// empty, or already kept in an earlier receipt: its note travels with it
+			case whole:
+				keep(target.ID, body)
+			default:
+				target.Body = "kept in " + plan.resume.Receipt + "; count that receipt for it"
+			}
+		}
+	}
+	for index := range targets {
+		target := &targets[index]
 		receipt.Retries += target.Retries
-		switch target.State {
-		case "complete":
+		switch {
+		case target.State == "complete" && strings.HasPrefix(target.Body, "not kept"):
+			receipt.Omitted++
+		case target.State == "complete" && strings.HasPrefix(target.Body, "kept in "):
+			receipt.Elsewhere++
+		case target.State == "complete":
 			receipt.Complete++
-		case "partial":
+		case target.State == "partial":
 			receipt.Partial++
-		case "failed":
+			if strings.HasPrefix(target.Body, "not kept") {
+				receipt.Omitted++
+			}
+		case target.State == "failed":
 			receipt.Failed++
 		default:
 			receipt.Unattempted++
 		}
-		if target.State == "partial" || target.State == "unattempted" {
+		if target.State == "partial" || target.State == "unattempted" || strings.HasPrefix(target.Body, "not kept") {
 			receipt.Remainder = append(receipt.Remainder, target.ID)
-		}
-		if len(target.bodies) > 0 {
-			var body any = target.bodies[0]
-			if len(target.bodies) > 1 {
-				body = target.bodies
-			}
-			encoded, _ := json.Marshal(body)
-			if bytes+len(encoded) > batchMaxBodyBytes {
-				receipt.Omitted++
-			} else {
-				bytes += len(encoded)
-				receipt.Results[target.ID] = body
-			}
 		}
 	}
 	receipt.Targets = targets
@@ -531,7 +620,7 @@ func (c *CallService) batchReads(ctx context.Context, item *session.Session, arg
 	// status 200 lets the run keep the receipt as a result_id for aggregate and charts
 	detail.Metadata = map[string]any{"service": plan.service, "method": "GET", "path": plan.path, "status": http.StatusOK, "coverage": map[string]any{
 		"state": state, "expected": receipt.Expected, "complete": receipt.Complete, "partial": receipt.Partial, "failed": receipt.Failed,
-		"unattempted": receipt.Unattempted, "duplicates": receipt.Duplicates, "list_complete": receipt.ListComplete, "receipt": receipt.Receipt, "retries": receipt.Retries,
+		"unattempted": receipt.Unattempted, "not_kept": receipt.Omitted, "kept_elsewhere": receipt.Elsewhere, "duplicates": receipt.Duplicates, "list_complete": receipt.ListComplete, "receipt": receipt.Receipt, "retries": receipt.Retries,
 	}}
 	return detail
 }
@@ -546,10 +635,24 @@ func coverageLine(r coverageReceipt) string {
 	for _, count := range []struct {
 		n    int
 		word string
-	}{{r.Partial, "partly read"}, {r.Failed, "failed"}, {r.Unattempted, "not read"}} {
+	}{{r.Partial, "partly read"}, {r.Failed, "failed"}, {r.Unattempted, "not read"},
+		{r.Omitted, fmt.Sprintf("read but not kept (past this batch's %d-byte limit)", batchMaxBodyBytes)}} {
 		if count.n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", count.n, count.word))
 		}
+	}
+	if r.Elsewhere > 0 {
+		// item 368: a resume that could not carry every body names where the rest are
+		elsewhere := []string{}
+		for _, target := range r.Targets {
+			if name, ok := strings.CutPrefix(target.Body, "kept in "); ok {
+				name, _, _ = strings.Cut(name, ";")
+				if !slices.Contains(elsewhere, name) {
+					elsewhere = append(elsewhere, name)
+				}
+			}
+		}
+		parts = append(parts, fmt.Sprintf("%d read whole with their bodies in %s; count that receipt for them", r.Elsewhere, strings.Join(elsewhere, ", ")))
 	}
 	if !r.ListComplete {
 		parts = append(parts, "the list of targets was itself incomplete, so this covers only the supplied list, not the whole collection")
@@ -621,7 +724,10 @@ func (c *CallService) readTarget(ctx context.Context, item *session.Session, pla
 					More bool `json:"more"`
 				} `json:"cursor"`
 			}
-			if err := json.Unmarshal([]byte(detail.Content), &response); err != nil {
+			// item 368: numbers stay as the service sent them, ids and cursors above 2^53 included
+			decoder := json.NewDecoder(strings.NewReader(detail.Content))
+			decoder.UseNumber()
+			if err := decoder.Decode(&response); err != nil {
 				target.State, target.Reason = "failed", "the response could not be read"
 				return target
 			}

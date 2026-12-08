@@ -74,6 +74,10 @@ type DeviceClient struct {
 	rateSince    time.Time
 	rateTimer    *time.Timer
 	rateCounts   rateCounts
+	// rateHold is set from a refusal until the refused frames are accepted: the broker
+	// takes counters strictly in order and a refused frame did not spend its own, so a
+	// frame sealed meanwhile is kept, not sent, and goes after them (item 35k)
+	rateHold bool
 }
 
 type devicePending struct {
@@ -84,6 +88,7 @@ type devicePending struct {
 	wire      []byte // the frame as last sent, for a rate_limited resend of the same bytes
 	counter   uint64
 	queued    bool // the broker answered QUEUED: it holds an intent, so it was not refused
+	deferred  bool // sealed during a refusal and not sent yet (item 35k)
 }
 
 type devicePairing struct {
@@ -390,6 +395,7 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 				d.mu.Lock()
 				record := d.sessionRecordLocked("replaced")
 				d.session, d.counter = opening, 1 // the sealed ready was counter 0
+				d.rateHold = false                // what was kept is sealed again under this session
 				d.stats = &deviceSessionStats{started: d.now(), sentAt: make(map[string]time.Time)}
 				d.mu.Unlock()
 				if record != nil {
@@ -471,7 +477,11 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 				retained.queued = true
 				d.pending[in.MessageID] = retained
 			}
+			release := d.rateHold && held && frame.Type != FrameResend
 			d.mu.Unlock()
+			if release {
+				go d.releaseDeferred(t)
+			}
 			if frame.Type == FrameResend && held {
 				messageID, _ := hex.DecodeString(in.MessageID)
 				if err := d.seal(t, messageID, retained.plaintext, true); err != nil {
@@ -739,13 +749,19 @@ func (d *DeviceClient) seal(t Transport, messageID, plaintext []byte, resend boo
 	}
 	if retained, held := d.pending[frame.MessageID]; held {
 		retained.plaintext, retained.session, retained.wire, retained.counter, retained.queued = plaintext, frame.SessionID, wire, counter, false
+		retained.deferred = d.rateHold && !resend
 		d.pending[frame.MessageID] = retained
 	} else {
 		var h *DeviceDelivery
 		if len(handles) > 0 {
 			h = handles[0]
 		}
-		d.pending[frame.MessageID] = devicePending{plaintext: plaintext, sent: d.now(), session: frame.SessionID, delivery: h, wire: wire, counter: counter}
+		d.pending[frame.MessageID] = devicePending{plaintext: plaintext, sent: d.now(), session: frame.SessionID, delivery: h, wire: wire, counter: counter, deferred: d.rateHold && !resend}
+	}
+	if d.rateHold && !resend {
+		// item 35k: sent behind the refused frames, by releaseDeferred
+		d.mu.Unlock()
+		return nil
 	}
 	if d.stats != nil {
 		d.stats.sent++
@@ -772,6 +788,7 @@ func (d *DeviceClient) retryRateLimited(t Transport) {
 		return
 	}
 	d.rateRefusals = min(d.rateRefusals+1, deliveryIntentLimit+1)
+	d.rateHold = true
 	d.rateBefore = d.counter
 	if d.rateSince.IsZero() {
 		d.rateSince = d.now()
@@ -800,7 +817,7 @@ func (d *DeviceClient) retryRefused(session *Session, t Transport) {
 	}
 	var frames []refused
 	for id, held := range d.pending {
-		if !held.queued && held.session == session.SessionID() && held.counter < d.rateBefore && held.wire != nil {
+		if !held.queued && !held.deferred && held.session == session.SessionID() && held.counter < d.rateBefore && held.wire != nil {
 			frames = append(frames, refused{id, held.wire, held.counter})
 		}
 	}
@@ -818,6 +835,7 @@ func (d *DeviceClient) retryRefused(session *Session, t Transport) {
 		}
 		d.rateTries, d.rateSince = 0, time.Time{}
 		d.mu.Unlock()
+		go d.releaseDeferred(t)
 		return
 	}
 	d.mu.Unlock()
@@ -838,11 +856,56 @@ func (d *DeviceClient) rateSettledLocked() {
 		return
 	}
 	for _, held := range d.pending {
-		if held.session == d.session.SessionID() && held.counter < d.rateBefore {
+		if !held.deferred && held.session == d.session.SessionID() && held.counter < d.rateBefore {
 			return
 		}
 	}
 	d.rateTries, d.rateSince = 0, time.Time{}
+}
+
+// releaseDeferred sends, in counter order, the frames sealed during a refusal, once no
+// refused frame of the session is still waiting to be accepted (ACKed, QUEUED or given
+// up). The send lock is held throughout, so nothing sealed later goes ahead of them.
+func (d *DeviceClient) releaseDeferred(t Transport) {
+	d.sendMu.Lock()
+	defer d.sendMu.Unlock()
+	d.mu.Lock()
+	if !d.rateHold || d.session == nil || d.rateTimer != nil {
+		d.mu.Unlock()
+		return
+	}
+	session := d.session.SessionID()
+	type kept struct {
+		id      string
+		wire    []byte
+		counter uint64
+	}
+	var frames []kept
+	for id, held := range d.pending {
+		if held.session != session {
+			continue
+		}
+		if !held.deferred && !held.queued && held.counter < d.rateBefore {
+			d.mu.Unlock() // a refused frame is not accepted yet
+			return
+		}
+		if held.deferred {
+			frames = append(frames, kept{id, held.wire, held.counter})
+		}
+	}
+	for _, frame := range frames {
+		held := d.pending[frame.id]
+		held.deferred = false
+		d.pending[frame.id] = held
+	}
+	d.rateHold = false
+	d.mu.Unlock()
+	slices.SortFunc(frames, func(a, b kept) int { return cmp.Compare(a.counter, b.counter) })
+	for _, frame := range frames {
+		if t.Send(frame.wire) != nil {
+			return
+		}
+	}
 }
 
 // RateLimited is how many nonfatal rate_limited answers came, by detail word: the

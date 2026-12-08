@@ -88,7 +88,9 @@ func (r *routeTransport) currentBroker() Transport {
 // session holds on the route while the agent dials the broker again (§ 8, item 350).
 type brokerLost struct{ err error }
 
-func (e *brokerLost) Error() string { return "broker: connection lost under a direct route: " + e.err.Error() }
+func (e *brokerLost) Error() string {
+	return "broker: connection lost under a direct route: " + e.err.Error()
+}
 func (e *brokerLost) Unwrap() error { return e.err }
 
 // replaceBroker puts a re-authenticated broker connection under the route; its
@@ -104,10 +106,29 @@ func (r *routeTransport) replaceBroker(broker Transport) {
 	go r.readFrom(broker)
 }
 
-// WaitBacklog is the broker connection's, on the relay; a pinned route's frames are
-// written at once and never wait behind bulk data.
+// WaitBacklog is the broker connection's on the relay. On a pinned route it waits until
+// fewer than bytes are buffered in the data channel, so a bulk sender keeps about one
+// part queued and a stop or an approval waits behind at most that (§ 11, item 35k); a
+// frame that does not wait here (an ACK, a handler's answer) is written at once.
 func (r *routeTransport) WaitBacklog(frames, bytes int) error {
 	if r.Pinned() {
+		r.mu.Lock()
+		endpoint := r.endpoint
+		r.mu.Unlock()
+		if endpoint == nil {
+			return nil
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() {
+			select {
+			case <-r.stopped:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		// pacing only: a route that closes meanwhile leaves the send to choose its path
+		_ = endpoint.WaitBuffered(ctx, uint64(bytes))
 		return nil
 	}
 	if queue, ok := r.currentBroker().(backlogged); ok {

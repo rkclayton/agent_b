@@ -30,9 +30,16 @@ const (
 	// BrokerLostHold is how long a healthy direct route is kept while the broker
 	// connection is lost and has not re-authenticated (§ 8, § 10).
 	BrokerLostHold = 120 * time.Second
-	MaxCandidates     = 16
-	sessionLabel      = "agentb-v1"
-	keepaliveLabel    = "agentb-keepalive"
+	MaxCandidates  = 16
+	// MaxMessageSize is the largest message either end sends or accepts on the session
+	// channel: the largest frame the wire allows, an 8 MiB CIPHERTEXT payload and its
+	// 6-byte header (§ 11, item 35k). SCTP's default of 64 KiB refused every part.
+	MaxMessageSize = 8<<20 + 6
+	// receiveBuffer bounds what SCTP holds for reassembly; it must hold a whole message
+	// or a message over it never completes. It is a bound, not an allocation.
+	receiveBuffer  = 2 * MaxMessageSize
+	sessionLabel   = "agentb-v1"
+	keepaliveLabel = "agentb-keepalive"
 )
 
 // Local is what an end tells the other in its offer or answer.
@@ -60,6 +67,8 @@ type Endpoint struct {
 	receive   func([]byte)
 	closed    bool
 	open      chan struct{}
+	// drained is signalled when the session channel's buffered bytes fall low
+	drained chan struct{}
 }
 
 // Options configure an endpoint. STUN is the broker host's STUN address
@@ -82,6 +91,8 @@ func NewEndpoint(role Role, options Options) (*Endpoint, error) {
 	// could not resolve and which would also announce this host on the LAN
 	setting.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	setting.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6})
+	setting.SetSCTPMaxMessageSize(MaxMessageSize)
+	setting.SetSCTPMaxReceiveBufferSize(receiveBuffer)
 	if options.Loopback {
 		// tests bind loopback only: no LAN socket, so no firewall question
 		setting.SetIncludeLoopbackCandidate(true)
@@ -102,7 +113,7 @@ func NewEndpoint(role Role, options Options) (*Endpoint, error) {
 		return nil, err
 	}
 	end := &Endpoint{role: role, api: api, gatherer: gatherer, ice: transport, dtls: dtls, sctp: api.NewSCTPTransport(dtls),
-		candidates: options.Candidate, receive: options.Receive, counts: map[string]int{}, open: make(chan struct{})}
+		candidates: options.Candidate, receive: options.Receive, counts: map[string]int{}, open: make(chan struct{}), drained: make(chan struct{}, 1)}
 	gatherer.OnLocalCandidate(func(candidate *webrtc.ICECandidate) {
 		end.localCandidate(candidate)
 	})
@@ -206,7 +217,7 @@ func (e *Endpoint) Start(ctx context.Context, remote Local) error {
 	if err := e.dtls.StartContext(ctx, webrtc.DTLSParameters{Role: remoteDTLS, Fingerprints: []webrtc.DTLSFingerprint{{Algorithm: "sha-256", Value: strings.ToLower(value)}}}); err != nil {
 		return fmt.Errorf("connecting: %w", err)
 	}
-	if err := e.sctp.StartContext(ctx, webrtc.SCTPCapabilities{MaxMessageSize: 0}); err != nil {
+	if err := e.sctp.StartContext(ctx, webrtc.SCTPCapabilities{MaxMessageSize: MaxMessageSize}); err != nil {
 		return fmt.Errorf("connecting: %w", err)
 	}
 	zero, one := uint16(0), uint16(1)
@@ -230,6 +241,12 @@ func (e *Endpoint) Start(ctx context.Context, remote Local) error {
 		}
 	})
 	keepalive.OnMessage(func(webrtc.DataChannelMessage) { heard() })
+	session.OnBufferedAmountLow(func() {
+		select {
+		case e.drained <- struct{}{}:
+		default:
+		}
+	})
 	session.OnOpen(func() {
 		heard()
 		e.mu.Lock()
@@ -260,6 +277,34 @@ func (e *Endpoint) Send(data []byte) error {
 		return errors.New("direct: the route is closed")
 	}
 	return session.Send(data)
+}
+
+// WaitBuffered returns once fewer than limit bytes wait in the session channel to be
+// sent, so a bulk sender keeps about one part queued and a stop sent meanwhile goes out
+// behind at most that (§ 11). It returns an error when the route closes or ctx ends.
+func (e *Endpoint) WaitBuffered(ctx context.Context, limit uint64) error {
+	for {
+		e.mu.Lock()
+		session, closed := e.session, e.closed
+		e.mu.Unlock()
+		if closed || session == nil {
+			return errors.New("direct: the route is closed")
+		}
+		if session.BufferedAmount() < limit {
+			return nil
+		}
+		session.SetBufferedAmountLowThreshold(limit)
+		if session.BufferedAmount() < limit {
+			return nil
+		}
+		// the signal is the fast path; the short tick covers a signal raced away
+		select {
+		case <-e.drained:
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 // Keepalive sends one empty message on stream 1 (§ 8).

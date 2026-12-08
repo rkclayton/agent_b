@@ -361,6 +361,17 @@ func (t *socketTransport) Receive(ctx context.Context) ([]byte, error) {
 	select {
 	case read := <-t.reads:
 		return read.frame, read.err
+	case <-t.done:
+		// item 35k: the link ended here (Close, a failed write). The reader may already
+		// have gone without handing over its error — read() selects on done as well — so
+		// waiting on reads alone left the caller blocked and a lost link unnoticed.
+		t.mu.Lock()
+		err := t.err
+		t.mu.Unlock()
+		if err == nil {
+			err = errors.New("broker: connection closed")
+		}
+		return nil, err
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}

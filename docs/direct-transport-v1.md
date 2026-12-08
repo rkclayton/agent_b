@@ -294,6 +294,12 @@ send queue per pairing, chunk validation and integrity checks as app-message v1 
 interleaving of large transfers with control units, and cancellation. A `stop` or `approve` is
 never queued behind more than one part of a transfer.
 
+Both ends accept and send a session-channel message of up to 8,388,614 bytes: the largest frame
+the wire allows, an 8 MiB `CIPHERTEXT` payload and its 6-byte header (item 35k). SCTP's default
+of 64 KiB refused every part. Each end gives SCTP a receive buffer of twice that, so a whole
+message can be reassembled. A bulk sender waits until less than a quarter of a part is buffered
+before it sends the next part, so a `stop` sent during a transfer waits behind at most one part.
+
 ## 12 Two PCs, one phone
 
 Routes, attempts and sessions are per pairing. A device paired with two PCs runs two independent

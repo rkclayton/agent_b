@@ -122,4 +122,23 @@ func TestLiveDirectRouteThroughTheBrokersSignaling34d(t *testing.T) {
 			t.Fatal("no reply on the direct route")
 		}
 	}
+	// item 35k check 5: a unit over 1 MiB goes both ways on the live-signaled route and
+	// arrives whole; the route refused anything over 64 KiB before
+	large := make([]byte, 3<<20)
+	for index := range large {
+		large[index] = byte('a' + index%26)
+	}
+	asked := time.Now()
+	if err := device.Send(ctx, large); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-replies:
+		if got != "echo:"+string(large) {
+			t.Fatalf("the 3 MiB unit came back as %d bytes and differs", len(got))
+		}
+		t.Logf("LIVE DIRECT 3 MiB both ways: %s, route %s", time.Since(asked).Round(time.Millisecond), device.Route())
+	case <-time.After(60 * time.Second):
+		t.Fatal("the 3 MiB unit did not come back on the direct route")
+	}
 }

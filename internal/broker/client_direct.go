@@ -263,7 +263,11 @@ func (c *Client) directOpened(ctx context.Context, transport Transport) error {
 		return nil
 	}
 	state.route.pin()
-	c.recordEvent("direct route pinned")
+	limit := state.route.peerMax()
+	c.mu.Lock()
+	c.directMax = limit
+	c.mu.Unlock()
+	c.recordEvent(fmt.Sprintf("direct route pinned; the phone takes messages up to %d bytes", limit))
 	c.directDone(state, attempt.Pinned())
 	if err := c.resendDropped(transport); err != nil {
 		return err

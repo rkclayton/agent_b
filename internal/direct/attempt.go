@@ -76,6 +76,27 @@ type Config struct {
 	Now     func() time.Time
 	// Loopback is for tests: candidates from loopback addresses only.
 	Loopback bool
+	// AcceptMax is the largest session-channel message this end accepts and states;
+	// zero is MaxMessageSize. Tests set it to stand in for a smaller peer (item 35s).
+	AcceptMax int
+	// Unstated sends no limit, as an end from before item 35s does (tests only).
+	Unstated bool
+}
+
+// acceptMax is the limit this end states.
+func (c Config) acceptMax() int {
+	if c.AcceptMax > 0 {
+		return c.AcceptMax
+	}
+	return MaxMessageSize
+}
+
+// caps are the words this end sends in its offer or answer.
+func (c Config) caps() []string {
+	if c.Unstated {
+		return []string{CapDirect, CapKeepalive}
+	}
+	return []string{CapDirect, CapKeepalive, MaxMessageWord(c.acceptMax())}
 }
 
 // Result is how an attempt ended, for the route label and telemetry.
@@ -127,7 +148,7 @@ func Offer(config Config) (*Attempt, error) {
 		attempt.endpoint.Close()
 		return nil, err
 	}
-	description := Description{Type: "offer", Version: Version, Caps: []string{CapDirect, CapKeepalive}, ICEUfrag: local.ICEUfrag, ICEPwd: local.ICEPwd, DTLSFingerprint: local.DTLSFingerprint}
+	description := Description{Type: "offer", Version: Version, Caps: config.caps(), ICEUfrag: local.ICEUfrag, ICEPwd: local.ICEPwd, DTLSFingerprint: local.DTLSFingerprint}
 	if err := attempt.sendDescription(description); err != nil {
 		attempt.endpoint.Close()
 		return nil, err
@@ -166,13 +187,13 @@ func Answer(config Config, offer Frame) (*Attempt, error) {
 		attempt.fail(StageOffered, ClassUnknown)
 		return attempt, nil
 	}
-	answer := Description{Type: "answer", Version: Version, Caps: []string{CapDirect, CapKeepalive}, ICEUfrag: local.ICEUfrag, ICEPwd: local.ICEPwd, DTLSFingerprint: local.DTLSFingerprint}
+	answer := Description{Type: "answer", Version: Version, Caps: config.caps(), ICEUfrag: local.ICEUfrag, ICEPwd: local.ICEPwd, DTLSFingerprint: local.DTLSFingerprint}
 	if err := attempt.sendDescription(answer); err != nil {
 		attempt.fail(StageOffered, ClassSignalingLost)
 		return attempt, nil
 	}
 	attempt.setStage(StageAnswered)
-	attempt.remote <- Local{ICEUfrag: description.ICEUfrag, ICEPwd: description.ICEPwd, DTLSFingerprint: description.DTLSFingerprint}
+	attempt.remote <- Local{ICEUfrag: description.ICEUfrag, ICEPwd: description.ICEPwd, DTLSFingerprint: description.DTLSFingerprint, MaxMessage: PeerMaxMessage(description.Caps)}
 	attempt.flushCandidates()
 	return attempt, nil
 }
@@ -197,7 +218,7 @@ func newAttempt(config Config, header Header, now time.Time) (*Attempt, error) {
 	}
 	attempt := &Attempt{config: config, header: header, key: key, sendDir: sendDir, openDir: openDir, started: now,
 		remote: make(chan Local, 1), done: make(chan struct{}), stage: StageEligible, class: ClassNone}
-	endpoint, err := NewEndpoint(config.Role, Options{STUN: config.STUN, Loopback: config.Loopback, Receive: config.Receive, Candidate: attempt.localCandidate})
+	endpoint, err := NewEndpoint(config.Role, Options{STUN: config.STUN, Loopback: config.Loopback, Receive: config.Receive, Candidate: attempt.localCandidate, AcceptMax: config.acceptMax()})
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +334,7 @@ func (a *Attempt) Handle(frameType byte, frame Frame) {
 		}
 		a.setStage(StageAnswered)
 		select {
-		case a.remote <- Local{ICEUfrag: description.ICEUfrag, ICEPwd: description.ICEPwd, DTLSFingerprint: description.DTLSFingerprint}:
+		case a.remote <- Local{ICEUfrag: description.ICEUfrag, ICEPwd: description.ICEPwd, DTLSFingerprint: description.DTLSFingerprint, MaxMessage: PeerMaxMessage(description.Caps)}:
 		default:
 		}
 	case FrameCandidate:

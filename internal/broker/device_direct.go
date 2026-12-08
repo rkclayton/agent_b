@@ -147,8 +147,9 @@ func (d *DeviceClient) answerDirect(ctx context.Context, t Transport, offer dire
 			}
 			return route.currentBroker().Send(encoded)
 		},
-		Receive:  route.fromDirect,
-		Loopback: d.directLoop,
+		Receive:   route.fromDirect,
+		Loopback:  d.directLoop,
+		AcceptMax: d.directAccept, Unstated: d.directUnstated,
 	}
 	attempt, err := direct.Answer(config, offer)
 	if err != nil {

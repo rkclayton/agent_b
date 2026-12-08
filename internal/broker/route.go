@@ -245,6 +245,17 @@ func (r *routeTransport) endpointMode() int {
 	return r.mode
 }
 
+// peerMax is the largest message the other end accepts on the pinned route; zero when
+// the route is not pinned (item 35s).
+func (r *routeTransport) peerMax() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.mode != routePinned || r.endpoint == nil {
+		return 0
+	}
+	return r.endpoint.PeerMax()
+}
+
 // Pinned reports whether this transport session's route is direct.
 func (r *routeTransport) Pinned() bool {
 	r.mu.Lock()

@@ -64,8 +64,11 @@ type DeviceClient struct {
 	helloSent    bool
 	seenAttempts map[string]bool
 	routeChanged func(string)
-	directLoop   bool     // tests: loopback candidates only
-	held         heldList // item 352: units of a waiting kind, until a direct route is pinned
+	directLoop   bool // tests: loopback candidates only
+	// tests (item 35s): a phone that accepts less, or that states no limit at all
+	directAccept   int
+	directUnstated bool
+	held           heldList // item 352: units of a waiting kind, until a direct route is pinned
 
 	// item 34z: a nonfatal rate_limited, as the agent handles it (rate_limit.go)
 	rateRefusals int

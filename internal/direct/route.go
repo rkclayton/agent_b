@@ -35,9 +35,8 @@ const (
 	// channel: the largest frame the wire allows, an 8 MiB CIPHERTEXT payload and its
 	// 6-byte header (§ 11, item 35k). SCTP's default of 64 KiB refused every part.
 	MaxMessageSize = 8<<20 + 6
-	// receiveBuffer bounds what SCTP holds for reassembly; it must hold a whole message
+	// SCTP's receive buffer is twice the accepted message: it must hold a whole message
 	// or a message over it never completes. It is a bound, not an allocation.
-	receiveBuffer  = 2 * MaxMessageSize
 	sessionLabel   = "agentb-v1"
 	keepaliveLabel = "agentb-keepalive"
 )
@@ -45,6 +44,9 @@ const (
 // Local is what an end tells the other in its offer or answer.
 type Local struct {
 	ICEUfrag, ICEPwd, DTLSFingerprint string
+	// MaxMessage is the largest session-channel message the end accepts, as its caps
+	// state it (item 35s); zero is UnstatedMaxMessage.
+	MaxMessage int
 }
 
 // Endpoint is one end of a direct route: an ICE gatherer and transport, DTLS,
@@ -69,6 +71,9 @@ type Endpoint struct {
 	open      chan struct{}
 	// drained is signalled when the session channel's buffered bytes fall low
 	drained chan struct{}
+	// peerMax is the largest message the other end accepts; nothing larger is sent (item 35s)
+	peerMax int
+	accept  int
 }
 
 // Options configure an endpoint. STUN is the broker host's STUN address
@@ -82,6 +87,8 @@ type Options struct {
 	Receive func([]byte)
 	// Loopback admits loopback addresses as host candidates (tests only).
 	Loopback bool
+	// AcceptMax is the largest message this end accepts; zero is MaxMessageSize.
+	AcceptMax int
 }
 
 // NewEndpoint starts gathering for one attempt.
@@ -91,8 +98,12 @@ func NewEndpoint(role Role, options Options) (*Endpoint, error) {
 	// could not resolve and which would also announce this host on the LAN
 	setting.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	setting.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6})
-	setting.SetSCTPMaxMessageSize(MaxMessageSize)
-	setting.SetSCTPMaxReceiveBufferSize(receiveBuffer)
+	accept := options.AcceptMax
+	if accept <= 0 {
+		accept = MaxMessageSize
+	}
+	setting.SetSCTPMaxMessageSize(uint32(accept))
+	setting.SetSCTPMaxReceiveBufferSize(uint32(2 * accept))
 	if options.Loopback {
 		// tests bind loopback only: no LAN socket, so no firewall question
 		setting.SetIncludeLoopbackCandidate(true)
@@ -113,7 +124,7 @@ func NewEndpoint(role Role, options Options) (*Endpoint, error) {
 		return nil, err
 	}
 	end := &Endpoint{role: role, api: api, gatherer: gatherer, ice: transport, dtls: dtls, sctp: api.NewSCTPTransport(dtls),
-		candidates: options.Candidate, receive: options.Receive, counts: map[string]int{}, open: make(chan struct{}), drained: make(chan struct{}, 1)}
+		candidates: options.Candidate, receive: options.Receive, accept: accept, counts: map[string]int{}, open: make(chan struct{}), drained: make(chan struct{}, 1)}
 	gatherer.OnLocalCandidate(func(candidate *webrtc.ICECandidate) {
 		end.localCandidate(candidate)
 	})
@@ -165,7 +176,7 @@ func (e *Endpoint) Local() (Local, error) {
 	}
 	for _, print := range dtls.Fingerprints {
 		if print.Algorithm == "sha-256" {
-			return Local{ICEUfrag: parameters.UsernameFragment, ICEPwd: parameters.Password, DTLSFingerprint: "sha-256 " + strings.ToUpper(print.Value)}, nil
+			return Local{ICEUfrag: parameters.UsernameFragment, ICEPwd: parameters.Password, DTLSFingerprint: "sha-256 " + strings.ToUpper(print.Value), MaxMessage: e.accept}, nil
 		}
 	}
 	return Local{}, errors.New("direct: no sha-256 certificate fingerprint")
@@ -217,7 +228,16 @@ func (e *Endpoint) Start(ctx context.Context, remote Local) error {
 	if err := e.dtls.StartContext(ctx, webrtc.DTLSParameters{Role: remoteDTLS, Fingerprints: []webrtc.DTLSFingerprint{{Algorithm: "sha-256", Value: strings.ToLower(value)}}}); err != nil {
 		return fmt.Errorf("connecting: %w", err)
 	}
-	if err := e.sctp.StartContext(ctx, webrtc.SCTPCapabilities{MaxMessageSize: MaxMessageSize}); err != nil {
+	// the other end's stated limit is SCTP's sending limit: a larger message is refused
+	// here, never put on the wire where it would close the peer's association (item 35s)
+	peerMax := remote.MaxMessage
+	if peerMax <= 0 {
+		peerMax = UnstatedMaxMessage
+	}
+	e.mu.Lock()
+	e.peerMax = peerMax
+	e.mu.Unlock()
+	if err := e.sctp.StartContext(ctx, webrtc.SCTPCapabilities{MaxMessageSize: uint32(peerMax)}); err != nil {
 		return fmt.Errorf("connecting: %w", err)
 	}
 	zero, one := uint16(0), uint16(1)
@@ -266,6 +286,13 @@ func (e *Endpoint) Start(ctx context.Context, remote Local) error {
 	case <-ctx.Done():
 		return fmt.Errorf("connecting: %w", ctx.Err())
 	}
+}
+
+// PeerMax is the largest message the other end accepts (item 35s); zero before Start.
+func (e *Endpoint) PeerMax() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.peerMax
 }
 
 // Send writes one message on the session channel (stream 0).

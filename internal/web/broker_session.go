@@ -499,6 +499,8 @@ type handlerSink struct{ client *broker.Client }
 
 func (s handlerSink) Deliver(plaintext []byte) error { return s.client.DeliverNow(plaintext) }
 
+func (s handlerSink) UnitBudget(waits bool) int { return s.client.UnitBudget(waits) }
+
 // whenDirectSink sends a unit that may wait for a direct route (item 352): a mirrored
 // chat's append is held on the relay and goes by itself when a direct route is pinned.
 type whenDirectSink struct {
@@ -506,6 +508,28 @@ type whenDirectSink struct {
 }
 
 func (s whenDirectSink) Deliver(plaintext []byte) error { return s.client.DeliverWhenDirect(plaintext) }
+
+// UnitBudget is the client's, for a unit that waits for a direct route.
+func (s whenDirectSink) UnitBudget(bool) int {
+	if budget, ok := s.client.(budgeted); ok {
+		return budget.UnitBudget(true)
+	}
+	return 0
+}
+
+// budgeted is a sink that knows the largest unit the phone takes in one message (item 35s).
+type budgeted interface{ UnitBudget(waits bool) int }
+
+// wireBudget is the largest unit or part to send to sink as one message: appWireMax, or
+// less when the phone on the direct route takes less (item 35s).
+func wireBudget(sink deviceSink) int {
+	if budget, ok := sink.(budgeted); ok {
+		if limit := budget.UnitBudget(false); limit > 0 && limit < appWireMax {
+			return limit
+		}
+	}
+	return appWireMax
+}
 
 // mirrorSink is the holding send for a mirrored chat's append and client for anything else.
 func mirrorSink(client deviceSink, unit map[string]any) deviceSink {
@@ -536,7 +560,7 @@ func (p *phoneStreamState) sendParts(client deviceSink, parts [][]byte) error {
 
 func deliverPhoneAnswer(client deviceSink, server *Server, requestID string, answer []byte, live *phoneStreamState) []byte {
 	prepared := live.preparedAnswer()
-	parts, err := appSplit(answer, appWireMax)
+	parts, err := appSplit(answer, wireBudget(client))
 	if err != nil {
 		if prepared {
 			live.cancelPrepared()
@@ -697,7 +721,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		sink := mirrorSink(client, unit)
 		if err == nil {
 			var parts [][]byte
-			if parts, err = appSplit(encoded, appWireMax); err == nil {
+			if parts, err = appSplit(encoded, wireBudget(sink)); err == nil {
 				err = live.sendParts(sink, parts)
 			}
 		}

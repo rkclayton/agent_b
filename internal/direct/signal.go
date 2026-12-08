@@ -16,6 +16,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"golang.org/x/crypto/chacha20poly1305"
 )
@@ -25,7 +27,49 @@ const (
 	Version      = 1
 	CapDirect    = "dc-v1"
 	CapKeepalive = "keepalive-15"
+	// CapMaxMessage, followed by a decimal byte count, is the largest session-channel
+	// message the end that sends it accepts (§ 3, item 35s). It travels in caps because a
+	// peer that predates it keeps an unknown word as it is, so the signature still verifies.
+	CapMaxMessage = "max-message-"
 )
+
+// The other end's message limit when it states none or states too little (§ 11, item 35s).
+const (
+	// UnstatedMaxMessage is the limit taken for a peer that states none: the smallest any
+	// released phone is known to accept beyond SCTP's old default (its sending limit).
+	UnstatedMaxMessage = 262144
+	// FloorMaxMessage is SCTP's default, which every WebRTC stack accepts; a stated limit
+	// below it is taken as it.
+	FloorMaxMessage = 65536
+)
+
+// MaxMessageWord is the caps word stating limit.
+func MaxMessageWord(limit int) string { return CapMaxMessage + strconv.Itoa(limit) }
+
+// StatedMaxMessage is the limit a peer's caps state, within [FloorMaxMessage,
+// MaxMessageSize]; ok is false when they state none (or nothing readable).
+func StatedMaxMessage(caps []string) (int, bool) {
+	for _, word := range caps {
+		digits, found := strings.CutPrefix(word, CapMaxMessage)
+		if !found {
+			continue
+		}
+		limit, err := strconv.Atoi(digits)
+		if err != nil || limit <= 0 {
+			return 0, false
+		}
+		return min(max(limit, FloorMaxMessage), MaxMessageSize), true
+	}
+	return 0, false
+}
+
+// PeerMaxMessage is the limit to send under for a peer with these caps.
+func PeerMaxMessage(caps []string) int {
+	if limit, ok := StatedMaxMessage(caps); ok {
+		return limit
+	}
+	return UnstatedMaxMessage
+}
 
 // Directions of a sealed body (§ 4.3).
 const (

@@ -469,7 +469,7 @@
       }
     }
   ],
-  "revision": 4,
+  "revision": 5,
   "frame_types": {
     "DIRECT_OFFER": "0x50",
     "DIRECT_ANSWER": "0x51",
@@ -539,5 +539,68 @@
       "direct",
       "relay"
     ]
+  },
+  "message_limit": {
+    "section": "3 and 11, revision 5 (item 35s)",
+    "word_prefix": "max-message-",
+    "unstated_limit": 262144,
+    "floor": 65536,
+    "ceiling": 8388614,
+    "cases": [
+      {
+        "caps": [
+          "dc-v1",
+          "keepalive-15",
+          "max-message-5242880"
+        ],
+        "limit": 5242880,
+        "note": "an iPhone"
+      },
+      {
+        "caps": [
+          "dc-v1",
+          "keepalive-15",
+          "max-message-8388614"
+        ],
+        "limit": 8388614,
+        "note": "this PC and the shared Android client"
+      },
+      {
+        "caps": [
+          "dc-v1",
+          "keepalive-15"
+        ],
+        "limit": 262144,
+        "note": "an end from before revision 5 states nothing"
+      },
+      {
+        "caps": [
+          "dc-v1",
+          "keepalive-15",
+          "max-message-1024"
+        ],
+        "limit": 65536,
+        "note": "below the floor is taken as the floor"
+      },
+      {
+        "caps": [
+          "dc-v1",
+          "keepalive-15",
+          "max-message-67108864"
+        ],
+        "limit": 8388614,
+        "note": "above the ceiling is taken as the ceiling"
+      },
+      {
+        "caps": [
+          "dc-v1",
+          "keepalive-15",
+          "max-message-x"
+        ],
+        "limit": 262144,
+        "note": "unreadable is unstated"
+      }
+    ],
+    "ciphertext_message_bytes": "6 + the CIPHERTEXT JSON header + base64url length of (plaintext + 16)"
   }
 }

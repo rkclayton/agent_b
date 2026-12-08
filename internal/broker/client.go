@@ -163,6 +163,9 @@ type Client struct {
 	connection context.Context
 	directLoop bool     // tests: loopback candidates only
 	held       heldList // item 352: units of a waiting kind, until a direct route is pinned
+	// directMax is the largest message the phone stated it accepts on its last pinned
+	// direct route; zero until one is pinned (item 35s)
+	directMax int
 
 	// item 350: the reader's own handshake state for one broker connection. A handshake
 	// that runs out of its bound ends alone: its id is kept so its late frames are
@@ -1353,6 +1356,13 @@ func (c *Client) send(messageID, plaintext []byte, transport Transport, hold boo
 	}
 	if len(plaintext) > ciphertextPayloadMax || len(header)+base64.RawURLEncoding.EncodedLen(len(plaintext)+16) > ciphertextPayloadMax {
 		return errors.New("broker frame: application message exceeds the encrypted payload limit")
+	}
+	// item 35s: on a pinned route nothing over the phone's stated limit is sealed; the
+	// route would refuse it after the nonce had moved on
+	if route := asRoute(transport); route != nil {
+		if limit := route.peerMax(); limit > 0 && frameWireBytes(len(header), len(plaintext)) > limit {
+			return ErrOverPeerLimit
+		}
 	}
 	c.mu.Lock()
 	if c.session != session {

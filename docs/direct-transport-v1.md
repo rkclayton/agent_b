@@ -1,6 +1,6 @@
 # Direct paired transport — `agentb-direct-v1`
 
-Version 1, revision 4 (item 352, 2026-12-07): decisions D9 and D10 are DECIDED by the operator on 2026-12-06 — the relay kind list, the error word, the route words, the failure owners and the user sentences stand as written, the PROPOSAL marks are gone from § 7.1 and § 9, and § 7.1 gives the error's status and says a waiting unit starts by itself. Revision 3 (item 34d check 7, 2026-12-06): the vectors' refusal expectations name the broker frame `DIRECT_REFUSED` and its `reason` (they read "ERROR direct_stale" and "ERROR direct_replay", which no table row names; the server followed the table). Revision 2 (item 34t, 2026-12-06): the five signaling frames are renumbered `0x50`–`0x54` because the first text gave them `0x30`–`0x34`, and `0x30`/`0x31` are protocol v1's live `REVOKE`/`REVOKED`; § 7.1 says where the route a user sees comes from; § 9.1 gives the telemetry `client` form; § 5 names the STUN service as new public host work. Nothing was built against revision 1. Status: the contract the PC, the broker and both phone clients build against for item
+Version 1, revision 5 (item 35s, 2026-12-08): each end states in its `caps` the largest session-channel message it accepts, `max-message-<bytes>` (§ 3), and a sender never puts a larger message on the route (§ 11); an end that states nothing is taken as accepting 262,144 bytes. Nothing else changes, and a revision-4 end interoperates. Revision 4 (item 352, 2026-12-07): decisions D9 and D10 are DECIDED by the operator on 2026-12-06 — the relay kind list, the error word, the route words, the failure owners and the user sentences stand as written, the PROPOSAL marks are gone from § 7.1 and § 9, and § 7.1 gives the error's status and says a waiting unit starts by itself. Revision 3 (item 34d check 7, 2026-12-06): the vectors' refusal expectations name the broker frame `DIRECT_REFUSED` and its `reason` (they read "ERROR direct_stale" and "ERROR direct_replay", which no table row names; the server followed the table). Revision 2 (item 34t, 2026-12-06): the five signaling frames are renumbered `0x50`–`0x54` because the first text gave them `0x30`–`0x34`, and `0x30`/`0x31` are protocol v1's live `REVOKE`/`REVOKED`; § 7.1 says where the route a user sees comes from; § 9.1 gives the telemetry `client` form; § 5 names the STUN service as new public host work. Nothing was built against revision 1. Status: the contract the PC, the broker and both phone clients build against for item
 34d. The vectors are [`direct-transport-v1-vectors.json`](direct-transport-v1-vectors.json). Where
 this document and an order differ, this document wins. The decisions it makes that item 34d left
 open are listed at the end; the ones that waited for the operator are marked DECIDED there.
@@ -47,6 +47,15 @@ array of fixed words:
 | --- | --- |
 | `dc-v1` | direct route as this document defines it |
 | `keepalive-15` | sends a direct keepalive every 15 seconds (section 8) |
+| `max-message-<n>` | `<n>`, in decimal ASCII digits, is the largest session-channel message this end accepts (section 11; revision 5) |
+
+`max-message-<n>` travels in `caps` because an end that does not know a word keeps it as it is:
+the body's canonical JSON, and so its signature (section 4.4), is unchanged for an end from before
+revision 5. An end sends the word once in its offer or answer. A receiver reads the first such
+word: a value below 65,536 is taken as 65,536 (SCTP's default, which every WebRTC stack accepts),
+a value above 8,388,614 as 8,388,614, and a missing or unreadable value as **262,144**. An end's
+signaling carries nothing that tells a client from before item 35k from a later one, so the
+unstated limit is the smallest any released client is known to accept beyond the old default.
 
 An offer whose `version` the answerer does not support, or whose `caps` lacks `dc-v1`, ends the
 attempt with class `version_mismatch`. A device that predates this document never receives a
@@ -294,8 +303,17 @@ send queue per pairing, chunk validation and integrity checks as app-message v1 
 interleaving of large transfers with control units, and cancellation. A `stop` or `approve` is
 never queued behind more than one part of a transfer.
 
-Both ends accept and send a session-channel message of up to 8,388,614 bytes: the largest frame
-the wire allows, an 8 MiB `CIPHERTEXT` payload and its 6-byte header (item 35k). SCTP's default
+An end accepts a session-channel message of up to the limit it states in `max-message-<n>`
+(section 3), at most 8,388,614 bytes: the largest frame the wire allows, an 8 MiB `CIPHERTEXT`
+payload and its 6-byte header (item 35k). The PC states 8,388,614; so does the shared Android
+client; an iPhone states 5,242,880, above which its association closes and the route is lost.
+A sender never puts a message larger than the other end's limit on the route. It gives SCTP that
+limit as the remote's maximum message size, so a larger message is refused at the sender rather
+than sent, and it sizes a unit's `part`s so that each `CIPHERTEXT` message
+(6 + its JSON header + the base64url length of the plaintext and its 16-byte tag) fits; the PC
+keeps the limit of the last route it pinned for the pairing and sizes parts by it on either path.
+A unit that waits for a direct route (section 7.1) is sized for 262,144 until a route has been
+pinned. The pairing log's `direct route pinned` line gives the limit in use. SCTP's default
 of 64 KiB refused every part. Each end gives SCTP a receive buffer of twice that, so a whole
 message can be reassembled. A bulk sender waits until less than a quarter of a part is buffered
 before it sends the next part, so a `stop` sent during a transfer waits behind at most one part.

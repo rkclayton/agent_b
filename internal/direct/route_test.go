@@ -12,6 +12,13 @@ import (
 // other directly, standing in for the broker's signaling.
 func pairOfEnds(t *testing.T) (*Endpoint, *Endpoint, chan []byte, chan []byte) {
 	t.Helper()
+	return pairOfEndsAccepting(t, 0)
+}
+
+// pairOfEndsAccepting is pairOfEnds with a device that accepts at most deviceAccept
+// bytes in one message (zero: MaxMessageSize), a stand-in for a smaller phone (item 35s).
+func pairOfEndsAccepting(t *testing.T, deviceAccept int) (*Endpoint, *Endpoint, chan []byte, chan []byte) {
+	t.Helper()
 	var agent, device *Endpoint
 	var mu sync.Mutex
 	pending := map[Role][]string{}
@@ -37,7 +44,7 @@ func pairOfEnds(t *testing.T) (*Endpoint, *Endpoint, chan []byte, chan []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deviceEnd, err := NewEndpoint(Device, Options{Loopback: true, Candidate: func(raw string) { deliver(Agent, raw) }, Receive: func(data []byte) { toDevice <- append([]byte(nil), data...) }})
+	deviceEnd, err := NewEndpoint(Device, Options{Loopback: true, AcceptMax: deviceAccept, Candidate: func(raw string) { deliver(Agent, raw) }, Receive: func(data []byte) { toDevice <- append([]byte(nil), data...) }})
 	if err != nil {
 		t.Fatal(err)
 	}

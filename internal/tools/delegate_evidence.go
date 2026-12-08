@@ -145,6 +145,21 @@ func (r DelegateResult) Evidence() string {
 	if len(r.Collided) > 0 {
 		out.WriteString("not applied; collided: " + strings.Join(r.Collided, ", ") + "\nhelper versions: " + r.Scratch + "\n")
 	}
+	if len(r.Files) > 0 {
+		// item 35c: where each file is now that the helper has ended
+		if r.Kept != "" {
+			out.WriteString("files, kept aside in " + r.Kept + ":\n")
+		} else {
+			out.WriteString("files:\n")
+		}
+		for _, file := range r.Files {
+			if file.Removed {
+				out.WriteString("- " + file.Path + " (removed)\n")
+				continue
+			}
+			fmt.Fprintf(&out, "- %s (%d bytes)\n", file.Path, file.Bytes)
+		}
+	}
 	if strings.TrimSpace(r.Summary) != "" {
 		out.WriteString("helper's own words:\n" + r.Summary)
 	}

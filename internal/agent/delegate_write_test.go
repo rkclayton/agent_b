@@ -35,10 +35,10 @@ func TestWritingHelpersApplyWholeOrKeepCollision2rt(t *testing.T) {
 	defer second.Close()
 	_ = os.WriteFile(filepath.Join(first.Root, "a.txt"), []byte("a1"), 0o600)
 	_ = os.WriteFile(filepath.Join(second.Root, "b.txt"), []byte("b1"), 0o600)
-	if applied, collisions, _, err := runner.finishHelperCopy(context.Background(), parent, "one", first); err != nil || len(applied) != 1 || len(collisions) != 0 {
+	if applied, collisions, _, err := runner.finishHelperCopy(context.Background(), parent, "one", "helper-one", first); err != nil || len(applied) != 1 || len(collisions) != 0 {
 		t.Fatalf("first applied=%v collisions=%v err=%v", applied, collisions, err)
 	}
-	if applied, collisions, _, err := runner.finishHelperCopy(context.Background(), parent, "two", second); err != nil || len(applied) != 1 || len(collisions) != 0 {
+	if applied, collisions, _, err := runner.finishHelperCopy(context.Background(), parent, "two", "helper-two", second); err != nil || len(applied) != 1 || len(collisions) != 0 {
 		t.Fatalf("second applied=%v collisions=%v err=%v", applied, collisions, err)
 	}
 
@@ -48,10 +48,10 @@ func TestWritingHelpersApplyWholeOrKeepCollision2rt(t *testing.T) {
 	defer loser.Close()
 	_ = os.WriteFile(filepath.Join(winner.Root, "same.txt"), []byte("winner"), 0o600)
 	_ = os.WriteFile(filepath.Join(loser.Root, "same.txt"), []byte("loser"), 0o600)
-	if _, _, _, err := runner.finishHelperCopy(context.Background(), parent, "winner", winner); err != nil {
+	if _, _, _, err := runner.finishHelperCopy(context.Background(), parent, "winner", "helper-winner", winner); err != nil {
 		t.Fatal(err)
 	}
-	applied, collisions, kept, err := runner.finishHelperCopy(context.Background(), parent, "loser", loser)
+	applied, collisions, kept, err := runner.finishHelperCopy(context.Background(), parent, "loser", "helper-loser", loser)
 	if err != nil || len(applied) != 0 || strings.Join(collisions, ",") != "same.txt" {
 		t.Fatalf("loser applied=%v collisions=%v kept=%q err=%v", applied, collisions, kept, err)
 	}
@@ -63,7 +63,7 @@ func TestWritingHelpersApplyWholeOrKeepCollision2rt(t *testing.T) {
 	defer parentRace.Close()
 	_ = os.WriteFile(filepath.Join(parentRace.Root, "same.txt"), []byte("helper"), 0o600)
 	_ = os.WriteFile(filepath.Join(real, "same.txt"), []byte("parent"), 0o600)
-	if applied, collisions, _, err := runner.finishHelperCopy(context.Background(), parent, "parent-race", parentRace); err != nil || len(applied) != 0 || len(collisions) != 1 {
+	if applied, collisions, _, err := runner.finishHelperCopy(context.Background(), parent, "parent-race", "helper-parent-race", parentRace); err != nil || len(applied) != 0 || len(collisions) != 1 {
 		t.Fatalf("parent race applied=%v collisions=%v err=%v", applied, collisions, err)
 	}
 }
@@ -220,7 +220,7 @@ func TestWritingHelperReturnIsOneUndoGroup2rt(t *testing.T) {
 	defer copy.Close()
 	_ = os.WriteFile(filepath.Join(copy.Root, "old.txt"), []byte("after"), 0o600)
 	_ = os.WriteFile(filepath.Join(copy.Root, "new.txt"), []byte("new"), 0o600)
-	if applied, _, _, err := runner.finishHelperCopy(context.Background(), parent, "helper", copy); err != nil || len(applied) != 2 {
+	if applied, _, _, err := runner.finishHelperCopy(context.Background(), parent, "helper", "helper-helper", copy); err != nil || len(applied) != 2 {
 		t.Fatalf("applied=%v err=%v", applied, err)
 	}
 	result, err := undo.Undo(parent.ID, parent.Run.RunID)

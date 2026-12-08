@@ -21,7 +21,11 @@ type DelegateResult struct {
 	Applied    []string         `json:"applied,omitempty"`
 	Collided   []string         `json:"collided,omitempty"`
 	Scratch    string           `json:"scratch,omitempty"`
-	Connection string           `json:"connection,omitempty"`
+	// Files are what the helper wrote, at the paths they have now it has ended, with their
+	// sizes (item 35c); Kept is set when they were kept aside, not applied in place.
+	Files      []DelegateFile `json:"files,omitempty"`
+	Kept       string         `json:"kept,omitempty"`
+	Connection string         `json:"connection,omitempty"`
 	// Tools are the helper's effective tools and Grant its read-only service
 	// (2rt check 12, item 347).
 	Tools []string `json:"tools,omitempty"`
@@ -33,6 +37,14 @@ type DelegateResult struct {
 	Checks     []DelegateCheck `json:"checks,omitempty"`
 	MoreChecks int             `json:"more_checks,omitempty"`
 	Ref        string          `json:"ref,omitempty"`
+}
+
+// DelegateFile is one file a helper wrote: where it is now, and its size; Removed when the
+// helper deleted it (item 35c).
+type DelegateFile struct {
+	Path    string `json:"path"`
+	Bytes   int64  `json:"bytes"`
+	Removed bool   `json:"removed,omitempty"`
 }
 
 type DelegateRequest struct {
@@ -65,7 +77,7 @@ func (d *Delegate) DescriptionFor(enabled map[string]bool) string {
 }
 func (*Delegate) Name() string { return "delegate" }
 func (*Delegate) Description() string {
-	return "Delegate a precise, self-contained task to an isolated helper. Set write true only when it must change files; name another connection by label when wanted."
+	return "Delegate a precise, self-contained task to an isolated helper. Set write true only when it must change files; the files it writes come back with its result at the paths it states. Name another connection by label when wanted."
 }
 func (*Delegate) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{"task": map[string]any{"type": "string"}, "thoroughness": map[string]any{"type": "string", "enum": []string{"quick", "thorough"}, "default": "quick"}, "write": map[string]any{"type": "boolean", "default": false}, "connection": map[string]any{"type": "string"},

@@ -469,12 +469,30 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 	r.bus.Publish(events.New(events.MessageAppended, child.ID, "", map[string]any{"message": message, "parent_session_id": parent.ID}))
 	ctx = context.WithValue(ctx, operatorReviewOwnerKey{}, operatorReviewOwner{chat: parent, runID: parentState.Run.RunID})
 	reason, detail, _ := r.Run(ctx, child, r.id("delegate"))
+	// keepUnfinished keeps what a stopped or failed writing helper wrote, aside in the
+	// chat's folder, and says where: its copy is removed when it returns (item 35c)
+	keepUnfinished := func() {
+		if copy == nil {
+			return
+		}
+		changed, aside, err := r.keepStoppedHelper(parent, child.ID, ref, copy)
+		if err != nil {
+			log.Printf("delegate: a stopped helper's files could not be kept: %v", err)
+			return
+		}
+		if len(changed) > 0 {
+			result.Files, result.Kept = helperFiles(aside, changed), aside
+			result.Summary = realPaths(lastAssistantSummary(child.MessagesCopy()), copy.Root, aside)
+		}
+	}
 	if ctx.Err() != nil {
+		keepUnfinished()
 		settle(tools.DelegateCancelled, "stopped before it finished")
 		result.Partial = true
 		return result, ctx.Err()
 	}
 	if reason != "done" {
+		keepUnfinished()
 		err := fmt.Errorf("delegate stopped: %s: %s", reason, detail)
 		settle(tools.DelegateFailed, reason+": "+detail)
 		result.Partial = true
@@ -502,11 +520,21 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 	result.Summary = summary
 	if copy != nil {
 		var err error
-		result.Applied, result.Collided, result.Scratch, err = r.finishHelperCopy(ctx, parent, child.ID, copy)
+		result.Applied, result.Collided, result.Scratch, err = r.finishHelperCopy(ctx, parent, child.ID, ref, copy)
 		if err != nil {
+			keepUnfinished()
 			settle(tools.DelegateFailed, "its files could not be applied: "+err.Error())
 			return result, err
 		}
+		// item 35c: the result names where the files are now, not the removed copy
+		place := copy.Source
+		if len(result.Collided) > 0 {
+			place, result.Kept = result.Scratch, result.Scratch
+			result.Files = helperFiles(place, result.Collided)
+		} else {
+			result.Files = helperFiles(place, result.Applied)
+		}
+		result.Summary = realPaths(result.Summary, copy.Root, place)
 		if len(result.Collided) > 0 {
 			settle(tools.DelegateCollided, "its files were kept aside because the workspace changed meanwhile")
 			return result, nil

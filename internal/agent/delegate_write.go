@@ -153,7 +153,7 @@ func fileState(path string) (helperFile, bool, error) {
 	return helperFile{digest: sha256.Sum256(data), mode: info.Mode(), size: int64(len(data))}, true, err
 }
 
-func (r *Runner) finishHelperCopy(ctx context.Context, parent *session.Session, childID string, copyRoot *helperCopy) ([]string, []string, string, error) {
+func (r *Runner) finishHelperCopy(ctx context.Context, parent *session.Session, childID, ref string, copyRoot *helperCopy) ([]string, []string, string, error) {
 	after, err := treeSnapshot(copyRoot.Root)
 	if err != nil {
 		return nil, nil, "", err
@@ -171,11 +171,7 @@ func (r *Runner) finishHelperCopy(ctx context.Context, parent *session.Session, 
 		}
 	}
 	if len(collided) > 0 {
-		scratchRoot := r.cfg().Workspace
-		if scratchRoot == "" {
-			scratchRoot = os.TempDir()
-		}
-		scratch := filepath.Join(scratchRoot, parent.ID, "helper-collisions", filepath.Base(childID))
+		scratch := r.helperAside(parent, childID, ref, copyRoot)
 		if err := keepHelperChanges(copyRoot.Root, scratch, changed, after); err != nil {
 			return nil, collided, "", err
 		}
@@ -216,6 +212,71 @@ func (r *Runner) finishHelperCopy(ctx context.Context, parent *session.Session, 
 		}
 	}
 	return changed, nil, "", err
+}
+
+// helperAside is where a helper's files are kept when they are not applied in place: a
+// folder of its own inside the chat's working folder, so the parent can read them and
+// they go when the chat's folder goes (item 35c). Where writing to that folder needs his
+// approval, they are kept outside it instead, as before.
+func (r *Runner) helperAside(parent *session.Session, childID, ref string, copyRoot *helperCopy) string {
+	if !r.gate.requiredFor(parent, "write_file") {
+		return filepath.Join(copyRoot.Source, "helper-files", ref)
+	}
+	scratchRoot := r.cfg().Workspace
+	if scratchRoot == "" {
+		scratchRoot = os.TempDir()
+	}
+	return filepath.Join(scratchRoot, parent.ID, "helper-collisions", filepath.Base(childID))
+}
+
+// keepStoppedHelper keeps what a helper that was stopped or failed had written, aside,
+// so nothing it wrote is lost when its copy is removed (item 35c). It returns where.
+func (r *Runner) keepStoppedHelper(parent *session.Session, childID, ref string, copyRoot *helperCopy) ([]string, string, error) {
+	after, err := treeSnapshot(copyRoot.Root)
+	if err != nil {
+		return nil, "", err
+	}
+	changed := changedFiles(copyRoot.Before, after)
+	if len(changed) == 0 {
+		return nil, "", nil
+	}
+	aside := r.helperAside(parent, childID, ref, copyRoot)
+	if err := keepHelperChanges(copyRoot.Root, aside, changed, after); err != nil {
+		return nil, "", err
+	}
+	return changed, aside, nil
+}
+
+// helperFiles lists the changed files at the place they are now, with their sizes.
+func helperFiles(place string, changed []string) []tools.DelegateFile {
+	files := make([]tools.DelegateFile, 0, len(changed))
+	for _, rel := range changed {
+		path := filepath.Join(place, filepath.FromSlash(rel))
+		info, err := os.Stat(path)
+		if err != nil {
+			if _, deleted := os.Stat(path + ".deleted"); deleted == nil || os.IsNotExist(err) {
+				files = append(files, tools.DelegateFile{Path: path, Removed: true})
+			}
+			continue
+		}
+		files = append(files, tools.DelegateFile{Path: path, Bytes: info.Size()})
+	}
+	return files
+}
+
+// realPaths rewrites the helper's copy, wherever its words name it, to the place its
+// files are now: the helper was shown the copy, which is removed when it ends (item 35c).
+func realPaths(text, copyRoot, place string) string {
+	if text == "" || copyRoot == "" {
+		return text
+	}
+	for _, form := range []string{copyRoot, filepath.ToSlash(copyRoot)} {
+		text = strings.ReplaceAll(text, form, place)
+	}
+	if resolved, err := filepath.EvalSymlinks(copyRoot); err == nil && resolved != copyRoot {
+		text = strings.ReplaceAll(text, resolved, place)
+	}
+	return text
 }
 
 func keepHelperChanges(root, scratch string, changed []string, after map[string]helperFile) error {

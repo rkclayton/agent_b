@@ -89,6 +89,9 @@ func filesFixture(t *testing.T, root string, names [3]string, hold bool) (*Runne
 	cfg.Connections = []config.Connection{connection}
 	bus := events.NewBus()
 	coordinator := tools.NewFileCoordinator(session.NewWorkspaceRegistry(), func(id string) string { return id }, bus)
+	if runtime.GOOS != "windows" {
+		cfg.Shell.Command = []string{"sh", "-c"} // the default names powershell
+	}
 	shell := tools.NewShell(cfg.Shell)
 	runner := NewRunner(bus, tools.New(tools.NewReadFile(cfg.Tools.ReadFile), tools.NewWriteFile(coordinator), shell, tools.NewRunScript(shell)), &PromptRenderer{text: "system", delegate: "helper"}, func(id string) (*config.Connection, bool) { return &connection, id == connection.ID }, func() config.Config { return cfg })
 	runner.SetDelegateFileCoordinator(coordinator)

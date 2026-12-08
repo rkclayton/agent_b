@@ -469,7 +469,7 @@
       }
     }
   ],
-  "revision": 5,
+  "revision": 6,
   "frame_types": {
     "DIRECT_OFFER": "0x50",
     "DIRECT_ANSWER": "0x51",

@@ -202,9 +202,11 @@ func TestALostRouteEndsTheTransportSessionAndANewOneGoesDirect(t *testing.T) {
 	routeLossAfter.Store(int64(1500 * time.Millisecond))
 	t.Cleanup(func() { routeKeepaliveEvery.Store(keepalive); routeLossAfter.Store(loss) })
 	b := newStandIn(t)
+	b.deadline = time.Minute // the real broker pings an idle link; this one must not cut it
 	replies := make(chan string, 8)
 	received := func(plaintext []byte) { replies <- string(plaintext) }
-	agent, device := linkDirect(t, b, true, true, echoPrefix, received)
+	pc := &eventLog{}
+	agent, device := linkDirectVia(t, b, Dial(b.address), true, true, echoPrefix, received, func(c *Client) { c.OnSessionEvent(pc.add) })
 	waitRoute(t, agent, device, "direct", 10*time.Second)
 	roundTrip(t, device, replies, "before the loss")
 	// the phone's network goes away: its end of the route stops without a word
@@ -244,7 +246,11 @@ func TestALostRouteEndsTheTransportSessionAndANewOneGoesDirect(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(again.Close)
-	<-ready
+	select {
+	case <-ready:
+	case <-time.After(15 * time.Second):
+		t.Fatalf("the phone's new connection got no session; PC log:\n%s", pc.text())
+	}
 	waitRoute(t, agent, again, "direct", 10*time.Second)
 	roundTrip(t, again, replies, "after the loss")
 	select {
@@ -254,6 +260,10 @@ func TestALostRouteEndsTheTransportSessionAndANewOneGoesDirect(t *testing.T) {
 	}
 	if offers := b.count("agent 0x50", b.frames); offers != 2 {
 		t.Fatalf("offers=%d, want one per transport session", offers)
+	}
+	// item 35q: the lost route ended alone; the PC's broker connection stayed (§ 8)
+	if auths := b.count("agent 0x03", b.frames); auths != 1 {
+		t.Fatalf("the PC authenticated %d times: a lost route closed its broker connection", auths)
 	}
 }
 

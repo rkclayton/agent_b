@@ -129,13 +129,18 @@ type Client struct {
 	pendingBytes int
 	room         *sync.Cond // signalled when pending shrinks or the session changes
 	heldPeer     *peerPayload
-	rateRefusals int
-	rateBefore   uint64
-	rateTries    int       // resends of this refusal episode (item 34z)
-	rateSince    time.Time // the episode's first refusal
-	rateCounts   rateCounts
-	retryTimer   *time.Timer
-	queueRefused bool // a queue_full came; the next session sends the refused again
+	// item 35q: a broker handshake waiting for SESSION_RESPONSE may be replaced at once by
+	// a PEER connected=true (the phone connected again), once it has waited peerRestartAge
+	peerRestarts  bool
+	responseWait  bool
+	handshakeSent time.Time
+	rateRefusals  int
+	rateBefore    uint64
+	rateTries     int       // resends of this refusal episode (item 34z)
+	rateSince     time.Time // the episode's first refusal
+	rateCounts    rateCounts
+	retryTimer    *time.Timer
+	queueRefused  bool // a queue_full came; the next session sends the refused again
 	// handled remembers request ids already executed, so a RESEND after a reconnect
 	// delivers the same answer instead of running the work twice. the
 	// deduplication at the execution boundary.
@@ -217,6 +222,14 @@ const handshakeLimitMax = 4 * handshakeLimit
 // handshakeRetry is how long after an abandoned handshake the next one starts on the
 // same connection, when no PEER has started one first (item 350).
 const handshakeRetry = time.Second
+
+// peerRestartAge is how long a handshake waits for SESSION_RESPONSE before a report that
+// the phone connected again replaces it with a fresh one; reports closer together than
+// this start one handshake between them, never a burst (item 35q).
+const peerRestartAge = time.Second
+
+// errPeerReconnected is a handshake replaced because the phone connected again (item 35q).
+var errPeerReconnected = errors.New("broker: the phone connected again during the handshake")
 
 // queueFullWait is how long, after the session that follows a queue_full, the sender
 // waits for the broker's RESENDs before it sends the refused messages again (item 2wr).
@@ -736,7 +749,16 @@ func (c *Client) establish(ctx context.Context, transport Transport) error {
 	}
 	bounded, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
+	c.handshakeSent, c.responseWait = time.Now(), true
 	frame, err := c.readHandshake(bounded, transport, hexID(handshakeID))
+	c.responseWait = false
+	if errors.Is(err, errPeerReconnected) {
+		// the phone's new connection never saw this SESSION_INIT; its late answer, if
+		// any, is ignored, and the bound is not doubled: the phone was not slow
+		c.abandonedIDs[c.abandonedNext] = hexID(handshakeID)
+		c.abandonedNext = (c.abandonedNext + 1) % len(c.abandonedIDs)
+		return err
+	}
 	if err != nil {
 		return c.abandoned(ctx, bounded, err, "response", hexID(handshakeID), bound, started)
 	}
@@ -980,13 +1002,28 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 	openSession := func() error {
 		retryAt = time.Time{}
 		peerStarted := c.now()
-		if err := c.establish(ctx, transport); err != nil {
+		c.peerRestarts = true
+		err := c.establish(ctx, transport)
+		c.peerRestarts = false
+		if err != nil {
 			if errors.Is(err, errOpeningUndeliverable) {
 				return nil
 			}
+			if errors.Is(err, errPeerReconnected) {
+				// item 35q: one fresh handshake for the phone's new connection, at once
+				c.recordEvent("PEER received connected=true during the handshake: a fresh handshake at once")
+				retryAt = time.Now()
+				return nil
+			}
 			if errors.Is(err, errHandshakeAbandoned) {
+				// a report held because the handshake was young: the phone is there, so
+				// the next handshake starts at once rather than after the retry (item 35q)
+				wait := handshakeRetry
+				if held := c.heldPeer; held != nil && held.Connected {
+					wait = 0
+				}
 				c.heldPeer = nil
-				retryAt = time.Now().Add(handshakeRetry)
+				retryAt = time.Now().Add(wait)
 				return nil
 			}
 			failure := c.handshakeError("peer", peerStarted, err)
@@ -1040,6 +1077,21 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 				continue
 			}
 		}
+		if errors.Is(err, errRouteLost) && ctx.Err() == nil {
+			// item 35q: a silent direct route ends alone; the broker connection stays and
+			// the next handshake starts on it
+			if stopSession != nil {
+				stopSession()
+				stopSession = nil
+			}
+			c.leaveDirect(transport, "silent")
+			c.dropSession("timeout", "")
+			c.setState("holding", nil)
+			if err := openSession(); err != nil {
+				return err
+			}
+			continue
+		}
 		if err != nil && ctx.Err() == nil && readCtx.Err() != nil {
 			c.recordEvent("handshake again on the same connection")
 			if err := openSession(); err != nil {
@@ -1076,6 +1128,9 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 				stopSession()
 				stopSession = nil
 			}
+			// item 35q: a pinned route belonged to the phone's earlier connection; it ends
+			// here and the next handshake goes through the broker on this same connection
+			c.leaveDirect(transport, map[bool]string{false: "the phone left", true: "the phone connected again"}[peer.Connected])
 			reason := "replaced"
 			if !peer.Connected {
 				reason = "peer_closed"
@@ -1769,6 +1824,10 @@ func (c *Client) readHandshake(ctx context.Context, transport Transport, handsha
 			var peer peerPayload
 			if err := DecodeInto(frame.Payload, &peer); err != nil {
 				return Frame{}, err
+			}
+			if peer.Connected && c.peerRestarts && c.responseWait && time.Since(c.handshakeSent) >= peerRestartAge {
+				c.heldPeer = nil
+				return Frame{}, errPeerReconnected
 			}
 			c.heldPeer = &peer
 			continue

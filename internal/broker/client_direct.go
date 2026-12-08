@@ -307,6 +307,21 @@ func (c *Client) waitRoute() {
 	}
 }
 
+// leaveDirect ends this transport session's direct route because why (fixed words) and
+// forgets its attempt, so the phone's next session gets its own; the broker connection
+// stays (item 35q). The pairing log's line gives the route's age and keepalive counts.
+func (c *Client) leaveDirect(transport Transport, why string) {
+	route := asRoute(transport)
+	if route == nil {
+		return
+	}
+	age, sent, heard, pinned := route.leave()
+	c.endDirect()
+	if pinned {
+		c.recordEvent(fmt.Sprintf("direct route ended: %s; pinned %d s; keepalives sent %d heard %d; the broker connection stays", why, int(age/time.Second), sent, heard))
+	}
+}
+
 // endDirect forgets the transport session's attempt; the next transport
 // session may try again.
 func (c *Client) endDirect() {

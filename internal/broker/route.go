@@ -31,6 +31,7 @@ type routeTransport struct {
 	mu       sync.Mutex
 	mode     int
 	endpoint *direct.Endpoint
+	pinnedAt time.Time // item 35q: for the route's age on the line that records its end
 	inbox    chan []byte
 	failed   chan error
 	stopped  chan struct{}
@@ -223,8 +224,28 @@ func (r *routeTransport) attach(endpoint *direct.Endpoint) {
 // pin moves the session's frames to the channel for the rest of this transport session.
 func (r *routeTransport) pin() {
 	r.mu.Lock()
-	r.mode = routePinned
+	r.mode, r.pinnedAt = routePinned, time.Now()
 	r.mu.Unlock()
+}
+
+// leave closes a pinned route whose phone has gone or connected again, and returns the
+// transport to the broker for the next handshake: the broker connection stays (item
+// 35q). It returns the route's age and keepalive counts; ok is false when nothing was
+// pinned.
+func (r *routeTransport) leave() (age time.Duration, sent, heard int, ok bool) {
+	r.mu.Lock()
+	endpoint, pinned, at := r.endpoint, r.mode == routePinned, r.pinnedAt
+	r.endpoint, r.mode = nil, routeRelay
+	r.mu.Unlock()
+	if endpoint == nil {
+		return 0, 0, 0, false
+	}
+	sent, heard = endpoint.Keepalives()
+	_ = endpoint.Close()
+	if !pinned {
+		return 0, sent, heard, false
+	}
+	return time.Since(at), sent, heard, true
 }
 
 // detach gives up a channel that did not reach route_pinned; the relay carries on.

@@ -73,7 +73,9 @@ type Endpoint struct {
 	drained chan struct{}
 	// peerMax is the largest message the other end accepts; nothing larger is sent (item 35s)
 	peerMax int
-	accept  int
+	// keepalives sent and heard on stream 1, for the pairing log's end-of-route line (item 35q)
+	keepalivesSent, keepalivesHeard int
+	accept                          int
 }
 
 // Options configure an endpoint. STUN is the broker host's STUN address
@@ -260,7 +262,12 @@ func (e *Endpoint) Start(ctx context.Context, remote Local) error {
 			e.receive(message.Data)
 		}
 	})
-	keepalive.OnMessage(func(webrtc.DataChannelMessage) { heard() })
+	keepalive.OnMessage(func(webrtc.DataChannelMessage) {
+		heard()
+		e.mu.Lock()
+		e.keepalivesHeard++
+		e.mu.Unlock()
+	})
 	session.OnBufferedAmountLow(func() {
 		select {
 		case e.drained <- struct{}{}:
@@ -342,7 +349,20 @@ func (e *Endpoint) Keepalive() error {
 	if closed || keepalive == nil {
 		return errors.New("direct: the route is closed")
 	}
-	return keepalive.Send([]byte{})
+	if err := keepalive.Send([]byte{}); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	e.keepalivesSent++
+	e.mu.Unlock()
+	return nil
+}
+
+// Keepalives are the keepalives this end sent and heard on the route (item 35q).
+func (e *Endpoint) Keepalives() (sent, heard int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.keepalivesSent, e.keepalivesHeard
 }
 
 // Silent is how long nothing has arrived on the route.

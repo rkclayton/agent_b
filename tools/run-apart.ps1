@@ -7,6 +7,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repository = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
+# the arms name packages relative to the repository: started from another folder, go found no module
+Set-Location -LiteralPath $repository
 $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 if ([string]::IsNullOrWhiteSpace($ResultPath)) { $ResultPath = Join-Path $repository "logs\evidence\apart-$Tag.json" }
 $results = New-Object System.Collections.Generic.List[object]

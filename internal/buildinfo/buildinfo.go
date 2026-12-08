@@ -14,7 +14,7 @@ import (
 var (
 	Commit          string
 	Dirty           string
-	Tag             = "v1.60.154"
+	Tag             = "v1.60.155"
 	ReleaseIdentity = "agentb-release-identity:development"
 )
 

@@ -32,7 +32,10 @@ const (
 	batchMaxDeadline     = 300 * time.Second
 	batchMaxBackoff      = 30 * time.Second
 	batchMaxPages        = 50
-	batchReceiptsKept    = 4
+	// HelperResultBytes is the largest service result a helper keeps for aggregate and
+	// ids_from: a full batch receipt and its envelope (item 35u)
+	HelperResultBytes = batchMaxBodyBytes + 256<<10
+	batchReceiptsKept = 4
 )
 
 type serviceBatchState struct {
@@ -41,10 +44,35 @@ type serviceBatchState struct {
 	receipts []coverageReceipt
 	serial   int
 	source   func(*session.Session, string) (string, bool)
+	helpers  func(*session.Session, string) (string, bool)
 	sleep    func(context.Context, time.Duration) error
 }
 
 // SetResultSource lets a batch take its IDs from a retained result.
+// SetHelperResultSource gives a helper's own service results by id (item 35u): a helper's
+// session is not projected, so its results are kept by the runner for its life.
+func (c *CallService) SetHelperResultSource(source func(*session.Session, string) (string, bool)) {
+	c.batches.mu.Lock()
+	c.batches.helpers = source
+	c.batches.mu.Unlock()
+}
+
+// retained is a result by id: the helper's own first, then the chat's.
+func (c *CallService) retained(item *session.Session, id string) (string, bool) {
+	c.batches.mu.Lock()
+	source, helpers := c.batches.source, c.batches.helpers
+	c.batches.mu.Unlock()
+	if helpers != nil && item != nil && item.ParentSessionID != "" {
+		if content, ok := helpers(item, id); ok {
+			return content, true
+		}
+	}
+	if source == nil {
+		return "", false
+	}
+	return source(item, id)
+}
+
 func (c *CallService) SetResultSource(source func(*session.Session, string) (string, bool)) {
 	c.batches.mu.Lock()
 	c.batches.source = source
@@ -99,13 +127,16 @@ type coverageReceipt struct {
 
 type batchPlan struct {
 	service, path, pageParam, listSource string
-	ids                                  []string
-	supplied, duplicates                 int
-	listComplete                         bool
-	query                                map[string]any
-	pageStart, maxPages, workers         int
-	deadline                             time.Duration
-	resume                               *coverageReceipt
+	// cursorField is where in a page's body the next page's cursor is (item 35u); a page
+	// without one is the last, and the first page is asked for without the parameter
+	cursorField                  string
+	ids                          []string
+	supplied, duplicates         int
+	listComplete                 bool
+	query                        map[string]any
+	pageStart, maxPages, workers int
+	deadline                     time.Duration
+	resume                       *coverageReceipt
 }
 
 func (c *CallService) batchClock() (func() time.Time, func(context.Context, time.Duration) error) {
@@ -148,8 +179,10 @@ func (c *CallService) planBatch(item *session.Session, args map[string]any) (bat
 		return plan, errors.New(`reads must be an object such as {"path":"items/{id}","ids":["1","2"]}`)
 	}
 	plan.path, _ = reads["path"].(string)
-	if !strings.Contains(plan.path, "{id}") {
-		return plan, errors.New(`reads.path must contain {id}, for example "tickets/{id}"`)
+	plan.query, _ = reads["query"].(map[string]any)
+	keyed := strings.Contains(plan.path, "{id}") || queryNamesID(plan.query)
+	if strings.TrimSpace(plan.path) == "" {
+		return plan, errors.New(`reads.path is required, for example "tickets/{id}", or "devices" with page to read one list to its end`)
 	}
 	raw := []string{}
 	if list, ok := reads["ids"].([]any); ok {
@@ -184,6 +217,13 @@ func (c *CallService) planBatch(item *session.Session, args map[string]any) (bat
 			plan.listSource, plan.listComplete = previous.ListSource, previous.ListComplete
 		}
 	}
+	if !keyed && plan.resume == nil {
+		// item 35u: one list read to its end, page after page, is one target
+		if len(raw) > 0 {
+			return plan, errors.New(`ids need {id} in reads.path or in a reads.query value, such as "tickets/{id}"`)
+		}
+		raw, plan.listSource = []string{plan.path}, "path"
+	}
 	if len(raw) == 0 {
 		return plan, errors.New("reads needs ids, ids_from or resume")
 	}
@@ -203,9 +243,13 @@ func (c *CallService) planBatch(item *session.Session, args map[string]any) (bat
 	if len(plan.ids) > batchMaxTargets {
 		return plan, fmt.Errorf("reads takes at most %d distinct targets in one call; this list has %d, so send it in parts", batchMaxTargets, len(plan.ids))
 	}
-	plan.query, _ = reads["query"].(map[string]any)
 	if page, ok := reads["page"].(map[string]any); ok {
 		plan.pageParam, _ = page["param"].(string)
+		plan.cursorField, _ = page["cursor"].(string)
+		plan.cursorField = strings.TrimSpace(plan.cursorField)
+		if plan.cursorField != "" && plan.pageParam == "" {
+			return plan, errors.New("reads.page.cursor needs param: the query parameter the cursor is sent in")
+		}
 		if start, ok := page["start"].(float64); ok && start >= 0 {
 			plan.pageStart = int(start)
 		}
@@ -221,6 +265,17 @@ func (c *CallService) planBatch(item *session.Session, args map[string]any) (bat
 		plan.deadline = min(time.Duration(seconds*float64(time.Second)), batchMaxDeadline)
 	}
 	return plan, nil
+}
+
+// queryNamesID is whether a query value takes the target's id, such as a day's
+// window {"from":"{id}T00:00:00Z","to":"{id}T23:59:59Z"} (item 35u).
+func queryNamesID(query map[string]any) bool {
+	for _, value := range query {
+		if text, ok := value.(string); ok && strings.Contains(text, "{id}") {
+			return true
+		}
+	}
+	return false
 }
 
 func idText(value any) string {
@@ -241,13 +296,10 @@ func idText(value any) string {
 // for arrays, such as body.items[].id. A result whose body was cut, or a
 // service result that says more remains, is an incomplete list.
 func (c *CallService) idsFromResult(item *session.Session, resultID, field string) ([]string, bool, error) {
-	c.batches.mu.Lock()
-	source := c.batches.source
-	c.batches.mu.Unlock()
-	if source == nil || resultID == "" || field == "" {
+	if resultID == "" || field == "" {
 		return nil, false, errors.New("ids_from needs result_id and field")
 	}
-	content, ok := source(item, resultID)
+	content, ok := c.retained(item, resultID)
 	if !ok {
 		return nil, false, fmt.Errorf("result %s is not a retained result of this chat", resultID)
 	}
@@ -511,7 +563,7 @@ func coverageLine(r coverageReceipt) string {
 func (c *CallService) readTarget(ctx context.Context, item *session.Session, plan batchPlan, id string, now func() time.Time, sleep func(context.Context, time.Duration) error, deadline time.Time, retries *sync.Map) readTarget {
 	target := readTarget{ID: id}
 	path := strings.ReplaceAll(plan.path, "{id}", url.PathEscape(id))
-	page := plan.pageStart
+	page, cursor := plan.pageStart, ""
 	for pages := 0; ; pages++ {
 		if plan.pageParam != "" && pages >= plan.maxPages {
 			target.State, target.Reason, target.NextPage = "partial", "more pages remain", page
@@ -519,9 +571,16 @@ func (c *CallService) readTarget(ctx context.Context, item *session.Session, pla
 		}
 		query := map[string]any{}
 		for key, value := range plan.query {
+			if text, ok := value.(string); ok {
+				value = strings.ReplaceAll(text, "{id}", id)
+			}
 			query[key] = value
 		}
-		if plan.pageParam != "" {
+		switch {
+		case plan.cursorField != "" && cursor != "":
+			query[plan.pageParam] = cursor
+		case plan.cursorField != "":
+		case plan.pageParam != "":
 			query[plan.pageParam] = float64(page)
 		}
 		request := map[string]any{"service": plan.service, "method": "GET", "path": path}
@@ -596,6 +655,17 @@ func (c *CallService) readTarget(ctx context.Context, item *session.Session, pla
 		empty := emptyBody(body)
 		if !empty || len(target.bodies) == 0 {
 			target.bodies = append(target.bodies, body)
+		}
+		if plan.cursorField != "" {
+			cursor = ""
+			if values := walkField(body, strings.Split(plan.cursorField, ".")); len(values) == 1 {
+				cursor = idText(values[0])
+			}
+			if cursor == "" || empty {
+				target.State, target.Empty = "complete", empty && target.Pages == 1
+				return target
+			}
+			continue
 		}
 		if plan.pageParam == "" || empty {
 			target.State, target.Empty = "complete", empty && target.Pages == 1

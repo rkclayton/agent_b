@@ -37,6 +37,31 @@ type DelegateResult struct {
 	Checks     []DelegateCheck `json:"checks,omitempty"`
 	MoreChecks int             `json:"more_checks,omitempty"`
 	Ref        string          `json:"ref,omitempty"`
+	// Steps are the helper's model answers with their times and, for each tool call
+	// they made, its time, outcome and size (item 35u): counts and times only.
+	Steps        []DelegateStep `json:"steps,omitempty"`
+	StepsDropped int            `json:"steps_dropped,omitempty"`
+}
+
+// DelegateStep is one helper model answer and the tool calls it made.
+type DelegateStep struct {
+	Turn          int                `json:"turn"`
+	FirstOutputMS int64              `json:"first_output_ms"`
+	OutputMS      int64              `json:"output_ms"`
+	PromptTokens  int                `json:"prompt_tokens,omitempty"`
+	CachedTokens  int                `json:"cached_tokens,omitempty"`
+	OutputTokens  int                `json:"output_tokens,omitempty"`
+	Tools         []DelegateToolStep `json:"tools,omitempty"`
+}
+
+// DelegateToolStep is one helper tool call: never its arguments or its result's text.
+type DelegateToolStep struct {
+	Name   string `json:"name"`
+	MS     int64  `json:"ms"`
+	OK     bool   `json:"ok"`
+	Class  string `json:"class,omitempty"`
+	Bytes  int    `json:"bytes"`
+	Tokens int    `json:"tokens"`
 }
 
 // DelegateFile is one file a helper wrote: where it is now, and its size; Removed when the
@@ -77,10 +102,11 @@ func (d *Delegate) DescriptionFor(enabled map[string]bool) string {
 }
 func (*Delegate) Name() string { return "delegate" }
 func (*Delegate) Description() string {
-	return "Delegate a precise, self-contained task to an isolated helper. Set write true only when it must change files; the files it writes come back with its result at the paths it states. Name another connection by label when wanted."
+	return "Delegate a precise, self-contained task to an isolated helper. Set write true only when it must change files; the files it writes come back with its result at the paths it states. Leave model out to run it on this chat's model."
 }
 func (*Delegate) Schema() map[string]any {
-	return map[string]any{"type": "object", "properties": map[string]any{"task": map[string]any{"type": "string"}, "thoroughness": map[string]any{"type": "string", "enum": []string{"quick", "thorough"}, "default": "quick"}, "write": map[string]any{"type": "boolean", "default": false}, "connection": map[string]any{"type": "string"},
+	return map[string]any{"type": "object", "properties": map[string]any{"task": map[string]any{"type": "string"}, "thoroughness": map[string]any{"type": "string", "enum": []string{"quick", "thorough"}, "default": "quick"}, "write": map[string]any{"type": "boolean", "default": false},
+		"model":        map[string]any{"type": "string", "description": "The model the helper runs on, by the name the agent picker shows; leave out for this chat's model. A service to read goes in read_service, not here"},
 		"tools":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Tools the helper must have, such as web_search; one it cannot have is named with why before it starts"},
 		"read_service": map[string]any{"type": "string", "description": "One registered HTTP service name or https origin the helper may read with GET or HEAD"},
 		"evidence":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Refs of earlier helpers in this chat whose checked findings this helper starts from"}}, "required": []string{"task"}}
@@ -105,7 +131,12 @@ func (d *Delegate) CallDetailed(ctx context.Context, parent *session.Session, ar
 		return CallDetail{Err: errors.New("delegate runner is unavailable")}
 	}
 	write, _ := args["write"].(bool)
-	connection, _ := args["connection"].(string)
+	// item 35u: the argument is model; a call that still says connection, as an older
+	// journal does, is taken as model
+	connection, _ := args["model"].(string)
+	if strings.TrimSpace(connection) == "" {
+		connection, _ = args["connection"].(string)
+	}
 	readService, _ := args["read_service"].(string)
 	var wanted []string
 	if list, ok := args["tools"].([]any); ok {

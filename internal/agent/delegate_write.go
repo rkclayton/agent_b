@@ -333,15 +333,16 @@ func (r *Runner) delegateConnection(ctx context.Context, parent *session.Session
 		return state.ConnectionID, connection.Label, nil
 	}
 	var selected *config.Connection
-	for i := range r.cfg().Connections {
-		candidate := r.cfg().Connections[i]
-		if strings.EqualFold(candidate.Label, label) || candidate.ID == label {
-			selected = &candidate
-			break
+	for _, byModel := range []bool{false, true} {
+		for i := range r.cfg().Connections {
+			candidate := r.cfg().Connections[i]
+			if selected == nil && helperModelMatches(candidate, label, byModel) {
+				selected = &candidate
+			}
 		}
 	}
 	if selected == nil {
-		return "", "", fmt.Errorf("delegate connection %s is unavailable", label)
+		return "", "", r.unknownHelperModel(label)
 	}
 	// item 34w (audit row 6): only "Yes, for this chat" is remembered, and the
 	// chat's other grants clear it; "Just once" covers one helper and "No" is

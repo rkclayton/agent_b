@@ -69,7 +69,8 @@ type runState struct {
 	// item 34x: the first streamed token and the end of the call, so the time
 	// the model spent generating is known apart from waiting and prefill.
 	firstToken, answerEnded                         time.Time
-	capacityWaits                                   int // item 345: waits behind another chat on a busy server
+	firstOutput                                     time.Time // item 35u: the first streamed delta of any kind but progress
+	capacityWaits                                   int       // item 345: waits behind another chat on a busy server
 	modelRetries                                    *atomic.Int32
 	toolCalls, durableToolCalls                     []events.ToolCall
 	toolArgumentMS                                  map[string]int
@@ -496,7 +497,7 @@ func (x *runState) callModelStep() runOutcome {
 	x.response = llm.Response{}
 	x.callErr = nil
 	x.partial = ""
-	x.answerBegan, x.firstToken = false, time.Time{}
+	x.answerBegan, x.firstToken, x.firstOutput = false, time.Time{}, time.Time{}
 	type argumentStream struct {
 		bytes, runes int
 		first, last  time.Time
@@ -520,6 +521,9 @@ func (x *runState) callModelStep() runOutcome {
 			x.response, x.callErr = x.client.ChatStreamStatus(x.callCtx, x.request, func(delta llm.Delta) {
 				stopStatus()
 				if delta.Kind != "progress" {
+					if !x.answerBegan {
+						x.firstOutput = time.Now()
+					}
 					x.answerBegan = true
 					if x.firstToken.IsZero() && delta.Text != "" {
 						x.firstToken = time.Now()
@@ -758,6 +762,7 @@ func (x *runState) readAnswer() runOutcome {
 	responseEvent.Raw = redactToolCallHeaders(string(x.response.Raw), rawToolCalls)
 	r.bus.Publish(responseEvent)
 	if x.s.Role == "e" && x.s.ParentSessionID != "" {
+		r.recordHelperAnswer(x.s.ID, x.turn, x.answerStarted, x.firstOutput, x.answerEnded, x.response.Usage)
 		r.bus.Publish(events.New(events.DelegatedUsage, x.s.ParentSessionID, x.runID, map[string]any{"connection_id": x.connection.ID, "usage": responseData["usage"], "tool_calls": x.durableToolCalls}))
 	}
 	r.stage(x.s, x.runID, x.turn, "parse", func() {})
@@ -844,11 +849,18 @@ func (x *runState) runRawTool(item *runToolResult) {
 		outcome := r.executeTool(x.ctx, x.s, x.runID, item.call.ID, item.call.Name, item.args)
 		item.content, item.ok, item.operatorContext = outcome.Content, outcome.OK, outcome.OperatorContext
 		item.category, item.untrusted, item.metadata = outcome.Category, outcome.Untrusted, outcome.Metadata
-		if status, _ := item.metadata["status"].(int); item.ok && item.call.Name == "call_service" && x.enabled["visualization"] &&
-			status >= 200 && status < 300 && len(item.call.ID) <= 160 && len(item.content) <= tools.VisualizationSourceBytes &&
+		retainUpTo := tools.VisualizationSourceBytes
+		if x.s.ReadGrant != "" {
+			retainUpTo = tools.HelperResultBytes
+		}
+		if status, _ := item.metadata["status"].(int); item.ok && item.call.Name == "call_service" && (x.enabled["visualization"] || x.s.ReadGrant != "") &&
+			status >= 200 && status < 300 && len(item.call.ID) <= 160 && len(item.content) <= retainUpTo &&
 			item.metadata["file"] == nil && strings.HasPrefix(item.content, "{") {
 			id, _ := json.Marshal(item.call.ID)
 			item.content = `{"result_id":` + string(id) + "," + item.content[1:]
+			if x.s.ReadGrant != "" {
+				r.keepHelperResultContent(x.s.ID, item.call.ID, item.content)
+			}
 		}
 		if item.ok && x.enabled["visualization"] && len(item.call.ID) <= 160 &&
 			(item.call.Name == "read_file" || item.call.Name == "fetch_url") && !strings.HasPrefix(item.content, "[visualization JSON]\n") {
@@ -1027,6 +1039,10 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 				remainingResultTokens = max(0, remainingResultTokens-resultTokens)
 			}
 			data := toolResultEventData(x.turn, item.call.ID, item.call.Name, item.content, item.ok, item.operatorContext, item.untrusted, item.ms, resultTokens, item.metadata)
+			if x.s.Role == "e" && x.s.ParentSessionID != "" {
+				class, _ := data["class"].(string)
+				r.recordHelperTool(x.s.ID, tools.DelegateToolStep{Name: item.call.Name, MS: item.ms, OK: item.ok, Class: class, Bytes: len(item.content), Tokens: resultTokens})
+			}
 			x.s.IncrementToolCall(item.call.Name)
 			r.bus.Publish(events.New(events.ToolResult, x.s.ID, x.runID, data))
 		}

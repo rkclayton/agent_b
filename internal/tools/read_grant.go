@@ -44,6 +44,10 @@ func (c *CallService) checkReadGrant(grant string, args map[string]any) error {
 	}
 	name, _ := args["service"].(string)
 	name = strings.TrimSpace(name)
+	// counting a retained result reaches nothing outside the chat (item 35u)
+	if _, counting := args["aggregate"]; counting && name == "" {
+		return nil
+	}
 	if _, registered := c.service(grant); registered {
 		if name != grant {
 			return fmt.Errorf("refused: this helper may only read the service %s", grant)
@@ -60,7 +64,7 @@ func (c *CallService) checkReadGrant(grant string, args map[string]any) error {
 // ReadGrantSchema is call_service as a granted helper sees it: one destination,
 // read methods, no connector proposals and no list of stored bindings.
 func ReadGrantSchema(grant string) (string, map[string]any) {
-	description := fmt.Sprintf("Read %s with GET or HEAD. Nothing else is reachable through this tool.", grant)
+	description := fmt.Sprintf("Read %s with GET or HEAD. Nothing else is reachable through this tool. For many targets or pages send reads (one call, a coverage receipt); to count rows send aggregate on a retained result instead of counting by hand.", grant)
 	return description, map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -70,7 +74,10 @@ func ReadGrantSchema(grant string) (string, map[string]any) {
 			"query":   map[string]any{"type": "object", "description": "Query parameters", "additionalProperties": true},
 			"offset":  map[string]any{"type": "integer", "description": "One-based response-body byte offset for a repeated request", "default": 1},
 			"limit":   map[string]any{"type": "integer", "description": "Maximum response-body bytes"},
+			// item 35u: the batch read and the exact count, as the parent has them
+			"reads":     readsSchema,
+			"aggregate": aggregateSchema,
 		},
-		"required": []string{"service", "method"},
+		"required": []string{},
 	}
 }

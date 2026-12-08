@@ -176,11 +176,11 @@ var aggregateSchema = map[string]any{"type": "object", "description": "Count a r
 
 // readsSchema is item 348's keyed batch read.
 var readsSchema = map[string]any{"type": "object", "description": "Read many keyed targets of this service in one call (GET only); the result is a coverage receipt with each target's state and data", "properties": map[string]any{
-	"path":        map[string]any{"type": "string", "description": "Path with {id}, such as tickets/{id}"},
+	"path":        map[string]any{"type": "string", "description": "Path with {id}, such as tickets/{id}; or no {id} to read one list to its end with page; or put {id} in a query value instead, such as a day's window {\"from\":\"{id}T00:00:00Z\",\"to\":\"{id}T23:59:59Z\"} with the days as ids"},
 	"ids":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 	"ids_from":    map[string]any{"type": "object", "description": "Take ids from a retained result: {result_id, field} with a dotted field and [] for lists, such as body.items[].id"},
-	"query":       map[string]any{"type": "object", "additionalProperties": true},
-	"page":        map[string]any{"type": "object", "description": "{param, start, max}: read pages until an empty page"},
+	"query":       map[string]any{"type": "object", "additionalProperties": true, "description": "Query parameters for every target; {id} in a value is replaced by the target's id"},
+	"page":        map[string]any{"type": "object", "description": "{param, start, max}: read numbered pages until an empty page; with cursor (the dotted field of a page's body holding the next cursor, such as next_cursor) the cursor is sent in param until a page has none"},
 	"concurrency": map[string]any{"type": "integer", "default": batchDefaultWorkers, "maximum": batchMaxConcurrency},
 	"deadline_s":  map[string]any{"type": "integer", "default": 60, "maximum": 300},
 	"resume":      map[string]any{"type": "string", "description": "A receipt to continue: completed targets are not read again"},

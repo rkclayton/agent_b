@@ -154,7 +154,8 @@ type Runner struct {
 	delegateWake       chan struct{}
 	delegateApprovals  map[string]chan struct{}
 	delegateApproved   map[string]bool
-	helperResults      map[string][]keptHelper // guarded by delegateMu
+	helperResults      map[string][]keptHelper   // guarded by delegateMu
+	helperSteps        map[string]*helperStepLog // by helper session id; guarded by delegateMu
 	// item 345: waits for another chat's run on a busy connection
 	connectionWaiter func(ctx context.Context, sessionID, connectionID string, limit time.Duration) bool
 }
@@ -439,6 +440,8 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 	// never an unconditional "completed".
 	r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "ref": ref, "status": "running"}))
 	result := tools.DelegateResult{Ref: ref, Tools: plan.Tools, Grant: plan.GrantLabel}
+	r.openHelperSteps(child.ID)
+	defer r.closeHelperSteps(child.ID)
 	if request.Connection != "" {
 		result.Connection = connectionLabel
 	}
@@ -452,6 +455,7 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 			result.ToolCalls += tool.Calls
 		}
 		result.Untrusted = child.ExternalContentSeen()
+		result.Steps, result.StepsDropped = r.helperStepsOf(child.ID)
 		if result.Summary == "" {
 			result.Summary = lastAssistantSummary(result.Transcript)
 		}

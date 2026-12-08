@@ -120,13 +120,10 @@ func aggregateSummary(out aggregateResult, groupBy []string) string {
 // batch receipt whose results are keyed by id, with * for every key). A cut
 // result, or a receipt that is not complete, is not a complete source.
 func (c *CallService) retainedRows(item *session.Session, resultID, path string) ([]map[string]any, bool, error) {
-	c.batches.mu.Lock()
-	source := c.batches.source
-	c.batches.mu.Unlock()
-	if source == nil || resultID == "" || path == "" {
+	if resultID == "" || path == "" {
 		return nil, false, errors.New("aggregate needs result_id and rows")
 	}
-	content, ok := source(item, resultID)
+	content, ok := c.retained(item, resultID)
 	if !ok {
 		return nil, false, fmt.Errorf("result %s is not a retained result of this chat", resultID)
 	}
@@ -168,6 +165,13 @@ func walkRows(value any, parts []string) []any {
 		sort.Strings(keys)
 		out := []any{}
 		for _, key := range keys {
+			// a target read in several pages holds a list of page bodies (item 35u)
+			if pages, ok := object[key].([]any); ok && len(parts) > 1 && !strings.HasPrefix(parts[1], "[]") {
+				for _, page := range pages {
+					out = append(out, walkRows(page, parts[1:])...)
+				}
+				continue
+			}
 			out = append(out, walkRows(object[key], parts[1:])...)
 		}
 		return out

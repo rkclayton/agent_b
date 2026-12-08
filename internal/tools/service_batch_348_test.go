@@ -250,3 +250,63 @@ func TestBatchReadsReportCoverageFromResponses348(t *testing.T) {
 		}
 	})
 }
+
+// Item 35u: reads follows a cursor named in the page's body, reads one list to its end
+// when the path has no {id}, and puts {id} into a query value; a granted helper may count.
+func TestReadsFollowACursorAndAWindowInTheQuery35u(t *testing.T) {
+	var seen []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.URL.RequestURI())
+		cursor := r.URL.Query().Get("cursor")
+		switch {
+		case r.URL.Path == "/devices" && cursor == "":
+			_, _ = w.Write([]byte(`{"items":[{"id":1},{"id":2}],"meta":{"next":"c2"}}`))
+		case r.URL.Path == "/devices" && cursor == "c2":
+			_, _ = w.Write([]byte(`{"items":[{"id":3}],"meta":{"next":""}}`))
+		case r.URL.Path == "/alerts":
+			_, _ = w.Write([]byte(`{"items":[{"day":"` + r.URL.Query().Get("from") + `"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	tool := NewCallService(map[string]config.Service{"fleet": {Kind: "http", BaseURL: server.URL, Auth: "none", AllowedMethods: []string{"GET"}, TimeoutS: 5, MaxBodyKB: 64}})
+	detail := tool.CallDetailed(context.Background(), nil, map[string]any{"service": "fleet", "reads": map[string]any{"path": "devices", "page": map[string]any{"param": "cursor", "cursor": "meta.next"}}})
+	if detail.Err != nil || !strings.Contains(detail.Content, `"complete":1`) || !strings.Contains(detail.Content, `"id":3`) {
+		t.Fatalf("cursor read: %v %s", detail.Err, detail.Content)
+	}
+	if strings.Join(seen, " ") != "/devices /devices?cursor=c2" {
+		t.Fatalf("requests=%v", seen)
+	}
+	seen = nil
+	detail = tool.CallDetailed(context.Background(), nil, map[string]any{"service": "fleet", "reads": map[string]any{"path": "alerts", "ids": []any{"2026-12-01", "2026-12-02"}, "query": map[string]any{"from": "{id}T00:00:00Z"}}})
+	if detail.Err != nil || !strings.Contains(detail.Content, `2026-12-02T00:00:00Z`) || len(seen) != 2 {
+		t.Fatalf("window read: %v %v %s", detail.Err, seen, detail.Content)
+	}
+	if detail = tool.CallDetailed(context.Background(), nil, map[string]any{"service": "fleet", "reads": map[string]any{"path": "alerts", "ids": []any{"1"}}}); detail.Err == nil || !strings.Contains(detail.Err.Error(), "{id}") {
+		t.Fatalf("ids without {id}: %v", detail.Err)
+	}
+	if detail = tool.CallDetailed(context.Background(), nil, map[string]any{"service": "fleet", "reads": map[string]any{"path": "devices", "page": map[string]any{"cursor": "meta.next"}}}); detail.Err == nil || !strings.Contains(detail.Err.Error(), "param") {
+		t.Fatalf("cursor without param: %v", detail.Err)
+	}
+	// a granted helper may count a retained result, and still reach no other service
+	helper := &session.Session{ID: "chat-delegate-e-1", ParentSessionID: "chat", ReadGrant: "fleet"}
+	if err := tool.checkReadGrant("fleet", map[string]any{"aggregate": map[string]any{"result_id": "x", "rows": "body.items[]"}}); err != nil {
+		t.Fatalf("aggregate refused: %v", err)
+	}
+	if err := tool.checkReadGrant("fleet", map[string]any{"service": "other", "aggregate": map[string]any{}}); err == nil {
+		t.Fatal("an aggregate naming another service passed the grant")
+	}
+	tool.SetHelperResultSource(func(item *session.Session, id string) (string, bool) {
+		return `{"status":200,"body":{"items":[{"s":"a"},{"s":"a"},{"s":"b"}]}}`, item == helper && id == "r1"
+	})
+	detail = tool.CallDetailed(context.Background(), helper, map[string]any{"aggregate": map[string]any{"result_id": "r1", "rows": "body.items[]", "group_by": []any{"s"}}})
+	if detail.Err != nil || !strings.Contains(detail.Content, `"summary":"3 rows; a 2; b 1"`) {
+		t.Fatalf("helper count: %v %s", detail.Err, detail.Content)
+	}
+	_, schema := ReadGrantSchema("fleet")
+	properties := schema["properties"].(map[string]any)
+	if properties["reads"] == nil || properties["aggregate"] == nil {
+		t.Fatal("the granted schema has no reads or aggregate")
+	}
+}

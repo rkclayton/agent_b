@@ -2,6 +2,7 @@ package tools
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math/big"
@@ -67,8 +68,11 @@ func (v *Visualization) inputs(s *session.Session, args map[string]any) (visuali
 		// item 351: figures the user typed are drawn as theirs; anything else is an example
 		if source, _ := args["rows_source"].(string); source == "user" {
 			data.UserFigures = true
+		} else if source == "agent" {
+			// item 35d: figures the agent worked out; checked against source_ids and marked
+			data.agentRows = true
 		} else if source != "" && source != "invented" {
-			return primary, nil, nil, fmt.Errorf("rows_source must be user or invented")
+			return primary, nil, nil, fmt.Errorf("rows_source must be user or invented, or agent with source_ids")
 		} else {
 			data.Sample = true
 		}
@@ -116,7 +120,12 @@ func (v *Visualization) inputs(s *session.Session, args map[string]any) (visuali
 		if source.SourceLabel != "" {
 			data.SourceLabels = append(data.SourceLabels, source.SourceLabel)
 		}
-		rows = append(rows, values[:min(len(values), visualizationScanRows-len(rows))]...)
+		taken := values[:min(len(values), visualizationScanRows-len(rows))]
+		if visualizationUsesResult(args) {
+			// item 35d: each row can be labelled with the result it came from
+			taken = withResultLabel(taken, cmp.Or(source.SourceLabel, id))
+		}
+		rows = append(rows, taken...)
 		data.Observed += len(values)
 		data.Partial = data.Partial || source.Cursor.More || source.Cursor.Offset > 1
 	}
@@ -131,7 +140,7 @@ func (v *Visualization) inputs(s *session.Session, args map[string]any) (visuali
 	return primary, rows, data, nil
 }
 
-func visualizationAggregate(data *visualizationData, rows []any, action, label, measure, unit string, body any) ([]any, error) {
+func visualizationAggregate(data *visualizationData, rows []any, action, label, measure, second, unit string, body any) ([]any, error) {
 	if (action != "sum" && action != "count") || (action == "sum" && measure == "") || (label != "" && measure == label) {
 		return nil, fmt.Errorf("choose count or a numeric measure to sum")
 	}
@@ -139,6 +148,10 @@ func visualizationAggregate(data *visualizationData, rows []any, action, label, 
 		category any
 		value    big.Rat
 		places   int
+		// second is value2's sum, by the same label (item 35d)
+		second       big.Rat
+		secondPlaces int
+		secondKnown  bool
 	}
 	buckets := map[string]*bucket{}
 	order := make([]*bucket, 0)
@@ -186,6 +199,15 @@ func visualizationAggregate(data *visualizationData, rows []any, action, label, 
 		}
 		group.value.Add(&group.value, value)
 		group.places = max(group.places, places)
+		if second != "" {
+			if cell := visualizationCellValue(visualizationField(row, second)); cell != nil && cell.Number {
+				if amount, ok := new(big.Rat).SetString(cell.Text); ok {
+					group.second.Add(&group.second, amount)
+					group.secondPlaces = max(group.secondPlaces, decimalPlaces(cell.Text))
+					group.secondKnown = true
+				}
+			}
+		}
 	}
 	if known == 0 {
 		return nil, fmt.Errorf("visualization summary has no known values")
@@ -196,7 +218,11 @@ func visualizationAggregate(data *visualizationData, rows []any, action, label, 
 	}
 	result := make([]any, 0, len(order))
 	for _, group := range order {
-		result = append(result, map[string]any{label: group.category, measure: json.Number(group.value.FloatString(min(324, group.places)))})
+		row := map[string]any{label: group.category, measure: json.Number(group.value.FloatString(min(324, group.places)))}
+		if second != "" && group.secondKnown {
+			row[second] = json.Number(group.second.FloatString(min(324, group.secondPlaces)))
+		}
+		result = append(result, row)
 	}
 	return result, nil
 }

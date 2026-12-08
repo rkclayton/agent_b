@@ -102,7 +102,7 @@ func visualizationTimes(rows []any, label, end string, source any) ([]any, []vis
 	clock := func(row any, name string) (int64, error) {
 		stamp, mode := parseVisualizationTime(visualizationText(visualizationField(row, name)))
 		if mode == "" {
-			return 0, fmt.Errorf("%s %q needs an ISO date or timestamp", "time field", name)
+			return 0, fmt.Errorf("time field %q needs an ISO date or timestamp; for ordered labels such as W1 or Q3 use view line", name)
 		}
 		if mode == "local" && location != nil {
 			y, m, d := stamp.Date()

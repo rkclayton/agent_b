@@ -28,7 +28,7 @@ func NewVisualization(source func(*session.Session, string) (string, bool)) *Vis
 
 func (*Visualization) Name() string { return "visualization" }
 func (*Visualization) Description() string {
-	return "Answer in prose by default. Emit one view per call using authorized JSON result IDs from read_file, fetch_url or call_service, or sample_rows for figures the user typed or requested invented data. Call again for another useful view. Give each distinct view a title and explain the finding in the turn that requests it. Chat presents charts and delivered files in recorded order. Use comparison with result_id for two labeled observations or a category plus a planned/actual pair. Use comparison with result_ids in baseline, current order for two named results. Use before_after for matched record snapshots. Honor text-only requests."
+	return "Answer in prose by default; draw one view per call, with a title, and explain the finding in prose. Rows come from earlier JSON results of this chat, or sample_rows. Example: a result whose body is {\"items\":[{\"day\":\"2026-12-01\",\"visits\":9},{\"day\":\"2026-12-02\",\"visits\":12}]} draws with {\"view\":\"bar\",\"result_id\":\"<its id>\",\"rows_path\":\"items\",\"label\":\"day\",\"value\":\"visits\"}. To chart several results together (a page per day), send result_ids; label _result names the result each row came from. To count or sum per day from date-times, send that field as label with bucket day, timezone and aggregate. sample_rows are figures the user typed (rows_source user), invented examples (invented), or figures you worked out (agent, with source_ids naming the results they came from). Line takes ordered labels of any kind; timeline needs times. Comparison draws two results, two rows of one result, or value and value2 of one result. Use before_after for matched record snapshots. Honor text-only requests."
 }
 
 func (v *Visualization) Schema() map[string]any {
@@ -40,16 +40,19 @@ func (v *Visualization) Schema() map[string]any {
 		"result_id":          field("One authorized JSON result from this chat"),
 		"result_ids":         map[string]any{"type": "array", "items": field("Authorized result ID, in source order"), "minItems": 1, "maxItems": 16},
 		"sample_rows":        map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "minItems": 1, "maxItems": visualizationRows, "description": "Rows to draw when no result holds them: figures the user typed in this chat, or invented examples when requested. Say which in rows_source."},
-		"rows_source":        map[string]any{"type": "string", "enum": []string{"invented", "user"}, "description": "For sample_rows: user for the user's own figures, drawn as theirs; invented (the default) for examples, drawn as sample data."},
+		"rows_source":        map[string]any{"type": "string", "enum": []string{"invented", "user", "agent"}, "description": "For sample_rows: user for the user's own figures, drawn as theirs; agent for figures you worked out, with source_ids naming the results they came from; invented (the default) for examples, drawn as sample data."},
+		"source_ids":         map[string]any{"type": "array", "items": field("Authorized result ID"), "minItems": 1, "maxItems": visualizationInputLimit, "description": "For rows_source agent: the results your rows were worked out from. Each row's label and figure is checked against them."},
+		"source_rows_path":   field("Optional dotted path to the row array in each source_ids result."),
+		"bucket":             map[string]any{"type": "string", "enum": []string{"day"}, "description": "Group a date-time label by calendar day in timezone before aggregate."},
 		"view":               map[string]any{"type": "string", "enum": []string{"table", "bar", "line", "timeline", "comparison", "grouped", "summary", "before_after", "pie"}},
 		"title":              field("Optional descriptive title; omit redundant labels"),
 		"column_labels":      map[string]any{"type": "object", "additionalProperties": field("Readable field label")},
 		"item_noun":          field("Optional plural noun for grouped item counts"),
 		"rows_path":          field("Optional dotted path. Omit for an array body or a sole top-level array."),
 		"fields":             map[string]any{"type": "array", "items": field("Field in each row"), "maxItems": 8},
-		"label":              field("Category or date field for a chart, group field for grouped, period field for comparison."),
+		"label":              field("Category or date field for a chart, group field for grouped, period field for comparison. _result labels each row with the result it came from."),
 		"value":              field("Numeric measure field for a chart or comparison."),
-		"value2":             field("Optional second numeric field for a paired bar, with the same units."),
+		"value2":             field("Optional second numeric field for a paired bar or a second line, with the same units."),
 		"event":              field("Event description field for a timeline; label is its timestamp field."),
 		"aggregate":          map[string]any{"type": "string", "enum": []string{"sum", "count"}, "description": "Aggregate all covered records before limiting the view. Use label to group when applicable."},
 		"skipped_inputs":     index,
@@ -110,6 +113,12 @@ type visualizationData struct {
 	ItemNoun      string                 `json:"item_noun,omitempty"`
 	Total         string                 `json:"total,omitempty"`
 	GroupCounts   map[string]int         `json:"group_counts,omitempty"`
+	// Mark and SourceFigures are for rows the agent worked out (item 35d): "checked against
+	// source" when every figure was reproduced from the results named, "prepared by the
+	// agent" otherwise; a figure reproduced differently is given beside the row, by index.
+	Mark          string   `json:"mark,omitempty"`
+	SourceFigures []string `json:"source_figures,omitempty"`
+	agentRows     bool
 }
 
 type visualizationSource struct {
@@ -131,7 +140,7 @@ func (v *Visualization) Call(ctx context.Context, s *session.Session, args map[s
 func (v *Visualization) CallDetailed(_ context.Context, s *session.Session, args map[string]any) CallDetail {
 	view, err := v.build(s, args)
 	if err != nil {
-		return CallDetail{Err: err}
+		return CallDetail{Err: visualizationRefusal(err, args)}
 	}
 	if view.View == "summary" {
 		return CallDetail{Content: view.summary()}
@@ -166,16 +175,16 @@ func visualizationArg(args map[string]any, key string) string {
 func (v *Visualization) read(s *session.Session, id string) (visualizationSource, error) {
 	var source visualizationSource
 	if v.source == nil || s == nil || id == "" {
-		return source, fmt.Errorf("visualization source is unavailable in this chat")
+		return source, errVisualizationSource
 	}
 	content, ok := v.source(s, id)
 	if !ok || len(content) > VisualizationSourceBytes+4096 {
-		return source, fmt.Errorf("visualization source is unavailable in this chat")
+		return source, errVisualizationSource
 	}
 	decoder := json.NewDecoder(strings.NewReader(content))
 	decoder.UseNumber()
 	if err := decoder.Decode(&source); err != nil || source.Status < 200 || source.Status >= 300 {
-		return source, fmt.Errorf("visualization requires successful structured JSON")
+		return source, fmt.Errorf("%w: it requires successful structured JSON", errVisualizationSource)
 	}
 	if source.Body == nil {
 		// a batch receipt or an exact count is its own body (item 349 check 3);
@@ -207,20 +216,38 @@ func (v *Visualization) build(s *session.Session, args map[string]any) (*visuali
 	fields := visualFields(rows)
 	label, measure, unit := arg("label"), arg("value"), arg("unit")
 	action, second := arg("aggregate"), arg("value2")
+	if bucket := arg("bucket"); bucket != "" {
+		if bucket != "day" {
+			return nil, fmt.Errorf("bucket takes day")
+		}
+		if label == "" {
+			return nil, fmt.Errorf("bucket day needs label, the date or time field to group by day")
+		}
+		if rows, err = visualizationByDay(rows, label, cmp.Or(data.TimeZone, visualDimension(source.Body, nil, "", "timezone", "time_zone"))); err != nil {
+			return nil, err
+		}
+		fields = visualFields(rows)
+	}
 	labelRole := "category"
 	if kind == "line" || kind == "timeline" {
 		labelRole = "time"
 	}
 	if label != "" || slices.Contains([]string{"bar", "line", "timeline", "pie", "grouped"}, kind) {
-		label, err = chooseVisualField(rows, fields, "label", label, labelRole, arg("end"), arg("event"))
-		if err != nil {
-			return nil, err
+		chosen, chooseErr := chooseVisualField(rows, fields, "label", label, labelRole, arg("end"), arg("event"))
+		if chooseErr != nil && kind == "line" && label == "" {
+			// item 35d: a line takes ordered labels that are not dates
+			chosen, chooseErr = chooseVisualField(rows, fields, "label", "", "category", arg("end"), arg("event"))
 		}
+		if chooseErr != nil {
+			return nil, chooseErr
+		}
+		label = chosen
 	}
 	if kind == "bar" && measure == "" && second == "" && action == "" {
 		measure, second = comparableFields(fields)
 	}
-	if measure != "" || kind == "line" || kind == "pie" || kind == "bar" && action != "count" || action == "sum" {
+	// a count needs no measure, whatever the view (item 35d: a line of records per day)
+	if measure != "" || (kind == "line" || kind == "pie" || kind == "bar") && action != "count" || action == "sum" {
 		measure, err = chooseVisualField(rows, fields, "value", measure, "measure", label, second)
 		if err != nil {
 			return nil, err
@@ -230,15 +257,20 @@ func (v *Visualization) build(s *session.Session, args map[string]any) (*visuali
 		if _, err := chooseVisualField(rows, fields, "value2", second, "measure"); err != nil {
 			return nil, err
 		}
-		if second == measure || kind != "bar" || action != "" {
-			return nil, fmt.Errorf("value2 needs a distinct measure in an unaggregated bar")
+		switch {
+		case second == measure:
+			return nil, fmt.Errorf("value2 %q is also value; value2 is a second measure, another numeric field", second)
+		case kind != "bar" && kind != "line":
+			return nil, fmt.Errorf("value2 is a second measure for a bar or a line; view %s draws one measure, so send it without value2", kind)
+		case action == "count":
+			return nil, fmt.Errorf("value2 needs aggregate sum or no aggregate; count makes one measure")
 		}
 	}
 	if err := validateVisualDimension(source.Body, rows, unit, "unit"); err != nil {
 		return nil, err
 	}
 	if action != "" {
-		rows, err = visualizationAggregate(data, rows, action, label, measure, unit, source.Body)
+		rows, err = visualizationAggregate(data, rows, action, label, measure, second, unit, source.Body)
 		if err != nil {
 			return nil, err
 		}
@@ -309,7 +341,11 @@ func (v *Visualization) build(s *session.Session, args map[string]any) (*visuali
 		return nil, fmt.Errorf("visualization needs fields from a series or a table")
 	}
 	var times []visualTimeRow
-	if kind == "line" || kind == "timeline" {
+	if kind == "line" && !visualizationAllDates(rows, label) {
+		// item 35d: labels that are not dates (W1, Q3, Mon, a name) are drawn in the
+		// order the rows give them, evenly spaced, as written
+		data.AxisMode = "ordered"
+	} else if kind == "line" || kind == "timeline" {
 		rows, times, data.AxisMode, err = visualizationTimes(rows, label, arg("end"), source.Body)
 		if err != nil {
 			return nil, err
@@ -393,6 +429,11 @@ func (v *Visualization) build(s *session.Session, args map[string]any) (*visuali
 	}
 	if isChart && (!hasValue || len(data.Rows) < 2) {
 		return nil, fmt.Errorf("visualization chart needs a series")
+	}
+	if data.agentRows {
+		if err := v.checkAgentRows(s, args, data, label, measure); err != nil {
+			return nil, err
+		}
 	}
 	data.Fields = visualizationLabels(data.Fields, args["column_labels"])
 	return data, nil

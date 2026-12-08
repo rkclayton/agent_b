@@ -1413,6 +1413,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .visualization-bars { display:grid; gap:4px; font-variant-numeric:tabular-nums; }
 .visualization-bar-row { display:grid; grid-template-columns:minmax(0,2fr) minmax(30px,3fr) minmax(0,1fr); align-items:center; gap:8px; }
 .visualization-bar-values { display:grid; text-align:right; }
+.visualization-source-figure { color:var(--alarm); font-size:.85em; }
 .visualization-tracks { display:grid; gap:4px; }
 .visualization-track { height:10px; position:relative; display:block; background:var(--bezel); }
 .visualization-track i { position:absolute; top:0; bottom:0; border-left:1px solid var(--mute); }

@@ -130,33 +130,57 @@ export function visualizationChart(document, data, { portable = false, width = 5
       rule(left, position, right, position);
       label(left - 5, position + 4, text, muted, "end", 11);
     }
-    label(left, offset + 14, data.unit || data.fields.slice(1).join(" · "), muted, "start", 11);
-    const times = trend ? safeRows.map(row => timePoint(row[0])) : [];
+    const series = data.fields.slice(1);
+    if (trend && series.length > 1 && !data.unit) {
+      // a line of more than one measure keys each name in its own colour (item 35d)
+      let keyX = left;
+      series.forEach((name, index) => {
+        label(keyX, offset + 14, name, colours[index % colours.length], "start", 11);
+        keyX += Array.from(name).length * 6.5 + 14;
+      });
+    } else label(left, offset + 14, data.unit || series.join(" · "), muted, "start", 11);
+    // labels that are not dates (W1, Q3, a name) are evenly spaced in the rows' order (item 35d)
+    const ordered = trend && data.axis_mode === "ordered";
+    const timed = trend && !ordered;
+    const times = timed ? safeRows.map(row => timePoint(row[0])) : [];
     const start = times.find(Number.isFinite) || 0;
     const duration = ((times.findLast(Number.isFinite) ?? start) - start) || 1;
     const step = axisWidth / (safeRows.length || 1);
-    const x = index => trend ? left + 8 + (axisWidth - 16) * (times[index] - start) / duration : left + step * (index + .5);
-    let previous = null, lastLabel = -Infinity;
-    const lastX = x(safeRows.length - 1);
+    const x = index => timed ? left + 8 + (axisWidth - 16) * (times[index] - start) / duration : left + step * (index + .5);
+    // axis labels are placed by their drawn extent, so a start-anchored first label and a
+    // centred second never run together on a narrow chart (item 35d)
+    let lastRight = -Infinity;
+    const axisText = row => shortened(timed ? displayTimestamp(row[0], data.timezone, true) : row[0]?.text, timed ? 19 : ordered ? 12 : 8);
+    const extent = (text, point, anchor) => {
+      const span = Array.from(text ?? "").length * 6.5;
+      const left = anchor === "start" ? point : anchor === "end" ? point - span : point - span / 2;
+      return [left, left + span];
+    };
+    const finalLeft = extent(axisText(safeRows[safeRows.length - 1]), x(safeRows.length - 1), "end")[0];
+    const previous = [];
     const peak = trend && safeRows.findIndex(row => number(row[1]) / scale === high);
     safeRows.forEach((row, index) => {
       const point = x(index);
       if (!Number.isFinite(point)) return;
       const values = row.slice(1).map(number);
       if (trend) {
-        const amount = values[0];
-        if (Number.isFinite(amount)) {
+        values.forEach((amount, line) => {
+          const colour = colours[line % colours.length];
+          if (!Number.isFinite(amount)) {
+            previous[line] = null;
+            return;
+          }
           const centerY = y(amount);
-          if (previous) rule(previous[0], previous[1], point, centerY, colours[0]).setAttribute("stroke-width", "2");
-          append("circle", { cx: point, cy: centerY, r: 3.5, fill: colours[0] });
-          if (index === peak) {
+          if (previous[line]) rule(previous[line][0], previous[line][1], point, centerY, colour).setAttribute("stroke-width", "2");
+          append("circle", { cx: point, cy: centerY, r: 3.5, fill: colour });
+          if (line === 0 && index === peak) {
             const anchor = point > width / 2 ? "end" : "start";
             const dx = anchor === "end" ? -6 : 6;
             label(point + dx, centerY - 4,
-              displayTimestamp(row[0], data.timezone, true) + " · " + row[1].text, ink, anchor, 11);
+              (timed ? displayTimestamp(row[0], data.timezone, true) : row[0]?.text) + " · " + row[1].text, ink, anchor, 11);
           }
-          previous = [point, centerY];
-        } else previous = null;
+          previous[line] = [point, centerY];
+        });
       } else {
         const barWidth = step * .72 / values.length;
         values.forEach((amount, series) => {
@@ -167,13 +191,13 @@ export function visualizationChart(document, data, { portable = false, width = 5
           });
         });
       }
-      const text = trend ? displayTimestamp(row[0], data.timezone, true) : row[0]?.text;
+      const text = axisText(row);
       const last = index === safeRows.length - 1;
-      const spacing = trend ? (row[0]?.text?.length > 10 ? 87 : 35) : 34;
-      if (index === 0 || last || point - lastLabel >= spacing && lastX - point >= spacing) {
-        const anchor = last ? "end" : index === 0 ? "start" : "middle";
-        label(point, bottom + 18, shortened(text, trend ? 19 : 8), muted, anchor, 11);
-        lastLabel = point;
+      const anchor = last ? "end" : index === 0 ? "start" : "middle";
+      const [left, right] = extent(text, point, anchor);
+      if (index === 0 || last || left >= lastRight + 8 && right <= finalLeft - 8) {
+        label(point, bottom + 18, text, muted, anchor, 11);
+        lastRight = right;
       }
     });
   }

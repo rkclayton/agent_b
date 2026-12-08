@@ -44,6 +44,11 @@ var classPatterns = []struct {
 // rather than empty.
 func ToolErrorClass(content string) string {
 	lowered := strings.ToLower(content)
+	// a tool that says first that its arguments were wrong is placed by that; what it lists
+	// after (the field names a source holds) may contain any word (item 35d)
+	if strings.HasPrefix(strings.TrimPrefix(lowered, "error: "), "invalid argument: ") {
+		return ClassInvalidArgs
+	}
 	for _, entry := range classPatterns {
 		for _, needle := range entry.needle {
 			if strings.Contains(lowered, needle) {

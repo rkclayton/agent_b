@@ -126,7 +126,7 @@ func chooseVisualField(rows []any, fields []visualField, argument, override, rol
 				return override, nil
 			}
 		}
-		return "", fmt.Errorf("%s %q is not present in the selected rows", argument, override)
+		return "", missingVisualField(rows, argument, override)
 	}
 	var candidates, preferred []string
 	for _, field := range fields {

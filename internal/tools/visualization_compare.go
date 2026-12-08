@@ -14,7 +14,7 @@ func (v *Visualization) compare(s *session.Session, args map[string]any) (*visua
 	beforeID, afterID := arg("baseline_result_id"), arg("result_id")
 	if ids := visualizationIDs(args["result_ids"]); args["result_ids"] != nil {
 		if len(ids) != 2 || beforeID != "" || afterID != "" || args["sample_rows"] != nil {
-			return nil, fmt.Errorf("comparison result_ids needs exactly two distinct IDs in baseline, current order")
+			return nil, fmt.Errorf("comparison result_ids needs exactly two distinct IDs in baseline, current order; %s", comparisonForms)
 		}
 		beforeID, afterID = ids[0], ids[1]
 	}
@@ -153,7 +153,7 @@ func (v *Visualization) compare(s *session.Session, args map[string]any) (*visua
 		return data, nil
 	}
 	if !separate && len(newRows) != 2 && (args["baseline_row"] == nil || args["current_row"] == nil) {
-		return nil, fmt.Errorf("choose baseline_row and current_row from %d selected rows", len(newRows))
+		return nil, fmt.Errorf("comparison of one result with %d selected rows needs baseline_row and current_row; %s", len(newRows), comparisonForms)
 	}
 	defaultCurrent := float64(1)
 	if separate {
@@ -216,6 +216,12 @@ func (v *Visualization) compare(s *session.Session, args map[string]any) (*visua
 	}
 	return data, nil
 }
+
+// comparisonForms lists the three calls a comparison draws, one line each (item 35d).
+const comparisonForms = "comparison draws one of: " +
+	"(1) result_ids with two results, baseline then current; " +
+	"(2) result_id with baseline_row and current_row, two rows of one result by index; " +
+	"(3) result_id with value and value2, two measures of one result across its labels"
 
 func comparisonRows(body any, path, argument string) ([]any, error) {
 	if path == "" {

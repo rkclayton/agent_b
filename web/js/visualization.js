@@ -84,6 +84,11 @@ export function createVisualization(document, data, scroller, onExplore, source 
 function breakdownValues(data) {
   const rows = data.more_rows?.length ? [...data.rows, ...data.more_rows] : data.rows;
   if (data.view === "grouped") return { fields: data.fields, rows: [...groupedRows(rows).values()].flat() };
+  // item 35d: a figure the source gives differently stands beside the agent's
+  if (data.source_figures?.length) return {
+    fields: [...data.fields, "From source"],
+    rows: rows.map((row, index) => [...row, data.source_figures[index] ? { text: data.source_figures[index], number: true } : null]),
+  };
   return { fields: data.fields, rows };
 }
 
@@ -178,6 +183,8 @@ function pagedTable(document, { fields, rows }, format) {
 
 function coverage(document, data, compact = false) {
   const facts = [];
+  // item 35d: rows the agent worked out say so, and whether the source reproduced them
+  if (data.mark) facts.push(data.mark[0].toUpperCase() + data.mark.slice(1));
   if (data.as_of) facts.push("As of " + displayTimestamp({ text: data.as_of }, data.timezone));
   if (Number.isSafeInteger(data.reported)) facts.push(data.reported + " reported");
   if (Number.isSafeInteger(data.expected)) facts.push(data.expected + " expected");
@@ -331,6 +338,13 @@ function bars(document, data, limit) {
       const amount = make(document, "span", cellText(row[1 + series]));
       if (paired) amount.setAttribute("aria-label", data.fields[1 + series] + ": " + amount.textContent);
       text.append(amount);
+      const figure = series === 0 && data.source_figures?.[index];
+      if (figure) {
+        // item 35d: the agent's figure stays; the source's is given beside it
+        const source = make(document, "span", "source " + figure);
+        source.className = "visualization-source-figure";
+        text.append(source);
+      }
     }
     line.append(label, tracks, text);
     container.append(line);

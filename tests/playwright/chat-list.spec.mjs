@@ -563,7 +563,7 @@ test("the chat switcher is an agent menu with queued changes and measured captur
   };
   const normal = await open(1), rows = normal.page.locator(".shell-connection-choice");
   await expect(rows).toHaveCount(3); await expect(rows.locator(".shell-agent-name")).toHaveText(["agent_b", "Reviewer", "Writer"]); await expect(rows.first()).toHaveClass(/selected/);
-  await expect(rows.nth(0)).toContainText("Shared"); await expect(rows.nth(0)).toContainText("alpha-model"); await expect(rows.nth(2)).toContainText("Other"); await expect(rows.nth(2)).toContainText("beta-model"); await expect(rows.nth(0)).toContainText("checking");
+  await expect(rows.nth(0)).not.toContainText("Shared"); await expect(rows.nth(0)).toContainText("alpha-model"); await expect(rows.nth(2)).not.toContainText("Other"); await expect(rows.nth(2)).toContainText("beta-model"); await expect(rows.nth(0)).toContainText("checking");
   const type = await rows.first().evaluate((row) => ({ name: parseFloat(getComputedStyle(row.querySelector(".shell-agent-name")).fontSize), detail: parseFloat(getComputedStyle(row.querySelector(".shell-agent-route")).fontSize) })); expect(type.name).toBeGreaterThan(type.detail);
   expect(auditLayoutSnapshot(await normal.page.evaluate(collectLayoutSnapshot, ".shell-connection-menu"))).toEqual([]); await normal.page.screenshot({ path: join(evidence, "agent-menu-1280x860.png") });
   await rows.nth(1).click(); await expect(normal.page.locator(".shell-session-title")).toContainText("next run");

@@ -1728,7 +1728,7 @@ if (realModel) {
   await page.getByTitle("Close").click();
   await page.locator(".shell-session-title").click();
   await page.locator(".shell-connection-menu").waitFor({ state: "visible" });
-  assert.equal(await page.locator(".shell-connection-choice").count(), (await state()).config.connections.length);
+  assert.equal(await page.locator(".shell-connection-choice").count(), (await state()).config.agents.length); // item 358: one row per agent
   assert.ok((await page.locator(".shell-connection-choice").first().innerText()).includes((await state()).config.connections[0].model));
   await captureWithMasks(page, join(baselineDirectory, "profile-header.png"));
   await page.locator(".shell-session-title").click();

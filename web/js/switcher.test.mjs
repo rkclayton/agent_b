@@ -8,13 +8,19 @@ import { modelChoice } from "./panel-lifetime.js";
 const shell = fs.readFileSync(new URL("./shell.js", import.meta.url), "utf8");
 const tokens = fs.readFileSync(new URL("../css/tokens.css", import.meta.url), "utf8");
 
-test("each agent row names its connection and model", () => {
+// Item 358: one list of agents; a row is the agent's name, its model and its state, and
+// never its server or address; no model section and no Agent settings button.
+test("each agent row names its model and state, never its server 358", () => {
+  const menu = shell.slice(shell.indexOf("function renderConnectionMenu"), shell.indexOf("function connectionsList"));
   const row = shell.slice(shell.indexOf("function renderConnectionMenu"), shell.indexOf("row.onclick"));
   assert.match(row, /for \(const agent of store\.config\.agents/);
   assert.match(row, /shell-agent-name/);
   assert.match(row, /shell-connection-model/);
-  assert.match(row, /modelChoice\(connection, agent\.model_assignment\?\.model/);
-  assert.match(row, /escapeHTML\(choice\.server\)/);
+  assert.match(row, /agent\.model_assignment\?\.model/);
+  assert.match(row, /connectionState\(shown\)/);
+  assert.doesNotMatch(row, /choice\.server/);
+  assert.doesNotMatch(menu, /Agent settings|Model for this chat|Agent default|chatModelRows/);
+  assert.doesNotMatch(shell, /function chatModelRows/);
 });
 
 test("a path is shown by its basename, with the whole string on hover", () => {

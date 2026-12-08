@@ -782,9 +782,8 @@ test("the switcher's model column has real room and no ellipsis", async () => {
       clipped: model.scrollWidth > model.clientWidth + 1,
     };
   });
-  // The column the operator was getting 90px of. It is a floor of 180 and a 2fr
-  // share now, and the menu it sits in is 680px wide.
-  expect(measured.model, JSON.stringify(measured)).toBeGreaterThanOrEqual(180);
+  // Item 358: a row is the agent's name with its model and state beside it, each as wide
+  // as its text; the model name is whole, never a fixed column.
   expect(measured.overflow, JSON.stringify(measured)).toBe("clip");
   expect(measured.clipped, "the model name is being cut off").toBe(false);
   expect(Number.parseFloat(measured.fontSize)).toBeLessThan(12);

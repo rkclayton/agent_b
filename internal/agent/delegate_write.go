@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"harness/internal/config"
 	"harness/internal/session"
@@ -153,6 +154,9 @@ func fileState(path string) (helperFile, bool, error) {
 	return helperFile{digest: sha256.Sum256(data), mode: info.Mode(), size: int64(len(data))}, true, err
 }
 
+// helperApplyLock makes a finishing helper's collision check and its write one step.
+var helperApplyLock sync.Mutex
+
 func (r *Runner) finishHelperCopy(ctx context.Context, parent *session.Session, childID, ref string, copyRoot *helperCopy) ([]string, []string, string, error) {
 	after, err := treeSnapshot(copyRoot.Root)
 	if err != nil {
@@ -162,27 +166,40 @@ func (r *Runner) finishHelperCopy(ctx context.Context, parent *session.Session, 
 	if len(changed) == 0 {
 		return nil, nil, "", nil
 	}
-	var collided []string
-	for _, rel := range changed {
-		current, exists, err := fileState(filepath.Join(copyRoot.Source, filepath.FromSlash(rel)))
-		baseline, had := copyRoot.Before[filepath.Clean(filepath.FromSlash(rel))]
-		if err != nil || exists != had || exists && (current.digest != baseline.digest || current.mode.Perm() != baseline.mode.Perm()) {
-			collided = append(collided, rel)
+	// The collision check and the write are one step: two helpers finishing together
+	// must not both find the folder unchanged and then write the same name in turn.
+	// The lock is not held while his approval is awaited; the check runs again after it.
+	asked := false
+	helperApplyLock.Lock()
+	for {
+		var collided []string
+		for _, rel := range changed {
+			current, exists, err := fileState(filepath.Join(copyRoot.Source, filepath.FromSlash(rel)))
+			baseline, had := copyRoot.Before[filepath.Clean(filepath.FromSlash(rel))]
+			if err != nil || exists != had || exists && (current.digest != baseline.digest || current.mode.Perm() != baseline.mode.Perm()) {
+				collided = append(collided, rel)
+			}
 		}
-	}
-	if len(collided) > 0 {
-		scratch := r.helperAside(parent, childID, ref, copyRoot)
-		if err := keepHelperChanges(copyRoot.Root, scratch, changed, after); err != nil {
-			return nil, collided, "", err
+		if len(collided) > 0 {
+			defer helperApplyLock.Unlock()
+			scratch := r.helperAside(parent, childID, ref, copyRoot)
+			if err := keepHelperChanges(copyRoot.Root, scratch, changed, after); err != nil {
+				return nil, collided, "", err
+			}
+			return nil, collided, scratch, nil
 		}
-		return nil, collided, scratch, nil
-	}
-	if r.gate.requiredFor(parent, "write_file") {
+		if asked || !r.gate.requiredFor(parent, "write_file") {
+			break
+		}
+		helperApplyLock.Unlock()
 		approved, err := r.gate.Wait(ctx, parent, parent.Snapshot().Run.RunID, r.id("delegate-apply"), "write_file", map[string]any{"paths": changed})
 		if err != nil || !approved {
 			return nil, nil, "", fmt.Errorf("helper changes were not applied: approval denied")
 		}
+		asked = true
+		helperApplyLock.Lock()
 	}
+	defer helperApplyLock.Unlock()
 	changes := make([]tools.FileBatchChange, 0, len(changed))
 	for _, rel := range changed {
 		state, exists := after[filepath.Clean(filepath.FromSlash(rel))]

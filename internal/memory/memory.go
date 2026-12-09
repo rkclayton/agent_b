@@ -238,7 +238,7 @@ func (m *Manager) MoveToShared(note ShareableNote) error {
 					alreadyShared = true
 				} else if fact.Key != "" && sameFactKey(other.Subject, fact.Subject) &&
 					sameFactKey(other.Key, fact.Key) && parseNote(existingPlain).Scope == parseNote(plain).Scope {
-					return fmt.Errorf("shared memory already has this subject and fact key")
+					return fmt.Errorf("%w: shared memory already has this subject and fact key; update it with its reference from recall", ErrInvalidWrite)
 				}
 			} else {
 				alreadyShared = alreadyShared || strings.EqualFold(noteTextOf(existingPlain), words)
@@ -246,7 +246,7 @@ func (m *Manager) MoveToShared(note ShareableNote) error {
 		}
 		if !alreadyShared {
 			if fact.ID != "" && structured >= maxFactsPerLayer {
-				return fmt.Errorf("shared memory has reached its fact limit")
+				return fmt.Errorf("%w: shared memory holds %d of %d facts; remove one there to make room", ErrMemoryFull, structured, maxFactsPerLayer)
 			}
 			next := strings.TrimRight(normalize(string(shared)), "\n")
 			if next != "" {
@@ -254,7 +254,7 @@ func (m *Manager) MoveToShared(note ShareableNote) error {
 			}
 			next += line + "\n"
 			if exceedsNoteBudget(strings.Split(strings.TrimSpace(next), "\n"), cfg.Memory.MaxTokens) {
-				return fmt.Errorf("shared memory is full")
+				return fmt.Errorf("%w: shared memory is full: %d of %d tokens with this note; remove a shared note to make room", ErrMemoryFull, noteTokens(strings.Split(strings.TrimSpace(next), "\n")), cfg.Memory.MaxTokens)
 			}
 			if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
 				return err

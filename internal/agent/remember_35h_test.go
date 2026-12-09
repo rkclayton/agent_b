@@ -118,3 +118,23 @@ func TestRememberRefusalsAreClassedByCause35h(t *testing.T) {
 		t.Fatalf("a refusal changed the current facts: %d of %d, %v", len(facts), kept, err)
 	}
 }
+
+// Check 4: a removal is a remember call, so it meets exactly the approval a save meets in
+// every approval mode; there is no second tool or path for it.
+func TestARemovalMeetsTheSaveApprovalPath35h(t *testing.T) {
+	for _, mode := range []string{config.ApprovalModeOff, config.ApprovalModeBoundaryOnly, config.ApprovalModeMutating, config.ApprovalModeAll} {
+		cfg := config.Defaults(t.TempDir())
+		cfg.Approval.Mode = mode
+		gate := NewGate(nil, func() config.Config { return cfg })
+		registry, manager, chat := rememberRig35h(t, config.DefaultMemoryMaxTokens)
+		save := map[string]any{"note": "Approval fixture", "scope": "user", "subject": "Fixture", "fact": "Approval"}
+		if outcome := registry.CallDetailed(t.Context(), chat, "remember", save); !outcome.OK {
+			t.Fatal(outcome.Content)
+		}
+		removal := map[string]any{"scope": "user", "reference": referenceOf35h(t, manager, chat, "Approval fixture")}
+		effects := tools.New(tools.NewRemember(manager, events.NewBus()))
+		if gate.required("remember") != (mode == config.ApprovalModeAll) || effects.Effect("remember", removal) != effects.Effect("remember", save) {
+			t.Fatalf("%s: removal and save differ at the gate", mode)
+		}
+	}
+}

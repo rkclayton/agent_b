@@ -55,6 +55,7 @@ function createShell(options = {}) {
     viewAll: () => chatsWindow.open(),
     chooseFolder: () => document.querySelector(".chat-folder-choices > button:not([hidden]):not(:disabled)")?.click(),
     canChooseFolder: () => !!document.querySelector(".chat-folder-choices > button:not([hidden]):not(:disabled)"),
+    notice: (message) => report(message),
     settings: (section) => {
       beginNavigation({ kind: "settings", from: page, to: "settings", fullDocument: false, chatID: store.active, mutationToken: store.mutation_token });
       document.dispatchEvent(new CustomEvent("settings.open", { detail: section ? { section } : undefined }));

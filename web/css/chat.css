@@ -1111,10 +1111,14 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .tool-tick.chat-work-row { min-height: var(--work-leading); }
 .chat-work-time { margin-left: auto; font: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chat-work-time:empty { display: none; }
+/* item 36q: a thought's time rides on its step's row, after the step's own, muted */
+.tool-tick.chat-work-row > .chat-work-thought-time { flex: none; margin-left: 0; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chat-work-thought-time:empty { display: none; }
+.chat-page > :where(:not(.app-shell)) button.chat-work-row.chat-work-earlier { color: var(--mute); }
 .chat-work-fold .chat-work-time, .chat-notice-row .chat-work-time { flex: none; margin-left: 0; }
 .chat-work-fold > .chat-work-rows { padding-inline-start: calc(var(--ct) * .7); }
 .chat-work-summary { gap: calc(var(--ct) / 2); min-height: var(--work-leading); padding: 0; }
-.chat-work-detail, .chat-response .thinking-body, .chat-response .tool-detail, .chat-live-status .thinking-body {
+.chat-work-detail, .chat-response .thinking-body, .chat-response .tool-detail, .chat-response .tool-thought, .chat-live-status .thinking-body {
   min-width: 0;
   margin: 0 0 0 calc(var(--ct) * 1.25);
   padding: 0;

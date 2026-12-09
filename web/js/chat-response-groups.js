@@ -274,7 +274,11 @@ function literalPowerShellScript(command) {
 }
 
 export function repeatedWorkRows(items) {
-  return groupAdjacentRuns(items, item => {
+  return groupAdjacentRuns(items, repeatKey);
+}
+
+function repeatKey(item) {
+  {
     if (item?.type !== "tool" || !item.key || item.result?.ok !== true) return null;
     const args = item.args;
     if (!args || typeof args !== "object" || Array.isArray(args)) return null;
@@ -288,7 +292,69 @@ export function repeatedWorkRows(items) {
     }
     if (typeof target !== "string" || !target.trim()) return null;
     return { key: JSON.stringify([item.run_id, item.name, toolActionKind(item), item.result.file?.existed, target]), id: item.key };
-  });
+  }
+}
+
+// Item 36q. A step list's rows: a thought that is followed by a call rides on that call's row
+// (a); the calls on one background command are one row (b); consecutive repeats merge, live or
+// finished (c). Every thought, call and time stays reachable by opening its row (e).
+//   { kind: "step", item, thought? } · { kind: "command", units, key } · { kind: "repeat", units, key }
+// A unit is { item, thought? }; a thought that no call follows is a step of its own.
+export function isThoughtStep(item) {
+  return item?.type === "agent" && !item.text && String(item.key || "").startsWith("thought:");
+}
+
+export function processID(item) {
+  if (item?.type !== "tool" || item.name !== "process" || !item.args || typeof item.args !== "object") return "";
+  if (typeof item.args.id === "string" && item.args.id) return item.args.id;
+  const content = String(item.content || "");
+  if (item.args.action === "start" && content.startsWith("started ")) return content.slice(8).split(/\s/)[0];
+  return "";
+}
+
+export function workRows(steps = []) {
+  const units = [];
+  for (let index = 0; index < steps.length; index++) {
+    const item = steps[index], next = steps[index + 1];
+    if (isThoughtStep(item) && (next?.type === "tool" || next?.type === "streaming-tool")) {
+      units.push({ item: next, thought: item });
+      index++;
+    } else units.push({ item });
+  }
+  const classify = (unit) => {
+    if (!unit) return null;
+    const id = processID(unit.item);
+    if (id) return { key: "process\0" + JSON.stringify([unit.item.run_id, id]), command: true };
+    const repeat = repeatKey(unit.item);
+    return repeat && { key: "repeat\0" + repeat.key };
+  };
+  return groupAdjacentRuns(units, classify).map((unit) => unit.kind === "adjacent-group"
+    ? { kind: unit.members[0].command ? "command" : "repeat", units: unit.items, key: unit.items[0].item.key }
+    : { kind: "step", ...unit, key: unit.item?.key });
+}
+
+// (d) a long list shows its newest rows and one row for the rest
+export const newestStepRows = 30;
+export function newestRows(rows, open = false, limit = newestStepRows) {
+  if (open || rows.length <= limit) return { earlier: 0, rows };
+  return { earlier: rows.length - limit, rows: rows.slice(-limit) };
+}
+
+// a command row: named by what was started, its whole time from the start to its last call
+export function commandRowLabel(units) {
+  const start = units.find((unit) => unit.item.args?.action === "start")?.item;
+  const target = start ? shortToolTarget("shell", { command: start.args.command }) : processID(units[0].item);
+  return target ? "Ran " + target : "Ran a command";
+}
+
+export function commandRowTime(units) {
+  return units.reduce((total, unit, index) => total + Number(unit.item.result?.ms || 0) + Number(unit.item.argumentMS || 0) +
+    (index > 0 ? Number(unit.thought?.thinkingMS || 0) : 0), 0);
+}
+
+export function commandRowLive(units) {
+  const last = units.at(-1).item;
+  return !last.result || last.args?.action !== "kill";
 }
 
 export function shortToolTarget(name, args) {

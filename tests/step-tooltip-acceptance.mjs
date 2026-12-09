@@ -136,9 +136,15 @@ try {
   if ((await reopened.getAttribute("aria-expanded")) !== "true") await reopened.click();
   await sleep(500);
   report.checks.steps_after_reload = await stepTimes();
-  const thought = page.locator(".thinking-line").first();
-  report.checks.thought_title = await thought.getAttribute("title");
-  await thought.hover();
+  // item 36q (a): a thought followed by a call rides on that call's row; opened, its text is first
+  const carrier = page.locator(".chat-response-tool .tool-tick").first();
+  await carrier.click();
+  const thought = page.locator(".tool-thought").first();
+  await thought.waitFor();
+  report.checks.thought_title = await thought.textContent();
+  report.checks.thought_first = await thought.evaluate((node) => node.nextElementSibling?.classList.contains("tool-detail"));
+  await carrier.click();
+  await carrier.hover();
   await page.screenshot({ path: join(out, "363-after-reload-1280x860.png") });
   // the table of the finished chat, and the word edges, are the evidence for (b) and (d)
   report.checks.repeats = Object.fromEntries(Object.entries(report.tooltips).map(([size, rows]) => [size, rows.filter((row) => row.repeats)]));
@@ -165,6 +171,7 @@ if (!report.failure) {
   assert.equal(early.title, "Check the year before counting\nGet-Date -Format yyyy", "a command's tooltip is its purpose and its command");
   assert.ok(late.title.startsWith("Count the open alerts"));
   assert.equal(checks.thought_title, "First I check the year.\nThen I count the open alerts.\nThen I answer.");
+  assert.equal(checks.thought_first, true, "opened, the thought's text is the first thing under its step");
   for (const [size, rows] of Object.entries(checks.repeats)) assert.deepEqual(rows, [], `no tooltip only repeats its row at ${size}`);
   for (const [size, { off }] of Object.entries(checks.alignment)) for (const row of off) assert.ok(row.delta !== null && Math.abs(row.delta) <= 1, `${row.text} sits ${row.delta} px from the step rows' words at ${size}`);
   assert.ok(checks.live_tooltip.rowUpdatesPerSecond >= 5, `the row updated ${checks.live_tooltip.rowUpdatesPerSecond} times a second`);

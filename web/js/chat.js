@@ -20,6 +20,7 @@ import { agentAuthor, isRunning, openSessions } from "./chat-lifecycle.js";
 import { renderSendStop } from "./stop-state.js";
 import { activeRunMS, runTimeHover } from "./run-summary.js";
 import { toolTooltip, tooltipText, unlessRepeated } from "./step-tooltip.js";
+import { commandRowLabel, commandRowLive, commandRowTime, newestRows, workRows } from "./chat-response-groups.js";
 import { classifyResponseBlocks, concreteToolLabel, finishedWorkSentence, hasVisibleChatContent, lastActivityLabel, repeatedWorkRows, responseBlocks, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { requestConfirmation } from "./menu-behavior.js";
@@ -1133,7 +1134,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   for (const key of work.changes.keys()) if (!visibleChanges.has(key)) work.changes.delete(key);
   for (const key of work.partialLines.keys()) if (!visibleChanges.has(key)) work.partialLines.delete(key);
   reconcileChildren(work.root, children);
-  reconcileChildren(work.rows, open ? renderFlatWorkRows(session, view, blocks) : []);
+  reconcileChildren(work.rows, open ? renderFlatWorkRows(session, view, blocks, active) : []);
   return work.root;
 }
 
@@ -1157,54 +1158,89 @@ function stepFileChanges(work, item) {
   return node;
 }
 
-function renderFlatWorkRows(session, view, blocks) {
-  const nodes = [];
+// Item 36q: the rows of an opened step list. A thought rides on the call after it, one background
+// command is one row, repeats merge, and a long list shows its newest rows with the rest one click
+// up. Every thought, call and time is reachable by opening its row.
+function renderFlatWorkRows(session, view, blocks, active = false) {
+  const contexts = [], entries = [];
   for (const block of blocks) {
-    const blockView = ensureResponseBlockView(view, block.key);
-    const usedItems = new Set();
-    const usedGroups = new Set();
-    const renderItem = (item, index) => {
-      const itemKey = item?.key || `invalid:${index}`;
-      usedItems.add(itemKey);
-      try {
-        return renderResponseItem(session, blockView, item, itemKey);
-      } catch (error) {
-        return renderFailure(item, error, index, true);
-      }
-    };
-    const renderStep = (item, index) => {
-      const row = renderItem(item, index), change = stepFileChanges(view.work, item);
-      return change ? [row, change] : [row];
-    };
-    for (const [index, item] of repeatedWorkRows(block.steps).entries()) {
-      if (item?.kind === "adjacent-group") {
-        const first = item.items[0];
-        usedGroups.add(first.key);
-        nodes.push(renderRepeatedWork(blockView, item.items, renderStep));
-      } else if (showsWorkStep(item)) nodes.push(...renderStep(item, index));
+    const context = { blockView: ensureResponseBlockView(view, block.key), work: view.work, usedItems: new Set(), usedGroups: new Set() };
+    contexts.push(context);
+    for (const row of workRows(block.steps)) {
+      if (row.kind === "step" && !showsWorkStep(row.item)) continue;
+      entries.push({ context, row });
     }
+  }
+  const { earlier, rows } = newestRows(entries, !!view.earlierOpen);
+  const nodes = earlier ? [earlierStepsRow(view, earlier)] : [];
+  for (const { context, row } of rows) nodes.push(...renderWorkRow(session, context, row, active));
+  for (const { blockView, usedItems, usedGroups } of contexts) {
     for (const itemKey of blockView.items.keys()) if (!usedItems.has(itemKey)) blockView.items.delete(itemKey);
     for (const groupKey of blockView.repeats.keys()) if (!usedGroups.has(groupKey)) blockView.repeats.delete(groupKey);
   }
   return nodes;
 }
 
-function renderRepeatedWork(blockView, items, renderItem) {
-  const first = items[0];
-  let repeat = blockView.repeats.get(first.key);
-  if (!repeat) {
-    repeat = createWorkDisclosure();
-    repeat.root.classList.add("chat-work-repeat");
-    // A completed single step can become a group while its details are open.
-    repeat.root.open = items.some(item => expanded.has(item.key));
-    // its summary is a .chat-work-row: the transcript's click handler holds or resumes for it
-    repeat.root.ontoggle = () => render();
-    blockView.repeats.set(first.key, repeat);
+// (d) "N earlier steps": opens the rest in place and holds his place while it does
+function earlierStepsRow(view, count) {
+  if (!view.earlierRow) {
+    const row = view.earlierRow = document.createElement("button");
+    row.type = "button";
+    row.className = "chat-work-row chat-work-earlier";
+    row.innerHTML = '<span class="disclosure-caret" aria-hidden="true">▸</span><span class="chat-work-phrase"></span>';
+    row.onclick = () => {
+      view.earlierOpen = true;
+      const anchor = row.nextElementSibling;
+      if (anchor) holdReadingPosition(anchor);
+      render();
+    };
   }
-  const elapsed = items.reduce((total, item) => total + Number(item.result.ms || 0) + Number(item.argumentMS || 0), 0);
-  updateWorkDisclosure(repeat, `${concreteToolLabel(first)} ${items.length} times`, formatDuration(elapsed), false, toolTooltip(first));
-  reconcileChildren(repeat.detail, repeat.root.open ? items.flatMap(renderItem) : []);
-  return repeat.root;
+  setText(view.earlierRow.children[1], `${count.toLocaleString()} earlier step${count === 1 ? "" : "s"}`);
+  return view.earlierRow;
+}
+
+function renderWorkRow(session, context, row, active) {
+  const { blockView, work, usedItems, usedGroups } = context;
+  const renderUnit = (unit, index) => {
+    const item = unit.item, itemKey = item?.key || `invalid:${index}`;
+    usedItems.add(itemKey);
+    let node;
+    try {
+      node = renderResponseItem(session, blockView, item, itemKey, unit.thought);
+    } catch (error) {
+      node = renderFailure(item, error, index, true);
+    }
+    const change = stepFileChanges(work, item);
+    return change ? [node, change] : [node];
+  };
+  if (row.kind === "step") return renderUnit(row, 0);
+  usedGroups.add(row.key);
+  return [renderGroupedWork(blockView, row, renderUnit, active)];
+}
+
+// (b) one command, one row · (c) repeats merged: the row's whole time and its thoughts' time;
+// opened, each call with its own time and its own thought
+function renderGroupedWork(blockView, row, renderUnit, active) {
+  const units = row.units, first = units[0].item;
+  let group = blockView.repeats.get(row.key);
+  if (!group) {
+    group = createWorkDisclosure();
+    group.root.classList.add("chat-work-repeat");
+    if (row.kind === "command") group.root.classList.add("chat-work-command");
+    // A completed single step can become a group while its details are open.
+    group.root.open = units.some(unit => expanded.has(unit.item.key));
+    // its summary is a .chat-work-row: the transcript's click handler holds or resumes for it
+    group.root.ontoggle = () => render();
+    blockView.repeats.set(row.key, group);
+  }
+  const thoughtMS = row.kind === "command" ? Number(units[0].thought?.thinkingMS || 0) : units.reduce((total, unit) => total + Number(unit.thought?.thinkingMS || 0), 0);
+  const elapsed = row.kind === "command" ? commandRowTime(units) : units.reduce((total, unit) => total + Number(unit.item.result?.ms || 0) + Number(unit.item.argumentMS || 0), 0);
+  const live = row.kind === "command" && active && commandRowLive(units);
+  const label = row.kind === "command" ? `${commandRowLabel(units)}${live ? " · running" : ""}` : `${concreteToolLabel(first)} ${units.length} times`;
+  const thought = row.kind === "command" ? !!units[0].thought : units.some(unit => unit.thought);
+  updateWorkDisclosure(group, label, formatDuration(elapsed) + (thought ? ` · thought ${thoughtMS ? formatDuration(thoughtMS) : "a moment"}` : ""), units.at(-1).item.result?.ok === false, toolTooltip(first));
+  reconcileChildren(group.detail, group.root.open ? units.flatMap(renderUnit) : []);
+  return group.root;
 }
 
 function renderFileUndoList(session, work) {
@@ -1317,7 +1353,7 @@ function renderResponseProse(view, item, sessionID, sources) {
   return view.prose;
 }
 
-function renderResponseItem(session, view, item, key) {
+function renderResponseItem(session, view, item, key, thought = null) {
   if (!item || typeof item !== "object") throw new Error("entry is missing or is not an object");
   if (!item.key) throw new Error("entry key is missing");
 	if (item.type === "tool" && item.name === "todo" && item.result?.ok === true &&
@@ -1382,7 +1418,7 @@ function renderResponseItem(session, view, item, key) {
       setText(itemView.tick.detail, `~${format(item.argument_tokens)} tokens`);
       stepNodes.push(itemView.tick.root);
     } else if (item.type === "tool") {
-      stepNodes.push(toolTick(session.id, item));
+      stepNodes.push(toolTick(session.id, item, false, false, thought));
     } else {
       throw new Error(`unsupported entry type ${String(item.type || "(missing)")}`);
     }
@@ -1486,7 +1522,7 @@ function thinking(entry, tokens) {
   return thinkingRenderer.render(entry, tokens);
 }
 
-function toolTick(sessionID, entry, forceOpen = false, recovered = false) {
+function toolTick(sessionID, entry, forceOpen = false, recovered = false, thought = null) {
   if (!entry.args || typeof entry.args !== "object" || Array.isArray(entry.args)) throw new Error("tool arguments are missing or are not an object");
   usedToolViews.add(entry.key);
   let view = toolViews.get(entry.key);
@@ -1538,6 +1574,17 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false) {
   setAttribute(view.button, "title", unlessRepeated(toolTooltip(entry), phrase));
   // item 363: a step has a time once it has run; one waiting for approval shows none
   setText(view.button.children[2], entry.result ? formatDuration(Number(entry.result.ms || 0) + Number(entry.argumentMS || 0)) : "");
+  // item 36q (a): the thought before this call rides on its row, as a second, muted time
+  const thoughtMS = Number(thought?.thinkingMS || 0);
+  if (thought && !view.thoughtTime) {
+    view.thoughtTime = document.createElement("span");
+    view.thoughtTime.className = "chat-work-thought-time";
+  }
+  if (view.thoughtTime) {
+    setText(view.thoughtTime, thought ? `· thought ${thoughtMS ? formatDuration(thoughtMS) : "a moment"}` : "");
+    if (thought && view.thoughtTime.parentNode !== view.button) view.button.append(view.thoughtTime);
+    else if (!thought && view.thoughtTime.isConnected) view.thoughtTime.remove();
+  }
   toggleClass(view.button, "alarm", failed);
   if (open) {
     if (entry.detail_deferred && !view.loaded && !view.loading && !view.loadError) {
@@ -1572,8 +1619,15 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false) {
       view.displayedResult = view.loaded;
       view.displayedError = view.loadError;
     }
+    // (a) opened, the thought's text is the first thing under the step
+    if (thought?.reasoning) {
+      if (!view.thought) { view.thought = document.createElement("div"); view.thought.className = "tool-thought"; }
+      setText(view.thought, thought.reasoning);
+      if (view.thought.nextSibling !== view.pre || !view.thought.isConnected) view.root.insertBefore(view.thought, view.pre.isConnected ? view.pre : null);
+    } else view.thought?.remove();
     if (!view.pre.isConnected) view.root.append(view.pre);
-  } else if (view.pre.isConnected) {
+  } else if (view.pre.isConnected || view.thought?.isConnected) {
+    view.thought?.remove();
     view.abort?.abort();
     view.pre.remove();
     view.pre.textContent = "";

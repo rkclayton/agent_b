@@ -189,6 +189,48 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			}
 			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "outside fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
 		}
+		// item 36q: step-list fixtures. Each reply is a thought then its calls; a process call's id is
+		// read from the "started <id>" result before it. "capture" is the shape of his capture.
+		const stepKind = /^step list fixture (capture|command|edits|long (\d+))$/.exec(user);
+		if (modelRequest.stream && stepKind) {
+			const tools = messages.slice(userAt + 1).filter((message) => message.role === "tool");
+			const started = [...tools].reverse().map((message) => /^started (\S+)/.exec(String(message.content || ""))?.[1]).find(Boolean) || "";
+			const use = (n) => [
+				[{ name: "process", args: { action: "start", command: `Start-Sleep -Milliseconds 300; 'build ${n} done'` } }],
+				[{ name: "process", args: () => ({ action: "wait", id: started, timeout_s: 10 }) }],
+				[{ name: "process", args: () => ({ action: "read", id: started }) }],
+			];
+			const edit = (a, b) => [{ name: "edit_file", args: { path: "steps.txt", old_string: a, new_string: b } }];
+			const kind = stepKind[1];
+			const replies = kind === "capture" ? [
+				[{ name: "write_file", args: { path: "steps.txt", content: "a1 a2 a3 a4 a5 a6 a7 a8 a9\n" } }],
+				...use(1), [...edit("a1", "b1"), ...edit("a2", "b2")], [{ name: "list_dir", args: { path: "." } }],
+				...use(2), [...edit("a3", "b3"), ...edit("a4", "b4")],
+				...use(3), [{ name: "read_file", args: { path: "steps.txt" } }], [...edit("a5", "b5"), ...edit("a6", "b6")],
+				...use(4), [{ name: "search", args: { target: "name", path: ".", pattern: "steps" } }],
+			] : kind === "command" ? [
+				[{ name: "process", args: { action: "start", command: "Start-Sleep -Seconds 20" } }],
+				[{ name: "process", args: () => ({ action: "wait", id: started, timeout_s: 1 }) }],
+				[{ name: "process", args: () => ({ action: "read", id: started }) }],
+				[{ name: "process", args: () => ({ action: "read", id: started }) }],
+				[{ name: "process", args: () => ({ action: "kill", id: started }) }],
+			] : kind === "edits" ? [
+				[{ name: "write_file", args: { path: "steps.txt", content: "a1 a2 a3\n" } }], edit("a1", "b1"), edit("a2", "b2"), edit("a3", "b3"),
+			] : Array.from({ length: Number(stepKind[2]) }, (_, index) => [{ name: "search", args: { target: "name", path: ".", pattern: `step-${index}-*` } }]);
+			const reply = tools.length ? replies.reduce((at, calls, index) => at.done + calls.length <= tools.length ? { done: at.done + calls.length, next: index + 1 } : at, { done: 0, next: 0 }).next : 0;
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			// live fixtures pace their replies so a test can watch rows arrive
+			const pace = kind === "command" || kind === "edits" ? 700 : /^long/.test(kind) && reply >= Number(stepKind[2] || 0) - 1 ? 1500 : 0;
+			if (pace) await sleep(pace);
+			if (reply < replies.length) {
+				const tool_calls = replies[reply].map((call, index) => ({ index, id: `steps-${reply}-${index}`, type: "function", function: { name: call.name, arguments: JSON.stringify(typeof call.args === "function" ? call.args() : call.args) } }));
+				const thought = `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: `Step ${reply + 1}: I decide what to do next.` }, finish_reason: null }] })}\n\n`;
+				return void response.end(`${thought}data: ${JSON.stringify({ choices: [{ delta: { tool_calls }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+			}
+			// his capture ends at its last step; the others end with a thought and no call after it
+			const last = kind === "capture" ? "" : `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: "Everything is done; I report." }, finish_reason: null }] })}\n\n`;
+			return void response.end(`${last}data: ${JSON.stringify({ choices: [{ delta: { content: "step list done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+		}
 		// item 363: a thought, a command under approval, a command that runs for seconds, an answer
 		if (modelRequest.stream && user === "step tooltip fixture") {
 			const results = messages.slice(userAt + 1).filter((message) => message.role === "tool").length;

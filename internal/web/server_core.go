@@ -322,16 +322,15 @@ func normalizeTrustedFolders(cfg *config.Config, source string, saved []config.T
 			return nil, fmt.Errorf("folder is required")
 		}
 		absolute := filepath.IsAbs(entry.Path)
-		if absolute {
+		// An entry in saved was resolved when it was added and is kept as written: it is not
+		// resolved again, so a share that takes seconds to refuse delays neither the start nor
+		// a new entry (one took 21 s before the page answered).
+		if absolute && !kept[entry.Path] {
 			real, err := resolveTrustedFolder(entry.Path)
-			if err != nil && kept[entry.Path] {
-				// left as written and out of the covering check below
-				absolute = false
-			} else if err != nil {
+			if err != nil {
 				return nil, config.NewTrustFailure("resolve", err, "")
-			} else {
-				entry.Path = real
 			}
+			entry.Path = real
 		}
 		if entry.Source == "" {
 			entry.Source = source

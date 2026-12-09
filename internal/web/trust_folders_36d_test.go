@@ -168,3 +168,37 @@ func TestTrustFailureClassesAreFixedWords36d(t *testing.T) {
 		}
 	}
 }
+
+// A saved entry is not resolved again, at start or when a new folder is trusted: a share that
+// takes seconds to refuse held the page back by its whole timeout (the release proof of
+// v1.61.0 met 21 s). Only the new entry is resolved.
+func TestASavedEntryIsNotResolvedAgainAtStartOrOnANewOne36d(t *testing.T) {
+	saved, fresh := t.TempDir(), t.TempDir()
+	var resolved []string
+	resolveTrustedFolder = func(path string) (string, error) {
+		resolved = append(resolved, path)
+		return session.RealPath(path)
+	}
+	t.Cleanup(func() { resolveTrustedFolder = session.RealPath })
+	server, path := trustServer(t, config.TrustedFolder{Path: saved, Source: "settings", AddedAt: "2026-12-01T00:00:00Z"})
+	if len(resolved) != 0 {
+		t.Fatalf("start resolved %d saved entries: %v", len(resolved), resolved)
+	}
+	if err := server.TrustFolders([]string{fresh}); err != nil {
+		t.Fatal(err)
+	}
+	if len(resolved) != 1 || resolved[0] != fresh {
+		t.Fatalf("trusting one new folder resolved %v; want only %q", resolved, fresh)
+	}
+	realFresh, _ := session.RealPath(fresh)
+	if kept := trustedAfterRestart(t, path); !holds(kept, saved) || !holds(kept, realFresh) {
+		t.Fatalf("kept %+v", kept)
+	}
+	// a new entry inside a saved one is still covered by it
+	if err := server.TrustFolders([]string{filepath.Join(saved, ".")}); err != nil {
+		t.Fatal(err)
+	}
+	if kept := trustedAfterRestart(t, path); len(kept) != 2 {
+		t.Fatalf("a folder already covered was added again: %+v", kept)
+	}
+}

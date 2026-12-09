@@ -53,6 +53,40 @@ type Context struct {
 	// Zero means no ceiling, which is what every existing configuration says.
 	AnswerCeilingSeconds int            `json:"answer_ceiling_seconds,omitempty"`
 	Sizing               *ContextSizing `json:"sizing,omitempty"`
+	// Item 36n. CompactAtPct is where this model's chat compacts at once, a share of the usable
+	// context; zero is the installation's value. CompactWhenDonePct is the lower line past which a
+	// chat compacts when a run ends as done: absent is DefaultCompactWhenDonePct, zero is off.
+	CompactAtPct       float64  `json:"compact_at_pct,omitempty"`
+	CompactWhenDonePct *float64 `json:"compact_when_done_pct,omitempty"`
+}
+
+// DefaultCompactWhenDonePct is the soft line for every model with no value of its own (operator,
+// 2026-12-09 09:31). MinCompactPct and MaxCompactPct bound both lines.
+const (
+	DefaultCompactWhenDonePct = .65
+	MinCompactPct             = .40
+	MaxCompactPct             = .95
+)
+
+// CompactLine is the share of the usable context at which this model's chat compacts at once.
+func (c Context) CompactLine(installation float64) float64 {
+	if c.CompactAtPct > 0 {
+		return c.CompactAtPct
+	}
+	return installation
+}
+
+// SoftLine is the share past which a chat compacts when a run ends as done; zero is off. It is
+// never above the hard line.
+func (c Context) SoftLine(hard float64) float64 {
+	value := DefaultCompactWhenDonePct
+	if c.CompactWhenDonePct != nil {
+		value = *c.CompactWhenDonePct
+	}
+	if value <= 0 {
+		return 0
+	}
+	return min(value, hard)
 }
 
 func (c Context) OutputReserve() int {

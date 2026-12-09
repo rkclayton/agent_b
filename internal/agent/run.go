@@ -111,6 +111,7 @@ func cutHookText(value string, limit int) (string, bool) {
 }
 
 type Runner struct {
+	stopping           stoppingStore // item 36n (i): a finished run's stopping-point counts
 	bus                *events.Bus
 	tools              *tools.Registry
 	prompt             *PromptRenderer

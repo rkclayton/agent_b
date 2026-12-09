@@ -804,6 +804,12 @@ func (s *Scheduler) publishRunStoppedLocked(sessionID, runID, reason, detail str
 		data["stop_reason_declared"] = false
 		log.Printf("run.stopped carried an undeclared reason %q for run %s; add it to events.StopReasons or find what emits it", reason, runID)
 	}
+	// item 36n (i): where the run could have stopped, counts and percents only
+	if s.runner != nil {
+		if points, ok := s.runner.stopping.take(sessionID, runID); ok {
+			data["stopping_points"] = points.record()
+		}
+	}
 	payload := events.WithHuman(events.RunStopped, data)
 	delete(payload, "scheduled_answer")
 	s.bus.Publish(events.New(events.RunStopped, sessionID, runID, payload))

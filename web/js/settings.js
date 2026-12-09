@@ -2487,6 +2487,7 @@ function draftValue(raw, kind = "text") {
   if (kind.startsWith("minutes:")) return String(raw).trim() === "" ? Number(kind.slice(8)) : Math.round(Number(raw) * 60);
   if (kind === "number") return Number(raw);
   if (kind === "percent") return Number(raw) / 100;
+  if (kind === "percent-blank") return String(raw).trim() === "" ? 0 : Number(raw) / 100; // item 36n: blank is the default or off
   if (kind === "automatic-summary") return String(raw).trim() === "" ? .90 : Number(raw) / 100;
   if (kind === "list") return String(raw).split(",").map((value) => value.trim()).filter(Boolean);
   if (kind === "command") return String(raw).trim().split(/\s+/).filter(Boolean);

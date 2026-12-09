@@ -371,6 +371,7 @@ function connectionFields(connection, reason, discovery) {
 	    ${choices(`${p}.reasoning.control`, "control", ["auto", "chat_template_kwargs", "top_level", "server_flag", "none"], shown.reasoning.control, false)}
 	    ${preserveControl(`${p}.reasoning.preserve`, shown.reasoning.preserve, caps, shown.measurement)}
 	    ${number(`${p}.reasoning.max_tokens`, "reasoning cap", reasoningCap, "1", false, separateReasoningCap ? (reasoningCap ? "" : "1,024") : "Separate cap unavailable", false, "automatic:0", false)}
+	    ${compactionControls(p, id, shown)}
 	    </div>
     <div class="connection-fieldset connection-sampling"><h4>Sampling</h4><div class="sampling-grid"><div></div><div class="sampling-column">Thinking</div><div class="sampling-column">Non-thinking</div>${samplingRows}${unsentSampling.length ? `<p class="control-note sampling-note">Not sent to this server: ${unsentSampling.join(", ")}.</p>` : ""}</div></div>
     ${shown.system_prompt_override ? `<details class="connection-fieldset legacy-model-prompt"><summary>Legacy base template</summary><pre>${html(shown.system_prompt_override)}</pre></details>` : ""}
@@ -380,6 +381,31 @@ function connectionFields(connection, reason, discovery) {
 	    </div></details>`;
 }
 
+
+// item 36n: where this model's chat compacts, as percents of its usable context with the tokens
+// they come to. "Compact at" blank is the installation's value; the run-end line blank is off.
+export function compactionLines(context = {}, installation = .9, usable = 0) {
+  const hard = Number(context.compact_at_pct) > 0 ? Number(context.compact_at_pct) : installation;
+  const stored = context.compact_when_done_pct;
+  const soft = stored === undefined || stored === null ? .65 : Number(stored);
+  const tokens = (share) => usable > 0 ? `${Math.round(share * usable).toLocaleString("en-US")} tokens` : "";
+  return {
+    hardValue: Number(context.compact_at_pct) > 0 ? Math.round(hard * 100) : "",
+    hardNote: [Number(context.compact_at_pct) > 0 ? "" : `blank: ${Math.round(installation * 100)}%`, tokens(hard)].filter(Boolean).join(" · "),
+    softValue: soft > 0 ? Math.round(Math.min(soft, hard) * 100) : "",
+    softNote: soft > 0 ? tokens(Math.min(soft, hard)) : "off",
+  };
+}
+
+function compactionControls(p, id, shown) {
+  const health = store.connection_health?.[id];
+  const effective = Number(health?.effective_window || health?.window || shown.context?.n_ctx || 0);
+  const reserve = Number(health?.output_reserve || 0) || (effective > 0 ? Math.max(10240, Math.min(32768, Math.floor(effective / 8))) : 0);
+  const lines = compactionLines(shown.context, Number(store.config?.context?.summary_pct || .9), Math.max(0, effective - reserve));
+  // one grid cell, so the run-end line sits directly under Compact at
+  return `<div class="compaction-lines">${number(`${p}.context.compact_at_pct`, "Compact at (%)", lines.hardValue, "1", false, lines.hardNote, false, "percent-blank")}
+	    ${number(`${p}.context.compact_when_done_pct`, "Compact when a run ends, from (%)", lines.softValue, "1", false, lines.softNote, false, "percent-blank")}</div>`;
+}
 
 function modelDetail(connection, choice, context) {
   const id = connection.id;
@@ -394,7 +420,7 @@ function modelDetail(connection, choice, context) {
   const defaultReserve = effective > 0 ? Math.max(10240, Math.min(32768, Math.floor(effective / 8))) : 0;
   const reserve = effective === health?.effective_window ? Number(health.output_reserve || 0)
     : measured ? Math.min(Math.max(1, Math.floor(effective / 2)), defaultReserve) : defaultReserve;
-  const compaction = Number(store.config?.context?.summary_pct || .9);
+  const compaction = Number(connection.context?.compact_at_pct) > 0 ? Number(connection.context.compact_at_pct) : Number(store.config?.context?.summary_pct || .9);
   const editing = context.modelEdits.has(id);
   return `<section class="connection-editor model-editor" aria-label="${attr(choice.name)} model detail">
     <h3>${html(choice.name)}</h3><div>${html(choice.server)}</div>

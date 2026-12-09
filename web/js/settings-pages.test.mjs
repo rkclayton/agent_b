@@ -688,7 +688,7 @@ test("connection editor keeps server controls and leaves thinking to agent profi
     "context size", "context unknown — enter the size", "reads images",
     "Test", "Eval", "Recommended", "Advanced", "Connection", "extract_url", "protocol", "attachment handling", "fallback",
     "auto", "native", "extract", "runs at once", "timeout", "probe mode", "full", "minimal", "off", "Reasoning &amp; context",
-    "control", "chat_template_kwargs", "top_level", "server_flag", "none", "preserve", "reasoning cap", "reserve",
+    "control", "chat_template_kwargs", "top_level", "server_flag", "none", "preserve", "reasoning cap", "Compact at (%)", "Compact when a run ends, from (%)", "reserve",
     "Sampling", "Thinking", "Non-thinking", "temperature", "top-p", "top-k", "min-p", "presence penalty",
     "repeat penalty", "Not sent to this server: top-k, min-p, repeat penalty.", "System prompt", "system prompt override", "Capabilities", "not probed",
     "no findings", "Save", "Cancel", "Duplicate", "+ Add model", "images", "chat's connection", "server default", "Connectors", "No connectors configured.",

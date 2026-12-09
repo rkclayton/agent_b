@@ -1568,6 +1568,9 @@
 .connection-fieldset {
   min-width: 0;
 }
+.compaction-lines {
+  min-width: 0;
+}
 .connection-fieldset h4 {
   margin: 0 0 5px;
   color: var(--trace);

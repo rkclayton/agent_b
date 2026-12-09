@@ -168,7 +168,7 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		next.Connections = append(next.Connections, *duplicate)
 		if err := next.Validate(); err != nil {
 			s.mu.Unlock()
-			writeError(w, http.StatusBadRequest, err.Error(), configField(err, next))
+			writeError(w, http.StatusBadRequest, configMessage(err), configField(err, next))
 			return
 		}
 		if err := s.saveMachineConfig(next); err != nil {
@@ -827,7 +827,7 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := next.Validate(); err != nil {
 			s.mu.Unlock()
-			writeError(w, 400, err.Error(), configField(err, next))
+			writeError(w, 400, configMessage(err), configField(err, next))
 			return
 		}
 		// THE PLACEHOLDER IS NEVER WRITTEN BACK. An empty model
@@ -848,7 +848,7 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := config.ResolveConnectionCredentials(&next, s.roots.Data); err != nil {
 			s.mu.Unlock()
-			writeError(w, 400, err.Error(), configField(err, next))
+			writeError(w, 400, configMessage(err), configField(err, next))
 			return
 		}
 		workspacePath := next.Workspace
@@ -1168,6 +1168,17 @@ func (s *Server) applyConnector(change tools.ConnectorChange, settingsEdit, keep
 		s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": s.ConfigSnapshot().Masked()}))
 	}()
 	return nil
+}
+
+// configMessage is what a field shows of a settings refusal: a sentence written for the person
+// (it starts with a capital) without the path the field already places; an older terse refusal
+// keeps its path, which is all it says of where (item 36n).
+func configMessage(err error) string {
+	field, sentence, found := strings.Cut(err.Error(), ": ")
+	if found && !strings.ContainsAny(field, " ") && sentence != "" && sentence[0] >= 'A' && sentence[0] <= 'Z' {
+		return sentence
+	}
+	return err.Error()
 }
 
 func configField(err error, cfg config.Config) string {

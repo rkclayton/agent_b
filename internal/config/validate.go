@@ -182,6 +182,14 @@ func (c Config) validateConnections() (map[string]bool, error) {
 		if p.Context.AnswerCeilingSeconds < 0 {
 			return nil, fmt.Errorf("%s.context.answer_ceiling_seconds: cannot be negative", prefix)
 		}
+		if err := validateCompactLines(prefix, p.Context); err != nil {
+			return nil, err
+		}
+		for _, model := range p.Models {
+			if err := validateCompactLines(prefix, model.Context); err != nil {
+				return nil, err
+			}
+		}
 	}
 	for i, p := range c.Connections {
 		if p.Fallback == "" {
@@ -502,4 +510,22 @@ func oneOf(v string, values ...string) bool {
 		}
 	}
 	return false
+}
+
+// validateCompactLines refuses a compaction line outside 40 to 95 percent, and a soft line above the
+// hard one (item 36n). Blank is zero: the installation's value, or off.
+func validateCompactLines(prefix string, c Context) error {
+	inRange := func(value float64) bool { return value >= MinCompactPct-1e-9 && value <= MaxCompactPct+1e-9 }
+	if c.CompactAtPct != 0 && !inRange(c.CompactAtPct) {
+		return fmt.Errorf("%s.context.compact_at_pct: Compact at must be from 40 to 95 percent", prefix)
+	}
+	if c.CompactWhenDonePct != nil && *c.CompactWhenDonePct != 0 {
+		if !inRange(*c.CompactWhenDonePct) {
+			return fmt.Errorf("%s.context.compact_when_done_pct: Compact when a run ends must be from 40 to 95 percent, or blank for off", prefix)
+		}
+		if c.CompactAtPct != 0 && *c.CompactWhenDonePct > c.CompactAtPct {
+			return fmt.Errorf("%s.context.compact_when_done_pct: Compact when a run ends cannot be above Compact at", prefix)
+		}
+	}
+	return nil
 }

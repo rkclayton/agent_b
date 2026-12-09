@@ -1784,7 +1784,7 @@ function noticeContent(session, entry, actionable) {
     }
     else if (data.fallback_reason) content.textContent = `fresh context · ${{ refusal: "summary refused", empty: "empty summary", error: "summary failed" }[data.fallback_reason] || "summary unavailable"} · ${counts}${pruned} · earlier turns searchable`;
     else if (["fresh", "prune+fresh"].includes(data.kind)) {
-      const trigger = { byte_limit: "server size limit", message_limit: "server message limit", server_window_refusal: "server refused the window", server_refusal: "server refused the request" }[data.trigger] || "window full";
+      const trigger = { byte_limit: "server size limit", message_limit: "server message limit", server_window_refusal: "server refused the window", server_refusal: "server refused the request", run_end: "run ended past the run-end line" }[data.trigger] || "window full";
       content.textContent = `fresh context · ${counts}${pruned} · ${trigger} · earlier turns searchable`;
     }
     else content.textContent = `compacted · ${counts} · older tool output and file-write bodies stubbed`;

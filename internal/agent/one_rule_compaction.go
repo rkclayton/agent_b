@@ -18,16 +18,47 @@ func fixedContextTokens(budget events.Budget) int {
 	return fixed
 }
 
+// hardLine is the share of the usable context at which this model's chat compacts at once: the
+// model's own "Compact at", else the installation's value (item 36n).
+func (x *runState) hardLine() float64 {
+	return x.connection.Context.CompactLine(x.r.cfg().Context.SummaryPct)
+}
+
 func (x *runState) compactBeforeRequest() contextmgr.OneRuleResult {
+	return x.compactAt(x.hardLine(), "summary_pct", guardedPromptTokens(x.budget))
+}
+
+// compactAtRunEnd is item 36n's soft line: a main run that ends as done with the chat past the
+// model's "Compact when a run ends" line compacts now, by the same one rule and with the same
+// chat row, before his next message is taken (one sent meanwhile waits in the queue). A helper's
+// run, a stopped or failed run and a run waiting on him never reach here.
+func (x *runState) compactAtRunEnd() {
+	if x.s.ParentSessionID != "" || x.ctx.Err() != nil {
+		return
+	}
+	hard := x.hardLine()
+	soft := x.connection.Context.SoftLine(hard)
+	if soft <= 0 || soft >= hard {
+		return
+	}
+	// the request last sent, and the answer that ended the run
+	used := guardedPromptTokens(x.budget)
+	if messages := x.s.MessagesCopy(); len(messages) > 0 {
+		used += messages[len(messages)-1].Tokens
+	}
+	x.compactAt(soft, "run_end", used)
+}
+
+func (x *runState) compactAt(line float64, trigger string, used int) contextmgr.OneRuleResult {
 	fixed := fixedContextTokens(x.budget)
-	source := events.CompactionSummaryData{Role: "b", ConnectionID: x.connection.ID, Model: x.connection.Model, Outcome: "accepted", Dispatched: true, EstimatedPromptTokens: guardedPromptTokens(x.budget), Estimated: x.budget.Estimated, NCtx: x.connection.Context.NCtx, Trigger: "summary_pct"}
+	source := events.CompactionSummaryData{Role: "b", ConnectionID: x.connection.ID, Model: x.connection.Model, Outcome: "accepted", Dispatched: true, EstimatedPromptTokens: used, Estimated: x.budget.Estimated, NCtx: x.connection.Context.NCtx, Trigger: trigger}
 	window := x.budget.Ceiling
 	if window <= 0 {
 		window = x.budget.NCtx
 	}
 	input := contextmgr.OneRuleInput{
-		Used: guardedPromptTokens(x.budget), Window: window, Fixed: fixed,
-		SummaryPct: x.r.cfg().Context.SummaryPct, Pin: x.s.RunPin(),
+		Used: used, Window: window, Fixed: fixed,
+		SummaryPct: line, Pin: x.s.RunPin(),
 		HandOffID: x.r.id("m"), Source: &source,
 	}
 	input.Summarize = func(records []events.Message, maxTokens int) (string, error) {
@@ -75,7 +106,7 @@ func (x *runState) compactBeforeRequest() contextmgr.OneRuleResult {
 
 func (x *runState) trimAfterSummary() bool {
 	window, fixed := x.budget.Ceiling, fixedContextTokens(x.budget)
-	line := fixed + int(x.r.cfg().Context.SummaryPct*float64(max(0, window-fixed)))
+	line := fixed + int(x.hardLine()*float64(max(0, window-fixed)))
 	required := guardedPromptTokens(x.budget) - line + 1
 	if window <= 0 || required <= 0 {
 		return false

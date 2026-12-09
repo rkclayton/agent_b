@@ -23,6 +23,7 @@ import (
 )
 
 type runState struct {
+	points stoppingPoints // item 36n (i)
 	releaseModel                              func()
 	r                                         *Runner
 	ctx                                       context.Context
@@ -120,6 +121,11 @@ func (r *Runner) runInPhases(ctx context.Context, s *session.Session, runID stri
 	defer func() { x.cleanupDelivery(&reason, &detail, turns) }()
 	defer x.cleanupShellGrants()
 	defer x.r.tools.KillRunProcesses(s.ID, runID)
+	defer func() {
+		if s.ParentSessionID == "" {
+			x.r.stopping.keep(s.ID, runID, x.points)
+		}
+	}()
 	defer x.cleanupFileGrant()
 	defer x.cleanupFinalBudget()
 	if outcome := x.start(); outcome.stop {
@@ -725,6 +731,7 @@ func (x *runState) readAnswer() runOutcome {
 	for _, call := range x.response.ToolCalls {
 		x.toolCalls = append(x.toolCalls, events.ToolCall{ID: call.ID, Name: call.Function.Name, Arguments: call.Function.Arguments})
 	}
+	x.points.afterReply(x.response.Content, len(x.toolCalls), x.shareOfUsable())
 	rawToolCalls := append([]events.ToolCall(nil), x.toolCalls...)
 	if len(rawToolCalls) > 0 {
 		x.announcedActionContinued = false
@@ -806,6 +813,8 @@ func (x *runState) readAnswer() runOutcome {
 			r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, map[string]any{"message": message}))
 		})
 		if continueAnnouncedAction {
+			x.points.RepliesWithoutToolCall++ // a reply with no tool call that does not end the run
+			x.points.at(x.shareOfUsable())
 			x.announcedActionContinued, x.autoContinue = true, true
 			r.bus.Publish(events.New(events.ModelRetry, x.s.ID, x.runID, map[string]any{"turn": x.turn, "next_turn": x.turn + 1, "reason": "announced_action", "attempt": 1, "max_attempts": 1}))
 			return runAgainOutcome
@@ -821,6 +830,7 @@ func (x *runState) readAnswer() runOutcome {
 				return x.stop("done", detail, x.turn)
 			}
 		}
+		x.compactAtRunEnd()
 		return x.stop("done", "", x.turn)
 	}
 	x.assistant, _ = r.makeMessage(x.ctx, x.connection, "assistant", x.response.Content, "history", x.turn)
@@ -848,6 +858,7 @@ func (x *runState) runRawTool(item *runToolResult) {
 		r.setFlightTool(x.s.ID, x.runID, x.turn, item.durableCall, item.args)
 		outcome := r.executeTool(x.ctx, x.s, x.runID, item.call.ID, item.call.Name, item.args)
 		item.content, item.ok, item.operatorContext = outcome.Content, outcome.OK, outcome.OperatorContext
+		x.points.afterTool(item.call.Name, item.args, outcome.OK, x.shareOfUsable())
 		item.category, item.untrusted, item.metadata = outcome.Category, outcome.Untrusted, outcome.Metadata
 		retainUpTo := tools.VisualizationSourceBytes
 		if x.s.ReadGrant != "" {

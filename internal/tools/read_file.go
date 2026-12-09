@@ -27,7 +27,7 @@ type ReadFile struct {
 func NewReadFile(cfg config.ReadFileTool) *ReadFile { return &ReadFile{cfg: cfg, maxZIP: 8 << 20} }
 func (*ReadFile) Name() string                      { return "read_file" }
 func (*ReadFile) Description() string {
-	return "Read numbered local UTF-8 text or list a .zip and read its members in memory. Use offset/limit for bytes, line/lines for lines, or windows for ordered labelled windows. When more is true, pass returned next_offset as offset to advance or continue at next_line. For a saved tool result, pass its ID as path and use the receipt's next cursor."
+	return "Read numbered local UTF-8 text or list a .zip and read its members in memory. When more is true, pass returned next_offset as offset to advance or continue at next_line. For a saved tool result, pass its ID as path and use the receipt's next cursor."
 }
 func (r *ReadFile) Schema() map[string]any {
 	return r.SchemaForWindow(0)

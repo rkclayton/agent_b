@@ -74,7 +74,7 @@ function configFor({ appPort, modelPort, data, workspace, agents = [], connectio
 // start brings up the harness. `reachable: false` leaves the model port unbound,
 // which is what the operator had. `routeFailures` is a set of API path prefixes
 // the browser context fails, so a scenario can break `/api/plan` alone.
-export async function start({ exe, appRoot, data, reachable = true, viewport = { width: 1250, height: 975 }, readyTimeout = 15000, agents = [], modelIDs = ["ui-harness"], connectionModel = "ui-harness", brokerURL = "", streamDelayMs = 0, memoryEnabled = false, reuseConfig = false, validEfforts = [], contextSize = 32768, reportedContext = 32768, runtimeWindow, freshSetup = false, browserSite = "", isolatedBrowser = false, configure }) {
+export async function start({ exe, appRoot, data, reachable = true, viewport = { width: 1250, height: 975 }, readyTimeout = 15000, agents = [], modelIDs = ["ui-harness"], connectionModel = "ui-harness", brokerURL = "", streamDelayMs = 0, memoryEnabled = false, reuseConfig = false, validEfforts = [], contextSize = 32768, reportedContext = 32768, runtimeWindow, freshSetup = false, browserSite = "", isolatedBrowser = false, configure, tokenCounts = false }) {
   const dataRoot = resolve(data);
   const workspace = join(dataRoot, "workspace");
   await mkdir(workspace, { recursive: true });
@@ -89,6 +89,14 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
         return void response.end(JSON.stringify(props));
       }
       if (request.url === "/v1/models") return void response.end(JSON.stringify({ data: modelIDs.map((id) => ({ id })) }));
+      // item 36s: tokenCounts makes the stand-in count one token per four characters, so a window's
+      // arithmetic runs at real sizes; otherwise every text is one token
+      if (tokenCounts && (request.url === "/tokenize" || request.url === "/apply-template")) {
+        let text = ""; for await (const chunk of request) text += chunk;
+        const body = JSON.parse(text || "{}");
+        if (request.url === "/apply-template") return void response.end(JSON.stringify({ prompt: JSON.stringify(body.messages || []) + JSON.stringify(body.tools || []) }));
+        return void response.end(JSON.stringify({ tokens: Array.from({ length: Math.ceil(String(body.content || "").length / 4) }, () => 1) }));
+      }
       if (request.url === "/tokenize") return void response.end(JSON.stringify({ tokens: [1] }));
       if (request.url === "/apply-template") return void response.end(JSON.stringify({ prompt: "ui harness" }));
 		let requestBody = "";

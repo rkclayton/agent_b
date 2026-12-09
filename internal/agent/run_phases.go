@@ -23,7 +23,7 @@ import (
 )
 
 type runState struct {
-	points stoppingPoints // item 36n (i)
+	points                                    stoppingPoints // item 36n (i)
 	releaseModel                              func()
 	r                                         *Runner
 	ctx                                       context.Context
@@ -333,6 +333,7 @@ func (x *runState) turnBoundary() runOutcome {
 		x.enabled[name] = true
 	}
 	x.schemas = r.tools.Schemas(x.enabled, x.connection.Context.NCtx)
+	x.points.offered(r.tools.Names(x.enabled))
 	if x.s.ReadGrant != "" {
 		x.schemas = tools.ScopeReadGrant(x.schemas, x.s.ReadGrant)
 	}
@@ -473,6 +474,12 @@ func (x *runState) fitWindow() runOutcome {
 			return exhausted("fixed and retained messages exceed the model window after compaction")
 		}
 	} else if !noProgress {
+		// item 36s (b): one rule at every window. The one rule's "does not fit" stop was acted on only
+		// when the prompt left no room in the whole window, so at 16,384 a fixed prompt over the
+		// ceiling was still sent; it stops here, before any request, with the same sentence.
+		if fixed := fixedContextTokens(x.budget); x.budget.Ceiling > 0 && fixed >= x.budget.Ceiling {
+			return exhausted(fmt.Sprintf("fixed prompt is %d tokens and does not fit the %d-token window", fixed, x.budget.Ceiling))
+		}
 		result := x.compactBeforeRequest()
 		if result.Stop != "" && !(result.Changed && x.recheckSummary) && x.request.MaxTokens <= 0 {
 			return exhausted(result.Stop)
@@ -960,6 +967,17 @@ func (x *runState) runRawTools() {
 		for index := start; index < end; index++ {
 			x.points.afterTool(x.results[index].call.Name, x.results[index].args, x.results[index].ok, share)
 		}
+		// item 36s: a tool sent short gets its whole reference with its first result in the chat,
+		// in call order, whether the call drew, answered or was refused
+		sent := map[string]bool{}
+		for index := start; index < end; index++ {
+			item := &x.results[index]
+			// a helper reading through one grant sees only that grant's schema, never the whole reference
+			if name := item.call.Name; x.s.ReadGrant == "" && r.tools.ShortFormed(name) && !sent[name] && !chatHoldsReference(x.s, name) {
+				sent[name] = true
+				item.content = strings.TrimRight(item.content, "\n") + "\n\n" + r.tools.Reference(name, x.connection.Context.NCtx)
+			}
+		}
 		// 2rt check 11: a write helper is a barrier. When its writes did not
 		// apply — a collision, a failure or a cancellation — a later helper in
 		// this batch may depend on them, so it is reported and left undispatched.
@@ -974,6 +992,18 @@ func (x *runState) runRawTools() {
 		}
 		start = end
 	}
+}
+
+// chatHoldsReference reports whether a result the model still holds carries the tool's reference;
+// one a compaction removed or stubbed no longer does.
+func chatHoldsReference(s *session.Session, name string) bool {
+	marker := tools.ReferenceMarker(name)
+	for _, message := range s.MessagesCopy() {
+		if message.Role == "tool" && !message.Elided && strings.Contains(message.Content, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // unappliedWrite says how a write helper ended when its writes are not in the

@@ -554,7 +554,8 @@ func TestCallServiceToolsBlockByteDelta(t *testing.T) {
 	// Item 351 says list is for MCP services only: 4256.
 	// Item 35u says how reads follows a cursor, reads one list to its end and puts {id} in a
 	// query value (a day's window): 4696.
-	const wantDelta = 4696
+	// Item 36s sends it short, its whole reference with its first use: 1374.
+	const wantDelta = 1374
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("call_service tools-block byte delta=%d, want %d", delta, wantDelta)
 	}

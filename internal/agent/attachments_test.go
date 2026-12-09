@@ -325,9 +325,10 @@ func TestNativeAttachmentOverContextBudgetHasVisibleOutcomeAndNoPayload(t *testi
 	connection.Capabilities.ImageInput = true
 	connection.Capabilities.Vision = config.VisionReadsImages
 	connection.ReadsImages = true
-	connection.Context.NCtx, connection.Context.ReserveOutput = 8, 8
+	connection.Context.NCtx = 0 // item 36s: no floor makes a small window keep room; an unknown window keeps none
 	attachments := prepareNativeAttachments(&connection, workspace, []events.Attachment{{Path: "attachments/pixel.png", Bytes: 9}})
-	if !strings.Contains(attachments[0].Outcome, "not sent inline") || !strings.Contains(attachments[0].Outcome, "only 0 remain") {
+	// item 36s: what remains after the one-eighth reserve is named
+	if !strings.Contains(attachments[0].Outcome, "not sent inline") || !strings.Contains(attachments[0].Outcome, fmt.Sprintf("only %d remain", nativeAttachmentBudget(&connection))) {
 		t.Fatalf("outcome=%q", attachments[0].Outcome)
 	}
 	converted := requestMessage(&connection, &session.Session{Workspace: workspace}, events.Message{Role: "user", Attachments: attachments})
@@ -350,7 +351,7 @@ func TestNativeAttachmentBudgetIsCumulativeAcrossQueuedHistory(t *testing.T) {
 	connection.Capabilities.ImageInput = true
 	connection.Capabilities.Vision = config.VisionReadsImages
 	connection.ReadsImages = true
-	connection.Context.NCtx = config.DefaultReserveOutput + 92
+	connection.Context.NCtx = 105 // item 36s: one eighth (13) is the reserve, 92 remain
 	cfg := config.Defaults(workspace)
 	cfg.Connections[0] = connection
 	runner := NewRunner(events.NewBus(), tools.New(), &PromptRenderer{text: "system"}, cfg.Connection, func() config.Config { return cfg })

@@ -17,6 +17,29 @@ type stoppingPoints struct {
 	SharesPct              []int `json:"shares_pct"`            // the context's share of the usable window at each
 	lastWasEdit            bool
 	todoDone               int
+	// item 36s (e): each tool offered in the run and whether it was called at least once; tool
+	// names are fixed words, and the set is bounded by the registry
+	toolsCalled map[string]bool
+}
+
+func (p *stoppingPoints) offered(names []string) {
+	if p.toolsCalled == nil {
+		p.toolsCalled = map[string]bool{}
+	}
+	for _, name := range names {
+		if _, seen := p.toolsCalled[name]; !seen {
+			p.toolsCalled[name] = false
+		}
+	}
+}
+
+// toolsCalledRecord is the run-end record's per-tool list: offered tools, true when called.
+func (p stoppingPoints) toolsCalledRecord() map[string]bool {
+	out := make(map[string]bool, len(p.toolsCalled))
+	for name, called := range p.toolsCalled {
+		out[name] = called
+	}
+	return out
 }
 
 // maxStoppingShares bounds the list of shares one run records.
@@ -40,6 +63,9 @@ func (p stoppingPoints) record() map[string]any {
 // afterTool counts a to-do list that marks more items done, and a command that succeeded
 // directly after an edit.
 func (p *stoppingPoints) afterTool(name string, args map[string]any, ok bool, share int) {
+	if _, offered := p.toolsCalled[name]; offered {
+		p.toolsCalled[name] = true
+	}
 	switch name {
 	case "todo":
 		done := 0
@@ -111,4 +137,3 @@ func (s *stoppingStore) take(sessionID, runID string) (stoppingPoints, bool) {
 	delete(s.runs, sessionID+"\x00"+runID)
 	return points, ok
 }
-

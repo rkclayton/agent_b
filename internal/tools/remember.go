@@ -30,7 +30,7 @@ func (r *Remember) SetConfig(cfg func() config.Config) { r.cfg = cfg }
 
 func (*Remember) Name() string { return "remember" }
 func (*Remember) Description() string {
-	return "Save one durable fact for a future chat that will use it. Call recall first. A note needs only note and scope; to keep one fact current, also give a subject and a short fact key such as Address, not a title. To correct an existing fact, pass its reference from recall and its scope; to remove a note, pass its reference and scope with an empty note. Use scope user for facts, preferences and reply style, shared across profiles unless this agent is private. Other scopes: repository (project), environment (machine). For multiple projects, pass the folder or name as project. A distinctive replaces string still updates a legacy note in the default layer. Never save transient state."
+	return "Save one durable fact for a future chat that will use it. Call recall first. A note needs only note and scope; to keep one fact current, also give a subject and a fact key. Use scope user for facts, preferences and reply style, shared across profiles unless this agent is private. Other scopes: repository (project), environment (machine). For multiple projects, pass the folder or name as project. A distinctive replaces string still updates a legacy note in the default layer. Never save transient state."
 }
 func (*Remember) Schema() map[string]any {
 	return map[string]any{

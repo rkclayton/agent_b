@@ -238,6 +238,12 @@ func ScopeReadGrant(schemas []any, grant string) []any {
 }
 
 func (r *Registry) schema(tool Tool, description string, windows []int) map[string]any {
+	if short, ok := tool.(ShortForm); ok { // item 36s: sent short; Reference holds the whole
+		return map[string]any{"type": "function", "function": map[string]any{
+			"name": tool.Name(), "description": short.ShortDescription() + " Effects: " + r.Effect(tool.Name(), nil),
+			"parameters": short.ShortSchema(),
+		}}
+	}
 	return map[string]any{"type": "function", "function": map[string]any{
 		"name": tool.Name(), "description": description + " Effects: " + r.Effect(tool.Name(), nil),
 		"parameters": windowSchema(tool, windows),

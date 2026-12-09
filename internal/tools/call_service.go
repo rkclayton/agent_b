@@ -1780,3 +1780,27 @@ func (c *CallService) operationsDescription() string {
 	}
 	return strings.Join(lines, "\n")
 }
+
+// Item 36s: sent short. Every kind of call is named; their arguments beyond these, the connector
+// proposal's fields, batch reads and exact counts are in the whole reference that comes with the
+// first use, and are accepted from the first call.
+func (*CallService) ShortDescription() string {
+	return "Call a registered service by name with a relative path, an imported operation, or an MCP tool, or pass an absolute HTTP(S) URL as service and omit path. Kinds of call: an HTTP request (service, method, path, query, body); an imported operation (operation, params); MCP (list, tool, arguments, schema); keyed batch reads (reads); exact row counts of a retained result (aggregate); a connector add, edit or remove for approval when the user asks (connector). The whole reference, with every other argument, comes with the first use; any argument it names is accepted."
+}
+
+func (c *CallService) ShortSchema() map[string]any {
+	full, _ := c.Schema()["properties"].(map[string]any)
+	properties := map[string]any{}
+	for _, name := range []string{"service", "method", "path", "query", "body", "operation", "params", "list", "tool", "arguments", "schema", "reads", "aggregate", "connector"} {
+		property := shortProperty(full[name])
+		// the service and operation lists name his own services; they stay whole
+		if name == "service" || name == "operation" {
+			property = full[name]
+		}
+		if object, ok := property.(map[string]any); ok && (name == "reads" || name == "aggregate") {
+			property = map[string]any{"type": object["type"]}
+		}
+		properties[name] = property
+	}
+	return map[string]any{"type": "object", "properties": properties}
+}

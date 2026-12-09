@@ -193,8 +193,12 @@ func TestTheProposedOutputReserveFollowsTheWindow2l9(t *testing.T) {
 	if got := config.ReserveOutputFor(200000); got != 25000 {
 		t.Fatalf("a 200,000-token window proposes %d, want 25000", got)
 	}
-	if got := config.ReserveOutputFor(4096); got != config.DefaultReserveOutput {
-		t.Fatalf("a small window proposes %d, want the old default %d", got, config.DefaultReserveOutput)
+	// item 36s: one eighth at every size; the 10,240 floor is gone
+	if got := config.ReserveOutputFor(4096); got != 512 {
+		t.Fatalf("a small window proposes %d, want one eighth, 512", got)
+	}
+	if got := config.ReserveOutputFor(32768); got != 4096 {
+		t.Fatalf("a 32,768-token window proposes %d, want 4096", got)
 	}
 	if got := config.ReserveOutputFor(0); got != config.DefaultReserveOutput {
 		t.Fatalf("an unknown window proposes %d, want the old default", got)

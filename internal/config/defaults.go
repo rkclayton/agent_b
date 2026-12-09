@@ -491,13 +491,15 @@ func ContextToolLimit(saved, shipped, window int) int {
 // ReserveOutputFor is the output allowance a probe proposes for a connection
 // whose window it has just learned. a fixed 10,240 tokens is 3.9%
 // of a 262,144-token window, and the operator lost a 672-second answer to it. The
-// relationship is one eighth of the window, never below the old fixed default and
-// never above MaxProposedReserveOutput, which also keeps it inside (e3)'s bound.
+// relationship is one eighth of the window, never above MaxProposedReserveOutput, which also
+// keeps it inside (e3)'s bound. Item 36s took away the 10,240 floor (operator 2026-12-09:
+// "1 and 2 yes"): at 32,768 it kept 12,564 tokens for the conversation where one eighth keeps
+// 18,093. DefaultReserveOutput is now only for a window not yet known.
 func ReserveOutputFor(nCtx int) int {
 	if nCtx <= 0 {
 		return DefaultReserveOutput
 	}
-	return min(max(nCtx/8, DefaultReserveOutput), MaxProposedReserveOutput)
+	return min(nCtx/8, MaxProposedReserveOutput)
 }
 
 // DefaultReasoningTokenCap is the visible default for a blank reasoning cap.

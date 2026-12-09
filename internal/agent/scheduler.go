@@ -817,6 +817,7 @@ func (s *Scheduler) publishRunStoppedLocked(sessionID, runID, reason, detail str
 	if s.runner != nil {
 		if points, ok := s.runner.stopping.take(sessionID, runID); ok {
 			data["stopping_points"] = points.record()
+			data["tools_called"] = points.toolsCalledRecord() // item 36s (e)
 		}
 	}
 	payload := events.WithHuman(events.RunStopped, data)

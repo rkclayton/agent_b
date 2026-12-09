@@ -409,7 +409,8 @@ func TestRememberToolsBlockByteDelta(t *testing.T) {
 	// schema wording. The pin is why that move has to be deliberate. 2tt adds
 	// project selection and 2tu documents distinctive fragment replacement. 35h
 	// adds removal by reference and says a plain note needs no subject or fact key.
-	const wantDelta = 1016
+	// Item 36s removes the description sentences its fact and reference arguments already say: 839.
+	const wantDelta = 839
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("remember tools-block byte delta=%d, want %d", delta, wantDelta)
 	}

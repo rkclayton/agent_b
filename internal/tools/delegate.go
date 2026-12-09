@@ -102,7 +102,7 @@ func (d *Delegate) DescriptionFor(enabled map[string]bool) string {
 }
 func (*Delegate) Name() string { return "delegate" }
 func (*Delegate) Description() string {
-	return "Delegate a precise, self-contained task to an isolated helper. Set write true only when it must change files; the files it writes come back with its result at the paths it states. Leave model out to run it on this chat's model."
+	return "Delegate a precise, self-contained task to an isolated helper. Set write true only when it must change files; the files it writes come back with its result at the paths it states."
 }
 func (*Delegate) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{"task": map[string]any{"type": "string"}, "thoroughness": map[string]any{"type": "string", "enum": []string{"quick", "thorough"}, "default": "quick"}, "write": map[string]any{"type": "boolean", "default": false},

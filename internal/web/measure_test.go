@@ -194,7 +194,8 @@ func TestTheHarnessWritesTheDecisionItMeasured2ih(t *testing.T) {
 		t.Errorf("Eval changed cap/context: cap=%d context=%d", got.Reasoning.MaxTokens, got.Context.NCtx)
 	}
 	// (e): the window the model will run with is on the same record.
-	if result.NCtx != 17408 || result.WindowTokens != 7168 {
+	// item 36s: the reserve is one eighth (2,176), no longer the 10,240 floor
+	if result.NCtx != 17408 || result.WindowTokens != 15232 {
 		t.Errorf("the window is not recorded: n_ctx=%d window=%d", result.NCtx, result.WindowTokens)
 	}
 }

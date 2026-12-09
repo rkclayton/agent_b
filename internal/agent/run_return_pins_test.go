@@ -108,16 +108,17 @@ func TestUncoveredModelAnswerReturnsPinWholeRequestsAndEvents2uf(t *testing.T) {
 		tool   string
 		name   string
 	}
+	// item 36s: the budget events carry the one-eighth reserve (4,096 at 32,768, ceiling 28,672); the requests are unchanged
 	tests := []struct {
 		name, reason, want string
 		answers            []answer
 	}{
 		// The exact wire pins include the tool effect descriptions and their budget, and the
 		// connection a new install makes (item 36j: it keeps reasoning between turns).
-		{name: "empty tool turn", reason: "malformed_turn", answers: []answer{{finish: "tool_calls"}}, want: "05630aa3b3242c0412642c9da0e95e29ffabae2dd45607b8935743ec8b487802"},
-		{name: "truncated tool", reason: "length", answers: []answer{{finish: "length", tool: "c1", name: "write_file"}}, want: "7958444b48a1d52f1b13dff809bafc17997eaccd17139b8a46fcf930d72808b7"},
-		{name: "unoffered tool", reason: "malformed_turn", answers: []answer{{finish: "tool_calls", tool: "c1", name: "unknown"}}, want: "a005e508fe8e63b301d493fa1b3891787bb5342b0adca9306c06182dd6e4c2e1"},
-		{name: "truncated final answer", reason: "length", answers: []answer{{finish: "length", text: "partial answer"}}, want: "382288646f48f496c64d99858fe3c24a9e611073ba867022ac10a1fd2afd4711"},
+		{name: "empty tool turn", reason: "malformed_turn", answers: []answer{{finish: "tool_calls"}}, want: "6c0477af4ae4c50267013dfc51ac49a695a0f280004ea740849a9410b6aa199d"},
+		{name: "truncated tool", reason: "length", answers: []answer{{finish: "length", tool: "c1", name: "write_file"}}, want: "2dae0781254dc6653571046ca3a79d2bff4b8debd66cd87c63f5318eeeafebd9"},
+		{name: "unoffered tool", reason: "malformed_turn", answers: []answer{{finish: "tool_calls", tool: "c1", name: "unknown"}}, want: "4211a439012a60c2c885d853c11924b6e789c42bb5f4901eb078d25777792db7"},
+		{name: "truncated final answer", reason: "length", answers: []answer{{finish: "length", text: "partial answer"}}, want: "97c34ed3c06b1822f81e53e7bb6fd84df4125bd45e589a5220bdf7c7bbacc393"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

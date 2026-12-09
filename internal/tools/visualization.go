@@ -566,3 +566,37 @@ func visualizationDelta(before, after string) string {
 	}
 	return a.Sub(a, b).FloatString(min(324, max(decimalPlaces(before), decimalPlaces(after))))
 }
+
+// Item 36s: sent short. The arguments are the ones his journals' calls used most; the rest are in
+// the whole reference that comes with the first use, and are accepted from the first call.
+func (*Visualization) ShortDescription() string {
+	return "Draw one view per call, with a title, and explain the finding in prose. Views: table, bar, line, timeline, comparison, grouped, summary, before_after, pie. Rows come from an earlier JSON result (result_id) or sample_rows. The whole reference, with every other argument, comes with the first use; any argument it names is accepted."
+}
+
+func (v *Visualization) ShortSchema() map[string]any {
+	full, _ := v.Schema()["properties"].(map[string]any)
+	properties := map[string]any{}
+	for _, name := range []string{"view", "title", "result_id", "rows_path", "sample_rows", "rows_source", "label", "value", "value2", "fields"} {
+		properties[name] = shortProperty(full[name])
+	}
+	return map[string]any{"type": "object", "required": []string{"view"}, "properties": properties}
+}
+
+// shortProperty keeps an argument's type and choices and drops its description, which the
+// reference carries.
+func shortProperty(value any) any {
+	property, ok := value.(map[string]any)
+	if !ok {
+		return value
+	}
+	out := map[string]any{}
+	for key, item := range property {
+		if key != "description" {
+			out[key] = item
+		}
+	}
+	if items, ok := out["items"].(map[string]any); ok {
+		out["items"] = shortProperty(items)
+	}
+	return out
+}

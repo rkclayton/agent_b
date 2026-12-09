@@ -145,7 +145,8 @@ func TestModelWindowCheckKeepsRequestedAndVerifiesAfterReload(t *testing.T) {
 		return health
 	}
 	first := check()
-	if first.Window != 8192 || first.Effective != 8192 || first.OutputReserve != 4096 || !first.WindowCurrent || first.WindowAt == "" {
+	// item 36s: one eighth of 8,192
+	if first.Window != 8192 || first.Effective != 8192 || first.OutputReserve != 1024 || !first.WindowCurrent || first.WindowAt == "" {
 		t.Fatalf("initial verification %+v", first)
 	}
 	fixture.mode.Store("down")

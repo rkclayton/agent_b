@@ -413,14 +413,40 @@ function showsLatest(session) {
   return !session || Number(session.history_end || session.history_total || 0) >= Number(session.history_total || 0);
 }
 
+// item 36h: a scaled window leaves sub-pixel and rounding gaps at the end; two pixels covers
+// them and is far short of the smallest scroll he can make (a wheel notch, an arrow key)
 function atLatestBottom() {
-  return showsLatest(store.sessions[selectedID()]) && log.scrollHeight - log.clientHeight - log.scrollTop <= 1;
+  return showsLatest(store.sessions[selectedID()]) && log.scrollHeight - log.clientHeight - log.scrollTop <= 2;
 }
 
 function holdReadingPosition(anchor) {
   follow = false;
   readingDetail = true;
   readingAnchor = anchor;
+}
+
+// item 36h: opening a step holds his place (item 2zg: the row he opened stays still while rows
+// arrive). If he was following when he opened it, folding what he opened gives following back —
+// only his own scroll lets go of the newest row for good.
+let resumeFollow = false;
+const heldOpen = new Set();
+function holdOrResume(anchor) {
+  const folding = anchor.getAttribute("aria-expanded") === "true" || anchor.tagName === "SUMMARY" && anchor.parentElement?.open;
+  if (folding) {
+    heldOpen.delete(anchor);
+    if (resumeFollow && ![...heldOpen].some((node) => node.isConnected && (node.getAttribute("aria-expanded") === "true" || node.parentElement?.open))) {
+      heldOpen.clear();
+      resumeFollow = false;
+      readingDetail = false;
+      readingAnchor = null;
+      follow = true;
+      return;
+    }
+  } else {
+    if (!readingDetail) resumeFollow = follow;
+    if (resumeFollow && heldOpen.size < 64) heldOpen.add(anchor);
+  }
+  holdReadingPosition(anchor);
 }
 
 function scrollTranscript(delta) {
@@ -439,7 +465,16 @@ function syncJumpAfterLayout() {
   jumpFrame = requestAnimationFrame(() => { jumpFrame = 0; pinned(); });
 }
 
-new ResizeObserver(syncJumpAfterLayout).observe(log);
+// item 36h: the transcript's box and what is inside it — a row that grows after it was placed
+// (a detail, a table, an image, a font) with no render of the app's after it
+const layoutObserver = new ResizeObserver(syncJumpAfterLayout);
+layoutObserver.observe(log);
+new MutationObserver((records) => {
+  for (const record of records) {
+    for (const node of record.addedNodes) if (node.nodeType === 1) layoutObserver.observe(node);
+    for (const node of record.removedNodes) if (node.nodeType === 1) layoutObserver.unobserve(node);
+  }
+}).observe(log, { childList: true });
 
 function renderLog(session) {
   activeWorkRendered = false;
@@ -1141,7 +1176,7 @@ function renderRepeatedWork(blockView, items, renderItem) {
     repeat.root.classList.add("chat-work-repeat");
     // A completed single step can become a group while its details are open.
     repeat.root.open = items.some(item => expanded.has(item.key));
-    repeat.summary.onclick = () => holdReadingPosition(repeat.summary);
+    // its summary is a .chat-work-row: the transcript's click handler holds or resumes for it
     repeat.root.ontoggle = () => render();
     blockView.repeats.set(first.key, repeat);
   }
@@ -2399,7 +2434,7 @@ input.addEventListener("keydown", (event) => {
 let loadingEarlier = false;
 log.addEventListener("click", (event) => {
   const anchor = event.target.closest(".chat-work-row, .thinking-line, #chat-notice[aria-expanded]");
-  if (anchor) holdReadingPosition(anchor);
+  if (anchor) holdOrResume(anchor);
 }, true);
 // A scroll is his when his wheel, touch, keys or a held pointer (the scrollbar) caused
 // it; one a row, a notice or a redraw caused changes nothing (item 30b).
@@ -2407,6 +2442,8 @@ let scrollInputUntil = 0, pointerHeld = false;
 const scrollInput = () => {
   readingDetail = false;
   readingAnchor = null;
+  resumeFollow = false;
+  heldOpen.clear();
   scrollInputUntil = performance.now() + 400;
 };
 for (const type of ["wheel", "touchmove"]) log.addEventListener(type, (event) => {

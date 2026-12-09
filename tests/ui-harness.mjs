@@ -135,6 +135,19 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			const coverage = /"coverage":"([^"]*)"/.exec(last)?.[1] || "no coverage line";
 			return void response.end("data: " + JSON.stringify({ choices: [{ delta: { content: `batch answer — ${coverage}` }, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n");
 		}
+		// item 36h: a run of so many steps at a pace, each a short command (a row) with a line of
+		// narration every seventh, then an answer: "follow fixture <steps> <ms between steps>"
+		const followRun = /^follow fixture (\d+) (\d+)( list)?$/.exec(user);
+		if (modelRequest.stream && followRun) {
+			const results = messages.slice(userAt + 1).filter((message) => message.role === "tool").length;
+			await sleep(Number(followRun[2]));
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			if (results < Number(followRun[1])) {
+				const call = { index: 0, id: `follow-${results}`, type: "function", function: followRun[3] ? { name: "list_dir", arguments: JSON.stringify({ path: "." }) } : { name: "shell", arguments: JSON.stringify({ command: `Write-Output step-${results}` }) } };
+				return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: results % 7 === 3 ? `Step ${results} of the follow fixture, a line of narration.` : "", tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+			}
+			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "follow fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+		}
 		// item 363: a thought, a command under approval, a command that runs for seconds, an answer
 		if (modelRequest.stream && user === "step tooltip fixture") {
 			const results = messages.slice(userAt + 1).filter((message) => message.role === "tool").length;

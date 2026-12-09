@@ -148,6 +148,17 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			}
 			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "follow fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
 		}
+		// item 36d: one command reading a file in a folder outside the chat's: "outside fixture <path>"
+		const outsideRead = /^outside fixture (.+)$/.exec(user)?.[1];
+		if (modelRequest.stream && outsideRead) {
+			const results = messages.slice(userAt + 1).filter((message) => message.role === "tool").length;
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			if (results === 0) {
+				const call = { index: 0, id: "outside-0", type: "function", function: { name: "shell", arguments: JSON.stringify({ command: `Get-Content -LiteralPath "${outsideRead}"`, purpose: "Read the report" }) } };
+				return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+			}
+			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "outside fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+		}
 		// item 363: a thought, a command under approval, a command that runs for seconds, an answer
 		if (modelRequest.stream && user === "step tooltip fixture") {
 			const results = messages.slice(userAt + 1).filter((message) => message.role === "tool").length;

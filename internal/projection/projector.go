@@ -138,7 +138,8 @@ type ChatEntry struct {
 	DetailDeferred           bool                `json:"detail_deferred,omitempty"`
 	Event                    *events.Event       `json:"event,omitempty"`
 	Decision                 string              `json:"decision,omitempty"`
-	Answer                   string              `json:"answer,omitempty"` // item 351: a question's answer, from its decision
+	Answer                   string              `json:"answer,omitempty"`        // item 351: a question's answer, from its decision
+	DecisionNote             string              `json:"decision_note,omitempty"` // item 36d: why "Always" could not keep the folder
 	Attachments              []events.Attachment `json:"attachments,omitempty"`
 	ScheduledTextAvailable   bool                `json:"scheduled_text_available,omitempty"`
 	AgentRole                string              `json:"agent_role,omitempty"`

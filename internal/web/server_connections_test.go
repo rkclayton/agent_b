@@ -36,7 +36,7 @@ func TestTrustedFolderParentsSwallowChildren2vj(t *testing.T) {
 	parent, child, grandchild, sibling := filepath.Join(root, "Projects"), filepath.Join(root, "Projects", "X"), filepath.Join(root, "Projects", "X", "Y"), filepath.Join(root, "Other")
 	cfg := config.Defaults(root)
 	cfg.Shell.TrustedFolders = []config.TrustedFolder{{Path: child}, {Path: sibling}, {Path: grandchild}, {Path: parent}}
-	if _, err := normalizeTrustedFolders(&cfg, "settings"); err != nil {
+	if _, err := normalizeTrustedFolders(&cfg, "settings", nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(cfg.Shell.TrustedFolders) != 2 || !session.SamePath(cfg.Shell.TrustedFolders[0].Path, sibling) || !session.SamePath(cfg.Shell.TrustedFolders[1].Path, parent) {
@@ -44,7 +44,7 @@ func TestTrustedFolderParentsSwallowChildren2vj(t *testing.T) {
 	}
 	if runtime.GOOS == "windows" {
 		cfg.Shell.TrustedFolders = []config.TrustedFolder{{Path: `C:\2vj\projects`}, {Path: `C:\2vj\Projects\X`}}
-		if _, err := normalizeTrustedFolders(&cfg, "settings"); err != nil || len(cfg.Shell.TrustedFolders) != 1 {
+		if _, err := normalizeTrustedFolders(&cfg, "settings", nil); err != nil || len(cfg.Shell.TrustedFolders) != 1 {
 			t.Fatalf("case-insensitive reduction=%+v err=%v", cfg.Shell.TrustedFolders, err)
 		}
 	}

@@ -1187,12 +1187,28 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 	if reuseReview {
 		ctx = tools.WithReviewedOperatorCall(ctx, name, reviewedWorkspace, args)
 	}
-	outsideScope := overrideDecision
+	outsideScope, trustNote := overrideDecision, ""
 	if len(outsideFolders) > 0 {
 		// a yes is acted on. A folder that cannot be kept as
 		// trusted still runs this once; the note says it was not kept.
-		if outsideScope == "folder" && (r.trustFolders == nil || r.trustFolders(outsideFolders) != nil) {
-			outsideScope = "folder not kept"
+		// item 36d: never silent — the card's line, the journal and the harness note say why
+		if outsideScope == "folder" {
+			var err error = config.NewTrustFailure("unavailable", nil, "")
+			if r.trustFolders != nil {
+				err = r.trustFolders(outsideFolders)
+			}
+			if err != nil {
+				outsideScope = "folder not kept"
+				var failure *config.TrustFailure
+				if !errors.As(err, &failure) {
+					failure = config.NewTrustFailure("save", err, "")
+				}
+				trustNote = failure.Reason()
+				log.Printf("outside-folder trust not kept: session=%s call=%s step=%s class=%s", s.ID, callID, failure.Step, failure.Class)
+				if r.bus != nil {
+					r.bus.Publish(events.New(events.ApprovalDecided, s.ID, runID, map[string]any{"call_id": overrideID, "decision": "folder_not_kept", "trust_step": failure.Step, "trust_failure": failure.Class, "reason": trustNote}))
+				}
+			}
 		}
 		if outsideCard && overrideDecision == "session" {
 			r.grantPolicyChat(s.ID, outsideFolderChatGrant)
@@ -1225,7 +1241,7 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 		outcome.Content, outcome.OK, outcome.OperatorContext = overrideContent, true, true
 		note := "user-identity override succeeded; exact " + subject + " rerun once"
 		if outsideCard || strings.HasPrefix(outsideScope, "folder") {
-			scope := map[string]string{"approve": "just once", "once": "just once", "session": "for this chat", "folder": "folder trusted", "folder not kept": "just once; the folder could not be kept as trusted"}[outsideScope]
+			scope := map[string]string{"approve": "just once", "once": "just once", "session": "for this chat", "folder": "folder trusted", "folder not kept": "just once; the folder was " + trustNote}[outsideScope]
 			note = "outside-folder access allowed (" + scope + ")"
 		}
 		outcome.Metadata = withHarnessNote(outcome.Metadata, note)

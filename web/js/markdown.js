@@ -161,17 +161,13 @@ function tableControls(document, scroll, table) {
   status.setAttribute("role", "status");
   const copy = tableButton(document, "\u29c9", "Copy table"), expand = tableButton(document, "\u2922", "Expand table");
   expand.hidden = true;
-  const copyRows = async (button, target) => {
-    await copyTableText(document, delimitedRows(Array.from(table.rows, row => Array.from(row.cells, cell => cell.textContent)), "\t"), target);
-    if (target.textContent !== "Copied") return;
-    button.textContent = "\u2713";
-    document.defaultView.setTimeout(() => { button.textContent = "\u29c9"; }, 1500);
-  };
-  copy.onclick = () => copyRows(copy, status);
+  // like a code block's copy glyph: the status line is read out, nothing flashes
+  const copyRows = target => copyTableText(document, delimitedRows(Array.from(table.rows, row => Array.from(row.cells, cell => cell.textContent)), "\t"), target);
+  copy.onclick = () => copyRows(status);
   expand.onclick = () => {
     const view = openArtifactDialog(document, expand, "Table");
     const expanded = scroll.cloneNode(true), copyButton = copy.cloneNode(true), copyStatus = status.cloneNode(false);
-    copyButton.onclick = () => copyRows(copyButton, copyStatus);
+    copyButton.onclick = () => copyRows(copyStatus);
     view.actions.append(copyButton, copyStatus);
     view.body.append(expanded);
   };

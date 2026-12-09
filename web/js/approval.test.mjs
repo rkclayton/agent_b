@@ -85,6 +85,21 @@ test("skill proposal cards show the proposed skill and its files in technical de
 	assert.match(wording.detail, /Warnings:\n  review guide/);
 });
 
+test("Always that could not keep the folder says allowed once and why 36d", () => {
+	const document = {
+		createTextNode: (text) => ({ text }),
+		createElement: (tag) => ({ tag, children: [], className: "", classList: { add() {} }, append(...children) { this.children.push(...children); } }),
+	};
+	const event = { data: { call_id: "call", name: "shell.operator_override", args: { outside_folder_card: true, outside_folders: ["Z:\\"] } } };
+	const reason = "not kept as trusted (Access is denied); clear the settings file's read-only flag, then choose Always again";
+	const card = createApprovalCard(document, { decision: "folder_not_kept", decision_note: reason, event }, { replay: true, decide: () => assert.fail("replay decision invoked") });
+	assert.equal(card.className, "approval-decided");
+	assert.match(card.textContent, /: allowed once; not kept as trusted \(Access is denied\); clear the settings file's read-only flag, then choose Always again$/);
+	assert.doesNotMatch(card.textContent, /folder trusted/);
+	// a kept folder reads as before
+	assert.match(createApprovalCard(document, { decision: "folder", event }, { replay: true, decide() {} }).textContent, /: folder trusted$/);
+});
+
 test("every resolved approval is one decided line and never a pending card", () => {
 	const document = {
 		createTextNode: (text) => ({ text }),

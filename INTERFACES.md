@@ -386,7 +386,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   control.
 - `budget` [4] uses the `Budget` shape. Prompt 4 emits a rough estimate; prompt 8 resolves exact versus estimated accounting.
 - `approval.required` [6] `{call_id,name,args,boundary_escape}`;
-  `approval.decided` [6] `{call_id,decision:approve|once|run|session|operator_mode|deny|superseded|dismissed|answered,answer?}`; `answer` is a question's answer (at most 4000 characters, journal only, never telemetry; item 351). At most one decision is pending per session;
+  `approval.decided` [6] `{call_id,decision:approve|once|run|session|operator_mode|deny|superseded|dismissed|answered|folder_not_kept,answer?,trust_step?,trust_failure?,reason?}`; `answer` is a question's answer (at most 4000 characters, journal only, never telemetry; item 351). `folder_not_kept` follows a `folder` decision for the same call when "Always" could not keep the folder (item 36d): `trust_step` is `resolve`, `validate`, `save` or `unavailable`, `trust_failure` one of `logon_refused`, `unreachable`, `not_found`, `access_denied`, `read_only`, `invalid`, `unavailable`, `other`, and `reason` the card's one sentence; the run goes on with the one-time allowance. At most one decision is pending per session;
   a newer decision durably supersedes the prior one and cancellation durably dismisses it.
   `shell.ask_untrusted_operator` defaults to true when omitted. After a chat receives untrusted content, a `shell` or `run_script` launch
   as the signed-in user requires a fresh confirmation even with an existing grant. The chat retains exposure across turns, compaction,

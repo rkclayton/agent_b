@@ -802,7 +802,7 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 		next.NormalizeAgentModels()
 		if shell, ok := patch["shell"].(map[string]any); ok {
 			if _, changed := shell["trusted_folders"]; changed {
-				covered, err := normalizeTrustedFolders(&next, "settings")
+				covered, err := normalizeTrustedFolders(&next, "settings", s.cfg.Shell.TrustedFolders)
 				if err != nil {
 					s.mu.Unlock()
 					writeError(w, 400, err.Error(), "shell.trusted_folders")

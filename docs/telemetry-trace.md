@@ -326,6 +326,12 @@ For the command confirmation (item 34m), admitted by the intake from v0.25.66 an
 {"type":"approval.wait","at":"2026-12-06T00:00:05Z","card_kind":"shell.operator_override","seconds":9,"outcome":"chat","outside_kind":"attachment","purpose_present":false}
 ```
 
+Proposed for the outside-folder card (item 36d), NOT SENT until the intake admits it; until then the class is in the journal's `approval.decided` record only:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `trust_failure` | enum | "Always" could not keep the folder, and why: `logon_refused`, `unreachable`, `not_found`, `access_denied`, `read_only`, `invalid`, `unavailable`, `other`. Absent when the folder was kept or another answer was given |
+
 ### `model.refused`
 
 One per distinct refusal in the run, at most four: the HTTP `status`, the

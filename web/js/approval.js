@@ -247,6 +247,7 @@ export function approvalDecisionText(decision) {
 		approve: "allowed",
 		run: "allowed for this run",
 		folder: "folder trusted",
+		folder_not_kept: "allowed once",
 		operator_mode: "Run as you enabled",
 		deny: "denied",
 		superseded: "superseded",
@@ -264,7 +265,9 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 		const decided = document.createElement("div");
 		decided.className = "approval-decided";
 		const subject = data.args?.untrusted_operator_confirmation ? "Command" : (wording.title || "Folder access");
-		decided.textContent = `${subject}: ${approvalDecisionText(entry.decision)}`;
+		// item 36d: when Always could not keep the folder, the line says why and what to do
+		const note = entry.decision === "folder_not_kept" && entry.decision_note ? `; ${entry.decision_note}` : "";
+		decided.textContent = `${subject}: ${approvalDecisionText(entry.decision)}${note}`;
 		return decided;
 	}
 	if (data.args?.untrusted_operator_confirmation) return createCommandConfirmation(document, data, wording, options);

@@ -137,7 +137,7 @@ type operatorTimer interface {
 func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *events.Bus) *Server {
 	cfg.Shell.OperatorContext = false
 	cfg.Shell.OperatorContextExpiresAt = ""
-	if covered, err := normalizeTrustedFolders(cfg, "settings"); err == nil && len(covered) > 0 {
+	if covered, err := normalizeTrustedFolders(cfg, "settings", cfg.Shell.TrustedFolders); err == nil && len(covered) > 0 {
 		_ = cfg.Save(path)
 	}
 	server := &Server{
@@ -295,13 +295,25 @@ func (s *Server) ConfigSnapshot() config.Config {
 	return result
 }
 
-func normalizeTrustedFolders(cfg *config.Config, source string) (map[string]string, error) {
+// resolveTrustedFolder is where a trusted entry lands; a test stands in for a drive that has gone.
+var resolveTrustedFolder = session.RealPath
+
+// normalizeTrustedFolders resolves each entry to its real path and drops one already covered
+// by another. An entry in saved (the list as last kept) that cannot be resolved now — its drive
+// disconnected, its share refusing the sign-in — is kept exactly as written and skipped, so it
+// never blocks a new entry and works again when its drive is back (item 36d); only a new
+// entry that cannot be resolved fails, as a *config.TrustFailure at the resolve step.
+func normalizeTrustedFolders(cfg *config.Config, source string, saved []config.TrustedFolder) (map[string]string, error) {
 	if len(cfg.Shell.TrustedFolders) == 0 {
 		return map[string]string{}, nil
 	}
 	type folder struct {
 		entry    config.TrustedFolder
 		absolute bool
+	}
+	kept := make(map[string]bool, len(saved))
+	for _, entry := range saved {
+		kept[strings.TrimSpace(entry.Path)] = true
 	}
 	now, items := time.Now().UTC().Format(time.RFC3339), make([]folder, 0, len(cfg.Shell.TrustedFolders))
 	for _, entry := range cfg.Shell.TrustedFolders {
@@ -311,11 +323,15 @@ func normalizeTrustedFolders(cfg *config.Config, source string) (map[string]stri
 		}
 		absolute := filepath.IsAbs(entry.Path)
 		if absolute {
-			real, err := session.RealPath(entry.Path)
-			if err != nil {
-				return nil, err
+			real, err := resolveTrustedFolder(entry.Path)
+			if err != nil && kept[entry.Path] {
+				// left as written and out of the covering check below
+				absolute = false
+			} else if err != nil {
+				return nil, config.NewTrustFailure("resolve", err, "")
+			} else {
+				entry.Path = real
 			}
-			entry.Path = real
 		}
 		if entry.Source == "" {
 			entry.Source = source
@@ -361,17 +377,17 @@ func (s *Server) TrustFolders(paths []string) error {
 	for _, path := range paths {
 		next.Shell.TrustedFolders = append(next.Shell.TrustedFolders, config.TrustedFolder{Path: path})
 	}
-	if _, err := normalizeTrustedFolders(&next, "card"); err != nil {
+	if _, err := normalizeTrustedFolders(&next, "card", s.cfg.Shell.TrustedFolders); err != nil {
 		s.mu.Unlock()
 		return err
 	}
 	if err := next.Validate(); err != nil {
 		s.mu.Unlock()
-		return err
+		return config.NewTrustFailure("validate", err, "")
 	}
 	if err := s.saveMachineConfig(next); err != nil {
 		s.mu.Unlock()
-		return err
+		return config.NewTrustFailure("save", err, s.configPath)
 	}
 	*s.cfg = next
 	s.mu.Unlock()

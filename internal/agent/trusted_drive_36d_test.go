@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -189,7 +188,7 @@ func TestAFolderThatCannotBeKeptSaysWhyAndTheRunGoesOn36d(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(settings, 0o600) })
 	rig.writer = func([]string) error {
-		return config.NewTrustFailure("save", &fs.PathError{Op: "open", Path: settings, Err: syscall.ERROR_ACCESS_DENIED}, settings)
+		return config.NewTrustFailure("save", &fs.PathError{Op: "open", Path: settings, Err: accessDenied36d}, settings)
 	}
 	folder := t.TempDir()
 	writeLine(t, filepath.Join(folder, "a.log"), "read once anyway")
@@ -208,7 +207,7 @@ func TestAFolderThatCannotBeKeptSaysWhyAndTheRunGoesOn36d(t *testing.T) {
 		t.Fatalf("journal record = %v (all %v)", record, step.decided)
 	}
 	reason, _ := record["reason"].(string)
-	if !strings.HasPrefix(reason, "not kept as trusted (Access is denied)") || !strings.Contains(reason, "clear the settings file's read-only flag, then choose Always again") {
+	if !strings.HasPrefix(reason, "not kept as trusted ("+strings.TrimSuffix(accessDenied36d.Error(), ".")+")") || !strings.Contains(reason, "clear the settings file's read-only flag, then choose Always again") {
 		t.Fatalf("reason = %q", reason)
 	}
 	if !strings.Contains(step.harnessNote, reason) {

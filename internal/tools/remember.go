@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -29,7 +30,7 @@ func (r *Remember) SetConfig(cfg func() config.Config) { r.cfg = cfg }
 
 func (*Remember) Name() string { return "remember" }
 func (*Remember) Description() string {
-	return "Save one durable fact for a future chat that will use it. Call recall first. Give a subject and a short fact key. To correct an existing fact, pass its reference from recall and its scope. Use scope user for facts, preferences and reply style, shared across profiles unless this agent is private. Other scopes: repository (project), environment (machine). For multiple projects, pass the folder or name as project. A distinctive replaces string still updates a legacy note in the default layer. Never save transient state."
+	return "Save one durable fact for a future chat that will use it. Call recall first. A note needs only note and scope; to keep one fact current, also give a subject and a short fact key such as Address, not a title. To correct an existing fact, pass its reference from recall and its scope; to remove a note, pass its reference and scope with an empty note. Use scope user for facts, preferences and reply style, shared across profiles unless this agent is private. Other scopes: repository (project), environment (machine). For multiple projects, pass the folder or name as project. A distinctive replaces string still updates a legacy note in the default layer. Never save transient state."
 }
 func (*Remember) Schema() map[string]any {
 	return map[string]any{
@@ -40,8 +41,8 @@ func (*Remember) Schema() map[string]any {
 			"replaces":  map[string]any{"type": "string"},
 			"project":   map[string]any{"type": "string"},
 			"subject":   map[string]any{"type": "string", "description": "Group, such as Gateway."},
-			"fact":      map[string]any{"type": "string", "description": "Stable fact key within the subject, such as Address."},
-			"reference": map[string]any{"type": "string", "description": "Exact reference returned by recall; updates its owning store."},
+			"fact":      map[string]any{"type": "string", "description": "Short stable key within the subject, such as Address; not a title or the note's text."},
+			"reference": map[string]any{"type": "string", "description": "Exact reference returned by recall; updates, or with an empty note removes, that note."},
 		},
 		"required": []string{"note", "scope"},
 	}
@@ -60,8 +61,9 @@ func layerFor(scope string) string {
 
 func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
 	note, _ := args["note"].(string)
-	if strings.TrimSpace(note) == "" {
-		return "", fmt.Errorf("note is empty")
+	reference := strings.TrimSpace(stringValue(args["reference"], ""))
+	if strings.TrimSpace(note) == "" && reference == "" {
+		return "", fmt.Errorf("%w: note is empty; to remove a saved note, pass its reference from recall with an empty note", memory.ErrInvalidWrite)
 	}
 	// an unscoped note is REFUSED. The scope is the model saying what kind
 	// of fact this is, and guessing it for them is how the folder layer filled
@@ -74,14 +76,16 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 	default:
 		return fmt.Sprintf("error: scope %q is not one of user, repository or environment", scope), nil
 	}
+	if strings.TrimSpace(note) == "" {
+		return r.remove(s, scope, reference)
+	}
 	target := layerFor(scope)
 	path := ""
-	reference := strings.TrimSpace(stringValue(args["reference"], ""))
 	if reference != "" {
 		var err error
 		path, err = r.memory.ReferencePath(s.AgentID, s.Workspace, reference)
 		if err != nil {
-			return "", err
+			return "", unknownReference(reference, err)
 		}
 		target = "agent"
 		if path != r.memory.SharedPath() && path != r.memory.ProfileNotesPath() && path != r.memory.TargetPath(s.AgentID) {
@@ -124,6 +128,11 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		Budget:          r.budget(),
 	}
 	duplicate, dropped, err := r.memory.WriteNoteResult(path, write)
+	// item 35h: a reference that names no note is refused by name; an ambiguous one keeps
+	// its own sentence
+	if reference != "" && err == memory.ErrNoteNotFound {
+		err = unknownReference(reference, err)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -153,6 +162,47 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		return fmt.Sprintf("ok: updated the existing %s fact", scope), nil
 	}
 	return fmt.Sprintf("ok: noted as %s; active next session.%s%s", scope, replaced, trimmed), nil
+}
+
+// unknownReference refuses a reference recall did not return, by name (item 35h). It
+// reads as an argument fault and still matches the store's not-found error.
+func unknownReference(reference string, cause error) error {
+	return referenceError{fmt.Errorf("%w: no saved note has reference %q; use one recall returned. A new note leaves reference out, and fact is a short key such as Address", memory.ErrInvalidWrite, reference), cause}
+}
+
+type referenceError struct{ refusal, cause error }
+
+func (e referenceError) Error() string   { return e.refusal.Error() }
+func (e referenceError) Unwrap() []error { return []error{e.refusal, e.cause} }
+
+// remove takes one saved note out through the store's own removal, which keeps it in the
+// layer's removed-notes record as a removal from Settings does (item 35h).
+func (r *Remember) remove(s *session.Session, scope, reference string) (string, error) {
+	facts, err := r.memory.Facts(s.AgentID, s.Workspace, false)
+	if err != nil {
+		return "", err
+	}
+	var found *memory.Fact
+	for index := range facts {
+		if facts[index].Reference == reference {
+			found = &facts[index]
+			break
+		}
+	}
+	if found == nil {
+		return "", unknownReference(reference, memory.ErrNoteNotFound)
+	}
+	if found.Scope != "" && found.Scope != scope {
+		return "", fmt.Errorf("%w: the note %q is a %s note, not %s", memory.ErrInvalidWrite, reference, found.Scope, scope)
+	}
+	removed, err := r.memory.RemoveFact(s.AgentID, s.Workspace, reference)
+	if errors.Is(err, memory.ErrNoteNotFound) || err == nil && !removed {
+		return "", unknownReference(reference, memory.ErrNoteNotFound)
+	}
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ok: removed the %s note: %s", scope, firstWords(found.Text, 8)), nil
 }
 
 func firstWords(value string, count int) string {

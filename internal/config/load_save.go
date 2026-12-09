@@ -18,6 +18,10 @@ const (
 	legacyCommandMaxTimeoutS  = 600
 	defaultCommandTimeoutS    = 120
 	defaultCommandMaxTimeoutS = 1200
+	// item 35h: the settings template shipped a memory budget of 1500 tokens, which
+	// refused a fact once a layer held a few notes; the default is now 4000.
+	legacyMemoryMaxTokens  = 1500
+	DefaultMemoryMaxTokens = 4000
 )
 
 // ConfigurationSetAsideNotice is said once when a file below the floor was kept
@@ -61,6 +65,7 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	var metadata struct {
 		ConfigVersion      *int `json:"config_version"`
 		CommandLimitsSaved bool `json:"command_limits_saved"`
+		MemoryLimitSaved   bool `json:"memory_limit_saved"`
 		Shell              struct {
 			TimeoutS *int `json:"timeout_s"`
 		} `json:"shell"`
@@ -112,6 +117,13 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	} else if metadata.Shell.TimeoutS == nil {
 		cfg.Shell.TimeoutS = min(cfg.Shell.TimeoutS, cfg.Shell.MaxTimeoutS)
 	}
+	// A budget still at the retired template value was never chosen by hand: lift it
+	// once. A value he saved is kept, 1500 included, by the marker Save writes.
+	memoryLimitMigrated := false
+	if cfg.Memory.MaxTokens == legacyMemoryMaxTokens && !metadata.MemoryLimitSaved {
+		cfg.Memory.MaxTokens = DefaultMemoryMaxTokens
+		memoryLimitMigrated = true
+	}
 	textSizeMigrated := false
 	if named, ok := cfg.Chat.TextSize.(string); ok {
 		if named == "" {
@@ -151,7 +163,7 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	if err := ResolveConnectionCredentials(&cfg, dataRoot); err != nil {
 		return nil, false, created, err
 	}
-	migrated := connectionKeyMigrated || schemaMigrated || profilesMigrated || skillsMigrated || textSizeMigrated || commandLimitsMigrated
+	migrated := connectionKeyMigrated || schemaMigrated || profilesMigrated || skillsMigrated || textSizeMigrated || commandLimitsMigrated || memoryLimitMigrated
 	if migrated {
 		if err := cfg.Save(path); err != nil {
 			return nil, false, created, err
@@ -245,7 +257,8 @@ func (c Config) Save(path string) error {
 	data, err := json.MarshalIndent(struct {
 		Config
 		CommandLimitsSaved bool `json:"command_limits_saved,omitempty"`
-	}{persisted, persisted.Shell.TimeoutS == legacyCommandTimeoutS || persisted.Shell.MaxTimeoutS == legacyCommandMaxTimeoutS}, "", "  ")
+		MemoryLimitSaved   bool `json:"memory_limit_saved,omitempty"`
+	}{persisted, persisted.Shell.TimeoutS == legacyCommandTimeoutS || persisted.Shell.MaxTimeoutS == legacyCommandMaxTimeoutS, persisted.Memory.MaxTokens == legacyMemoryMaxTokens}, "", "  ")
 	if err != nil {
 		return err
 	}

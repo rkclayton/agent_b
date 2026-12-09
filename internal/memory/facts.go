@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,10 +19,13 @@ import (
 const (
 	factMarker       = " <!--agentb-fact:"
 	currentFactLine  = "- [current fact] "
-	maxFactBytes     = 1024
+	maxFactBytes     = 4096 // item 35h: was 1024; a note of about 1,300 bytes was refused
 	maxFactLabel     = 120
 	maxFactRevisions = 8
-	maxFactsPerLayer = 256
+	// maxFactRecordBytes bounds one encoded record: the current text and every revision
+	// at full size with JSON escaping, labels and dates, in base64 (was 32 KiB at 1024-byte facts).
+	maxFactRecordBytes = 4 * ((maxFactRevisions+1)*(2*maxFactBytes+64) + 4*maxFactLabel + 256) / 3
+	maxFactsPerLayer   = 256
 )
 
 type Revision struct {
@@ -56,7 +58,7 @@ func splitFact(line string) (string, factRecord) {
 		return line, factRecord{}
 	}
 	var fact factRecord
-	if len(encoded) <= 32*1024 && strings.HasSuffix(encoded, "-->") {
+	if len(encoded) <= maxFactRecordBytes && strings.HasSuffix(encoded, "-->") {
 		data, err := base64.RawURLEncoding.DecodeString(strings.TrimSuffix(encoded, "-->"))
 		if err == nil {
 			_ = json.Unmarshal(data, &fact)
@@ -194,14 +196,17 @@ func sameFactKey(left, right string) bool {
 
 func saveFactInLines(path string, lines []string, write Write) ([]string, bool, error) {
 	text, subject, key := strings.TrimSpace(write.Note), strings.TrimSpace(write.Subject), strings.TrimSpace(write.Fact)
-	if len(text) > maxFactBytes || strings.IndexFunc(text, unicode.IsControl) >= 0 || strings.Contains(text, factMarker) {
-		return nil, false, fmt.Errorf("a fact must fit in one line of at most %d bytes", maxFactBytes)
+	if len(text) > maxFactBytes {
+		return nil, false, fmt.Errorf("%w: a fact must fit in one line of at most %d bytes; this one is %d bytes", ErrInvalidWrite, maxFactBytes, len(text))
+	}
+	if strings.IndexFunc(text, unicode.IsControl) >= 0 || strings.Contains(text, factMarker) {
+		return nil, false, fmt.Errorf("%w: a fact must fit in one line of at most %d bytes; this one has a line break", ErrInvalidWrite, maxFactBytes)
 	}
 	if len(subject) > maxFactLabel || len(key) > maxFactLabel || strings.IndexFunc(subject+key, unicode.IsControl) >= 0 {
-		return nil, false, fmt.Errorf("fact labels must fit in one line of at most %d bytes", maxFactLabel)
+		return nil, false, fmt.Errorf("%w: fact labels must fit in one line of at most %d bytes", ErrInvalidWrite, maxFactLabel)
 	}
 	if (subject == "") != (key == "") || (write.Reference == "" && key == "") {
-		return nil, false, errors.New("give both subject and fact, or an existing reference")
+		return nil, false, fmt.Errorf("%w: give both subject and fact, or an existing reference", ErrInvalidWrite)
 	}
 	found, structured := -1, 0
 	adopting := false
@@ -230,7 +235,7 @@ func saveFactInLines(path string, lines []string, write Write) ([]string, bool, 
 		}
 	}
 	if (found < 0 || adopting) && structured >= maxFactsPerLayer {
-		return nil, false, errors.New("this memory store has reached its fact limit")
+		return nil, false, fmt.Errorf("%w: this memory store holds %d of %d facts; remove one (remember with its reference and an empty note) to make room", ErrMemoryFull, structured, maxFactsPerLayer)
 	}
 	if found < 0 {
 		if write.Reference != "" {
@@ -318,12 +323,14 @@ func CurrentFactPrompt(block string) string {
 }
 
 func exceedsNoteBudget(lines []string, budget int) bool {
-	if budget <= 0 {
-		return false
-	}
+	return budget > 0 && noteTokens(lines) > budget
+}
+
+// noteTokens is a layer's size as the budget counts it.
+func noteTokens(lines []string) int {
 	size := len(lines) - 1
 	for _, line := range lines {
 		size += utf8.RuneCountInString(visibleMemoryLine(line))
 	}
-	return (size+3)/4 > budget
+	return (size + 3) / 4
 }

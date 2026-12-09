@@ -630,6 +630,12 @@ type Write struct {
 var ErrNoteNotFound = errors.New("the note to replace was not found")
 var ErrScopeMismatch = errors.New("replacement scope mismatch")
 
+// ErrInvalidWrite marks a write refused for what the caller sent, which the caller can
+// correct; ErrMemoryFull one refused because a layer is at its limit, where removing or
+// replacing a note makes room (item 35h: both were counted as internal faults).
+var ErrInvalidWrite = errors.New("invalid argument")
+var ErrMemoryFull = errors.New("limit reached")
+
 // WriteNote preserves the original API for import callers.
 func (m *Manager) WriteNote(path string, write Write) (bool, error) {
 	duplicate, _, err := m.WriteNoteResult(path, write)
@@ -638,11 +644,14 @@ func (m *Manager) WriteNote(path string, write Write) (bool, error) {
 
 // WriteNoteResult saves the new note, then evicts oldest notes until the layer
 // fits. The newest note is retained even when it alone exceeds a configured
-// budget: remember never refuses the fact it was asked to save.
+// budget. A keyed fact (subject and fact, or a reference) is the exception: it is
+// refused when its layer is full, because evicting the oldest facts would drop
+// facts the agent still holds as current without saying so; the refusal says how
+// full the layer is and that removing a note makes room (item 35h).
 func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 	note := strings.TrimSpace(write.Note)
 	if note == "" {
-		return false, 0, fmt.Errorf("note is empty")
+		return false, 0, fmt.Errorf("%w: note is empty", ErrInvalidWrite)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -658,14 +667,14 @@ func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 	}
 	if write.Reference != "" || write.Subject != "" || write.Fact != "" {
 		if write.Replaces != "" {
-			return false, 0, errors.New("use a fact reference or replaces")
+			return false, 0, fmt.Errorf("%w: use a fact reference or replaces, not both", ErrInvalidWrite)
 		}
 		updated, duplicate, err := saveFactInLines(path, lines, write)
 		if err != nil || duplicate {
 			return duplicate, 0, err
 		}
 		if exceedsNoteBudget(updated, write.Budget) {
-			return false, 0, errors.New("memory is full; the current facts were kept")
+			return false, 0, fmt.Errorf("%w: memory is full: %d notes, %d of %d tokens with this one; the current facts were kept. Remove a note (remember with its reference and an empty note) or replace one to make room", ErrMemoryFull, len(lines), noteTokens(updated), write.Budget)
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return false, 0, err

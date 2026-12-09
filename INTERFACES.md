@@ -83,7 +83,7 @@ A removed note is written to a tombstone beside its layer, `<layer>-removed.md`,
 the removal itself is still exact-note. **A third memory layer, `machine`** (`<memory-dir>/machine.md`),
 holds facts about the host rather than about a folder or an agent, is written by no tool,
 and is available through `recall` beside the other two. Saved note text is never injected into the system prompt; the folder layer contributes only
-`This folder has <n> saved notes; recall reads them.` **The file cap is `memory.max_tokens`, 16384 by default, applied per layer:** every new note is saved,
+`This folder has <n> saved notes; recall reads them.` **The file cap is `memory.max_tokens`, 4000 by default (a settings file still at the old template value 1500 is lifted once at start), applied per layer:** every new note is saved,
 then oldest notes are dropped until the file fits; `remember` reports the dropped count. `recall` with no arguments returns every retained note newest first and the ordinary
 per-result window bounds that one result; its `query`, `offset` and `limit` are below. Settings -> Activity continues to show the retained notes and count.
 
@@ -211,7 +211,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   Simple file discovery/read commands return a structured unsuccessful routing refusal naming the first-class replacement tool, and the command is not executed.
   With the service split enabled, an out-of-workspace discovery path instead reports the operator-decision boundary and supplies no replacement call.
   The existing shell also exposes the executable's read-on-demand `browser` subcommand: `& $env:AGENTB_EXE browser` prints the verbs; `start`, `nav`, `eval`, `text`, `screenshot`, `click`, `fill`, `press`, `wait`, and `pick` drive headless Edge through its local DevTools protocol. This registers no tool and adds nothing to the system prompt. Drive results name the acted-on element, title, and address. A screenshot is written under the workspace's `screenshots/`, delivered as a file, and attached to the next model request only on a connection that reads images; the ordinary image bound applies.
-- `remember {note,scope,subject?,fact?,reference?,replaces?,project?}` writes user, repository, or environment memory. A subject and fact key identify a current fact within a store and scope. A reference updates its existing record in a store the chat can read and acknowledges the update explicitly. Current text and up to eight dated revisions commit together. Fragment replacement continues to accept an ungrouped note.
+- `remember {note,scope,subject?,fact?,reference?,replaces?,project?}` writes user, repository, or environment memory. A subject and fact key identify a current fact within a store and scope. A reference updates its existing record in a store the chat can read and acknowledges the update explicitly. Current text and up to eight dated revisions commit together. Fragment replacement continues to accept an ungrouped note. A reference with an empty note removes that note through the same removal Settings uses (kept in the layer's removed-notes record) and names it; an unknown reference is refused by name.
   The user memory file follows the operator across profiles. Profiles memory can move existing profile-local user notes. A private custom agent reads shared and private memory, with new writes going to its private file.
   Neither tool accepts a path and neither is widened by operator mode.
 - `fetch_url {url?|urls?:[up to 5],offset?,limit?,mode?:feed|article|raw,via?:browser}` performs policy-checked HTTP(S) GETs to any address this PC reaches, except the Agent_b listener, with no model-supplied headers, cookies,
@@ -690,7 +690,7 @@ Enter to send, Shift+Enter for a newline, and Escape to clear the draft. Every i
   `error: call denied by user` and writes nothing. Each skill mutation asks separately. The final-line `Add <absolute path> as a skill` proposal remains available.
   `fetch_url` and `web_search` remain anonymous and their result tokens are charged to `fetched`;
   `call_service` is identity-bearing and its results use ordinary `results` accounting.
-- `remember` has no per-note length cap; only the layer token budget binds, and a refusal reports tokens used, budget, and tokens that must be freed.
+- A plain note has no per-note length cap; a keyed fact fits one line of at most 4096 bytes. A keyed fact is refused, never evicting, when its layer is full; the refusal gives notes, tokens with it and the budget, and says removing a note makes room. Argument faults return `error: invalid argument: ...` and a full layer `error: limit reached: ...`, so telemetry counts them as `invalid_args` and `too_large`, not `internal`.
   `replaces` accepts the whole old note or a distinctive run of its words, ignoring case and runs of spaces. It replaces only one same-scope note;
   zero or multiple matches change nothing and list first words the caller can use to disambiguate. The displaced text, scope, day,
   and chat are retained in the adjacent `*-replaced.md` archive, newest 50 only; that archive is never injected or returned by `recall`.

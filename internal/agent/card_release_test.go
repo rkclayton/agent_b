@@ -27,6 +27,7 @@ type cardRig struct {
 	cards     map[string]string // session -> call id of its live card
 	stopped   map[string]int
 	queuedFor map[string]map[string]any
+	results   []map[string]any
 	changed   chan struct{}
 }
 
@@ -77,6 +78,8 @@ func newCardRig(t *testing.T) *cardRig {
 			t.Logf("run.stopped %s %v", event.SessionID, event.Data)
 		case events.RunQueued:
 			rig.queuedFor[event.SessionID] = event.Data.(map[string]any)
+		case events.ToolResult:
+			rig.results = append(rig.results, event.Data.(map[string]any))
 		}
 		rig.mu.Unlock()
 		select {
@@ -254,5 +257,42 @@ func TestAnAnsweredRunIsNotHeldBehindAWaiterForAnotherModel(t *testing.T) {
 	scheduler.mu.Lock()
 	if scheduler.paused[answeredB.ID] {
 		t.Fatal("a stale run's card released the running run's slot")
+	}
+}
+
+// Item 363 (c): a call that waited for the person reports the time it ran, and the wait as its
+// own figure; a call that did not wait has no wait figure.
+func TestAStepsTimeLeavesOutItsWaitForApproval363(t *testing.T) {
+	rig := newCardRig(t)
+	if _, err := rig.scheduler.Submit(context.Background(), rig.a.ID, "list the folder"); err != nil {
+		t.Fatal(err)
+	}
+	rig.until("the card", func() bool { return rig.cards[rig.a.ID] != "" })
+	time.Sleep(1500 * time.Millisecond)
+	rig.answer(rig.a)
+	rig.until("the run to finish", func() bool { return rig.stopped[rig.a.ID] == 1 })
+	rig.mu.Lock()
+	defer rig.mu.Unlock()
+	if len(rig.results) != 1 {
+		t.Fatalf("results=%v", rig.results)
+	}
+	data := rig.results[0]
+	ms, _ := data["ms"].(int64)
+	waited, _ := data["approval_wait_ms"].(int64)
+	if waited < 1400 || ms >= 1000 {
+		t.Fatalf("the step reads %d ms with %d ms of waiting; want under 1 s, and the wait apart", ms, waited)
+	}
+	if len(rig.runner.gate.waited) != 0 {
+		t.Fatalf("a taken wait was kept: %v", rig.runner.gate.waited)
+	}
+	rig.runner.gate.noteWaited("x", "y", time.Second)
+	if got := rig.runner.gate.takeWaited("x", "y"); got != time.Second || rig.runner.gate.takeWaited("x", "y") != 0 {
+		t.Fatalf("take=%v", got)
+	}
+	for index := range waitedKept + 10 {
+		rig.runner.gate.noteWaited("s", fmt.Sprint(index), time.Millisecond)
+	}
+	if len(rig.runner.gate.waited) > waitedKept {
+		t.Fatalf("waits not taken grew to %d", len(rig.runner.gate.waited))
 	}
 }

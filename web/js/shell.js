@@ -844,7 +844,8 @@ function button(text, title, className) {
   const value = node("button", className);
   value.type = "button";
   value.textContent = text;
-  value.title = title;
+  // item 363: a tooltip that repeats the button's own words is no tooltip
+  if (title && title !== text) value.title = title;
   return value;
 }
 function iconButton(kind, title, className) {

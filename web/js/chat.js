@@ -18,6 +18,7 @@ import { attachmentReadability } from "./attachment-readability.js";
 import { agentAuthor, isRunning, openSessions } from "./chat-lifecycle.js";
 import { renderSendStop } from "./stop-state.js";
 import { activeRunMS, runTimeHover } from "./run-summary.js";
+import { toolTooltip, tooltipText, unlessRepeated } from "./step-tooltip.js";
 import { classifyResponseBlocks, concreteToolLabel, finishedWorkSentence, hasVisibleChatContent, lastActivityLabel, repeatedWorkRows, responseBlocks, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
@@ -1031,7 +1032,9 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
     ? [liveActivityText(session, now, blocker?.label, false), lastAction].filter(Boolean).join(" · ")
     : `Worked ${formatDuration(duration) || "0 s"}${actions ? ` · ${actions}` : ""}`;
   const tokenDetail = usage ? `${usage.sent.toLocaleString()} sent · ${usage.cached.toLocaleString()} cached · ${usage.written.toLocaleString()} written${usage.cache_unknown ? ` · cache not reported for ${usage.cache_unknown} ${usage.cache_unknown === 1 ? "call" : "calls"}` : ""}` : "";
-  const title = active ? prefix + liveTotals : [tokenDetail, runTimeHover(outcome), finishedWorkSentence(summary)].filter(Boolean).join("\n");
+  // item 363: while working, the head's tooltip is one line that holds still; it repeated the live
+  // words and changed with every tick, so it flashed in and out under a resting pointer
+  const title = active ? (activity.started_at ? `Started ${new Date(activity.started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "") : [tokenDetail, runTimeHover(outcome), finishedWorkSentence(summary)].filter(Boolean).join("\n");
   if (active) updateAgentRobot(work.robot, { state: session.run.status === "paused" ? "waiting" : "running", doing: liveActivityLook(session) });
   setProperty(work.robot, "hidden", !active);
   setText(work.summaryText, prefix);
@@ -1143,7 +1146,7 @@ function renderRepeatedWork(blockView, items, renderItem) {
     blockView.repeats.set(first.key, repeat);
   }
   const elapsed = items.reduce((total, item) => total + Number(item.result.ms || 0) + Number(item.argumentMS || 0), 0);
-  updateWorkDisclosure(repeat, `${concreteToolLabel(first)} ${items.length} times`, formatDuration(elapsed), false);
+  updateWorkDisclosure(repeat, `${concreteToolLabel(first)} ${items.length} times`, formatDuration(elapsed), false, toolTooltip(first));
   reconcileChildren(repeat.detail, repeat.root.open ? items.map(renderItem) : []);
   return repeat.root;
 }
@@ -1266,8 +1269,9 @@ function renderResponseItem(session, view, item, key) {
 		let todo = view.items.get(key);
 		if (!todo) { todo = createWorkDisclosure(); todo.root.classList.add("chat-todo"); view.items.set(key, todo); }
 		const tasks = item.args?.items || [];
-		updateWorkDisclosure(todo, `Listed ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`, formatDuration(item.result?.ms), false);
-		setText(todo.detail, tasks.map((task) => `${task.status || "pending"} · ${task.text || ""}`).join("\n"));
+		const taskLines = tasks.map((task) => `${task.status || "pending"} · ${task.text || ""}`).join("\n");
+		updateWorkDisclosure(todo, `Listed ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`, formatDuration(item.result?.ms), false, taskLines);
+		setText(todo.detail, taskLines);
 		return todo.root;
 	}
   let itemView = view.items.get(key);
@@ -1452,7 +1456,7 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false) {
   const note = typeof entry.result?.harness_note === "string" ? entry.result.harness_note : "";
   if (note) {
     if (!view.note) { view.note = createWorkDisclosure(); view.note.root.classList.add("tool-harness-note"); }
-    updateWorkDisclosure(view.note, "Harness note", "", false);
+    updateWorkDisclosure(view.note, "Harness note", "", false, note);
     setText(view.note.detail, note);
     if (view.root.firstChild !== view.note.root) view.root.prepend(view.note.root);
   } else if (view.note?.root.isConnected) {
@@ -1474,8 +1478,10 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false) {
   const phrase = `${failed ? "Failed · " : ""}${label}${recovered ? " · retried" : ""}`;
   setText(view.button.children[0], open ? "▾" : "▸");
   setText(view.button.children[1], phrase);
-  setAttribute(view.button, "title", phrase);
-  setText(view.button.children[2], formatDuration(Number(entry.result?.ms || 0) + Number(entry.argumentMS || 0)));
+  // item 363: the tooltip is the start of the step's contents, not the row's words
+  setAttribute(view.button, "title", unlessRepeated(toolTooltip(entry), phrase));
+  // item 363: a step has a time once it has run; one waiting for approval shows none
+  setText(view.button.children[2], entry.result ? formatDuration(Number(entry.result.ms || 0) + Number(entry.argumentMS || 0)) : "");
   toggleClass(view.button, "alarm", failed);
   if (open) {
     if (entry.detail_deferred && !view.loaded && !view.loading && !view.loadError) {
@@ -1527,6 +1533,11 @@ function setText(node, value) {
   if (node.textContent !== value) node.textContent = value;
 }
 
+// item 363: a line cut off by its width completes itself on hover; one shown whole has no tooltip
+function titleWhenCut(node) {
+  node.addEventListener("pointerenter", () => setAttribute(node, "title", node.scrollWidth > node.clientWidth ? node.textContent : ""));
+}
+
 function setAttribute(node, name, value) {
   if (node.getAttribute(name) !== value) node.setAttribute(name, value);
 }
@@ -1561,9 +1572,9 @@ function createWorkDisclosure() {
   return { root, summary, phrase, time, detail };
 }
 
-function updateWorkDisclosure(view, phrase, time, failed) {
+function updateWorkDisclosure(view, phrase, time, failed, tooltip = "") {
   setText(view.phrase, phrase);
-  setAttribute(view.summary, "title", phrase);
+  setAttribute(view.summary, "title", unlessRepeated(tooltipText(tooltip), phrase));
   setText(view.time, time);
   toggleClass(view.summary, "alarm", failed);
 }
@@ -1574,7 +1585,7 @@ function noticeDisclosure(content, entry) {
   if (content.querySelector(".chat-unrun-call") || (type === "run.stopped" && (data.reason === "done" || malformedReplyStop(data))) || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
   if (!type) {
     content.classList.add("chat-plain-notice");
-    content.title = content.textContent;
+    titleWhenCut(content);
     return content;
   }
   if (content.hidden || !content.textContent || type === "approval.required") return content;
@@ -1595,7 +1606,7 @@ function noticeDisclosure(content, entry) {
   const phrase = short || content.firstChild?.textContent?.trim() || content.textContent.trim();
   const view = createWorkDisclosure();
   const duration = type === "compaction" ? [data.duration_ms, data.ms].find(value => Number.isFinite(value) && value > 0) : data.ms || data.duration_ms || activeRunMS(data.time);
-  updateWorkDisclosure(view, `${phrase}${failed && !/\bfailed\b/i.test(phrase) ? " · failed" : ""}`, duration || type !== "compaction" ? formatDuration(duration) : "", alarm);
+  updateWorkDisclosure(view, `${phrase}${failed && !/\bfailed\b/i.test(phrase) ? " · failed" : ""}`, duration || type !== "compaction" ? formatDuration(duration) : "", alarm, content.textContent);
   view.detail.append(content);
   return view.root;
 }
@@ -1647,7 +1658,8 @@ function noticeContent(session, entry, actionable) {
     const service = microsoftServiceNames.get(data.origin) || "This service";
     const label = data.service_sign_in ? `${service} needs its own sign-in` : `Credential needed · ${data.origin || "service"}`;
     button.lastElementChild.textContent = label;
-    button.title = data.service_sign_in && data.origin ? `${label} · ${data.origin}` : label;
+    if (data.service_sign_in && data.origin) button.title = `${label} · ${data.origin}`;
+    else titleWhenCut(button.lastElementChild);
     button.onclick = () => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "security", credential: { kind: data.kind, origin: data.origin, name: data.name } } }));
     content.append(button);
   } else if (event.type === "run.stopped") {
@@ -1803,9 +1815,10 @@ function noticeContent(session, entry, actionable) {
 	else if (event.type === "approval.required") {
 		if (answeredQuestion(entry)) {
 			const row = createWorkDisclosure();
-			updateWorkDisclosure(row, "Asked you · answered", "", false);
 			// item 351: the answer is journaled with the decision and shown after reopen
-			setText(row.detail, entry.answer ? `${data.question || ""}\n${entry.answer}` : data.question || "");
+			const asked = entry.answer ? `${data.question || ""}\n${entry.answer}` : data.question || "";
+			updateWorkDisclosure(row, "Asked you · answered", "", false, asked);
+			setText(row.detail, asked);
 			return row.root;
 		}
 		return createApprovalCard(document, entry, {

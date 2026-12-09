@@ -1486,3 +1486,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
   .chat-markdown-table td { padding: 1px 8px; border-top: 0; text-align: start !important; }
   .chat-markdown-table td::before { content: attr(data-label) "  "; color: var(--mute); }
 }
+/* item 363: a decided line and a plain notice set their words where a step row's words start —
+   the same face and leading, behind an unseen caret of the same glyph and gap. */
+.chat-page .approval-decided { height: auto; font: var(--ct)/var(--work-leading) var(--chat-face, var(--sans)); }
+.chat-page :is(.approval-decided, .chat-plain-notice)::before { content: "▸"; visibility: hidden; margin-inline-end: calc(var(--ct) / 2); }

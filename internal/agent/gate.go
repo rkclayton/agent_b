@@ -108,6 +108,33 @@ type Gate struct {
 	reacquire    func(ctx context.Context, sessionID, runID string) error
 	standingPath string
 	standingMu   sync.Mutex
+	// waited is how long each call waited for the person (item 363): a step's time is the
+	// time it ran, so the runner takes this out of it. Taken once per call; bounded.
+	waited map[string]time.Duration
+}
+
+const waitedKept = 256
+
+func (g *Gate) noteWaited(sessionID, callID string, d time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.waited == nil || len(g.waited) >= waitedKept {
+		g.waited = map[string]time.Duration{}
+	}
+	g.waited[approvalKey(sessionID, callID)] += d
+}
+
+// takeWaited is the time a call spent waiting for a decision, and forgets it.
+func (g *Gate) takeWaited(sessionID, callID string) time.Duration {
+	if g == nil {
+		return 0
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	key := approvalKey(sessionID, callID)
+	d := g.waited[key]
+	delete(g.waited, key)
+	return d
 }
 
 func (g *Gate) WaitQuestion(ctx context.Context, s *session.Session, runID, callID, question string, choices []string) (string, error) {
@@ -341,6 +368,8 @@ func (g *Gate) publishApprovalRequired(s *session.Session, runID, callID, name s
 }
 
 func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, callID string, wait *approvalWait) (string, error) {
+	waitStarted := time.Now()
+	defer func() { g.noteWaited(s.ID, callID, time.Since(waitStarted)) }()
 	// cold review: a run already cancelled keeps nothing to release, and
 	// the hooks name the run so a late wait of an ended run never touches the
 	// run that followed it in the same chat.

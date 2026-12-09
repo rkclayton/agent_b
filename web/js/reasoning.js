@@ -1,3 +1,5 @@
+import { thoughtTooltip } from "./step-tooltip.js";
+
 export function createThinkingRenderer(options) {
   const views = new Map();
   let used = new Set();
@@ -58,6 +60,8 @@ function updateView(view, entry, tokens, options) {
   setAttribute(view.button, "aria-expanded", String(open));
   setText(view.caret, open ? "▾" : "▸");
   setText(view.summary, entry.done ? "Thought" : "Thinking");
+  // item 363: a closed thought's tooltip is its first lines
+  setAttribute(view.button, "title", thoughtTooltip(entry));
   setText(view.time, entry.done ? options.formatDuration?.(entry.thinkingMS) || "" : "");
   setProperty(view.button, "hidden", !!entry.liveStatus);
   let count = "";

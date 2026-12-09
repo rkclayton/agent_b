@@ -135,6 +135,32 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			const coverage = /"coverage":"([^"]*)"/.exec(last)?.[1] || "no coverage line";
 			return void response.end("data: " + JSON.stringify({ choices: [{ delta: { content: `batch answer — ${coverage}` }, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n");
 		}
+		// item 363: a thought, a command under approval, a command that runs for seconds, an answer
+		if (modelRequest.stream && user === "step tooltip fixture") {
+			const results = messages.slice(userAt + 1).filter((message) => message.role === "tool").length;
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			const calls = [
+				{ command: "Get-Date -Format yyyy", purpose: "Check the year before counting" },
+				{ command: "Start-Sleep -Seconds 4; 'counted 42'", purpose: "Count the open alerts" },
+			];
+			if (results < calls.length) {
+				if (results === 1) {
+					// the second call's arguments arrive in twenty chunks 200 ms apart: a row that updates five times a second
+					const text = JSON.stringify(calls[1]), step = Math.ceil(text.length / 20);
+					for (let at = 0; at < text.length; at += step) {
+						const head = at === 0 ? { id: "step-tooltip-1", type: "function", function: { name: "shell", arguments: "" } } : { function: {} };
+						head.function.arguments = text.slice(at, at + step);
+						response.write(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, ...head }] }, finish_reason: null }] })}\n\n`);
+						await sleep(200);
+					}
+					return void response.end(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+				}
+				const call = { index: 0, id: `step-tooltip-${results}`, type: "function", function: { name: "shell", arguments: JSON.stringify(calls[results]) } };
+				const thought = results === 0 ? `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: "First I check the year.\nThen I count the open alerts.\nThen I answer." }, finish_reason: null }] })}\n\n` : "";
+				return void response.end(`${thought}data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+			}
+			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "step tooltip done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+		}
 		// item 349 check 2: wide content that must not scroll sideways
 		if (modelRequest.stream && user === "wide content fixture") {
 			const header = "| Service name | Region | Owner team | Alerts open | Critical | Warning | First seen | Last seen | Notes |\n|---|---|---|---:|---:|---:|---|---|---|\n";

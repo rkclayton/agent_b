@@ -906,7 +906,15 @@ func (x *runState) runRawTool(item *runToolResult) {
 			item.content += "\n\n" + output
 		}
 	}
-	item.ms = time.Since(start).Milliseconds()
+	// item 363: the step's time is the time it ran; a wait for the person is its own figure
+	elapsed, waited := time.Since(start), r.gate.takeWaited(x.s.ID, item.call.ID)
+	item.ms = max(0, elapsed-waited).Milliseconds()
+	if waited > 0 {
+		if item.metadata == nil {
+			item.metadata = map[string]any{}
+		}
+		item.metadata["approval_wait_ms"] = waited.Milliseconds()
+	}
 }
 
 func (x *runState) runRawTools() {

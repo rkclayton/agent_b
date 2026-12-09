@@ -4,7 +4,9 @@ param(
     [string]$SigningThumbprint = '',
     [switch]$ResumeStagedCandidate,
     [ValidateSet('', 'set aside on his word, 2026-10-14 15:37', 'fix the problem then release this one and proceed, on his word, 2026-10-19 14:23', 'ok release it so we can proceed with the rest of work, on his word, 2026-10-22 22:30')]
-    [string]$CompactionProofOperatorSkip = ''
+    [string]$CompactionProofOperatorSkip = '',
+    # item 369: the order's RELEASE line; a MINOR or MAJOR release ends with the self-review
+    [ValidateSet('PATCH', 'MINOR', 'MAJOR')][string]$ReleaseKind = 'PATCH'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -223,4 +225,8 @@ try {
 
 Invoke-AgentBPostReleaseSweep -Repository $repository | Write-Host
 Write-Host "DEPLOY COMPLETE: the required installer was built, signed, timestamped, verified, and published at $setupPath"
+# item 369: after publication, never a gate; its lines are the report's, its exit is not the deploy's
+if ($ReleaseKind -ne 'PATCH') {
+    & node (Join-Path $repository 'tools\self-review.mjs') --tag $Tag --kind $ReleaseKind 2>&1 | ForEach-Object { Write-Host "$_" }
+}
 exit 0

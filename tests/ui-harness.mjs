@@ -148,6 +148,20 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			}
 			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "follow fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
 		}
+		// item 36c: "commands fixture <n> [edit <word>]" runs n read-only commands in the chat's folder,
+		// the last one writing <word> into file-007.txt when an edit is given, then answers
+		const commandRun = /^commands fixture (\d+)(?: edit (\w+))?$/.exec(user);
+		if (modelRequest.stream && commandRun) {
+			const results = messages.slice(userAt + 1).filter((message) => message.role === "tool").length, count = Number(commandRun[1]);
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			if (results < count) {
+				const edits = commandRun[2] && results === count - 1;
+				const command = edits ? `Set-Content -LiteralPath "file-007.txt" -Value "${commandRun[2]}"` : `(Get-ChildItem -File | Measure-Object).Count`;
+				const call = { index: 0, id: `commands-${results}`, type: "function", function: { name: "shell", arguments: JSON.stringify({ command, purpose: edits ? "Edit one file" : "Count the files" }) } };
+				return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+			}
+			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "commands fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+		}
 		// item 36d: one command reading a file in a folder outside the chat's: "outside fixture <path>"
 		const outsideRead = /^outside fixture (.+)$/.exec(user)?.[1];
 		if (modelRequest.stream && outsideRead) {

@@ -21,6 +21,11 @@ type FileChange struct {
 	Path   string `json:"path,omitempty"`
 	Diff   string `json:"diff,omitempty"`
 	Status string `json:"status,omitempty"`
+	// item 36c: a partial_workspace record says how many files were compared of how many
+	// the folder tracks; AtLeast when the folder's list was itself cut at its bound
+	Watched int  `json:"watched,omitempty"`
+	Of      int  `json:"of,omitempty"`
+	AtLeast bool `json:"at_least,omitempty"`
 }
 
 type fileChangesKey struct{}

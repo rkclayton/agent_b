@@ -31,6 +31,9 @@ type commandChanges struct {
 	root    string
 	files   []commandFileCapture
 	partial bool
+	// item 36c: the files the folder tracks, and whether its list was cut at its bound
+	total, compared int
+	listCut         bool
 }
 
 func beginCommandChanges(ctx context.Context, workspace, source string, args map[string]any) commandChanges {
@@ -70,7 +73,7 @@ func beginCommandChanges(ctx context.Context, workspace, source string, args map
 		}
 		return strings.Compare(a, b)
 	})
-	result := commandChanges{record: record, root: root, partial: partial || len(paths) > commandChangeFiles}
+	result := commandChanges{record: record, root: root, partial: partial || len(paths) > commandChangeFiles, total: len(paths), listCut: partial}
 	if len(paths) == 0 {
 		return result
 	}
@@ -105,7 +108,7 @@ func (c commandChanges) finish(ctx context.Context, detail CallDetail) {
 		c.compare(ctx)
 	}
 	if c.partial {
-		c.record.add(FileChange{Status: "partial_workspace"})
+		c.record.add(FileChange{Status: "partial_workspace", Watched: c.compared, Of: c.total, AtLeast: c.listCut})
 	}
 }
 
@@ -125,6 +128,7 @@ func (c *commandChanges) compare(ctx context.Context) {
 		after := captureCommandFile(folder, file.path)
 		c.record.add(recordedFileChange(file.path, file.before, after))
 		remaining -= len(after.data)
+		c.compared++
 	}
 }
 

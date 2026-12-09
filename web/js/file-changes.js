@@ -6,10 +6,41 @@ const reasons = {
   unavailable: "File versions could not be verified",
 };
 
-export function renderFileChanges(document, changes, command, keepPosition) {
+// item 36c: an incomplete comparison is a fact about the folder, not a change. A result shows
+// only its changed files; the comparison's line, with its two numbers, is drawn at most once a
+// chat (partialNote decides), beside a real change.
+export function changedFiles(changes) {
+  return Array.isArray(changes) ? changes.filter((change) => change?.status !== "partial_workspace") : [];
+}
+
+export function partialComparison(changes) {
+  const partial = Array.isArray(changes) ? changes.find((change) => change?.status === "partial_workspace") : null;
+  if (!partial) return null;
+  const watched = Number.isInteger(partial.watched) ? partial.watched : 0, of = Number.isInteger(partial.of) ? partial.of : 0;
+  return { key: `${watched}/${of}/${partial.at_least ? 1 : 0}`, line: of ? `Compared ${watched} of ${partial.at_least ? "at least " : ""}${of} files; changes to the others are not shown` : reasons.partial_workspace };
+}
+
+// one chat's memory of the comparison line: the result it was drawn under, decided once each,
+// and the numbers last drawn; a result is redrawn the same way after the view is rebuilt
+export function partialNoteMemory(limit = 512) {
+  const decided = new Map();
+  let last = "";
+  return (itemKey, partial) => {
+    if (!partial) return false;
+    if (decided.has(itemKey)) return decided.get(itemKey);
+    const show = partial.key !== last;
+    if (show) last = partial.key;
+    decided.set(itemKey, show);
+    if (decided.size > limit) decided.delete(decided.keys().next().value);
+    return show;
+  };
+}
+
+export function renderFileChanges(document, changes, command, keepPosition, partialLine = "") {
   const root = document.createElement("div");
   root.className = "chat-file-changes";
-  if (command) {
+  changes = changedFiles(changes);
+  if (command && changes.length) {
     const label = document.createElement("div");
     label.className = "chat-file-change-note";
     label.textContent = "Folder changes observed during command";
@@ -55,6 +86,12 @@ export function renderFileChanges(document, changes, command, keepPosition) {
       }
     }
     root.append(item);
+  }
+  if (partialLine && changes.length) {
+    const note = document.createElement("div");
+    note.className = "chat-file-change-note";
+    note.textContent = partialLine;
+    root.append(note);
   }
   return root;
 }

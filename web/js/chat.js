@@ -1,7 +1,7 @@
 import { installComposerResize } from "./composer-resize.js";
 import { api, loadHistoryEntry, loadSessionHistory, reduce, setSelection, store, subscribe, subscribeBeforePatch } from "./bus.js";
 import { renderMarkdown } from "./markdown.js";
-import { renderFileChanges } from "./file-changes.js";
+import { changedFiles, partialComparison, partialNoteMemory, renderFileChanges } from "./file-changes.js";
 import { createSourceCards, recordCitationSource } from "./chat-citations.js";
 import { createResponseActions, speech } from "./response-actions.js";
 import { createVisualization } from "./visualization.js";
@@ -110,6 +110,15 @@ const fileViews = new Map();
 const diffLineTemplate = document.createElement("template");
 diffLineTemplate.innerHTML = '<div class="chat-file-diff-line"><span></span><span></span><code></code></div>';
 const toolViews = new Map();
+// item 36c: each chat's memory of where its incomplete-comparison line was drawn; 64 chats at most
+const partialNotes = new Map();
+function partialNoteFor(sessionID) {
+  if (!partialNotes.has(sessionID)) {
+    partialNotes.set(sessionID, partialNoteMemory());
+    if (partialNotes.size > 64) partialNotes.delete(partialNotes.keys().next().value);
+  }
+  return partialNotes.get(sessionID);
+}
 const composerFileViews = new Map();
 const composerApprovalViews = new Map();
 let composerWait = null;
@@ -1108,15 +1117,18 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const visibleChanges = new Set();
   for (const item of items) {
     const changes = item.result?.file_changes;
-    if (!Array.isArray(changes) || changes.length === 0) continue;
+    // item 36c: a command that changed no file shows nothing under it
+    if (changedFiles(changes).length === 0) continue;
     visibleChanges.add(item.key);
     let displayed = work.changes.get(item.key);
     if (!displayed) {
       const command = item.name === "shell" || item.name === "run_script";
+      const partial = partialComparison(changes);
       const node = renderFileChanges(document, changes, command, anchor => {
         holdReadingPosition(anchor);
         requestAnimationFrame(() => render());
-      });
+      // a call id can repeat from turn to turn; the run tells them apart
+      }, partialNoteFor(session.id)(`${work.runID || ""}\u0000${item.key}`, partial) ? partial.line : "");
       displayed = node;
       work.changes.set(item.key, node);
     }

@@ -39,9 +39,22 @@ func TestStrugglingRunsReportThemselvesAndTheButtonRouteIsGone2qa(t *testing.T) 
 	server.applyTelemetry(*cfg)
 	t.Cleanup(func() { server.telemetry.mu.Lock(); server.stopTelemetryLocked(); server.telemetry.mu.Unlock() })
 
-	traceCount := func() int {
+	// traceCount settles, then counts until it reaches want or five seconds pass: a stop's trace
+	// reaches the sender asynchronously, and under -race on a busy runner 20 ms was not enough
+	var sentTraces func() int
+	traceCount := func(want int) int {
 		t.Helper()
 		time.Sleep(20 * time.Millisecond)
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			count := sentTraces()
+			if count == want || time.Now().After(deadline) {
+				return count
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	sentTraces = func() int {
 		server.telemetry.mu.Lock()
 		server.telemetry.state.sender.Flush()
 		server.telemetry.mu.Unlock()
@@ -72,11 +85,11 @@ func TestStrugglingRunsReportThemselvesAndTheButtonRouteIsGone2qa(t *testing.T) 
 	}
 
 	run("clean", "done", nil)
-	if got := traceCount(); got != 0 {
+	if got := traceCount(0); got != 0 {
 		t.Fatalf("clean done run sent %d trace(s)", got)
 	}
 	run("context", "context_exhausted", nil)
-	if got := traceCount(); got != 1 {
+	if got := traceCount(1); got != 1 {
 		t.Fatalf("context stop trace count=%d", got)
 	}
 	run("tools", "done", func() {
@@ -85,11 +98,11 @@ func TestStrugglingRunsReportThemselvesAndTheButtonRouteIsGone2qa(t *testing.T) 
 			bus.Publish(events.New(events.ToolResult, "s1", "tools", map[string]any{"call_id": call, "name": "read_file", "ok": false, "class": "not_found"}))
 		}
 	})
-	if got := traceCount(); got != 2 {
+	if got := traceCount(2); got != 2 {
 		t.Fatalf("two tool errors trace count=%d", got)
 	}
 	run("stopped", "aborted_mid_run", nil)
-	if got := traceCount(); got != 3 {
+	if got := traceCount(3); got != 3 {
 		t.Fatalf("operator stop trace count=%d", got)
 	}
 	run("unoffered", "done", func() {
@@ -98,19 +111,19 @@ func TestStrugglingRunsReportThemselvesAndTheButtonRouteIsGone2qa(t *testing.T) 
 	run("refused", "done", func() {
 		bus.Publish(events.New(events.ModelRefused, "s1", "refused", map[string]any{"status": 400, "error_type": "refusal"}))
 	})
-	if got := traceCount(); got != 5 {
+	if got := traceCount(5); got != 5 {
 		t.Fatalf("five qualifying runs sent %d traces", got)
 	}
 	run("sixth", "done", func() {
 		bus.Publish(events.New(events.ToolCallEvent, "s1", "sixth", map[string]any{"call_id": "bad-sixth", "name": "read_file", "args_invalid": true}))
 	})
-	if got := traceCount(); got != 6 {
+	if got := traceCount(6); got != 6 {
 		t.Fatalf("six qualifying runs sent %d traces", got)
 	}
 	run("seventh", "done", func() {
 		bus.Publish(events.New(events.ToolCallEvent, "s1", "seventh", map[string]any{"call_id": "bad", "name": "read_file", "args_invalid": true}))
 	})
-	if got := traceCount(); got != 6 {
+	if got := traceCount(6); got != 6 {
 		t.Fatalf("seventh qualifying run sent a trace: %d", got)
 	}
 

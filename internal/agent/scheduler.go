@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/url"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,6 +33,7 @@ type activeRun struct {
 	returned              bool
 	modelRetries          atomic.Int32
 	titleConnection       string
+	started               time.Time // item 36r: how long a run in session has been working
 }
 
 // resumeWaiter is an answered run waiting to take back the model slot it
@@ -292,7 +294,7 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 	} else if entry.s.Origin == "scheduled" {
 		entry.s.Unattended = false
 	}
-	active := &activeRun{cancel: cancel, runID: entry.runID, done: make(chan struct{}), userMessageID: entry.userMessageID, source: entry.source}
+	active := &activeRun{cancel: cancel, runID: entry.runID, done: make(chan struct{}), userMessageID: entry.userMessageID, source: entry.source, started: time.Now()}
 	if s.runner.renameSession != nil {
 		active.titleConnection = firstTitleConnection(snapshot, entry.userMessageID, entry.source)
 	}
@@ -318,6 +320,13 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 }
 
 func priorRunLine(reason, detail, host string) string {
+	// item 36r: an app that closed or ended is never "you stopped it"
+	switch reason {
+	case "app_closed":
+		return "The prior run ended because the app was closed while it worked."
+	case "app_ended":
+		return "The prior run ended because the app ended while it worked (Windows shut down, or the app was ended or crashed): " + strings.TrimSpace(detail)
+	}
 	if strings.HasPrefix(reason, "aborted_") {
 		return "The prior run ended because you stopped it."
 	}
@@ -880,7 +889,7 @@ func canonicalTerminalReason(reason string) string {
 	// because its connection is not runnable, is not a defect in the harness --
 	// and calling it one sends anybody reading the accounting looking for a bug
 	// that is not there.
-	case "cron_shutdown":
+	case "cron_shutdown", "app_closed", "app_ended":
 		return "application-closed"
 	case "cycle":
 		return "cycle"
@@ -972,6 +981,38 @@ func (s *Scheduler) forgetPausedLocked(sessionID string) {
 			break
 		}
 	}
+}
+
+// RunInSession is one run the app would end by closing (item 36r): working, waiting on him for an
+// approval or an answer, or compacting. A scheduled run counts; a helper works inside its parent's run.
+type RunInSession struct {
+	SessionID string
+	Label     string
+	Working   time.Duration
+}
+
+func (s *Scheduler) RunsInSession() []RunInSession {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	runs := make([]RunInSession, 0, len(s.active))
+	for id, active := range s.active {
+		run := RunInSession{SessionID: id}
+		if item, ok := s.registry.Get(id); ok {
+			run.Label = item.Snapshot().Label
+		}
+		if !active.started.IsZero() {
+			run.Working = time.Since(active.started)
+		}
+		runs = append(runs, run)
+	}
+	sort.Slice(runs, func(i, j int) bool { return runs[i].Working > runs[j].Working })
+	return runs
+}
+
+// EndForAppClose stops every run, working or queued, with reason app_closed, and returns once
+// each has written its record (bounded by the cancellation bound).
+func (s *Scheduler) EndForAppClose() []string {
+	return s.stopReason("", true, "app_closed", nil)
 }
 
 func itemRunID(item *session.Session) string {

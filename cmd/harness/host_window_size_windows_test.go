@@ -181,7 +181,7 @@ func TestDesktopNoticeEndPathsDeleteTheShellIcon2v0(t *testing.T) {
 		"click":                             func(w *hostWindow) { w.windowProcedure(0, wmDesktopNotice, desktopNoticeID, ninBalloonUserClick) },
 		"timeout":                           func(w *hostWindow) { w.windowProcedure(0, wmDesktopNotice, desktopNoticeID, ninBalloonTimeout) },
 		"hide":                              func(w *hostWindow) { w.windowProcedure(0, wmDesktopNotice, desktopNoticeID, ninBalloonHide) },
-		"close":                             func(w *hostWindow) { w.windowProcedure(0, wmHostClose, 0, 0) },
+		"close (the guard allowed it, 36r)": func(w *hostWindow) { w.windowProcedure(0, wmHostCloseNow, 0, 0) },
 		"destroy":                           func(w *hostWindow) { w.windowProcedure(0, wmDestroy, 0, 0) },
 		"finish error":                      func(w *hostWindow) { w.finish(syscall.Errno(1)) },
 		"dispose/message-loop/process exit": func(w *hostWindow) { w.dispose() },

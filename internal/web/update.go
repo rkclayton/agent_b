@@ -26,6 +26,7 @@ func (s *Server) updateEndpoint(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Action    string `json:"action"`
 			SessionID string `json:"session_id"`
+			EndRuns   bool   `json:"end_runs"`
 		}
 		if !decode(w, r, &body) {
 			return
@@ -40,6 +41,14 @@ func (s *Server) updateEndpoint(w http.ResponseWriter, r *http.Request) {
 			}
 			writeJSON(w, http.StatusOK, s.updater.State())
 		case "install":
+			// item 36r: an update never restarts the app under a run. His Update during one
+			// asks, as closing does; "Close and end the run" comes back with end_runs.
+			if body.EndRuns {
+				s.EndRunsForAppClose()
+			} else if !s.AppCloseRequested("update") {
+				writeError(w, http.StatusConflict, "the update waits for the run to end", "run")
+				return
+			}
 			if body.SessionID != "" {
 				session, ok := s.registry.Get(body.SessionID)
 				if !ok {

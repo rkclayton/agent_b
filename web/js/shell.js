@@ -8,6 +8,7 @@ import { connectionHealth } from "./settings-connections.js";
 import { beginNavigation } from "./navigation-telemetry.js";
 import { arrangeChats, menuLabels, panelDrag } from "./chat-list.js";
 import { registerMenu } from "./menu-behavior.js";
+import "./app-close.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { createChatsWindow } from "./chats-window.js";
 import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";

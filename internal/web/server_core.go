@@ -108,6 +108,7 @@ type Server struct {
 	pendingConnections pendingAgentConnectionState
 	tryAgentIdle       func(string) bool
 	hostWindowAction   func(string, string) bool
+	appQuit            func()
 	startedAt          string
 	chatState          chatState
 	chatDeleteMu       sync.Mutex
@@ -513,6 +514,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/notifications/target", s.replayGuard(s.notificationTarget))
 	mux.HandleFunc("/api/images/test", s.replayGuard(s.imageTest))
 	mux.HandleFunc("/api/update", s.replayGuard(s.updateEndpoint))
+	mux.HandleFunc("/api/app-close", s.replayGuard(s.appCloseEndpoint))
 	mux.HandleFunc("/api/shell-credential", s.replayGuard(s.shellCredential))
 	mux.HandleFunc("/api/service-account", s.replayGuard(s.serviceAccount))
 	mux.HandleFunc("/api/hardening", s.replayGuard(s.hostHardening))

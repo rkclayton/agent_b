@@ -91,7 +91,7 @@ export function registerMenu(menu, { anchor = null, align = null, onClose = null
 
 let activeQuestion = null;
 
-function questionBox({ message, anchor, className = "", input = null, confirmLabel = "Confirm", danger = false }) {
+function questionBox({ message, anchor, className = "", input = null, confirmLabel = "Confirm", cancelLabel = "Cancel", danger = false }) {
   activeQuestion?.cancel();
   const box = document.createElement("div");
   box.className = `confirm-popover ${className}`.trim();
@@ -100,7 +100,7 @@ function questionBox({ message, anchor, className = "", input = null, confirmLab
   let field = null;
   if (input) { field = document.createElement("input"); field.value = input.value || ""; field.setAttribute("aria-label", input.label); box.append(field); }
   const actions = document.createElement("div"); actions.className = "confirm-actions";
-  const cancel = document.createElement("button"); cancel.type = "button"; cancel.textContent = "Cancel";
+  const cancel = document.createElement("button"); cancel.type = "button"; cancel.textContent = cancelLabel;
   const proceed = document.createElement("button"); proceed.type = "button"; proceed.textContent = confirmLabel; if (danger) proceed.className = "confirm alarm";
   actions.append(cancel, proceed); box.append(actions);
   box.hidden = true;

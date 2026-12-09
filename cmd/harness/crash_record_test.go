@@ -152,15 +152,16 @@ func TestARunCutByProcessDeathIsClosedOnRestore(t *testing.T) {
 
 	// s34's shape: the last thing recorded was the model streaming.
 	midModel := closeRunCutByProcessDeath(live, []events.Event{
-		{Type: events.RunStarted, RunID: "r643"},
-		{Type: events.ModelRequest, RunID: "r643"},
-		{Type: events.ModelDelta, RunID: "r643"},
+		{Type: events.RunStarted, RunID: "r643", TS: "2026-12-09T17:10:00Z"},
+		{Type: events.ModelRequest, RunID: "r643", TS: "2026-12-09T17:11:00Z"},
+		{Type: events.ModelDelta, RunID: "r643", TS: "2026-12-09T17:11:29Z"},
 	})
 	if midModel.Status != "idle" {
 		t.Errorf("status = %q, a chat that claims to be thinking forever is the defect", midModel.Status)
 	}
-	if midModel.LastStopReason != "aborted_mid_model" {
-		t.Errorf("reason = %q", midModel.LastStopReason)
+	// item 36r: the app ended under it -- never "you stopped it" -- with its last record's time.
+	if midModel.LastStopReason != "app_ended" || !strings.Contains(midModel.LastStopDetail, "its last record was at 2026-12-09T17:11:29Z") {
+		t.Errorf("reason = %q detail = %q", midModel.LastStopReason, midModel.LastStopDetail)
 	}
 	if midModel.LastRunID != "r643" || midModel.RunID != "" {
 		t.Errorf("the run id did not move to last_run_id: %+v", midModel)
@@ -172,12 +173,12 @@ func TestARunCutByProcessDeathIsClosedOnRestore(t *testing.T) {
 
 	// Cut while a tool was running, and cut with neither recorded.
 	midTool := closeRunCutByProcessDeath(live, []events.Event{{Type: events.ModelDelta}, {Type: events.ToolCallEvent}})
-	if midTool.LastStopReason != "aborted_mid_tool" {
+	if midTool.LastStopReason != "app_ended" {
 		t.Errorf("tool reason = %q", midTool.LastStopReason)
 	}
 	bare := closeRunCutByProcessDeath(live, []events.Event{{Type: events.RunStarted}})
-	if bare.LastStopReason != "aborted_mid_run" {
-		t.Errorf("bare reason = %q", bare.LastStopReason)
+	if bare.LastStopReason != "app_ended" || strings.Contains(bare.LastStopDetail, "last record") {
+		t.Errorf("bare reason = %q detail = %q", bare.LastStopReason, bare.LastStopDetail)
 	}
 
 	// A run that really did finish is left exactly as the journal says.

@@ -72,6 +72,14 @@ func main() {
 	a.wireServices()
 	a.wireTools()
 	a.web.SetProfileChanged(a.onProfileChanged)
+	// item 36r: the window asks before it closes under a run; any close ends runs as app_closed.
+	appCloseGuard = a.web.AppCloseRequested
+	endRunsBeforeExit = func() { a.web.EndRunsForAppClose() }
+	a.web.SetAppQuit(func() {
+		if appQuitRequest != nil {
+			appQuitRequest()
+		}
+	})
 	initialize := func() {
 		a.restoreAtStartup()
 		a.startCron()
@@ -411,6 +419,10 @@ func restoreProjectedChat(registry *session.Registry, bus *events.Bus, snapshot 
 	saved.Tasks = projection.LastTaskItems(snapshot.Chat)
 	saved.ExternalContentSeen = snapshot.ExternalContentSeen
 	saved.OutsideSource, saved.UntrustedConfirmOff = snapshot.OutsideSource, snapshot.UntrustedConfirmOff
+	cutRunID := ""
+	if liveRunStatuses[saved.Run.Status] {
+		cutRunID = saved.Run.RunID
+	}
 	saved.Run = closeRunCutByProcessDeath(saved.Run, snapshot.Timeline)
 	// A journal that starts with no creation record takes its first record's time, at every
 	// restore and with no write to it; the restore's own record then carries it (30u).
@@ -431,6 +443,10 @@ func restoreProjectedChat(registry *session.Registry, bus *events.Bus, snapshot 
 	item, restoreErr := registry.RestoreWithTranscript(saved, snapshot.Chat, snapshot.RetainedToolWorkspaces())
 	if restoreErr != nil {
 		return nil, floor, "", restoreErr
+	}
+	if cutRunID != "" {
+		// item 36r: the record the ended process could not write, written by this start.
+		bus.Publish(events.New(events.RunStopped, item.ID, cutRunID, map[string]any{"run_id": cutRunID, "reason": saved.Run.LastStopReason, "terminal_reason": "application-closed", "detail": saved.Run.LastStopDetail, "turns": 0, "queue_held": false, "written_at_start": true}))
 	}
 	if len(reminted) > 0 {
 		changes := make([]any, 0, len(reminted))
@@ -832,6 +848,15 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 		})
 		stopped = life.stopped
 	}
+	appQuitRequest = func() {
+		if requestHostWindowAction("close-now", "") {
+			return
+		}
+		select {
+		case closeRequests <- "user":
+		default:
+		}
+	}
 	startHostWindow(cfg.Listen, applicationRoot, browserBootstrap, closeRequests)
 	errors := make(chan error, 1)
 	go func() {
@@ -873,6 +898,7 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 	select {
 	case sig := <-signals:
 		log.Printf("stopping on %s", sig)
+		endRunsBeforeExit()
 		detail := fmt.Sprintf("signal %s", sig)
 		if stopErr := stopHTTPServer(httpServer, cancelRequests); stopErr != nil {
 			detail += "; shutdown error: " + stopErr.Error()
@@ -881,6 +907,7 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 		return nil
 	case cause := <-closeRequests:
 		log.Printf("stopping on a close request")
+		endRunsBeforeExit()
 		detail := "asked to close"
 		if cause == "installer" {
 			detail = "asked to close (the installer's graceful stop)"
@@ -973,6 +1000,13 @@ func readServingFacts(path string) servingFacts {
 // nothing a later launch could signal: the Start menu handoff failed silently.
 // The server now owns that event for its whole life; a request with no window
 // creates one, and a failed creation is retried with a bounded backoff.
+// item 36r: set by the composition root; empty in tests that serve without one.
+var (
+	appCloseGuard     func(string) bool
+	appQuitRequest    func()
+	endRunsBeforeExit = func() {}
+)
+
 var (
 	hostWindowMode         bool
 	hostWindowUserData     string

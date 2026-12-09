@@ -11,6 +11,11 @@ function telemetry() {
   return toggle("telemetry.enabled", "anonymous diagnostics", store.config.telemetry?.enabled !== false);
 }
 
+// item 36r: an update never restarts the app under a run in session.
+function runInSession() {
+  return Object.values(store.sessions || {}).some((session) => ["running", "stopping", "paused", "compacting"].includes(session?.run?.status));
+}
+
 function attrOf(value) {
   return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
@@ -80,7 +85,7 @@ function about() {
     : failure ? failure
     : outcome?.ok === false ? outcomeLine
     : update.enabled === false ? "update checks are off"
-    : update.available ? `${update.version} available${behindText}${update.notes ? ` · ${update.notes}` : ""}`
+    : update.available ? `${update.version} available${behindText}${runInSession() ? " · waits for the run to end" : ""}${update.notes ? ` · ${update.notes}` : ""}`
     : outcomeLine ? outcomeLine
     : update.checked_at ? "Up to date" : "Not checked yet";
   const installAction = update.available

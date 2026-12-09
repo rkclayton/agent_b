@@ -152,6 +152,8 @@ export function reduce(event) {
     case "shell.identity": store.shell_identity = data; operatorReconciler.observed(); break;
     case "shell.credential": store.shell_credential = data; break;
     case "update.changed": store.update = data; break;
+    // item 36r: a close or an update asked while a run is in session; app-close.js asks him.
+    case "app.close_asked": if (!store.replay && typeof window !== "undefined") window.dispatchEvent(new CustomEvent("agentb-app-close-asked", { detail: data })); break;
     case "attachment.ocr_progress": break;
     // The persistent desktop chat list rereads its filesystem metadata only
     // when a structural chat-list operation says that view changed.
@@ -509,7 +511,7 @@ function applyServerEvent(event) {
   }
 }
 source.onmessage = applyServerEvent;
-for (const type of ["snapshot", "projection.patch", "connection.probed", "connection.health", "config.changed", "agent.connection_change", "shell.identity", "shell.credential", "operator.context", "chat.list.patch", "update.changed"])
+for (const type of ["snapshot", "projection.patch", "connection.probed", "connection.health", "config.changed", "agent.connection_change", "shell.identity", "shell.credential", "operator.context", "chat.list.patch", "update.changed", "app.close_asked"])
   source.addEventListener(type, applyServerEvent);
 function reconcileVisibleClient() { if (!document.hidden) void operatorReconciler.reconcile().catch(() => {}); }
 document.addEventListener("visibilitychange", reconcileVisibleClient);

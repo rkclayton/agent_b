@@ -11,6 +11,8 @@ This page describes the build of 2026-12-06.
 | --- | --- | --- | --- | --- |
 | **Your approval** |  |  |  |  |
 | Your Stop | You press Stop while the model is answering, between an answer and a call, or while a tool runs. A queued run stopped before it starts ends as finished, detail stopped before dispatch. | `aborted_mid_model`, `aborted_mid_run`, `aborted_mid_tool` | always | built-in |
+| App closed | You close the app (its close button, Alt+F4, the taskbar) or press Update while a run works, waits on you or compacts: the app stays open and asks, in the page. Keep working (the default, and Escape) leaves it running; Close and end the run ends it. With no run, it closes without asking. | `app_closed` | always | you 2026-12-09, item 36r |
+| App ended | The app ended without closing: Windows shut down or signed out, or the process was ended or crashed. The next start records the run with the time of its last record. | `app_ended` | always | you 2026-12-09, item 36r |
 | **Your folders and files** |  |  |  |  |
 | Folder unavailable | The run ends before its first turn because the chat's folder is missing, is not a folder, or, for a scratch chat, cannot be created. | `workspace_not_runnable` | the chat's folder | built-in |
 | **The model's context** |  |  |  |  |
@@ -29,6 +31,8 @@ This page describes the build of 2026-12-06.
 | Schedule timeout | A scheduled run reaches its configured duration. | `cron_timeout` | Settings → schedules → run time | built-in |
 | Application closed | The application closes during a scheduled run. | `cron_shutdown` | Application shutdown | 2za |
 | Wall-clock limit | A run reaches its configured wall-clock duration. | `wall_clock` | run time limit | built-in |
+
+An update never restarts the app under a run: while one is in session the update row says it waits for the run to end, and Update asks as closing does. You, 2026-12-09, item 36r.
 
 A run waits for a model slot when its connection reaches the Runs at once setting, the server's reported slot count, or one by default. The harness reads the server's metadata for that count. You, 2026-12-01, item 32t.
 

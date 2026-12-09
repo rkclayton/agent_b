@@ -1499,3 +1499,11 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
    indicator: the same glyph and width it had in the message box, at the row's own 20px height
    so the row (and the transcript above it) keeps its size. */
 .chat-page .chat-folder-choices > .chat-mic { width:24px; height:20px; min-height:20px; padding:0; justify-self:end; }
+
+/* item 36r: the close prompt. app.css (where the confirmation's own rules live) is off on the chat
+   page, so the prompt carries its measures here; the frame is the shared raised one. */
+.confirm-popover.app-close-prompt { box-sizing: border-box; width: 288px; max-width: calc(100vw - 16px); padding: var(--s2); display: grid; gap: var(--s2); }
+.confirm-popover.app-close-prompt p { margin: 0; color: var(--ink); }
+.confirm-popover.app-close-prompt .confirm-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.confirm-popover.app-close-prompt button.alarm, .chat-page > .confirm-popover.app-close-prompt button.alarm { color: var(--alarm); }
+.confirm-popover.app-close-prompt button:not(.alarm), .chat-page > .confirm-popover.app-close-prompt button:not(.alarm) { color: var(--ink); }

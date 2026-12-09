@@ -138,7 +138,7 @@ Dropped: `model.delta`, `model.progress`, `model.request`, `model.response`,
 `navigation.measured`, `navigation.suppressed`, `navigation.document_started`,
 `navigation.document_completed`, `notification.failed`, `notification.changed`,
 `scheduled.finished`, `credential.needed`,
-`update.changed`, `speech`, `attachment.ocr_progress`,
+`update.changed`, `app.close_asked`, `speech`, `attachment.ocr_progress`,
 `agent.connection_change`, `tool.unoffered`, and `projection.patch` and `snapshot` — which carry
 the whole conversation as a client reads it, and are the two most important
 names on this list.

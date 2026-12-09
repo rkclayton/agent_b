@@ -87,6 +87,9 @@ const (
 	wmHostMaximize  = 0x8002
 	wmHostClose     = 0x8003
 	wmHostActivate  = 0x8004
+	wmHostCloseNow  = 0x8005 // item 36r: the close the guard allowed
+	wmHostRaise     = 0x8006 // item 36r: front, without un-maximizing
+	wmCloseWindow   = 0x0010 // WM_CLOSE: Alt+F4, the taskbar's Close, the system menu
 
 	htClient      = 1
 	htCaption     = 2
@@ -199,7 +202,7 @@ func requestHostWindowAction(action, title string) bool {
 		ok, _, _ := procSetWindowText.Call(hwnd, uintptr(unsafe.Pointer(value)))
 		return ok != 0
 	}
-	message := map[string]uintptr{"minimize": wmHostMinimize, "maximize": wmHostMaximize, "close": wmHostClose}[action]
+	message := map[string]uintptr{"minimize": wmHostMinimize, "maximize": wmHostMaximize, "close": wmHostClose, "close-now": wmHostCloseNow}[action]
 	if message == 0 {
 		return false
 	}
@@ -428,8 +431,21 @@ func (w *hostWindow) windowProcedure(hwnd, message, wParam, lParam uintptr) uint
 		if !recordHostPress(hwnd, "close", wParam) {
 			return 0
 		}
+		guardHostClose(hwnd, "window")
+		return 0
+	case wmCloseWindow:
+		// item 36r: WM_CLOSE no longer reaches DefWindowProc's DestroyWindow unasked.
+		guardHostClose(hwnd, "window")
+		return 0
+	case wmHostCloseNow:
 		desktopNotificationDismissed(desktopNoticeID)
 		procDestroyWindow.Call(hwnd)
+		return 0
+	case wmHostRaise:
+		if isMinimized(hwnd) {
+			procShowWindow.Call(hwnd, swRestore)
+		}
+		procSetForegroundWindow.Call(hwnd)
 		return 0
 	case wmHostActivate:
 		procShowWindow.Call(hwnd, swRestore)
@@ -515,6 +531,18 @@ func hostDPI(hwnd uintptr) int32 {
 }
 
 func scaleHostPixel(value, dpi int32) int32 { return value * dpi / 96 }
+
+// guardHostClose asks, off the UI thread, whether the app may close now (item 36r). With a run
+// in session the window stays, comes back from the taskbar if minimized, and the page asks.
+func guardHostClose(hwnd uintptr, source string) {
+	go func() {
+		if appCloseGuard == nil || appCloseGuard(source) {
+			procPostMessage.Call(hwnd, wmHostCloseNow, 0, 0)
+			return
+		}
+		procPostMessage.Call(hwnd, wmHostRaise, 0, 0)
+	}()
+}
 
 func recordHostPress(hwnd uintptr, action string, source uintptr) bool {
 	route, hit := "caption", source

@@ -2237,7 +2237,8 @@ async function installUpdate() {
 		const result = await api("/api/update", { action: "install", session_id: store.selection?.session_id || "" });
 		store.update = result.update || store.update;
 	} catch (error) {
-		store.update = { ...(store.update || {}), installing: false, error: error.message };
+		// item 36r: a run in session — the page asks (app-close.js); the status line says it waits.
+		store.update = { ...(store.update || {}), installing: false, error: error.status === 409 && error.field === "run" ? "" : error.message };
 	}
 	if (open) render();
 }

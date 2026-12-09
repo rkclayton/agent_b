@@ -286,21 +286,21 @@ var liveRunStatuses = map[string]bool{"running": true, "queued": true, "stopping
 // mid-run otherwise. Those are two of the three `last_stop_reason` values
 // INTERFACES.md lists for exactly this ("`aborted_mid_model`, `aborted_mid_tool`
 // and `aborted_mid_run` from `done`"), and no new vocabulary is invented.
+//
+// Item 36r replaced those three words here with app_ended: the app ended under the run
+// (Windows shut down, the process was ended or crashed), which is not his Stop, and the
+// next run must not be told he stopped it. The detail names the time of the run's last
+// record, so "where it was cut" is still there to read.
 func closeRunCutByProcessDeath(run session.RunState, timeline []events.Event) session.RunState {
 	if !liveRunStatuses[run.Status] {
 		return run
 	}
-	reason := "aborted_mid_run"
+	reason, last := "app_ended", ""
 	for index := len(timeline) - 1; index >= 0; index-- {
-		switch timeline[index].Type {
-		case events.ModelDelta, events.ModelRequest:
-			reason = "aborted_mid_model"
-		case events.ToolCallEvent:
-			reason = "aborted_mid_tool"
-		default:
-			continue
+		if timeline[index].RunID == run.RunID && timeline[index].TS != "" {
+			last = timeline[index].TS
+			break
 		}
-		break
 	}
 	run.LastRunID = run.RunID
 	run.Status = "idle"
@@ -309,6 +309,9 @@ func closeRunCutByProcessDeath(run session.RunState, timeline []events.Event) se
 	run.QueuePosition = 0
 	run.Partial = ""
 	run.LastStopReason = reason
-	run.LastStopDetail = "the process ended while this run was in flight"
+	run.LastStopDetail = "the app ended while this run was in flight"
+	if last != "" {
+		run.LastStopDetail += "; its last record was at " + last
+	}
 	return run
 }

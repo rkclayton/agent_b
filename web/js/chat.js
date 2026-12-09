@@ -10,6 +10,7 @@ import { operatorLogEntry } from "./operator-log.js";
 import { operatorExpiryText } from "./operator-status.js";
 import { createThinkingRenderer } from "./reasoning.js";
 import { formatDuration } from "./duration.js";
+import { compactionFilesSummary } from "./compaction-row.js";
 import { createAttachmentBubble, createDeliveredFile, createFileChip, deliveredSVGURL, fileURL, filesFromResponse, probeFile } from "./deliverables.js";
 import { createApprovalCard } from "./approval.js";
 import { callServiceKey, callServiceStatus } from "./call-service-display.js";
@@ -1766,7 +1767,21 @@ function noticeContent(session, entry, actionable) {
     const counts = `${data.before || 0} → ${data.after || 0} tokens`;
     const pruned = data.pruned_results ? ` · ${data.pruned_results} results, ${data.pruned_tokens || 0} tokens removed` : "";
     if (data.trigger === "byte_limit_trim") content.textContent = `trimmed ${data.trimmed_results || 0} old result(s) · removed ${formatBytes(data.bytes_removed || 0)} · server size limit`;
-    else if (data.kind === "prune") content.textContent = `compacted · ${counts}${pruned}`;
+    else if (data.kind === "prune") {
+      content.textContent = `compacted · ${counts}${pruned}`;
+      const files = compactionFilesSummary(data); // item 36m: opened, the files with no read left
+      if (files) {
+        const fold = document.createElement("details"), summary = document.createElement("summary");
+        summary.textContent = files.label;
+        fold.append(summary);
+        for (const path of [...files.files, ...(files.more ? [files.more] : [])]) {
+          const line = document.createElement("div");
+          line.textContent = path;
+          fold.append(line);
+        }
+        content.append(fold);
+      }
+    }
     else if (data.fallback_reason) content.textContent = `fresh context · ${{ refusal: "summary refused", empty: "empty summary", error: "summary failed" }[data.fallback_reason] || "summary unavailable"} · ${counts}${pruned} · earlier turns searchable`;
     else if (["fresh", "prune+fresh"].includes(data.kind)) {
       const trigger = { byte_limit: "server size limit", message_limit: "server message limit", server_window_refusal: "server refused the window", server_refusal: "server refused the request" }[data.trigger] || "window full";

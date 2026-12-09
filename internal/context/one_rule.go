@@ -58,11 +58,38 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 	// context are stubbed first; the summary runs only if that is not enough.
 	prune := oneRulePrune{}
 	if changeable := in.Used - in.Fixed; changeable > 0 && float64(tokenSum(prunable(older))) >= PruneShare*float64(changeable) {
-		messages, prune = pruneOlder(messages, keep)
-		older, kept = splitOneRule(messages, keep)
-		if in.Used-prune.saved < line {
-			note := events.Message{ID: handoffID, Role: "harness", Category: "summary", Content: fmt.Sprintf("%s%d results, %d tokens removed; nothing summarized", PrunedPrefix, len(prune.ids), prune.tokens)}
-			note.Tokens, note.Estimated = estimateTokens(note.Content), true
+		// Item 36m: stale results first, then commands, fetched pages, reads and the task's
+		// own files; stop at the target. Too little to free writes the hand-off untouched; a
+		// target the results cannot reach is today's prune of every older result, then the
+		// hand-off.
+		order := pruneOrder(messages, keep, in.Pin)
+		freeable := 0
+		for _, candidate := range order {
+			freeable += candidate.saves
+		}
+		target := in.Fixed + int(targetShare*float64(line-in.Fixed))
+		half := in.Fixed + (in.Used-in.Fixed)/2 - 1 // more than half of the changeable prompt goes
+		target = min(target, half)
+		minimum := int(MinimumShare * float64(max(0, in.Window-in.Fixed)))
+		switch {
+		case freeable < minimum:
+		case in.Used-freeable <= target:
+			// the line it leaves counts too: take one more result while it would carry the prompt
+			// back over the target
+			var note events.Message
+			for need := in.Used - target; ; {
+				pruned, next, keptByTarget := pruneInOrder(messages, order, need)
+				files, total := filesWithoutRead(pruned)
+				next.keptByTarget, next.filesWithoutRead, next.files = keptByTarget, total, files
+				note = events.Message{ID: handoffID, Role: "harness", Category: "summary", Content: prunedLine(next, files, total)}
+				note.Tokens, note.Estimated = estimateTokens(note.Content), true
+				over := in.Used - next.saved + note.Tokens - target
+				if over <= 0 || keptByTarget == 0 {
+					messages, prune = pruned, next
+					break
+				}
+				need = next.saved + over
+			}
 			next := append([]events.Message{note}, messages...)
 			result.HandOffTokens, result.KeptIDs = note.Tokens, messageIDs(messages)
 			result.AfterChangeable = tokenSum(next)
@@ -71,6 +98,9 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 			result.Changed, result.Retry = true, in.RefusalSentence != ""
 			c.publishOneRule(s, runID, in, result, "", prune, prune.ids, note)
 			return result
+		default:
+			messages, prune = pruneOlder(messages, keep)
+			older, kept = splitOneRule(messages, keep)
 		}
 	}
 	request := append(append([]events.Message(nil), older...), events.Message{Role: "user", Content: HandOffInstruction})
@@ -108,6 +138,9 @@ const PrunedPrefix = "Compacted: "
 type oneRulePrune struct {
 	ids           []string
 	tokens, saved int
+	// item 36m: results the target left in place, files with no read left and their first names
+	keptByTarget, filesWithoutRead int
+	files                          []string
 }
 
 func prunable(messages []events.Message) []events.Message {
@@ -135,7 +168,7 @@ func pruneOlder(messages []events.Message, keep map[int]bool) ([]events.Message,
 		if keep[index] || len(prunable([]events.Message{message})) == 0 {
 			continue
 		}
-		stub := PruneStub(message)
+		stub := PruneStubIn(messages, message)
 		prune.ids, prune.tokens = append(prune.ids, message.ID), prune.tokens+message.Tokens
 		out[index].Content, out[index].Tokens, out[index].Estimated, out[index].Elided = stub, estimateTokens(stub), true, true
 		prune.saved += message.Tokens - out[index].Tokens
@@ -276,6 +309,6 @@ func (c *Compactor) publishOneRule(s *session.Session, runID string, in OneRuleI
 	if kind != "prune" {
 		c.bus.Publish(events.New(events.CompactionSummary, s.ID, runID, source))
 	}
-	c.bus.Publish(events.New(events.Compaction, s.ID, runID, map[string]any{"kind": kind, "pruned_results": len(prune.ids), "pruned_tokens": prune.tokens, "trigger": source.Trigger, "before": result.BeforeChangeable, "after": result.AfterChangeable, "affected_ids": affected, "summary_message_id": handoff.ID, "role": source.Role, "connection_id": source.ConnectionID, "model": source.Model, "fallback_reason": source.FallbackReason, "usage": source.Usage}))
+	c.bus.Publish(events.New(events.Compaction, s.ID, runID, map[string]any{"kind": kind, "pruned_results": len(prune.ids), "pruned_tokens": prune.tokens, "trigger": source.Trigger, "before": result.BeforeChangeable, "after": result.AfterChangeable, "affected_ids": affected, "summary_message_id": handoff.ID, "role": source.Role, "connection_id": source.ConnectionID, "model": source.Model, "fallback_reason": source.FallbackReason, "usage": source.Usage, "results_kept_by_target": prune.keptByTarget, "files_without_read": prune.filesWithoutRead, "files_without_read_named": prune.files}))
 	c.bus.Publish(events.New(events.MessageAppended, s.ID, runID, map[string]any{"message": handoff}))
 }

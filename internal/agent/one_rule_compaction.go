@@ -95,7 +95,7 @@ func (x *runState) trimAfterSummary() bool {
 	}
 	for _, i := range candidates {
 		message := &messages[i]
-		stub := contextmgr.PruneStub(*message)
+		stub := contextmgr.PruneStubIn(messages, *message)
 		tokens := estimatedTokenCount(stub)
 		if tokens >= message.Tokens {
 			continue

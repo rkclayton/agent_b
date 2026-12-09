@@ -664,18 +664,19 @@ test("33j streamed and reopened findings preserve paragraphs, nesting and source
         const table = node.querySelector("table").parentElement.getBoundingClientRect().width;
         return { prose, table, answer: node.getBoundingClientRect().width };
       });
-      expect(widths.table).toBeGreaterThanOrEqual(widths.prose - 1);
+      // item 36e rule 1: the table's well is as wide as its content and never wider than the column
+      expect(widths.table).toBeLessThanOrEqual(widths.answer + 1);
       if (width > 1000) expect(widths.prose).toBeLessThan(widths.answer);
       await answer.locator("h2").scrollIntoViewIfNeeded();
       await expect(answer.locator("h2")).toBeInViewport();
       await page.screenshot({ path: testInfo.outputPath(`findings-${width}x${height}.png`) });
       if (width === 304) {
-        // item 349 check 2: at phone width the table reflows to labelled rows
-        // instead of scrolling sideways, every value kept
+        // item 36e rule 7 (replacing 349's reflow): at phone width a wider table scrolls sideways
+        // inside its well with its header row kept; the chat itself does not
         const scroll = table.locator("..");
         await scroll.evaluate(node => node.scrollIntoView({ block: "start" }));
-        expect(await scroll.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-        expect(await table.evaluate(node => getComputedStyle(node).display)).toBe("block");
+        expect(await table.evaluate(node => getComputedStyle(node).display)).toBe("table");
+        expect(await table.locator("thead").evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThan(0);
         await page.screenshot({ path: testInfo.outputPath("findings-table-narrow.png") });
       }
     }
@@ -1460,7 +1461,7 @@ test("2w0 reply headings tables and rules render in the real bubble", async ({ p
   await mkdir("logs/evidence/rel-1.62.143/captures", { recursive:true });
   for (const width of [1280, 1920, 304]) {
     await page.setViewportSize({ width, height: 760 });
-    const measured = await page.locator("#bubble").evaluate((bubble) => ({ bubble: bubble.scrollWidth <= bubble.clientWidth, answer: bubble.querySelector(".chat-response-answer").scrollWidth <= bubble.querySelector(".chat-response-answer").clientWidth, table: bubble.querySelector("table").getBoundingClientRect().right <= bubble.getBoundingClientRect().right + 1 }));
+    const measured = await page.locator("#bubble").evaluate((bubble) => ({ bubble: bubble.scrollWidth <= bubble.clientWidth, answer: bubble.querySelector(".chat-response-answer").scrollWidth <= bubble.querySelector(".chat-response-answer").clientWidth, table: bubble.querySelector(".chat-markdown-table-wrap").getBoundingClientRect().right <= bubble.getBoundingClientRect().right + 1 }));
     expect(measured).toEqual({ bubble:true, answer:true, table:true });
     await page.screenshot({ path:`logs/evidence/rel-1.62.143/captures/markdown-${width}.png`, fullPage:true });
   }

@@ -92,7 +92,8 @@ function tableAt(lines, index) {
 function tableBlock(document, lines, start, context) {
   const headings = tableCells(lines[start]);
   const separators = tableCells(lines[start + 1]);
-  const alignments = separators.map((cell) => cell.startsWith(":") && cell.endsWith(":") ? "center" : cell.endsWith(":") ? "right" : "left");
+  // a mark the table gives is kept; an unmarked column is left for the numbers rule below (item 36e)
+  const alignments = separators.map((cell) => cell.startsWith(":") && cell.endsWith(":") ? "center" : cell.endsWith(":") ? "right" : cell.startsWith(":") ? "left" : "");
   const table = document.createElement("table");
   table.className = "chat-markdown-table";
   const thead = document.createElement("thead");
@@ -106,21 +107,48 @@ function tableBlock(document, lines, start, context) {
     if (!cells) break;
     const row = document.createElement("tr");
     for (let column = 0; column < headings.length; column++) {
-      const cell = tableCell(document, "td", cells[column] || "", alignments[column], context);
-      // item 349: a narrow table reflows to labelled rows; the label is its column's heading
-      cell.setAttribute("data-label", headings[column].replace(/[*_\x60]/g, "").trim());
-      row.append(cell);
+      row.append(tableCell(document, "td", cells[column] || "", alignments[column], context));
     }
     tbody.append(row);
     index++;
   }
   table.append(thead, tbody);
+  // item 36e rule 5: an unmarked column whose every body cell is a number is set right with
+  // even digit widths, its heading included
+  for (const [column, alignment] of alignments.entries()) {
+    if (alignment) continue;
+    const values = Array.from(tbody.children, (row) => row.children[column]);
+    if (numericColumn(values.map((cell) => cell.textContent))) for (const cell of [headingRow.children[column], ...values]) cell.className = "num";
+  }
   const scroll = document.createElement("div");
   scroll.className = "chat-markdown-table-scroll";
   scroll.setAttribute("tabindex", "0");
+  scroll.setAttribute("data-layout-scroller", "table-well");
   scroll.append(table);
   if (document.defaultView) return { node: tableControls(document, scroll, table), next: index };
   return { node: scroll, next: index };
+}
+
+// item 36e rule 5: digits with separators, a sign, a currency mark and one unit from this list
+const tableUnits = "%|‰|ms|µs|ns|s|sec|min|h|d|B|KB|MB|GB|TB|KiB|MiB|GiB|TiB|k|K|M|bn|x|×|px|pt|°|°C|°F|W|kW|V|A|Hz|kHz|MHz|GHz";
+const tableNumber = new RegExp(`^[+\\-−±]?[$€£¥]?(?:\\d+|\\d{1,3}(?:[,\u202f\u00a0' ]\\d{3})+)(?:[.,]\\d+)?\\s?(?:${tableUnits})?$`);
+const tableBlank = /^(?:|[-–—])$/;
+
+export function numericColumn(values) {
+  const cells = values.map((value) => String(value).trim());
+  return cells.some((value) => tableNumber.test(value)) && cells.every((value) => tableNumber.test(value) || tableBlank.test(value));
+}
+
+// item 36e rule 6: copy and expand are small glyph buttons at the well's upper right; the
+// copied text and Expand's dialog are as before. Expand shows only while the table is cut off.
+function tableButton(document, glyph, label) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "chat-table-button";
+  button.textContent = glyph;
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  return button;
 }
 
 function tableControls(document, scroll, table) {
@@ -129,18 +157,21 @@ function tableControls(document, scroll, table) {
   const toolbar = document.createElement("div");
   toolbar.className = "chat-table-controls";
   const status = document.createElement("span");
+  status.className = "chat-table-status";
   status.setAttribute("role", "status");
-  const copy = document.createElement("button"), expand = document.createElement("button");
-  copy.type = expand.type = "button";
-  copy.textContent = "Copy table";
-  expand.textContent = "Expand";
+  const copy = tableButton(document, "\u29c9", "Copy table"), expand = tableButton(document, "\u2922", "Expand table");
   expand.hidden = true;
-  const copyRows = target => copyTableText(document, delimitedRows(Array.from(table.rows, row => Array.from(row.cells, cell => cell.textContent)), "\t"), target);
-  copy.onclick = () => copyRows(status);
+  const copyRows = async (button, target) => {
+    await copyTableText(document, delimitedRows(Array.from(table.rows, row => Array.from(row.cells, cell => cell.textContent)), "\t"), target);
+    if (target.textContent !== "Copied") return;
+    button.textContent = "\u2713";
+    document.defaultView.setTimeout(() => { button.textContent = "\u29c9"; }, 1500);
+  };
+  copy.onclick = () => copyRows(copy, status);
   expand.onclick = () => {
     const view = openArtifactDialog(document, expand, "Table");
     const expanded = scroll.cloneNode(true), copyButton = copy.cloneNode(true), copyStatus = status.cloneNode(false);
-    copyButton.onclick = () => copyRows(copyStatus);
+    copyButton.onclick = () => copyRows(copyButton, copyStatus);
     view.actions.append(copyButton, copyStatus);
     view.body.append(expanded);
   };
@@ -149,26 +180,27 @@ function tableControls(document, scroll, table) {
   document.defaultView.requestAnimationFrame(() => {
     if (!scroll.isConnected) return;
     const view = document.defaultView;
+    // the row's width comes from the chat column alone, so what is set here cannot loop back
     tableSizeObserver ||= new view.ResizeObserver(entries => {
       for (const { target } of entries) {
         if (!target.isConnected) { tableSizeObserver.unobserve(target); continue; }
-        const control = target.parentElement.querySelector(".chat-table-controls button:nth-child(2)");
-        // item 349: the table never scrolls sideways; Expand opens it wider
-        // when it reflowed to labelled rows or has many columns
-        const table = target.querySelector("table");
-        const reflowed = table && view.getComputedStyle(table).display === "block";
-        const wide = (table?.rows[0]?.cells.length || 0) > 6;
-        control.hidden = !(reflowed || wide || target.scrollWidth > target.clientWidth + 1);
+        const well = target.querySelector(".chat-markdown-table-scroll"), table = well?.querySelector("table");
+        if (!table) continue;
+        // rule 1: the first column wraps only when the table would otherwise overflow
+        table.classList.remove("chat-table-first-wraps");
+        if (well.scrollWidth > well.clientWidth + 1) table.classList.add("chat-table-first-wraps");
+        target.querySelector(".chat-table-controls button:nth-child(2)").hidden =
+          !(well.scrollWidth > well.clientWidth + 1 || well.scrollHeight > well.clientHeight + 1);
       }
     });
-    tableSizeObserver.observe(scroll);
+    tableSizeObserver.observe(root);
   });
   return root;
 }
 
 function tableCell(document, tagName, text, alignment, context) {
   const cell = document.createElement(tagName);
-  cell.style.textAlign = alignment;
+  if (alignment) cell.style.textAlign = alignment;
   inline(document, cell, text, context);
   return cell;
 }

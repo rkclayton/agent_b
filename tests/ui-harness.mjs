@@ -175,6 +175,21 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "step tooltip done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
 		}
 		// item 349 check 2: wide content that must not scroll sideways
+		// item 36e: "table fixture small|long|tall|wide|numbers" answers with one kind of table
+		const tableKind = /^table fixture (small|long|tall|wide|numbers)$/.exec(user)?.[1];
+		if (modelRequest.stream && tableKind) {
+			const long = "The reconciliation finished for every account in the northern region, but three ledgers still disagree by small amounts that need a second look from the team that owns them before the quarter closes.";
+			const tables = {
+				small: "| Order | State |\n|---|---|\n| O60 | Waiting |\n| O61 | Gated |\n| O64 | Done |",
+				long: `| Order | Note |\n|---|---|\n| O66 | ${long} |\n| O60 | Waiting |`,
+				tall: "| Row | Value |\n|---|---|\n" + Array.from({ length: 60 }, (_, index) => `| row ${index + 1} | ${(index + 1) * 17} |`).join("\n"),
+				wide: "| " + Array.from({ length: 14 }, (_, index) => `Column heading ${index + 1}`).join(" | ") + " |\n|" + "---|".repeat(14) + "\n" + Array.from({ length: 4 }, (_, row) => "| " + Array.from({ length: 14 }, (_, index) => `value ${row}-${index}`).join(" | ") + " |").join("\n"),
+				numbers: "| Service | Waits on | Size | Code | Marked |\n|---|---|---|---|:---|\n| checkout | 499 | 1,422 KB | O60 | 12 |\n| billing | 472 | 38 MB | 472 | 7 |\n| search | — | 4.5 GB | 456 | 130 |",
+			};
+			const text = `Here it is.\n\n${tables[tableKind]}\n\nDone.`;
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			return void response.end("data: " + JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n");
+		}
 		if (modelRequest.stream && user === "wide content fixture") {
 			const header = "| Service name | Region | Owner team | Alerts open | Critical | Warning | First seen | Last seen | Notes |\n|---|---|---|---:|---:|---:|---|---|---|\n";
 			const rows = Array.from({ length: 7 }, (_, index) => `| checkout-payments-gateway-${index} | eu-west-${index} | platform-reliability-team-${index} | ${1200 + index * 37} | ${index + 3} | ${index * 2} | 2026-11-0${index + 1} 08:15 | 2026-12-0${index % 6 + 1} 17:42 | A long note about the incident history and the follow-up that is still open for this service ${index} |`).join("\n");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { renderMarkdown } from "./markdown.js";
+import { numericColumn, renderMarkdown } from "./markdown.js";
 import { recordCitationSource } from "./chat-citations.js";
 
 class FakeNode {
@@ -157,4 +157,19 @@ test("2w0 headings, pipe tables and rules render without changing pipe prose", (
   assert.equal(root.children[2].tagName, "hr");
   assert.equal(root.children[3].tagName, "p");
   assert.equal(root.children[3].textContent, "A lone | stays prose.");
+});
+
+test("an unmarked all-numbers column is set right with its heading; mixed and marked columns are not 36e", () => {
+  assert.equal(numericColumn(["499", "1,422", "—"]), true);
+  assert.equal(numericColumn(["4.5 GB", "38 MB", "-3", "+12 %"]), true);
+  assert.equal(numericColumn(["O60", "472"]), false);
+  assert.equal(numericColumn(["—", ""]), false);
+  const document = new FakeDocument();
+  const root = new FakeNode(document, "div");
+  renderMarkdown(root, "| Name | Count | Code | Marked |\n|---|---|---|:---|\n| a | 12 | O60 | 3 |\n| b | 1,400 | 7 | 40 |");
+  const table = root.children[0].children[0];
+  const classes = (row) => row.children.map((cell) => cell.className || "");
+  assert.deepEqual(classes(table.children[0].children[0]), ["", "num", "", ""]);
+  assert.deepEqual(classes(table.children[1].children[0]), ["", "num", "", ""]);
+  assert.deepEqual(table.children[0].children[0].children.map((cell) => cell.style.textAlign || ""), ["", "", "", "left"]);
 });

@@ -517,7 +517,7 @@ test("artifact previews and ordinary tables stay inside the centered chat column
   await expect(tableWrap).toBeVisible();
   await tableWrap.getByRole("button", { name: "Copy table" }).click();
   expect(await page.evaluate(() => window.copiedTable)).toBe(`${fields.join("\t")}\r\n${["Univers café", '"""quoted"""', "", ...values.slice(3)].join("\t")}\r\n`);
-  const tableExpand = tableWrap.getByRole("button", { name: "Expand", exact: true });
+  const tableExpand = tableWrap.getByRole("button", { name: "Expand table", exact: true });
   await tableExpand.click();
   await expect(page.getByRole("dialog", { name: "Table" }).getByText("Column 17", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");

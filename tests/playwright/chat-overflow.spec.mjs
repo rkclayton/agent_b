@@ -1,6 +1,7 @@
 // Item 349 check 2: a wide table, a long address and a long code line never
 // make the chat or its content scroll sideways; every value stays readable
-// and copying the reply keeps its exact text.
+// and copying the reply keeps its exact text. Item 36e rule 7: a table wider than
+// the column scrolls sideways inside its own well, the one region allowed to.
 import { expect, test } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
@@ -17,7 +18,7 @@ const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const sideways = (page) => page.evaluate(() => {
   const found = [];
   for (const node of [document.scrollingElement, ...document.querySelectorAll("#chat-log, #chat-log *")]) {
-    if (!node || node.clientWidth === 0) continue;
+    if (!node || node.clientWidth === 0 || node.matches?.("[data-layout-scroller=table-well]")) continue;
     const style = getComputedStyle(node);
     const scrolls = /auto|scroll/.test(style.overflowX) && node.scrollWidth > node.clientWidth + 1;
     const root = node === document.scrollingElement && node.scrollWidth > node.clientWidth + 1;
@@ -26,7 +27,7 @@ const sideways = (page) => page.evaluate(() => {
   return found;
 });
 
-test("wide replies reflow instead of scrolling sideways", async ({}, testInfo) => {
+test("wide replies never make the chat scroll sideways", async ({}, testInfo) => {
   test.setTimeout(180_000);
   const root = await mkdtemp(join(tmpdir(), "agentb-349-"));
   const exe = join(root, "Agent_b.exe");

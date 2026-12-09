@@ -410,15 +410,34 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .chat-response-answer :is(ul, ol) { padding-inline-end: var(--s1); }
 .chat-response-answer li + li { margin-block-start: 2px; }
 .chat-response-answer a { color: var(--trace); text-decoration: underline; }
+/* item 36e: a table is as wide as its content in a recessed well, its copy and expand glyphs at
+   the well's upper right. The well takes the app's named edge, corner and sunk top shadow; a
+   table wider or taller than it scrolls inside it and the chat never does. */
+.chat-markdown-table-wrap { display:flex; align-items:flex-start; gap:var(--s1); min-width:0; width:100%; margin-block:0 var(--s2); }
 .chat-markdown-table-scroll {
+  flex: 0 1 auto;
   min-inline-size: 0;
   max-inline-size: 100%;
-  margin-block: 0 var(--s2);
-  container-type: inline-size;
+  max-block-size: min(60dvh, calc(var(--lead) * 24));
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--well);
+  border: 1px solid var(--raised-edge);
+  border-radius: var(--raised-radius-tight);
+  box-shadow: var(--sunk-shadow);
+  scrollbar-width: thin;
+  scrollbar-color: var(--mute) var(--well);
 }
-.chat-markdown-table-wrap { min-width: 0; width: 100%; }
-.chat-table-controls,.artifact-dialog-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s1); }
-.chat-table-controls button,.artifact-dialog-actions :is(button,a,select) { padding:var(--s1) var(--s2); }
+.chat-table-controls { display:flex; flex-direction:column; gap:var(--s1); flex:none; }
+.chat-table-controls .chat-table-button { display:grid; place-items:center; width:22px; height:20px; min-height:20px; padding:0; color:var(--mute); background:var(--raised-fill); border:1px solid var(--raised-edge); border-radius:var(--raised-radius-tight); font:var(--ct)/1 var(--sans); }
+.chat-table-controls .chat-table-button:hover,.chat-table-controls .chat-table-button:focus-visible { color:var(--ink); }
+.chat-table-controls .chat-table-button[hidden] { display:none; }
+.chat-table-status { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.artifact-dialog-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s1); }
+.artifact-dialog-actions :is(a,select) { padding:var(--s1) var(--s2); }
+.artifact-dialog-actions .chat-table-button { display:grid; place-items:center; width:22px; height:20px; min-height:20px; padding:0; color:var(--mute); background:var(--raised-fill); border:1px solid var(--raised-edge); border-radius:var(--raised-radius-tight); }
+.artifact-dialog-actions .chat-table-status { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%); }
+.artifact-dialog-body .chat-markdown-table-scroll { inline-size:fit-content; max-block-size:calc(100dvh - 120px); }
 .chat-artifact-dialog { width:min(960px,calc(100vw - var(--s4))); max-height:calc(100dvh - var(--s4)); padding:0; color:var(--ink); background:var(--raised-fill); border:1px solid var(--raised-edge); border-radius:var(--raised-radius); box-shadow:var(--raised-shadow); }
 .chat-artifact-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr); overflow:hidden; }
 .chat-artifact-dialog::backdrop { background:rgba(var(--bezel-rgb),.65); }
@@ -428,20 +447,41 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .artifact-dialog-actions a { color:var(--signal); }
 .artifact-dialog-body .artifact-pdf-page { text-align:center; }
 .artifact-dialog-body .artifact-pdf-page img { margin-inline:auto; width:auto; max-height:72dvh; }
+/* rule 1: each column as wide as what is in it, a cell wrapping near 46 characters, the first
+   column whole unless the table would overflow; rules 3-5: a muted small-capitals header on the
+   bezel ground with the black line under it, held in place while the well scrolls; one hairline
+   between rows; an all-numbers column right with even digits. */
 .chat-markdown-table {
-  inline-size: auto;
-  max-inline-size: 100%;
-  border-collapse: collapse;
+  inline-size: max-content;
+  max-inline-size: none;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 .chat-markdown-table th,
 .chat-markdown-table td {
-  max-inline-size: 32ch;
-  padding: 4px 8px;
-  border-top: 1px solid var(--line);
+  min-inline-size: 0;
+  max-inline-size: 46ch;
+  padding: var(--s1) var(--s3);
+  text-align: left;
   vertical-align: top;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
-.chat-markdown-table th { color: var(--mute); font-weight: 400; }
+.chat-markdown-table th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  color: var(--mute);
+  background: var(--raised-fill-deep);
+  border-bottom: 1px solid var(--raised-edge);
+  font: 500 calc(var(--ct) * 11 / 12)/var(--lead) var(--sans);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.chat-markdown-table tbody tr + tr td { border-top: 1px solid var(--hairline); }
+.chat-markdown-table :is(td, th):first-child { white-space: nowrap; }
+.chat-markdown-table.chat-table-first-wraps td:first-child { white-space: normal; }
+.chat-markdown-table :is(td, th).num { text-align: right; font-variant-numeric: tabular-nums; }
 .chat-response-answer hr { height: 1px; margin: var(--lead) 0; border: 0; background: var(--line); }
 .chat-content code,
 .chat-content pre {
@@ -1447,15 +1487,6 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-list-new-folder svg { fill:none;stroke:currentColor;stroke-width:1.7; }
 @media (hover:none) { .chat-list-row .chat-list-more,.chat-list .chat-list-group-more { visibility:visible; } }
 
-/* item 349 check 2: a table wider than its column reflows to labelled rows
-   instead of scrolling sideways; every value and its heading stay. */
-@container (max-width: 640px) {
-  .chat-markdown-table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .chat-markdown-table, .chat-markdown-table tbody, .chat-markdown-table tr, .chat-markdown-table td { display: block; inline-size: 100%; max-inline-size: none; }
-  .chat-markdown-table tr { padding-block: 4px; border-top: 1px solid var(--line); }
-  .chat-markdown-table td { padding: 1px 8px; border-top: 0; text-align: start !important; }
-  .chat-markdown-table td::before { content: attr(data-label) "  "; color: var(--mute); }
-}
 /* item 363: a decided line and a plain notice set their words where a step row's words start —
    the same face and leading, behind an unseen caret of the same glyph and gap. */
 .chat-page .approval-decided { height: auto; font: var(--ct)/var(--work-leading) var(--chat-face, var(--sans)); }

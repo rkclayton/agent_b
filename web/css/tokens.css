@@ -97,6 +97,29 @@ button:hover{background:rgba(232,238,244,.12)}button:active{background:rgba(232,
 .shell-menu{position:fixed;z-index:40;top:30px;left:0;width:min(680px,calc(100vw - 16px));max-height:calc(100vh - 50px);overflow-x:hidden;overflow-y:auto;padding:2px}
 .chat-bubble,.file-chip,.shell-menu,.setting-menu,.approval-card,.settings-page,.chats-window,.confirm-popover,.settings-error-panel,.chat-jump,.chat-input-wrap{background:var(--raised-fill)!important;border:1px solid var(--raised-edge)!important;border-radius:var(--raised-radius)!important;box-shadow:var(--raised-shadow)!important}
 .shell-menu-empty{display:block;padding:2px 5px;color:var(--mute);font:12px/20px var(--mono)}
+/* item 36g (34b checks 1, 2 and 6): File, Edit and Help after the robot head, in the sans face
+   at 13px; their menus are the app's one menu (raised values above, entries as the chat list's) */
+.app-menubar{display:flex;flex:none;align-items:center;gap:var(--s1);margin-inline:var(--s1) var(--s2)}
+.app-menubar .app-menu-trigger{min-width:24px;height:24px;min-height:24px;padding:0 var(--s2);color:color-mix(in srgb,var(--ink) 80%,var(--mute));background:transparent;border-radius:var(--raised-radius-tight);font:400 13px/24px var(--sans)}
+.app-menubar .app-menu-trigger:hover,.app-menubar .app-menu-trigger[aria-expanded=true]{color:var(--ink);background:rgba(232,238,244,.08)}
+.app-menu{width:min(200px,calc(100vw - 16px))}
+/* the chat's title beside the menus takes their face, size and line, so the row has one baseline */
+.app-shell .shell-window-title{font:400 13px/24px var(--sans)}
+@media (max-width:420px){.app-menubar{gap:0;margin-inline:0 var(--s1)}.app-menubar .app-menu-trigger{padding:0 var(--s1)}}
+.app-menu .app-menu-action{display:block;width:100%;min-height:28px;padding:4px 12px;color:var(--ink);background:transparent;text-align:left;font:400 13px/20px var(--sans)}
+.app-menu .app-menu-action:hover:not(:disabled),.app-menu .app-menu-action:focus-visible{background:rgba(232,238,244,.12)}
+.app-menu .app-menu-action:disabled{color:var(--mute);cursor:default}
+/* one popup style: a confirmation, an input dialog or a short list is centred over a backdrop */
+.confirm-backdrop{position:fixed;z-index:1000;inset:0;background:rgba(var(--bezel-rgb),.6)}
+.confirm-popover.confirm-dialog{position:fixed;z-index:1001;top:50%;left:50%;width:min(320px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;padding:var(--s4);display:grid;gap:var(--s2);transform:translate(-50%,-50%)}
+.confirm-dialog .confirm-title{margin:0;color:var(--ink);font:500 14px/20px var(--sans)}
+.confirm-dialog p{margin:0;color:color-mix(in srgb,var(--ink) 75%,var(--mute));font:400 13px/20px var(--sans);text-align:left}
+.confirm-dialog > input{width:100%;min-width:0;padding:var(--s1) var(--s2);color:var(--ink);background:var(--well);border:1px solid rgba(112,125,139,.45);font:400 13px/20px var(--sans)}
+.confirm-dialog .confirm-actions{display:flex;justify-content:flex-end;gap:var(--s2);margin-top:var(--s2)}
+.confirm-dialog .confirm-actions button{min-height:28px;padding:var(--s1) var(--s3);color:var(--ink);background:rgba(232,238,244,.08);border-radius:var(--raised-radius-tight);font:400 13px/20px var(--sans)}
+.confirm-dialog .confirm-actions button.alarm{color:var(--well);background:var(--alarm)}
+.app-shortcuts{display:grid;grid-template-columns:auto auto;justify-content:start;gap:var(--s1) var(--s3);margin:0;font:400 13px/20px var(--sans)}
+.app-shortcuts dt{color:var(--ink);font-family:var(--mono)}.app-shortcuts dd{margin:0;color:color-mix(in srgb,var(--ink) 75%,var(--mute))}
 .history-controls{margin-left:auto;display:flex;align-items:center;gap:8px}
 .history-controls #drop-last-message{min-height:22px;padding:1px 6px;font-size:12px;font-weight:400}
 @media (max-width:900px){.shell-connection,.app-shell .identity-status{display:none}.app-shell{grid-template-columns:minmax(0,1fr) auto}}

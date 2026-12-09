@@ -143,7 +143,7 @@ test("all shell motion is zero duration under reduced motion", () => {
 
 test("the whole-app robot is a non-control in the drag strip and shares the composer rules", () => {
   assert.match(shell, /createAgentRobot\(document, \{ place: "shell" \}\)/);
-  assert.match(shell, /left\.append\(appRobot\)/);
+  assert.match(shell, /left\.append\(appRobot, menubar, windowTitle\)/); // item 36g: the robot head first, then File, Edit and Help
   assert.doesNotMatch(shell, /appRobot\.(?:onclick|onpointer|tabIndex)/);
   assert.match(tokens, /\.agent-robot\.running/);
   assert.doesNotMatch(chatCSS, /\.agent-robot\s*\{/);
@@ -221,9 +221,11 @@ test("the per-chat readout stays gone and the microphone lives in the composer f
 // live. The sighting was reproduced against a copy of the operator's own 34 restored
 // chats: 33 closed, and the one that was not is role `c` - a WORKER, which the strip
 // refuses to draw and which the pane's fallback happily bound to.
-test("Delete says what it does and works on a running chat (2py)", () => {
-  assert.match(shell, /const deleteConfirmText = "Delete this chat permanently\? Memory notes it made are kept\.";/);
+test("Delete says what it does and works on a running chat (2py)", async () => {
+  // item 36g (34b check 6): one question, a heading and its line, asked from the list and View all alike
+  const windowSource = await readFile(new URL("./chats-window.js", import.meta.url), "utf8");
+  assert.match(windowSource, /export const DELETE_CHAT_QUESTION = \{ title: "Delete this chat permanently\?", message: "Memory notes from this chat are kept\.", confirmLabel: "Delete", danger: true \};/);
   assert.match(shell, /button\("Delete", "Delete", "chat-list-menu-action alarm"\)/);
-  assert.match(shell, /remove\.onclick = \(\) => \{ menuControllers\.get\(menu\)\?\.close\(\); deletePending = session\.id; renderChatPanel\(\); \}/);
+  assert.match(shell, /remove\.onclick = async \(\) => \{ menuControllers\.get\(menu\)\?\.close\(\); if \(await requestConfirmation\(DELETE_CHAT_QUESTION\.message, \{ \.\.\.DELETE_CHAT_QUESTION, anchor: more \}\)\) void deleteChat\(session\); \}/);
   assert.doesNotMatch(shell, /Stop it before deleting the chat/);
 });

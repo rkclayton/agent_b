@@ -2,6 +2,9 @@ import { chatFolder, OWN_FOLDER, recentFirst } from "./chat-list.js";
 import { chatName } from "./chat-lifecycle.js";
 import { registerMenu, requestConfirmation, requestText } from "./menu-behavior.js";
 
+// item 36g (34b check 6): the one question deleting a chat asks, from the list and from View all
+export const DELETE_CHAT_QUESTION = { title: "Delete this chat permanently?", message: "Memory notes from this chat are kept.", confirmLabel: "Delete", danger: true };
+
 export const filterChats = (rows, query) => {
   const needle = String(query || "").trim().toLocaleLowerCase();
   // item 346: a chat is found by its name, its working folder or a category it is in
@@ -127,14 +130,14 @@ export function createChatsWindow({ getTree, getSession, onTreeAction, onDelete,
       anchor.setAttribute("aria-expanded", "true");
       activeRowMenu = { id: row.id, menu, controller };
     };
-    if (row.archived) { const restore=element("button","chat-list-menu-action","Restore"), del=element("button","chat-list-menu-action alarm","Delete"); restore.type=del.type="button"; restore.onclick=()=>void runTree({action:"restore",id:row.id}); del.onclick=async()=>{if(await requestConfirmation("Delete this chat permanently? Memory notes it made are kept.",{anchor,confirmLabel:"Delete",danger:true}))try{await onDelete(row.id);refresh();}catch(error){errors.set(row.id,error.message);refresh();}}; menu.append(restore,del); openMenu(); return; }
+    if (row.archived) { const restore=element("button","chat-list-menu-action","Restore"), del=element("button","chat-list-menu-action alarm","Delete"); restore.type=del.type="button"; restore.onclick=()=>void runTree({action:"restore",id:row.id}); del.onclick=async()=>{if(await requestConfirmation(DELETE_CHAT_QUESTION.message,{...DELETE_CHAT_QUESTION,anchor}))try{await onDelete(row.id);refresh();}catch(error){errors.set(row.id,error.message);refresh();}}; menu.append(restore,del); openMenu(); return; }
     const [renameLabel, moveLabel, archiveLabel, deleteLabel] = ["Rename", "Add to category…", "Archive", "Delete"];
     const names = new Map((getTree()?.categories || []).map((category) => [category.id, category.name]));
     const removals = (meta.categories || []).filter((id) => names.has(id)).map((id) => { const out = element("button", "chat-list-menu-action", `Remove from ${names.get(id)}`); out.onclick = () => void runTree({ action: "category-assign", id: row.id, from: id }); return out; });
     const rename = element("button", "chat-list-menu-action", renameLabel); rename.onclick = async () => { const name = await requestText("Chat name", rowViews.get(row.id)?.row.name || row.name, { anchor, confirmLabel:"Save" }); if (name) { try { await onRename(row.id, name); refresh(); } catch (error) { errors.set(row.id, error.message); refresh(); } } };
     const moveOne = element("button", "chat-list-menu-action", moveLabel); moveOne.dataset.menuReveal = ""; moveOne.onclick = () => chooseFolder([row.id], moveOne, anchor, row.id);
     const archiveOne=element("button","chat-list-menu-action",archiveLabel); archiveOne.onclick=()=>void runTree({action:"archive",id:row.id});
-    const del = element("button", "chat-list-menu-action alarm", deleteLabel); del.onclick = async () => { if (!await requestConfirmation("Delete this chat permanently? Memory notes it made are kept.", { anchor, confirmLabel:"Delete", danger:true })) return; try { await onDelete(row.id); refresh(); } catch (error) { errors.set(row.id, error.message); refresh(); } };
+    const del = element("button", "chat-list-menu-action alarm", deleteLabel); del.onclick = async () => { if (!await requestConfirmation(DELETE_CHAT_QUESTION.message, { ...DELETE_CHAT_QUESTION, anchor })) return; try { await onDelete(row.id); refresh(); } catch (error) { errors.set(row.id, error.message); refresh(); } };
     for (const button of [rename, moveOne, archiveOne, del, ...removals]) button.type = "button"; menu.append(moveOne, ...removals, rename); if(!["running","queued","stopping","paused"].includes(session.run?.status)&&!session.pending_approval)menu.append(archiveOne); menu.append(del); openMenu();
   };
 

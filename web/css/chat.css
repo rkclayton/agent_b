@@ -49,7 +49,8 @@
 .chat-list-row:has(.chat-list-needs):is(:hover,:focus-within,.menu-open) .chat-list-needs { padding-inline-end:28px; }
 .chat-list-row .chat-list-name,.chat-list-row .chat-list-more { min-width: 0; min-height:calc(var(--lead-tight) + 4px); padding:2px 4px; overflow: hidden; background: transparent; font:400 var(--ct)/var(--lead-tight) var(--sans); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .chat-list-row .chat-list-name { padding-inline-start:8px; }
-.chat-list-row:not(:has(.chat-list-needs)):is(:hover,:focus-within,.menu-open) .chat-list-name { padding-inline-end:28px; }
+/* item 36g: the name ends where the row's menu begins, so the two never lie over each other */
+.chat-list-row:not(:has(.chat-list-needs)):is(:hover,:focus-within,.menu-open) .chat-list-name { margin-inline-end:24px; padding-inline-end:4px; }
 html[data-chat-list-wrap="true"] .chat-list-row,
 html[data-chat-list-wrap="true"] .chat-list-group-name,
 html[data-chat-list-wrap="true"] .chat-list-folder > summary { height:calc(var(--lead-tight) * 2 + 4px); }
@@ -66,7 +67,6 @@ html[data-chat-list-wrap="true"] .chat-list-row .chat-list-more { height:100%; }
 .chat-list-folder > .chat-list-row-error { padding-left:12px; }
 .chat-list-folder > summary > .chat-list-row-error { flex:0 0 100%; padding-left:12px; }
 .chat-list-folder > summary:has(.chat-list-row-error) { flex-wrap:wrap; }
-.chat-list-delete-confirm { position:absolute; z-index:40; top:calc(100% + 2px); left:8px; width:min(232px,calc(100vw - 16px)); }
 .chat-list-row .chat-list-more { position:absolute;top:0;right:0;width:24px;visibility:hidden;padding:0;text-align:center;background:var(--bezel)}.chat-list-row.selected .chat-list-more{background:color-mix(in srgb,var(--bezel) 90%,var(--ink))}.chat-list-row:hover .chat-list-more,.chat-list-row:focus-within .chat-list-more,.chat-list-row.menu-open .chat-list-more{visibility:visible}
 .chat-list-panel .shell-menu,.chat-list-main-menu { width: min(220px, calc(100vw - 16px)); }
 .chat-list-row-menu { min-width: 150px; }
@@ -1502,8 +1502,25 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 
 /* item 36r: the close prompt. app.css (where the confirmation's own rules live) is off on the chat
    page, so the prompt carries its measures here; the frame is the shared raised one. */
-.confirm-popover.app-close-prompt { box-sizing: border-box; width: 288px; max-width: calc(100vw - 16px); padding: var(--s2); display: grid; gap: var(--s2); }
-.confirm-popover.app-close-prompt p { margin: 0; color: var(--ink); }
-.confirm-popover.app-close-prompt .confirm-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.confirm-popover.app-close-prompt button.alarm, .chat-page > .confirm-popover.app-close-prompt button.alarm { color: var(--alarm); }
-.confirm-popover.app-close-prompt button:not(.alarm), .chat-page > .confirm-popover.app-close-prompt button:not(.alarm) { color: var(--ink); }
+
+/* item 36g, the faults item 353 measured in the upper left: the list head's buttons sit on
+   the spacing scale, every control there is at least 24px, and the list clips what it holds */
+.chat-list-top-actions{gap:var(--s1)}
+.chat-page .chat-list-new-folder{width:24px;min-width:24px;height:24px;min-height:24px;background:transparent;border-radius:var(--raised-radius-tight)}
+.chat-page .chat-list-new-folder::before{content:"";position:absolute;inset:3px;border-radius:50%;background:rgba(232,238,244,.08);pointer-events:none}
+.chat-page .chat-list-new-folder{position:relative}
+.chat-list-group-name,.chat-list-folder > summary,.chat-list-row .chat-list-name,.chat-list-row .chat-list-more{min-height:max(24px,calc(var(--lead-tight) + 4px))}
+.chat-page .chat-list-view-all{min-height:24px}
+.chat-list-panel{overflow:hidden;container-type:inline-size}
+/* dragged narrower than one control, the list shows its edge and nothing cut in half */
+@container (max-width:23.9px){.chat-list{visibility:hidden}}
+/* item 36g (34b check 3): the empty chat's mark and saying, just above the composer */
+.chat-composer > .chat-welcome{display:grid;justify-items:center;gap:var(--s3);padding-bottom:var(--s4)}
+.chat-welcome-mark{width:62px;height:58px}
+.chat-welcome-letter{fill:color-mix(in srgb,var(--ink) 65%,var(--mute))}
+.chat-welcome-signal{stroke:var(--signal);stroke-width:3;animation:chat-welcome-signal .35s ease-out both}
+.chat-welcome.settled .chat-welcome-signal{animation:none}
+@keyframes chat-welcome-signal{from{opacity:0}to{opacity:1}}
+.chat-welcome-line{margin:0;color:color-mix(in srgb,var(--signal) 45%,var(--ink));font:500 calc(var(--ct) * 13 / 12)/1.5 var(--mono);letter-spacing:.025em;text-align:center;text-wrap:balance}
+@media (prefers-reduced-motion:reduce){.chat-welcome-signal{animation:none}}
+@media (max-height:400px){.chat-welcome-mark{display:none}}

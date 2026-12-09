@@ -27,6 +27,7 @@ import { requestConfirmation } from "./menu-behavior.js";
 import { mountFolderChoices } from "./repositories.js";
 import { firstResponseElapsed, formatClock, liveActivityLook, liveActivityText, showsStreamCaret, settledTokens, streamingAnswerText } from "./chat-activity.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
+import { welcomeFor } from "./welcome-lines.js";
 import { installTranscriptCopy, responseTranscriptRecord, setTranscriptCopyRecord } from "./transcript-copy.js";
 
 const microsoftServiceNames = new Map([
@@ -525,6 +526,8 @@ function renderLog(session) {
   }
   if (!entries.length) {
     if (session.runnable) {
+      // item 36g (34b check 3): an empty chat shows the mark and its saying above the composer
+      welcomeNode = welcomeFor(document, session.id);
       finishLogRender([]);
       return;
     }
@@ -561,7 +564,16 @@ function renderLog(session) {
   finishLogRender(nodes, true);
 }
 
+// the empty chat's welcome sits in the composer's column, first in it; any other render takes it away
+let welcomeNode = null;
+function placeWelcome() {
+  const welcome = welcomeNode, composer = document.getElementById("chat-composer");
+  welcomeNode = null;
+  for (const old of composer?.querySelectorAll(":scope > .chat-welcome") || []) if (old !== welcome) old.remove();
+  if (welcome && composer && welcome.parentElement !== composer) composer.prepend(welcome);
+}
 function finishLogRender(nodes, hasHistory = false) {
+  placeWelcome();
   jumpButton.toggleAttribute("data-no-history", !hasHistory);
   const session = store.sessions[selectedID()];
   if (statusLine && (!statusLine.hidden || isRunning(session) && !activeWorkRendered)) nodes.push(statusLine);

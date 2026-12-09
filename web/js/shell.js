@@ -7,10 +7,11 @@ import { surfaceForPage } from "./surfaces.js";
 import { connectionHealth } from "./settings-connections.js";
 import { beginNavigation } from "./navigation-telemetry.js";
 import { arrangeChats, menuLabels, panelDrag } from "./chat-list.js";
-import { registerMenu } from "./menu-behavior.js";
+import { registerMenu, requestConfirmation } from "./menu-behavior.js";
+import { createAppMenus } from "./app-menus.js";
 import "./app-close.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
-import { createChatsWindow } from "./chats-window.js";
+import { createChatsWindow, DELETE_CHAT_QUESTION } from "./chats-window.js";
 import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 
 const activeRunStates = new Set(["running", "queued", "stopping"]);
@@ -45,10 +46,21 @@ function createShell(options = {}) {
   const left = node("div", "shell-left");
   const appRobot = createAgentRobot(document, { place: "shell" });
   const windowTitle = node("span", "shell-window-title");
-  const productTitle = node("span", "shell-product-title"); productTitle.textContent = "Agent_b";
-  const titleSeparator = node("span", "shell-title-separator"); titleSeparator.textContent = " - ";
+  // item 36g: the robot head stays first (his ruling, 2026-10-07); File, Edit and Help
+  // follow it (34b check 1) where the product name was, then the chat's title
   const chatTitle = node("span", "shell-chat-title");
-  windowTitle.append(productTitle, titleSeparator, chatTitle); left.append(appRobot); left.append(windowTitle);
+  windowTitle.append(chatTitle);
+  const menubar = createAppMenus(document, {
+    newChat: () => void createChat("agent_b"),
+    viewAll: () => chatsWindow.open(),
+    chooseFolder: () => document.querySelector(".chat-folder-choices > button:not([hidden]):not(:disabled)")?.click(),
+    canChooseFolder: () => !!document.querySelector(".chat-folder-choices > button:not([hidden]):not(:disabled)"),
+    settings: (section) => {
+      beginNavigation({ kind: "settings", from: page, to: "settings", fullDocument: false, chatID: store.active, mutationToken: store.mutation_token });
+      document.dispatchEvent(new CustomEvent("settings.open", { detail: section ? { section } : undefined }));
+    },
+  });
+  left.append(appRobot, menubar, windowTitle);
   const listMenuButton = iconButton("menu", "", "chat-list-primary-action chat-list-menu-button");
   listMenuButton.setAttribute("aria-label", "Chat menu"); listMenuButton.removeAttribute("title");
   const newChatButton = iconButton("plus", "New chat", "chat-list-primary-action chat-list-new");
@@ -67,7 +79,6 @@ function createShell(options = {}) {
   let nativeWindowTitle = "";
   let renameState = null;
   let folderEditState = null;
-  let deletePending = "";
   let listError = null;
   let deletionNotice = "";
   let listTop = null;
@@ -111,7 +122,7 @@ function createShell(options = {}) {
     document.body.classList.toggle("chat-list-visible", !panel.hidden && page === "chat");
     chatPanel.hidden = panel.hidden || page !== "chat";
     panelHandle.hidden = !panel.hidden || page !== "chat";
-    if (panel.hidden && page === "chat") appRobot.after(listActions);
+    if (panel.hidden && page === "chat") menubar.after(listActions);
     else if (listTop?.isConnected) listTop.prepend(listActions);
   };
   const resizePanel = (handle) => handle.addEventListener("pointerdown", (event) => {
@@ -169,7 +180,7 @@ function createShell(options = {}) {
     const available = left.clientWidth - (windowTitle.offsetLeft - left.offsetLeft);
     const context = document.createElement("canvas").getContext("2d");
     context.font = getComputedStyle(windowTitle).font;
-    windowTitle.hidden = available + .5 < context.measureText(productTitle.textContent).width;
+    windowTitle.hidden = available + .5 < context.measureText(`${chatTitle.textContent.slice(0, 3)}…`).width;
   };
   new ResizeObserver(fitWindowTitle).observe(left);
   // Escape dismisses the open menu and the arrow keys move through
@@ -178,10 +189,9 @@ function createShell(options = {}) {
   // Focus is not taken when the menu opens — that would move the operator's
   // focus for a menu he may only be reading — it is taken on the first arrow.
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && deletePending) { deletePending = ""; renderChatPanel(); event.preventDefault(); return; }
     if (event.key === "Escape" && folderEditState) { void finishFolderEdit(false); event.preventDefault(); return; }
     if (event.key === "Escape" && page !== "chat") { event.preventDefault(); returnToChat(); return; }
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp" || event.defaultPrevented) return;
     const menu = [...document.querySelectorAll(".shell-menu")].find((value) => !value.hidden);
     if (!menu) return;
     const rows = [...menu.querySelectorAll("button, a")].filter((row) => !row.disabled);
@@ -481,7 +491,7 @@ function createShell(options = {}) {
         }
         const rename = button("Rename", "Rename", "chat-list-menu-action"); rename.onclick = () => { menuControllers.get(menu)?.close(); beginRename(row, session); };
         const archive = button("Archive", "Archive", "chat-list-menu-action"); archive.onclick = () => { menuControllers.get(menu)?.close(); void act({ action:"archive", id:session.id }, false, { kind:"chat", id:session.id }); };
-        const remove = button("Delete", "Delete", "chat-list-menu-action alarm"); remove.onclick = () => { menuControllers.get(menu)?.close(); deletePending = session.id; renderChatPanel(); };
+        const remove = button("Delete", "Delete", "chat-list-menu-action alarm"); remove.onclick = async () => { menuControllers.get(menu)?.close(); if (await requestConfirmation(DELETE_CHAT_QUESTION.message, { ...DELETE_CHAT_QUESTION, anchor: more })) void deleteChat(session); };
         menu.append(...actions, rename); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); revealMenu(menu, more);
       };
       if (renaming) {
@@ -529,16 +539,6 @@ function createShell(options = {}) {
       status.setAttribute("role", "status");
       status.textContent = deletionNotice;
       chatList.prepend(status);
-    }
-    for (const card of chatList.querySelectorAll(".chat-list-delete-confirm")) if (card.closest(".chat-list-row")?.dataset.session !== deletePending) card.remove();
-    if (deletePending) {
-      const row = chatList.querySelector(`.chat-list-row[data-session="${CSS.escape(deletePending)}"]`), session = store.sessions[deletePending];
-      if (row && session && !row.querySelector(".chat-list-delete-confirm")) {
-        const card = node("div", "confirm-popover chat-list-delete-confirm"); card.setAttribute("role", "dialog"); card.setAttribute("aria-modal", "false"); card.setAttribute("aria-label", "Delete chat");
-        const words = document.createElement("p"); words.textContent = deleteConfirmText; const actions = node("div", "confirm-actions");
-        const cancel = button("Cancel", "Cancel"); const remove = button("Delete", "Delete", "confirm alarm");
-        cancel.onclick = () => { deletePending = ""; renderChatPanel(); }; remove.onclick = () => { deletePending = ""; void deleteChat(session); }; actions.append(cancel, remove); card.append(words, actions); row.append(card); queueMicrotask(() => cancel.isConnected && cancel.focus());
-      }
     }
     chatList.scrollTop = scrollTop;
     applyPanel();
@@ -675,13 +675,11 @@ function createShell(options = {}) {
   }
 
   document.addEventListener("pointerdown", (event) => {
-    if (deletePending && !event.target.closest(".chat-list-delete-confirm")) { deletePending = ""; renderChatPanel(); }
     if (folderEditState && !event.target.closest(".chat-list-folder-editor")) void finishFolderEdit(true);
     if (!renameState || event.target.closest(`.chat-list-row[data-session="${CSS.escape(renameState.id)}"] .agent-chat-rename-form`)) return;
     void finishRename(true);
   }, true);
 
-  const deleteConfirmText = "Delete this chat permanently? Memory notes it made are kept.";
   function deletionWarning(result) {
     const message = result.message || "";
     return /^Deleted \d+ chats?$/.test(message) ? "" : message;
@@ -753,7 +751,6 @@ function createShell(options = {}) {
     // which the header beside the tab strip already says.
     const title = session ? `Agent_b - ${displayedName(session)}` : "Agent_b";
     document.title = title;
-    titleSeparator.textContent = session ? " - " : "";
     chatTitle.textContent = session ? displayedName(session) : "";
     if (title !== nativeWindowTitle && globalThis.chrome?.webview) {
       nativeWindowTitle = title;

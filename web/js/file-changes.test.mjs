@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { changedFiles, partialComparison, partialNoteMemory, renderFileChanges } from "./file-changes.js";
+import { changeCountLine, changedFiles, diffPreview, partialComparison, partialNoteMemory, renderFileChanges } from "./file-changes.js";
 
 const node = (tag) => ({ tag, children: [], textContent: "", className: "", append(...children) { this.children.push(...children); }, addEventListener() {} });
 const document = { createElement: node, createTextNode: (text) => ({ text }) };
@@ -51,4 +51,35 @@ test("the comparison memory stays bounded 36c", () => {
   for (let index = 0; index < 50; index++) once(`call-${index}`, partialComparison([{ ...partial, of: index }]));
   // the oldest decisions are forgotten; the newest is kept
   assert.equal(once("call-49", partialComparison([{ ...partial, of: 49 }])), true);
+});
+
+const diffOf = (count) => ["--- a/notes.txt", "+++ b/notes.txt", "@@ -1,1 +1,1 @@", ...Array.from({ length: count - 1 }, (_, index) => ` context ${index}`)].join("\n");
+
+test("a change of 20 lines or fewer is drawn whole; a longer one shows 12 and says how many more 36k", () => {
+  for (const count of [9, 12, 20]) {
+    const shown = lines(renderFileChanges(document, [{ path: "notes.txt", diff: diffOf(count) }], false, () => {}));
+    assert.equal(shown.length, 1 + count, `${count} lines`);
+    assert.equal(shown.some((line) => line.startsWith("Show ")), false, `${count} lines`);
+  }
+  const long = lines(renderFileChanges(document, [{ path: "notes.txt", diff: diffOf(21) }], false, () => {}));
+  assert.equal(long.length, 1 + 12 + 1);
+  assert.equal(long.at(-1), "Show 9 more lines");
+  const { shown, hidden } = diffPreview(diffOf(21).split("\n").slice(2));
+  assert.equal(shown.length, 12);
+  assert.deepEqual(hidden, Array.from({ length: 9 }, (_, index) => ` context ${index + 11}`));
+  // Show full change is gone
+  assert.equal(long.includes("Show full change"), false);
+});
+
+test("a change cut at its limit gives both counts and what was kept; a new file its length 36k", () => {
+  const cut = { path: "big.go", diff: diffOf(180), added: 412, removed: 388, cut: true };
+  const drawn = lines(renderFileChanges(document, [cut], true, () => {}));
+  assert.equal(drawn[2], "+412 −388 lines · first 180 kept");
+  assert.equal(drawn.some((line) => /Diff exceeds the capture limit/.test(line)), false);
+  assert.equal(drawn.at(-1), "Show 168 more lines");
+  const created = { path: "new.go", diff: ["--- /dev/null", "+++ b/new.go", "@@ -0,0 +1,300 @@", ...Array.from({ length: 300 }, (_, index) => `+line ${index}`)].join("\n"), added: 300 };
+  assert.equal(lines(renderFileChanges(document, [created], false, () => {}))[1], "New file · 300 lines");
+  assert.equal(changeCountLine({ diff: diffOf(3), added: 1, removed: 1 }, []), "");
+  // only a file that was not compared at all is a notice, with its size
+  assert.deepEqual(lines(renderFileChanges(document, [{ path: "huge.bin", status: "size_limit", bytes: 90 * 1024 }], false, () => {})), ["huge.bin", "File over 64 KiB · not compared · 90 KiB"]);
 });

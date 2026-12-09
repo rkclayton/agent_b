@@ -252,3 +252,12 @@ test("file summaries distinguish observed writes from unchanged and failed calls
   ]);
   assert.deepEqual(summary.actions.map(action => action.kind), ["changed_file", "file_failed", "created_file"]);
 });
+
+test("a turn's head counts each changed file once, a command's changes included 36k", () => {
+  const edit = (key, path, diff = `--- a/${path}\n+++ b/${path}`) => ({ ...tool(key, "edit_file"), result: { ok: true, file_changes: [{ path, diff }] } });
+  assert.equal(finishedWorkSentence(responseSummary([edit("a", "notes.txt"), edit("b", "notes.txt"), edit("c", "notes.txt")])), "changed a file");
+  const command = { ...tool("cmd", "shell"), result: { ok: true, file_changes: [{ path: "a.txt", diff: "--- a/a.txt\n+++ b/a.txt" }, { path: "b.txt", diff: "--- /dev/null\n+++ b/b.txt" }, { status: "partial_workspace", watched: 128, of: 300 }] } };
+  assert.equal(finishedWorkSentence(responseSummary([command, edit("d", "a.txt")])), "ran a command, changed a file, created a file");
+  const readOnly = { ...tool("ls", "shell"), result: { ok: true, file_changes: [{ status: "partial_workspace", watched: 128, of: 300 }] } };
+  assert.equal(finishedWorkSentence(responseSummary([readOnly])), "ran a command");
+});

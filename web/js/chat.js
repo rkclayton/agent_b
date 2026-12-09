@@ -1114,27 +1114,23 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const children = [work.controls, work.rows];
   if (work.filesOpen && work.runID) children.push(renderFileUndoList(session, work));
   else if (work.fileRows) { work.fileRows.clear(); work.fileList = null; }
+  // item 36k: a change is drawn under its own step, inside the caret (renderFlatWorkRows);
+  // here each turn, in order, only decides where item 36c's comparison line goes
   const visibleChanges = new Set();
+  work.partialLines ||= new Map();
   for (const item of items) {
     const changes = item.result?.file_changes;
     // item 36c: a command that changed no file shows nothing under it
     if (changedFiles(changes).length === 0) continue;
     visibleChanges.add(item.key);
-    let displayed = work.changes.get(item.key);
-    if (!displayed) {
-      const command = item.name === "shell" || item.name === "run_script";
+    if (!work.partialLines.has(item.key)) {
       const partial = partialComparison(changes);
-      const node = renderFileChanges(document, changes, command, anchor => {
-        holdReadingPosition(anchor);
-        requestAnimationFrame(() => render());
       // a call id can repeat from turn to turn; the run tells them apart
-      }, partialNoteFor(session.id)(`${work.runID || ""}\u0000${item.key}`, partial) ? partial.line : "");
-      displayed = node;
-      work.changes.set(item.key, node);
+      work.partialLines.set(item.key, partialNoteFor(session.id)(`${work.runID || ""}\u0000${item.key}`, partial) ? partial.line : "");
     }
-    children.push(displayed);
   }
   for (const key of work.changes.keys()) if (!visibleChanges.has(key)) work.changes.delete(key);
+  for (const key of work.partialLines.keys()) if (!visibleChanges.has(key)) work.partialLines.delete(key);
   reconcileChildren(work.root, children);
   reconcileChildren(work.rows, open ? renderFlatWorkRows(session, view, blocks) : []);
   return work.root;
@@ -1142,6 +1138,22 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
 
 function showsWorkStep(item) {
   return item?.type !== "work-boundary" && (item?.type !== "agent" || item.reasoning || item.reasoningTokens);
+}
+
+// item 36k: a step's file changes, drawn once and kept, directly under the step's row
+function stepFileChanges(work, item) {
+  const changes = item?.result?.file_changes;
+  if (!work || changedFiles(changes).length === 0) return null;
+  let node = work.changes.get(item.key);
+  if (!node) {
+    const command = item.name === "shell" || item.name === "run_script";
+    node = renderFileChanges(document, changes, command, anchor => {
+      holdReadingPosition(anchor);
+      requestAnimationFrame(() => render());
+    }, work.partialLines?.get(item.key) || "");
+    work.changes.set(item.key, node);
+  }
+  return node;
 }
 
 function renderFlatWorkRows(session, view, blocks) {
@@ -1159,12 +1171,16 @@ function renderFlatWorkRows(session, view, blocks) {
         return renderFailure(item, error, index, true);
       }
     };
+    const renderStep = (item, index) => {
+      const row = renderItem(item, index), change = stepFileChanges(view.work, item);
+      return change ? [row, change] : [row];
+    };
     for (const [index, item] of repeatedWorkRows(block.steps).entries()) {
       if (item?.kind === "adjacent-group") {
         const first = item.items[0];
         usedGroups.add(first.key);
-        nodes.push(renderRepeatedWork(blockView, item.items, renderItem));
-      } else if (showsWorkStep(item)) nodes.push(renderItem(item, index));
+        nodes.push(renderRepeatedWork(blockView, item.items, renderStep));
+      } else if (showsWorkStep(item)) nodes.push(...renderStep(item, index));
     }
     for (const itemKey of blockView.items.keys()) if (!usedItems.has(itemKey)) blockView.items.delete(itemKey);
     for (const groupKey of blockView.repeats.keys()) if (!usedGroups.has(groupKey)) blockView.repeats.delete(groupKey);
@@ -1186,7 +1202,7 @@ function renderRepeatedWork(blockView, items, renderItem) {
   }
   const elapsed = items.reduce((total, item) => total + Number(item.result.ms || 0) + Number(item.argumentMS || 0), 0);
   updateWorkDisclosure(repeat, `${concreteToolLabel(first)} ${items.length} times`, formatDuration(elapsed), false, toolTooltip(first));
-  reconcileChildren(repeat.detail, repeat.root.open ? items.map(renderItem) : []);
+  reconcileChildren(repeat.detail, repeat.root.open ? items.flatMap(renderItem) : []);
   return repeat.root;
 }
 

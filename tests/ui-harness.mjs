@@ -162,6 +162,22 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			}
 			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "commands fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
 		}
+		// item 36k: "edits fixture <n> <lines> [rewrite] [step <ms>] [wait <ms>]" writes notes.txt (large.txt with rewrite) n times
+		// in one turn, <lines> lines each, changing one line a time (every line with rewrite), <step> ms
+		// before each call and <wait> ms before the answer
+		const editRun = /^edits fixture (\d+) (\d+)( rewrite)?(?: step (\d+))?(?: wait (\d+))?$/.exec(user);
+		if (modelRequest.stream && editRun) {
+			const results = messages.slice(userAt + 1).filter((message) => message.role === "tool").length, count = Number(editRun[1]);
+			await sleep(Number(results < count ? editRun[4] || 0 : editRun[5] || 0));
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			if (results < count) {
+				const content = Array.from({ length: Number(editRun[2]) }, (_, line) => editRun[3] ? `line ${line} rewritten in pass ${results}, a line of ordinary text to fill the file\n`
+					: line === results ? `line ${line} edited in pass ${results}\n` : `line ${line} of the notes\n`).join("");
+				const call = { index: 0, id: `edits-${results}`, type: "function", function: { name: "write_file", arguments: JSON.stringify({ path: editRun[3] ? "large.txt" : "notes.txt", content }) } };
+				return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+			}
+			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "edits fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+		}
 		// item 36d: one command reading a file in a folder outside the chat's: "outside fixture <path>"
 		const outsideRead = /^outside fixture (.+)$/.exec(user)?.[1];
 		if (modelRequest.stream && outsideRead) {

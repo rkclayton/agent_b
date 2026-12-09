@@ -1,5 +1,6 @@
 import { groupAdjacentRuns } from "./timeline-groups.js";
 import { runTimeSentence } from "./run-summary.js";
+import { changedFiles } from "./file-changes.js";
 
 export const thinThoughtTokenLimit = 64;
 
@@ -122,9 +123,27 @@ export function responseSummary(items = []) {
     }
     action.count += count;
   };
+  // item 36k (d): a turn's head counts the files it changed, each file once, whichever step
+  // changed it — a file tool or a command; a record without a path counts as before
+  const changedPaths = new Set();
+  const countFiles = (changes) => {
+    for (const change of changes) {
+      if (changedPaths.has(change.path)) continue;
+      changedPaths.add(change.path);
+      add(String(change.diff || "").startsWith("--- /dev/null\n") ? "created_file" : "changed_file");
+    }
+  };
   for (const item of items) {
+    const changed = item?.type === "tool" && item.result?.ok !== false ? changedFiles(item.result?.file_changes).filter((change) => change?.path) : [];
     if (item?.type === "agent" && item.done && thoughtTokens(item) > 0) add("thought");
-    else if (item?.type === "tool") add(toolActionKind(item));
+    else if (item?.type === "tool") {
+      const kind = toolActionKind(item);
+      if ((kind === "changed_file" || kind === "created_file") && changed.length) countFiles(changed);
+      else {
+        add(kind);
+        if (kind === "ran_command" || kind === "ran_script") countFiles(changed);
+      }
+    }
     else if (item?.type === "notice" && item.event?.type === "model.retry" && item.event?.data?.reason === "announced_action") add("continued_once");
     else if (item?.type === "notice" && item.event?.type === "files.delivered") add("files.delivered", Array.isArray(item.event.data?.items) ? item.event.data.items.length : 0);
   }

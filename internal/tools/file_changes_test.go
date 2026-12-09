@@ -61,17 +61,27 @@ func TestFileChangesBoundComplexityAndRetainSeparateHunks(t *testing.T) {
 	if strings.Count(change.Diff, "@@ -") != 2 || strings.Count(change.Diff, " unchanged\n") != 6 {
 		t.Fatalf("separated hunks: %+v", change)
 	}
+	// item 36k: a change too large to keep whole keeps its counts and a diff cut at a line end
+	// within the limit; only a file that cannot be compared is a notice, with its size
 	for _, version := range []struct {
 		text   string
 		status string
+		added  int
+		cut    bool
+		bytes  int64
 	}{
-		{strings.Repeat("x", changeFileBytes), "size_limit"},
-		{strings.Repeat("x\n", 1001), "size_limit"},
-		{"\x00", "binary"},
+		{strings.Repeat("x", changeFileBytes), "", 1, true, 0},
+		{strings.Repeat("x\n", 1001), "", 1001, false, 0},
+		{strings.Repeat("a longer line of source text\n", 1001), "", 1001, true, 0},
+		{strings.Repeat("x", changeFileBytes+1), "size_limit", 0, false, changeFileBytes + 1},
+		{"\x00", "binary", 0, false, 1},
 	} {
 		got := recordedFileChange("sample.txt", fileVersion{}, writtenFileVersion([]byte(version.text)))
-		if got.Status != version.status || got.Diff != "" {
-			t.Fatalf("capture should be bounded: %+v", got)
+		if got.Status != version.status || got.Added != version.added || got.Cut != version.cut || got.Bytes != version.bytes || len(got.Diff) > changeTextBytes || version.status != "" && got.Diff != "" {
+			t.Fatalf("capture should be bounded: status=%q added=%d cut=%t bytes=%d diff=%d", got.Status, got.Added, got.Cut, got.Bytes, len(got.Diff))
+		}
+		if version.status == "" && !strings.HasPrefix(got.Diff, "--- /dev/null\n+++ b/sample.txt") {
+			t.Fatalf("a cut diff keeps its headers: %.60q", got.Diff)
 		}
 	}
 	t.Logf("full capture input %d bytes, diff capped at %d bytes", changeFileBytes, changeTextBytes)

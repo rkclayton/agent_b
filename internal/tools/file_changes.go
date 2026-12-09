@@ -26,13 +26,19 @@ type FileChange struct {
 	Watched int  `json:"watched,omitempty"`
 	Of      int  `json:"of,omitempty"`
 	AtLeast bool `json:"at_least,omitempty"`
+	// item 36k: the lines a change added and removed; Cut when the diff holds only its first
+	// part, cut at a line end at the file's limit; Bytes is a file's size when it was not
+	// compared at all (over the file limit, binary)
+	Added   int   `json:"added,omitempty"`
+	Removed int   `json:"removed,omitempty"`
+	Cut     bool  `json:"cut,omitempty"`
+	Bytes   int64 `json:"bytes,omitempty"`
 }
 
 type fileChangesKey struct{}
 
 type fileChanges struct {
 	items []FileChange
-	bytes int
 }
 
 // WithFileChanges collects only receipts from the operation that actually ran.
@@ -58,10 +64,11 @@ func (r *fileChanges) add(change FileChange) {
 	if len(change.Path) > 512 || strings.ContainsAny(change.Path, "\r\n") {
 		change = FileChange{Status: "unavailable"}
 	}
-	if len(change.Diff) > changeTextBytes-r.bytes {
-		change.Diff, change.Status = "", "size_limit"
+	// item 36k: each file has its own limit; a diff never arrives over it, and if one did it
+	// would be cut at a line end rather than dropped
+	if len(change.Diff) > changeTextBytes {
+		change.Diff, change.Cut = cutAtLine(change.Diff, changeTextBytes), true
 	}
-	r.bytes += len(change.Diff)
 	r.items = append(r.items, change)
 }
 
@@ -76,6 +83,7 @@ type fileVersion struct {
 	data   []byte
 	exists bool
 	status string
+	size   int64
 }
 
 func captureFileVersion(path string) fileVersion {
@@ -91,7 +99,7 @@ func captureVersion(path string, stat func(string) (os.FileInfo, error), open fu
 		return fileVersion{status: "unavailable"}
 	}
 	if info.Size() > changeFileBytes {
-		return fileVersion{status: "size_limit"}
+		return fileVersion{status: "size_limit", size: info.Size()}
 	}
 	file, err := open(path)
 	if err != nil {
@@ -113,7 +121,7 @@ func captureVersion(path string, stat func(string) (os.FileInfo, error), open fu
 
 func writtenFileVersion(data []byte) fileVersion {
 	if len(data) > changeFileBytes {
-		return fileVersion{status: "size_limit"}
+		return fileVersion{status: "size_limit", size: int64(len(data))}
 	}
 	return fileVersion{data: data, exists: true}
 }
@@ -123,18 +131,29 @@ func recordedFileChange(path string, before, after fileVersion) FileChange {
 	if change.Status == "" {
 		change.Status = after.status
 	}
+	if change.Status == "size_limit" {
+		change.Bytes = max(before.size, after.size)
+	}
 	if change.Status != "" || before.exists == after.exists && bytes.Equal(before.data, after.data) {
 		return change
 	}
 	if !utf8.Valid(before.data) || !utf8.Valid(after.data) || bytes.IndexByte(before.data, 0) >= 0 || bytes.IndexByte(after.data, 0) >= 0 {
-		change.Status = "binary"
+		change.Status, change.Bytes = "binary", int64(max(len(before.data), len(after.data)))
 		return change
 	}
-	change.Diff = capturedUnifiedDiff(path, before, after)
-	if change.Diff == "" {
-		change.Status = "size_limit"
-	}
+	change.Diff, change.Added, change.Removed, change.Cut = capturedUnifiedDiff(path, before, after)
 	return change
+}
+
+// cutAtLine is text's first limit bytes, ending at the last whole line that fits.
+func cutAtLine(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	if end := strings.LastIndexByte(text[:limit], '\n'); end >= 0 {
+		return text[:end+1]
+	}
+	return ""
 }
 
 type diffLine struct {
@@ -142,7 +161,10 @@ type diffLine struct {
 	text string
 }
 
-func capturedUnifiedDiff(path string, before, after fileVersion) string {
+// capturedUnifiedDiff is the change as a unified diff, the lines it added and removed, and
+// whether the diff was cut at its limit (item 36k: a change too large to keep whole keeps
+// its first part and its counts, never only a notice).
+func capturedUnifiedDiff(path string, before, after fileVersion) (string, int, int, bool) {
 	old := strings.SplitAfter(string(before.data), "\n")
 	new := strings.SplitAfter(string(after.data), "\n")
 	if old[len(old)-1] == "" {
@@ -162,15 +184,31 @@ func capturedUnifiedDiff(path string, before, after fileVersion) string {
 	start := max(0, prefix-3)
 	oldChanged := old[prefix : len(old)-tail]
 	newChanged := new[prefix : len(new)-tail]
-	// Bound the matrix and the number of lines even when one side is empty.
-	if len(oldChanged)+len(newChanged) > 1000 {
-		return ""
-	}
 	lines := make([]diffLine, 0, len(oldChanged)+len(newChanged)+6)
 	for _, line := range old[start:prefix] {
 		lines = append(lines, diffLine{' ', line})
 	}
-	lines = appendChangedLines(lines, oldChanged, newChanged)
+	// Bound the matrix: past 1000 changed lines the old lines go out and the new come in,
+	// unaligned, which is still every line and both counts.
+	if len(oldChanged)+len(newChanged) > 1000 {
+		for _, line := range oldChanged {
+			lines = append(lines, diffLine{'-', line})
+		}
+		for _, line := range newChanged {
+			lines = append(lines, diffLine{'+', line})
+		}
+	} else {
+		lines = appendChangedLines(lines, oldChanged, newChanged)
+	}
+	added, removed := 0, 0
+	for _, line := range lines {
+		switch line.kind {
+		case '+':
+			added++
+		case '-':
+			removed++
+		}
+	}
 	for _, line := range old[len(old)-tail : len(old)-tail+min(3, tail)] {
 		lines = append(lines, diffLine{' ', line})
 	}
@@ -183,10 +221,12 @@ func capturedUnifiedDiff(path string, before, after fileVersion) string {
 	}
 	var result strings.Builder
 	fmt.Fprintf(&result, "--- %s\n+++ %s\n", oldPath, newPath)
-	if !appendFileHunks(&result, lines, start) || result.Len() > changeTextBytes {
-		return ""
+	cut := !appendFileHunks(&result, lines, start)
+	text := result.String()
+	if len(text) > changeTextBytes {
+		text, cut = cutAtLine(text, changeTextBytes), true
 	}
-	return strings.TrimSuffix(result.String(), "\n")
+	return strings.TrimSuffix(text, "\n"), added, removed, cut
 }
 
 func appendChangedLines(lines []diffLine, old, new []string) []diffLine {

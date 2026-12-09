@@ -1,6 +1,9 @@
+import { formatBytes } from "./deliverables.js";
+
 const reasons = {
   binary: "Binary file · diff unavailable",
-  size_limit: "Diff exceeds the capture limit",
+  // item 36k: only a file that was not compared at all is a notice, with its size
+  size_limit: "File over 64 KiB · not compared",
   more_files: "More files changed · capture limit reached",
   partial_workspace: "Partial file comparison · some changes may be missing",
   unavailable: "File versions could not be verified",
@@ -57,29 +60,39 @@ export function renderFileChanges(document, changes, command, keepPosition, part
     if (change.status) {
       const notice = document.createElement("div");
       notice.className = "chat-file-change-note";
-      notice.textContent = reasons[change.status] || reasons.unavailable;
+      const size = Number(change.bytes) > 0 ? ` · ${formatBytes(Number(change.bytes))}` : "";
+      notice.textContent = (reasons[change.status] || reasons.unavailable) + size;
       item.append(notice);
     }
     if (change.diff) {
       // The filename is already the heading. Keep the patch's file headers
       // in the durable receipt and use the available chat space for its hunks.
       const lines = change.diff.split("\n").slice(2);
-      const previewLines = 8;
-      if (lines.length) item.append(diffLines(document, lines.slice(0, previewLines)));
+      const created = change.diff.startsWith("--- /dev/null");
+      const counted = changeCountLine(change, lines, created);
+      if (counted) {
+        const note = document.createElement("div");
+        note.className = "chat-file-change-note";
+        note.textContent = counted;
+        item.append(note);
+      }
+      const { shown, hidden } = diffPreview(lines);
+      if (lines.length) item.append(diffLines(document, shown));
       else {
         const empty = document.createElement("div");
         empty.className = "chat-file-change-note";
-        empty.textContent = change.diff.startsWith("--- /dev/null") ? "Empty file created" : "Empty file removed";
+        empty.textContent = created ? "Empty file created" : "Empty file removed";
         item.append(empty);
       }
-      if (lines.length > previewLines) {
+      if (hidden.length) {
         const details = document.createElement("details");
         const summary = document.createElement("summary");
-        summary.textContent = "Show full change";
+        const more = `Show ${hidden.length} more ${hidden.length === 1 ? "line" : "lines"}`;
+        summary.textContent = more;
         summary.addEventListener("click", () => keepPosition(summary));
         details.addEventListener("toggle", () => {
-          summary.textContent = details.open ? "Show less" : "Show full change";
-          if (details.open && details.children.length === 1) details.append(diffLines(document, lines.slice(previewLines)));
+          summary.textContent = details.open ? "Show less" : more;
+          if (details.open && details.children.length === 1) details.append(diffLines(document, hidden));
         });
         details.append(summary);
         item.append(details);
@@ -94,6 +107,21 @@ export function renderFileChanges(document, changes, command, keepPosition, part
     root.append(note);
   }
   return root;
+}
+
+// item 36k (f): a change of twenty lines or fewer is drawn whole; a longer one shows its first
+// twelve and a control for the rest, which is then always nine lines or more
+export function diffPreview(lines) {
+  return lines.length <= 20 ? { shown: lines, hidden: [] } : { shown: lines.slice(0, 12), hidden: lines.slice(12) };
+}
+
+// item 36k (g): a new file says its length; a change cut at its limit gives both counts and
+// how many of its lines were kept
+export function changeCountLine(change, lines, created = String(change?.diff || "").startsWith("--- /dev/null")) {
+  const added = Number(change?.added) || 0, removed = Number(change?.removed) || 0;
+  if (created && added) return `New file · ${added} ${added === 1 ? "line" : "lines"}${change.cut ? ` · first ${lines.length} kept` : ""}`;
+  if (change?.cut) return `+${added} \u2212${removed} lines · first ${lines.length} kept`;
+  return "";
 }
 
 function diffLines(document, lines) {

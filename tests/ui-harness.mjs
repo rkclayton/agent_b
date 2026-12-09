@@ -145,8 +145,8 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			];
 			if (results < calls.length) {
 				if (results === 1) {
-					// the second call's arguments arrive in twenty chunks 200 ms apart: a row that updates five times a second
-					const text = JSON.stringify(calls[1]), step = Math.ceil(text.length / 20);
+					// the second call's arguments arrive in thirty chunks 200 ms apart: a row that updates five times a second
+					const text = JSON.stringify(calls[1]), step = Math.ceil(text.length / 30);
 					for (let at = 0; at < text.length; at += step) {
 						const head = at === 0 ? { id: "step-tooltip-1", type: "function", function: { name: "shell", arguments: "" } } : { function: {} };
 						head.function.arguments = text.slice(at, at + step);

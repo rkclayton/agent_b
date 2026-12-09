@@ -99,9 +99,9 @@ try {
     const updates = new MutationObserver((records) => { rowUpdates += records.length; });
     updates.observe(row, { childList: true, characterData: true, subtree: true });
     const before = row.textContent;
-    await new Promise((done) => setTimeout(done, 2000));
+    await new Promise((done) => setTimeout(done, 5000));
     titles.disconnect(); updates.disconnect();
-    return { titleChanges, rowUpdatesPerSecond: rowUpdates / 2, rowBefore: before, rowAfter: row.textContent, headTitle: document.querySelector(".chat-work-summary-toggle")?.getAttribute("title") || "" };
+    return { titleChanges, seconds: 5, rowUpdatesPerSecond: rowUpdates / 5, rowBefore: before, rowAfter: row.textContent, headTitle: document.querySelector(".chat-work-summary-toggle")?.getAttribute("title") || "" };
   });
   report.checks.live_tooltip = watch;
   const second = await until("the second card", async () => { const card = await pending(); const id = card?.call_id || card?.event?.data?.call_id || card?.data?.call_id; return id && id !== (first.call_id || first.event?.data?.call_id || first.data?.call_id) ? card : null; });

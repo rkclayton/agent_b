@@ -635,8 +635,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
 - `GET /api/operator-files` reports operator-root attachment count/bytes and instruction candidates.
   Its mutation-token-protected `POST` actions are `empty_attachments` (requires `confirm:true`) and `adopt_instructions` (creates `AGENT_B.md` only when absent;
   legacy cleanup additionally requires `cleanup:true,confirm_cleanup:true`).
-  `GET /api/operator-attachments` lists top-level regular files and `GET /api/operator-attachments?path=<listed-basename>` returns one;
-  neither exposes a host path. `POST /api/ui-errors` accepts a bounded browser error with optional session ID plus `repeat_count` and `capped`,
+  `POST /api/ui-errors` accepts a bounded browser error with optional session ID plus `repeat_count` and `capped`,
   then emits it to the harness log. A relayed UI error updates client evidence state without notifying rendering subscribers.
   The retention value uses `/api/config`.
 

@@ -13,7 +13,7 @@ import { formatDuration } from "./duration.js";
 import { createAttachmentBubble, createDeliveredFile, createFileChip, deliveredSVGURL, fileURL, filesFromResponse, probeFile } from "./deliverables.js";
 import { createApprovalCard } from "./approval.js";
 import { callServiceKey, callServiceStatus } from "./call-service-display.js";
-import { attachmentChipFile, attachmentMetadata, exchangeFiles, exchangeUpload, uploadAttachment } from "./attachment-upload.js";
+import { attachmentChipFile, attachmentMetadata, uploadAttachment } from "./attachment-upload.js";
 import { attachmentReadability } from "./attachment-readability.js";
 import { agentAuthor, isRunning, openSessions } from "./chat-lifecycle.js";
 import { renderSendStop } from "./stop-state.js";
@@ -21,7 +21,7 @@ import { activeRunMS, runTimeHover } from "./run-summary.js";
 import { toolTooltip, tooltipText, unlessRepeated } from "./step-tooltip.js";
 import { classifyResponseBlocks, concreteToolLabel, finishedWorkSentence, hasVisibleChatContent, lastActivityLabel, repeatedWorkRows, responseBlocks, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
-import { registerMenu, requestConfirmation } from "./menu-behavior.js";
+import { requestConfirmation } from "./menu-behavior.js";
 import { mountFolderChoices } from "./repositories.js";
 import { firstResponseElapsed, formatClock, liveActivityLook, liveActivityText, showsStreamCaret, settledTokens, streamingAnswerText } from "./chat-activity.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
@@ -51,18 +51,10 @@ const narrowWorkHead = matchMedia("(max-width: 360px)");
 narrowWorkHead.addEventListener("change", schedule);
 const composer = document.querySelector(".chat-composer");
 const folderChoices = mountFolderChoices(composer);
-const attachButton = document.getElementById("chat-attach");
-const attachMenu = document.getElementById("chat-attach-menu");
-const attachBrowse = document.getElementById("chat-attach-browse");
-const attachExchange = document.getElementById("chat-attach-exchange");
-const exchangeFileList = document.getElementById("chat-exchange-files");
-const attachMenuControl = registerMenu(attachMenu, { anchor: attachButton });
-const filePicker = document.getElementById("chat-file-picker");
 const pendingFiles = document.getElementById("chat-attachments");
 // send and stop are one control, so there is one element for both.
 const mic = document.getElementById("chat-mic");
 const retryModel = document.getElementById("chat-retry-model");
-let attachmentFolder = { name: "attachments", path: "" };
 let requested = new URLSearchParams(location.search).get("session");
 // the chat the operator asked for by name, so the stale-selection
 // sweep never takes him off a closed chat he opened deliberately.
@@ -1933,7 +1925,6 @@ function renderComposer(session) {
   const phoneOwned = session?.origin === "phone" && session?.owner === "phone";
   input.disabled = !!store.replay || phoneOwned || !!session?.read_only_history;
   send.disabled = input.disabled;
-  attachButton.disabled = !session || attachmentsBusy || input.disabled;
   if (start) input.placeholder = `Message ${session.agent_name || "Agent_b"}`;
   else input.removeAttribute("placeholder");
   const queued = session?.queued_messages || 0;
@@ -2232,58 +2223,6 @@ async function imageInfo(file) {
 	catch { return { previewURL }; }
 }
 
-async function refreshExchangeFiles() {
-  if (store.replay || !store.sessions[selectedID()]) return;
-  try {
-    const source = await exchangeFiles();
-    const files = source.files;
-    const parts = String(source.folder || "").split(/[\\/]/).filter(Boolean);
-    attachmentFolder = { name: parts.at(-1) || "attachments", path: source.folder || "" };
-    attachExchange.textContent = `From the ${attachmentFolder.name} folder`;
-    attachExchange.title = attachmentFolder.path;
-    exchangeFileList.replaceChildren(...files.map((file) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = `${file.path} · ${format(file.bytes)} B`;
-      button.onclick = () => void queueExchangeFile(file);
-      return button;
-    }));
-    if (!files.length) {
-      const empty = document.createElement("span");
-      empty.textContent = `The ${attachmentFolder.name} folder is empty`;
-      exchangeFileList.append(empty);
-    }
-  } catch (error) {
-    localNotice = error.message || String(error);
-    localAlarm = true;
-    renderComposer(store.sessions[selectedID()]);
-  }
-}
-
-async function queueExchangeFile(item) {
-  const session = store.sessions[selectedID()];
-  if (!session || !item) return;
-  const uploadID = globalThis.crypto.randomUUID();
-  activeUpload = { id: uploadID, sessionID: session.id, name: item.path, page: 0, total: 0, stopping: false };
-  attachmentsBusy = true;
-  localNotice = `Copying from the ${attachmentFolder.name} folder…`;
-  localAlarm = false;
-  renderComposer(session);
-  try {
-    const uploaded = await exchangeUpload(item, session.id, { token: store.mutation_token, uploadID, maxBytes: store.config.tools?.attachments?.max_bytes });
-    if (!queuedAttachments.some((value) => value.path.toLowerCase() === uploaded.path.toLowerCase())) queuedAttachments.push(uploaded);
-    localNotice = "Attachment ready";
-    attachMenu.hidden = true;
-  } catch (error) {
-    localNotice = error.message || String(error);
-    localAlarm = true;
-  } finally {
-    activeUpload = null;
-    attachmentsBusy = false;
-    renderComposer(session);
-  }
-}
-
 // click to dictate, click again to stop. Recognised text lands in
 // the composer as it arrives, so the operator watches it appear rather than
 // waiting for a block at the end; ten seconds of silence, a second click or a
@@ -2382,14 +2321,7 @@ retryModel.onclick = async () => {
   }
   catch {}
 };
-attachButton.onclick = () => { attachMenuControl.toggle(); if (!attachMenu.hidden) void refreshExchangeFiles(); };
-attachBrowse.onclick = () => { attachMenu.hidden = true; filePicker.click(); };
-attachExchange.dataset.menuReveal = "";
-attachExchange.onclick = () => void refreshExchangeFiles();
-filePicker.addEventListener("change", () => {
-  void queueFiles([...filePicker.files]);
-  filePicker.value = "";
-});
+// item 36f: a file is attached by dropping it on the page or pasting it into the message box
 document.body.addEventListener("dragenter", (event) => {
   if (mounted && !store.replay && event.dataTransfer?.types?.includes("Files")) {
     event.preventDefault();

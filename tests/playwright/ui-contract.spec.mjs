@@ -1518,12 +1518,13 @@ test("2u1 real chat bubbles preview remove stop and send only what remains", asy
   await page.goto(`http://bubble-2u1.test/chat?setup=skip&session=${id}`, {waitUntil:"domcontentloaded"});
   await expect(page.getByText("Sent picture")).toBeVisible();
   await page.locator('.chat-user .attachment-bubble-name').click(); expect(opened).toBe(true);
-  const picker = page.locator("#chat-file-picker");
-  await picker.setInputFiles({name:"named.png",mimeType:"image/png",buffer:png}); await expect(page.getByText("named.png")).toBeVisible();
+  // item 36f: a file arrives by being dropped on the page
+  const drop = (name, type, bytes) => page.evaluate(({ name, type, bytes }) => { const transfer=new DataTransfer(); transfer.items.add(new File([new Uint8Array(bytes)],name,{type})); document.body.dispatchEvent(new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:transfer})); }, { name, type, bytes:[...bytes] });
+  await drop("named.png","image/png",png); await expect(page.getByText("named.png")).toBeVisible();
   await page.evaluate((bytes) => { const file=new File([new Uint8Array(bytes)],"",{type:"image/png"}), transfer=new DataTransfer();transfer.items.add(file);document.body.dispatchEvent(new DragEvent("drop",{bubbles:true,dataTransfer:transfer})); }, [...png]);
   await expect(page.getByText(/Pasted image · \d+ × \d+/)).toBeVisible();
-  await picker.setInputFiles({name:"unreadable.bin",mimeType:"application/octet-stream",buffer:Buffer.from("bad")}); await expect(page.locator("#chat-attachments").getByText("this model cannot read it")).toBeVisible();
-  await picker.setInputFiles({name:"pages.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF")}); await expect(page.getByText("page 3 of 12")).toBeVisible();
+  await drop("unreadable.bin","application/octet-stream",Buffer.from("bad")); await expect(page.locator("#chat-attachments").getByText("this model cannot read it")).toBeVisible();
+  await drop("pages.pdf","application/pdf",Buffer.from("%PDF")); await expect(page.getByText("page 3 of 12")).toBeVisible();
   const styles = await page.evaluate(() => [document.querySelector('.chat-user > .chat-content'),document.querySelector('#chat-attachments .attachment-bubble'),document.querySelector('.chat-user .attachment-bubble')].map((node)=>{const s=getComputedStyle(node);return {border:s.border,top:s.borderTopLeftRadius,shadow:s.boxShadow,bottomRight:s.borderBottomRightRadius}}));
   expect(styles.map(({border,top,shadow})=>({border,top,shadow}))).toEqual([0,1,2].map(()=>({border:styles[0].border,top:styles[0].top,shadow:styles[0].shadow}))); expect(styles[0].bottomRight).toBe("3px");
   const forbidden = await page.locator("body").innerText(); expect(forbidden).not.toMatch(/OCR|untrusted|layout|extract|\b\d+ bytes\b/i);
@@ -1649,7 +1650,7 @@ test("the composer collapses to zero, opens from the same handle, and a saved ze
     <main id="chat-log"><p>transcript</p></main>
     <footer id="chat-composer" class="chat-composer">
       <div id="chat-resize-handle" class="chat-resize-handle" role="separator" title="Drag to resize the message box"></div>
-      <div class="chat-composer-row"><div class="chat-input-wrap"><textarea id="chat-input"></textarea><span class="chat-input-actions"><button id="chat-mic" class="composer-control">mic</button><button id="chat-send" class="composer-control">send</button></span></div></div>
+      <div class="chat-composer-row"><div class="chat-input-wrap"><textarea id="chat-input"></textarea><span class="chat-input-actions"><button id="chat-send" class="composer-control">send</button></span></div></div>
     </footer>
   </div>
   <script type="module">
@@ -1776,7 +1777,7 @@ test("composer controls stay inside at every four pixels and live status stays i
     body{margin:0}.chat-page{height:600px}.chat-log{display:block}.chat-entry{height:52px}
   </style></head><body class="chat-page"><header class="app-shell"></header><div class="chat-budget"></div>
     <main id="chat-log" class="chat-log">${"<div class=\"chat-entry\">entry</div>".repeat(30)}<div id="chat-status-line" class="chat-live-status"><span>reading settings.js · 12s</span></div></main>
-    <footer id="chat-composer" class="chat-composer"><div class="chat-resize-handle"></div><div class="chat-composer-row"><div class="chat-input-wrap"><div class="chat-pending-attachments"></div><textarea id="chat-input">${"word ".repeat(40)}</textarea><span class="chat-input-actions"><button class="composer-control">a</button><button class="composer-control">m</button><span class="chat-submit-actions"><button class="composer-control">s</button></span></span></div></div></footer>
+    <footer id="chat-composer" class="chat-composer"><div class="chat-resize-handle"></div><div class="chat-composer-row"><div class="chat-input-wrap"><div class="chat-pending-attachments"></div><textarea id="chat-input">${"word ".repeat(40)}</textarea><span class="chat-input-actions"><span class="chat-submit-actions"><button class="composer-control">s</button></span></span></div></div></footer>
     <script type="module">import { composerLayoutForHeight } from "/js/composer-resize.js";window.composerLayoutForHeight=composerLayoutForHeight;</script>
   </body></html>`;
   await page.route("**/*", (route) => {
@@ -1810,9 +1811,12 @@ test("composer controls stay inside at every four pixels and live status stays i
     const composer = document.getElementById("chat-composer");
     composer.style.setProperty("--composer-height", "44px");
     composer.dataset.composerLayout = window.composerLayoutForHeight(44);
-    return Number.parseFloat(getComputedStyle(document.getElementById("chat-input")).paddingRight);
+    // item 36f: Send alone; the text keeps clear of what the actions occupy from the right edge
+    const wrap = document.querySelector(".chat-input-wrap").getBoundingClientRect(), actions = document.querySelector(".chat-input-actions").getBoundingClientRect();
+    return { padding: Number.parseFloat(getComputedStyle(document.getElementById("chat-input")).paddingRight), occupied: wrap.right - actions.left };
   });
-  expect(padding, "a long line can run beneath row controls").toBeGreaterThanOrEqual(90);
+  expect(padding.padding, "a long line can run beneath row controls").toBeGreaterThanOrEqual(padding.occupied);
+  expect(padding.padding, "the text takes the width the removed controls gave up").toBeLessThan(90);
   const sticky = await page.evaluate(() => {
     const log = document.getElementById("chat-log");
     log.scrollTop = log.scrollHeight;
@@ -2351,7 +2355,7 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
     await live.page.screenshot({ path: `test-results/2sm-live-${width}.png`, fullPage: true });
   }
   await expect(live.page.locator("#chat-status-strip")).toHaveCount(0);
-  await expect(live.page.locator(".chat-input-actions > .chat-attach-wrap + #chat-mic")).toHaveCount(1);
+  await expect(live.page.locator(".chat-folder-choices > #chat-mic + #chat-agent-choice")).toHaveCount(1);
   await live.page.evaluate((next) => globalThis.__fixtureEvents.emit("snapshot", { type: "snapshot", data: next }), (() => {
     const next = structuredClone(snapshot("running"));
     next.sessions[id].chat.push({ type: "agent", key: "later-line", run_id: runID, text: "A newer synthetic line arrived.", done: false });

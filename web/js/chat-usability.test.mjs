@@ -112,11 +112,11 @@ test("Whole Chat is the only attachment drop target and is invisible at rest", (
   assert.match(chat, /document\.body\.addEventListener\("dragenter"/);
   assert.match(chat, /document\.body\.classList\.add\("drop-target"\)/);
   assert.doesNotMatch(html, /chat-attachment-controls|<select[^>]+chat-exchange/);
-  assert.match(html, />Browse…<\/button>/);
-  assert.match(html, />From the attachments folder<\/button>/);
-  assert.match(chat, /`From the \$\{attachmentFolder\.name\} folder`/);
-  assert.match(chat, /`The \$\{attachmentFolder\.name\} folder is empty`/);
-  assert.match(chat, /`Copying from the \$\{attachmentFolder\.name\} folder…`/);
+  // item 36f: dropping on the page and pasting into the message box are the two ways in
+  assert.doesNotMatch(html, />Browse…<\/button>|>From the attachments folder<\/button>/);
+  assert.doesNotMatch(chat, /attachmentFolder|exchangeFiles|exchangeUpload|filePicker/);
+  assert.match(chat, /document\.body\.addEventListener\("drop"[\s\S]{0,300}queueFiles\(\[\.\.\.event\.dataTransfer\.files\]\)/);
+  assert.match(chat, /input\.addEventListener\("paste"[\s\S]{0,200}queueFiles\(files\)/);
   assert.match(css, /\.chat-page\.drop-target::after/);
 });
 
@@ -134,7 +134,7 @@ test("one named bubble rule dresses messages and every attachment 2u1", () => {
 
 test("one raised definition dresses every raised surface 2u4", () => {
   assert.match(tokens, /--raised-edge:#000;--raised-radius:calc\(var\(--chat-size,12px\) \* 5 \/ 6\);--raised-radius-tight:calc\(var\(--chat-size,12px\) \/ 4\);--raised-fill:#15181C;--raised-fill-deep:#0D1014;--raised-shadow:inset 0 1px 0 rgba\(232,238,244,\.10\),0 3px 8px rgba\(0,0,0,\.38\)/);
-  for (const selector of [".chat-bubble", ".file-chip", ".shell-menu", ".chat-attach-menu", ".setting-menu", ".approval-card", ".settings-page", ".confirm-popover", ".settings-error-panel", ".chat-jump", ".chat-input-wrap"])
+  for (const selector of [".chat-bubble", ".file-chip", ".shell-menu", ".setting-menu", ".approval-card", ".settings-page", ".confirm-popover", ".settings-error-panel", ".chat-jump", ".chat-input-wrap"])
     assert.match(tokens, new RegExp(selector.replaceAll(".", "\\.")));
   assert.doesNotMatch(tokens, /\.(chat-work-summary|thinking-line|chat-live-status)[,{]/);
   assert.match(tokens, /background:var\(--raised-fill\)!important;border:1px solid var\(--raised-edge\)!important;border-radius:var\(--raised-radius\)!important;box-shadow:var\(--raised-shadow\)!important/);
@@ -173,17 +173,18 @@ test("attachment remove drops one ready file and cancels only a readable PDF in 
 // The operator's three lower-chat controls. "the enter and stop
 // buttons can be combined into one… i want a small microphone in place of the
 // attachment icon… move the attachment icon directly above the microphone."
-test("the paperclip replaces the duplicate token readout, and the composer holds the mic and one send/stop", () => {
-  // Same control, same menu, same hover text; only its home changed.
-  // Item 2ha: the three composer controls are one family of line art, so the
-  // paperclip is an SVG in the shared glyph box rather than an emoji drawn by
-  // whatever font the host has.
-  assert.match(html, /class="chat-input-actions"[\s\S]{0,200}class="chat-attach-wrap"[\s\S]{0,400}id="chat-attach"[\s\S]{0,1200}id="chat-mic"/);
-  assert.match(css, /\.chat-attach-wrap \{ position: relative; display:block; width:24px; height:24px; \}/);
+test("the message box holds Send alone and the microphone sits left of the agent indicator 36f", () => {
+  // Item 36f: no paperclip, no attach menu, no file picker; the mic moved to the row under
+  // the message box, directly before the agent indicator.
+  assert.doesNotMatch(html, /id="chat-attach"|chat-attach-menu|chat-exchange-files|id="chat-file-picker"/);
+  assert.doesNotMatch(css, /chat-attach-|\.chat-attach[ {,]|chat-exchange/);
   assert.doesNotMatch(html, /id="chat-readout"|id="chat-readout-meter"/);
   assert.match(html, /class="chat-composer-row"/);
-  // A mic where the paperclip was, then ONE send/stop control.
-  assert.match(html, /class="chat-input-actions"[\s\S]*id="chat-mic"[\s\S]*class="chat-submit-actions"[\s\S]*id="chat-send"/);
+  const actions = html.slice(html.indexOf('class="chat-input-actions"'), html.indexOf('class="chat-folder-choices"'));
+  assert.doesNotMatch(actions, /id="chat-mic"/);
+  assert.match(actions, /class="chat-submit-actions"[\s\S]*id="chat-send"/);
+  assert.match(html, /class="chat-folder-choices" hidden><button id="chat-mic"[^>]*title="Dictate"[\s\S]*?<\/button><button id="chat-agent-choice"/);
+  assert.match(css, /\.chat-composer\[data-composer-layout="row"\] textarea \{ padding-right:42px; \}/);
   assert.doesNotMatch(html, /id="chat-stop"/);
   assert.match(css, /\.chat-pending-attachments:empty\s*\{\s*display:\s*none/);
 });

@@ -525,6 +525,12 @@ const setTask = async (text) => {
   await page.locator("#chat-task").fill(text);
   await page.locator("#chat-task").press("Enter");
 };
+// item 36f: a file is attached by dropping it on the page, as he drags one from the desktop
+const dropFile = (name, mimeType, buffer) => page.evaluate(({ name, mimeType, bytes }) => {
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([new Uint8Array(bytes)], name, { type: mimeType }));
+  document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+}, { name, mimeType, bytes: [...buffer] });
 const clickText = async (selector, text) => {
   const exact = new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
   await page.locator(selector).filter({ hasText: exact }).click();
@@ -860,10 +866,7 @@ if (args.journey && !["scheduled-work", "skills", "chat-management", "chat-folde
     await waitProjectedChatText(sessionID, "FAILURES CONTINUED TO ANSWER", name, 30000);
     await openStepFoldIfDrawn();
   } else if (name === "attachments-and-ocr") {
-    await page.locator("#chat-attach").click();
-    await page.locator("#chat-attach-exchange").click();
-    await browser.wait(`[...document.querySelectorAll('#chat-exchange-files button')].some(item=>item.innerText.includes('phone-note.txt'))`, name);
-    assert.equal(await clickText("#chat-exchange-files button", "phone-note.txt · 26 B"), true);
+    await dropFile("phone-note.txt", "text/plain", Buffer.from("operator attachment bytes\n"));
     await browser.wait(`[...document.querySelectorAll('.chat-pending-file')].some(item=>item.innerText.includes('phone-note.txt') && item.querySelector('.attachment-bubble-remove'))`, name);
     await setTask("acceptance: attachment");
     await waitProjectedChatText(sessionID, "Attachment received and rendered.", name);
@@ -2307,18 +2310,8 @@ if (realModel) {
         fill: glyphStyle ? glyphStyle.fill : null,
       };
     };
-    // Item 2qm: the paperclip moved into the composer action column and owns the
-    // same 24x24 box and pressable area as the microphone below it.
-    const pressable = (selector) => {
-      const node = document.querySelector(selector);
-      if (!node) return null;
-      const box = node.getBoundingClientRect();
-      const cx = box.left + box.width / 2;
-      const cy = box.top + box.height / 2;
-      return [[-11, -11], [11, -11], [-11, 11], [11, 11]]
-        .every(([dx, dy]) => !!document.elementFromPoint(cx + dx, cy + dy)?.closest(selector));
-    };
-    return { attach: read("#chat-attach"), mic: read("#chat-mic"), send: read("#chat-send"), attachPressable: pressable("#chat-attach") };
+    // Item 36f: the paperclip is gone; the microphone keeps the composer family in its new row.
+    return { mic: read("#chat-mic"), send: read("#chat-send") };
   })()`);
   const familyAt = {};
   for (const zoom of [1, 1.5]) {
@@ -2326,21 +2319,14 @@ if (realModel) {
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     familyAt[zoom] = await controlFamily();
     const family = familyAt[zoom];
-    for (const name of ["attach", "mic", "send"]) assert.ok(family[name], `${name} is missing at ${zoom}: ${JSON.stringify(family)}`);
-    // Item 2qm: all three controls are the 24px composer family; the paperclip is
-    // directly above the microphone. Glyph, stroke, fill and background remain
-    // one family below.
-    assert.deepEqual(family.mic.target, family.send.target, JSON.stringify({ zoom, family }));
-    assert.deepEqual(family.attach.target, family.mic.target, JSON.stringify({ zoom, family }));
-    if (zoom === 1) assert.equal(family.attachPressable, true, `the paperclip's 24x24 target is not pressable throughout: ${JSON.stringify({ zoom, family })}`);
-    assert.deepEqual(family.mic.glyph, family.attach.glyph, JSON.stringify({ zoom, family }));
-    assert.deepEqual(family.send.glyph, family.attach.glyph, JSON.stringify({ zoom, family }));
-    assert.equal(family.mic.stroke, family.attach.stroke, JSON.stringify({ zoom, family }));
-    assert.equal(family.send.stroke, family.attach.stroke, JSON.stringify({ zoom, family }));
-    assert.equal(family.mic.background, family.attach.background, JSON.stringify({ zoom, family }));
-    assert.equal(family.send.background, family.attach.background, JSON.stringify({ zoom, family }));
-    // Line art, so the three are one weight rather than three fonts.
-    for (const name of ["attach", "mic", "send"]) assert.equal(family[name].fill, "none", JSON.stringify({ zoom, family }));
+    for (const name of ["mic", "send"]) assert.ok(family[name], `${name} is missing at ${zoom}: ${JSON.stringify(family)}`);
+    // Item 2qm/36f: the microphone and Send are one composer family: one width, glyph box,
+    // stroke, fill and background; the mic takes the 20px height of the row it now sits in.
+    assert.equal(family.mic.target.width, family.send.target.width, JSON.stringify({ zoom, family }));
+    assert.deepEqual(family.send.glyph, family.mic.glyph, JSON.stringify({ zoom, family }));
+    assert.equal(family.send.stroke, family.mic.stroke, JSON.stringify({ zoom, family }));
+    assert.equal(family.send.background, family.mic.background, JSON.stringify({ zoom, family }));
+    for (const name of ["mic", "send"]) assert.equal(family[name].fill, "none", JSON.stringify({ zoom, family }));
   }
   await page.evaluate(() => { document.body.style.zoom = ""; });
   // The stop state is the octagon it always was, and it is the same target.
@@ -2588,20 +2574,17 @@ if (realModel) {
   assert.ok(queueUsers.indexOf("acceptance: queue leader") < queueUsers.indexOf("acceptance: queued follower"));
   record("active-run-next-step-delivery");
 
-  await page.locator("#chat-attach").click();
-  await page.locator("#chat-attach-exchange").click();
-  await browser.wait(`[...document.querySelectorAll('#chat-exchange-files button')].some(item=>item.innerText.includes('phone-note.txt'))`, "operator attachment listed");
-  assert.equal(await clickText("#chat-exchange-files button", "phone-note.txt · 26 B"), true);
+  await dropFile("phone-note.txt", "text/plain", Buffer.from("operator attachment bytes\n"));
   // The active upload and the ready attachment intentionally share this row
   // class. The ready bubble has its remove action; the in-progress row does not.
   await browser.wait(`[...document.querySelectorAll('.chat-pending-file')].some(item=>item.innerText.includes('phone-note.txt') && item.querySelector('.attachment-bubble-remove'))`, "pending attachment ready");
   await setTask("acceptance: attachment");
   await waitProjectedChatText(sessionID, "Attachment received and rendered.", "attachment answer");
   await waitEvent(sessionID, (event) => event.type === "message.appended" && event.data.message?.attachments?.length === 1, "attachment JSONL");
-  record("operator-attachments-paperclip-source");
+  record("attachment-dropped-on-page");
   record("attachment-screen-jsonl");
   const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><text>TEXT SVG ACCEPTANCE</text></svg>');
-  await page.locator("#chat-file-picker").setInputFiles({ name: "agent.svg", mimeType: "image/svg+xml", buffer: svg });
+  await dropFile("agent.svg", "image/svg+xml", svg);
   await browser.wait(`[...document.querySelectorAll('.chat-pending-file')].some(item=>item.innerText.includes('agent.svg') && !item.innerText.includes('uploading'))`, "SVG pending attachment ready");
   assert.equal(await page.locator(".chat-pending-file .chat-attachment-warning").count(), 0);
   const beforeSVG = (await sessionEvents(sessionID)).at(-1)?.seq || 0;
@@ -2636,7 +2619,7 @@ if (realModel) {
     context.fillText("ERROR 42 sample stack trace", 40, 140);
     return canvas.toDataURL("image/png").split(",")[1];
   });
-  await page.locator("#chat-file-picker").setInputFiles({ name: "ocr-acceptance.png", mimeType: "image/png", buffer: Buffer.from(ocrPNG, "base64") });
+  await dropFile("ocr-acceptance.png", "image/png", Buffer.from(ocrPNG, "base64"));
   await browser.wait(`[...document.querySelectorAll('.chat-pending-file')].some(item=>item.innerText.includes('ocr-acceptance.png') && item.innerText.includes('sent as text'))`, "OCR attachment ready");
   const ocrAttachment = page.locator(".chat-pending-file").filter({ hasText: "ocr-acceptance.png" });
   assert.match(await ocrAttachment.innerText(), /sent as text/);

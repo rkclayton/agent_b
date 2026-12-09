@@ -294,10 +294,10 @@ test("chat list rows, actions, independent state, resize persistence and capture
     await openControl(); await page.locator(other).click(); await expect(page.locator(menu)).toBeHidden(); await expect(page.locator(otherMenu)).toBeVisible(); await page.keyboard.press("Escape");
   };
   for (const row of [
-    [".chat-list-menu-button", ".shell-new-menu", "#chat-attach", ".chat-attach-menu"],
-    [".shell-session-title", ".shell-connection-menu", "#chat-attach", ".chat-attach-menu"],
-    ['.chat-list-row[data-session="root"] .chat-list-more', '.chat-list-row[data-session="root"] .chat-list-row-menu', "#chat-attach", ".chat-attach-menu"],
-    ["#chat-attach", ".chat-attach-menu", ".shell-session-title", ".shell-connection-menu"],
+    // item 36f: the attach menu is gone; the remaining menus close each other
+    [".chat-list-menu-button", ".shell-new-menu", ".shell-session-title", ".shell-connection-menu"],
+    [".shell-session-title", ".shell-connection-menu", ".chat-list-menu-button", ".shell-new-menu"],
+    ['.chat-list-row[data-session="root"] .chat-list-more', '.chat-list-row[data-session="root"] .chat-list-row-menu', ".shell-session-title", ".shell-connection-menu"],
   ]) await menuCases(...row);
   await mkdir(listEvidence, { recursive: true });
   for (const panelWidth of [240, 96]) for (const textSize of [9, 12, 32]) {

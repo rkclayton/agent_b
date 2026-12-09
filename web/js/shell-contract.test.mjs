@@ -62,7 +62,6 @@ test("every product menu registers the one shared behavior", () => {
   assert.match(shell, /registerMenu\(newChatMenu/);
   assert.match(shell, /registerMenu\(connectionMenu/);
   assert.match(shell, /registerMenu\(menu, \{ anchor: more/);
-  assert.match(chat, /registerMenu\(attachMenu/);
   assert.match(settings, /registerMenu\(popover/);
   assert.doesNotMatch(shell, /openMenuSession|session\.id === openMenuSession/);
 });
@@ -121,7 +120,8 @@ test("Stop follows the selected chat from each page-local lower control", () => 
 });
 
 test("the composer carries the per-chat agent switcher", () => {
-	assert.match(pages[0][1], /class="chat-folder-choices"[^>]*><button id="chat-agent-choice"/);
+	// item 36f: the microphone sits directly before the agent switcher
+	assert.match(pages[0][1], /class="chat-folder-choices"[^>]*><button id="chat-mic"[^>]*>[\s\S]*?<\/button><button id="chat-agent-choice"/);
 	assert.match(shell, /for \(const agent of store\.config\.agents \|\| \[\]\)/);
 	assert.match(shell, /shell-agent-name/);
 	assert.match(shell, /no connection/);
@@ -198,20 +198,18 @@ test("Repos has no chip or accent graphic", async () => {
 // Item 2gk (v1.3.0/W2): the readout left, and the marker that drew
 // tofu is gone. Operator, 2026-09-22, with a screenshot of the line sitting as
 // a header above the transcript: "i want this moved".
-test("the attachment control replaces the redundant per-chat readout", async () => {
+test("the per-chat readout stays gone and the microphone lives in the composer footer", async () => {
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
-  const actions = html.slice(html.indexOf('class="chat-input-actions"'), html.indexOf("</span>", html.indexOf('id="chat-mic"')));
-  assert.ok(actions.indexOf('id="chat-attach"') < actions.indexOf('id="chat-mic"'), "the attachment control sits directly above the microphone");
   assert.ok(!html.includes('id="chat-readout"'), "the duplicate token readout is gone");
+  assert.ok(!html.includes('id="chat-attach"'), "item 36f: the attach button is gone");
   // It must sit in the composer footer, not between transcript and composer.
   const log = html.indexOf('id="chat-log"');
   const composer = html.indexOf('id="chat-composer"');
-  const attachment = html.indexOf('id="chat-attach"');
-  assert.ok(attachment > composer, "the attachment control must live inside the composer footer");
+  const mic = html.indexOf('id="chat-mic"');
+  assert.ok(mic > composer, "the microphone lives inside the composer footer");
   assert.ok(log < composer, "the transcript still precedes the composer");
 
   const chatCss = await readFile(new URL("../css/chat.css", import.meta.url), "utf8");
-  assert.match(chatCss, /\.chat-attach-wrap \{ position: relative; display:block; width:24px; height:24px; \}/);
   // No control characters anywhere in the stylesheet: the marker was a raw
   // 0x15 byte, which is how it reached the operator's screen as tofu.
   const control = [...chatCss].filter((ch) => ch.charCodeAt(0) < 32 && !"\r\n\t".includes(ch));

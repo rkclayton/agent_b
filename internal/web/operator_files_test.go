@@ -120,24 +120,6 @@ func TestOperatorFileStatusAndConfirmedAttachmentEmpty(t *testing.T) {
 	}
 }
 
-func TestOperatorAttachmentSourceListsAndReadsFiles(t *testing.T) {
-	server, manager := operatorFileServer(t)
-	if err := os.WriteFile(filepath.Join(manager.AttachmentsPath(), "note.txt"), []byte("phone note"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	listed := httptest.NewRecorder()
-	server.operatorAttachments(listed, httptest.NewRequest(http.MethodGet, "/api/operator-attachments", nil))
-	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), `"path":"note.txt"`) || !strings.Contains(listed.Body.String(), `"folder":`) {
-		t.Fatalf("listed=%d body=%s", listed.Code, listed.Body.String())
-	}
-	read := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/api/operator-attachments?path=note.txt", nil)
-	server.operatorAttachments(read, request)
-	if read.Code != http.StatusOK || read.Body.String() != "phone note" {
-		t.Fatalf("read=%d body=%q", read.Code, read.Body.String())
-	}
-}
-
 func TestUIErrorRelayPublishesSessionScopedHarnessEvent(t *testing.T) {
 	server, _ := operatorFileServer(t)
 	channel, cancel := server.bus.Subscribe()

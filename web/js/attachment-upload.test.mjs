@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { attachmentChipFile, attachmentMetadata, exchangeFiles, exchangeUpload, uploadAttachment } from "./attachment-upload.js";
+import { attachmentChipFile, attachmentMetadata, uploadAttachment } from "./attachment-upload.js";
 import { createFileChip, probeFile } from "./deliverables.js";
 
 test("attachment upload sends multipart session and file under mutation guard", async () => {
@@ -22,27 +22,6 @@ test("attachment upload sends multipart session and file under mutation guard", 
   assert.equal(request.options.body.get("upload_id"), "ocr-1");
   assert.equal(request.options.body.get("file").name, "note.txt");
   assert.deepEqual(attachmentMetadata(result), { path: "attachments/note.txt", bytes: 5, sha256: "abc" });
-});
-
-test("operator attachments selection names its folder and feeds attachment ingest", async () => {
-  const calls = [];
-  const fetchImpl = async (url, options = {}) => {
-    calls.push({ url, options });
-    if (url === "/api/operator-attachments") return { ok: true, json: async () => ({ folder: "C:\\Agent_b\\someone\\attachments", files: [{ path: "ready.txt", bytes: 5, sha256: "one" }] }) };
-    if (String(url).startsWith("/api/operator-attachments?")) return { ok: true, blob: async () => new Blob(["ready"]) };
-    return { ok: true, json: async () => ({ path: "attachments/ready.txt", bytes: 5, sha256: "two" }) };
-  };
-  const source = await exchangeFiles({ fetchImpl });
-  assert.equal(source.folder, "C:\\Agent_b\\someone\\attachments");
-  assert.equal(source.files[0].path, "ready.txt");
-  const uploaded = await exchangeUpload({ path: "ready.txt" }, "main", {
-    fetchImpl,
-    token: "mutation",
-    makeFile: (parts, name, init) => { const value = new Blob(parts, init); value.name = name; return value; },
-  });
-  assert.equal(uploaded.path, "attachments/ready.txt");
-  assert.equal(calls[1].options.method, undefined);
-  assert.equal(calls[2].options.method, "POST");
 });
 
 test("attachment replay chip reconstructs and marks a missing workspace file", async () => {

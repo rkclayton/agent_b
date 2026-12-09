@@ -29,20 +29,10 @@
     <div id="chat-pending-approval" class="pending-approval" hidden></div>
     <div id="chat-resize-handle" class="chat-resize-handle" role="separator" aria-orientation="horizontal" aria-label="Drag to resize the message box" title="Drag to resize the message box"></div>
     <div class="chat-composer-row">
-      <input id="chat-file-picker" type="file" multiple hidden>
       <div class="chat-input-wrap">
         <div id="chat-attachments" class="chat-pending-attachments" aria-live="polite"></div>
         <textarea id="chat-task" rows="5" aria-label="Task"></textarea>
         <span class="chat-input-actions">
-          <span class="chat-attach-wrap">
-            <button id="chat-attach" class="chat-attach composer-control" type="button" aria-label="Attach" title="Attach"><svg class="composer-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 9.5 10 17a3.5 3.5 0 0 1-5-5l7.8-7.8a2.5 2.5 0 0 1 3.5 3.5l-7.8 7.8a1.5 1.5 0 0 1-2.1-2.1l7.2-7.2"/></svg></button>
-            <span id="chat-attach-menu" class="chat-attach-menu" hidden>
-              <button id="chat-attach-browse" type="button">Browse…</button>
-              <button id="chat-attach-exchange" type="button">From the attachments folder</button>
-              <span id="chat-exchange-files" class="chat-exchange-files"></span>
-            </span>
-          </span>
-          <button id="chat-mic" class="chat-mic composer-control" type="button" aria-label="Dictate" title="Dictate" data-state="idle"><svg class="composer-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="10" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3"/><path d="M8.5 21h7"/></svg></button>
           <span class="chat-submit-actions">
             <!-- Item 2ge: "the enter and stop buttons can be combined into one.
                  you can't press enter while model is talking you have to press
@@ -53,7 +43,7 @@
         </span>
       </div>
     </div>
-    <div class="chat-folder-choices" hidden><button id="chat-agent-choice" class="shell-session-title" type="button" aria-label="Switch agent"></button></div>
+    <div class="chat-folder-choices" hidden><button id="chat-mic" class="chat-mic composer-control" type="button" aria-label="Dictate" title="Dictate" data-state="idle"><svg class="composer-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="10" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3"/><path d="M8.5 21h7"/></svg></button><button id="chat-agent-choice" class="shell-session-title" type="button" aria-label="Switch agent"></button></div>
   </footer>
   <!-- Item 2gk (v1.2.3): the six groups that used to be a page of their own.
        They live here, out of the page, and Settings adopts them into its

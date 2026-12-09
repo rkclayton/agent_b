@@ -164,7 +164,7 @@ try {
     const decided = [...document.querySelectorAll(".approval-decided")];
     const composer = document.querySelector(".chat-composer");
     const inputWrap = document.querySelector(".chat-input-wrap");
-    const attach = document.querySelector("#chat-attach")?.getBoundingClientRect();
+    const mic = document.querySelector("#chat-mic")?.getBoundingClientRect();
     const send = document.querySelector("#chat-send")?.getBoundingClientRect();
     const connectionRows = [...document.querySelectorAll(".chat-notice-row")].filter((node) => node.innerText.startsWith("model unreachable ·"));
     return {
@@ -180,8 +180,8 @@ try {
       nestedConnectionRows: [...document.querySelectorAll(".chat-response-notice")].filter((node) => node.innerText.startsWith("model unreachable ·")).length,
       composerLeftInset: Math.round(inputWrap.getBoundingClientRect().left - composer.getBoundingClientRect().left),
       composerRightInset: Math.round(composer.getBoundingClientRect().right - inputWrap.getBoundingClientRect().right),
-      actionSizes: [attach, send].map((rect) => ({ width: Math.round(rect.width), height: Math.round(rect.height) })),
-      attachmentAboveSubmit: attach.bottom <= send.top,
+      actionSizes: [mic, send].map((rect) => ({ width: Math.round(rect.width), height: Math.round(rect.height) })),
+      micBelowSubmit: mic.top >= send.bottom,
       composerOperatorControl: Boolean(document.querySelector("#chat-run-as-you")),
     };
   });
@@ -193,9 +193,9 @@ try {
 	assert.ok(ui.spokenNames.includes("you") && ui.spokenNames.includes("agent_b"), JSON.stringify(ui));
   assert.equal(ui.connectionRows > 0, Boolean(finalSession.model_unreachable), JSON.stringify(ui));
   assert.equal(ui.nestedConnectionRows, 0, JSON.stringify(ui));
-  // Attach and Send remain the same 24 px control family in replay.
-  assert.deepEqual(ui.actionSizes, [{ width: 24, height: 24 }, { width: 24, height: 24 }], JSON.stringify(ui));
-  assert.equal(ui.attachmentAboveSubmit, true, JSON.stringify(ui));
+  // The microphone and Send keep the 24 px width in replay; the mic sits in the 20 px row below (item 36f).
+  assert.deepEqual(ui.actionSizes, [{ width: 24, height: 20 }, { width: 24, height: 24 }], JSON.stringify(ui));
+  assert.equal(ui.micBelowSubmit, true, JSON.stringify(ui));
   assert.equal(ui.composerOperatorControl, false, JSON.stringify(ui));
   assert.equal(ui.composerLeftInset, 4, JSON.stringify(ui));
   assert.equal(ui.composerRightInset, 4, JSON.stringify(ui));

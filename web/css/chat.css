@@ -1025,7 +1025,6 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
   color: var(--alarm);
 }
 .chat-input-wrap { position:relative; display:grid; grid-template-rows:auto minmax(0,1fr); min-width:0; width:100%; height:112px; overflow:hidden; }
-.chat-input-wrap:has(.chat-attach-menu:not([hidden])) { z-index:7; overflow:visible; }
 .chat-input-wrap > textarea { grid-row:2; }
 .chat-input-actions { position:absolute; right:6px; bottom:6px; display:flex; flex-direction:column; align-items:flex-end; gap:3px; }
 .chat-submit-actions { display:flex; align-items:center; gap:3px; }
@@ -1154,7 +1153,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
   grid-area:3 / 1;
   align-self:center;
 }
-.chat-folder-choices{display:grid;grid-template-columns:minmax(0,1fr) fit-content(50%);align-items:center;column-gap:4px;color:var(--mute);margin-top:2px;font:500 calc(var(--ct) * .92)/var(--lead-tight) var(--sans)}
+.chat-folder-choices{display:grid;grid-template-columns:minmax(0,1fr) auto fit-content(50%);align-items:center;column-gap:4px;color:var(--mute);margin-top:2px;font:500 calc(var(--ct) * .92)/var(--lead-tight) var(--sans)}
 .chat-folder-choices[hidden],.chat-folder-choices :is(button,span,div)[hidden]{display:none}
 .chat-folder-choices > :is(button,span){min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat-folder-choices b{color:var(--ink);font-weight:400}
@@ -1246,35 +1245,6 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-mic.listening { color: var(--trace); }
 .chat-mic:disabled { opacity:.45; }
 
-.chat-attach-wrap { position: relative; display:block; width:24px; height:24px; }
-.chat-attach {
-  width: 24px;
-  height: 24px;
-  min-height: 24px !important;
-  padding: 0 !important;
-  color: var(--mute);
-  background: transparent !important;
-}
-.chat-attach-menu {
-  position: absolute;
-  z-index: 6;
-  right: 0;
-  bottom: 28px;
-  min-width: 240px;
-  padding: 2px;
-}
-.chat-attach-menu > button,
-.chat-exchange-files button {
-  width: 100%;
-  min-height: 24px;
-  padding: 2px 5px;
-  background: transparent;
-  text-align: left;
-  font: var(--ct)/var(--lead) var(--mono);
-}
-.chat-exchange-files { max-height: 180px; overflow-x: hidden; overflow-y: auto; border-top: 1px solid rgba(112, 125, 139, 0.28); }
-.chat-exchange-files:empty { display: none; }
-.chat-exchange-files span { display: block; padding: 2px 5px; color: var(--mute); font: var(--ct)/var(--lead) var(--mono); }
 #chat-build {
   color: var(--mute);
 }
@@ -1327,7 +1297,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-composer[style*="--composer-height: 0px"] .chat-input-wrap { visibility:hidden; }
 .chat-composer[style*="--composer-height: 0px"] .chat-composer-row { height:0; min-height:0; overflow:hidden; }
 .chat-composer[data-composer-layout="row"] .chat-input-actions { flex-direction:row; }
-.chat-composer[data-composer-layout="row"] textarea { padding-right:94px; }
+.chat-composer[data-composer-layout="row"] textarea { padding-right:42px; }
 .chat-composer[data-composer-layout="shut"] .chat-input-actions { display:none; }
 #chat-send {
   width: 24px;
@@ -1490,3 +1460,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
    the same face and leading, behind an unseen caret of the same glyph and gap. */
 .chat-page .approval-decided { height: auto; font: var(--ct)/var(--work-leading) var(--chat-face, var(--sans)); }
 .chat-page :is(.approval-decided, .chat-plain-notice)::before { content: "▸"; visibility: hidden; margin-inline-end: calc(var(--ct) / 2); }
+/* item 36f: the microphone sits in the row under the message box, directly left of the agent
+   indicator: the same glyph and width it had in the message box, at the row's own 20px height
+   so the row (and the transcript above it) keeps its size. */
+.chat-page .chat-folder-choices > .chat-mic { width:24px; height:20px; min-height:20px; padding:0; justify-self:end; }

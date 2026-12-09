@@ -858,7 +858,6 @@ func (x *runState) runRawTool(item *runToolResult) {
 		r.setFlightTool(x.s.ID, x.runID, x.turn, item.durableCall, item.args)
 		outcome := r.executeTool(x.ctx, x.s, x.runID, item.call.ID, item.call.Name, item.args)
 		item.content, item.ok, item.operatorContext = outcome.Content, outcome.OK, outcome.OperatorContext
-		x.points.afterTool(item.call.Name, item.args, outcome.OK, x.shareOfUsable())
 		item.category, item.untrusted, item.metadata = outcome.Category, outcome.Untrusted, outcome.Metadata
 		retainUpTo := tools.VisualizationSourceBytes
 		if x.s.ReadGrant != "" {
@@ -955,6 +954,11 @@ func (x *runState) runRawTools() {
 				go func(item *runToolResult) { defer wait.Done(); x.runRawTool(item) }(item)
 			}
 			wait.Wait()
+		}
+		// item 36n (i): counted here, in call order, once the group has run; reads run at once
+		share := x.shareOfUsable()
+		for index := start; index < end; index++ {
+			x.points.afterTool(x.results[index].call.Name, x.results[index].args, x.results[index].ok, share)
 		}
 		// 2rt check 11: a write helper is a barrier. When its writes did not
 		// apply — a collision, a failure or a cancellation — a later helper in

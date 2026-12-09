@@ -369,7 +369,7 @@ function connectionFields(connection, reason, discovery) {
 	${fallbackControl}</div>
 	    <div class="connection-fieldset connection-reasoning"><h4>Reasoning &amp; context</h4>
 	    ${choices(`${p}.reasoning.control`, "control", ["auto", "chat_template_kwargs", "top_level", "server_flag", "none"], shown.reasoning.control, false)}
-	    ${toggle(`${p}.reasoning.preserve`, "preserve", shown.reasoning.preserve, false)}
+	    ${preserveControl(`${p}.reasoning.preserve`, shown.reasoning.preserve, caps, shown.measurement)}
 	    ${number(`${p}.reasoning.max_tokens`, "reasoning cap", reasoningCap, "1", false, separateReasoningCap ? (reasoningCap ? "" : "1,024") : "Separate cap unavailable", false, "automatic:0", false)}
 	    </div>
     <div class="connection-fieldset connection-sampling"><h4>Sampling</h4><div class="sampling-grid"><div></div><div class="sampling-column">Thinking</div><div class="sampling-column">Non-thinking</div>${samplingRows}${unsentSampling.length ? `<p class="control-note sampling-note">Not sent to this server: ${unsentSampling.join(", ")}.</p>` : ""}</div></div>
@@ -458,6 +458,24 @@ export function renderConnectionsPage(context) {
 //
 // A measurement recorded before has one arm and no decision, and
 // renders as what it was: this shows the arms only when both are present.
+// item 36j: keeping reasoning between turns. Where the server returned no reasoning when
+// tested there is nothing to keep; elsewhere the cost is said beside the switch, and while
+// it is off it is recommended, unless Eval decided reasoning stays off.
+export function preserveNote(on, caps = {}, measurement = null) {
+  if (caps.reasoning_emission === "none") return { available: false, note: "This server returned no reasoning when tested" };
+  // the reasoning stays in the chat, so the context fills sooner
+  const cost = "fills the context sooner";
+  const evalOff = measurement?.decision && measurement.decision.enabled === false;
+  return { available: true, note: !on && !evalOff ? `recommended: on · ${cost}` : cost };
+}
+
+function preserveControl(path, saved, caps, measurement) {
+  const on = !!(drafts.has(path) ? drafts.get(path) : saved);
+  const { available, note } = preserveNote(on, caps, measurement);
+  if (!available) return row("preserve", `<button type="button" role="switch" aria-checked="false" aria-label="preserve" class="switch" disabled title="${attr(note)}"></button>`);
+  return toggle(path, "preserve", saved, `<span class="settings-note inline">${html(note)}</span>`);
+}
+
 export function renderMeasurement(measurement) {
   const when = html(measurement.measured_at || "measured");
   const rows = [`<ul><li>${Number(measurement.passed || 0)}/${Number(measurement.total || 10)} passed</li><li>${Number(measurement.tool_errors || 0)} tool errors</li><li>${Number(measurement.completion_ms || 0)} ms p95</li></ul>`];

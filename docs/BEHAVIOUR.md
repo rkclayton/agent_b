@@ -19,7 +19,7 @@
 | A paired device asks to draft a skill | That request's example texts go to the selected connection with an instruction to extract fields. | Requested by the paired device. No background drafting. |
 | A model call fails temporarily | The active run can retry a lost connection or use its configured fallback. Chat reports the failure or fallback. | Connection fallback and request limits. |
 | Thinking reaches the output limit before answering | The run ends and names the output limit. | Chat shows Answer cut off. Models shows the reasoning cap for servers that accept one. |
-| A run sends its next request | It can include the stored system prompt, enabled tools, selected workspace instructions and notes, recorded chat history, attachments, and the reason a previous run stopped. | Chat records, prompt and attachment settings. Preserve governs earlier reasoning. Sampling shows the values the protocol omits. |
+| A run sends its next request | It can include the stored system prompt, enabled tools, selected workspace instructions and notes, recorded chat history, attachments, and the reason a previous run stopped. | Chat records, prompt and attachment settings. Preserve governs earlier reasoning; a connection or model added from item 36j on starts with it on, and one that has it off is offered it. Sampling shows the values the protocol omits. |
 | A new chat starts with grouped saved facts enabled | Its system prompt includes current facts from its permitted stores. | Agents shows the saved values and their dated history. |
 
 ## Timers, startup, close and updates

@@ -376,6 +376,12 @@ type ServiceOpenAPI struct {
 	Operations []string `json:"operations"`
 }
 
+// CanSendReasoningBack is false only where Eval or a probe found the server returns no
+// reasoning: there is nothing to keep between turns (item 36j).
+func (c Capabilities) CanSendReasoningBack() bool {
+	return c.ReasoningEmission != "none"
+}
+
 func defaultConnection() Connection {
 	return Connection{
 		Protocol:           ProtocolChatCompletions,
@@ -423,8 +429,13 @@ func defaultConnectionModel(model string) ConnectionModel {
 
 // NewConnectionModel returns the shipped settings for a model, enriched only
 // with context metadata the server published.
+//
+// Item 36j: a model added from this release on keeps its reasoning between turns. The
+// decode default (defaultConnectionModel) is unchanged, so a stored model is never
+// changed by it.
 func NewConnectionModel(model string, publishedContext int) ConnectionModel {
 	value := defaultConnectionModel(model)
+	value.Reasoning.Preserve = true
 	if publishedContext > 0 {
 		value.Context.NCtx = publishedContext
 		value.Context.ReserveOutput = ReserveOutputFor(publishedContext)

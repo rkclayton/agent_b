@@ -292,6 +292,8 @@ function renderAgentConnection(agent) {
     effort.append(choice);
   }
   const thinkingControl = node("span", "profile-thinking-control"); thinkingControl.append(thinking); if (agent.thinking) thinkingControl.append(effort);
+  // item 36j: an agent that does not think, on a server that can, is offered it; nothing is changed
+  else if (assigned?.capabilities?.reasoning_emission !== "none") thinkingControl.append(text("recommended: on", "settings-note inline"));
   const model = document.createElement("select");
   const modelName = agent.model_assignment?.model || agent.model || assigned?.model;
   const runnable = connections.filter((connection) => connection.model && connection.model !== "model");

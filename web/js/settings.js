@@ -961,6 +961,7 @@ function applyRecommendedValues(id, answer) {
 		"reasoning.max_tokens": "reasoning cap",
 		"reasoning.effort": "reasoning effort",
 		reads_images: "reads images",
+		"reasoning.preserve": "preserve",
 	};
   const changed = [];
   for (const [path, value] of Object.entries(answer?.values || {})) {
@@ -1086,12 +1087,12 @@ function secret(connection, group, ids) {
 
 function toggle(path, label, value, beside = "") {
   const selected = !!currentValue(path, value);
-  return field(path, label, `<button type="button" role="switch" aria-checked="${selected}" aria-label="${attr(label)}" class="switch ${selected ? "on" : ""}" data-action="config-toggle" data-path="${attr(path)}" data-value="${selected ? "false" : "true"}"></button>${beside}`);
+  return field(path, label, `<button type="button" role="switch" aria-checked="${selected}" aria-label="${attr(label)}" class="switch ${selected ? "on" : ""}" data-action="config-toggle" data-path="${attr(path)}" data-value="${selected ? "false" : "true"}"></button>${beside || ""}`);
 }
 
 function choices(path, label, values, selected, beside = "") {
   selected = currentValue(path, selected);
-  return field(path, label, `<span class="choice-row">${values.map((value) => `<button type="button" class="${value === selected ? "selected" : ""}" data-action="config-choice" data-path="${attr(path)}" data-value="${attr(value)}">${html(value)}</button>`).join("")}</span>${beside}`);
+  return field(path, label, `<span class="choice-row">${values.map((value) => `<button type="button" class="${value === selected ? "selected" : ""}" data-action="config-choice" data-path="${attr(path)}" data-value="${attr(value)}">${html(value)}</button>`).join("")}</span>${beside || ""}`);
 }
 
 function menuSetting(path, label, options, selected, extra = "") {

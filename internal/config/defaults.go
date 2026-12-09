@@ -26,6 +26,9 @@ func Defaults(workspace string) Config {
 	// that. The literal "model" default reached save and was refused elsewhere,
 	// with wording the operator could not act on.
 	connection.ID, connection.Label, connection.BaseURL, connection.Model = "local", "Local", "http://127.0.0.1:8080", ""
+	// item 36j: a connection made from this release on keeps the model's reasoning between
+	// turns; an existing one is only offered it (it decodes with defaultConnection)
+	connection.Reasoning.Preserve = true
 	return Config{
 		BackgroundColor: "graphite",
 		ConfigVersion:   CurrentConfigVersion,

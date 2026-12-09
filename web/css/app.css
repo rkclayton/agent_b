@@ -1585,6 +1585,8 @@
 .connection-fields .field-error {
   margin-left: 124px;
 }
+/* item 36j: a note beside its control, as everywhere else */
+.connection-fields .settings-note.inline { margin: 0; }
 .connection-fields .settings-note[data-vision-verdict] {
   margin-left: 0;
   white-space: nowrap;
@@ -2590,7 +2592,7 @@
 .settings-content .agent-model-control select { width: auto; }
 .panel-role-row > :is(input:not([type="checkbox"]), select, textarea):disabled { color: var(--mute); opacity: 1; }
 .panel-role-error { grid-column: 2; }
-.profile-thinking-control { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.profile-thinking-control { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .panel-role-row.settings-actions {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;

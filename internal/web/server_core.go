@@ -747,6 +747,11 @@ func mergeConfig(dst, src map[string]any) {
 				}
 				if byID[id] == nil {
 					byID[id] = map[string]any{"id": id}
+					// item 36j: a new connection keeps reasoning between turns unless what
+					// arrives says otherwise; one that brings its own models keeps theirs
+					if _, models := item["models"]; !models {
+						byID[id]["reasoning"] = map[string]any{"preserve": true}
+					}
 					order = append(order, id)
 				}
 				mergeConfig(byID[id], item)

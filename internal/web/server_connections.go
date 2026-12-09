@@ -618,6 +618,16 @@ func (s *Server) recommendConnection(w http.ResponseWriter, r *http.Request, id 
 	}
 	values["reasoning.max_tokens"] = defaults.Reasoning.MaxTokens
 	sources["reasoning.max_tokens"] = "shipped default"
+	// item 36j: reasoning kept between turns is offered where the server can reason and it
+	// is off; accepting it is his Save. Whether an agent thinks is the agent's own switch
+	// (item 2y0), offered on its page.
+	// Eval's own decision that reasoning stays off is not contradicted
+	evalOff := connection.Measurement != nil && connection.Measurement.Decision != nil && !connection.Measurement.Decision.Enabled
+	if connection.Capabilities.CanSendReasoningBack() && !evalOff {
+		if !connection.Reasoning.Preserve {
+			values["reasoning.preserve"], sources["reasoning.preserve"] = true, "shipped default"
+		}
+	}
 	check, cancel := context.WithTimeout(r.Context(), time.Duration(max(3, min(connection.RequestTimeoutS, 8)))*time.Second)
 	defer cancel()
 	window := 0

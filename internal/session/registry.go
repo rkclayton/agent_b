@@ -1131,11 +1131,12 @@ func (r *Registry) resolveAgent(id string) (*config.Agent, bool) {
 	}
 	for _, candidate := range cfg.Connections {
 		if config.AgentID(candidate.Label) == id {
-			return &config.Agent{Name: candidate.Label, B: candidate.ID, Toolset: config.FullToolset()}, true
+			// item 36j: an agent made for a connection thinks, as the shipped agent does
+			return &config.Agent{Name: candidate.Label, B: candidate.ID, Toolset: config.FullToolset(), Thinking: true}, true
 		}
 	}
 	if connection, ok := r.connections(id); ok {
-		return &config.Agent{Name: connection.Label, B: connection.ID, Toolset: config.FullToolset()}, true
+		return &config.Agent{Name: connection.Label, B: connection.ID, Toolset: config.FullToolset(), Thinking: true}, true
 	}
 	return nil, false
 }

@@ -112,11 +112,12 @@ func TestUncoveredModelAnswerReturnsPinWholeRequestsAndEvents2uf(t *testing.T) {
 		name, reason, want string
 		answers            []answer
 	}{
-		// The exact wire pins include the tool effect descriptions and their budget.
-		{name: "empty tool turn", reason: "malformed_turn", answers: []answer{{finish: "tool_calls"}}, want: "f89a8f7e66a737adeb056bf0c7c7358cfaf47fa250d3acf510b4f75050b27b39"},
-		{name: "truncated tool", reason: "length", answers: []answer{{finish: "length", tool: "c1", name: "write_file"}}, want: "8f4d1c6c1d4f3ba801aa5320f0524d010dede741fc83c84231ab2b7f0afdf69a"},
-		{name: "unoffered tool", reason: "malformed_turn", answers: []answer{{finish: "tool_calls", tool: "c1", name: "unknown"}}, want: "53f40d99149dcb005b7d7ca586b6022326b3117094ead677ca627ae25fba8d6f"},
-		{name: "truncated final answer", reason: "length", answers: []answer{{finish: "length", text: "partial answer"}}, want: "ec5482d2b99b67d2c174d3039ba525c6a7d894846a01827294206c1505a79e8b"},
+		// The exact wire pins include the tool effect descriptions and their budget, and the
+		// connection a new install makes (item 36j: it keeps reasoning between turns).
+		{name: "empty tool turn", reason: "malformed_turn", answers: []answer{{finish: "tool_calls"}}, want: "05630aa3b3242c0412642c9da0e95e29ffabae2dd45607b8935743ec8b487802"},
+		{name: "truncated tool", reason: "length", answers: []answer{{finish: "length", tool: "c1", name: "write_file"}}, want: "7958444b48a1d52f1b13dff809bafc17997eaccd17139b8a46fcf930d72808b7"},
+		{name: "unoffered tool", reason: "malformed_turn", answers: []answer{{finish: "tool_calls", tool: "c1", name: "unknown"}}, want: "a005e508fe8e63b301d493fa1b3891787bb5342b0adca9306c06182dd6e4c2e1"},
+		{name: "truncated final answer", reason: "length", answers: []answer{{finish: "length", text: "partial answer"}}, want: "382288646f48f496c64d99858fe3c24a9e611073ba867022ac10a1fd2afd4711"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

@@ -40,6 +40,18 @@ test("the proof accepts a more-than-half real-count drop with the task retained"
   assert.equal(verifyRun("fixture", good, task, "0001\n", 1, 1).compactions.length, 1);
 });
 
+test("a completed run can compact below the hard line and the next request has room", () => {
+  const compact = { seq: 2, type: "compaction", data: { trigger: "run_end", before: 700, after: 420 } };
+  const events = [budget(1, 800), request(1.5), response(1.7, 800), compact, stopped(3), request(4), response(5, 650), stopped(6)];
+  const check = () => assessRun("resume", events, task, "0001", 1, 1).conditions;
+  assert.ok(check().every((condition) => condition.pass));
+  events[4] = { ...stopped(3), data: { reason: "cancelled" } };
+  assert.equal(check()[0].pass, false);
+  events[4] = stopped(3);
+  events[6] = response(5, 1000);
+  assert.equal(check()[1].pass, false);
+});
+
 test("assembly accounting names a crossing with no compaction 2w3", () => {
   const checked = assessRun("crossing", [budget(1, 950), request(2), response(3, 950), stopped(4)], task, "0001\n", 1, 1);
   assert.deepEqual(checked.rows.map(({ turn, prompt, line, crossed, ran }) => ({ turn, prompt, line, crossed, compactions: ran.length })), [

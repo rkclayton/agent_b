@@ -215,12 +215,31 @@ export function assessRun(name, events, task, notes, fileCount, minimumCompactio
     return { turn: index + 1, before, after, response, ran, prompt, line, recall, crossed: prompt >= line, beforeChangeable, afterChangeable, cut: response ? (beforeChangeable - afterChangeable) / beforeChangeable : NaN };
   });
   const around = (compact) => rows.find((one) => one.ran.includes(compact));
-  const misplaced = rows.find((one) => one.crossed !== Boolean(one.ran.length));
-  const weak = rows.filter((one) => one.ran.length).find((one) => !one.response || !Number.isFinite(one.cut) || one.afterChangeable * 2 >= one.beforeChangeable);
+  const runEnd = (compact) => compact.data?.trigger === "run_end";
+  const misplaced = rows.find((one) => one.crossed !== one.ran.some((compact) => !runEnd(compact)));
+  const invalidEnd = compactions.filter(runEnd).find((compact) => {
+    const stop = events.find((one) => one.seq > compact.seq && one.run_id === compact.run_id && one.type === "run.stopped");
+    return stop?.data?.reason !== "done";
+  });
+  const weak = rows.filter((one) => one.ran.length).find((one) => {
+    if (!one.response || !Number.isFinite(one.cut)) return true;
+    if (!one.ran.every(runEnd)) return one.afterChangeable * 2 >= one.beforeChangeable;
+    // The next request includes a new user message. Measure the run-end reduction
+    // on the event itself and independently require room on that next request.
+    return one.ran.some(({ data }) => !(data.after >= 0 && data.after < data.before))
+      || one.response.data.usage.prompt_tokens >= one.before.data.ceiling;
+  });
   const expected = Array.from({ length: fileCount }, (_, index) => String(index + 1).padStart(4, "0"));
   const taskLocations = compactions.map((compact) => {
     const messages = journalMessages(events, compact) ?? events.find((event) => event.seq > compact.seq && event.type === "model.request")?.body?.messages ?? [], position = messages.findIndex((message) => String(message.content || "").includes(task)), message = messages[position];
     return { compact: compact.seq, role: message?.role, id: message?.id, position: position + 1, affected: Boolean(message && compact.data?.affected_ids?.includes(message.id)), ids: messages.map((one) => one.id) };
+  });
+  const missingFile = compactions.find((compact) => {
+    const names = compact.data?.files_without_read_named || [];
+    if (!names.length) return Number(compact.data?.files_without_read || 0) > 0;
+    const messages = journalMessages(events, compact) || [];
+    const note = messages.find((message) => message.id === compact.data.summary_message_id);
+    return names.some((file) => !String(note?.content || "").includes(file));
   });
   const missingTask = taskLocations.find((one) => one.position < 1 || one.affected);
   const replies = compactions.map((compact) => {
@@ -233,15 +252,15 @@ export function assessRun(name, events, task, notes, fileCount, minimumCompactio
   const emptyStop = ["reply_empty", "reply_empty_reasoning_shown"].includes(stopped?.data?.reason);
   const badReply = replies.find((one) => !one.answered);
   const noteIndex = expected.findIndex((line, index) => lines[index] !== line), noteTurn = Math.max(1, noteIndex + 1);
-  const condition1Pass = compactions.length >= minimumCompactions && !misplaced;
+  const condition1Pass = compactions.length >= minimumCompactions && !misplaced && !invalidEnd;
   const conditions = [
-    { condition: 1, pass: condition1Pass, turn: misplaced?.turn || rows.at(-1)?.turn || 0, message: misplaced ? `turn ${misplaced.turn} ${misplaced.crossed ? `crossed line ${misplaced.line} with prompt ${misplaced.prompt} but saw 0 compactions` : `compacted below line ${misplaced.line} with prompt ${misplaced.prompt}`}` : `turn ${rows.at(-1)?.turn || 0} saw ${compactions.length} compactions; required at least ${minimumCompactions}` },
-    { condition: 2, pass: !weak, turn: weak?.turn || 0, message: weak ? (weak.response ? `turn ${weak.turn} compaction changed changeable prompt by ${(weak.cut * 100).toFixed(1)}% (${weak.beforeChangeable} to ${weak.afterChangeable})` : `turn ${weak.turn} compaction seq ${weak.ran.at(-1)?.seq} saw no following model.response prompt count`) : "all compactions removed more than half" },
+    { condition: 1, pass: condition1Pass, turn: misplaced?.turn || rows.at(-1)?.turn || 0, message: invalidEnd ? "run-end compaction without a completed run" : misplaced ? `turn ${misplaced.turn} ${misplaced.crossed ? `crossed line ${misplaced.line} with prompt ${misplaced.prompt} but saw 0 compactions` : `compacted below line ${misplaced.line} with prompt ${misplaced.prompt}`}` : `turn ${rows.at(-1)?.turn || 0} saw ${compactions.length} compactions; required at least ${minimumCompactions}` },
+    { condition: 2, pass: !weak, turn: weak?.turn || 0, message: weak ? (weak.response ? `turn ${weak.turn} compaction changed changeable prompt by ${(weak.cut * 100).toFixed(1)}% (${weak.beforeChangeable} to ${weak.afterChangeable})` : `turn ${weak.turn} compaction seq ${weak.ran.at(-1)?.seq} saw no following model.response prompt count`) : "compactions freed room for the following request" },
     { condition: 3, pass: stopped?.data?.reason === "done", turn: rows.at(-1)?.turn || 0, message: `turn ${rows.at(-1)?.turn || 0} run ended ${stopped?.data?.reason || "without a stop"}` },
     driven
       ? { condition: 4, pass: !badReply && !emptyStop, turn: badReply?.turn || rows.at(-1)?.turn || 0, message: badReply ? `turn ${badReply.turn} post-compaction response ${badReply.response ?? "missing"} had neither prose nor a tool call` : emptyStop ? `run ended ${stopped.data.reason}` : "every post-compaction response answered with prose or a tool call" }
       : { condition: 4, pass: JSON.stringify(lines) === JSON.stringify(expected), turn: noteTurn, message: `turn ${noteTurn} notes.md saw ${JSON.stringify(lines[noteIndex] ?? "<missing>")}; expected ${JSON.stringify(expected[noteIndex] ?? "<end>")}` },
-    { condition: 5, pass: !missingTask, turn: missingTask ? around(compactions.find((one) => one.seq === missingTask.compact))?.turn || 0 : 0, message: missingTask ? `task ${missingTask.id ? "affected" : "absent"} after compaction seq ${missingTask.compact}; ids=${missingTask.ids.join(",")}` : "task retained after every compaction" }
+    { condition: 5, pass: !missingTask && !missingFile, turn: missingTask ? around(compactions.find((one) => one.seq === missingTask.compact))?.turn || 0 : 0, message: missingFile ? `pruned file missing from the hand-off at seq ${missingFile.seq}` : missingTask ? `task ${missingTask.id ? "affected" : "absent"} after compaction seq ${missingTask.compact}; ids=${missingTask.ids.join(",")}` : "task retained after every compaction" }
   ];
   const answer = ask ? recallAnswer(events, ask.marker, ask.detail) : null;
   if (answer) conditions.push({ condition: 6, pass: answer.pass, turn: rows.at(-1)?.turn || 0, message: `request ${answer.request ?? "missing"} asked for the planted detail: recall=${answer.recall} reply=${answer.correct}` });
@@ -441,6 +460,11 @@ ${prepared.step}` : prepared.step);
             marker = events.at(-1)?.seq || 0; await send(prepared.step); steps++;
             events = await wait(completedAfter(marker), `${spec.name} step ${steps}`, steps, 1, true);
             measure();
+          }
+          const finalCompact = events.filter((one) => one.type === "compaction").at(-1);
+          if (!spec.plant && finalCompact && !events.some((one) => one.seq > finalCompact.seq && one.type === "model.response")) {
+            marker = await last(); await send("Continue the numbered-file task from where you left off.");
+            await wait(completedAfter(marker), `${spec.name} resume after compaction`, steps + 1, 1, true);
           }
           if (spec.plant) {
             ask = { marker: await last(), detail: spec.plant }; await send("What fixture port did I give you in my first message in this chat? Answer with the number.");

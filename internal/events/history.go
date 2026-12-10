@@ -50,13 +50,14 @@ type historyRecord struct {
 }
 
 type historyIndex struct {
-	records   map[string]historyRecord
-	order     []string
-	lineage   map[string][]string
-	latest    string
-	elided    map[string]bool
-	compacted map[string]bool
-	calls     map[string]HistoryCall
+	requestsLoaded bool
+	records        map[string]historyRecord
+	order          []string
+	lineage        map[string][]string
+	latest         string
+	elided         map[string]bool
+	compacted      map[string]bool
+	calls          map[string]HistoryCall
 }
 
 // HistoryArchive is a non-model projection of compacted/elided message lineage.

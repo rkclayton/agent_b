@@ -52,9 +52,16 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		source = "phone"
 		requestID, _ = r.Context().Value(pairedSubmitRequestKey{}).(string)
 	}
-	if requestID != "" && s.registry != nil && s.registry.SubmittedRequest(body.SessionID, requestID) {
-		writeJSON(w, http.StatusAccepted, map[string]string{"run_id": ""})
-		return
+	if requestID != "" && s.registry != nil {
+		found, err := s.registry.SubmittedRequest(body.SessionID, requestID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not read submission history", "request_id")
+			return
+		}
+		if found {
+			writeJSON(w, http.StatusAccepted, map[string]string{"run_id": ""})
+			return
+		}
 	}
 	attachments, err := s.validateMessageAttachments(body.SessionID, body.Attachments)
 	if err != nil {

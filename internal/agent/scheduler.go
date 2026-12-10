@@ -189,8 +189,14 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 		return SubmitResult{}, err
 	}
 	defer item.EndSubmission()
-	if requestID != "" && s.registry.SubmittedRequest(sessionID, requestID) {
-		return SubmitResult{}, nil
+	if requestID != "" {
+		found, err := s.registry.SubmittedRequest(sessionID, requestID)
+		if err != nil {
+			return SubmitResult{}, err
+		}
+		if found {
+			return SubmitResult{}, nil
+		}
 	}
 	var scheduledText string
 	appendUser := func() (events.Message, error) {

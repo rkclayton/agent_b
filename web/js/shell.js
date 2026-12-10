@@ -210,6 +210,8 @@ function createShell(options = {}) {
   }
 
   const pendingSessionAgents = new Map();
+  let choosingAgent = Promise.resolve();
+  let creatingChat = null;
   function renderConnectionMenu() {
     const session = store.sessions[store.selection.session_id];
     connectionMenu.replaceChildren();
@@ -235,8 +237,8 @@ function createShell(options = {}) {
         + `<span class="shell-agent-route">`
         + (modelLabel ? `<span class="shell-connection-model${named ? "" : " shell-connection-untested"}" title="${escapeHTML(choice.fullName)}">${escapeHTML(modelLabel)}</span>` : "")
         + `<span>${escapeHTML(shown ? connectionState(shown) : "no connection")}</span></span>`;
-      row.onclick = async () => {
-        try {
+      row.onclick = () => {
+        choosingAgent = choosingAgent.then(async () => {
           const current = store.sessions[store.selection.session_id];
           if (current) {
             const result = await api(`/api/sessions/${encodeURIComponent(current.id)}`, { agent_id: id });
@@ -249,7 +251,7 @@ function createShell(options = {}) {
             }
           } else setSelection(id, "");
           menuControllers.get(connectionMenu).close();
-        } catch (error) { report(error.message); }
+        }).catch((error) => report(error.message));
       };
       connectionMenu.append(row);
     }
@@ -724,11 +726,18 @@ function createShell(options = {}) {
   const unstarted = (session) => !!session && session.role === "b" && !session.read_only_history &&
     !(session.chat || []).length && !(session.messages || []).some((message) => message.role === "user") &&
     !["running", "queued", "stopping", "paused"].includes(session.run?.status);
-  async function createChat(agentID = "agent_b", configured = null) {
+  function createChat(agentID = "agent_b", configured = null) {
+    if (!creatingChat) {
+      creatingChat = choosingAgent.then(() => openNewChat(agentID, configured)).finally(() => { creatingChat = null; });
+    }
+    return creatingChat;
+  }
+
+  async function openNewChat(agentID, configured) {
     const source = store.sessions[store.selection.session_id] || null;
     if (!configured && unstarted(source)) return source;
     try {
-      const configuredID = configured ? agentKey(configured) : agentKey(configuredAgent(source));
+      const configuredID = configured ? agentKey(configured) : pendingSessionAgents.get(source?.id) || agentKey(configuredAgent(source));
       const body = { agent_id: configuredID || agentID };
       const result = await api("/api/sessions", body);
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
@@ -816,6 +825,7 @@ function createShell(options = {}) {
       if (surface && surface.kind !== "chat") setSurface(surface);
       render();
     },
+    pendingNewChat: () => creatingChat,
     newChat() {
       if (!store.replay) return createChat("agent_b");
       return Promise.resolve(null);

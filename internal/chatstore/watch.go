@@ -110,6 +110,15 @@ func (s *Store) Watch(ctx context.Context, changed func([]Entry)) error {
 			if !ok {
 				return nil
 			}
+			if filepath.Base(event.Name) != MetadataFile && !watched[event.Name] {
+				if !event.Has(fsnotify.Create) {
+					continue
+				}
+				info, err := os.Stat(event.Name)
+				if err != nil || !info.IsDir() {
+					continue
+				}
+			}
 			schedule(event.Op.String() + " " + event.Name)
 		case watchErr, ok := <-w.Errors:
 			if !ok {

@@ -459,3 +459,28 @@ func TestAppOwnedFolderKeepsPersonalFolders(t *testing.T) {
 		}
 	}
 }
+
+func TestWatchIgnoresOrdinaryFileWrites36t(t *testing.T) {
+	store := New(t.TempDir())
+	chat, err := store.Create("main", "Fixture", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	changes := make(chan []Entry, 4)
+	go func() { _ = store.Watch(ctx, func(rows []Entry) { changes <- rows }) }()
+	select {
+	case <-changes:
+	case <-time.After(10 * time.Second):
+		t.Fatal("initial tree missing")
+	}
+	if err := os.WriteFile(filepath.Join(chat, "log.txt"), []byte("working"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changes:
+		t.Fatal("unrelated write rescanned chats")
+	case <-time.After(time.Second):
+	}
+}

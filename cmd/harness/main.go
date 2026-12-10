@@ -432,6 +432,13 @@ func restoreProjectedChat(registry *session.Registry, bus *events.Bus, snapshot 
 	if restoreErr != nil {
 		return nil, floor, "", restoreErr
 	}
+	if derived != "" {
+		if _, err := bus.PublishWithError(events.New(events.SessionUpdated, item.ID, "", map[string]any{
+			"created_at": saved.CreatedAt, "scratch": saved.Scratch,
+		})); err != nil {
+			return nil, floor, "", err
+		}
+	}
 	if len(reminted) > 0 {
 		changes := make([]any, 0, len(reminted))
 		for _, change := range reminted {
@@ -614,6 +621,11 @@ func slimRetainedChats(writers *events.Writers, paths []string, eligible ...func
 func retainedSink(writers *events.Writers) func(events.Event) (events.LogCursor, error) {
 	reducer := projection.NewRetainedReducer()
 	return func(event events.Event) (events.LogCursor, error) {
+		// Each operational generation needs a seed. Its retained journal already
+		// contains the records from which this session was restored.
+		if data, ok := event.Data.(map[string]any); event.Type == events.SessionCreated && ok && data["restored"] == true {
+			return writers.WriteRetainedRecord(event, events.Event{})
+		}
 		return writers.WriteRetainedRecord(event, reducer.Prepare(event))
 	}
 }

@@ -265,7 +265,7 @@ func TestSubmittedRequestIndex2yo(t *testing.T) {
 	for pass := 0; pass < 2; pass++ {
 		started := time.Now()
 		for n := 0; n < 10000; n++ {
-			if !w.SubmittedRequest("main", fmt.Sprintf("%032x", n)) {
+			if found, err := w.SubmittedRequest("main", fmt.Sprintf("%032x", n)); err != nil || !found {
 				t.Fatal("request missing", n)
 			}
 		}

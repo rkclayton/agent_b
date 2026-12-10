@@ -386,6 +386,12 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 }
 
 func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Snapshot {
+	if created, ok := data["created_at"].(string); ok && created != "" {
+		next.CreatedAt = created
+		if scratch, ok := data["scratch"].(bool); ok {
+			next.Scratch = scratch
+		}
+	}
 	if _, ok := data["model_override"]; ok {
 		next.ModelOverride = boolValue(data["model_override"])
 	}

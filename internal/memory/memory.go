@@ -344,7 +344,7 @@ func (m *Manager) load(ctx context.Context, path, connectionID, heading string) 
 		}
 		plain, fact := splitFact(line)
 		visibleBytes += len(plain) + 1
-		if fact.ID != "" || path == m.SharedPath() || path == m.ProfileNotesPath() || strings.HasPrefix(filepath.Base(path), "agent-") {
+		if fact.ID != "" {
 			current := promptFactLine(parseNote(plain), fact)
 			lines = append(lines, current)
 			facts = append(facts, current)

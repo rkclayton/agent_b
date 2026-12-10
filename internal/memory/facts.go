@@ -309,11 +309,18 @@ func promptFactLine(note Note, fact factRecord) string {
 	return currentFactLine + text
 }
 
-func CurrentFactPrompt(block string) string {
+func CurrentFactPrompt(block string, agentLayers ...string) string {
 	var current []string
 	for _, line := range strings.Split(block, "\n") {
 		if value, ok := strings.CutPrefix(line, currentFactLine); ok {
 			current = append(current, "- "+value)
+		}
+	}
+	for _, layer := range agentLayers {
+		for _, line := range strings.Split(layer, "\n") {
+			if strings.HasPrefix(line, "- ") && !strings.HasPrefix(line, currentFactLine) {
+				current = append(current, line)
+			}
 		}
 	}
 	if len(current) == 0 {

@@ -174,3 +174,31 @@ test("the chat reopened from its journal draws the same 36k", async () => {
   assert.deepEqual(opened.underStep, [true, true, true]);
   assert.deepEqual(opened.text.map((lines) => lines[0]), ["notes.txt", "notes.txt", "notes.txt"]);
 });
+
+test("two edits in a large Kotlin source retain separate live and reopened receipts", async () => {
+  const sessions = Object.values((await harness.getState()).sessions);
+  const workspace = sessions.find((session) => !session.closed)?.workspace;
+  assert.ok(workspace && resolve(workspace).toLowerCase().startsWith(resolve(data).toLowerCase() + (process.platform === "win32" ? "\\" : "/")), "fixture must be inside the isolated data root");
+  await writeFile(join(workspace, "Fixture.kt"), "// context\r\n".repeat(8360) + "val count = 1\r\n");
+  await page.locator("#chat-task").fill("edit large Kotlin fixture");
+  await page.locator("#chat-task").press("Enter");
+  await page.locator("#chat-log").getByText("large edits finished").first().waitFor();
+  for (const stage of ["live", "reopened"]) {
+    if (stage === "reopened") {
+      await harness.stop(); await open(true);
+      await page.locator("#chat-log").getByText("large edits finished").first().waitFor();
+    }
+    if (!(await turn()).open) await toggle();
+    await openRepeats();
+    const blocks = page.locator("#chat-log .chat-work-fold").last().locator(".chat-file-changes");
+    await until(async () => await blocks.count() === 2, "two nested edit receipts");
+    for (let i = 0; i < 2; i++) {
+      const text = await blocks.nth(i).innerText();
+      assert.match(text, /Fixture.kt/);
+      assert.match(text, new RegExp("val count = " + (i + 1)));
+      assert.match(text, new RegExp("val count = " + (i + 2)));
+    }
+    await blocks.last().scrollIntoViewIfNeeded();
+    await capture("large-source-" + stage);
+  }
+});

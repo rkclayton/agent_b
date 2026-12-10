@@ -73,7 +73,7 @@ func TestFileChangesBoundComplexityAndRetainSeparateHunks(t *testing.T) {
 		{strings.Repeat("x", changeFileBytes), "", 1, true, 0},
 		{strings.Repeat("x\n", 1001), "", 1001, false, 0},
 		{strings.Repeat("a longer line of source text\n", 1001), "", 1001, true, 0},
-		{strings.Repeat("x", changeFileBytes+1), "size_limit", 0, false, changeFileBytes + 1},
+		{strings.Repeat("x", changeFileBytes+1), "", 1, true, 0},
 		{"\x00", "binary", 0, false, 1},
 	} {
 		got := recordedFileChange("sample.txt", fileVersion{}, writtenFileVersion([]byte(version.text)))

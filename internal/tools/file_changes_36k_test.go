@@ -60,7 +60,7 @@ func TestANewFileCountsItsLines36k(t *testing.T) {
 	}
 	// a file over the file limit is still a notice, now with its size
 	big := recordedFileChange("big.go", fileVersion{}, writtenFileVersion([]byte(strings.Repeat("x\n", changeFileBytes))))
-	if big.Status != "size_limit" || big.Bytes != 2*changeFileBytes || big.Diff != "" {
+	if big.Status != "" || big.Added != changeFileBytes || !big.Cut || big.Diff == "" {
 		t.Fatalf("over the limit: %+v", big)
 	}
 }

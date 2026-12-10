@@ -40,12 +40,8 @@ $commitExit = $LASTEXITCODE
 $commit = [string]($commitOutput | Select-Object -First 1)
 if ($commitExit -ne 0 -or $commit.Trim() -notmatch '^[0-9a-fA-F]{40}$') { throw "DEPLOY REFUSED: tag $Tag does not resolve to a commit." }
 $commit = $commit.Trim().ToLowerInvariant()
-$ciOutput = @(& $gh.Source run list --commit $commit --workflow unit --limit 20 --json headSha,status,conclusion 2>&1)
-if ($LASTEXITCODE -ne 0) { throw "DEPLOY REFUSED: hosted CI lookup exited $LASTEXITCODE." }
-$ciRuns = @((($ciOutput -join "`n") | ConvertFrom-Json))
-if (@($ciRuns | Where-Object { $_.headSha -ceq $commit -and $_.status -ceq 'completed' -and $_.conclusion -ceq 'success' }).Count -eq 0) {
-    throw "DEPLOY REFUSED: hosted CI is not green on $commit."
-}
+& node (Join-Path $repository 'tools\release-ci.mjs') $commit
+if ($LASTEXITCODE -ne 0) { throw "DEPLOY REFUSED: hosted CI is not green on $commit." }
 Write-Host "HOSTED CI: green on $commit"
 Complete-ReleaseStep 'hosted-ci-green'
 if (-not (Test-Path -LiteralPath $notesPath -PathType Leaf)) { throw "DEPLOY REFUSED: release notes are missing: $notesPath" }

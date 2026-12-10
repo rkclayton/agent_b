@@ -34,8 +34,7 @@ repository
 repositories
 planner
 worker
-/\border\b/
-/\borders\b/
+/\bwork[- ]orders?\b|\borders?\s+(?:#?\d+|rel-\d)|\b(?:queued|planner.s|current)\s+orders?\b/
 /\bgate\b/
 /\bgates\b/
 /\bitem [0-9]/

@@ -6,6 +6,7 @@
 // Usage: node tools/tag-release.mjs vX.Y.Z
 
 import fs from "node:fs";
+import { checkReleaseCI } from "./release-ci.mjs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { loadTerms, reportFindings, resolveOutsideList, scanTextEntries } from "./privacy-gate.mjs";
@@ -30,15 +31,6 @@ export function tagRefusal(tag, identity) {
 export function recordRefusal(record, current) {
   if (!record?.source_hash) return "no committed tests/compaction-proof.json; run the stand-in proof on a build of this tree and commit its record";
   if (record.source_hash !== current) return `the committed compaction record proves ${record.source_hash.slice(0, 12)}, not ${current.slice(0, 12)}`;
-  return "";
-}
-
-// Item 2x0 (e): a release is not tagged until hosted CI's install-cycle job — install, launch,
-// over the top with an older configuration, uninstall, fresh install — passed on this commit.
-export function installCycleRefusal(checkRuns) {
-  const runs = (checkRuns ?? []).filter((run) => run.name === "install-cycle");
-  if (!runs.length) return "hosted CI's install-cycle job has not run on this commit";
-  if (!runs.some((run) => run.conclusion === "success")) return `hosted CI's install-cycle job is ${runs[0].conclusion ?? runs[0].status} on this commit`;
   return "";
 }
 
@@ -111,9 +103,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
   if (!refusal && git("status", "--porcelain", "--untracked-files=normal")) refusal = "the tree is dirty";
   if (!refusal) {
     try {
-      const answer = JSON.parse(execFileSync("gh", ["api", `repos/{owner}/{repo}/commits/${git("rev-parse", "HEAD")}/check-runs?per_page=100`], { cwd: repo }).toString());
-      refusal = installCycleRefusal(answer.check_runs);
-    } catch (error) { refusal = `hosted CI's install-cycle result could not be read: ${error.message.split("\n")[0]}`; }
+      checkReleaseCI(git("rev-parse", "HEAD"));
+    } catch (error) { refusal = error.message.split("\n")[0]; }
   }
   if (refusal) {
     console.error(`TAG REFUSED: ${refusal}`);

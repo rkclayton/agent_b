@@ -258,6 +258,9 @@ test("the notes gate catches what the item's evidence quoted, and the list is on
     return checkNotes(file, patterns);
   };
 
+  assert.deepEqual(await seed("- Remove older tool results in order."), []);
+  assert.ok((await seed("- Finished work order 27.")).length);
+
   // The exact shapes 2n9's evidence quoted from the old notes.
   for (const line of [
     "- the check was made again and the Ollama machine still lists nothing",
@@ -463,15 +466,6 @@ test("the tag gate refuses a tag the tree's build does not report", async () => 
   assert.equal(tagRefusal(identity.buildinfo, identity), "");
   assert.match(tagRefusal("v0.0.1", identity), /buildinfo reports/);
   assert.match(tagRefusal(identity.buildinfo, { ...identity, display: "0.0.1" }), /installer displays/);
-});
-
-// Item 2x0 (e): no tag without hosted CI's install-cycle job green on the commit.
-test("the tag gate refuses a commit whose install-cycle job is missing or not green", async () => {
-  const { installCycleRefusal } = await import("../tools/tag-release.mjs");
-  assert.match(installCycleRefusal([{ name: "windows", conclusion: "success" }]), /has not run/);
-  assert.match(installCycleRefusal([{ name: "install-cycle", conclusion: "failure" }]), /is failure/);
-  assert.match(installCycleRefusal([{ name: "install-cycle", status: "in_progress", conclusion: null }]), /is in_progress/);
-  assert.equal(installCycleRefusal([{ name: "install-cycle", conclusion: "failure" }, { name: "install-cycle", conclusion: "success" }]), "");
 });
 
 test("the telemetry document carries both PC and device link session vectors", async () => {

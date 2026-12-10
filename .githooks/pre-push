@@ -1,2 +1,3 @@
 #!/bin/sh
+node tools/check-release-notes.mjs --all > /dev/null || exit 1
 exec node tools/privacy-gate.mjs --pre-push

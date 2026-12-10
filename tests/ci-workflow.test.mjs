@@ -12,3 +12,20 @@ test("CI references no secret and never installs, signs, or contacts operator se
   assert.match(workflow, /node tests\/run-node-tests\.mjs/);
   assert.equal((workflow.match(/privacy-gate\.mjs --general-only/g) ?? []).length, 2);
 });
+
+test("one completed branch run must cover every required job on the release commit", async () => {
+  const { verifiedRun, requiredJobs } = await import("../tools/release-ci.mjs");
+  const sha = "a".repeat(40);
+  const jobs = requiredJobs.map(name => ({ name, status: "completed", conclusion: "success" }));
+  const run = { headSha: sha, status: "completed", conclusion: "success", jobs };
+  assert.ok(verifiedRun(run, sha));
+  assert.equal(verifiedRun(run, "b".repeat(40)), false);
+  for (const job of jobs) {
+    const remaining = jobs.filter(other => other !== job);
+    assert.equal(verifiedRun({ ...run, jobs: remaining }, sha), false);
+    for (const conclusion of [null, "cancelled", "skipped", "failure"]) {
+      const status = conclusion ? "completed" : "in_progress";
+      assert.equal(verifiedRun({ ...run, jobs: [...remaining, { ...job, status, conclusion }] }, sha), false);
+    }
+  }
+});

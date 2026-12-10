@@ -7,9 +7,30 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      reuse: ${{ steps.prior.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node tools/check-release-notes.mjs --all
+      - id: prior
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if node tools/release-ci.mjs "$GITHUB_SHA"; then
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+          fi
   windows:
+    needs: preflight
+    if: needs.preflight.outputs.reuse != 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +42,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: node tests/run-node-tests.mjs
       - run: go vet ./...
       - run: node tools/privacy-gate.mjs --general-only
       - name: Run every package and report each package
@@ -36,18 +58,11 @@ jobs:
         with:
           name: windows-go-test
           path: ${{ runner.temp }}/go-test.json
-      - run: go test -race ./internal/events ./internal/projection ./internal/broker
-      - run: go test -race ./internal/agent -run '^TestReadGroupsRunFourAtOnceAndChangesStayOrdered2rs$' -count=1
-      - name: Race a batch cancel during dispatch two hundred times
-        run: go test -race ./internal/tools -run '^TestACancelDuringDispatchHasOneWriterPerTarget368$' -count=200
-      - name: Race delete-running-chat fifty times
-        run: go test -race ./internal/web -run '^TestDeleteDeletesOpenAndRunningChatsAndLeavesNoCopy2py$' -count=50
-      - name: Race internal/web
-        run: go test -race -timeout 30m ./internal/web -count=1
-      - run: node tests/run-node-tests.mjs
   # Item 2x0 (e): install, launch, over the top with an older configuration,
-  # uninstall keeping the data, fresh install over it — on a clean runner.
+  # uninstall keeping the data, fresh install over it â€” on a clean runner.
   install-cycle:
+    needs: preflight
+    if: needs.preflight.outputs.reuse != 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -85,6 +100,8 @@ jobs:
           $code = [int](Get-Content -LiteralPath $done -Raw).Trim()
           if ($code -ne 0) { throw "the install cycle exited $code" }
   ubuntu:
+    needs: preflight
+    if: needs.preflight.outputs.reuse != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -96,6 +113,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: node tests/run-node-tests.mjs
       - run: go vet ./...
       - run: node tools/privacy-gate.mjs --general-only
       - name: Run every package and report each package
@@ -108,12 +126,62 @@ jobs:
           set -e
           node tests/gate-result.mjs --go-json "$result"
           exit "$test_exit"
+  race-packages:
+    needs: preflight
+    if: needs.preflight.outputs.reuse != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - run: go test -race ./internal/events ./internal/projection ./internal/broker
       - run: go test -race ./internal/agent -run '^TestReadGroupsRunFourAtOnceAndChangesStayOrdered2rs$' -count=1
       - name: Race a batch cancel during dispatch two hundred times
         run: go test -race ./internal/tools -run '^TestACancelDuringDispatchHasOneWriterPerTarget368$' -count=200
       - name: Race delete-running-chat fifty times
         run: go test -race ./internal/web -run '^TestDeleteDeletesOpenAndRunningChatsAndLeavesNoCopy2py$' -count=50
+  race-web:
+    needs: preflight
+    if: needs.preflight.outputs.reuse != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - name: Race internal/web
         run: go test -race -timeout 30m ./internal/web -count=1
-      - run: node tests/run-node-tests.mjs
+  release-verdict:
+    needs: [preflight, windows, ubuntu, install-cycle, race-packages, race-web]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -e '
+            .preflight.result == "success" and
+            (if .preflight.outputs.reuse == "true" then
+              all(del(.preflight)[]; .result == "skipped")
+            else
+              all(.[]; .result == "success")
+            end)'

@@ -66,6 +66,7 @@ func (x *runState) compactAt(line float64, trigger string, used int) contextmgr.
 		source.RetainedResults = x.recovery.compactionResults(x.s)
 		messages := make([]llm.Message, 0, len(records))
 		for _, record := range records {
+			record = x.r.revalidateRecall(x.ctx, x.s, record)
 			messages = append(messages, requestMessageAt(x.connection, x.s, record, false))
 		}
 		started := time.Now()

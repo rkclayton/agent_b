@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+	"time"
 
+	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/memory"
 	"harness/internal/session"
@@ -20,25 +22,30 @@ type ChatHistoryReader interface {
 }
 
 type Recall struct {
-	memory *memory.Manager
-	record func() ChatHistoryReader
+	registry *session.Registry
+	memory   *memory.Manager
+	record   func() ChatHistoryReader
+	config   func() config.Config
 }
 
 func NewRecall(manager *memory.Manager, record func() ChatHistoryReader) *Recall {
 	return &Recall{memory: manager, record: record}
 }
-func (*Recall) Name() string { return "recall" }
+func (r *Recall) SetRegistry(registry *session.Registry)  { r.registry = registry }
+func (r *Recall) SetConfig(snapshot func() config.Config) { r.config = snapshot }
+func (*Recall) Name() string                              { return "recall" }
 func (*Recall) Description() string {
-	return "A detail from earlier in this chat or your saved notes is not in front of you — a path, a decision, an error message. Find it here instead of guessing."
+	return "A detail from earlier in this chat or your saved notes is not in front of you — a path, a decision, an error message. Find it here instead of guessing. Search earlier chats by phrase. Archived chats are excluded by default. If nothing matches or the user insists, offer to search the archive. Include it when asked."
 }
 func (*Recall) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"name":    map[string]any{"type": "string", "description": "Open the full stored record with this exact name."},
-			"query":   map[string]any{"type": "string", "description": "A word or phrase from the detail you need, found case-insensitively in this chat's record and your saved notes. To list every saved note instead, send only limit."},
+			"query":   map[string]any{"type": "string", "description": "A word or phrase from the detail you need, found case-insensitively in eligible chat history, records and your saved notes. To list every saved note instead, send only limit."},
 			"offset":  map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based matching result offset."},
 			"limit":   map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "description": "Results to return; defaults to 20."},
+			"archive": map[string]any{"type": "boolean", "description": "Include archived chats when the user asks."},
 			"history": map[string]any{"type": "string", "description": "Return the dated revisions for one saved note reference."},
 		},
 		"additionalProperties": false,
@@ -48,19 +55,24 @@ func (*Recall) Schema() map[string]any {
 }
 
 type recallEntry struct {
-	Untrusted bool            `json:"untrusted,omitempty"`
-	Source    string          `json:"source"`
-	Layer     string          `json:"layer,omitempty"`
-	Note      string          `json:"note,omitempty"`
-	Message   *events.Message `json:"message,omitempty"`
-	Reference string          `json:"reference,omitempty"`
-	Subject   string          `json:"subject,omitempty"`
-	Fact      string          `json:"fact,omitempty"`
-	Scope     string          `json:"scope,omitempty"`
-	Store     string          `json:"store,omitempty"`
+	ChatID     string                  `json:"chat_id,omitempty"`
+	Created    string                  `json:"created,omitempty"`
+	Untrusted  bool                    `json:"untrusted,omitempty"`
+	Title      string                  `json:"title,omitempty"`
+	Date       string                  `json:"date,omitempty"`
+	Historical *events.PastChatExcerpt `json:"historical_evidence,omitempty"`
+	Source     string                  `json:"source"`
+	Layer      string                  `json:"layer,omitempty"`
+	Note       string                  `json:"note,omitempty"`
+	Message    *events.Message         `json:"message,omitempty"`
+	Reference  string                  `json:"reference,omitempty"`
+	Subject    string                  `json:"subject,omitempty"`
+	Fact       string                  `json:"fact,omitempty"`
+	Scope      string                  `json:"scope,omitempty"`
+	Store      string                  `json:"store,omitempty"`
 }
 
-func (r *Recall) Call(_ context.Context, s *session.Session, args map[string]any) (string, error) {
+func (r *Recall) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
 	if name, ok := args["name"].(string); ok {
 		offset, err := historyInteger(args, "offset", 0)
 		if err != nil {
@@ -109,18 +121,29 @@ func (r *Recall) Call(_ context.Context, s *session.Session, args map[string]any
 	limit = min(max(limit, 1), 50)
 	notes := append(matchingNotes("folder", facts, query), matchingNotes("agent", facts, query)...)
 	// This chat's record comes first, then saved notes; each newest first.
-	chat, err := r.chatTotal(s.ID, query)
+	var reader ChatHistoryReader
+	if r.record != nil {
+		reader = r.record()
+	}
+	chat, err := chatTotal(reader, s.ID, query)
 	if err != nil {
 		return "", err
 	}
 	entries := []recallEntry{}
 	if high := min(chat, offset+limit); offset < high {
-		read, err := r.record().ReadChatHistory(s.ID, query, chat-high, high-offset)
+		read, err := reader.ReadChatHistory(s.ID, query, chat-high, high-offset)
 		if err != nil {
 			return "", err
 		}
+		title, _ := s.AutomaticName()
+		date := ""
+		if !s.CreatedAt.IsZero() {
+			date = s.CreatedAt.Format(time.DateOnly)
+		}
 		for index := len(read.Entries) - 1; index >= 0; index-- {
-			entries = append(entries, recallEntry{Source: "chat", Message: &read.Entries[index]})
+			message := read.Entries[index]
+			message.Content = r.RetainedContent(ctx, s, message)
+			entries = append(entries, recallEntry{Source: "chat", Title: title, Date: date, Message: &message})
 		}
 	}
 	for index := max(0, offset-chat); index < len(notes) && len(entries) < limit; index++ {
@@ -133,17 +156,40 @@ func (r *Recall) Call(_ context.Context, s *session.Session, args map[string]any
 	for _, rec := range records {
 		entries = append(entries, recallEntry{Source: "record", Subject: rec.Name, Untrusted: rec.Untrusted})
 	}
-	encoded, err := json.Marshal(map[string]any{"entries": entries, "total": chat + len(notes) + totalRecords})
+	total := chat + len(notes) + totalRecords
+	notice := ""
+	if query != "" && r.config != nil && r.record != nil {
+		if writers, ok := reader.(*events.Writers); ok && writers != nil {
+			archive, _ := args["archive"].(bool)
+			past, err := pastChatSearch(ctx, writers, r.registry, r.config(), s.AgentIDCopy(), s.ID, query, archive, max(0, offset-total), limit-len(entries))
+			if err != nil {
+				return "", err
+			}
+			entries = append(entries, past.entries...)
+			total += past.total
+			if !archive {
+				notice = fmt.Sprintf("Archived chats excluded: %d.", past.archived)
+			}
+		}
+	}
+	encoded, err := json.Marshal(struct {
+		Entries []recallEntry `json:"entries"`
+		Total   int           `json:"total"`
+	}{entries, total})
+	if err == nil && notice != "" {
+		suffix, _ := json.Marshal(notice)
+		return string(encoded[:len(encoded)-1]) + ",\n\"archive_notice\":" + string(suffix) + "}", nil
+	}
 	return string(encoded), err
 }
 
 // chatTotal counts this chat's matching messages; a chat with no journal yet,
 // or a caller with no journal at all, has none.
-func (r *Recall) chatTotal(sessionID, query string) (int, error) {
-	if r.record == nil || r.record() == nil {
+func chatTotal(reader ChatHistoryReader, sessionID, query string) (int, error) {
+	if reader == nil {
 		return 0, nil
 	}
-	result, err := r.record().ReadChatHistory(sessionID, query, 0, 1)
+	result, err := reader.ReadChatHistory(sessionID, query, 0, 1)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
 	}
@@ -202,4 +248,19 @@ func historyInteger(args map[string]any, name string, fallback int) (int, error)
 		return 0, fmt.Errorf("%s must be an integer", name)
 	}
 	return int(number), nil
+}
+
+func (r *Recall) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) CallDetail {
+	content, err := r.Call(ctx, s, args)
+	var page struct{ Entries []struct{ Untrusted bool } }
+	detail := CallDetail{Content: content, Err: err}
+	if err == nil && json.Unmarshal([]byte(content), &page) == nil {
+		for _, entry := range page.Entries {
+			if entry.Untrusted {
+				detail.Untrusted = true
+				break
+			}
+		}
+	}
+	return detail
 }

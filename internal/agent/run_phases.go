@@ -372,6 +372,7 @@ func (x *runState) buildRequest() runOutcome {
 			if isHarnessAbortRecord(message) {
 				message = abortRequestSummary(message)
 			}
+			message = r.revalidateRecall(x.ctx, x.s, message)
 			converted := requestMessageAt(x.connection, x.s, message, current[message.ID])
 			if preserveReasoning(x.connection) {
 				converted.ReasoningContent = message.Reasoning

@@ -1529,6 +1529,7 @@ func (r *Runner) measureSession(ctx context.Context, p *config.Connection, s *se
 	messages := make([]llm.Message, 0, len(records))
 	current := runningTurnIDs(records, s.RunPin())
 	for _, message := range records {
+		message = r.revalidateRecall(ctx, s, message)
 		converted := requestMessageAt(p, s, message, current[message.ID])
 		if preserveReasoning(p) {
 			converted.ReasoningContent = message.Reasoning
@@ -1817,4 +1818,15 @@ func answerCeilingDetail(connection *config.Connection, elapsed time.Duration) s
 
 func cycleNotice(turn int) string {
 	return fmt.Sprintf("stopped a loop after %d turns, continuing differently", turn)
+}
+
+func (r *Runner) revalidateRecall(ctx context.Context, s *session.Session, m events.Message) events.Message {
+	if m.Name == "recall" && m.Role == "tool" && r.tools != nil {
+		if tool, ok := r.tools.Tool("recall"); ok {
+			if recall, ok := tool.(*tools.Recall); ok {
+				m.Content = recall.RetainedContent(ctx, s, m)
+			}
+		}
+	}
+	return m
 }

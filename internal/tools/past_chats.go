@@ -1,0 +1,113 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"sort"
+	"time"
+
+	"harness/internal/chatstore"
+	"harness/internal/config"
+	"harness/internal/events"
+	"harness/internal/session"
+)
+
+type pastSearchPage struct {
+	entries         []recallEntry
+	total, archived int
+	catalog         []chatCatalogLine
+	more            int
+}
+type chatCatalogLine struct{ Title, Date string }
+
+func pastChatSearch(ctx context.Context, w *events.Writers, registry *session.Registry, cfg config.Config, agent, current, query string, archive bool, offset, limit int) (pastSearchPage, error) {
+	var page pastSearchPage
+	entries, err := chatstore.New(w.ChatDir()).Scan()
+	if err != nil {
+		return page, err
+	}
+	if registry != nil {
+		managed := make(map[string]bool, len(entries))
+		for _, e := range entries {
+			managed[e.Metadata.ID] = true
+		}
+		for _, e := range registry.ProjectChats(w) {
+			if !managed[e.Metadata.ID] {
+				entries = append(entries, e)
+			}
+		}
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		a, b := entries[i].Metadata, entries[j].Metadata
+		if a.Created.Equal(b.Created) {
+			return a.ID < b.ID
+		}
+		return a.Created.After(b.Created)
+	})
+	allowed := visibleChatAgent(cfg, agent)
+	for _, entry := range entries {
+		meta := entry.Metadata
+		if meta.ID == current {
+			continue
+		}
+		needle := query
+		if !archive && !meta.ArchivedAt.IsZero() {
+			needle = ""
+		}
+		quote, eligible, err := w.PastChatMatch(ctx, meta.ID, needle, "", allowed)
+		if err != nil {
+			return page, err
+		}
+		if !eligible {
+			continue
+		}
+		var latest chatstore.Metadata
+		if entry.Path == "" {
+			var found bool
+			latest, found = registry.ProjectChat(w, meta.ID)
+			if !found {
+				continue
+			}
+		} else {
+			latest, err = chatstore.ReadMetadata(entry.Path)
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return page, err
+		}
+		if latest.ID != meta.ID || !latest.Created.Equal(meta.Created) {
+			continue
+		}
+		date := latest.Created.Format(time.DateOnly)
+		if latest.ArchivedAt.IsZero() {
+			if len(page.catalog) < 32 {
+				page.catalog = append(page.catalog, chatCatalogLine{latest.Label, date})
+			} else {
+				page.more++
+			}
+		} else {
+			page.archived++
+			if !archive {
+				continue
+			}
+		}
+		if quote.Text == "" {
+			continue
+		}
+		if page.total >= offset && len(page.entries) < limit {
+			page.entries = append(page.entries, recallEntry{Source: "past_chat", ChatID: meta.ID, Created: meta.Created.Format(time.RFC3339Nano), Title: latest.Label, Date: date, Untrusted: true, Historical: &quote})
+		}
+		page.total++
+	}
+	return page, nil
+}
+
+func visibleChatAgent(cfg config.Config, agent string) func(string) bool {
+	return func(id string) bool {
+		owner, ok := cfg.Agent(id)
+		return ok && (!owner.Private || config.AgentID(owner.Name) == agent)
+	}
+}

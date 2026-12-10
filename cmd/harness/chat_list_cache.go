@@ -115,7 +115,8 @@ func registerDeferredChat(writers *events.Writers, registry *session.Registry, b
 	path string, record cachedChatListRecord, floor int64, reportFailure func(string, error)) {
 	view := record.View
 	registry.ReserveChatIDs([]string{view.ID})
-	registry.DeferChat(session.ListEntry{
+	created, _ := time.Parse(time.RFC3339Nano, view.CreatedAt)
+	registry.DeferChat(session.ListEntry{Created: created, Scratch: view.Scratch,
 		ID: view.ID, Label: view.Label, AgentID: view.AgentID, Workspace: view.WorkspaceDir,
 		Status: view.Run.Status, Closed: view.Closed,
 	}, func() {

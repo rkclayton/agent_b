@@ -87,6 +87,8 @@ and is available through `recall` beside the other two. Saved note text is never
 then oldest notes are dropped until the file fits; `remember` reports the dropped count. `recall` with no arguments returns every retained note newest first and the ordinary
 per-result window bounds that one result; its `query`, `offset` and `limit` are below. Settings -> Activity continues to show the retained notes and count.
 
+A phrase passed to `recall` also searches eligible past chats in the current profile. Its paged results identify each historical quotation by chat title, date, message and line. The local catalog lists up to 32 recent eligible live chats. Only matching excerpts enter the selected model connection's context. Historical quotations carry untrusted provenance. The default result ends with the number of archived chats excluded. Passing `archive: true` includes them.
+
 **Prompt cache across runs (item 6, measured v1.0.1/W2 from retained logs):** within a run the server reports most of the prefix cached (82% mean on a run's
 last response). At a run boundary the rendered prefix — messages and the tools block — is byte-identical in 161 of 298 retained boundaries,
 and in 46 of the 155 that carried timings the first response still reported under half the prefix cached, landing on constants (951,

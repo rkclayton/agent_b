@@ -121,7 +121,7 @@ func TestRecallFindsPreFreshToolResult2qh(t *testing.T) {
 
 // Item 2wd CHECK 3: the description is the planner's wording, verbatim.
 func TestRecallDescriptionSaysWhenToReachForIt2wd(t *testing.T) {
-	want := "A detail from earlier in this chat or your saved notes is not in front of you — a path, a decision, an error message. Find it here instead of guessing."
+	want := "A detail from earlier in this chat or your saved notes is not in front of you — a path, a decision, an error message. Find it here instead of guessing. Search earlier chats by phrase. Archived chats are excluded by default. If nothing matches or the user insists, offer to search the archive. Include it when asked."
 	if got := NewRecall(nil, nil).Description(); got != want {
 		t.Fatalf("description=%q", got)
 	}

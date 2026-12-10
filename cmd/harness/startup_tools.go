@@ -96,6 +96,9 @@ func (a *harnessApp) wireTools() {
 	// guarded uTLS transport, so the older tools retain their relative order.
 	rememberTool := tools.NewRemember(a.memoryManager, a.bus)
 	rememberTool.SetConfig(a.web.ConfigSnapshot)
+	recallTool := tools.NewRecall(a.memoryManager, func() tools.ChatHistoryReader { return a.writers })
+	recallTool.SetConfig(a.web.ConfigSnapshot)
+	recallTool.SetRegistry(a.registry)
 	fetchTool := tools.NewFetch(a.cfg.Tools.Fetch)
 	if !strings.HasSuffix(strings.ToLower(os.Args[0]), ".test.exe") {
 		if err := removeLegacyBrowserProfiles(a.paths.Data, filepath.Join(os.TempDir(), "agentb-browser")); err != nil {
@@ -137,7 +140,7 @@ func (a *harnessApp) wireTools() {
 		),
 		shellTool,
 		rememberTool,
-		tools.NewRecall(a.memoryManager, func() tools.ChatHistoryReader { return a.writers }),
+		recallTool,
 		fetchTool,
 		tools.NewWebSearch(fetchTool, a.cfg.Tools.WebSearch),
 		tools.NewRunScript(shellTool),

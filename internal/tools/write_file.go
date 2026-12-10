@@ -267,8 +267,8 @@ func (w *WriteFile) Call(ctx context.Context, s *session.Session, args map[strin
 	commitState(true)
 	w.coordinator.record(s, resolved)
 	if record != nil {
-		after := fileVersion{status: "size_limit", size: int64(len(content))}
-		if len(content) <= changeFileBytes {
+		after := fileVersion{status: "direct_size_limit", size: int64(len(content))}
+		if len(content) <= directCompareBytes {
 			after = writtenFileVersion([]byte(content))
 		}
 		record.recordWrite(workspaceRel(root, resolved), before, nil, false, after)

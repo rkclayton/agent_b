@@ -3,6 +3,7 @@ import { formatBytes } from "./deliverables.js";
 const reasons = {
   binary: "Binary file · diff unavailable",
   // item 36k: only a file that was not compared at all is a notice, with its size
+  direct_size_limit: "File over 32 MiB · not compared",
   size_limit: "File over 64 KiB · not compared",
   more_files: "More files changed · capture limit reached",
   partial_workspace: "Partial file comparison · some changes may be missing",

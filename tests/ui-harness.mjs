@@ -170,6 +170,16 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			}
 			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "commands fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
 		}
+		if (modelRequest.stream && user === "edit large Kotlin fixture") {
+			const completed = messages.slice(userAt + 1).filter((message) => message.role === "tool").length;
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			if (completed < 2) {
+				const args = {path: "Fixture.kt", old_string: "val count = " + (1 + completed), new_string: "val count = " + (2 + completed)};
+				const call = {index: 0, id: "large-edit-" + completed, type: "function", function: {name: "edit_file", arguments: JSON.stringify(args)}};
+				return void response.end("data: " + JSON.stringify({choices:[{delta:{tool_calls:[call]},finish_reason:"tool_calls"}]}) + "\n\ndata: [DONE]\n\n");
+			}
+			return void response.end("data: " + JSON.stringify({choices:[{delta:{content:"large edits finished"},finish_reason:"stop"}]}) + "\n\ndata: [DONE]\n\n");
+		}
 		// item 36k: "edits fixture <n> <lines> [rewrite] [step <ms>] [wait <ms>]" writes notes.txt (large.txt with rewrite) n times
 		// in one turn, <lines> lines each, changing one line a time (every line with rewrite), <step> ms
 		// before each call and <wait> ms before the answer

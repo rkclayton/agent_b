@@ -68,6 +68,8 @@
 
 The test compares the source inventory below against model-client calls and raw model-probe HTTP calls, the Go timer constructors and browser timeout calls, and common Go filesystem and registry write boundaries. It notices additions or removals by file and category. It cannot tell whether an existing call changes its payload or trigger. It does not cover effects hidden in external programs, indirect calls, scripts or libraries that bypass the checked boundaries. Those need source review and stand-in runs.
 
+After a command exits, its output reader has 500 ms to finish draining. If another process keeps the pipe open, the tool returns the captured output and says so.
+
 <!-- inventory
 model cmd/harness/startup_services.go 1
 model internal/agent/budget.go 3
@@ -124,6 +126,7 @@ timer internal/tools/mcp_transport.go 2
 timer internal/tools/process.go 4
 timer internal/tools/service_batch.go 1
 timer internal/tools/shell_execution.go 1
+timer internal/tools/shell_process.go 1
 timer internal/updater/manager.go 2
 timer internal/web/appmessage_dispatch.go 1
 timer internal/web/broker_host.go 3

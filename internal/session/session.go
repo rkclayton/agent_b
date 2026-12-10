@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"harness/internal/memory"
 	"os"
 	"path/filepath"
 	"strings"
@@ -427,7 +428,7 @@ func (s *Session) WorkspaceMemory() string {
 func (s *Session) AgentMemory() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.AgentMemoryBlock
+	return memory.AgentPromptBlock(s.AgentMemoryBlock)
 }
 
 // ListEntry contains the state used by registry-wide readers.

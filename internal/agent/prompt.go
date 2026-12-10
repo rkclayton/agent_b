@@ -131,7 +131,7 @@ func (r *PromptRenderer) RenderSkillParts(connection *config.Connection, s *sess
 	}
 	if len(layers) > 0 {
 		present = append(present, memoryPromptLine(layers[0]))
-		if facts := memory.CurrentFactPrompt(strings.Join(layers, "\n"), layers[1:]...); facts != "" {
+		if facts := memory.CurrentFactPrompt(strings.Join(layers, "\n")); facts != "" {
 			present = append(present, facts)
 		}
 	}

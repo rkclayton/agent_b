@@ -359,7 +359,7 @@ export function commandRowLive(units) {
 
 // Summaries describe simple literal invocations. Other source stays in the expanded step.
 function simpleCommand(command, workspace, fallback) {
-  const navigation = /^(set-location|cd)\s+(?:(?:-literalpath|-path)\s+)?(?:'([^'\r\n]+)'|"([^"$`\r\n]+)"|([^\s;&|"'$`(){}]+))[ \t]*(?:([;\r\n]+)\s*([\s\S]+)|$)/i.exec(command);
+  const navigation = /^(set-location|cd)\s+(?:(?:-literalpath|-path)\s+)?(?:[\x27]([^\x27\r\n]+)\x27|[\x22]([^\x22$\x60\r\n]+)\x22|([^\s;&|\x22\x27$\x60\(\){}]+))[ \t]*(?:([;\r\n]+)\s*([\s\S]+)|$)/i.exec(command);
   let destination = "";
   if (navigation) {
     const path = navigation[2] || navigation[3] || navigation[4];
@@ -371,10 +371,10 @@ function simpleCommand(command, workspace, fallback) {
     command = navigation[6].trim();
   }
   const script = literalPowerShellScript(command);
-  if (/[;&|\r\n`]/.test(command)) return fallback;
+  if (/[;&|\r\n\x60]/.test(command)) return fallback;
   if (script) return script.split(/[\\/]/).at(-1) + destination;
   if (/^(?:powershell|pwsh)(?:\.exe)?(?:\s|$)/i.test(command)) return "PowerShell command" + destination;
-  const file = /^(Get-Content)\s+(?:(?:-LiteralPath|-Path)\s+)?(?:'([^']+)'|"([^"$]+)"|([\w./\\:-]+))$/i.exec(command);
+  const file = /^(Get-Content)\s+(?:(?:-LiteralPath|-Path)\s+)?(?:[\x27]([^\x27]+)\x27|[\x22]([^\x22$]+)\x22|([\w./\\:-]+))$/i.exec(command);
   if (file) return "Get-Content " + (file[2] || file[3] || file[4]).split(/[\\/]/).at(-1) + destination;
   const words = command.split(/\s+/);
   if (!/^[a-zA-Z][\w.-]*$/.test(words[0])) return fallback;
@@ -384,7 +384,7 @@ function simpleCommand(command, workspace, fallback) {
     if (words[1] === "stash" && /^(pop|list|push|apply|drop|show)$/.test(words[2])) action.push(words[2]);
     return action.join(" ") + destination;
   }
-  if (/^gradlew(?:\.bat)?$/.test(program) && /^[a-zA-Z][\w:.-]*$/.test(words[1])) {
+  if ((program === "gradlew" || program === "gradlew.bat") && /^[a-zA-Z][\w:.-]*$/.test(words[1])) {
     return words.slice(0, words[2] === "--info" ? 3 : 2).join(" ") + destination;
   }
   return fallback === "PowerShell script" ? fallback : words[0] + destination;

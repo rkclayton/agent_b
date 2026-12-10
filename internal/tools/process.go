@@ -25,6 +25,11 @@ type managedProcess struct {
 	err                           error
 }
 
+func (item *managedProcess) treeActive() bool {
+	owner, ok := item.process.(interface{ managedTree() *managedCommandTree })
+	return ok && owner.managedTree() != nil && owner.managedTree().active()
+}
+
 type Process struct {
 	shell *Shell
 	mu    sync.Mutex
@@ -99,6 +104,9 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 		if item.sessionID == s.ID {
 			select {
 			case <-item.done:
+				if item.treeActive() {
+					running++
+				}
 			default:
 				running++
 			}
@@ -127,7 +135,7 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 	p.mu.Lock()
 	p.items[id] = item
 	p.mu.Unlock()
-	go func() { item.exit, item.err = proc.Wait(); close(item.done) }()
+	go func() { item.exit, item.err = proc.Wait(); item.treeActive(); close(item.done) }()
 	return CallDetail{Content: "started " + id, OperatorContext: operator || cfg.OperatorContext}
 }
 
@@ -193,7 +201,11 @@ func (p *Process) control(s *session.Session, args map[string]any, action string
 			if item.err != nil {
 				return "", item.err
 			}
-			return fmt.Sprintf("exit=%d", item.exit), nil
+			status := fmt.Sprintf("exit=%d", item.exit)
+			if item.output.inheritedOutput {
+				status += "\n" + inheritedOutputNotice
+			}
+			return status, nil
 		case <-timer.C:
 			return "still running", nil
 		}
@@ -215,6 +227,9 @@ func (p *Process) KillRun(sessionID, runID string) {
 	for _, v := range list {
 		select {
 		case <-v.done:
+			if v.treeActive() {
+				v.process.KillTree()
+			}
 		default:
 			v.process.KillTree()
 		}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"time"
 
 	"harness/internal/config"
 )
@@ -50,8 +51,10 @@ type runningShellProcess interface {
 type interactiveShellProcess interface{ WriteInput([]byte) error }
 
 type execShellProcess struct {
-	cmd   *exec.Cmd
-	input io.WriteCloser
+	cmd     *exec.Cmd
+	input   io.WriteCloser
+	tree    *managedCommandTree
+	capture *commandCapture
 }
 
 func startHarnessProcess(executable string, argv []string, workspace string, output *lockedBuffer) (runningShellProcess, error) {
@@ -67,14 +70,10 @@ func startHarnessProcessWithInput(executable string, argv []string, workspace st
 	cmd.Env = gitNoninteractiveEnv(append(os.Environ(), output.loginEnv...))
 	cmd.Dir = workspace
 	setupProcess(cmd)
-	cmd.Stdout, cmd.Stderr = output, output
 	if input != nil {
 		cmd.Stdin = bytes.NewReader(input)
 	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	return &execShellProcess{cmd: cmd}, nil
+	return startCapturedCommand(cmd, nil, output)
 }
 
 func startHarnessBackgroundProcess(executable string, argv []string, workspace string, output *lockedBuffer) (runningShellProcess, error) {
@@ -82,20 +81,98 @@ func startHarnessBackgroundProcess(executable string, argv []string, workspace s
 	cmd.Env = gitNoninteractiveEnv(os.Environ())
 	cmd.Dir = workspace
 	setupProcess(cmd)
-	cmd.Stdout, cmd.Stderr = output, output
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	proc, err := startCapturedCommand(cmd, input, output)
+	if err != nil {
 		_ = input.Close()
+	}
+	return proc, err
+}
+
+const inheritedOutputNotice = "A background process kept the output pipe open."
+const outputDrainTime = 500 * time.Millisecond
+
+type commandCapture struct {
+	pipe   *os.File
+	output *lockedBuffer
+	done   chan error
+}
+
+func copyServiceOutput(output io.Writer, input io.Reader) error {
+	_, err := io.Copy(output, input)
+	return err
+}
+
+func captureCommandOutput(reader *os.File, output *lockedBuffer) *commandCapture {
+	capture := &commandCapture{pipe: reader, output: output, done: make(chan error, 1)}
+	go func() {
+		err := copyServiceOutput(output, reader)
+		capture.done <- err
+	}()
+	return capture
+}
+
+// After the direct child exits, drain its final bytes. A descendant may still
+// own a write handle. Closing our read end also releases the copying goroutine.
+func (c *commandCapture) finish() error {
+	defer c.pipe.Close()
+	timer := time.NewTimer(outputDrainTime)
+	defer timer.Stop()
+	select {
+	case err := <-c.done:
+		return err
+	case <-timer.C:
+		_ = c.pipe.Close()
+		err := <-c.done
+		if err != nil && !errors.Is(err, os.ErrClosed) {
+			return err
+		}
+		c.output.inheritedOutput = true
+		_, err = io.WriteString(c.output, "\n"+inheritedOutputNotice+"\n")
+		return err
+	}
+}
+
+func startCapturedCommand(cmd *exec.Cmd, input io.WriteCloser, output *lockedBuffer) (runningShellProcess, error) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
 		return nil, err
 	}
-	return &execShellProcess{cmd: cmd, input: input}, nil
+	defer writer.Close()
+	cmd.Stdout, cmd.Stderr = writer, writer
+	// A descendant may inherit stdin as well.
+	cmd.WaitDelay = outputDrainTime
+	var tree *managedCommandTree
+	if input != nil {
+		tree, err = startManagedCommand(cmd)
+	} else {
+		err = cmd.Start()
+	}
+	if err != nil {
+		reader.Close()
+		return nil, err
+	}
+	return &execShellProcess{cmd: cmd, input: input, tree: tree, capture: captureCommandOutput(reader, output)}, nil
 }
 
 func (p *execShellProcess) Wait() (int, error) {
 	err := p.cmd.Wait()
+	var captureErr error
+	if p.input != nil && p.tree == nil {
+		captureErr = <-p.capture.done
+		_ = p.capture.pipe.Close()
+	} else {
+		captureErr = p.capture.finish()
+	}
+	if captureErr != nil {
+		return 0, captureErr
+	}
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
 	if err == nil {
 		return 0, nil
 	}
@@ -105,8 +182,15 @@ func (p *execShellProcess) Wait() (int, error) {
 	return 0, err
 }
 
-func (p *execShellProcess) KillTree() { killProcessTree(p.cmd.Process.Pid) }
-func (p *execShellProcess) PID() int  { return p.cmd.Process.Pid }
+func (p *execShellProcess) managedTree() *managedCommandTree { return p.tree }
+func (p *execShellProcess) KillTree() {
+	if p.tree != nil {
+		p.tree.stop()
+		return
+	}
+	killProcessTree(p.cmd.Process.Pid)
+}
+func (p *execShellProcess) PID() int { return p.cmd.Process.Pid }
 func (p *execShellProcess) WriteInput(value []byte) error {
 	if p.input == nil {
 		return errors.New("process input is closed")

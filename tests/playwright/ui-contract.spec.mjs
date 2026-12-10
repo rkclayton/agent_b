@@ -3221,3 +3221,34 @@ test("streamed arguments settle into the call row beneath its prose 32i", async 
     }
   }
 });
+
+test("a running script shows elapsed time between events 36z", async ({ browser }, testInfo) => {
+  test.setTimeout(60_000);
+  const fixture = await thinkingFixture(browser);
+  try {
+    const page = fixture.page;
+    const started = Date.now();
+    const script = { type: "tool", key: "script", callID: "script", run_id: "run", name: "run_script",
+      args: { language: "powershell" } };
+    await fixture.emit([script], false, { activity: { started_at: started, active_tool: "run_script", tool_started_at: started } });
+    const caret = page.locator(".chat-work-summary-toggle").last();
+    if (await caret.getAttribute("aria-expanded") !== "true") await caret.click();
+    const time = page.locator(".tool-ms").last();
+    await expect(time).toBeVisible();
+    await expect(time).toHaveText(/^3\d\.\d s$/, { timeout: 38_000 });
+    const first = await time.textContent();
+    await expect(time).not.toHaveText(first);
+    for (const [width, height] of [[304,254],[1280,860],[1920,1080]]) {
+      await page.setViewportSize({ width, height });
+      if (width === 304) await page.evaluate(() => {
+        document.body.classList.add("chat-list-hidden");
+        document.body.classList.remove("chat-list-visible");
+        document.querySelector(".chat-list-panel").hidden = true;
+      });
+      await page.screenshot({ path: testInfo.outputPath(`running-script-${width}.png`) });
+      const box = await time.boundingBox();
+      expect(box.width).toBeGreaterThan(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+  } finally { await fixture.context.close(); }
+});

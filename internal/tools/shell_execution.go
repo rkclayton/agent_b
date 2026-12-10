@@ -377,17 +377,18 @@ func cleanConsoleOutput(value string) string {
 }
 
 type lockedBuffer struct {
-	loginEnv     []string
-	loginSecrets []string
-	mu           sync.Mutex
-	b            bytes.Buffer
-	ring         []byte
-	start        int
-	size         int
-	total        int64
-	partial      string
-	observer     func(string)
-	capture      bool
+	inheritedOutput bool // written before Wait returns
+	loginEnv        []string
+	loginSecrets    []string
+	mu              sync.Mutex
+	b               bytes.Buffer
+	ring            []byte
+	start           int
+	size            int
+	total           int64
+	partial         string
+	observer        func(string)
+	capture         bool
 }
 
 const shellCaptureHalfBytes = 512 << 10

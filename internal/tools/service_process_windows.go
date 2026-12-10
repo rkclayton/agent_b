@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"golang.org/x/sys/windows"
 	"harness/internal/config"
 )
 
@@ -69,13 +69,14 @@ var (
 )
 
 type serviceShellProcess struct {
-	process  syscall.Handle
-	pid      int
-	job      syscall.Handle
-	input    *os.File
-	output   *os.File
-	copyDone chan error
-	once     sync.Once
+	tree    *managedCommandTree
+	process syscall.Handle
+	pid     int
+	job     syscall.Handle
+	input   *os.File
+	output  *os.File
+	capture *commandCapture
+	once    sync.Once
 }
 
 func startServiceAccountProcess(executable string, argv []string, workspace string, environment []string, account config.ShellServiceAccount, password []byte, output *lockedBuffer) (runningShellProcess, error) {
@@ -253,16 +254,11 @@ func startServiceAccountProcessMode(executable string, argv []string, workspace 
 		inputFile = os.NewFile(uintptr(stdinWrite), "agentb-service-stdin")
 		stdinWrite = 0
 	}
-	done := make(chan error, 1)
-	go func() {
-		done <- copyServiceOutput(output, outputFile)
-	}()
-	return &serviceShellProcess{process: process.Process, pid: int(process.ProcessId), job: syscall.Handle(job), input: inputFile, output: outputFile, copyDone: done}, nil
-}
-
-func copyServiceOutput(output io.Writer, input io.Reader) error {
-	_, err := io.Copy(output, input)
-	return err
+	var tree *managedCommandTree
+	if keepInput {
+		tree = &managedCommandTree{job: windows.Handle(job)}
+	}
+	return &serviceShellProcess{tree: tree, process: process.Process, pid: int(process.ProcessId), job: syscall.Handle(job), input: inputFile, output: outputFile, capture: captureCommandOutput(outputFile, output)}, nil
 }
 
 func (p *serviceShellProcess) Wait() (int, error) {
@@ -283,7 +279,7 @@ func (p *serviceShellProcess) Wait() (int, error) {
 		p.close()
 		return 0, fmt.Errorf("process remained active after wait")
 	}
-	copyErr := <-p.copyDone
+	copyErr := p.capture.finish()
 	p.close()
 	if copyErr != nil {
 		return 0, fmt.Errorf("capture service-account shell output: %w", copyErr)
@@ -291,7 +287,12 @@ func (p *serviceShellProcess) Wait() (int, error) {
 	return int(exitCode), nil
 }
 
+func (p *serviceShellProcess) managedTree() *managedCommandTree { return p.tree }
 func (p *serviceShellProcess) KillTree() {
+	if p.tree != nil {
+		p.tree.stop()
+		return
+	}
 	if result, _, _ := procTerminateJobObject.Call(uintptr(p.job), 1); result == 0 {
 		_ = syscall.TerminateProcess(p.process, 1)
 	}
@@ -313,7 +314,9 @@ func (p *serviceShellProcess) close() {
 		}
 		_ = p.output.Close()
 		_ = syscall.CloseHandle(p.process)
-		_ = syscall.CloseHandle(p.job)
+		if p.tree == nil {
+			_ = syscall.CloseHandle(p.job)
+		}
 	})
 }
 

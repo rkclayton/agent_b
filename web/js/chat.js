@@ -1227,12 +1227,12 @@ function renderWorkRow(session, context, row, active) {
   };
   if (row.kind === "step") return renderUnit(row, 0);
   usedGroups.add(row.key);
-  return [renderGroupedWork(blockView, row, renderUnit, active)];
+  return [renderGroupedWork(blockView, row, renderUnit, active, session)];
 }
 
 // (b) one command, one row · (c) repeats merged: the row's whole time and its thoughts' time;
 // opened, each call with its own time and its own thought
-function renderGroupedWork(blockView, row, renderUnit, active) {
+function renderGroupedWork(blockView, row, renderUnit, active, session) {
   const units = row.units, first = units[0].item;
   let group = blockView.repeats.get(row.key);
   if (!group) {
@@ -1250,7 +1250,8 @@ function renderGroupedWork(blockView, row, renderUnit, active) {
   const live = row.kind === "command" && active && commandRowLive(units);
   const label = row.kind === "command" ? `${commandRowLabel(units)}${live ? " · running" : ""}` : `${concreteToolLabel(first)} ${units.length} times`;
   const thought = row.kind === "command" ? !!units[0].thought : units.some(unit => unit.thought);
-  updateWorkDisclosure(group, label, formatDuration(elapsed) + (thought ? ` · thought ${thoughtMS ? formatDuration(thoughtMS) : "a moment"}` : ""), units.at(-1).item.result?.ok === false, toolTooltip(first));
+  const liveTime = active ? runningToolTime(session, units.at(-1).item) : null;
+  updateWorkDisclosure(group, label, formatDuration(elapsed + (liveTime || 0)) + (thought ? ` · thought ${thoughtMS ? formatDuration(thoughtMS) : "a moment"}` : ""), units.at(-1).item.result?.ok === false, toolTooltip(first));
   reconcileChildren(group.detail, group.root.open ? units.flatMap(renderUnit) : []);
   return group.root;
 }
@@ -1534,6 +1535,14 @@ function thinking(entry, tokens) {
   return thinkingRenderer.render(entry, tokens);
 }
 
+function runningToolTime(session, entry) {
+  const startedAt = session?.activity?.tool_started_at || session?.activity?.state_started_at;
+  if (!startedAt || entry.result || store.replay || session.pending_approval ||
+      session.run?.status !== "running" || session.run.run_id !== entry.run_id ||
+      session.activity.active_tool !== entry.name) return null;
+  return Math.max(0, Date.now() - startedAt);
+}
+
 function toolTick(sessionID, entry, forceOpen = false, recovered = false, thought = null) {
   if (!entry.args || typeof entry.args !== "object" || Array.isArray(entry.args)) throw new Error("tool arguments are missing or are not an object");
   usedToolViews.add(entry.key);
@@ -1585,7 +1594,8 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false, though
   // item 363: the tooltip is the start of the step's contents, not the row's words
   setAttribute(view.button, "title", unlessRepeated(toolTooltip(entry), phrase));
   // item 363: a step has a time once it has run; one waiting for approval shows none
-  setText(view.button.children[2], entry.result ? formatDuration(Number(entry.result.ms || 0) + Number(entry.argumentMS || 0)) : "");
+  const duration = entry.result ? Number(entry.result.ms || 0) : runningToolTime(store.sessions[sessionID], entry);
+  setText(view.button.children[2], duration === null ? "" : formatDuration(duration + Number(entry.argumentMS || 0)));
   // item 36q (a): the thought before this call rides on its row, as a second, muted time
   const thoughtMS = Number(thought?.thinkingMS || 0);
   if (thought && !view.thoughtTime) {

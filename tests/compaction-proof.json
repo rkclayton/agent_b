@@ -1,35 +1,35 @@
 {
-  "date": "2026-10-24",
+  "date": "2026-12-10",
   "build": {
-    "tag": "v1.60.91",
-    "commit": "e5d7ad52900eb51b6cbfaf1faf893c219292955b",
+    "tag": "v1.60.161",
+    "commit": "80c996d962b2b4a39053b1ef3284601ad6302d22",
     "dirty": false
   },
-  "source_hash": "61c76a2423abe93d7af8726a3e158b267a51e6293b4bc39113b3281e1a4fa3ee",
+  "source_hash": "dd05903f3c7bac17b474fbeff0a42161393d2b3f07b75753bd662b156f7c18d0",
   "runs": [
     {
       "connection": "stand-in model",
       "model": "stub",
-      "window": 32768,
+      "window": 34816,
       "run": "fresh",
       "compactions": [
         {
-          "before": 21199,
-          "fixed_prompt_before": 2704,
-          "after": 11149,
-          "fixed_prompt_after": 2706
+          "before": 20810,
+          "fixed_prompt_before": 2328,
+          "after": 10760,
+          "fixed_prompt_after": 2328
         },
         {
-          "before": 21473,
-          "fixed_prompt_before": 2713,
-          "after": 8825,
-          "fixed_prompt_after": 2700
+          "before": 21084,
+          "fixed_prompt_before": 2335,
+          "after": 8436,
+          "fixed_prompt_after": 2323
         },
         {
-          "before": 21249,
-          "fixed_prompt_before": 2705,
-          "after": 8825,
-          "fixed_prompt_after": 2696
+          "before": 20860,
+          "fixed_prompt_before": 2328,
+          "after": 8436,
+          "fixed_prompt_after": 2319
         }
       ],
       "excluded_budget_rows": 6,
@@ -46,32 +46,32 @@
     {
       "connection": "stand-in model",
       "model": "stub",
-      "window": 32768,
+      "window": 34816,
       "run": "typed-continue",
       "compactions": [
         {
-          "before": 21311,
-          "fixed_prompt_before": 2706,
-          "after": 9279,
-          "fixed_prompt_after": 2707
+          "before": 20849,
+          "fixed_prompt_before": 2329,
+          "after": 8777,
+          "fixed_prompt_after": 2330
         },
         {
-          "before": 21659,
-          "fixed_prompt_before": 2714,
-          "after": 8681,
-          "fixed_prompt_after": 2701
+          "before": 21157,
+          "fixed_prompt_before": 2337,
+          "after": 11147,
+          "fixed_prompt_after": 2341
         },
         {
-          "before": 21105,
-          "fixed_prompt_before": 2705,
-          "after": 8825,
-          "fixed_prompt_after": 2696
+          "before": 21471,
+          "fixed_prompt_before": 2345,
+          "after": 8436,
+          "fixed_prompt_after": 2328
         }
       ],
-      "excluded_budget_rows": 7,
+      "excluded_budget_rows": 6,
       "kinds": [
         "prune",
-        "fresh",
+        "prune",
         "fresh"
       ],
       "compactions_followed_by_recall": 0,
@@ -82,32 +82,32 @@
     {
       "connection": "stand-in model",
       "model": "stub",
-      "window": 32768,
+      "window": 34816,
       "run": "Continue",
       "compactions": [
         {
-          "before": 21311,
-          "fixed_prompt_before": 2706,
-          "after": 9279,
-          "fixed_prompt_after": 2707
+          "before": 20849,
+          "fixed_prompt_before": 2329,
+          "after": 8777,
+          "fixed_prompt_after": 2330
         },
         {
-          "before": 21659,
-          "fixed_prompt_before": 2714,
-          "after": 8681,
-          "fixed_prompt_after": 2701
+          "before": 21157,
+          "fixed_prompt_before": 2337,
+          "after": 11147,
+          "fixed_prompt_after": 2341
         },
         {
-          "before": 21105,
-          "fixed_prompt_before": 2705,
-          "after": 8825,
-          "fixed_prompt_after": 2696
+          "before": 21471,
+          "fixed_prompt_before": 2345,
+          "after": 8436,
+          "fixed_prompt_after": 2328
         }
       ],
-      "excluded_budget_rows": 7,
+      "excluded_budget_rows": 6,
       "kinds": [
         "prune",
-        "fresh",
+        "prune",
         "fresh"
       ],
       "compactions_followed_by_recall": 0,
@@ -118,26 +118,26 @@
     {
       "connection": "stand-in model",
       "model": "stub",
-      "window": 32768,
+      "window": 34816,
       "run": "queued-message",
       "compactions": [
         {
-          "before": 21109,
-          "fixed_prompt_before": 2703,
-          "after": 11059,
-          "fixed_prompt_after": 2704
+          "before": 20720,
+          "fixed_prompt_before": 2326,
+          "after": 10670,
+          "fixed_prompt_after": 2328
         },
         {
-          "before": 21427,
-          "fixed_prompt_before": 2712,
-          "after": 6769,
-          "fixed_prompt_after": 2695
+          "before": 21038,
+          "fixed_prompt_before": 2335,
+          "after": 6380,
+          "fixed_prompt_after": 2317
         },
         {
-          "before": 21249,
-          "fixed_prompt_before": 2705,
-          "after": 11195,
-          "fixed_prompt_after": 2706
+          "before": 20860,
+          "fixed_prompt_before": 2328,
+          "after": 10806,
+          "fixed_prompt_after": 2328
         }
       ],
       "excluded_budget_rows": 5,
@@ -154,14 +154,14 @@
     {
       "connection": "stand-in model",
       "model": "stub",
-      "window": 32768,
+      "window": 34816,
       "run": "prune+summary",
       "compactions": [
         {
-          "before": 18943,
-          "fixed_prompt_before": 2699,
-          "after": 2735,
-          "fixed_prompt_after": 2661
+          "before": 18554,
+          "fixed_prompt_before": 2324,
+          "after": 2346,
+          "fixed_prompt_after": 2278
         }
       ],
       "excluded_budget_rows": 3,

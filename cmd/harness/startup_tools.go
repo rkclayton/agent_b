@@ -156,6 +156,7 @@ func (a *harnessApp) wireTools() {
 	// than read from its extracted text.
 	agent.SetInlineDocumentLimit(a.cfg.Tools.Attachments.InlineDocumentLimit())
 	a.runner = agent.NewRunner(a.bus, toolRegistry, a.renderer, a.web.Connection, a.web.ConfigSnapshot)
+	a.runner.SetRecordDirectory(a.memoryManager.RecordIndex)
 	callServiceTool.SetHelperResultSource(a.runner.HelperResult) // item 35u: a helper counts its own reads
 	a.runner.SetDelegateFileCoordinator(coordinator)
 	a.runner.SetTrustedFolderWriter(a.web.TrustFolders)

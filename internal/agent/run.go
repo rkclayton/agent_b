@@ -111,6 +111,7 @@ func cutHookText(value string, limit int) (string, bool) {
 }
 
 type Runner struct {
+	recordDirectory    func(string, string) (string, error)
 	stopping           stoppingStore // item 36n (i): a finished run's stopping-point counts
 	bus                *events.Bus
 	tools              *tools.Registry
@@ -1473,6 +1474,26 @@ func (r *Runner) PublishBudget(ctx context.Context, s *session.Session) {
 	}
 	r.bus.Publish(events.New(events.BudgetEvent, s.ID, "", budget))
 }
+
+// SetRecordDirectory connects the selected profile's generated record index.
+func (r *Runner) SetRecordDirectory(index func(string, string) (string, error)) {
+	r.recordDirectory = index
+}
+
+func (r *Runner) withRecordDirectory(system string, s *session.Session) (string, error) {
+	if r.recordDirectory == nil || !r.cfg().Memory.Enabled {
+		return system, nil
+	}
+	index, err := r.recordDirectory(s.AgentIDCopy(), s.MemoryFolder())
+	if err != nil {
+		return "", err
+	}
+	if index == "" {
+		return system, nil
+	}
+	return system + "\n\n" + index, nil
+}
+
 func (r *Runner) measureSession(ctx context.Context, p *config.Connection, s *session.Session, currentReasoning map[string]bool, mark bool) (events.Budget, error) {
 	enabled := s.EnabledTools()
 	toolNames := r.tools.Names(enabled)
@@ -1487,6 +1508,10 @@ func (r *Runner) measureSession(ctx context.Context, p *config.Connection, s *se
 	memoryBlock := s.WorkspaceMemory()
 	workspaceMemory := r.prompt.RenderSkillParts(p, s, toolNames, s.ProjectBlock, skillsBlock, memoryBlock, "")
 	system := r.prompt.RenderSkillParts(p, s, toolNames, s.ProjectBlock, skillsBlock, memoryBlock, s.AgentMemory())
+	system, indexErr := r.withRecordDirectory(system, s)
+	if indexErr != nil {
+		return events.Budget{}, indexErr
+	}
 	// As the run's own assembly does, harness abort records lead the list: a
 	// system-role record mid-history is refused by chat templates.
 	all := s.MessagesCopy()

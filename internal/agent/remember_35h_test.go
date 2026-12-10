@@ -83,40 +83,28 @@ func TestRememberRefusalsAreClassedByCause35h(t *testing.T) {
 		t.Fatalf("a 4,096-byte fact was refused: %s", outcome.Content)
 	}
 	over := registry.CallDetailed(t.Context(), chat, "remember", map[string]any{"note": whole + strings.Repeat("n", 904), "scope": "user", "subject": "Fixture", "fact": "Longer"})
-	if over.OK || !strings.Contains(over.Content, "5000 bytes") || !strings.Contains(over.Content, "4096") || ToolErrorClass(over.Content) != ClassInvalidArgs {
-		t.Fatalf("oversized fact: %s class=%s", over.Content, ToolErrorClass(over.Content))
+	if !over.OK || !strings.Contains(over.Content, "too long for memory") {
+		t.Fatalf("large record: %s", over.Content)
 	}
+
 	half := registry.CallDetailed(t.Context(), chat, "remember", map[string]any{"note": "Only a key", "scope": "user", "fact": "Address"})
 	if half.OK || ToolErrorClass(half.Content) != ClassInvalidArgs {
 		t.Fatalf("fact without subject: %s class=%s", half.Content, ToolErrorClass(half.Content))
 	}
 
 	registry, manager, chat = rememberRig35h(t, 60)
-	var refused tools.CallOutcome
-	kept := 0
 	for index := 0; index < 20; index++ {
 		outcome := registry.CallDetailed(t.Context(), chat, "remember", map[string]any{"note": strings.Repeat("fact text ", 4) + string(rune('a'+index)), "scope": "user", "subject": "Fixture", "fact": string(rune('A' + index))})
-		if !outcome.OK {
-			refused = outcome
-			break
+		if !outcome.OK || !strings.Contains(outcome.Content, "of 60 tokens") {
+			t.Fatal(outcome.Content)
 		}
-		kept++
-	}
-	if refused.Content == "" {
-		t.Fatal("a full layer accepted every keyed fact")
-	}
-	for _, want := range []string{"memory is full", "notes", "tokens with this one", "of 60", "Remove a note"} {
-		if !strings.Contains(refused.Content, want) {
-			t.Fatalf("full refusal %q lacks %q", refused.Content, want)
-		}
-	}
-	if ToolErrorClass(refused.Content) != ClassTooLarge {
-		t.Fatalf("full refusal class=%s", ToolErrorClass(refused.Content))
 	}
 	facts, err := manager.Facts(chat.AgentID, "", false)
-	if err != nil || len(facts) != kept {
-		t.Fatalf("a refusal changed the current facts: %d of %d, %v", len(facts), kept, err)
+	_, total, searchErr := manager.SearchRecords(chat.AgentID, "", "fact text", 0, 50)
+	if err != nil || searchErr != nil || len(facts)+total != 20 || total == 0 {
+		t.Fatalf("current=%d stored=%d errors=%v/%v", len(facts), total, err, searchErr)
 	}
+
 }
 
 // Check 4: a removal is a remember call, so it meets exactly the approval a save meets in

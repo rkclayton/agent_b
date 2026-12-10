@@ -35,6 +35,7 @@ func (*Recall) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
+			"name":    map[string]any{"type": "string", "description": "Open the full stored record with this exact name."},
 			"query":   map[string]any{"type": "string", "description": "A word or phrase from the detail you need, found case-insensitively in this chat's record and your saved notes. To list every saved note instead, send only limit."},
 			"offset":  map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based matching result offset."},
 			"limit":   map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "description": "Results to return; defaults to 20."},
@@ -47,6 +48,7 @@ func (*Recall) Schema() map[string]any {
 }
 
 type recallEntry struct {
+	Untrusted bool            `json:"untrusted,omitempty"`
 	Source    string          `json:"source"`
 	Layer     string          `json:"layer,omitempty"`
 	Note      string          `json:"note,omitempty"`
@@ -59,6 +61,18 @@ type recallEntry struct {
 }
 
 func (r *Recall) Call(_ context.Context, s *session.Session, args map[string]any) (string, error) {
+	if name, ok := args["name"].(string); ok {
+		offset, err := historyInteger(args, "offset", 0)
+		if err != nil {
+			return "", err
+		}
+		page, err := r.memory.OpenRecord(s.AgentID, s.MemoryFolder(), name, int64(offset))
+		if err != nil {
+			return "", err
+		}
+		data, err := json.Marshal(page)
+		return string(data), err
+	}
 	_, hasQuery := args["query"]
 	_, hasOffset := args["offset"]
 	_, hasLimit := args["limit"]
@@ -112,7 +126,14 @@ func (r *Recall) Call(_ context.Context, s *session.Session, args map[string]any
 	for index := max(0, offset-chat); index < len(notes) && len(entries) < limit; index++ {
 		entries = append(entries, notes[index])
 	}
-	encoded, err := json.Marshal(map[string]any{"entries": entries, "total": chat + len(notes)})
+	records, totalRecords, err := r.memory.SearchRecords(s.AgentID, s.MemoryFolder(), query, max(0, offset-chat-len(notes)), limit-len(entries))
+	if err != nil {
+		return "", err
+	}
+	for _, rec := range records {
+		entries = append(entries, recallEntry{Source: "record", Subject: rec.Name, Untrusted: rec.Untrusted})
+	}
+	encoded, err := json.Marshal(map[string]any{"entries": entries, "total": chat + len(notes) + totalRecords})
 	return string(encoded), err
 }
 

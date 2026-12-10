@@ -359,6 +359,10 @@ func (x *runState) buildRequest() runOutcome {
 		workspaceMemory := x.s.WorkspaceMemory()
 		systemWorkspaceMemory := r.prompt.RenderSkillParts(x.connection, x.s, x.toolNames, x.s.ProjectBlock, skills, workspaceMemory, "")
 		x.system = r.prompt.RenderSkillParts(x.connection, x.s, x.toolNames, x.s.ProjectBlock, skills, workspaceMemory, x.s.AgentMemory())
+		x.system, x.budgetErr = r.withRecordDirectory(x.system, x.s)
+		if x.budgetErr != nil {
+			return
+		}
 		messages := []llm.Message{}
 		requestRecords := make([]events.Message, 0, len(records))
 		current := runningTurnIDs(records, x.s.RunPin())

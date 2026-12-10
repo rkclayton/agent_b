@@ -178,8 +178,9 @@ write internal/delivery/delivery.go 3
 write internal/events/jsonl.go 12
 write internal/events/retained.go 10
 write internal/hardening/manager_windows.go 1
-write internal/memory/memory.go 21
+write internal/memory/memory.go 20
 write internal/memory/note_layers.go 2
+write internal/memory/records.go 9
 write internal/modelinstall/install.go 16
 write internal/modelinstall/lifecycle.go 5
 write internal/nativepolicy/native_windows.go 2

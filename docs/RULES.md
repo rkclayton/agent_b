@@ -97,6 +97,9 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | **Memory and skills** |  |  |  |  |
 | Scope invalid | A saved note names a scope outside the offered choices. | `error: scope %q is not one of user, repository or environment` | always | you 2026-10-08 |
 | Scope required | A saved note omits its scope. | `error: scope is required: user, repository, or environment` | always | you 2026-10-08 |
+| Memory line | Save a standing rule as one sentence of at most 200 characters. A longer note goes whole into a named record. | `too long for memory` | 200 characters | operator 2026-12-08 15:47, item 365 g1 |
+| Memory budget | Above 4,000 tokens by default, move the longest lines whole to records until memory fits and report their names. | `Moved to records` | memory → max tokens | operator 2026-12-08 15:47, item 365 g3 |
+| Memory upgrade | Once per profile move active notes over 200 characters to records and report counts moved and kept. | `Memory upgrade moved` | one-time migration | operator 2026-12-08 15:47, item 365 g6 |
 | Memory read-only | The command-line `agentb` runs without `--memory`. | `error: memory is read-only in this run` | `--memory` | not asked for; found 2026-11-29 |
 | Built-in skill replacement | A replace or a skill proposal names an included skill. | `cannot be replaced` | always | you 2026-11-29, item 30s |
 | Skill proposal | A proposed skill folder has no valid SKILL.md or cannot be read. | `skill proposal refused` | always | planner 2026-11-29, kept by you |

@@ -158,7 +158,7 @@ func TestAReplacementFragmentMustNameOnlyOneNote2tu(t *testing.T) {
 	}
 }
 
-func TestAFullLayerSavesTheNewNoteAndDropsTheOldest2vi(t *testing.T) {
+func TestAFullLayerMovesTheLongestWhole365(t *testing.T) {
 	manager, path := writer(t)
 	// A budget of 40 tokens is about 160 characters.
 	long := strings.Repeat("a durable fact ", 8)
@@ -174,9 +174,14 @@ func TestAFullLayerSavesTheNewNoteAndDropsTheOldest2vi(t *testing.T) {
 		t.Fatalf("dropped=%d, want 1", dropped)
 	}
 	notes, _ := manager.Notes(path)
-	if len(notes) != 1 || notes[0].Text != strings.TrimSpace(newest) {
-		t.Fatalf("the newest note was not kept alone: %+v", notes)
+	if len(notes) != 1 || notes[0].Text != strings.TrimSpace(long) {
+		t.Fatalf("the shorter note did not remain in memory: %+v", notes)
 	}
+	page, err := openRecord(path+".records", storedNoteName("", newest), 0)
+	if err != nil || page.Content != strings.TrimSpace(newest) {
+		t.Fatal("longest note was not preserved whole", err)
+	}
+
 }
 
 func TestMemoryLayerFullBound2vi(t *testing.T) {

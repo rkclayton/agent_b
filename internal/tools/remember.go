@@ -30,21 +30,23 @@ func (r *Remember) SetConfig(cfg func() config.Config) { r.cfg = cfg }
 
 func (*Remember) Name() string { return "remember" }
 func (*Remember) Description() string {
-	return "Save one durable fact for a future chat that will use it. Call recall first. A note needs only note and scope; to keep one fact current, also give a subject and a fact key. Use scope user for facts, preferences and reply style, shared across profiles unless this agent is private. Other scopes: repository (project), environment (machine). For multiple projects, pass the folder or name as project. A distinctive replaces string still updates a legacy note in the default layer. Never save transient state."
+	return "Keep a single standing rule or fact about the user in memory if it should change how you handle an unrelated task. Save subject-specific material or an unclear keep request as a named record. Say where you saved it. A record can be appended to or replaced. Use a subject to update a memory line, or a recall reference to update or remove a saved note."
 }
 func (*Remember) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"note":      map[string]any{"type": "string"},
-			"scope":     map[string]any{"type": "string", "enum": []string{"user", "repository", "environment"}},
-			"replaces":  map[string]any{"type": "string"},
-			"project":   map[string]any{"type": "string"},
-			"subject":   map[string]any{"type": "string", "description": "Group, such as Gateway."},
-			"fact":      map[string]any{"type": "string", "description": "Short stable key within the subject, such as Address; not a title or the note's text."},
-			"reference": map[string]any{"type": "string", "description": "Exact reference returned by recall; updates, or with an empty note removes, that note."},
+			"note":        map[string]any{"type": "string"},
+			"destination": map[string]any{"type": "string", "enum": []string{"memory", "record"}, "description": "Memory for a standing rule wanted before every task; record for a subject or unclear request."},
+			"name":        map[string]any{"type": "string", "description": "Name for a stored record, used to open it in a later chat."},
+			"operation":   map[string]any{"type": "string", "enum": []string{"append", "replace"}, "description": "How to update an existing named record."},
+			"replaces":    map[string]any{"type": "string"},
+			"project":     map[string]any{"type": "string"},
+			"subject":     map[string]any{"type": "string", "description": "Group, such as Gateway."},
+			"fact":        map[string]any{"type": "string", "description": "Short stable key within the subject, such as Address; not a title or the note's text."},
+			"reference":   map[string]any{"type": "string", "description": "Exact reference returned by recall; updates, or with an empty note removes, that note."},
 		},
-		"required": []string{"note", "scope"},
+		"required": []string{"note"},
 	}
 }
 
@@ -65,10 +67,20 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 	if strings.TrimSpace(note) == "" && reference == "" {
 		return "", fmt.Errorf("%w: note is empty; to remove a saved note, pass its reference from recall with an empty note", memory.ErrInvalidWrite)
 	}
-	// an unscoped note is REFUSED. The scope is the model saying what kind
-	// of fact this is, and guessing it for them is how the folder layer filled
-	// up with facts about the operator.
+	// Replayed calls retain their original layer. New calls select memory or
+	// records; an unspecified destination keeps the material outside the prompt.
 	scope := strings.ToLower(strings.TrimSpace(stringValue(args["scope"], "")))
+	destination := stringValue(args["destination"], "")
+	if destination != "" && destination != "memory" && destination != "record" {
+		return "", fmt.Errorf("%w: destination must be memory or record", memory.ErrInvalidWrite)
+	}
+	if scope == "" && (destination != "" || reference != "") {
+		scope = "user"
+	}
+	defaultStore := scope == "" && destination == "" && reference == ""
+	if defaultStore {
+		scope = "user"
+	}
 	switch scope {
 	case "user", "repository", "environment":
 	case "":
@@ -114,7 +126,38 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 			path = r.memory.ProfileNotesPath()
 		}
 	}
-	write := memory.Write{
+	multiSentence := strings.ContainsAny(strings.TrimSpace(note), "\n\r") || (destination == "memory" && strings.Contains(strings.TrimSpace(note), ". "))
+	if note != "" && (multiSentence || destination == "record" || defaultStore || len([]rune(note)) > 200 || s.UntrustedInTurn()) {
+		name := strings.TrimSpace(stringValue(args["name"], stringValue(args["subject"], "")))
+		if _, named := args["name"]; !named && name != "" && stringValue(args["fact"], "") != "" {
+			name += " / " + stringValue(args["fact"], "")
+		}
+		if name == "" {
+			name = firstWords(note, 6)
+			if r := []rune(name); len(r) > 100 {
+				name = string(r[:100])
+			}
+		}
+		legacyPath := ""
+		if _, legacy := args["scope"]; legacy && destination == "" {
+			legacyPath = path
+		}
+		result, err := r.memory.SaveKeepRecord(s.AgentID, legacyPath, name, note, stringValue(args["operation"], ""), s.UntrustedInTurn(), args["name"] == nil && args["subject"] == nil)
+		if err != nil {
+			return "", err
+		}
+		reason := ""
+		if multiSentence && destination != "record" {
+			reason = " (memory holds one sentence)"
+		}
+		if len([]rune(note)) > 200 && destination != "record" {
+			reason = " (too long for memory)"
+		}
+		return r.withUsage(s.AgentID, "ok: "+result+reason)
+	}
+	var moved []string
+	var changedSubject bool
+	write := memory.Write{Moved: &moved, ReplacedSubject: &changedSubject,
 		Note:            note,
 		Scope:           scope,
 		Replaces:        stringValue(args["replaces"], ""),
@@ -127,6 +170,14 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		UntrustedInTurn: s.UntrustedInTurn(),
 		Budget:          r.budget(),
 	}
+	if destination == "memory" && write.Reference == "" && write.Replaces == "" {
+		if write.Subject == "" {
+			write.Subject = firstWords(note, 3)
+		}
+		if write.Fact == "" {
+			write.Fact = "memory"
+		}
+	}
 	duplicate, dropped, err := r.memory.WriteNoteResult(path, write)
 	// item 35h: a reference that names no note is refused by name; an ambiguous one keeps
 	// its own sentence
@@ -138,19 +189,20 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	if duplicate {
 		if reference != "" {
-			return "ok: the fact already has that value", nil
+			return r.withUsage(s.AgentID, "ok: the fact already has that value")
 		}
-		return "ok: already noted", nil
+		return r.withUsage(s.AgentID, "ok: already noted")
 	}
 	replaced := ""
+	if changedSubject {
+		replaced = " Replaced the memory line for its subject."
+	}
 	if strings.TrimSpace(write.Replaces) != "" {
 		replaced = " Replaced: " + firstWords(write.Replaces, 8) + "."
 	}
 	trimmed := ""
-	if dropped == 1 {
-		trimmed = " Dropped 1 oldest note."
-	} else if dropped > 1 {
-		trimmed = fmt.Sprintf(" Dropped %d oldest notes.", dropped)
+	if dropped > 0 {
+		trimmed = " Moved to records: " + strings.Join(moved, ", ") + "."
 	}
 	r.bus.Publish(events.New(events.MemoryNoted, s.ID, s.Run.LastRunID, map[string]any{
 		"note": note, "path": path, "target": target, "agent_id": s.AgentID,
@@ -159,13 +211,21 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		"untrusted_in_turn": write.UntrustedInTurn,
 	}))
 	if reference != "" {
-		return fmt.Sprintf("ok: updated the existing %s fact", scope), nil
+		return r.withUsage(s.AgentID, fmt.Sprintf("ok: updated the existing %s fact", scope))
 	}
-	return fmt.Sprintf("ok: noted as %s; active next session.%s%s", scope, replaced, trimmed), nil
+	return r.withUsage(s.AgentID, fmt.Sprintf("ok: noted as %s; active next session.%s%s", scope, replaced, trimmed))
 }
 
 // unknownReference refuses a reference recall did not return, by name (item 35h). It
 // reads as an argument fault and still matches the store's not-found error.
+func (r *Remember) withUsage(agentID, result string) (string, error) {
+	lines, tokens, err := r.memory.MemoryUsage(agentID)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s; memory: %d lines, %d of %d tokens", result, lines, tokens, r.budget()), nil
+}
+
 func unknownReference(reference string, cause error) error {
 	return referenceError{fmt.Errorf("%w: no saved note has reference %q; use one recall returned. A new note leaves reference out, and fact is a short key such as Address", memory.ErrInvalidWrite, reference), cause}
 }
@@ -216,7 +276,7 @@ func firstWords(value string, count int) string {
 // budget is the per-layer file budget retained under its compatible key.
 func (r *Remember) budget() int {
 	if r.cfg == nil {
-		return 0
+		return config.DefaultMemoryMaxTokens
 	}
 	return r.cfg().Memory.MaxTokens
 }

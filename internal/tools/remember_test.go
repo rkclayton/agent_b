@@ -183,16 +183,12 @@ func TestRememberTargetSeparatesWorkspaceAndAgentMemory(t *testing.T) {
 	if err != nil || !strings.Contains(value, "Folder memory:\n") || !strings.Contains(value, "project fact") || !strings.Contains(value, "Agent memory:\n") || !strings.Contains(value, "operator preference") {
 		t.Fatalf("recall=%q err=%v", value, err)
 	}
-	// Item 2jf (b): scope has NO DEFAULT. A default is how the folder layer
-	// filled with facts about the operator -- the model has to say what kind of
-	// fact this is, and an unscoped note is refused rather than guessed at.
 	properties := remember.Schema()["properties"].(map[string]any)
-	scope := properties["scope"].(map[string]any)
-	if _, defaulted := scope["default"]; defaulted {
-		t.Fatalf("scope has a default: %#v", scope)
+	if properties["scope"] != nil || properties["destination"] == nil {
+		t.Fatalf("memory destination schema: %v", properties)
 	}
-	if required, _ := remember.Schema()["required"].([]string); len(required) != 2 {
-		t.Fatalf("required=%v, want note and scope", required)
+	if required := remember.Schema()["required"].([]string); len(required) != 1 || required[0] != "note" {
+		t.Fatalf("required=%v", required)
 	}
 }
 
@@ -200,7 +196,7 @@ func TestRecallReadsRememberEntryAndRememberStillDetectsDuplicate(t *testing.T) 
 	remember, recall, item, _ := memoryTools(t)
 	ctx := context.Background()
 	result, err := remember.Call(ctx, item, map[string]any{"note": "prefer focused tests first", "scope": "user"})
-	if err != nil || result != "ok: noted as user; active next session." {
+	if err != nil || !strings.HasPrefix(result, "ok: noted as user; active next session.; memory:") {
 		t.Fatalf("remember.Call() = %q, %v", result, err)
 	}
 	result, err = recall.Call(ctx, item, nil)
@@ -208,7 +204,7 @@ func TestRecallReadsRememberEntryAndRememberStillDetectsDuplicate(t *testing.T) 
 		t.Fatalf("recall.Call() = %q, %v", result, err)
 	}
 	result, err = remember.Call(ctx, item, map[string]any{"note": "prefer focused tests first", "scope": "user"})
-	if err != nil || result != "ok: already noted" {
+	if err != nil || !strings.HasPrefix(result, "ok: already noted; memory:") {
 		t.Fatalf("duplicate remember.Call() = %q, %v", result, err)
 	}
 }
@@ -254,7 +250,7 @@ func TestRememberUpdatesSharedLegacyFactFromPrivateAgent(t *testing.T) {
 	update := map[string]any{"note": "Use gateway-new.example.test", "scope": "user", "reference": reference, "subject": "Gateway", "fact": "Address"}
 	for _, want := range []string{"ok: updated the existing user fact", "ok: the fact already has that value"} {
 		outcome := registry.CallDetailed(t.Context(), agent, "remember", update)
-		if !outcome.OK || outcome.Content != want {
+		if !outcome.OK || !strings.HasPrefix(outcome.Content, want+"; memory:") {
 			t.Fatalf("registered update: %+v, want %s", outcome, want)
 		}
 	}
@@ -322,17 +318,17 @@ func TestRememberReportsTrimAndRecallReturnsNewestFirst2vi(t *testing.T) {
 		return cfg
 	}
 	ctx := context.Background()
-	first := strings.Repeat("first durable fact ", 7)
-	second := strings.Repeat("newest durable fact ", 7)
+	first := strings.Repeat("first durable fact ", 6)
+	second := strings.Repeat("newest durable fact ", 3)
 	if _, err := remember.Call(ctx, item, map[string]any{"note": first, "scope": "user"}); err != nil {
 		t.Fatal(err)
 	}
 	result, err := remember.Call(ctx, item, map[string]any{"note": second, "scope": "user"})
-	if err != nil || !strings.Contains(result, "Dropped 1 oldest note.") {
+	if err != nil || !strings.Contains(result, "Moved to records:") {
 		t.Fatalf("remember=%q err=%v", result, err)
 	}
 	recalled, err := recall.Call(ctx, item, nil)
-	if err != nil || strings.Contains(recalled, first) || !strings.Contains(recalled, second) {
+	if err != nil || strings.Contains(recalled, strings.TrimSpace(first)) || !strings.Contains(recalled, strings.TrimSpace(second)) {
 		t.Fatalf("recall=%q err=%v", recalled, err)
 	}
 
@@ -355,7 +351,7 @@ func TestRememberSavesAndRecallsRepositoryGateNote2ve(t *testing.T) {
 	remember, recall, item, _ := memoryTools(t)
 	note := "The repository CI gate says do not bypass tools/check-release.mjs."
 	result, err := remember.Call(context.Background(), item, map[string]any{"note": note, "scope": "repository"})
-	if err != nil || result != "ok: noted as repository; active next session." {
+	if err != nil || !strings.HasPrefix(result, "ok: noted as repository; active next session.; memory:") {
 		t.Fatalf("remember=%q err=%v", result, err)
 	}
 	if recalled, err := recall.Call(context.Background(), item, nil); err != nil || !strings.Contains(recalled, note) {
@@ -382,7 +378,7 @@ func TestRecallSchemaExposesNoPath(t *testing.T) {
 	_, recall, _, _ := memoryTools(t)
 	properties, ok := recall.Schema()["properties"].(map[string]any)
 	_, path := properties["path"]
-	if !ok || path || len(properties) != 4 || properties["query"] == nil || properties["offset"] == nil || properties["limit"] == nil || properties["history"] == nil {
+	if !ok || path || len(properties) != 5 || properties["name"] == nil || properties["query"] == nil || properties["offset"] == nil || properties["limit"] == nil || properties["history"] == nil {
 		t.Fatalf("recall properties = %#v, want query, offset, limit and history only", recall.Schema()["properties"])
 	}
 }
@@ -410,7 +406,7 @@ func TestRememberToolsBlockByteDelta(t *testing.T) {
 	// project selection and 2tu documents distinctive fragment replacement. 35h
 	// adds removal by reference and says a plain note needs no subject or fact key.
 	// Item 36s removes the description sentences its fact and reference arguments already say: 839.
-	const wantDelta = 839
+	const wantDelta = 990
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("remember tools-block byte delta=%d, want %d", delta, wantDelta)
 	}
@@ -423,7 +419,7 @@ func TestRememberToolsBlockByteDelta(t *testing.T) {
 func TestScopeDecidesTheLayerAndIsRequired2jf(t *testing.T) {
 	remember, _, item, _ := memoryTools(t)
 	ctx := context.Background()
-	if result, _ := remember.Call(ctx, item, map[string]any{"note": "unscoped"}); !strings.Contains(result, "scope is required") {
+	if result, _ := remember.Call(ctx, item, map[string]any{"note": "unscoped"}); !strings.Contains(result, "stored record") {
 		t.Errorf("an unscoped note was accepted: %q", result)
 	}
 	if result, _ := remember.Call(ctx, item, map[string]any{"note": "bad scope", "scope": "folder"}); !strings.Contains(result, "not one of user, repository or environment") {

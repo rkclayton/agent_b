@@ -38,7 +38,7 @@ func TestRulesPageMatchesRuntime2vg(t *testing.T) {
 	root := filepath.Join("..", "..")
 	page := ruleRead(t, filepath.Join(root, "docs", "RULES.md"))
 	runEnds, codes, problems := rulesPageCodes(page)
-	paths := []string{filepath.Join(root, "internal", "context", "one_rule.go"), filepath.Join(root, "internal", "context", "prune_order.go"), filepath.Join(root, "internal", "context", "compact.go"), filepath.Join(root, "internal", "web", "skills.go"), filepath.Join(root, "cmd", "agentb", "main.go")}
+	paths := []string{filepath.Join(root, "cmd", "harness", "startup_services.go"), filepath.Join(root, "internal", "context", "one_rule.go"), filepath.Join(root, "internal", "context", "prune_order.go"), filepath.Join(root, "internal", "context", "compact.go"), filepath.Join(root, "internal", "web", "skills.go"), filepath.Join(root, "cmd", "agentb", "main.go")}
 	for _, dir := range []string{"agent", "tools", "credential"} {
 		entries, err := os.ReadDir(filepath.Join(root, "internal", dir))
 		if err != nil {

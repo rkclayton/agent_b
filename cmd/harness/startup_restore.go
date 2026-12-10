@@ -47,6 +47,7 @@ func (a *harnessApp) onProfileChanged(nextRoot string) error {
 	a.bus.SetDurableSink(retainedSink(nextWriters), nextProjector.Apply, nextProjector.MarkStale)
 	a.bus.SetTransientSink(nextProjector.ApplyTransient)
 	a.web.SetProjection(nextProjector, nextWriters)
+	a.migrateMemoryRecords()
 	if closeErr := a.writers.Close(); closeErr != nil {
 		log.Printf("close previous profile event logs: %v", closeErr)
 	}

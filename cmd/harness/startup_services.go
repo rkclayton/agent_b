@@ -83,6 +83,7 @@ func (a *harnessApp) wireServices() {
 		}
 		return llm.New(connection).Tokenize(ctx, text, false)
 	}, a.roots.Data)
+	a.migrateMemoryRecords()
 	a.workspaceManager = workspaceinfo.New(a.memoryManager.Dir(), a.memoryManager.Path)
 	a.registry = session.NewRegistry(a.bus, a.writers, a.web.Connection, 0, a.web.ConfigSnapshot)
 	a.registry.SetDataRoot(a.paths.Data)
@@ -192,5 +193,15 @@ func (a *harnessApp) wireServices() {
 
 	if err := a.renderer.LoadDelegate(filepath.Join(a.paths.Application, "prompts", "delegate.md")); err != nil {
 		log.Printf("debug: %v", err)
+	}
+}
+
+func (a *harnessApp) migrateMemoryRecords() {
+	if moved, kept, changed, err := a.memoryManager.MigrateRecords(); err != nil {
+		log.Printf("memory migration incomplete: %T", err)
+	} else if changed && moved+kept > 0 {
+		notice := fmt.Sprintf("Memory upgrade moved %d notes to records and kept %d in memory.", moved, kept)
+		log.Print(notice)
+		a.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": a.cfg.Masked(), "notice": notice}))
 	}
 }

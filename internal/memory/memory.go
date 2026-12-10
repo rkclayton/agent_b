@@ -344,7 +344,7 @@ func (m *Manager) load(ctx context.Context, path, connectionID, heading string) 
 		}
 		plain, fact := splitFact(line)
 		visibleBytes += len(plain) + 1
-		if fact.ID != "" {
+		if fact.ID != "" || path == m.SharedPath() || path == m.ProfileNotesPath() || strings.HasPrefix(filepath.Base(path), "agent-") {
 			current := promptFactLine(parseNote(plain), fact)
 			lines = append(lines, current)
 			facts = append(facts, current)
@@ -608,15 +608,17 @@ func (m *Manager) NoteAgent(agentID, note string) (string, bool, error) {
 // here is a property of the FILE rather than of prompt injection. The newest
 // note is saved and oldest records are removed until the bounded file fits.
 type Write struct {
-	Note      string
-	Scope     string // user | repository | environment
-	Replaces  string // the text of the note this supersedes, or empty
-	Subject   string
-	Fact      string
-	Reference string
-	Run       string
-	Chat      string
-	Turn      int
+	Moved           *[]string
+	ReplacedSubject *bool
+	Note            string
+	Scope           string // user | repository | environment
+	Replaces        string // the text of the note this supersedes, or empty
+	Subject         string
+	Fact            string
+	Reference       string
+	Run             string
+	Chat            string
+	Turn            int
 	// UntrustedInTurn marks a note written in a turn that had an untrusted tool
 	// result in it. (e): a note that arrived beside external content is marked,
 	// because that is the note somebody should look at twice.
@@ -642,12 +644,8 @@ func (m *Manager) WriteNote(path string, write Write) (bool, error) {
 	return duplicate, err
 }
 
-// WriteNoteResult saves the new note, then evicts oldest notes until the layer
-// fits. The newest note is retained even when it alone exceeds a configured
-// budget. A keyed fact (subject and fact, or a reference) is the exception: it is
-// refused when its layer is full, because evicting the oldest facts would drop
-// facts the agent still holds as current without saying so; the refusal says how
-// full the layer is and that removing a note makes room (item 35h).
+// WriteNoteResult saves a note, preserving the longest lines in records if
+// necessary to keep the current layer within its configured token budget.
 func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 	note := strings.TrimSpace(write.Note)
 	if note == "" {
@@ -670,16 +668,33 @@ func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 			return false, 0, fmt.Errorf("%w: use a fact reference or replaces, not both", ErrInvalidWrite)
 		}
 		updated, duplicate, err := saveFactInLines(path, lines, write)
+		if errors.Is(err, ErrMemoryFull) && write.Moved != nil && write.Reference == "" {
+			// A count-limited layer can already be full at a larger configured
+			// token allowance. Preserve the incoming fact as a record.
+			moved, saveErr := archiveMemoryLine(path+".records", encodeFact(formatNote(note, write), factRecord{Subject: write.Subject, Key: write.Fact}))
+			if saveErr != nil {
+				return false, 0, saveErr
+			}
+			*write.Moved = []string{moved}
+			return false, 1, nil
+		}
 		if err != nil || duplicate {
 			return duplicate, 0, err
 		}
-		if exceedsNoteBudget(updated, write.Budget) {
-			return false, 0, fmt.Errorf("%w: memory is full: %d notes, %d of %d tokens with this one; the current facts were kept. Remove a note (remember with its reference and an empty note) or replace one to make room", ErrMemoryFull, len(lines), noteTokens(updated), write.Budget)
+		if write.ReplacedSubject != nil {
+			*write.ReplacedSubject = len(updated) == len(lines)
+		}
+		updated, moved, err := spillMemoryLines(path+".records", updated, write.Budget)
+		if err != nil {
+			return false, 0, err
+		}
+		if write.Moved != nil {
+			*write.Moved = moved
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return false, 0, err
 		}
-		return false, 0, replaceMemoryFile(path, strings.Join(updated, "\n")+"\n")
+		return false, len(moved), replaceMemoryFile(path, strings.Join(updated, "\n")+"\n")
 	}
 	// A duplicate is still a duplicate, and says so rather than being written
 	// twice or refused as full.
@@ -729,11 +744,14 @@ func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 		lines = kept
 	}
 	lines = append(lines, formatNote(note, write))
-	dropped := 0
-	for len(lines) > 1 && exceedsNoteBudget(lines, write.Budget) {
-		lines = lines[1:]
-		dropped++
+	lines, moved, err := spillMemoryLines(path+".records", lines, write.Budget)
+	if err != nil {
+		return false, 0, err
 	}
+	if write.Moved != nil {
+		*write.Moved = moved
+	}
+	dropped := len(moved)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return false, dropped, err
 	}
@@ -754,7 +772,7 @@ func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 		if closeErr != nil {
 			return false, 0, closeErr
 		}
-	} else if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+	} else if err := replaceMemoryFile(path, strings.Join(lines, "\n")+"\n"); err != nil {
 		return false, dropped, err
 	}
 	if archived != "" {

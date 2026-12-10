@@ -57,16 +57,18 @@ type Shell struct {
 func NewShell(cfg config.Shell) *Shell {
 	return &Shell{cfg: cfg, startService: startServiceAccountProcess, startServiceInput: startServiceAccountProcessWithInput}
 }
+const commandFolderDescription = "Each new command starts in the current chat folder. Prefer relative paths."
+
 func (*Shell) Name() string { return "shell" }
 func (s *Shell) Description() string {
 	cfg, operatorCommands := s.configWithOperatorCommands()
 	// the description names the dialect the command actually runs in.
 	syntax := shellHostFor(cfg).Dialect()
-	description := "Run an unconfined inline command from the folder root. "
+	description := "Run an unconfined inline command. " + commandFolderDescription + " "
 	if cfg.ServiceAccount.Enabled {
 		description += "Shell has no public network (enforced outside the tool layer); use web_search or fetch_url for public network reads. "
 	}
-	description += "Use run_script for multi-line source. This is PowerShell, not cmd.exe: use Set-Location, not `cd /d`. " + syntax
+	description += "Use run_script for multi-line source. When changing folders use Set-Location (PowerShell syntax, not cmd.exe's `cd /d`). " + syntax
 	description += " Run `& $env:AGENTB_EXE browser` with no further arguments to read its page-rendering and driving verbs on demand."
 	if cfg.ServiceAccount.Enabled && len(operatorCommands) > 0 {
 		description += " Git and other configured commands need one decision per run; expect one prompt, not one per call."

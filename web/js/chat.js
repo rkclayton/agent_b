@@ -1072,14 +1072,17 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const elapsed = session.run?.status === "paused" ? activity.worked_ms :
     stageElapsed ?? (now - (activity.started_at || now) - (activity.waited_ms || 0));
   const blocker = store.sessions[session.run?.waiting_behind_session_id];
-  const actions = finishedWorkSentence(summary, { narrow: narrowWorkHead.matches });
+  const command = items.findLast(item => item.type === "tool" && (item.name === "shell" || item.name === "run_script" || (item.name === "process" && item.args?.action === "start")));
+  const commandTarget = command ? shortToolTarget(command.name, command.args, session.workspace_dir) : "";
+  const activeCommand = commandTarget && !command.result && session.run?.status === "running" && !session.pending_approval && activity.active_tool === command.name;
+  const actions = summary.tools === 1 && commandTarget ? `Ran ${commandTarget}` : finishedWorkSentence(summary, { narrow: narrowWorkHead.matches });
   const duration = outcome?.time ? activeRunMS(outcome.time) : summary.duration;
   const usage = outcome?.usage;
   const tokens = settledTokens(usage);
   const liveTotals = active ? ` · ${items.length} ${items.length === 1 ? "step" : "steps"} · ${formatClock(elapsed)}` : "";
-  const lastAction = active && !session.pending_approval && liveActivityLook(session) === "thinking" ? lastActivityLabel(items) : "";
+  const lastAction = active && !session.pending_approval && liveActivityLook(session) === "thinking" ? lastActivityLabel(items, session.workspace_dir) : "";
   const prefix = active
-    ? [liveActivityText(session, now, blocker?.label, false), lastAction].filter(Boolean).join(" · ")
+    ? [activeCommand ? `Running ${commandTarget}` : liveActivityText(session, now, blocker?.label, false), lastAction].filter(Boolean).join(" · ")
     : `Worked ${formatDuration(duration) || "0 s"}${actions ? ` · ${actions}` : ""}`;
   const tokenDetail = usage ? `${usage.sent.toLocaleString()} sent · ${usage.cached.toLocaleString()} cached · ${usage.written.toLocaleString()} written${usage.cache_unknown ? ` · cache not reported for ${usage.cache_unknown} ${usage.cache_unknown === 1 ? "call" : "calls"}` : ""}` : "";
   // item 363: while working, the head's tooltip is one line that holds still; it repeated the live
@@ -1248,7 +1251,7 @@ function renderGroupedWork(blockView, row, renderUnit, active, session) {
   const thoughtMS = row.kind === "command" ? Number(units[0].thought?.thinkingMS || 0) : units.reduce((total, unit) => total + Number(unit.thought?.thinkingMS || 0), 0);
   const elapsed = row.kind === "command" ? commandRowTime(units) : units.reduce((total, unit) => total + Number(unit.item.result?.ms || 0) + Number(unit.item.argumentMS || 0), 0);
   const live = row.kind === "command" && active && commandRowLive(units);
-  const label = row.kind === "command" ? `${commandRowLabel(units)}${live ? " · running" : ""}` : `${concreteToolLabel(first)} ${units.length} times`;
+  const label = row.kind === "command" ? commandRowLabel(units, session.workspace_dir, live) : `${concreteToolLabel(first, session.workspace_dir)} ${units.length} times`;
   const thought = row.kind === "command" ? !!units[0].thought : units.some(unit => unit.thought);
   const liveTime = active ? runningToolTime(session, units.at(-1).item) : null;
   updateWorkDisclosure(group, label, formatDuration(elapsed + (liveTime || 0)) + (thought ? ` · thought ${thoughtMS ? formatDuration(thoughtMS) : "a moment"}` : ""), units.at(-1).item.result?.ok === false, toolTooltip(first));
@@ -1580,14 +1583,16 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false, though
   const failed = entry.result?.ok === false && !recovered;
   const delegated = entry.name === "delegate" ? entry.result?.delegate : null;
   const shortened = entry.result?.model_shortened ? ` · model kept ${formatBytes(entry.result.model_kept_bytes || 0)}` : "";
-  const target = delegated ? delegateKey(entry.args) : entry.name === "ask" && entry.result?.ok ? entry.content || "answered" : shortToolTarget(entry.name, entry.args);
+  const workspace = store.sessions[sessionID]?.workspace_dir;
+  const target = delegated ? delegateKey(entry.args) : entry.name === "ask" && entry.result?.ok ? entry.content || "answered" : shortToolTarget(entry.name, entry.args, workspace);
   const action = entry.result ? responseSummarySentence(responseSummary([entry])) || entry.name : `Running ${entry.name}`;
   // item 347: a helper with a read-only service grant says so, live and reopened
   const granted = entry.name === "delegate" && entry.args?.read_service ? delegated?.grant || grantLabel(entry.args.read_service) : "";
   // item 348: a batch read names its coverage, partial in so many words
   const coverage = entry.name === "call_service" ? entry.result?.coverage : null;
   const covered = coverage ? `Read ${coverage.complete} of ${coverage.expected} · ${entry.result?.service || entry.args?.service || "service"}${coverage.state === "complete" ? "" : " · partial"}` : "";
-  const label = granted ? `Helper · ${granted} · read-only` : covered || (entry.result && concreteToolLabel(entry)) || (target ? `${action} · ${target}` : action);
+  const liveCommand = !entry.result && (entry.name === "shell" || entry.name === "run_script" || (entry.name === "process" && entry.args?.action === "start"));
+  const label = granted ? `Helper · ${granted} · read-only` : covered || (liveCommand && `Running ${target}`) || (entry.result && concreteToolLabel(entry, workspace)) || (target ? `${action} · ${target}` : action);
   const phrase = `${failed ? "Failed · " : ""}${label}${recovered ? " · retried" : ""}`;
   setText(view.button.children[0], open ? "▾" : "▸");
   setText(view.button.children[1], phrase);

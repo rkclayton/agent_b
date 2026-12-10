@@ -261,3 +261,20 @@ test("a turn's head counts each changed file once, a command's changes included 
   const readOnly = { ...tool("ls", "shell"), result: { ok: true, file_changes: [{ status: "partial_workspace", watched: 128, of: 300 }] } };
   assert.equal(finishedWorkSentence(responseSummary([readOnly])), "ran a command");
 });
+
+test("command labels use the chat folder and keep original source for expansion", () => {
+  const folder = "C:\\work\\fixture folder";
+  for (const prefix of ["cd 'C:\\work\\fixture folder'; ", 'Set-Location -LiteralPath "C:\\work\\fixture folder"\n', "Set-Location -Path .; "]) {
+    const command = prefix + "git status";
+    const args = { command };
+    assert.equal(shortToolTarget("shell", args, folder), "git status");
+    assert.equal(shortToolTarget("process", { action: "start", command }, folder), "git status");
+    assert.equal(shortToolTarget("run_script", { language: "powershell", source: command }, folder), "git status");
+    assert.equal(concreteToolLabel({ name: "shell", args, result: { ok: true } }, folder), "Ran git status");
+    assert.equal(args.command, command);
+  }
+  assert.equal(shortToolTarget("shell", { command: "cd 'C:\\work\\a;b'; Get-Content readme.txt" }, folder), "Get-Content readme.txt in a;b");
+  assert.equal(shortToolTarget("shell", { command: "cd 'C:\\work\\different'" }, folder), "cd different");
+  assert.equal(shortToolTarget("shell", { command: 'Write-Output "secret; text"' }, folder), "a command");
+  assert.equal(shortToolTarget("run_script", { language: "powershell", source: "git status; Write-Output fixture" }, folder), "PowerShell script");
+});

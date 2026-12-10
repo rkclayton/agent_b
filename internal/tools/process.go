@@ -42,7 +42,7 @@ func NewProcess(shell *Shell) *Process {
 }
 func (*Process) Name() string { return "process" }
 func (*Process) Description() string {
-	return "Start and manage a long-running command. Processes end with the current run."
+	return commandFolderDescription + " A running process keeps its own state until it exits or the run ends."
 }
 func (*Process) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{

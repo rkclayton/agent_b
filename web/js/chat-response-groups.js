@@ -341,10 +341,10 @@ export function newestRows(rows, open = false, limit = newestStepRows) {
 }
 
 // a command row: named by what was started, its whole time from the start to its last call
-export function commandRowLabel(units) {
+export function commandRowLabel(units, workspace, live = false) {
   const start = units.find((unit) => unit.item.args?.action === "start")?.item;
-  const target = start ? shortToolTarget("shell", { command: start.args.command }) : processID(units[0].item);
-  return target ? "Ran " + target : "Ran a command";
+  const target = start ? shortToolTarget("shell", { command: start.args.command }, workspace) : processID(units[0].item);
+  return (live ? "Running " : "Ran ") + (target || "a command");
 }
 
 export function commandRowTime(units) {
@@ -357,16 +357,47 @@ export function commandRowLive(units) {
   return !last.result || last.args?.action !== "kill";
 }
 
-export function shortToolTarget(name, args) {
+// Summaries describe simple literal invocations. Other source stays in the expanded step.
+function simpleCommand(command, workspace, fallback) {
+  const navigation = /^(set-location|cd)\s+(?:(?:-literalpath|-path)\s+)?(?:'([^'\r\n]+)'|"([^"$`\r\n]+)"|([^\s;&|"'$`(){}]+))[ \t]*(?:([;\r\n]+)\s*([\s\S]+)|$)/i.exec(command);
+  let destination = "";
+  if (navigation) {
+    const path = navigation[2] || navigation[3] || navigation[4];
+    const normalize = value => String(value || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const leaf = path.split(/[\\/]/).filter(Boolean).at(-1);
+    if (!leaf || /[\x00-\x1f]/.test(leaf)) return fallback;
+    if (!navigation[6]) return navigation[1] + " " + leaf;
+    if (path !== "." && normalize(path) !== normalize(workspace)) destination = " in " + leaf;
+    command = navigation[6].trim();
+  }
+  const script = literalPowerShellScript(command);
+  if (/[;&|\r\n`]/.test(command)) return fallback;
+  if (script) return script.split(/[\\/]/).at(-1) + destination;
+  if (/^(?:powershell|pwsh)(?:\.exe)?(?:\s|$)/i.test(command)) return "PowerShell command" + destination;
+  const file = /^(Get-Content)\s+(?:(?:-LiteralPath|-Path)\s+)?(?:'([^']+)'|"([^"$]+)"|([\w./\\:-]+))$/i.exec(command);
+  if (file) return "Get-Content " + (file[2] || file[3] || file[4]).split(/[\\/]/).at(-1) + destination;
+  const words = command.split(/\s+/);
+  if (!/^[a-zA-Z][\w.-]*$/.test(words[0])) return fallback;
+  const program = words[0].toLowerCase();
+  if (program === "git" && /^(status|diff|log|show|switch|checkout|add|commit|push|pull|fetch|merge|branch|rebase|restore|reset|stash|rev-parse|ls-files)$/i.test(words[1])) {
+    const action = words.slice(0, 2);
+    if (words[1] === "stash" && /^(pop|list|push|apply|drop|show)$/.test(words[2])) action.push(words[2]);
+    return action.join(" ") + destination;
+  }
+  if (/^gradlew(?:\.bat)?$/.test(program) && /^[a-zA-Z][\w:.-]*$/.test(words[1])) {
+    return words.slice(0, words[2] === "--info" ? 3 : 2).join(" ") + destination;
+  }
+  return fallback === "PowerShell script" ? fallback : words[0] + destination;
+}
+
+
+export function shortToolTarget(name, args, workspace) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return "";
-  if (name === "shell") {
-    const command = String(args.command || "").trim();
-    const script = literalPowerShellScript(command);
-    if (script) return script.split(/[\\/]/).at(-1);
-    if (/^(?:powershell|pwsh)(?:\.exe)?(?:\s|$)/i.test(command)) return "PowerShell command";
-    return command.split(/\s+/).slice(0, 3).join(" ");
+  if (name === "shell" || (name === "process" && args.action === "start")) {
+    return simpleCommand(String(args.command || "").trim(), workspace, "a command");
   }
   if (name === "run_script") {
+    if (args.language === "powershell" && typeof args.source === "string") return simpleCommand(args.source.trim(), workspace, "PowerShell script");
     const language = { powershell: "PowerShell", node: "Node", python: "Python" }[args.language];
     return typeof language === "string" ? language + " script" : "";
   }
@@ -381,21 +412,21 @@ export function shortToolTarget(name, args) {
   return first === undefined ? "" : String(first).trim().split(/\s+/).slice(0, 5).join(" ");
 }
 
-export function concreteToolLabel(entry) {
+export function concreteToolLabel(entry, workspace) {
   if (entry.name === "todo") {
     return entry.args?.action === "read" ? "Read tasks" : "Update tasks";
   }
   const verb = { read_file: "Read", edit_file: "Edited", write_file: entry.result?.file?.existed === false ? "Created" : entry.result?.file?.existed === true ? "Updated" : "Wrote",
-    shell: "Ran", run_script: "Ran", fetch_url: "Fetched" }[entry.name];
+    shell: "Ran", run_script: "Ran", process: entry.args?.action === "start" ? "Ran" : null, fetch_url: "Fetched" }[entry.name];
   if (typeof verb !== "string") return "";
-  const target = shortToolTarget(entry.name, entry.args);
+  const target = shortToolTarget(entry.name, entry.args, workspace);
   return target ? verb + " " + target : "";
 }
 
-export function lastActivityLabel(items) {
+export function lastActivityLabel(items, workspace) {
   const entry = items.findLast(item => item.type === "tool" && item.result);
   if (!entry) return "";
-  const label = concreteToolLabel(entry) || responseSummarySentence(responseSummary([entry]));
+  const label = concreteToolLabel(entry, workspace) || responseSummarySentence(responseSummary([entry]));
   if (!label) return "";
   return "last " + label[0].toLowerCase() + label.slice(1) + (entry.result.ok === false ? " (failed)" : "");
 }

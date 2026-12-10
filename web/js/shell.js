@@ -222,6 +222,9 @@ function createShell(options = {}) {
   }
 
   const pendingSessionAgents = new Map();
+  let startupAgentID = "";
+  let choosingAgent = Promise.resolve();
+  let creatingChat = null;
   function renderConnectionMenu() {
     const session = store.sessions[store.selection.session_id];
     connectionMenu.replaceChildren();
@@ -247,8 +250,8 @@ function createShell(options = {}) {
         + `<span class="shell-agent-route">`
         + (modelLabel ? `<span class="shell-connection-model${named ? "" : " shell-connection-untested"}" title="${escapeHTML(choice.fullName)}">${escapeHTML(modelLabel)}</span>` : "")
         + `<span>${escapeHTML(shown ? connectionState(shown) : "no connection")}</span></span>`;
-      row.onclick = async () => {
-        try {
+      row.onclick = () => {
+        choosingAgent = choosingAgent.then(async () => {
           const current = store.sessions[store.selection.session_id];
           if (current) {
             const result = await api(`/api/sessions/${encodeURIComponent(current.id)}`, { agent_id: id });
@@ -259,9 +262,12 @@ function createShell(options = {}) {
               const updated = { ...store.sessions[current.id], ...result.session };
               reduce({ type: "snapshot", data: { sessions: { ...store.sessions, [current.id]: updated } } });
             }
-          } else setSelection(id, "");
+          } else {
+            if (!store.loaded) startupAgentID = id;
+            setSelection(id, "");
+          }
           menuControllers.get(connectionMenu).close();
-        } catch (error) { report(error.message); }
+        }).catch((error) => report(error.message));
       };
       connectionMenu.append(row);
     }
@@ -724,14 +730,22 @@ function createShell(options = {}) {
   const unstarted = (session) => !!session && session.role === "b" && !session.read_only_history &&
     !(session.chat || []).length && !(session.messages || []).some((message) => message.role === "user") &&
     !["running", "queued", "stopping", "paused"].includes(session.run?.status);
-  async function createChat(agentID = "agent_b", configured = null) {
+  function createChat(agentID = "agent_b", configured = null) {
+    if (!creatingChat) {
+      creatingChat = choosingAgent.then(() => openNewChat(agentID, configured)).finally(() => { creatingChat = null; });
+    }
+    return creatingChat;
+  }
+
+  async function openNewChat(agentID, configured) {
     const source = store.sessions[store.selection.session_id] || null;
-    if (!configured && unstarted(source)) return source;
+    if (!configured && !startupAgentID && unstarted(source)) return source;
     try {
-      const configuredID = configured ? agentKey(configured) : agentKey(configuredAgent(source));
+      const configuredID = configured ? agentKey(configured) : startupAgentID || pendingSessionAgents.get(source?.id) || agentKey(configuredAgent(source));
       const body = { agent_id: configuredID || agentID };
       const result = await api("/api/sessions", body);
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
+      startupAgentID = "";
       setSelection(agentID, result.session.id);
       render();
       return store.sessions[result.session.id] || result.session;
@@ -784,6 +798,14 @@ function createShell(options = {}) {
     options.syncLocation?.(page);
   }
 
+  if (!store.loaded) {
+    void api("/api/agents", undefined, "GET").then(({ agents }) => {
+      if (store.loaded || !Array.isArray(agents)) return;
+      store.config.agents = agents;
+      if (!connectionMenu.hidden) renderConnectionMenu();
+      render(false);
+    }).catch(() => {}); // The normal startup snapshot also carries the list.
+  }
   subscribe((_state, event) => {
     if (event.type === "chat.list.patch") {
       if (event.data?.operation === "activity") renderChatPanel();
@@ -815,6 +837,7 @@ function createShell(options = {}) {
       if (surface && surface.kind !== "chat") setSurface(surface);
       render();
     },
+    pendingNewChat() { return creatingChat || (startupAgentID ? createChat() : null); },
     newChat() {
       if (!store.replay) return createChat("agent_b");
       return Promise.resolve(null);

@@ -444,6 +444,13 @@ func restoreProjectedChat(registry *session.Registry, bus *events.Bus, snapshot 
 	if restoreErr != nil {
 		return nil, floor, "", restoreErr
 	}
+	if derived != "" {
+		if _, err := bus.PublishWithError(events.New(events.SessionUpdated, item.ID, "", map[string]any{
+			"created_at": saved.CreatedAt, "scratch": saved.Scratch,
+		})); err != nil {
+			return nil, floor, "", err
+		}
+	}
 	if cutRunID != "" {
 		// item 36r: the record the ended process could not write, written by this start.
 		bus.Publish(events.New(events.RunStopped, item.ID, cutRunID, map[string]any{"run_id": cutRunID, "reason": saved.Run.LastStopReason, "terminal_reason": "application-closed", "detail": saved.Run.LastStopDetail, "turns": 0, "queue_held": false, "written_at_start": true}))
@@ -630,6 +637,11 @@ func slimRetainedChats(writers *events.Writers, paths []string, eligible ...func
 func retainedSink(writers *events.Writers) func(events.Event) (events.LogCursor, error) {
 	reducer := projection.NewRetainedReducer()
 	return func(event events.Event) (events.LogCursor, error) {
+		// Each operational generation needs a seed. Its retained journal already
+		// contains the records from which this session was restored.
+		if data, ok := event.Data.(map[string]any); event.Type == events.SessionCreated && ok && data["restored"] == true {
+			return writers.WriteRetainedRecord(event, events.Event{})
+		}
 		return writers.WriteRetainedRecord(event, reducer.Prepare(event))
 	}
 }
@@ -934,7 +946,8 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 
 func startupHandler(handler http.Handler, ready <-chan struct{}) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/browser-session" {
+		readAgents := r.Method == http.MethodGet && r.URL.Path == "/api/agents"
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/browser-session" && !readAgents {
 			select {
 			case <-ready:
 			case <-r.Context().Done():

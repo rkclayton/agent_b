@@ -289,7 +289,7 @@ func TestStartupServesTheWindowBeforeChatStateIsReady(t *testing.T) {
 	handler := startupHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}), ready)
-	for _, path := range []string{"/chat", "/static/js/build-check.js", "/api/browser-session"} {
+	for _, path := range []string{"/chat", "/static/js/build-check.js", "/api/browser-session", "/api/agents"} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != http.StatusNoContent {
@@ -1245,5 +1245,41 @@ func TestResolveStartupPathsPrecedence(t *testing.T) {
 	}
 	if paths.Config != filepath.Join(cwd, "harness.json") || paths.Data != cwd || paths.Application != wantApplication {
 		t.Fatalf("development paths = %+v", paths)
+	}
+}
+
+func TestTenStartsKeepThreeMegabyteChatJournal36t(t *testing.T) {
+	root := t.TempDir()
+	runs, writers, _ := scheduledFixtureOnDisk(t, "http://127.0.0.1", root, false)
+	item, err := runs.registry.Create("Fixture", "", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := events.Message{ID: "m-1", Role: "user", Content: strings.Repeat("x", 3<<20)}
+	item.Append(message)
+	runs.bus.Publish(events.New(events.MessageAppended, item.ID, "", map[string]any{"message": message}))
+	path := filepath.Join(writers.ChatDir(), item.ID+".jsonl")
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writers.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 10; i++ {
+		next, w, projector := scheduledFixtureOnDisk(t, "http://127.0.0.1", root, false)
+		if _, _, err := restoreRetainedChats(w, next.registry, next.bus, 0, projector); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Size() > before.Size()+10*1024 {
+		t.Fatalf("retained journal grew from %d to %d", before.Size(), after.Size())
 	}
 }

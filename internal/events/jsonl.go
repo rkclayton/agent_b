@@ -486,35 +486,7 @@ func (w *Writers) RotateSession(id string) (string, LogCursor, error) {
 	w.paths[id] = path
 	w.sizes[id] = info.Size()
 	if w.history[id] == nil {
-		index := newHistoryIndex()
-		retained, readErr := os.Open(filepath.Join(w.chatDir, id+".jsonl"))
-		if readErr != nil && !os.IsNotExist(readErr) {
-			return "", LogCursor{}, readErr
-		}
-		if readErr == nil {
-			decoder := json.NewDecoder(bufio.NewReader(retained))
-			for {
-				var event Event
-				readErr = decoder.Decode(&event)
-				if readErr == io.EOF {
-					break
-				}
-				if readErr != nil {
-					retained.Close()
-					return "", LogCursor{}, readErr
-				}
-				if event.Type == MessageAppended {
-					var body struct {
-						Message Message `json:"message"`
-					}
-					if decodeValue(event.Data, &body) == nil && body.Message.Role == "user" && body.Message.RequestID != "" {
-						index.records[requestHistoryKey(body.Message.RequestID)] = historyRecord{meta: Message{ID: body.Message.ID, RequestID: body.Message.RequestID}}
-					}
-				}
-			}
-			retained.Close()
-		}
-		w.history[id] = index
+		w.history[id] = newHistoryIndex()
 	}
 	return path, predecessor, nil
 }
@@ -881,14 +853,54 @@ func mapFiles(values map[string]*os.File) []*os.File {
 	return out
 }
 
-// SubmittedRequest uses the existing journal metadata index; it reads no message body.
-func (w *Writers) SubmittedRequest(sessionID, requestID string) bool {
+// SubmittedRequest recovers historical phone request IDs on the first lookup.
+func (w *Writers) SubmittedRequest(sessionID, requestID string) (bool, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	index := w.history[sessionID]
 	if index == nil {
-		return false
+		return false, nil
 	}
-	record, ok := index.records[requestHistoryKey(requestID)]
-	return ok && record.meta.RequestID == requestID
+	key := requestHistoryKey(requestID)
+	if _, ok := index.records[key]; !ok && !index.requestsLoaded {
+		file, err := os.Open(filepath.Join(w.chatDir, sessionID+".jsonl"))
+		if err != nil && !os.IsNotExist(err) {
+			return false, err
+		}
+		if file != nil {
+			defer file.Close()
+			decoder := json.NewDecoder(bufio.NewReader(file))
+			for {
+				var record struct {
+					Type string
+					Data json.RawMessage
+				}
+				if err := decoder.Decode(&record); err != nil {
+					if err == io.EOF {
+						break
+					}
+					return false, err
+				}
+				if record.Type != MessageAppended {
+					continue
+				}
+				var data struct {
+					Message struct {
+						ID, Role  string
+						RequestID string `json:"request_id"`
+					}
+				}
+				if err := json.Unmarshal(record.Data, &data); err != nil {
+					return false, err
+				}
+				msg := data.Message
+				if msg.Role == "user" && msg.RequestID != "" {
+					index.records[requestHistoryKey(msg.RequestID)] = historyRecord{meta: Message{ID: msg.ID, RequestID: msg.RequestID}}
+				}
+			}
+		}
+		index.requestsLoaded = true
+	}
+	record, ok := index.records[key]
+	return ok && record.meta.RequestID == requestID, nil
 }

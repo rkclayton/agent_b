@@ -1813,7 +1813,7 @@ func (r *Registry) folderLoader(connectionID string) func(string) (string, strin
 	}
 }
 
-func (r *Registry) SubmittedRequest(sessionID, requestID string) bool {
+func (r *Registry) SubmittedRequest(sessionID, requestID string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.writers.SubmittedRequest(sessionID, requestID)

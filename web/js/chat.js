@@ -2181,8 +2181,10 @@ function loadedSession() {
 async function submit() {
   speech.stop(); // a new message stops any answer being spoken (item 343)
   if (micState.listening) stopDictation();
+  const creating = shell?.pendingNewChat();
   await folderChoices.pending();
-  let session = await loadedSession();
+  let session = creating ? await creating : await loadedSession();
+  if (creating && !session) return;
   if (!session && !store.replay) session = await shell?.newChat();
   if (!session || store.replay || session.read_only_history) return;
   const draft = { text: input.value, attachments: queuedAttachments };

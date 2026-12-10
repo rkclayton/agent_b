@@ -436,6 +436,12 @@ export async function loadSessionHistory(id, earlier = false, { entryKey = "", s
 		indexChat(target);
 		notify({ type: "history.loaded", session_id: id, data: { count: rows.length, start: target.history_start, earlier } });
 		return rows.length;
+	}).catch(error => {
+		if (earlier && error.status === 400 && error.field === "before" && !signal?.aborted &&
+			store.sessions[id] === session && session.history_start === before) {
+			return loadSessionProjection(id).then(() => 0);
+		}
+		throw error;
 	}).finally(() => {
 		if (historyLoads.get(key) === pending) historyLoads.delete(key);
 		if (!earlier && historyReplacements.get(id) === replacement) historyReplacements.delete(id);

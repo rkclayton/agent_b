@@ -837,7 +837,7 @@ function createShell(options = {}) {
       if (surface && surface.kind !== "chat") setSurface(surface);
       render();
     },
-    pendingNewChat() { return creatingChat || (startupAgentID ? createChat() : null); },
+    pendingNewChat: () => creatingChat || (startupAgentID ? createChat() : null),
     newChat() {
       if (!store.replay) return createChat("agent_b");
       return Promise.resolve(null);

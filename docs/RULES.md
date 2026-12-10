@@ -127,6 +127,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Older results on restore | A retained result predates the latest user message anchored by a run. The restored context holds a stub while the journal retains the original. | `[elided: %s %s, %d tokens]` | retained-chat restore | not asked for; found 2026-11-29 |
 | Answer cut off | Output that reached its limit or ceiling is kept and marked. When thinking consumes the full output limit before an answer, the stop detail names that limit. | `[truncated]` | connection context | not asked for; found 2026-11-29 |
 | **Tool output** |  |  |  |  |
+| Cursor-paged reads | A page with no records repeats the cursor just used. The read ends as partial. | `empty page repeated its cursor` | service batch reads | you 2026-12-09, item 36w |
 | Command output | Capture reaches 1 MiB, or output exceeds the configured head and tail line allowance. | `output bytes omitted at the 1 MiB capture bound`, `lines omitted` | shell → output line limits; fixed capture bound | not asked for; found 2026-11-29 |
 | Listing and search output | A directory listing, glob, grep or symbol list exceeds its entry allowance. | `more entries]`, `[truncated: %d of %d paths shown]`, `matches shown]` | the respective tool’s limits | not asked for; found 2026-11-29 |
 | Edit diagnostic | An edit diagnostic is longer than 2,048 characters. | `[… cut …]` | edit_file | not asked for; found 2026-11-29 |
@@ -135,6 +136,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Search engine benched | A search engine is temporarily skipped after its recorded failures or rate limit. | `engines_benched: %s` | Settings → tools → web search | you 2026-09-28 |
 | Fetch byte limit | The response body exceeds the configured byte limit. | `source_truncated: ` is true | tools → fetch → max_bytes | not asked for; found 2026-11-29 |
 | Fetch paywall or 403 | A non-success response looks like a paywall, or returns 403. | `paywall: `, `HTTP status 403; retry with via: browser` | fetch_url | not asked for; found 2026-11-29 |
+| Cursor-paged reads | A page with no records repeats the cursor just used. The read ends as partial. | `empty page repeated its cursor` | service batch reads | you 2026-12-09, item 36w |
 | Command output | A script or command exits while a background process holds its output open. The call returns with the captured output. | `A background process kept the output pipe open.` | shell, run_script, process | you 2026-12-09, item 36z |
 
 ## WHAT IS NOT A RULE

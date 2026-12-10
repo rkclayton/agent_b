@@ -91,16 +91,17 @@ func (c *CallService) SetClockForTest(now func() time.Time, sleep func(context.C
 }
 
 type readTarget struct {
-	ID       string `json:"id"`
-	State    string `json:"state"`
-	Status   int    `json:"status,omitempty"`
-	Pages    int    `json:"pages,omitempty"`
-	Empty    bool   `json:"empty,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-	NextPage int    `json:"next_page,omitempty"`
-	Retries  int    `json:"retries,omitempty"`
-	Body     string `json:"body,omitempty"`
-	bodies   []any
+	ID         string `json:"id"`
+	State      string `json:"state"`
+	Status     int    `json:"status,omitempty"`
+	Pages      int    `json:"pages,omitempty"`
+	EmptyPages int    `json:"empty_pages,omitempty"`
+	Empty      bool   `json:"empty,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	NextPage   int    `json:"next_page,omitempty"`
+	Retries    int    `json:"retries,omitempty"`
+	Body       string `json:"body,omitempty"`
+	bodies     []any
 }
 
 type coverageReceipt struct {
@@ -759,22 +760,36 @@ func (c *CallService) readTarget(ctx context.Context, item *session.Session, pla
 		}
 		target.Pages++
 		empty := emptyBody(body)
+		if empty {
+			target.EmptyPages++
+		}
+		target.Empty = target.EmptyPages == target.Pages
 		if !empty || len(target.bodies) == 0 {
 			target.bodies = append(target.bodies, body)
 		}
 		if plan.cursorField != "" {
-			cursor = ""
-			if values := walkField(body, strings.Split(plan.cursorField, ".")); len(values) == 1 {
-				cursor = idText(values[0])
-			}
-			if cursor == "" || empty {
-				target.State, target.Empty = "complete", empty && target.Pages == 1
+			next := ""
+			values := walkField(body, strings.Split(plan.cursorField, "."))
+			if len(values) > 1 {
+				target.State, target.Reason = "partial", "page returned multiple cursors"
 				return target
 			}
+			if len(values) == 1 {
+				next = idText(values[0])
+			}
+			if next == "" {
+				target.State = "complete"
+				return target
+			}
+			if empty && next == cursor {
+				target.State, target.Reason = "partial", "empty page repeated its cursor"
+				return target
+			}
+			cursor = next
 			continue
 		}
 		if plan.pageParam == "" || empty {
-			target.State, target.Empty = "complete", empty && target.Pages == 1
+			target.State = "complete"
 			return target
 		}
 		page++

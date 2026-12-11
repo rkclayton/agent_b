@@ -500,6 +500,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/folder-picker", s.replayGuard(s.folderPicker))
 	mux.HandleFunc("/api/sessions/", s.replayGuard(s.session))
 	mux.HandleFunc("/api/workspaces", s.replayGuard(s.workspaces))
+	mux.HandleFunc("/api/workspaces/child-folder", s.replayGuard(s.childFolder))
 	mux.HandleFunc("/api/workspaces/", s.replayGuard(s.workspaceAction))
 	mux.HandleFunc("/api/agent-memory/remove", s.replayGuard(s.agentMemoryRemove))
 	mux.HandleFunc("/api/agent-memory/shared", s.replayGuard(s.agentMemoryShared))

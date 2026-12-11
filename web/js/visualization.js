@@ -1,6 +1,7 @@
+import { artifactAction } from "./artifact-action.js";
 import { externalHTTPLink } from "./external-link.js";
 import { registerMenu } from "./menu-behavior.js";
-import { copyTableText, delimitedRows } from "./tabular-values.js";
+import { delimitedRows } from "./tabular-values.js";
 import { displayTimestamp, isChart, visualizationChart } from "./visualization-charts.js";
 
 const make = (document, tag, text) => {
@@ -26,7 +27,7 @@ export function createVisualization(document, data, scroller, onExplore, source 
   root.className = "chat-visualization";
   root.setAttribute("aria-label", "Visualization");
   const name = headingName(data);
-  const open = make(document, "button", "Explore breakdown");
+  const open = artifactAction(make(document, "button"), "Show all data", "▦");
   open.type = "button";
   const inline = make(document, "div");
   inline.className = "visualization-content";
@@ -99,14 +100,9 @@ function delimitedValues({ fields, rows }, delimiter) {
 function visualizationActions(document, data, exact, title, source) {
   const actions = make(document, "div");
   actions.className = "visualization-actions";
-  const copy = make(document, "button", "Copy data");
-  copy.type = "button";
-  const status = make(document, "span");
-  status.setAttribute("role", "status");
-  copy.onclick = () => copyTableText(document, delimitedValues(exact, "\t"), status);
   const wrap = make(document, "span");
   wrap.className = "visualization-download";
-  const toggle = make(document, "button", "Download");
+  const toggle = artifactAction(make(document, "button"), "Download", "↓");
   toggle.type = "button";
   toggle.setAttribute("aria-expanded", "false");
   const menu = make(document, "div");
@@ -149,7 +145,7 @@ function visualizationActions(document, data, exact, title, source) {
     });
   }
   wrap.append(toggle, menu);
-  actions.append(copy, wrap, status);
+  actions.append(wrap);
   return actions;
 }
 

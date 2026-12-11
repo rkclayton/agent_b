@@ -495,8 +495,8 @@ const waitFileContains = async (path, text, timeout = 12000) => {
 const browserText = async (selector) => browser.evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText || ""`);
 const openSettings = async () => {
   if (await page.locator("#settings-page").isVisible()) return;
-  await page.locator(".chat-list-menu-button").click();
-  await page.locator(".chat-list-main-menu").getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
 };
 const projectedChatText = async (sessionID) => JSON.stringify((await state(sessionID)).sessions[sessionID]?.chat || []);
 const waitProjectedChatText = async (sessionID, text, label, timeout = 12000) => {

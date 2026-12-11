@@ -302,7 +302,7 @@ For chart and table views, `fields` gives the column labels in
 display order and `rows` carries the exact cells in that order. A paired bar's
 first column is the category and its next two columns are the measures in
 series order. Each cell has `text` and may have `number:true` to indicate a
-numeric value. Preserve `text` for Explore breakdown, including precision and
+numeric value. Preserve `text` for Show all data, including precision and
 leading zeros. JSON `null` means a missing value. The chart and table carry
 their breakdown inline in the same bounded result. `sample:true` remains
 source metadata. Use `loaded` and `partial` for the covered results.

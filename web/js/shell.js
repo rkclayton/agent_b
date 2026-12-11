@@ -53,8 +53,10 @@ function createShell(options = {}) {
   const menubar = createAppMenus(document, {
     newChat: () => void createChat("agent_b"),
     viewAll: () => chatsWindow.open(),
-    chooseFolder: () => document.querySelector(".chat-folder-choices > button:not([hidden]):not(:disabled)")?.click(),
-    canChooseFolder: () => !!document.querySelector(".chat-folder-choices > button:not([hidden]):not(:disabled)"),
+    newCategory: () => {
+      if (panel.hidden) { panel.hidden = false; savePanel(); applyPanel(); }
+      beginFolderEdit({ mode: "add", draft: "" });
+    },
     notice: (message) => report(message),
     settings: (section) => {
       beginNavigation({ kind: "settings", from: page, to: "settings", fullDocument: false, chatID: store.active, mutationToken: store.mutation_token });
@@ -62,17 +64,11 @@ function createShell(options = {}) {
     },
   });
   left.append(appRobot, menubar, windowTitle);
-  const listMenuButton = iconButton("menu", "", "chat-list-primary-action chat-list-menu-button");
-  listMenuButton.setAttribute("aria-label", "Chat menu"); listMenuButton.removeAttribute("title");
   const newChatButton = iconButton("plus", "New chat", "chat-list-primary-action chat-list-new");
   const searchChatsButton = iconButton("search", "Search chats", "chat-list-primary-action chat-list-search");
   const viewAll = button("View all", "View all", "chat-list-view-all");
-  const newFolderButton = iconButton("tag-plus", "New category", "chat-list-new-folder");
-  const listActions = node("div", "chat-list-top-actions"); listActions.append(listMenuButton, newChatButton, searchChatsButton);
-  const newChatMenu = node("div", "shell-menu shell-new-menu chat-list-main-menu");
-  newChatMenu.hidden = true;
+  const listActions = node("div", "chat-list-top-actions"); listActions.append(newChatButton, searchChatsButton);
   const menuControllers = new WeakMap();
-  menuControllers.set(newChatMenu, registerMenu(newChatMenu, { anchor: listMenuButton }));
   let chatTree = { folders: [], chats: [] };
   let chatTreeLoaded = false;
   let chatTreeReady = false;
@@ -109,7 +105,7 @@ function createShell(options = {}) {
   const panelHandle = node("div", "chat-list-handle");
   panelHandle.setAttribute("role", "separator");
   panelHandle.setAttribute("aria-label", "Show chats");
-  chatPanel.append(chatList, panelEdge); document.body.append(newChatMenu);
+  chatPanel.append(chatList, panelEdge);
   if (page === "chat") { root.after(chatPanel); document.body.append(panelHandle); }
 
   const panelKey = "agentb.chat-list";
@@ -138,6 +134,19 @@ function createShell(options = {}) {
     handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", finish); handle.addEventListener("pointercancel", finish);
   });
   resizePanel(panelEdge); resizePanel(panelHandle);
+  for (const handle of [panelEdge, panelHandle]) {
+    handle.tabIndex = 0;
+    handle.setAttribute("aria-label", handle === panelEdge ? "Collapse chats" : "Show chats");
+    handle.addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      panel.hidden = !panel.hidden;
+      if (!panel.hidden && panel.width < 8) panel.width = 240;
+      applyPanel();
+      savePanel();
+      (panel.hidden ? panelHandle : panelEdge).focus();
+    });
+  }
 
   const right = node("div", "shell-right");
   const sessionHeading = document.getElementById("chat-agent-choice") || button("", "Switch agent", "shell-session-title");
@@ -209,13 +218,12 @@ function createShell(options = {}) {
   root.append(left, right);
   applyPanel();
   const fitWindowTitle = () => {
-    windowTitle.hidden = false;
-    const available = left.clientWidth - (windowTitle.offsetLeft - left.offsetLeft);
-    const context = document.createElement("canvas").getContext("2d");
-    context.font = getComputedStyle(windowTitle).font;
-    windowTitle.hidden = available + .5 < context.measureText(`${chatTitle.textContent.slice(0, 3)}…`).width;
+    const bar = root.getBoundingClientRect();
+    const padding = Math.max((panel.hidden ? listActions : menubar).getBoundingClientRect().right - bar.left, bar.right - right.getBoundingClientRect().left);
+    windowTitle.style.maxWidth = `${Math.max(0, bar.width - 2 * (padding + 8))}px`;
   };
-  new ResizeObserver(fitWindowTitle).observe(left);
+  const titleObserver = new ResizeObserver(fitWindowTitle);
+  for (const part of [root, menubar, right]) titleObserver.observe(part);
   // Escape dismisses the open menu and the arrow keys move through
   // its entries. Measured before the change, Escape did nothing and no key
   // reached the entries, although each one was already a focusable button.
@@ -345,19 +353,6 @@ function createShell(options = {}) {
     return (store.config.agents || []).find((agent) => agentKey(agent) === (session?.agent_id || store.selection.agent_id)) || store.config.agents?.[0];
   }
 
-  function showListMenu() {
-    newChatMenu.replaceChildren();
-    const openSettings = button("Settings", "", "chat-list-menu-action");
-    openSettings.onclick = () => {
-      beginNavigation({ kind: "settings", from: "chat", to: "settings", fullDocument: false, chatID: store.active, mutationToken: store.mutation_token });
-      document.dispatchEvent(new CustomEvent("settings.open"));
-    };
-    newChatMenu.append(openSettings);
-    revealMenu(newChatMenu, listMenuButton);
-  }
-
-  // A menu he opened in the list stays open: a redraw that arrives meanwhile
-  // waits until it closes (item 346; the list is rebuilt on every tree refresh).
   let deferredListRender = false;
   const listMenuClosed = () => { if (deferredListRender) { deferredListRender = false; queueMicrotask(() => renderChatPanel()); } };
   function renderChatPanel() {
@@ -386,7 +381,7 @@ function createShell(options = {}) {
     // Keep a working row on the wall-clock phase through that detach (2wn).
     const pulseDelay = `-${performance.now() % 4800}ms`;
     chatList.replaceChildren();
-    listTop = node("div", "chat-list-top-row"); listTop.append(listActions, newFolderButton); chatList.append(listTop);
+    listTop = node("div", "chat-list-top-row"); listTop.append(listActions); chatList.append(listTop);
     const clearListError = () => { listError = null; for (const error of chatList.querySelectorAll(".chat-list-row-error")) error.remove(); };
     const act = async (body, state = false, target = null) => {
       clearListError();
@@ -405,11 +400,6 @@ function createShell(options = {}) {
       queueMicrotask(() => { if (!input.isConnected) return; input.focus(); input.select(); }); return form;
     };
     if (folderEditState?.mode === "add") chatList.append(folderEditor());
-    newFolderButton.onclick = () => beginFolderEdit({ mode: "add", draft: "" });
-    listMenuButton.onclick = () => {
-      if (!newChatMenu.hidden) return void menuControllers.get(newChatMenu)?.close();
-      showListMenu();
-    };
     // Item 346: categories are organization only. A picker offers every other
     // category and New category…; creating and assigning are one action, and
     // Escape or a click away changes nothing.
@@ -453,7 +443,7 @@ function createShell(options = {}) {
       const heading = document.createElement("summary"); heading.className = "chat-list-group-name";
       const label = node("span", "chat-list-folder-name"); label.textContent = name;
       heading.append(shapeIcon(icon), folderEditState?.mode === "rename" && folderEditState.id === place ? folderEditor() : label, ...extra.filter((item) => !item.classList.contains("shell-menu")));
-      details.addEventListener("toggle", () => toggleGroup(key, details.open));
+      details.addEventListener("toggle", () => { toggleGroup(key, details.open); heading.firstElementChild?.replaceWith(shapeIcon(details.open ? "folder-open" : "folder")); });
       details.append(heading, ...extra.filter((item) => item.classList.contains("shell-menu"))); chatList.append(details); return details;
     };
     const folderRow = (item, place, parent) => {
@@ -462,6 +452,13 @@ function createShell(options = {}) {
       const heading = document.createElement("summary"); heading.title = item.path;
       const label = node("span", "chat-list-folder-name"); label.textContent = item.label;
       const icon = shapeIcon(details.open ? "folder-open" : "folder");
+      if (item.base) {
+        heading.append(icon, label);
+        details.addEventListener("toggle", () => { toggleGroup(key, details.open); heading.firstElementChild?.replaceWith(shapeIcon(details.open ? "folder-open" : "folder")); });
+        details.append(heading);
+        parent.append(details);
+        return details;
+      }
       const subject = { workspace: item.key };
       const [more, menu] = sectionMenu(`${item.label} folder menu`, (menu) => {
         if (place === "recent") { const add = button("Add to category…", "Add this folder's chats to a category", "chat-list-menu-action"); add.dataset.menuReveal = ""; add.onclick = () => picker(menu, "", assign(subject, "")); menu.append(add); return; }
@@ -490,7 +487,7 @@ function createShell(options = {}) {
       const row = node("div", `chat-list-row ${session.id === store.selection.session_id ? "selected" : ""}${standalone ? " standalone" : ""}`); row.dataset.session = session.id; row.dataset.place = place;
       row.dataset.renderSignature = signature; row._session = session; row._meta = meta;
       const name = button(optimisticNames.has(session.id) ? displayedName(session) : chatRowText(session), displayedName(session), "chat-list-name");
-      if (standalone) name.prepend(shapeIcon("bubble"));
+
       if (status === "offline") { name.classList.add("offline"); name.setAttribute("aria-description", "Model unreachable"); }
       if (status === "running") {
         name.classList.add("working");
@@ -618,7 +615,9 @@ function createShell(options = {}) {
     try {
       if (session.closed) {
         await api(`/api/sessions/${encodeURIComponent(id)}/reopen`, {});
-        if (!isCurrent()) return;
+        // Reopening belongs to the clicked chat even if selection has moved.
+        if (store.sessions[id]) store.sessions[id] = { ...store.sessions[id], closed: false };
+        if (!isCurrent()) { render(); return; }
         const snapshot = await api(`/api/state?session=${encodeURIComponent(id)}`, undefined, "GET");
         if (!isCurrent()) return;
         reduce({ type: "snapshot", data: snapshot });

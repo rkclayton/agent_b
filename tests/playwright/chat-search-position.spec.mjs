@@ -424,9 +424,15 @@ test("recorded sources and declared outputs stay with their reply after reopenin
     { type: "agent", key: "plain-answer", run_id: "plain-run", done: true, text: "Plain words [1].\n\n[1] Do not reuse — https://first.example.test/start" },
   ];
   await app.update();
-  const first = log.getByRole("link", { name: "[1]", exact: true });
-  const second = log.getByRole("link", { name: "[2] Second source", exact: true });
+  const answer = log.locator('[data-entry-key="research-answer"]');
+  const firstCard = log.locator('#chat-source-research-answer-1');
+  const secondCard = log.locator('#chat-source-research-answer-2');
+  const first = firstCard.locator('a');
+  const second = secondCard.locator('a');
+  await answer.getByRole("link", {name:"[1]",exact:true}).click();
+  await expect(firstCard).toHaveAttribute("open","");
   await expect(first).toHaveAttribute("href", "https://first.example.test/final");
+  await secondCard.locator('summary').click();
   await expect(second).toHaveAttribute("href", "https://second.example.test/page");
   await page.context().route("https://second.example.test/page", route => route.fulfill({ contentType: "text/plain", body: "Second page fixture" }));
   const popup = page.waitForEvent("popup");
@@ -434,8 +440,10 @@ test("recorded sources and declared outputs stay with their reply after reopenin
   const opened = await popup;
   await expect(opened.locator("body")).toContainText("Second page fixture");
   await opened.close();
-  await expect(log.getByRole("link", { name: "[4]" })).toHaveCount(0);
-  const local = log.getByRole("link", { name: "[3] Notebook", exact: true });
+  await expect(log.locator("#chat-source-research-answer-4")).toContainText("Link, not read");
+  const localCard = log.locator('#chat-source-research-answer-3');
+  await localCard.locator("summary").click();
+  const local = localCard.locator("a");
   await local.focus();
   await page.keyboard.press("Enter");
   const preview = page.getByRole("dialog", { name: "notes.txt" });
@@ -450,7 +458,7 @@ test("recorded sources and declared outputs stay with their reply after reopenin
   expect(download.suggestedFilename()).toBe("report.xlsx");
   expect(await readFile(await download.path(), "utf8")).toBe("Fixture workbook");
   await expect(log).not.toContainText("intermediate.txt");
-  await expect(log.locator('[data-entry-key="plain-answer"] a')).toHaveCount(0);
+  await expect(log.locator("#chat-source-plain-answer-1")).toContainText("Link, not read");
   await app.open();
   await app.row(1).getByRole("button", { name: "Chat 1", exact: true }).click();
   await expect(first).toHaveCount(0);
@@ -466,6 +474,7 @@ test("recorded sources and declared outputs stay with their reply after reopenin
       document.body.classList.toggle("chat-list-visible", visible);
       document.body.classList.toggle("chat-list-hidden", !visible);
     }, width > 360);
+    if (await secondCard.getAttribute("open") === null) await secondCard.locator("summary").click();
     await second.scrollIntoViewIfNeeded();
     const box = await second.boundingBox();
     expect(box.x + box.width).toBeLessThanOrEqual(width);
@@ -658,12 +667,16 @@ test("the chat backdrop continues around the composer and its controls", async (
   const entries = Array.from({ length: 40 }, (_, index) => ({ key: `backdrop-${index}`, type: "user", text: `Retained message ${index + 1}` }));
   for (const [width, height, handle, delta] of [[304, 254, ".chat-list-resize", -240], [1280, 860, ".chat-list-handle", 240], [1920, 1080, ".chat-list-resize", 80]]) {
     await page.setViewportSize({ width, height });
-    const edge = await page.locator(handle).boundingBox();
-    const x = edge.x + edge.width / 2, y = edge.y + edge.height / 2;
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    await page.mouse.move(Math.max(0, x + delta), y);
-    await page.mouse.up();
+    if (width === 304 || width === 1280) {
+      await page.locator(handle).press("Enter");
+    } else {
+      const edge = await page.locator(handle).boundingBox();
+      const x = edge.x + edge.width / 2, y = edge.y + edge.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(Math.max(0,x+delta),y,{steps:5});
+      await page.mouse.up();
+    }
     app.sessions["chat-0"].chat = [];
     await app.update();
     await expect(input).toBeVisible();

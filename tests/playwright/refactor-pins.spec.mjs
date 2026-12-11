@@ -43,7 +43,7 @@ test("Settings keeps every button action wired before its handlers move", () => 
 
 test("the shell keeps the controls whose wiring is split into named parts", () => {
   for (const control of [
-    "chat-list-menu-button", "chat-list-new-folder", "chat-list-new",
+    "chat-list-search", "chat-list-new",
     "chat-list-handle", "chat-list-resize", "shell-session-title",
   ]) expect(shell, control).toContain(control);
   for (const event of ["click", "keydown", "pointerdown", "pointermove", "pointerup"])

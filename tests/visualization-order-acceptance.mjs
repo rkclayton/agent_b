@@ -53,7 +53,7 @@ const model = createServer(async (request, response) => {
   const past = payload.messages.slice(payload.messages.findLastIndex(message => message.role === "user") + 1);
   for (const message of past) if (message.role === "tool") {
     seen.add(message.tool_call_id);
-    if (message.tool_call_id === "invalid") assert.match(message.content, /value.*missing.*not present/);
+    if (message.tool_call_id === "invalid") assert.match(message.content, /value "missing" is not a field of the selected rows/);
   }
   const [content, calls] = sequence.find(([, actions]) => actions.some(([, id]) => !seen.has(id))) || sequence.at(-1);
   const delta = { content };
@@ -129,15 +129,14 @@ try {
   assert.equal(workbook.status(), 200, workbook.status() === 200 ? "" : await workbook.text());
   await writeFile(join(evidence, "workbook-response.xlsx"), await workbook.body());
   const districtCard = cards().nth(2);
-  await districtCard.getByRole("button", { name: "Explore breakdown" }).click();
+  await districtCard.getByRole("button", { name: "Show all data" }).click();
   await dialog().getByRole("button", { name: "Next" }).click();
   await expect(dialog().getByRole("cell", { name: "District 17", exact: true })).toBeVisible();
-  await dialog().getByRole("button", { name: "Copy data", exact: true }).click();
-  const copied = await waitFor(async () => {
-    const content = await page.evaluate(() => navigator.clipboard.readText());
-    return content.includes("District 72") && content;
-  }, "full clipboard range");
-  assert.match(copied, /District 72\t73\t72/);
+  await expect(dialog().getByRole("button", { name: "Copy data", exact: true })).toHaveCount(0);
+  while (await dialog().getByRole("button", { name: "Next" }).isEnabled()) {
+    await dialog().getByRole("button", { name: "Next" }).click();
+  }
+  await expect(dialog().getByRole("cell", { name: "District 72", exact: true })).toBeVisible();
   await save(dialog(), "Download CSV", "planned-and-actual-visits.csv");
   await save(dialog(), "Download Excel (.xlsx)", "planned-and-actual-visits.xlsx");
   const csv = await readFile(join(evidence, "planned-and-actual-visits.csv"), "utf8");
@@ -145,7 +144,7 @@ try {
   assert.match(csv, /"District 72","73","72"/);
   await page.keyboard.press("Escape");
   await expect(dialog()).toHaveCount(0);
-  await expect(districtCard.getByRole("button", { name: "Explore breakdown" })).toBeFocused();
+  await expect(districtCard.getByRole("button", { name: "Show all data" })).toBeFocused();
   await save(cards().nth(4), "Download chart image", "incident-timeline.svg");
   assert.match(await readFile(join(evidence, "incident-timeline.svg"), "utf8"), /Incident timeline.*|Recovery/);
   await harness.stop();
@@ -160,7 +159,7 @@ try {
       assert.equal(await card.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
       await page.screenshot({ path: join(evidence, `${view}-${width}.png`) });
     }
-    await cards().nth(2).getByRole("button", { name: "Explore breakdown" }).click();
+    await cards().nth(2).getByRole("button", { name: "Show all data" }).click();
     const close = dialog().getByRole("button", { name: "Back to chat" });
     await expect(close).toBeVisible();
     assert.deepEqual(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".chat-visualization-dialog")), []);

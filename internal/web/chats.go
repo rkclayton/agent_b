@@ -55,6 +55,24 @@ func (s *Server) chatSearch(w http.ResponseWriter, r *http.Request) {
 			writeChatActionError(w, r, 500, searchErr)
 			return
 		}
+		if found && message.RetainedRow {
+			// A candidate in an interrupted event or old seed is only a hit if
+			// its visible transcript still contains the passage.
+			path := filepath.Join(s.writers.ChatDir(), entry.Metadata.ID+".jsonl")
+			view, err := projection.ProjectFileState(path, 0)
+			if err != nil {
+				writeChatActionError(w, r, 500, err)
+				return
+			}
+			found = false
+			for _, row := range view.Chat {
+				if (row.Type == "agent" || row.Type == "user") && row.Key != "" && strings.Contains(strings.ToLower(row.Text), strings.ToLower(query)) {
+					message.Content, message.EntryKey = row.Text, row.Key
+					found = true
+					break
+				}
+			}
+		}
 		if !found {
 			continue
 		}

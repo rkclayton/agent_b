@@ -12,7 +12,7 @@ import { notificationActions, renderNotificationsPage } from "./settings-notific
 import { profileActions, renderProfilesPage } from "./settings-profiles.js";
 import { renderSkillsPage, skillActions } from "./settings-skills.js";
 import { renderSecurityPage, securityActions } from "./settings-security.js";
-import { renderWorkspacePage, workspaceActions } from "./settings-workspace.js";
+import { renderWorkspacePage, workspaceActions, setChildFolder } from "./settings-workspace.js";
 import { setWaitProgress, waitElement } from "./wait.js";
 import { agentKey } from "./panel-lifetime.js";
 import { chooseSettingsAgent, editAgent, mountPanels, settingsAgentID, unmountPanels } from "./app.js";
@@ -1228,6 +1228,24 @@ const settingsActions = {
 
 // The section tables select the original action body without changing it.
 async function runAction(event, button, action, id) {
+	if (action === "add-child-folder" || action === "cancel-child-folder" || action === "create-child-folder") {
+		const id = store.selection?.session_id || "";
+		const url = "/api/workspaces/child-folder?session=" + encodeURIComponent(id);
+		try {
+			if (action === "cancel-child-folder") setChildFolder(null);
+			else if (action === "add-child-folder") setChildFolder({ id, ...await api(url, undefined, "GET") });
+			else {
+				const name = sheet.querySelector("#workspace-child-name")?.value || "";
+				const parent = sheet.querySelector(".workspace-child-form .path")?.textContent;
+				const result = await api(url, { name, parent });
+				setChildFolder({ id, ...await api(url, undefined, "GET"), path: result.path });
+			}
+			errors.delete("workspace");
+		} catch (error) { errors.set("workspace", error.message); }
+		render();
+		if (action === "add-child-folder") sheet.querySelector("#workspace-child-name")?.focus();
+		return;
+	}
 	if (action === "setting-menu-toggle") {
 		const controller = settingMenus.get(button);
 		controller?.toggle();

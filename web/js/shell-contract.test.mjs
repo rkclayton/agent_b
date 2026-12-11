@@ -21,17 +21,11 @@ test("browser code has no native prompt, confirm or alert dialogs 2xr", () => {
 	}
 });
 
-test("new folder leaves the menu for its own far-edge button 2u6", () => {
-	assert.match(shell, /iconButton\("tag-plus", "New category", "chat-list-new-folder"\)/);
-	assert.match(shell, /listActions\.append\(listMenuButton, newChatButton, searchChatsButton\)/);
-	assert.match(shell, /listTop\.append\(listActions, newFolderButton\)/);
-	assert.match(shell, /listTop\.prepend\(listActions\)/);
-	assert.match(shell, /newFolderButton\.onclick = \(\) => beginFolderEdit\(\{ mode: "add", draft: "" \}\)/); // item 346: a new category
-	assert.doesNotMatch(shell, /button\("Chat", "", "chat-list-menu-action"\)/);
-	assert.doesNotMatch(shell, /button\("Folder", "", "chat-list-menu-action"\)/);
-
-	assert.doesNotMatch(shell, /helpLabel|\/help\/reference|\/help\/rules/);
-	assert.match(chatCSS, /\.chat-list-new-folder\{[^}]*margin-left:auto[^}]*width:18px[^}]*height:18px[^}]*border-radius:50%/);
+test("File owns New category and the sidebar keeps New chat and Search", () => {
+  assert.match(shell, /newCategory: \(\) =>/);
+  assert.match(shell, /listActions\.append\(newChatButton, searchChatsButton\)/);
+  assert.doesNotMatch(shell, /chat-list-menu-button|chat-list-new-folder/);
+  assert.match(shell, /listTop\.prepend\(listActions\)/);
 });
 
 class MenuRoot extends EventTarget {
@@ -59,7 +53,7 @@ test("one registered menu owns outside click, action click, Escape, another menu
 });
 
 test("every product menu registers the one shared behavior", () => {
-  assert.match(shell, /registerMenu\(newChatMenu/);
+  assert.doesNotMatch(shell, /newChatMenu/);
   assert.match(shell, /registerMenu\(connectionMenu/);
   assert.match(shell, /registerMenu\(menu, \{ anchor: more/);
   assert.match(settings, /registerMenu\(popover/);

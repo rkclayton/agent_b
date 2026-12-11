@@ -14,8 +14,8 @@ test("Recent is every chat by turn, categorized ones included, and workers absen
   const tree = { categories: [{ id: "pinned", name: "Pinned" }, { id: "t1", name: "Clients" }], chats: [{ id: "a", categories: ["pinned"] }, { id: "b" }, { id: "c", categories: ["t1"] }] };
   const list = arrangeChats(sessions, tree);
   assert.deepEqual(list.recent.map(({ id }) => id), ["b", "a", "c"]);
-  assert.deepEqual(list.recentGroups.map((item) => item.kind === "chat" ? item.chat.id : item.name), ["app", "c"]);
-  assert.deepEqual(list.recentGroups[0].chats.map(({ id }) => id), ["b", "a"]);
+  assert.deepEqual(list.recentGroups.map((item) => item.kind === "chat" ? item.chat.id : item.name), ["Chats", "app"]);
+  assert.deepEqual(list.recentGroups[1].chats.map(({ id }) => id), ["b", "a"]);
   assert.deepEqual(list.categories.map(({ id }) => id), ["pinned", "t1"]);
   assert.deepEqual(list.categories[0].chats.map(({ id }) => id), ["a"]);
   assert.equal(list.recentGroups.some((item) => item.kind === "folder" && /scratch/.test(item.path)), false, "a scratch path is never a group");

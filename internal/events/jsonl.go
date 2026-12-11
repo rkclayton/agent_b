@@ -327,6 +327,8 @@ type ChatMessageMatch struct {
 	Message
 	RunID         string
 	EmbeddedReply bool
+	EntryKey      string
+	RetainedRow   bool
 }
 
 // SearchChatMessage streams one journal and returns its first user or assistant
@@ -355,6 +357,33 @@ func (w *Writers) SearchChatMessage(sessionID, query string) (ChatMessageMatch, 
 			var event Event
 			if err := json.Unmarshal(line, &event); err != nil {
 				return ChatMessageMatch{}, false, fmt.Errorf("search chat: %w", err)
+			}
+			if event.SessionID == sessionID {
+				switch event.Type {
+				case SessionCreated:
+					var saved struct {
+						Chat []struct{ Type, Key, Text string }
+					}
+					if err := decodeValue(event.Data, &saved); err != nil {
+						return ChatMessageMatch{}, false, err
+					}
+					for _, row := range saved.Chat {
+						if (row.Type == "agent" || row.Type == "user") && row.Key != "" && strings.Contains(strings.ToLower(row.Text), needle) {
+							return ChatMessageMatch{Message: Message{Content: row.Text}, EntryKey: row.Key, RetainedRow: true}, true, nil
+						}
+					}
+				case RunAborted:
+					var interrupted struct {
+						Turn    int
+						Partial struct{ Content string } `json:"partial_output"`
+					}
+					if err := decodeValue(event.Data, &interrupted); err != nil {
+						return ChatMessageMatch{}, false, err
+					}
+					if event.RunID != "" && strings.Contains(strings.ToLower(interrupted.Partial.Content), needle) {
+						return ChatMessageMatch{Message: Message{Role: "assistant", Content: interrupted.Partial.Content, Turn: interrupted.Turn}, RunID: event.RunID, RetainedRow: true}, true, nil
+					}
+				}
 			}
 			if event.SessionID == sessionID && event.Type == MessageAppended {
 				var wrapper MessageAppendData

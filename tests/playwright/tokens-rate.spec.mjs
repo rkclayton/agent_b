@@ -48,8 +48,8 @@ test("the head shows the rate while answering, the total when settled, and Activ
     }
     // Activity: tokens per second over generating time, with the run count
     await page.setViewportSize({ width: sizes[0][0], height: sizes[0][1] });
-    await page.locator(".chat-list-menu-button").click();
-    await page.locator(".chat-list-main-menu").getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "File", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
     await page.locator('.settings-nav [data-id="activity"]').click();
     const row = page.locator("#settings-page").getByText("tokens / s", { exact: true });
     await expect(row).toBeVisible({ timeout: 10_000 });

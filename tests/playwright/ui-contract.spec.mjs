@@ -2006,7 +2006,7 @@ test("a restored long chat keeps its words and scroll position 2t3", async ({ br
     return route.fulfill({ path: webRoot + url.pathname.replace(/^\/static\//, "") }); });
   await page.goto(`http://restored-2t3.test/chat?setup=skip&session=${id}`, { waitUntil: "domcontentloaded" });
   const log = page.locator("#chat-log"); await expect(log).toContainText("retained line 119");
-  await page.locator(".chat-list-menu-button").click(); await page.locator(".chat-list-main-menu").getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "File", exact: true }).click(); await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
   await page.getByTitle("Close").click();
   const measurements = await log.evaluate((node) => ({ scrollHeight: node.scrollHeight, clientHeight: node.clientHeight, start: node.scrollTop }));
   await log.hover(); await page.mouse.wheel(0, -500); await page.waitForTimeout(50);

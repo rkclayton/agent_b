@@ -1,3 +1,4 @@
+import { artifactAction } from "./artifact-action.js";
 import { attachArtifactPreview, canPreviewArtifact } from "./artifact-preview.js";
 
 const producingTools = new Set(["write_file", "edit_file", "call_service", "image", "shell", "run_script"]);
@@ -155,14 +156,14 @@ export function createDeliveredFile(document, file, status, actions, url, svg = 
       const download = document.createElement("a");
       download.href = url;
       download.download = name;
-      download.textContent = svg ? "Download SVG" : "Download";
+      artifactAction(download, svg ? "Download SVG" : "Download", "↓");
       controls.append(download);
     }
     for (const [label, click] of [["Open", openableFile(file.path) && actions.openFile], ["Show in folder", actions.openFolder]]) {
       if (!click) continue;
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = label;
+      artifactAction(button, label, label === "Open" ? "↗" : "▱");
       button.onclick = click;
       controls.append(button);
     }

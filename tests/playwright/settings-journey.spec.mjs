@@ -31,8 +31,8 @@ const run = promisify(execFile);
 const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const toggleSettings = async (page) => {
 	if (await page.locator("#settings-page").isVisible()) return page.getByTitle("Close").click();
-	await page.locator(".chat-list-menu-button").click();
-	await page.locator(".chat-list-main-menu").getByRole("button", { name: "Settings", exact: true }).click();
+	await page.getByRole("button", { name: "File", exact: true }).click();
+	await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
 };
 
 async function addServerFixture(page, { address = "", model = "", name = "" } = {}) {
@@ -552,10 +552,10 @@ test("Settings is a centred bounded window over the drawn chat 2sy", async () =>
 test("Settings fills narrow windows and its X closes to prior focus 2sy", async () => {
 	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat`);
 	for (const width of [304, 600]) for (const size of [9, 12, 32]) {
-		await page.setViewportSize({ width, height: 700 }); await page.locator(".chat-list-menu-button").focus(); await page.evaluate((value) => document.documentElement.style.setProperty("--chat-size", `${value}px`), size); await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open")));
+		await page.setViewportSize({ width, height: 700 }); await page.getByRole("button", {name:"File",exact:true}).focus(); await page.evaluate((value) => document.documentElement.style.setProperty("--chat-size", `${value}px`), size); await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open")));
 		await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 		const geometry = await page.locator("#settings-page").evaluate((panel) => { const box = panel.getBoundingClientRect(), strip = document.querySelector("#app-shell").getBoundingClientRect(), close = panel.querySelector('[data-action="close"]').getBoundingClientRect(), head = panel.querySelector(".settings-head").getBoundingClientRect(), content = panel.querySelector(".settings-content").getBoundingClientRect(), group = panel.querySelector(".settings-group").getBoundingClientRect(); return { left: box.left, right: innerWidth - box.right, top: box.top - strip.bottom, bottom: innerHeight - box.bottom, contentLeft: content.left - box.left, contentRight: box.right - content.right, groupLeft: group.left - box.left, groupRight: box.right - group.right, overflow: document.documentElement.scrollWidth - innerWidth, closeWhole: close.left >= head.left && close.right <= head.right && close.top >= head.top && close.bottom <= head.bottom }; });
-		expect({ ...geometry, groupRight: undefined }).toEqual({ left: 0, right: 0, top: 0, bottom: 0, contentLeft: 1, contentRight: 1, groupLeft: 13, groupRight: undefined, overflow: 0, closeWhole: true }); expect(geometry.groupRight).toBeGreaterThanOrEqual(13); await page.screenshot({ path: join(repo, "test-results", `2sy-settings-${width}-${size}px.png`), fullPage: true }); await page.getByTitle("Close").press("Enter"); await expect(page.locator(".chat-list-menu-button")).toBeFocused();
+		expect({ ...geometry, groupRight: undefined }).toEqual({ left: 0, right: 0, top: 0, bottom: 0, contentLeft: 1, contentRight: 1, groupLeft: 13, groupRight: undefined, overflow: 0, closeWhole: true }); expect(geometry.groupRight).toBeGreaterThanOrEqual(13); await page.screenshot({ path: join(repo, "test-results", `2sy-settings-${width}-${size}px.png`), fullPage: true }); await page.getByTitle("Close").press("Enter"); await expect(page.getByRole("button", {name:"File",exact:true})).toBeFocused();
 	}
 	await page.close();
 });

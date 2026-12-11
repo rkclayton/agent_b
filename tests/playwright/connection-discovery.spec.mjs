@@ -14,7 +14,7 @@ import { removeTreeWithinAllowedRoots } from "../../tools/removal-guard.mjs";
 const run = promisify(execFile);
 const hash = async (path) => createHash("sha256").update(await readFile(path)).digest("hex");
 const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)));
-const openSettings = async (page) => { await page.locator(".chat-list-menu-button").click(); await page.locator(".chat-list-main-menu").getByRole("button", { name: "Settings", exact: true }).click(); };
+const openSettings = async (page) => { await page.getByRole("button", { name: "File", exact: true }).click(); await page.getByRole("menuitem", { name: "Settings…", exact: true }).click(); };
 let root;
 let harness;
 

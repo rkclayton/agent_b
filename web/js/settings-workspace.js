@@ -3,11 +3,21 @@ function useSettingsContext(context) {
   ({ store, workspaceState, operatorFileState, subhead, html, attr, errors, errorMarkup, browserDataBytes, storageUsage, storageDeleteResult, drafts } = context);
 }
 
+let childFolder = null;
+export function setChildFolder(value) { childFolder = value; }
 function folders() {
 	const directories = workspaceState.length ? workspaceState.map((item) => {
 		return `<div class="session-row workspace-row"><span class="path" title="${attr(item.dir)}">${html(item.dir)}</span><span>${item.memory_count} memory ${item.memory_count===1?"entry":"entries"}</span><span>${html(relativeDate(item.last_used))}</span></div>`;
 	}).join("") : '<p class="settings-note">No folders yet</p>';
-	return `${subhead("Workspace history")}${directories}`;
+	const active = store.selection?.session_id || "";
+  const children = childFolder?.id === active && childFolder.children?.length
+    ? `<details><summary>Child folders</summary><ul>${childFolder.children.map(name => `<li>${html(name)}</li>`).join("")}</ul>${childFolder.more ? "<span>First 100 folders</span>" : ""}</details>` : "";
+  const form = childFolder && childFolder.id === active ? childFolder.path
+    ? `<p role="status">Created ${html(childFolder.path)}</p>`
+    : `<div class="workspace-child-form"><label>Parent <span class="path">${html(childFolder.parent)}</span></label>
+       <label>Name <input id="workspace-child-name" autocomplete="off" maxlength="255"></label>
+       <button type="button" data-action="create-child-folder">Create</button><button type="button" data-action="cancel-child-folder">Cancel</button></div>` : "";
+  return `${subhead("Workspace history")}<button type="button" data-action="add-child-folder">Add folder</button>${form}${children}${errors.get("workspace") ? errorMarkup(errors.get("workspace"), "storage:folder") : ""}${directories}`;
 }
 
 function operatorFilesFolder() {
@@ -52,5 +62,5 @@ export function renderWorkspacePage(context) {
 import { actionTable } from "./settings-action-table.js";
 
 export const workspaceActions = actionTable([
-  "empty-operator-attachments", "adopt-instructions",
+  "empty-operator-attachments", "adopt-instructions", "add-child-folder", "cancel-child-folder", "create-child-folder",
 ]);

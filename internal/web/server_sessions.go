@@ -202,6 +202,106 @@ func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.knownFolders())
 }
 
+// A desktop Settings action creates one named child of the selected workspace.
+func (s *Server) childFolder(w http.ResponseWriter, r *http.Request) {
+	if pairedDeviceAuthenticated(r) {
+		writeError(w, http.StatusForbidden, "Use desktop Settings", "folder")
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		method(w)
+		return
+	}
+	id := r.URL.Query().Get("session")
+	store := s.chatState.storeSnapshot()
+	if store == nil {
+		writeError(w, 503, "Chat folders are unavailable", "folder")
+		return
+	}
+	parent := store.Root()
+	if id != "" {
+		item, ok := s.registry.Get(id)
+		if !ok {
+			writeError(w, 404, "Chat no longer exists", "folder")
+			return
+		}
+		parent = item.Snapshot().Workspace
+	}
+	if parent == "" || !filepath.IsAbs(parent) {
+		writeError(w, 409, "Choose an available workspace", "folder")
+		return
+	}
+	if r.Method == http.MethodGet {
+		dir, err := os.Open(parent)
+		if err != nil {
+			writeError(w, 409, "Workspace is unavailable", "folder")
+			return
+		}
+		defer dir.Close()
+		var children []string
+		for len(children) <= 100 {
+			entries, readErr := dir.ReadDir(64)
+			for _, entry := range entries {
+				name := entry.Name()
+				if !entry.IsDir() || strings.HasPrefix(name, ".") || chatstore.AppOwnedFolder(name) {
+					continue
+				}
+				if id == "" {
+					if _, err := os.Lstat(filepath.Join(parent, name, chatstore.MetadataFile)); !os.IsNotExist(err) {
+						continue
+					}
+				}
+				children = append(children, name)
+				if len(children) > 100 {
+					break
+				}
+			}
+			if readErr == io.EOF {
+				break
+			}
+			if readErr != nil {
+				writeError(w, 409, "Could not list child folders", "folder")
+				return
+			}
+		}
+		more := len(children) > 100
+		if more {
+			children = children[:100]
+		}
+		slices.Sort(children)
+		writeJSON(w, 200, map[string]any{"parent": parent, "children": children, "more": more})
+		return
+	}
+	var body struct{ Name, Parent string }
+	if !decode(w, r, &body) {
+		return
+	}
+	if parent != body.Parent {
+		writeError(w, 409, "Workspace changed. Open Add folder again.", "folder")
+		return
+	}
+	name := body.Name
+	if name == "" || len(name) > 255 || name != strings.TrimSpace(name) || strings.TrimRight(name, ".") != name || !filepath.IsLocal(name) || filepath.Base(name) != name || strings.ContainsAny(name, `/\:*?"<>|`) || strings.IndexFunc(name, func(r rune) bool { return r < 32 }) >= 0 || chatstore.AppOwnedFolder(name) || (id == "" && strings.HasPrefix(name, ".")) {
+		writeError(w, 400, "Enter one valid folder name", "folder")
+		return
+	}
+	root, err := os.OpenRoot(parent)
+	if err != nil {
+		writeError(w, 409, "Workspace is unavailable", "folder")
+		return
+	}
+	defer root.Close()
+	if err := root.Mkdir(name, 0700); err != nil {
+		if os.IsExist(err) {
+			writeError(w, 409, "A file or folder already has that name", "folder")
+		} else {
+			writeError(w, 409, "Could not create the folder in this workspace", "folder")
+		}
+		return
+	}
+	writeJSON(w, 201, map[string]string{"path": filepath.Join(parent, name)})
+}
+
 func (s *Server) knownFolders() []workspaceinfo.Entry {
 	entries := make([]workspaceinfo.Entry, 0)
 	seen := map[string]bool{}

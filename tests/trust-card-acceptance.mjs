@@ -117,8 +117,8 @@ test("a mapped drive's root answered Always asks nothing more and is listed unde
   assert.match(first.decided, /folder trusted$/);
   assert.equal(second.asked, false, "a path under the kept drive root asked again");
   assert.ok(toolResults().some((result) => result.includes("further down")), "the second command ran without a card");
-  await page.locator(".chat-list-menu-button").click();
-  await page.locator(".chat-list-main-menu").getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
   await page.locator('.settings-nav [data-id="permissions"]').click();
   const rows = await page.locator(".settings-content .allowed-directory-path").allInnerTexts();
   evidence.driveRoot.permissions = rows.length;

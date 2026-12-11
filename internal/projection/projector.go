@@ -634,6 +634,9 @@ func runTurnKey(runID string, turn int) string {
 
 // ChatMessageEntryKey maps a retained message to its transcript row.
 func ChatMessageEntryKey(match events.ChatMessageMatch) string {
+	if match.EntryKey != "" {
+		return match.EntryKey
+	}
 	if match.Role == "assistant" && !match.EmbeddedReply && match.Category != "summary" {
 		return "turn:" + runTurnKey(match.RunID, match.Turn)
 	}

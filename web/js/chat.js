@@ -503,15 +503,17 @@ function renderLog(session) {
     const empty = document.createElement("div");
     empty.className = "chat-empty";
     const noAgent = !(store.config.agents || []).length;
+    if (!noAgent && !store.replay) {
+      welcomeNode = welcomeFor(document, "new-chat");
+      finishLogRender([]);
+      return;
+    }
     const face = createAgentRobot(document, { place: "well" });
     const line = document.createElement("span");
     if (noAgent) {
       line.append("No agent connected — add one in ");
       const settings = document.createElement("a"); settings.textContent = "Settings"; settings.href = "/#settings/models";
       line.append(settings);
-    } else {
-      const launch = document.createElement("button"); launch.type = "button"; launch.textContent = "New chat"; launch.onclick = () => shell?.newChat();
-      line.append(launch);
     }
     empty.append(face, line);
     finishLogRender([empty]);
@@ -605,7 +607,7 @@ function reconcileChildren(parent, nodes) {
 
 function buildEntries(session) {
   const chat = Array.isArray(session?.chat) ? session.chat : [];
-  const activeID = isRunning(session) ? session.run.run_id : "";
+  const activeID = isRunning(session) && showsLatest(session) ? session.run.run_id : "";
   const pending = session?.pending_approval?.key;
   return groupResponses(chat.filter((entry) =>
     (!pending || entry?.key !== pending) &&
@@ -2037,19 +2039,20 @@ function renderComposer(session) {
   const empty = !!session && !session.run?.last_run_id && !session.queued_messages &&
     !session.chat?.some(entry => entry.type === "user") &&
     (!session.history_total || !!session.chat?.length);
-  const start = empty && session.runnable && !session.pending_approval && !isRunning(session);
+  const newDraft = !session && store.loaded && !store.replay && !!store.config.agents?.length;
+  const start = newDraft || (empty && session.runnable && !session.pending_approval && !isRunning(session));
   document.body.classList.toggle("chat-start", start);
   composerSize?.setStart(start);
   // switching or closing the chat stops any answer being spoken (item 343).
   if ((session?.id || "") !== speechChat) { speechChat = session?.id || ""; speech.stop(); }
   folderChoices.render(session);
-	document.body.classList.toggle("no-open-chats", !session);
+	document.body.classList.toggle("no-open-chats", !session && !newDraft);
 	document.body.classList.toggle("run-active", isRunning(session));
 	document.body.classList.toggle("read-only-chat", Boolean(session?.read_only_history));
   const phoneOwned = session?.origin === "phone" && session?.owner === "phone";
-  input.disabled = !!store.replay || phoneOwned || !!session?.read_only_history;
+  input.disabled = (!session && store.loaded && !store.config.agents?.length) || !!store.replay || phoneOwned || !!session?.read_only_history;
   send.disabled = input.disabled;
-  if (start) input.placeholder = `Message ${session.agent_name || "Agent_b"}`;
+  if (start) input.placeholder = `Message ${session?.agent_name || "Agent_b"}`;
   else input.removeAttribute("placeholder");
   const queued = session?.queued_messages || 0;
   // a run queued behind its model connection says whose run it waits on.
@@ -2200,11 +2203,11 @@ async function submit() {
   await folderChoices.pending();
   let session = creating ? await creating : await loadedSession();
   if (creating && !session) return;
-  if (!session && !store.replay) session = await shell?.newChat();
-  if (!session || store.replay || session.read_only_history) return;
   const draft = { text: input.value, attachments: queuedAttachments };
   const text = draft.text.trim();
   if (!text && !draft.attachments.length) return;
+  if (!session && !store.replay && store.config.agents?.length) session = await shell?.newChat();
+  if (!session || store.replay || session.read_only_history) return;
   if (!readingDetail && atLatestBottom()) {
     follow = true;
     scrollInputUntil = 0;
@@ -2507,7 +2510,10 @@ const scrollInput = () => {
 for (const type of ["wheel", "touchmove"]) log.addEventListener(type, (event) => {
   if (event.ctrlKey) return;
   scrollInput();
-  if (event.deltaY < 0 && log.scrollHeight - log.clientHeight > 1) follow = false;
+  if (event.deltaY < 0 && log.scrollHeight - log.clientHeight > 1) {
+    follow = false;
+    setProperty(jumpButton, "hidden", false);
+  }
   // A downward wheel at the end can resume follow without producing a scroll event.
   if (event.deltaY > 0 && atLatestBottom()) {
     follow = true;

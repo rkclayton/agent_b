@@ -7,6 +7,19 @@ import {join, resolve} from "node:path";
 import {start, waitFor} from "./ui-harness.mjs";
 import {removeTreeWithinAllowedRoots} from "../tools/removal-guard.mjs";
 
+// Wheel the visible transcript, including when the composer overlaps its edge.
+async function wheelTranscript(page, delta) {
+  const point = await page.locator("#chat-log").evaluate(log => {
+    const box = log.getBoundingClientRect();
+    for (const y of [.5, .25, .75]) for (const x of [.5, .75, .25]) {
+      const left = box.left + box.width*x, top = box.top + box.height*y;
+      if (log.contains(document.elementFromPoint(left, top))) return {left, top};
+    }
+    throw new Error("Transcript has no visible wheel target");
+  });
+  await page.mouse.move(point.left, point.top);
+  await page.mouse.wheel(0, delta);
+}
 const exe = resolve(process.argv[2] || "dist/Agent_b.exe");
 const evidence = resolve(process.argv[3] || "logs/evidence/visualization");
 await mkdir(evidence, {recursive:true});
@@ -255,7 +268,7 @@ try {
   const checkChanges=async(question, box)=>{
     assert.equal(await box.locator(".visualization-changes li").count(),3);
     assert.match(await box.innerText(),/3 shown.*4 changes loaded/);
-    const button=box.getByRole("button",{name:"Explore breakdown"});
+    const button=box.getByRole("button",{name:"Show all data"});
     await button.click();
     const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
     const actual=await dialog.locator("tbody tr").evaluateAll(rows=>rows.map(row=>[...row.cells].map(cell=>cell.textContent)));
@@ -275,7 +288,7 @@ try {
   };
   const checkExport=async box=>{
     assert.match(await box.innerText(),/7 shown.*21 rows loaded.*Partial/);
-    await box.getByRole("button",{name:"Explore breakdown"}).click();
+    await box.getByRole("button",{name:"Show all data"}).click();
     const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
     assert.match(await dialog.innerText(),/21 rows loaded.*Partial/);
     await dialog.getByRole("button",{name:"Next",exact:true}).click();
@@ -315,7 +328,7 @@ try {
       const points=await box.locator("circle").evaluateAll(nodes=>nodes.map(node=>Number(node.getAttribute("cx"))));
       assert.equal(points.length,3);
       assert.ok(points[1]-points[0] < points[2]-points[1]);
-      await box.getByRole("button",{name:"Explore breakdown"}).focus();await page.keyboard.press("Enter");
+      await box.getByRole("button",{name:"Show all data"}).focus();await page.keyboard.press("Enter");
       const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
       assert.deepEqual(await dialog.locator("tbody tr").allTextContents(),["2026-04-010","2026-04-03-7","2026-04-19—","2026-05-010.3"]);
       await page.keyboard.press("Escape");
@@ -324,7 +337,7 @@ try {
     if(question===prior||question===alternate)assert.match(await box.innerText(),/Q2[\s\S]*Q3[\s\S]*Change \+0.2 USD/);
     if(question==="How much work changed since the prior sprint?")assert.match(await box.innerText(),/Sprint 4[\s\S]*Sprint 5[\s\S]*Change \+5 hours/);
     if(question===group||question==="What makes up the project result?"){
-      await box.getByRole("button",{name:"Explore breakdown"}).click();
+      await box.getByRole("button",{name:"Show all data"}).click();
       const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
       const detail=dialog.locator("summary").first();
       await detail.focus();await page.keyboard.press("Enter");
@@ -347,7 +360,7 @@ try {
       assert.match(await box.innerText(),question===localBars?/7 shown.*19 rows loaded/:/7 shown.*9 rows loaded/);
       const actual=question===localBars?"Department":"Type";
       assert.equal(await box.locator('.visualization-bar[data-series="1"]').count(),7);
-      await box.getByRole("button",{name:"Explore breakdown"}).click();
+      await box.getByRole("button",{name:"Show all data"}).click();
       const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
       assert.deepEqual((await dialog.locator("tbody tr").allTextContents()).slice(0,4),[actual+" 0128",actual+" 101",actual+" 2-42",actual+" 3—3"]);
       assert.equal(await dialog.locator("tbody tr").count(),question===localBars?16:9);
@@ -401,11 +414,7 @@ try {
     await page.setViewportSize({width,height});
     assert.equal(await page.locator(".chat-delivered-file").count(),0,"service paths are never file cards");
     if(width===304 && await page.locator("body.chat-list-visible").count()){
-      const edge=await page.locator(".chat-list-resize").boundingBox();
-      await page.mouse.move(edge.x+edge.width/2,edge.y+20);
-      await page.mouse.down();
-      await page.mouse.move(0,edge.y+20);
-      await page.mouse.up();
+      await page.getByRole("separator",{name:"Collapse chats"}).press("Enter");
     }
     if(width===304 || width===1280){
       const edge=await page.locator("#chat-resize-handle").boundingBox();
@@ -414,10 +423,8 @@ try {
       await page.mouse.move(edge.x+edge.width/2,width===304 ? height-1 : edge.y-110);
       await page.mouse.up();
     }
-    const button=responseFor(prior).getByRole("button",{name:"Explore breakdown"});
-    const logBox=await page.locator("#chat-log").boundingBox();
-    await page.mouse.move(logBox.x+16,logBox.y+8);
-    await page.mouse.wheel(0,-180);
+    const button=responseFor(prior).getByRole("button",{name:"Show all data"});
+    await wheelTranscript(page, -180);
     await page.locator("#chat-jump").waitFor();
     await button.evaluate(node=>node.scrollIntoView({block:"center"}));
     await button.focus();
@@ -484,7 +491,7 @@ try {
       await page.screenshot({path:join(evidence,"before-after-inline-304-tall.png")});
       await page.setViewportSize({width,height});
     }
-    await comparison.getByRole("button",{name:"Explore breakdown"}).click();
+    await comparison.getByRole("button",{name:"Show all data"}).click();
     const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
     assert.ok(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
     await dialog.screenshot({path:join(evidence,`before-after-explore-${width}.png`)});
@@ -501,9 +508,7 @@ try {
     await page.setViewportSize({width,height:720});
     for(const [question,address,field] of [[equipment,"192.0.2.10","updated At"],[shipments,"1230 Example Avenue, Unit 0","scanned At"]]){
       const box=responseFor(question).locator(".chat-visualization");
-      const viewport=await page.locator("#chat-log").boundingBox();
-      await page.mouse.move(viewport.x+16,viewport.y+8);
-      await page.mouse.wheel(0,-240);
+      await wheelTranscript(page, -240);
       await page.locator("#chat-jump").waitFor();
       await box.evaluate(node=>node.scrollIntoView({block:"center"}));
       assert.match(await box.innerText(),new RegExp(address.replaceAll(".","\\.")));
@@ -511,7 +516,7 @@ try {
       assert.equal(await box.locator("thead th").count(),3);
       assert.ok(await box.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       await box.screenshot({path:join(evidence,`table-${width}-${question===equipment?"devices":"shipments"}.png`)});
-      await box.getByRole("button",{name:"Explore breakdown"}).click();
+      await box.getByRole("button",{name:"Show all data"}).click();
       const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
       assert.match(await dialog.locator("thead").textContent(),new RegExp(field,"i"));
       assert.ok(await dialog.locator('tbody td[title="2026-05-01T08:00:00.123456789Z"]').count()>0);
@@ -520,7 +525,7 @@ try {
     }
     if(width!==612) {
       const box=responseFor(localBars).locator(".chat-visualization");
-      await box.getByRole("button",{name:"Explore breakdown"}).click();
+      await box.getByRole("button",{name:"Show all data"}).click();
       const dialog=page.getByRole("dialog",{name:"Visualization breakdown"});
       assert.ok(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
       await dialog.getByRole("button",{name:"Next",exact:true}).click();

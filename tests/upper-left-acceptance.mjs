@@ -41,38 +41,40 @@ test("his placements stay where he put them: the robot head, the menu that leads
     const header = await box(page, ".app-shell");
     const robot = await box(page, ".shell-app-robot");
     assert.ok(robot.left <= 8 && robot.top >= header.top && robot.bottom <= header.bottom, `${size.name}: the robot head is first in the top bar's upper left`);
-    const menu = await box(page, ".chat-list-menu-button");
     const plus = await box(page, ".chat-list-new");
     const list = await box(page, ".chat-list-panel");
-    assert.ok(menu.left <= 8 && menu.top >= list.top && menu.bottom <= list.top + 32, `${size.name}: the menu button is at the head of the chat list, upper left`);
-    assert.ok(plus.left > menu.right - 1 && plus.top === menu.top, `${size.name}: New chat is beside it at the head of the chat list`);
-    await page.locator(".chat-list-menu-button").click();
-    await page.locator(".chat-list-main-menu").getByRole("button", { name: "Settings", exact: true }).waitFor();
+    const search = await box(page, ".chat-list-search");
+    assert.ok(plus.left <= list.left + 8 && plus.top >= list.top && plus.bottom <= list.top + 32);
+    assert.ok(search.left >= plus.right - 1 && plus.top === search.top);
+    await page.getByRole("button", {name:"File",exact:true}).click();
+    await page.getByRole("menuitem", {name:"Settings…",exact:true}).waitFor();
+    await page.getByRole("menuitem", {name:"New category",exact:true}).waitFor();
     await page.keyboard.press("Escape");
     await close();
   }
 });
 
 // The area's elements: every one is on item 353's list or in item 34b.
-const AREA = ["robot head", "File", "Edit", "Help", "chat title", "Chat menu", "New chat", "Search chats", "New category", "Recent", "chat row", "View all", "list edge", "row menu"];
+const AREA = ["robot head", "File", "Edit", "Help", "chat title", "New chat", "Search chats", "Chats folder", "Recent", "chat row", "View all", "list edge", "row menu"];
 test("the upper left holds only what item 353's list and item 34b name (36g check 5)", async () => {
   const { page, close } = await openAt(SIZES[1]);
   const found = await page.evaluate(() => {
     const named = [];
     const nameOf = (node) => node.matches(".shell-app-robot") ? "robot head" : node.matches(".app-menu-trigger") ? node.textContent.trim()
-      : node.matches(".shell-chat-title") ? "chat title" : node.matches(".chat-list-menu-button") ? "Chat menu" : node.matches(".chat-list-new") ? "New chat"
-      : node.matches(".chat-list-search") ? "Search chats" : node.matches(".chat-list-new-folder") ? "New category" : node.matches(".chat-list-group-name") ? "Recent"
+      : node.matches(".shell-chat-title") ? "chat title" : node.matches(".chat-list-new") ? "New chat"
+      : node.matches(".chat-list-search") ? "Search chats" : node.matches('.chat-list-folder[data-folder="default"] > summary') ? "Chats folder" : node.matches(".chat-list-group-name") ? "Recent"
       : node.matches(".chat-list-name") ? "chat row" : node.matches(".chat-list-more") ? "row menu" : node.matches(".chat-list-view-all") ? "View all" : node.matches(".chat-list-resize") ? "list edge" : `unlisted ${node.tagName.toLowerCase()}.${node.className}`;
+    const bottom = Math.max(120, document.querySelector(".chat-list-view-all").getBoundingClientRect().bottom);
     for (const node of document.querySelectorAll(".app-shell .shell-left *, .chat-list-panel *")) {
       const b = node.getBoundingClientRect();
-      if (!b.width || !b.height || b.left >= 420 || b.top >= 120 || !node.checkVisibility()) continue;
+      if (!b.width || !b.height || b.left >= 420 || b.top >= bottom || !node.checkVisibility()) continue;
       if (!node.matches("button, summary, [role=separator], .shell-app-robot, .shell-chat-title")) continue;
       named.push(nameOf(node));
     }
     return [...new Set(named)];
   });
   assert.deepEqual(found.filter((name) => !AREA.includes(name)), [], `unlisted: ${found.join(", ")}`);
-  for (const name of ["robot head", "File", "Edit", "Help", "Chat menu", "New chat", "Search chats", "Recent", "chat row", "View all"]) assert.ok(found.includes(name), `${name} is there`);
+  for (const name of ["robot head", "File", "Edit", "Help", "New chat", "Search chats", "Recent", "chat row", "View all"]) assert.ok(found.includes(name), `${name} is there`);
   await close();
 });
 

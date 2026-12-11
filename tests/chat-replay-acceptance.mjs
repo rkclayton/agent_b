@@ -208,8 +208,8 @@ try {
   await page.screenshot({ path: join(args.evidence, "real-tape-chat.png") });
 
   // A replayed tape still fills the Settings sections; that is what is checked here.
-  await page.locator(".chat-list-menu-button").click();
-  await page.locator(".chat-list-main-menu").getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
   await page.locator("#settings-page").waitFor({ state: "visible" });
   await page.locator(".settings-nav button", { hasText: "Activity" }).click();
   await page.locator("#activity-panel").waitFor({ state: "visible" });

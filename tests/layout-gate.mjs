@@ -116,8 +116,8 @@ async function openSettings(page, base) {
     await page.locator(".chat-list-new").click();
     await page.locator(".chat-list-row.selected[data-session]").waitFor({ state: "visible" });
   }
-  await page.locator(".chat-list-menu-button").click();
-  await page.locator(".chat-list-main-menu").getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
   await page.locator("#settings-page").waitFor({ state: "visible" });
 }
 

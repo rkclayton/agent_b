@@ -181,8 +181,13 @@ func (s *Server) dispatchAppMessage(deviceID string, unit []byte, live *phoneStr
 	}
 	cacheID := request.ID
 	if request.Route == "chat.attachment.upload" {
-		digest := sha256.Sum256(request.Body)
-		cacheID = fmt.Sprintf("%s:%x", request.ID, digest)
+		var upload struct {
+			CaptureID string `json:"capture_id"`
+		}
+		if json.Unmarshal(request.Body, &upload) == nil && upload.CaptureID != "" {
+			digest := sha256.Sum256(request.Body)
+			cacheID = fmt.Sprintf("%s:%x", request.ID, digest)
+		}
 	}
 	answer, cached := s.appRequests.run(deviceID, cacheID, func() []byte { return s.executeAppMessage(deviceID, request, live) })
 	if cached && live != nil && !live.opened() {

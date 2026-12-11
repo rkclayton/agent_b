@@ -1843,7 +1843,8 @@ async function runAction(event, button, action, id) {
 			const origins = entry.origins?.length ? entry.origins.join("\n") : entry.origin || "";
 			actionDrafts.set(`${prefix}-name`, entry.name);
 			actionDrafts.set(`${prefix}-${credentialKind === "login" ? "origins" : "origin"}`, origins);
-			if (credentialKind === "key" && entry.header) actionDrafts.set("credential-header", entry.header);
+			if (credentialKind === "key") actionDrafts.set("credential-scheme", entry.scheme || (entry.header ? "header" : "bearer"));
+            if (credentialKind === "key" && entry.header) actionDrafts.set("credential-header", entry.header);
 		}
 		return render();
 	}
@@ -1854,10 +1855,10 @@ async function runAction(event, button, action, id) {
 		credentialAlarm = false;
 		try {
 			credentialList = (await api("/api/credentials", {
-				action: "add", name: field("#credential-name").trim(), origins: field("#credential-origin").trim().split(/\s+/).filter(Boolean),
+				action: "save_key", previous: credentialEditName, scheme: field("#credential-scheme"), password: field("#credential-password"), name: field("#credential-name").trim(), origins: field("#credential-origin").trim().split(/\s+/).filter(Boolean),
 				header: field("#credential-header").trim(), secret,
 			})).credentials || [];
-			for (const id of ["#credential-name", "#credential-origin", "#credential-header", "#credential-secret"]) {
+			for (const id of ["#credential-name", "#credential-origin", "#credential-header", "#credential-secret", "#credential-password", "#credential-scheme"]) {
 				const input = sheet.querySelector(id);
 				if (input) input.value = "";
 				actionDrafts.delete(id.slice(1));
@@ -2370,6 +2371,10 @@ async function change(event) {
   if (protectedSelect === event.target) protectedSelect = null;
   if (event.target.matches("#connector-kind")) {
     actionDrafts.set("connector-kind", event.target.value);
+    return render();
+  }
+  if (event.target.matches("#credential-scheme")) {
+    actionDrafts.set("credential-scheme", event.target.value);
     return render();
   }
   if (event.target.matches("#credential-kind")) {

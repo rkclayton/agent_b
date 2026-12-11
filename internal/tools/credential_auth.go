@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -97,6 +98,9 @@ func approveStoredCredential(ctx context.Context, vault *credential.Vault, name,
 	if destination == "" {
 		destination = entry.Origin
 	}
+	if target, parseErr := url.Parse(destination); parseErr == nil && entry.Allows(target) == nil {
+		recordMatchedCredential(ctx, entry)
+	}
 	return approveCredential(ctx, entry, destination)
 }
 
@@ -175,12 +179,18 @@ func (c *CallService) storedCredential(ctx context.Context, name string, target 
 	if err := binding.Allows(target); err != nil {
 		return credentialHeader{}, fmt.Errorf("auth_error: %w", err)
 	}
+	recordMatchedCredential(ctx, binding)
 	if err := approveCredential(ctx, binding, target.String()); err != nil {
 		return credentialHeader{}, err
 	}
-	secret, _, err := vault.Secret(credentialName)
+	secret, password, err := vault.KeyForRequest(binding, target)
 	if err != nil {
 		return credentialHeader{}, &CredentialNeeded{Kind: "key", Origin: credential.OriginOf(target), Name: credentialName}
+	}
+	if binding.Scheme == "basic" {
+		req := http.Request{Header: make(http.Header)}
+		req.SetBasicAuth(secret, password)
+		return credentialHeader{name: "Authorization", value: req.Header.Get("Authorization"), secret: secret}, nil
 	}
 	if binding.Header == "" {
 		return credentialHeader{name: "Authorization", value: "Bearer " + secret, secret: secret}, nil

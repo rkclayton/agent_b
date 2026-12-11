@@ -14,6 +14,7 @@ let credentialDevice = {};
 let credentialProvider = "entra";
 let credentialKind = "";
 let credentialEditName = "";
+let credentialScheme = "bearer";
 let store, drafts, errors, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountMessage, serviceAccountAlarm, serviceAccountSteps, hardeningStatus, hardeningBusy, hardeningMessage, hardeningAlarm, standingGrants, connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView;
 function useSettingsContext(context) {
   serviceAccountLog = context.serviceAccountLog || "";
@@ -29,6 +30,7 @@ function useSettingsContext(context) {
   credentialProvider = context.credentialProvider === "google" ? "google" : "entra";
   credentialKind = context.credentialKind || "";
   credentialEditName = context.credentialEditName || "";
+  credentialScheme = context.actionDrafts?.get("credential-scheme") || "bearer";
   ({ store, drafts, errors, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountMessage, serviceAccountAlarm, serviceAccountSteps = [], hardeningStatus, hardeningBusy, hardeningMessage, hardeningAlarm, standingGrants = [], connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView } = context);
 }
 
@@ -259,14 +261,19 @@ function connectors({ connectorEditor, connectorBusy, actionDrafts }) {
 function credentialForm() {
   const invalid = (field) => credentialErrorField === field ? ' aria-invalid="true" aria-describedby="credential-input-error"' : "";
   const error = (field) => credentialErrorField === field ? `<span class="alarm credential-field-note" role="alert" id="credential-input-error">${html(credentialMessage)}</span>` : "";
-  const input = (id, label, field, type = "text", value = "", last = false) => `<label>${label}<input id="${id}" type="${type}" autocomplete="${type === "password" ? "new-password" : "off"}" spellcheck="false" value="${attr(value)}"${field === "name" && credentialEditName ? " readonly" : ""}${invalid(field)}${last ? " data-credential-last" : ""}>${error(field)}</label>`;
+  const input = (id, label, field, type = "text", value = "", last = false) => `<label>${label}<input id="${id}" type="${type}" autocomplete="${type === "password" ? "new-password" : "off"}" spellcheck="false" value="${attr(value)}"${field === "name" && credentialEditName && credentialKind !== "key" ? " readonly" : ""}${invalid(field)}${last ? " data-credential-last" : ""}>${error(field)}</label>`;
   const addresses = (id, placeholder) => `<label>Addresses<textarea rows="2" id="${id}" placeholder="${placeholder}" spellcheck="false"${invalid("origin")}></textarea>${error("origin")}</label>`;
   const save = (action, words = "Save") => `<div class="settings-actions"><button type="button" data-action="${action}">${words}</button><button type="button" data-action="credential-cancel-add">Cancel</button></div>`;
   const advance = (content) => `<details class="settings-advanced" data-settings-advanced="credential" ${["header", "tenant", "client_id", "scopes"].includes(credentialErrorField) || credentialAdvanced ? "open" : ""}><summary>Advanced</summary>${content}</details>`;
   const option = (value, label) => `<option value="${value}"${credentialKind === value ? " selected" : ""}>${label}</option>`;
   let fields = "";
   if (credentialKind === "key") {
-    fields = input("credential-name", "Name", "name") + addresses("credential-origin", "https://api.example.test") + input("credential-secret", "Key", "secret", "password", "", true) + save("credential-add") + advance(input("credential-header", "Header", "header"));
+    const schemes = [["bearer", "Bearer"], ["basic", "HTTP Basic"], ["header", "Custom header"]];
+    const select = `<label>Scheme<select id="credential-scheme">${schemes.map(([value, label]) => `<option value="${value}"${value === credentialScheme ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
+    fields = input("credential-name", "Name", "name") + addresses("credential-origin", "https://api.example.test") + select +
+      input("credential-secret", credentialScheme === "basic" ? "Username" : "Key", "secret", "password") +
+      (credentialScheme === "basic" ? input("credential-password", "Password", "password", "password", "", true) : "") +
+      (credentialScheme === "header" ? input("credential-header", "Header", "header") : "") + save("credential-add");
   } else if (credentialKind === "login") {
     fields = input("credential-login-name", "Name", "name") + addresses("credential-login-origins", "user@host:22") + input("credential-login-password", "Password", "secret", "password", "", true) + save("credential-login-add");
   } else if (credentialKind === "sign-in") {

@@ -295,7 +295,11 @@ func waitShellProcess(ctx context.Context, process runningShellProcess, usedServ
 	}()
 	timer := time.NewTimer(time.Duration(timeout) * time.Second)
 	defer timer.Stop()
+	var result waitResult
 	select {
+	case <-output.limitReached:
+		process.KillTree()
+		result = <-done
 	case <-ctx.Done():
 		process.KillTree()
 		<-done
@@ -308,33 +312,42 @@ func waitShellProcess(ctx context.Context, process runningShellProcess, usedServ
 			return CallDetail{Err: failuref(FailureTimeout, "timed out after %ds; partial output:\n%s", timeout, partial)}
 		}
 		return CallDetail{Err: failuref(FailureTimeout, "timed out after %ds; partial output:", timeout)}
-	case result := <-done:
-		if result.err != nil {
-			return CallDetail{Err: declareCause(result.err, FailureInternal)}
-		}
-		raw := output.String()
-		body := shellOutput(cleanConsoleOutput(raw), cfg, output)
-		metadata := map[string]any{"raw_output": cutOutput(raw, cfg.MaxOutputLinesHead, cfg.MaxOutputLinesTail)}
-		if result.code != 0 {
-			content := fmt.Sprintf("exit=%d", result.code)
-			if body != "" {
-				content += "\n" + body
-			}
-			if strings.Contains(body, "fatal: could not read ") && strings.Contains(body, "terminal prompts disabled") {
-				content += "\ngit needs a sign-in on this computer: sign in once from your own terminal"
-			}
-			if usedService {
-				if reason := serviceBoundaryReason(operatorCommand, body); reason != "" {
-					return CallDetail{Content: content, OperatorOverrideReason: reason, Metadata: metadata}
-				}
-			}
-			return CallDetail{Err: failuref(FailureExitNonzero, "command failed\n%s", content), Metadata: metadata}
-		}
-		if body == "" {
-			return CallDetail{Content: "exit=0, no output", Metadata: metadata}
-		}
-		return CallDetail{Content: "exit=0\n" + body, Metadata: metadata}
+	case result = <-done:
 	}
+	select {
+	case <-output.limitReached:
+		output.mu.Lock()
+		observed := output.total
+		output.mu.Unlock()
+		partial := shellOutput(cleanConsoleOutput(output.String()), cfg, output)
+		return CallDetail{Err: failuref(FailureTooLarge, "command output exceeded %d bytes (%d observed); partial output:\n%s", shellOutputStopBytes, observed, partial), Metadata: map[string]any{"reason": "output_limit", "limit_bytes": shellOutputStopBytes, "observed_bytes": observed}}
+	default:
+	}
+	if result.err != nil {
+		return CallDetail{Err: declareCause(result.err, FailureInternal)}
+	}
+	raw := output.String()
+	body := shellOutput(cleanConsoleOutput(raw), cfg, output)
+	metadata := map[string]any{"raw_output": cutOutput(raw, cfg.MaxOutputLinesHead, cfg.MaxOutputLinesTail)}
+	if result.code != 0 {
+		content := fmt.Sprintf("exit=%d", result.code)
+		if body != "" {
+			content += "\n" + body
+		}
+		if strings.Contains(body, "fatal: could not read ") && strings.Contains(body, "terminal prompts disabled") {
+			content += "\ngit needs a sign-in on this computer: sign in once from your own terminal"
+		}
+		if usedService {
+			if reason := serviceBoundaryReason(operatorCommand, body); reason != "" {
+				return CallDetail{Content: content, OperatorOverrideReason: reason, Metadata: metadata}
+			}
+		}
+		return CallDetail{Err: failuref(FailureExitNonzero, "command failed\n%s", content), Metadata: metadata}
+	}
+	if body == "" {
+		return CallDetail{Content: "exit=0, no output", Metadata: metadata}
+	}
+	return CallDetail{Content: "exit=0\n" + body, Metadata: metadata}
 }
 
 // cleanConsoleOutput removes terminal control sequences and repairs invalid
@@ -384,6 +397,7 @@ func cleanConsoleOutput(value string) string {
 }
 
 type lockedBuffer struct {
+	limitReached    chan struct{}
 	inheritedOutput bool // written before Wait returns
 	loginEnv        []string
 	loginSecrets    []string
@@ -399,15 +413,24 @@ type lockedBuffer struct {
 }
 
 const shellCaptureHalfBytes = 512 << 10
+const shellOutputStopBytes = 16 << 20
 
 func newLockedBuffer(ctx context.Context) *lockedBuffer {
-	return &lockedBuffer{observer: outputObserver(ctx), capture: true}
+	return &lockedBuffer{observer: outputObserver(ctx), capture: true, limitReached: make(chan struct{})}
 }
 func newProcessWindow(size int) *lockedBuffer { return &lockedBuffer{ring: make([]byte, size)} }
 
 func (b *lockedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	n, err := len(p), error(nil)
+	if b.limitReached != nil && b.total <= shellOutputStopBytes && b.total+int64(len(p)) > shellOutputStopBytes {
+		close(b.limitReached)
+	}
+	if b.limitReached != nil && b.total > shellOutputStopBytes {
+		b.total += int64(n)
+		b.mu.Unlock()
+		return n, nil
+	}
 	window := p
 	if b.capture {
 		head := min(len(window), max(0, shellCaptureHalfBytes-b.b.Len()))

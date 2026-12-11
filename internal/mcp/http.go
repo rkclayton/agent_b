@@ -12,12 +12,13 @@ import (
 )
 
 type HTTP struct {
-	URL     string
-	Client  *http.Client
-	Headers http.Header
-	Session string
-	Limit   int64
-	ready   bool
+	URL            string
+	Client         *http.Client
+	Headers        http.Header
+	RequestHeaders func(context.Context) http.Header
+	Session        string
+	Limit          int64
+	ready          bool
 }
 
 func (h *HTTP) send(ctx context.Context, payload []byte, notification bool) ([]byte, error) {
@@ -26,6 +27,12 @@ func (h *HTTP) send(ctx context.Context, payload []byte, notification bool) ([]b
 		return nil, err
 	}
 	request.Header = h.Headers.Clone()
+	if h.RequestHeaders != nil {
+		request.Header = h.RequestHeaders(ctx).Clone()
+	}
+	if request.Header == nil {
+		request.Header = make(http.Header)
+	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
 	if h.Session != "" {

@@ -248,9 +248,10 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   PowerShell file writers keep their encoding and append semantics. For a new file in Windows PowerShell 5.1, set the writer's `-Encoding UTF8` when Unicode text needs that encoding.
 - `call_service {service,method,path?,query?,body?,headers?,offset?,limit?}` or, for a connector that has imported an OpenAPI document,
   `call_service {service,operation,params?}` accepts either a registered service name or an absolute HTTP(S) URL.
-  An unregistered absolute URL is called with no credential, a 60-second timeout and a 64 KiB response window cap. An optional relative path is joined below that URL on the same origin and preserves both queries. An absolute path argument or an escape from the base path is refused. A registered name uses its configured method,
+  An unregistered absolute URL uses a 60-second timeout and a 64 KiB response window cap. An HTTPS URL can use a saved credential matched to its origin after the applicable approval. An optional relative path is joined below that URL on the same origin and preserves both queries. An absolute path argument or an escape from the base path is refused. A registered name uses its configured method,
   timeout and window cap; its path may be relative to `base_url` or an absolute URL on the same host.
   A registered request or redirect to another host is refused with a credential-host mismatch before its credential is acquired or sent.
+  HTTP service results include an authentication receipt with the state (`never_sent`, `no_match`, `withheld`, or `applied`), an attached flag, and the matched display name and scheme when known. A refused cross-origin redirect describes the request to the original origin. HTTP status alone does not determine the receipt.
   Model headers are limited to `Accept`, `Content-Type`, `If-Match`, `If-None-Match`, and `Idempotency-Key`; `Authorization` is always tool-owned.
   Auth is `none`, `stored:<name>`, `entra:<name>` or `exec:<argv>`. An Entra connector obtains a bearer silently from the operator-created credential;
   missing or revoked sign-in returns one line pointing to Settings and never starts an interactive flow.
@@ -739,7 +740,8 @@ An add proposal for an MCP connector may carry `entry.entra {tenant,client_id,sc
 the approval card shows that public definition and exact origin,
 then approval writes the Entra definition to the credential vault and the reference to the connector. It never starts sign-in or grants consent.
 `GET /api/credentials` lists stored credentials as `{name,kind,origin,header?,stored_at,account?,sign_in_needed?}` and never a secret, tenant, client ID,
-scope or token; operator-only `POST /api/credentials` adds/removes a key, adds an Entra definition, or explicitly starts browser/device sign-in and sign-out.
+scope or token. Keys may also include `scheme` (bearer, header, or basic). The Settings action `save_key` accepts a previous display name for edits, a new name, origins, scheme, header, secret and Basic password. An empty secret during an edit retains the saved key or username. An empty password retains the previous Basic password.
+The operator-only `POST /api/credentials` adds/removes a key, adds an Entra definition, or explicitly starts browser/device sign-in and sign-out.
 The listing requires the page session and mutation token. `add_login` accepts `name,user,host,port,secret` (blank port means 22), stores kind `login`, and lists its `origin` as `user@host:port`; there is no password-read endpoint. The shell's verified Windows SSH child may receive one exact-match password through the private askpass pipe. A phone-origin run cannot use a login. Only a password prompt is answered; a refused password is not repeated. Result text identifies `login: <name>`, a missing binding, or a refusal without its secret. Configuration redirection options remain SSH's behavior. Keys and account providers retain their existing bindings.
 Both require the operator page's session cookie and mutation token, and both refuse a phone-authenticated request. Services default to an empty object.
 `broker.url` defaults to the address built into the build and is not a setting: it is absent from `/api/broker/status` and from Settings,

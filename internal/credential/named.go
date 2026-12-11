@@ -1,6 +1,7 @@
 package credential
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -40,6 +41,8 @@ const (
 // Entry is what Settings lists and what a binding is checked against. There is no value
 // in it, by construction: a listing cannot leak what it does not carry.
 type Entry struct {
+	Scheme    string   `json:"scheme,omitempty"`
+	SecretID  string   `json:"secret_id,omitempty"`
 	Name      string   `json:"name"`
 	Kind      string   `json:"kind"`
 	Provider  string   `json:"provider,omitempty"`
@@ -566,8 +569,170 @@ func (v *Vault) PutKeyOrigins(name string, values []string, header, secret strin
 		_ = store.Clear()
 		return errors.New("the credential did not read back as it was written")
 	}
+	prior := records[name]
 	records[name] = Entry{Name: name, Kind: "key", Origin: origins[0], Origins: origins, Header: strings.TrimSpace(header), StoredAt: time.Now().UTC().Format(time.RFC3339)}
-	return v.writeRecords(records)
+	if err := v.writeRecords(records); err != nil {
+		return err
+	}
+	if prior.SecretID != "" {
+		old, err := v.entryStore(prior)
+		if err != nil {
+			return err
+		}
+		return old.Clear()
+	}
+	return nil
+}
+
+// SaveKey stages both components together. The metadata replacement commits the
+// new binding only after its encrypted payload has been read back.
+func (v *Vault) SaveKey(previous, name string, values []string, scheme, header, username, password string, commitReferences func() error) error {
+	if err := ValidateVaultName(name); err != nil {
+		return err
+	}
+	origins, err := normalizeCredentialOrigins(values, NormalizeOrigin)
+	if err != nil {
+		return &FieldError{"origin", err}
+	}
+	if scheme != "basic" && scheme != "bearer" && scheme != "header" {
+		return &FieldError{"scheme", errors.New("Choose an authentication scheme.")}
+	}
+	if scheme != "header" {
+		header = ""
+	} else if strings.TrimSpace(header) == "" {
+		return &FieldError{"header", errors.New("Enter a header name.")}
+	}
+	if err := validHeader(header); err != nil {
+		return &FieldError{"header", err}
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	records, err := v.readRecords()
+	if err != nil {
+		return err
+	}
+	old, exists := records[previous]
+	if previous != "" && (!exists || old.Kind != "key") {
+		return &FieldError{"name", errors.New("The key to edit is no longer available.")}
+	}
+	if _, used := records[name]; used && name != previous {
+		return &FieldError{"name", errors.New("A credential already uses that name.")}
+	}
+	delete(records, previous)
+	if err := checkDestinationBindings(records, name, origins); err != nil {
+		return err
+	}
+	var prior *Store
+	if exists {
+		prior, err = v.entryStore(old)
+		if err != nil {
+			return err
+		}
+		if username == "" || (scheme == "basic" && password == "" && old.Scheme == "basic") {
+			data, err := prior.Read()
+			if err != nil {
+				return err
+			}
+			oldUser, oldPass, err := keyParts(old, string(data))
+			if err != nil {
+				return err
+			}
+			if username == "" {
+				username = oldUser
+			}
+			if password == "" && scheme == "basic" {
+				password = oldPass
+			}
+		}
+	}
+	if username == "" {
+		return &FieldError{"secret", errors.New("Enter a key or username.")}
+	}
+	payload := username
+	if scheme == "basic" {
+		if strings.Contains(username, ":") {
+			return &FieldError{"secret", errors.New("A Basic username cannot contain a colon.")}
+		}
+		raw, err := json.Marshal([2]string{username, password})
+		if err != nil {
+			return err
+		}
+		payload = string(raw)
+	}
+	entry := Entry{Name: name, Kind: "key", Origin: origins[0], Origins: origins, Header: strings.TrimSpace(header), Scheme: scheme, StoredAt: time.Now().UTC().Format(time.RFC3339), SecretID: rand.Text()}
+	staged, err := v.entryStore(entry)
+	if err != nil {
+		return err
+	}
+	if err := staged.Write([]byte(payload)); err != nil {
+		return err
+	}
+	data, err := staged.Read()
+	if err != nil || string(data) != payload {
+		_ = staged.Clear()
+		return errors.New("The saved credential could not be verified.")
+	}
+	records[name] = entry
+	if err := v.writeRecords(records); err != nil {
+		_ = staged.Clear()
+		return err
+	}
+	if commitReferences != nil {
+		if err := commitReferences(); err != nil {
+			delete(records, name)
+			if exists {
+				records[previous] = old
+			}
+			if rollbackErr := v.writeRecords(records); rollbackErr != nil {
+				return fmt.Errorf("restore prior credential binding: %w", rollbackErr)
+			}
+			_ = staged.Clear()
+			return err
+		}
+	}
+	if prior != nil {
+		_ = prior.Clear()
+	}
+	return nil
+}
+
+func (v *Vault) entryStore(entry Entry) (*Store, error) {
+	if entry.SecretID != "" {
+		return digestStore(v.root, ".agentb-key-value-", entry.SecretID), nil
+	}
+	return v.store(entry.Name)
+}
+
+func keyParts(entry Entry, raw string) (string, string, error) {
+	if entry.Scheme != "basic" {
+		return raw, "", nil
+	}
+	var pair []string
+	if json.Unmarshal([]byte(raw), &pair) != nil || len(pair) != 2 {
+		return "", "", errors.New("The saved Basic credential is unreadable.")
+	}
+	return pair[0], pair[1], nil
+}
+
+// KeyForRequest checks the approved binding again under the vault lock, so an
+// edit while the approval card was open cannot release a replacement secret.
+func (v *Vault) KeyForRequest(approved Entry, target *url.URL) (string, string, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	current, err := v.lookup(approved.Name)
+	if err != nil || current.Kind != "key" || current.SecretID != approved.SecretID || current.StoredAt != approved.StoredAt || current.Header != approved.Header || current.Scheme != approved.Scheme || current.Allows(target) != nil {
+		return "", "", errors.New("The approved credential binding changed.")
+	}
+	store, err := v.entryStore(current)
+	if err != nil {
+		return "", "", err
+	}
+	v.secretReads.Add(1)
+	data, err := store.Read()
+	if err != nil {
+		return "", "", err
+	}
+	return keyParts(current, string(data))
 }
 
 func (v *Vault) PutEntra(name, origin, tenant, clientID string, scopes []string) error {
@@ -814,15 +979,19 @@ func (v *Vault) Rebind(name, origin, header string) error {
 func (v *Vault) Delete(name string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	store, err := v.store(name)
+	records, err := v.readRecords()
+	if err != nil {
+		return err
+	}
+	entry, ok := records[name]
+	if !ok {
+		return nil
+	}
+	store, err := v.entryStore(entry)
 	if err != nil {
 		return err
 	}
 	if err := store.Clear(); err != nil && !errors.Is(err, ErrNotStored) {
-		return err
-	}
-	records, err := v.readRecords()
-	if err != nil {
 		return err
 	}
 	if records[name].Kind == "entra" {
@@ -848,7 +1017,7 @@ func (v *Vault) Secret(name string) (string, Entry, error) {
 	if err != nil {
 		return "", Entry{}, err
 	}
-	store, err := v.store(name)
+	store, err := v.entryStore(entry)
 	if err != nil {
 		return "", Entry{}, err
 	}

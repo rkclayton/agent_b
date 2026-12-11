@@ -1794,6 +1794,26 @@ test("30w connector, credential and folder editors keep changes local until Save
     await expect(page.locator("#connector-auth")).toHaveValue("stored:fixture-key");
     await action("connector-cancel").click();
 
+    await action("credential-edit").click();
+    await page.locator("#credential-scheme").selectOption("basic");
+    await expect(page.locator("#credential-secret")).toHaveValue("");
+    await page.locator("#credential-name").fill("renamed-fixture");
+    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({width, height});
+      await page.locator("#credential-scheme").scrollIntoViewIfNeeded();
+      const layout = await page.evaluate(collectLayoutSnapshot, ".credential-form");
+      expect(auditLayoutSnapshot(layout)).toEqual([]);
+      await page.screenshot({path: test.info().outputPath(`credential-basic-${width}.png`)});
+    }
+    await page.locator("#credential-password").fill("X");
+    await action("credential-add").click();
+    await expect(page.locator('[data-credential-name="renamed-fixture"]')).toHaveCount(1);
+    await expect.poll(async () => (await state()).services?.["fixture-service"]?.auth).toBe("stored:renamed-fixture");
+    await action("credential-edit").click();
+    await expect(page.locator("#credential-scheme")).toHaveValue("basic");
+    await expect(page.locator("#credential-password")).toHaveValue("");
+    await action("credential-cancel-add").click();
+
     await section("permissions");
     await action("trusted-folder-add").click();
     await page.locator("#trusted-folder-path").fill(allowed);

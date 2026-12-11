@@ -5,6 +5,8 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"harness/internal/events"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -87,7 +89,7 @@ func vaultOrNil() *credential.Vault {
 func credentialListing(ctx context.Context, entries []credential.Entry) []map[string]any {
 	listed := make([]map[string]any, 0, len(entries))
 	for _, entry := range entries {
-		item := map[string]any{"name": entry.Name, "kind": entry.Kind, "origin": entry.Origin, "origins": entry.Destinations(), "header": entry.Header, "stored_at": entry.StoredAt}
+		item := map[string]any{"name": entry.Name, "kind": entry.Kind, "origin": entry.Origin, "origins": entry.Destinations(), "header": entry.Header, "scheme": entry.Scheme, "stored_at": entry.StoredAt}
 		if entry.Microsoft {
 			item["microsoft"] = true
 		}
@@ -151,6 +153,9 @@ func (s *Server) credentialsEndpoint(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var body struct {
 			Action       string   `json:"action"`
+			Previous     string   `json:"previous"`
+			Scheme       string   `json:"scheme"`
+			Password     string   `json:"password"`
 			Name         string   `json:"name"`
 			Origin       string   `json:"origin"`
 			Origins      []string `json:"origins"`
@@ -182,6 +187,46 @@ func (s *Server) credentialsEndpoint(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			vault.NotifyChanged(name)
+		case "save_key":
+			previous := strings.TrimSpace(body.Previous)
+			s.mu.Lock()
+			next := *s.cfg
+			changed := false
+			if previous != "" && previous != name {
+				next.Services = maps.Clone(next.Services)
+				for id, service := range next.Services {
+					if service.Auth == "stored:"+previous {
+						service.Auth = "stored:" + name
+						next.Services[id] = service
+						changed = true
+					}
+				}
+			}
+			var commit func() error
+			if changed {
+				commit = func() error { return s.saveMachineConfig(next) }
+			}
+			err := vault.SaveKey(previous, name, body.Origins, body.Scheme, body.Header, body.Secret, body.Password, commit)
+			if err == nil && changed {
+				*s.cfg = next
+			}
+			s.mu.Unlock()
+			if err != nil {
+				writeCredentialInputError(w, err)
+				return
+			}
+			if changed {
+				if s.runner != nil {
+					s.runner.Configure(s.ConfigSnapshot())
+				}
+				if s.bus != nil {
+					s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": s.ConfigSnapshot().Masked()}))
+				}
+			}
+			vault.NotifyChanged(name)
+			if previous != "" && previous != name {
+				vault.NotifyChanged(previous)
+			}
 		case "add":
 			origins := body.Origins
 			if len(origins) == 0 {

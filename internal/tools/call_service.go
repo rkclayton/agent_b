@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"os/exec"
@@ -24,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -446,7 +448,51 @@ func (c *CallService) Call(ctx context.Context, item *session.Session, args map[
 	return detail.Content, detail.Err
 }
 
+type serviceAuthReceipt struct {
+	State            string `json:"state"`
+	Scheme           string `json:"scheme,omitempty"`
+	Name             string `json:"name,omitempty"`
+	Attached         bool   `json:"attached"`
+	RedirectWithheld bool   `json:"redirect_withheld,omitempty"`
+}
+
+// A delegated read grants access to the service, without disclosing the
+// operator's credential names to the helper.
+func (r serviceAuthReceipt) forSession(item *session.Session) serviceAuthReceipt {
+	if item != nil && item.ReadGrant != "" {
+		r.Name = ""
+	}
+	return r
+}
+
+type serviceAuthReceiptKey struct{}
+
+func recordMatchedCredential(ctx context.Context, entry credential.Entry) {
+	if r, ok := ctx.Value(serviceAuthReceiptKey{}).(*serviceAuthReceipt); ok {
+		r.State = "withheld"
+		r.Name = entry.Name
+		r.Scheme = entry.Scheme
+		if r.Scheme == "" {
+			if entry.Header != "" {
+				r.Scheme = "header"
+			} else {
+				r.Scheme = "bearer"
+			}
+		}
+	}
+}
+
 func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, args map[string]any) (detail CallDetail) {
+	receipt := serviceAuthReceipt{State: "never_sent"}
+	ctx = context.WithValue(ctx, serviceAuthReceiptKey{}, &receipt)
+	defer func() {
+		if detail.Metadata == nil {
+			detail.Metadata = map[string]any{}
+		}
+		if _, nested := detail.Metadata["authentication"]; !nested {
+			detail.Metadata["authentication"] = receipt.forSession(item)
+		}
+	}()
 	originalArgs := args
 	grant := ""
 	if item != nil {
@@ -712,6 +758,16 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 
 	started := c.now()
 	client := c.serviceClient(service, credentialHost, credentialOrigin)
+	if credentialOrigin != "" {
+		check := client.CheckRedirect
+		client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+			err := check(next, via)
+			if err != nil {
+				receipt.RedirectWithheld = true
+			}
+			return err
+		}
+	}
 	if grant != "" {
 		// a read-only helper never follows a redirect to another origin
 		origin, check := credential.OriginOf(target), client.CheckRedirect
@@ -725,11 +781,39 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 			return nil
 		}
 	}
+	var wrote atomic.Bool
+	trace := &httptrace.ClientTrace{WroteHeaders: func() { wrote.Store(true) }}
+	request = request.WithContext(httptrace.WithClientTrace(request.Context(), trace))
 	response, err := client.Do(request)
+	if wrote.Load() || response != nil {
+		receipt.State = "no_match"
+		if credentialOrigin != "" {
+			receipt.Attached = true
+			receipt.State = "applied"
+			if receipt.Scheme == "" {
+				if strings.HasPrefix(authorization, "Bearer ") {
+					receipt.Scheme = "bearer"
+				} else {
+					receipt.Scheme = "header"
+				}
+			}
+		}
+	} else {
+		receipt.State = "never_sent"
+	}
 	duration := c.now().Sub(started).Milliseconds()
 	if err != nil {
 		reason, class := serviceNetworkFailure(err)
-		detail.Err = fmt.Errorf("%s: %w", reason, err)
+		if authorization != "" && strings.HasPrefix(authorization, "Basic ") {
+			// A redirect error may include a server-supplied URL.
+			if receipt.RedirectWithheld {
+				detail.Err = errors.New("the redirect was not followed: the credential is bound to the original origin")
+			} else {
+				detail.Err = fmt.Errorf("%s: authenticated request failed", reason)
+			}
+		} else {
+			detail.Err = fmt.Errorf("%s: %w", reason, err)
+		}
 		detail.Metadata = map[string]any{"class": class, "service_error": reason, "duration_ms": duration}
 		return detail
 	}
@@ -774,7 +858,7 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 
 	// The bytes around the window are kept too, so a stored value its edges cut is
 	// still found and covered (item 30c).
-	secrets := []string{authorization, token}
+	secrets := serviceSecretValues(authorization, token)
 	for name, values := range credentialHeaders {
 		secrets = append(secrets, values...)
 		for _, value := range values {
@@ -819,9 +903,18 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 	if window.More {
 		cursor["next_offset"] = window.NextOffset
 	}
+	responseHeaders := selectedServiceHeaders(response.Header)
+	for key, value := range responseHeaders {
+		for _, secret := range secrets {
+			if secret != "" {
+				value = strings.ReplaceAll(value, secret, "[redacted]")
+			}
+		}
+		responseHeaders[key] = value
+	}
 	result := map[string]any{
-		"status": response.StatusCode, "headers": selectedServiceHeaders(response.Header),
-		"body": outputBody, "cursor": cursor, "duration_ms": duration,
+		"status": response.StatusCode, "headers": responseHeaders,
+		"authentication": receipt.forSession(item), "body": outputBody, "cursor": cursor, "duration_ms": duration,
 	}
 	if response.StatusCode >= 400 {
 		result["error"] = "HTTP status"
@@ -855,13 +948,60 @@ func (c *CallService) callMCP(ctx context.Context, item *session.Session, name s
 	saved := c.mcpClients[name]
 	c.mu.Unlock()
 	var client *mcpproto.Client
-	if saved != nil {
-		if scheme, ref, ok := strings.Cut(service.Auth, ":"); ok && (scheme == "stored" || scheme == "entra" || scheme == "google") {
-			if err := approveStoredCredential(ctx, c.currentVault(), strings.TrimSpace(ref), service.BaseURL); err != nil {
-				detail.Err = err
-				return detail
-			}
+	type requestHeadersKey struct{}
+	if _, stdio := mcpCommand(service.BaseURL); !stdio {
+		target, err := parseServiceURL(service.BaseURL)
+		if err != nil {
+			detail.Err = fmt.Errorf("MCP service %q has an invalid address", name)
+			return detail
 		}
+		authorization, token, headers, operator, err := c.authorization(ctx, name, service, target)
+		if err != nil {
+			detail.Err = fmt.Errorf("MCP service %q: %w", name, err)
+			return detail
+		}
+		detail.OperatorContext = operator
+		if headers == nil {
+			headers = make(http.Header)
+		}
+		if authorization != "" {
+			headers.Set("Authorization", authorization)
+		}
+		ctx = context.WithValue(ctx, requestHeadersKey{}, headers)
+		var wrote atomic.Bool
+		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { wrote.Store(true) }})
+		defer func() {
+			if r, ok := ctx.Value(serviceAuthReceiptKey{}).(*serviceAuthReceipt); ok {
+				r.State = "never_sent"
+				if wrote.Load() {
+					r.State = "no_match"
+					if len(headers) > 0 {
+						r.State = "applied"
+						r.Attached = true
+						if r.Scheme == "" {
+							r.Scheme = "header"
+							if strings.HasPrefix(authorization, "Bearer ") {
+								r.Scheme = "bearer"
+							}
+						}
+					}
+				}
+			}
+			secrets := serviceSecretValues(authorization, token)
+			for _, values := range headers {
+				secrets = append(secrets, values...)
+			}
+			for _, secret := range secrets {
+				if secret != "" {
+					detail.Content = strings.ReplaceAll(detail.Content, secret, "[redacted]")
+					if detail.Err != nil && strings.Contains(detail.Err.Error(), secret) {
+						detail.Err = errors.New(strings.ReplaceAll(detail.Err.Error(), secret, "[redacted]"))
+					}
+				}
+			}
+		}()
+	}
+	if saved != nil {
 		client = saved.client
 	}
 	if client == nil {
@@ -899,20 +1039,10 @@ func (c *CallService) callMCP(ctx context.Context, item *session.Session, name s
 				detail.Err = fmt.Errorf("MCP service %q has an invalid address", name)
 				return detail
 			}
-			authorization, token, headers, operator, err := c.authorization(ctx, name, service, target)
-			if err != nil {
-				detail.Err = fmt.Errorf("MCP service %q: %w", name, err)
-				return detail
-			}
-			_ = token
-			detail.OperatorContext = operator
-			if headers == nil {
-				headers = http.Header{}
-			}
-			if authorization != "" {
-				headers.Set("Authorization", authorization)
-			}
-			client = mcpproto.New(&mcpproto.HTTP{URL: target.String(), Client: c.serviceClient(service, target.Host, credential.OriginOf(target)), Headers: headers, Limit: int64(service.MaxBodyKB) << 10})
+			client = mcpproto.New(&mcpproto.HTTP{URL: target.String(), Client: c.serviceClient(service, target.Host, credential.OriginOf(target)), RequestHeaders: func(requestCtx context.Context) http.Header {
+				headers, _ := requestCtx.Value(requestHeadersKey{}).(http.Header)
+				return headers
+			}, Limit: int64(service.MaxBodyKB) << 10})
 			c.mu.Lock()
 			if existing := c.mcpClients[name]; existing != nil {
 				client = existing.client
@@ -1039,12 +1169,12 @@ func (c *CallService) saveServiceFile(body io.Reader, item *session.Session, ope
 	if int64(len(content)) > limit {
 		return nil, fmt.Errorf("file response exceeds this service's max_body_kb (%d KB); nothing was saved", maxKB)
 	}
-	secrets := []string{authorization, token}
+	secrets := serviceSecretValues(authorization, token)
 	for _, values := range headers {
 		secrets = append(secrets, values...)
 	}
 	for _, secret := range secrets {
-		if secret != "" && bytes.Contains(content, []byte(secret)) {
+		if secret != "" && (bytes.Contains(content, []byte(secret)) || strings.Contains(name, secret) || strings.Contains(contentType, secret)) {
 			return nil, fmt.Errorf("file response contained a credential and was not saved")
 		}
 	}
@@ -1137,6 +1267,9 @@ func (c *CallService) authorization(ctx context.Context, name string, service co
 				binding, _ = vault.MatchHTTPS(origin)
 			}
 		}
+		if binding.Name != "" {
+			recordMatchedCredential(ctx, binding)
+		}
 		switch binding.Kind {
 		case "key":
 			auth = "stored:" + binding.Name
@@ -1189,6 +1322,11 @@ func (c *CallService) authorization(ctx context.Context, name string, service co
 			}
 			if err := enforceDestination(bound, target); err != nil {
 				return "", "", nil, false, err
+			}
+			if r, ok := ctx.Value(serviceAuthReceiptKey{}).(*serviceAuthReceipt); ok {
+				r.State = "withheld"
+				r.Scheme = "bearer"
+				r.Name = strings.TrimSpace(reference)
 			}
 			value, tokenErr := provider.Token(ctx, strings.TrimSpace(reference))
 			if tokenErr != nil {
@@ -1630,6 +1768,17 @@ func coverCutSecrets(window string, around []byte, at int, secrets []string) str
 		}
 	}
 	return out.String()
+}
+
+func serviceSecretValues(authorization, token string) []string {
+	values := []string{authorization, token}
+	if encoded, ok := strings.CutPrefix(authorization, "Basic "); ok {
+		req := http.Request{Header: http.Header{"Authorization": []string{authorization}}}
+		if user, pass, ok := req.BasicAuth(); ok {
+			values = append(values, encoded, user+":"+pass, user, pass)
+		}
+	}
+	return values
 }
 
 func redactServiceCredential(value, authorization, token string) string {

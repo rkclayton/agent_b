@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"net/url"
@@ -35,27 +36,29 @@ func (v *Visualization) Schema() map[string]any {
 	field := func(description string) map[string]any {
 		return map[string]any{"type": "string", "description": description}
 	}
-	index := map[string]any{"type": "integer", "minimum": 0}
+	index := func(description string) map[string]any {
+		return map[string]any{"type": "integer", "minimum": 0, "description": description}
+	}
 	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"view"}, "properties": map[string]any{
 		"result_id":          field("One authorized JSON result from this chat"),
-		"result_ids":         map[string]any{"type": "array", "items": field("Authorized result ID, in source order"), "minItems": 1, "maxItems": 16},
+		"result_ids":         map[string]any{"description": "Result IDs from this chat, in source order; use for multiple inputs.", "type": "array", "items": field("Authorized result ID, in source order"), "minItems": 1, "maxItems": 16},
 		"sample_rows":        map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "minItems": 1, "maxItems": visualizationRows, "description": "Rows to draw when no result holds them: figures the user typed in this chat, or invented examples when requested. Say which in rows_source."},
 		"rows_source":        map[string]any{"type": "string", "enum": []string{"invented", "user", "agent"}, "description": "For sample_rows: user for the user's own figures, drawn as theirs; agent for figures you worked out, with source_ids naming the results they came from; invented (the default) for examples, drawn as sample data."},
 		"source_ids":         map[string]any{"type": "array", "items": field("Authorized result ID"), "minItems": 1, "maxItems": visualizationInputLimit, "description": "For rows_source agent: the results your rows were worked out from. Each row's label and figure is checked against them."},
 		"source_rows_path":   field("Optional dotted path to the row array in each source_ids result."),
 		"bucket":             map[string]any{"type": "string", "enum": []string{"day"}, "description": "Group a date-time label by calendar day in timezone before aggregate."},
-		"view":               map[string]any{"type": "string", "enum": []string{"table", "bar", "line", "timeline", "comparison", "grouped", "summary", "before_after", "pie"}},
+		"view":               map[string]any{"description": "Chart or table layout; grouped collects rows by label.", "type": "string", "enum": []string{"table", "bar", "line", "timeline", "comparison", "grouped", "summary", "before_after", "pie"}},
 		"title":              field("Optional descriptive title; omit redundant labels"),
-		"column_labels":      map[string]any{"type": "object", "additionalProperties": field("Readable field label")},
+		"column_labels":      map[string]any{"description": "Optional mapping from source field names to display labels.", "type": "object", "additionalProperties": field("Readable field label")},
 		"item_noun":          field("Optional plural noun for grouped item counts"),
 		"rows_path":          field("Optional dotted path. Omit for an array body or a sole top-level array."),
-		"fields":             map[string]any{"type": "array", "items": field("Field in each row"), "maxItems": 8},
+		"fields":             map[string]any{"description": "Up to eight source fields to show as columns; omit for inferred columns.", "type": "array", "items": field("Field in each row"), "maxItems": 8},
 		"label":              field("Category or date field for a chart, group field for grouped, period field for comparison. _result labels each row with the result it came from."),
 		"value":              field("Numeric measure field for a chart or comparison."),
 		"value2":             field("Optional second numeric field for a paired bar or a second line, with the same units."),
 		"event":              field("Event description field for a timeline; label is its timestamp field."),
 		"aggregate":          map[string]any{"type": "string", "enum": []string{"sum", "count"}, "description": "Aggregate all covered records before limiting the view. Use label to group when applicable."},
-		"skipped_inputs":     index,
+		"skipped_inputs":     index("Number of inputs omitted from the supplied results."),
 		"unit":               field("Path to a source unit, in the row or body."),
 		"population":         field("Path to a source population identifier, in the row or body."),
 		"end":                field("Optional end timestamp field for a timeline span."),
@@ -66,8 +69,8 @@ func (v *Visualization) Schema() map[string]any {
 		"before_label":       field("Label for the baseline snapshot in before_after. Defaults to Before."),
 		"after_label":        field("Label for the primary snapshot in before_after. Defaults to After."),
 		"detail_path":        field("Optional array of contributing rows from the primary body."),
-		"detail_fields":      map[string]any{"type": "array", "items": field("Field in each contributing row"), "maxItems": 8},
-		"baseline_row":       index, "current_row": index,
+		"detail_fields":      map[string]any{"description": "Source fields to show when a grouped entry expands.", "type": "array", "items": field("Field in each contributing row"), "maxItems": 8},
+		"baseline_row":       index("Zero-based baseline row; defaults to the first."), "current_row": index("Zero-based current row; defaults to the second row, or the first in a separate result."),
 		"as_of":       field("Body path to the time the source says the data is current as of."),
 		"reported":    field("Body path to the reported observation count."),
 		"expected":    field("Body path to the expected observation count."),
@@ -570,33 +573,31 @@ func visualizationDelta(before, after string) string {
 // Item 36s: sent short. The arguments are the ones his journals' calls used most; the rest are in
 // the whole reference that comes with the first use, and are accepted from the first call.
 func (*Visualization) ShortDescription() string {
-	return "Draw one view per call, with a title, and explain the finding in prose. Views: table, bar, line, timeline, comparison, grouped, summary, before_after, pie. Rows come from an earlier JSON result (result_id) or sample_rows. The whole reference, with every other argument, comes with the first use; any argument it names is accepted."
+	return "Draw one view with a title and explain it in prose. Full reference on first use; all arguments accepted."
 }
 
 func (v *Visualization) ShortSchema() map[string]any {
-	full, _ := v.Schema()["properties"].(map[string]any)
+	full := v.Schema()["properties"].(map[string]any)
 	properties := map[string]any{}
-	for _, name := range []string{"view", "title", "result_id", "rows_path", "sample_rows", "rows_source", "label", "value", "value2", "fields"} {
-		properties[name] = shortProperty(full[name])
+	for name, description := range map[string]string{
+		"view":        "Display layout; grouped collects rows by label.",
+		"title":       "Optional chart title.",
+		"result_id":   "Earlier JSON result ID.",
+		"rows_path":   "Dotted path to result rows.",
+		"sample_rows": "Inline rows to draw.",
+		"rows_source": "Origin of inline rows: invented (default), user-supplied or agent-derived.",
+		"label":       "Category or date field.",
+		"value":       "Numeric field.",
+		"value2":      "Second numeric field.",
+		"fields":      "Fields to display in order.",
+	} {
+		properties[name] = shortProperty(full[name], description)
 	}
 	return map[string]any{"type": "object", "required": []string{"view"}, "properties": properties}
 }
 
-// shortProperty keeps an argument's type and choices and drops its description, which the
-// reference carries.
-func shortProperty(value any) any {
-	property, ok := value.(map[string]any)
-	if !ok {
-		return value
-	}
-	out := map[string]any{}
-	for key, item := range property {
-		if key != "description" {
-			out[key] = item
-		}
-	}
-	if items, ok := out["items"].(map[string]any); ok {
-		out["items"] = shortProperty(items)
-	}
-	return out
+func shortProperty(value any, description string) map[string]any {
+	property := maps.Clone(value.(map[string]any))
+	property["description"] = description
+	return property
 }

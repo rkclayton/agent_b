@@ -32,9 +32,9 @@ func (t *RunScript) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"language":     map[string]any{"type": "string", "enum": languages},
-			"source":       map[string]any{"type": "string"},
-			"timeout_s":    map[string]any{"type": "integer"},
+			"language":     map[string]any{"description": "Interpreter for the source: PowerShell, Python, or Node.js.", "type": "string", "enum": languages},
+			"source":       map[string]any{"description": "Script text passed to the selected interpreter.", "type": "string"},
+			"timeout_s":    map[string]any{"description": "Execution time limit in seconds; omit for the configured command timeout.", "type": "integer"},
 			"deliverables": deliverablesSchema(),
 			"purpose":      purposeSchema(),
 		},

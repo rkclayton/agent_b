@@ -30,10 +30,10 @@ func (*Image) Description() string {
 }
 func (*Image) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
-		"description": map[string]any{"type": "string"},
-		"pictures":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 16},
-		"size":        map[string]any{"type": "string"},
-		"count":       map[string]any{"type": "integer", "minimum": 1, "maximum": 4, "default": 1},
+		"description": map[string]any{"description": "Describe the image to generate or the changes to make.", "type": "string"},
+		"pictures":    map[string]any{"description": "Image file paths to edit; omit to generate from text.", "type": "array", "items": map[string]any{"type": "string"}, "maxItems": 16},
+		"size":        map[string]any{"description": "Requested pixel dimensions for the image server, e.g. 1024x1024; omit for its default.", "type": "string"},
+		"count":       map[string]any{"description": "Number of images to make (1–4); defaults to one.", "type": "integer", "minimum": 1, "maximum": 4, "default": 1},
 	}, "required": []string{"description"}}
 }
 func (i *Image) Configure(cfg config.Config) { i.mu.Lock(); i.cfg = cfg; i.mu.Unlock() }

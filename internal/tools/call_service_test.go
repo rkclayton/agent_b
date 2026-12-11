@@ -555,7 +555,8 @@ func TestCallServiceToolsBlockByteDelta(t *testing.T) {
 	// Item 35u says how reads follows a cursor, reads one list to its end and puts {id} in a
 	// query value (a day's window): 4696.
 	// Item 36s sends it short, its whole reference with its first use: 1374.
-	const wantDelta = 1374
+	// Item 35v gives each short-form argument its own description.
+	const wantDelta = 1383
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("call_service tools-block byte delta=%d, want %d", delta, wantDelta)
 	}

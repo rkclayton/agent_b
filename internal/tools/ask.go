@@ -14,7 +14,11 @@ func NewAsk() *Ask               { return &Ask{} }
 func (*Ask) Name() string        { return "ask" }
 func (*Ask) Description() string { return "Ask the user one question and wait for their answer." }
 func (*Ask) Schema() map[string]any {
-	return map[string]any{"type": "object", "properties": map[string]any{"question": map[string]any{"type": "string", "maxLength": 1000}, "choices": map[string]any{"type": "array", "maxItems": 4, "items": map[string]any{"type": "string", "maxLength": 60}}}, "required": []string{"question"}, "additionalProperties": false}
+	return map[string]any{"type": "object", "properties": map[string]any{
+		"question": map[string]any{"description": "Question to show the user.", "type": "string", "maxLength": 1000},
+		"choices":  map[string]any{"description": "Up to four suggested replies; omit for a free-text answer.", "type": "array", "maxItems": 4, "items": map[string]any{"type": "string", "maxLength": 60}},
+	}, "required": []string{"question"},
+		"additionalProperties": false}
 }
 func (*Ask) Question(args map[string]any) (string, []string, error) {
 	question, _ := args["question"].(string)

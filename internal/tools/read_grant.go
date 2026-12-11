@@ -69,7 +69,7 @@ func ReadGrantSchema(grant string) (string, map[string]any) {
 		"type": "object",
 		"properties": map[string]any{
 			"service": map[string]any{"type": "string", "description": "Exactly " + grant + " (an https URL on that origin also works)"},
-			"method":  map[string]any{"type": "string", "enum": []string{"GET", "HEAD"}},
+			"method":  map[string]any{"type": "string", "enum": []string{"GET", "HEAD"}, "description": "GET for the response body or HEAD for headers."},
 			"path":    map[string]any{"type": "string", "description": "Path relative to the service"},
 			"query":   map[string]any{"type": "object", "description": "Query parameters", "additionalProperties": true},
 			"offset":  map[string]any{"type": "integer", "description": "One-based response-body byte offset for a repeated request", "default": 1},

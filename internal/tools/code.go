@@ -43,10 +43,16 @@ func (c *Code) Configure(cfg config.Config) {
 }
 func (*Code) Name() string { return "code" }
 func (*Code) Description() string {
-	return "Navigate code with the configured language server. For definitions and references give path, one-based line and column, or resolve by name. Outline a file or folder, or search project symbols by name."
+	return "Navigate project code with the configured language server."
 }
 func (*Code) Schema() map[string]any {
-	return map[string]any{"type": "object", "properties": map[string]any{"action": map[string]any{"type": "string", "enum": []string{"definition", "references", "outline", "symbols"}}, "name": map[string]any{"type": "string"}, "path": map[string]any{"type": "string"}, "line": map[string]any{"type": "integer", "minimum": 1}, "column": map[string]any{"type": "integer", "minimum": 1}}, "required": []string{"action"}}
+	return map[string]any{"type": "object", "properties": map[string]any{
+		"action": map[string]any{"description": "Find a definition or its references, outline declarations, or search symbols.", "type": "string", "enum": []string{"definition", "references", "outline", "symbols"}},
+		"name":   map[string]any{"description": "Symbol name for a lookup without a position or for a symbol search.", "type": "string"},
+		"path":   map[string]any{"description": "Source file for a position lookup, or file or folder to outline.", "type": "string"},
+		"line":   map[string]any{"description": "One-based source line for a position lookup.", "type": "integer", "minimum": 1},
+		"column": map[string]any{"description": "One-based source column for a position lookup.", "type": "integer", "minimum": 1},
+	}, "required": []string{"action"}}
 }
 func narrowCodeEntries(entries []codeEntry, path string, line int, name string) []codeEntry {
 	out := entries[:0]

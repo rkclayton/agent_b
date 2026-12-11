@@ -33,7 +33,9 @@ func (*ListDir) Description() string {
 	return "List entries under local directory path to depth. Unlike search, it enumerates contents without a filename pattern."
 }
 func (*ListDir) Schema() map[string]any {
-	return map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string", "default": "."}, "depth": map[string]any{"type": "integer", "default": 1, "maximum": 3}}}
+	return map[string]any{"type": "object", "properties": map[string]any{
+		"path":  map[string]any{"description": "Folder to list; defaults to the current folder.", "type": "string", "default": "."},
+		"depth": map[string]any{"description": "Directory levels to list, from one (default) through three.", "type": "integer", "default": 1, "maximum": 3}}}
 }
 func (t *ListDir) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
 	cfg, ignored := t.config()

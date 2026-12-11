@@ -30,19 +30,19 @@ func (r *Remember) SetConfig(cfg func() config.Config) { r.cfg = cfg }
 
 func (*Remember) Name() string { return "remember" }
 func (*Remember) Description() string {
-	return "Keep a single standing rule or fact about the user in memory if it should change how you handle an unrelated task. Save subject-specific material or an unclear keep request as a named record. Say where you saved it. A record can be appended to or replaced. Use a subject to update a memory line, or a recall reference to update or remove a saved note."
+	return "Keep a standing rule or user fact that matters on unrelated tasks in memory. Save subject-specific or unclear requests as named records. Say where you saved it."
 }
 func (*Remember) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"note":        map[string]any{"type": "string"},
+			"note":        map[string]any{"description": "Text to save; an empty string with a reference removes that note.", "type": "string"},
 			"destination": map[string]any{"type": "string", "enum": []string{"memory", "record"}, "description": "Memory for a standing rule wanted before every task; record for a subject or unclear request."},
 			"name":        map[string]any{"type": "string", "description": "Name for a stored record, used to open it in a later chat."},
 			"operation":   map[string]any{"type": "string", "enum": []string{"append", "replace"}, "description": "How to update an existing named record."},
-			"replaces":    map[string]any{"type": "string"},
-			"project":     map[string]any{"type": "string"},
-			"subject":     map[string]any{"type": "string", "description": "Group, such as Gateway."},
+			"replaces":    map[string]any{"description": "Text unique to the note to replace; omit for a new note.", "type": "string"},
+			"project":     map[string]any{"description": "Project folder name or path for a repository note; optional with one project.", "type": "string"},
+			"subject":     map[string]any{"type": "string", "description": "Subject grouping for the note."},
 			"fact":        map[string]any{"type": "string", "description": "Short stable key within the subject, such as Address; not a title or the note's text."},
 			"reference":   map[string]any{"type": "string", "description": "Exact reference returned by recall; updates, or with an empty note removes, that note."},
 		},

@@ -45,9 +45,9 @@ func (*Search) Description() string {
 
 func (*Search) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
-		"pattern": map[string]any{"type": "string"},
-		"path":    map[string]any{"type": "string", "default": "."},
-		"target":  map[string]any{"type": "string", "enum": []string{"content", "name"}, "default": "content"},
+		"pattern": map[string]any{"description": "Content pattern or filename glob, according to target.", "type": "string"},
+		"path":    map[string]any{"description": "Folder to search; defaults to the current folder.", "type": "string", "default": "."},
+		"target":  map[string]any{"description": "Search file content (default) or match file names.", "type": "string", "enum": []string{"content", "name"}, "default": "content"},
 		"glob":    map[string]any{"type": "string", "description": "with target=content only: limit to filenames matching this glob"},
 		"cursor":  map[string]any{"type": "string", "description": "resume a partial search with the same arguments"},
 	}, "required": []string{"pattern"}}

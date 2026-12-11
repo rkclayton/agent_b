@@ -105,7 +105,11 @@ func (*Delegate) Description() string {
 	return "Delegate a precise, self-contained task to an isolated helper. Set write true only when it must change files; the files it writes come back with its result at the paths it states."
 }
 func (*Delegate) Schema() map[string]any {
-	return map[string]any{"type": "object", "properties": map[string]any{"task": map[string]any{"type": "string"}, "thoroughness": map[string]any{"type": "string", "enum": []string{"quick", "thorough"}, "default": "quick"}, "write": map[string]any{"type": "boolean", "default": false},
+	return map[string]any{"type": "object", "properties": map[string]any{
+		"task": map[string]any{"description": "Work for the helper to complete.", "type": "string"},
+		"thoroughness": map[string]any{"description": "Quick for a short check (default), thorough for a deeper investigation.", "type": "string", "enum": []string{"quick", "thorough"},
+			"default": "quick"},
+		"write":        map[string]any{"description": "Enable file changes for the helper; defaults to read-only.", "type": "boolean", "default": false},
 		"model":        map[string]any{"type": "string", "description": "The model the helper runs on, by the name the agent picker shows; leave out for this chat's model. A service to read goes in read_service, not here"},
 		"tools":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Tools the helper must have, such as web_search; one it cannot have is named with why before it starts"},
 		"read_service": map[string]any{"type": "string", "description": "One registered HTTP service name or https origin the helper may read with GET or HEAD"},

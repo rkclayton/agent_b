@@ -175,7 +175,10 @@ func (*WriteFile) Description() string {
 	return "Create or fully replace the file at path with content, creating parent directories. Unlike edit_file, it writes the whole file. A path ending .xlsx takes Markdown tables, one per ## sheet-name heading, and writes an Excel workbook."
 }
 func (*WriteFile) Schema() map[string]any {
-	return map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}, "content": map[string]any{"type": "string"}}, "required": []string{"path", "content"}}
+	return map[string]any{"type": "object", "properties": map[string]any{
+		"path":    map[string]any{"description": "Destination file path, absolute or relative to the working folder.", "type": "string"},
+		"content": map[string]any{"description": "Complete text to write to the destination file.", "type": "string"},
+	}, "required": []string{"path", "content"}}
 }
 func (w *WriteFile) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
 	path, ok := args["path"].(string)

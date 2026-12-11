@@ -18,12 +18,12 @@ func (*Todo) Description() string {
 }
 func (*Todo) Schema() map[string]any {
 	task := map[string]any{"type": "object", "properties": map[string]any{
-		"text":   map[string]any{"type": "string", "maxLength": 120},
-		"status": map[string]any{"type": "string", "enum": []string{"pending", "doing", "done"}},
+		"text":   map[string]any{"description": "Task description, up to 120 characters.", "type": "string", "maxLength": 120},
+		"status": map[string]any{"description": "Whether the task is pending, in progress (doing), or done.", "type": "string", "enum": []string{"pending", "doing", "done"}},
 	}, "required": []string{"text", "status"}, "additionalProperties": false}
 	return map[string]any{"type": "object", "properties": map[string]any{
-		"action": map[string]any{"type": "string", "enum": []string{"read", "write"}},
-		"items":  map[string]any{"type": "array", "maxItems": 20, "items": task},
+		"action": map[string]any{"description": "Read the current task list or write a replacement.", "type": "string", "enum": []string{"read", "write"}},
+		"items":  map[string]any{"description": "Ordered replacement task list; an empty list clears it.", "type": "array", "maxItems": 20, "items": task},
 	}, "additionalProperties": false}
 }
 func (*Todo) Call(_ context.Context, chat *session.Session, args map[string]any) (string, error) {

@@ -46,10 +46,12 @@ func (*Process) Description() string {
 }
 func (*Process) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
-		"action":  map[string]any{"type": "string", "enum": []string{"start", "list", "read", "write", "wait", "kill"}},
-		"command": map[string]any{"type": "string"}, "id": map[string]any{"type": "string"},
-		"offset": map[string]any{"type": "integer", "minimum": 0}, "input": map[string]any{"type": "string"},
-		"timeout_s": map[string]any{"type": "integer", "minimum": 0, "maximum": 600},
+		"action":    map[string]any{"description": "Start a process, list processes, read output, write input, wait for exit, or kill it.", "type": "string", "enum": []string{"start", "list", "read", "write", "wait", "kill"}},
+		"command":   map[string]any{"description": "Command to run for start.", "type": "string"},
+		"id":        map[string]any{"description": "Process ID returned by start; required for read, write, wait and kill.", "type": "string"},
+		"offset":    map[string]any{"description": "Byte offset in captured output; defaults to zero.", "type": "integer", "minimum": 0},
+		"input":     map[string]any{"description": "Text to send to the process's standard input for write.", "type": "string"},
+		"timeout_s": map[string]any{"description": "Seconds to wait for exit, up to 600; defaults to 30.", "type": "integer", "minimum": 0, "maximum": 600},
 	}, "required": []string{"action"}}
 }
 func (p *Process) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {

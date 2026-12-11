@@ -57,6 +57,7 @@ type Shell struct {
 func NewShell(cfg config.Shell) *Shell {
 	return &Shell{cfg: cfg, startService: startServiceAccountProcess, startServiceInput: startServiceAccountProcessWithInput}
 }
+
 const commandFolderDescription = "Each new command starts in the current chat folder. Prefer relative paths."
 
 func (*Shell) Name() string { return "shell" }
@@ -77,7 +78,11 @@ func (s *Shell) Description() string {
 }
 func (s *Shell) Schema() map[string]any {
 	cfg := s.config()
-	return map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "string"}, "timeout_s": map[string]any{"type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS}, "deliverables": deliverablesSchema(), "purpose": purposeSchema()}, "required": []string{"command"}}
+	return map[string]any{"type": "object", "properties": map[string]any{
+		"command":      map[string]any{"description": "Command text to execute in the working folder.", "type": "string"},
+		"timeout_s":    map[string]any{"description": "Execution time limit in seconds; omit for the configured command timeout.", "type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS},
+		"deliverables": deliverablesSchema(), "purpose": purposeSchema()},
+		"required": []string{"command"}}
 }
 
 const MaxDeclaredDeliverables = 16

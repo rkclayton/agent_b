@@ -153,10 +153,10 @@ func (*WebSearch) Schema() map[string]any {
 		"type": "object",
 		"properties": map[string]any{
 			"query":  map[string]any{"type": "string", "description": "Search query"},
-			"kind":   map[string]any{"type": "string", "enum": []string{"web", "news", "paper"}, "default": "web"},
-			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 25, "default": webSearchDefaultLimit},
+			"kind":   map[string]any{"description": "Search the web (default), news, or papers.", "type": "string", "enum": []string{"web", "news", "paper"}, "default": "web"},
+			"limit":  map[string]any{"description": "Maximum results to return, from one through 25 (default).", "type": "integer", "minimum": 1, "maximum": 25, "default": webSearchDefaultLimit},
 			"site":   map[string]any{"type": "string", "description": "Limit results to this domain"},
-			"recent": map[string]any{"type": "string", "enum": []string{"day", "week", "month"}},
+			"recent": map[string]any{"description": "Restrict results to the past day, week, or month; omit for any date.", "type": "string", "enum": []string{"day", "week", "month"}},
 			"deep":   map[string]any{"type": "integer", "minimum": 0, "maximum": 5, "default": 0, "description": "Fetch this many top results concurrently"},
 		},
 		"required": []string{"query"},

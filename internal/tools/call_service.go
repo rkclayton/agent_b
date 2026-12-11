@@ -166,9 +166,9 @@ func (c *CallService) Schema() map[string]any {
 
 // aggregateSchema counts retained rows exactly (item 348 check 5).
 var aggregateSchema = map[string]any{"type": "object", "description": "Count a retained result's rows exactly instead of counting by hand; use these figures in prose, tables and charts", "properties": map[string]any{
-	"result_id": map[string]any{"type": "string"},
+	"result_id": map[string]any{"description": "Retained result ID whose rows to count.", "type": "string"},
 	"rows":      map[string]any{"type": "string", "description": "Dotted path to the rows, [] for a list and * for every value of a receipt's results, such as body.items[] or results.*"},
-	"group_by":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+	"group_by":  map[string]any{"description": "Row fields to count by distinct value; omit for an overall count.", "type": "array", "items": map[string]any{"type": "string"}},
 	"repeated":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Fields whose shared values to list, such as target and rule"},
 	"window":    map[string]any{"type": "object", "description": "{field, from, to}: rows opened in the window, apart from all rows open at query"},
 	"names":     map[string]any{"type": "object", "description": "{id, name?, lookup?: {result_id, rows, id, name}}: names for each distinct id"},
@@ -177,12 +177,12 @@ var aggregateSchema = map[string]any{"type": "object", "description": "Count a r
 // readsSchema is item 348's keyed batch read.
 var readsSchema = map[string]any{"type": "object", "description": "Read many keyed targets of this service in one call (GET only); the result is a coverage receipt with each target's state and data", "properties": map[string]any{
 	"path":        map[string]any{"type": "string", "description": "Path with {id}, such as tickets/{id}; or no {id} to read one list to its end with page; or put {id} in a query value instead, such as a day's window {\"from\":\"{id}T00:00:00Z\",\"to\":\"{id}T23:59:59Z\"} with the days as ids"},
-	"ids":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+	"ids":         map[string]any{"description": "Target identifiers to substitute for {id}; omit when supplied by ids_from.", "type": "array", "items": map[string]any{"type": "string"}},
 	"ids_from":    map[string]any{"type": "object", "description": "Take ids from a retained result: {result_id, field} with a dotted field and [] for lists, such as body.items[].id"},
 	"query":       map[string]any{"type": "object", "additionalProperties": true, "description": "Query parameters for every target; {id} in a value is replaced by the target's id"},
 	"page":        map[string]any{"type": "object", "description": "{param, start, max}: read numbered pages until an empty page; with cursor (the dotted field of a page's body holding the next cursor, such as next_cursor) the cursor is sent in param until a page has none"},
-	"concurrency": map[string]any{"type": "integer", "default": batchDefaultWorkers, "maximum": batchMaxConcurrency},
-	"deadline_s":  map[string]any{"type": "integer", "default": 60, "maximum": 300},
+	"concurrency": map[string]any{"description": "Number of simultaneous reads, from one to eight (default four).", "type": "integer", "default": batchDefaultWorkers, "maximum": batchMaxConcurrency},
+	"deadline_s":  map[string]any{"description": "Overall read deadline in seconds, up to 300 (default 60).", "type": "integer", "default": 60, "maximum": 300},
 	"resume":      map[string]any{"type": "string", "description": "A receipt to continue: completed targets are not read again"},
 }}
 
@@ -1785,22 +1785,27 @@ func (c *CallService) operationsDescription() string {
 // proposal's fields, batch reads and exact counts are in the whole reference that comes with the
 // first use, and are accepted from the first call.
 func (*CallService) ShortDescription() string {
-	return "Call a registered service by name with a relative path, an imported operation, or an MCP tool, or pass an absolute HTTP(S) URL as service and omit path. Kinds of call: an HTTP request (service, method, path, query, body); an imported operation (operation, params); MCP (list, tool, arguments, schema); keyed batch reads (reads); exact row counts of a retained result (aggregate); a connector add, edit or remove for approval when the user asks (connector). The whole reference, with every other argument, comes with the first use; any argument it names is accepted."
+	return "Call HTTP, imported operations or MCP. Full reference on first use; all arguments accepted."
 }
 
 func (c *CallService) ShortSchema() map[string]any {
-	full, _ := c.Schema()["properties"].(map[string]any)
-	properties := map[string]any{}
-	for _, name := range []string{"service", "method", "path", "query", "body", "operation", "params", "list", "tool", "arguments", "schema", "reads", "aggregate", "connector"} {
-		property := shortProperty(full[name])
-		// the service and operation lists name his own services; they stay whole
-		if name == "service" || name == "operation" {
-			property = full[name]
-		}
-		if object, ok := property.(map[string]any); ok && (name == "reads" || name == "aggregate") {
-			property = map[string]any{"type": object["type"]}
-		}
-		properties[name] = property
+	full := c.Schema()["properties"].(map[string]any)
+	properties := map[string]any{"service": full["service"], "operation": full["operation"]}
+	for name, description := range map[string]string{
+		"method":    "Allowed HTTP verb.",
+		"path":      "Path relative to service.",
+		"query":     "URL query parameters.",
+		"body":      "JSON request body.",
+		"params":    "Named operation parameters.",
+		"list":      "List MCP tools.",
+		"tool":      "MCP tool name.",
+		"arguments": "MCP tool inputs.",
+		"schema":    "Inspect MCP tool inputs.",
+		"connector": "Propose a requested connector change for approval.",
+	} {
+		properties[name] = shortProperty(full[name], description)
 	}
+	properties["reads"] = map[string]any{"type": "object", "description": "Batch keyed GET requests."}
+	properties["aggregate"] = map[string]any{"type": "object", "description": "Count retained result rows."}
 	return map[string]any{"type": "object", "properties": properties}
 }

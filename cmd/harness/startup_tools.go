@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"harness/internal/agent"
+	"harness/internal/config"
 	"harness/internal/credential"
 	"harness/internal/cron"
 	"harness/internal/delivery"
@@ -129,32 +130,10 @@ func (a *harnessApp) wireTools() {
 	imageTool.Configure(*a.cfg)
 	processTool := tools.NewProcess(shellTool)
 	a.cleanup(func() { processTool.KillAll() })
-	registeredTools := []tools.Tool{
-		fileIdentity.Wrap(tools.NewReadFile(a.cfg.Tools.ReadFile)),
-		fileIdentity.Wrap(tools.NewListDir(a.cfg.Tools.ListDir)),
-		fileIdentity.Wrap(tools.NewWriteFile(coordinator)),
-		fileIdentity.Wrap(tools.NewEditFile(coordinator)),
-		tools.NewSearch(
-			fileIdentity.Wrap(tools.NewGrep(a.cfg.Tools.Grep, a.cfg.Tools.ListDir)),
-			fileIdentity.Wrap(tools.NewGlob(a.cfg.Tools.FindFiles)),
-		),
-		shellTool,
-		rememberTool,
-		recallTool,
-		fetchTool,
-		tools.NewWebSearch(fetchTool, a.cfg.Tools.WebSearch),
-		tools.NewRunScript(shellTool),
-		callServiceTool,
-		delegateTool,
-		tools.NewCronjob(a.cronManager),
-		imageTool,
-		tools.NewTodo(),
-		tools.NewAsk(),
-		processTool,
-		fileIdentity.Wrap(tools.NewCode(diagnostics)),
-		tools.NewVisualization(a.web.VisualizationSource),
-	}
-	toolRegistry := tools.New(registeredTools...)
+	toolRegistry := registeredToolCatalog(a.cfg, fileIdentity, coordinator, catalogBindings{
+		shell: shellTool, fetch: fetchTool, remember: rememberTool, recall: recallTool, delegate: delegateTool,
+		service: callServiceTool, image: imageTool, process: processTool, cron: a.cronManager, code: tools.NewCode(diagnostics), source: a.web.VisualizationSource,
+	})
 	// the threshold under which a PDF is sent inline rather
 	// than read from its extracted text.
 	agent.SetInlineDocumentLimit(a.cfg.Tools.Attachments.InlineDocumentLimit())
@@ -187,4 +166,47 @@ func (a *harnessApp) startCron() {
 	cronDone := make(chan struct{})
 	a.cleanup(func() { cancelCron(); <-cronDone })
 	go func() { defer close(cronDone); a.cronManager.Run(cronContext) }()
+}
+
+type catalogBindings struct {
+	shell    *tools.Shell
+	fetch    *tools.Fetch
+	remember *tools.Remember
+	recall   *tools.Recall
+	delegate *tools.Delegate
+	service  *tools.CallService
+	image    *tools.Image
+	process  *tools.Process
+	cron     *cron.Manager
+	code     *tools.Code
+	source   func(*session.Session, string) (string, bool)
+}
+
+// registeredToolCatalog fixes the order and wrappers used in every model request.
+func registeredToolCatalog(cfg *config.Config, fileIdentity *tools.FileIdentity, coordinator *tools.FileCoordinator, bound catalogBindings) *tools.Registry {
+	return tools.New(
+		fileIdentity.Wrap(tools.NewReadFile(cfg.Tools.ReadFile)),
+		fileIdentity.Wrap(tools.NewListDir(cfg.Tools.ListDir)),
+		fileIdentity.Wrap(tools.NewWriteFile(coordinator)),
+		fileIdentity.Wrap(tools.NewEditFile(coordinator)),
+		tools.NewSearch(
+			fileIdentity.Wrap(tools.NewGrep(cfg.Tools.Grep, cfg.Tools.ListDir)),
+			fileIdentity.Wrap(tools.NewGlob(cfg.Tools.FindFiles)),
+		),
+		bound.shell,
+		bound.remember,
+		bound.recall,
+		bound.fetch,
+		tools.NewWebSearch(bound.fetch, cfg.Tools.WebSearch),
+		tools.NewRunScript(bound.shell),
+		bound.service,
+		bound.delegate,
+		tools.NewCronjob(bound.cron),
+		bound.image,
+		tools.NewTodo(),
+		tools.NewAsk(),
+		bound.process,
+		fileIdentity.Wrap(bound.code),
+		tools.NewVisualization(bound.source),
+	)
 }

@@ -26,7 +26,12 @@ func (*EditFile) Schema() map[string]any {
 	// read_sha256 is OPTIONAL in the schema and load-bearing when it is
 	// there. A model that does not send it behaves exactly as before; one that does
 	// cannot silently overwrite a file that changed between its read and its edit.
-	return map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}, "old_string": map[string]any{"type": "string"}, "new_string": map[string]any{"type": "string"}, "read_sha256": map[string]any{"type": "string", "description": "the [file sha256=...] value from the read this edit is based on"}}, "required": []string{"path", "old_string", "new_string"}}
+	return map[string]any{"type": "object", "properties": map[string]any{
+		"path":        map[string]any{"description": "File to edit, relative to the working folder or absolute.", "type": "string"},
+		"old_string":  map[string]any{"description": "Exact text to replace in the file.", "type": "string"},
+		"new_string":  map[string]any{"description": "Replacement text; an empty string removes the match.", "type": "string"},
+		"read_sha256": map[string]any{"type": "string", "description": "the [file sha256=...] value from the read this edit is based on"},
+	}, "required": []string{"path", "old_string", "new_string"}}
 }
 func (e *EditFile) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
 	path, _ := args["path"].(string)

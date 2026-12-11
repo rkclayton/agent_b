@@ -271,8 +271,9 @@ function credentialForm() {
     const schemes = [["bearer", "Bearer"], ["basic", "HTTP Basic"], ["header", "Custom header"]];
     const select = `<label>Scheme<select id="credential-scheme">${schemes.map(([value, label]) => `<option value="${value}"${value === credentialScheme ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
     fields = input("credential-name", "Name", "name") + addresses("credential-origin", "https://api.example.test") + select +
-      input("credential-secret", credentialScheme === "basic" ? "Username" : "Key", "secret", "password") +
-      (credentialScheme === "basic" ? input("credential-password", "Password", "password", "password", "", true) : "") +
+      (credentialScheme === "basic"
+        ? input("credential-secret", "Username", "secret", "password") + input("credential-password", "Password", "password", "password", "", true)
+        : input("credential-secret", "Key", "secret", "password", "", true)) +
       (credentialScheme === "header" ? input("credential-header", "Header", "header") : "") + save("credential-add");
   } else if (credentialKind === "login") {
     fields = input("credential-login-name", "Name", "name") + addresses("credential-login-origins", "user@host:22") + input("credential-login-password", "Password", "secret", "password", "", true) + save("credential-login-add");

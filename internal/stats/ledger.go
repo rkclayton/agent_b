@@ -114,6 +114,8 @@ type run struct {
 }
 
 type Manager struct {
+	stop     context.CancelFunc
+	done     chan struct{}
 	dir      string
 	registry *session.Registry
 	bus      *events.Bus
@@ -124,14 +126,22 @@ type Manager struct {
 
 func New(dataRoot string, registry *session.Registry, bus *events.Bus) *Manager {
 	m := &Manager{dir: filepath.Join(dataRoot, "stats"), registry: registry, bus: bus, runs: map[string]*run{}, ledgers: map[string]*Ledger{}}
-	ch := bus.Listen(context.Background(), "activity totals")
+	ctx, cancel := context.WithCancel(context.Background())
+	m.stop, m.done = cancel, make(chan struct{})
+	ch := bus.Listen(ctx, "activity totals")
 	go func() {
+		defer close(m.done)
 		for event := range ch {
 			m.record(event)
 		}
 	}()
 	return m
 }
+func (m *Manager) Close() {
+	m.stop()
+	<-m.done
+}
+
 func (m *Manager) SetRoot(dataRoot string) {
 	m.mu.Lock()
 	m.dir = filepath.Join(dataRoot, "stats")

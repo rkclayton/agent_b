@@ -187,6 +187,9 @@ func (s *Server) Close() {
 		s.models.Close()
 	}
 	s.stopApp()
+	if s.statsState != nil {
+		s.statsState.Close()
+	}
 	s.chatState.watchMu.Lock()
 	s.chatState.stopLocked()
 	s.chatState.watchMu.Unlock()

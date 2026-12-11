@@ -38,7 +38,10 @@
     "chat.search",
     "notification.target",
     "chat.file",
-    "chat.attachment.upload"
+    "chat.attachment.upload",
+    "capture.list",
+    "capture.send",
+    "capture.remove"
   ],
   "vectors": [
     {
@@ -1642,6 +1645,54 @@
       "bytes": "{\"data\":{\"cursor\":{\"generation\":\"fixture.events\",\"offset\":2},\"operations\":[{\"op\":\"replace\",\"path\":\"/run\",\"value\":{\"last_stop_reason\":\"\",\"partial\":\"\",\"paused_for\":\"approval\",\"queue_position\":0,\"run_id\":\"r1\",\"status\":\"paused\",\"turn\":0}},{\"op\":\"append\",\"path\":\"/chat\",\"value\":{\"event\":{\"data\":{\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Yes, for this chat\",\"Just once\",\"No\"],\"happened\":\"shell.operator_override needs your approval before it can continue.\",\"harness_action\":\"The harness paused before running the action; declining leaves the affected resource unchanged.\",\"question\":\"Allow this action?\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:10Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"replace\",\"path\":\"/activity\",\"value\":{\"active_tool\":\"\",\"alarm_tool\":\"\",\"compaction_serial\":0,\"completed_stages\":[],\"dispatch_alarm\":false,\"stage\":\"\",\"stage_state\":\"\",\"started_at\":1795953600000,\"state_started_at\":1795953610000,\"worked_ms\":10000}},{\"op\":\"replace\",\"path\":\"/pending_approval\",\"value\":{\"event\":{\"data\":{\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Yes, for this chat\",\"Just once\",\"No\"],\"happened\":\"shell.operator_override needs your approval before it can continue.\",\"harness_action\":\"The harness paused before running the action; declining leaves the affected resource unchanged.\",\"question\":\"Allow this action?\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:10Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"append\",\"path\":\"/timeline\",\"value\":{\"data\":{\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Yes, for this chat\",\"Just once\",\"No\"],\"happened\":\"shell.operator_override needs your approval before it can continue.\",\"harness_action\":\"The harness paused before running the action; declining leaves the affected resource unchanged.\",\"question\":\"Allow this action?\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:10Z\",\"type\":\"approval.required\"}}],\"previous_cursor\":{\"generation\":\"fixture.events\",\"offset\":1},\"schema_version\":1,\"session_id\":\"s1\"},\"kind\":\"patch\",\"v\":1}",
       "byte_length": 2366,
       "sha256": "94eb19f4a213c9627ac54a420943233bd613212da03c1124416f1da4957b13fb"
+    },
+    {
+      "name": "capture.list",
+      "note": "Paired capture inbox request.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "00000000000000000000000000000065",
+        "route": "capture.list",
+        "body": {}
+      },
+      "bytes": "{\"body\":{},\"id\":\"00000000000000000000000000000065\",\"kind\":\"request\",\"route\":\"capture.list\",\"v\":1}",
+      "byte_length": 97,
+      "sha256": "83f115a9e88d4a51ff1ad917d3fc593540dc21c78ce86a6eefc083b14af5af7d"
+    },
+    {
+      "name": "capture.send",
+      "note": "Paired capture inbox request.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "00000000000000000000000000000066",
+        "route": "capture.send",
+        "body": {
+          "id": "00000000000000000000000000000001",
+          "session_id": "s1",
+          "instruction": "pull the totals"
+        }
+      },
+      "bytes": "{\"body\":{\"id\":\"00000000000000000000000000000001\",\"instruction\":\"pull the totals\",\"session_id\":\"s1\"},\"id\":\"00000000000000000000000000000066\",\"kind\":\"request\",\"route\":\"capture.send\",\"v\":1}",
+      "byte_length": 186,
+      "sha256": "e59bfefdf6dd9dac111124f01b593231fa271fa115f072f3b36ab6115f87f86d"
+    },
+    {
+      "name": "capture.remove",
+      "note": "Paired capture inbox request.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "00000000000000000000000000000067",
+        "route": "capture.remove",
+        "body": {
+          "id": "00000000000000000000000000000001"
+        }
+      },
+      "bytes": "{\"body\":{\"id\":\"00000000000000000000000000000001\"},\"id\":\"00000000000000000000000000000067\",\"kind\":\"request\",\"route\":\"capture.remove\",\"v\":1}",
+      "byte_length": 138,
+      "sha256": "2b70788e3bc475dee01ce0b9d370e96c8961666e1f63346f649fc7994bc81bc1"
     }
   ],
   "split": {

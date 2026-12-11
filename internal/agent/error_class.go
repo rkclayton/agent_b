@@ -1,28 +1,20 @@
 package agent
 
-import "strings"
+import (
+	"strings"
 
-// every tool error carries a CLASS, so the telemetry filter has
-// something to send that is not free text.
-//
-// The class is derived at the one place a tool result is built, from the text
-// the tool already produced. That is not ideal — a class each tool declares
-// would be better — but it is honest about what exists: there is one
-// `CallDetail.Err`, nineteen tools, and no error taxonomy anywhere in the
-// product today. Deriving here gives the filter a fixed vocabulary now, and the
-// next item can push the classification down into the tools without changing
-// what leaves the machine.
-//
-// The vocabulary is docs/TELEMETRY.md's, and the list is closed: anything this
-// cannot place is `internal`, never the message.
+	"harness/internal/tools"
+)
+
+// Closed vocabulary shared by declared tool failures and the legacy text fallback.
 const (
-	ClassExitNonzero = "exit_nonzero"
-	ClassInvalidArgs = "invalid_args"
-	ClassNotFound    = "not_found"
-	ClassTimeout     = "timeout"
-	ClassDenied      = "denied"
-	ClassTooLarge    = "too_large"
-	ClassInternal    = "internal"
+	ClassExitNonzero = tools.FailureExitNonzero
+	ClassInvalidArgs = tools.FailureInvalidArgs
+	ClassNotFound    = tools.FailureNotFound
+	ClassTimeout     = tools.FailureTimeout
+	ClassDenied      = tools.FailureDenied
+	ClassTooLarge    = tools.FailureTooLarge
+	ClassInternal    = tools.FailureInternal
 )
 
 // classPatterns is ordered: the first match wins, so the specific reasons are
@@ -39,9 +31,7 @@ var classPatterns = []struct {
 	{ClassInvalidArgs, []string{"is required", "must be", "invalid argument", "unknown tool", "bad request", "note too long", "not one of", "invalid character", "unmarshal", "malformed", "decode", "parse", "not configured", "no connection"}},
 }
 
-// ToolErrorClass places one failed tool result. It is called only when the
-// result is not ok; a successful call has no class, and the field is absent
-// rather than empty.
+// ToolErrorClass classifies legacy failures that arrived without a declared class.
 func ToolErrorClass(content string) string {
 	lowered := strings.ToLower(content)
 	// a tool that says first that its arguments were wrong is placed by that; what it lists

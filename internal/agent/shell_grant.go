@@ -188,10 +188,10 @@ func (r *Runner) executeOperatorCommand(ctx context.Context, s *session.Session,
 		}
 		decision, err := r.gate.WaitBoundaryDecision(ctx, s, runID, callID, name+".operator_command", approvalArgs)
 		if err != nil {
-			return tools.CallOutcome{Content: "error: Run as you command canceled"}
+			return tools.CallOutcome{FailureClass: ClassDenied, Content: "error: Run as you command canceled"}
 		}
 		if !approvalGranted(decision) {
-			return tools.CallOutcome{Content: fmt.Sprintf("error: Run as you command rule: %s must run as the user; denied by user and not run as the service account", command.Name)}
+			return tools.CallOutcome{FailureClass: ClassDenied, Content: fmt.Sprintf("error: Run as you command rule: %s must run as the user; denied by user and not run as the service account", command.Name)}
 		}
 		if decision == "run" {
 			r.grantShellRun(s, runID, shellRunGrant{Rule: shellGrantOperatorCommand, Identity: "operator", Executable: command.Executable})
@@ -310,9 +310,10 @@ func (r *Runner) callShellAsOperator(ctx context.Context, s *session.Session, na
 		r.toolActivity("started")
 		defer r.toolActivity("completed")
 	}
-	content, ok := r.tools.CallAsOperator(ctx, s, name, args)
-	if ok && strings.TrimSpace(content) == "" {
-		content = "the tool completed with no output"
+	outcome := r.tools.CallAsOperatorOutcome(ctx, s, name, args)
+	if outcome.OK && strings.TrimSpace(outcome.Content) == "" {
+		outcome.Content = "the tool completed with no output"
 	}
-	return tools.CallOutcome{Content: content, OK: ok, OperatorContext: true}
+	outcome.OperatorContext = true
+	return outcome
 }

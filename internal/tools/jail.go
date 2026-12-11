@@ -56,7 +56,7 @@ func resolveForSessionTool(ctx context.Context, s *session.Session, root, path s
 		return "", err
 	}
 	if protectedCredentialPath(resolved) {
-		return "", fmt.Errorf("credential store rule: file tools cannot access stored credential files")
+		return "", failuref(FailureDenied, "credential store rule: file tools cannot access stored credential files")
 	}
 	return resolved, nil
 }

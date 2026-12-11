@@ -56,7 +56,7 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	cfg := r.limits(toolWindow(s))
 	path, ok := args["path"].(string)
 	if !ok || path == "" {
-		return "", fmt.Errorf("path is required")
+		return "", failuref(FailureInvalidArgs, "path is required; supply the file path")
 	}
 	if session.IsRetainedResultPath(path) {
 		detail := r.retained(ctx, s, path, args)
@@ -72,11 +72,11 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	if resolved == "" {
 		root, rootErr := s.ReadRoot(archivePath)
 		if rootErr != nil {
-			return "", rootErr
+			return "", declareCause(rootErr, FailureInternal)
 		}
 		resolved, err = resolveForSessionTool(ctx, s, root, archivePath)
 		if err != nil {
-			return "", err
+			return "", declareCause(err, FailureInternal)
 		}
 	}
 	if info, statErr := os.Stat(resolved); statErr == nil && info.IsDir() {
@@ -84,21 +84,24 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	if args["visualization_only"] == true {
 		if zipped || len(args) != 2 {
-			return "", fmt.Errorf("visualization_only requires one JSON file without a window")
+			return "", failuref(FailureInvalidArgs, "visualization_only requires one JSON file without a window")
 		}
 		file, err := os.Open(resolved)
 		if err != nil {
-			return "", err
+			return "", declareCause(err, FailureInternal)
 		}
 		defer file.Close()
 		limit := min(cfg.MaxLimit, VisualizationSourceBytes)
 		source, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
 		if err != nil {
-			return "", err
+			return "", declareCause(err, FailureInternal)
 		}
 		result, valid := visualizationEnvelope(string(source), "")
-		if len(source) > limit || !valid {
-			return "", fmt.Errorf("visualization source must be complete JSON within %d bytes", limit)
+		if len(source) > limit {
+			return "", failuref(FailureTooLarge, "visualization source exceeds %d bytes; select a smaller JSON source", limit)
+		}
+		if !valid {
+			return "", failuref(FailureInvalidArgs, "visualization source must be complete JSON within %d bytes", limit)
 		}
 		s.Touch(resolved)
 		return "[visualization JSON]\n" + result, nil
@@ -107,7 +110,7 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	if zipped {
 		files, listing, zipErr := attachment.ReadZIP(resolved, r.zipLimit())
 		if zipErr != nil {
-			return "", zipErr
+			return "", declareCause(zipErr, FailureInvalidArgs)
 		}
 		if member == "" {
 			s.Touch(resolved)
@@ -115,21 +118,21 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 		}
 		file, present := files[filepath.ToSlash(member)]
 		if !present {
-			return "", fmt.Errorf("zip member not found: %s", member)
+			return "", failuref(FailureNotFound, "zip member not found: %s; list the archive and use its member name", member)
 		}
 		if file.Refused != "" {
-			return "", fmt.Errorf("zip member refused: %s", member)
+			return "", failuref(FailureDenied, "zip member refused: %s", member)
 		}
 		data = file.Data
 	} else {
 		data, err = os.ReadFile(resolved)
 		if err != nil {
-			return "", err
+			return "", declareCause(err, FailureInternal)
 		}
 	}
 	if zipped && attachment.Classify(member) == attachment.Office {
 		if data, err = attachment.ExtractOfficeBytes(member, data, r.zipLimit()); err != nil {
-			return "", err
+			return "", declareCause(err, FailureInvalidArgs)
 		}
 	}
 	sample := data
@@ -137,17 +140,17 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 		sample = sample[:8192]
 	}
 	if bytes.IndexByte(sample, 0) >= 0 {
-		return "", fmt.Errorf("binary file refused: %s", path)
+		return "", failuref(FailureInvalidArgs, "binary file refused: %s; select a UTF-8 text file", path)
 	}
 	if rawWindows, batch := args["windows"]; batch {
 		for _, key := range []string{"offset", "limit", "line", "lines"} {
 			if _, mixed := args[key]; mixed {
-				return "", fmt.Errorf("windows cannot be combined with top-level %s", key)
+				return "", failuref(FailureInvalidArgs, "windows cannot be combined with top-level %s", key)
 			}
 		}
 		windows, ok := rawWindows.([]any)
 		if !ok || len(windows) < 1 || len(windows) > 32 {
-			return "", fmt.Errorf("windows must contain between 1 and 32 entries")
+			return "", failuref(FailureInvalidArgs, "windows must contain between 1 and 32 entries")
 		}
 		results := make([]string, 0, len(windows))
 		succeeded := false
@@ -185,7 +188,7 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	result, err := readFileWindow(string(data), args, cfg)
 	if err != nil {
-		return "", err
+		return "", declareCause(err, FailureInternal)
 	}
 	s.Touch(resolved)
 	return ContentDigestLine(data) + result, nil
@@ -212,10 +215,10 @@ func ContentDigest(data []byte) string {
 func readFileWindow(text string, args map[string]any, cfg config.ReadFileTool) (string, error) {
 	if _, lineMode := args["line"]; lineMode {
 		if _, byteOffset := args["offset"]; byteOffset {
-			return "", fmt.Errorf("line mode cannot be combined with byte offset")
+			return "", failuref(FailureInvalidArgs, "line mode cannot be combined with byte offset")
 		}
 		if _, byteLimit := args["limit"]; byteLimit {
-			return "", fmt.Errorf("line mode cannot be combined with byte limit")
+			return "", failuref(FailureInvalidArgs, "line mode cannot be combined with byte limit")
 		}
 		result, lineErr := numberedReadFileLines(text, number(args["line"], 1), number(args["lines"], 200))
 		if lineErr != nil {
@@ -224,24 +227,24 @@ func readFileWindow(text string, args map[string]any, cfg config.ReadFileTool) (
 		return result, nil
 	}
 	if _, linesOnly := args["lines"]; linesOnly {
-		return "", fmt.Errorf("lines requires line")
+		return "", failuref(FailureInvalidArgs, "lines requires line")
 	}
 	offset := number(args["offset"], 1)
 	limit := number(args["limit"], cfg.DefaultLimit)
 	limit = min(limit, cfg.MaxLimit)
 	window, err := windowUTF8(text, offset, limit)
 	if err != nil {
-		return "", err
+		return "", declareCause(err, FailureInvalidArgs)
 	}
 	return numberedReadFileWindow(text, window), nil
 }
 
 func numberedReadFileLines(text string, line, count int) (string, error) {
 	if line < 1 {
-		return "", fmt.Errorf("line must be at least 1")
+		return "", failuref(FailureInvalidArgs, "line must be at least 1")
 	}
 	if count < 1 || count > 2000 {
-		return "", fmt.Errorf("lines must be between 1 and 2000")
+		return "", failuref(FailureInvalidArgs, "lines must be between 1 and 2000")
 	}
 	values := strings.Split(text, "\n")
 	if strings.HasSuffix(text, "\n") {
@@ -250,7 +253,7 @@ func numberedReadFileLines(text string, line, count int) (string, error) {
 	total := len(values)
 	start := line - 1
 	if start > total {
-		return "", fmt.Errorf("line %d is past end of file (%d lines)", line, total)
+		return "", failuref(FailureInvalidArgs, "line %d is past end of file (%d lines)", line, total)
 	}
 	end := min(total, start+count)
 	more := end < total

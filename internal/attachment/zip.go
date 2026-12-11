@@ -2,12 +2,25 @@ package attachment
 
 import (
 	"archive/zip"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"path"
 	"strings"
 )
+
+// ErrTooLarge identifies an attachment that exceeds a reader limit.
+var ErrTooLarge = errors.New("attachment exceeds reader limit")
+
+type sizeLimitError string
+
+func (e sizeLimitError) Error() string { return string(e) }
+func (e sizeLimitError) Unwrap() error { return ErrTooLarge }
+
+func sizeLimitErrorf(format string, args ...any) error {
+	return sizeLimitError(fmt.Sprintf(format, args...))
+}
 
 type ZIPFile struct {
 	Data    []byte
@@ -21,7 +34,7 @@ func ReadZIP(name string, max int64) (map[string]ZIPFile, string, error) {
 	}
 	defer reader.Close()
 	if len(reader.File) > 1000 {
-		return nil, "", fmt.Errorf("zip refused: %d members exceeds 1000", len(reader.File))
+		return nil, "", sizeLimitErrorf("zip refused: %d members exceeds 1000", len(reader.File))
 	}
 	result := map[string]ZIPFile{}
 	lines := make([]string, 0, len(reader.File)+1)
@@ -34,10 +47,10 @@ func ReadZIP(name string, max int64) (map[string]ZIPFile, string, error) {
 		}
 		total += file.UncompressedSize64
 		if file.UncompressedSize64 > uint64(max) || total > uint64(max) {
-			return nil, "", fmt.Errorf("zip refused: uncompressed bytes exceed %d", max)
+			return nil, "", sizeLimitErrorf("zip refused: uncompressed bytes exceed %d", max)
 		}
 		if file.UncompressedSize64 > 0 && (file.CompressedSize64 == 0 || file.UncompressedSize64/file.CompressedSize64 > 1000) {
-			return nil, "", fmt.Errorf("zip refused: %s compression ratio exceeds 1000:1", file.Name)
+			return nil, "", sizeLimitErrorf("zip refused: %s compression ratio exceeds 1000:1", file.Name)
 		}
 		if item.Refused == "" && !file.FileInfo().IsDir() {
 			opened, err := file.Open()

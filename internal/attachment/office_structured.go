@@ -47,7 +47,7 @@ type budgetReader struct {
 
 func (r *budgetReader) Read(p []byte) (int, error) {
 	if r.budget.remaining <= 0 {
-		return 0, fmt.Errorf("office XML exceeds %d bytes", r.budget.limit)
+		return 0, sizeLimitErrorf("office XML exceeds %d bytes", r.budget.limit)
 	}
 	if int64(len(p)) > r.budget.remaining {
 		p = p[:r.budget.remaining]
@@ -104,7 +104,7 @@ func workbookMarkdown(files map[string]*zip.File, budget *zipBudget) (string, er
 		out.WriteString("## " + markdownInline(sheet.name) + "\n\n")
 		writeGridTable(&out, grid)
 		if int64(out.Len()) > budget.limit {
-			return "", fmt.Errorf("workbook Markdown exceeds %d bytes", budget.limit)
+			return "", sizeLimitErrorf("workbook Markdown exceeds %d bytes", budget.limit)
 		}
 	}
 	if out.Len() == 0 {
@@ -129,7 +129,7 @@ type WorkbookPage struct {
 func PreviewWorkbook(reader *zip.Reader, sheet, offset, limit, column, maxColumns int, maxBytes int64) (WorkbookPage, error) {
 	page := WorkbookPage{Sheet: sheet, Headers: []string{}, Rows: [][]string{}}
 	if len(reader.File) > 2048 {
-		return page, fmt.Errorf("too many workbook parts")
+		return page, sizeLimitError("too many workbook parts")
 	}
 	files := zipIndex(reader)
 	budget := &zipBudget{remaining: maxBytes, limit: maxBytes}

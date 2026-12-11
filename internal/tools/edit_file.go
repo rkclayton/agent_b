@@ -38,24 +38,24 @@ func (e *EditFile) Call(ctx context.Context, s *session.Session, args map[string
 	old, oldOK := args["old_string"].(string)
 	replacement, newOK := args["new_string"].(string)
 	if path == "" {
-		return "", fmt.Errorf("path is required")
+		return "", failuref(FailureInvalidArgs, "path is required; supply the file path")
 	}
 	if !oldOK {
-		return "", fmt.Errorf("old_string is required")
+		return "", failuref(FailureInvalidArgs, "old_string is required")
 	}
 	if !newOK {
-		return "", fmt.Errorf("new_string is required")
+		return "", failuref(FailureInvalidArgs, "new_string is required")
 	}
 	if old == "" {
-		return "", fmt.Errorf("old_string is empty; use write_file to create a file, or give the exact text to replace.")
+		return "", failuref(FailureInvalidArgs, "old_string is empty; use write_file to create a file, or give the exact text to replace.")
 	}
 	root, rootErr := s.WriteRoot(path)
 	if rootErr != nil {
-		return "", rootErr
+		return "", declareCause(rootErr, FailureInternal)
 	}
 	resolved, err := resolveForSessionTool(ctx, s, root, path)
 	if err != nil {
-		return "", err
+		return "", declareCause(err, FailureInternal)
 	}
 	displayPath := cleanRel(path)
 	if relative, relativeErr := filepath.Rel(root, resolved); relativeErr == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
@@ -63,13 +63,13 @@ func (e *EditFile) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	prefix, err := e.coordinator.check(s, path, resolved)
 	if err != nil {
-		return "", err
+		return "", declareCause(err, FailureInternal)
 	}
 	fail := func(cause error) (string, error) {
 		if prefix != "" {
-			return "", fmt.Errorf("%serror: %v", prefix, cause)
+			return "", fmt.Errorf("%serror: %w", prefix, declareCause(cause, FailureInternal))
 		}
-		return "", cause
+		return "", declareCause(cause, FailureInternal)
 	}
 	raw, err := os.ReadFile(resolved)
 	if err != nil {
@@ -84,7 +84,7 @@ func (e *EditFile) Call(ctx context.Context, s *session.Session, args map[string
 	if declared, ok := args["read_sha256"].(string); ok && strings.TrimSpace(declared) != "" {
 		current := ContentDigest(raw)
 		if !strings.EqualFold(strings.TrimSpace(declared), current) {
-			return fail(fmt.Errorf("%s changed since you read it: you read sha256=%s and it is now sha256=%s%s. Re-read it and edit the current text.", displayPath, strings.TrimSpace(declared), current, e.coordinator.lastWriterNote(s, resolved)))
+			return fail(failuref(FailureInvalidArgs, "%s changed since you read it: you read sha256=%s and it is now sha256=%s%s. Re-read it and edit the current text.", displayPath, strings.TrimSpace(declared), current, e.coordinator.lastWriterNote(s, resolved)))
 		}
 	}
 	sample := raw
@@ -92,7 +92,7 @@ func (e *EditFile) Call(ctx context.Context, s *session.Session, args map[string
 		sample = sample[:8192]
 	}
 	if bytes.IndexByte(sample, 0) >= 0 {
-		return fail(fmt.Errorf("binary file refused: %s", cleanRel(path)))
+		return fail(failuref(FailureInvalidArgs, "binary file refused: %s; select a UTF-8 text file", cleanRel(path)))
 	}
 	bom := bytes.HasPrefix(raw, []byte{0xef, 0xbb, 0xbf})
 	if bom {
@@ -128,7 +128,7 @@ func (e *EditFile) Call(ctx context.Context, s *session.Session, args map[string
 		if replacement != "" && strings.Count(text, replacement) == 1 {
 			line := lineAt(text, strings.Index(text, replacement))
 			last := line + strings.Count(replacement, "\n")
-			return fail(fmt.Errorf("old_string not found, but new_string already exists at lines %d–%d; this edit may already be applied.", line, last))
+			return fail(failuref(FailureInvalidArgs, "old_string not found, but new_string already exists at lines %d–%d; this edit may already be applied.", line, last))
 		}
 		return fail(nearMiss(path, text, old))
 	}
@@ -212,7 +212,7 @@ func exactTier(text, old, replacement string) (string, int, int, string, bool, e
 	count := strings.Count(text, old)
 	if count > 1 {
 		positions := occurrenceLines(text, old, 5)
-		return text, 0, 0, "", false, fmt.Errorf("%s", multipleError(count, positions))
+		return text, 0, 0, "", false, failuref(FailureInvalidArgs, "%s", multipleError(count, positions))
 	}
 	if count == 1 {
 		index := strings.Index(text, old)
@@ -257,7 +257,7 @@ func whitespaceTier(text, old, replacement string, indent bool) (string, int, in
 		for _, i := range matches[:min(5, len(matches))] {
 			lines = append(lines, i+1)
 		}
-		return text, 0, 0, "", false, fmt.Errorf("%s", multipleError(len(matches), lines))
+		return text, 0, 0, "", false, failuref(FailureInvalidArgs, "%s", multipleError(len(matches), lines))
 	}
 	if len(matches) != 1 {
 		return text, 0, 0, "", false, nil
@@ -310,7 +310,7 @@ func blockAnchorTier(text, old, replacement string) (string, int, int, string, b
 		for _, i := range matches[:min(5, len(matches))] {
 			lines = append(lines, i+1)
 		}
-		return text, 0, 0, "", false, fmt.Errorf("block anchors match %d places (lines %s); include unique first and last lines", len(matches), strings.Trim(strings.Join(strings.Fields(fmt.Sprint(lines)), ", "), "[]"))
+		return text, 0, 0, "", false, failuref(FailureInvalidArgs, "block anchors match %d places (lines %s); include unique first and last lines", len(matches), strings.Trim(strings.Join(strings.Fields(fmt.Sprint(lines)), ", "), "[]"))
 	}
 	if len(matches) != 1 {
 		return text, 0, 0, "", false, nil
@@ -511,7 +511,7 @@ func nearMiss(path, text, old string) error {
 	}
 	lineScore := math.Floor(best*1000) / 1000
 	if lineScore < .6 {
-		return fmt.Errorf("old_string not found in %s (%d lines); no similar region. Read the file before editing.", cleanRel(path), len(fileLines))
+		return failuref(FailureInvalidArgs, "old_string not found in %s (%d lines); no similar region. Read the file before editing.", cleanRel(path), len(fileLines))
 	}
 	window := fileLines[bestStart : bestStart+len(oldLines)]
 	diff := 0
@@ -527,7 +527,7 @@ func nearMiss(path, text, old string) error {
 	} else if strings.TrimRight(window[diff], " \t") == strings.TrimRight(oldLines[diff], " \t") {
 		kind = "trailing whitespace"
 	}
-	return fmt.Errorf("old_string not found. Closest match: lines %d–%d (similarity %.2f). First difference at line %d — file has %q, old_string has %q, %s. Re-read the file before retrying.", bestStart+1, bestStart+len(oldLines), math.Min(1, math.Max(lineScore, similarity(strings.Join(window, "\n"), old))), bestStart+diff+1, visible(window[diff]), visible(oldLines[diff]), kind)
+	return failuref(FailureInvalidArgs, "old_string not found. Closest match: lines %d–%d (similarity %.2f). First difference at line %d — file has %q, old_string has %q, %s. Re-read the file before retrying.", bestStart+1, bestStart+len(oldLines), math.Min(1, math.Max(lineScore, similarity(strings.Join(window, "\n"), old))), bestStart+diff+1, visible(window[diff]), visible(oldLines[diff]), kind)
 }
 func collapse(value string) string {
 	return strings.Join(strings.Fields(punctuationNormalizer.Replace(strings.TrimRight(value, " \t"))), " ")

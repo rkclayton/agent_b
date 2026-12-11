@@ -35,6 +35,7 @@ func windowSchema(tool Tool, windows []int) map[string]any {
 // CallOutcome carries dispatcher-only control information that is deliberately
 // absent from the model-facing tool schema and result text.
 type CallOutcome struct {
+	FailureClass              string
 	Content                   string
 	OK                        bool
 	OperatorContext           bool
@@ -270,10 +271,10 @@ func (r *Registry) CallDetailed(ctx context.Context, s *session.Session, name st
 	}
 	tool := r.byName[name]
 	if tool == nil || !toolAvailable(tool, s.EnabledTools()) {
-		return CallOutcome{Content: fmt.Sprintf("error: tool %s is not available", name)}
+		return CallOutcome{Content: fmt.Sprintf("error: tool %s is not available", name), FailureClass: FailureNotFound}
 	}
 	if err := ctx.Err(); err != nil {
-		return CallOutcome{Content: "error: " + err.Error()}
+		return CallOutcome{Content: "error: " + err.Error(), FailureClass: causeClass(err, FailureInternal)}
 	}
 	var result string
 	var err error
@@ -288,7 +289,7 @@ func (r *Registry) CallDetailed(ctx context.Context, s *session.Session, name st
 		}
 		untrusted, metadata = detail.Untrusted || untrusted, detail.Metadata
 		if err == nil && overrideReason != "" {
-			return CallOutcome{Content: result, OperatorContext: detail.OperatorContext, OperatorOverrideAvailable: true, OperatorOverrideReason: overrideReason, Category: category, Untrusted: untrusted, Metadata: metadata}
+			return CallOutcome{Content: result, FailureClass: FailureDenied, OperatorContext: detail.OperatorContext, OperatorOverrideAvailable: true, OperatorOverrideReason: overrideReason, Category: category, Untrusted: untrusted, Metadata: metadata}
 		}
 		if err == nil {
 			return CallOutcome{Content: result, OK: true, OperatorContext: detail.OperatorContext, Category: category, Untrusted: untrusted, Metadata: metadata}
@@ -298,9 +299,9 @@ func (r *Registry) CallDetailed(ctx context.Context, s *session.Session, name st
 	}
 	if err != nil {
 		if strings.HasPrefix(err.Error(), "note:") {
-			return CallOutcome{Content: aliasNotice + err.Error(), Category: category, Untrusted: untrusted, Metadata: metadata}
+			return CallOutcome{Content: aliasNotice + err.Error(), FailureClass: declaredClass(err), Category: category, Untrusted: untrusted, Metadata: metadata}
 		}
-		return CallOutcome{Content: aliasNotice + "error: " + err.Error(), Category: category, Untrusted: untrusted, Metadata: metadata}
+		return CallOutcome{Content: aliasNotice + "error: " + err.Error(), FailureClass: declaredClass(err), Category: category, Untrusted: untrusted, Metadata: metadata}
 	}
 	return CallOutcome{Content: aliasNotice + result, OK: true, OperatorOverrideAvailable: overrideReason != "", OperatorOverrideReason: overrideReason, Category: category, Untrusted: untrusted, Metadata: metadata}
 }
@@ -324,19 +325,23 @@ func detailUntrusted(tool Tool) bool {
 	return ok && classified.ResultUntrusted()
 }
 func (r *Registry) CallAsOperator(ctx context.Context, s *session.Session, name string, args map[string]any) (string, bool) {
+	outcome := r.CallAsOperatorOutcome(ctx, s, name, args)
+	return outcome.Content, outcome.OK
+}
+func (r *Registry) CallAsOperatorOutcome(ctx context.Context, s *session.Session, name string, args map[string]any) CallOutcome {
 	tool := r.byName[name]
 	if tool == nil || !s.ToolEnabled(name) {
-		return fmt.Sprintf("error: tool %s is not available", name), false
+		return CallOutcome{Content: fmt.Sprintf("error: tool %s is not available", name), FailureClass: FailureNotFound}
 	}
 	override, ok := tool.(OperatorOverrideTool)
 	if !ok {
-		return fmt.Sprintf("error: tool %s has no user-identity override", name), false
+		return CallOutcome{Content: fmt.Sprintf("error: tool %s has no user-identity override", name), FailureClass: FailureDenied}
 	}
 	result, err := override.CallAsOperator(ctx, s, args)
 	if err != nil {
-		return "error: " + err.Error(), false
+		return CallOutcome{Content: "error: " + err.Error(), FailureClass: declaredClass(err)}
 	}
-	return result, true
+	return CallOutcome{Content: result, OK: true}
 }
 
 func (r *Registry) OperatorCommand(name string, args map[string]any) (OperatorCommand, bool) {

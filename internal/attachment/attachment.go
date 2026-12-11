@@ -123,7 +123,7 @@ func extractOffice(files []*zip.File, path string, maxBytes int64) ([]byte, erro
 	remaining := maxBytes
 	for _, file := range wanted {
 		if remaining <= 0 {
-			return nil, fmt.Errorf("office XML exceeds %d bytes", maxBytes)
+			return nil, sizeLimitErrorf("office XML exceeds %d bytes", maxBytes)
 		}
 		opened, err := file.Open()
 		if err != nil {
@@ -155,7 +155,7 @@ func extractOffice(files []*zip.File, path string, maxBytes int64) ([]byte, erro
 		consumed := before + 1 - limited.N
 		if consumed > before {
 			opened.Close()
-			return nil, fmt.Errorf("office XML exceeds %d bytes", maxBytes)
+			return nil, sizeLimitErrorf("office XML exceeds %d bytes", maxBytes)
 		}
 		remaining = before - consumed
 		if closeErr := opened.Close(); closeErr != nil {

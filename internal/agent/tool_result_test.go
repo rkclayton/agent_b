@@ -275,7 +275,7 @@ func TestNonzeroShellExitProducesFailedToolResultEvent(t *testing.T) {
 	if outcome.OK || !strings.Contains(outcome.Content, "exit=9") || !strings.Contains(outcome.Content, "ui-stderr-marker") {
 		t.Fatalf("model outcome=%+v", outcome)
 	}
-	data := toolResultEventData(1, "call", "shell", outcome.Content, outcome.OK, outcome.OperatorContext, outcome.Untrusted, 1, 1, outcome.Metadata)
+	data := toolResultEventData(1, "call", "shell", outcome.Content, outcome.FailureClass, outcome.OK, outcome.OperatorContext, outcome.Untrusted, 1, 1, outcome.Metadata)
 	if data["ok"] != false || !strings.Contains(data["preview"].(string), "exit=9") {
 		t.Fatalf("UI event data=%#v", data)
 	}
@@ -411,5 +411,29 @@ func TestProducedFileMetadataTracksOnlyJailedFileTools(t *testing.T) {
 	}
 	if metadata := producedFileMetadata(s, "write_file", map[string]any{"path": filepath.Join(t.TempDir(), "outside.txt")}); metadata != nil {
 		t.Fatalf("outside path unexpectedly tracked: %#v", metadata)
+	}
+}
+
+func TestToolResultUsesDeclaredFailureClass35w(t *testing.T) {
+	for _, tc := range []struct {
+		name, declared, want string
+		ok                   bool
+	}{
+		{"declared", ClassInvalidArgs, ClassInvalidArgs, false},
+		{"legacy", "", ClassNotFound, false},
+		{"unknown", "unrecognized", ClassNotFound, false},
+		{"success", ClassDenied, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := toolResultEventData(1, "call", "read_file", "file not found", tc.declared, tc.ok, false, false, 1, 5, map[string]any{"class": "unrecognized"})
+			got, present := data["class"]
+			if tc.want == "" {
+				if present {
+					t.Fatalf("successful event included class %v", got)
+				}
+			} else if got != tc.want {
+				t.Fatalf("class = %v, want %s", got, tc.want)
+			}
+		})
 	}
 }

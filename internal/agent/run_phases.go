@@ -93,6 +93,7 @@ type runToolResult struct {
 	durableCall     events.ToolCall
 	args            map[string]any
 	argErr          error
+	failureClass    string
 	content         string
 	ok              bool
 	operatorContext bool
@@ -864,13 +865,16 @@ func (x *runState) runRawTool(item *runToolResult) {
 		item.metadata = map[string]any{"delegate_status": "pending"}
 	} else if item.argErr != nil {
 		item.content = "error: " + item.argErr.Error()
+		item.failureClass = ClassInvalidArgs
 	} else if before := r.runHooks(x.ctx, x.s, x.runID, x.hooks, hookInput{event: "before_tool", tool: item.call.Name, arguments: item.args}); before.refusal != "" {
 		item.content = before.refusal
+		item.failureClass = ClassDenied
 	} else {
 		r.setFlightTool(x.s.ID, x.runID, x.turn, item.durableCall, item.args)
 		outcome := r.executeTool(x.ctx, x.s, x.runID, item.call.ID, item.call.Name, item.args)
 		item.content, item.ok, item.operatorContext = outcome.Content, outcome.OK, outcome.OperatorContext
 		item.category, item.untrusted, item.metadata = outcome.Category, outcome.Untrusted, outcome.Metadata
+		item.failureClass = outcome.FailureClass
 		retainUpTo := tools.VisualizationSourceBytes
 		if x.s.ReadGrant != "" {
 			retainUpTo = tools.HelperResultBytes
@@ -1078,7 +1082,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 			}
 			if x.ctx.Err() != nil {
 				if item.call.Name == "search" && item.metadata["search_status"] != nil || item.metadata["file_changes"] != nil {
-					data := toolResultEventData(x.turn, item.call.ID, item.call.Name, item.content, item.ok, item.operatorContext, item.untrusted, item.ms, 0, item.metadata)
+					data := toolResultEventData(x.turn, item.call.ID, item.call.Name, item.content, item.failureClass, item.ok, item.operatorContext, item.untrusted, item.ms, 0, item.metadata)
 					r.bus.Publish(events.New(events.ToolResult, x.s.ID, x.runID, data))
 				}
 				continue
@@ -1096,7 +1100,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 			if remainingResultTokens >= 0 {
 				remainingResultTokens = max(0, remainingResultTokens-resultTokens)
 			}
-			data := toolResultEventData(x.turn, item.call.ID, item.call.Name, item.content, item.ok, item.operatorContext, item.untrusted, item.ms, resultTokens, item.metadata)
+			data := toolResultEventData(x.turn, item.call.ID, item.call.Name, item.content, item.failureClass, item.ok, item.operatorContext, item.untrusted, item.ms, resultTokens, item.metadata)
 			if x.s.Role == "e" && x.s.ParentSessionID != "" {
 				class, _ := data["class"].(string)
 				r.recordHelperTool(x.s.ID, tools.DelegateToolStep{Name: item.call.Name, MS: item.ms, OK: item.ok, Class: class, Bytes: len(item.content), Tokens: resultTokens})

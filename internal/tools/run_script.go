@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"harness/internal/session"
@@ -54,17 +53,17 @@ func (t *RunScript) CallAsOperator(ctx context.Context, item *session.Session, a
 }
 func (t *RunScript) call(ctx context.Context, item *session.Session, args map[string]any, forceOperator bool) (detail CallDetail) {
 	if t == nil || t.shell == nil {
-		return CallDetail{Err: fmt.Errorf("run_script runtime is unavailable")}
+		return CallDetail{Err: failuref(FailureInternal, "run_script runtime is unavailable")}
 	}
 	cfg := t.shell.config()
 	defer func() { detail.OperatorContext = cfg.OperatorContext && !forceOperator }()
 	language, _ := args["language"].(string)
 	source, sourceOK := args["source"].(string)
 	if !sourceOK || strings.TrimSpace(source) == "" {
-		return CallDetail{Err: fmt.Errorf("source is required")}
+		return CallDetail{Err: failuref(FailureInvalidArgs, "source is required; pass the script text in source")}
 	}
 	if denied := deniedCommand(source, cfg.Deny); denied != "" {
-		return CallDetail{Err: fmt.Errorf("source blocked by deny list entry %q", denied)}
+		return CallDetail{Err: failuref(FailureDenied, "source blocked by deny list entry %q", denied)}
 	}
 	var executable string
 	var argv []string
@@ -83,17 +82,17 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 	case "python":
 		resolved, reason := usableInterpreter("python")
 		if reason != "" {
-			return CallDetail{Err: fmt.Errorf("%s", reason)}
+			return CallDetail{Err: failuref(FailureNotFound, "%s", reason)}
 		}
 		executable, argv = resolved, []string{"-"}
 	case "node":
 		resolved, reason := usableInterpreter("node")
 		if reason != "" {
-			return CallDetail{Err: fmt.Errorf("%s", reason)}
+			return CallDetail{Err: failuref(FailureNotFound, "%s", reason)}
 		}
 		executable, argv = resolved, []string{"-"}
 	default:
-		return CallDetail{Err: fmt.Errorf("language must be powershell, python, node, or bash")}
+		return CallDetail{Err: failuref(FailureInvalidArgs, "language must be powershell, python, or node")}
 	}
 	timeout := commandTimeout(args["timeout_s"], cfg)
 	output := newLockedBuffer(ctx)
@@ -111,7 +110,7 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 		if err := confirmOperatorExecution(ctx, cfg, item, OperatorInvocation{
 			Tool: "run_script", Workspace: workspace, Executable: executable, Arguments: argv, Args: args,
 		}); err != nil {
-			return CallDetail{Err: err}
+			return CallDetail{Err: declareCause(err, FailureDenied)}
 		}
 	}
 	changes := beginCommandChanges(ctx, workspace, source, args)
@@ -121,7 +120,7 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 		if errors.As(err, &required) {
 			return CallDetail{Content: "service-account script was not started: " + required.reason, OperatorOverrideReason: required.reason, Metadata: outsideMetadata(outside.folders, false)}
 		}
-		return CallDetail{Err: err}
+		return CallDetail{Err: declareCause(err, FailureInternal)}
 	}
 	detail = waitShellProcess(ctx, process, usedService, timeout, cfg, output, executable)
 	changes.finish(ctx, detail)

@@ -1,7 +1,7 @@
 package session
 
 import (
-	"fmt"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,6 +10,9 @@ import (
 )
 
 const SkillStateLimit int64 = 16 << 20
+
+// ErrSkillStateQuota marks a write that would exceed the per-skill storage limit.
+var ErrSkillStateQuota = errors.New("skill state folder would exceed the 16 MiB limit")
 
 var skillStateQuota = struct {
 	sync.Mutex
@@ -66,7 +69,7 @@ func (s *Session) ReserveSkillStateWrite(path string, size int64) (func(bool), e
 	next := total - oldSize + size
 	if next > SkillStateLimit {
 		skillStateQuota.Unlock()
-		return nil, fmt.Errorf("skill state folder would exceed the 16 MiB limit")
+		return nil, ErrSkillStateQuota
 	}
 	var once sync.Once
 	return func(committed bool) {

@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -50,18 +49,18 @@ func (r *ReadFile) CallDetailed(ctx context.Context, s *session.Session, args ma
 
 func (r *ReadFile) retained(ctx context.Context, s *session.Session, id string, args map[string]any) CallDetail {
 	if args["visualization_only"] == true {
-		return CallDetail{Err: fmt.Errorf("read the saved result by window")}
+		return CallDetail{Err: failuref(FailureInvalidArgs, "read the saved result by window")}
 	}
 	if err := ctx.Err(); err != nil {
-		return CallDetail{Err: err}
+		return CallDetail{Err: declareCause(err, FailureInternal)}
 	}
 	data, err := s.ReadRetainedResult(id)
 	if err != nil {
-		return CallDetail{Err: err, Metadata: map[string]any{"retained_result_status": "unavailable"}}
+		return CallDetail{Err: declareCause(err, FailureInternal), Metadata: map[string]any{"retained_result_status": "unavailable"}}
 	}
 	text := string(data)
 	if !utf8.ValidString(text) {
-		return CallDetail{Err: fmt.Errorf("saved tool result is not UTF-8")}
+		return CallDetail{Err: failuref(FailureInvalidArgs, "saved tool result is not UTF-8")}
 	}
 	page := &RetainedRead{}
 	windows := []any{args}
@@ -69,11 +68,11 @@ func (r *ReadFile) retained(ctx context.Context, s *session.Session, id string, 
 		var ok bool
 		windows, ok = raw.([]any)
 		if !ok || len(windows) == 0 || len(windows) > 32 {
-			return CallDetail{Err: fmt.Errorf("windows must contain between 1 and 32 entries")}
+			return CallDetail{Err: failuref(FailureInvalidArgs, "windows must contain between 1 and 32 entries")}
 		}
 		for _, key := range []string{"offset", "limit", "line", "lines"} {
 			if _, mixed := args[key]; mixed {
-				return CallDetail{Err: fmt.Errorf("windows cannot be combined with %s", key)}
+				return CallDetail{Err: failuref(FailureInvalidArgs, "windows cannot be combined with %s", key)}
 			}
 		}
 	}
@@ -82,12 +81,12 @@ func (r *ReadFile) retained(ctx context.Context, s *session.Session, id string, 
 	for index, raw := range windows {
 		windowArgs, ok := raw.(map[string]any)
 		if !ok {
-			return CallDetail{Err: fmt.Errorf("window %d must be an object", index+1)}
+			return CallDetail{Err: failuref(FailureInvalidArgs, "window %d must be an object", index+1)}
 		}
 		allowance := max(0, remaining/(len(windows)-index))
 		window, err := retainedWindowFor(id, text, windowArgs, cfg, allowance)
 		if err != nil {
-			return CallDetail{Err: fmt.Errorf("window %d: %w", index+1, err)}
+			return CallDetail{Err: failuref(FailureInvalidArgs, "window %d: %w", index+1, err)}
 		}
 		remaining -= len(window.body)
 		page.windows = append(page.windows, window)
@@ -105,11 +104,11 @@ func retainedWindowFor(id, text string, args map[string]any, cfg config.ReadFile
 	offset, wanted := number(args["offset"], 1), number(args["limit"], cfg.DefaultLimit)
 	if _, lineMode := args["line"]; lineMode {
 		if args["offset"] != nil || args["limit"] != nil {
-			return w, fmt.Errorf("line and byte windows cannot be combined")
+			return w, failuref(FailureInvalidArgs, "line and byte windows cannot be combined")
 		}
 		offset, wanted = number(args["line"], 1), number(args["lines"], 200)
 		if offset < 1 || wanted < 1 || wanted > 2000 {
-			return w, fmt.Errorf("invalid line window")
+			return w, failuref(FailureInvalidArgs, "invalid line window; use line >= 1 and between 1 and 2000 lines")
 		}
 		w.receipt.Unit, w.receipt.Allowance = "lines", wanted
 		var start int
@@ -128,7 +127,7 @@ func retainedWindowFor(id, text string, args map[string]any, cfg config.ReadFile
 			w.total++
 		}
 		if offset > w.total+1 {
-			return w, fmt.Errorf("line is past the saved result")
+			return w, failuref(FailureInvalidArgs, "line is past the saved result; use a line from the receipt")
 		}
 		end := start
 		for units := 0; units < wanted && end < len(text); units++ {
@@ -146,7 +145,7 @@ func retainedWindowFor(id, text string, args map[string]any, cfg config.ReadFile
 		w.body = text[start:end]
 	} else {
 		if args["lines"] != nil || offset < 1 || wanted < 1 || offset > len(text)+1 {
-			return w, fmt.Errorf("invalid byte window")
+			return w, failuref(FailureInvalidArgs, "invalid byte window; use positive byte offsets and limits")
 		}
 		w.receipt.Allowance = min(wanted, cfg.MaxLimit, bytesLeft)
 		if w.receipt.Allowance < wanted {
@@ -155,7 +154,7 @@ func retainedWindowFor(id, text string, args map[string]any, cfg config.ReadFile
 		if w.receipt.Allowance > 0 {
 			window, err := windowValidUTF8(text, offset, w.receipt.Allowance)
 			if err != nil {
-				return w, err
+				return w, declareCause(err, FailureInvalidArgs)
 			}
 			w.body = window.Content
 			if len(w.body) < w.receipt.Allowance && window.More {

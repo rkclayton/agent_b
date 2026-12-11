@@ -132,7 +132,7 @@ func (c *FileCoordinator) check(s *session.Session, path, resolved string) (stri
 		}
 		label := c.label(record.SessionID)
 		c.bus.Publish(events.New(events.WorkspaceConflict, s.ID, "", map[string]any{"path": rel, "session_id": s.ID, "other_session_id": record.SessionID, "other_label": label, "age_s": age}))
-		return "", fmt.Errorf("session %s wrote this file %ds ago; re-read before editing.", label, age)
+		return "", failuref(FailureInvalidArgs, "session %s wrote this file %ds ago; re-read before editing.", label, age)
 	}
 	if info, err := os.Stat(resolved); err == nil && hasSeen && info.ModTime().After(seen) {
 		return "note: file changed since you last read it.\n", nil

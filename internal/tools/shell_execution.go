@@ -129,10 +129,10 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 	defer func() { detail.OperatorContext = cfg.OperatorContext && !forceOperator }()
 	command, ok := args["command"].(string)
 	if !ok || strings.TrimSpace(command) == "" {
-		return CallDetail{Err: fmt.Errorf("command is required")}
+		return CallDetail{Err: failuref(FailureInvalidArgs, "command is required; pass a nonempty command")}
 	}
 	if denied := deniedCommand(command, cfg.Deny); denied != "" {
-		return CallDetail{Err: fmt.Errorf("command blocked by deny list entry %q", denied)}
+		return CallDetail{Err: failuref(FailureDenied, "command blocked by deny list entry %q", denied)}
 	}
 	timeout := commandTimeout(args["timeout_s"], cfg)
 	// PowerShell 7 when the host has it, else 5.1 with the model's
@@ -178,7 +178,7 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 		if err := confirmOperatorExecution(ctx, cfg, item, OperatorInvocation{
 			Tool: "shell", Workspace: workspace, Executable: host.Executable, Arguments: argv, Args: args,
 		}); err != nil {
-			return CallDetail{Err: err}
+			return CallDetail{Err: declareCause(err, FailureDenied)}
 		}
 	}
 	s.mu.RLock()
@@ -189,7 +189,7 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 		var loginErr error
 		login, loginErr = newLoginCall(ctx, loginVault, output)
 		if loginErr != nil {
-			return CallDetail{Err: loginErr}
+			return CallDetail{Err: declareCause(loginErr, FailureInternal)}
 		}
 		if login != nil {
 			output.loginEnv = login.Environment()
@@ -211,7 +211,7 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 				Metadata:               outsideMetadata(outside.folders, false),
 			}
 		}
-		return CallDetail{Err: err}
+		return CallDetail{Err: declareCause(err, FailureInternal)}
 	}
 	if login != nil {
 		if p, ok := process.(interface{ PID() int }); ok {
@@ -299,18 +299,18 @@ func waitShellProcess(ctx context.Context, process runningShellProcess, usedServ
 	case <-ctx.Done():
 		process.KillTree()
 		<-done
-		return CallDetail{Err: ctx.Err()}
+		return CallDetail{Err: declareCause(ctx.Err(), FailureInternal)}
 	case <-timer.C:
 		process.KillTree()
 		<-done
 		partial := shellOutput(cleanConsoleOutput(output.String()), cfg, output)
 		if partial != "" {
-			return CallDetail{Err: fmt.Errorf("timed out after %ds; partial output:\n%s", timeout, partial)}
+			return CallDetail{Err: failuref(FailureTimeout, "timed out after %ds; partial output:\n%s", timeout, partial)}
 		}
-		return CallDetail{Err: fmt.Errorf("timed out after %ds; partial output:", timeout)}
+		return CallDetail{Err: failuref(FailureTimeout, "timed out after %ds; partial output:", timeout)}
 	case result := <-done:
 		if result.err != nil {
-			return CallDetail{Err: result.err}
+			return CallDetail{Err: declareCause(result.err, FailureInternal)}
 		}
 		raw := output.String()
 		body := shellOutput(cleanConsoleOutput(raw), cfg, output)
@@ -328,7 +328,7 @@ func waitShellProcess(ctx context.Context, process runningShellProcess, usedServ
 					return CallDetail{Content: content, OperatorOverrideReason: reason, Metadata: metadata}
 				}
 			}
-			return CallDetail{Err: fmt.Errorf("command failed\n%s", content), Metadata: metadata}
+			return CallDetail{Err: failuref(FailureExitNonzero, "command failed\n%s", content), Metadata: metadata}
 		}
 		if body == "" {
 			return CallDetail{Content: "exit=0, no output", Metadata: metadata}

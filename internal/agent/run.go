@@ -779,7 +779,7 @@ func mergeResultMetadata(current, added map[string]any) map[string]any {
 	return current
 }
 
-func toolResultEventData(turn int, callID, name, content string, ok, operatorContext, untrusted bool, ms int64, tokens int, metadata map[string]any) map[string]any {
+func toolResultEventData(turn int, callID, name, content, failureClass string, ok, operatorContext, untrusted bool, ms int64, tokens int, metadata map[string]any) map[string]any {
 	data := map[string]any{
 		"turn": turn, "call_id": callID, "name": name, "ok": ok,
 		"operator_context": operatorContext, "untrusted": untrusted, "ms": ms,
@@ -789,10 +789,15 @@ func toolResultEventData(turn int, callID, name, content string, ok, operatorCon
 	// vocabulary, so telemetry has something to send that is not free text. A
 	// successful call has no class and the field is absent, not empty.
 	if !ok {
-		data["class"] = ToolErrorClass(content)
+		if !tools.ValidFailureClass(failureClass) {
+			failureClass = ToolErrorClass(content)
+		}
+		data["class"] = failureClass
 	}
 	for key, value := range metadata {
-		data[key] = value
+		if key != "class" {
+			data[key] = value
+		}
 	}
 	return data
 }
@@ -862,10 +867,10 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 		eventArgs["skill_path"] = skillPath
 		decision, err := r.gate.WaitPolicyDecision(ctx, s, runID, callID, name, eventArgs)
 		if err != nil {
-			return tools.CallOutcome{Content: "error: call canceled"}
+			return tools.CallOutcome{FailureClass: ClassDenied, Content: "error: call canceled"}
 		}
 		if !approvalGranted(decision) {
-			return tools.CallOutcome{Content: "error: call denied by user"}
+			return tools.CallOutcome{FailureClass: ClassDenied, Content: "error: call denied by user"}
 		}
 	}
 	if outcome, routed := r.routeByIdentity(ctx, s, runID, callID, name, args, cfg, shellStart, processStart); routed {
@@ -973,7 +978,7 @@ func (r *Runner) routeByIdentity(ctx context.Context, s *session.Session, runID,
 				if s.Scratch && (name == "write_file" || name == "edit_file") {
 					break
 				}
-				return tools.CallOutcome{Content: "error: service identity not set up"}, true
+				return tools.CallOutcome{FailureClass: ClassDenied, Content: "error: service identity not set up"}, true
 			}
 		}
 	}
@@ -1058,10 +1063,10 @@ func (r *Runner) approveTool(ctx context.Context, s *session.Session, runID, cal
 		decision, gateErr = r.gate.WaitDecision(ctx, s, runID, callID, name, eventArgs)
 	}
 	if gateErr != nil {
-		return &tools.CallOutcome{Content: "error: call canceled"}
+		return &tools.CallOutcome{FailureClass: ClassDenied, Content: "error: call canceled"}
 	}
 	if !approvalGranted(decision) {
-		return &tools.CallOutcome{Content: "error: call denied by user"}
+		return &tools.CallOutcome{FailureClass: ClassDenied, Content: "error: call denied by user"}
 	}
 	if shellStart && decision == "run" {
 		r.grantShellRun(s, runID, shellRunGrant{Rule: shellGrantPolicy, Identity: "service"})
@@ -1190,6 +1195,7 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 	}
 	if overrideErr != nil {
 		outcome.OK, outcome.OperatorContext = false, false
+		outcome.FailureClass = ClassDenied
 		outcome.Metadata = withHarnessNote(outcome.Metadata, "user-identity override canceled")
 		outcome.Content = withModelNote(outcome.Content, "user-identity override canceled")
 		return outcome
@@ -1197,6 +1203,7 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 	if !approvalGranted(overrideDecision) {
 		log.Printf("%s operator-identity override denied: session=%s call=%s command=%q path=%q", name, s.ID, callID, command, path)
 		outcome.OK, outcome.OperatorContext = false, false
+		outcome.FailureClass = ClassDenied
 		outcome.Metadata = withHarnessNote(outcome.Metadata, "user-identity override was offered and denied by the user")
 		outcome.Content = withModelNote(outcome.Content, "user-identity override was offered and denied by the user")
 		return outcome
@@ -1250,8 +1257,10 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 		r.grantIdentityChat(s.ID, runID, identityKind(name))
 	}
 	log.Printf("SECURITY: %s operator-identity override approved: session=%s call=%s command=%q path=%q", name, s.ID, callID, command, path)
-	overrideContent, overrideOK := r.tools.CallAsOperator(ctx, s, name, args)
-	if overrideOK {
+	override := r.tools.CallAsOperatorOutcome(ctx, s, name, args)
+	overrideContent := override.Content
+	outcome.FailureClass = override.FailureClass
+	if override.OK {
 		if strings.TrimSpace(overrideContent) == "" {
 			overrideContent = "the tool completed with no output"
 		}
@@ -1333,11 +1342,12 @@ func (r *Runner) callFileAsOperator(ctx context.Context, s *session.Session, nam
 		r.toolActivity("started")
 		defer r.toolActivity("completed")
 	}
-	content, ok := r.tools.CallAsOperator(ctx, s, name, args)
-	if ok && strings.TrimSpace(content) == "" {
-		content = "the tool completed with no output"
+	outcome := r.tools.CallAsOperatorOutcome(ctx, s, name, args)
+	if outcome.OK && strings.TrimSpace(outcome.Content) == "" {
+		outcome.Content = "the tool completed with no output"
 	}
-	return tools.CallOutcome{Content: content, OK: ok, OperatorContext: true}
+	outcome.OperatorContext = true
+	return outcome
 }
 
 func (r *Runner) callDetailed(ctx context.Context, s *session.Session, name string, args map[string]any) (outcome tools.CallOutcome) {

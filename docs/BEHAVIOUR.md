@@ -4,7 +4,7 @@
 
 | When | What leaves this PC | Setting or where to see it |
 | --- | --- | --- |
-| Connection health starts, then once a minute | Model list and server metadata from the configured connection. No chat text. A run waiting for a server can check again. | Connection status and reported slots. No interval setting. |
+| A visible chat lamp becomes stale after 60 seconds, or the connection selector opens | The displayed connection lists models. A real request refreshes its state. An explicit window check also reads server metadata. | Connection status and reported slots. No interval setting. |
 | A run needs a context size or a managed model starts | The model server's reported context size or readiness. | A saved context size takes precedence. Managed model settings control startup. |
 | A request needs exact token accounting | The request messages and tool definitions go to the model server's template renderer. It may also receive the rendered text or individual text for token counts and a short calibration sample. | Accounting mode controls whether estimates can be used. Chat shows the count and its source. |
 | Compaction needs a summary | Selected earlier messages and a hand-off instruction go to the run's model server. The summary uses the connection’s non-thinking sampling settings. | Chat shows the compaction. The context threshold controls when it begins. |
@@ -86,7 +86,7 @@ model internal/llm/native_protocol.go 1
 model internal/probe/discover.go 1
 model internal/probe/probe.go 16
 model internal/tools/image.go 1
-model internal/web/connection_health.go 2
+model internal/web/connection_health.go 3
 model internal/web/image_test_route.go 1
 model internal/web/measure.go 1
 model internal/web/server_connections.go 7
@@ -133,7 +133,6 @@ timer internal/updater/manager.go 2
 timer internal/web/appmessage_dispatch.go 1
 timer internal/web/broker_host.go 3
 timer internal/web/broker_session.go 1
-timer internal/web/connection_health.go 1
 timer internal/web/operator_context.go 1
 timer internal/web/reachability.go 1
 timer internal/web/server_core.go 1
@@ -147,7 +146,7 @@ timer web/js/navigation-guard.js 1
 timer web/js/page-health.js 1
 timer web/js/settings.js 8
 timer web/js/setup.js 1
-timer web/js/shell.js 1
+timer web/js/shell.js 2
 timer web/js/ui-error-relay.js 1
 timer web/js/visualization.js 1
 write cmd/harness/browser_command.go 16

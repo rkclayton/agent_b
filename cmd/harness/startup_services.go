@@ -48,7 +48,7 @@ func (a *harnessApp) openJournal() {
 	// from the same place and cannot disagree.
 	stats.InstallRunTally(a.bus)
 	a.projector = projection.NewStore()
-	a.bus.SetDurableSink(retainedSink(a.writers), a.projector.Apply, a.projector.MarkStale)
+	a.bus.SetDurableSink(retainedSink(a.writers), applyWithListRecord(a.writers, a.projector), a.projector.MarkStale)
 	a.bus.SetTransientSink(a.projector.ApplyTransient)
 	a.web = webserver.New(a.cfg, a.paths.Config, filepath.Join(a.paths.Application, "web"), a.roots, a.bus)
 	a.web.SetProfiles(a.profileManager)

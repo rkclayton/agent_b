@@ -148,8 +148,10 @@ type ChatEntry struct {
 // Snapshot is the serializable session projection. Complete is false when the log has no
 // session.created seed, so callers cannot mistake guessed defaults for reconstructed state.
 type Snapshot struct {
-	taskCard   int
-	taskCallID string
+	ListIDFloor  int64  `json:"-"`
+	ListActivity string `json:"-"`
+	taskCard     int
+	taskCallID   string
 
 	ExternalContentSeen bool   `json:"-"`
 	OutsideSource       string `json:"-"`
@@ -496,7 +498,22 @@ func nextState(previous Snapshot, record Record, live bool) (Snapshot, error) {
 	case events.MemoryNoted:
 		next = projectMemoryNoted(next, data)
 	}
-	return finishProjection(next, record, data, live), nil
+	next = finishProjection(next, record, data, live)
+	next.ListIDFloor = max(previous.ListIDFloor, numericIDSuffix(record.Event.RunID), numericIDSuffix(next.Run.LastRunID))
+	if record.Event.Type == events.SessionCreated {
+		// A restore seed can carry messages from before the current process.
+		for _, message := range next.Messages {
+			next.ListIDFloor = max(next.ListIDFloor, numericIDSuffix(message.ID))
+		}
+	}
+	if n := len(next.Messages); n > 0 {
+		msg := next.Messages[n-1]
+		next.ListIDFloor = max(next.ListIDFloor, numericIDSuffix(msg.ID))
+		if record.Event.Type == events.MessageAppended && (msg.Role == "user" || msg.Role == "assistant") {
+			next.ListActivity = record.Event.TS
+		}
+	}
+	return next, nil
 }
 
 // compactibleCategories are the only ones compaction can shrink. system, project,

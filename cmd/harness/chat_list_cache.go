@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -37,8 +38,9 @@ func readRetainedList(writers *events.Writers, journal string) (cachedChatListRe
 		return record, false
 	}
 	// A missing or modified journal goes through ordinary startup recovery, including its queue.
+	_, dateErr := time.Parse(time.RFC3339Nano, record.View.CreatedAt)
 	info, err := os.Stat(journal)
-	return record, err == nil && info.Size() == record.Size && info.ModTime().UnixNano() == record.Modified &&
+	return record, err == nil && dateErr == nil && record.Floor >= 0 && record.View.PendingApproval == nil && record.View.ModelBusy == nil && record.View.ModelUnreachable == nil && info.Size() == record.Size && info.ModTime().UnixNano() == record.Modified &&
 		record.Schema == 1 && record.View.ID != "" && filepath.Base(journal) == record.View.ID+".jsonl" && record.View.Run.Status == "idle" && record.View.QueuedMessages == 0 && len(record.View.QueuedMessageIDs) == 0 &&
 		len(record.View.Chat)+len(record.View.Messages)+len(record.View.Timeline) == 0
 }
@@ -57,10 +59,6 @@ func writeRetainedList(writers *events.Writers, view projection.Snapshot) error 
 			return nil // A duplicate needs the normal startup repair and global ID floor.
 		}
 		ids[message.ID] = true
-	}
-	info, err := os.Stat(view.LogPath)
-	if err != nil {
-		return err
 	}
 	floor := snapshotIDFloor(view, 0)
 	if view.LastActivity == "" {
@@ -83,6 +81,17 @@ func writeRetainedList(writers *events.Writers, view projection.Snapshot) error 
 			}
 		}
 	}
+	return writeChatListRecord(writers, view, floor)
+}
+
+func writeChatListRecord(writers *events.Writers, view projection.Snapshot, floor int64) error {
+	if view.ListActivity != "" {
+		view.LastActivity = view.ListActivity
+	}
+	info, err := os.Stat(view.LogPath)
+	if err != nil {
+		return err
+	}
 	view = projection.Snapshot{
 		SchemaVersion: view.SchemaVersion, Complete: view.Complete, ID: view.ID, Label: view.Label,
 		AgentID: view.AgentID, OwnerID: view.OwnerID, AgentName: view.AgentName, ConnectionID: view.ConnectionID, BConnection: view.BConnection,
@@ -93,8 +102,11 @@ func writeRetainedList(writers *events.Writers, view projection.Snapshot) error 
 		Runnable: view.Runnable, HistoryTotal: max(view.HistoryTotal, len(view.Chat)),
 	}
 	raw, err := json.Marshal(cachedChatListRecord{Schema: 1, Size: info.Size(), Modified: info.ModTime().UnixNano(), Floor: floor, View: view})
-	if err != nil || len(raw) > chatListRecordLimit {
+	if err != nil {
 		return err
+	}
+	if len(raw) > chatListRecordLimit {
+		return errors.New("chat list record exceeds its size limit")
 	}
 	path := retainedListPath(writers, info.Name())
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -114,6 +126,7 @@ func writeRetainedList(writers *events.Writers, view projection.Snapshot) error 
 func registerDeferredChat(writers *events.Writers, registry *session.Registry, bus *events.Bus, projector *projection.Store,
 	path string, record cachedChatListRecord, floor int64, reportFailure func(string, error)) {
 	view := record.View
+	view.ListIDFloor = record.Floor
 	registry.ReserveChatIDs([]string{view.ID})
 	created, _ := time.Parse(time.RFC3339Nano, view.CreatedAt)
 	registry.DeferChat(session.ListEntry{Created: created, Scratch: view.Scratch,
@@ -130,4 +143,32 @@ func registerDeferredChat(writers *events.Writers, registry *session.Registry, b
 		}
 	})
 	projector.SeedChatList(view)
+}
+
+// Checkpoint a bounded row when an idle chat changes. Interrupted runs, queued
+// work and pending approvals retain their ordinary journal recovery path.
+func applyWithListRecord(writers *events.Writers, store *projection.Store) func(events.Event, events.LogCursor) {
+	return func(event events.Event, cursor events.LogCursor) {
+		store.Apply(event, cursor)
+		if cursor.Offset == 0 || event.SessionID == "" || filepath.Base(event.SessionID) != event.SessionID {
+			return
+		}
+		switch event.Type {
+		case events.SessionCreated:
+			if data, ok := event.Data.(map[string]any); ok && data["restored"] == true {
+				return
+			}
+		case events.RunStopped, events.SessionUpdated, events.SessionRenamed, events.BudgetEvent, events.MessageAppended:
+		default:
+			return
+		}
+		view, ok := store.CurrentChat(event.SessionID, false)
+		if !ok || view.Stale || view.CreatedAt == "" || view.Run.Status != "idle" || view.QueuedMessages != 0 || len(view.QueuedMessageIDs) != 0 || view.PendingApproval != nil || view.ModelBusy != nil || view.ModelUnreachable != nil {
+			return
+		}
+		view.LogPath = filepath.Join(writers.ChatDir(), event.SessionID+".jsonl")
+		if err := writeChatListRecord(writers, view, view.ListIDFloor); err != nil {
+			logChatListCacheFailure(event.SessionID, err)
+		}
+	}
 }

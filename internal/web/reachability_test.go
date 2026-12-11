@@ -198,25 +198,30 @@ func TestConnectionHealthIsTheServersStateNow2px(t *testing.T) {
 			t.Errorf("%s: %+v, want %s %q", row.name, health, row.lamp, row.word)
 		}
 	}
-	// CHECK 6 with a fast clock: a check every 20 ms stands in for every minute.
+	// A visible lamp refreshes when its lease expires. A closed page does not probe.
 	fixture.mode.Store("up")
 	server.cfg.Connections = []config.Connection{connection}
-	server.connectionChecks.healthEvery = 20 * time.Millisecond
+	now := time.Unix(100, 0)
+	server.connectionChecks.now = func() time.Time { return now }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	server.StartConnectionHealth(ctx)
-	waitFor := func(lamp string) {
-		for deadline := time.Now().Add(2 * time.Second); server.connectionHealthState()["acme"].Lamp != lamp; time.Sleep(5 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatalf("the lamp never went %s: %+v", lamp, server.connectionHealthState()["acme"])
-			}
+	refresh := func(want string) {
+		t.Helper()
+		if _, err := server.visibleAvailability(ctx, &connection); err != nil {
+			t.Fatal(err)
+		}
+		if got := server.connectionChecks.currentHealth(connection.ID).Lamp; got != want {
+			t.Fatalf("lamp=%s want=%s", got, want)
 		}
 	}
-	waitFor("ready")
+	refresh("ready")
 	fixture.mode.Store("down")
-	waitFor("alarm")
+	now = now.Add(time.Minute)
+	refresh("alarm")
 	fixture.mode.Store("up")
-	waitFor("ready")
+	now = now.Add(time.Minute)
+	refresh("ready")
 	// CHECK 7: every request a check sent lists models or reads the window.
 	fixture.mu.Lock()
 	defer fixture.mu.Unlock()
@@ -271,7 +276,7 @@ func TestBackgroundHealthNeverWritesRecognizedServerConnections2sx(t *testing.T)
 		server.cfg.Connections = append(server.cfg.Connections, connection)
 	}
 	before, _ := json.Marshal(server.ConfigSnapshot())
-	server.connectionChecks.healthEvery = 5 * time.Millisecond
+
 	ctx, cancel := context.WithCancel(context.Background())
 	server.StartConnectionHealth(ctx)
 	time.Sleep(30 * time.Millisecond)

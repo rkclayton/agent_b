@@ -112,6 +112,21 @@ func (s *Server) connections(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 	tail := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/connections/"), "/")
+	if r.Method == http.MethodPost && strings.HasSuffix(tail, "/availability") {
+		id := strings.TrimSuffix(tail, "/availability")
+		c, ok := s.Connection(id)
+		if !ok {
+			writeError(w, http.StatusNotFound, "connection not found", "connections")
+			return
+		}
+		remaining, err := s.visibleAvailability(r.Context(), c)
+		if err != nil {
+			writeError(w, http.StatusRequestTimeout, "availability check interrupted", "connections")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"next_ms": remaining.Milliseconds(), "health": s.connectionChecks.currentHealth(id)})
+		return
+	}
 	if r.Method == http.MethodPost && strings.HasSuffix(tail, "/check-window") {
 		id := strings.TrimSuffix(tail, "/check-window")
 		connection, ok := s.Connection(id)

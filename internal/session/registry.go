@@ -1199,21 +1199,26 @@ func (r *Registry) ListEntries() []ListEntry {
 
 // ReconcileChatHomes follows chat.json identities after Explorer moves them.
 func (r *Registry) ReconcileChatHomes(entries []chatstore.Entry) {
-	paths := make(map[string]string, len(entries))
 	for _, entry := range entries {
-		paths[entry.Metadata.ID] = entry.Path
-	}
-	for _, item := range r.List() {
-		path := paths[item.ID]
-		if path == "" {
+		id, path := entry.Metadata.ID, entry.Path
+		r.mu.Lock()
+		item := r.sessions[id]
+		if deferred := r.deferred[id]; deferred != nil && deferred.entry.Scratch {
+			deferred.entry.Workspace = path
+		}
+		r.mu.Unlock()
+		if item == nil {
 			continue
 		}
 		item.mu.Lock()
-		if item.Scratch && filepath.Clean(item.Workspace) != filepath.Clean(path) {
+		moved := item.Scratch && filepath.Clean(item.Workspace) != filepath.Clean(path)
+		if moved {
 			item.Workspace, item.WorkspaceMissing = path, false
-			r.bus.Publish(events.New(events.SessionUpdated, item.ID, "", map[string]any{"session_id": item.ID, "workspace": path}))
 		}
 		item.mu.Unlock()
+		if moved {
+			r.bus.Publish(events.New(events.SessionUpdated, id, "", map[string]any{"session_id": id, "workspace": path}))
+		}
 	}
 }
 func (r *Registry) Rename(id, label string) error { return r.RenameBy(id, label, "user") }

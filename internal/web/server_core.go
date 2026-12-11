@@ -277,14 +277,12 @@ func (s *Server) SetRuntime(scheduler *agent.Scheduler, runner *agent.Runner, pr
 				scheduler.HoldModel(sessionID)
 			}
 			s.scheduleReachabilityProbe(connectionID)
-			s.setConnectionHealth(connectionID, connectionHealth{Lamp: "alarm", Word: "unreachable"})
+			s.realConnectionResult(connectionID, false)
 		})
 		// a real answer is the best check there is; it clears red
 		// and keeps an amber that is about the model or the window.
 		runner.SetModelAnswered(func(connectionID string) {
-			if current := s.connectionHealthState()[connectionID]; current.Lamp != "amber" {
-				s.setConnectionHealth(connectionID, connectionHealth{Lamp: "ready", Word: "ready", Window: current.Window})
-			}
+			s.realConnectionResult(connectionID, true)
 		})
 		runner.SetToolActivity(func(phase string) {
 			s.touchOperatorContext("idle window reset: tool execution " + phase)

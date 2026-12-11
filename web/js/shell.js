@@ -152,10 +152,42 @@ function createShell(options = {}) {
     sessionHeading.setAttribute("aria-expanded", "false");
     if (connectionMenu.contains(document.activeElement)) sessionHeading.focus({ preventScroll: true });
   } }));
+  let lampConnection = "";
+  let availabilityTimer;
+  let lampGeneration = 0;
+  const availabilityRequests = new Map();
+  function requestAvailability(id) {
+    if (!availabilityRequests.has(id)) {
+      const request = api(`/api/connections/${encodeURIComponent(id)}/availability`, {})
+        .finally(() => availabilityRequests.delete(id));
+      availabilityRequests.set(id, request);
+    }
+    return availabilityRequests.get(id);
+  }
+  function scheduleLamp() {
+    const generation = ++lampGeneration;
+    clearTimeout(availabilityTimer);
+    if (document.hidden || !lampConnection || store.replay) return;
+    const check = async () => {
+      if (document.hidden || generation !== lampGeneration) return;
+      let delay = 60000;
+      try {
+        const result = await requestAvailability(lampConnection);
+        delay = Math.max(50, result.next_ms || 50);
+      } catch {}
+      if (generation === lampGeneration && !document.hidden) availabilityTimer = setTimeout(check, delay);
+    };
+    void check();
+  }
+  document.addEventListener("visibilitychange", scheduleLamp);
   sessionHeading.onclick = () => {
     if (connectionMenu.hidden) {
       renderConnectionMenu();
       revealMenu(connectionMenu, sessionHeading);
+      if (!document.hidden && !store.replay) {
+        const ids = new Set([...connectionMenu.querySelectorAll("[data-health-connection]")].map(row => row.dataset.healthConnection));
+        for (const id of ids) void requestAvailability(id).catch(() => {});
+      }
       sessionHeading.setAttribute("aria-expanded", "true");
     } else menuControllers.get(connectionMenu).close();
   };
@@ -250,6 +282,7 @@ function createShell(options = {}) {
         + `<span class="shell-agent-route">`
         + (modelLabel ? `<span class="shell-connection-model${named ? "" : " shell-connection-untested"}" title="${escapeHTML(choice.fullName)}">${escapeHTML(modelLabel)}</span>` : "")
         + `<span>${escapeHTML(shown ? connectionState(shown) : "no connection")}</span></span>`;
+      if (shown?.id) row.dataset.healthConnection = shown.id;
       row.onclick = () => {
         choosingAgent = choosingAgent.then(async () => {
           const current = store.sessions[store.selection.session_id];
@@ -774,7 +807,9 @@ function createShell(options = {}) {
     requestAnimationFrame(fitWindowTitle);
     const nextAgent = !session ? configuredAgent(null) : null;
     const nextConnection = nextAgent ? agentConnection(nextAgent) : null;
-    const health = connectionHealth(store, session?.connection_id || nextConnection?.id);
+    const visibleConnection = session?.connection_id || nextConnection?.id || "";
+    if (visibleConnection !== lampConnection) { lampConnection = visibleConnection; scheduleLamp(); }
+    const health = connectionHealth(store, visibleConnection);
     // Kept in the layout whether shown or not, so the shell measures the same on
     // every surface (the chat and Settings over it).
     setProperty(sessionLamp.style, "visibility", session || nextConnection ? "" : "hidden");

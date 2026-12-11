@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"log"
 	"path/filepath"
@@ -44,7 +43,7 @@ func (a *harnessApp) onProfileChanged(nextRoot string) error {
 	}
 	a.web.SetRegistry(a.registry)
 	nextProjector := projection.NewStore()
-	a.bus.SetDurableSink(retainedSink(nextWriters), nextProjector.Apply, nextProjector.MarkStale)
+	a.bus.SetDurableSink(retainedSink(nextWriters), applyWithListRecord(nextWriters, nextProjector), nextProjector.MarkStale)
 	a.bus.SetTransientSink(nextProjector.ApplyTransient)
 	a.web.SetProjection(nextProjector, nextWriters)
 	a.migrateMemoryRecords()
@@ -88,9 +87,6 @@ func (a *harnessApp) onProfileChanged(nextRoot string) error {
 	a.scheduler.ReserveIDs(floor)
 	a.registry.RefreshRunnable()
 	for _, item := range restored {
-		if !item.IsClosed() {
-			a.runner.PublishBudget(context.Background(), item)
-		}
 		// a message that was queued when the process ended is
 		// still queued, in the same place.
 		if count := a.scheduler.RestoreQueue(item); count > 0 {
@@ -116,22 +112,41 @@ func (a *harnessApp) restoreAtStartup() {
 		if cleanupErr != nil {
 			startupFatal(cleanupErr)
 		}
-		slimRetainedChats(a.writers, paths)
+		var floor int64
+		var uncached []string
+		for _, path := range paths {
+			if row, ok := readRetainedList(a.writers, path); ok {
+				floor = max(floor, row.Floor)
+			} else {
+				uncached = append(uncached, path)
+			}
+		}
+		slimRetainedChats(a.writers, uncached)
 		journals := make(map[string]bool, len(paths))
 		for _, path := range paths {
 			journals[strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))] = true
 		}
-		cleanup, cleanupErr := chatstore.New(a.writers.ChatDir()).Cleanup(journals, retainedFolderProtection(a.writers, paths))
-		if cleanupErr != nil {
-			startupFatal(cleanupErr)
+		store := chatstore.New(a.writers.ChatDir())
+		pending, err := store.HasPendingDeletions()
+		if err != nil {
+			startupFatal(err)
+		}
+		var cleanup chatstore.CleanupResult
+		if pending || len(uncached) != 0 || len(paths) == 0 {
+			cleanup, cleanupErr = store.Cleanup(journals, retainedFolderProtection(a.writers, paths))
+			if cleanupErr != nil {
+				startupFatal(cleanupErr)
+			}
 		}
 		a.registry.ReserveChatIDs(cleanup.IDs)
-		var floor int64
 		cache := projection.NewCache()
-		for _, path := range paths {
+		for _, path := range uncached {
 			snapshot, _, err := readRetainedProjection(a.writers.ProjectionCacheDir(), cache, path)
 			if err == nil {
 				floor = snapshotIDFloor(snapshot, floor)
+				if err := writeRetainedList(a.writers, snapshot); err != nil {
+					logChatListCacheFailure(snapshot.ID, err)
+				}
 			}
 		}
 		if err := a.registry.PersistIDFloor(floor); err != nil {
@@ -169,9 +184,6 @@ func (a *harnessApp) restoreAtStartup() {
 	a.scheduler.ReserveIDs(floor)
 	a.registry.RefreshRunnable()
 	for _, item := range restored {
-		if !item.IsClosed() {
-			a.runner.PublishBudget(context.Background(), item)
-		}
 		if count := a.scheduler.RestoreQueue(item); count > 0 {
 			log.Printf("restored chat %s came back with %d queued message(s), held until your next message", item.ID, count)
 		}

@@ -342,17 +342,21 @@ func (s *Store) SetPinned(id string, pinned bool) error {
 }
 
 func (s *Store) SetArchived(id string, archived bool) error {
+	_, err := s.SetArchivedPath(id, archived)
+	return err
+}
+func (s *Store) SetArchivedPath(id string, archived bool) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, found, err := s.Find(id)
 	if err != nil || !found {
-		return errors.Join(err, fmt.Errorf("chat not found"))
+		return "", errors.Join(err, fmt.Errorf("chat not found"))
 	}
 	entry.Metadata.ArchivedAt = time.Time{}
 	if archived {
 		entry.Metadata.ArchivedAt = time.Now().UTC()
 	}
-	return WriteMetadata(entry.Path, entry.Metadata)
+	return entry.Path, WriteMetadata(entry.Path, entry.Metadata)
 }
 
 func (s *Store) Rename(id, label string) (string, error) {
@@ -383,6 +387,11 @@ type CleanupResult struct {
 }
 
 const deletionPrefix = ".delete-chat-"
+
+func (s *Store) HasPendingDeletions() (bool, error) {
+	paths, err := filepath.Glob(filepath.Join(s.root, deletionPrefix+"*"))
+	return len(paths) > 0, err
+}
 
 type pendingFolderDeletion struct {
 	Folder  string    `json:"folder"`

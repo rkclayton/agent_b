@@ -288,32 +288,70 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 	if err != nil {
 		return nil, floor, err
 	}
-	slimRetainedChats(writers, paths, func(snapshot projection.Snapshot) bool {
+	hadDurable := len(paths) > 0
+	lazy := len(live) > 0 && live[0] != nil && hadDurable
+	deferred := make(map[string]cachedChatListRecord)
+	candidates := paths
+	if lazy {
+		pending, err := filepath.Glob(events.PendingChatPath(writers.ChatDir(), "*"))
+		if err != nil {
+			return nil, floor, err
+		}
+		dirty := map[string]bool{}
+		for _, flight := range pending {
+			dirty[strings.TrimSuffix(strings.TrimPrefix(filepath.Base(flight), ".chat-flight-"), ".jsonl")] = true
+		}
+		candidates = make([]string, 0, len(paths))
+		for _, path := range paths {
+			record, ok := readRetainedList(writers, path)
+			if !ok || dirty[record.View.ID] {
+				candidates = append(candidates, path)
+				continue
+			}
+			deferred[path] = record
+			floor = max(floor, record.Floor)
+		}
+	}
+	slimRetainedChats(writers, candidates, func(snapshot projection.Snapshot) bool {
 		_, err := time.Parse(time.RFC3339Nano, snapshot.CreatedAt)
 		return err == nil
 	})
-	hadDurable := len(paths) > 0
-	journals := make(map[string]bool, len(paths))
-	for _, path := range paths {
-		journals[strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))] = true
-	}
-	cleanup, err := chatstore.New(writers.ChatDir()).Cleanup(journals, retainedFolderProtection(writers, paths))
+	store := chatstore.New(writers.ChatDir())
+	deleting, err := store.HasPendingDeletions()
 	if err != nil {
 		return nil, floor, err
 	}
-	registry.ReserveChatIDs(cleanup.IDs)
-	log.Printf("startup chat cleanup: removed %d leftover folder(s)", cleanup.Removed)
-	for _, folder := range cleanup.Deferred {
-		log.Printf("startup chat cleanup deferred %s: folder could not be removed", folder)
+	var repairs []string
+	if !lazy || len(deferred) == 0 || deleting {
+		journals := make(map[string]bool, len(paths))
+		for _, path := range paths {
+			journals[strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))] = true
+		}
+		cleanup, err := chatstore.New(writers.ChatDir()).Cleanup(journals, retainedFolderProtection(writers, paths))
+		if err != nil {
+			return nil, floor, err
+		}
+		registry.ReserveChatIDs(cleanup.IDs)
+		log.Printf("startup chat cleanup: removed %d leftover folder(s)", cleanup.Removed)
+		for _, folder := range cleanup.Deferred {
+			log.Printf("startup chat cleanup deferred %s: folder could not be removed", folder)
+		}
+		for _, folder := range cleanup.Protected {
+			log.Printf("startup chat cleanup kept %s: folder may be used by a retained chat", folder)
+		}
+		for _, path := range cleanup.Kept {
+			relative, _ := filepath.Rel(writers.ChatDir(), path)
+			log.Printf("startup chat cleanup kept %s: no recorded deletion", relative)
+		}
+
 	}
-	for _, folder := range cleanup.Protected {
-		log.Printf("startup chat cleanup kept %s: folder may be used by a retained chat", folder)
+	candidates, repairs = repairRetainedChats(writers, registry, candidates)
+	if len(repairs) > 0 {
+		paths = append([]string(nil), candidates...)
+		for path := range deferred {
+			paths = append(paths, path)
+		}
 	}
-	for _, path := range cleanup.Kept {
-		relative, _ := filepath.Rel(writers.ChatDir(), path)
-		log.Printf("startup chat cleanup kept %s: no recorded deletion", relative)
-	}
-	paths, repairs := repairRetainedChats(writers, registry, paths)
 	if !hadDurable {
 		paths, err = writers.LatestOperationalSessionPaths()
 		if err != nil {
@@ -323,29 +361,43 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 	if len(paths) == 0 {
 		return nil, floor, registry.PersistIDFloor(floor)
 	}
-	reportFailure := func(path string, err error) {
-		id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-		if cacheErr := projection.RecordRestoreFailure(writers.ProjectionCacheDir(), path); cacheErr != nil {
-			log.Printf("could not record restore failure for %s: %v", id, cacheErr)
-		}
-		log.Printf("retained chat %s was not restored and was left on disk: %v", id, err)
-		bus.Publish(events.New(events.SessionRestoreFailed, id, "", map[string]any{"session_id": id, "error": err.Error()}))
+	reportFailure := func(path string, err error) { reportRetainedFailure(writers, bus, path, err) }
+	eager := candidates
+	if !hadDurable {
+		eager = paths
 	}
-	eager := paths
-	deferred := make(map[string]cachedChatListRecord)
-	if len(live) != 0 && live[0] != nil && hadDurable {
-		eager = make([]string, 0, len(paths))
-		for _, path := range paths {
-			if record, ok := readRetainedList(writers, path); ok {
-				floor = max(floor, record.Floor)
-				deferred[path] = record
+	// Write each recovered idle row before reading the next journal. An
+	// interrupted upgrade resumes from the first row without a valid record.
+	if lazy && len(eager) > 16 {
+		needsRestore := make([]string, 0)
+		for index, path := range eager {
+			if projection.UnchangedRestoreFailure(writers.ProjectionCacheDir(), path) {
 				continue
 			}
-			eager = append(eager, path)
+			view, _, err := readRetainedProjection(writers.ProjectionCacheDir(), projection.NewCache(), path)
+			if err != nil {
+				reportFailure(path, err)
+				continue
+			}
+			if err := writeRetainedList(writers, view); err != nil {
+				logChatListCacheFailure(view.ID, err)
+			}
+			if record, ok := readRetainedList(writers, path); ok {
+				deferred[path] = record
+				floor = max(floor, record.Floor)
+			} else {
+				needsRestore = append(needsRestore, path)
+			}
+			if (index+1)%16 == 0 {
+				log.Printf("chat list recovery: %d of %d journals checked", index+1, len(eager))
+			}
 		}
+		eager = needsRestore
 	}
 	sessions, cacheDir, hits, err := readRetainedProjections(writers, eager, reportFailure)
-	projection.PruneCachedSnapshots(cacheDir, paths)
+	if !lazy || len(eager) > 0 {
+		projection.PruneCachedSnapshots(cacheDir, paths)
+	}
 	if err != nil {
 		return nil, floor, err
 	}
@@ -392,6 +444,15 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 	}
 	startupTimer.mark("register restored sessions")
 	return result, floor, registry.PersistIDFloor(floor)
+}
+
+func reportRetainedFailure(writers *events.Writers, bus *events.Bus, path string, err error) {
+	id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	if cacheErr := projection.RecordRestoreFailure(writers.ProjectionCacheDir(), path); cacheErr != nil {
+		log.Printf("could not record restore failure for %s: %v", id, cacheErr)
+	}
+	log.Printf("retained chat %s was not restored and was left on disk: %v", id, err)
+	bus.Publish(events.New(events.SessionRestoreFailed, id, "", map[string]any{"session_id": id, "error": err.Error()}))
 }
 
 func restoreProjectedChat(registry *session.Registry, bus *events.Bus, snapshot projection.Snapshot, floor int64) (*session.Session, int64, string, error) {

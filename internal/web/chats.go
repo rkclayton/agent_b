@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
@@ -134,32 +135,51 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	defer s.chatState.lockForMutation(s.registry)()
+	defer s.chatState.lockForMutation()()
 	store := s.chatState.storeSnapshot()
 	var err error
 	var changed map[string]any
+	var affected []string
 	switch body.Action {
 	case "add":
 		var destination string
 		destination, err = store.AddFolder(body.Parent, body.Name)
 		if err == nil {
+			affected = []string{destination}
 			changed = map[string]any{"operation": "add", "path": s.relativeChatPath(destination)}
 		}
 	case "rename":
 		var destination string
+		if !filepath.IsLocal(body.Path) || filepath.Clean(body.Path) == "." {
+			writeChatActionError(w, r, 400, fmt.Errorf("invalid folder"))
+			return
+		}
+		resume := s.chatState.pauseMutation("", filepath.Join(store.Root(), body.Path))
 		destination, err = store.RenameFolder(body.Path, body.Name)
+		resume()
 		if err == nil {
+			affected = []string{filepath.Join(store.Root(), body.Path), destination}
 			changed = map[string]any{"operation": "rename", "path": filepath.ToSlash(filepath.Clean(body.Path)), "value": s.relativeChatPath(destination)}
 		}
 	case "delete":
+		if !filepath.IsLocal(body.Path) || filepath.Clean(body.Path) == "." {
+			writeChatActionError(w, r, 400, fmt.Errorf("invalid folder"))
+			return
+		}
+		resume := s.chatState.pauseMutation("", filepath.Join(store.Root(), body.Path))
 		err = store.DeleteFolder(body.Path)
+		resume()
 		if err == nil {
+			affected = []string{filepath.Join(store.Root(), body.Path)}
 			changed = map[string]any{"operation": "delete", "path": filepath.ToSlash(filepath.Clean(body.Path))}
 		}
 	case "move":
 		var destination string
+		resume := s.chatState.pauseMutation(body.ID)
 		destination, err = store.Move(body.ID, body.Folder)
+		resume()
 		if err == nil {
+			affected = []string{destination}
 			changed = map[string]any{"operation": "move", "session_id": body.ID, "folder": s.relativeChatPath(filepath.Dir(destination))}
 		}
 	case "pin":
@@ -174,7 +194,9 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 	case "category-create", "category-rename", "category-delete", "category-assign":
 		changed, err = s.chatCategoryAction(store, body.Action, body.Category, body.Name, body.ID, body.Workspace, body.From, body.To)
 	case "archive", "restore":
-		err = store.SetArchived(body.ID, body.Action == "archive")
+		var path string
+		path, err = store.SetArchivedPath(body.ID, body.Action == "archive")
+		affected = []string{path}
 		if err == nil {
 			changed = map[string]any{"operation": body.Action, "session_id": body.ID}
 		}
@@ -186,12 +208,9 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 		writeChatActionError(w, r, http.StatusConflict, err)
 		return
 	}
-	entries, err := store.Scan()
-	if err != nil {
-		writeChatActionError(w, r, 500, err)
-		return
+	if len(affected) > 0 {
+		s.chatState.refreshMutation(body.ID, affected...)
 	}
-	s.registry.ReconcileChatHomes(entries)
 	if changed != nil {
 		s.bus.Publish(events.New(events.ChatListPatch, "", "", changed))
 	}
@@ -219,14 +238,23 @@ func (s *Server) relativeChatPath(path string) string {
 }
 
 func (s *Server) renameStoredChat(id, label string) (string, error) {
-	defer s.chatState.lockForMutation(s.registry)()
-	return s.chatState.storeSnapshot().Rename(id, label)
+	defer s.chatState.lockForMutation()()
+	resume := s.chatState.pauseMutation(id)
+	path, err := s.chatState.storeSnapshot().Rename(id, label)
+	resume()
+	if err == nil {
+		s.chatState.refreshMutation(id, path)
+	}
+	return path, err
 }
 
 func (s *Server) chatFolders() ([]string, error) {
 	folders := []string{}
 	store := s.chatState.storeSnapshot()
 	if store == nil {
+		return folders, nil
+	}
+	if folders, ok := s.chatState.cachedFolders(); ok {
 		return folders, nil
 	}
 	root := store.Root()
@@ -261,7 +289,7 @@ func (s *Server) decorateChatList(sessions map[string]projection.Snapshot) []str
 	if store == nil {
 		return folders
 	}
-	entries, err := store.Scan()
+	entries, err := s.chatState.cachedEntries()
 	if err != nil {
 		return folders
 	}
@@ -285,7 +313,7 @@ func (s *Server) archivedChatIDs() map[string]bool {
 	if store == nil {
 		return ids
 	}
-	entries, err := store.Scan()
+	entries, err := s.chatState.cachedEntries()
 	if err != nil {
 		return ids
 	}
@@ -311,6 +339,9 @@ func (s *Server) decorateChatRow(value projection.Snapshot, entry chatstore.Entr
 }
 
 func latestChatActivity(value projection.Snapshot) string {
+	if value.ListActivity != "" {
+		return value.ListActivity
+	}
 	if value.LastActivity != "" {
 		return value.LastActivity
 	}
@@ -353,7 +384,7 @@ func turnActivity(event events.Event) string {
 func (s *Server) writePhoneArchivedChats(w http.ResponseWriter) {
 	chats := []map[string]string{}
 	if store := s.chatState.storeSnapshot(); store != nil {
-		entries, err := store.Scan()
+		entries, err := s.chatState.cachedEntries()
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "could not list archived chats", "chats")
 			return
@@ -382,7 +413,7 @@ func (s *Server) writeChatTree(w http.ResponseWriter) {
 		return
 	}
 	root := store.Root()
-	entries, err := store.Scan()
+	entries, err := s.chatState.cachedEntries()
 	if err != nil {
 		writeError(w, 500, err.Error(), "chats")
 		return

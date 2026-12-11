@@ -3,6 +3,7 @@ package projection
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"sync"
 
 	"harness/internal/events"
@@ -85,6 +86,18 @@ func (s *Store) Apply(event events.Event, cursor events.LogCursor) {
 	delete(s.stale, event.SessionID)
 	s.states[event.SessionID] = next
 	s.broadcastLocked(patch)
+}
+
+func numericIDSuffix(id string) int64 {
+	start := len(id)
+	for start > 0 && id[start-1] >= '0' && id[start-1] <= '9' {
+		start--
+	}
+	value, err := strconv.ParseInt(id[start:], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return value
 }
 
 // ApplyTransient folds live replace-in-place state without advancing a durable

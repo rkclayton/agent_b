@@ -36,46 +36,125 @@ type connectionHealth struct {
 
 const connectionHealthEvery = time.Minute
 
-// StartConnectionHealth checks every connection now and then every minute until
-// ctx ends.
+// Activity and configuration events have no network cost. Visible clients
+// request availability for the rows they display.
 func (s *Server) StartConnectionHealth(ctx context.Context) {
-	every := s.connectionChecks.interval()
-	if every <= 0 {
-		every = connectionHealthEvery
-	}
 	changes := s.bus.Listen(ctx, "connection health")
 	go func() {
-		ticker := time.NewTicker(every)
-		defer ticker.Stop()
-		for {
-			connections := s.ConfigSnapshot().Connections
-			s.connectionChecks.retainHealth(connections)
-			for _, connection := range connections {
-				s.checkConnectionHealth(ctx, connection)
-			}
-		wait:
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					break wait
-				case event, ok := <-changes:
-					// A Save is a config change; anything else is not a reason to check.
-					if !ok {
-						return
-					}
-					if event.Type == events.ConfigChanged {
-						break wait
-					}
-					if event.Type == events.RunStopped {
-						// item 345: a chat's model choice made during its run applies now
-						go s.applyPendingChatModels()
-					}
-				}
+		for event := range changes {
+			switch event.Type {
+			case events.ConfigChanged:
+				s.connectionChecks.retainHealth(s.ConfigSnapshot().Connections)
+			case events.RunStopped:
+				go s.applyPendingChatModels()
 			}
 		}
 	}()
+}
+
+type availabilityState struct {
+	route    [sha256.Size]byte
+	at       time.Time
+	revision uint64
+	waiting  chan struct{}
+}
+
+func (s *Server) availabilityTime() time.Time {
+	if clock := s.connectionChecks.now; clock != nil {
+		return clock()
+	}
+	return time.Now()
+}
+
+func (s *Server) availabilityEntry(c *config.Connection) *availabilityState {
+	state := &s.connectionChecks
+	if state.availability == nil {
+		state.availability = make(map[string]*availabilityState)
+	}
+	route := healthRoute(c)
+	entry := state.availability[c.ID]
+	if entry == nil || entry.route != route {
+		entry = &availabilityState{route: route}
+		state.availability[c.ID] = entry
+	}
+	return entry
+}
+
+func (s *Server) realConnectionResult(id string, answered bool) {
+	c, ok := s.Connection(id)
+	if !ok {
+		return
+	}
+	checks := &s.connectionChecks
+	checks.availabilityMu.Lock()
+	e := s.availabilityEntry(c)
+	e.at = s.availabilityTime()
+	e.revision++
+	health := checks.currentHealth(id)
+	if !answered {
+		health.Lamp, health.Word = "alarm", "unreachable"
+	} else if health.Lamp != "amber" {
+		health.Lamp, health.Word = "ready", "ready"
+	}
+	s.setConnectionHealth(id, health)
+	checks.availabilityMu.Unlock()
+}
+
+// The shared result cannot overwrite a newer real request or an edited route.
+func (s *Server) visibleAvailability(ctx context.Context, c *config.Connection) (time.Duration, error) {
+	checks := &s.connectionChecks
+	checks.availabilityMu.Lock()
+	entry := s.availabilityEntry(c)
+	if remaining := entry.at.Add(connectionHealthEvery).Sub(s.availabilityTime()); remaining > 0 {
+		checks.availabilityMu.Unlock()
+		return remaining, nil
+	}
+	if pending := entry.waiting; pending != nil {
+		checks.availabilityMu.Unlock()
+		select {
+		case <-pending:
+			return s.visibleAvailability(ctx, c)
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
+	done := make(chan struct{})
+	entry.waiting = done
+	revision := entry.revision
+	checks.availabilityMu.Unlock()
+	probe, cancel := context.WithTimeout(ctx, time.Duration(max(5, min(c.RequestTimeoutS, 15)))*time.Second)
+	models, err := llm.New(c).Models(probe)
+	cancel()
+	latest, ok := s.Connection(c.ID)
+	checks.availabilityMu.Lock()
+	defer checks.availabilityMu.Unlock()
+	defer close(done)
+	entry.waiting = nil
+	if !ok || healthRoute(latest) != entry.route || checks.availability[c.ID] != entry {
+		return connectionHealthEvery, nil
+	}
+	if entry.revision != revision {
+		return max(0, entry.at.Add(connectionHealthEvery).Sub(s.availabilityTime())), nil
+	}
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	health := checks.currentHealth(c.ID)
+	switch {
+	case err != nil:
+		health.Lamp, health.Word = "alarm", healthFailureWord(err)
+	case strings.TrimSpace(c.Model) == "":
+		health.Lamp, health.Word = "amber", "no model chosen"
+	case !modelListed(c.Model, models):
+		health.Lamp, health.Word = "amber", "model not listed"
+	case health.Window > 0 && c.Context.NCtx > health.Window:
+		health.Lamp, health.Word = "amber", fmt.Sprintf("server allows only %d tokens", health.Window)
+	default:
+		health.Lamp, health.Word = "ready", "ready"
+	}
+	entry.at = s.availabilityTime()
+	s.setConnectionHealth(c.ID, health)
+	return connectionHealthEvery, nil
 }
 
 func (s *Server) checkConnectionHealth(ctx context.Context, connection config.Connection) connectionHealth {

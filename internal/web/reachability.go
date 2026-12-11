@@ -11,6 +11,9 @@ import (
 type probeRun struct{ cancel context.CancelFunc }
 
 type connectionCheckState struct {
+	availabilityMu    sync.Mutex
+	availability      map[string]*availabilityState
+	now               func() time.Time
 	probeMu           sync.Mutex
 	probeCancels      map[string]*probeRun
 	probeRetries      map[string]int
@@ -19,7 +22,6 @@ type connectionCheckState struct {
 	reachabilityAfter func(time.Duration, func()) operatorTimer
 	healthMu          sync.Mutex
 	health            map[string]connectionHealth
-	healthEvery       time.Duration
 }
 
 func newConnectionCheckState() connectionCheckState {
@@ -59,8 +61,6 @@ func (s *connectionCheckState) clearProbe(connectionID string, current *probeRun
 	return true
 }
 
-func (s *connectionCheckState) interval() time.Duration { return s.healthEvery }
-
 func (s *connectionCheckState) setHealth(connectionID string, health connectionHealth) (connectionHealth, bool, bool) {
 	s.healthMu.Lock()
 	defer s.healthMu.Unlock()
@@ -91,6 +91,13 @@ func (s *connectionCheckState) retainHealth(connections []config.Connection) {
 	for _, connection := range connections {
 		ids[connection.ID] = true
 	}
+	s.availabilityMu.Lock()
+	for id := range s.availability {
+		if !ids[id] {
+			delete(s.availability, id)
+		}
+	}
+	s.availabilityMu.Unlock()
 	s.healthMu.Lock()
 	defer s.healthMu.Unlock()
 	for id := range s.health {

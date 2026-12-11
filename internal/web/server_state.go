@@ -168,7 +168,19 @@ func (s *Server) openingSnapshot(sessions map[string]projection.Snapshot, replay
 }
 
 func (s *Server) desktopFirstScreenSessions(sessions map[string]projection.Snapshot, selected string) map[string]projection.Snapshot {
+	if selected == "" && s.projector != nil {
+		selected = s.projector.DefaultChatID()
+	}
 	for id, value := range sessions {
+		if id != selected {
+			value.Budget = events.Budget{}
+			value.ProjectContent = ""
+			value.ProjectFiles = nil
+			value.ProjectNotes = nil
+			value.MemoryContent = ""
+			value.AgentMemoryContent = ""
+			value.Tools = nil
+		}
 		value.LastActivity = latestChatActivity(value)
 		sessions[id] = value
 	}

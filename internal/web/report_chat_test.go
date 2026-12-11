@@ -394,8 +394,9 @@ func TestRetainedOutcomeStartsAfterTelemetryAndIsAcknowledged2y6(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "install-progress.jsonl"), []byte(progress), 0600)
 	for attempt := 0; attempt < 2; attempt++ {
 		bus := events.NewBus()
-		cfg := &config.Config{Telemetry: config.Telemetry{Enabled: true, Endpoint: "https://receiver.invalid/ingest"}}
-		server := newTestServer(t, cfg, filepath.Join(root, "harness.json"), root, RuntimeRoots{Data: root, Profile: root}, bus)
+		cfg := config.Defaults(root)
+		cfg.Telemetry.Endpoint = "https://receiver.invalid/ingest"
+		server := newTestServer(t, &cfg, filepath.Join(root, "harness.json"), root, RuntimeRoots{Data: root, Profile: root}, bus)
 		received := make(chan bool, 8)
 		server.telemetry.transport = func(body []byte) error {
 			var batch struct{ Events []map[string]any }

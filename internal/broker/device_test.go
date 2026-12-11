@@ -130,8 +130,9 @@ func TestDeviceRevokedNotifiesCaller2z7(t *testing.T) {
 }
 
 func TestCancelledSocketEndsSession2z6(t *testing.T) {
-	for _, role := range []string{"agent", "device"} {
-		t.Run(role, func(t *testing.T) {
+	for _, tc := range []struct{ role, reason string }{{"agent", "user"}, {"device", "user"}, {"device", "network_change"}} {
+		role := tc.role
+		t.Run(role+"/"+tc.reason, func(t *testing.T) {
 			t.Parallel()
 			b := newStandIn(t)
 			b.deadline = time.Hour
@@ -140,9 +141,9 @@ func TestCancelledSocketEndsSession2z6(t *testing.T) {
 			agent := NewClient(agentID, Pairing{PairingID: pairingID, DeviceKeyID: deviceID.KeyID(), DeviceSigning: deviceID.SigningPublic(), DeviceAgreement: deviceID.AgreementPublic()}, Dial(b.address), echo)
 			device := NewDeviceClient(deviceID, Pairing{PairingID: pairingID, DeviceKeyID: agentID.KeyID(), DeviceSigning: agentID.SigningPublic(), DeviceAgreement: agentID.AgreementPublic()})
 			agentCtx, stopAgent := context.WithCancel(context.Background())
-			deviceCtx, stopDevice := context.WithCancel(context.Background())
+			deviceCtx, stopDevice := context.WithCancelCause(context.Background())
 			defer stopAgent()
-			defer stopDevice()
+			defer stopDevice(nil)
 			defer device.Close()
 			closed := make(chan map[string]any, 1)
 			observe := func(kind string, fields map[string]any) {
@@ -190,14 +191,17 @@ func TestCancelledSocketEndsSession2z6(t *testing.T) {
 			started := time.Now()
 			if role == "agent" {
 				stopAgent()
+			} else if tc.reason == "user" {
+				stopDevice(nil)
 			} else {
-				stopDevice()
+				stopDevice(CloseReason(tc.reason))
+				device.Close() // the phone also closes the transport after cancelling its attempt
 			}
 			select {
 			case fields := <-closed:
 				elapsed := time.Since(started)
 				t.Logf("%s cancellation to link.session: %s; close=%v", role, elapsed, fields["close"])
-				if elapsed >= 2*time.Second || fields["close"] != "user" {
+				if elapsed >= 2*time.Second || fields["close"] != tc.reason {
 					t.Fatalf("cancelled session ended late or with changed reason: %s %v", elapsed, fields["close"])
 				}
 			case <-time.After(95 * time.Second):
@@ -516,6 +520,35 @@ func TestDeviceHelloClient2y7(t *testing.T) {
 		}
 		cancel()
 		<-done
+	}
+}
+
+func TestDeviceCallerCloseReason35m(t *testing.T) {
+	for _, tc := range []struct{ given, want string }{
+		{"peer_closed", "peer_closed"}, {"network", "network"}, {"network_change", "network_change"},
+		{"replaced", "replaced"}, {"suspended", "suspended"}, {"wake_done", "wake_done"}, {"user", "user"},
+		{"other", "other"}, {"timeout", "timeout"}, {"server_closed", "server_closed"}, {"refused", "refused"},
+		{"", "user"}, {"unknown fixture", "other"},
+	} {
+		t.Run(tc.given, func(t *testing.T) {
+			closed := make(chan string, 1)
+			_, _, device := linkThroughStandIn(t, echo, func([]byte) {}, func(d *DeviceClient) {
+				d.OnTelemetry(func(kind string, fields map[string]any) {
+					if kind == "link.session" {
+						closed <- fields["close"].(string)
+					}
+				})
+			})
+			device.CloseWithReason(tc.given)
+			select {
+			case word := <-closed:
+				if word != tc.want {
+					t.Fatalf("close=%q, want %q", word, tc.want)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("missing device close record")
+			}
+		})
 	}
 }
 

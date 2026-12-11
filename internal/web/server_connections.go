@@ -895,7 +895,7 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 		// turning the switch on issues a NEW install id, so two runs
 		// of telemetry from one machine cannot be joined. It is reissued here,
 		// before the save, so the new id is what lands on disk.
-		if next.Telemetry.Enabled && (!previous.Telemetry.Enabled || next.Telemetry.InstallID == "") {
+		if next.Telemetry.Enabled && (!previous.Telemetry.Enabled || !telemetry.ValidInstallID(next.Telemetry.InstallID)) {
 			next.Telemetry.InstallID = NewInstallID()
 		}
 		*s.cfg = next

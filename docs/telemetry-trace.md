@@ -368,7 +368,7 @@ once after it starts. The vector shows both fields; an event has one.
 When collection starts (every configuration save) if it changed, and once a
 day: `connections`, each with `kind`, `model` (file name), `context_size`,
 `reserve`, `reasoning_effort`, `soft_pct` and `summary_pct`; `telemetry` (the
-switch); and `os_version`. No address, key, name, path or label.
+switch); and `os_version`. The shape includes at most the first 64 connections. Model and effort values outside the receiver’s 64-byte word format use `other`. Numeric counts are capped at 10¹². No address, key, name, path or label.
 
 ```json vector:settings.shape
 {"type":"settings.shape","at":"2026-10-04T21:00:05Z","connections":[{"kind":"api","model":"Qwen3.8-27B-UD-Q3_K_XL","context_size":32768,"reserve":4096,"reasoning_effort":"medium","soft_pct":0.8,"summary_pct":0.9}],"telemetry":true,"os_version":"windows 10.0.26200"}
@@ -500,9 +500,11 @@ that side. `unacked` is what this side sent that the peer had not acknowledged
 at close. `received_unacked` is what this side had received but not yet
 acknowledged at close; the PC reports zero. `ack_p50_ms` and `ack_max_ms` are
 the acknowledgement latency, `age_s` is the session age, and `close` is exactly
-one of `peer_closed`, `network`, `replaced`, `suspended`, `wake_done`, `user`,
+one of `peer_closed`, `network`, `network_change`, `replaced`, `suspended`, `wake_done`, `user`,
 `other`, `timeout`, `server_closed`, or `refused`. A device may also send `wake_to_connect_ms` and `state`, where
 `state` is `fg`, `bg`, or `inactive`.
+
+`suspended` marks the app entering the background. `network_change` marks an intentional reconnect after a change of network. A caller that closes without a reason reports `user`.
 
 `timeout` means no frame arrived within the dead-link limit; `server_closed`
 means the broker said it was going away; `refused` means an explicit broker

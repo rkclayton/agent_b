@@ -46,7 +46,7 @@ type DeviceClient struct {
 	sendMu    sync.Mutex // keeps sealed frames on the wire in counter order
 	now       func() time.Time
 	link      Transport
-	stop      context.CancelFunc
+	stop      context.CancelCauseFunc
 	session   *Session
 	counter   uint64
 	pending   map[string]devicePending
@@ -240,7 +240,7 @@ func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([
 	if len(d.Pairing().PairingID) != 16 {
 		return errors.New("broker: not paired")
 	}
-	ctx, stop := context.WithCancel(ctx)
+	ctx, stop := context.WithCancelCause(ctx)
 	t, err := d.dialDevice(ctx, dial)
 	d.mu.Lock()
 	directOn := d.directOn
@@ -266,7 +266,7 @@ func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([
 		}
 	}
 	if err != nil {
-		stop()
+		stop(nil)
 		return err
 	}
 	d.mu.Lock()
@@ -399,7 +399,7 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 				record := d.sessionRecordLocked("replaced")
 				d.session, d.counter = opening, 1 // the sealed ready was counter 0
 				d.rateHold = false                // what was kept is sealed again under this session
-				d.stats = &deviceSessionStats{started: d.now(), sentAt: make(map[string]time.Time)}
+				d.stats = &deviceSessionStats{ctx: ctx, started: d.now(), sentAt: make(map[string]time.Time)}
 				d.mu.Unlock()
 				if record != nil {
 					d.observe("link.session", record)
@@ -996,12 +996,17 @@ func (d *DeviceClient) Counters() Counters {
 }
 
 // Close ends the link. The pairing stays.
-func (d *DeviceClient) Close() {
+func (d *DeviceClient) Close() { d.CloseWithReason("") }
+
+// CloseWithReason ends the current device link with a fixed link.session close
+// word. A caller cancelling Connect's parent context should pass CloseReason
+// to its CancelCauseFunc at the point that it cancels the attempt.
+func (d *DeviceClient) CloseWithReason(reason string) {
 	d.mu.Lock()
 	t, stop := d.link, d.stop
 	d.mu.Unlock()
 	if stop != nil {
-		stop()
+		stop(CloseReason(reason))
 	}
 	if t != nil {
 		_ = t.Close(1000, "closed")

@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+
 	"sort"
 	"sync"
 	"time"
@@ -98,16 +100,18 @@ type Record struct {
 // RecordsKept is the "last 20 batches" of.
 const RecordsKept = 20
 
+var installIDPattern = regexp.MustCompile("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+
+func ValidInstallID(id string) bool { return installIDPattern.MatchString(id) }
+
 // NewInstallID is a random v4 UUID. A new one is issued whenever the switch goes
 // off then on, so two runs of telemetry from one machine cannot be joined.
 func NewInstallID() string {
-	var bytes [16]byte
-	if _, err := rand.Read(bytes[:]); err != nil {
-		return ""
-	}
-	bytes[6] = (bytes[6] & 0x0f) | 0x40
-	bytes[8] = (bytes[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", bytes[0:4], bytes[4:6], bytes[6:8], bytes[8:10], bytes[10:16])
+	var b [16]byte
+	rand.Read(b[:])
+	b[6] = (b[6] & 15) | 0x40
+	b[8] = (b[8] & 63) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
 // New starts a sender. It returns nil when there is nowhere to send, so the
@@ -128,6 +132,26 @@ func New(options Options) *Sender {
 	return sender
 }
 
+// wireToolName is the receiver's closed vocabulary. A model can request an
+// unknown tool; that name has no representation in tool.result telemetry.
+func wireToolName(name string) bool {
+	switch name {
+	case "read_file", "list_dir", "write_file", "edit_file", "search", "shell", "remember", "recall", "fetch_url", "web_search", "run_script", "call_service", "delegate", "cronjob", "image", "todo", "ask", "process", "code", "visualization":
+		return true
+	}
+	return false
+}
+
+func wireErrorLocation(where, class string) bool {
+	switch where {
+	case "id_record_read", "id_record_prepare", "id_record_write", "id_record_replace", "signature_verify", "mailbox", "event_log", "project_instructions", "agent_connection_change", "hardening", "config", "chat_export", "projection", "budget", "tool_history", "link", "handshake", "push", "request":
+		return true
+	case "host_window_procedure":
+		return class == "crash" || class == "hang"
+	}
+	return false
+}
+
 // Observe folds one event. A type the allow-list has not classified is dropped
 // here and caught by the suite, never sent on a guess.
 func (s *Sender) Observe(eventType, at string, data map[string]any) bool {
@@ -139,6 +163,30 @@ func (s *Sender) Observe(eventType, at string, data map[string]any) bool {
 		return false
 	}
 	picked := Pick(class, data)
+	switch eventType {
+	case "run.stopped":
+		// Journal timings are grouped under time. Only the documented buckets go on the wire.
+		if timing, ok := data["time"].(map[string]any); ok && picked != nil {
+			for _, key := range []string{"total_ms", "model_ms", "tool_ms", "waiting_ms", "compaction_ms", "prompt_ms", "generation_ms"} {
+				if value, found := timing[key]; found && value != nil {
+					picked[key] = value
+				}
+			}
+		}
+	case "error":
+		where, _ := data["where"].(string)
+		class, _ := data["class"].(string)
+		if !wireErrorLocation(where, class) {
+			picked = nil
+		} else if picked != nil && class == "" {
+			picked["class"] = "internal"
+		}
+	case "tool.result":
+		name, _ := data["name"].(string)
+		if !wireToolName(name) {
+			picked = nil
+		}
+	}
 	if picked == nil {
 		s.mu.Lock()
 		s.invalid++

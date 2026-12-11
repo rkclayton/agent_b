@@ -27,6 +27,10 @@ type (
 	Transport       = broker.Transport
 )
 
+// CloseReason supplies the fixed link.session word when the phone cancels a
+// connection attempt with context.WithCancelCause, for example on suspension.
+var CloseReason = broker.CloseReason
+
 // DirectHello is the unit a device sends upstream to say it can take a direct
 // route (docs/direct-transport-v1.md § 3); DeviceClient.EnableDirect sends it
 // itself on each relay session (item 34d).

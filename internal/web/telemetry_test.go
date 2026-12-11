@@ -1,14 +1,18 @@
 package web
 
 import (
+	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/telemetry"
 )
 
 // Off is asserted at the bus boundary: no subscriber means no request can leave.
@@ -104,5 +108,69 @@ func TestOnCollectsAndOffRemovesItAgain2jg(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(profile, "telemetry")); !os.IsNotExist(err) {
 		t.Fatalf("the queue survived the switch going off: %v", err)
+	}
+}
+
+func TestSettingsShapeFitsIntake35m(t *testing.T) {
+	cfg := config.Defaults(t.TempDir())
+	cfg.Connections = make([]config.Connection, 1001)
+	escaped := strings.Repeat("<>", 32)
+	for i := range cfg.Connections {
+		c := &cfg.Connections[i]
+		c.Model, c.Reasoning.Effort = escaped, escaped
+		c.Context.NCtx = math.MaxInt
+	}
+	cfg.Connections[0].Model = "folder/Example-Q4.gguf"
+	cfg.Connections[0].Reasoning.Effort = "high"
+	cfg.Connections[1].Model = "Example (local).gguf"
+	cfg.Connections[1].Reasoning.Effort = "高"
+	cfg.Connections[2].Model = strings.Repeat("a.", 33)
+	cfg.Connections[2].Reasoning.Effort = "someone@example.org"
+	shape := settingsShape(cfg)
+	rows := shape["connections"].([]any)
+	if len(rows) != settingsConnectionLimit {
+		t.Fatalf("sent %d connections", len(rows))
+	}
+	for i, want := range [][2]string{{"Example-Q4.gguf", "high"}, {"other", "other"}, {"other", "<email>"}, {escaped, escaped}} {
+		row := rows[i].(map[string]any)
+		if row["model"] != want[0] || row["reasoning_effort"] != want[1] {
+			t.Fatalf("connection %d model/effort = %q/%q", i, row["model"], row["reasoning_effort"])
+		}
+		if row["context_size"] != min(int64(math.MaxInt), settingsNumberLimit) {
+			t.Fatal("context size exceeded the intake range", row["context_size"])
+		}
+	}
+	raw, err := json.Marshal(shape)
+	if err != nil || len(raw) > telemetry.BatchByteCap-1024 {
+		t.Fatalf("shape takes %d bytes: %v", len(raw), err)
+	}
+	if len(cfg.Connections) != 1001 || cfg.Connections[1].Model != "Example (local).gguf" || cfg.Connections[1].Reasoning.Effort != "高" || cfg.Connections[1].Context.NCtx != math.MaxInt {
+		t.Fatal("encoding telemetry changed the configuration")
+	}
+	t.Logf("settings shape at %d connections: %d bytes", len(rows), len(raw))
+}
+
+func TestTelemetryActivationPersistsAnInstallID35m(t *testing.T) {
+	for _, id := range []string{"", "invalid", telemetry.NewInstallID()} {
+		root := t.TempDir()
+		cfg := config.Defaults(root)
+		cfg.Telemetry.InstallID = id
+		path := filepath.Join(root, "harness.json")
+		if err := cfg.Save(path); err != nil {
+			t.Fatal(err)
+		}
+		s := &Server{cfg: &cfg, bus: events.NewBus(), configPath: path, roots: RuntimeRoots{Data: root, Profile: root}}
+		s.telemetry.transport = func([]byte) error { return nil }
+		s.ApplyTelemetry()
+		first := cfg.Telemetry.InstallID
+		cfg.Telemetry.Enabled = false
+		s.ApplyTelemetry()
+		if !telemetry.ValidInstallID(first) || (telemetry.ValidInstallID(id) && id != first) {
+			t.Fatal("invalid or replaced install identity")
+		}
+		loaded, _, _, err := config.Load(path)
+		if err != nil || loaded.Telemetry.InstallID != first {
+			t.Fatal("identity missing on restart", err)
+		}
 	}
 }

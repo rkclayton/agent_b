@@ -60,6 +60,12 @@ to the second.
 | `model_calls`, `tool_calls` | int | how many model calls the run made and how many tool results came back |
 | `model_class` | string | `local` or `remote`; never the model name, endpoint or connection id |
 
+The timing buckets appear as top-level integer millisecond fields in the batch. In the local journal the same measured fields are grouped under `time`. Optional model timings are omitted when unavailable.
+
+```json vector:run.stopped
+{"type":"run.stopped","at":"2026-10-04T21:00:00Z","reason":"done","turns":1,"total_ms":1500,"model_ms":1000,"tool_ms":100,"waiting_ms":400,"compaction_ms":0,"retries":0,"compactions":0,"empty_replies":0,"repeated_calls":0,"model_calls":1,"tool_calls":1,"model_class":"local"}
+```
+
 ### `tool.result`
 
 | Field | Type | Meaning |
@@ -73,6 +79,16 @@ Error classes: `exit_nonzero`, `invalid_args`, `not_found`, `timeout`, `denied`,
 `too_large`, `internal`. `internal` means the harness itself failed; a command
 that ran and returned a non-zero exit status is `exit_nonzero`.
 
+Only registered tool names leave the PC. An unregistered model-supplied name has no wire representation.
+
+```json vector:tool.result
+{"type":"tool.result","at":"2026-10-04T21:00:01Z","name":"read_file","ok":true,"ms":12}
+```
+
+```json vector:tool.result.failure
+{"type":"tool.result","at":"2026-10-04T21:00:02Z","name":"read_file","ok":false,"ms":5,"class":"not_found"}
+```
+
 ### `error`
 
 | Field | Type | Meaning |
@@ -80,6 +96,12 @@ that ran and returned a non-zero exit status is `exit_nonzero`.
 | `where` | string | the fixed subsystem label already on the event |
 | `class` | string | as above |
 | `stack_tree` | object, optional | only when `class` is `crash`; one executable identity and bounded numeric frame addresses/offsets, with no symbols or text |
+
+```json vector:error
+{"type":"error","at":"2026-10-04T21:00:03Z","where":"config","class":"internal"}
+```
+
+An operational error without a more specific classification uses `internal`. The admitted subsystem labels are `id_record_read`, `id_record_prepare`, `id_record_write`, `id_record_replace`, `signature_verify`, `mailbox`, `event_log`, `project_instructions`, `agent_connection_change`, `hardening`, `config`, `chat_export`, `projection`, `budget`, `tool_history`, `link`, `handshake`, `push` and `request`. A host-window crash can also use `host_window_procedure`.
 
 Profile ID reservation uses the fixed `where` labels `id_record_read`, `id_record_prepare`, `id_record_write` and `id_record_replace`. Its `class` is one of `invalid_args`, `denied` or `internal`. The event contains no identifiers or file details.
 

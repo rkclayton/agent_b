@@ -447,3 +447,26 @@ func TestFlushWaitsForAnEarlierDelivery2y6(t *testing.T) {
 	<-first
 	<-second
 }
+
+func TestUnregisteredNamesStayOutOfTelemetry35m(t *testing.T) {
+	sink := &capture{}
+	s, _ := newSender(t, sink)
+	for _, tc := range []struct {
+		kind   string
+		fields map[string]any
+	}{
+		{"tool.result", map[string]any{"name": "fixture-custom-name", "ok": false, "class": "invalid_args", "ms": 1}},
+		{"error", map[string]any{"where": "fixture-custom-location", "message": "fixture detail"}},
+	} {
+		if s.Observe(tc.kind, "2026-10-04T21:00:00Z", tc.fields) {
+			t.Fatal("unexpected record accepted", tc.kind)
+		}
+	}
+	if !s.Observe("error", "2026-10-04T21:00:00Z", map[string]any{"where": "hardening", "message": "fixture detail"}) {
+		t.Fatal("known subsystem rejected")
+	}
+	s.Flush()
+	if len(sink.bodies) != 1 || !strings.Contains(string(sink.bodies[0]), `"class":"internal"`) || strings.Contains(string(sink.bodies[0]), "fixture") {
+		t.Fatal("error telemetry did not preserve its closed shape")
+	}
+}

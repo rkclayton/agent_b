@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -151,7 +153,21 @@ func (s *Server) stopTelemetryLocked() {
 // ApplyTelemetry starts or stops collection from the current configuration. It
 // is what startup and a profile switch call; the config route calls
 // applyTelemetry directly with the configuration it just saved.
-func (s *Server) ApplyTelemetry() { s.applyTelemetry(s.ConfigSnapshot()) }
+func (s *Server) ApplyTelemetry() {
+	s.mu.Lock()
+	cfg := *s.cfg
+	if cfg.Telemetry.Enabled && !telemetry.ValidInstallID(cfg.Telemetry.InstallID) {
+		cfg.Telemetry.InstallID = telemetry.NewInstallID()
+		if err := s.saveMachineConfig(cfg); err != nil {
+			cfg.Telemetry.Enabled = false
+			log.Print("telemetry start deferred: could not save install identity")
+		} else {
+			s.cfg.Telemetry.InstallID = cfg.Telemetry.InstallID
+		}
+	}
+	s.mu.Unlock()
+	s.applyTelemetry(cfg)
+}
 
 // TelemetryRunning reports whether anything is collecting. It exists for the
 // gate, which asks the question from outside rather than trusting the switch.
@@ -219,19 +235,35 @@ func (s *Server) headerState(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// Each connection can include two 64-byte words. Even when every byte is a
+// JSON-escaped angle bracket, 64 connections fit in a single 64 KiB batch.
+const settingsConnectionLimit = 64
+const settingsNumberLimit int64 = 1_000_000_000_000
+
+var settingsWord = regexp.MustCompile("^[A-Za-z0-9_.<>-]{0,64}$")
+
+func settingsTelemetryWord(value string) string {
+	word := telemetry.Redact(value)
+	if settingsWord.MatchString(word) {
+		return word
+	}
+	return "other"
+}
+
 // settingsShape is per connection its kind, model file name,
 // window, reserve, reasoning effort; the context thresholds; the switch; the OS
 // version. No address, key, name, path or label.
 func settingsShape(cfg config.Config) map[string]any {
-	connections := []any{}
-	for _, connection := range cfg.Connections {
+	count := min(len(cfg.Connections), settingsConnectionLimit)
+	connections := make([]any, 0, count)
+	for _, connection := range cfg.Connections[:count] {
 		kind := "api"
 		if parsed, err := url.Parse(connection.BaseURL); err == nil && (parsed.Hostname() == "localhost" || net.ParseIP(parsed.Hostname()).IsLoopback()) {
 			kind = "local"
 		}
 		model := filepath.Base(strings.ReplaceAll(connection.Model, `\`, "/"))
-		connections = append(connections, map[string]any{"kind": kind, "model": telemetry.Redact(model),
-			"context_size": connection.Context.NCtx, "reserve": connection.Context.OutputReserve(), "reasoning_effort": telemetry.Redact(connection.Reasoning.Effort),
+		connections = append(connections, map[string]any{"kind": kind, "model": settingsTelemetryWord(model),
+			"context_size": min(int64(connection.Context.NCtx), settingsNumberLimit), "reserve": min(int64(connection.Context.OutputReserve()), settingsNumberLimit), "reasoning_effort": settingsTelemetryWord(connection.Reasoning.Effort),
 			"soft_pct": cfg.Context.SoftPct, "summary_pct": cfg.Context.SummaryPct})
 	}
 	return map[string]any{"connections": connections, "telemetry": cfg.Telemetry.Enabled, "os_version": osVersion()}

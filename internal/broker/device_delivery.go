@@ -68,7 +68,7 @@ func (d *DeviceClient) CloseAndDrop() {
 	t, stop := d.link, d.stop
 	d.session = nil
 	if stop != nil {
-		stop()
+		stop(nil)
 	}
 	for id := range d.pending {
 		d.endLocked(id, "dropped")
@@ -124,7 +124,26 @@ func (d *DeviceClient) reportHandshake(step string, started time.Time, err error
 	d.observe("link.handshake", map[string]any{"step": step, "elapsed_ms": max(int64(0), d.now().Sub(started).Milliseconds())})
 }
 
+type deviceCloseCause string
+
+func (r deviceCloseCause) Error() string { return string(r) }
+
+// CloseReason gives a device client the cause of a caller-initiated close.
+// With context.WithCancelCause, pass it to cancel before closing the transport.
+// Empty retains the user close, and unknown input is reported as other.
+func CloseReason(reason string) error {
+	switch reason {
+	case "":
+		return deviceCloseCause("user")
+	case "peer_closed", "network", "network_change", "replaced", "suspended", "wake_done", "user", "other", "timeout", "server_closed", "refused":
+		return deviceCloseCause(reason)
+	default:
+		return deviceCloseCause("other")
+	}
+}
+
 type deviceSessionStats struct {
+	ctx                                  context.Context
 	started                              time.Time
 	sent, acked, received, receivedAcked int64
 	sentAt                               map[string]time.Time
@@ -152,6 +171,15 @@ func (d *DeviceClient) sessionRecordLocked(reason string) map[string]any {
 	d.stats = nil
 	if s == nil {
 		return nil
+	}
+	// A new connection may finish its handshake before the old serve loop
+	// unwinds. The cancellation belongs to the session whose counts we emit.
+	if s.ctx.Err() != nil {
+		reason = "user"
+		var caller deviceCloseCause
+		if errors.As(context.Cause(s.ctx), &caller) {
+			reason = caller.Error()
+		}
 	}
 	values := append([]int64(nil), s.latencies[:min(s.samples, 64)]...)
 	slices.Sort(values)

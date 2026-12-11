@@ -35,7 +35,7 @@ export function recordRefusal(record, current) {
 }
 
 export function telemetryVectors(root = repo) {
-  const document = fs.readFileSync(path.join(root, "docs", "telemetry-trace.md"), "utf8");
+  const document = ["TELEMETRY.md", "telemetry-trace.md"].map(file => fs.readFileSync(path.join(root, "docs", file), "utf8")).join("\n");
   return [...document.matchAll(/```json vector:[^\r\n]+\r?\n([\s\S]*?)```/g)]
     .map(match => JSON.parse(match[1]))
     .filter(vector => typeof vector.type === "string");

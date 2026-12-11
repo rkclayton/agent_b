@@ -163,7 +163,7 @@ function shell(page, context) {
 	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}
 	${standingGrantRows()}`,
 	phone: () => brokerRows(),
-	credentials: () => credentialRows() + connectors(context),
+	credentials: () => credentialRows(context.credentialQuery || "") + connectors(context),
 	advanced: () => `${subhead("Experimental")}
 	${row("quick check", `<button type="button" role="switch" aria-checked="${quickCheck}" aria-label="Quick check before confirmations" aria-describedby="quick-check-tip" class="switch ${quickCheck ? "on" : ""}" data-action="config-toggle" data-path="shell.quick_check_untrusted" data-value="${!quickCheck}"><span></span></button><span class="setting-tip" tabindex="0" role="note" id="quick-check-tip" aria-label="${attr(quickCheckTip)}" data-tip="${attr(quickCheckTip)}">ⓘ</span>`)}
 	${row("service identity", `<button type="button" role="switch" aria-checked="${identityOn}" aria-label="Service identity" class="switch ${identityOn ? "on" : ""}" data-action="service-identity-toggle" ${serviceAccountBusy ? "disabled" : ""}></button><span class="account-status">${serviceAccountBusy ? "Turning on — Windows will ask once" : identityOn ? "on" : "off"}</span>`)}
@@ -192,9 +192,11 @@ function shell(page, context) {
 // credential is typed here and nowhere else: not in a chat, not by the model, not from
 // the phone. What is listed is the name, where it may go, how it is sent and when it was
 // stored — never the value, which this page cannot read back either.
-function credentialRows() {
+function credentialRows(query) {
   const entries = Array.isArray(credentialList) ? credentialList : [];
-  const listed = entries.length ? `<table class="credential-table"><thead><tr><th>Name</th><th>Kind</th><th>Used at</th><th>State</th><th>Actions</th></tr></thead><tbody>${entries.map((entry) => {
+  const term = query.trim().toLowerCase();
+  const matches = term ? entries.filter(entry => entry.name.toLowerCase().includes(term)) : entries;
+  const listed = matches.length ? `<table class="credential-table"><thead><tr><th>Name</th><th>Kind</th><th>Used at</th><th>State</th><th>Actions</th></tr></thead><tbody>${matches.map((entry) => {
     const signIn = entry.kind === "entra" || entry.kind === "google";
     const kind = signIn ? "sign-in" : entry.kind;
     const provider = entry.kind === "google" ? "Google" : "Microsoft";
@@ -208,7 +210,8 @@ function credentialRows() {
   return `<section id="credential-settings">${subhead("Credentials")}
   ${toggle("credentials.ask_before_use", "ask before use", !!store.config.credentials?.ask_before_use)}
   ${store.config.credentials?.ask_before_use ? row("ask again after idle", `<input class="setting-input number" type="number" min="0" step="1" data-path="credentials.idle_hours" data-kind="number" value="${attr(store.config.credentials?.idle_hours ?? 4)}"><span class="control-note">hours · 0 = never</span>`) : ""}
-  ${listed}
+  ${entries.length ? `<form data-credential-search><label>Find by name <input id="credential-search" type="search" maxlength="128" value="${attr(query)}"></label><button type="submit">Search</button></form>` : ""}
+  ${listed || (term ? '<p role="status">No matching credentials.</p>' : "")}
   ${credentialKind ? credentialForm() : '<button type="button" data-action="credential-open-add">Add</button>'}
   ${credentialErrorField ? "" : feedback(credentialMessage, credentialAlarm)}
   </section>`;

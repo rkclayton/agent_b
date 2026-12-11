@@ -43,7 +43,7 @@ func (c *Code) Configure(cfg config.Config) {
 }
 func (*Code) Name() string { return "code" }
 func (*Code) Description() string {
-	return "Navigate project code with the configured language server."
+	return "Navigate project symbols and references with the configured language server."
 }
 func (*Code) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{

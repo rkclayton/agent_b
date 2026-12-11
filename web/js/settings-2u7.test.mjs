@@ -44,6 +44,16 @@ test("Skills is profile-scoped and protects shipped skills 2u7", () => {
   assert.match(review, /data-id="added"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-id="added"/);
 });
 
+test("Navigate code keeps the saved tool key on its switch", () => {
+  for (const enabled of [true, false]) {
+    const agent = { name: "Review", toolset: enabled ? ["code"] : [] };
+    const settings = { ...store, config: { agents: [agent] }, tools: [{ name: "code" }] };
+    const page = renderSkillsPage({ ...helpers, store: settings, selectedAgent: "review" });
+    assert.match(page, /data-id="code"[^>]*>Navigate code</);
+    assert.ok(page.includes(`aria-label="Navigate code" aria-checked="${enabled}" data-action="tool-toggle" data-id="code"`));
+  }
+});
+
 test("Agent detail links to the one place that edits skills and tools", () => {
   const page = renderProfilesPage({ ...helpers, store, selectedAgent: "agent_b", agentTab: "detail", errors: new Map() });
   assert.match(page, /data-id="skills"[^>]*>Skills &amp; Tools/);

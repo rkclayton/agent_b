@@ -1227,6 +1227,14 @@ test("credential needed opens the prefilled operator form and the table shows th
   await expect(section.locator("#credential-entra-name")).toHaveValue("microsoft");
   await expect(section.locator("tbody tr")).toHaveCount(3);
   await expect(section.locator("tbody tr td:nth-child(2)")).toHaveText(["key", "login", "sign-in · Google"]);
+  const search = section.getByRole("searchbox", { name: "Find by name" });
+  await search.fill("GoOgLe");
+  await search.press("Enter");
+  await expect(section.locator("tbody tr")).toHaveCount(1);
+  await expect(section.locator("tbody tr")).toHaveAttribute("data-credential-name", "fixture-google");
+  await search.fill("");
+  await search.press("Enter");
+  await expect(section.locator("tbody tr")).toHaveCount(3);
   await section.screenshot({ path: testInfo.outputPath("signin.png") });
   await section.locator("summary").click();
   await expect(section.locator("#credential-client-id")).toBeVisible();

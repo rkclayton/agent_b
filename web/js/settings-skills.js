@@ -8,7 +8,7 @@ function capabilityRow(context, { kind, name, purpose, detail, enabled, locked, 
   const open = expanded.has(id);
   const writeKey = `${selected}:${id}`;
   const busy = context.capabilityWrites?.has(writeKey);
-  const label = name || "Invalid skill";
+  const label = kind === "tool" && name === "code" ? "Navigate code" : name || "Invalid skill";
   const error = context.errors?.get(writeKey);
   const title = detail ? `<button type="button" class="capability-name" data-action="${kind}-row-toggle" data-id="${attr(name)}" aria-expanded="${open}">${html(label)}</button>` : `<strong>${html(label)}</strong>`;
   return `<div class="agent-capability-row" data-capability-id="${attr(id)}"><div class="capability-main">${title}<span class="capability-purpose">${html(purpose)}</span>${locked ? `<span class="capability-restriction">${html(locked)}</span>` : ""}</div>

@@ -61,7 +61,7 @@ func (f *Fetch) SetBrowser(render func(context.Context, string) (string, error))
 
 func (*Fetch) Name() string { return "fetch_url" }
 func (*Fetch) Description() string {
-	return "Fetch URLs as untrusted byte windows. PDFs use their text layer. Use via browser after a 403 or script-empty page. When more is true, pass returned next_offset as offset to advance."
+	return "Read a known URL as untrusted byte windows. PDFs use their text layer. Use via browser after a 403 or script-empty page. When more is true, pass returned next_offset as offset to advance."
 }
 func (*Fetch) ResultCategory() string { return "fetched" }
 func (*Fetch) ResultUntrusted() bool  { return true }

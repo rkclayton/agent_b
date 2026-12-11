@@ -60,6 +60,7 @@ let brokerStatus = {};
 // the credential listing. It carries names, origins and dates and never a
 // value, because the endpoint that answers it has none to give.
 let credentialList = [];
+let credentialQuery = "";
 let browserDataBytes = null;
 let storageUsage = null;
 let storageDeleteResult = "";
@@ -191,6 +192,12 @@ export function initSettings(entry = {}) {
     }
   });
   sheet.addEventListener("click", click);
+  sheet.addEventListener("submit", event => {
+    if (!event.target.matches("[data-credential-search]")) return;
+    event.preventDefault();
+    credentialQuery = event.target.querySelector("input").value;
+    render();
+  });
   window.addEventListener("resize", () => { if (confirmPending) placeConfirmPopover(false); });
   sheet.addEventListener("focusin", (event) => {
     if (event.target.matches("select")) protectedSelect = event.target;
@@ -653,7 +660,7 @@ function settingsPageContext(active) {
     active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, manageServers, modelEdits, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillPreview, shareableNotes, languageSetup,
     memoryFacts: memorySelectionKey === agentMemorySelection().key ? memoryFacts : null, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
     brokerStatus, brokerMessage, brokerAlarm,
-    credentialList, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
+    credentialList, credentialQuery, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
     serviceAccountMessage, serviceAccountAlarm, hardeningStatus, hardeningBusy, hardeningMessage,
     hardeningAlarm, connectionList,
     notificationStatus, notificationBusy, notificationEditing, notificationMessage, notificationAlarm, signInStart,

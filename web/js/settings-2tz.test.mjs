@@ -52,3 +52,13 @@ test("Allowed Directories draws paths as text and marks a non-path 2vj", () => {
   assert.match(page, /not-a-path[\s\S]*not a path/);
   assert.doesNotMatch(page, /id="trusted-folder-0"[^>]*<input/);
 });
+
+test("Credentials filters saved names without changing stored entries", () => {
+  const view = context();
+  view.credentialList = [{ name: "North", kind: "key" }, { name: "South", kind: "google" }];
+  const page = query => renderSecurityPage("credentials", null, { ...view, credentialQuery: query });
+  assert.match(page("orTH"), /data-credential-name="North"/);
+  assert.doesNotMatch(page("orTH"), /data-credential-name="South"/);
+  assert.match(page("absent"), /No matching credentials/);
+  assert.match(page(""), /data-credential-name="South"/);
+});

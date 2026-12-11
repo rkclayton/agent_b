@@ -1,0 +1,130 @@
+[
+  {
+    "example": "phone scan",
+    "capture": {
+      "v": 1,
+      "id": "00000000000000000000000000000001",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "source": {
+        "device": "phone",
+        "engine": "scan"
+      },
+      "text": "Total 7",
+      "pages": [
+        {
+          "text": "Total 7",
+          "image": "scan.png"
+        }
+      ],
+      "images": [
+        {
+          "name": "scan.png",
+          "bytes": 68,
+          "sha256": "df0d66f69313108407434aa883db3ef420ea338425a49e8354d63e13f6ffee26",
+          "media_type": "image/png"
+        }
+      ],
+      "place": {
+        "latitude": 0,
+        "longitude": 0,
+        "accuracy_m": 5,
+        "source": "device",
+        "name": "Fixture"
+      }
+    },
+    "files": {
+      "scan.png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jB1sAAAAASUVORK5CYII="
+    }
+  },
+  {
+    "example": "PC image",
+    "capture": {
+      "v": 1,
+      "id": "00000000000000000000000000000002",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "source": {
+        "device": "pc",
+        "engine": "windows_ocr"
+      },
+      "text": "Total 7",
+      "pages": [
+        {
+          "text": "Total 7",
+          "image": "scan.png"
+        }
+      ],
+      "images": [
+        {
+          "name": "scan.png",
+          "bytes": 68,
+          "sha256": "df0d66f69313108407434aa883db3ef420ea338425a49e8354d63e13f6ffee26",
+          "media_type": "image/png"
+        }
+      ]
+    },
+    "files": {
+      "scan.png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jB1sAAAAASUVORK5CYII="
+    }
+  },
+  {
+    "example": "PC scanned PDF",
+    "capture": {
+      "v": 1,
+      "id": "00000000000000000000000000000003",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "source": {
+        "device": "pc",
+        "engine": "windows_pdf_ocr"
+      },
+      "text": "Total 7",
+      "pages": [
+        {
+          "text": "Total 7",
+          "image": "scan.pdf",
+          "page": 1
+        }
+      ],
+      "images": [
+        {
+          "name": "scan.pdf",
+          "bytes": 401,
+          "sha256": "06da1cad7a0e1250e0ec441c754b1af2dbc3034387db2dc5094efe13f64f67a9",
+          "media_type": "application/pdf"
+        }
+      ]
+    },
+    "files": {
+      "scan.pdf": "JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBvYmo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlwZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgMzAwIDE0NF0vQ29udGVudHMgNCAwIFIvUmVzb3VyY2VzPDwvRm9udDw8L0YxIDUgMCBSPj4+Pj4+ZW5kb2JqCjQgMCBvYmo8PC9MZW5ndGggNTg+PnN0cmVhbQpCVCAvRjEgMTggVGYgMjAgODAgVGQgKFdhbGsgUERGIHNheXMgb3JhbmdlIDI3MSkgVGogRVQKZW5kc3RyZWFtIGVuZG9iago1IDAgb2JqPDwvVHlwZS9Gb250L1N1YnR5cGUvVHlwZTEvQmFzZUZvbnQvSGVsdmV0aWNhPj5lbmRvYmoKdHJhaWxlcjw8L1Jvb3QgMSAwIFI+PgolJUVPRgo="
+    }
+  },
+  {
+    "example": "remote extraction",
+    "capture": {
+      "v": 1,
+      "id": "00000000000000000000000000000004",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "source": {
+        "device": "pc",
+        "engine": "remote"
+      },
+      "text": "Total 7",
+      "pages": [
+        {
+          "text": "Total 7",
+          "image": "scan.pdf"
+        }
+      ],
+      "images": [
+        {
+          "name": "scan.pdf",
+          "bytes": 401,
+          "sha256": "06da1cad7a0e1250e0ec441c754b1af2dbc3034387db2dc5094efe13f64f67a9",
+          "media_type": "application/pdf"
+        }
+      ]
+    },
+    "files": {
+      "scan.pdf": "JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBvYmo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlwZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgMzAwIDE0NF0vQ29udGVudHMgNCAwIFIvUmVzb3VyY2VzPDwvRm9udDw8L0YxIDUgMCBSPj4+Pj4+ZW5kb2JqCjQgMCBvYmo8PC9MZW5ndGggNTg+PnN0cmVhbQpCVCAvRjEgMTggVGYgMjAgODAgVGQgKFdhbGsgUERGIHNheXMgb3JhbmdlIDI3MSkgVGogRVQKZW5kc3RyZWFtIGVuZG9iago1IDAgb2JqPDwvVHlwZS9Gb250L1N1YnR5cGUvVHlwZTEvQmFzZUZvbnQvSGVsdmV0aWNhPj5lbmRvYmoKdHJhaWxlcjw8L1Jvb3QgMSAwIFI+PgolJUVPRgo="
+    }
+  }
+]

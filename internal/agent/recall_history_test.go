@@ -44,11 +44,12 @@ func TestRecallReplaysEligibleEvidenceOnSelectedConnection366(t *testing.T) {
 	defer writers.Close()
 	store := chatstore.New(writers.ChatDir())
 	writerID := cfg.DefaultAgentID()
+	item.OwnerID = cfg.Agents[0].OwnerID
 	for id, title := range map[string]string{"fixture-source": "Earlier fixture", "fixture-other": "Unrelated fixture"} {
 		if _, err := store.Create(id, title, time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		if err := writers.Write(events.New(events.SessionCreated, id, "", map[string]any{"session": map[string]string{"agent_id": writerID}})); err != nil {
+		if err := writers.Write(events.New(events.SessionCreated, id, "", map[string]any{"session": map[string]string{"agent_id": writerID, "owner_id": item.OwnerID}})); err != nil {
 			t.Fatal(err)
 		}
 		text := "Nothing relevant."
@@ -87,7 +88,7 @@ func TestRecallReplaysEligibleEvidenceOnSelectedConnection366(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reopened := &session.Session{ID: item.ID, AgentID: writerID, ConnectionID: "backup", Runnable: true, Workspace: root}
+	reopened := &session.Session{ID: item.ID, AgentID: writerID, OwnerID: item.OwnerID, ConnectionID: "backup", Runnable: true, Workspace: root}
 	if err := json.Unmarshal(raw, &reopened.Messages); err != nil {
 		t.Fatal(err)
 	}
@@ -96,5 +97,29 @@ func TestRecallReplaysEligibleEvidenceOnSelectedConnection366(t *testing.T) {
 		if len(seen) != 1 || !strings.Contains(seen[0], "fixture beacon is violet") || !strings.Contains(seen[0], "Earlier fixture") || strings.Contains(seen[0], "Unrelated fixture") {
 			t.Fatal("selected connection received wrong evidence")
 		}
+	}
+}
+
+func TestRefreshIgnoresReusedAgentName367(t *testing.T) {
+	runner, item, _, cfg := fallbackConnectionFixture(t, "", "", "", 32768)
+	cfg.Agents[0].B = "main"
+	agent := config.Agent{Name: "First", OwnerID: config.NewAgentOwnerID(), B: "main", Prompt: "Original prompt", Private: true}
+	cfg.Agents = append(cfg.Agents, agent)
+	item.AgentID, item.OwnerID = "first", agent.OwnerID
+	cfg.Agents[1].Name = "Renamed"
+	cfg.Agents = append(cfg.Agents, config.Agent{Name: "First", OwnerID: config.NewAgentOwnerID(), B: "main", Prompt: "Different prompt"})
+	if _, ok := runner.refreshAgent(item); !ok {
+		t.Fatal("could not refresh renamed profile")
+	}
+	if got := item.Snapshot(); got.AgentID != "renamed" || got.PromptAddendum != agent.Prompt {
+		t.Fatal("used replacement profile", got.AgentID)
+	}
+	cfg.Agents = append(cfg.Agents[:1], cfg.Agents[2:]...)
+	item.AgentMemoryBlock = "Previous private notes"
+	if _, ok := runner.refreshAgent(item); !ok {
+		t.Fatal("missing fallback")
+	}
+	if got := item.Snapshot(); got.AgentMemoryContent != "" || got.PromptAddendum == "Different prompt" || got.OwnerID != cfg.Agents[0].OwnerID {
+		t.Fatal("inherited deleted profile")
 	}
 }

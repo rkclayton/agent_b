@@ -147,10 +147,22 @@ function ask(options) {
     const view = questionBox(options); let settled = false;
     const anchor = options.anchor || document.activeElement;
     const finish = (value) => { if (settled) return; settled = true; activeQuestion = null; controller.close(); view.box.remove(); view.backdrop.remove(); resolve(value); if (anchor?.isConnected) anchor.focus({ preventScroll: true }); };
+    let shared = null;
+    if (options.extraChoice) {
+      if (options.checkLabel) {
+        const label = document.createElement("label");
+        shared = document.createElement("input"); shared.type = "checkbox";
+        label.append(shared, document.createTextNode(options.checkLabel));
+        view.box.insertBefore(label, view.cancel.parentElement);
+      }
+      const keep = document.createElement("button"); keep.type = "button"; keep.textContent = options.extraChoice;
+      keep.onclick = () => finish({ removeData: false, shared: false });
+      view.proceed.before(keep);
+    }
     const controller = registerMenu(view.box, { anchor: null, escapeFocus: () => anchor, onClose: () => finish(options.input ? null : false) });
     activeQuestion = { cancel: () => finish(options.input ? null : false) };
     view.cancel.onclick = () => finish(options.input ? null : false);
-    view.proceed.onclick = () => finish(options.input ? view.field.value.trim() || null : true);
+    view.proceed.onclick = () => finish(options.extraChoice ? { removeData: true, shared: !!shared?.checked } : options.input ? view.field.value.trim() || null : true);
     view.field?.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); view.proceed.click(); } });
     controller.open(); (view.field || view.cancel).focus(); if (view.field) view.field.select();
   });

@@ -102,7 +102,7 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		c.mu.Unlock()
 	})
 	c.mu.Lock()
-	c.client, c.stopSession = client, stop
+	c.client, c.stopSession, c.openChat = client, stop, live
 	c.mu.Unlock()
 	go func() {
 		if err := client.Run(ctx); err != nil && ctx.Err() == nil {
@@ -116,7 +116,7 @@ func (c *BrokerClient) stopSessionLocked() {
 	if c.stopSession != nil {
 		c.stopSession()
 	}
-	c.client, c.stopSession = nil, nil
+	c.client, c.stopSession, c.openChat = nil, nil, nil
 }
 
 // deviceStreamTick is how long a device's streamed text may wait to be merged
@@ -933,4 +933,16 @@ func phoneChatListPatch(current projection.Snapshot, patch projection.Patch, lis
 		"run": current.Run, "queued_messages": current.QueuedMessages, "runnable": current.Runnable,
 		"not_runnable_reason": current.NotRunnableReason, "closed": current.Closed,
 	}}
+}
+
+func (c *BrokerClient) phoneHasChat(id string) bool {
+	c.mu.Lock()
+	live := c.openChat
+	c.mu.Unlock()
+	if live == nil {
+		return false
+	}
+	live.mu.Lock()
+	defer live.mu.Unlock()
+	return live.mode != 0 && live.session == id
 }

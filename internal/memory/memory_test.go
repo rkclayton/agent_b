@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 func testManager(t *testing.T, baseDir, workspace string) *Manager {
 	t.Helper()
 	cfg := config.Defaults(workspace)
+	cfg.Agents = append(cfg.Agents, config.Agent{Name: "writer", OwnerID: "owner_00000000000000000000000000000001"})
 	cfg.Memory.Dir = "memory"
 	return New(baseDir, func() config.Config { return cfg }, func(context.Context, string, string) (int, error) {
 		return 0, nil
@@ -26,7 +28,7 @@ func TestSharedAndPrivateAgentMemory2s6(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
 	cfg.Memory.Dir = "memory"
-	cfg.Agents = append(cfg.Agents, config.Agent{Name: "private", B: "local", Toolset: config.FullToolset(), Private: true}, config.Agent{Name: "other", B: "local", Toolset: config.FullToolset()})
+	cfg.Agents = append(cfg.Agents, config.Agent{Name: "private", OwnerID: config.NewAgentOwnerID(), B: "local", Toolset: config.FullToolset(), Private: true}, config.Agent{Name: "other", B: "local", Toolset: config.FullToolset()})
 	manager := New(root, func() config.Config { return cfg }, nil)
 	if _, _, err := manager.NoteAgent("agent_b", "shared preference"); err != nil {
 		t.Fatal(err)
@@ -272,5 +274,100 @@ func TestALayerFileNameOutsideTheMemoryDirectoryIsRefused(t *testing.T) {
 	got, err := manager.LayerPath("machine.md")
 	if err != nil || got != manager.MachinePath() {
 		t.Errorf("LayerPath(machine.md) = %q, %v", got, err)
+	}
+}
+
+func TestPrivateMemoryRequiresProvenOwner367(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	owner := config.Agent{Name: "Writer", OwnerID: config.NewAgentOwnerID(), Private: true}
+	cfg.Agents = append(cfg.Agents, owner)
+	open := func() *Manager { return New(root, func() config.Config { return cfg }, nil) }
+	m := open()
+	if err := os.MkdirAll(m.Dir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(m.Dir(), "agent-writer.md")
+	legacyNote := "- " + strings.Repeat("unattributed legacy text ", 15) + "\n"
+	if err := os.WriteFile(legacy, []byte(legacyNote), 0600); err != nil {
+		t.Fatal(err)
+	}
+	legacyRecords := filepath.Join(m.Dir(), "records", fmt.Sprintf("%x", sha256.Sum256([]byte("writer"))))
+	if _, err := writeRecord(legacyRecords, "Unproven", "legacy record", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := m.MigrateRecords(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.NoteAgent("writer", "Proven private note"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SaveRecord("writer", "Proven", "Original", "", false); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Agents[1].Name = "Renamed"
+	m = open()
+	notes, _, err := m.LoadAgent(context.Background(), owner.OwnerID, "")
+	index, indexErr := m.RecordIndex("renamed", "")
+	if err != nil || indexErr != nil || !strings.Contains(notes, "Proven private note") || !strings.Contains(index, "Proven") || strings.Contains(notes+index, "Unproven") {
+		t.Fatal(notes, index, err, indexErr)
+	}
+	cfg.Agents[1] = config.Agent{Name: "Writer", OwnerID: config.NewAgentOwnerID(), Private: true}
+	m = open()
+	for _, id := range []string{"writer", cfg.Agents[1].OwnerID, owner.OwnerID, ""} {
+		notes, _, err := m.LoadAgent(context.Background(), id, "")
+		index, indexErr := m.RecordIndex(id, "")
+		if err != nil || indexErr != nil || strings.Contains(notes, "private note") || strings.Contains(notes, "legacy text") || index != "" {
+			t.Fatal(id, notes, index, err, indexErr)
+		}
+	}
+	inventory, err := m.OwnedAgentFiles("writer")
+	if err != nil || inventory.Notes != 0 || inventory.Records != 0 {
+		t.Fatal(inventory, err)
+	}
+	if _, _, err := m.DeleteOwnedAgentFiles(inventory); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(legacy); err != nil || string(b) != legacyNote {
+		t.Fatal("legacy notes changed", err)
+	}
+	if p, err := openRecord(legacyRecords, "Unproven", 0); err != nil || p.Content != "legacy record" {
+		t.Fatal("legacy record changed", err)
+	}
+}
+func TestOwnedFilesRevalidateContents367(t *testing.T) {
+	root := t.TempDir()
+	m := testManager(t, root, root)
+	if _, err := m.SaveRecord("writer", "Check", "original", "", false); err != nil {
+		t.Fatal(err)
+	}
+	shown, err := m.OwnedAgentFiles("writer")
+	if err != nil || shown.Records != 1 {
+		t.Fatal(shown, err)
+	}
+	path, err := recordFile(m.recordsDir("writer"), "Check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[len(data)-1] = 'X'
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if _, count, err := m.DeleteOwnedAgentFiles(shown); err == nil || count != 0 {
+		t.Fatal("changed record removed", count, err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
 	}
 }

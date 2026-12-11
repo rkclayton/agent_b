@@ -33,7 +33,7 @@ import (
 func TestActivityClearRequiresConfirmationAndScopesTheProfile(t *testing.T) {
 	server, registry, writers, _, cfg, root := consoleServer(t)
 	defer writers.Close()
-	cfg.Agents = append(cfg.Agents, config.Agent{Name: "Second fixture", B: "local"})
+	cfg.Agents = append(cfg.Agents, config.Agent{OwnerID: config.NewAgentOwnerID(), Name: "Second fixture", B: "local"})
 	manager := stats.New(root, registry, server.bus)
 	server.SetStats(manager)
 	for _, id := range []string{"coder", "second-fixture"} {
@@ -45,7 +45,7 @@ func TestActivityClearRequiresConfirmationAndScopesTheProfile(t *testing.T) {
 		server.bus.Publish(events.New(events.RunStopped, chat.ID, "fixture-run", map[string]any{"reason": "done"}))
 	}
 	counts := func() [2]int64 {
-		return [2]int64{manager.Snapshot("coder").Agent.Runs, manager.Snapshot("second-fixture").Agent.Runs}
+		return [2]int64{manager.Snapshot(cfg.Agents[0].OwnerID).Agent.Runs, manager.Snapshot(cfg.Agents[1].OwnerID).Agent.Runs}
 	}
 	for deadline := time.Now().Add(3 * time.Second); counts() != [2]int64{1, 1} && time.Now().Before(deadline); {
 		time.Sleep(10 * time.Millisecond)
@@ -171,7 +171,7 @@ func consoleServer(t *testing.T) (*Server, *session.Registry, *events.Writers, *
 	cfg := config.Defaults(filepath.Join(root, "workspace"))
 	cfg.Memory.Dir = filepath.Join(root, "memory")
 	cfg.Connections[0] = runnableTestConnection("local")
-	cfg.Agents = []config.Agent{{Name: "Coder", B: "local", Toolset: config.FullToolset()}}
+	cfg.Agents = []config.Agent{{OwnerID: config.NewAgentOwnerID(), Name: "Coder", B: "local", Toolset: config.FullToolset()}}
 	bus := events.NewBus()
 	writers, err := events.NewWriters(filepath.Join(root, "logs"))
 	if err != nil {

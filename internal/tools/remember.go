@@ -62,6 +62,11 @@ func layerFor(scope string) string {
 }
 
 func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
+	owner := s.OwnerIDCopy()
+	ownerTarget, ok := r.memory.OwnerTarget(owner)
+	if !ok {
+		return "", fmt.Errorf("%w: select an agent for this chat before saving memory", memory.ErrInvalidWrite)
+	}
 	note, _ := args["note"].(string)
 	reference := strings.TrimSpace(stringValue(args["reference"], ""))
 	if strings.TrimSpace(note) == "" && reference == "" {
@@ -89,22 +94,22 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		return fmt.Sprintf("error: scope %q is not one of user, repository or environment", scope), nil
 	}
 	if strings.TrimSpace(note) == "" {
-		return r.remove(s, scope, reference)
+		return r.remove(s, owner, scope, reference)
 	}
 	target := layerFor(scope)
 	path := ""
 	if reference != "" {
 		var err error
-		path, err = r.memory.ReferencePath(s.AgentID, s.Workspace, reference)
+		path, err = r.memory.ReferencePath(owner, s.Workspace, reference)
 		if err != nil {
 			return "", unknownReference(reference, err)
 		}
 		target = "agent"
-		if path != r.memory.SharedPath() && path != r.memory.ProfileNotesPath() && path != r.memory.TargetPath(s.AgentID) {
+		if path != r.memory.SharedPath() && path != r.memory.ProfileNotesPath() && path != ownerTarget {
 			target = "folder"
 		}
-	} else if r.memory.TargetPath(s.AgentID) != r.memory.SharedPath() {
-		target, path = "agent", r.memory.TargetPath(s.AgentID)
+	} else if ownerTarget != r.memory.SharedPath() {
+		target, path = "agent", ownerTarget
 	}
 	if target == "folder" && path == "" {
 		folder, choices := s.MemoryProject(stringValue(args["project"], ""))
@@ -121,7 +126,7 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		path = resolved
 	}
 	if target == "agent" && path == "" {
-		path = r.memory.TargetPath(s.AgentID)
+		path = ownerTarget
 		if scope == "environment" {
 			path = r.memory.ProfileNotesPath()
 		}
@@ -142,7 +147,7 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		if _, legacy := args["scope"]; legacy && destination == "" {
 			legacyPath = path
 		}
-		result, err := r.memory.SaveKeepRecord(s.AgentID, legacyPath, name, note, stringValue(args["operation"], ""), s.UntrustedInTurn(), args["name"] == nil && args["subject"] == nil)
+		result, err := r.memory.SaveKeepRecord(owner, legacyPath, name, note, stringValue(args["operation"], ""), s.UntrustedInTurn(), args["name"] == nil && args["subject"] == nil)
 		if err != nil {
 			return "", err
 		}
@@ -153,7 +158,7 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		if len([]rune(note)) > 200 && destination != "record" {
 			reason = " (too long for memory)"
 		}
-		return r.withUsage(s.AgentID, "ok: "+result+reason)
+		return r.withUsage(owner, "ok: "+result+reason)
 	}
 	var moved []string
 	var changedSubject bool
@@ -189,9 +194,9 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	if duplicate {
 		if reference != "" {
-			return r.withUsage(s.AgentID, "ok: the fact already has that value")
+			return r.withUsage(owner, "ok: the fact already has that value")
 		}
-		return r.withUsage(s.AgentID, "ok: already noted")
+		return r.withUsage(owner, "ok: already noted")
 	}
 	replaced := ""
 	if changedSubject {
@@ -205,15 +210,15 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		trimmed = " Moved to records: " + strings.Join(moved, ", ") + "."
 	}
 	r.bus.Publish(events.New(events.MemoryNoted, s.ID, s.Run.LastRunID, map[string]any{
-		"note": note, "path": path, "target": target, "agent_id": s.AgentID,
+		"note": note, "path": path, "target": target, "agent_id": s.AgentIDCopy(),
 		// the transcript row shows scope and whether it replaced.
 		"scope": scope, "replaced": reference != "" || strings.TrimSpace(write.Replaces) != "", "replaced_note": firstWords(write.Replaces, 8),
 		"untrusted_in_turn": write.UntrustedInTurn,
 	}))
 	if reference != "" {
-		return r.withUsage(s.AgentID, fmt.Sprintf("ok: updated the existing %s fact", scope))
+		return r.withUsage(owner, fmt.Sprintf("ok: updated the existing %s fact", scope))
 	}
-	return r.withUsage(s.AgentID, fmt.Sprintf("ok: noted as %s; active next session.%s%s", scope, replaced, trimmed))
+	return r.withUsage(owner, fmt.Sprintf("ok: noted as %s; active next session.%s%s", scope, replaced, trimmed))
 }
 
 // unknownReference refuses a reference recall did not return, by name (item 35h). It
@@ -237,8 +242,8 @@ func (e referenceError) Unwrap() []error { return []error{e.refusal, e.cause} }
 
 // remove takes one saved note out through the store's own removal, which keeps it in the
 // layer's removed-notes record as a removal from Settings does (item 35h).
-func (r *Remember) remove(s *session.Session, scope, reference string) (string, error) {
-	facts, err := r.memory.Facts(s.AgentID, s.Workspace, false)
+func (r *Remember) remove(s *session.Session, owner, scope, reference string) (string, error) {
+	facts, err := r.memory.Facts(owner, s.Workspace, false)
 	if err != nil {
 		return "", err
 	}
@@ -255,7 +260,7 @@ func (r *Remember) remove(s *session.Session, scope, reference string) (string, 
 	if found.Scope != "" && found.Scope != scope {
 		return "", fmt.Errorf("%w: the note %q is a %s note, not %s", memory.ErrInvalidWrite, reference, found.Scope, scope)
 	}
-	removed, err := r.memory.RemoveFact(s.AgentID, s.Workspace, reference)
+	removed, err := r.memory.RemoveFact(owner, s.Workspace, reference)
 	if errors.Is(err, memory.ErrNoteNotFound) || err == nil && !removed {
 		return "", unknownReference(reference, memory.ErrNoteNotFound)
 	}

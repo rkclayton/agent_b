@@ -299,7 +299,11 @@ func (r *Registry) createLike(sourceID, createdBy string) (*Session, error) {
 		enabled[tool.Name] = tool.Enabled
 	}
 	agentID := snapshot.AgentID
-	if _, found := r.resolveAgent(agentID); agentID == "" || !found {
+	agent, found := r.config().AgentByOwnerID(snapshot.OwnerID)
+	if found {
+		agentID = config.AgentID(agent.Name)
+	}
+	if !found {
 		agentID = r.config().DefaultAgentID()
 		if agentID == "" {
 			agentID = snapshot.ConnectionID
@@ -335,8 +339,18 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		}
 	}
 	agent, ok := r.resolveAgent(agentID)
-	if !ok {
+	if saved.OwnerID != "" {
+		agent, ok = r.config().AgentByOwnerID(saved.OwnerID)
+	}
+	if !ok && saved.OwnerID == "" {
 		return nil, fmt.Errorf("restore session %s: unknown agent %s", saved.ID, agentID)
+	}
+	if !ok {
+		agent = &config.Agent{Name: firstNonempty(saved.AgentName, agentID)}
+		saved.ReadOnlyHistory = true
+	}
+	if saved.OwnerID == "" || saved.OwnerID != agent.OwnerID {
+		saved.AgentMemoryContent, saved.AgentMemoryPath = "", ""
 	}
 	createdAt, err := time.Parse(time.RFC3339Nano, saved.CreatedAt)
 	if err != nil {
@@ -420,7 +434,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		connectionLabel = connection.Label
 	}
 	s := &Session{
-		ID: saved.ID, Label: saved.Label, AgentID: config.AgentID(agent.Name), ConnectionID: connectionID,
+		ID: saved.ID, Label: saved.Label, OwnerID: saved.OwnerID, AgentID: config.AgentID(agent.Name), ConnectionID: connectionID,
 		AgentName: saved.AgentName, BConnection: connectionLabel, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: saved.NetworkBoundary, NetworkBoundarySet: saved.NetworkBoundarySet, MediaCapabilities: saved.MediaCapabilities, MediaCapabilitiesSet: saved.MediaCapabilitiesSet,
 		Workspace: workspace, WorkspaceMissing: workspaceMissing, Scratch: saved.Scratch,
 		ProjectBlock: saved.ProjectContent, ProjectFiles: append([]string(nil), saved.ProjectFiles...), ProjectNotes: append([]string(nil), saved.ProjectNotes...), ProjectRoots: append([]string(nil), saved.ProjectRoots...),
@@ -556,7 +570,7 @@ func (r *Registry) createLocked(label, agentID, workspace string, enabled map[st
 	}
 	agentMemoryBlock, agentMemoryPath := "", ""
 	if r.agentMemory != nil {
-		agentMemoryBlock, agentMemoryPath, err = r.agentMemory(context.Background(), agentID, agent.B)
+		agentMemoryBlock, agentMemoryPath, err = r.agentMemory(context.Background(), agent.OwnerID, agent.B)
 		if err != nil {
 			return nil, err
 		}
@@ -571,7 +585,7 @@ func (r *Registry) createLocked(label, agentID, workspace string, enabled map[st
 		}
 	}
 	settings := r.config()
-	session := &Session{LoadFolderMemory: r.folderLoader(connectionID), ID: id, Label: label, AgentID: agentID, ConnectionID: connectionID, AgentName: agent.Name, BConnection: connection.Label, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: NetworkBoundary(settings), NetworkBoundarySet: true, MediaCapabilities: MediaCapabilities(settings, connection, tools), MediaCapabilitiesSet: true, Workspace: abs, WorkspaceMissing: setup.Missing, Scratch: scratch, ProjectBlock: setup.Instructions.Block, ProjectFiles: setup.Instructions.Files, ProjectNotes: setup.Instructions.Notes, Run: RunState{Status: "idle"}, ToolsEnabled: tools, ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, CreatedAt: createdAt, LogPath: logPath, Runnable: runnable, NotRunnableReason: reason, DegradedNotes: degradedFeatures(connection, settings.Context.Accounting), MemoryBlock: memoryBlock, MemoryPath: memoryPath, AgentMemoryBlock: agentMemoryBlock, AgentMemoryPath: agentMemoryPath, MachineMemoryBlock: machineMemoryBlock, MachineMemoryPath: machineMemoryPath, MemoryMaxTokens: settings.Memory.MaxTokens, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}, toolResultDirectory: r.writers.ToolResultDirectory(id)}
+	session := &Session{LoadFolderMemory: r.folderLoader(connectionID), ID: id, Label: label, OwnerID: agent.OwnerID, AgentID: agentID, ConnectionID: connectionID, AgentName: agent.Name, BConnection: connection.Label, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: NetworkBoundary(settings), NetworkBoundarySet: true, MediaCapabilities: MediaCapabilities(settings, connection, tools), MediaCapabilitiesSet: true, Workspace: abs, WorkspaceMissing: setup.Missing, Scratch: scratch, ProjectBlock: setup.Instructions.Block, ProjectFiles: setup.Instructions.Files, ProjectNotes: setup.Instructions.Notes, Run: RunState{Status: "idle"}, ToolsEnabled: tools, ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, CreatedAt: createdAt, LogPath: logPath, Runnable: runnable, NotRunnableReason: reason, DegradedNotes: degradedFeatures(connection, settings.Context.Accounting), MemoryBlock: memoryBlock, MemoryPath: memoryPath, AgentMemoryBlock: agentMemoryBlock, AgentMemoryPath: agentMemoryPath, MachineMemoryBlock: machineMemoryBlock, MachineMemoryPath: machineMemoryPath, MemoryMaxTokens: settings.Memory.MaxTokens, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}, toolResultDirectory: r.writers.ToolResultDirectory(id)}
 	session.retainedResults = r.writers.RetainedResults()
 	if r.workspaces != nil && !setup.Missing {
 		r.configureProjects(session)
@@ -1249,7 +1263,7 @@ func (r *Registry) SetConnection(id, connectionID string) error {
 }
 
 func (r *Registry) SetAgent(id, agentID string) error {
-	return r.setAgentConnection(id, agentID, "")
+	return r.setAgentConnection(id, agentID, "", true)
 }
 
 // AgentDefault is the PendingModel word for "use the agent's default".
@@ -1287,7 +1301,7 @@ func (r *Registry) SetChatModel(id, connectionID string) (pending bool, err erro
 		r.publishModelChoice(item)
 		return true, nil
 	}
-	if err := r.setAgentConnection(id, item.AgentIDCopy(), connectionID); err != nil {
+	if err := r.setAgentConnection(id, item.AgentIDCopy(), connectionID, false); err != nil {
 		return false, err
 	}
 	item.mu.Lock()
@@ -1325,10 +1339,10 @@ func (r *Registry) RebindConnection(id, connectionID string) error {
 	if !ok {
 		return fmt.Errorf("session not found")
 	}
-	return r.setAgentConnection(id, item.AgentIDCopy(), connectionID)
+	return r.setAgentConnection(id, item.AgentIDCopy(), connectionID, false)
 }
 
-func (r *Registry) setAgentConnection(id, agentID, connectionID string) error {
+func (r *Registry) setAgentConnection(id, agentID, connectionID string, selectAgent bool) error {
 	s, ok := r.Get(id)
 	if !ok {
 		return fmt.Errorf("session not found")
@@ -1338,6 +1352,10 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string) error {
 		return fmt.Errorf("agent_id: unknown agent %s", agentID)
 	}
 	snapshot := s.Snapshot()
+	ownerID := snapshot.OwnerID
+	if selectAgent {
+		ownerID = agent.OwnerID
+	}
 	if snapshot.ReadOnlyHistory {
 		return fmt.Errorf("read-only history")
 	}
@@ -1379,7 +1397,7 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string) error {
 	agentMemoryBlock, agentMemoryPath := "", ""
 	if r.agentMemory != nil {
 		var err error
-		agentMemoryBlock, agentMemoryPath, err = r.agentMemory(context.Background(), agentID, connectionID)
+		agentMemoryBlock, agentMemoryPath, err = r.agentMemory(context.Background(), ownerID, connectionID)
 		if err != nil {
 			return err
 		}
@@ -1398,14 +1416,14 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string) error {
 		}
 	}
 	s.mu.Lock()
-	s.AgentID, s.ConnectionID, s.AgentName, s.BConnection = agentID, connectionID, agent.Name, connection.Label
+	s.AgentID, s.OwnerID, s.ConnectionID, s.AgentName, s.BConnection = agentID, ownerID, connectionID, agent.Name, connection.Label
 	s.LoadFolderMemory = r.folderLoader(connectionID)
 	s.PromptAddendum, s.ToolsEnabled = agent.Prompt, enabled
 	s.MediaCapabilities, s.MediaCapabilitiesSet = MediaCapabilities(r.config(), connection, enabled), true
 	s.Runnable, s.NotRunnableReason = true, ""
 	s.MemoryBlock, s.MemoryPath, s.AgentMemoryBlock, s.AgentMemoryPath, s.Budget = memoryBlock, memoryPath, agentMemoryBlock, agentMemoryPath, initialBudget(connection)
 	s.mu.Unlock()
-	data := map[string]any{"session_id": id, "agent_id": agentID, "connection_id": connectionID, "agent_name": agent.Name, "b_connection": connection.Label, "runnable": true, "not_runnable_reason": "", "memory_path": memoryPath, "memory_content": memoryBlock}
+	data := map[string]any{"session_id": id, "agent_id": agentID, "owner_id": ownerID, "connection_id": connectionID, "agent_name": agent.Name, "b_connection": connection.Label, "runnable": true, "not_runnable_reason": "", "memory_path": memoryPath, "memory_content": memoryBlock, "agent_memory_path": agentMemoryPath, "agent_memory_content": agentMemoryBlock}
 	if snapshot.AgentID != agentID {
 		data["notice"] = "Agent changed from " + snapshot.AgentName + " to " + agent.Name + "."
 	}
@@ -1429,7 +1447,7 @@ func (r *Registry) applyAgentProfile(agentID string, keepConnection bool) error 
 	}
 	for _, item := range r.List() {
 		snapshot := item.Snapshot()
-		if snapshot.AgentID != agentID || snapshot.Closed {
+		if snapshot.OwnerID != agent.OwnerID || snapshot.Closed || (agent.OwnerID == "" && snapshot.AgentID != agentID) {
 			continue
 		}
 		if snapshot.Run.Status == "running" || snapshot.Run.Status == "stopping" {
@@ -1463,7 +1481,7 @@ func (r *Registry) applyAgentProfile(agentID string, keepConnection bool) error 
 		agentMemoryBlock, agentMemoryPath := snapshot.AgentMemoryContent, snapshot.AgentMemoryPath
 		if r.agentMemory != nil {
 			var err error
-			agentMemoryBlock, agentMemoryPath, err = r.agentMemory(context.Background(), agentID, connectionID)
+			agentMemoryBlock, agentMemoryPath, err = r.agentMemory(context.Background(), agent.OwnerID, connectionID)
 			if err != nil {
 				return err
 			}
@@ -1476,7 +1494,7 @@ func (r *Registry) applyAgentProfile(agentID string, keepConnection bool) error 
 		item.Budget = initialBudget(connection)
 		item.mu.Unlock()
 		r.bus.Publish(events.New(events.SessionUpdated, item.ID, "", map[string]any{
-			"session_id": item.ID, "agent_id": agentID, "connection_id": connectionID,
+			"session_id": item.ID, "agent_id": agentID, "owner_id": agent.OwnerID, "connection_id": connectionID,
 			"agent_name": agent.Name, "b_connection": connection.Label, "runnable": true,
 			"not_runnable_reason": "", "memory_path": memoryPath, "memory_content": memoryBlock,
 			"agent_memory_path": agentMemoryPath, "agent_memory_content": agentMemoryBlock,
@@ -1548,7 +1566,7 @@ func (r *Registry) Reset(id string) (string, error) {
 		s.MemoryBlock, s.MemoryPath = block, memoryPath
 	}
 	if r.agentMemory != nil {
-		block, path, loadErr := r.agentMemory(context.Background(), s.AgentID, s.ConnectionID)
+		block, path, loadErr := r.agentMemory(context.Background(), s.OwnerID, s.ConnectionID)
 		if loadErr != nil {
 			s.mu.Unlock()
 			return "", loadErr
@@ -1605,6 +1623,10 @@ func (r *Registry) Reopen(id string) error {
 		return fmt.Errorf("session not found")
 	}
 	s.mu.Lock()
+	if s.deleting {
+		s.mu.Unlock()
+		return fmt.Errorf("session is being deleted")
+	}
 	// Already open — a phone's message reopened it, or another window did — is what the
 	// caller wanted; a page that still saw it closed opens it rather than failing (30j).
 	if !s.Closed {
@@ -1632,6 +1654,11 @@ func (r *Registry) BeginSubmission(id string, reopen bool) (*Session, error) {
 		return nil, fmt.Errorf("session not found")
 	}
 	s.mu.Lock()
+	if s.deleting {
+		s.mu.Unlock()
+		r.mu.Unlock()
+		return nil, fmt.Errorf("session is being deleted")
+	}
 	if s.ReadOnlyHistory {
 		s.mu.Unlock()
 		r.mu.Unlock()
@@ -1672,17 +1699,20 @@ func (r *Registry) Delete(id string) (events.SessionInventory, error) {
 		r.mu.Unlock()
 		return events.SessionInventory{}, fmt.Errorf("session not found")
 	}
-	if !s.IsClosed() {
+	s.mu.Lock()
+	if !s.Closed || s.deleting || s.submitting > 0 || runInProgress(s.Run.Status) {
+		s.mu.Unlock()
 		r.mu.Unlock()
-		return events.SessionInventory{}, fmt.Errorf("session must be closed before deletion")
+		return events.SessionInventory{}, fmt.Errorf("session must be idle and closed before deletion")
 	}
-	if s.IsRunning() {
-		r.mu.Unlock()
-		return events.SessionInventory{}, fmt.Errorf("session is running")
-	}
+	s.deleting = true
+	s.mu.Unlock()
 	r.mu.Unlock()
 	inventory, err := r.writers.DeleteSession(id)
 	if err != nil {
+		s.mu.Lock()
+		s.deleting = false
+		s.mu.Unlock()
 		return events.SessionInventory{}, err
 	}
 	r.mu.Lock()

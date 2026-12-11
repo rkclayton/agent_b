@@ -405,6 +405,8 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 }
 
 func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState) []byte {
+	s.agentChangeMu.Lock()
+	defer s.agentChangeMu.Unlock()
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(request.Body, &fields); err != nil {
 		return s.appProblem(request.ID, http.StatusBadRequest, "the chat.open body is not an object")

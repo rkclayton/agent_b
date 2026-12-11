@@ -45,7 +45,7 @@ func TestUserReplyPreferenceFollowsProfileSwitch(t *testing.T) {
 	cfg.Connections[0].BaseURL, cfg.Connections[0].Model = model.URL, "fixture"
 	cfg.Connections[0].Context.NCtx = 32768
 	cfg.Connections[0].Capabilities.Streaming, cfg.Connections[0].Capabilities.ToolCalls = true, true
-	cfg.Agents = append(cfg.Agents, config.Agent{Name: "other", B: "local", Toolset: []string{"recall"}}, config.Agent{Name: "private", B: "local", Private: true})
+	cfg.Agents = append(cfg.Agents, config.Agent{Name: "other", OwnerID: config.NewAgentOwnerID(), B: "local", Toolset: []string{"recall"}}, config.Agent{Name: "private", OwnerID: config.NewAgentOwnerID(), B: "local", Private: true})
 	manager := memory.New(data, func() config.Config { return cfg }, nil)
 	bus := events.NewBus()
 	writers, err := events.NewWriters(filepath.Join(data, "logs"))

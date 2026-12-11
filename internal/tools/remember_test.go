@@ -23,9 +23,11 @@ func memoryTools(t *testing.T) (*Remember, *Recall, *session.Session, string) {
 	baseDir := t.TempDir()
 	workspace := filepath.Join(baseDir, "workspace")
 	cfg := config.Defaults(workspace)
+	coder := config.Agent{Name: "coder", OwnerID: config.NewAgentOwnerID()}
+	cfg.Agents = append(cfg.Agents, coder)
 	cfg.Memory.Dir = filepath.Join(baseDir, "memory")
 	manager := memory.New(baseDir, func() config.Config { return cfg }, nil)
-	return NewRemember(manager, events.NewBus()), NewRecall(manager, nil), &session.Session{ID: "memory-test", AgentID: "coder", Workspace: workspace}, baseDir
+	return NewRemember(manager, events.NewBus()), NewRecall(manager, nil), &session.Session{ID: "memory-test", AgentID: "coder", OwnerID: coder.OwnerID, Workspace: workspace}, baseDir
 }
 
 func TestRepositoryNoteLivesOutsideGitAndLoadsFromSubfolders32z(t *testing.T) {
@@ -212,7 +214,7 @@ func TestRecallReadsRememberEntryAndRememberStillDetectsDuplicate(t *testing.T) 
 func TestRememberUpdatesSharedLegacyFactFromPrivateAgent(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
-	cfg.Agents = append(cfg.Agents, config.Agent{Name: "Reviewer", Private: true})
+	cfg.Agents = append(cfg.Agents, config.Agent{Name: "Reviewer", OwnerID: config.NewAgentOwnerID(), Private: true})
 	manager := memory.New(root, func() config.Config { return cfg }, nil)
 	write := func(path, sentence string) {
 		t.Helper()
@@ -222,7 +224,7 @@ func TestRememberUpdatesSharedLegacyFactFromPrivateAgent(t *testing.T) {
 	}
 	write(manager.SharedPath(), "Gateway address was gateway-old.example.test")
 	write(manager.AgentPath("reviewer"), "Reviewer gateway address is different.example.test")
-	agent := &session.Session{ID: "private-chat", AgentID: "reviewer", Workspace: root, ToolsEnabled: map[string]bool{"recall": true, "remember": true}}
+	agent := &session.Session{ID: "private-chat", AgentID: "reviewer", OwnerID: cfg.Agents[1].OwnerID, Workspace: root, ToolsEnabled: map[string]bool{"recall": true, "remember": true}}
 	recall := NewRecall(manager, nil)
 	remember := NewRemember(manager, events.NewBus())
 	registry := New(recall, remember)
@@ -254,7 +256,7 @@ func TestRememberUpdatesSharedLegacyFactFromPrivateAgent(t *testing.T) {
 			t.Fatalf("registered update: %+v, want %s", outcome, want)
 		}
 	}
-	other := &session.Session{ID: "other-chat", AgentID: "agent_b", Workspace: root, ToolsEnabled: map[string]bool{"recall": true, "remember": true}}
+	other := &session.Session{ID: "other-chat", AgentID: "agent_b", OwnerID: cfg.Agents[0].OwnerID, Workspace: root, ToolsEnabled: map[string]bool{"recall": true, "remember": true}}
 	if privateReference == "" || registry.CallDetailed(t.Context(), other, "remember", map[string]any{"scope": "user", "note": "cross-profile write", "reference": privateReference}).OK {
 		t.Fatal("a shared agent can write to the private store")
 	}
@@ -286,7 +288,7 @@ func TestRememberRejectsAnAmbiguousRecalledReference(t *testing.T) {
 	if _, err := manager.WriteNote(manager.SharedPath(), memory.Write{Note: "Fixture fact", Scope: "user"}); err != nil {
 		t.Fatal(err)
 	}
-	chat := &session.Session{ID: "fixture", AgentID: "agent_b", ToolsEnabled: map[string]bool{"remember": true}}
+	chat := &session.Session{ID: "fixture", AgentID: "agent_b", OwnerID: cfg.Agents[0].OwnerID, ToolsEnabled: map[string]bool{"remember": true}}
 	facts, err := manager.Facts(chat.AgentID, "", false)
 	if err != nil || len(facts) != 1 || facts[0].Reference == "" {
 		t.Fatalf("fixture fact: %v, %v", facts, err)

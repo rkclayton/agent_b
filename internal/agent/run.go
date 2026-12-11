@@ -292,16 +292,23 @@ func (r *Runner) Configure(cfg config.Config) {
 func (r *Runner) refreshAgent(s *session.Session) (*config.Connection, bool) {
 	snapshot := s.Snapshot()
 	if snapshot.AgentID == "" {
+		if !config.ValidAgentOwnerID(snapshot.OwnerID) {
+			s.ClearInheritedAgentMemory()
+		}
 		return r.connection(snapshot.ConnectionID)
 	}
 	cfg := r.cfg()
 	agentID := snapshot.AgentID
-	agent, ok := cfg.Agent(agentID)
+	agent, ok := cfg.AgentByOwnerID(snapshot.OwnerID)
 	changedProfile := false
-	if !ok {
+	deletedOwner := !ok && config.ValidAgentOwnerID(snapshot.OwnerID)
+	if ok {
+		agentID = config.AgentID(agent.Name)
+	} else {
+		s.ClearInheritedAgentMemory()
 		agentID = cfg.DefaultAgentID()
 		agent, ok = cfg.Agent(agentID)
-		changedProfile = ok
+		changedProfile = ok && (deletedOwner || agentID != snapshot.AgentID)
 		if !ok {
 			// Direct runner fixtures can provide a connection without a complete Config.
 			return r.connection(snapshot.ConnectionID)
@@ -318,9 +325,17 @@ func (r *Runner) refreshAgent(s *session.Session) (*config.Connection, bool) {
 	if !ok {
 		return nil, false
 	}
-	s.ApplyAgentConfig(agentID, *agent, *connection)
+	ownerID := ""
+	notice := "Agent binding unavailable; using agent_b."
+	if deletedOwner {
+		s.ApplyFallbackAgentConfig(agentID, *agent, *connection)
+		ownerID = agent.OwnerID
+		notice = "Agent profile deleted; using agent_b."
+	} else {
+		s.ApplyAgentConfig(agentID, *agent, *connection)
+	}
 	if changedProfile {
-		r.bus.Publish(events.New(events.SessionUpdated, snapshot.ID, "", map[string]any{"session_id": snapshot.ID, "agent_id": agentID, "connection_id": connection.ID, "notice": "Agent profile deleted; using agent_b."}))
+		r.bus.Publish(events.New(events.SessionUpdated, snapshot.ID, "", map[string]any{"session_id": snapshot.ID, "agent_id": agentID, "owner_id": ownerID, "agent_memory_content": "", "agent_memory_path": "", "connection_id": connection.ID, "notice": notice}))
 	}
 	return connection, true
 }
@@ -410,7 +425,7 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 	}
 	parentRoom := max(0, parentState.Budget.NCtx-guardedPromptTokens(parentState.Budget))
 	child := &session.Session{
-		ID: parent.ID + "-delegate-" + r.id("e"), Label: "delegate", Role: "e", AgentID: parentState.AgentID,
+		ID: parent.ID + "-delegate-" + r.id("e"), Label: "delegate", Role: "e", AgentID: parentState.AgentID, OwnerID: parentState.OwnerID,
 		ParentSessionID: parent.ID,
 		ConnectionID:    connectionID, Workspace: workspace,
 		SkillsRoot: parent.SkillsRoot, SkillStateRoot: parent.SkillStateRoot,
@@ -1484,7 +1499,7 @@ func (r *Runner) withRecordDirectory(system string, s *session.Session) (string,
 	if r.recordDirectory == nil || !r.cfg().Memory.Enabled {
 		return system, nil
 	}
-	index, err := r.recordDirectory(s.AgentIDCopy(), s.MemoryFolder())
+	index, err := r.recordDirectory(s.OwnerIDCopy(), s.MemoryFolder())
 	if err != nil {
 		return "", err
 	}

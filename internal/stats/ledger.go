@@ -3,6 +3,8 @@ package stats
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"harness/internal/config"
 	"os"
 	"path/filepath"
 	"sync"
@@ -148,6 +150,7 @@ func (m *Manager) load(id string) *Ledger {
 	value := empty(id)
 	if data, err := os.ReadFile(m.path(id)); err == nil {
 		_ = json.Unmarshal(data, value)
+		value.AgentID = id
 	}
 	if value.Agent.Tools == nil {
 		value.Agent.Tools = map[string]Tool{}
@@ -196,8 +199,8 @@ func (m *Manager) identity(sessionID string) (string, string, bool) {
 	if !ok {
 		return "", "", false
 	}
-	s := item.Snapshot()
-	return s.AgentID, s.ConnectionID, true
+	owner, connection := item.OwnerConnection()
+	return owner, connection, config.ValidAgentOwnerID(owner)
 }
 func touch(c *Counters, at string) {
 	if c.Tools == nil {
@@ -388,11 +391,17 @@ func clone(value *Ledger) Ledger {
 	return out
 }
 func (m *Manager) Snapshot(id string) Ledger {
+	if !config.ValidAgentOwnerID(id) {
+		return *empty("")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return clone(m.load(id))
 }
 func (m *Manager) Clear(id string) error {
+	if !config.ValidAgentOwnerID(id) {
+		return errors.New("unknown agent owner")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	value := empty(id)
@@ -401,6 +410,9 @@ func (m *Manager) Clear(id string) error {
 }
 
 func (m *Manager) Delete(id string) error {
+	if !config.ValidAgentOwnerID(id) {
+		return errors.New("unknown agent owner")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.ledgers, id)
@@ -411,19 +423,15 @@ func (m *Manager) Delete(id string) error {
 	return err
 }
 
-func (m *Manager) Rename(from, to string) error {
+func (m *Manager) HasLedger(id string) (bool, error) {
+	if !config.ValidAgentOwnerID(id) {
+		return false, errors.New("unknown agent owner")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	value := m.load(from)
-	value.AgentID = to
-	delete(m.ledgers, from)
-	m.ledgers[to] = value
-	if err := m.save(value); err != nil {
-		return err
-	}
-	err := os.Remove(m.path(from))
+	_, err := os.Stat(m.path(id))
 	if os.IsNotExist(err) {
-		return nil
+		return false, nil
 	}
-	return err
+	return err == nil, err
 }

@@ -19,7 +19,7 @@ func rememberRig35h(t *testing.T, budget int) (*tools.Registry, *memory.Manager,
 	cfg := config.Defaults(root)
 	cfg.Memory.MaxTokens = budget
 	manager := memory.New(root, func() config.Config { return cfg }, nil)
-	chat := &session.Session{ID: "fixture", AgentID: "agent_b", ToolsEnabled: map[string]bool{"remember": true}}
+	chat := &session.Session{ID: "fixture", AgentID: "agent_b", OwnerID: cfg.Agents[0].OwnerID, ToolsEnabled: map[string]bool{"remember": true}}
 	remember := tools.NewRemember(manager, events.NewBus())
 	remember.SetConfig(func() config.Config { return cfg })
 	return tools.New(remember), manager, chat

@@ -85,7 +85,7 @@ func writeRetainedList(writers *events.Writers, view projection.Snapshot) error 
 	}
 	view = projection.Snapshot{
 		SchemaVersion: view.SchemaVersion, Complete: view.Complete, ID: view.ID, Label: view.Label,
-		AgentID: view.AgentID, AgentName: view.AgentName, ConnectionID: view.ConnectionID, BConnection: view.BConnection,
+		AgentID: view.AgentID, OwnerID: view.OwnerID, AgentName: view.AgentName, ConnectionID: view.ConnectionID, BConnection: view.BConnection,
 		Role: view.Role, ReadOnlyHistory: view.ReadOnlyHistory, CreatedAt: view.CreatedAt, LastActivity: view.LastActivity, Folder: view.Folder,
 		Workspace: view.Workspace, WorkspaceDir: view.WorkspaceDir, WorkspaceMissing: view.WorkspaceMissing, Scratch: view.Scratch,
 		Run:    projection.Run{Status: view.Run.Status, LastStopReason: view.Run.LastStopReason},

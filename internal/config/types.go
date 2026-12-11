@@ -99,6 +99,7 @@ type ProfileCatalog struct {
 }
 
 type Agent struct {
+	OwnerID           string                  `json:"owner_id,omitempty"`
 	Name              string                  `json:"name"`
 	Thinking          bool                    `json:"thinking"`
 	Effort            string                  `json:"effort,omitempty"`

@@ -37,6 +37,7 @@ type Snapshot struct {
 	RestoreConfiguredTools bool             `json:"-"`
 	ID                     string           `json:"id"`
 	Label                  string           `json:"label"`
+	OwnerID                string           `json:"owner_id,omitempty"`
 	AgentID                string           `json:"agent_id"`
 	ConnectionID           string           `json:"connection_id"`
 	AgentName              string           `json:"agent_name"`
@@ -107,12 +108,13 @@ type Snapshot struct {
 	PendingModel  string `json:"pending_model,omitempty"`
 }
 type Session struct {
-	ID, Label, AgentID, ConnectionID, Workspace string
-	Role, SkillsRoot, SkillStateRoot            string
-	ReadOnlyHistory                             bool
-	OperatorRoot                                string
-	ParentSessionID                             string
-	Unattended                                  bool
+	deleting                                             bool
+	ID, Label, AgentID, OwnerID, ConnectionID, Workspace string
+	Role, SkillsRoot, SkillStateRoot                     string
+	ReadOnlyHistory                                      bool
+	OperatorRoot                                         string
+	ParentSessionID                                      string
+	Unattended                                           bool
 	// cards refused while unattended, for this run.
 	boundaryHits        []string
 	WorkspaceMissing    bool
@@ -231,7 +233,7 @@ func (s *Session) SnapshotUnlocked() Snapshot {
 			tools = append(tools, ToolState{Name: name, Enabled: enabled, Calls: s.ToolCalls[name], SchemaTokens: s.SchemaTokens[name], MarginalTokens: s.MarginalTokens[name]})
 		}
 	}
-	return Snapshot{ExternalContentSeen: s.externalContentSeen, OutsideSource: s.outsideSource, UntrustedConfirmOff: s.untrustedConfirmOff, ModelOverride: s.modelOverride, PendingModel: s.pendingModel, Tasks: append([]events.TaskItem(nil), s.tasks...), ID: s.ID, Label: s.Label, AgentID: s.AgentID, ConnectionID: s.ConnectionID, AgentName: s.AgentName, BConnection: s.BConnection, Role: s.Role, ReadOnlyHistory: s.ReadOnlyHistory, CreatedAt: s.CreatedAt.Format(time.RFC3339Nano), Closed: s.Closed, NamePinned: s.NamePinned, Origin: s.Origin, Owner: s.Owner, Workspace: s.Workspace, WorkspaceDir: s.Workspace, WorkspaceMissing: s.WorkspaceMissing, Scratch: s.Scratch, ProjectContent: s.ProjectBlock, ProjectFiles: append([]string(nil), s.ProjectFiles...), ProjectNotes: append([]string(nil), s.ProjectNotes...), ProjectRoots: append([]string(nil), s.ProjectRoots...), Run: s.Run, Tools: tools, Messages: append([]events.Message{}, s.Messages...), Budget: s.Budget, QueuedMessages: s.queuedMessages, QueuedMessageIDs: append([]string(nil), s.queuedMessageIDs...), Runnable: s.Runnable, NotRunnableReason: s.NotRunnableReason, DegradedNotes: append([]string(nil), s.DegradedNotes...), MemoryPath: s.MemoryPath, MemoryContent: s.MemoryBlock, AgentMemoryPath: s.AgentMemoryPath, AgentMemoryContent: s.AgentMemoryBlock, MemoryTokens: estimateMemoryTokens(s.MemoryBlock), AgentMemoryTokens: estimateMemoryTokens(s.AgentMemoryBlock), MemoryMaxTokens: s.MemoryMaxTokens, MemoryOverBudget: overBudget(s.MemoryBlock, s.MemoryMaxTokens), AgentMemoryOverBudget: overBudget(s.AgentMemoryBlock, s.MemoryMaxTokens), PromptAddendum: s.PromptAddendum, NetworkBoundary: s.NetworkBoundary, NetworkBoundarySet: s.NetworkBoundarySet, MediaCapabilities: s.MediaCapabilities, MediaCapabilitiesSet: s.MediaCapabilitiesSet, LogPath: s.LogPath, ModelTurns: s.modelTurns, CompactionCount: s.compactionCount, CompactionTokenDelta: s.compactionTokenDelta, CompactionModelCalls: s.compactionModelCalls, CompactionPrompt: s.compactionPrompt, CompactionCompletion: s.compactionCompletion}
+	return Snapshot{ExternalContentSeen: s.externalContentSeen, OutsideSource: s.outsideSource, UntrustedConfirmOff: s.untrustedConfirmOff, ModelOverride: s.modelOverride, PendingModel: s.pendingModel, Tasks: append([]events.TaskItem(nil), s.tasks...), ID: s.ID, Label: s.Label, AgentID: s.AgentID, OwnerID: s.OwnerID, ConnectionID: s.ConnectionID, AgentName: s.AgentName, BConnection: s.BConnection, Role: s.Role, ReadOnlyHistory: s.ReadOnlyHistory, CreatedAt: s.CreatedAt.Format(time.RFC3339Nano), Closed: s.Closed, NamePinned: s.NamePinned, Origin: s.Origin, Owner: s.Owner, Workspace: s.Workspace, WorkspaceDir: s.Workspace, WorkspaceMissing: s.WorkspaceMissing, Scratch: s.Scratch, ProjectContent: s.ProjectBlock, ProjectFiles: append([]string(nil), s.ProjectFiles...), ProjectNotes: append([]string(nil), s.ProjectNotes...), ProjectRoots: append([]string(nil), s.ProjectRoots...), Run: s.Run, Tools: tools, Messages: append([]events.Message{}, s.Messages...), Budget: s.Budget, QueuedMessages: s.queuedMessages, QueuedMessageIDs: append([]string(nil), s.queuedMessageIDs...), Runnable: s.Runnable, NotRunnableReason: s.NotRunnableReason, DegradedNotes: append([]string(nil), s.DegradedNotes...), MemoryPath: s.MemoryPath, MemoryContent: s.MemoryBlock, AgentMemoryPath: s.AgentMemoryPath, AgentMemoryContent: s.AgentMemoryBlock, MemoryTokens: estimateMemoryTokens(s.MemoryBlock), AgentMemoryTokens: estimateMemoryTokens(s.AgentMemoryBlock), MemoryMaxTokens: s.MemoryMaxTokens, MemoryOverBudget: overBudget(s.MemoryBlock, s.MemoryMaxTokens), AgentMemoryOverBudget: overBudget(s.AgentMemoryBlock, s.MemoryMaxTokens), PromptAddendum: s.PromptAddendum, NetworkBoundary: s.NetworkBoundary, NetworkBoundarySet: s.NetworkBoundarySet, MediaCapabilities: s.MediaCapabilities, MediaCapabilitiesSet: s.MediaCapabilitiesSet, LogPath: s.LogPath, ModelTurns: s.modelTurns, CompactionCount: s.compactionCount, CompactionTokenDelta: s.compactionTokenDelta, CompactionModelCalls: s.compactionModelCalls, CompactionPrompt: s.compactionPrompt, CompactionCompletion: s.compactionCompletion}
 }
 
 const staleNetworkBoundaryNote = "network boundary text is stale until reopened"
@@ -739,6 +741,27 @@ func (s *Session) AgentPrompt() string {
 	return s.PromptAddendum
 }
 
+func (s *Session) OwnerConnection() (string, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.OwnerID, s.ConnectionID
+}
+
+func (s *Session) OwnerIDCopy() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if config.ValidAgentOwnerID(s.OwnerID) {
+		return s.OwnerID
+	}
+	return ""
+}
+
+func (s *Session) ClearInheritedAgentMemory() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.AgentMemoryBlock, s.AgentMemoryPath = "", ""
+}
+
 func (s *Session) AgentIDCopy() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -746,9 +769,21 @@ func (s *Session) AgentIDCopy() string {
 }
 
 func (s *Session) ApplyAgentConfig(agentID string, agent config.Agent, connection config.Connection) bool {
-	enabled := agentToolset(agent)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.applyAgentConfigLocked(agentID, agent, connection)
+}
+
+func (s *Session) ApplyFallbackAgentConfig(agentID string, agent config.Agent, connection config.Connection) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.OwnerID = agent.OwnerID
+	s.AgentMemoryBlock, s.AgentMemoryPath = "", ""
+	s.applyAgentConfigLocked(agentID, agent, connection)
+}
+
+func (s *Session) applyAgentConfigLocked(agentID string, agent config.Agent, connection config.Connection) bool {
+	enabled := agentToolset(agent)
 	connectionID := connection.ID
 	changed := s.AgentID != agentID || s.ConnectionID != connectionID || s.AgentName != agent.Name || s.BConnection != connection.Label || s.PromptAddendum != agent.Prompt
 	if !changed {

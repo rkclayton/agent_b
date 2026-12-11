@@ -169,7 +169,8 @@ write internal/attachment/attachment.go 1
 write internal/chatstore/categories.go 2
 write internal/chatstore/store.go 23
 write internal/chatstore/watch.go 1
-write internal/config/load_save.go 4
+write internal/config/load_save.go 3
+write internal/config/settings_file.go 3
 write internal/credential/named.go 3
 write internal/credential/replace_other.go 1
 write internal/credential/store.go 7
@@ -178,14 +179,14 @@ write internal/delivery/delivery.go 3
 write internal/events/jsonl.go 12
 write internal/events/retained.go 10
 write internal/hardening/manager_windows.go 1
-write internal/memory/memory.go 20
+write internal/memory/memory.go 18
 write internal/memory/note_layers.go 2
 write internal/memory/records.go 9
 write internal/modelinstall/install.go 16
 write internal/modelinstall/lifecycle.go 5
 write internal/nativepolicy/native_windows.go 2
 write internal/operatorfiles/manager.go 12
-write internal/profiles/manager.go 10
+write internal/profiles/manager.go 9
 write internal/projection/file.go 5
 write internal/projection/persisted_cache.go 9
 write internal/projectorpins/pins.go 6
@@ -195,7 +196,7 @@ write internal/session/registry.go 4
 write internal/session/repositories.go 3
 write internal/session/session.go 1
 write internal/skills/skills.go 4
-write internal/stats/ledger.go 5
+write internal/stats/ledger.go 4
 write internal/telemetry/sender.go 5
 write internal/tools/atomic_unix.go 1
 write internal/tools/call_service.go 2
@@ -207,6 +208,7 @@ write internal/tools/language_setup.go 3
 write internal/tools/write_file.go 9
 write internal/updater/manager.go 10
 write internal/updater/progress.go 1
+write internal/web/agent_removal.go 2
 write internal/web/artifact_preview.go 3
 write internal/web/attachments.go 6
 write internal/web/broker_host.go 4

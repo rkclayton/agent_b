@@ -9,15 +9,18 @@ import (
 )
 
 type agentRequest struct {
-	Action   string    `json:"action"`
-	ID       string    `json:"id"`
-	SourceID string    `json:"source_id"`
-	Name     *string   `json:"name"`
-	Prompt   *string   `json:"prompt"`
-	Tools    *[]string `json:"tools"`
-	Private  *bool     `json:"private"`
-	Thinking *bool     `json:"thinking"`
-	Effort   *string   `json:"effort"`
+	RemoveData  bool      `json:"remove_data"`
+	SharedChats bool      `json:"shared_chats"`
+	Preview     string    `json:"preview"`
+	Action      string    `json:"action"`
+	ID          string    `json:"id"`
+	SourceID    string    `json:"source_id"`
+	Name        *string   `json:"name"`
+	Prompt      *string   `json:"prompt"`
+	Tools       *[]string `json:"tools"`
+	Private     *bool     `json:"private"`
+	Thinking    *bool     `json:"thinking"`
+	Effort      *string   `json:"effort"`
 }
 
 func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
@@ -32,6 +35,25 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 	var body agentRequest
 	if !decode(w, r, &body) {
 		return
+	}
+	s.agentChangeMu.Lock()
+	defer s.agentChangeMu.Unlock()
+	var preview agentRemoval
+	if body.Action == "delete-preview" || (body.Action == "delete" && (body.RemoveData || body.Preview != "")) {
+		var err error
+		preview, err = s.removalInventory(r.Context(), body.ID)
+		if err != nil {
+			writeError(w, 400, "Agent data could not be counted: "+err.Error(), "agent")
+			return
+		}
+		if body.Action == "delete-preview" {
+			writeJSON(w, 200, preview)
+			return
+		}
+		if body.Preview != preview.Token {
+			writeError(w, 409, "Agent data changed. Open the confirmation again.", "agent")
+			return
+		}
 	}
 	name := ""
 	if body.Name != nil {
@@ -67,6 +89,7 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 		}
 		next := s.cfg.Agents[source]
 		next.Name = name
+		next.OwnerID = config.NewAgentOwnerID()
 		if body.Action == "add" {
 			next.Thinking = true
 		}
@@ -133,6 +156,13 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 404, "agent not found", "id")
 			return
 		}
+		if !body.RemoveData {
+			if err := s.preserveDeletedSkills(s.cfg.Agents[index].OwnerID, s.cfg.Agents[index].Skills); err != nil {
+				s.mu.Unlock()
+				writeError(w, 500, "Skill settings could not be kept. The agent is still present.", "agent")
+				return
+			}
+		}
 		deletedID = body.ID
 		s.cfg.Agents = append(s.cfg.Agents[:index], s.cfg.Agents[index+1:]...)
 		for index := range s.cfg.Connections {
@@ -164,25 +194,19 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 	if s.runner != nil {
 		s.runner.Configure(s.ConfigSnapshot())
 	}
+	message := ""
+	partial := false
 	if deletedID != "" {
-		if s.memoryState != nil {
-			_ = s.memoryState.DeleteAgent(deletedID)
+		if body.RemoveData {
+			message, partial = s.removeListedData(preview.ownerID, preview, body.SharedChats)
+		} else {
+			message = "Deleted agent. Notes, records, chats, skill settings and statistics kept."
 		}
-		if s.statsState != nil {
-			_ = s.statsState.Delete(deletedID)
-		}
-	} else if body.Action == "update" && body.ID == changedID {
+	} else if body.Action == "update" && s.registry != nil {
 		_ = s.registry.RefreshAgentProfile(changedID)
-	} else if body.Action == "update" && body.ID != changedID {
-		if s.memoryState != nil {
-			_ = s.memoryState.RenameAgent(body.ID, changedID)
-		}
-		if s.statsState != nil {
-			_ = s.statsState.Rename(body.ID, changedID)
-		}
 	}
 	s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked}))
-	writeJSON(w, http.StatusOK, map[string]any{"agents": s.ConfigSnapshot().Agents, "agent_id": changedID})
+	writeJSON(w, http.StatusOK, map[string]any{"agents": s.ConfigSnapshot().Agents, "agent_id": changedID, "message": message, "partial": partial})
 }
 
 func sameStrings(a, b []string) bool {

@@ -29,7 +29,7 @@ func (r *Recall) RetainedContent(ctx context.Context, s *session.Session, m even
 	if json.Unmarshal([]byte(m.Content), &page) != nil {
 		return unavailable
 	}
-	allowed := visibleChatAgent(r.config(), s.AgentIDCopy())
+	allowed := visibleChatAgent(r.config(), s.OwnerIDCopy())
 	store := chatstore.New(w.ChatDir())
 	for _, e := range page.Entries {
 		if e.Message != nil && strings.Contains(e.Message.Content, "historical_evidence") {

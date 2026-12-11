@@ -8,6 +8,8 @@ An empty index costs zero and adds no block. The older compact schema descriptio
 
 Skill frontmatter can add a single-line `exclusion` for overlapping intent. An exclusion is at most 120 characters and its description is at most 160 characters. Those two fields appear together and in full in the skill index. Existing descriptions without an exclusion still use the compact form. Selection follows the model's reading of the request.
 
+Agent definitions persist an immutable `owner_id`. A new chat records it in `session.created.data.session.owner_id`, and an agent change records it in `session.updated.data.owner_id`. The selectable `agent_id` still derives from the display name. Cross-chat recall and agent-wide removal require a proven owner for every agent binding in the journal. Legacy history remains available through the ordinary chat view.
+
 ## Event envelope and transport
 
 A streamed tool call can carry `argument_ms` on its recorded call event. A projected tool row exposes it as optional `argumentMS`, separate from execution time.

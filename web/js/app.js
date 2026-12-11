@@ -10,7 +10,7 @@ import { activitySummary, agentKey, assignedConnection, compactionFigures, model
 import { renderStopState } from "./stop-state.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { liveActivityText } from "./chat-activity.js";
-import { registerMenu, requestConfirmation, requestText } from "./menu-behavior.js";
+import { registerMenu, requestConfirmation, requestText, showDialog } from "./menu-behavior.js";
 
 const requestedSession = new URLSearchParams(location.search).get("session");
 let initialSession = requestedSession;
@@ -421,11 +421,25 @@ export async function editAgent(action, value = "") {
     const name = await requestText("Duplicate name"); if (!name) return;
     body = { action: "duplicate", source_id: selectedAgent, name };
   } else if (action === "delete") {
-    if (!await requestConfirmation(`Delete ${agent.name}?`, { confirmLabel: "Delete", danger: true })) return;
-    body = { action: "delete", id: selectedAgent };
+    try {
+      const id = agentKey(agent);
+      const inventory = await api("/api/agents", { action: "delete-preview", id });
+      const kept = (inventory.chats || []).filter(chat => chat.kept).map(chat => `${chat.title || chat.id} stays (${chat.kept}).`);
+      const summary = `${inventory.notes} notes, ${inventory.records} stored records, ${inventory.own} agent-only chats, ${inventory.shared} shared chats. ${inventory.skills} skill settings, ${inventory.stats ? 1 : 0} statistics files. Scheduled jobs stay.`;
+      const decision = await requestConfirmation([summary, "Delete agent keeps these notes, records and chats.", ...kept].join(" "), {
+        title: `Delete ${agent.name}?`, extraChoice: "Delete agent", confirmLabel: "Delete agent and its data", danger: true,
+        checkLabel: inventory.shared ? `Also delete ${inventory.shared} chats shared with other agents` : "",
+      });
+      if (!decision) return;
+      body = { action: "delete", id, remove_data: decision.removeData, shared_chats: decision.shared, preview: inventory.token };
+    } catch (error) { showError(error.message); return; }
   } else return;
   try {
     const result = await api("/api/agents", body);
+    if (action === "delete" && result.message) {
+      if (result.partial) showDialog({ title: "Agent removal", body: text(result.message) });
+      else showFeedback(result.message);
+    }
     if (action === "prompt") instructionDrafts.delete(body.id);
     if (action === "name" && result.agent_id && instructionDrafts.has(body.id)) {
       instructionDrafts.set(result.agent_id, instructionDrafts.get(body.id));

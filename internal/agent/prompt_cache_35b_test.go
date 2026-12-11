@@ -102,7 +102,7 @@ func newCacheRig(t *testing.T, nctx int) *cacheRig {
 	toolset := tools.New(tools.NewShell(cfg.Shell), tools.NewRemember(saved, bus), tools.NewCallService(nil), tools.NewVisualization(func(*session.Session, string) (string, bool) { return "", false }))
 	rig.runner = NewRunner(bus, toolset, &PromptRenderer{text: "system"}, func(string) (*config.Connection, bool) { return &connection, true }, func() config.Config { return cfg })
 	enabled := map[string]bool{"shell": true, "remember": true, "call_service": true, "visualization": true}
-	rig.item = &session.Session{ID: "cache-35b", AgentID: "agent_b", ConnectionID: "main", Workspace: t.TempDir(), Runnable: true, ToolsEnabled: enabled, ToolCalls: map[string]int{}, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}, Budget: events.Budget{NCtx: nctx, Reserve: 4096}}
+	rig.item = &session.Session{ID: "cache-35b", AgentID: "agent_b", OwnerID: cfg.Agents[0].OwnerID, ConnectionID: "main", Workspace: t.TempDir(), Runnable: true, ToolsEnabled: enabled, ToolCalls: map[string]int{}, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}, Budget: events.Budget{NCtx: nctx, Reserve: 4096}}
 	return rig
 }
 

@@ -73,12 +73,13 @@ type recallEntry struct {
 }
 
 func (r *Recall) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
+	owner := s.OwnerIDCopy()
 	if name, ok := args["name"].(string); ok {
 		offset, err := historyInteger(args, "offset", 0)
 		if err != nil {
 			return "", err
 		}
-		page, err := r.memory.OpenRecord(s.AgentID, s.MemoryFolder(), name, int64(offset))
+		page, err := r.memory.OpenRecord(owner, s.MemoryFolder(), name, int64(offset))
 		if err != nil {
 			return "", err
 		}
@@ -89,7 +90,7 @@ func (r *Recall) Call(ctx context.Context, s *session.Session, args map[string]a
 	_, hasOffset := args["offset"]
 	_, hasLimit := args["limit"]
 	history := strings.TrimSpace(stringValue(args["history"], ""))
-	facts, err := r.memory.Facts(s.AgentID, s.Workspace, history != "")
+	facts, err := r.memory.Facts(owner, s.Workspace, history != "")
 	if err != nil {
 		return "", err
 	}
@@ -149,7 +150,7 @@ func (r *Recall) Call(ctx context.Context, s *session.Session, args map[string]a
 	for index := max(0, offset-chat); index < len(notes) && len(entries) < limit; index++ {
 		entries = append(entries, notes[index])
 	}
-	records, totalRecords, err := r.memory.SearchRecords(s.AgentID, s.MemoryFolder(), query, max(0, offset-chat-len(notes)), limit-len(entries))
+	records, totalRecords, err := r.memory.SearchRecords(owner, s.MemoryFolder(), query, max(0, offset-chat-len(notes)), limit-len(entries))
 	if err != nil {
 		return "", err
 	}
@@ -161,7 +162,7 @@ func (r *Recall) Call(ctx context.Context, s *session.Session, args map[string]a
 	if query != "" && r.config != nil && r.record != nil {
 		if writers, ok := reader.(*events.Writers); ok && writers != nil {
 			archive, _ := args["archive"].(bool)
-			past, err := pastChatSearch(ctx, writers, r.registry, r.config(), s.AgentIDCopy(), s.ID, query, archive, max(0, offset-total), limit-len(entries))
+			past, err := pastChatSearch(ctx, writers, r.registry, r.config(), owner, s.ID, query, archive, max(0, offset-total), limit-len(entries))
 			if err != nil {
 				return "", err
 			}

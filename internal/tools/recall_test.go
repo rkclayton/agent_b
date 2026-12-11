@@ -45,10 +45,12 @@ func recallWithRecord(t *testing.T, messages ...string) (*Remember, *Recall, *se
 	}
 	workspace := filepath.Join(base, "workspace")
 	cfg := config.Defaults(workspace)
+	coder := config.Agent{Name: "coder", OwnerID: config.NewAgentOwnerID()}
+	cfg.Agents = append(cfg.Agents, coder)
 	cfg.Memory.Dir = filepath.Join(base, "memory")
 	manager := memory.New(base, func() config.Config { return cfg }, nil)
 	recall := NewRecall(manager, func() ChatHistoryReader { return writers })
-	return NewRemember(manager, events.NewBus()), recall, &session.Session{ID: "chat-1", AgentID: "coder", Workspace: workspace, ToolsEnabled: map[string]bool{"recall": true}}
+	return NewRemember(manager, events.NewBus()), recall, &session.Session{ID: "chat-1", AgentID: "coder", OwnerID: coder.OwnerID, Workspace: workspace, ToolsEnabled: map[string]bool{"recall": true}}
 }
 
 func callRecall(t *testing.T, recall *Recall, item *session.Session, args map[string]any) recallResult {

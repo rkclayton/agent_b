@@ -106,8 +106,13 @@ func pastChatSearch(ctx context.Context, w *events.Writers, registry *session.Re
 }
 
 func visibleChatAgent(cfg config.Config, agent string) func(string) bool {
-	return func(id string) bool {
-		owner, ok := cfg.Agent(id)
-		return ok && (!owner.Private || config.AgentID(owner.Name) == agent)
+	visible := make(map[string]bool, len(cfg.Agents))
+	callerKnown := false
+	for _, owner := range cfg.Agents {
+		if config.ValidAgentOwnerID(owner.OwnerID) {
+			callerKnown = callerKnown || owner.OwnerID == agent
+			visible[owner.OwnerID] = !owner.Private || owner.OwnerID == agent
+		}
 	}
+	return func(id string) bool { return callerKnown && visible[id] }
 }

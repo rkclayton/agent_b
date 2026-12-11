@@ -16,9 +16,11 @@ import (
 func TestRecordDirectoryCachedPrefix365(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
+	writer := config.Agent{Name: "writer", OwnerID: config.NewAgentOwnerID()}
+	cfg.Agents = append(cfg.Agents, writer)
 	settings := func() config.Config { return cfg }
 	store := memory.New(root, settings, nil)
-	chat := &session.Session{AgentID: "writer", Scratch: true}
+	chat := &session.Session{AgentID: "writer", OwnerID: writer.OwnerID, Scratch: true}
 	r := &Runner{cfg: settings}
 	r.SetRecordDirectory(store.RecordIndex)
 	prefix := strings.Repeat("Stable system input. ", 120)

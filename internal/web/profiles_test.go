@@ -555,6 +555,7 @@ func TestProfileSwitchRefusesLiveRun(t *testing.T) {
 func TestConfigUpdatePersistsAgentsInActiveProfile(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(t.TempDir())
+	cfg.Agents = append(cfg.Agents, config.Agent{Name: "Alpha", OwnerID: config.NewAgentOwnerID()})
 	path := filepath.Join(root, "harness.json")
 	if err := cfg.Save(path); err != nil {
 		t.Fatal(err)
@@ -570,7 +571,7 @@ func TestConfigUpdatePersistsAgentsInActiveProfile(t *testing.T) {
 	server := newTestServer(t, &cfg, path, t.TempDir(), RuntimeRoots{Data: root, Profile: manager.Root(manager.Active())}, events.NewBus())
 	server.SetProfiles(manager)
 	agents := append([]config.Agent(nil), cfg.Agents...)
-	agents[0].Name = "Persisted agent"
+	agents[1].Name = "Persisted agent"
 	body, err := json.Marshal(map[string]any{"agents": agents})
 	if err != nil {
 		t.Fatal(err)
@@ -589,7 +590,7 @@ func TestConfigUpdatePersistsAgentsInActiveProfile(t *testing.T) {
 	if got := profileCall(t, server, `{"action":"switch","name":"`+first+`"}`); got.Code != http.StatusOK {
 		t.Fatalf("switch back: %d %s", got.Code, got.Body.String())
 	}
-	if cfg.Agents[0].Name != "Persisted agent" {
+	if cfg.Agents[1].Name != "Persisted agent" || cfg.Agents[1].OwnerID != agents[1].OwnerID {
 		t.Fatalf("active profile agent was not persisted: %+v", cfg.Agents)
 	}
 }

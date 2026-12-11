@@ -23,7 +23,7 @@ func TestPastChatRecall366(t *testing.T) {
 	}
 	t.Cleanup(func() { writers.Close() })
 	store := chatstore.New(writers.ChatDir())
-	cfg := config.Config{Agents: []config.Agent{{Name: "reader"}, {Name: "private", Private: true}}}
+	cfg := config.Config{Agents: []config.Agent{{Name: "reader", OwnerID: config.NewAgentOwnerID()}, {Name: "private", OwnerID: config.NewAgentOwnerID(), Private: true}}}
 	add := func(id, owner string) {
 		t.Helper()
 		if _, err := store.Create(id, id, time.Now()); err != nil {
@@ -39,7 +39,8 @@ func TestPastChatRecall366(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		emit(events.SessionCreated, map[string]any{"session": map[string]string{"agent_id": owner}})
+		a, _ := cfg.Agent(owner)
+		emit(events.SessionCreated, map[string]any{"session": map[string]string{"agent_id": owner, "owner_id": a.OwnerID}})
 		emit(events.MessageAppended, events.MessageAppendData{Message: events.Message{Role: "tool", Category: "results", Content: "hidden tool detail"}})
 		emit(events.MessageAppended, events.MessageAppendData{Message: events.Message{ID: "m-redacted", Role: "user", Category: "history", Content: "hidden earlier value"}})
 		emit(events.MessageUpdated, map[string]any{"id": "m-redacted", "patch": map[string]any{"content": "[redacted]"}})
@@ -49,12 +50,30 @@ func TestPastChatRecall366(t *testing.T) {
 		add(id, "reader")
 	}
 	add("private", "private")
+	for _, id := range []string{"legacy-mixed", "legacy-unproven"} {
+		add(id, "reader")
+		f, err := os.OpenFile(filepath.Join(writers.ChatDir(), id+".jsonl"), os.O_APPEND|os.O_WRONLY, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = json.NewEncoder(f).Encode(events.New(events.SessionUpdated, id, "", map[string]string{"agent_id": "private"})); err != nil {
+			t.Fatal(err)
+		}
+		if id == "legacy-mixed" {
+			if err = json.NewEncoder(f).Encode(events.New(events.SessionUpdated, id, "", map[string]string{"agent_id": "reader", "owner_id": cfg.Agents[0].OwnerID})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := store.SetArchived("archived", true); err != nil {
 		t.Fatal(err)
 	}
 	search := func(q string, archive bool, offset, limit int) pastSearchPage {
 		t.Helper()
-		result, err := pastChatSearch(context.Background(), writers, nil, cfg, "reader", "current", q, archive, offset, limit)
+		result, err := pastChatSearch(context.Background(), writers, nil, cfg, cfg.Agents[0].OwnerID, "current", q, archive, offset, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +95,7 @@ func TestPastChatRecall366(t *testing.T) {
 		t.Fatal(err)
 	}
 	retained := events.Message{Name: "recall", Role: "tool", Content: string(content)}
-	caller := &session.Session{AgentID: "reader"}
+	caller := &session.Session{AgentID: "reader", OwnerID: cfg.Agents[0].OwnerID}
 	if got := recall.RetainedContent(context.Background(), caller, retained); got != retained.Content {
 		t.Fatal("eligible quotation missing from replay")
 	}
@@ -84,6 +103,16 @@ func TestPastChatRecall366(t *testing.T) {
 	if got := recall.RetainedContent(context.Background(), &session.Session{AgentID: "different"}, retained); strings.Contains(got, "fixture phrase") {
 		t.Fatal("private quotation replayed after reassignment")
 	}
+	previousOwner := cfg.Agents[0].OwnerID
+	cfg.Agents[0].OwnerID = config.NewAgentOwnerID()
+	replacement := &session.Session{AgentID: "reader", OwnerID: cfg.Agents[0].OwnerID}
+	if got := recall.RetainedContent(context.Background(), replacement, retained); strings.Contains(got, "fixture phrase") {
+		t.Fatal("replacement replayed former owner's quotation")
+	}
+	if page := search("fixture", true, 0, 20); page.total != 0 || len(page.catalog) != 0 {
+		t.Fatal("replacement indexed former owner's history", page)
+	}
+	cfg.Agents[0].OwnerID = previousOwner
 	cfg.Agents[0].Private = false
 	for _, q := range []string{"hidden", "absent"} {
 		p := search(q, false, 0, 20)

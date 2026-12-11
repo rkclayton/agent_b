@@ -137,6 +137,10 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	cfg.Shell.OperatorContext = false
 	cfg.Shell.OperatorContextExpiresAt = ""
 	applyDefaults(&cfg)
+	ownersMigrated, err := EnsureAgentOwnerIDs(cfg.Agents)
+	if err != nil {
+		return nil, false, created, err
+	}
 	skillsMigrated := false
 	for index := range cfg.Agents {
 		if cfg.Agents[index].Skills != nil {
@@ -163,7 +167,7 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	if err := ResolveConnectionCredentials(&cfg, dataRoot); err != nil {
 		return nil, false, created, err
 	}
-	migrated := connectionKeyMigrated || schemaMigrated || profilesMigrated || skillsMigrated || textSizeMigrated || commandLimitsMigrated || memoryLimitMigrated
+	migrated := ownersMigrated || connectionKeyMigrated || schemaMigrated || profilesMigrated || skillsMigrated || textSizeMigrated || commandLimitsMigrated || memoryLimitMigrated
 	if migrated {
 		if err := cfg.Save(path); err != nil {
 			return nil, false, created, err
@@ -225,6 +229,9 @@ func cloneSkillSettings(source map[string]SkillSetting) map[string]SkillSetting 
 }
 
 func (c Config) Save(path string) error {
+	if _, err := EnsureAgentOwnerIDs(c.Agents); err != nil {
+		return err
+	}
 	persisted := c
 	persisted.Agents = append([]Agent{}, c.Agents...)
 	persisted.Connections = make([]Connection, len(c.Connections))
@@ -266,7 +273,7 @@ func (c Config) Save(path string) error {
 	if current, readErr := os.ReadFile(path); readErr == nil && bytes.Equal(current, data) {
 		return nil
 	}
-	return os.WriteFile(path, data, 0o600)
+	return WriteSettingsFile(path, data)
 }
 
 func ResolveConnectionCredentials(cfg *Config, dataRoot string) error {

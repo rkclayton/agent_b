@@ -257,7 +257,10 @@ func newAgentConnectionFixture(t *testing.T, oldURL, newURL string, previous ...
 	newConnection.BaseURL, newConnection.RequestTimeoutS = newURL, 30
 	oldConnection.AgentProfile, newConnection.AgentProfile = "coder", "coder"
 	cfg.Connections = []config.Connection{oldConnection, newConnection}
-	cfg.Agents = []config.Agent{{Name: "Coder", Toolset: config.FullToolset()}}
+	cfg.Agents = []config.Agent{{Name: "Coder", OwnerID: config.NewAgentOwnerID(), Toolset: config.FullToolset()}}
+	if restored != nil {
+		cfg.Agents[0].OwnerID = restored.OwnerID
+	}
 	configPath := filepath.Join(root, "harness.json")
 	if err := cfg.Save(configPath); err != nil {
 		t.Fatal(err)

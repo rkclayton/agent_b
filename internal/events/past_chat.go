@@ -13,6 +13,12 @@ import (
 	"unicode/utf8"
 )
 
+// ValidAgentOwnerID checks the immutable identity carried by journal bindings.
+func ValidAgentOwnerID(id string) bool {
+	digits, ok := strings.CutPrefix(id, "owner_")
+	return ok && len(digits) == 32 && strings.Trim(digits, "0123456789abcdef") == ""
+}
+
 // PastChatExcerpt contains only visible conversation text and its journal location.
 type PastChatExcerpt struct {
 	Text    string `json:"quote"`
@@ -46,13 +52,16 @@ func (w *Writers) PastChatMatch(ctx context.Context, id, query, messageID string
 		}
 		line, err := reader.ReadBytes('\n')
 		if err == io.EOF {
+			if len(line) != 0 {
+				return match, false, nil
+			}
 			break
 		}
 		if err != nil {
 			return match, false, err
 		}
 		end += int64(len(line))
-		if !bytes.Contains(line, []byte(SessionCreated)) && !bytes.Contains(line, []byte(SessionUpdated)) && !bytes.Contains(line, []byte(SessionReset)) && !bytes.Contains(line, []byte(MessageUpdated)) && !bytes.Contains(line, []byte(MessageRemoved)) {
+		if bound && !bytes.Contains(line, []byte(SessionCreated)) && !bytes.Contains(line, []byte(SessionUpdated)) && !bytes.Contains(line, []byte(SessionReset)) && !bytes.Contains(line, []byte(MessageUpdated)) && !bytes.Contains(line, []byte(MessageRemoved)) {
 			continue
 		}
 		var e struct {
@@ -61,8 +70,10 @@ func (w *Writers) PastChatMatch(ctx context.Context, id, query, messageID string
 			Data      struct {
 				ID      string
 				Agent   string `json:"agent_id"`
+				Owner   string `json:"owner_id"`
 				Session struct {
 					Agent string `json:"agent_id"`
+					Owner string `json:"owner_id"`
 				}
 			}
 		}
@@ -72,17 +83,22 @@ func (w *Writers) PastChatMatch(ctx context.Context, id, query, messageID string
 		if e.SessionID != id {
 			continue
 		}
+		if !bound && (e.Type == MessageAppended || e.Type == SessionUpdated) {
+			return match, false, nil
+		}
 		switch e.Type {
 		case SessionCreated, SessionUpdated:
-			owner := e.Data.Agent
+			agent, owner := e.Data.Agent, e.Data.Owner
 			if e.Type == SessionCreated {
-				owner = e.Data.Session.Agent
+				agent, owner = e.Data.Session.Agent, e.Data.Session.Owner
 			}
-			if e.Type == SessionCreated || owner != "" {
-				if owner == "" || !allowed(owner) {
+			if e.Type == SessionCreated || agent != "" || owner != "" {
+				if !ValidAgentOwnerID(owner) || !allowed(owner) {
 					return match, false, nil
 				}
-				bound = true
+				if e.Type == SessionCreated {
+					bound = true
+				}
 			}
 		case SessionReset:
 			start = end
@@ -101,6 +117,9 @@ func (w *Writers) PastChatMatch(ctx context.Context, id, query, messageID string
 		}
 		line, err := reader.ReadBytes('\n')
 		if err == io.EOF {
+			if len(line) != 0 {
+				return match, false, nil
+			}
 			break
 		}
 		if err != nil {

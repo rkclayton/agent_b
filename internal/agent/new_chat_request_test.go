@@ -25,8 +25,8 @@ func TestFreshModelRequestContainsOnlyCurrentSavedFacts(t *testing.T) {
 	cfg := config.Defaults(root)
 	saved := memory.New(root, func() config.Config { return cfg }, nil)
 	remember := tools.NewRemember(saved, events.NewBus())
-	chatA := &session.Session{ID: "facts-first-chat", AgentID: "agent_b", Workspace: root}
-	chatB := &session.Session{ID: "facts-correction-chat", AgentID: "agent_b", Workspace: root}
+	chatA := &session.Session{ID: "facts-first-chat", AgentID: "agent_b", OwnerID: cfg.Agents[0].OwnerID, Workspace: root}
+	chatB := &session.Session{ID: "facts-correction-chat", AgentID: "agent_b", OwnerID: cfg.Agents[0].OwnerID, Workspace: root}
 	write := func(chat *session.Session, subject, key, value string) {
 		t.Helper()
 		if _, err := remember.Call(context.Background(), chat, map[string]any{"scope": "user", "subject": subject, "fact": key, "note": value}); err != nil {

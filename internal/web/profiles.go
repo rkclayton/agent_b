@@ -41,6 +41,8 @@ func (s *Server) profileEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid profile request", "profiles")
 		return
 	}
+	s.agentChangeMu.Lock()
+	defer s.agentChangeMu.Unlock()
 	request.Action = strings.ToLower(strings.TrimSpace(request.Action))
 	if request.Action == "switch" && s.profileRunActive() {
 		writeError(w, http.StatusConflict, "stop the run first", "profiles")

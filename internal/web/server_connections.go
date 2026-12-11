@@ -791,6 +791,10 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		if _, changed := patch["agents"]; changed {
+			s.agentChangeMu.Lock()
+			defer s.agentChangeMu.Unlock()
+		}
 		s.mu.Lock()
 		currentBytes, _ := json.Marshal(s.cfg)
 		var current map[string]any
@@ -802,6 +806,13 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 			s.mu.Unlock()
 			writeError(w, 400, err.Error(), "config")
 			return
+		}
+		if _, changed := patch["agents"]; changed {
+			if err := preserveAgentOwners(s.cfg.Agents, next.Agents); err != nil {
+				s.mu.Unlock()
+				writeError(w, http.StatusBadRequest, err.Error(), "agents")
+				return
+			}
 		}
 		if context, ok := patch["context"].(map[string]any); ok && context["summary_pct"] == .85 && next.Context.SoftPct == .75 {
 			// The retired soft threshold used to identify the old default pair.
@@ -939,6 +950,43 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 	default:
 		method(w)
 	}
+}
+
+// A settings patch may update the catalog or provision the first agent. Only
+// the live catalog can establish an existing identity, including for a rename.
+func preserveAgentOwners(current, next []config.Agent) error {
+	byName := make(map[string]string, len(current))
+	byOwner := make(map[string]string, len(current))
+	for _, agent := range current {
+		name := config.AgentID(agent.Name)
+		byName[name] = agent.OwnerID
+		if agent.OwnerID != "" {
+			byOwner[agent.OwnerID] = name
+		}
+	}
+	seen := make(map[string]bool, len(next))
+	for i := range next {
+		a := &next[i]
+		name := config.AgentID(a.Name)
+		if prior, exists := byName[name]; exists {
+			if a.OwnerID != "" && a.OwnerID != prior {
+				return errors.New("the agent identity has changed; reload Settings")
+			}
+			a.OwnerID = prior
+			seen[name] = true
+		} else if a.OwnerID != "" {
+			prior, exists := byOwner[a.OwnerID]
+			if !exists || prior == "agent_b" {
+				return errors.New("unknown or protected agent identity")
+			}
+			seen[prior] = true
+		}
+	}
+	if len(seen) != len(current) {
+		return errors.New("remove an agent through its deletion confirmation")
+	}
+	_, err := config.EnsureAgentOwnerIDs(next)
+	return err
 }
 
 func clearLegacyLearnedLimits(caps *config.Capabilities) {

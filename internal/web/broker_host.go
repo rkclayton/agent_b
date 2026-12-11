@@ -46,6 +46,7 @@ type storedBrokerPairing struct {
 
 // BrokerClient is the live host Settings talks to.
 type BrokerClient struct {
+	openChat      *phoneStreamState
 	identity      broker.Identity
 	dial          broker.Dialer
 	stun          string // item 34d: the broker host's STUN service, host:3478

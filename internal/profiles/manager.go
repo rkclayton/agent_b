@@ -56,6 +56,9 @@ var profileFiles = []string{"workspace-state.json"}
 
 func Open(dataRoot, configPath string, cfg *config.Config) (*Manager, bool, error) {
 	manager := &Manager{dataRoot: dataRoot, configPath: configPath, cfg: cfg}
+	if _, err := config.EnsureAgentOwnerIDs(cfg.Agents); err != nil {
+		return nil, false, err
+	}
 	if baseline, err := config.AllProfileSections(*cfg); err == nil {
 		manager.machine = baseline
 	} else {
@@ -144,6 +147,12 @@ func (manager *Manager) Create(name string) error {
 		Deliver:       config.Deliver{Mode: config.DeliverModeBoth, ExchangeFolder: `%USERPROFILE%\Agent_b\` + name},
 		Notifications: manager.cfg.Notifications,
 	}
+	for i := range settings.Agents {
+		settings.Agents[i].OwnerID = ""
+	}
+	if _, err := config.EnsureAgentOwnerIDs(settings.Agents); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(manager.Root(name), 0o700); err != nil {
 		return err
 	}
@@ -176,8 +185,10 @@ func (manager *Manager) Switch(name string) error {
 	if err := manager.saveActiveLocked(); err != nil {
 		return err
 	}
+	oldName := manager.cfg.Profiles.Active
 	manager.cfg.Profiles.Active = name
 	if err := manager.loadLocked(name); err != nil {
+		manager.cfg.Profiles.Active = oldName
 		return err
 	}
 	return manager.cfg.Save(manager.configPath)
@@ -275,6 +286,9 @@ func (manager *Manager) saveActiveLocked() error {
 	if err != nil {
 		return err
 	}
+	if _, err := config.EnsureAgentOwnerIDs(manager.cfg.Agents); err != nil {
+		return err
+	}
 	current.Agents = cloneAgents(manager.cfg.Agents)
 	current.Deliver = manager.cfg.Deliver
 	current.Notifications = manager.cfg.Notifications
@@ -287,6 +301,15 @@ func (manager *Manager) loadLocked(name string) error {
 	settings, err := manager.readSettings(name)
 	if err != nil {
 		return err
+	}
+	changed, err := config.EnsureAgentOwnerIDs(settings.Agents)
+	if err != nil {
+		return err
+	}
+	if changed {
+		if err := manager.writeSettings(settings); err != nil {
+			return err
+		}
 	}
 	if manager.apply(settings) {
 		settings.Agents = cloneAgents(manager.cfg.Agents)
@@ -338,7 +361,7 @@ func (manager *Manager) writeSettings(settings Settings) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(manager.Root(settings.Name), settingsFile), append(data, '\n'), 0o600)
+	return config.WriteSettingsFile(filepath.Join(manager.Root(settings.Name), settingsFile), append(data, '\n'))
 }
 
 func migrateExistingRoot(dataRoot, profileRoot string) error {

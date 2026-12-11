@@ -26,6 +26,9 @@ type RecordInfo struct {
 }
 
 func recordFile(dir, name string) (string, error) {
+	if dir == "" {
+		return "", fmt.Errorf("%w: record owner unavailable", ErrInvalidWrite)
+	}
 	name = strings.TrimSpace(name)
 	if name == "" || !utf8.ValidString(name) || len(name) > 480 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return "", fmt.Errorf("%w: record name must be one line of 1 to 480 bytes", ErrInvalidWrite)
@@ -121,7 +124,11 @@ func writeRecord(dir, name, body, operation string, untrusted bool) (string, err
 	return result, nil
 }
 func (m *Manager) recordsDir(agentID string) string {
-	return filepath.Join(m.Dir(), "records", fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(agentID))))))
+	dir := m.ownerDir(agentID)
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "records")
 }
 
 func (m *Manager) SaveRecord(agentID, name, body, operation string, untrusted bool) (string, error) {
@@ -160,7 +167,10 @@ type RecordPage struct {
 }
 
 func (m *Manager) recordDirs(agentID, workspace string) ([]string, error) {
-	dirs := []string{m.recordsDir(agentID)}
+	var dirs []string
+	if dir := m.recordsDir(agentID); dir != "" {
+		dirs = append(dirs, dir)
+	}
 	layers, err := m.visibleFactLayers(agentID, workspace)
 	if err != nil {
 		return nil, err
@@ -624,7 +634,7 @@ func (m *Manager) MigrateRecords() (moved, kept int, changed bool, err error) {
 	for _, entry := range entries {
 		n := entry.Name()
 		p := filepath.Join(dir, n)
-		if p != paths[0] && entry.Type().IsRegular() && strings.HasSuffix(n, ".md") && !strings.HasSuffix(n, "-removed.md") && !strings.HasSuffix(n, "-replaced.md") {
+		if p != paths[0] && !strings.HasPrefix(n, "agent-") && entry.Type().IsRegular() && strings.HasSuffix(n, ".md") && !strings.HasSuffix(n, "-removed.md") && !strings.HasSuffix(n, "-replaced.md") {
 			paths = append(paths, p)
 		}
 	}

@@ -397,12 +397,15 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	agentID := parts[0]
-	if _, ok := s.ConfigSnapshot().Agent(agentID); !ok {
+	a, ok := s.ConfigSnapshot().Agent(agentID)
+	if !ok || !config.ValidAgentOwnerID(a.OwnerID) {
 		writeError(w, http.StatusNotFound, "agent not found", "agent_id")
 		return
 	}
 	if r.Method == http.MethodGet && len(parts) == 1 {
-		writeJSON(w, http.StatusOK, s.statsState.Snapshot(agentID))
+		ledger := s.statsState.Snapshot(a.OwnerID)
+		ledger.AgentID = config.AgentID(a.Name)
+		writeJSON(w, http.StatusOK, ledger)
 		return
 	}
 	if r.Method == http.MethodPost && len(parts) == 2 && parts[1] == "clear" {
@@ -420,12 +423,14 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "confirmation is required", "confirm")
 			return
 		}
-		if err := s.statsState.Clear(agentID); err != nil {
+		if err := s.statsState.Clear(a.OwnerID); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error(), "stats")
 			return
 		}
 		s.bus.Publish(events.New(events.StatsCleared, "", "", map[string]any{"agent_id": agentID}))
-		writeJSON(w, http.StatusOK, s.statsState.Snapshot(agentID))
+		ledger := s.statsState.Snapshot(a.OwnerID)
+		ledger.AgentID = config.AgentID(a.Name)
+		writeJSON(w, http.StatusOK, ledger)
 		return
 	}
 	method(w)
@@ -450,7 +455,8 @@ func (s *Server) agentAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	agentID := parts[0]
-	if _, ok := s.ConfigSnapshot().Agent(agentID); !ok {
+	a, ok := s.ConfigSnapshot().Agent(agentID)
+	if !ok || !config.ValidAgentOwnerID(a.OwnerID) {
 		writeError(w, http.StatusNotFound, "agent not found", "agent_id")
 		return
 	}

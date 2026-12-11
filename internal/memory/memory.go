@@ -147,8 +147,46 @@ func (m *Manager) FolderPath(workspace string) (string, error) {
 	}
 	return path, os.Rename(temp.Name(), path)
 }
+
+// Settings addresses an agent by its current name. A chat uses its persisted owner ID.
+func (m *Manager) memoryAgent(id string) (config.Agent, bool) {
+	for _, agent := range m.cfg().Agents {
+		if id != "" && config.ValidAgentOwnerID(agent.OwnerID) && (agent.OwnerID == id || config.AgentID(agent.Name) == id) {
+			return agent, true
+		}
+	}
+	return config.Agent{}, false
+}
+
+// OwnerTarget resolves a chat's write layer from one snapshot. Losing an owner
+// during a private write cannot redirect that write into shared memory.
+func (m *Manager) OwnerTarget(id string) (string, bool) {
+	a, ok := m.cfg().AgentByOwnerID(id)
+	if !ok {
+		return "", false
+	}
+	if a.Private && config.AgentID(a.Name) != "agent_b" {
+		return m.ownerNotesPath(a.OwnerID), true
+	}
+	return m.SharedPath(), true
+}
+
+func (m *Manager) ownerDir(id string) string {
+	a, ok := m.memoryAgent(id)
+	if !ok {
+		return ""
+	}
+	return filepath.Join(m.Dir(), "owners", a.OwnerID)
+}
+func (m *Manager) ownerNotesPath(owner string) string {
+	return filepath.Join(m.Dir(), "owners", owner, "notes.md")
+}
 func (m *Manager) AgentPath(agentID string) string {
-	return filepath.Join(m.Dir(), "agent-"+config.AgentID(agentID)+".md")
+	a, ok := m.memoryAgent(agentID)
+	if !ok {
+		return ""
+	}
+	return m.ownerNotesPath(a.OwnerID)
 }
 func (m *Manager) SharedPath() string       { return filepath.Join(m.userRoot, "memory", "user.md") }
 func (m *Manager) ProfileNotesPath() string { return filepath.Join(m.Dir(), "user.md") }
@@ -186,6 +224,9 @@ func (m *Manager) ShareableNotes() ([]ShareableNote, error) {
 	}
 	for _, agent := range m.cfg().Agents {
 		id := config.AgentID(agent.Name)
+		if agent.OwnerID == "" {
+			continue
+		}
 		if err := collect(id, m.AgentPath(id)); err != nil {
 			return nil, err
 		}
@@ -281,7 +322,7 @@ func replaceMemoryFile(path, body string) error {
 	return os.Rename(temporary.Name(), path)
 }
 func (m *Manager) TargetPath(agentID string) string {
-	if agent, ok := m.cfg().Agent(agentID); ok && agent.Private && config.AgentID(agent.Name) != "agent_b" {
+	if agent, ok := m.memoryAgent(agentID); ok && agent.Private && config.AgentID(agent.Name) != "agent_b" {
 		return m.AgentPath(agentID)
 	}
 	return m.SharedPath()
@@ -308,7 +349,7 @@ func (m *Manager) LoadAgent(ctx context.Context, agentID, connectionID string) (
 		}
 		shared = strings.TrimSpace(shared + "\n\n" + profile)
 	}
-	agent, private := m.cfg().Agent(agentID)
+	agent, private := m.memoryAgent(agentID)
 	if !private || !agent.Private || config.AgentID(agent.Name) == "agent_b" {
 		return shared, path, nil
 	}
@@ -384,7 +425,7 @@ func (m *Manager) ReadForAgent(agentID string) (string, error) {
 		}
 		shared = strings.TrimSpace(shared + "\n" + profile)
 	}
-	agent, ok := m.cfg().Agent(agentID)
+	agent, ok := m.memoryAgent(agentID)
 	if !ok || !agent.Private || config.AgentID(agent.Name) == "agent_b" {
 		return shared, nil
 	}
@@ -431,20 +472,6 @@ func (m *Manager) ClearAgent(agentID string) error {
 }
 
 func (m *Manager) DeleteAgent(agentID string) error { return m.clearPath(m.AgentPath(agentID)) }
-func (m *Manager) RenameAgent(from, to string) error {
-	old, next := m.AgentPath(from), m.AgentPath(to)
-	if old == next {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(next), 0o700); err != nil {
-		return err
-	}
-	err := os.Rename(old, next)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	return err
-}
 func (m *Manager) RemoveAgent(agentID, note string) (bool, error) {
 	// Settings names the stored line, including its date and provenance.
 	note = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(note), "- "))

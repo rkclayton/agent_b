@@ -401,6 +401,9 @@ func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Sn
 	if value := stringValue(data["workspace"]); value != "" {
 		next.Workspace, next.WorkspaceDir, next.WorkspaceMissing = value, value, false
 	}
+	if stringValue(data["agent_id"]) != "" {
+		next.OwnerID = stringValue(data["owner_id"])
+	}
 	next.AgentID = firstString(stringValue(data["agent_id"]), next.AgentID)
 	next.ConnectionID = firstString(connectionField(data, "connection_id"), next.ConnectionID)
 	if role := stringValue(data["role"]); role == "c" || role == "d" {
@@ -435,6 +438,9 @@ func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Sn
 	}
 	if _, ok := data["memory_content"]; ok {
 		next.MemoryContent = stringValue(data["memory_content"])
+	}
+	if value, ok := data["agent_memory_path"]; ok {
+		next.AgentMemoryPath = stringValue(value)
 	}
 	if value, ok := data["agent_memory_content"]; ok {
 		next.AgentMemoryContent = stringValue(value)

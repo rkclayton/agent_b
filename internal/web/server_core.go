@@ -111,6 +111,7 @@ type Server struct {
 	appQuit            func()
 	startedAt          string
 	chatState          chatState
+	agentChangeMu      sync.Mutex
 	chatDeleteMu       sync.Mutex
 	fileUndo           *tools.FileUndoStore
 	languageSetup      *tools.LanguageSetup

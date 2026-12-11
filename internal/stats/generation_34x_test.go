@@ -47,7 +47,7 @@ func TestLedgerCountsGenerationTimeOnlyWhereRecorded34x(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	var ledger Ledger
 	for time.Now().Before(deadline) {
-		if ledger = manager.Snapshot(cfg.DefaultAgentID()); ledger.Agent.Runs == 2 && ledger.Agent.Reliability.Completed == 2 {
+		if ledger = manager.Snapshot(cfg.Agents[0].OwnerID); ledger.Agent.Runs == 2 && ledger.Agent.Reliability.Completed == 2 {
 			break
 		}
 		time.Sleep(time.Millisecond)

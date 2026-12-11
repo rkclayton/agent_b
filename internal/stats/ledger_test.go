@@ -40,7 +40,7 @@ func TestLedgerAggregatesAtRunEndAndSurvivesSessionDeletion(t *testing.T) {
 	deadline := time.Now().Add(time.Second)
 	var ledger Ledger
 	for time.Now().Before(deadline) {
-		ledger = manager.Snapshot(cfg.DefaultAgentID())
+		ledger = manager.Snapshot(cfg.Agents[0].OwnerID)
 		if ledger.Agent.Runs == 1 && ledger.Agent.PromptTokens == 100 && ledger.Agent.Reliability.Completed == 1 {
 			break
 		}
@@ -55,14 +55,14 @@ func TestLedgerAggregatesAtRunEndAndSurvivesSessionDeletion(t *testing.T) {
 	if ledger.Connections["local"].DelegatedPromptTokens != 0 || ledger.Connections["second"].DelegatedPromptTokens != 30 {
 		t.Fatalf("delegated tokens were not charged to the helper connection: %+v", ledger.Connections)
 	}
-	before := manager.Snapshot(cfg.DefaultAgentID())
+	before := manager.Snapshot(cfg.Agents[0].OwnerID)
 	if err := registry.Close(item.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := registry.Delete(item.ID); err != nil {
 		t.Fatal(err)
 	}
-	after := manager.Snapshot(cfg.DefaultAgentID())
+	after := manager.Snapshot(cfg.Agents[0].OwnerID)
 	if before.Agent.Runs != after.Agent.Runs || before.Agent.PromptTokens != after.Agent.PromptTokens {
 		t.Fatalf("delete altered ledger before=%+v after=%+v", before, after)
 	}
@@ -132,7 +132,7 @@ func TestActivityRowCarriesTheRunsOwnFigures2ji(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	var row Counters
 	for time.Now().Before(deadline) {
-		row = manager.Snapshot(cfg.DefaultAgentID()).Connections["local"]
+		row = manager.Snapshot(cfg.Agents[0].OwnerID).Connections["local"]
 		if len(row.RecentRuns) == 1 {
 			break
 		}
@@ -174,13 +174,13 @@ func TestActivityRowCarriesTheRunsOwnFigures2ji(t *testing.T) {
 	// A run whose event carries no time at all -- every run journalled before this
 	// item -- adds nothing, rather than a row of zeros that would drag the median
 	// and every rate towards nothing.
-	before := manager.Snapshot(cfg.DefaultAgentID()).Connections["local"]
+	before := manager.Snapshot(cfg.Agents[0].OwnerID).Connections["local"]
 	bus.Publish(events.New(events.RunStopped, item.ID, "legacy", map[string]any{"reason": "done"}))
 	deadline = time.Now().Add(300 * time.Millisecond)
 	for time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	after := manager.Snapshot(cfg.DefaultAgentID()).Connections["local"]
+	after := manager.Snapshot(cfg.Agents[0].OwnerID).Connections["local"]
 	if len(after.RecentRuns) != len(before.RecentRuns) || len(after.RunTimeMS) != len(before.RunTimeMS) {
 		t.Errorf("a run with no reported time was recorded anyway: before=%d/%d after=%d/%d",
 			len(before.RecentRuns), len(before.RunTimeMS), len(after.RecentRuns), len(after.RunTimeMS))

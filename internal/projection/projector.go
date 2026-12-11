@@ -168,6 +168,7 @@ type Snapshot struct {
 	Complete          bool             `json:"complete"`
 	ID                string           `json:"id"`
 	Label             string           `json:"label"`
+	OwnerID           string           `json:"owner_id,omitempty"`
 	AgentID           string           `json:"agent_id"`
 	ConnectionID      string           `json:"connection_id"`
 	AgentName         string           `json:"agent_name"`
@@ -631,6 +632,7 @@ type seed struct {
 	LegacyFolderTools    bool             `json:"-"`
 	ID                   string           `json:"id"`
 	Label                string           `json:"label"`
+	OwnerID              string           `json:"owner_id,omitempty"`
 	AgentID              string           `json:"agent_id"`
 	ConnectionID         string           `json:"connection_id"`
 	AgentName            string           `json:"agent_name"`
@@ -699,7 +701,7 @@ func (value seed) snapshot(cursor Cursor) Snapshot {
 		SchemaVersion: SchemaVersion, Cursor: cursor, Complete: true,
 		ExternalContentSeen: value.ExternalContentSeen, OutsideSource: value.OutsideSource, UntrustedConfirmOff: value.UntrustedConfirmOff,
 		ModelOverride: value.ModelOverride, PendingModel: value.PendingModel,
-		ID: value.ID, Label: value.Label, AgentID: value.AgentID, ConnectionID: value.ConnectionID, AgentName: value.AgentName, BConnection: value.BConnection, Role: firstString(value.Role, "b"), ReadOnlyHistory: value.ReadOnlyHistory, CreatedAt: value.CreatedAt, Closed: value.Closed, NamePinned: value.NamePinned, Origin: value.Origin, Owner: value.Owner, Workspace: value.Workspace, WorkspaceDir: firstString(value.WorkspaceDir, value.Workspace), WorkspaceMissing: value.WorkspaceMissing, Scratch: value.Scratch, ProjectContent: value.ProjectContent, ProjectFiles: append([]string(nil), value.ProjectFiles...), ProjectNotes: append([]string(nil), value.ProjectNotes...), ProjectRoots: append([]string(nil), value.ProjectRoots...), LegacyFolderTools: value.LegacyFolderTools,
+		ID: value.ID, Label: value.Label, AgentID: value.AgentID, OwnerID: value.OwnerID, ConnectionID: value.ConnectionID, AgentName: value.AgentName, BConnection: value.BConnection, Role: firstString(value.Role, "b"), ReadOnlyHistory: value.ReadOnlyHistory, CreatedAt: value.CreatedAt, Closed: value.Closed, NamePinned: value.NamePinned, Origin: value.Origin, Owner: value.Owner, Workspace: value.Workspace, WorkspaceDir: firstString(value.WorkspaceDir, value.Workspace), WorkspaceMissing: value.WorkspaceMissing, Scratch: value.Scratch, ProjectContent: value.ProjectContent, ProjectFiles: append([]string(nil), value.ProjectFiles...), ProjectNotes: append([]string(nil), value.ProjectNotes...), ProjectRoots: append([]string(nil), value.ProjectRoots...), LegacyFolderTools: value.LegacyFolderTools,
 		Run: value.Run, Tools: cloneTools(value.Tools), Messages: cloneMessages(value.Messages), Budget: value.Budget,
 		QueuedMessages: value.QueuedMessages, QueuedMessageIDs: append([]string(nil), value.QueuedMessageIDs...), Runnable: value.Runnable, NotRunnableReason: value.NotRunnableReason,
 		MemoryPath: value.MemoryPath, MemoryContent: value.MemoryContent, AgentMemoryPath: value.AgentMemoryPath, AgentMemoryContent: value.AgentMemoryContent, LogPath: value.LogPath,
@@ -718,7 +720,7 @@ func diff(before, after Snapshot) Patch {
 		before, now any
 	}{
 		{"complete", before.Complete, after.Complete}, {"id", before.ID, after.ID}, {"label", before.Label, after.Label},
-		{"agent_id", before.AgentID, after.AgentID}, {"connection_id", before.ConnectionID, after.ConnectionID}, {"agent_name", before.AgentName, after.AgentName},
+		{"owner_id", before.OwnerID, after.OwnerID}, {"agent_id", before.AgentID, after.AgentID}, {"connection_id", before.ConnectionID, after.ConnectionID}, {"agent_name", before.AgentName, after.AgentName},
 		{"b_connection", before.BConnection, after.BConnection}, {"role", before.Role, after.Role}, {"read_only_history", before.ReadOnlyHistory, after.ReadOnlyHistory}, {"created_at", before.CreatedAt, after.CreatedAt}, {"workspace", before.Workspace, after.Workspace}, {"workspace_dir", before.WorkspaceDir, after.WorkspaceDir}, {"workspace_missing", before.WorkspaceMissing, after.WorkspaceMissing}, {"scratch", before.Scratch, after.Scratch}, {"project_content", before.ProjectContent, after.ProjectContent}, {"project_files", before.ProjectFiles, after.ProjectFiles}, {"project_notes", before.ProjectNotes, after.ProjectNotes}, {"project_roots", before.ProjectRoots, after.ProjectRoots},
 		{"tools", before.Tools, after.Tools}, {"messages", before.Messages, after.Messages}, {"budget", before.Budget, after.Budget},
 		{"queued_messages", before.QueuedMessages, after.QueuedMessages}, {"queued_message_ids", before.QueuedMessageIDs, after.QueuedMessageIDs}, {"runnable", before.Runnable, after.Runnable},

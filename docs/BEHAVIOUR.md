@@ -170,7 +170,7 @@ write internal/chatstore/categories.go 2
 write internal/chatstore/store.go 23
 write internal/chatstore/watch.go 1
 write internal/config/load_save.go 3
-write internal/config/settings_file.go 3
+write internal/config/settings_file.go 4
 write internal/credential/named.go 3
 write internal/credential/replace_other.go 1
 write internal/credential/store.go 7

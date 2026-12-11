@@ -48,13 +48,13 @@ func TestCaptureVectorsAndReplay(t *testing.T) {
 			root := t.TempDir()
 			wire := pack(tc.Capture)
 			for i := range 2 {
-				_, dup, err := Store(root, r.ID, bytes.NewReader(wire), int64(len(wire)), true)
+				_, dup, err := Store(root, r.ID, bytes.NewReader(wire), int64(len(wire)), Destination{})
 				if err != nil || dup != (i == 1) {
 					t.Fatalf("store %d: %v %v", i, dup, err)
 				}
 			}
 			changed := pack(modified)
-			if _, _, err := Store(root, r.ID, bytes.NewReader(changed), int64(len(changed)), true); !errors.Is(err, ErrConflict) {
+			if _, _, err := Store(root, r.ID, bytes.NewReader(changed), int64(len(changed)), Destination{}); !errors.Is(err, ErrConflict) {
 				t.Fatal(err)
 			}
 			b, err := os.ReadFile(filepath.Join(root, r.ID, "capture.json"))

@@ -8,12 +8,14 @@ import (
 	_ "image/gif"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 
 	attachmentfile "harness/internal/attachment"
+	"harness/internal/capture"
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/llm"
@@ -50,6 +52,16 @@ func renderedUserTextAt(connection *config.Connection, s *session.Session, messa
 			lines = append(lines, fmt.Sprintf("attached: %s (%d bytes) — %s", item.Path, item.Bytes, item.Outcome))
 			continue
 		}
+		if suffix := captureAttachment(item.Path); suffix != "" {
+			line := fmt.Sprintf("attached: %s (%d bytes) - capture %s (untrusted:true) - read it with read_file", item.Path, item.Bytes, suffix)
+			if suffix == "record" {
+				if place := capturePlaceLine(s.Workspace, item); place != "" {
+					line += "\n" + place
+				}
+			}
+			lines = append(lines, line)
+			continue
+		}
 		kind := attachmentKind(item)
 		sidecar := attachmentfile.SidecarPath(item.Path)
 		hasSidecar := regularWorkspaceFile(s.Workspace, sidecar)
@@ -77,6 +89,61 @@ func renderedUserTextAt(connection *config.Connection, s *session.Session, messa
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+func captureAttachment(path string) string {
+	base := filepath.Base(filepath.FromSlash(path))
+	id, ext, ok := strings.Cut(strings.TrimPrefix(base, "capture-"), ".")
+	if !strings.HasPrefix(base, "capture-") || !ok || !capture.ValidID(strings.SplitN(id, "-", 2)[0]) {
+		return ""
+	}
+	switch ext {
+	case "capture.json":
+		return "record"
+	case "capture.txt":
+		return "text"
+	}
+	return ""
+}
+
+const placePrefix = "attached capture place (untrusted): "
+
+func capturePlaceLine(workspace string, item events.Attachment) string {
+	if item.Bytes > capture.MaxRecordBytes {
+		return ""
+	}
+	path, err := tools.Resolve(workspace, item.Path)
+	if err != nil {
+		return ""
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, capture.MaxRecordBytes+1))
+	if err != nil {
+		return ""
+	}
+	r, err := capture.Decode(raw)
+	if err != nil || r.Place == nil {
+		return ""
+	}
+	return placePrefix + r.Place.Description()
+}
+
+func omitCapturePlaces(text string) string {
+	if !strings.Contains(text, placePrefix) {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		if !strings.HasPrefix(line, placePrefix) {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
 }
 
 func requestMessage(connection *config.Connection, s *session.Session, message events.Message) llm.Message {
@@ -351,6 +418,9 @@ func untrustedAttachmentRead(s *session.Session, args map[string]any) bool {
 	path = strings.ToLower(filepath.ToSlash(filepath.Clean(filepath.FromSlash(path))))
 	for _, message := range s.MessagesCopy() {
 		for _, item := range message.Attachments {
+			if captureAttachment(item.Path) != "" && path == strings.ToLower(item.Path) {
+				return true
+			}
 			kind := attachmentKind(item)
 			if (kind == attachmentfile.PDF || kind == attachmentfile.Image) && path == strings.ToLower(attachmentfile.SidecarPath(item.Path)) {
 				return true
@@ -364,6 +434,10 @@ func diagnosticMessages(messages []llm.Message) []llm.Message {
 	result := make([]llm.Message, len(messages))
 	copy(result, messages)
 	for index := range result {
+		if value, ok := result[index].Content.(string); ok {
+			result[index].Content = omitCapturePlaces(value)
+			continue
+		}
 		parts, ok := result[index].Content.([]any)
 		if !ok {
 			continue
@@ -372,7 +446,7 @@ func diagnosticMessages(messages []llm.Message) []llm.Message {
 		for _, part := range parts {
 			object, _ := part.(map[string]any)
 			if object["type"] == "text" {
-				textParts = append(textParts, fmt.Sprint(object["text"]))
+				textParts = append(textParts, omitCapturePlaces(fmt.Sprint(object["text"])))
 			}
 		}
 		result[index].Content = strings.Join(textParts, "\n")

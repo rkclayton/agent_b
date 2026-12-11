@@ -787,6 +787,7 @@ func (s *Server) deleteChat(item *session.Session) (events.SessionInventory, []s
 	defer s.chatDeleteMu.Unlock()
 	id := item.ID
 	workspace, scratch := item.WorkspaceLocation()
+	captureWorkspace := workspace
 	root := filepath.Join(s.profileRoot(), "chats")
 	if !scratch {
 		if entry, found, _ := chatstore.New(root).Find(id); found {
@@ -812,6 +813,11 @@ func (s *Server) deleteChat(item *session.Session) (events.SessionInventory, []s
 	}
 	s.bus.Publish(events.New(events.ChatDeleted, "", "", map[string]any{"session_id": id}))
 	var warnings []string
+	if finishFolder == nil || captureWorkspace != workspace {
+		if err := removeCaptureCopies(captureWorkspace, captureCopyOwner(id, item.CreatedAt.UTC().Format(time.RFC3339Nano))); err != nil {
+			warnings = append(warnings, "capture copies could not be removed")
+		}
+	}
 	if s.fileUndo != nil {
 		if err := s.fileUndo.DeleteChat(id); err != nil {
 			log.Printf("chat undo cleanup failed: %v", err)

@@ -761,6 +761,8 @@ and objects of counts: `tools` by registered
 tool name, `attachments` by kind (`text`, `office`, `pdf`, `image`, `zip`,
 `binary`), `settings_pages` by page id, `approvals` by card kind and answer.
 
+Reserved for capture reporting after receiver admission: optional `captures` is an object of counts keyed by source (`pc_image`, `pc_pdf`, `remote`, `phone`), then outcome (`stored`, `duplicate`, `refused`, `sent_to_chat`). Only fixed keys and nonnegative counts are admissible.
+
 ```json vector:feature.use
 {"type":"feature.use","at":"2026-10-04T21:00:05Z","chats_created":2,"messages_sent":14,"voice":0,"tools":{"read_file":22,"search":5},"attachments":{"image":1},"settings_pages":{"connections":2,"about":1},"approvals":{"shell.operator_override.folder":1}}
 ```

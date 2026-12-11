@@ -12,6 +12,10 @@ A capture is the source document. Keep its original UTF-8 JSON and picture bytes
 
 Preserve unknown fields. A routing request carries the destination, capture ID and the user's instruction separately. A replay uses the original record and image bytes. An existing ID with different bytes receives HTTP 409. Capture pictures travel on the paired direct route.
 
+## Transfer encoding
+
+The first four bytes are an unsigned big-endian record length. Next come exactly that many bytes of UTF-8 JSON, followed by each image's original bytes in manifest order. Each byte count and digest must match, and no trailing bytes are permitted. Identical transfers reuse the original capture. A record may occupy up to 4 MiB with up to 128 images. The entire transfer follows the existing attachment limit.
+
 ## Examples
 
 The vectors show a phone scan with a place, a local PC image, a scanned PDF and a remote extraction. Image manifests use the SHA-256 of the fixture bytes specified alongside each example. No location is required for the three PC examples.

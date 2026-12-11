@@ -1,8 +1,7 @@
 package web
 
 import (
-	"os"
-	"path/filepath"
+	"harness/internal/session"
 	"strings"
 	"testing"
 
@@ -19,7 +18,8 @@ func TestCaptureDerivedFileFeedsTableAndSummary354(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(root, "totals.json"), []byte(`[{"total":7},{"total":5}]`), 0600); err != nil {
+	writer := tools.NewWriteFile(tools.NewFileCoordinator(session.NewWorkspaceRegistry(), nil, server.bus))
+	if _, err = writer.Call(t.Context(), chat, map[string]any{"path": "totals.json", "content": `[{"total":7},{"total":5}]`}); err != nil {
 		t.Fatal(err)
 	}
 	args := map[string]any{"path": "totals.json", "visualization_only": true}

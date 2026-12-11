@@ -194,6 +194,11 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `notification.target` | GET /api/notifications/target | `{chat_id}` — 200 `{kind,chat_id,run_id?,call_id?,at}`: what the last phone alert this PC sent for that chat was for, so a tap opens that response; 404 when none (open the chat). Added 2026-12-06 (item 344) |
 | `chat.file` | one recorded exchange delivery | `{session_id,run_id,item}` — 200 {name,bytes,sha256,content}, added 2026-11-30 |
 | `chat.attachment.upload` | POST /api/attachments | `{session_id,name,content}` — 200 attachment receipt {path,bytes,sha256,...}, added 2026-11-30 |
+| `capture.list` | profile capture inbox | `{after?}` returns up to 50 sorted IDs and `more`; use the last ID as the next cursor. |
+| `capture.send` | submit an inbox capture to a chat | `{id,session_id,instruction}` returns the regular message receipt. Repeating a delivery to that chat returns success. |
+| `capture.remove` | remove the inbox copy | `{id}` returns the removal outcome. |
+
+For [capture v1](capture-v1.md), use the direct-only `chat.attachment.upload` route with `capture_id` instead of `name`. Omit `session_id` for the inbox. Include `session_id` and `instruction` to start a chat turn. Use the ordinary base64url `content`, size limits and chunk fields. Repeat the routing fields on each chunk and use distinct application request IDs for distinct chunks. A 202 with a transfer cursor acknowledges only a chunk. A final 200 acknowledges storage or a duplicate, and a final 202 with a run receipt acknowledges chat submission. Keep original bytes and routing until the final receipt. A conflicting capture ID returns 409.
 
 `tool` carries the path segment as a `name` field for the same reason: the route set is closed.
 

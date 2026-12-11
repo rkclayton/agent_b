@@ -70,6 +70,8 @@ The test compares the source inventory below against model-client calls and raw 
 
 After a command exits, its output reader has 500 ms to finish draining. If another process keeps the pipe open, the tool returns the captured output and says so.
 
+When OCR reads a PC attachment, its capture record is created beside the extracted text. A paired capture upload writes one validated bundle to the active profile. Sending it to a chat creates chat-owned copies, and explicit inbox removal retains only its duplicate receipt.
+
 <!-- inventory
 model cmd/harness/startup_services.go 1
 model internal/agent/budget.go 3
@@ -166,6 +168,8 @@ write internal/agent/gate.go 2
 write internal/agent/run_recovery.go 4
 write internal/agent/tool_window.go 2
 write internal/attachment/attachment.go 1
+write internal/capture/pc.go 2
+write internal/capture/store.go 6
 write internal/chatstore/categories.go 2
 write internal/chatstore/store.go 23
 write internal/chatstore/watch.go 1
@@ -212,6 +216,7 @@ write internal/web/agent_removal.go 2
 write internal/web/artifact_preview.go 3
 write internal/web/attachments.go 6
 write internal/web/broker_host.go 4
+write internal/web/captures.go 6
 write internal/web/chat_mirror.go 2
 write internal/web/folder_windows.go 2
 write internal/web/phone_temp_other.go 2

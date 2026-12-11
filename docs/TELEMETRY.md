@@ -7,6 +7,8 @@ grows an event type this document has not classified.
 **The receiver is the VPS, not this repository** (item 2lr). Agent_b ships the
 sender and the off switch. Nothing here receives anything.
 
+Capture counts use only the source and outcome vocabulary in the `feature.use` section of [the trace schema](telemetry-trace.md). Content, coordinates, place names, file names and capture IDs are excluded.
+
 ## What is never sent
 
 No content of any kind leaves the machine. Specifically, and without exception:

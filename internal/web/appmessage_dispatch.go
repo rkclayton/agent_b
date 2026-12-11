@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"harness/internal/capture"
 	"harness/internal/projection"
 )
 
@@ -72,6 +73,9 @@ var appMessageRoutes = map[string]struct {
 	"chat.search":            {http.MethodGet, "/api/chats/search"},
 	"notification.target":    {http.MethodGet, "/api/notifications/target"},
 	"chat.file":              {http.MethodPost, ""},
+	"capture.list":           {http.MethodPost, ""},
+	"capture.send":           {http.MethodPost, ""},
+	"capture.remove":         {http.MethodPost, ""},
 	"chat.attachment.upload": {http.MethodPost, "/api/attachments"},
 	"chat.history":           {http.MethodGet, "/api/sessions/"},
 	"chat.list.page":         {http.MethodPost, ""},
@@ -175,7 +179,12 @@ func (s *Server) dispatchAppMessage(deviceID string, unit []byte, live *phoneStr
 	if request.V != 1 || request.Kind != "request" || request.ID == "" {
 		return s.appProblem(request.ID, http.StatusBadRequest, "the unit is not an app-message v1 request")
 	}
-	answer, cached := s.appRequests.run(deviceID, request.ID, func() []byte { return s.executeAppMessage(deviceID, request, live) })
+	cacheID := request.ID
+	if request.Route == "chat.attachment.upload" {
+		digest := sha256.Sum256(request.Body)
+		cacheID = fmt.Sprintf("%s:%x", request.ID, digest)
+	}
+	answer, cached := s.appRequests.run(deviceID, cacheID, func() []byte { return s.executeAppMessage(deviceID, request, live) })
 	if cached && live != nil && !live.opened() {
 		// A failed delivery resets transport subscription state. Re-prime it from
 		// the original answer, without running the request or reading new state.
@@ -293,6 +302,8 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 		}
 		path += "?chat_id=" + url.QueryEscape(asked.ChatID)
 		body = nil
+	case "capture.list", "capture.remove", "capture.send":
+		return s.captureAction(deviceID, request)
 	case "chat.file":
 		return s.readPhoneDelivery(deviceID, request)
 	case "chat.attachment.upload":
@@ -541,14 +552,26 @@ func phoneFileName(name string) bool {
 
 func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, path string) []byte {
 	var asked struct {
-		SessionID string  `json:"session_id"`
-		Name      string  `json:"name"`
-		Content   *string `json:"content"`
-		Bytes     *int64  `json:"bytes"`
-		Offset    *int64  `json:"offset"`
-		Transfer  string  `json:"transfer"`
+		CaptureID   string  `json:"capture_id,omitempty"`
+		Instruction string  `json:"instruction,omitempty"`
+		SessionID   string  `json:"session_id"`
+		Name        string  `json:"name"`
+		Content     *string `json:"content"`
+		Bytes       *int64  `json:"bytes"`
+		Offset      *int64  `json:"offset"`
+		Transfer    string  `json:"transfer"`
 	}
-	if !decodePhoneFields(request.Body, &asked) || !phoneChatID(asked.SessionID) || !phoneFileName(asked.Name) {
+	if !decodePhoneFields(request.Body, &asked) {
+		return s.appProblem(request.ID, 400, "invalid upload")
+	}
+	isCapture := asked.CaptureID != ""
+	if isCapture {
+		if !capture.ValidID(asked.CaptureID) || asked.Name != "" || (asked.SessionID != "" && !phoneChatID(asked.SessionID)) || len(asked.Instruction) > 65536 || (asked.SessionID == "" && asked.Instruction != "") {
+			return s.appProblem(request.ID, 400, "invalid capture destination")
+		}
+		s.agentChangeMu.Lock()
+		defer s.agentChangeMu.Unlock()
+	} else if !phoneChatID(asked.SessionID) || !phoneFileName(asked.Name) || asked.Instruction != "" {
 		return s.appProblem(request.ID, http.StatusBadRequest, "attachment upload requires a chat, simple file name and content")
 	}
 	if asked.Bytes != nil && *asked.Bytes > phoneTransferLimit {
@@ -568,11 +591,13 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 		if *asked.Bytes > s.ConfigSnapshot().Tools.Attachments.MaxBytes {
 			return s.appProblem(request.ID, 413, "attachment exceeds the upload limit")
 		}
-		if s.registry == nil {
+		if asked.SessionID != "" && s.registry == nil {
 			return s.appProblem(request.ID, 404, "chat not found")
 		}
-		if _, ok := s.registry.Get(asked.SessionID); !ok {
-			return s.appProblem(request.ID, 404, "chat not found")
+		if asked.SessionID != "" {
+			if _, ok := s.registry.Get(asked.SessionID); !ok {
+				return s.appProblem(request.ID, 404, "chat not found")
+			}
 		}
 		chunk, err := base64.RawURLEncoding.Strict().DecodeString(*asked.Content)
 		if err != nil {
@@ -582,6 +607,11 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		key := phoneTransferKey{device: deviceID, chat: asked.SessionID, name: asked.Name, size: *asked.Bytes, transfer: asked.Transfer}
+		if isCapture {
+			key.exchange = s.profileRoot()
+			key.digest = asked.CaptureID
+			key.run = asked.Instruction
+		}
 		if *asked.Offset == 0 {
 			if t.file != nil && t.key.device != deviceID {
 				return s.appProblem(request.ID, 409, "file transfer busy")
@@ -604,6 +634,9 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 			return s.appResponse(request.ID, 202, map[string]any{"next": t.offset, "transfer": key.transfer})
 		}
 		defer t.clear()
+		if isCapture {
+			return s.receiveCapture(deviceID, request, asked.CaptureID, asked.SessionID, asked.Instruction, io.NewSectionReader(t.file, 0, t.offset), t.offset)
+		}
 		return s.storePhoneAttachment(deviceID, request, path, asked.SessionID, asked.Name, io.NewSectionReader(t.file, 0, t.offset))
 	}
 	if asked.Bytes != nil && *asked.Bytes != size {
@@ -616,6 +649,9 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 	content, err := base64.RawURLEncoding.Strict().DecodeString(*asked.Content)
 	if err != nil {
 		return s.appProblem(request.ID, http.StatusBadRequest, "invalid attachment encoding")
+	}
+	if isCapture {
+		return s.receiveCapture(deviceID, request, asked.CaptureID, asked.SessionID, asked.Instruction, bytes.NewReader(content), int64(len(content)))
 	}
 	return s.storePhoneAttachment(deviceID, request, path, asked.SessionID, asked.Name, bytes.NewReader(content))
 }

@@ -56,7 +56,11 @@ func validHex(s string, n int) bool {
 	return err == nil
 }
 func ValidID(s string) bool { return validHex(s, 32) }
-func NewID() string         { var b [16]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
+func NewID() string {
+	var value [16]byte
+	rand.Read(value[:])
+	return hex.EncodeToString(value[:])
+}
 func ValidName(s string) bool {
 	return s != "" && s != "." && len(s) <= 255 && filepath.IsLocal(s) && !strings.ContainsAny(s, "/\\:\x00\r\n") && strings.TrimRight(s, ". ") == s
 }

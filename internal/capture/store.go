@@ -3,6 +3,7 @@ package capture
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,14 +14,37 @@ import (
 var ErrConflict = errors.New("capture id already holds different content")
 var ErrInvalid = errors.New("invalid capture transfer")
 
+type Destination struct {
+	Chat        string `json:"session_id,omitempty"`
+	Instruction string `json:"instruction,omitempty"`
+}
+
 // Store validates the entire transfer before publishing a folder. Images are
 // copied once, without buffering their contents. The transport bounds size.
-func Store(root, id string, src io.Reader, size int64, inbox bool) (Record, bool, error) {
+func Store(root, id string, src io.Reader, size int64, destination Destination) (Record, bool, error) {
 	var record Record
 	if !ValidID(id) || size < 4 {
 		return record, false, ErrInvalid
 	}
 	if err := os.MkdirAll(root, 0700); err != nil {
+		return record, false, err
+	}
+	dest := filepath.Join(root, id)
+	if old, err := os.ReadFile(filepath.Join(dest, "digest")); err == nil {
+		h := sha256.New()
+		if _, err = io.CopyN(h, src, size); err != nil {
+			return record, false, ErrInvalid
+		}
+		if fmt.Sprintf("%x", h.Sum(nil)) != string(old) {
+			return record, false, ErrConflict
+		}
+		raw, err := os.ReadFile(filepath.Join(dest, "capture.json"))
+		if err != nil {
+			return record, false, err
+		}
+		record, err = Decode(raw)
+		return record, true, err
+	} else if !os.IsNotExist(err) {
 		return record, false, err
 	}
 	tmp, err := os.MkdirTemp(root, ".incoming-")
@@ -69,17 +93,13 @@ func Store(root, id string, src io.Reader, size int64, inbox bool) (Record, bool
 		return record, false, ErrInvalid
 	}
 	sum := fmt.Sprintf("%x", digest.Sum(nil))
-	dest := filepath.Join(root, id)
-	if old, err := os.ReadFile(filepath.Join(dest, "digest")); err == nil {
-		if string(old) != sum {
-			return record, false, ErrConflict
-		}
-		return record, true, nil
-	} else if !os.IsNotExist(err) {
+	files := map[string][]byte{"capture.json": raw, "text.txt": []byte(record.Text), "digest": []byte(sum)}
+	route, err := json.Marshal(destination)
+	if err != nil {
 		return record, false, err
 	}
-	files := map[string][]byte{"capture.json": raw, "text.txt": []byte(record.Text), "digest": []byte(sum)}
-	if inbox {
+	files["destination.json"] = route
+	if destination.Chat == "" {
 		files["inbox"] = nil
 	}
 	for name, b := range files {

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"harness/internal/capture"
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/ocr"
@@ -131,6 +132,7 @@ func TestAttachmentsPDFExtractionEndpointStoresUntrustedSidecar(t *testing.T) {
 	if result.Tier != "extracted" || !strings.Contains(result.Note, "untrusted") {
 		t.Fatalf("result=%+v", result)
 	}
+	checkPCCapture(t, workspace, "paper.pdf", "remote", 1)
 	text, err := os.ReadFile(filepath.Join(workspace, "attachments", "paper.pdf.txt"))
 	if err != nil || !strings.Contains(string(text), "untrusted: true") || !strings.Contains(string(text), "extracted PDF text") {
 		t.Fatalf("sidecar=%q, %v", text, err)
@@ -144,6 +146,7 @@ func TestAttachmentsImageOCRCreatesLabeledSidecar(t *testing.T) {
 	if result.Tier != "ocr" || result.Sidecar != "attachments/screen.png.txt" || !strings.Contains(result.Note, "layout not preserved") {
 		t.Fatalf("result=%+v", result)
 	}
+	checkPCCapture(t, workspace, "screen.png", "windows_ocr", 1)
 	text, err := os.ReadFile(filepath.Join(workspace, "attachments", "screen.png.txt"))
 	if err != nil || !strings.Contains(string(text), "UNTRUSTED ATTACHMENT OCR") || !strings.Contains(string(text), "layout was not preserved") || !strings.Contains(string(text), "AgentB OCR words") {
 		t.Fatalf("sidecar=%q, %v", text, err)
@@ -324,6 +327,7 @@ func TestAttachmentsPDFTextLayerAndScanAreReadLocally(t *testing.T) {
 	if result.Tier != "ocr" || result.Pages != 60 || result.TotalPages != 60 || !strings.Contains(result.Note, "read by OCR page by page") {
 		t.Fatalf("scan result=%+v", result)
 	}
+	checkPCCapture(t, workspace, "scan.pdf", "windows_pdf_ocr", 60)
 	text, err = os.ReadFile(filepath.Join(workspace, "attachments", "scan.pdf.txt"))
 	if err != nil || !strings.Contains(string(text), "scanned words") || !strings.Contains(string(text), "by OCR") {
 		t.Fatalf("scan sidecar=%q, %v", text, err)
@@ -343,5 +347,17 @@ func TestAttachmentsPDFTextLayerAndScanAreReadLocally(t *testing.T) {
 	result = postAttachment(t, server, "blank.pdf", scan)
 	if result.Tier != "binary" || !strings.Contains(result.Note, "no text layer") {
 		t.Fatalf("unreadable scan result=%+v", result)
+	}
+}
+
+func checkPCCapture(t *testing.T, workspace, name, engine string, count int) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(workspace, "attachments", name+".capture.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := capture.Decode(raw)
+	if err != nil || r.Source.Engine != engine || len(r.Pages) != count || len(r.Images) != 1 || r.Images[0].Name != name || r.Text == "" {
+		t.Fatalf("capture engine=%s pages=%d err=%v", r.Source.Engine, len(r.Pages), err)
 	}
 }

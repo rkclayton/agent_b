@@ -111,6 +111,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | **Paired chat requests** |  |  |  |  |
 | Chat action fields | A paired chat action contains an unexpected field, a path, invalid encoding or lacks its required confirmation or identifiers. | 400 | app-message v1 | you 2026-11-29 and 2026-11-30 |
 | Delivered item unavailable | The item lacks a matching PC-origin delivery record or the exchange copy is missing or changed. | 404 | app-message v1 | you 2026-11-29 |
+| Capture ID reused for different bytes | A paired upload repeats a capture ID with different contents. | 409 capture id already holds different content | always | you 2026-12-07, item 354 |
 | Phone transfer size | A phone declares an upload above 500 MB or requests a delivered file above 500 MB. | 413 file_too_large | phone transfer | you 2026-12-01 |
 | Paired file size | An inline download exceeds 4 MiB or an inline upload exceeds the lower of 4 MiB and the desktop attachment limit. | 413 | attachment settings and broker framing | you 2026-11-29 |
 

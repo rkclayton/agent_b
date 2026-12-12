@@ -83,7 +83,7 @@ func TestRepeatedShellProofReportsEvidenceBeforeStopping(t *testing.T) {
 	for _, name := range []string{"nonzero_exit", "timed_out"} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
-			target, source := "verify-picker.sh", "printf 'picker proof failed\\n' >&2\nexit 7\n"
+			target, source := "verify-picker.sh", "#!/bin/sh\nprintf 'picker proof failed\\n' >&2\nexit 7\n"
 			commands := []string{"./" + target, "'./" + target + "'", "\"./" + target + "\"", "./" + target}
 			if runtime.GOOS == "windows" {
 				target, source = "verify-picker.ps1", "[Console]::Error.WriteLine('picker proof failed')\nexit 7\n"
@@ -92,7 +92,7 @@ func TestRepeatedShellProofReportsEvidenceBeforeStopping(t *testing.T) {
 					source = "Start-Sleep -Seconds 8\n"
 				}
 			} else if name == "timed_out" {
-				source = "sleep 8\n"
+				source = "#!/bin/sh\nsleep 8\n"
 			}
 			if err := os.WriteFile(filepath.Join(root, target), []byte(source), 0o700); err != nil {
 				t.Fatal(err)
@@ -100,13 +100,17 @@ func TestRepeatedShellProofReportsEvidenceBeforeStopping(t *testing.T) {
 
 			var requests atomic.Int32
 			var sawHint atomic.Bool
+			timeout := 8
+			if name == "timed_out" {
+				timeout = 1
+			}
 			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				turn := int(requests.Add(1))
 				if body, err := io.ReadAll(req.Body); err == nil && turn == 3 && strings.Contains(string(body), "Previous evidence m-") {
 					sawHint.Store(true)
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
-				args, _ := json.Marshal(map[string]any{"command": commands[(turn-1)%len(commands)], "intent": "verification", "timeout_s": 1})
+				args, _ := json.Marshal(map[string]any{"command": commands[(turn-1)%len(commands)], "intent": "verification", "timeout_s": timeout})
 				delta := map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": fmt.Sprintf("proof-%d", turn),
 					"type": "function", "function": map[string]any{"name": "shell", "arguments": string(args)}}}}
 				block, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": delta, "finish_reason": "tool_calls"}},
@@ -116,6 +120,9 @@ func TestRepeatedShellProofReportsEvidenceBeforeStopping(t *testing.T) {
 			defer model.Close()
 
 			cfg := config.Defaults(root)
+			if runtime.GOOS != "windows" {
+				cfg.Shell.Command = []string{"sh", "-c"}
+			}
 			cfg.Shell.ServiceAccount.Enabled = false
 			cfg.Context.Accounting = "estimated"
 			conn := cfg.Connections[0]

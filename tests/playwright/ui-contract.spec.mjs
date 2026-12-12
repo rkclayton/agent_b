@@ -48,6 +48,86 @@ async function thinkingFixture(browser, width = 1280, apiResponse = null, scale 
 }
 const fixtureThought = { type: "agent", key: "reason", run_id: "run", reasoning: "Checking the fixture.", reasoningTokens: 616, thinkingMS: 18000, done: false };
 
+test("377 edit changes share the step and only the requested file gets a card", async ({ browser }, testInfo) => {
+  test.setTimeout(60000);
+  const calls = [];
+  const fixture = await thinkingFixture(browser, 1280, (path, request) => {
+    if (path !== "/api/file-undo") return {};
+    calls.push(request.method());
+    return { files: [{ id: "one", path: "internal.txt", kind: "edited" }] };
+  });
+  const { page } = fixture;
+  const edit = (index, path) => {
+    const before = `removed-marker-${index}`, after = `added-marker-${index}`;
+    const diff = `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-${before}\n+${after}`;
+    return { type: "tool", key: `edit-${index}`, callID: `edit-${index}`, run_id: "run", name: "edit_file",
+      args: { path, old_string: before, new_string: after }, result: { ok: true, file: { path }, file_changes: [{ path, diff, added: 1, removed: 1 }] }, content: diff };
+  };
+  const rows = [edit(1, "internal.txt"), edit(2, "internal.txt"), edit(3, "config.txt"), edit(4, "notes.txt"),
+    { type: "tool", key: "output", run_id: "run", callID: "output", name: "run_script", args: { language: "python", deliverables: ["report.txt"] }, result: { ok: true, files: [{ path: "report.txt", bytes: 8 }] } },
+    { type: "agent", key: "answer", run_id: "run", text: "Your report is ready.", done: true }];
+  const editRow = number => page.locator(`[data-entry-key="edit-${number}"]`);
+  const step = number => editRow(number).locator(".tool-tick");
+  const fold = page.locator(".chat-work-summary-toggle");
+  const cards = page.locator(".chat-delivered-file");
+  async function expandWork() {
+    await fold.click();
+    const group = page.locator(".chat-work-repeat > summary").first();
+    if (!await editRow(1).count() && await group.count()) await group.click();
+  }
+  const checkCodeOnce = async indices => {
+    const text = await page.locator("#chat-log").innerText();
+    for (const index of indices) {
+      expect(text.match(new RegExp(`removed-marker-${index}`, "g"))).toHaveLength(1);
+      expect(text.match(new RegExp(`added-marker-${index}`, "g"))).toHaveLength(1);
+    }
+  };
+  try {
+    await page.route("**/api/files/**", route => route.fulfill({ headers: { "content-length": "8" }, body: "fixture" }));
+    await fixture.emit(rows, false);
+    await expandWork();
+    await expect(step(1).locator(".disclosure-caret")).toHaveCount(1);
+    await expect(page.locator(".chat-file-change")).toHaveCount(0);
+    await step(1).press("Enter");
+    await expect(editRow(1).locator(".chat-file-change")).toHaveCount(1);
+    await expect(editRow(2).locator(".chat-file-change")).toHaveCount(0);
+    await fixture.emit(rows, false);
+    await checkCodeOnce([1]);
+    await expect(page.getByRole("button", { name: "Undo file changes" })).toHaveCount(0);
+    await fixture.emit(rows, true);
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText("report.txt");
+    const files = page.getByRole("button", { name: /files? changed/ });
+    await files.locator(".disclosure-caret").click();
+    await expect(page.getByRole("button", { name: "Undo this file" })).toBeVisible();
+    await files.press("Space");
+    await expect(files).toHaveAttribute("aria-expanded", "false");
+    await files.press("Enter");
+    await expect(page.getByRole("button", { name: "Undo this file" })).toBeVisible();
+    expect(calls).toEqual(["GET", "GET"]);
+    const undo = page.getByRole("button", { name: "Undo file changes" });
+    await expect(undo).toHaveClass(/artifact-action/);
+    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({width, height});
+      if (width === 304) await page.evaluate(() => {
+        document.body.classList.replace("chat-list-visible", "chat-list-hidden");
+        document.querySelector(".chat-list-panel").hidden = true;
+      });
+      await undo.scrollIntoViewIfNeeded();
+      expect(await undo.evaluate(node => { const r = node.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1 && r.width >= 24 && r.height >= 24; })).toBe(true);
+      expect(await files.evaluate(node => node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`edit-and-undo-${width}.png`) });
+    }
+    await page.reload();
+    await fixture.emit(rows, true);
+    await expect(cards).toHaveCount(1);
+    await expandWork();
+    for (const index of [1, 2, 3, 4]) await step(index).click();
+    await expect(page.locator(".chat-file-change")).toHaveCount(4);
+    await checkCodeOnce([1, 2, 3, 4]);
+  } finally { await fixture.context.close(); }
+});
+
 test("paired phone scope is granted and revoked only in PC Settings 36b", async ({ browser }, testInfo) => {
   const settings = [{ id: "chat.text_size", label: "Text size", kind: "number", writable: false }];
   const approved = [], folders = [], actions = [];
@@ -172,7 +252,7 @@ test("332 delivers files once below the answer", async ({ browser }, testInfo) =
   const reply = files => [
     ...files.map((path, index) => ({ type: "tool", key: `write-${index}`, run_id: "run", callID: `call-${index}`, name: "write_file", args: { path }, result: { ok: true, file: { path, bytes: 1024 } } })),
     { type: "agent", key: "answer", run_id: "run", text: "The report is ready.", done: true },
-    ...(files.length ? [{ type: "notice", key: "delivery", run_id: "run", event: { type: "files.delivered", data: { mode: "both", items: files.map(path => ({ source_path: path, status: "copied", exchange_path: path })) } } }] : []),
+    ...(files.length ? [{ type: "notice", key: "delivery", run_id: "run", event: { type: "files.delivered", data: { mode: "both", explicit: true, items: files.map(path => ({ source_path: path, status: "copied", exchange_path: path })) } } }] : []),
   ];
   try {
     const cards = page.locator(".chat-delivered-file");

@@ -17,6 +17,22 @@ export function changedFiles(changes) {
   return Array.isArray(changes) ? changes.filter((change) => change?.status !== "partial_workspace") : [];
 }
 
+export function changeDetail(entry, content = entry.content || "") {
+  const diffs = changedFiles(entry.result?.file_changes).flatMap(change => change.diff ? [change.diff] : []);
+  if (!diffs.length) return { args: entry.args, content };
+  const code = new Set(diffs.flatMap(diff => diff.split("\n").slice(2)
+    .filter(line => /^[+-]/.test(line)).map(line => line.slice(1).trim()).filter(Boolean)));
+  const args = Object.fromEntries(Object.entries(entry.args || {}).filter(([key, value]) => {
+    if (["old_string", "new_string", "content", "patch", "source"].includes(key)) return false;
+    return key !== "command" || typeof value !== "string" || !Array.from(code).some(line => line.length > 2 && value.includes(line));
+  }));
+  const summary = String(content).split("\n").filter(line => {
+    const trimmed = line.trim();
+    return !code.has(trimmed) && !code.has(trimmed.slice(1).trim()) && !/^(?:@@ |--- |\+\+\+ )/.test(trimmed);
+  }).join("\n").trim();
+  return { args, content: summary };
+}
+
 export function partialComparison(changes) {
   const partial = Array.isArray(changes) ? changes.find((change) => change?.status === "partial_workspace") : null;
   if (!partial) return null;

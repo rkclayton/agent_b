@@ -1,9 +1,15 @@
 import { artifactAction } from "./artifact-action.js";
 import { attachArtifactPreview, canPreviewArtifact } from "./artifact-preview.js";
 
-const producingTools = new Set(["write_file", "edit_file", "call_service", "image", "shell", "run_script"]);
-
 export function filesFromResponse(items, recordedDelivery) {
+  const delivery = recordedDelivery || (items || []).find((item) => {
+    try { return item?.type === "notice" && item.event?.type === "files.delivered"; }
+    catch { return false; }
+  })?.event?.data;
+  if (delivery?.mode === "folder") return [];
+  const confirmed = new Set(delivery?.explicit ? (delivery.items || []).map(item => artifactPathKey(item.source_path)) : []);
+  const final = (items || []).findLast(item => item?.type === "agent" && item.done !== false && !item.toolCallIDs?.length && typeof item.text === "string" && item.text);
+  for (const path of linkedArtifacts(final?.text)) confirmed.add(path);
   const callRuns = new Map();
   for (const item of items || []) {
     try {
@@ -14,7 +20,7 @@ export function filesFromResponse(items, recordedDelivery) {
   const files = new Map();
   for (const item of items || []) {
     try {
-      if (item?.type !== "tool" || !producingTools.has(item.name) || item.result?.ok !== true) continue;
+      if (item?.type !== "tool" || item.result?.ok !== true) continue;
       const recorded = item.result?.file;
       // A service route is a request argument. Only explicit download metadata
       // can turn it into a delivered file.
@@ -22,8 +28,9 @@ export function filesFromResponse(items, recordedDelivery) {
       const recordedFiles = Array.isArray(item.result?.files) ? [recorded, ...item.result.files] : [recorded || (legacy ? { path: legacyRelativePath(item.args?.path) } : null)];
       for (const entry of recordedFiles) {
         const path = entry?.path;
-        if (typeof path !== "string" || !path) continue;
-        files.set(path.toLowerCase(), {
+        const key = artifactPathKey(path);
+        if (!key || !confirmed.has(key) && !explicitResultFile(item, entry, key)) continue;
+        files.set(key, {
           path,
           bytes: Number.isFinite(entry?.bytes) ? entry.bytes : null,
           callID: item.callID || "",
@@ -34,21 +41,50 @@ export function filesFromResponse(items, recordedDelivery) {
       }
     } catch {}
   }
-  const delivery = recordedDelivery || (items || []).find((item) => {
-    try { return item?.type === "notice" && item.event?.type === "files.delivered"; }
-    catch { return false; }
-  })?.event?.data;
-  if (delivery?.mode === "folder") return [];
   if (delivery?.mode === "both") {
     for (const item of delivery.items || []) {
       if (!item.exchange_path || !["copied", "identical"].includes(item.status)) continue;
-      const file = files.get(String(item.source_path || "").toLowerCase());
+      const file = files.get(artifactPathKey(item.source_path));
       if (!file) continue;
       file.openScope = "exchange";
       file.openPath = item.exchange_path;
     }
   }
   return [...files.values()];
+}
+
+function explicitResultFile(item, entry, key) {
+  if (entry.explicit === true) return true;
+  // These retained result forms describe exports, generated pictures, or screenshots.
+  if (item.name === "call_service" || item.name === "image" || item.name === "shell" && entry === item.result.file) return true;
+  return Array.isArray(item.args?.deliverables) && item.args.deliverables.some(path => artifactPathKey(path) === key);
+}
+
+function artifactPathKey(value) {
+  if (typeof value !== "string" || /[:?#\0\r\n]/.test(value)) return "";
+  return legacyRelativePath(value)?.toLowerCase() || "";
+}
+
+function linkedArtifacts(text = "") {
+  const paths = new Set();
+  let fence = "";
+  for (const line of text.split("\n")) {
+    const marker = line.trim().match(/^(?:```|~~~)/)?.[0];
+    if (marker) {
+      if (!fence) fence = marker;
+      else if (marker === fence) fence = "";
+      continue;
+    }
+    if (fence) continue;
+    for (const match of line.matchAll(/`[^`]*`|\[[^\]\r\n]+\]\((<[^<>\r\n]+>|[^()\s]+)\)/g)) {
+      if (!match[1]) continue;
+      try {
+        const key = artifactPathKey(decodeURIComponent(match[1].replace(/^<|>$/g, "")));
+        if (key) paths.add(key);
+      } catch { /* a malformed link does not name a file */ }
+    }
+  }
+  return paths;
 }
 
 function legacyRelativePath(value) {

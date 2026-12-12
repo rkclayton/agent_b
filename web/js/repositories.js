@@ -28,7 +28,7 @@ function folderIcon() {
 export function mountFolderChoices(composer) {
   const choices = composer.querySelector(".chat-folder-choices"), fixedFolder = element("span"), folder = element("button");
   const status = element("span"), menu = element("div");
-  let current, mountedKey, changeKey, controller, active, pending, changeSerial = 0;
+  let current, mountedKey, changeKey, controller, active, pending, changeSerial = 0, selectionSerial = 0, draftPath = "";
   choices.className = "chat-folder-choices";
   status.className = "chat-folder-status";
   status.setAttribute("role", "status");
@@ -82,6 +82,11 @@ export function mountFolderChoices(composer) {
   };
   const apply = (session, body) => {
     controller.close();
+    if (!session) {
+      draftPath = body.path;
+      render(null);
+      return;
+    }
     if (current?.id === session.id) {
       changeSerial++;
       showChange();
@@ -110,35 +115,40 @@ export function mountFolderChoices(composer) {
   };
   folder.onclick = async () => {
     const session = current;
+    const selection = selectionSerial;
     if (!open(folder)) return;
     option("This chat's own folder", "", () => void apply(session, { path: "" }));
     option("Choose folder…", "", async () => {
       controller.close();
       try {
         const { path } = await api("/api/folder-picker", {});
-        if (path && current?.id === session.id) await apply(session, { path });
-      } catch (error) { if (current?.id === session.id) status.textContent = error.message; }
+        if (path && selection === selectionSerial) await apply(session, { path });
+      } catch (error) { if (selection === selectionSerial) status.textContent = error.message; }
     });
     place(folder);
     try {
       const values = await listRegisteredFolders();
-      if (current?.id !== session.id || active !== folder || menu.hidden) return;
+      if (selection !== selectionSerial || active !== folder || menu.hidden) return;
       const choose = menu.lastElementChild;
       for (const entry of values) {
         const row = option(entry.name, entry.repo, () => void apply(session, { path: entry.repo }));
         menu.insertBefore(row, choose);
       }
       place(folder);
-    } catch (error) { if (current?.id === session.id) status.textContent = error.message; }
+    } catch (error) { if (selection === selectionSerial) status.textContent = error.message; }
   };
   const render = (session) => {
+    if (current?.id !== session?.id) {
+      selectionSerial++;
+      draftPath = "";
+    }
     current = session;
-    const canChoose = Boolean(session && !session.closed && !session.read_only_history && session.owner !== "phone" && session.origin !== "scheduled" && !store.replay);
-    const key = JSON.stringify([session?.id, session?.workspace_dir, session?.workspace, session?.scratch, canChoose]);
+    const canChoose = !store.replay && Boolean(session ? !session.closed && !session.read_only_history && session.owner !== "phone" && session.origin !== "scheduled" : store.loaded && store.config.agents?.length);
+    const key = JSON.stringify([session?.id, session?.workspace_dir, session?.workspace, session?.scratch, draftPath, canChoose]);
     const nextChangeKey = JSON.stringify([key, session?.run?.status, session?.run?.last_run_id]);
     if (nextChangeKey !== changeKey) {
       changeKey = nextChangeKey;
-      if (canChoose) void refreshChange(session.id);
+      if (canChoose && session) void refreshChange(session.id);
     }
     if (mountedKey === key) return;
     mountedKey = key;
@@ -146,9 +156,9 @@ export function mountFolderChoices(composer) {
     choices.hidden = false;
     folder.hidden = !canChoose;
     fixedFolder.hidden = canChoose;
-    displayFolder(session, canChoose ? folder : fixedFolder);
+    displayFolder(session || { workspace: draftPath }, canChoose ? folder : fixedFolder);
     showChange();
     void notifyAccess(session);
   };
-  return { render, pending: () => pending };
+  return { render, pending: () => pending, draftFolder: () => draftPath };
 }

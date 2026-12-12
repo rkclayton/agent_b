@@ -43,3 +43,11 @@ export function appRobotStatus(sessions = {}, selectedID = "") {
 export function isRunning(session) {
   return activeStates.has(session?.run?.status);
 }
+
+export function isUnstartedChat(session) {
+  if (!session || session.closed || session.read_only_history || session.run?.last_run_id || session.pending_approval || session.queued_messages || isRunning(session)) return false;
+  const chat = session.chat || [];
+  return !session.history_start && Number(session.history_total || chat.length) === chat.length &&
+    !session.messages?.some(message => message.role === "user") &&
+    chat.every(entry => entry?.type === "notice" && entry.event?.type === "project.instructions_loaded");
+}

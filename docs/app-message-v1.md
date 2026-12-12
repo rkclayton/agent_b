@@ -216,7 +216,7 @@ the existing answer handler. The `folder` approval decision is now
 available to a paired device. Revoking the pairing ends its authority.
 
 `chat.file` takes a zero-based item index from that chat's recorded
-`files.delivered` event for the specified run. Successful copied or
+`files.delivered` event for the specified run. Current exchange records can carry `explicit: true` to identify files selected for delivery. Successful copied or
 identical exchange items in PC-owned delivery journals can be read by index.
 Missing, changed, cross-chat and phone-origin items return 404. Single-message downloads above 4 MiB return 413. The response is base64url
 without padding. Neither the request nor the answer carries a resolved host path.

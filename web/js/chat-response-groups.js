@@ -323,6 +323,7 @@ export function workRows(steps = []) {
   }
   const classify = (unit) => {
     if (!unit) return null;
+    if (changedFiles(unit.item?.result?.file_changes).length) return null;
     const id = processID(unit.item);
     if (id) return { key: "process\0" + JSON.stringify([unit.item.run_id, id]), command: true };
     const repeat = repeatKey(unit.item);

@@ -1,7 +1,7 @@
 import { installComposerResize } from "./composer-resize.js";
 import { api, loadHistoryEntry, loadSessionHistory, reduce, setSelection, store, subscribe, subscribeBeforePatch } from "./bus.js";
 import { renderMarkdown } from "./markdown.js";
-import { changedFiles, partialComparison, partialNoteMemory, renderFileChanges } from "./file-changes.js";
+import { changeDetail, changedFiles, partialComparison, partialNoteMemory, renderFileChanges } from "./file-changes.js";
 import { createSourceCards, recordCitationSource } from "./chat-citations.js";
 import { createResponseActions, speech } from "./response-actions.js";
 import { createVisualization } from "./visualization.js";
@@ -16,7 +16,7 @@ import { createApprovalCard } from "./approval.js";
 import { callServiceKey, callServiceStatus } from "./call-service-display.js";
 import { attachmentChipFile, attachmentMetadata, uploadAttachment } from "./attachment-upload.js";
 import { attachmentReadability } from "./attachment-readability.js";
-import { agentAuthor, isRunning, openSessions } from "./chat-lifecycle.js";
+import { agentAuthor, isRunning, isUnstartedChat, openSessions } from "./chat-lifecycle.js";
 import { renderSendStop } from "./stop-state.js";
 import { activeRunMS, runTimeHover } from "./run-summary.js";
 import { toolTooltip, tooltipText, unlessRepeated } from "./step-tooltip.js";
@@ -24,6 +24,7 @@ import { commandRowLabel, commandRowLive, commandRowTime, newestRows, workRows }
 import { classifyResponseBlocks, concreteToolLabel, finishedWorkSentence, hasVisibleChatContent, lastActivityLabel, repeatedWorkRows, responseBlocks, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { requestConfirmation } from "./menu-behavior.js";
+import { artifactAction } from "./artifact-action.js";
 import { mountFolderChoices } from "./repositories.js";
 import { firstResponseElapsed, formatClock, liveActivityLook, liveActivityText, showsStreamCaret, settledTokens, streamingAnswerText } from "./chat-activity.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
@@ -67,7 +68,6 @@ const selectedID = () => store.selection.session_id;
 // once, on the document, and inert unless the selection is in the transcript.
 installTranscriptCopy(log);
 const expanded = new Set();
-const touched = new Set();
 let follow = true;
 let readingDetail = false;
 let readingAnchor = null;
@@ -491,6 +491,13 @@ function renderLog(session) {
     finishLogRender([]);
     return;
   }
+  if (session?.runnable && !store.replay && showsChatWelcome(session)) {
+    lastWelcomeSession = session.id;
+    welcomeNode = welcomeFor(document, session.id);
+    finishLogRender([]);
+    return;
+  }
+  lastWelcomeSession = "";
   // The opening event-stream snapshot carries metadata for every retained
   // chat but no transcript rows. A deep link starts the bounded history fetch
   // as soon as that metadata arrives; until it finishes, an empty chat would
@@ -567,7 +574,13 @@ function renderLog(session) {
 }
 
 // the empty chat's welcome sits in the composer's column, first in it; any other render takes it away
-let welcomeNode = null;
+let welcomeNode = null, lastWelcomeSession = "";
+
+function showsChatWelcome(session) {
+  return isUnstartedChat(session) || !!session && session.id === lastWelcomeSession &&
+    !session.closed && !session.read_only_history && !session.pending_approval && !session.run?.last_run_id &&
+    !session.queued_messages && !isRunning(session) && !(session.chat || []).length;
+}
 function placeWelcome() {
   const welcome = welcomeNode, composer = document.getElementById("chat-composer");
   welcomeNode = null;
@@ -1095,40 +1108,55 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   setText(work.summaryText, prefix);
   setText(work.liveTotals, active ? liveTotals : tokens);
   setAttribute(work.summaryToggle, "title", title);
+  let countNode;
   if (changed) {
     if (work.runID && !work.fileToggle) {
-      const toggle = document.createElement("span"); toggle.className = "chat-work-files-toggle"; toggle.tabIndex = 0; toggle.setAttribute("role", "button");
-      const activate = async () => {
-        if (work.filesOpen) { work.filesOpen = false; work.files = null; work.diffs = {}; render(); return; }
+      const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "chat-work-files-toggle";
+      const fileCaret = document.createElement("span");
+      fileCaret.className = "disclosure-caret";
+      fileCaret.setAttribute("aria-hidden", "true");
+      const fileCount = document.createElement("span");
+      toggle.append(fileCaret, fileCount);
+      toggle.onclick = async () => {
+        holdReadingPosition(toggle);
+        work.filesOpen = !work.filesOpen;
+        if (!work.filesOpen) { work.fileLoad = work.files = null; work.diffs = {}; render(); return; }
+        const query = `?session_id=${encodeURIComponent(session.id)}&run_id=${encodeURIComponent(work.runID)}`;
+        const loading = api(`/api/file-undo${query}`, undefined, "GET");
+        work.fileLoad = loading;
+        render();
         try {
-          const query = `?session_id=${encodeURIComponent(session.id)}&run_id=${encodeURIComponent(work.runID)}`;
-          const result = await api(`/api/file-undo${query}`, undefined, "GET");
-          work.files = result.files || []; work.remaining = work.files.length; work.diffs = {}; work.filesOpen = true;
-        } catch (error) { if (error.status === 410) work.available = false; else work.result = error.message; }
+          const result = await loading;
+          if (work.fileLoad !== loading) return;
+          work.files = result.files || []; work.remaining = work.files.length; work.diffs = {};
+        } catch (error) {
+          if (work.fileLoad !== loading) return;
+          work.filesOpen = false;
+          if (error.status === 410) work.available = false;
+          else work.result = error.message;
+        }
+        if (work.fileLoad === loading) work.fileLoad = null;
         render();
       };
-      toggle.onclick = (event) => { event.stopPropagation(); void activate(); };
-      toggle.onkeydown = (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); void activate(); } };
-      work.fileToggle = toggle; work.available = true;
+      work.fileToggle = toggle; work.fileCaret = fileCaret; work.fileCount = fileCount; work.available = true;
     }
-    const fileText = ` · ${remaining} file${remaining === 1 ? "" : "s"} · file tools only`;
+    const fileText = `${remaining} file${remaining === 1 ? "" : "s"} changed`;
     if (work.fileToggle) {
-      work.fileToggle.textContent = fileText;
-      setAttribute(work.fileToggle, "aria-label", `${remaining} files changed`);
+      setText(work.fileCount, fileText);
+      setText(work.fileCaret, work.filesOpen ? "▾" : "▸");
       setAttribute(work.fileToggle, "aria-expanded", String(!!work.filesOpen));
     }
     setText(work.fileLabel, fileText);
-    const countNode = work.runID && work.available !== false ? work.fileToggle : work.fileLabel;
-    reconcileChildren(work.head, [work.summaryToggle, countNode]);
-  } else {
-    reconcileChildren(work.head, [work.summaryToggle]);
+    countNode = work.runID && work.available !== false ? work.fileToggle : work.fileLabel;
   }
   if (!session.read_only_history && !active && changed && work.runID && !work.undo) {
-    const undo = document.createElement("button"); undo.type = "button"; undo.className = "chat-work-undo"; undo.textContent = "Undo file changes";
+    const undo = document.createElement("button"); undo.type = "button"; undo.className = "chat-work-undo";
+    artifactAction(undo, "Undo file changes", "↶");
     undo.onclick = async () => { if (!await requestConfirmation("Undo file changes from this run? File tools only.", { confirmLabel: "Undo" })) return; undo.disabled = true; try { const result = await api("/api/file-undo", { session_id:session.id, run_id:work.runID, confirm:true }); work.result = [...(result.restored || []).map((name) => `restored ${name}`), ...(result.skipped || []).map((name) => `left changed ${name}`)].join(" · ") || "nothing to restore"; } catch (error) { work.result = error.message; undo.disabled = false; } render(); };
-    work.undo = undo; work.controls.append(undo);
+    work.undo = undo;
   }
-  if (work.undo) work.undo.hidden = session.read_only_history || active || !changed || !work.runID;
+  const undo = !session.read_only_history && !active && changed && work.runID && work.available !== false ? work.undo : null;
+  reconcileChildren(work.head, [work.summaryToggle, countNode, undo].filter(Boolean));
   if (work.result) { if (!work.outcome) { work.outcome = document.createElement("span"); work.outcome.className = "chat-work-undo-result"; work.controls.append(work.outcome); } setText(work.outcome, work.result); }
   const children = [work.controls, work.rows];
   if (work.filesOpen && work.runID) children.push(renderFileUndoList(session, work));
@@ -1223,12 +1251,11 @@ function renderWorkRow(session, context, row, active) {
     usedItems.add(itemKey);
     let node;
     try {
-      node = renderResponseItem(session, blockView, item, itemKey, unit.thought);
+      node = renderResponseItem(session, blockView, item, itemKey, unit.thought, stepFileChanges(work, item));
     } catch (error) {
       node = renderFailure(item, error, index, true);
     }
-    const change = stepFileChanges(work, item);
-    return change ? [node, change] : [node];
+    return [node];
   };
   if (row.kind === "step") return renderUnit(row, 0);
   usedGroups.add(row.key);
@@ -1265,10 +1292,11 @@ function renderFileUndoList(session, work) {
   const list = work.fileList ||= document.createElement("div");
   list.className = "chat-file-list";
   const views = work.fileRows ||= new Map(), nodes = [], used = new Set();
+  const canUndo = !session.read_only_history && !work.active;
   for (const file of work.files || []) {
     const diff = work.diffs?.[file.id], prior = views.get(file.id);
     used.add(file.id);
-    if (prior?.file === file && prior.diff === diff) { nodes.push(prior.item); continue; }
+    if (prior?.file === file && prior.diff === diff && prior.canUndo === canUndo) { nodes.push(prior.item); continue; }
     const item = document.createElement("div"); item.className = "chat-file-item";
     const row = document.createElement("div"); row.className = "chat-file-row";
     const chips = document.createElement("div"); chips.className = "file-chips";
@@ -1280,7 +1308,8 @@ function renderFileUndoList(session, work) {
       try { work.diffs ||= {}; work.diffs[file.id] = await api(`/api/file-undo${query}`, undefined, "GET"); } catch (error) { work.result = error.message; }
       render();
     };
-    const undo = document.createElement("button"); undo.type = "button"; undo.className = "chat-file-undo"; undo.textContent = "Undo this file";
+    const undo = document.createElement("button"); undo.type = "button"; undo.className = "chat-file-undo";
+    artifactAction(undo, "Undo this file", "↶");
     undo.onclick = async () => {
       if (!await requestConfirmation("Undo file changes from this run? File tools only.", { confirmLabel: "Undo" })) return;
       undo.disabled = true;
@@ -1293,7 +1322,7 @@ function renderFileUndoList(session, work) {
       render();
     };
     row.append(chips, open);
-    if (!session.read_only_history) row.append(undo);
+    if (canUndo) row.append(undo);
     item.append(row);
     if (diff) {
       if (diff.file?.changed_since) { const warning = document.createElement("div"); warning.className = "chat-file-changed"; warning.textContent = "Changed again since this run; Undo this file will leave it unchanged."; item.append(warning); }
@@ -1313,7 +1342,7 @@ function renderFileUndoList(session, work) {
         item.append(body);
       }
     }
-    views.set(file.id, { file, diff, item });
+    views.set(file.id, { file, diff, item, canUndo });
     nodes.push(item);
   }
   for (const id of views.keys()) if (!used.has(id)) views.delete(id);
@@ -1335,7 +1364,7 @@ function ensureResponseBlockView(view, key) {
   const root = document.createElement("div");
   root.className = "chat-response-block";
   blockView = { root, items: new Map(), repeats: new Map(), prose: null, proseText: "", proseCaret: null, fold: null, head: null, rows: null, narration: null };
-  root.addEventListener("pointerdown", () => { if (blockView.head?.getAttribute("aria-expanded") === "true") { touched.add(key); expanded.add(key); } }, true);
+  root.addEventListener("pointerdown", () => { if (blockView.head?.getAttribute("aria-expanded") === "true") expanded.add(key); }, true);
   view.blocks.set(key, blockView);
   return blockView;
 }
@@ -1371,7 +1400,7 @@ function renderResponseProse(view, item, sessionID, sources) {
   return view.prose;
 }
 
-function renderResponseItem(session, view, item, key, thought = null) {
+function renderResponseItem(session, view, item, key, thought = null, change = null) {
   if (!item || typeof item !== "object") throw new Error("entry is missing or is not an object");
   if (!item.key) throw new Error("entry key is missing");
 	if (item.type === "tool" && item.name === "todo" && item.result?.ok === true &&
@@ -1436,7 +1465,7 @@ function renderResponseItem(session, view, item, key, thought = null) {
       setText(itemView.tick.detail, `~${format(item.argument_tokens)} tokens`);
       stepNodes.push(itemView.tick.root);
     } else if (item.type === "tool") {
-      stepNodes.push(toolTick(session.id, item, false, false, thought));
+      stepNodes.push(toolTick(session.id, item, thought, change));
     } else {
       throw new Error(`unsupported entry type ${String(item.type || "(missing)")}`);
     }
@@ -1548,7 +1577,7 @@ function runningToolTime(session, entry) {
   return Math.max(0, Date.now() - startedAt);
 }
 
-function toolTick(sessionID, entry, forceOpen = false, recovered = false, thought = null) {
+function toolTick(sessionID, entry, thought = null, change = null) {
   if (!entry.args || typeof entry.args !== "object" || Array.isArray(entry.args)) throw new Error("tool arguments are missing or are not an object");
   usedToolViews.add(entry.key);
   let view = toolViews.get(entry.key);
@@ -1562,8 +1591,8 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false, though
     const pre = document.createElement("pre");
     pre.className = "tool-detail";
     button.onclick = () => {
-      touched.add(entry.key);
       button.getAttribute("aria-expanded") === "true" ? expanded.delete(entry.key) : expanded.add(entry.key);
+      holdReadingPosition(button);
       render();
     };
     root.append(button);
@@ -1580,9 +1609,9 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false, though
   } else if (view.note?.root.isConnected) {
     view.note.root.remove();
   }
-  const open = touched.has(entry.key) ? expanded.has(entry.key) : forceOpen || expanded.has(entry.key);
+  const open = expanded.has(entry.key);
   setAttribute(view.button, "aria-expanded", String(open));
-  const failed = entry.result?.ok === false && !recovered;
+  const failed = entry.result?.ok === false;
   const delegated = entry.name === "delegate" ? entry.result?.delegate : null;
   const shortened = entry.result?.model_shortened ? ` · model kept ${formatBytes(entry.result.model_kept_bytes || 0)}` : "";
   const workspace = store.sessions[sessionID]?.workspace_dir;
@@ -1595,11 +1624,18 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false, though
   const covered = coverage ? `Read ${coverage.complete} of ${coverage.expected} · ${entry.result?.service || entry.args?.service || "service"}${coverage.state === "complete" ? "" : " · partial"}` : "";
   const liveCommand = !entry.result && (entry.name === "shell" || entry.name === "run_script" || (entry.name === "process" && entry.args?.action === "start"));
   const label = granted ? `Helper · ${granted} · read-only` : covered || (liveCommand && `Running ${target}`) || (entry.result && concreteToolLabel(entry, workspace)) || (target ? `${action} · ${target}` : action);
-  const phrase = `${failed ? "Failed · " : ""}${label}${recovered ? " · retried" : ""}`;
+  const phrase = `${failed ? "Failed · " : ""}${label}`;
   setText(view.button.children[0], open ? "▾" : "▸");
   setText(view.button.children[1], phrase);
   // item 363: the tooltip is the start of the step's contents, not the row's words
-  setAttribute(view.button, "title", unlessRepeated(toolTooltip(entry), phrase));
+  if (!change || view.tooltipArgs !== entry.args || view.tooltipResult !== entry.result || view.tooltipContent !== entry.content || view.tooltipChange !== change) {
+    view.tooltipArgs = entry.args;
+    view.tooltipResult = entry.result;
+    view.tooltipContent = entry.content;
+    view.tooltipChange = change;
+    view.tooltip = toolTooltip(change ? { ...entry, ...changeDetail(entry) } : entry);
+  }
+  setAttribute(view.button, "title", unlessRepeated(view.tooltip, phrase));
   // item 363: a step has a time once it has run; one waiting for approval shows none
   const duration = entry.result ? Number(entry.result.ms || 0) : runningToolTime(store.sessions[sessionID], entry);
   setText(view.button.children[2], duration === null ? "" : formatDuration(duration + Number(entry.argumentMS || 0)));
@@ -1644,7 +1680,8 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false, though
         providers = "\n" + line.slice("[web search providers — ".length, -1);
         content = split < 0 ? "" : content.slice(split + 1);
       }
-      view.pre.textContent = child ? delegateDetail(entry.args, child) : `${entry.name}${result ? ` · ${result}` : ""}${partial ? " · partial" : ""}${shortened}${providers}\narguments\n${JSON.stringify(entry.args, null, 2)}\n\nresult\n${content}`;
+      const detail = change ? changeDetail(entry, content) : { args: entry.args, content };
+      view.pre.textContent = child ? delegateDetail(detail.args, child) : `${entry.name}${result ? ` · ${result}` : ""}${partial ? " · partial" : ""}${shortened}${providers}\narguments\n${JSON.stringify(detail.args, null, 2)}${detail.content ? `\n\nresult\n${detail.content}` : ""}`;
       view.displayedResult = view.loaded;
       view.displayedError = view.loadError;
     }
@@ -1662,6 +1699,9 @@ function toolTick(sessionID, entry, forceOpen = false, recovered = false, though
     view.pre.textContent = "";
     view.loaded = view.loading = view.loadError = view.displayedResult = view.displayedError = null;
   }
+  if (view.change && (!open || view.change !== change)) view.change.remove();
+  view.change = open ? change : null;
+  if (view.change && view.change.parentNode !== view.root) view.root.append(view.change);
   view.args = entry.args;
   view.result = entry.result;
   view.content = entry.content;
@@ -2036,9 +2076,7 @@ async function loadMicAvailability() {
 }
 
 function renderComposer(session) {
-  const empty = !!session && !session.run?.last_run_id && !session.queued_messages &&
-    !session.chat?.some(entry => entry.type === "user") &&
-    (!session.history_total || !!session.chat?.length);
+  const empty = showsChatWelcome(session);
   const newDraft = !session && store.loaded && !store.replay && !!store.config.agents?.length;
   const start = newDraft || (empty && session.runnable && !session.pending_approval && !isRunning(session));
   document.body.classList.toggle("chat-start", start);
@@ -2196,6 +2234,8 @@ function loadedSession() {
   });
 }
 
+let sendingInitialDraft = false;
+
 async function submit() {
   speech.stop(); // a new message stops any answer being spoken (item 343)
   if (micState.listening) stopDictation();
@@ -2206,7 +2246,21 @@ async function submit() {
   const draft = { text: input.value, attachments: queuedAttachments };
   const text = draft.text.trim();
   if (!text && !draft.attachments.length) return;
-  if (!session && !store.replay && store.config.agents?.length) session = await shell?.newChat();
+  if (!session && !store.replay && store.config.agents?.length) {
+    if (sendingInitialDraft) return;
+    sendingInitialDraft = true;
+    try {
+      session = await shell?.newChat(folderChoices.draftFolder());
+      await sendDraft(session, draft, text);
+    } finally {
+      sendingInitialDraft = false;
+    }
+    return;
+  }
+  await sendDraft(session, draft, text);
+}
+
+async function sendDraft(session, draft, text) {
   if (!session || store.replay || session.read_only_history) return;
   if (!readingDetail && atLatestBottom()) {
     follow = true;

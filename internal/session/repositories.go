@@ -2,6 +2,7 @@ package session
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -194,6 +195,32 @@ func (r *Registry) CreateInRepository(label, agentID, path string) (*Session, er
 		}
 	}
 	return nil, fmt.Errorf("select a registered repository")
+}
+
+// CreateWithPickedFolder uses the desktop's existing folder registration policy.
+func (r *Registry) CreateWithPickedFolder(label, agentID, folder string) (*Session, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !filepath.IsAbs(folder) {
+		return nil, errors.New("choose an existing folder")
+	}
+	path, refusal := RepositoryRegistration(r.dataRoot, folder)
+	if refusal != "" {
+		return nil, errors.New(refusal)
+	}
+	registered, err := r.folderRegisteredLocked(path)
+	if err != nil {
+		return nil, err
+	}
+	repo, err := r.addRepositoryLocked(path)
+	if err != nil {
+		return nil, err
+	}
+	item, err := r.createLocked(label, agentID, repo.Path, nil, "b", "operator")
+	if err != nil && !registered {
+		err = errors.Join(err, r.removeRepositoryLocked(path))
+	}
+	return item, err
 }
 
 func RepositoryRegistration(dataRoot, repo string) (string, string) {

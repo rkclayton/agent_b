@@ -1,5 +1,5 @@
 import { api, reduce, setSelection, setSurface, store, subscribe } from "./bus.js";
-import { appRobotStatus, chatName, chatRowText, isRunning, sessionTitle } from "./chat-lifecycle.js";
+import { appRobotStatus, chatName, chatRowText, isRunning, isUnstartedChat, sessionTitle } from "./chat-lifecycle.js";
 import { installUIErrorRelay } from "./ui-error-relay.js";
 import { installPageHealth } from "./page-health.js";
 import { requestNavigation } from "./navigation-guard.js";
@@ -759,22 +759,20 @@ function createShell(options = {}) {
 
   // item 34b check 5: an open chat with no turn yet is the new chat; asking for
   // another does nothing — no new session, no focus move, no redraw.
-  const unstarted = (session) => !!session && session.role === "b" && !session.read_only_history &&
-    !(session.chat || []).length && !(session.messages || []).some((message) => message.role === "user") &&
-    !["running", "queued", "stopping", "paused"].includes(session.run?.status);
-  function createChat(agentID = "agent_b", configured = null) {
+  function createChat(agentID = "agent_b", configured = null, folder = "") {
     if (!creatingChat) {
-      creatingChat = choosingAgent.then(() => openNewChat(agentID, configured)).finally(() => { creatingChat = null; });
+      creatingChat = choosingAgent.then(() => openNewChat(agentID, configured, folder)).finally(() => { creatingChat = null; });
     }
     return creatingChat;
   }
 
-  async function openNewChat(agentID, configured) {
+  async function openNewChat(agentID, configured, folder) {
     const source = store.sessions[store.selection.session_id] || null;
-    if (!configured && !startupAgentID && unstarted(source)) return source;
+    if (!configured && !startupAgentID && source?.role === "b" && isUnstartedChat(source)) return source;
     try {
       const configuredID = configured ? agentKey(configured) : startupAgentID || pendingSessionAgents.get(source?.id) || agentKey(configuredAgent(source));
       const body = { agent_id: configuredID || agentID };
+      if (folder) body.folder = folder;
       const result = await api("/api/sessions", body);
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
       startupAgentID = "";
@@ -872,8 +870,8 @@ function createShell(options = {}) {
       render();
     },
     pendingNewChat: () => creatingChat || (startupAgentID ? createChat() : null),
-    newChat() {
-      if (!store.replay) return createChat("agent_b");
+    newChat(folder) {
+      if (!store.replay) return createChat("agent_b", null, folder);
       return Promise.resolve(null);
     },
     refreshChats: refreshChatTree,

@@ -2195,7 +2195,8 @@ if (realModel) {
     session.chat = [
       { type: 'user', key: 'chip:user', text: 'show delivered file' },
       { type: 'agent', key: 'chip:agent', run_id: 'chip-run', text: 'DELIVERY READY', toolCallIDs: ['chip-write'], done: true },
-      { type: 'tool', key: 'chip:tool', callID: 'chip-write', name: 'write_file', args: { path: 'reports/final.txt' }, result: { ok: true, file: { path: 'reports/final.txt', bytes: 15 } } }
+      { type: 'tool', key: 'chip:tool', callID: 'chip-write', run_id: 'chip-run', name: 'write_file', args: { path: 'reports/final.txt' }, result: { ok: true, file: { path: 'reports/final.txt', bytes: 15 } } },
+      { type: 'agent', key: 'chip:final', run_id: 'chip-run', text: '[Download the report](reports/final.txt)', done: true }
     ];
     bus.setSelection('agent_b', ${JSON.stringify(sessionID)});
     await new Promise(resolve => setTimeout(resolve, 120));

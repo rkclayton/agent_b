@@ -34,6 +34,7 @@ type runState struct {
 	cancelWall                                context.CancelFunc
 	wallTimer                                 *time.Timer
 	produced                                  map[string]delivery.Source
+	deliveryAnswer                            string
 	publishFinalBudget                        bool
 	turn                                      int
 	answeredThisRun                           bool
@@ -841,6 +842,7 @@ func (x *runState) readAnswer() runOutcome {
 		if stopReason != "done" {
 			return x.stop(stopReason, stopDetail, x.turn)
 		}
+		x.deliveryAnswer = finalContent
 		if r.skills != nil {
 			if detail, err := r.skills.Proposal(x.ctx, x.s, x.runID); err != nil {
 				return x.stop("done", "skill proposal: "+err.Error(), x.turn)
@@ -1076,7 +1078,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 					if file, ok := item.metadata["file"].(map[string]any); ok {
 						path, _ := file["path"].(string)
 						bytes, _ := file["bytes"].(int64)
-						x.produced[strings.ToLower(path)] = delivery.Source{Path: path, Bytes: bytes}
+						x.recordArtifact(path, bytes, explicitArtifact(item.call.Name, item.args, file, true))
 					}
 					if files, ok := item.metadata["files"].([]any); ok {
 						for _, value := range files {
@@ -1084,7 +1086,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 							path, _ := file["path"].(string)
 							bytes, _ := file["bytes"].(int64)
 							if path != "" {
-								x.produced[strings.ToLower(path)] = delivery.Source{Path: path, Bytes: bytes}
+								x.recordArtifact(path, bytes, explicitArtifact(item.call.Name, item.args, file, false))
 							}
 						}
 					}
@@ -1236,7 +1238,7 @@ func (x *runState) cleanupDelivery(reason, detail *string, turns int) {
 	}
 	x.r.stage(x.s, x.runID, turns, "append", func() {
 		if x.r.deliver != nil {
-			x.r.deliver(x.s, x.runID, delivery.SortedSources(x.produced))
+			x.r.deliver(x.s, x.runID, deliveryCandidates(x.produced, x.deliveryAnswer))
 		}
 	})
 }

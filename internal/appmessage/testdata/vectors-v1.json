@@ -920,6 +920,7 @@
         "data": {
           "data": {
             "exchange_folder": "exchange",
+            "explicit": true,
             "items": [
               {
                 "bytes": 8,
@@ -946,9 +947,9 @@
         "kind": "event",
         "v": 1
       },
-      "bytes": "{\"data\":{\"data\":{\"exchange_folder\":\"exchange\",\"items\":[{\"bytes\":8,\"delivered_path\":\"exchange/fixture.txt\",\"exchange_path\":\"fixture.txt\",\"sha256\":\"e80b71cd14d3cbd65f4173abcbfcf01a545dbca32a72d575108b553a648cc96f\",\"source_path\":\"fixture.txt\",\"status\":\"copied\"},{\"error\":\"source is not a regular file\",\"source_path\":\"directory\",\"status\":\"failed\"}],\"mode\":\"folder\"},\"run_id\":\"r1\",\"seq\":1,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"files.delivered\"},\"kind\":\"event\",\"v\":1}",
-      "byte_length": 477,
-      "sha256": "efdcd48862981ade429604d3cea2b6acfd0902b917af2190f1bdc8f6e5f2d228"
+      "bytes": "{\"data\":{\"data\":{\"exchange_folder\":\"exchange\",\"explicit\":true,\"items\":[{\"bytes\":8,\"delivered_path\":\"exchange/fixture.txt\",\"exchange_path\":\"fixture.txt\",\"sha256\":\"e80b71cd14d3cbd65f4173abcbfcf01a545dbca32a72d575108b553a648cc96f\",\"source_path\":\"fixture.txt\",\"status\":\"copied\"},{\"error\":\"source is not a regular file\",\"source_path\":\"directory\",\"status\":\"failed\"}],\"mode\":\"folder\"},\"run_id\":\"r1\",\"seq\":1,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"files.delivered\"},\"kind\":\"event\",\"v\":1}",
+      "byte_length": 493,
+      "sha256": "1068a84207de40f64e8ea42a0b07213f9d1bb908d0c73c8846740efc780247b8"
     },
     {
       "name": "chat-open-snapshot",

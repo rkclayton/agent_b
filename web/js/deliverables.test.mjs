@@ -50,6 +50,8 @@ test("file chips derive only successful file-producing tools from a canned proje
     { type: "tool", callID: "script", name: "run_script", args: { language: "python" }, result: { ok: true } },
     { type: "tool", callID: "edit", name: "edit_file", args: { path: "legacy.md" }, result: { ok: true } },
     { type: "tool", callID: "service", name: "call_service", args: { service: "depot", operation: "exportReport" }, result: { ok: true, file: { path: "depot-report.xlsx", bytes: 2048 } } },
+    { type: "tool", callID: "internal", name: "write_file", args: { path: "scratch.txt" }, result: { ok: true, file: { path: "scratch.txt", bytes: 9 } } },
+    { type: "agent", text: "[Final report](reports/final.txt) and [notes](legacy.md)", done: true },
   ];
   const files = filesFromResponse(items);
   assert.deepEqual(files, [
@@ -92,11 +94,20 @@ test("both mode points open-folder at the durable exchange copy", () => {
   const items = [
     { type: "agent", run_id: "r8", toolCallIDs: ["write"] },
     { type: "tool", callID: "write", name: "write_file", args: { path: "reports/final.txt" }, result: { ok: true, file: { path: "reports/final.txt", bytes: 8 } } },
-    { type: "notice", event: { type: "files.delivered", data: { mode: "both", items: [{ source_path: "reports/final.txt", exchange_path: "final (2).txt", status: "copied" }] } } },
+    { type: "notice", event: { type: "files.delivered", data: { explicit: true, mode: "both", items: [{ source_path: "reports/final.txt", exchange_path: "final (2).txt", status: "copied" }] } } },
   ];
   const [file] = filesFromResponse(items);
   assert.equal(file.openScope, "exchange");
   assert.equal(file.openPath, "final (2).txt");
+});
+
+test("377 old automatic exchange copies and helper patches do not imply a delivery card", () => {
+  const internal = { type: "tool", name: "edit_file", args: { path: "internal.txt" }, result: { ok: true } };
+  const patch = { type: "tool", name: "delegate", result: { ok: true, files: [{ path: "helper.txt" }] } };
+  const old = { mode: "both", items: [{ source_path: "internal.txt", status: "copied", exchange_path: "internal.txt" }] };
+  assert.deepEqual(filesFromResponse([internal, patch], old), []);
+  const answer = { type: "agent", text: "[Download the finished file](internal.txt)", done: true };
+  assert.deepEqual(filesFromResponse([internal, patch, answer], old).map(file => file.path), ["internal.txt"]);
 });
 
 test("a replay file absent from the workspace renders missing", async () => {
@@ -119,6 +130,7 @@ test("a malformed write entry cannot abort deliverable discovery for its neighbo
   assert.deepEqual(filesFromResponse([
     malformed,
     { type: "tool", callID: "kept", name: "edit_file", args: { path: "kept.txt" }, result: { ok: true } },
+    { type: "agent", text: "[Keep this file](kept.txt)", done: true },
   ]), [
     { path: "kept.txt", bytes: null, callID: "kept", runID: "", openScope: "workspace", openPath: "kept.txt" },
   ]);

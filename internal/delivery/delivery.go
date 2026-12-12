@@ -15,8 +15,9 @@ import (
 )
 
 type Source struct {
-	Path  string `json:"path"`
-	Bytes int64  `json:"bytes"`
+	Path     string `json:"path"`
+	Bytes    int64  `json:"bytes"`
+	Explicit bool   `json:"-"`
 }
 
 type Item struct {
@@ -31,6 +32,7 @@ type Item struct {
 
 type Result struct {
 	Mode           string `json:"mode"`
+	Explicit       bool   `json:"explicit,omitempty"`
 	ExchangeFolder string `json:"exchange_folder,omitempty"`
 	Items          []Item `json:"items"`
 }
@@ -50,6 +52,7 @@ func (m *Manager) Deliver(s *session.Session, runID string, sources []Source) Re
 	if len(sources) == 0 {
 		return result
 	}
+	result.Explicit = true
 	if cfg.Deliver.Mode == config.DeliverModeFolder || cfg.Deliver.Mode == config.DeliverModeBoth {
 		folder, err := cfg.ResolvedExchangeFolder()
 		if err != nil {

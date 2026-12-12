@@ -139,10 +139,10 @@ export function welcomeMark(doc) {
   const svg = doc.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 64 60"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "chat-welcome-mark");
   const letter = doc.createElementNS(ns, "path");
-  letter.setAttribute("d", "M10 9h25l12 10v8l-5 4 7 5v9l-9 7H10V9zm8 8v11h15l6-4v-3l-6-4H18zm0 18v9h19l4-3v-2l-7-4H18z");
+  letter.setAttribute("d", "M21 9h25l12 10v8l-5 4 7 5v9l-9 7H21V9zm8 8v11h15l6-4v-3l-6-4H29zm0 18v9h19l4-3v-2l-7-4H29z");
   letter.setAttribute("fill-rule", "evenodd"); letter.setAttribute("class", "chat-welcome-letter");
   const signal = doc.createElementNS(ns, "path");
-  signal.setAttribute("d", "M46 51h12"); signal.setAttribute("class", "chat-welcome-signal");
+  signal.setAttribute("d", "M4 50.5h12"); signal.setAttribute("class", "chat-welcome-signal");
   svg.append(letter, signal);
   return svg;
 }

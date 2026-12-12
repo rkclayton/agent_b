@@ -47,12 +47,13 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 			SourceSessionID string `json:"source_session_id"`
 			Role            string `json:"role"`
 			Repository      string `json:"repository"`
+			Folder          string `json:"folder"`
 		}
 		if !decode(w, r, &body) {
 			return
 		}
 		if body.SourceSessionID != "" {
-			if body.Label != "" || body.AgentID != "" || body.ConnectionID != "" || body.Role != "" || body.Repository != "" {
+			if body.Label != "" || body.AgentID != "" || body.ConnectionID != "" || body.Role != "" || body.Repository != "" || body.Folder != "" {
 				writeError(w, 400, "source_session_id cannot be combined with overrides", "session")
 				return
 			}
@@ -106,7 +107,13 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		}
 		var item *session.Session
 		var err error
-		if body.Repository != "" {
+		if body.Folder != "" {
+			if pairedDeviceAuthenticated(r) || body.Repository != "" || !filepath.IsAbs(body.Folder) {
+				writeError(w, http.StatusBadRequest, "choose a local folder for this new chat", "folder")
+				return
+			}
+			item, err = s.registry.CreateWithPickedFolder(body.Label, body.AgentID, body.Folder)
+		} else if body.Repository != "" {
 			item, err = s.registry.CreateInRepository(body.Label, body.AgentID, body.Repository)
 		} else {
 			item, err = s.registry.CreateOperatorRole(body.Label, body.AgentID, "", role)

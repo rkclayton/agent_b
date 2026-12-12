@@ -461,7 +461,7 @@ Desktop `GET /api/chats/search?q=<words>` returns the first matching retained us
 
 `GET /api/state?about=1` returns the local browser's signature verification and update state. The read waits for startup signature verification to finish and is canceled when the request closes.
 
-`POST /api/sessions` accepts `{label?,agent_id?,connection_id?,repository?}` or `{source_session_id}`. A repository must be registered before use. The default creates a new chat folder. The source form copies the connection and enabled toolset into a new chat folder.
+`POST /api/sessions` accepts `{label?,agent_id?,connection_id?,repository?,folder?}` or `{source_session_id}`. A repository must be registered before use. The desktop may instead supply a local `folder` selected for its first send. It follows the same registration checks used when changing the folder in an existing chat. The default creates a new chat folder. The source form copies the connection and enabled toolset into a new chat folder.
 
 `DELETE /api/sessions/{id}` and `POST /api/chats/delete-all {confirm:true}` include a `message` stating the logical deletion count and listing any owned folders retained after a filesystem failure. Delete all refuses up front if a chat is running. The list, search and paired clients reflect the logical deletion immediately. Startup retries recorded removals only inside the managed chat root, preserving folders used by retained chats and unmarked folders with no retained journal.
 
@@ -825,11 +825,11 @@ Native documents retain their conservative data-URL character bound. Images are 
 OCR sidecars are labeled untrusted and state that layout was not preserved; a no-text result is reported explicitly and creates no sidecar.
 Other binary types are stored but labeled unreadable. Native bytes are deliberately omitted from durable `model.request.body` diagnostics.
 
-At run end, the file set carried by successful file-producing tool results is copied to the exchange folder in `folder` or `both` mode. Shell and script calls contribute their validated `deliverables` through the same result metadata.
+At run end, explicit output files from successful tool results are copied to the exchange folder in `folder` or `both` mode. Shell and script calls contribute their validated `deliverables`. A relative Markdown link in the final answer can also designate a file produced during the turn. Ordinary workspace changes stay in activity until a file is delivered.
 Basename collisions receive ` (2)`, ` (3)`, and so on; an existing file with the same SHA-256 is reused without overwrite.
 
 `GET /api/files/<path>?session=<id>&preview=1` uses the same workspace authorization as the original download and returns only a bounded preview. CSV and XLSX return headers and rows, optionally selected with `sheet`, `offset`, and `column`. PDF returns the selected `page`, page count, and a bounded PNG. JSON returns the structured value within its preview size limit. `expanded=1` requests the larger display limit. Unsupported previews preserve the original file actions. Requests without `preview=1` still return the original bytes.
-Exactly one durable `files.delivered` event is emitted per run with the mode, exchange root, and per-file source path, delivered path, SHA-256,
+Exactly one durable `files.delivered` event is emitted per run with an exchange result. It carries the mode, exchange root, an `explicit` flag for current receipts, and per-file source path, delivered path, SHA-256,
 and `copied|identical|failed` status. Bytes remain outside JSONL.
 
 Application and data roots are independent runtime inputs. The normal installed layout is `%LocalAppData%\Programs\Agent_b`, `%LocalAppData%\Agent_b`,

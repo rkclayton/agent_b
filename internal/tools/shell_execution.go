@@ -236,7 +236,7 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 		}
 		detail = CallDetail{Err: declareCause(err, FailureInternal), Metadata: mergeCommandOutcome(nil, CommandOutcome{State: "launch_failed"})}
 		annotateCommandOutcome(&detail, item, args, command, workspace, commandExecutionScope(workspace, host.Executable, commandActor(cfg, forceOperator, usedService)))
-		return detail
+		return CallDetail{Err: detail.Err, Metadata: detail.Metadata}
 	}
 	if login != nil {
 		if p, ok := process.(interface{ PID() int }); ok {

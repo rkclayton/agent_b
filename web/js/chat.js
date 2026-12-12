@@ -20,7 +20,7 @@ import { agentAuthor, isRunning, isUnstartedChat, openSessions } from "./chat-li
 import { renderSendStop } from "./stop-state.js";
 import { activeRunMS, runTimeHover } from "./run-summary.js";
 import { toolTooltip, tooltipText, unlessRepeated } from "./step-tooltip.js";
-import { commandRowLabel, commandRowLive, commandRowTime, newestRows, workRows } from "./chat-response-groups.js";
+import { commandOutcomeLabel, commandRowLabel, commandRowLive, commandRowTime, itemFailed, newestRows, workRows } from "./chat-response-groups.js";
 import { classifyResponseBlocks, concreteToolLabel, finishedWorkSentence, hasVisibleChatContent, lastActivityLabel, repeatedWorkRows, responseBlocks, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { requestConfirmation } from "./menu-behavior.js";
@@ -1283,7 +1283,7 @@ function renderGroupedWork(blockView, row, renderUnit, active, session) {
   const label = row.kind === "command" ? commandRowLabel(units, session.workspace_dir, live) : `${concreteToolLabel(first, session.workspace_dir)} ${units.length} times`;
   const thought = row.kind === "command" ? !!units[0].thought : units.some(unit => unit.thought);
   const liveTime = active ? runningToolTime(session, units.at(-1).item) : null;
-  updateWorkDisclosure(group, label, formatDuration(elapsed + (liveTime || 0)) + (thought ? ` · thought ${thoughtMS ? formatDuration(thoughtMS) : "a moment"}` : ""), units.at(-1).item.result?.ok === false, toolTooltip(first));
+  updateWorkDisclosure(group, label, formatDuration(elapsed + (liveTime || 0)) + (thought ? ` · thought ${thoughtMS ? formatDuration(thoughtMS) : "a moment"}` : ""), itemFailed(units.at(-1).item), toolTooltip(first));
   reconcileChildren(group.detail, group.root.open ? units.flatMap(renderUnit) : []);
   return group.root;
 }
@@ -1611,7 +1611,7 @@ function toolTick(sessionID, entry, thought = null, change = null) {
   }
   const open = expanded.has(entry.key);
   setAttribute(view.button, "aria-expanded", String(open));
-  const failed = entry.result?.ok === false;
+  const failed = itemFailed(entry);
   const delegated = entry.name === "delegate" ? entry.result?.delegate : null;
   const shortened = entry.result?.model_shortened ? ` · model kept ${formatBytes(entry.result.model_kept_bytes || 0)}` : "";
   const workspace = store.sessions[sessionID]?.workspace_dir;
@@ -1624,7 +1624,8 @@ function toolTick(sessionID, entry, thought = null, change = null) {
   const covered = coverage ? `Read ${coverage.complete} of ${coverage.expected} · ${entry.result?.service || entry.args?.service || "service"}${coverage.state === "complete" ? "" : " · partial"}` : "";
   const liveCommand = !entry.result && (entry.name === "shell" || entry.name === "run_script" || (entry.name === "process" && entry.args?.action === "start"));
   const label = granted ? `Helper · ${granted} · read-only` : covered || (liveCommand && `Running ${target}`) || (entry.result && concreteToolLabel(entry, workspace)) || (target ? `${action} · ${target}` : action);
-  const phrase = `${failed ? "Failed · " : ""}${label}`;
+  const commandStatus = commandOutcomeLabel(entry.result?.command_outcome);
+  const phrase = `${failed ? "Failed · " : ""}${commandStatus && (failed || entry.name === "process") ? `${commandStatus} · ` : ""}${label}`;
   setText(view.button.children[0], open ? "▾" : "▸");
   setText(view.button.children[1], phrase);
   // item 363: the tooltip is the start of the step's contents, not the row's words
@@ -1692,7 +1693,7 @@ function toolTick(sessionID, entry, thought = null, change = null) {
         content = split < 0 ? "" : content.slice(split + 1);
       }
       const detail = change ? changeDetail(entry, content) : { args: entry.args, content };
-      view.pre.textContent = child ? delegateDetail(detail.args, child) : `${entry.name}${result ? ` · ${result}` : ""}${partial ? " · partial" : ""}${shortened}${providers}\narguments\n${JSON.stringify(detail.args, null, 2)}${detail.content ? `\n\nresult\n${detail.content}` : ""}`;
+      view.pre.textContent = child ? delegateDetail(detail.args, child) : `${entry.name}${result ? ` · ${result}` : ""}${commandStatus ? ` · ${commandStatus}` : ""}${partial ? " · partial" : ""}${shortened}${providers}\narguments\n${JSON.stringify(detail.args, null, 2)}${detail.content ? `\n\nresult\n${detail.content}` : ""}`;
       view.displayedResult = view.loaded;
       view.displayedError = view.loadError;
     }

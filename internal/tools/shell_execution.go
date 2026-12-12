@@ -83,7 +83,7 @@ func (s *Shell) Schema() map[string]any {
 		"timeout_s": map[string]any{"description": "Execution time limit in seconds; omit for the configured command timeout.", "type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS},
 		"ssh_login": map[string]any{"type": "object", "description": "Saved password login for an SSH connection the user explicitly requested. The approved destination must match.",
 			"properties": map[string]any{"system": map[string]string{"type": "string", "description": "System the user named"}, "name": map[string]string{"type": "string", "description": "Saved password credential name from lookup"}}, "required": []string{"system", "name"}},
-		"deliverables": deliverablesSchema(), "purpose": purposeSchema()},
+		"deliverables": deliverablesSchema(), "purpose": purposeSchema(), "intent": commandIntentSchema()},
 		"required": []string{"command"}}
 }
 
@@ -121,6 +121,10 @@ func (s *Shell) CallDetailed(ctx context.Context, item *session.Session, args ma
 func (s *Shell) CallAsOperator(ctx context.Context, item *session.Session, args map[string]any) (string, error) {
 	detail := s.call(ctx, item, args, true)
 	return detail.Content, detail.Err
+}
+
+func (s *Shell) CallAsOperatorDetailed(ctx context.Context, item *session.Session, args map[string]any) CallDetail {
+	return s.call(ctx, item, args, true)
 }
 
 func (s *Shell) call(ctx context.Context, item *session.Session, args map[string]any, forceOperator bool) (detail CallDetail) {
@@ -238,6 +242,7 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 		}
 	}
 	detail = waitShellProcess(ctx, process, usedService, timeout, cfg, output, command)
+	annotateCommandOutcome(&detail, item, args, command)
 	changes.finish(ctx, detail)
 	return powerShellTextWriteNotice(host, command, detail)
 }
@@ -302,11 +307,17 @@ func outsideMetadata(folders []string, boundary bool) map[string]any {
 	return map[string]any{"outside_folders": folders, "outside_folder_card": boundary}
 }
 
-func waitShellProcess(ctx context.Context, process runningShellProcess, usedService bool, timeout int, cfg config.Shell, output *lockedBuffer, operatorCommand string) CallDetail {
+func waitShellProcess(ctx context.Context, process runningShellProcess, usedService bool, timeout int, cfg config.Shell, output *lockedBuffer, operatorCommand string) (detail CallDetail) {
 	type waitResult struct {
 		code int
 		err  error
 	}
+	started := time.Now()
+	outcome := CommandOutcome{State: "exited", Purpose: "execution"}
+	defer func() {
+		outcome.ElapsedMS = time.Since(started).Milliseconds()
+		detail.Metadata = mergeCommandOutcome(detail.Metadata, outcome)
+	}()
 	done := make(chan waitResult, 1)
 	go func() {
 		code, err := process.Wait()
@@ -319,13 +330,22 @@ func waitShellProcess(ctx context.Context, process runningShellProcess, usedServ
 	case <-output.limitReached:
 		process.KillTree()
 		result = <-done
+		outcome.State = "interrupted"
 	case <-ctx.Done():
 		process.KillTree()
-		<-done
+		result = <-done
+		outcome.State = "cancelled"
+		if result.err == nil {
+			commandExit(&outcome, result.code)
+		}
 		return CallDetail{Err: declareCause(ctx.Err(), FailureInternal)}
 	case <-timer.C:
 		process.KillTree()
-		<-done
+		result = <-done
+		outcome.State = "timed_out"
+		if result.err == nil {
+			commandExit(&outcome, result.code)
+		}
 		partial := shellOutput(cleanConsoleOutput(output.String()), cfg, output)
 		if partial != "" {
 			return CallDetail{Err: failuref(FailureTimeout, "timed out after %ds; partial output:\n%s", timeout, partial)}
@@ -333,8 +353,14 @@ func waitShellProcess(ctx context.Context, process runningShellProcess, usedServ
 		return CallDetail{Err: failuref(FailureTimeout, "timed out after %ds; partial output:", timeout)}
 	case result = <-done:
 	}
+	if result.err == nil {
+		commandExit(&outcome, result.code)
+	} else {
+		outcome.State = "unknown"
+	}
 	select {
 	case <-output.limitReached:
+		outcome.State = "interrupted"
 		output.mu.Lock()
 		observed := output.total
 		output.mu.Unlock()

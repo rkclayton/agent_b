@@ -1,0 +1,180 @@
+package tools
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"runtime"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"harness/internal/session"
+)
+
+const processTailLimit = 4096
+
+type CommandOutcome struct {
+	ID           string  `json:"id,omitempty"`
+	Run          string  `json:"run,omitempty"`
+	State        string  `json:"state"`
+	Purpose      string  `json:"purpose"`
+	Operation    string  `json:"operation,omitempty"`
+	Exit         *int64  `json:"exit,omitempty"`
+	NativeExit   *uint32 `json:"native_exit,omitempty"`
+	ElapsedMS    int64   `json:"elapsed_ms"`
+	Retained     int64   `json:"retained_from,omitempty"`
+	Next         int64   `json:"next,omitempty"`
+	WaitTimedOut bool    `json:"wait_timed_out,omitempty"`
+	OutputState  string  `json:"output_state,omitempty"`
+}
+
+func (out CommandOutcome) Terminal() bool {
+	return out.State != "launched" && out.State != "running"
+}
+
+func (out CommandOutcome) Passed() bool {
+	return out.State == "exited" && out.Exit != nil && *out.Exit == 0
+}
+
+func (out CommandOutcome) Failed() bool {
+	return out.Terminal() && !out.Passed()
+}
+
+func commandPurpose(args map[string]any) string {
+	value, _ := args["intent"].(string)
+	switch value {
+	case "verification":
+		return "verification"
+	case "inspection":
+		return "inspection"
+	default:
+		return "execution"
+	}
+}
+
+func commandIntentSchema() map[string]any {
+	return map[string]any{"type": "string", "description": "Distinguish a verification from execution or inspection in the recovery record.",
+		"enum": []string{"execution", "inspection", "verification"}}
+}
+
+func CommandOperation(command string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(command)))
+	return fmt.Sprintf("%x", sum[:12])
+}
+
+func commandExit(out *CommandOutcome, exit int) {
+	code := int64(exit)
+	if runtime.GOOS == "windows" {
+		native := uint32(exit)
+		out.NativeExit = &native
+		code = int64(int32(native))
+	}
+	out.Exit = &code
+}
+
+func mergeCommandOutcome(metadata map[string]any, outcome CommandOutcome) map[string]any {
+	if metadata == nil {
+		metadata = make(map[string]any)
+	}
+	metadata["command_outcome"] = outcome
+	return metadata
+}
+
+func annotateCommandOutcome(detail *CallDetail, item *session.Session, args map[string]any, command string) {
+	if outcome, ok := detail.Metadata["command_outcome"].(CommandOutcome); ok {
+		outcome.Run, outcome.Purpose, outcome.Operation = item.Snapshot().Run.RunID, commandPurpose(args), CommandOperation(command)
+		detail.Metadata["command_outcome"] = outcome
+	}
+}
+
+func (item *managedProcess) outcome() CommandOutcome {
+	item.mu.Lock()
+	defer item.mu.Unlock()
+	state, ended := item.state, item.ended
+	if ended.IsZero() {
+		ended = time.Now()
+	}
+	out := CommandOutcome{ID: item.id, Run: item.runID, State: state, Purpose: item.purpose,
+		Operation: item.operation, ElapsedMS: ended.Sub(item.started).Milliseconds()}
+	if !item.ended.IsZero() && item.err == nil {
+		commandExit(&out, item.exit)
+	}
+	out.Retained, out.Next = item.output.processBounds()
+	return out
+}
+
+func (b *lockedBuffer) processBounds() (int64, int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.total - int64(b.size), b.total
+}
+
+type processRead struct {
+	text               string
+	base, offset, next int64
+	state              string
+}
+
+func (b *lockedBuffer) readProcess(offset int64, tail, live bool) processRead {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	base, total := b.total-int64(b.size), b.total
+	read := processRead{base: base, offset: offset, next: total, state: "available"}
+	if tail {
+		read.offset = max(base, total-processTailLimit)
+		if read.offset > base {
+			read.state = "tail"
+		}
+	} else if offset > total {
+		read.offset, read.state = total, "out_of_range"
+		return read
+	} else if offset < base {
+		read.offset, read.state = base, "clipped"
+	}
+	if read.offset == total {
+		read.state = "empty"
+		return read
+	}
+	for read.offset < total && !utf8.RuneStart(b.ring[(b.start+int(read.offset-base))%len(b.ring)]) {
+		read.offset++
+		read.state = "clipped"
+	}
+	length := int(total - read.offset)
+	out := make([]byte, length)
+	index := (b.start + int(read.offset-base)) % len(b.ring)
+	copied := copy(out, b.ring[index:])
+	copy(out[copied:], b.ring[:length-copied])
+	if live && len(out) > 0 {
+		start := len(out) - 1
+		for start > 0 && len(out)-start < utf8.UTFMax && !utf8.RuneStart(out[start]) {
+			start--
+		}
+		if utf8.RuneStart(out[start]) && !utf8.FullRune(out[start:]) {
+			read.next -= int64(len(out) - start)
+			out = out[:start]
+			if len(out) == 0 {
+				read.state = "partial_rune"
+			}
+		}
+	}
+	for _, secret := range b.loginSecrets {
+		if secret != "" {
+			out = []byte(strings.ReplaceAll(string(out), secret, "[redacted]"))
+		}
+	}
+	read.text = sanitizeProcessOutput(string(out))
+	return read
+}
+
+func sanitizeProcessOutput(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 32 && r != '\n' && r != '\r' && r != '\t' || r >= 127 && r <= 159 {
+			return -1
+		}
+		return r
+	}, cleanConsoleOutput(text))
+}
+
+func (r processRead) limits() string {
+	return fmt.Sprintf("offset=%d next=%d retained_from=%d dropped=%d output=%s", r.offset, r.next, r.base, r.base, r.state)
+}

@@ -45,7 +45,7 @@ export function groupResponseRows(items = []) {
     items: item.items,
     calls: item.members.length,
     thoughts: item.items.filter((entry) => isThinThought(entry)).length,
-    failed: item.items.filter(itemFailed).length,
+    failed: uniqueFailures(item.items),
     duration: item.items.reduce((total, entry) => total + itemDuration(entry), 0),
   }));
 }
@@ -109,7 +109,7 @@ export function responseSummary(items = []) {
   const tools = items.filter((item) => item?.type === "tool").length;
   const thoughts = items.filter((item) => item?.type === "agent" && item.done && thoughtTokens(item) > 0).length;
   const answers = items.filter((item) => item?.type === "agent" && item.text).length;
-  const failed = items.filter(itemFailed).length;
+  const failed = uniqueFailures(items);
   const duration = items.reduce((total, item) => total + itemDuration(item), 0);
   const actions = [];
   const byKind = new Map();
@@ -126,6 +126,7 @@ export function responseSummary(items = []) {
   // item 36k (d): a turn's head counts the files it changed, each file once, whichever step
   // changed it — a file tool or a command; a record without a path counts as before
   const changedPaths = new Set();
+  const processes = new Set();
   const countFiles = (changes) => {
     for (const change of changes) {
       if (changedPaths.has(change.path)) continue;
@@ -140,7 +141,9 @@ export function responseSummary(items = []) {
       const kind = toolActionKind(item);
       if ((kind === "changed_file" || kind === "created_file") && changed.length) countFiles(changed);
       else {
-        add(kind);
+        const key = processIdentity(item);
+        if (!key || !processes.has(key)) add(kind);
+        if (key) processes.add(key);
         if (kind === "ran_command" || kind === "ran_script") countFiles(changed);
       }
     }
@@ -154,7 +157,7 @@ function toolActionKind(item) {
   const name = String(item?.name || "tool");
   if (name === "todo" && item.result?.ok === false) return "task_failed";
   if (name === "todo" && item.args?.action === "read") return "task_read";
-  if (name === "list_dir" || name === "search") return "looked_around";
+  if (name === "list_dir" || name === "search" || name === "process" && item.args?.action === "list") return "looked_around";
   if (name === "write_file" || name === "edit_file") {
     if (item.result?.ok === false) return "file_failed";
     if (Array.isArray(item.result?.file_changes)) {
@@ -257,13 +260,60 @@ export function isHeaderlessSteps(steps = []) {
 }
 
 export function itemFailed(item) {
-  return item?.type === "tool" && item.result?.ok === false;
+  if (item?.type !== "tool") return false;
+  if (item.result?.ok === false) return true;
+  const outcome = item.result?.command_outcome;
+  return !!outcome && outcome.purpose !== "inspection" &&
+    (outcome.state === "exited" && outcome.exit !== 0 || ["launch_failed", "timed_out", "unknown"].includes(outcome.state));
+}
+
+function processIdentity(item) {
+  if (item?.type !== "tool" || item.name !== "process") return "";
+  const outcome = item.result?.command_outcome;
+  const id = outcome?.id || processID(item);
+  return id ? JSON.stringify([outcome?.run || item.run_id, id]) : "";
+}
+
+function uniqueFailures(items) {
+  const processes = new Set();
+  let failures = 0;
+  for (const item of items) {
+    if (!itemFailed(item)) continue;
+    const key = processIdentity(item);
+    if (key && processes.has(key)) continue;
+    if (key) processes.add(key);
+    failures++;
+  }
+  return failures;
+}
+
+export function commandOutcomeLabel(outcome) {
+  if (!outcome) return "";
+  if (outcome.wait_timed_out) return "Wait timed out · process running";
+  switch (outcome.state) {
+    case "exited": return `Exit ${outcome.exit}`;
+    case "launch_failed": return "Launch failed";
+    case "timed_out": return "Process timed out";
+    case "cancelled": return "Process cancelled";
+    case "interrupted": return "Process interrupted";
+    case "unknown": return "Process outcome unknown";
+    default: return "";
+  }
 }
 
 export function responseStepOutcome(items = [], { movedPast = false } = {}) {
-  const failures = items.filter(itemFailed).length;
+  const openChecks = new Set();
+  for (const item of items) {
+    const outcome = item?.result?.command_outcome;
+    const failed = itemFailed(item);
+    if (outcome?.purpose === "verification" && outcome.operation) {
+      if (failed) openChecks.add(outcome.operation);
+      else if (outcome.state === "exited" && outcome.exit === 0) openChecks.delete(outcome.operation);
+    }
+  }
+  const failures = uniqueFailures(items);
   const lastTool = [...items].reverse().find((item) => item?.type === "tool");
-  const alarm = failures > 0 && !movedPast && lastTool?.result?.ok === false;
+  const alarm = openChecks.size > 0 || failures > 0 && !movedPast && itemFailed(lastTool);
   return { alarm, retried: alarm ? 0 : failures };
 }
 
@@ -345,16 +395,22 @@ export function newestRows(rows, open = false, limit = newestStepRows) {
 export function commandRowLabel(units, workspace, live = false) {
   const start = units.find((unit) => unit.item.args?.action === "start")?.item;
   const target = start ? shortToolTarget("shell", { command: start.args.command }, workspace) : processID(units[0].item);
-  return (live ? "Running " : "Ran ") + (target || "a command");
+  const outcome = units.findLast(unit => unit.item.result?.command_outcome)?.item.result.command_outcome;
+  const status = commandOutcomeLabel(outcome);
+  return (status ? `${status} · ` : "") + (live ? "Running " : "Ran ") + (target || "a command");
 }
 
 export function commandRowTime(units) {
+  const outcome = units.findLast(unit => unit.item.result?.command_outcome)?.item.result.command_outcome;
+  if (outcome && Number.isFinite(outcome.elapsed_ms)) return outcome.elapsed_ms;
   return units.reduce((total, unit, index) => total + Number(unit.item.result?.ms || 0) + Number(unit.item.argumentMS || 0) +
     (index > 0 ? Number(unit.thought?.thinkingMS || 0) : 0), 0);
 }
 
 export function commandRowLive(units) {
   const last = units.at(-1).item;
+  const state = last.result?.command_outcome?.state;
+  if (state) return state === "launched" || state === "running";
   return !last.result || last.args?.action !== "kill";
 }
 

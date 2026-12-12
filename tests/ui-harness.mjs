@@ -107,6 +107,18 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 		const messages = modelRequest.messages || [];
 		const userAt = messages.findLastIndex((message) => message.role === "user");
 		const user = String(messages[userAt]?.content || "");
+		if (modelRequest.stream && user === "acceptance: failed picker verification") {
+			const previous = messages.slice(userAt + 1).filter(message => message.role === "tool");
+			const id = String(previous[0]?.content || "").match(/^started (p[0-9a-f]+)$/)?.[1];
+			const args = previous.length === 0
+				? { action: "start", intent: "verification", command: "[Console]::Error.WriteLine('fixture picker failed'); exit 1" }
+				: previous.length === 1 && id ? { action: "wait", id } : null;
+			if (args) {
+				const call = { index: 0, id: `picker-fixture-${previous.length}`, type: "function", function: { name: "process", arguments: JSON.stringify(args) } };
+				response.writeHead(200, { "Content-Type": "text/event-stream" });
+				return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+			}
+		}
 		if (modelRequest.stream && user === "acceptance: generate portrait and landscape" && !messages.slice(userAt + 1).some(message => message.role === "tool")) {
 			const call = { index: 0, id: "picture-fixture", type: "function", function: { name: "image", arguments: JSON.stringify({ description: "portrait and landscape" }) } };
 			response.writeHead(200, { "Content-Type": "text/event-stream" });

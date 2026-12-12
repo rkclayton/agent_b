@@ -48,6 +48,9 @@ type runState struct {
 	compacted, recheckSummary                 bool
 	compactionBefore                          int
 	recovery                                  runRecovery
+	processEvidence                           map[string]string
+	processTerminal                           map[string]bool
+	processOrder                              []string
 	showRecovery                              bool
 	guardLines                                []string
 	toldFailures                              map[string]string
@@ -123,7 +126,7 @@ func (r *Runner) runInPhases(ctx context.Context, s *session.Session, runID stri
 	defer x.cleanupWall()
 	defer func() { x.cleanupDelivery(&reason, &detail, turns) }()
 	defer x.cleanupShellGrants()
-	defer x.r.tools.KillRunProcesses(s.ID, runID)
+	defer func() { x.cleanupRunProcesses(reason) }()
 	defer func() {
 		if s.ParentSessionID == "" {
 			x.r.stopping.keep(s.ID, runID, x.points)
@@ -207,11 +210,9 @@ func (x *runState) start() runOutcome {
 	// elided or superseded away.
 	x.s.SetRunPin(session.RunPinFromTail(messages))
 	x.recovery = openRecovery(x.s)
+	x.recovery.begin(x.s.RunPin(), x.runID, messages)
 	x.recovery.compactionResults(x.s)
-	x.showRecovery = x.recovery.active()
-	if x.recovery.Task == "" {
-		x.recovery.Task = x.s.RunPin()
-	}
+	x.showRecovery = x.recovery.needsRecovery() || x.recovery.active() && x.recovery.continuation()
 	x.pinReady = true
 	r.beginFlight(x.s.ID, x.runID)
 	x.flightReady = true

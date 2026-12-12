@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -14,15 +15,18 @@ import (
 )
 
 const processOutputLimit = 1 << 20
+const retainedProcessesPerRun = 32
 
 type managedProcess struct {
-	id, sessionID, runID, command string
-	process                       runningShellProcess
-	output                        *lockedBuffer
-	done                          chan struct{}
-	mu                            sync.Mutex
-	exit                          int
-	err                           error
+	id, sessionID, runID, command        string
+	purpose, operation, state, stopState string
+	process                              runningShellProcess
+	output                               *lockedBuffer
+	done                                 chan struct{}
+	mu                                   sync.Mutex
+	exit                                 int
+	err                                  error
+	started, ended                       time.Time
 }
 
 func (item *managedProcess) treeActive() bool {
@@ -31,14 +35,14 @@ func (item *managedProcess) treeActive() bool {
 }
 
 type Process struct {
-	shell *Shell
-	mu    sync.Mutex
-	next  uint64
-	items map[string]*managedProcess
+	shell    *Shell
+	mu       sync.Mutex
+	items    map[string]*managedProcess
+	starting map[string]int
 }
 
 func NewProcess(shell *Shell) *Process {
-	return &Process{shell: shell, items: map[string]*managedProcess{}}
+	return &Process{shell: shell, items: map[string]*managedProcess{}, starting: map[string]int{}}
 }
 func (*Process) Name() string { return "process" }
 func (*Process) Description() string {
@@ -46,12 +50,16 @@ func (*Process) Description() string {
 }
 func (*Process) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
-		"action":    map[string]any{"description": "Start a process, list processes, read output, write input, wait for exit, or kill it.", "type": "string", "enum": []string{"start", "list", "read", "write", "wait", "kill"}},
-		"command":   map[string]any{"description": "Command to run for start.", "type": "string"},
-		"id":        map[string]any{"description": "Process ID returned by start; required for read, write, wait and kill.", "type": "string"},
-		"offset":    map[string]any{"description": "Byte offset in captured output; defaults to zero.", "type": "integer", "minimum": 0},
-		"input":     map[string]any{"description": "Text to send to the process's standard input for write.", "type": "string"},
-		"timeout_s": map[string]any{"description": "Seconds to wait for exit, up to 600; defaults to 30.", "type": "integer", "minimum": 0, "maximum": 600},
+		"action":        map[string]any{"description": "Start a process, list processes, read output, write input, wait for exit, or kill it.", "type": "string", "enum": []string{"start", "list", "read", "write", "wait", "kill"}},
+		"command":       map[string]any{"description": "Command to run for start.", "type": "string"},
+		"id":            map[string]any{"description": "Process ID returned by start; required for read, write, wait and kill.", "type": "string"},
+		"offset":        map[string]any{"description": "Byte offset in captured output; defaults to zero.", "type": "integer", "minimum": 0},
+		"input":         map[string]any{"description": "Text to send to the process's standard input for write.", "type": "string"},
+		"timeout_s":     map[string]any{"description": "Seconds to wait for exit, up to 600; defaults to 30.", "type": "integer", "minimum": 0, "maximum": 600},
+		"run_timeout_s": map[string]any{"description": "Optional child lifetime in seconds for start. Omit to let it run until the session run ends.", "type": "integer", "minimum": 1, "maximum": 86400},
+		"from_end":      map[string]any{"description": "Read the last 4096 captured bytes and return their absolute offsets.", "type": "boolean"},
+		"purpose":       purposeSchema(),
+		"intent":        commandIntentSchema(),
 	}, "required": []string{"action"}}
 }
 func (p *Process) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
@@ -65,6 +73,9 @@ func (p *Process) CallAsOperator(ctx context.Context, s *session.Session, args m
 	d := p.call(ctx, s, args, true)
 	return d.Content, d.Err
 }
+func (p *Process) CallAsOperatorDetailed(ctx context.Context, s *session.Session, args map[string]any) CallDetail {
+	return p.call(ctx, s, args, true)
+}
 func (p *Process) OperatorCommandWith(args map[string]any, additional []string) (OperatorCommand, bool) {
 	if args["action"] != "start" {
 		return OperatorCommand{}, false
@@ -75,8 +86,7 @@ func (p *Process) OperatorCommandWith(args map[string]any, additional []string) 
 func (p *Process) call(ctx context.Context, s *session.Session, args map[string]any, operator bool) CallDetail {
 	action, _ := args["action"].(string)
 	if action != "start" {
-		content, err := p.control(s, args, action)
-		return CallDetail{Content: content, Err: err}
+		return p.control(ctx, s, args, action)
 	}
 	command, _ := args["command"].(string)
 	if strings.TrimSpace(command) == "" {
@@ -101,13 +111,16 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 	}
 	p.mu.Lock()
 	runID := s.Snapshot().Run.RunID
-	running := 0
+	running := p.starting[s.ID]
+	var ended []*managedProcess
 	for _, item := range p.items {
 		if item.sessionID == s.ID {
 			select {
 			case <-item.done:
 				if item.treeActive() {
 					running++
+				} else if item.runID == runID {
+					ended = append(ended, item)
 				}
 			default:
 				running++
@@ -118,9 +131,27 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 		p.mu.Unlock()
 		return CallDetail{Err: errors.New("at most 4 processes may run in one chat")}
 	}
-	p.next++
-	id := fmt.Sprintf("p%d", p.next)
+	if len(ended) >= retainedProcessesPerRun {
+		sort.Slice(ended, func(i, j int) bool { return ended[i].started.Before(ended[j].started) })
+		delete(p.items, ended[0].id)
+	}
+	p.starting[s.ID]++
 	p.mu.Unlock()
+	reserved := true
+	defer func() {
+		if reserved {
+			p.mu.Lock()
+			p.unreserve(s.ID)
+			p.mu.Unlock()
+		}
+	}()
+	var key [8]byte
+	if _, err := rand.Read(key[:]); err != nil {
+		return CallDetail{Err: err}
+	}
+	id := fmt.Sprintf("p%x", key)
+	started := time.Now()
+	initial := CommandOutcome{ID: id, Run: runID, State: "launched", Purpose: commandPurpose(args), Operation: CommandOperation(command)}
 	output := newProcessWindow(processOutputLimit)
 	host := shellHostFor(cfg)
 	executed := shellCommandForHost(host, command)
@@ -131,92 +162,181 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 		if errors.As(err, &required) {
 			return CallDetail{Content: "service-account process was not started: " + required.reason, OperatorOverrideReason: required.reason}
 		}
-		return CallDetail{Err: err}
+		initial.State = "launch_failed"
+		initial.ElapsedMS = time.Since(started).Milliseconds()
+		return CallDetail{Err: err, Metadata: map[string]any{"command_outcome": initial}}
 	}
-	item := &managedProcess{id: id, sessionID: s.ID, runID: runID, command: command, process: proc, output: output, done: make(chan struct{})}
+	item := &managedProcess{id: id, sessionID: s.ID, runID: runID, command: command, purpose: initial.Purpose, operation: initial.Operation,
+		state: "running", started: started, process: proc, output: output, done: make(chan struct{})}
 	p.mu.Lock()
+	p.unreserve(s.ID)
+	reserved = false
 	p.items[id] = item
 	p.mu.Unlock()
-	go func() { item.exit, item.err = proc.Wait(); item.treeActive(); close(item.done) }()
-	return CallDetail{Content: "started " + id, OperatorContext: operator || cfg.OperatorContext}
+	var deadline *time.Timer
+	if seconds := number(args["run_timeout_s"], 0); seconds > 0 {
+		deadline = time.AfterFunc(time.Duration(min(seconds, 86400))*time.Second, func() { item.stop("timed_out") })
+	}
+	go func() {
+		exit, err := proc.Wait()
+		if deadline != nil {
+			deadline.Stop()
+		}
+		item.mu.Lock()
+		item.exit, item.err, item.ended = exit, err, time.Now()
+		switch {
+		case item.stopState != "":
+			item.state = item.stopState
+		case err != nil:
+			item.state = "unknown"
+		default:
+			item.state = "exited"
+		}
+		item.mu.Unlock()
+		item.treeActive()
+		close(item.done)
+	}()
+	return CallDetail{Content: "started " + id, OperatorContext: operator || cfg.OperatorContext, Metadata: map[string]any{"command_outcome": initial}}
 }
 
-func (p *Process) control(s *session.Session, args map[string]any, action string) (string, error) {
+func (p *Process) unreserve(sessionID string) {
+	p.starting[sessionID]--
+	if p.starting[sessionID] == 0 {
+		delete(p.starting, sessionID)
+	}
+}
+
+func (item *managedProcess) stop(state string) {
+	item.mu.Lock()
+	ended := !item.ended.IsZero()
+	if !ended && item.stopState == "" {
+		item.stopState = state
+	}
+	item.mu.Unlock()
+	if ended && !item.treeActive() {
+		return
+	}
+	item.process.KillTree()
+}
+
+func processDetail(content string, outcome CommandOutcome) CallDetail {
+	return CallDetail{Content: content, Metadata: map[string]any{"command_outcome": outcome}}
+}
+
+func (p *Process) control(ctx context.Context, s *session.Session, args map[string]any, action string) CallDetail {
 	runID := s.Snapshot().Run.RunID
 	if action == "list" {
 		p.mu.Lock()
 		lines := []string{}
+		var outcomes []CommandOutcome
 		for _, v := range p.items {
 			if v.sessionID == s.ID && v.runID == runID {
-				state := "running"
-				select {
-				case <-v.done:
-					state = fmt.Sprintf("exit=%d", v.exit)
-				default:
+				outcome := v.outcome()
+				state := outcome.State
+				if outcome.Exit != nil {
+					state = fmt.Sprintf("exit=%d", *outcome.Exit)
 				}
 				lines = append(lines, v.id+" "+state+" "+v.command)
+				outcomes = append(outcomes, outcome)
 			}
 		}
 		p.mu.Unlock()
 		sort.Strings(lines)
 		if len(lines) == 0 {
-			return "no processes", nil
+			return CallDetail{Content: "no processes"}
 		}
-		return strings.Join(lines, "\n"), nil
+		return CallDetail{Content: strings.Join(lines, "\n"), Metadata: map[string]any{"command_outcomes": outcomes}}
 	}
 	id, _ := args["id"].(string)
 	p.mu.Lock()
 	item := p.items[id]
 	p.mu.Unlock()
 	if item == nil || item.sessionID != s.ID || item.runID != runID {
-		return "", errors.New("process not found")
+		return CallDetail{Err: errors.New("process not found in this run")}
 	}
 	switch action {
 	case "read":
 		offset := int64(number(args["offset"], 0))
-		value, base, next := item.output.Read(offset)
-		return fmt.Sprintf("offset=%d next=%d\n%s", base, next, cleanConsoleOutput(value)), nil
+		tail, _ := args["from_end"].(bool)
+		outcome := item.outcome()
+		read := item.output.readProcess(offset, tail, !outcome.Terminal())
+		outcome.Retained, outcome.Next = read.base, read.next
+		outcome.OutputState = read.state
+		return processDetail(read.limits()+"\n"+read.text, outcome)
 	case "write":
 		input, _ := args["input"].(string)
 		interactive, ok := item.process.(interactiveShellProcess)
 		if !ok {
-			return "", errors.New("process input is closed")
+			return CallDetail{Err: errors.New("process input is closed")}
 		}
 		if err := interactive.WriteInput([]byte(input)); err != nil {
-			return "", err
+			return CallDetail{Err: err}
 		}
-		return "input written", nil
+		return processDetail("input written", item.outcome())
 	case "kill":
-		item.process.KillTree()
+		if outcome := item.outcome(); outcome.Terminal() && !item.treeActive() {
+			return processDetail("already finished "+id, outcome)
+		}
+		item.stop("cancelled")
 		select {
 		case <-item.done:
-			return "killed " + id, nil
+			return processDetail("killed "+id, item.outcome())
+		case <-ctx.Done():
+			return CallDetail{Err: ctx.Err()}
 		case <-time.After(5 * time.Second):
-			return "", errors.New("process tree did not stop within 5 seconds")
+			return CallDetail{Err: errors.New("process tree did not stop within 5 seconds")}
 		}
 	case "wait":
-		timeout := time.Duration(number(args["timeout_s"], 30)) * time.Second
+		timeout := time.Duration(min(number(args["timeout_s"], 30), 600)) * time.Second
 		timer := time.NewTimer(timeout)
 		defer timer.Stop()
 		select {
 		case <-item.done:
-			if item.err != nil {
-				return "", item.err
-			}
-			status := fmt.Sprintf("exit=%d", item.exit)
-			if item.output.inheritedOutput {
-				status += "\n" + inheritedOutputNotice
-			}
-			return status, nil
+			return item.waitResult()
+		case <-ctx.Done():
+			return CallDetail{Err: ctx.Err(), Metadata: map[string]any{"command_outcome": item.outcome()}}
 		case <-timer.C:
-			return "still running", nil
+			select {
+			case <-item.done:
+				return item.waitResult()
+			default:
+				outcome := item.outcome()
+				outcome.WaitTimedOut = !outcome.Terminal()
+				if !outcome.WaitTimedOut {
+					return item.waitResult()
+				}
+				return processDetail("still running (wait timed out; child continues)", outcome)
+			}
 		}
 	default:
-		return "", errors.New("action must be start, list, read, write, wait, or kill")
+		return CallDetail{Err: errors.New("action must be start, list, read, write, wait, or kill")}
 	}
 }
 
+func (item *managedProcess) waitResult() CallDetail {
+	outcome := item.outcome()
+	if item.err != nil {
+		return CallDetail{Err: item.err, Metadata: map[string]any{"command_outcome": outcome}}
+	}
+	status := fmt.Sprintf("exit=%d", item.exit)
+	if item.output.inheritedOutput {
+		status += "\n" + inheritedOutputNotice
+	}
+	if outcome.Failed() {
+		tail := item.output.readProcess(0, true, false)
+		status += fmt.Sprintf("\nchild=%s · %d ms\n%s\nInspect the output using process read with from_end=true.", outcome.State, outcome.ElapsedMS, tail.limits())
+		if tail.text != "" {
+			status += "\n" + tail.text
+		}
+	}
+	return processDetail(status, outcome)
+}
+
 func (p *Process) KillRun(sessionID, runID string) {
+	p.FinishRun(sessionID, runID, "interrupted")
+}
+
+func (p *Process) FinishRun(sessionID, runID, state string) []CommandOutcome {
 	p.mu.Lock()
 	list := []*managedProcess{}
 	for _, v := range p.items {
@@ -233,17 +353,28 @@ func (p *Process) KillRun(sessionID, runID string) {
 				v.process.KillTree()
 			}
 		default:
-			v.process.KillTree()
+			v.stop(state)
 		}
 	}
 	deadline := time.After(5 * time.Second)
+	sort.Slice(list, func(i, j int) bool { return list[i].started.Before(list[j].started) })
+	var outcomes []CommandOutcome
+	waiting := true
 	for _, v := range list {
-		select {
-		case <-v.done:
-		case <-deadline:
-			return
+		if waiting {
+			select {
+			case <-v.done:
+			case <-deadline:
+				waiting = false
+			}
 		}
+		out := v.outcome()
+		if !out.Terminal() {
+			out.State = "unknown"
+		}
+		outcomes = append(outcomes, out)
 	}
+	return outcomes
 }
 func (p *Process) KillAll() {
 	p.mu.Lock()
@@ -254,7 +385,7 @@ func (p *Process) KillAll() {
 	p.items = map[string]*managedProcess{}
 	p.mu.Unlock()
 	for _, v := range list {
-		v.process.KillTree()
+		v.stop("interrupted")
 	}
 	deadline := time.After(5 * time.Second)
 	for _, v := range list {

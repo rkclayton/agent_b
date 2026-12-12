@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -137,6 +138,106 @@ func TestProcessStartReadWriteWaitAndKill(t *testing.T) {
 	}
 	if out, err := tool.Call(context.Background(), s, map[string]any{"action": "wait", "id": id, "timeout_s": 2}); err != nil || !strings.Contains(out, "exit=") {
 		t.Fatalf("wait = %q, %v", out, err)
+	}
+}
+
+func TestProcessOutcomeSeparatesDeliveryFromNonzeroExit37a(t *testing.T) {
+	p := NewProcess(NewShell(processTestShell()))
+	t.Cleanup(p.KillAll)
+	s := &session.Session{ID: "chat", Workspace: t.TempDir(), Run: session.RunState{RunID: "fixture"}}
+	start := p.CallDetailed(t.Context(), s, map[string]any{"action": "start", "intent": "verification",
+		"command": processTestCommand(`[Console]::Error.WriteLine("failed picker check"); exit 1`, `printf 'failed picker check\n' >&2; exit 1`)})
+	launch, ok := start.Metadata["command_outcome"].(CommandOutcome)
+	if start.Err != nil || !ok || launch.State != "launched" || launch.ID == "" {
+		t.Fatalf("launch = %+v", start)
+	}
+	for range 2 {
+		waited := p.CallDetailed(t.Context(), s, map[string]any{"action": "wait", "id": launch.ID})
+		out, ok := waited.Metadata["command_outcome"].(CommandOutcome)
+		if waited.Err != nil || !ok || out.ID != launch.ID || out.Run != "fixture" || out.Purpose != "verification" ||
+			out.State != "exited" || out.Exit == nil || *out.Exit != 1 || out.Next <= 0 ||
+			!strings.HasPrefix(waited.Content, "exit=1") || !strings.Contains(waited.Content, "failed picker check") {
+			t.Fatalf("terminal receipt = %+v", waited)
+		}
+	}
+	reopened := NewProcess(NewShell(processTestShell()))
+	denied := reopened.CallDetailed(t.Context(), s, map[string]any{"action": "read", "id": launch.ID})
+	if denied.Err == nil {
+		t.Fatal("a process ID stayed live after restart")
+	}
+}
+
+func TestProcessTimeoutAndDiagnosticCursor37a(t *testing.T) {
+	p := NewProcess(NewShell(processTestShell()))
+	t.Cleanup(p.KillAll)
+	s := &session.Session{ID: "chat", Workspace: t.TempDir(), Run: session.RunState{RunID: "fixture"}}
+	start := p.CallDetailed(t.Context(), s, map[string]any{"action": "start", "run_timeout_s": float64(1),
+		"command": processTestCommand(`Start-Sleep -Seconds 15`, `sleep 15`)})
+	if start.Err != nil {
+		t.Fatal(start.Err)
+	}
+	id := start.Metadata["command_outcome"].(CommandOutcome).ID
+	first := p.CallDetailed(t.Context(), s, map[string]any{"action": "wait", "id": id, "timeout_s": float64(0)})
+	if out := first.Metadata["command_outcome"].(CommandOutcome); !out.WaitTimedOut || out.State != "running" {
+		t.Fatalf("wait timeout changed the child state: %+v", out)
+	}
+	final := p.CallDetailed(t.Context(), s, map[string]any{"action": "wait", "id": id})
+	if out := final.Metadata["command_outcome"].(CommandOutcome); out.State != "timed_out" || out.WaitTimedOut {
+		t.Fatalf("child timeout = %+v", out)
+	}
+
+	output := newProcessWindow(processOutputLimit)
+	_, _ = output.Write([]byte(strings.Repeat("é", processOutputLimit/2+3000) + "\x1b[31mfailure\x1b[0m"))
+	tail := output.readProcess(0, true, false)
+	if tail.base <= 0 || tail.offset < tail.base || tail.next-tail.offset > processTailLimit ||
+		len(tail.text) > processTailLimit || !strings.HasSuffix(tail.text, "failure") ||
+		strings.ContainsAny(tail.text, "\x1b�") {
+		t.Fatalf("bounded tail: %s, %d text bytes", tail.limits(), len(tail.text))
+	}
+	if state := output.readProcess(tail.next+1, false, false).state; state != "out_of_range" {
+		t.Fatalf("past the end = %s", state)
+	}
+	if state := output.readProcess(tail.next, false, false).state; state != "empty" {
+		t.Fatalf("at the end = %s", state)
+	}
+	char := []byte("中")
+	_, _ = output.Write(char[:1])
+	if first := output.readProcess(tail.next, false, true); first.next != tail.next || first.state != "partial_rune" {
+		t.Fatalf("cursor split a streaming rune: %s", first.limits())
+	}
+	_, _ = output.Write(char[1:])
+	if next := output.readProcess(tail.next, false, true); next.text != "中" || next.next != tail.next+int64(len(char)) {
+		t.Fatalf("completed rune: %q %s", next.text, next.limits())
+	}
+}
+
+func TestProcessLaunchFailureAndCancellation37a(t *testing.T) {
+	root := t.TempDir()
+	s := &session.Session{ID: "chat", Workspace: root, Run: session.RunState{RunID: "fixture"}}
+	cfg := processTestShell()
+	cfg.Command[0] = filepath.Join(root, "missing-executable")
+	missing := NewProcess(NewShell(cfg)).CallDetailed(t.Context(), s, map[string]any{"action": "start", "command": "fixture"})
+	out, ok := missing.Metadata["command_outcome"].(CommandOutcome)
+	if missing.Err == nil || !ok || out.State != "launch_failed" || out.Exit != nil {
+		t.Fatalf("missing executable = %+v", missing)
+	}
+
+	p := NewProcess(NewShell(processTestShell()))
+	t.Cleanup(p.KillAll)
+	start := p.CallDetailed(t.Context(), s, map[string]any{"action": "start", "command": processTestCommand(`Start-Sleep -Seconds 15`, `sleep 15`)})
+	if start.Err != nil {
+		t.Fatal(start.Err)
+	}
+	id := start.Metadata["command_outcome"].(CommandOutcome).ID
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	waited := p.CallDetailed(ctx, s, map[string]any{"action": "wait", "id": id})
+	if waited.Err != context.Canceled || waited.Metadata["command_outcome"].(CommandOutcome).State != "running" {
+		t.Fatalf("wait cancellation changed the child: %+v", waited)
+	}
+	killed := p.CallDetailed(t.Context(), s, map[string]any{"action": "kill", "id": id})
+	if killed.Err != nil || killed.Metadata["command_outcome"].(CommandOutcome).State != "cancelled" {
+		t.Fatalf("kill result = %+v", killed)
 	}
 }
 

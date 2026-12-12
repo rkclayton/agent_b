@@ -68,6 +68,10 @@ type OperatorOverrideTool interface {
 	CallAsOperator(context.Context, *session.Session, map[string]any) (string, error)
 }
 
+type detailedOperatorOverride interface {
+	CallAsOperatorDetailed(context.Context, *session.Session, map[string]any) CallDetail
+}
+
 type OperatorCommand struct {
 	Name       string
 	Executable string
@@ -131,6 +135,15 @@ func (r *Registry) KillRunProcesses(sessionID, runID string) {
 			cleaner.KillRun(sessionID, runID)
 		}
 	}
+}
+
+func (r *Registry) FinishRunProcesses(sessionID, runID, state string) []CommandOutcome {
+	process, ok := r.byName["process"].(*Process)
+	if !ok {
+		r.KillRunProcesses(sessionID, runID)
+		return nil
+	}
+	return process.FinishRun(sessionID, runID, state)
 }
 func (r *Registry) PolicyApprovalRequired(name, mode string, args map[string]any) bool {
 	tool, ok := r.byName[name].(policyApprovalTool)
@@ -336,6 +349,15 @@ func (r *Registry) CallAsOperatorOutcome(ctx context.Context, s *session.Session
 	override, ok := tool.(OperatorOverrideTool)
 	if !ok {
 		return CallOutcome{Content: fmt.Sprintf("error: tool %s has no user-identity override", name), FailureClass: FailureDenied}
+	}
+	if detailed, ok := tool.(detailedOperatorOverride); ok {
+		detail := detailed.CallAsOperatorDetailed(ctx, s, args)
+		outcome := CallOutcome{OK: detail.Err == nil && detail.OperatorOverrideReason == "", OperatorContext: detail.OperatorContext,
+			Content: detail.Content, Category: detail.Category, Untrusted: detail.Untrusted, Metadata: detail.Metadata}
+		if detail.Err != nil {
+			outcome.Content, outcome.FailureClass = "error: "+detail.Err.Error(), declaredClass(detail.Err)
+		}
+		return outcome
 	}
 	result, err := override.CallAsOperator(ctx, s, args)
 	if err != nil {

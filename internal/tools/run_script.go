@@ -35,6 +35,7 @@ func (t *RunScript) Schema() map[string]any {
 			"timeout_s":    map[string]any{"description": "Execution time limit in seconds; omit for the configured command timeout.", "type": "integer"},
 			"deliverables": deliverablesSchema(),
 			"purpose":      purposeSchema(),
+			"intent":       commandIntentSchema(),
 		},
 		"required": []string{"language", "source"},
 	}
@@ -49,6 +50,9 @@ func (t *RunScript) CallDetailed(ctx context.Context, item *session.Session, arg
 func (t *RunScript) CallAsOperator(ctx context.Context, item *session.Session, args map[string]any) (string, error) {
 	detail := t.call(ctx, item, args, true)
 	return detail.Content, detail.Err
+}
+func (t *RunScript) CallAsOperatorDetailed(ctx context.Context, item *session.Session, args map[string]any) CallDetail {
+	return t.call(ctx, item, args, true)
 }
 func (t *RunScript) call(ctx context.Context, item *session.Session, args map[string]any, forceOperator bool) (detail CallDetail) {
 	if t == nil || t.shell == nil {
@@ -122,6 +126,7 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 		return CallDetail{Err: declareCause(err, FailureInternal)}
 	}
 	detail = waitShellProcess(ctx, process, usedService, timeout, cfg, output, executable)
+	annotateCommandOutcome(&detail, item, args, language+"\x00"+source)
 	changes.finish(ctx, detail)
 	return powerShellTextWriteNotice(powerShell, source, detail)
 }

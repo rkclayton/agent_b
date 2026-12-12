@@ -125,7 +125,7 @@ timer internal/tools/language_diagnostics.go 1
 timer internal/tools/language_protocol.go 1
 timer internal/tools/login_windows.go 1
 timer internal/tools/mcp_transport.go 2
-timer internal/tools/process.go 4
+timer internal/tools/process.go 5
 timer internal/tools/service_batch.go 1
 timer internal/tools/shell_execution.go 1
 timer internal/tools/shell_process.go 1

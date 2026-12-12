@@ -20,12 +20,23 @@ const recoveryRecordBytes = 16384
 const recoveryItems = 6
 
 type runRecovery struct {
-	Version  int                       `json:"version"`
-	Task     string                    `json:"task,omitempty"`
-	Results  []recoveryResult          `json:"results,omitempty"`
-	Checks   []recoveryCheck           `json:"checks,omitempty"`
-	Failures []recoveryFailure         `json:"failures,omitempty"`
-	Compact  *events.CompactionFailure `json:"compaction_failure,omitempty"`
+	Version          int                       `json:"version"`
+	Task             string                    `json:"task,omitempty"`
+	Objective        string                    `json:"objective,omitempty"`
+	Steering         string                    `json:"steering,omitempty"`
+	SteeringEvidence string                    `json:"steering_evidence,omitempty"`
+	Results          []recoveryResult          `json:"results,omitempty"`
+	Checks           []recoveryCheck           `json:"checks,omitempty"`
+	Failures         []recoveryFailure         `json:"failures,omitempty"`
+	Commands         []recoveryCommand         `json:"commands,omitempty"`
+	Compact          *events.CompactionFailure `json:"compaction_failure,omitempty"`
+}
+
+type recoveryCommand struct {
+	tools.CommandOutcome
+	Evidence   string `json:"evidence"`
+	Output     string `json:"output,omitempty"`
+	NextAction string `json:"next_action,omitempty"`
 }
 
 type recoveryResult struct {
@@ -42,6 +53,7 @@ type recoveryResult struct {
 
 type recoveryCheck struct {
 	Operation string `json:"operation"`
+	Key       string `json:"operation_key,omitempty"`
 	Evidence  string `json:"evidence"`
 	Status    string `json:"status"`
 	Basis     string `json:"basis"`
@@ -54,13 +66,16 @@ type recoveryAttempt struct {
 }
 
 type recoveryFailure struct {
-	Run       string            `json:"run"`
-	Operation string            `json:"operation"`
-	Key       string            `json:"operation_key"`
-	Attempts  []recoveryAttempt `json:"attempts"`
-	Count     int               `json:"attempt_count"`
-	Next      string            `json:"next_action,omitempty"`
-	Resolved  string            `json:"resolved_by,omitempty"`
+	Run       string                `json:"run"`
+	Operation string                `json:"operation"`
+	Key       string                `json:"operation_key"`
+	Attempts  []recoveryAttempt     `json:"attempts"`
+	Count     int                   `json:"attempt_count"`
+	Next      string                `json:"next_action,omitempty"`
+	Resolved  string                `json:"resolved_by,omitempty"`
+	Cause     string                `json:"cause,omitempty"`
+	Command   *tools.CommandOutcome `json:"command,omitempty"`
+	Output    string                `json:"output,omitempty"`
 }
 
 func openRecovery(s *session.Session) runRecovery {
@@ -91,7 +106,86 @@ func openRecovery(s *session.Session) runRecovery {
 }
 
 func (h runRecovery) active() bool {
-	return len(h.Results) > 0 || len(h.Failures) > 0 || h.Compact != nil
+	return len(h.Results) > 0 || len(h.Failures) > 0 || len(h.Checks) > 0 || len(h.Commands) > 0 || h.Compact != nil
+}
+
+func (h runRecovery) needsRecovery() bool {
+	if len(h.Results) > 0 || h.Compact != nil {
+		return true
+	}
+	for _, failure := range h.Failures {
+		if failure.Resolved == "" {
+			return true
+		}
+	}
+	for _, command := range h.Commands {
+		if !command.Terminal() {
+			return true
+		}
+	}
+	return false
+}
+
+func (h runRecovery) continuation() bool {
+	words := strings.ToLower(strings.TrimSpace(h.Steering))
+	for _, verb := range []string{"go", "continue", "resume", "retry"} {
+		if words == verb || strings.HasPrefix(words, verb+" ") {
+			return true
+		}
+	}
+	return strings.HasPrefix(words, "revise:")
+}
+
+func (h *runRecovery) begin(pin, runID string, messages []events.Message) {
+	for _, message := range messages {
+		if message.ID == pin {
+			words := strings.ToLower(strings.TrimSpace(message.Content))
+			if words == "new task" || strings.HasPrefix(words, "new task:") || strings.HasPrefix(words, "new task.") {
+				*h = runRecovery{Version: 1}
+			}
+			if h.Task == "" {
+				h.Task, h.Objective = pin, recoveryUserText(message.Content)
+			}
+		} else if message.ID == h.Task && h.Objective == "" {
+			h.Objective = recoveryUserText(message.Content)
+		}
+	}
+	for index := len(messages) - 1; index >= 0; index-- {
+		if messages[index].Role == "user" {
+			h.Steering, h.SteeringEvidence = recoveryUserText(messages[index].Content), messages[index].ID
+			break
+		}
+	}
+	for index := range h.Commands {
+		command := &h.Commands[index]
+		if command.Run == runID || command.ID == "" {
+			continue
+		}
+		command.Output = "unavailable"
+		if !command.Terminal() {
+			command.State = "unknown"
+			command.NextAction = "read_back_before_retry"
+			h.recordCommandFailure(*command)
+		}
+	}
+	for index := range h.Failures {
+		failure := &h.Failures[index]
+		if failure.Run != runID && failure.Output == "process_read" {
+			failure.Output = "unavailable"
+		}
+	}
+	if pin != h.Task && !h.needsRecovery() && !h.continuation() {
+		steering, evidence := h.Steering, h.SteeringEvidence
+		*h = runRecovery{Version: 1, Task: pin, Objective: steering, Steering: steering, SteeringEvidence: evidence}
+	}
+}
+
+func recoveryUserText(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 512 {
+		value = strings.ToValidUTF8(value[:512], "") + "…"
+	}
+	return value
 }
 
 // journalRecovery writes the run's recovery record into the chat once, at the run's
@@ -275,6 +369,168 @@ func recoveryFingerprint(value string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(value)))[:24]
 }
 
+func (h *runRecovery) recordCheck(check recoveryCheck) {
+	if len(h.Checks) == recoveryItems {
+		replace := -1
+		for index, previous := range h.Checks {
+			if previous.Status != "failed" {
+				replace = index
+				break
+			}
+		}
+		if replace < 0 {
+			if check.Status == "passed" {
+				return
+			}
+			replace = 0
+		}
+		h.Checks = append(h.Checks[:replace], h.Checks[replace+1:]...)
+	}
+	h.Checks = append(h.Checks, check)
+}
+
+func (h *runRecovery) recordCommandFailure(command recoveryCommand) {
+	if command.Purpose == "inspection" || !command.Terminal() {
+		return
+	}
+	key := recoveryFingerprint("command\x00" + command.Purpose + "\x00" + command.Operation)
+	for index := range h.Failures {
+		failure := &h.Failures[index]
+		if failure.Key != key || failure.Resolved != "" {
+			continue
+		}
+		if command.Passed() {
+			failure.Resolved, failure.Next = command.Evidence, ""
+			for check := range h.Checks {
+				if h.Checks[check].Key == key {
+					h.Checks[check].Status = "resolved"
+				}
+			}
+		} else {
+			failure.recordAttempt(command.Evidence, command.Operation)
+			failure.Cause = commandCause(command.CommandOutcome)
+			failure.Command, failure.Output = &command.CommandOutcome, command.Output
+			if command.NextAction == "read_back_before_retry" {
+				failure.Next = command.NextAction
+			}
+		}
+		return
+	}
+	if command.Failed() {
+		failure := recoveryFailure{Run: command.Run, Operation: "command", Key: key, Cause: commandCause(command.CommandOutcome),
+			Command: &command.CommandOutcome, Output: command.Output}
+		failure.recordAttempt(command.Evidence, command.Operation)
+		if command.NextAction == "read_back_before_retry" {
+			failure.Next = command.NextAction
+		}
+		if len(h.Failures) == recoveryItems {
+			h.Failures = h.Failures[1:]
+		}
+		h.Failures = append(h.Failures, failure)
+	}
+}
+
+func commandCause(outcome tools.CommandOutcome) string {
+	if outcome.State == "exited" && outcome.Failed() {
+		return "nonzero_exit"
+	}
+	return outcome.State
+}
+
+func (x *runState) recordProcessOutcome(outcome tools.CommandOutcome, evidence string) bool {
+	if x.processEvidence == nil {
+		x.processEvidence = make(map[string]string)
+	}
+	if evidence == "" {
+		evidence = x.processEvidence[outcome.ID]
+	}
+	if evidence == "" {
+		return false
+	}
+	x.processEvidence[outcome.ID] = evidence
+	if outcome.Terminal() {
+		if x.processTerminal[outcome.ID] {
+			return false
+		}
+		if x.processTerminal == nil {
+			x.processTerminal = make(map[string]bool)
+		}
+		x.processTerminal[outcome.ID] = true
+		if len(x.processOrder) == 64 {
+			old := x.processOrder[0]
+			x.processOrder = x.processOrder[1:]
+			delete(x.processTerminal, old)
+			delete(x.processEvidence, old)
+		}
+		x.processOrder = append(x.processOrder, outcome.ID)
+	}
+	x.recordCommand(outcome, evidence)
+	return true
+}
+
+func (x *runState) recordCommand(outcome tools.CommandOutcome, evidence string) {
+	h := &x.recovery
+	record := recoveryCommand{CommandOutcome: outcome, Evidence: evidence}
+	if outcome.ID != "" {
+		record.Output = "process_read"
+	}
+	if outcome.State == "unknown" || outcome.State == "interrupted" || outcome.State == "cancelled" || outcome.State == "timed_out" {
+		record.NextAction = "read_back_before_retry"
+	} else if outcome.Failed() {
+		record.NextAction = "inspect_evidence"
+	}
+	for index, old := range h.Commands {
+		if outcome.ID != "" && old.ID == outcome.ID && old.Run == outcome.Run {
+			h.Commands = append(h.Commands[:index], h.Commands[index+1:]...)
+			break
+		}
+	}
+	if len(h.Commands) == recoveryItems {
+		h.Commands = h.Commands[1:]
+	}
+	h.Commands = append(h.Commands, record)
+	h.recordCommandFailure(record)
+	if outcome.Terminal() && outcome.Purpose == "verification" {
+		status := "failed"
+		if outcome.Passed() {
+			status = "passed"
+		}
+		key := recoveryFingerprint("command\x00" + outcome.Purpose + "\x00" + outcome.Operation)
+		h.recordCheck(recoveryCheck{Operation: "command", Key: key, Evidence: evidence, Status: status, Basis: "process_exit"})
+	}
+}
+
+func (x *runState) cleanupRunProcesses(reason string) {
+	state := "interrupted"
+	switch reason {
+	case "wall_clock":
+		state = "timed_out"
+	case "user", "stopped", "stopped_by_user", "cancelled", "canceled":
+		state = "cancelled"
+	}
+	changed := false
+	for _, outcome := range x.r.tools.FinishRunProcesses(x.s.ID, x.runID, state) {
+		changed = x.recordProcessOutcome(outcome, "") || changed
+	}
+	for index := range x.recovery.Commands {
+		command := &x.recovery.Commands[index]
+		if command.Run == x.runID && command.Output == "process_read" {
+			command.Output = "unavailable"
+			changed = true
+		}
+	}
+	for index := range x.recovery.Failures {
+		failure := &x.recovery.Failures[index]
+		if failure.Command != nil && failure.Command.Run == x.runID && failure.Output == "process_read" {
+			failure.Output = "unavailable"
+			changed = true
+		}
+	}
+	if changed {
+		x.saveRecovery()
+	}
+}
+
 func (x *runState) recordToolRecovery(item runToolResult, evidence string) bool {
 	h := &x.recovery
 	receipts, _ := item.metadata["read_receipts"].([]tools.ResultReceipt)
@@ -291,6 +547,20 @@ func (x *runState) recordToolRecovery(item runToolResult, evidence string) bool 
 	if item.argErr != nil {
 		return len(receipts) > 0
 	}
+	if outcome, ok := item.metadata["command_outcome"].(tools.CommandOutcome); ok {
+		if item.call.Name == "process" {
+			return x.recordProcessOutcome(outcome, evidence) || len(receipts) > 0
+		}
+		x.recordCommand(outcome, evidence)
+		return true
+	}
+	if outcomes, ok := item.metadata["command_outcomes"].([]tools.CommandOutcome); ok && item.call.Name == "process" {
+		changed := false
+		for _, outcome := range outcomes {
+			changed = x.recordProcessOutcome(outcome, evidence) || changed
+		}
+		return changed || len(receipts) > 0
+	}
 	checkRecorded := false
 	if item.call.Name == "run_script" || item.call.Name == "shell" {
 		header, _, _ := strings.Cut(strings.TrimPrefix(item.content, "error: "), "\n")
@@ -299,10 +569,7 @@ func (x *runState) recordToolRecovery(item runToolResult, evidence string) bool 
 			if item.ok && (header == "exit=0" || strings.HasPrefix(header, "exit=0,")) {
 				status = "passed"
 			}
-			if len(h.Checks) == recoveryItems {
-				h.Checks = h.Checks[1:]
-			}
-			h.Checks = append(h.Checks, recoveryCheck{Operation: item.call.Name, Evidence: evidence, Status: status, Basis: "process_exit"})
+			h.recordCheck(recoveryCheck{Operation: item.call.Name, Evidence: evidence, Status: status, Basis: "process_exit"})
 			checkRecorded = true
 		}
 	}
@@ -335,6 +602,9 @@ func (x *runState) recordToolRecovery(item runToolResult, evidence string) bool 
 	}
 	if !item.ok {
 		failure := recoveryFailure{Run: x.runID, Operation: item.call.Name, Key: key}
+		if checkRecorded {
+			failure.Cause = "nonzero_exit"
+		}
 		failure.recordAttempt(evidence, digest)
 		if len(h.Failures) == recoveryItems {
 			h.Failures = h.Failures[1:]
@@ -390,6 +660,11 @@ func (x *runState) compactionFailure(stage string, err error, empty bool) *event
 	}
 	for _, check := range x.recovery.Checks {
 		record.References = append(record.References, check.Evidence)
+	}
+	for _, failure := range x.recovery.Failures {
+		if failure.Resolved == "" && len(failure.Attempts) > 0 {
+			record.References = append(record.References, failure.Attempts[len(failure.Attempts)-1].Evidence)
+		}
 	}
 	return record
 }

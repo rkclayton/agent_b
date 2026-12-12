@@ -1,7 +1,7 @@
 // Item 36q: the rows of an opened step list.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { commandRowLabel, commandRowLive, commandRowTime, newestRows, repeatedWorkRows, responseBlocks, workRows } from "./chat-response-groups.js";
+import { commandRowLabel, commandRowLive, commandRowTime, newestRows, repeatedWorkRows, responseBlocks, responseStepOutcome, workRows } from "./chat-response-groups.js";
 
 let seq = 0;
 const thoughtOf = (n) => ({ type: "agent", key: `turn:${n}`, reasoning: `Step ${n}: I decide what to do next.`, reasoningTokens: 9, thinkingMS: 9000, done: true });
@@ -89,6 +89,22 @@ test("a live turn merges three consecutive edits of one file as they happen 36q"
   // a call still running is its own row until it returns
   items.push(thoughtOf(4), { ...call("edit_file", { path: "steps.txt", old_string: "a4", new_string: "b4" }), result: undefined });
   assert.equal(workRows(steps(items)).length, 2);
+});
+
+test("a nonzero wait is one failed verification after repeated reads and ancillary success 37a", () => {
+  const id = "fixture-command", result = { ok: true, command_outcome: {
+    id, run: "r1", state: "exited", exit: 1, purpose: "verification", operation: "fixture", elapsed_ms: 4300,
+  } };
+  const start = call("process", { action: "start", command: "npm test" }, { content: `started ${id}` });
+  const wait = call("process", { action: "wait", id }, { result });
+  const read = call("process", { action: "read", id }, { result });
+  const units = workRows([start, wait, read])[0].units;
+  assert.match(commandRowLabel(units), /^Exit 1 · Ran/);
+  assert.equal(commandRowLive(units), false);
+  assert.equal(commandRowTime(units), 4300);
+  assert.deepEqual(responseStepOutcome([start, wait, read, call("list_dir", { path: "." })], { movedPast: true }), { alarm: true, retried: 0 });
+  const again = call("process", { action: "wait", id: "retry" }, { result: { ...result, command_outcome: { ...result.command_outcome, id: "retry", exit: 0 } } });
+  assert.deepEqual(responseStepOutcome([start, wait, read, again], { movedPast: true }), { alarm: false, retried: 1 });
 });
 
 test("sixty rows show the newest thirty and 30 earlier steps; opened, all sixty 36q", () => {

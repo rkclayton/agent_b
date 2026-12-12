@@ -20,6 +20,50 @@ import (
 	"harness/internal/tools"
 )
 
+func TestProcessRecoveryKeepsTheOpenVerificationAcrossRestart37a(t *testing.T) {
+	root := t.TempDir()
+	s := &session.Session{ID: "fixture", Workspace: root}
+	x := &runState{s: s, runID: "before", recovery: runRecovery{Version: 1}}
+	task := events.Message{ID: "objective", Role: "user", Content: "Verify the folder picker and release after verification."}
+	x.recovery.begin(task.ID, x.runID, []events.Message{task})
+	one, zero := int64(1), int64(0)
+	verify := tools.CommandOutcome{ID: "picker", Run: "before", State: "exited", Purpose: "verification", Operation: "check-picker", Exit: &one, Next: 780}
+	if !x.recordProcessOutcome(verify, "picker-output") || x.recordProcessOutcome(verify, "duplicate-wait") {
+		t.Fatal("a terminal receipt was missed or counted twice")
+	}
+	for index := range 6 {
+		x.recordCommand(tools.CommandOutcome{Run: "before", State: "exited", Purpose: "inspection", Operation: fmt.Sprintf("inspect-%d", index), Exit: &zero}, fmt.Sprintf("ancillary-%d", index))
+	}
+	x.recordProcessOutcome(tools.CommandOutcome{ID: "release", Run: "before", State: "launched", Purpose: "execution", Operation: "publish"}, "release-start")
+	if err := x.recovery.save(s); err != nil {
+		t.Fatal(err)
+	}
+	resumed := openRecovery(s)
+	steer := events.Message{ID: "resume", Role: "user", Content: "go"}
+	resumed.begin(steer.ID, "after", []events.Message{task, steer})
+	if resumed.Task != task.ID || resumed.Objective != task.Content || resumed.SteeringEvidence != steer.ID ||
+		len(resumed.Checks) != 1 || resumed.Checks[0].Evidence != "picker-output" ||
+		len(resumed.Failures) != 2 || resumed.Failures[0].Count != 1 || resumed.Failures[0].Cause != "nonzero_exit" {
+		t.Fatalf("reopened recovery: %+v", resumed)
+	}
+	release := resumed.Commands[len(resumed.Commands)-1]
+	if release.Output != "unavailable" || release.State != "unknown" || release.NextAction != "read_back_before_retry" ||
+		release.Evidence != "release-start" || len(resumed.note()) > 4096 {
+		t.Fatalf("interrupted process: %+v, handoff bytes=%d", release, len(resumed.note()))
+	}
+	x.recovery = resumed
+	verify.ID, verify.Run, verify.Exit = "retry", "after", &zero
+	x.recordProcessOutcome(verify, "picker-passed")
+	if x.recovery.Failures[0].Resolved != "picker-passed" || x.recovery.Failures[1].Resolved != "" {
+		t.Fatalf("matching verification resolved the wrong work: %+v", x.recovery.Failures)
+	}
+	unrelated := events.Message{ID: "new", Role: "user", Content: "New task: Inspect a different fixture."}
+	x.recovery.begin(unrelated.ID, "fresh", []events.Message{task, steer, unrelated})
+	if x.recovery.active() || x.recovery.Task != unrelated.ID {
+		t.Fatalf("old task carried into a fresh task: %+v", x.recovery)
+	}
+}
+
 func TestRetainedResultRotationAndBatchedUTF8Receipts33v(t *testing.T) {
 	root := t.TempDir()
 	s := &session.Session{ID: "one", Workspace: root}

@@ -32,10 +32,10 @@ const maxIllustrationBytes = 128 << 10
 func illustrationSchema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false, "description": "An editable offline scene for an illustration or diagram. An image model is needed for photorealism.",
 		"properties": map[string]any{
-			"kind":    map[string]any{"type": "string", "enum": []string{"sky", "animal", "network"}},
-			"subject": map[string]any{"type": "string", "enum": []string{"fish", "axolotl", "turtle", "owl"}},
-			"palette": map[string]any{"type": "string", "enum": []string{"day", "sunset", "lagoon", "forest"}},
-			"caption": map[string]any{"type": "string", "maxLength": 80},
+			"kind":    map[string]any{"type": "string", "enum": []string{"sky", "animal", "network"}, "description": "sky draws clouds, animal uses a bundled subject, network connects labeled nodes. Omit for an edit that keeps the layout."},
+			"subject": map[string]any{"type": "string", "enum": []string{"fish", "axolotl", "turtle", "owl"}, "description": "An animal scene can use fish, axolotl, turtle or owl."},
+			"palette": map[string]any{"type": "string", "enum": []string{"day", "sunset", "lagoon", "forest"}, "description": "day is blue, sunset is mauve and peach, lagoon is teal, forest is olive green. A new scene defaults to day."},
+			"caption": map[string]any{"type": "string", "maxLength": 80, "description": "Optional text printed below the illustration."},
 			"labels":  map[string]any{"type": "array", "maxItems": 6, "items": map[string]any{"type": "string", "maxLength": 20}, "description": "Network node names in order, with the first node as the hub."},
 		}}
 }

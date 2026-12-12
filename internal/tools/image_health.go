@@ -35,7 +35,7 @@ func ImageTestError(err error) string {
 	var failure imageProviderFailure
 	if errors.As(err, &failure) {
 		word := map[string]string{
-			"denied": "Provider denied the request", "unsupported": "Provider does not offer this operation",
+			"denied": "the server refused the key", "unsupported": "Provider does not offer this operation",
 			"timeout": "Provider request timed out", "unreachable": "Provider is unreachable",
 			"invalid_workflow": "ComfyUI workflow is invalid", "provider_failure": "Provider could not complete the request",
 		}[failure.reason]

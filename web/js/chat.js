@@ -1556,7 +1556,9 @@ function renderFileChip(session, file, delivered = false) {
     actions.editIllustration = () => {
       const instruction = "Edit the illustration " + JSON.stringify(file.path) + ": ";
       input.value += (input.value ? "\n" : "") + instruction;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
+      speech.stop();
+      resize();
+      renderComposer(session);
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
     };

@@ -1384,6 +1384,8 @@ if (realModel) {
 		await browser.wait(`document.querySelectorAll('.chat-list-row[data-session]').length === 1`, "first message made one chat");
 		const messageChat = await page.locator(".chat-list-row.selected").first().getAttribute("data-session"); await waitProjectedChatText(messageChat, "Acceptance response.", "first message answered");
 		record("settings-delete-all-new-chat-open-delete-and-first-message-2sc");
+		await waitEvent(messageChat, (event) => event.type === "run.stopped", "first message run stopped");
+		await verifyChatFolders(messageChat);
 		record("journey-chat-management");
 		await finishJourney("chat-management", messageChat);
 	}

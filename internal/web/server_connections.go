@@ -754,6 +754,10 @@ func (contextBackground) Err() error                  { return nil }
 func (contextBackground) Value(any) any               { return nil }
 
 func (s *Server) config(w http.ResponseWriter, r *http.Request) {
+	s.saveSettingsRequest(w, r, false)
+}
+
+func (s *Server) saveSettingsRequest(w http.ResponseWriter, r *http.Request, scopedPhone bool) {
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, 200, s.ConfigSnapshot().Masked())
@@ -872,10 +876,21 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 				fmt.Sprintf("connections.%s.model", connection.ID))
 			return
 		}
-		if err := config.ResolveConnectionCredentials(&next, s.roots.Data); err != nil {
-			s.mu.Unlock()
-			writeError(w, 400, configMessage(err), configField(err, next))
-			return
+		if scopedPhone {
+			// Only a local save may migrate an inline credential to the vault.
+			for _, connection := range next.Connections {
+				if connection.APIKey != "" && connection.Credential == "" {
+					s.mu.Unlock()
+					writeError(w, http.StatusConflict, "save the connection on the PC before changing this setting", "config")
+					return
+				}
+			}
+		} else {
+			if err := config.ResolveConnectionCredentials(&next, s.roots.Data); err != nil {
+				s.mu.Unlock()
+				writeError(w, 400, configMessage(err), configField(err, next))
+				return
+			}
 		}
 		workspacePath := next.Workspace
 		if !filepath.IsAbs(workspacePath) {

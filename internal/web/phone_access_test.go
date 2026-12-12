@@ -36,6 +36,7 @@ func newPhoneAccessFixture(t *testing.T) *phoneAccessFixture {
 	t.Setenv("LOCALAPPDATA", "")
 	t.Setenv("APPDATA", "")
 	s := dispatchServer(t)
+	s.cfg.Connections[1].Credential = "fixture-remote"
 	s.operatorState.request = func(*http.Request) error { return nil }
 	s.phoneAccess.setPeer("fixture-phone")
 	f := &phoneAccessFixture{t: t, server: s, clock: time.Now(), stream: newPhoneStreamState()}
@@ -119,6 +120,15 @@ func TestPhoneSettingsRequirePCGrants36b(t *testing.T) {
 	current := f.server.ConfigSnapshot()
 	if size, _ := config.ChatTextPixels(current.Chat.TextSize); size != 16 || current.BackgroundColor != "black" || current.Updates.AutoCheck {
 		t.Fatalf("PC save did not apply approved fields: %v %q %v", current.Chat.TextSize, current.BackgroundColor, current.Updates.AutoCheck)
+	}
+	if current.Connections[1].APIKey != "PLANTED-SECRET" || current.Connections[1].Credential != "fixture-remote" {
+		t.Fatal("a scoped setting change altered the connection's credential")
+	}
+	f.server.mu.Lock()
+	f.server.cfg.Connections[1].Credential = ""
+	f.server.mu.Unlock()
+	if got := f.request("phone.setting.set", setting, 409); got["error"] != "the PC could not save this setting" {
+		t.Fatalf("a scoped save exposed another field's error: %v", got)
 	}
 	f.local(map[string]any{"action": "grant_setting", "id": "credentials.api_key", "write": true}, 400)
 	f.request("phone.setting.set", map[string]any{"setting": "credentials.api_key", "value": "fixture"}, 403)

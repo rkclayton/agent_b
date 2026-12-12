@@ -1,10 +1,12 @@
 package web
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -362,14 +364,14 @@ func (s *Server) scopedPhoneAccess(peer string, req appRequestUnit) []byte {
 		}
 		return s.appResponse(req.ID, http.StatusOK, a.listingOfGrants(s.ConfigSnapshot(), false))
 	case "phone.setting.set":
-		return s.setPhoneSetting(peer, req, a)
+		return s.setPhoneSetting(req, a)
 	case "phone.folder.list", "phone.file.pull", "phone.file.send":
 		return s.scopedPhoneFile(req, a)
 	}
 	return s.appProblem(req.ID, http.StatusNotImplemented, "phone_access_required")
 }
 
-func (s *Server) setPhoneSetting(peer string, req appRequestUnit, a *phoneAccessState) []byte {
+func (s *Server) setPhoneSetting(req appRequestUnit, a *phoneAccessState) []byte {
 	var asked struct {
 		Setting string          `json:"setting"`
 		Value   json.RawMessage `json:"value"`
@@ -402,11 +404,17 @@ func (s *Server) setPhoneSetting(peer string, req appRequestUnit, a *phoneAccess
 		patch = map[string]any{parts[i]: patch}
 	}
 	encoded, _ := json.Marshal(patch)
-	// Reuse the PC save handler. Its normal validation and protected-field checks apply.
-	answer := s.serveAsPhone(peer, req, http.MethodPost, "/api/config", encoded)
-	var envelope appResponseUnit
-	if json.Unmarshal(answer, &envelope) != nil || envelope.Status != http.StatusOK {
-		return answer
+	recorder := httptest.NewRecorder()
+	s.saveSettingsRequest(recorder, httptest.NewRequest(http.MethodPost, "/api/config", bytes.NewReader(encoded)), true)
+	if recorder.Code != http.StatusOK {
+		var problem struct {
+			Field string `json:"field"`
+			Error string `json:"error"`
+		}
+		if recorder.Code == http.StatusBadRequest && json.Unmarshal(recorder.Body.Bytes(), &problem) == nil && problem.Field == field.ID {
+			return s.appProblem(req.ID, recorder.Code, problem.Error)
+		}
+		return s.appProblem(req.ID, recorder.Code, "the PC could not save this setting")
 	}
 	field.Value, field.Writable = field.read(s.ConfigSnapshot()), true
 	return s.appResponse(req.ID, http.StatusOK, field)

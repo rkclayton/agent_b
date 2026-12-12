@@ -407,6 +407,8 @@ instead of borrowing one from Edge.
 
 ## Machine-scoped service credentials, and the trade they make
 
+The local desktop's service tool can look up bounded credential metadata for the system named in its active user submission. Scheduled runs, paired-device submissions and delegated reads have no lookup scope. The lookup has no secret or network access. Using a password by name requires the existing credential approval, an exact effective SSH destination and effective host verification.
+
 Implemented in `internal/credential/machine_windows.go` (the access list and its check),
 `internal/credential/store.go` (the scope and which secrets may use it), and the signed native helper in `internal/nativepolicy`.
 

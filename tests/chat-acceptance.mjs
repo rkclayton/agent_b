@@ -787,17 +787,105 @@ if (!realModel) {
 }
 await page.goto(`http://127.0.0.1:${appPort}/chat`);
 await browser.wait(`document.querySelector('#chat-task')`, "Chat opened");
-if (!Object.keys(runtimeState.sessions || {}).length) {
-	await page.locator(".chat-list-new").click();
-	await browser.wait(`Boolean(new URLSearchParams(location.search).get('session'))`, "first operator chat selected");
-}
-await browser.wait(`document.querySelector('.chat-list-row.selected')`, "Agent tab rendered");
 if (!realModel) {
 	await browser.wait(`!document.querySelector('#chat-composer')?.hidden`, "composer rendered with available update");
 	assert.equal(await page.locator("[id^=chat-update-]").count(), 0, "available update must have no chat elements");
 	record("update-fixture-absent-from-chat");
 }
+if (args["release-short"] === "true") {
+  await page.locator("#chat-composer > .chat-welcome").waitFor({ state: "visible" });
+  assert.equal(await page.locator("#chat-task").isEnabled(), true, "welcome composer is enabled");
+  assert.equal(await page.locator(".chat-list-row[data-session]").count(), 0, "welcome has no persisted chat row");
+  assert.deepEqual(Object.keys((await state()).sessions), [], "welcome has no persisted session");
+  record("open-chat");
+  await setTask("release short run");
+  await browser.wait(`document.querySelectorAll('.chat-list-row[data-session]').length === 1 && document.querySelector('.chat-list-row.selected[data-session]')`, "first send creates one selected chat");
+  const sessionID = await page.locator(".chat-list-row.selected").getAttribute("data-session");
+  assert.deepEqual(Object.keys((await state()).sessions), [sessionID], "first send persisted exactly the selected chat");
+  await waitProjectedChatText(sessionID, "Acceptance response.", "stand-in model answer", 20000);
+  record("short-run-answer");
+  await openSettings();
+  await page.locator("#settings-page").waitFor({ state: "visible" });
+  record("short-run-settings-open");
+  await writeFile(join(args.evidence, "result.json"), JSON.stringify({ scenarios, duration_ms: Date.now() - startedAt, session_id: sessionID }, null, 2));
+  process.stdout.write(`SHORT RELEASE RUN PASS ${Date.now() - startedAt} ms\n`);
+  await edgeContext.close(); terminateChildren(); await Promise.all(children.map((child) => waitForChildExit(child))); await stopFake();
+  process.exit(0);
+}
+if (!Object.keys(runtimeState.sessions || {}).length) {
+	await page.locator(".chat-list-new").click();
+	await browser.wait(`Boolean(new URLSearchParams(location.search).get('session'))`, "first operator chat selected");
+}
+await page.locator("#chat-task").waitFor({ state: "visible" });
 record("open-chat");
+
+const treeAction = (body) => page.evaluate(async (value) => {
+  const url = new URL("bus.js", document.querySelector("script[src*='/js/build-check.js']").src).href;
+  return (await import(url)).api("/api/chats/tree", value);
+}, body);
+
+async function verifyChatFolders(sessionID) {
+  const recent = page.locator(".chat-list-group.recent");
+  const row = recent.locator(`.chat-list-row[data-session="${sessionID}"]`);
+  await recent.locator(`.chat-list-folder[data-folder="default"] .chat-list-row[data-session="${sessionID}"]`).waitFor({ state: "visible" });
+  const category = "Acceptance category";
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "New category", exact: true }).click();
+  const categoryName = page.getByRole("textbox", { name: "Category name", exact: true });
+  await categoryName.fill(category);
+  await categoryName.press("Enter");
+  const categoryGroup = page.locator(".chat-list-group.category").filter({ has: page.getByText(category, { exact: true }) });
+  await categoryGroup.waitFor({ state: "visible" });
+  await row.hover();
+  await row.locator(".chat-list-more").click();
+  await row.getByRole("button", { name: "Add to category…", exact: true }).click();
+  await row.getByRole("button", { name: category, exact: true }).click();
+  await categoryGroup.locator(`.chat-list-row[data-session="${sessionID}"]`).waitFor({ state: "visible" });
+  await categoryGroup.locator("summary").first().hover();
+  await categoryGroup.getByRole("button", { name: `${category} category menu` }).click();
+  await categoryGroup.getByRole("button", { name: "Delete category", exact: true }).click();
+  await categoryGroup.waitFor({ state: "detached" });
+  await row.waitFor({ state: "visible" });
+  record("file-menu-category-preserves-chat");
+
+  const before = await state();
+  const chatRoot = before.chat_root, folder = "Acceptance folder", renamedFolder = "Renamed folder";
+  const workspace = basename(before.sessions[sessionID].workspace_dir);
+  await treeAction({ action: "add", name: folder });
+  assert.equal((await stat(join(chatRoot, folder))).isDirectory(), true);
+  await treeAction({ action: "rename", path: folder, name: renamedFolder });
+  await treeAction({ action: "move", id: sessionID, folder: renamedFolder });
+  // The tree watcher needs its debounced rescan before an Explorer-side rename.
+  await sleep(600);
+  const explorerPath = join(chatRoot, renamedFolder, "Explorer name");
+  const explorerSource = join(chatRoot, renamedFolder, workspace);
+  for (const deadline = Date.now() + 12000;;) {
+    try { await rename(explorerSource, explorerPath); break; }
+    catch (error) {
+      if (error?.code !== "EPERM" || Date.now() >= deadline) throw error;
+      await sleep(40);
+    }
+  }
+  for (const deadline = Date.now() + 12000; Date.now() < deadline && (await state()).sessions[sessionID].workspace_dir !== explorerPath;) await sleep(40);
+  assert.equal((await state()).sessions[sessionID].workspace_dir, explorerPath, "watcher kept the chat identity after Explorer rename");
+  await page.reload();
+  await row.waitFor({ state: "visible" });
+  await assert.rejects(treeAction({ action: "delete", path: renamedFolder }), /folder must be empty/i);
+  await treeAction({ action: "move", id: sessionID, folder: "" });
+  await treeAction({ action: "delete", path: renamedFolder });
+  assert.equal((await readdir(chatRoot)).includes(renamedFolder), false);
+  record("chat-folders-app-explorer-and-nonempty-refusal");
+}
+
+if (journeyName === "chat-folders") {
+  const sessionID = new URL(page.url()).searchParams.get("session");
+  assert.ok(sessionID, "folder journey has a chat");
+  await setTask("acceptance: journey chat folders");
+  await waitProjectedChatText(sessionID, "Acceptance response.", "chat ready for folder actions");
+  await waitEvent(sessionID, (event) => event.type === "run.stopped", "chat run stopped");
+  await verifyChatFolders(sessionID);
+  await finishJourney("chat-folders", sessionID);
+}
 
 // Item 2wg: the same folder listed three times is told once in the chat, and the run goes on.
 async function loopSteer(sessionID) {
@@ -817,9 +905,9 @@ async function loopSteer(sessionID) {
   record("loop-steer-told-once-run-continues-2wg");
 }
 
-if (args.journey && !["scheduled-work", "skills", "chat-management", "chat-folders"].includes(args.journey)) {
+if (args.journey && !["scheduled-work", "skills", "chat-management"].includes(args.journey)) {
   const name = args.journey;
-  const sessionID = await page.locator(".chat-list-row.selected").first().getAttribute("data-session");
+  const sessionID = new URL(page.url()).searchParams.get("session");
   assert.ok(sessionID, `${name} has no selected chat`);
   if (name === "chat-and-reply") {
     await setTask("acceptance: journey chat and reply");
@@ -827,7 +915,7 @@ if (args.journey && !["scheduled-work", "skills", "chat-management", "chat-folde
     await loopSteer(sessionID);
   } else if (name === "build-and-restore") {
     await page.reload();
-    await browser.wait(`document.querySelector('.chat-list-row.selected')`, name);
+    await browser.wait(`new URLSearchParams(location.search).get('session') === ${JSON.stringify(sessionID)} && !document.querySelector('#chat-task')?.disabled`, name);
     assert.equal((await state()).build.commit, args["expected-commit"]);
   } else if (name === "repositories") {
     const repo = join(args.data, "..", "fixture-repo");
@@ -837,14 +925,14 @@ if (args.journey && !["scheduled-work", "skills", "chat-management", "chat-folde
     await page.locator(".chat-list-new").click();
     // item 34b: New chat keeps a chat that has no turn yet, so the selection
     // may stay; any selected chat without a turn serves here
-    await page.waitForFunction(() => Boolean(document.querySelector(".chat-list-row.selected")?.getAttribute("data-session")), null, { timeout: 15000 });
+    await browser.wait(`Boolean(new URLSearchParams(location.search).get('session'))`, "repository chat selected");
     await page.locator(".chat-folder-choices").getByRole("button", { name: /^Folder/ }).click();
     await page.getByRole("button", { name: "Choose folder…" }).click();
     await page.locator("#chat-task").waitFor({ state: "visible" });
     await page.locator(".chat-folder-choices").getByRole("button", { name: /Folder.*fixture-repo/ }).waitFor({ state: "visible" });
     assert.deepEqual(await readdir(repo), ["AGENT_B.md"]);
     record("repository-registration-preserves-files");
-    const selected = await page.locator(".chat-list-row.selected").first().getAttribute("data-session");
+    const selected = new URL(page.url()).searchParams.get("session");
     const current = (await state()).sessions[selected];
     assert.equal(current.workspace_dir.toLowerCase(), repo.toLowerCase());
     assert.deepEqual(current.project_files, [join(repo, "AGENT_B.md")]);
@@ -897,21 +985,6 @@ if (args.journey && !["scheduled-work", "skills", "chat-management", "chat-folde
   }
   record(`journey-${name}`);
   await finishJourney(name, sessionID);
-}
-
-if (args["release-short"] === "true") {
-  const sessionID = await page.locator(".chat-list-row.selected").first().getAttribute("data-session");
-  assert.ok(sessionID, "short run has no selected chat");
-  await setTask("release short run");
-  await waitProjectedChatText(sessionID, "Acceptance response.", "stand-in model answer", 20000);
-  record("short-run-answer");
-  await openSettings();
-  await page.locator("#settings-page").waitFor({ state: "visible" });
-  record("short-run-settings-open");
-  await writeFile(join(args.evidence, "result.json"), JSON.stringify({ scenarios, duration_ms: Date.now() - startedAt, session_id: sessionID }, null, 2));
-  process.stdout.write(`SHORT RELEASE RUN PASS ${Date.now() - startedAt} ms\n`);
-  await edgeContext.close(); terminateChildren(); await Promise.all(children.map((child) => waitForChildExit(child))); await stopFake();
-  process.exit(0);
 }
 
 if (cronOnly) {
@@ -1131,7 +1204,7 @@ if (cronOnly) {
   });
   await page.goto(proofURL);
   await browser.wait(`document.querySelector('meta[name="agentb-build"]')?.content === ${JSON.stringify(serverBuild)}`, "stale page reloaded to the current build", 15000);
-  await browser.wait(`document.querySelector('#chat-task') && document.querySelector('.chat-list-row.selected')`, "current shell after the reload");
+  await browser.wait(`document.querySelector('#chat-task:enabled') && document.querySelector('#chat-composer > .chat-welcome')`, "current shell after the reload");
   await sleep(1500);
   await page.unroute(isProof);
   assert.equal(served, 2, "exactly one automatic reload");
@@ -1146,7 +1219,7 @@ if (cronOnly) {
     bus.reduce({ type: "snapshot", data: { ...current, build: { ...current.build, executable_sha256: "f".repeat(64) } } });
   }).catch(() => {});
   await reloaded;
-  await browser.wait(`document.querySelector('#chat-task') && document.querySelector('.chat-list-row.selected')`, "current shell after the snapshot-driven reload");
+  await browser.wait(`document.querySelector('#chat-task:enabled') && document.querySelector('#chat-composer > .chat-welcome')`, "current shell after the snapshot-driven reload");
   record("open-page-reloads-on-new-build-snapshot");
 }
 
@@ -1188,18 +1261,17 @@ if (realModel) {
   }
   await page.locator(".chat-list-new").click();
   let snapshot;
-  await browser.wait(`new URLSearchParams(location.search).get('session')?.startsWith('s')`, "new session selected");
+  await browser.wait(`Boolean(new URLSearchParams(location.search).get('session'))`, "new session selected");
   record("chat-list-new-chat-idle");
-  // Item 2ew: a genuinely empty chat still says so once the snapshot is in.
-  await browser.wait(`[...document.querySelectorAll('.chat-empty')].some((node) => node.innerText.includes('Send a task to start the loop.'))`, "true empty-state text on a new chat");
+  await page.locator("#chat-composer > .chat-welcome").waitFor({ state: "visible" });
   snapshot = await state();
   let sessionID = await browser.evaluate(`new URLSearchParams(location.search).get('session')`);
   const session = snapshot.sessions[sessionID];
   assert.equal(session?.id, sessionID, "selected new chat must exist in the server snapshot");
   assert.equal(session?.scratch, true);
   assert.ok(session?.workspace_dir.startsWith(join(profileData, "chats")), "new chat must live under chats");
-  await browser.wait(`document.querySelector('.shell-session-title')?.innerText === 'agent_b'`, "agent-name title (item 2s6)");
-  assert.equal(await page.locator(".shell-session-title").getAttribute("title"), "agent_b");
+  await browser.wait(`document.querySelector('#chat-agent-choice .chat-agent-choice-name')?.innerText === 'agent_b'`, "agent name beside the composer");
+  assert.equal(await page.locator("#chat-agent-choice").getAttribute("aria-label"), "Agent · agent_b");
   record("new-chat");
 
   const fixtureSessionID = sessionID;
@@ -1283,7 +1355,7 @@ if (realModel) {
 		await waitEvent(bulkBusy.id, (event) => event.type === "run.stopped", "bulk-delete fixture stopped");
 		await page.locator(".delete-all-chats").click(); await page.locator(".confirm-popover").getByRole("button", { name: "Delete", exact: true }).click(); for (let attempt = 0; attempt < 100 && Object.keys((await state()).sessions).length; attempt++) await sleep(50);
 		assert.equal(Object.keys((await state()).sessions).length, 0); await assert.rejects(readFile(bulkKept, "utf8"));
-		await page.locator(".chat-empty").waitFor({ state: "visible" });
+		await page.locator("#chat-composer > .chat-welcome").waitFor({ state: "visible" });
 		await browser.wait("document.querySelectorAll('.chat-list-row[data-session]').length === 0", "bulk delete rendered no chat rows");
 		assert.equal(await page.locator("#chat-task").isEnabled(), true); assert.equal(await page.locator("#chat-send").isEnabled(), true);
 		await page.screenshot({ path: join(args.evidence, "2sc-no-chats.png") });
@@ -1291,8 +1363,8 @@ if (realModel) {
 		await page.locator("#settings-page").waitFor({ state: "hidden" });
 		const createAndAnswer = async (message) => {
 			await page.locator(".chat-list-new").click();
-			await browser.wait(`Boolean(document.querySelector('.chat-list-row.selected')?.dataset.session)`, "new chat after deletion");
-			const id = await page.locator(".chat-list-row.selected").first().getAttribute("data-session");
+			await browser.wait(`Boolean(new URLSearchParams(location.search).get('session'))`, "new chat after deletion");
+			const id = new URL(page.url()).searchParams.get("session");
 			const beforeRun = (await sessionEvents(id)).at(-1)?.seq || 0;
 			await page.locator("#chat-task").fill(message); await page.locator("#chat-send").click();
 			await waitProjectedChatText(id, "Acceptance response.", "new chat after deletion answered");
@@ -1303,7 +1375,7 @@ if (realModel) {
 		const firstAfterDelete = await createAndAnswer("acceptance: new after delete all");
 		const deleteOne = async (id) => {
 			await page.locator(`[data-session="${id}"]`).hover(); await page.locator(`[data-session="${id}"] .chat-list-more`).click();
-			await page.locator(`[data-session="${id}"] .chat-list-menu-action.alarm`).evaluate((button) => button.click()); await page.locator(`[data-session="${id}"] .chat-list-delete-confirm`).getByRole("button", { name: "Delete", exact: true }).click();
+			await page.locator(`[data-session="${id}"] .chat-list-menu-action.alarm`).click(); await page.locator(".confirm-popover").getByRole("button", { name: "Delete", exact: true }).click();
 			await browser.wait(`!document.querySelector('[data-session="${id}"]')`, "open chat deleted");
 		};
 		await deleteOne(firstAfterDelete); await createAndAnswer("acceptance: new after open delete");
@@ -1495,43 +1567,8 @@ if (realModel) {
   assert.equal(await toggleMenu.getByRole("button", { name: "Delete", exact: true }).evaluate((node) => getComputedStyle(node).color), "rgb(228, 98, 79)");
   await page.screenshot({ path: join(args.evidence, "rel-1.46.0-w2-menu.png") });
   console.log(`W2 menu contrast ${menuPalette.ratio.toFixed(2)}:1 (${menuPalette.color} on ${menuPalette.background})`);
-  const treeAction = (body) => page.evaluate(async (value) => {
-    const url = new URL("bus.js", document.querySelector("script[src*='/js/build-check.js']").src).href;
-    return (await import(url)).api("/api/chats/tree", value);
-  }, body);
-  const chatRoot = (await state()).chat_root, folder = "Acceptance folder", renamedFolder = "Renamed folder";
-  await treeAction({ action: "add", name: folder });
-  assert.equal((await stat(join(chatRoot, folder))).isDirectory(), true);
-  await treeAction({ action: "rename", path: folder, name: renamedFolder });
-  await treeAction({ action: "move", id: sessionID, folder: renamedFolder });
-  // The watcher debounces a tree change for 250 ms, then adds watches for new
-  // directories. Let that rescan finish before simulating an Explorer rename
-  // inside the newly created folder, or Windows can legitimately emit no event
-  // for a directory that was not watched yet.
-  await sleep(600);
-  const explorerPath = join(chatRoot, renamedFolder, "Explorer name");
-  const explorerSource = join(chatRoot, renamedFolder, basename(session.workspace_dir));
-  for (const deadline = Date.now() + 12000;;) {
-    try { await rename(explorerSource, explorerPath); break; }
-    catch (error) {
-      if (error?.code !== "EPERM" || Date.now() >= deadline) throw error;
-      await sleep(40);
-    }
-  }
-  for (const deadline = Date.now() + 12000; Date.now() < deadline && (await state()).sessions[sessionID].workspace_dir !== explorerPath;) await sleep(40);
-  assert.equal((await state()).sessions[sessionID].workspace_dir, explorerPath, "watcher did not keep chat identity after Explorer rename");
-  await toggleMenu.evaluate((menu) => { menu.hidden = true; });
-  await page.reload();
-  await page.locator("#chat-task").waitFor({ state: "visible" });
-  // item 346: storage folders are no longer drawn; the chat keeps its row after
-  // the Explorer rename, and a non-empty storage folder is still refused
-  await page.locator(`.chat-list-group.recent .chat-list-row[data-session="${sessionID}"]`).waitFor({ state: "visible" });
-  await assert.rejects(treeAction({ action: "delete", path: renamedFolder }), /folder must be empty/i);
-  await treeAction({ action: "move", id: sessionID, folder: "" });
-  await treeAction({ action: "delete", path: renamedFolder });
-  assert.equal((await readdir(chatRoot)).includes(renamedFolder), false);
-  record("chat-folders-app-explorer-and-nonempty-refusal");
-  if (journeyName === "chat-folders") await finishJourney("chat-folders", sessionID);
+  await page.keyboard.press("Escape");
+  await verifyChatFolders(sessionID);
   const codePanel = await page.evaluate(async () => {
     const moduleURL = new URL("markdown.js", document.querySelector("script[src*='/js/build-check.js']").src).href;
     const { renderMarkdown } = await import(moduleURL);

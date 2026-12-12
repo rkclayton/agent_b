@@ -170,6 +170,9 @@ func TestShellStoredLogin2yd(t *testing.T) {
 			shell.SetLoginVault(vault)
 			exe := filepath.Join(os.Getenv("WINDIR"), "System32", "OpenSSH", "ssh.exe")
 			command := fmt.Sprintf("& '%s' -F '%s' -o 'UserKnownHostsFile=%s' -o 'GlobalKnownHostsFile=%s' -o IdentityAgent=none -o IdentityFile=none -o PubkeyAuthentication=no -o StrictHostKeyChecking=ask -p %d someone@127.0.0.1 echo ok", exe, configPath, known, known, port)
+			if scenario == "match" {
+				command = strings.Replace(command, " -F ", " -v -F ", 1)
+			}
 			if scenario == "resolved-host" {
 				command = strings.Replace(command, " -F ", " -o HostName=127.0.0.2 -F ", 1)
 			}
@@ -335,7 +338,29 @@ func TestShellStoredLogin2yd(t *testing.T) {
 				}()
 			}
 			registry := tools.New(shell)
-			outcome := registry.CallDetailed(ctx, item, "shell", map[string]any{"command": command, "timeout_s": 15})
+			args := map[string]any{"command": command, "timeout_s": 15}
+			if scenario == "match" {
+				ctx = tools.WithCredentialRequest(ctx, "Connect to example over SSH.")
+				ctx = tools.WithCredentialApproval(ctx, func(_ context.Context, entry credential.Entry, destination string) error {
+					if entry.Name != "example-login" || destination != fmt.Sprintf("someone@127.0.0.1:%d", port) || vault.SecretReads() != 0 {
+						t.Errorf("SSH approval received the wrong binding or followed a secret read")
+					}
+					return nil
+				})
+				args["ssh_login"] = map[string]any{"system": "example", "name": "example-login"}
+				args["command"] = strings.Replace(command, " -v ", " -o BatchMode=yes -v ", 1)
+				conflict := registry.CallDetailed(ctx, item, "shell", args)
+				if conflict.OK || !strings.Contains(conflict.Content, "disable password login") || attempts.Load() != 0 || vault.SecretReads() != 0 {
+					t.Fatalf("incompatible options reached SSH: %+v", conflict)
+				}
+				args["command"] = strings.Replace(command, "StrictHostKeyChecking=ask", "StrictHostKeyChecking=no", 1)
+				withoutHostVerification := registry.CallDetailed(ctx, item, "shell", args)
+				if withoutHostVerification.OK || !strings.Contains(withoutHostVerification.Content, "requires SSH host verification") || attempts.Load() != 0 || vault.SecretReads() != 0 {
+					t.Fatalf("unverified host acquired a password: %+v", withoutHostVerification)
+				}
+				args["command"] = command
+			}
+			outcome := registry.CallDetailed(ctx, item, "shell", args)
 			if scenario == "consent-hangup" {
 				if !strings.Contains(outcome.Content, "SSH connection closed while waiting for credential approval") {
 					t.Fatalf("missing hangup: %s", outcome.Content)
@@ -444,6 +469,16 @@ func TestShellStoredLogin2yd(t *testing.T) {
 			}
 			if scenario == "refused" && !strings.Contains(text, "stored login for someone@127.0.0.1 was refused") {
 				t.Fatal(text)
+			}
+			switch scenario {
+			case "match", "refused", "host-key", "key":
+				want := map[string]string{
+					"match": `{"state":"applied_accepted"}`, "refused": `{"state":"applied_rejected"}`,
+					"host-key": `{"state":"never_requested","reason":"host_key"}`, "key": `{"state":"never_requested"}`,
+				}[scenario]
+				if got, _ := json.Marshal(outcome.Metadata["ssh_authentication"]); string(got) != want {
+					t.Fatalf("authentication receipt = %+v, want %+v; output: %s", got, want, text)
+				}
 			}
 			if scenario == "user" || scenario == "host" || scenario == "port" {
 				if !strings.Contains(text, "no stored login for someone@127.0.0.1") {

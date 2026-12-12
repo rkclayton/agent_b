@@ -841,7 +841,7 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	if name == "shell" || name == "run_script" {
 		ctx = r.reviewOperatorInvocation(ctx, s, runID, callID)
 	}
-	if cfg.Credentials.AskBeforeUse {
+	if cfg.Credentials.AskBeforeUse || name == "shell" && args["ssh_login"] != nil {
 		text, _ := json.Marshal(args)
 		callText := name + " " + string(text)
 		if command, ok := args["command"].(string); ok {
@@ -854,7 +854,8 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	if name == "call_service" {
 		eventArgs["approval_action"] = callServiceApprovalAction(args)
 	}
-	if name == "call_service" || (name == "shell" && directSSHCommand(args)) {
+	command, _ := args["command"].(string)
+	if name == "call_service" || (name == "shell" && tools.DirectSSHCommand(command)) {
 		ctx = tools.WithCredentialSetup(ctx, func(wait context.Context, needed *tools.CredentialNeeded, changed <-chan struct{}) error {
 			return r.awaitCredentialSetup(wait, s, runID, needed, changed)
 		})
@@ -892,16 +893,6 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 		return outcome
 	}
 	return r.operatorOverride(ctx, s, runID, callID, name, path, args, cfg, shellStart, outcome)
-}
-
-func directSSHCommand(args map[string]any) bool {
-	command, _ := args["command"].(string)
-	words := strings.Fields(command)
-	if len(words) == 0 {
-		return false
-	}
-	binary := strings.ToLower(filepath.Base(strings.Trim(words[0], "\"'")))
-	return binary == "ssh" || binary == "ssh.exe"
 }
 
 func (r *Runner) awaitCredentialSetup(ctx context.Context, s *session.Session, runID string, needed *tools.CredentialNeeded, changed <-chan struct{}) error {
@@ -1289,6 +1280,9 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 }
 
 func callServiceApprovalAction(args map[string]any) string {
+	if system, ok := args["credential_lookup"].(string); ok {
+		return "Look up saved credential metadata for " + system
+	}
 	service, _ := args["service"].(string)
 	method, _ := args["method"].(string)
 	path, _ := args["path"].(string)

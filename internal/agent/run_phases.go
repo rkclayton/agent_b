@@ -64,6 +64,7 @@ type runState struct {
 	response                                  llm.Response
 	callErr                                   error
 	partial                                   string
+	credentialRequest                         string
 	answerBegan                               bool
 	callCtx                                   context.Context
 	answerStarted                             time.Time
@@ -185,9 +186,14 @@ func (x *runState) start() runOutcome {
 		return x.stop("workspace_not_runnable", workspaceReason, 0)
 	}
 	x.s.ResetRunTouches()
-	for _, message := range x.s.MessagesCopy() {
+	messages := x.s.MessagesCopy()
+	desktopRequestID, _ := x.ctx.Value(desktopRequestKey{}).(string)
+	for _, message := range messages {
 		if message.Role == "user" {
 			x.s.TouchMentionedProjects(message.Content)
+			if desktopRequestID != "" && message.ID == desktopRequestID && message.Category == "history" {
+				x.credentialRequest = message.Content
+			}
 		}
 	}
 	if block, changed := x.s.RefreshProject(); changed {
@@ -198,7 +204,7 @@ func (x *runState) start() runOutcome {
 	// Pin the message this run is answering before anything can compact. From
 	// here to the end of the history is the task, and it is never summarised,
 	// elided or superseded away.
-	x.s.SetRunPin(session.RunPinFromTail(x.s.MessagesCopy()))
+	x.s.SetRunPin(session.RunPinFromTail(messages))
 	x.recovery = openRecovery(x.s)
 	x.recovery.compactionResults(x.s)
 	x.showRecovery = x.recovery.active()
@@ -871,7 +877,11 @@ func (x *runState) runRawTool(item *runToolResult) {
 		item.failureClass = ClassDenied
 	} else {
 		r.setFlightTool(x.s.ID, x.runID, x.turn, item.durableCall, item.args)
-		outcome := r.executeTool(x.ctx, x.s, x.runID, item.call.ID, item.call.Name, item.args)
+		ctx := x.ctx
+		if item.call.Name == "call_service" && item.args["credential_lookup"] != nil || item.call.Name == "shell" && item.args["ssh_login"] != nil {
+			ctx = tools.WithCredentialRequest(ctx, x.credentialRequest)
+		}
+		outcome := r.executeTool(ctx, x.s, x.runID, item.call.ID, item.call.Name, item.args)
 		item.content, item.ok, item.operatorContext = outcome.Content, outcome.OK, outcome.OperatorContext
 		item.category, item.untrusted, item.metadata = outcome.Category, outcome.Untrusted, outcome.Metadata
 		item.failureClass = outcome.FailureClass

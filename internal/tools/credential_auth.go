@@ -2,13 +2,18 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"path/filepath"
+	"regexp"
 	"strings"
 
 	"harness/internal/credential"
 	"harness/internal/identity"
+	"harness/internal/session"
 )
 
 type loginSourceKey struct{}
@@ -17,6 +22,121 @@ type credentialApprovalKey struct{}
 type credentialSetupKey struct{}
 type credentialSetupRetriedKey struct{}
 type credentialWatchKey struct{}
+type credentialRequestKey struct{}
+type directSSHKey struct{}
+type selectedSSHLoginKey struct{}
+
+var passwordIncompatibleSSHOption = regexp.MustCompile(`(?i)(?:^|\s)-o\s*['"]?(?:batchmode\s*=\s*yes|passwordauthentication\s*=\s*no|preferredauthentications\s*=\s*publickey)(?:['"\s]|$)`)
+
+// DirectSSHCommand identifies the ordinary SSH shell entry point.
+func DirectSSHCommand(command string) bool {
+	words := strings.Fields(command)
+	if len(words) > 0 && words[0] == "&" {
+		words = words[1:]
+	}
+	if len(words) == 0 {
+		return false
+	}
+	binary := strings.ToLower(filepath.Base(strings.Trim(words[0], "\"'")))
+	return binary == "ssh" || binary == "ssh.exe"
+}
+
+// WithCredentialRequest carries the typed desktop submission for this run.
+func WithCredentialRequest(ctx context.Context, text string) context.Context {
+	return context.WithValue(ctx, credentialRequestKey{}, text)
+}
+
+func credentialSystemMentioned(ctx context.Context, system string) bool {
+	if len(system) > 512 || credential.ValidateVaultName(system) != nil {
+		return false
+	}
+	request, _ := ctx.Value(credentialRequestKey{}).(string)
+	mention := regexp.MustCompile(`(?i)(^|[^\pL\pN_.-])` + regexp.QuoteMeta(system) + `($|[^\pL\pN_.-]|\.(?:\s|$))`)
+	return mention.MatchString(request)
+}
+
+func selectedPasswordLogin(ctx context.Context, vault *credential.Vault, command string, raw any) (string, *CallDetail) {
+	selection, _ := raw.(map[string]any)
+	system, _ := selection["system"].(string)
+	name, _ := selection["name"].(string)
+	if !DirectSSHCommand(command) || name == "" || !credentialSystemMentioned(ctx, strings.TrimSpace(system)) || !credentialSystemMentioned(ctx, "SSH") {
+		return "", &CallDetail{Err: errors.New("select a saved password login only for a direct SSH connection to a system named in the current desktop request")}
+	}
+	if _, approvedPath := ctx.Value(credentialApprovalKey{}).(func(context.Context, credential.Entry, string) error); !approvedPath || vault == nil {
+		return "", &CallDetail{Err: errors.New("the credential approval path is unavailable")}
+	}
+	entries, _, err := vault.FindBySystem(system)
+	if err != nil {
+		return "", &CallDetail{Err: errors.New("could not read saved credential metadata")}
+	}
+	for _, entry := range entries {
+		if entry.Kind == "login" && entry.Name == name {
+			if passwordIncompatibleSSHOption.MatchString(command) {
+				return "", &CallDetail{
+					Err:      errors.New("SSH options disable password login. Allow password authentication or use an authorized key."),
+					Metadata: map[string]any{"ssh_authentication": map[string]string{"state": "local_conflict", "reason": "password_disabled"}},
+				}
+			}
+			return name, nil
+		}
+	}
+	return "", &CallDetail{Err: errors.New("the selected password login is unavailable for the requested system")}
+}
+
+func (c *CallService) lookupCredential(ctx context.Context, item *session.Session, args map[string]any) CallDetail {
+	if len(args) != 1 {
+		return CallDetail{Err: errors.New("use credential_lookup by itself")}
+	}
+	system, _ := args["credential_lookup"].(string)
+	system = strings.TrimSpace(system)
+	if len(system) > 512 || credential.ValidateVaultName(system) != nil {
+		return CallDetail{Err: errors.New("enter a single system name")}
+	}
+	if item == nil || item.Role != "b" || item.ReadGrant != "" || !credentialSystemMentioned(ctx, system) {
+		return CallDetail{Err: errors.New("credential lookup requires a system named in the current desktop request"), Metadata: map[string]any{"class": "denied"}}
+	}
+	vault := c.currentVault()
+	if vault == nil {
+		return CallDetail{Err: errors.New("the credential store is unavailable")}
+	}
+	entries, more, err := vault.FindBySystem(system)
+	if err != nil {
+		return CallDetail{Err: errors.New("could not read saved credential metadata")}
+	}
+	result := struct {
+		Matches []json.RawMessage `json:"matches"`
+		More    bool              `json:"more"`
+	}{Matches: []json.RawMessage{}, More: more}
+	const metadataLimit = 4096
+	used := 0
+	for _, entry := range entries {
+		use, scheme := "Web API", entry.Scheme
+		switch entry.Kind {
+		case "login":
+			use, scheme = "SSH", "password"
+		case "entra", "google":
+			use, scheme = "Account sign-in", entry.Kind
+		case "key":
+			if scheme == "" {
+				scheme = "bearer"
+			}
+			if entry.Scheme == "" && entry.Header != "" {
+				scheme = "header"
+			}
+		default:
+			continue
+		}
+		row, _ := json.Marshal(map[string]any{"name": entry.Name, "use": use, "scheme": scheme, "destinations": entry.Destinations()})
+		if used+len(row)+1 > metadataLimit {
+			result.More = true
+			break
+		}
+		result.Matches = append(result.Matches, row)
+		used += len(row) + 1
+	}
+	body, _ := json.Marshal(result)
+	return CallDetail{Content: string(body), Untrusted: true}
+}
 
 type CredentialNeeded struct {
 	Kind, Origin, Name string

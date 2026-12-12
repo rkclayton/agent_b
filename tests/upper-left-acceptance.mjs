@@ -74,7 +74,7 @@ test("the upper left holds only what item 353's list and item 34b name (36g chec
     return [...new Set(named)];
   });
   assert.deepEqual(found.filter((name) => !AREA.includes(name)), [], `unlisted: ${found.join(", ")}`);
-  for (const name of ["robot head", "File", "Edit", "Help", "New chat", "Search chats", "Recent", "chat row", "View all"]) assert.ok(found.includes(name), `${name} is there`);
+  for (const name of ["robot head", "File", "Edit", "Help", "New chat", "Search chats", "Chats folder", "Recent", "chat row", "View all"]) assert.ok(found.includes(name), `${name} is there`);
   await close();
 });
 

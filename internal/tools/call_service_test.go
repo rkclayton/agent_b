@@ -556,7 +556,8 @@ func TestCallServiceToolsBlockByteDelta(t *testing.T) {
 	// query value (a day's window): 4696.
 	// Item 36s sends it short, its whole reference with its first use: 1374.
 	// Item 35v gives each short-form argument its own description.
-	const wantDelta = 1383
+	// Item 376 adds the scoped credential lookup to the short form.
+	const wantDelta = 1530
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("call_service tools-block byte delta=%d, want %d", delta, wantDelta)
 	}
@@ -857,7 +858,7 @@ func TestAutomaticKeyMatchesOnlyItsListedOrigins2zi(t *testing.T) {
 	}
 }
 
-func TestStoredCredentialBindingIsVisibleWithoutItsValue306(t *testing.T) {
+func TestStoredCredentialBindingRequiresScopedLookup306(t *testing.T) {
 	root := t.TempDir()
 	vault := credential.NewVault(root)
 	const secret = "fixture-secret-that-must-stay-private"
@@ -880,9 +881,14 @@ func TestStoredCredentialBindingIsVisibleWithoutItsValue306(t *testing.T) {
 		t.Fatal(err)
 	}
 	binding := string(schema)
-	if !strings.Contains(binding, "Fixture key") || !strings.Contains(binding, "https://fixture.example.test") ||
+	if strings.Contains(binding, "Fixture key") || strings.Contains(binding, "https://fixture.example.test") ||
 		strings.Contains(binding, secret) || vault.SecretReads() != before {
-		t.Fatalf("credential metadata absent or secret was read, schema bytes=%d", len(schema))
+		t.Fatalf("credential information was disclosed in the declaration, schema bytes=%d", len(schema))
+	}
+	lookup := tool.CallDetailed(WithCredentialRequest(t.Context(), "Use Fixture."), &session.Session{Role: "b"}, map[string]any{"credential_lookup": "Fixture"})
+	if lookup.Err != nil || !strings.Contains(lookup.Content, "Fixture key") || !strings.Contains(lookup.Content, "https://fixture.example.test") ||
+		strings.Contains(lookup.Content, secret) || vault.SecretReads() != before {
+		t.Fatalf("scoped credential lookup returned %+v", lookup)
 	}
 	result := tool.CallDetailed(context.Background(), &session.Session{}, map[string]any{"service": "fixture", "list": true})
 	if result.Err == nil || !strings.Contains(result.Err.Error(), "send method") {

@@ -26,10 +26,11 @@ import (
 const loginPipeEnv = "AGENTB_SSH_ASKPASS_PIPE"
 
 type sshLoginRequest struct {
-	Prompt string
-	Port   int
-	User   string
-	Host   string
+	Prompt        string
+	Port          int
+	User          string
+	Host          string
+	HostKeyPolicy string
 }
 type sshLoginAttempt struct {
 	created           int64
@@ -53,6 +54,7 @@ type sshLoginCall struct {
 	ready        chan error
 	approvalDone chan struct{}
 	asked        bool
+	hostKeyAsked bool
 }
 
 func init() { newLoginCall = startSSHLogin; SSHAskpassMain = sshAskpassMain }
@@ -112,6 +114,14 @@ func (c *sshLoginCall) Close() {
 	<-c.done
 }
 func (c *sshLoginCall) Result(d CallDetail) CallDetail {
+	if direct, _ := c.ctx.Value(directSSHKey{}).(bool); direct {
+		if d.Metadata == nil {
+			d.Metadata = map[string]any{}
+		}
+		receipt := c.authenticationReceipt(d)
+		d.Metadata["ssh_authentication"] = receipt
+		c.notice(receipt.message())
+	}
 	if c.asked && d.Err != nil {
 		message := strings.ToLower(d.Err.Error())
 		if strings.Contains(message, "connection closed") || strings.Contains(message, "connection reset") || strings.Contains(message, "connection timed out") || strings.Contains(message, "ssh_dispatch_run_fatal: connection to") {
@@ -121,7 +131,7 @@ func (c *sshLoginCall) Result(d CallDetail) CallDetail {
 	for _, a := range c.attempts {
 		if a.answered {
 			c.notice("login: " + a.name)
-			if a.refused || (d.Err != nil && (strings.Contains(d.Err.Error(), "Permission denied (") || strings.Contains(d.Err.Error(), "Too many authentication failures"))) {
+			if a.refused || sshPasswordRejected(d.Err) {
 				c.notice("stored login for " + a.user + "@" + a.host + " was refused")
 			}
 		}
@@ -140,6 +150,63 @@ func (c *sshLoginCall) Result(d CallDetail) CallDetail {
 		}
 	}
 	return d
+}
+
+type sshAuthenticationReceipt struct {
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+}
+
+func sshPasswordRejected(err error) bool {
+	return err != nil && (strings.Contains(err.Error(), "Permission denied (") || strings.Contains(err.Error(), "Too many authentication failures"))
+}
+
+func (r sshAuthenticationReceipt) message() string {
+	state := map[string]string{
+		"never_requested": "password never requested", "withheld": "password withheld",
+		"applied_unverified": "password supplied, outcome unverified", "applied_rejected": "password rejected", "applied_accepted": "password accepted",
+	}[r.State]
+	reason := map[string]string{"cancelled": "cancelled", "host_key": "host verification failed", "unreachable": "host unreachable"}[r.Reason]
+	if reason != "" {
+		state += " · " + reason
+	}
+	return "SSH authentication: " + state
+}
+
+func (c *sshLoginCall) authenticationReceipt(d CallDetail) sshAuthenticationReceipt {
+	receipt := sshAuthenticationReceipt{State: "never_requested"}
+	output := d.Content
+	if d.Err != nil {
+		output += "\n" + d.Err.Error()
+	}
+	diagnostic := strings.ToLower(output)
+	switch {
+	case errors.Is(d.Err, context.Canceled):
+		receipt.Reason = "cancelled"
+	case c.hostKeyAsked, strings.Contains(diagnostic, "host key verification failed"), strings.Contains(diagnostic, "remote host identification has changed"):
+		receipt.Reason = "host_key"
+	case strings.Contains(diagnostic, "could not resolve hostname"), strings.Contains(diagnostic, "connection refused"), strings.Contains(diagnostic, "connection timed out"), strings.Contains(diagnostic, "no route to host"):
+		receipt.Reason = "unreachable"
+	}
+	for _, attempt := range c.attempts {
+		if !attempt.answered {
+			if receipt.State == "never_requested" {
+				receipt.State = "withheld"
+			}
+			continue
+		}
+		receipt.State = "applied_unverified"
+		if receipt.Reason == "" {
+			switch {
+			case attempt.refused, sshPasswordRejected(d.Err):
+				receipt.State = "applied_rejected"
+			case d.Err == nil && strings.Contains(diagnostic, `using "password".`) && strings.Contains(diagnostic, "\nauthenticated to "):
+				receipt.State = "applied_accepted"
+			}
+		}
+		break
+	}
+	return receipt
 }
 func (c *sshLoginCall) notice(line string) {
 	if len(c.notices) < 256 {
@@ -272,6 +339,9 @@ func (c *sshLoginCall) answer(pipe windows.Handle, readComplete func()) {
 	readComplete()
 	prompt := strings.TrimSpace(request.Prompt)
 	if !strings.HasSuffix(prompt, "'s password:") {
+		if strings.Contains(prompt, "Are you sure you want to continue connecting") {
+			c.hostKeyAsked = true
+		}
 		return
 	}
 	user, host := request.User, request.Host
@@ -312,6 +382,19 @@ func (c *sshLoginCall) answer(pipe windows.Handle, readComplete func()) {
 	name, err := c.vault.LoginName(user, host, request.Port)
 	if err != nil {
 		return
+	}
+	if selected, _ := c.ctx.Value(selectedSSHLoginKey{}).(string); selected != "" {
+		if name != selected {
+			c.notice("the selected login is not bound to this SSH destination")
+			return
+		}
+		switch request.HostKeyPolicy {
+		case "ask", "yes", "true", "accept-new":
+		default:
+			c.hostKeyAsked = true
+			c.notice("the selected login requires SSH host verification")
+			return
+		}
 	}
 	if name == "" {
 		if wait, ok := c.ctx.Value(credentialSetupKey{}).(func(context.Context, *CredentialNeeded, <-chan struct{}) error); ok {
@@ -484,7 +567,7 @@ func sshAskpassMain() bool {
 		return true
 	}
 	port := 0
-	var user, host string
+	var user, host, hostKeyPolicy string
 	for _, line := range strings.Split(configuration.String(), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 2 {
@@ -495,6 +578,8 @@ func sshAskpassMain() bool {
 				user = fields[1]
 			case "hostname":
 				host = fields[1]
+			case "stricthostkeychecking":
+				hostKeyPolicy = fields[1]
 			}
 		}
 	}
@@ -528,7 +613,7 @@ func sshAskpassMain() bool {
 	if e != nil || !sameLoginImage(serverImage, selfImage) {
 		return true
 	}
-	json.NewEncoder(file).Encode(sshLoginRequest{Prompt: os.Args[1], Port: port, User: user, Host: host})
+	json.NewEncoder(file).Encode(sshLoginRequest{Prompt: os.Args[1], Port: port, User: user, Host: host, HostKeyPolicy: hostKeyPolicy})
 	n, copyErr := io.Copy(os.Stdout, io.LimitReader(file, 16385))
 	answered = n > 0 && (copyErr == nil || errors.Is(copyErr, windows.ERROR_BROKEN_PIPE) || errors.Is(copyErr, windows.ERROR_PIPE_NOT_CONNECTED))
 	return true

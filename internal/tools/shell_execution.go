@@ -65,7 +65,7 @@ func (s *Shell) Description() string {
 	cfg, operatorCommands := s.configWithOperatorCommands()
 	// the description names the dialect the command actually runs in.
 	syntax := shellHostFor(cfg).Dialect()
-	description := "Run an unconfined inline command. " + commandFolderDescription + " "
+	description := "Run one foreground command for its immediate result. " + commandFolderDescription + " "
 	if cfg.ServiceAccount.Enabled {
 		description += "Shell has no public network (enforced outside the tool layer); use web_search or fetch_url for public network reads. "
 	}
@@ -79,8 +79,10 @@ func (s *Shell) Description() string {
 func (s *Shell) Schema() map[string]any {
 	cfg := s.config()
 	return map[string]any{"type": "object", "properties": map[string]any{
-		"command":      map[string]any{"description": "Command text to execute in the working folder.", "type": "string"},
-		"timeout_s":    map[string]any{"description": "Execution time limit in seconds; omit for the configured command timeout.", "type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS},
+		"command":   map[string]any{"description": "Command text to execute in the working folder.", "type": "string"},
+		"timeout_s": map[string]any{"description": "Execution time limit in seconds; omit for the configured command timeout.", "type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS},
+		"ssh_login": map[string]any{"type": "object", "description": "Saved password login for an SSH connection the user explicitly requested. The approved destination must match.",
+			"properties": map[string]any{"system": map[string]string{"type": "string", "description": "System the user named"}, "name": map[string]string{"type": "string", "description": "Saved password credential name from lookup"}}, "required": []string{"system", "name"}},
 		"deliverables": deliverablesSchema(), "purpose": purposeSchema()},
 		"required": []string{"command"}}
 }
@@ -134,6 +136,19 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 	if denied := deniedCommand(command, cfg.Deny); denied != "" {
 		return CallDetail{Err: failuref(FailureDenied, "command blocked by deny list entry %q", denied)}
 	}
+	s.mu.RLock()
+	loginVault := s.loginVault
+	s.mu.RUnlock()
+	if selection, present := args["ssh_login"]; present {
+		name, rejected := selectedPasswordLogin(ctx, loginVault, command, selection)
+		if rejected != nil {
+			return CallDetail{Err: declareCause(rejected.Err, FailureInvalidArgs), Metadata: rejected.Metadata}
+		}
+		if newLoginCall == nil {
+			return CallDetail{Err: failuref(FailureNotFound, "saved SSH password login is unavailable on this platform")}
+		}
+		ctx = context.WithValue(ctx, selectedSSHLoginKey{}, name)
+	}
 	timeout := commandTimeout(args["timeout_s"], cfg)
 	// PowerShell 7 when the host has it, else 5.1 with the model's
 	// top-level chain operators rewritten, so `a && b` works either way.
@@ -181,13 +196,14 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 			return CallDetail{Err: declareCause(err, FailureDenied)}
 		}
 	}
-	s.mu.RLock()
-	loginVault := s.loginVault
-	s.mu.RUnlock()
 	var login loginCall
 	if loginVault != nil && newLoginCall != nil {
 		var loginErr error
-		login, loginErr = newLoginCall(ctx, loginVault, output)
+		loginCtx := ctx
+		if DirectSSHCommand(command) {
+			loginCtx = context.WithValue(ctx, directSSHKey{}, true)
+		}
+		login, loginErr = newLoginCall(loginCtx, loginVault, output)
 		if loginErr != nil {
 			return CallDetail{Err: declareCause(loginErr, FailureInternal)}
 		}

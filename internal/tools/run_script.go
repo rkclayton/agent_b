@@ -22,8 +22,7 @@ func (t *RunScript) Description() string {
 			dialect = "PowerShell " + host.Version
 		}
 	}
-	languages := "powershell for multi-line " + dialect + " (`&&` and `||` are not rewritten in script source; use `if`), or python/node for host interpreter source"
-	return commandFolderDescription + " Run source from standard input without creating a script file. Use " + languages + "; script files are not created or executed."
+	return "Run multi-line " + dialect + ", Python or Node source from standard input without creating a script file. " + commandFolderDescription + " PowerShell script source is passed through as written (`&&` and `||` are not rewritten; use `if` for Windows PowerShell)."
 }
 
 func (t *RunScript) Schema() map[string]any {

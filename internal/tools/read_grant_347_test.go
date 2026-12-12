@@ -101,14 +101,14 @@ func TestReadGrantRestrictsTheHelper347(t *testing.T) {
 		t.Fatalf("origin grant: %+v key=%v", detail, seenKey.Load())
 	}
 
-	// the helper's call_service shows the one destination and no bindings
+	// The desktop gets scoped lookup. The helper sees only its approved destination.
 	parentSchema, _ := json.Marshal(tool.Schema())
-	if !strings.Contains(string(parentSchema), "unrelated") {
-		t.Fatal("fixture: the parent's schema should list stored bindings")
+	if !strings.Contains(string(parentSchema), "credential_lookup") || strings.Contains(string(parentSchema), "unrelated") {
+		t.Fatal("desktop schema must offer scoped lookup without listing bindings")
 	}
 	scoped := ScopeReadGrant([]any{map[string]any{"type": "function", "function": map[string]any{"name": "call_service", "description": "x", "parameters": tool.Schema()}}}, "notes")
 	text, _ := json.Marshal(scoped)
-	for _, hidden := range []string{"unrelated", "synthetic-secret", "connector", "notes-key"} {
+	for _, hidden := range []string{"unrelated", "synthetic-secret", "connector", "notes-key", "credential_lookup"} {
 		if strings.Contains(string(text), hidden) {
 			t.Fatalf("the helper's schema shows %q: %s", hidden, text)
 		}

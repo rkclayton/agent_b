@@ -123,7 +123,7 @@ func NewCallService(services map[string]config.Service) *CallService {
 func (*CallService) Name() string { return "call_service" }
 
 func (*CallService) Description() string {
-	return "Call a registered service by name with a relative path or its MCP/OpenAPI operation, or pass an absolute HTTP(S) URL as service and omit path. When the user asks, draft a connector add/edit/remove for approval. Never propose a connector unsolicited or ask for a token when an auth helper exists."
+	return "Call a registered service by name with a relative path or its MCP/OpenAPI operation, or pass an absolute HTTP(S) URL as service and omit path. For an unfamiliar system the user named, look up saved credential metadata first. When the user asks, draft a connector add/edit/remove for approval. Never propose a connector unsolicited or ask for a token when an auth helper exists."
 }
 
 const connectorDescription = "Connector proposal: operation add, edit, or remove; entry name (remove needs only name), kind mcp or http, url (or command for local MCP), auth none, stored:<name>, entra:<name>, google:<name>, or exec:<argv> ending in token or headers. Stored credentials require HTTPS. HTTP entries require allowed_methods; optional openapi {document, operations} and published MCP entra {tenant, client_id, scopes}."
@@ -135,33 +135,28 @@ const connectorDescription = "Connector proposal: operation add, edit, or remove
 // approved mid-chat is callable on the next turn; tool order is the registry's and is
 // untouched.
 func (c *CallService) Schema() map[string]any {
-	service := "Registered service name or absolute HTTP(S) URL"
-	if vault := c.currentVault(); vault != nil {
-		if bindings := vault.ModelBindings(); bindings != "" {
-			service += ". For a stored key, send the HTTPS destination and request path in service, with method; the matching key is attached automatically. Stored bindings:" + bindings
-		}
-	}
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"connector": map[string]any{"type": "object", "description": connectorDescription},
-			"operation": map[string]any{"type": "string", "description": c.operationsDescription()},
-			"accept":    map[string]any{"type": "string", "description": "One response content type declared by the chosen imported operation"},
-			"params":    map[string]any{"type": "object", "description": "Parameters for operation, by the document's own names", "additionalProperties": true},
-			"service":   map[string]any{"type": "string", "description": service},
-			"list":      map[string]any{"type": "boolean", "description": "MCP services only: list the service's tools"},
-			"tool":      map[string]any{"type": "string", "description": "MCP tool name to call or inspect"},
-			"arguments": map[string]any{"type": "object", "description": "Arguments for an MCP tool", "additionalProperties": true},
-			"schema":    map[string]any{"type": "boolean", "description": "Return the named MCP tool's input schema instead of calling it"},
-			"method":    map[string]any{"type": "string", "description": "HTTP method allowed by the service"},
-			"path":      map[string]any{"type": "string", "description": "Path relative to the service's base, for a service name or URL; where the base is a bare origin a leading / is the same path. A registered service also accepts a URL on its host."},
-			"query":     map[string]any{"type": "object", "description": "Query parameters", "additionalProperties": true},
-			"body":      map[string]any{"description": "JSON request body"},
-			"headers":   map[string]any{"type": "object", "description": "Optional Accept, Content-Type, If-Match, If-None-Match, or Idempotency-Key values", "additionalProperties": map[string]any{"type": "string"}},
-			"offset":    map[string]any{"type": "integer", "description": "One-based response-body byte offset for a repeated request", "default": 1},
-			"limit":     map[string]any{"type": "integer", "description": "Maximum response-body bytes, capped by the configured service maximum"},
-			"reads":     readsSchema,
-			"aggregate": aggregateSchema,
+			"connector":         map[string]any{"type": "object", "description": connectorDescription},
+			"operation":         map[string]any{"type": "string", "description": c.operationsDescription()},
+			"accept":            map[string]any{"type": "string", "description": "One response content type declared by the chosen imported operation"},
+			"params":            map[string]any{"type": "object", "description": "Parameters for operation, by the document's own names", "additionalProperties": true},
+			"service":           map[string]any{"type": "string", "description": "Registered service name or absolute HTTP(S) URL"},
+			"credential_lookup": map[string]any{"type": "string", "description": "Look up safe credential metadata for a system named in the current user request. Use this argument alone. Ask the user when multiple matches fit. A match gives no permission to connect."},
+			"list":              map[string]any{"type": "boolean", "description": "MCP services only: list the service's tools"},
+			"tool":              map[string]any{"type": "string", "description": "MCP tool name to call or inspect"},
+			"arguments":         map[string]any{"type": "object", "description": "Arguments for an MCP tool", "additionalProperties": true},
+			"schema":            map[string]any{"type": "boolean", "description": "Return the named MCP tool's input schema instead of calling it"},
+			"method":            map[string]any{"type": "string", "description": "HTTP method allowed by the service"},
+			"path":              map[string]any{"type": "string", "description": "Path relative to the service's base, for a service name or URL; where the base is a bare origin a leading / is the same path. A registered service also accepts a URL on its host."},
+			"query":             map[string]any{"type": "object", "description": "Query parameters", "additionalProperties": true},
+			"body":              map[string]any{"description": "JSON request body"},
+			"headers":           map[string]any{"type": "object", "description": "Optional Accept, Content-Type, If-Match, If-None-Match, or Idempotency-Key values", "additionalProperties": map[string]any{"type": "string"}},
+			"offset":            map[string]any{"type": "integer", "description": "One-based response-body byte offset for a repeated request", "default": 1},
+			"limit":             map[string]any{"type": "integer", "description": "Maximum response-body bytes, capped by the configured service maximum"},
+			"reads":             readsSchema,
+			"aggregate":         aggregateSchema,
 		},
 	}
 }
@@ -191,7 +186,7 @@ var readsSchema = map[string]any{"type": "object", "description": "Read many key
 // The valid shapes of a call, checked in CallDetailed rather than declared as a
 // top-level anyOf: a schema-to-grammar converter that reads anyOf before
 // properties can steer a constrained model to an empty object (item 343).
-const callServiceShapes = `send one of: {"service":"<registered name or https URL>","method":"GET","path":"<relative path>"}; {"service":"<name>","operation":"<operation>"}; {"service":"<MCP name>","list":true} (MCP only); {"service":"<MCP name>","tool":"<tool>","arguments":{}}; or a connector proposal`
+const callServiceShapes = `send one of: {"service":"<registered name or https URL>","method":"GET","path":"<relative path>"}; {"service":"<name>","operation":"<operation>"}; {"service":"<MCP name>","list":true} (MCP only); {"service":"<MCP name>","tool":"<tool>","arguments":{}}; {"credential_lookup":"<system named by the user>"}; or a connector proposal`
 
 // missingCallFields names what an incomplete call lacked and a minimal call
 // that would work, with the registered service names (never a URL or a
@@ -483,6 +478,9 @@ func recordMatchedCredential(ctx context.Context, entry credential.Entry) {
 }
 
 func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, args map[string]any) (detail CallDetail) {
+	if _, lookup := args["credential_lookup"]; lookup {
+		return c.lookupCredential(ctx, item, args)
+	}
 	receipt := serviceAuthReceipt{State: "never_sent"}
 	ctx = context.WithValue(ctx, serviceAuthReceiptKey{}, &receipt)
 	defer func() {
@@ -1934,23 +1932,24 @@ func (c *CallService) operationsDescription() string {
 // proposal's fields, batch reads and exact counts are in the whole reference that comes with the
 // first use, and are accepted from the first call.
 func (*CallService) ShortDescription() string {
-	return "Call HTTP, imported operations or MCP. Full reference on first use; all arguments accepted."
+	return "Call HTTP, imported operations or MCP. Find credentials for a system the user named. Full reference on first use."
 }
 
 func (c *CallService) ShortSchema() map[string]any {
 	full := c.Schema()["properties"].(map[string]any)
 	properties := map[string]any{"service": full["service"], "operation": full["operation"]}
 	for name, description := range map[string]string{
-		"method":    "Allowed HTTP verb.",
-		"path":      "Path relative to service.",
-		"query":     "URL query parameters.",
-		"body":      "JSON request body.",
-		"params":    "Named operation parameters.",
-		"list":      "List MCP tools.",
-		"tool":      "MCP tool name.",
-		"arguments": "MCP tool inputs.",
-		"schema":    "Inspect MCP tool inputs.",
-		"connector": "Propose a requested connector change for approval.",
+		"method":            "Allowed HTTP verb.",
+		"path":              "Path relative to service.",
+		"query":             "URL query parameters.",
+		"body":              "JSON request body.",
+		"params":            "Named operation parameters.",
+		"list":              "List MCP tools.",
+		"tool":              "MCP tool name.",
+		"arguments":         "MCP tool inputs.",
+		"schema":            "Inspect MCP tool inputs.",
+		"connector":         "Propose a requested connector change for approval.",
+		"credential_lookup": "System named by the user. Returns metadata only. Ask if several match.",
 	} {
 		properties[name] = shortProperty(full[name], description)
 	}

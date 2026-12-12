@@ -29,6 +29,56 @@ import (
 
 const plantedSecret = "planted-2nv-secret-do-not-log"
 
+func TestCredentialLookupScopesMetadataToDesktopRequest(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("DPAPI vault")
+	}
+	vault := credential.NewVault(t.TempDir())
+	if err := vault.Put("Example API", "https://example.org", "", plantedSecret); err != nil {
+		t.Fatal(err)
+	}
+	if err := vault.PutLogin("Example SSH", "someone", "example.org", "22", plantedSecret); err != nil {
+		t.Fatal(err)
+	}
+	if err := vault.Put("Other API", "https://other.example.org", "", plantedSecret); err != nil {
+		t.Fatal(err)
+	}
+	tool := NewCallService(nil)
+	tool.SetVault(vault)
+	chat := &session.Session{Role: "b"}
+	args := map[string]any{"credential_lookup": "example"}
+	for _, request := range []string{"", "Use other", "Use example.org"} {
+		if detail := tool.CallDetailed(WithCredentialRequest(t.Context(), request), chat, args); detail.Err == nil || detail.Content != "" {
+			t.Fatalf("out-of-scope lookup returned %+v", detail)
+		}
+	}
+	ctx := WithCredentialRequest(t.Context(), "Use Example.")
+	if detail := tool.CallDetailed(ctx, &session.Session{Role: "b", ReadGrant: "fixture"}, args); detail.Err == nil || detail.Content != "" {
+		t.Fatalf("delegated lookup returned %+v", detail)
+	}
+	if detail := tool.CallDetailed(ctx, chat, map[string]any{"credential_lookup": "example", "service": "https://example.org"}); detail.Err == nil {
+		t.Fatal("lookup accepted a combined service request")
+	}
+	detail := tool.CallDetailed(ctx, chat, args)
+	var result struct {
+		Matches []struct{ Name, Scheme string }
+		More    bool
+	}
+	if detail.Err != nil || !detail.Untrusted || json.Unmarshal([]byte(detail.Content), &result) != nil || result.More || len(result.Matches) != 2 ||
+		result.Matches[0].Name != "Example API" || result.Matches[0].Scheme != "bearer" || result.Matches[1].Name != "Example SSH" || result.Matches[1].Scheme != "password" {
+		t.Fatalf("unexpected lookup result: %+v", detail)
+	}
+	for _, schema := range []map[string]any{tool.Schema(), tool.ShortSchema()} {
+		body, _ := json.Marshal(schema)
+		if !bytes.Contains(body, []byte("credential_lookup")) || bytes.Contains(body, []byte("Example API")) {
+			t.Fatalf("unexpected declaration: %s", body)
+		}
+	}
+	if vault.SecretReads() != 0 || strings.Contains(detail.Content, plantedSecret) || strings.Contains(detail.Content, "Other API") {
+		t.Fatal("lookup disclosed unrelated metadata or read a secret")
+	}
+}
+
 func TestCachedMCPCredentialStillAsks2ye(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("DPAPI")

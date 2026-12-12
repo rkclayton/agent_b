@@ -1226,7 +1226,7 @@ test("credential needed opens the prefilled operator form and the table shows th
   await expect(section.locator("#credential-entra-origin")).toHaveValue(origin);
   await expect(section.locator("#credential-entra-name")).toHaveValue("microsoft");
   await expect(section.locator("tbody tr")).toHaveCount(3);
-  await expect(section.locator("tbody tr td:nth-child(2)")).toHaveText(["key", "login", "sign-in · Google"]);
+  await expect(section.locator("tbody tr td:nth-child(2)")).toHaveText(["Web API key", "SSH password", "Sign-in · Google"]);
   const search = section.getByRole("searchbox", { name: "Find by name" });
   await search.fill("GoOgLe");
   await search.press("Enter");
@@ -1252,6 +1252,7 @@ test("credential needed opens the prefilled operator form and the table shows th
     for (const zoom of [1, 2]) {
       await page.evaluate(value => { document.body.style.zoom = value; document.documentElement.style.setProperty("--chat-size", value === 2 ? "32px" : "12px"); }, zoom);
       expect(await section.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      if (width === 304) await section.locator("tbody tr").first().scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath(`credentials-${width}-${zoom}.png`) });
     }
   }

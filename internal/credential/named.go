@@ -89,7 +89,7 @@ type Vault struct {
 	waiting          map[chan struct{}]credentialDestination
 	byOrigin         map[string]Entry
 	defaultMicrosoft Entry
-	modelBindings    *string
+	lookupNames      []string
 }
 
 func NewVault(dataRoot string) *Vault {
@@ -277,7 +277,7 @@ func (v *Vault) writeRecords(records map[string]Entry) error {
 	v.entries = nil
 	v.byOrigin = nil
 	v.defaultMicrosoft = Entry{}
-	v.modelBindings = nil
+	v.lookupNames = nil
 	stored := make(map[string]Entry, len(records))
 	for name, entry := range records {
 		if entry.Kind == "entra" || entry.Kind == "google" {
@@ -491,36 +491,54 @@ func (v *Vault) List() ([]Entry, error) {
 	return entries, nil
 }
 
-const modelBindingLimit = 4096
-
-// ModelBindings returns only the names, kinds and destinations of saved entries.
-func (v *Vault) ModelBindings() string {
+// FindBySystem returns bounded metadata for a name or a system-prefixed name.
+// It does not read secrets or grant permission to use an entry.
+func (v *Vault) FindBySystem(system string) ([]Entry, bool, error) {
+	const limit = 8
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.modelBindings != nil {
-		return *v.modelBindings
-	}
-	records, err := v.readRecords()
-	if err != nil {
-		return ""
-	}
-	bindings := make([]string, 0, len(records))
-	for _, entry := range records {
-		bindings = append(bindings, fmt.Sprintf("%q (%s): %q", entry.Name, entry.Kind, entry.Destinations()))
-	}
-	sort.Strings(bindings)
-	var text strings.Builder
-	for _, binding := range bindings {
-		if text.Len()+len(binding)+1 > modelBindingLimit {
-			text.WriteString("\n[Additional stored bindings omitted]")
-			break
+	if v.entries == nil {
+		records, err := v.readRecords()
+		if err != nil {
+			return nil, false, err
 		}
-		text.WriteByte('\n')
-		text.WriteString(binding)
+		v.entries = records
 	}
-	result := text.String()
-	v.modelBindings = &result
-	return result
+	if v.lookupNames == nil {
+		v.lookupNames = make([]string, 0, len(v.entries))
+		for name := range v.entries {
+			v.lookupNames = append(v.lookupNames, name)
+		}
+		sort.Slice(v.lookupNames, func(i, j int) bool {
+			a, b := v.lookupNames[i], v.lookupNames[j]
+			if lowerA, lowerB := strings.ToLower(a), strings.ToLower(b); lowerA != lowerB {
+				return lowerA < lowerB
+			}
+			return a < b
+		})
+	}
+	query := strings.ToLower(strings.TrimSpace(system))
+	if query == "" {
+		return nil, false, nil
+	}
+	matches := make([]Entry, 0, limit)
+	for _, suffix := range []string{"", " ", "-", "_", "."} {
+		prefix := query + suffix
+		start := sort.Search(len(v.lookupNames), func(i int) bool {
+			return strings.ToLower(v.lookupNames[i]) >= prefix
+		})
+		for _, name := range v.lookupNames[start:] {
+			lower := strings.ToLower(name)
+			if (suffix == "" && lower != prefix) || !strings.HasPrefix(lower, prefix) {
+				break
+			}
+			if len(matches) == limit {
+				return matches, true, nil
+			}
+			matches = append(matches, v.entries[name])
+		}
+	}
+	return matches, false, nil
 }
 
 // Put stores a secret and its binding. The secret is written first and read back before

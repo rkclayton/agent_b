@@ -423,7 +423,7 @@ func TestAbortRecordKeepsWriteEvidenceAndRedactsPartialServiceHeaders(t *testing
 	}
 }
 
-func TestStoredKeyCallStartsWithBoundURL306(t *testing.T) {
+func TestStoredKeyCallUsesScopedLookup306(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows protects the fixture credential store")
 	}
@@ -461,8 +461,9 @@ func TestStoredKeyCallStartsWithBoundURL306(t *testing.T) {
 			t.Error("model request contained stored credential value")
 		}
 		var request struct {
-			Stream bool
-			Tools  json.RawMessage
+			Stream   bool
+			Tools    json.RawMessage
+			Messages json.RawMessage
 		}
 		if err := json.Unmarshal(raw, &request); err != nil {
 			t.Error(err)
@@ -472,19 +473,29 @@ func TestStoredKeyCallStartsWithBoundURL306(t *testing.T) {
 			_, _ = fmt.Fprint(w, `{"choices":[{"message":{"content":"fixture"},"finish_reason":"stop"}]}`)
 			return
 		}
-		if turns.Add(1) == 1 {
-			if !strings.Contains(string(request.Tools), name) || !strings.Contains(string(request.Tools), endpoint.URL) {
-				t.Error("first model request did not contain the stored binding")
-				writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "No binding offered"}, "finish_reason": "stop"}}})
-				return
-			}
-			args, _ := json.Marshal(map[string]any{"service": endpoint.URL + "/alerts", "method": "GET"})
-			function := map[string]any{"name": "call_service", "arguments": string(args)}
-			call := map[string]any{"index": 0, "id": "fixture-call", "type": "function", "function": function}
-			writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{call}}, "finish_reason": "tool_calls"}}})
-			return
+		if strings.Contains(string(request.Tools), name) || strings.Contains(string(request.Tools), endpoint.URL) {
+			t.Error("tool declarations contained the stored binding")
 		}
-		writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "One active alert."}, "finish_reason": "stop"}}})
+		toolCall := func(id string, arguments map[string]any) {
+			args, _ := json.Marshal(arguments)
+			function := map[string]any{"name": "call_service", "arguments": string(args)}
+			call := map[string]any{"index": 0, "id": id, "type": "function", "function": function}
+			writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{call}}, "finish_reason": "tool_calls"}}})
+		}
+		switch turns.Add(1) {
+		case 1:
+			if !strings.Contains(string(request.Tools), "credential_lookup") || strings.Contains(string(request.Messages), endpoint.URL) {
+				t.Error("the first request must offer lookup without the binding")
+			}
+			toolCall("fixture-lookup", map[string]any{"credential_lookup": "Fixture"})
+		case 2:
+			if !strings.Contains(string(request.Messages), endpoint.URL) || !strings.Contains(string(request.Messages), "destinations") {
+				t.Error("scoped lookup did not return the stored binding")
+			}
+			toolCall("fixture-call", map[string]any{"service": endpoint.URL + "/alerts", "method": "GET"})
+		default:
+			writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "One active alert."}, "finish_reason": "stop"}}})
+		}
 	}))
 	defer model.Close()
 	_, _, item, scheduler := schedulerFixture(t, model.URL)
@@ -494,7 +505,7 @@ func TestStoredKeyCallStartsWithBoundURL306(t *testing.T) {
 	}
 	waitSchedulerIdle(t, scheduler, item.ID)
 	stored, err := json.Marshal(item.MessagesCopy())
-	if err != nil || calls.Load() != 1 || turns.Load() != 2 || strings.Contains(string(stored), secret) || !strings.Contains(string(stored), "One active alert.") {
+	if err != nil || calls.Load() != 1 || turns.Load() != 3 || strings.Contains(string(stored), secret) || !strings.Contains(string(stored), "One active alert.") {
 		t.Fatalf("calls=%d turns=%d stored=%d bytes err=%v", calls.Load(), turns.Load(), len(stored), err)
 	}
 }

@@ -196,9 +196,9 @@ function credentialRows(query) {
   const entries = Array.isArray(credentialList) ? credentialList : [];
   const term = query.trim().toLowerCase();
   const matches = term ? entries.filter(entry => entry.name.toLowerCase().includes(term)) : entries;
-  const listed = matches.length ? `<table class="credential-table"><thead><tr><th>Name</th><th>Kind</th><th>Used at</th><th>State</th><th>Actions</th></tr></thead><tbody>${matches.map((entry) => {
+  const listed = matches.length ? `<table class="credential-table"><thead><tr><th>Name</th><th>Use</th><th>Destination</th><th>State</th><th>Actions</th></tr></thead><tbody>${matches.map((entry) => {
     const signIn = entry.kind === "entra" || entry.kind === "google";
-    const kind = signIn ? "sign-in" : entry.kind;
+    const kind = signIn ? "Sign-in" : entry.kind === "login" ? "SSH password" : "Web API key";
     const provider = entry.kind === "google" ? "Google" : "Microsoft";
     const origins = entry.microsoft ? "Graph · Azure · Exchange Online" : (entry.origins || [entry.origin]).join(" · ");
     const state = signIn ? entry.account ? "Signed in" : "Sign-in needed" : "Stored";
@@ -212,7 +212,7 @@ function credentialRows(query) {
   ${store.config.credentials?.ask_before_use ? row("ask again after idle", `<input class="setting-input number" type="number" min="0" step="1" data-path="credentials.idle_hours" data-kind="number" value="${attr(store.config.credentials?.idle_hours ?? 4)}"><span class="control-note">hours · 0 = never</span>`) : ""}
   ${entries.length ? `<form data-credential-search><label>Find by name <input id="credential-search" type="search" maxlength="128" value="${attr(query)}"></label><button type="submit">Search</button></form>` : ""}
   ${listed || (term ? '<p role="status">No matching credentials.</p>' : "")}
-  ${credentialKind ? credentialForm() : '<button type="button" data-action="credential-open-add">Add</button>'}
+  ${credentialKind ? credentialForm() : '<button type="button" data-action="credential-open-add">Add credential</button>'}
   ${credentialErrorField ? "" : feedback(credentialMessage, credentialAlarm)}
   </section>`;
 }
@@ -288,7 +288,7 @@ function credentialForm() {
       : provider + input("credential-google-name", "Name", "name") + input("credential-google-origin", "Address", "origin") +
       input("credential-google-client-id", "Client ID", "client_id") + input("credential-google-client-secret", "Client secret", "secret", "password") + input("credential-google-scopes", "Scopes", "scopes", "text", "", true) + save("credential-google-add");
   }
-  return `<div class="credential-form"><label>Kind<select id="credential-kind" ${credentialEditName ? "disabled" : ""}>${option("choose", "Choose…")}${option("sign-in", "Sign-in")}${option("key", "Key")}${option("login", "Login")}</select></label>${fields || '<button type="button" data-action="credential-cancel-add">Cancel</button>'}</div>`;
+  return `<div class="credential-form"><label>Use<select id="credential-kind" ${credentialEditName ? "disabled" : ""}>${option("choose", "Choose…")}${option("sign-in", "Account sign-in")}${option("key", "Web API key")}${option("login", "SSH password")}</select></label>${fields || '<button type="button" data-action="credential-cancel-add">Cancel</button>'}</div>`;
 }
 
 // PAIRING AND STATUS WHERE THE OPERATOR LOOKS. Away from home the

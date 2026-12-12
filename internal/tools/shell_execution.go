@@ -234,7 +234,9 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 				Metadata:               outsideMetadata(outside.folders, false),
 			}
 		}
-		return CallDetail{Err: declareCause(err, FailureInternal)}
+		detail = CallDetail{Err: declareCause(err, FailureInternal), Metadata: mergeCommandOutcome(nil, CommandOutcome{State: "launch_failed"})}
+		annotateCommandOutcome(&detail, item, args, command, workspace, commandExecutionScope(workspace, host.Executable, commandActor(cfg, forceOperator, usedService)))
+		return detail
 	}
 	if login != nil {
 		if p, ok := process.(interface{ PID() int }); ok {
@@ -242,7 +244,7 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 		}
 	}
 	detail = waitShellProcess(ctx, process, usedService, timeout, cfg, output, command)
-	annotateCommandOutcome(&detail, item, args, command)
+	annotateCommandOutcome(&detail, item, args, command, workspace, commandExecutionScope(workspace, host.Executable, commandActor(cfg, forceOperator, usedService)))
 	changes.finish(ctx, detail)
 	return powerShellTextWriteNotice(host, command, detail)
 }

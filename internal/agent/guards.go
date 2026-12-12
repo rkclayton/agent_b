@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"harness/internal/tools"
 )
 
 // Item 2wg: the same loop key giving the same result is told once at
@@ -31,6 +33,10 @@ type runGuards struct {
 	recent  []guardPair
 	key     func(string, map[string]any) string
 	streaks map[string]*loopStreak
+	keys    [64]string
+	nextKey int
+	seen    [64]string
+	nextID  int
 }
 
 func newRunGuards(window int) *runGuards {
@@ -73,11 +79,7 @@ func (g *runGuards) Observe(callID, name string, args map[string]any, result str
 	if value == "" {
 		value = string(argsJSON)
 	}
-	streak := g.streaks[name+"\x00"+value]
-	if streak == nil {
-		streak = &loopStreak{}
-		g.streaks[name+"\x00"+value] = streak
-	}
+	streak := g.streak(name + "\x00" + value)
 	if streak.resultHash != resultHash {
 		streak.resultHash, streak.firstCallID, streak.count = resultHash, callID, 0
 	}
@@ -90,6 +92,73 @@ func (g *runGuards) Observe(callID, name string, args map[string]any, result str
 		return "steer", steerLine(name, value), ""
 	}
 	return "", "", ""
+}
+
+func (g *runGuards) streak(key string) *loopStreak {
+	if existing := g.streaks[key]; existing != nil {
+		return existing
+	}
+	if g.streaks == nil {
+		g.streaks = make(map[string]*loopStreak)
+	}
+	delete(g.streaks, g.keys[g.nextKey])
+	g.keys[g.nextKey] = key
+	g.nextKey = (g.nextKey + 1) % len(g.keys)
+	streak := &loopStreak{}
+	g.streaks[key] = streak
+	return streak
+}
+
+func (g *runGuards) ObserveCommand(callID string, out tools.CommandOutcome, priorEvidence string) (reason, detail, priorCallID string) {
+	if g.window <= 0 || out.RetryKey == "" || !out.Terminal() || out.Purpose == "inspection" {
+		return "", "", ""
+	}
+	if out.ID != "" {
+		for _, seen := range g.seen {
+			if seen == out.ID {
+				return "", "", ""
+			}
+		}
+		g.seen[g.nextID] = out.ID
+		g.nextID = (g.nextID + 1) % len(g.seen)
+	}
+	key := "command\x00" + out.Purpose + "\x00" + out.RetryKey
+	if out.Passed() {
+		if streak := g.streaks[key]; streak != nil {
+			*streak = loopStreak{}
+		}
+		return "", "", ""
+	}
+	signature := commandFailureSignature(out)
+	if signature == "" {
+		return "", "", ""
+	}
+	streak := g.streak(key)
+	if streak.resultHash != signature {
+		*streak = loopStreak{resultHash: signature, firstCallID: callID}
+	}
+	streak.count++
+	switch {
+	case streak.count >= max(2, min(g.window, 4)):
+		reason = "cycle"
+	case !streak.steered && (priorEvidence != "" || streak.count >= 2):
+		reason = "steer"
+		streak.steered = true
+	default:
+		return "", "", ""
+	}
+	target := out.RetryTarget
+	if target == "" {
+		target = "command"
+	}
+	detail = fmt.Sprintf("%s recorded %s during %s. %s", target, commandCause(out), out.Purpose, commandRetryNext(out))
+	if priorEvidence == "" && streak.count >= 2 {
+		priorEvidence = streak.firstCallID
+	}
+	if priorEvidence != "" {
+		detail += " Previous evidence " + priorEvidence + "."
+	}
+	return reason, detail, streak.firstCallID
 }
 
 func (g *runGuards) ResetCycle() {

@@ -409,7 +409,8 @@ func TestRememberToolsBlockByteDelta(t *testing.T) {
 	// adds removal by reference and says a plain note needs no subject or fact key.
 	// Item 36s removes the description sentences its fact and reference arguments already say: 839.
 	// Item 35v describes note, project and replaces and removes repeated usage guidance.
-	const wantDelta = 1055
+	// Item 37b adds the verified project evidence selector.
+	const wantDelta = 1237
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("remember tools-block byte delta=%d, want %d", delta, wantDelta)
 	}

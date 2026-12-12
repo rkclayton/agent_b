@@ -20,6 +20,7 @@ const retainedProcessesPerRun = 32
 type managedProcess struct {
 	id, sessionID, runID, command        string
 	purpose, operation, state, stopState string
+	retryKey, target, scope, workspace   string
 	process                              runningShellProcess
 	output                               *lockedBuffer
 	done                                 chan struct{}
@@ -156,17 +157,22 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 	host := shellHostFor(cfg)
 	executed := shellCommandForHost(host, command)
 	argv := append(append([]string(nil), cfg.Command[1:]...), executed)
-	proc, _, err := p.shell.startBackground(cfg, s.Workspace, argv, output, operator)
+	proc, service, err := p.shell.startBackground(cfg, s.Workspace, argv, output, operator)
+	scope := commandExecutionScope(s.Workspace, host.Executable, commandActor(cfg, operator, service))
+	initial.RetryKey, initial.RetryTarget = retryOperation(command, s.Workspace, scope)
+	initial.RetryScope = scope
 	if err != nil {
 		var required *operatorOverrideRequired
 		if errors.As(err, &required) {
 			return CallDetail{Content: "service-account process was not started: " + required.reason, OperatorOverrideReason: required.reason}
 		}
 		initial.State = "launch_failed"
+		initial.Diagnostic = retryDiagnostic(err.Error())
 		initial.ElapsedMS = time.Since(started).Milliseconds()
 		return CallDetail{Err: err, Metadata: map[string]any{"command_outcome": initial}}
 	}
 	item := &managedProcess{id: id, sessionID: s.ID, runID: runID, command: command, purpose: initial.Purpose, operation: initial.Operation,
+		retryKey: initial.RetryKey, target: initial.RetryTarget, scope: scope, workspace: s.Workspace,
 		state: "running", started: started, process: proc, output: output, done: make(chan struct{})}
 	p.mu.Lock()
 	p.unreserve(s.ID)
@@ -315,6 +321,9 @@ func (p *Process) control(ctx context.Context, s *session.Session, args map[stri
 
 func (item *managedProcess) waitResult() CallDetail {
 	outcome := item.outcome()
+	if outcome.Passed() && outcome.Purpose == "verification" {
+		outcome.Verification = verifiedProjectCommand(item.command, item.workspace, item.scope)
+	}
 	if item.err != nil {
 		return CallDetail{Err: item.err, Metadata: map[string]any{"command_outcome": outcome}}
 	}

@@ -34,20 +34,41 @@ type Revision struct {
 }
 
 type factRecord struct {
-	ID      string     `json:"id"`
-	Subject string     `json:"subject,omitempty"`
-	Key     string     `json:"key,omitempty"`
-	History []Revision `json:"history,omitempty"`
+	ID           string        `json:"id"`
+	Subject      string        `json:"subject,omitempty"`
+	Key          string        `json:"key,omitempty"`
+	History      []Revision    `json:"history,omitempty"`
+	Verification *Prerequisite `json:"verification,omitempty"`
+}
+
+type Prerequisite struct {
+	Target    string `json:"target"`
+	Scope     string `json:"scope"`
+	Stamp     string `json:"stamp"`
+	Recipe    string `json:"recipe"`
+	Evidence  string `json:"evidence"`
+	Chat      string `json:"chat,omitempty"`
+	Verified  string `json:"verified"`
+	Workspace string `json:"-"`
+	Directory string `json:"directory,omitempty"`
+}
+
+func (p Prerequisite) EvidenceReference() string {
+	if p.Chat == "" {
+		return p.Evidence
+	}
+	return p.Chat + "/" + p.Evidence
 }
 
 type Fact struct {
 	Note
-	Reference string     `json:"reference,omitempty"`
-	Layer     string     `json:"layer"`
-	Subject   string     `json:"subject,omitempty"`
-	Key       string     `json:"key,omitempty"`
-	History   []Revision `json:"history,omitempty"`
-	Line      string     `json:"-"`
+	Reference    string        `json:"reference,omitempty"`
+	Layer        string        `json:"layer"`
+	Subject      string        `json:"subject,omitempty"`
+	Key          string        `json:"key,omitempty"`
+	History      []Revision    `json:"history,omitempty"`
+	Verification *Prerequisite `json:"verification,omitempty"`
+	Line         string        `json:"-"`
 }
 
 type factLayer struct{ path, label string }
@@ -137,7 +158,7 @@ func (m *Manager) Facts(agentID, workspace string, history bool) ([]Fact, error)
 			plain, fact := splitFact(line)
 			reference := memoryReference(layer.path, recordID(plain, fact))
 			ids[reference]++
-			entry := Fact{Note: parseNote(plain), Layer: layer.label, Line: plain, Subject: fact.Subject, Key: fact.Key, Reference: reference}
+			entry := Fact{Note: parseNote(plain), Layer: layer.label, Line: plain, Subject: fact.Subject, Key: fact.Key, Reference: reference, Verification: fact.Verification}
 			if history {
 				entry.History = fact.History
 			}
@@ -247,7 +268,7 @@ func saveFactInLines(path string, lines []string, write Write) ([]string, bool, 
 		if old.Scope != "" && old.Scope != write.Scope {
 			return nil, false, ErrScopeMismatch
 		}
-		if old.Text == text {
+		if old.Text == text && record.Verification == nil && write.Verification == nil {
 			return lines, true, nil
 		}
 		prior := old.Text
@@ -260,6 +281,7 @@ func saveFactInLines(path string, lines []string, write Write) ([]string, bool, 
 		}
 		lines = append(lines[:found], lines[found+1:]...)
 	}
+	record.Verification = write.Verification
 	return append(lines, encodeFact(formatNote(text, write), record)), false, nil
 }
 

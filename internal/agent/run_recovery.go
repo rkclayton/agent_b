@@ -74,6 +74,7 @@ type recoveryFailure struct {
 	Next      string                `json:"next_action,omitempty"`
 	Resolved  string                `json:"resolved_by,omitempty"`
 	Cause     string                `json:"cause,omitempty"`
+	Target    string                `json:"target,omitempty"`
 	Command   *tools.CommandOutcome `json:"command,omitempty"`
 	Output    string                `json:"output,omitempty"`
 }
@@ -204,8 +205,7 @@ func (x *runState) journalRecovery() {
 	// what the model is told from here; tellRecoveryChanges adds only what changes
 	x.toldFailures = map[string]string{}
 	for _, failure := range x.recovery.Failures {
-		data, _ := json.Marshal(failure)
-		x.toldFailures[failure.Key] = string(data)
+		x.toldFailures[failure.Key] = recoveryFailureNoticeKey(failure)
 	}
 	messages := x.s.MessagesCopy()
 	for index := len(messages) - 1; index >= 0; index-- {
@@ -233,10 +233,10 @@ func (x *runState) tellRecoveryChanges() {
 	}
 	var changed []recoveryFailure
 	for _, failure := range x.recovery.Failures {
-		data, _ := json.Marshal(failure)
-		if x.toldFailures[failure.Key] != string(data) {
+		fingerprint := recoveryFailureNoticeKey(failure)
+		if x.toldFailures[failure.Key] != fingerprint {
 			changed = append(changed, failure)
-			x.toldFailures[failure.Key] = string(data)
+			x.toldFailures[failure.Key] = fingerprint
 		}
 	}
 	if len(changed) == 0 {
@@ -247,6 +247,14 @@ func (x *runState) tellRecoveryChanges() {
 		return
 	}
 	x.r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, recoveryUpdateHeader+"\n"+string(data))
+}
+
+func recoveryFailureNoticeKey(failure recoveryFailure) string {
+	if failure.Command != nil && failure.Command.RetryKey != "" {
+		return failure.Key + ":" + failure.Resolved
+	}
+	data, _ := json.Marshal(failure)
+	return string(data)
 }
 
 func (x *runState) saveRecovery() {
@@ -393,33 +401,37 @@ func (h *runRecovery) recordCommandFailure(command recoveryCommand) {
 	if command.Purpose == "inspection" || !command.Terminal() {
 		return
 	}
-	key := recoveryFingerprint("command\x00" + command.Purpose + "\x00" + command.Operation)
+	key := commandRecoveryKey(command.CommandOutcome)
 	for index := range h.Failures {
 		failure := &h.Failures[index]
-		if failure.Key != key || failure.Resolved != "" {
+		sameVerifiedOperation := command.Passed() && command.RetryKey != "" && failure.Command != nil &&
+			failure.Command.Purpose == command.Purpose && failure.Command.RetryKey == command.RetryKey
+		if (failure.Key != key && !sameVerifiedOperation) || failure.Resolved != "" {
 			continue
 		}
 		if command.Passed() {
 			failure.Resolved, failure.Next = command.Evidence, ""
 			for check := range h.Checks {
-				if h.Checks[check].Key == key {
+				if h.Checks[check].Key == failure.Key {
 					h.Checks[check].Status = "resolved"
 				}
 			}
 		} else {
-			failure.recordAttempt(command.Evidence, command.Operation)
+			failure.recordAttempt(command.Evidence, commandAttemptKey(command.CommandOutcome))
 			failure.Cause = commandCause(command.CommandOutcome)
 			failure.Command, failure.Output = &command.CommandOutcome, command.Output
 			if command.NextAction == "read_back_before_retry" {
 				failure.Next = command.NextAction
 			}
 		}
-		return
+		if !command.Passed() {
+			return
+		}
 	}
 	if command.Failed() {
 		failure := recoveryFailure{Run: command.Run, Operation: "command", Key: key, Cause: commandCause(command.CommandOutcome),
-			Command: &command.CommandOutcome, Output: command.Output}
-		failure.recordAttempt(command.Evidence, command.Operation)
+			Command: &command.CommandOutcome, Output: command.Output, Target: command.RetryTarget}
+		failure.recordAttempt(command.Evidence, commandAttemptKey(command.CommandOutcome))
 		if command.NextAction == "read_back_before_retry" {
 			failure.Next = command.NextAction
 		}
@@ -428,6 +440,54 @@ func (h *runRecovery) recordCommandFailure(command recoveryCommand) {
 		}
 		h.Failures = append(h.Failures, failure)
 	}
+}
+
+func commandAttemptKey(out tools.CommandOutcome) string {
+	if out.RetryKey != "" {
+		return out.RetryKey
+	}
+	return out.Operation
+}
+
+func commandRecoveryKey(out tools.CommandOutcome) string {
+	key := "command\x00" + out.Purpose + "\x00" + commandAttemptKey(out)
+	if out.RetryKey != "" && out.Failed() {
+		key += "\x00" + commandCause(out) + "\x00" + commandFailureSignature(out)
+	}
+	return recoveryFingerprint(key)
+}
+
+func commandFailureSignature(out tools.CommandOutcome) string {
+	switch out.State {
+	case "exited":
+		if out.Exit != nil && *out.Exit != 0 {
+			return fmt.Sprintf("exit:%d:%s", *out.Exit, out.Diagnostic)
+		}
+	case "timed_out", "launch_failed":
+		return out.State + ":" + out.Diagnostic
+	}
+	return ""
+}
+
+func commandRetryNext(out tools.CommandOutcome) string {
+	switch out.State {
+	case "launch_failed":
+		return "Check the executable and working directory before trying again."
+	case "timed_out":
+		return "Check the last observed progress and the prerequisite for the blocked step."
+	default:
+		return "Inspect the cited result and verify the failed prerequisite."
+	}
+}
+
+func (h *runRecovery) priorCommandEvidence(out tools.CommandOutcome, runID string) string {
+	key := commandRecoveryKey(out)
+	for _, failure := range h.Failures {
+		if failure.Key == key && failure.Run != runID && failure.Resolved == "" && len(failure.Attempts) > 0 {
+			return failure.Attempts[0].Evidence
+		}
+	}
+	return ""
 }
 
 func commandCause(outcome tools.CommandOutcome) string {
@@ -495,7 +555,7 @@ func (x *runState) recordCommand(outcome tools.CommandOutcome, evidence string) 
 		if outcome.Passed() {
 			status = "passed"
 		}
-		key := recoveryFingerprint("command\x00" + outcome.Purpose + "\x00" + outcome.Operation)
+		key := commandRecoveryKey(outcome)
 		h.recordCheck(recoveryCheck{Operation: "command", Key: key, Evidence: evidence, Status: status, Basis: "process_exit"})
 	}
 }
@@ -549,9 +609,14 @@ func (x *runState) recordToolRecovery(item runToolResult, evidence string) bool 
 	}
 	if outcome, ok := item.metadata["command_outcome"].(tools.CommandOutcome); ok {
 		if item.call.Name == "process" {
-			return x.recordProcessOutcome(outcome, evidence) || len(receipts) > 0
+			changed := x.recordProcessOutcome(outcome, evidence)
+			if changed {
+				x.noteProjectVerification(outcome, evidence)
+			}
+			return changed || len(receipts) > 0
 		}
 		x.recordCommand(outcome, evidence)
+		x.noteProjectVerification(outcome, evidence)
 		return true
 	}
 	if outcomes, ok := item.metadata["command_outcomes"].([]tools.CommandOutcome); ok && item.call.Name == "process" {
@@ -613,6 +678,37 @@ func (x *runState) recordToolRecovery(item runToolResult, evidence string) bool 
 		return true
 	}
 	return len(receipts) > 0 || checkRecorded && h.active()
+}
+
+func (x *runState) noteProjectVerification(outcome tools.CommandOutcome, evidence string) {
+	if outcome.Verification != nil {
+		proof := *outcome.Verification
+		proof.Evidence, proof.Chat = evidence, x.s.ID
+		x.s.NoteProjectVerification(proof)
+	}
+}
+
+func (x *runState) tellProjectGuidance(outcome tools.CommandOutcome) {
+	if outcome.Purpose == "inspection" || commandFailureSignature(outcome) == "" ||
+		outcome.RetryTarget == "" || len(x.projectHints) >= 8 {
+		return
+	}
+	key := outcome.RetryScope + "\x00" + outcome.RetryTarget
+	if x.projectHints[key] {
+		return
+	}
+	if x.projectHints == nil {
+		x.projectHints = make(map[string]bool)
+	}
+	x.projectHints[key] = true
+	note, evidence := x.r.tools.CommandProjectGuidance(x.s, outcome)
+	if note == "" {
+		return
+	}
+	if evidence != "" {
+		note += " Evidence " + evidence + "."
+	}
+	x.r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, note)
 }
 
 func (failure *recoveryFailure) recordAttempt(evidence, args string) {

@@ -8,24 +8,30 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"harness/internal/memory"
 	"harness/internal/session"
 )
 
 const processTailLimit = 4096
 
 type CommandOutcome struct {
-	ID           string  `json:"id,omitempty"`
-	Run          string  `json:"run,omitempty"`
-	State        string  `json:"state"`
-	Purpose      string  `json:"purpose"`
-	Operation    string  `json:"operation,omitempty"`
-	Exit         *int64  `json:"exit,omitempty"`
-	NativeExit   *uint32 `json:"native_exit,omitempty"`
-	ElapsedMS    int64   `json:"elapsed_ms"`
-	Retained     int64   `json:"retained_from,omitempty"`
-	Next         int64   `json:"next,omitempty"`
-	WaitTimedOut bool    `json:"wait_timed_out,omitempty"`
-	OutputState  string  `json:"output_state,omitempty"`
+	ID           string               `json:"id,omitempty"`
+	Run          string               `json:"run,omitempty"`
+	State        string               `json:"state"`
+	Purpose      string               `json:"purpose"`
+	Operation    string               `json:"operation,omitempty"`
+	RetryKey     string               `json:"retry_key,omitempty"`
+	Diagnostic   string               `json:"diagnostic_hash,omitempty"`
+	RetryTarget  string               `json:"-"`
+	RetryScope   string               `json:"-"`
+	Verification *memory.Prerequisite `json:"-"`
+	Exit         *int64               `json:"exit,omitempty"`
+	NativeExit   *uint32              `json:"native_exit,omitempty"`
+	ElapsedMS    int64                `json:"elapsed_ms"`
+	Retained     int64                `json:"retained_from,omitempty"`
+	Next         int64                `json:"next,omitempty"`
+	WaitTimedOut bool                 `json:"wait_timed_out,omitempty"`
+	OutputState  string               `json:"output_state,omitempty"`
 }
 
 func (out CommandOutcome) Terminal() bool {
@@ -80,9 +86,21 @@ func mergeCommandOutcome(metadata map[string]any, outcome CommandOutcome) map[st
 	return metadata
 }
 
-func annotateCommandOutcome(detail *CallDetail, item *session.Session, args map[string]any, command string) {
+func annotateCommandOutcome(detail *CallDetail, item *session.Session, args map[string]any, command, workspace, scope string) {
 	if outcome, ok := detail.Metadata["command_outcome"].(CommandOutcome); ok {
 		outcome.Run, outcome.Purpose, outcome.Operation = item.Snapshot().Run.RunID, commandPurpose(args), CommandOperation(command)
+		outcome.RetryKey, outcome.RetryTarget = retryOperation(command, workspace, scope)
+		outcome.RetryScope = scope
+		if outcome.Passed() && outcome.Purpose == "verification" {
+			outcome.Verification = verifiedProjectCommand(command, workspace, scope)
+		}
+		if outcome.Failed() {
+			diagnostic := detail.Content
+			if diagnostic == "" && detail.Err != nil {
+				diagnostic = detail.Err.Error()
+			}
+			outcome.Diagnostic = retryDiagnostic(diagnostic)
+		}
 		detail.Metadata["command_outcome"] = outcome
 	}
 }
@@ -95,11 +113,15 @@ func (item *managedProcess) outcome() CommandOutcome {
 		ended = time.Now()
 	}
 	out := CommandOutcome{ID: item.id, Run: item.runID, State: state, Purpose: item.purpose,
-		Operation: item.operation, ElapsedMS: ended.Sub(item.started).Milliseconds()}
+		Operation: item.operation, RetryKey: item.retryKey, RetryTarget: item.target, RetryScope: item.scope,
+		ElapsedMS: ended.Sub(item.started).Milliseconds()}
 	if !item.ended.IsZero() && item.err == nil {
 		commandExit(&out, item.exit)
 	}
 	out.Retained, out.Next = item.output.processBounds()
+	if out.Failed() && out.Next > 0 {
+		out.Diagnostic = retryDiagnostic(item.output.readProcess(0, true, false).text)
+	}
 	return out
 }
 

@@ -165,36 +165,38 @@ type Session struct {
 	AgentMemoryBlock  string
 	// the machine layer — facts about this box rather than about a
 	// folder or about the agent. Loaded like the agent layer; no tool writes it.
-	MachineMemoryBlock   string
-	MachineMemoryPath    string
-	AgentMemoryPath      string
-	MemoryMaxTokens      int
-	PromptAddendum       string
-	NetworkBoundary      string
-	NetworkBoundarySet   bool
-	MediaCapabilities    string
-	MediaCapabilitiesSet bool
-	SchemaTokens         map[string]int
-	MarginalTokens       map[string]int
-	queuedMessages       int
-	queuedMessageIDs     []string
-	modelTurns           int
-	compactionCount      int
-	compactionTokenDelta int
-	compactionModelCalls int
-	compactionPrompt     int
-	compactionCompletion int
-	submitting           int
-	folderUsers          int
-	pendingFolder        *folderSelection
-	folderProblem        string
-	runPinID             string
-	credentialGrants     map[string]bool
-	credentialIdleSince  time.Time
-	credentialIdleGap    time.Duration
-	mu                   sync.Mutex
-	scheduledMessageID   string
-	scheduledPrompt      string
+	MachineMemoryBlock      string
+	MachineMemoryPath       string
+	AgentMemoryPath         string
+	MemoryMaxTokens         int
+	PromptAddendum          string
+	NetworkBoundary         string
+	NetworkBoundarySet      bool
+	MediaCapabilities       string
+	MediaCapabilitiesSet    bool
+	SchemaTokens            map[string]int
+	MarginalTokens          map[string]int
+	queuedMessages          int
+	queuedMessageIDs        []string
+	modelTurns              int
+	compactionCount         int
+	compactionTokenDelta    int
+	compactionModelCalls    int
+	compactionPrompt        int
+	compactionCompletion    int
+	submitting              int
+	folderUsers             int
+	pendingFolder           *folderSelection
+	folderProblem           string
+	runPinID                string
+	credentialGrants        map[string]bool
+	credentialIdleSince     time.Time
+	credentialIdleGap       time.Duration
+	mu                      sync.Mutex
+	scheduledMessageID      string
+	scheduledPrompt         string
+	projectVerifications    [8]memory.Prerequisite
+	nextProjectVerification int
 }
 
 // every card this run would have raised while unattended.

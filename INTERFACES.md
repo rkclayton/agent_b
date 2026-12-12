@@ -459,6 +459,15 @@ an outstanding operation. A request after compaction or reopen can carry that re
 `recovery` detail to the local summary journal event. It records the stage, bounded reason, any reported window and its evidence, surviving reference
 IDs, and the recovery action. This detail can be expanded in the timeline.
 
+Literal command retries match the target, explicit inputs, working directory, execution context, intent, failure step and diagnostic.
+The repeat decision cites the first evidence and the next check. A wait that times out while its child continues, an inspection, and repeated reads
+of the same terminal process do not accumulate command failures.
+
+`remember {note:"",verified_evidence:"latest"}` stores a recent successful verification for an explicit project-local command. An exact evidence
+reference also works. The record retains its working directory, verification time, command fingerprint and chat evidence. A failing command may
+receive one matching project note or revalidated prerequisite for its current execution context. `recall` can inspect stored prerequisites, and
+`remember` with an empty note and the returned reference removes one.
+
 ## HTTP API
 
 Desktop `GET /api/chats/search?q=<words>` returns the first matching retained user or assistant message per chat, up to 50 chats. Its `entry_key` identifies the projected transcript row and can be passed as `GET /api/sessions/{id}/history?entry_key=<key>` to receive the bounded 50-entry page around that row. A missing row returns HTTP 404. The paired chat search and history routes keep their existing fields and paging.

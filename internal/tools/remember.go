@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"harness/internal/config"
@@ -36,15 +37,16 @@ func (*Remember) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"note":        map[string]any{"description": "Text to save; an empty string with a reference removes that note.", "type": "string"},
-			"destination": map[string]any{"type": "string", "enum": []string{"memory", "record"}, "description": "Memory for a standing rule wanted before every task; record for a subject or unclear request."},
-			"name":        map[string]any{"type": "string", "description": "Name for a stored record, used to open it in a later chat."},
-			"operation":   map[string]any{"type": "string", "enum": []string{"append", "replace"}, "description": "How to update an existing named record."},
-			"replaces":    map[string]any{"description": "Text unique to the note to replace; omit for a new note.", "type": "string"},
-			"project":     map[string]any{"description": "Project folder name or path for a repository note; optional with one project.", "type": "string"},
-			"subject":     map[string]any{"type": "string", "description": "Subject grouping for the note."},
-			"fact":        map[string]any{"type": "string", "description": "Short stable key within the subject, such as Address; not a title or the note's text."},
-			"reference":   map[string]any{"type": "string", "description": "Exact reference returned by recall; updates, or with an empty note removes, that note."},
+			"note":              map[string]any{"description": "Text to save; an empty string with a reference removes that note.", "type": "string"},
+			"destination":       map[string]any{"type": "string", "enum": []string{"memory", "record"}, "description": "Memory for a standing rule wanted before every task; record for a subject or unclear request."},
+			"name":              map[string]any{"type": "string", "description": "Name for a stored record, used to open it in a later chat."},
+			"operation":         map[string]any{"type": "string", "enum": []string{"append", "replace"}, "description": "How to update an existing named record."},
+			"replaces":          map[string]any{"description": "Text unique to the note to replace; omit for a new note.", "type": "string"},
+			"project":           map[string]any{"description": "Project folder name or path for a repository note; optional with one project.", "type": "string"},
+			"subject":           map[string]any{"type": "string", "description": "Subject grouping for the note."},
+			"fact":              map[string]any{"type": "string", "description": "Short stable key within the subject, such as Address; not a title or the note's text."},
+			"reference":         map[string]any{"type": "string", "description": "Exact reference returned by recall; updates, or with an empty note removes, that note."},
+			"verified_evidence": map[string]any{"type": "string", "description": "Save a successful verification of an explicit project-local command. Pass its evidence reference or latest, with an empty note."},
 		},
 		"required": []string{"note"},
 	}
@@ -69,6 +71,12 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	note, _ := args["note"].(string)
 	reference := strings.TrimSpace(stringValue(args["reference"], ""))
+	if evidence := strings.TrimSpace(stringValue(args["verified_evidence"], "")); evidence != "" {
+		if strings.TrimSpace(note) != "" || reference != "" {
+			return "", fmt.Errorf("%w: save a verified prerequisite with an empty note and no replacement reference", memory.ErrInvalidWrite)
+		}
+		return r.saveProjectVerification(s, evidence)
+	}
 	if strings.TrimSpace(note) == "" && reference == "" {
 		return "", fmt.Errorf("%w: note is empty; to remove a saved note, pass its reference from recall with an empty note", memory.ErrInvalidWrite)
 	}
@@ -221,6 +229,42 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 	return r.withUsage(owner, fmt.Sprintf("ok: noted as %s; active next session.%s%s", scope, replaced, trimmed))
 }
 
+func (r *Remember) saveProjectVerification(s *session.Session, evidence string) (string, error) {
+	if s.UntrustedInTurn() {
+		return "", fmt.Errorf("%w: save project verification after reviewing external content", memory.ErrInvalidWrite)
+	}
+	proof, ok := s.ProjectVerification(evidence)
+	workspace, _ := s.WorkspaceLocation()
+	if !ok || workspace == "" || proof.Workspace != retryDigest(filepath.Clean(workspace)) ||
+		retryFileStamp(workspace, proof.Target) != proof.Stamp {
+		return "", fmt.Errorf("%w: run a current verification of an explicit project-local command first", memory.ErrInvalidWrite)
+	}
+	layer, err := r.memory.FolderPath(workspace)
+	if err != nil {
+		return "", err
+	}
+	note := "Verified project prerequisite " + proof.Target + " in " + proof.Directory + " at " + proof.Verified + " using evidence " + proof.EvidenceReference()
+	_, _, err = r.memory.WriteNoteResult(layer, memory.Write{
+		Note: note, Scope: "repository", Subject: "Verified prerequisite", Fact: retryDigest(proof.Target, proof.Scope),
+		Run: s.Snapshot().Run.RunID, Chat: s.ID, Verification: &proof, Budget: r.budget(),
+	})
+	if err != nil {
+		return "", err
+	}
+	return "ok: saved " + note, nil
+}
+
+func (r *Registry) CommandProjectGuidance(s *session.Session, outcome CommandOutcome) (string, string) {
+	store, ok := r.byName["remember"].(*Remember)
+	if !ok || outcome.RetryTarget == "" || outcome.RetryScope == "" {
+		return "", ""
+	}
+	workspace, _ := s.WorkspaceLocation()
+	return store.memory.ProjectGuidance(workspace, outcome.RetryTarget, func(proof memory.Prerequisite) bool {
+		return proof.Scope == outcome.RetryScope && retryFileStamp(workspace, proof.Target) == proof.Stamp
+	})
+}
+
 // unknownReference refuses a reference recall did not return, by name (item 35h). It
 // reads as an argument fault and still matches the store's not-found error.
 func (r *Remember) withUsage(agentID, result string) (string, error) {
@@ -256,6 +300,9 @@ func (r *Remember) remove(s *session.Session, owner, scope, reference string) (s
 	}
 	if found == nil {
 		return "", unknownReference(reference, memory.ErrNoteNotFound)
+	}
+	if found.Verification != nil && scope == "user" {
+		scope = "repository"
 	}
 	if found.Scope != "" && found.Scope != scope {
 		return "", fmt.Errorf("%w: the note %q is a %s note, not %s", memory.ErrInvalidWrite, reference, found.Scope, scope)

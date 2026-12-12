@@ -259,6 +259,9 @@ func (m *Manager) MoveToShared(note ShareableNote) error {
 	lines := strings.Split(normalize(string(local)), "\n")
 	for i, line := range lines {
 		plain, fact := splitFact(line)
+		if fact.Verification != nil {
+			continue
+		}
 		if plain != note.Line || (note.Reference != "" && note.Reference != memoryReference(source, recordID(plain, fact))) {
 			continue
 		}
@@ -643,6 +646,7 @@ type Write struct {
 	Subject         string
 	Fact            string
 	Reference       string
+	Verification    *Prerequisite
 	Run             string
 	Chat            string
 	Turn            int

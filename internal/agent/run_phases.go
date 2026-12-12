@@ -54,6 +54,7 @@ type runState struct {
 	showRecovery                              bool
 	guardLines                                []string
 	toldFailures                              map[string]string
+	projectHints                              map[string]bool
 	guards                                    *runGuards
 	currentReasoning                          map[string]bool
 	connection                                *config.Connection
@@ -1167,7 +1168,13 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 	})
 	for _, item := range x.results {
 		eventArgs := sanitizedToolArguments(item.call.Name, item.args)
-		reason, detail, prior := x.guards.Observe(item.call.ID, item.call.Name, eventArgs, item.content, item.ok)
+		var reason, detail, prior string
+		if outcome, ok := item.metadata["command_outcome"].(tools.CommandOutcome); ok && outcome.RetryKey != "" {
+			x.tellProjectGuidance(outcome)
+			reason, detail, prior = x.guards.ObserveCommand(item.call.ID, outcome, x.recovery.priorCommandEvidence(outcome, x.runID))
+		} else if item.call.Name != "process" {
+			reason, detail, prior = x.guards.Observe(item.call.ID, item.call.Name, eventArgs, item.content, item.ok)
+		}
 		if reason == "steer" {
 			r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, detail)
 			r.bus.Publish(events.New(events.CycleDetected, x.s.ID, x.runID, map[string]any{"stage": "steer", "call_id": item.call.ID, "name": item.call.Name, "line": detail}))

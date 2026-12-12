@@ -107,6 +107,19 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 		const messages = modelRequest.messages || [];
 		const userAt = messages.findLastIndex((message) => message.role === "user");
 		const user = String(messages[userAt]?.content || "");
+		const imageFixture = /^acceptance: illustration (sky|fish|axolotl|network)$/.exec(user);
+		const illustrationEdit = /^Edit the illustration "(illustration-[a-f0-9]+\.svg)": Use sunset colors\.?$/.exec(user);
+		if (modelRequest.stream && (imageFixture || illustrationEdit) && modelRequest.tools?.some(tool => tool.function?.name === "image") &&
+			!messages.slice(userAt + 1).some(message => message.role === "tool")) {
+			const subject = imageFixture?.[1];
+			const args = illustrationEdit ? { description: "Use sunset colors", pictures: [illustrationEdit[1]], scene: { palette: "sunset" } }
+				: { description: "Draw a " + subject, scene: subject === "network" ? { kind: "network", labels: ["Router", "Laptop", "Printer"], caption: "Office network" }
+					: subject === "sky" ? { kind: "sky", caption: "Cloudy sky" }
+						: { kind: "animal", subject, palette: "lagoon", caption: subject === "fish" ? "Reef fish" : "Axolotl" } };
+			const call = { index: 0, id: "offline-illustration-" + modelRequests.length, type: "function", function: { name: "image", arguments: JSON.stringify(args) } };
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+		}
 		if (modelRequest.stream && user === "acceptance: failed picker verification") {
 			const previous = messages.slice(userAt + 1).filter(message => message.role === "tool");
 			const id = String(previous[0]?.content || "").match(/^started (p[0-9a-f]+)$/)?.[1];

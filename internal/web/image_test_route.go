@@ -19,18 +19,24 @@ func (s *Server) imageTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := s.ConfigSnapshot()
-	backend, ok := defaultImageBackend(cfg)
-	if !ok {
-		writeError(w, http.StatusConflict, "no image model or ComfyUI workflow is configured", "images")
+	selection := s.imageSelection(cfg, r)
+	decision := selection.decision
+	if !decision.Enabled {
+		writeError(w, http.StatusConflict, "Image is off for this agent", "images")
 		return
 	}
+	if !decision.HasProvider {
+		writeError(w, http.StatusConflict, "No image provider is available to test", "images")
+		return
+	}
+	backend := decision.Provider
 	started := time.Now()
 	var detail string
 	results, err := tools.GeneratePictures(r.Context(), cfg, backend,
 		llm.ImageRequest{Prompt: "a small blue circle on a white background", Count: 1},
-		s.ConfigSnapshot, s.RecordImageSample, &detail)
+		s.ConfigSnapshot, s.RecordImageSample, &s.imageHealth, &detail)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error(), "images")
+		writeError(w, http.StatusBadGateway, tools.ImageTestError(err), "images")
 		return
 	}
 	size := 0
@@ -44,12 +50,60 @@ func (s *Server) imageTest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": size > 0, "kind": backend.Kind, "source": backend.Source, "where": where, "edit": backend.Edit, "bytes": size, "ms": time.Since(started).Milliseconds(), "timing": detail})
 }
 
-func defaultImageBackend(cfg config.Config) (tools.ImageBackend, bool) {
-	chat := ""
-	if connection, ok := cfg.AgentConnection(cfg.DefaultAgentID(), "b"); ok {
-		chat = connection.ID
+func (s *Server) ImageHealth() *tools.ImageHealth { return &s.imageHealth }
+
+type imageSelection struct {
+	decision     config.ImageDecision
+	connectionID string
+	agent        string
+	override     bool
+}
+
+func (s *Server) imageSelection(cfg config.Config, r *http.Request) imageSelection {
+	query := r.URL.Query()
+	agentID := query.Get("agent")
+	if agentID == "" {
+		agentID = cfg.DefaultAgentID()
 	}
-	return tools.ResolveImageBackend(cfg, chat)
+	selection := imageSelection{}
+	if agent, ok := cfg.Agent(agentID); ok {
+		selection.agent = agent.Name
+	}
+	if connection, ok := cfg.AgentConnection(agentID, "b"); ok {
+		selection.connectionID = connection.ID
+	}
+	if s.registry != nil {
+		if item, ok := s.registry.Get(query.Get("session")); ok {
+			owner, connection, override, _ := item.ImageScope()
+			if owner == agentID && override {
+				selection.connectionID, selection.override = connection, true
+			}
+		}
+	}
+	selection.decision = config.DecideImage(cfg, cfg.AgentImageEnabled(agentID, false), selection.connectionID)
+	return selection
+}
+
+func (s *Server) imageReadiness(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		method(w)
+		return
+	}
+	cfg := s.ConfigSnapshot()
+	selection := s.imageSelection(cfg, r)
+	report := struct {
+		tools.ImageReadiness
+		Agent        string `json:"agent,omitempty"`
+		Model        string `json:"model,omitempty"`
+		ChatOverride bool   `json:"chat_override"`
+	}{ImageReadiness: s.imageHealth.Status(cfg, selection.decision), Agent: selection.agent, ChatOverride: selection.override}
+	if backend := selection.decision.Provider; backend.Connection != nil {
+		report.Model = cfg.Images.Model
+		if report.Model == "" {
+			report.Model = backend.Connection.Model
+		}
+	}
+	writeJSON(w, http.StatusOK, report)
 }
 
 func imagePolicy(cfg config.Config, backend tools.ImageBackend) (tools.ImagePolicy, error) {
@@ -83,10 +137,11 @@ func (s *Server) imageTiming(w http.ResponseWriter, r *http.Request) {
 		method(w)
 		return
 	}
+	selection := s.imageSelection(s.ConfigSnapshot(), r)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := *s.cfg
-	backend, ok := defaultImageBackend(next)
+	backend, ok := tools.ResolveImageBackend(next, selection.connectionID)
 	if !ok {
 		writeError(w, http.StatusConflict, "No image provider configured", "images")
 		return

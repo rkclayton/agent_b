@@ -329,12 +329,8 @@ func (x *runState) turnBoundary() runOutcome {
 	state := x.s.Snapshot().Run
 	state.Turn = x.turn
 	x.s.SetRun(state)
+	x.s.RefreshImageCapability(r.cfg(), x.connection)
 	x.enabled = x.s.EnabledTools()
-	if x.enabled["image"] {
-		// item 345: offered exactly when the image tool would find a backend
-		_, found := tools.ResolveImageBackend(r.cfg(), x.connection.ID)
-		x.enabled["image"] = found
-	}
 	x.toolNames = r.tools.Names(x.enabled)
 	// Non-configurable read-only tools are returned by Names even when they
 	// have no toggle entry. The response guard must use the offered set too.

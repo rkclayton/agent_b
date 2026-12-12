@@ -2335,7 +2335,7 @@ test("Models and agent-scoped Skills & Tools preserve assignments, requests and 
     await image.getByRole("button", { name: "image", exact: true }).click();
     await image.getByRole("combobox", { name: "Image server" }).selectOption("retained");
     await expect.poll(async () => (await f.getState()).config.images.connection).toBe("retained");
-    await expect(image.getByRole("switch", { name: "image" })).toBeDisabled();
+    await expect(image.getByRole("switch", { name: "image" })).toBeEnabled();
 
     const kept = (await send("/api/sessions", { agent_id: "review", label: "Retained fixture", connection_id: "retained" })).session;
     const fresh = (await send("/api/sessions", { agent_id: "review", label: "Fresh fixture" })).session;

@@ -292,7 +292,7 @@ func (s *Server) toggleTool(w http.ResponseWriter, r *http.Request) {
 		}
 		body.AgentID = item.AgentID
 	}
-	if body.AgentID == "agent_b" {
+	if body.AgentID == "agent_b" && name != "image" {
 		writeError(w, http.StatusBadRequest, "agent_b tools are read-only", "agent_id")
 		return
 	}
@@ -371,7 +371,7 @@ func (s *Server) toggleTool(w http.ResponseWriter, r *http.Request) {
 	for _, affected := range s.registry.List() {
 		if affected.AgentIDCopy() == body.AgentID && !affected.IsClosed() {
 			effective := affected.ToolEnabled(name)
-			deferred := effective != body.Enabled
+			deferred := effective != body.Enabled && name != "image"
 			if deferred {
 				deferredChats++
 			}

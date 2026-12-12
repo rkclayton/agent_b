@@ -618,13 +618,7 @@ func NetworkBoundary(settings config.Config) string {
 	return "Network boundary: service-context shell may reach " + reachable + "; fetch_url may reach any address this PC reaches except this Agent_b listener; when another target is needed, offer Run as you for approval under the user's non-elevated identity."
 }
 
-// MediaCapabilities is captured when a chat opens so its capability claims
-// follow that chat's connection and toolset without changing mid-session.
 func MediaCapabilities(settings config.Config, connection *config.Connection, enabled map[string]bool) string {
-	render := "Raster rendering from code is unavailable because run_script is not enabled."
-	if enabled["run_script"] {
-		render = "You can render PNG or JPEG files from code with run_script using Windows PowerShell System.Drawing; files written in the workspace are delivered when the run ends."
-	}
 	// 2wb: what the harness does with an attachment, never the probe's verdict.
 	read := "An attached image is sent as its OCR text; an attached PDF is included in the message; if the server refuses one, its text is sent instead."
 	if connection != nil && connection.NativeImageInput() {
@@ -632,16 +626,13 @@ func MediaCapabilities(settings config.Config, connection *config.Connection, en
 	} else if connection != nil && !connection.NativeDocumentInput() {
 		read = "An attached image or PDF is sent as its extracted text."
 	}
-	makePictures := "Making pictures is not set up."
 	chatConnection := ""
 	if connection != nil {
 		chatConnection = connection.ID
 	}
-	if _, found := config.ResolveImageBackend(settings, chatConnection); enabled["image"] && found { // item 345
-		makePictures = "You can make and change pictures with the image tool."
-	}
+	image := config.DecideImage(settings, enabled["image"], chatConnection)
 	// item 34y: no format preference by instruction (approved 2026-12-06).
-	return "Image capabilities: " + render + " " + read + " " + makePictures
+	return "Image capabilities: " + read + " " + image.Description()
 }
 
 func (r *Registry) excludeProjectPath(workspace string, scratch bool) func(string) bool {

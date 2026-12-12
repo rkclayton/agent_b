@@ -128,6 +128,7 @@ func (a *harnessApp) wireTools() {
 	a.cronManager = cron.New(a.profileRoot, nil, nil)
 	imageTool := tools.NewImage()
 	imageTool.SetTiming(a.web.ConfigSnapshot, a.web.RecordImageSample)
+	imageTool.SetHealth(a.web.ImageHealth())
 	processTool := tools.NewProcess(shellTool)
 	a.cleanup(func() { processTool.KillAll() })
 	toolRegistry := registeredToolCatalog(a.cfg, fileIdentity, coordinator, catalogBindings{

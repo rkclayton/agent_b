@@ -2,7 +2,7 @@ import { api, reduce, setActive, store, subscribe } from "./bus.js";
 import { operatorStatusView } from "./operator-status.js";
 import { navigationSurfaceReady, recordViewMount } from "./navigation-telemetry.js";
 import { notePage } from "./page-health.js";
-import { connectionActions, connectionFailureSentence, renderConnectionsPage, updateManagedModelRow, setImageTestLine, setImageTiming, setImageTimeoutDraft, setImageTesting } from "./settings-connections.js";
+import { connectionActions, connectionFailureSentence, renderConnectionsPage, updateManagedModelRow, setImageReadiness, setImageTestLine, setImageTiming, setImageTimeoutDraft, setImageTesting } from "./settings-connections.js";
 import { aboutActions, renderAboutPage } from "./settings-about.js";
 import { chatActions, renderChatsPage } from "./settings-chats.js";
 import { generalActions, renderGeneralPage } from "./settings-general.js";
@@ -97,7 +97,7 @@ let settingsSaveDone = Promise.resolve();
 let settingsSaveMessage = "Saved";
 let settingsSaveAlarm = false;
 let activeSection = "models";
-let imageTimingRequest = 0, imageTestController = null;
+let imageTimingRequest = 0, imageReadinessRequest = 0, imageTestController = null, imageTestScope = "";
 let protectedSelect = null;
 let deferredSettingsRender = false;
 let pressedControl = null;
@@ -266,7 +266,12 @@ export function initSettings(entry = {}) {
     }
   });
   subscribe((_state, event) => {
-    if (imageTimingVisible() && event.type === "config.changed") void refreshImageTiming();
+    if (imageSkillsVisible() && (["config.changed", "selection.changed", "snapshot", "agent.tools"].includes(event.type) ||
+      (event.type === "projection.patch" && (event.data?.operations || []).some(({ value }) =>
+        value?.name === "image" && (value.result || typeof value.ok === "boolean"))))) {
+      void refreshImageReadiness();
+      if (imageTimingVisible()) void refreshImageTiming();
+    }
     if (agentMemoryVisible() &&
         ["snapshot", "active.changed", "selection.changed", "config.changed"].includes(event.type) &&
         agentMemorySelection().key !== memorySelectionKey) void refreshAgentMemory();
@@ -348,15 +353,48 @@ function refreshAbout() {
   }).catch(() => {}).finally(() => { aboutRefresh = null; });
 }
 
+function imageSkillsVisible() {
+  return open && activeSection === "agents" && agentTab === "skills";
+}
+
 function imageTimingVisible() {
-  return open && activeSection === "agents" && agentTab === "skills" && expanded.has("tool:image");
+  return imageSkillsVisible() && expanded.has("tool:image");
+}
+
+function imageScopeQuery() {
+  const query = new URLSearchParams();
+  const agent = settingsAgentID();
+  if (agent) query.set("agent", agent);
+  if (store.selection?.session_id) query.set("session", store.selection.session_id);
+  return query.size ? "?" + query : "";
+}
+
+function imageRoutingStamp() {
+  const { provider, connection, model, comfyui } = store.config?.images || {};
+  const chat = store.sessions[store.selection?.session_id];
+  const configured = connectionList().map(item => [item.id, item.base_url, item.model]);
+  return JSON.stringify([imageScopeQuery(), chat?.connection_id, provider, connection, model, comfyui, configured]);
+}
+
+async function refreshImageReadiness() {
+  if (store.replay) return;
+  const request = ++imageReadinessRequest;
+  let readiness = null;
+  try { readiness = await api("/api/images/readiness" + imageScopeQuery(), undefined, "GET"); } catch {}
+  if (request !== imageReadinessRequest) return;
+  if (imageTestScope && imageTestScope !== imageRoutingStamp()) {
+    setImageTestLine("");
+    imageTestScope = "";
+  }
+  setImageReadiness(readiness);
+  if (imageSkillsVisible()) render();
 }
 
 async function refreshImageTiming() {
   if (store.replay) return;
   const request = ++imageTimingRequest;
   let timing = null;
-  try { timing = await api("/api/images/timing", undefined, "GET"); } catch {}
+  try { timing = await api("/api/images/timing" + imageScopeQuery(), undefined, "GET"); } catch {}
   if (request !== imageTimingRequest) return;
   setImageTiming(timing);
   if (imageTimingVisible()) render();
@@ -399,6 +437,7 @@ export function openSettings(section = "") {
   void refreshCredentials().then(() => { if (open) render(); });
   if (activeSection === "storage") void refreshStorage();
   if (activeSection === "about") refreshAbout();
+  if (imageSkillsVisible()) void refreshImageReadiness();
   if (imageTimingVisible()) void refreshImageTiming();
   requestAnimationFrame(() => {
     const selected = sheet.querySelector(".settings-nav button.selected");
@@ -1291,13 +1330,21 @@ async function runAction(event, button, action, id) {
 		await saveSettings("images.");
 		return;
 	}
+  if (action === "image-use-automatic") {
+    for (const path of ["images.provider", "images.connection", "images.model"]) {
+      drafts.set(path, ""); draftKinds.set(path, "text");
+    }
+    setImageReadiness(null); setImageTestLine("");
+    await saveSettings("images.");
+    return;
+  }
   if (action === "image-timeout-save" || action === "image-timeout-learn") {
     const input = sheet.querySelector(".image-timeout");
     const learn = action === "image-timeout-learn";
     if (!learn && (!input?.reportValidity() || !input.value)) return;
     try {
       ++imageTimingRequest;
-      setImageTiming(await api("/api/images/timing", learn ? { action: "learn" } : { action: "manual", timeout_ms: Math.round(input.valueAsNumber * 1000) }));
+      setImageTiming(await api("/api/images/timing" + imageScopeQuery(), learn ? { action: "learn" } : { action: "manual", timeout_ms: Math.round(input.valueAsNumber * 1000) }));
       setImageTimeoutDraft("");
       setImageTestLine("");
     } catch (error) { setImageTestLine(error.message); }
@@ -1309,13 +1356,15 @@ async function runAction(event, button, action, id) {
       return;
     }
     const controller = imageTestController = new AbortController();
+    const stamp = imageTestScope = imageRoutingStamp();
 		setImageTesting(true); setImageTestLine("Testing…"); render();
 		try {
-			const result = await api("/api/images/test", {}, "POST", { signal: controller.signal });
+			const result = await api("/api/images/test" + imageScopeQuery(), {}, "POST", { signal: controller.signal });
 			const size = result.bytes < 1024 ? `${result.bytes} B` : `${Math.round(result.bytes / 1024)} KB`;
-			setImageTestLine(`Made a picture with ${result.where} (${size}, ${(result.ms / 1000).toFixed(1)} s)${result.edit ? "" : " · makes pictures only"}`);
-		} catch (error) { setImageTestLine(controller.signal.aborted ? "Image test stopped" : error.message); }
+			if (stamp === imageRoutingStamp()) setImageTestLine(`Made a picture with ${result.where} (${size}, ${(result.ms / 1000).toFixed(1)} s)${result.edit ? "" : " · makes pictures only"}`);
+		} catch (error) { if (stamp === imageRoutingStamp()) setImageTestLine(controller.signal.aborted ? "Image test stopped" : error.message); }
     finally { imageTestController = null; setImageTesting(false); }
+    void refreshImageReadiness();
     void refreshImageTiming();
 		return render();
 	}
@@ -1356,6 +1405,7 @@ async function runAction(event, button, action, id) {
     if (activeSection === "permissions") void refreshPermissionLists();
     if (agentMemoryVisible()) void refreshAgentMemory();
     if (activeSection === "about") refreshAbout();
+    if (imageSkillsVisible()) void refreshImageReadiness();
     if (imageTimingVisible()) void refreshImageTiming();
     notePage(activeSection);
     writeSettingsAddress();

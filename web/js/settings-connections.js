@@ -136,9 +136,34 @@ function servers(context) {
 export let imageTestLine = "";
 export function setImageTestLine(value) { imageTestLine = value; }
 let imageTiming = null, imageTimeoutDraft = "", imageTesting = false;
+export let imageReadiness = null;
+export function setImageReadiness(value) { imageReadiness = value; }
 export function setImageTiming(value) { imageTiming = value; }
 export function setImageTimeoutDraft(value) { imageTimeoutDraft = value; }
 export function setImageTesting(value) { imageTesting = value; }
+
+export function imageReadinessText(state) {
+  if (!state) return "Checking image route";
+  const provider = state.provider || "Image provider";
+  const label = {
+    off: "Off",
+    untested: `Untested · ${provider}`,
+    ready: `Ready · ${provider}`,
+    illustration: "Illustration only",
+    unavailable: "Unavailable",
+  }[state.state] || "Unavailable";
+  const cause = {
+    no_provider: "No provider configured",
+    provider_not_configured: "Selected provider is incomplete",
+    invalid_workflow: "Invalid workflow",
+    unreachable: `${provider} unreachable`,
+    timeout: `${provider} timed out`,
+    denied: `${provider} denied the request`,
+    unsupported: `${provider} has no generation endpoint`,
+    provider_failure: `${provider} could not complete the request`,
+  }[state.reason] || "";
+  return cause ? `${label} · ${cause}` : label;
+}
 
 export function renderImageRouting(context) {
   useSettingsContext(context);
@@ -159,7 +184,18 @@ export function renderImageRouting(context) {
   const comfyFields = choice === "comfyui"
     ? `<span class="choice-row image-comfy-row">${field("url", "ComfyUI address", "http://127.0.0.1:8188")}${field("workflow", "Workflow file (API format)", "workflow.json")}${field("prompt_node", "Prompt node", "prompt node")}${field("output_node", "Output node", "output node")}${field("image_node", "Image input node", "image node (optional)")}<button type="button" data-action="images-save">Save</button></span>`
     : "";
-  const test = `<button type="button" data-action="image-test">${imageTesting ? "Stop test" : "Test"}</button>${imageTestLine ? `<span class="settings-note inline" role="status">${html(imageTestLine)}</span>` : ""}`;
+  const test = `<button type="button" data-action="image-test" ${!imageTesting && !imageReadiness?.can_test ? "disabled" : ""}>${imageTesting ? "Stop test" : "Generate test image"}</button>${imageTestLine ? `<span class="settings-note inline" role="status">${html(imageTestLine)}</span>` : ""}`;
+  const automatic = choice && imageReadiness?.state === "unavailable" ? '<button type="button" data-action="image-use-automatic">Use Automatic</button>' : "";
+  const scope = imageReadiness?.chat_override
+    ? `${imageReadiness.agent} · chat model override` : imageReadiness?.agent;
+  const operation = imageReadiness?.state === "illustration" ? "Edit offline SVG"
+    : imageReadiness?.edit ? (imageReadiness.edit_state === "untested" ? "Provider edits untested"
+      : imageReadiness.edit_state && imageReadiness.edit_state !== "ready" ? "Provider edits unavailable" : "Generate and edit")
+      : imageReadiness?.can_test ? "Generate only" : "";
+  const contextLine = [scope, imageReadiness?.model, operation].filter(Boolean).join(" · ");
+  const runLimit = Number(store.config?.run?.max_wall_clock_seconds) || 21600;
+  const runLimitNote = imageTiming && (imageTiming.learning || imageTiming.timeout_ms / 1000 > runLimit)
+    ? `<span class="settings-note">The chat run can end after ${runLimit.toLocaleString()} s.</span>` : "";
   const timing = imageTiming && !drafts.has("images.provider") ? `<span class="choice-row image-timing-row">
     <label>Timeout <input class="setting-input image-timeout" type="number" min="0.001" max="86400" step="0.001" aria-label="Image timeout in seconds" value="${attr(imageTimeoutDraft || (imageTiming.learning ? "" : imageTiming.timeout_ms / 1000))}"> s</label>
     <button type="button" data-action="image-timeout-save">Save timeout</button>
@@ -167,7 +203,7 @@ export function renderImageRouting(context) {
     ${imageTiming.learning ? `<span role="status">Learning ${imageTiming.samples}/5 · no Agent_b timeout</span>` :
       imageTiming.samples === 5 ? `<span role="status">5/5 · average ${Number((imageTiming.average_ms / 1000).toFixed(3))} s · limit ${imageTiming.timeout_ms / 1000} s</span>` : ""}
   </span>` : "";
-  return row("Image routing · all agents", `<span class="choice-row image-route-options"><select class="setting-input" aria-label="Image server" data-path="images.connection" data-kind="text">${options.join("")}</select>${choice && choice !== "comfyui" ? `<select class="setting-input" aria-label="Image model" data-path="images.model" data-kind="text">${modelOptions.join("")}</select>` : ""}${test}</span>${comfyFields}${timing}`, "image-routing-row");
+  return row("Image routing · all agents", `<span class="choice-row image-route-options"><select class="setting-input" aria-label="Image server" data-path="images.connection" data-kind="text">${options.join("")}</select>${choice && choice !== "comfyui" ? `<select class="setting-input" aria-label="Image model" data-path="images.model" data-kind="text">${modelOptions.join("")}</select>` : ""}${test}${automatic}</span>${contextLine ? `<span class="settings-note">${html(contextLine)}</span>` : ""}${comfyFields}${timing}${runLimitNote}`, "image-routing-row");
 }
 
 

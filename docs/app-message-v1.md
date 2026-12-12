@@ -221,6 +221,11 @@ identical exchange items in PC-owned delivery journals can be read by index.
 Missing, changed, cross-chat and phone-origin items return 404. Single-message downloads above 4 MiB return 413. The response is base64url
 without padding. Neither the request nor the answer carries a resolved host path.
 
+An offline illustration is identified in the retained image tool result's
+`files[]` by `kind:"illustration"`, `mime:"image/svg+xml"` and `editable:true`
+alongside its relative `path` and `bytes`. These fields describe the original
+artifact. The existing recorded-item checks still govern file access.
+
 For either phone file route, a size above 500,000,000 bytes returns 413 with
 `{"error":"file_too_large"}`. An upload may declare its decoded `bytes`; an
 oversize declaration is refused before content is required. When content is sent,
@@ -259,7 +264,7 @@ request and reply as one run, and later requests append later runs to that same 
 
 `tool` turns one tool of one agent on or off. `agent_id` names the agent; without it, `session_id`
 names a chat and the chat's agent is used. A toolset belongs to the agent, so every chat on it
-changes. The read-only agent is refused `400` `{"error":"agent_b tools are read-only","field":"agent_id"}`;
+changes. The built-in agent's Image permission can be changed. Its other tools are refused `400` `{"error":"agent_b tools are read-only","field":"agent_id"}`;
 an unknown agent or tool is `404` (`field` `agent_id` or `name`), and a closed chat is `409`.
 
 A device's `state` carries these keys and no others: `agents`, `connections`, `folders`, `next`, `sessions`, `total`.

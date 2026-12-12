@@ -1534,7 +1534,7 @@ function renderFileChip(session, file, delivered = false) {
       schedule();
     });
   }
-  const fingerprint = `${state.state}|${state.bytes}|${file.bytes}|${file.path}|${file.callID}|${file.openPath}|${file.openScope}`;
+  const fingerprint = `${state.state}|${state.bytes}|${file.bytes}|${file.path}|${file.callID}|${file.openPath}|${file.openScope}|${!!file.illustration}`;
   let view = fileViews.get(key);
   if (view?.fingerprint === fingerprint) return view.node;
   view?.node.disposePreview?.();
@@ -1552,6 +1552,15 @@ function renderFileChip(session, file, delivered = false) {
     }
   };
   const actions = { openFolder: () => open("/api/open-folder"), openFile: () => open("/api/open-file"), repaint: schedule };
+  if (file.illustration && !store.replay && !session.read_only_history) {
+    actions.editIllustration = () => {
+      const instruction = "Edit the illustration " + JSON.stringify(file.path) + ": ";
+      input.value += (input.value ? "\n" : "") + instruction;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    };
+  }
   const node = delivered ? createDeliveredFile(document, file, state, actions, url, !!svg)
     : createFileChip(document, file, state, actions, { ...attachmentBubblePresentation(session, file), sessionID: session.id });
   fileViews.set(key, { node, fingerprint });

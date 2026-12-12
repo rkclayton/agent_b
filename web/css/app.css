@@ -1441,6 +1441,10 @@
 .agent-capability-row { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; gap: var(--s1) var(--s2); border-top: 1px solid var(--line); padding: var(--s1) 0; }
 .capability-main { display: flex; align-items: baseline; gap: var(--s1) var(--s2); flex-wrap: wrap; min-width: 0; }
 .capability-main > strong, .capability-main > button, .capability-purpose, .capability-restriction { overflow-wrap: anywhere; }
+.image-readiness { min-width: 0; color: var(--mute); overflow-wrap: anywhere; }
+.image-readiness[data-state="ready"] > span { color: var(--signal); }
+.image-readiness[data-state="unavailable"] > span { color: var(--alarm); }
+.capability-purpose:empty { display: none; }
 .capability-purpose { color: var(--mute); min-width: 0; flex: 1 1 24ch; }
 .capability-restriction { color: var(--mute); font-size: 12px; }
 .capability-detail, .agent-capability-row > .field-error { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }

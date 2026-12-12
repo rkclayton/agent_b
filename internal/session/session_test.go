@@ -153,7 +153,7 @@ func TestMediaCapabilitiesFollowConnectionAndToolset(t *testing.T) {
 	if strings.Contains(textOnly, "Do not prefer SVG") {
 		t.Fatalf("the media block still prefers a format by instruction: %q", textOnly)
 	}
-	for _, want := range []string{"run_script is not enabled", "sent as its OCR text", "Making pictures is not set up"} {
+	for _, want := range []string{"sent as its OCR text", "The image tool is off"} {
 		if !strings.Contains(textOnly, want) {
 			t.Fatalf("text-only capabilities %q do not contain %q", textOnly, want)
 		}
@@ -161,10 +161,14 @@ func TestMediaCapabilitiesFollowConnectionAndToolset(t *testing.T) {
 	vision := config.Connection{AttachmentHandling: "native", ReadsImages: true}
 	// item 345: a named image connection counts only when it is configured
 	native := MediaCapabilities(config.Config{Images: config.Images{Connection: "pictures"}, Connections: []config.Connection{{ID: "pictures"}}}, &vision, map[string]bool{"run_script": true, "image": true})
-	for _, want := range []string{"render PNG or JPEG", "System.Drawing", "An attached image or PDF is included in the message", "make and change pictures"} {
+	for _, want := range []string{"An attached image or PDF is included in the message", "generates through the selected provider", "edit support depends on the provider"} {
 		if !strings.Contains(native, want) {
 			t.Fatalf("native capabilities %q do not contain %q", native, want)
 		}
+	}
+	automatic := MediaCapabilities(config.Config{}, &config.Connection{}, map[string]bool{"image": true})
+	if !strings.Contains(automatic, "offline SVG illustrations") || strings.Contains(automatic, "System.Drawing") {
+		t.Fatalf("automatic image capabilities: %q", automatic)
 	}
 }
 

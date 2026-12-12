@@ -207,7 +207,7 @@ write internal/tools/call_service.go 2
 write internal/tools/edit_file.go 2
 write internal/tools/fetch.go 2
 write internal/tools/file_undo.go 5
-write internal/tools/image.go 1
+write internal/tools/image.go 2
 write internal/tools/language_setup.go 3
 write internal/tools/write_file.go 9
 write internal/updater/manager.go 10

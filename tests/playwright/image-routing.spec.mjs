@@ -71,19 +71,21 @@ test("the image routing takes a ComfyUI workflow and its Test makes a picture", 
     await image.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(async () => (await harness.getState()).config.images.provider).toBe("comfyui");
     expect((await harness.getState()).config.images.comfyui.prompt_node).toBe("6");
+    await expect(image.locator(".image-readiness")).toContainText("Untested · ComfyUI");
     const timeout = image.getByRole("spinbutton", { name: "Image timeout in seconds" });
     await expect(timeout).toHaveValue("300");
     await timeout.fill("30");
     await image.getByRole("button", { name: "Save timeout" }).click();
     await expect.poll(async () => (await harness.getState()).config.images.timings?.[0]?.manual_ms).toBe(30_000);
-    await image.getByRole("button", { name: "Test", exact: true }).click();
-    await expect(image.getByRole("status")).toContainText("Made a picture with comfyui", { timeout: 20_000 });
-    await expect(image.getByRole("status")).toContainText("makes pictures only");
+    await image.getByRole("button", { name: "Generate test image", exact: true }).click();
+    await expect(image.getByText(/Made a picture with comfyui/)).toBeVisible({ timeout: 20_000 });
+    await expect(image.getByText(/makes pictures only/)).toBeVisible();
+    await expect(image.locator(".image-readiness")).toContainText("Ready · ComfyUI");
     expect(comfy.jobs.get("job-1")[6].inputs.text).toContain("blue circle");
     await image.getByRole("button", { name: "Learn", exact: true }).click();
     await expect(image.getByText("Learning 0/5 · no Agent_b timeout")).toBeVisible();
     for (let sample = 1; sample <= 5; sample++) {
-      await image.getByRole("button", { name: "Test", exact: true }).click();
+      await image.getByRole("button", { name: "Generate test image", exact: true }).click();
       await expect(image.getByText(sample < 5 ? new RegExp(`Learning ${sample}/5`) : /5\/5 · average/)).toBeVisible();
     }
     const series = (await harness.getState()).config.images.timings[0];

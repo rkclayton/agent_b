@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -23,12 +24,13 @@ type Image struct {
 	cfg      config.Config
 	snapshot func() config.Config
 	record   ImageCalibration
+	health   *ImageHealth
 }
 
 func NewImage() *Image      { return &Image{} }
 func (*Image) Name() string { return "image" }
 func (*Image) Description() string {
-	return "Make pictures from a description, or change workspace pictures from a description. Returned pictures are saved in the chat folder."
+	return "Make or change pictures through the effective provider, or create an editable offline illustration using a scene in Automatic. Files are saved in the chat folder."
 }
 func (*Image) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
@@ -36,6 +38,7 @@ func (*Image) Schema() map[string]any {
 		"pictures":    map[string]any{"description": "Image file paths to edit; omit to generate from text.", "type": "array", "items": map[string]any{"type": "string"}, "maxItems": 16},
 		"size":        map[string]any{"description": "Requested pixel dimensions for the image server, e.g. 1024x1024; omit for its default.", "type": "string"},
 		"count":       map[string]any{"description": "Number of images to make (1–4); defaults to one.", "type": "integer", "minimum": 1, "maximum": 4, "default": 1},
+		"scene":       illustrationSchema(),
 	}, "required": []string{"description"}}
 }
 func (i *Image) Configure(cfg config.Config) { i.mu.Lock(); i.cfg = cfg; i.mu.Unlock() }
@@ -53,6 +56,8 @@ func (i *Image) SetTiming(snapshot func() config.Config, record ImageCalibration
 	i.snapshot, i.record = snapshot, record
 }
 
+func (i *Image) SetHealth(health *ImageHealth) { i.health = health }
+
 func (i *Image) config() config.Config {
 	if i.snapshot != nil {
 		return i.snapshot()
@@ -63,11 +68,15 @@ func (i *Image) config() config.Config {
 }
 
 func (i *Image) Call(ctx context.Context, item *session.Session, args map[string]any) (string, error) {
-	var detail string
-	return i.call(ctx, item, args, &detail)
+	var result imageRun
+	return i.call(ctx, item, args, &result)
 }
 
-func (i *Image) call(ctx context.Context, item *session.Session, args map[string]any, detail *string) (string, error) {
+type imageRun struct {
+	timing, providerReason, illustrationPath string
+}
+
+func (i *Image) call(ctx context.Context, item *session.Session, args map[string]any, result *imageRun) (string, error) {
 	description, _ := args["description"].(string)
 	description = strings.TrimSpace(description)
 	if description == "" {
@@ -81,11 +90,26 @@ func (i *Image) call(ctx context.Context, item *session.Session, args map[string
 		return "", fmt.Errorf("count must be from one to four")
 	}
 	cfg := i.config()
-	// item 345: one resolver for offering the tool and for running it
-	backend, ok := ResolveImageBackend(cfg, item.ConnectionID)
-	if !ok {
-		return "", fmt.Errorf("making pictures is not set up: no image model or ComfyUI workflow is configured; set one up under Models, or ask for a simple drawing instead")
+	agent, connection, _, _ := item.ImageScope()
+	enabled := cfg.AgentImageEnabled(agent, true)
+	if item.Role != "" && item.Role != "b" {
+		enabled = item.ToolEnabled("image")
 	}
+	decision := config.DecideImage(cfg, enabled, connection)
+	if !decision.Enabled {
+		return "", errors.New("image is off for this agent")
+	}
+	pictures, validPictures := args["pictures"].([]any)
+	if args["pictures"] != nil && !validPictures {
+		return "", errors.New("pictures must be a list of files")
+	}
+	if decision.Illustration && (!decision.HasProvider || isIllustrationEdit(pictures)) {
+		return i.illustrate(ctx, item, args, count, pictures, result)
+	}
+	if !decision.HasProvider {
+		return "", errors.New("the selected image provider is unavailable; review Agents → Skills & Tools → Image or switch to Automatic")
+	}
+	backend := decision.Provider
 	input, err := imageInputs(ctx, item, args["pictures"])
 	if err != nil {
 		return "", err
@@ -98,9 +122,20 @@ func (i *Image) call(ctx context.Context, item *session.Session, args map[string
 	}
 	results, err := GeneratePictures(ctx, cfg, backend, llm.ImageRequest{
 		Prompt: description, Size: strings.TrimSpace(stringArg(args, "size")), Count: count, Images: input,
-	}, i.config, i.record, detail)
+	}, i.config, i.record, i.health, &result.timing)
 	if err != nil {
 		item.ReleaseGeneratedImages(count)
+		var failure imageProviderFailure
+		if errors.As(err, &failure) {
+			result.providerReason = failure.reason
+			if ctx.Err() == nil && decision.Illustration && failure.fallback && len(input) == 0 {
+				content, illustrationErr := i.illustrate(ctx, item, args, count, nil, result)
+				if illustrationErr == nil {
+					return content, nil
+				}
+				return "", fmt.Errorf("%w · offline illustration: %v", err, illustrationErr)
+			}
+		}
 		return "", err
 	}
 	if len(results) > count {
@@ -135,11 +170,87 @@ func (i *Image) call(ctx context.Context, item *session.Session, args map[string
 	return "saved pictures: " + strings.Join(paths, ", "), nil
 }
 
-func (i *Image) CallDetailed(ctx context.Context, item *session.Session, args map[string]any) CallDetail {
-	var detail string
-	content, err := i.call(ctx, item, args, &detail)
+func isIllustrationEdit(pictures []any) bool {
+	if len(pictures) != 1 {
+		return false
+	}
+	name, _ := pictures[0].(string)
+	return strings.HasPrefix(filepath.Base(name), "illustration-") && strings.EqualFold(filepath.Ext(name), ".svg")
+}
+
+func (i *Image) illustrate(ctx context.Context, item *session.Session, args map[string]any, count int, pictures []any, result *imageRun) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if count != 1 {
+		return "", errors.New("offline illustration draws one scene per call")
+	}
+	var prior illustrationScene
+	if len(pictures) != 0 {
+		if !isIllustrationEdit(pictures) {
+			return "", errors.New("offline editing supports an SVG illustration created by this tool")
+		}
+		source := pictures[0].(string)
+		root, err := item.ReadRoot(source)
+		if err != nil {
+			return "", err
+		}
+		path, err := resolveForSessionTool(ctx, item, root, source)
+		if err != nil {
+			return "", err
+		}
+		prior, err = readIllustration(path)
+		if err != nil {
+			return "", err
+		}
+	}
+	scene, err := parseIllustration(args["scene"], prior)
 	if err != nil {
-		return CallDetail{Err: err, Metadata: map[string]any{"image_timing": detail}}
+		return "", err
+	}
+	if !item.ReserveGeneratedImages(1) {
+		return "", errors.New("picture limit is eight per run")
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			item.ReleaseGeneratedImages(1)
+		}
+	}()
+	var id [6]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return "", err
+	}
+	name := fmt.Sprintf("illustration-%x.svg", id)
+	root, err := item.WriteRoot(name)
+	if err != nil {
+		return "", err
+	}
+	path, err := Resolve(root, name)
+	if err != nil {
+		return "", err
+	}
+	body := renderIllustration(scene)
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		return "", err
+	}
+	committed = true
+	result.illustrationPath = name
+	return "saved pictures: " + name, nil
+}
+
+func (i *Image) CallDetailed(ctx context.Context, item *session.Session, args map[string]any) CallDetail {
+	var result imageRun
+	content, err := i.call(ctx, item, args, &result)
+	metadata := map[string]any{"image_timing": result.timing}
+	if result.providerReason != "" {
+		metadata["image_provider_reason"] = result.providerReason
+	}
+	if err != nil {
+		return CallDetail{Err: err, Metadata: metadata}
 	}
 	names := strings.Split(strings.TrimPrefix(content, "saved pictures: "), ", ")
 	files := make([]any, 0, len(names))
@@ -156,9 +267,20 @@ func (i *Image) CallDetailed(ctx context.Context, item *session.Session, args ma
 		if statErr != nil {
 			return CallDetail{Err: statErr}
 		}
-		files = append(files, map[string]any{"path": name, "bytes": info.Size()})
+		file := map[string]any{"path": name, "bytes": info.Size()}
+		if name == result.illustrationPath {
+			file["kind"], file["mime"], file["editable"] = "illustration", "image/svg+xml", true
+		}
+		files = append(files, file)
 	}
-	return CallDetail{Content: content, Metadata: map[string]any{"files": files, "image_timing": detail}}
+	metadata["files"] = files
+	if result.illustrationPath != "" {
+		content += "\nOffline illustration · editable SVG. PNG export is available in the desktop chat."
+		if result.providerReason != "" {
+			content += "\nProvider outcome: " + result.providerReason
+		}
+	}
+	return CallDetail{Content: content, Metadata: metadata}
 }
 
 func imageInputs(ctx context.Context, item *session.Session, raw any) ([]llm.ImageInput, error) {

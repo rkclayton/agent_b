@@ -38,6 +38,7 @@ export function filesFromResponse(items, recordedDelivery) {
           runID: item.run_id || callRuns.get(item.callID) || "",
           openScope: "workspace",
           openPath: path,
+          ...(entry.kind === "illustration" && entry.editable === true ? { illustration: true } : {}),
         });
       }
     } catch {}
@@ -176,7 +177,7 @@ export function createDeliveredFile(document, file, status, actions, url, svg = 
   title.textContent = name;
   title.title = file.path;
   detail.className = "chat-delivered-detail";
-  const kind = image || svg ? "Image" : /^(CSV|XLS|XLSX|TSV)$/.test(type) ? "Spreadsheet" : /^(ZIP|7Z|TAR|GZ)$/.test(type) ? "Archive" : openableFile(file.path) ? "Document" : "File";
+  const kind = file.illustration ? "Offline illustration" : image || svg ? "Image" : /^(CSV|XLS|XLSX|TSV)$/.test(type) ? "Spreadsheet" : /^(ZIP|7Z|TAR|GZ)$/.test(type) ? "Archive" : openableFile(file.path) ? "Document" : "File";
   const description = `${kind} · ${formatBytes(status.bytes ?? file.bytes)}`;
   detail.textContent = missing ? "No longer on disk" : description;
   icon.textContent = type;
@@ -204,6 +205,26 @@ export function createDeliveredFile(document, file, status, actions, url, svg = 
           body.append(fullSize);
         };
         controls.append(expand);
+      }
+      if (svg && file.illustration) {
+        if (actions.editIllustration) {
+          const edit = document.createElement("button");
+          edit.type = "button";
+          artifactAction(edit, "Edit illustration", "✎");
+          edit.onclick = actions.editIllustration;
+          controls.append(edit);
+        }
+        const png = document.createElement("button");
+        png.type = "button";
+        png.textContent = "PNG";
+        png.setAttribute("aria-label", "Download PNG");
+        png.onclick = async () => {
+          png.disabled = true;
+          try { await downloadIllustrationPNG(document, previewURL, name); }
+          catch { detail.textContent = `${description} · PNG export unavailable`; }
+          finally { png.disabled = false; }
+        };
+        controls.append(png);
       }
     }
     for (const [label, click] of [["Open", openableFile(file.path) && actions.openFile], ["Show in folder", actions.openFolder]]) {
@@ -238,6 +259,24 @@ export function createDeliveredFile(document, file, status, actions, url, svg = 
     root.append(preview);
   }
   return root;
+}
+
+async function downloadIllustrationPNG(document, url, name) {
+  const image = document.createElement("img");
+  image.src = url;
+  await image.decode();
+  if (image.naturalWidth !== 960 || image.naturalHeight !== 640) throw new Error("Unexpected illustration size");
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  canvas.getContext("2d").drawImage(image, 0, 0);
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error("PNG export failed");
+  const link = document.createElement("a");
+  link.download = name.replace(/\.svg$/i, ".png");
+  link.href = URL.createObjectURL(blob);
+  link.click();
+  requestAnimationFrame(() => URL.revokeObjectURL(link.href));
 }
 
 export function createFileChip(document, file, status, actions, presentation = {}) {

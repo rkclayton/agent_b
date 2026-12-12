@@ -72,15 +72,24 @@ type ImageCalibration func(policy ImagePolicy, elapsedNS int64) (ImagePolicy, er
 
 var errImageDeadline = errors.New("Agent_b image timeout")
 
-func GeneratePictures(ctx context.Context, cfg config.Config, backend ImageBackend, request llm.ImageRequest, snapshot func() config.Config, record ImageCalibration, detail *string) ([]llm.ImageResult, error) {
+func GeneratePictures(ctx context.Context, cfg config.Config, backend ImageBackend, request llm.ImageRequest, snapshot func() config.Config, record ImageCalibration, health *ImageHealth, detail *string) (_ []llm.ImageResult, err error) {
 	var workflow map[string]any
 	comfy := cfg.Images.ComfyUI
 	if backend.Kind == "comfyui" {
-		var err error
-		workflow, err = LoadComfyWorkflow(comfy.Workflow)
+		workflow, err = configuredComfyWorkflow(cfg)
 		if err != nil {
-			return nil, fmt.Errorf("the ComfyUI workflow could not be read: %w", err)
+			return nil, imageProviderFailure{error: fmt.Errorf("the ComfyUI workflow could not be read: %w", err), reason: "invalid_workflow"}
 		}
+	}
+	if health != nil {
+		key := imageHealthKey(cfg, backend, workflow)
+		if len(request.Images) != 0 {
+			key += "/edit"
+		} else {
+			key += "/generate"
+		}
+		serial := health.serial.Add(1)
+		defer func() { health.observe(key, serial, err) }()
 	}
 	runJob := func(ctx context.Context, generate func(context.Context) ([]llm.ImageResult, error)) ([]llm.ImageResult, error) {
 		current := cfg
@@ -136,13 +145,13 @@ func runImageJob(ctx context.Context, policy ImagePolicy, record ImageCalibratio
 	detail := fmt.Sprintf("%s · %s elapsed", policy.Description(), elapsed.Round(time.Millisecond))
 	switch {
 	case errors.Is(context.Cause(job), errImageDeadline):
-		return nil, detail, fmt.Errorf("%w · %s · Settings → Agents → Skills", errImageDeadline, detail)
+		return nil, detail, imageProviderFailure{error: fmt.Errorf("%w · %s · Settings → Agents → Skills", errImageDeadline, detail), reason: "timeout", uncertain: true}
 	case errors.Is(ctx.Err(), context.Canceled):
 		return nil, detail, fmt.Errorf("image request canceled · %s: %w", detail, ctx.Err())
 	case ctx.Err() != nil:
 		return nil, detail, fmt.Errorf("run deadline ended the image request · %s: %w", detail, ctx.Err())
 	case err != nil:
-		return nil, detail + " · Settings → Agents → Skills", imageCallError(err)
+		return nil, detail + " · Settings → Agents → Skills", imageProviderError(err)
 	}
 	if policy.Learning && record != nil {
 		next, saveErr := record(policy, max(1, elapsed.Nanoseconds()))

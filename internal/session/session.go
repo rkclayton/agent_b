@@ -602,6 +602,28 @@ func (s *Session) ToolEnabled(name string) bool {
 	defer s.mu.Unlock()
 	return s.ToolsEnabled[name]
 }
+
+func (s *Session) RefreshImageCapability(settings config.Config, connection *config.Connection) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Closed || s.ReadOnlyHistory {
+		return
+	}
+	if s.Role == "b" && s.ReadGrant == "" {
+		if s.ToolsEnabled == nil {
+			s.ToolsEnabled = map[string]bool{}
+		}
+		s.ToolsEnabled["image"] = settings.AgentImageEnabled(s.AgentID, s.ToolsEnabled["image"])
+	}
+	s.MediaCapabilities = MediaCapabilities(settings, connection, s.ToolsEnabled)
+	s.MediaCapabilitiesSet = true
+}
+
+func (s *Session) ImageScope() (agentID, connectionID string, override, enabled bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.AgentID, s.ConnectionID, s.modelOverride, s.ToolsEnabled["image"]
+}
 func (s *Session) ToggleTool(name string, enabled bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

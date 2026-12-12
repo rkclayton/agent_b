@@ -13,7 +13,7 @@ await mkdir(evidence, { recursive: true });
 const root = await mkdtemp(join(tmpdir(), "agentb-svg-"));
 const name = "Overview café.svg";
 const invalidName = "Unreadable.svg";
-const draw = "Draw a fixture overview.";
+const draw = "Deliver the fixture overview as an SVG file.";
 const invalid = "Deliver an unreadable drawing fixture.";
 const code = "Show the SVG markup as an example.";
 const codeExample = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"></svg>';
@@ -50,6 +50,9 @@ const model = createServer(async (req, res) => {
     delta = { tool_calls: [{ index: 0, id: question === draw ? "draw-overview" : "draw-invalid", type: "function", function: {
       name: "write_file", arguments: JSON.stringify(args),
     } }] };
+  }
+  if (written && (question === draw || question === invalid)) {
+    delta.content += "\n\n[Delivered SVG](" + encodeURIComponent(question === draw ? name : invalidName) + ")";
   }
   if (question === code) delta.content += "\n\n```svg\n" + codeExample + "\n```";
   res.setHeader("Content-Type", "text/event-stream");
@@ -120,6 +123,10 @@ try {
   assert.ok(requests[0].tools.some(tool => tool.function.name === "write_file"));
   assert.ok(!requests[0].tools.some(tool => tool.function.name === "visualization"));
   await download(card, name, drawing);
+  await card.getByRole("button", { name: "View full size" }).click();
+  const expanded = page.getByRole("dialog", { name }).getByRole("img", { name });
+  await waitFor(() => expanded.evaluate(hasImage), "full-size SVG decode");
+  await page.getByRole("dialog", { name }).getByRole("button", { name: "Close" }).click();
   const reference = new URL(await card.getByRole("link", { name: "Download SVG" }).getAttribute("href"), harness.base);
   const direct = new URL(previewResponse.url());
   assert.equal((await page.request.get(direct.href)).status(), 404);
@@ -153,14 +160,15 @@ try {
   for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
     await page.setViewportSize({ width, height });
     if (width === 304 && await page.locator("body.chat-list-visible").count()) {
-      const edge = await page.locator(".chat-list-resize").boundingBox();
-      await page.mouse.move(edge.x + edge.width / 2, edge.y + 20);
-      await page.mouse.down();
-      await page.mouse.move(0, edge.y + 20);
-      await page.mouse.up();
+      await page.getByRole("separator", { name: "Collapse chats" }).press("Enter");
     }
     const image = reopened.getByRole("img", { name });
-    await image.scrollIntoViewIfNeeded();
+    try {
+      await image.scrollIntoViewIfNeeded();
+    } catch (error) {
+      await page.screenshot({ path: join(evidence, `svg-reopen-failed-${width}.png`) });
+      throw new Error(`Reopened SVG card: ${await reopened.innerText()}`, { cause: error });
+    }
     await waitFor(() => image.evaluate(hasImage), "reopened image decode");
     const bounds = await image.boundingBox();
     assert.ok(Math.abs(bounds.width - bounds.height * 480 / 180) < 2);

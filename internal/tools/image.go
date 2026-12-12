@@ -19,8 +19,10 @@ import (
 )
 
 type Image struct {
-	mu  sync.RWMutex
-	cfg config.Config
+	mu       sync.RWMutex
+	cfg      config.Config
+	snapshot func() config.Config
+	record   ImageCalibration
 }
 
 func NewImage() *Image      { return &Image{} }
@@ -47,9 +49,25 @@ func (i *Image) DescriptionFor(map[string]bool) string {
 	}
 	return i.Description()
 }
-func (i *Image) config() config.Config { i.mu.RLock(); defer i.mu.RUnlock(); return i.cfg }
+func (i *Image) SetTiming(snapshot func() config.Config, record ImageCalibration) {
+	i.snapshot, i.record = snapshot, record
+}
+
+func (i *Image) config() config.Config {
+	if i.snapshot != nil {
+		return i.snapshot()
+	}
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.cfg
+}
 
 func (i *Image) Call(ctx context.Context, item *session.Session, args map[string]any) (string, error) {
+	var detail string
+	return i.call(ctx, item, args, &detail)
+}
+
+func (i *Image) call(ctx context.Context, item *session.Session, args map[string]any, detail *string) (string, error) {
 	description, _ := args["description"].(string)
 	description = strings.TrimSpace(description)
 	if description == "" {
@@ -78,26 +96,18 @@ func (i *Image) Call(ctx context.Context, item *session.Session, args map[string
 	if !item.ReserveGeneratedImages(count) {
 		return "", fmt.Errorf("picture limit is eight per run")
 	}
-	var results []llm.ImageResult
-	if backend.Kind == "comfyui" {
-		comfy := cfg.Images.ComfyUI
-		workflow, loadErr := LoadComfyWorkflow(comfy.Workflow)
-		if loadErr != nil {
-			item.ReleaseGeneratedImages(count)
-			return "", fmt.Errorf("the ComfyUI workflow could not be read: %v", loadErr)
-		}
-		results, err = llm.ComfyImages(ctx, llm.ComfyRequest{BaseURL: comfy.URL, Workflow: workflow, PromptNode: comfy.PromptNode, PromptField: comfy.PromptField,
-			OutputNode: comfy.OutputNode, ImageNode: comfy.ImageNode, ImageField: comfy.ImageField, Prompt: description, Count: count, Images: input})
-	} else {
-		results, err = llm.New(backend.Connection).Images(ctx, llm.ImageRequest{Prompt: description, Model: strings.TrimSpace(cfg.Images.Model), Size: strings.TrimSpace(stringArg(args, "size")), Count: count, Images: input})
-	}
+	results, err := GeneratePictures(ctx, cfg, backend, llm.ImageRequest{
+		Prompt: description, Size: strings.TrimSpace(stringArg(args, "size")), Count: count, Images: input,
+	}, i.config, i.record, detail)
 	if err != nil {
 		item.ReleaseGeneratedImages(count)
-		return "", imageCallError(err)
+		return "", err
 	}
 	if len(results) > count {
-		item.ReleaseGeneratedImages(count)
-		return "", fmt.Errorf("server returned more pictures than requested")
+		if backend.Kind != "comfyui" || !item.ReserveGeneratedImages(len(results)-count) {
+			item.ReleaseGeneratedImages(count)
+			return "", fmt.Errorf("server returned more pictures than the run can accept")
+		}
 	}
 	if len(results) < count {
 		item.ReleaseGeneratedImages(count - len(results))
@@ -126,9 +136,10 @@ func (i *Image) Call(ctx context.Context, item *session.Session, args map[string
 }
 
 func (i *Image) CallDetailed(ctx context.Context, item *session.Session, args map[string]any) CallDetail {
-	content, err := i.Call(ctx, item, args)
+	var detail string
+	content, err := i.call(ctx, item, args, &detail)
 	if err != nil {
-		return CallDetail{Err: err}
+		return CallDetail{Err: err, Metadata: map[string]any{"image_timing": detail}}
 	}
 	names := strings.Split(strings.TrimPrefix(content, "saved pictures: "), ", ")
 	files := make([]any, 0, len(names))
@@ -147,7 +158,7 @@ func (i *Image) CallDetailed(ctx context.Context, item *session.Session, args ma
 		}
 		files = append(files, map[string]any{"path": name, "bytes": info.Size()})
 	}
-	return CallDetail{Content: content, Metadata: map[string]any{"files": files}}
+	return CallDetail{Content: content, Metadata: map[string]any{"files": files, "image_timing": detail}}
 }
 
 func imageInputs(ctx context.Context, item *session.Session, raw any) ([]llm.ImageInput, error) {

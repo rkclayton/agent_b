@@ -2,7 +2,7 @@ import { api, reduce, setActive, store, subscribe } from "./bus.js";
 import { operatorStatusView } from "./operator-status.js";
 import { navigationSurfaceReady, recordViewMount } from "./navigation-telemetry.js";
 import { notePage } from "./page-health.js";
-import { connectionActions, connectionFailureSentence, renderConnectionsPage, updateManagedModelRow, setImageTestLine } from "./settings-connections.js";
+import { connectionActions, connectionFailureSentence, renderConnectionsPage, updateManagedModelRow, setImageTestLine, setImageTiming, setImageTimeoutDraft, setImageTesting } from "./settings-connections.js";
 import { aboutActions, renderAboutPage } from "./settings-about.js";
 import { chatActions, renderChatsPage } from "./settings-chats.js";
 import { generalActions, renderGeneralPage } from "./settings-general.js";
@@ -97,6 +97,7 @@ let settingsSaveDone = Promise.resolve();
 let settingsSaveMessage = "Saved";
 let settingsSaveAlarm = false;
 let activeSection = "models";
+let imageTimingRequest = 0, imageTestController = null;
 let protectedSelect = null;
 let deferredSettingsRender = false;
 let pressedControl = null;
@@ -265,6 +266,7 @@ export function initSettings(entry = {}) {
     }
   });
   subscribe((_state, event) => {
+    if (imageTimingVisible() && event.type === "config.changed") void refreshImageTiming();
     if (agentMemoryVisible() &&
         ["snapshot", "active.changed", "selection.changed", "config.changed"].includes(event.type) &&
         agentMemorySelection().key !== memorySelectionKey) void refreshAgentMemory();
@@ -346,6 +348,24 @@ function refreshAbout() {
   }).catch(() => {}).finally(() => { aboutRefresh = null; });
 }
 
+function imageTimingVisible() {
+  return open && activeSection === "agents" && agentTab === "skills" && expanded.has("tool:image");
+}
+
+async function refreshImageTiming() {
+  if (store.replay) return;
+  const request = ++imageTimingRequest;
+  let timing = null;
+  try { timing = await api("/api/images/timing", undefined, "GET"); } catch {}
+  if (request !== imageTimingRequest) return;
+  setImageTiming(timing);
+  if (imageTimingVisible()) render();
+}
+
+sheet.addEventListener("input", (event) => {
+  if (event.target.matches(".image-timeout")) setImageTimeoutDraft(event.target.value);
+});
+
 export function openSettings(section = "") {
   const started = performance.now();
   if (!open) {
@@ -379,6 +399,7 @@ export function openSettings(section = "") {
   void refreshCredentials().then(() => { if (open) render(); });
   if (activeSection === "storage") void refreshStorage();
   if (activeSection === "about") refreshAbout();
+  if (imageTimingVisible()) void refreshImageTiming();
   requestAnimationFrame(() => {
     const selected = sheet.querySelector(".settings-nav button.selected");
     selected?.scrollIntoView({ block: "nearest", inline: "start" });
@@ -1270,13 +1291,32 @@ async function runAction(event, button, action, id) {
 		await saveSettings("images.");
 		return;
 	}
+  if (action === "image-timeout-save" || action === "image-timeout-learn") {
+    const input = sheet.querySelector(".image-timeout");
+    const learn = action === "image-timeout-learn";
+    if (!learn && (!input?.reportValidity() || !input.value)) return;
+    try {
+      ++imageTimingRequest;
+      setImageTiming(await api("/api/images/timing", learn ? { action: "learn" } : { action: "manual", timeout_ms: Math.round(input.valueAsNumber * 1000) }));
+      setImageTimeoutDraft("");
+      setImageTestLine("");
+    } catch (error) { setImageTestLine(error.message); }
+    return render();
+  }
 	if (action === "image-test") {
-		setImageTestLine("Testing…"); render();
+    if (imageTestController) {
+      imageTestController.abort();
+      return;
+    }
+    const controller = imageTestController = new AbortController();
+		setImageTesting(true); setImageTestLine("Testing…"); render();
 		try {
-			const result = await api("/api/images/test", {});
+			const result = await api("/api/images/test", {}, "POST", { signal: controller.signal });
 			const size = result.bytes < 1024 ? `${result.bytes} B` : `${Math.round(result.bytes / 1024)} KB`;
 			setImageTestLine(`Made a picture with ${result.where} (${size}, ${(result.ms / 1000).toFixed(1)} s)${result.edit ? "" : " · makes pictures only"}`);
-		} catch (error) { setImageTestLine(error.message); }
+		} catch (error) { setImageTestLine(controller.signal.aborted ? "Image test stopped" : error.message); }
+    finally { imageTestController = null; setImageTesting(false); }
+    void refreshImageTiming();
 		return render();
 	}
 	if (action === "close-error-details") { errorPanel = ""; return render(); }
@@ -1316,6 +1356,7 @@ async function runAction(event, button, action, id) {
     if (activeSection === "permissions") void refreshPermissionLists();
     if (agentMemoryVisible()) void refreshAgentMemory();
     if (activeSection === "about") refreshAbout();
+    if (imageTimingVisible()) void refreshImageTiming();
     notePage(activeSection);
     writeSettingsAddress();
 		render();
@@ -1469,6 +1510,7 @@ async function runAction(event, button, action, id) {
 	if (action === "skill-row-toggle" || action === "tool-row-toggle") {
     const key = `${action === "skill-row-toggle" ? "skill" : "tool"}:${id}`;
     if (!expanded.delete(key)) expanded.add(key);
+    if (key === "tool:image" && imageTimingVisible()) void refreshImageTiming();
     return render();
   }
   if (action === "code-override") {

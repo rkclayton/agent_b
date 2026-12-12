@@ -15,6 +15,7 @@ var slug = regexp.MustCompile(`^[a-z0-9-]+$`)
 var storedCredentialName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 var serviceEnvironmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var imageRouteKey = regexp.MustCompile(`^(comfyui|model):[a-f0-9]{64}$`)
 
 func (c Config) Validate() error {
 	if err := c.validateBasics(); err != nil {
@@ -29,6 +30,24 @@ func (c Config) Validate() error {
 	}
 	if c.Images.Connection == "" && c.Images.Model != "" {
 		return fmt.Errorf("images.model: must be empty while images.connection uses the chat's connection")
+	}
+	if len(c.Images.Timings) > MaxImageTimings {
+		return fmt.Errorf("images.timings: at most %d routes", MaxImageTimings)
+	}
+	imageRoutes := make(map[string]bool, len(c.Images.Timings))
+	for _, timing := range c.Images.Timings {
+		if !imageRouteKey.MatchString(timing.Route) || imageRoutes[timing.Route] ||
+			timing.ManualMS < 0 || timing.ManualMS > MaxImageTimeoutMS ||
+			timing.Series < 0 || timing.Count < 0 || timing.Count > len(timing.Samples) ||
+			(timing.ManualMS == 0 && timing.Series == 0) || (timing.ManualMS != 0 && timing.Count != 0) {
+			return fmt.Errorf("images.timings: invalid or repeated route timing")
+		}
+		imageRoutes[timing.Route] = true
+		for _, sample := range timing.Samples[:timing.Count] {
+			if sample <= 0 || sample > maxImageSampleNS {
+				return fmt.Errorf("images.timings: invalid sample duration")
+			}
+		}
 	}
 	// item 345: ComfyUI as the picture provider
 	switch strings.ToLower(strings.TrimSpace(c.Images.Provider)) {

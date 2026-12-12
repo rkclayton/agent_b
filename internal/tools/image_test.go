@@ -197,14 +197,14 @@ func TestImageErrorsAreOneLineAndLeaveNoFile2s3(t *testing.T) {
 		{"timeout", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			time.Sleep(1200 * time.Millisecond)
 			w.WriteHeader(http.StatusOK)
-		}), "the picture request timed out"},
+		}), "Agent_b image timeout"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			tool, item, server := imageToolFixture(t, test.handler)
 			defer server.Close()
 			_, err := tool.Call(context.Background(), item, map[string]any{"description": "x"})
-			if err == nil || err.Error() != test.want || strings.Contains(err.Error(), "\n") {
+			if err == nil || (err.Error() != test.want && !strings.HasPrefix(err.Error(), test.want+" · ")) || strings.Contains(err.Error(), "\n") {
 				t.Fatalf("err=%v", err)
 			}
 			if files, _ := filepath.Glob(filepath.Join(item.Workspace, "image-*")); len(files) != 0 {

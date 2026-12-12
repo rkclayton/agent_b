@@ -827,7 +827,7 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	}
 	processStart := name == "process" && args["action"] == "start"
 	shellStart := name == "shell" || processStart
-	if name == "shell" || name == "run_script" || name == "search" || name == "search_text" {
+	if name == "shell" || name == "run_script" || name == "search" || name == "search_text" || name == "image" {
 		ctx = r.withToolProgress(ctx, s, runID, name, func() map[string]any { return args })
 	}
 	if path, ok := args["path"].(string); ok {

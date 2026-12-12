@@ -1652,6 +1652,17 @@ function toolTick(sessionID, entry, thought = null, change = null) {
   }
   toggleClass(view.button, "alarm", failed);
   if (open) {
+    if (entry.name === "image") {
+      const session = store.sessions[sessionID];
+      const timing = entry.result?.image_timing || (runningToolTime(session, entry) !== null ? session.activity.tool_last_line : "");
+      if (!view.imageTiming) {
+        view.imageTiming = document.createElement("div");
+        view.imageTiming.className = "tool-detail";
+      }
+      setText(view.imageTiming, timing || "");
+      if (timing && !view.imageTiming.isConnected) view.root.insertBefore(view.imageTiming, view.pre.isConnected ? view.pre : null);
+      else if (!timing) view.imageTiming.remove();
+    }
     if (entry.detail_deferred && !view.loaded && !view.loading && !view.loadError) {
       view.abort = new AbortController();
       const pending = api(`/api/sessions/${encodeURIComponent(sessionID)}/tool-result?key=${encodeURIComponent(entry.key)}`, undefined, "GET", { signal: view.abort.signal });
@@ -1693,6 +1704,7 @@ function toolTick(sessionID, entry, thought = null, change = null) {
     } else view.thought?.remove();
     if (!view.pre.isConnected) view.root.append(view.pre);
   } else if (view.pre.isConnected || view.thought?.isConnected) {
+    view.imageTiming?.remove();
     view.thought?.remove();
     view.abort?.abort();
     view.pre.remove();

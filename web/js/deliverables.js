@@ -1,5 +1,6 @@
 import { artifactAction } from "./artifact-action.js";
 import { attachArtifactPreview, canPreviewArtifact } from "./artifact-preview.js";
+import { openArtifactDialog } from "./artifact-dialog.js";
 
 export function filesFromResponse(items, recordedDelivery) {
   const delivery = recordedDelivery || (items || []).find((item) => {
@@ -165,8 +166,9 @@ export function createDeliveredFile(document, file, status, actions, url, svg = 
   const root = document.createElement("div");
   const { name, type, image } = attachmentDisplay(file);
   const missing = status.state === "missing";
-  root.className = `chat-delivered-file${svg ? " chat-delivered-svg" : ""}${missing ? " missing" : ""}`;
-  const icon = document.createElement(image && !missing ? "img" : "span");
+  const previewURL = url + (url.includes("?") ? "&" : "?") + (svg ? "preview=1" : "raster=1");
+  root.className = `chat-delivered-file${image || svg ? " chat-delivered-image" : ""}${svg ? " chat-delivered-svg" : ""}${missing ? " missing" : ""}`;
+  const icon = document.createElement("span");
   icon.className = "chat-delivered-icon";
   const words = document.createElement("div"), title = document.createElement("div"), detail = document.createElement("div");
   words.className = "chat-delivered-words";
@@ -177,12 +179,7 @@ export function createDeliveredFile(document, file, status, actions, url, svg = 
   const kind = image || svg ? "Image" : /^(CSV|XLS|XLSX|TSV)$/.test(type) ? "Spreadsheet" : /^(ZIP|7Z|TAR|GZ)$/.test(type) ? "Archive" : openableFile(file.path) ? "Document" : "File";
   const description = `${kind} · ${formatBytes(status.bytes ?? file.bytes)}`;
   detail.textContent = missing ? "No longer on disk" : description;
-  if (image && !missing) {
-    icon.alt = "";
-    icon.loading = "lazy";
-    icon.onload = () => { detail.textContent = `${description} · ${icon.naturalWidth} × ${icon.naturalHeight}`; };
-    if (status.state === "ready") icon.src = url;
-  } else icon.textContent = type;
+  icon.textContent = type;
   words.append(title, detail);
   root.append(icon, words);
   if (!missing) {
@@ -194,6 +191,20 @@ export function createDeliveredFile(document, file, status, actions, url, svg = 
       download.download = name;
       artifactAction(download, svg ? "Download SVG" : "Download", "↓");
       controls.append(download);
+      if (svg) {
+        const expand = document.createElement("button");
+        expand.type = "button";
+        artifactAction(expand, "View full size", "↗");
+        expand.onclick = () => {
+          const { body } = openArtifactDialog(document, expand, name);
+          const fullSize = document.createElement("img");
+          fullSize.className = "artifact-dialog-image";
+          fullSize.alt = name;
+          fullSize.src = previewURL;
+          body.append(fullSize);
+        };
+        controls.append(expand);
+      }
     }
     for (const [label, click] of [["Open", openableFile(file.path) && actions.openFile], ["Show in folder", actions.openFolder]]) {
       if (!click) continue;
@@ -213,16 +224,17 @@ export function createDeliveredFile(document, file, status, actions, url, svg = 
     }
     root.append(controls);
   }
-  if (svg && status.state === "ready") {
+  if ((image || svg) && status.state === "ready") {
     const preview = document.createElement("img");
-    preview.className = "chat-svg-preview";
+    preview.className = svg ? "chat-image-preview chat-svg-preview" : "chat-image-preview";
     preview.loading = "lazy";
     preview.alt = name;
     preview.onerror = () => {
       preview.remove();
       detail.textContent = `${description} · Preview unavailable`;
     };
-    preview.src = url + "&preview=1";
+    preview.onload = () => { detail.textContent = `${description} · ${preview.naturalWidth} × ${preview.naturalHeight}`; };
+    preview.src = previewURL;
     root.append(preview);
   }
   return root;

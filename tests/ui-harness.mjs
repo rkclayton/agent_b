@@ -107,6 +107,11 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 		const messages = modelRequest.messages || [];
 		const userAt = messages.findLastIndex((message) => message.role === "user");
 		const user = String(messages[userAt]?.content || "");
+		if (modelRequest.stream && user === "acceptance: generate portrait and landscape" && !messages.slice(userAt + 1).some(message => message.role === "tool")) {
+			const call = { index: 0, id: "picture-fixture", type: "function", function: { name: "image", arguments: JSON.stringify({ description: "portrait and landscape" }) } };
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+		}
 		if (modelRequest.stream && user === "acceptance: command time limit" && !messages.slice(userAt + 1).some(message => message.role === "tool")) {
 			const call = { index: 0, id: "command-limit-fixture", type: "function", function: { name: "shell", arguments: JSON.stringify({ command: "Start-Sleep -Seconds 5" }) } };
 			response.writeHead(200, { "Content-Type": "text/event-stream" });

@@ -44,6 +44,10 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+	if r.URL.Query().Get("raster") == "1" {
+		serveRasterImage(w, r, file, info)
+		return
+	}
 	if r.Method == http.MethodGet && r.URL.Query().Get("preview") == "1" {
 		serveArtifactPreview(w, r, file, info)
 		return
@@ -53,6 +57,27 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", disposition)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	http.ServeContent(w, r, name, info.ModTime(), file)
+}
+
+func serveRasterImage(w http.ResponseWriter, r *http.Request, file *os.File, info os.FileInfo) {
+	if r.Header.Get("Sec-Fetch-Dest") != "image" || info.Size() > 64<<20 {
+		http.NotFound(w, r)
+		return
+	}
+	var prefix [512]byte
+	n, _ := file.ReadAt(prefix[:], 0)
+	kind := http.DetectContentType(prefix[:n])
+	switch kind {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", kind)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'none'")
+	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 }
 
 func openWorkspaceFile(root, path string) (*os.File, os.FileInfo, bool) {

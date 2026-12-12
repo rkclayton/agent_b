@@ -2716,6 +2716,13 @@
 .browser-data-actions button.alarm { color:var(--alarm); }
 
 /* item 345: ComfyUI's fields under the image routing, each value beside its label */
+.setting-row.image-routing-row { grid-template-columns: max-content minmax(0, 1fr); align-items: start; }
+.setting-row.image-routing-row > div { display: grid; justify-items: start; }
+.image-routing-row .choice-row { justify-content: flex-start; align-items: center; gap: var(--s1); }
+.settings-content .image-route-options select { width: auto; max-width: 100%; }
+.image-timing-row > label { display: inline-flex; align-items: center; gap: var(--s1); }
+.settings-content .image-timing-row input { width: 9ch; }
+.image-routing-row button { white-space: nowrap; }
 .image-comfy-row {
   display: grid;
   grid-template-columns: max-content minmax(0, 28ch);
@@ -2725,6 +2732,9 @@
 }
 .image-comfy-label { display: contents; color: var(--muted, inherit); }
 .image-comfy-row > button { grid-column: 2; justify-self: start; }
+@media (max-width: 700px) {
+  .setting-row.image-routing-row { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* item 34q: the most-used agents under the two activity cards — the chart
    palette's first three colours, no motion, one compact row per agent */

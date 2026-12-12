@@ -18,6 +18,7 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
 function comfyStandIn() {
   const jobs = new Map();
+  const pictures = new Map();
   const server = createServer((request, response) => {
     const url = new URL(request.url, "http://comfy");
     let body = "";
@@ -33,24 +34,27 @@ function comfyStandIn() {
       if (url.pathname.startsWith("/history/")) {
         const id = url.pathname.slice(9);
         response.writeHead(200, { "Content-Type": "application/json" });
-        return response.end(JSON.stringify({ [id]: { outputs: { 9: { images: [{ filename: `${id}.png`, subfolder: "", type: "output" }] } }, status: { status_str: "success", completed: true } } }));
+        const files = jobs.get(id)?.["6"].inputs.text === "portrait and landscape" ? ["portrait.png", "landscape.png"] : [`${id}.png`];
+        return response.end(JSON.stringify({ [id]: { outputs: { 9: { images: files.map(filename => ({ filename, subfolder: "", type: "output" })) } }, status: { status_str: "success", completed: true } } }));
       }
-      if (url.pathname === "/view") { response.writeHead(200, { "Content-Type": "image/png" }); return response.end(png); }
+      if (url.pathname === "/view") { response.writeHead(200, { "Content-Type": "image/png" }); return response.end(pictures.get(url.searchParams.get("filename")) || png); }
       response.writeHead(404); response.end();
     });
   });
-  return new Promise((done) => server.listen(0, "127.0.0.1", () => done({ server, jobs, url: `http://127.0.0.1:${server.address().port}` })));
+  return new Promise((done) => server.listen(0, "127.0.0.1", () => done({ server, jobs, pictures, url: `http://127.0.0.1:${server.address().port}` })));
 }
 
 test("the image routing takes a ComfyUI workflow and its Test makes a picture", async ({}, testInfo) => {
   test.setTimeout(180_000);
   const root = await mkdtemp(join(tmpdir(), "agentb-345-img-"));
-  const exe = join(root, "Agent_b.exe");
-  await run(join(repo, ".tools", "go", "bin", "go.exe"), ["build", "-o", exe, "./cmd/harness"], { cwd: repo, windowsHide: true });
+  const exe = process.env.AGENTB_IMAGE_TEST_EXE || join(root, "Agent_b.exe");
+  if (!process.env.AGENTB_IMAGE_TEST_EXE) {
+    await run(join(repo, ".tools", "go", "bin", "go.exe"), ["build", "-o", exe, "./cmd/harness"], { cwd: repo, windowsHide: true });
+  }
   const comfy = await comfyStandIn();
   const workflow = join(root, "workflow.json");
   await writeFile(workflow, JSON.stringify({ 3: { class_type: "KSampler", inputs: { seed: 1, steps: 4 } }, 6: { class_type: "CLIPTextEncode", inputs: { text: "x" } }, 9: { class_type: "SaveImage", inputs: {} } }));
-  const harness = await start({ exe, appRoot: repo, data: join(root, "data") });
+  const harness = await start({ exe, appRoot: repo, data: join(root, "data"), configure: cfg => { cfg.agents[0].toolset.push("image"); } });
   try {
     const page = await harness.context.newPage();
     await page.setViewportSize({ width: 1280, height: 860 });
@@ -67,12 +71,99 @@ test("the image routing takes a ComfyUI workflow and its Test makes a picture", 
     await image.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(async () => (await harness.getState()).config.images.provider).toBe("comfyui");
     expect((await harness.getState()).config.images.comfyui.prompt_node).toBe("6");
+    const timeout = image.getByRole("spinbutton", { name: "Image timeout in seconds" });
+    await expect(timeout).toHaveValue("300");
+    await timeout.fill("30");
+    await image.getByRole("button", { name: "Save timeout" }).click();
+    await expect.poll(async () => (await harness.getState()).config.images.timings?.[0]?.manual_ms).toBe(30_000);
     await image.getByRole("button", { name: "Test", exact: true }).click();
     await expect(image.getByRole("status")).toContainText("Made a picture with comfyui", { timeout: 20_000 });
     await expect(image.getByRole("status")).toContainText("makes pictures only");
     expect(comfy.jobs.get("job-1")[6].inputs.text).toContain("blue circle");
-    await image.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath("image-routing-1280.png") });
+    await image.getByRole("button", { name: "Learn", exact: true }).click();
+    await expect(image.getByText("Learning 0/5 · no Agent_b timeout")).toBeVisible();
+    for (let sample = 1; sample <= 5; sample++) {
+      await image.getByRole("button", { name: "Test", exact: true }).click();
+      await expect(image.getByText(sample < 5 ? new RegExp(`Learning ${sample}/5`) : /5\/5 · average/)).toBeVisible();
+    }
+    const series = (await harness.getState()).config.images.timings[0];
+    const sum = series.samples_ns.reduce((a, b) => a + b, 0);
+    const deadlineMS = Math.ceil(11 * sum / 50_000_000);
+    await expect(timeout).toHaveValue(String(deadlineMS / 1000));
+    await testInfo.attach("calibration", { body: JSON.stringify({ samples_ms: series.samples_ns.map(ns => ns / 1_000_000), deadline_ms: deadlineMS }), contentType: "application/json" });
+    for (const [width, height] of [[304, 254], [304, 430], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      const route = image.locator(".image-routing-row");
+      await route.scrollIntoViewIfNeeded();
+      const visible = await route.evaluate(node => [...node.querySelectorAll("button,input,select")].every(control => {
+        const rect = control.getBoundingClientRect();
+        const bounds = node.getBoundingClientRect();
+        return rect.width >= 24 && rect.left >= bounds.left - 1 && rect.right <= Math.min(bounds.right, innerWidth) + 1;
+      }));
+      expect(visible).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`image-routing-${width}x${height}.png`) });
+    }
+    await timeout.fill("30");
+    await image.getByRole("button", { name: "Save timeout" }).click();
+    await expect.poll(async () => (await harness.getState()).config.images.timings[0].manual_ms).toBe(30_000);
+    for (const [name, width, height] of [["portrait", 600, 900], ["landscape", 1200, 600]]) {
+      const data = await page.evaluate(({ width, height }) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = width; canvas.height = height;
+        const context = canvas.getContext("2d"), fill = context.createLinearGradient(0, 0, width, height);
+        fill.addColorStop(0, "#42636b"); fill.addColorStop(1, "#b3d7a7");
+        context.fillStyle = fill; context.fillRect(0, 0, width, height);
+        return canvas.toDataURL("image/png").split(",")[1];
+      }, { width, height });
+      comfy.pictures.set(`${name}.png`, Buffer.from(data, "base64"));
+    }
+    await page.goto(`${harness.base}/chat?setup=skip`);
+    await page.setViewportSize({ width: 1280, height: 430 });
+    const task = page.locator("#chat-task");
+    const earlierText = "Earlier image notes";
+    await task.fill([earlierText, ...Array.from({ length: 14 }, (_, index) => `Fixture line ${index + 1}`)].join("\n"));
+    await task.press("Enter");
+    await expect(page.locator(".chat-response-answer").getByText("ui harness reply")).toBeVisible();
+    let releaseImages;
+    const imagesHeld = new Promise(resolve => { releaseImages = resolve; });
+    await page.route("**/*raster=1", async route => { await imagesHeld; await route.continue(); });
+    await task.fill("acceptance: generate portrait and landscape");
+    await task.press("Enter");
+    const previews = page.locator(".chat-image-preview");
+    await expect(previews).toHaveCount(2, { timeout: 15_000 });
+    const earlier = page.locator(".chat-user").getByText(earlierText);
+    const transcript = page.locator("#chat-log");
+    await transcript.hover();
+    await page.mouse.wheel(0, -1000);
+    await expect(earlier).toBeInViewport();
+    const earlierTop = await earlier.evaluate(message => message.getBoundingClientRect().top);
+    releaseImages();
+    await expect.poll(() => previews.first().evaluate(node => node.naturalWidth)).toBe(600);
+    expect(await earlier.evaluate(message => message.getBoundingClientRect().top)).toBeCloseTo(earlierTop, 0);
+    for (const [width, height] of [[304, 430], [304, 254], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      if (height === 430) await page.getByRole("separator", { name: "Collapse chats" }).press("Enter");
+      if (width === 1280) await page.getByRole("separator", { name: "Show chats" }).press("Enter");
+      for (const [index, [naturalWidth, naturalHeight]] of [[600, 900], [1200, 600]].entries()) {
+        const preview = previews.nth(index);
+        await preview.scrollIntoViewIfNeeded();
+        const sizes = await preview.evaluate(async node => {
+          await node.decode();
+          const rect = node.getBoundingClientRect();
+          return { naturalWidth: node.naturalWidth, naturalHeight: node.naturalHeight, width: rect.width, height: rect.height, right: rect.right, innerWidth, innerHeight };
+        });
+        expect([sizes.naturalWidth, sizes.naturalHeight]).toEqual([naturalWidth, naturalHeight]);
+        expect(sizes.width).toBeGreaterThan(height === 254 ? 24 : 100);
+        expect(sizes.width).toBeLessThanOrEqual(naturalWidth);
+        expect(sizes.height).toBeLessThanOrEqual(sizes.innerHeight * .65 + 1);
+        expect(sizes.right).toBeLessThanOrEqual(sizes.innerWidth + 1);
+        expect(sizes.width / sizes.height).toBeCloseTo(naturalWidth / naturalHeight, 2);
+        await page.screenshot({ path: testInfo.outputPath(`image-${index}-${width}x${height}.png`) });
+      }
+    }
+    await page.reload();
+    await expect(previews).toHaveCount(2);
+    await expect(page.locator(".chat-delivered-image").getByRole("link", { name: "Download" })).toHaveCount(2);
   } finally {
     await harness.stop();
     comfy.server.close();

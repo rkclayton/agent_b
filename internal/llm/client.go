@@ -96,6 +96,16 @@ func (c *Client) ProbeImages(ctx context.Context) (bool, error) {
 }
 
 func (c *Client) Images(ctx context.Context, input ImageRequest) ([]ImageResult, error) {
+	// The image job context covers submission, generation and output. The
+	// connection's chat HTTP timeout would cut slow image responses short.
+	copyClient, copyHTTP := *c, *c.http
+	copyHTTP.Timeout = 0
+	copyClient.http = &copyHTTP
+	c = &copyClient
+	return c.images(ctx, input)
+}
+
+func (c *Client) images(ctx context.Context, input ImageRequest) ([]ImageResult, error) {
 	var raw []byte
 	var status int
 	var err error
@@ -159,6 +169,9 @@ func (c *Client) Images(ctx context.Context, input ImageRequest) ([]ImageResult,
 	if err := json.Unmarshal(raw, &response); err != nil {
 		return nil, fmt.Errorf("decode image response: %w", err)
 	}
+	if len(response.Data) > max(1, input.Count) {
+		return nil, fmt.Errorf("server returned more pictures than requested")
+	}
 	results := make([]ImageResult, 0, len(response.Data))
 	for _, item := range response.Data {
 		var data []byte
@@ -185,7 +198,9 @@ func (c *Client) fetchImage(ctx context.Context, address string) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	response, err := c.http.Do(request)
+	download := *c.http
+	download.Timeout = time.Minute
+	response, err := download.Do(request)
 	if err != nil {
 		return nil, err
 	}

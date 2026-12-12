@@ -32,6 +32,7 @@ type ComfyRequest struct {
 	Count       int
 	Images      []ImageInput
 	Wait        time.Duration // the most one job may take; default 5 minutes
+	RunJob      func(context.Context, func(context.Context) ([]ImageResult, error)) ([]ImageResult, error)
 }
 
 // ComfyValidationError is the server's refusal of a workflow, with the node
@@ -91,11 +92,24 @@ func ComfyImages(ctx context.Context, request ComfyRequest) ([]ImageResult, erro
 			setInput(workflow, request.ImageNode, firstNonEmpty(request.ImageField, "image"), uploaded)
 		}
 		randomizeSeeds(workflow)
-		id, err := comfySubmit(ctx, base, workflow)
-		if err != nil {
-			return results, err
+		generate := func(job context.Context) ([]ImageResult, error) {
+			id, err := comfySubmit(job, base, workflow)
+			if err != nil {
+				return nil, err
+			}
+			return comfyWait(job, base, id, request.OutputNode, 8-len(results))
 		}
-		pictures, err := comfyWait(ctx, base, id, request.OutputNode, wait)
+		var pictures []ImageResult
+		if request.RunJob == nil {
+			job, cancel := context.WithTimeout(ctx, wait)
+			pictures, err = generate(job)
+			cancel()
+			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+				err = fmt.Errorf("the ComfyUI job did not finish in %s", wait.Round(time.Second))
+			}
+		} else {
+			pictures, err = request.RunJob(ctx, generate)
+		}
 		if err != nil {
 			return results, err
 		}
@@ -193,8 +207,7 @@ func comfySubmit(ctx context.Context, base string, workflow map[string]any) (str
 	return answer.PromptID, nil
 }
 
-func comfyWait(ctx context.Context, base, id, outputNode string, wait time.Duration) ([]ImageResult, error) {
-	deadline := time.Now().Add(wait)
+func comfyWait(ctx context.Context, base, id, outputNode string, remaining int) ([]ImageResult, error) {
 	for {
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/history/"+url.PathEscape(id), nil)
 		if err != nil {
@@ -225,6 +238,9 @@ func comfyWait(ctx context.Context, base, id, outputNode string, wait time.Durat
 				return nil, errors.New("the ComfyUI job failed on the server")
 			}
 			if output, ok := job.Outputs[outputNode]; ok && len(output.Images) > 0 {
+				if len(output.Images) > remaining {
+					return nil, errors.New("the ComfyUI workflow returned more pictures than the run can accept")
+				}
 				results := make([]ImageResult, 0, len(output.Images))
 				for _, picture := range output.Images {
 					data, err := comfyView(ctx, base, picture.Filename, picture.Subfolder, picture.Type)
@@ -239,9 +255,6 @@ func comfyWait(ctx context.Context, base, id, outputNode string, wait time.Durat
 			if job.Status.Completed {
 				return nil, fmt.Errorf("the ComfyUI job finished without pictures from node %s", outputNode)
 			}
-		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("the ComfyUI job did not finish in %s", wait.Round(time.Second))
 		}
 		select {
 		case <-ctx.Done():

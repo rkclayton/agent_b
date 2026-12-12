@@ -19,7 +19,7 @@ export function chatFolder(chat = {}, meta = {}) {
 // The private chat group comes first. Workspace groups rank by their newest
 // chat, with the parent name disambiguating equal workspace names.
 export function folderGroups(chats, metadata = new Map(), includeBase = false) {
-  const base = { kind: "folder", base: true, key: "default", path: "", name: "Chats", label: "Chats", chats: [] };
+  const base = { kind: "folder", base: true, key: "default", path: "", name: "chats", label: "chats", chats: [] };
   const groups = new Map();
   for (const chat of [...chats].sort(recentFirst)) {
     const folder = chatFolder(chat, metadata.get(chat.id));

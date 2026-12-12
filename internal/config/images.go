@@ -1,10 +1,40 @@
 package config
 
 import (
+	"math"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
+	"time"
 )
+
+const MaxImageTimings = 128
+const MaxImageTimeoutMS = int64(24 * time.Hour / time.Millisecond)
+const maxImageSampleNS = math.MaxInt64 / 56
+
+func (images Images) TimingFor(route string) ImageTiming {
+	for _, entry := range images.Timings {
+		if entry.Route == route {
+			return entry
+		}
+	}
+	return ImageTiming{}
+}
+
+func (images *Images) SetTiming(entry ImageTiming) bool {
+	index := slices.IndexFunc(images.Timings, func(old ImageTiming) bool { return old.Route == entry.Route })
+	if index >= 0 {
+		images.Timings = slices.Clone(images.Timings)
+		images.Timings[index] = entry
+		return true
+	}
+	if len(images.Timings) >= MaxImageTimings {
+		return false
+	}
+	images.Timings = append(slices.Clone(images.Timings), entry)
+	return true
+}
 
 // ImageBackend is where a picture request goes (item 345): the one answer used
 // both to offer the image tool to the model and to run it.

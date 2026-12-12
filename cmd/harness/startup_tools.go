@@ -127,7 +127,7 @@ func (a *harnessApp) wireTools() {
 	callServiceTool.SetTokenProvider("google", googleManager)
 	a.cronManager = cron.New(a.profileRoot, nil, nil)
 	imageTool := tools.NewImage()
-	imageTool.Configure(*a.cfg)
+	imageTool.SetTiming(a.web.ConfigSnapshot, a.web.RecordImageSample)
 	processTool := tools.NewProcess(shellTool)
 	a.cleanup(func() { processTool.KillAll() })
 	toolRegistry := registeredToolCatalog(a.cfg, fileIdentity, coordinator, catalogBindings{

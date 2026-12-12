@@ -86,9 +86,8 @@ model internal/llm/comfyui.go 4
 model internal/llm/native_protocol.go 1
 model internal/probe/discover.go 1
 model internal/probe/probe.go 16
-model internal/tools/image.go 1
+model internal/tools/image_timing.go 1
 model internal/web/connection_health.go 3
-model internal/web/image_test_route.go 1
 model internal/web/measure.go 1
 model internal/web/server_connections.go 7
 model internal/web/skill_author.go 1

@@ -135,6 +135,10 @@ function servers(context) {
 // test that makes one picture the same way.
 export let imageTestLine = "";
 export function setImageTestLine(value) { imageTestLine = value; }
+let imageTiming = null, imageTimeoutDraft = "", imageTesting = false;
+export function setImageTiming(value) { imageTiming = value; }
+export function setImageTimeoutDraft(value) { imageTimeoutDraft = value; }
+export function setImageTesting(value) { imageTesting = value; }
 
 export function renderImageRouting(context) {
   useSettingsContext(context);
@@ -155,8 +159,15 @@ export function renderImageRouting(context) {
   const comfyFields = choice === "comfyui"
     ? `<span class="choice-row image-comfy-row">${field("url", "ComfyUI address", "http://127.0.0.1:8188")}${field("workflow", "Workflow file (API format)", "workflow.json")}${field("prompt_node", "Prompt node", "prompt node")}${field("output_node", "Output node", "output node")}${field("image_node", "Image input node", "image node (optional)")}<button type="button" data-action="images-save">Save</button></span>`
     : "";
-  const test = `<button type="button" data-action="image-test">Test</button>${imageTestLine ? `<span class="settings-note inline" role="status">${html(imageTestLine)}</span>` : ""}`;
-  return row("Image routing · all agents", `<span class="choice-row"><select class="setting-input" aria-label="Image server" data-path="images.connection" data-kind="text">${options.join("")}</select>${choice && choice !== "comfyui" ? `<select class="setting-input" aria-label="Image model" data-path="images.model" data-kind="text">${modelOptions.join("")}</select>` : ""}${test}</span>${comfyFields}`);
+  const test = `<button type="button" data-action="image-test">${imageTesting ? "Stop test" : "Test"}</button>${imageTestLine ? `<span class="settings-note inline" role="status">${html(imageTestLine)}</span>` : ""}`;
+  const timing = imageTiming && !drafts.has("images.provider") ? `<span class="choice-row image-timing-row">
+    <label>Timeout <input class="setting-input image-timeout" type="number" min="0.001" max="86400" step="0.001" aria-label="Image timeout in seconds" value="${attr(imageTimeoutDraft || (imageTiming.learning ? "" : imageTiming.timeout_ms / 1000))}"> s</label>
+    <button type="button" data-action="image-timeout-save">Save timeout</button>
+    <button type="button" data-action="image-timeout-learn">Learn</button>
+    ${imageTiming.learning ? `<span role="status">Learning ${imageTiming.samples}/5 · no Agent_b timeout</span>` :
+      imageTiming.samples === 5 ? `<span role="status">5/5 · average ${Number((imageTiming.average_ms / 1000).toFixed(3))} s · limit ${imageTiming.timeout_ms / 1000} s</span>` : ""}
+  </span>` : "";
+  return row("Image routing · all agents", `<span class="choice-row image-route-options"><select class="setting-input" aria-label="Image server" data-path="images.connection" data-kind="text">${options.join("")}</select>${choice && choice !== "comfyui" ? `<select class="setting-input" aria-label="Image model" data-path="images.model" data-kind="text">${modelOptions.join("")}</select>` : ""}${test}</span>${comfyFields}${timing}`, "image-routing-row");
 }
 
 

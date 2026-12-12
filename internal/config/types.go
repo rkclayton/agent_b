@@ -66,8 +66,18 @@ type Images struct {
 	Model      string `json:"model"`
 	// item 345: "comfyui" makes pictures with the ComfyUI workflow below;
 	// empty uses an image-generating model connection.
-	Provider string  `json:"provider,omitempty"`
-	ComfyUI  ComfyUI `json:"comfyui,omitempty"`
+	Provider string        `json:"provider,omitempty"`
+	ComfyUI  ComfyUI       `json:"comfyui,omitempty"`
+	Timings  []ImageTiming `json:"timings,omitempty"`
+}
+
+// ImageTiming stores the manually set limit or the five samples for one route.
+type ImageTiming struct {
+	Route    string   `json:"route,omitempty"`
+	Series   int64    `json:"series,omitempty"`
+	ManualMS int64    `json:"manual_ms,omitempty"`
+	Samples  [5]int64 `json:"samples_ns,omitzero"`
+	Count    int      `json:"count,omitempty"`
 }
 
 // ComfyUI is one private ComfyUI server and the API-format workflow it runs:

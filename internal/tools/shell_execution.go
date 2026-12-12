@@ -140,6 +140,9 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 	loginVault := s.loginVault
 	s.mu.RUnlock()
 	if selection, present := args["ssh_login"]; present {
+		if item == nil || item.Role != "b" || item.ReadGrant != "" {
+			return CallDetail{Err: failuref(FailureDenied, "named SSH login requires the active desktop chat")}
+		}
 		name, rejected := selectedPasswordLogin(ctx, loginVault, command, selection)
 		if rejected != nil {
 			return CallDetail{Err: declareCause(rejected.Err, FailureInvalidArgs), Metadata: rejected.Metadata}

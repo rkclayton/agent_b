@@ -292,7 +292,7 @@ func TestShellStoredLogin2yd(t *testing.T) {
 			}
 			var observed strings.Builder
 			ctx = tools.WithOutputObserver(ctx, func(line string) { observed.WriteString(line) })
-			item := &session.Session{ID: "chat", Workspace: root, ToolsEnabled: map[string]bool{"shell": true}, Run: session.RunState{Status: "running"}}
+			item := &session.Session{ID: "chat", Role: "b", Workspace: root, ToolsEnabled: map[string]bool{"shell": true}, Run: session.RunState{Status: "running"}}
 			var asks atomic.Int32
 			if strings.HasPrefix(scenario, "consent-") {
 				gateConfig := config.Defaults(root)
@@ -348,6 +348,10 @@ func TestShellStoredLogin2yd(t *testing.T) {
 					return nil
 				})
 				args["ssh_login"] = map[string]any{"system": "example", "name": "example-login"}
+				delegated := shell.CallDetailed(ctx, &session.Session{Role: "e", Workspace: root}, args)
+				if delegated.Err == nil || !strings.Contains(delegated.Err.Error(), "requires the active desktop chat") || attempts.Load() != 0 {
+					t.Fatalf("named login escaped the desktop chat: %+v", delegated)
+				}
 				args["command"] = strings.Replace(command, " -v ", " -o BatchMode=yes -v ", 1)
 				conflict := registry.CallDetailed(ctx, item, "shell", args)
 				if conflict.OK || !strings.Contains(conflict.Content, "disable password login") || attempts.Load() != 0 || vault.SecretReads() != 0 {

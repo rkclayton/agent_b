@@ -89,7 +89,7 @@ func TestClosedAgentLinkReportsItsDeliveryCounts2xl(t *testing.T) {
 			t.Fatalf("send %d = frame 0x%02x", index, frame.Type)
 		}
 	}
-	standIn.push(FrameAck, IDOnlyFrame{PairingID: hexID(pairing.PairingID), MessageID: hexID(ids[0])})
+	standIn.push(FrameAck, IDOnlyFrame{PairingID: hexID(pairing.PairingID), SessionID: client.Status().SessionID, MessageID: hexID(ids[0])})
 	deadline := time.Now().Add(time.Second)
 	for client.Pending() != 2 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
@@ -296,9 +296,12 @@ func (b *scriptedBroker) authenticate(t *testing.T) {
 func (b *scriptedBroker) peerHandshake(t *testing.T) {
 	t.Helper()
 	b.push(FramePeer, peerPayload{PairingID: hexID(b.pairing.PairingID), Connected: true})
+	b.answerPeerHandshake(t, b.next(t))
+}
 
+func (b *scriptedBroker) answerPeerHandshake(t *testing.T, init Frame) {
+	t.Helper()
 	// The peer session, played by a real responder.
-	init := b.next(t)
 	if init.Type != FrameSessionInit {
 		t.Fatalf("expected SESSION_INIT, got 0x%02x", init.Type)
 	}
@@ -706,8 +709,10 @@ func TestARetriedRequestNeverExecutesTwice2kq(t *testing.T) {
 	if frame := broker.next(t); frame.Type != FrameCiphertext {
 		t.Fatalf("expected the answer, got 0x%02x", frame.Type)
 	}
-	// The same id again, as a duplicate delivery after a disconnect would arrive.
-	broker.sendToAgent(t, messageID, 1, "do the work")
+	// Replaying the request after a reconnect produces the cached answer there.
+	broker.push(FramePeer, peerPayload{PairingID: hexID(pairing.PairingID), Connected: false})
+	broker.peerHandshake(t)
+	broker.sendToAgent(t, messageID, 0, "do the work")
 	if frame := broker.next(t); frame.Type != FrameAck {
 		t.Fatalf("expected ACK, got 0x%02x", frame.Type)
 	}
@@ -767,7 +772,7 @@ func TestResendEncryptsTheSameMessageUnderTheNewSession2kq(t *testing.T) {
 		t.Fatal("the resend produced identical ciphertext")
 	}
 	// And an ACK clears it.
-	broker.push(FrameAck, IDOnlyFrame{PairingID: hexID(pairing.PairingID), MessageID: hexID(messageID)})
+	broker.push(FrameAck, IDOnlyFrame{PairingID: hexID(pairing.PairingID), SessionID: two.SessionID, MessageID: hexID(messageID)})
 	deadline := time.Now().Add(3 * time.Second)
 	for client.Pending() != 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)

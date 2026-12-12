@@ -87,6 +87,18 @@ type Delivery struct {
 	wire      []byte
 	session   *Session // the one it was last sealed under
 	hold      bool     // item 352: sent by DeliverWhenDirect; back to the held list if the route falls to the relay
+	reply     bool
+}
+
+type handledRequest struct {
+	answer []byte
+	sentIn string
+}
+
+type deliverySend struct {
+	hold   bool
+	reply  bool
+	replay *Delivery
 }
 
 // Status is what Settings shows.
@@ -141,10 +153,8 @@ type Client struct {
 	rateCounts    rateCounts
 	retryTimer    *time.Timer
 	queueRefused  bool // a queue_full came; the next session sends the refused again
-	// handled remembers request ids already executed, so a RESEND after a reconnect
-	// delivers the same answer instead of running the work twice. the
-	// deduplication at the execution boundary.
-	handled      map[string][]byte
+	// handled remembers executed requests and where their cached replies were sent.
+	handled      map[string]handledRequest
 	handledOrder []string
 	// sendMu keeps sealed frames on the wire in counter order when the
 	// answer to a request and the downstream stream send at the same time, and
@@ -332,7 +342,7 @@ func (c *Client) deliverUnit(plaintext []byte, hold bool) error {
 			return err
 		}
 	}
-	return c.send(messageID, plaintext, transport, hold)
+	return c.send(messageID, plaintext, transport, deliverySend{hold: hold})
 }
 
 // DeliverNow is Deliver without the wait, for a handler on the reader's goroutine.
@@ -400,7 +410,7 @@ func NewClient(identity Identity, pairing Pairing, dial Dialer, handle func(mess
 		wait:     time.After,
 		status:   Status{State: "broker unreachable"},
 		pending:  map[string]*Delivery{},
-		handled:  map[string][]byte{},
+		handled:  map[string]handledRequest{},
 	}
 	client.room = sync.NewCond(&client.mu)
 	return client
@@ -453,9 +463,17 @@ func (c *Client) OnRefused(fn func(code, detail string)) { c.refused = fn }
 // reconnection is a NEW session: fresh ephemerals, a fresh handshake id, a new session
 // id. Nothing from the old session is reused.
 func (c *Client) Run(ctx context.Context) error {
+	// Keep accepted work in order even if its broker socket drops mid-request.
+	work := make(chan func(), deliveryIntentLimit)
+	defer close(work)
+	go func() {
+		for job := range work {
+			job()
+		}
+	}()
 	backoff := time.Second
 	for ctx.Err() == nil {
-		err := c.once(ctx)
+		err := c.once(ctx, work)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -527,7 +545,7 @@ func nextReconnectBackoff(previous time.Duration, refused bool) time.Duration {
 	return min(previous*2, 8*time.Second)
 }
 
-func (c *Client) once(ctx context.Context) (result error) {
+func (c *Client) once(ctx context.Context, work chan<- func()) (result error) {
 	dialStarted := c.now()
 	transport, err := c.dial(ctx)
 	if err != nil {
@@ -579,7 +597,7 @@ func (c *Client) once(ctx context.Context) (result error) {
 	if c.holding != nil {
 		go c.holding(connection)
 	}
-	return c.serve(ctx, transport)
+	return c.serve(ctx, transport, work)
 }
 
 type helloPayload struct {
@@ -980,17 +998,8 @@ func (c *Client) startConnected(ctx context.Context) context.CancelFunc {
 }
 
 // serve handles one documented behaviour per frame and rejects unknown frames.
-func (c *Client) serve(ctx context.Context, transport Transport) error {
+func (c *Client) serve(ctx context.Context, transport Transport, work chan<- func()) error {
 	var stopSession context.CancelFunc
-	// Requests run in order off the reader, so the reader answers the broker's
-	// keepalive however long one takes (item 309).
-	work := make(chan func(), deliveryIntentLimit)
-	defer close(work)
-	go func() {
-		for job := range work {
-			job()
-		}
-	}()
 	defer func() {
 		if stopSession != nil {
 			stopSession()
@@ -1161,29 +1170,7 @@ func (c *Client) serve(ctx context.Context, transport Transport) error {
 			if err := DecodeInto(frame.Payload, &ack); err != nil {
 				return err
 			}
-			c.mu.Lock()
-			if c.link != nil {
-				if sentAt, present := c.link.sentAt[ack.MessageID]; present {
-					ms := c.now().Sub(sentAt).Milliseconds()
-					if ms < 0 {
-						ms = 0
-					}
-					bucket := 0
-					for value := ms; value > 0 && bucket < len(c.link.ackBuckets)-1; value >>= 1 {
-						bucket++
-					}
-					c.link.ackBuckets[bucket]++
-					c.link.ackSamples++
-					if ms > c.link.ackMaxMS {
-						c.link.ackMaxMS = ms
-					}
-					c.link.acked++
-					delete(c.link.sentAt, ack.MessageID)
-				}
-			}
-			c.removePendingLocked(ack.MessageID)
-			c.rateSettledLocked()
-			c.mu.Unlock()
+			c.acknowledge(ack)
 		case FrameQueued:
 			// The device is offline; the broker holds an intent. The plaintext stays
 			// retained here until an ACK or a RESEND.
@@ -1339,22 +1326,22 @@ func (c *Client) deliver(frame Frame, transport Transport, work chan<- func()) e
 	work <- func() {
 		if onRelay {
 			c.recordEvent("a request that waits for a direct route came on the relay; answered " + DirectRouteRequired)
-			if err := c.Send(messageID, refusedOnRelay, transport); err != nil {
+			if err := c.send(messageID, refusedOnRelay, nil, deliverySend{}); err != nil {
 				log.Printf("broker: an answer was not sent: %v", err)
 			}
 			return
 		}
 		c.mu.Lock()
-		answer, already := c.handled[payload.MessageID]
+		handled, already := c.handled[payload.MessageID]
 		c.mu.Unlock()
 		if !already {
-			answer = c.handle(messageID, plaintext)
+			handled.answer = c.handle(messageID, plaintext)
 			c.mu.Lock()
-			c.rememberHandled(payload.MessageID, answer)
+			c.rememberHandled(payload.MessageID, handled.answer)
 			c.mu.Unlock()
 		}
-		if len(answer) > 0 {
-			if err := c.Send(messageID, answer, transport); err != nil {
+		if len(handled.answer) > 0 {
+			if err := c.send(messageID, handled.answer, nil, deliverySend{reply: true}); err != nil {
 				log.Printf("broker: an answer was not sent: %v", err)
 			}
 		}
@@ -1363,7 +1350,7 @@ func (c *Client) deliver(frame Frame, transport Transport, work chan<- func()) e
 }
 
 func (c *Client) rememberHandled(id string, answer []byte) {
-	c.handled[id] = answer
+	c.handled[id] = handledRequest{answer: answer}
 	c.handledOrder = append(c.handledOrder, id)
 	if len(c.handledOrder) > 1024 {
 		delete(c.handled, c.handledOrder[0])
@@ -1374,23 +1361,37 @@ func (c *Client) rememberHandled(id string, answer []byte) {
 // Send seals one application message to the device and retains it until it is
 // acknowledged.
 func (c *Client) Send(messageID, plaintext []byte, transport Transport) error {
-	return c.send(messageID, plaintext, transport, false)
+	return c.send(messageID, plaintext, transport, deliverySend{})
 }
 
-func (c *Client) send(messageID, plaintext []byte, transport Transport, hold bool) error {
+func (c *Client) send(messageID, plaintext []byte, transport Transport, options deliverySend) error {
 	// item 352: a unit of a waiting kind is never sealed for the relay (§ 7.1)
 	if WaitsForDirect(plaintext) && c.Route() != RouteDirect {
 		return ErrDirectRouteRequired
 	}
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
+	id := hexID(messageID)
 	c.mu.Lock()
 	session := c.session
+	// Answers queued by a prior socket use the transport that owns these keys.
+	if transport == nil {
+		transport = c.transport
+	}
+	sessionName := c.status.SessionID
+	pending := c.pending[id]
+	alreadySent := options.reply && sessionName != "" && c.handled[id].sentIn == sessionName
+	superseded := options.replay != nil && pending != options.replay
 	counter := c.sendCount
 	epoch := c.epoch
 	generation := c.generation
 	c.mu.Unlock()
-	if session == nil {
+	// A replay and a duplicate request can both reach the sender on the new session.
+	// Whichever queues the retained answer first owns that session's reply.
+	if alreadySent || superseded {
+		return nil
+	}
+	if session == nil || transport == nil {
 		return errors.New("broker: no session")
 	}
 	sessionID, err := hex.DecodeString(session.SessionID())
@@ -1399,7 +1400,7 @@ func (c *Client) send(messageID, plaintext []byte, transport Transport, hold boo
 	}
 	frame := CiphertextFrame{
 		PairingID: hexID(c.pairing.PairingID), SessionID: session.SessionID(),
-		MessageID: hexID(messageID), SenderKeyID: hexID(c.identity.KeyID()),
+		MessageID: id, SenderKeyID: hexID(c.identity.KeyID()),
 		RecipientKeyID: hexID(c.pairing.DeviceKeyID), Epoch: epoch,
 		Counter: counter, PlaintextBytes: len(plaintext),
 	}
@@ -1424,8 +1425,12 @@ func (c *Client) send(messageID, plaintext []byte, transport Transport, hold boo
 		c.mu.Unlock()
 		return errors.New("broker: no session")
 	}
+	if options.replay != nil && c.pending[id] != options.replay {
+		c.mu.Unlock()
+		return nil
+	}
 	c.sendCount++
-	c.retainPendingLocked(&Delivery{MessageID: messageID, Plaintext: plaintext, Counter: counter, Epoch: epoch, session: session, hold: hold})
+	c.retainPendingLocked(&Delivery{MessageID: messageID, Plaintext: plaintext, Counter: counter, Epoch: epoch, session: session, hold: options.hold, reply: options.reply})
 	c.mu.Unlock()
 	aad := TransportAAD(c.pairing.PairingID, sessionID, epoch, DirectionAgentToDevice,
 		c.identity.KeyID(), c.pairing.DeviceKeyID, messageID, counter)
@@ -1456,14 +1461,60 @@ func (c *Client) send(messageID, plaintext []byte, transport Transport, hold boo
 		return err
 	}
 	c.mu.Lock()
-	if c.link != nil {
+	if options.reply {
+		if handled, ok := c.handled[id]; ok {
+			handled.sentIn = sessionName
+			c.handled[id] = handled
+		}
+	}
+	if c.session == session && c.link != nil {
 		c.link.sent++
 		if len(c.link.sentAt) < maxPendingDeliveries {
-			c.link.sentAt[hexID(messageID)] = c.now()
+			c.link.sentAt[id] = c.now()
 		}
 	}
 	c.mu.Unlock()
 	return nil
+}
+
+// An ACK may arrive during a handshake for a delivery still retained from the
+// previous session. It cannot settle the same ID once it has been sent again.
+func (c *Client) acknowledge(ack IDOnlyFrame) {
+	c.mu.Lock()
+	delivery := c.pending[ack.MessageID]
+	if delivery == nil {
+		c.mu.Unlock()
+		return
+	}
+	reason := ""
+	switch {
+	case ack.PairingID != hexID(c.pairing.PairingID):
+		reason = "pairing"
+	case delivery.session == nil || ack.SessionID != delivery.session.SessionID():
+		reason = "session"
+	}
+	if reason != "" {
+		c.mu.Unlock()
+		c.recordEvent("ACK refused reason=" + reason)
+		return
+	}
+	if c.link != nil && delivery.session == c.session {
+		if sentAt, present := c.link.sentAt[ack.MessageID]; present {
+			ms := max(int64(0), c.now().Sub(sentAt).Milliseconds())
+			bucket := 0
+			for value := ms; value > 0 && bucket < len(c.link.ackBuckets)-1; value >>= 1 {
+				bucket++
+			}
+			c.link.ackBuckets[bucket]++
+			c.link.ackSamples++
+			c.link.ackMaxMS = max(c.link.ackMaxMS, ms)
+			c.link.acked++
+			delete(c.link.sentAt, ack.MessageID)
+		}
+	}
+	c.removePendingLocked(ack.MessageID)
+	c.rateSettledLocked()
+	c.mu.Unlock()
 }
 
 // ERROR has no frame ID. After the pause, ACKed or queued frames have a
@@ -1572,31 +1623,34 @@ func (c *Client) resend(messageID string, transport Transport) error {
 		}
 		return transport.Send(declined)
 	}
-	raw, err := hex.DecodeString(messageID)
-	if err != nil {
-		return err
-	}
-	return c.relayRefusedResend(messageID, c.Send(raw, delivery.Plaintext, transport))
+	return c.replayDelivery(messageID, delivery, transport)
+}
+
+func (c *Client) replayDelivery(id string, delivery *Delivery, transport Transport) error {
+	err := c.send(delivery.MessageID, delivery.Plaintext, transport, deliverySend{hold: delivery.hold, reply: delivery.reply, replay: delivery})
+	return c.relayRefusedResend(id, delivery, err)
 }
 
 // relayRefusedResend is a retained unit of a waiting kind that the route, now the relay,
 // will not carry (item 352): one sent by DeliverWhenDirect waits again for a direct route,
 // any other is given up, as the request it answered is answered again when it is asked
 // again. Any other error is returned unchanged.
-func (c *Client) relayRefusedResend(id string, err error) error {
+func (c *Client) relayRefusedResend(id string, expected *Delivery, err error) error {
 	if !errors.Is(err, ErrDirectRouteRequired) {
 		return err
 	}
 	c.mu.Lock()
 	delivery := c.pending[id]
-	held := delivery != nil && delivery.hold && c.held.add(heldUnit{plaintext: delivery.Plaintext})
-	if delivery != nil {
-		c.removePendingLocked(id)
+	if delivery != expected {
+		c.mu.Unlock()
+		return nil
 	}
+	held := delivery.hold && c.held.add(heldUnit{plaintext: delivery.Plaintext})
+	c.removePendingLocked(id)
 	c.mu.Unlock()
 	if held {
 		c.recordEvent("a unit that waits for a direct route is held again; the route is the relay")
-	} else if delivery != nil {
+	} else {
 		c.recordEvent("a unit that waits for a direct route was given up on the relay")
 	}
 	return nil
@@ -1613,11 +1667,10 @@ func (c *Client) resendDropped(transport Transport) error {
 		c.mu.Lock()
 		delivery := c.pending[id]
 		c.mu.Unlock()
-		raw, err := hex.DecodeString(id)
-		if delivery == nil || err != nil {
+		if delivery == nil {
 			continue
 		}
-		if err := c.relayRefusedResend(id, c.Send(raw, delivery.Plaintext, transport)); err != nil {
+		if err := c.replayDelivery(id, delivery, transport); err != nil {
 			return err
 		}
 	}
@@ -1762,7 +1815,7 @@ func (c *Client) sendRefused(transport Transport) {
 		}
 		c.mu.Unlock()
 		for _, delivery := range refused {
-			if c.Send(delivery.MessageID, delivery.Plaintext, transport) != nil {
+			if c.replayDelivery(hexID(delivery.MessageID), delivery, transport) != nil {
 				return
 			}
 		}
@@ -1837,9 +1890,13 @@ func (c *Client) readHandshake(ctx context.Context, transport Transport, handsha
 			if err := DecodeInto(frame.Payload, &settled); err != nil {
 				return Frame{}, err
 			}
-			c.mu.Lock()
-			c.removePendingLocked(settled.MessageID)
-			c.mu.Unlock()
+			if frame.Type == FrameAck {
+				c.acknowledge(settled)
+			} else {
+				c.mu.Lock()
+				c.removePendingLocked(settled.MessageID)
+				c.mu.Unlock()
+			}
 			continue
 		}
 		if err == nil && (frame.Type == FrameCiphertext || frame.Type == FrameResend) {

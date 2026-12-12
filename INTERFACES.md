@@ -763,6 +763,10 @@ Each side keeps at most 64 messages unacknowledged, the broker's
 intent bound (`Client.Deliver` and `DeviceClient.Send` wait; a handler on the reader uses `DeliverNow`); a device frees one at DELIVERY_EXPIRED
 or after the broker's five-minute lifetime. A RESEND for a message no longer held is answered once with RESEND_DECLINED (frame 28), never an ERROR;
 after a nonfatal `queue_full` the agent sends the refused message again, same message id, under the next session, a second after its READY.
+The agent settles a delivery only when the ACK names its pairing and the session that carried that delivery. An old session's ACK can settle
+an older retained delivery during a handshake. Once replayed, the delivery requires the replacement session's ACK. A duplicate request and
+a RESEND can both ask for the cached reply during reconnect. The agent sends that reply at most once in each session and executes the request once
+within its bounded cache.
 Frames of the old session and PEER during a handshake do not end it; SESSION_INIT to SESSION_READY is bounded at 5 s, then that handshake
 alone is abandoned with one event line: the broker connection stays open, the abandoned handshake's late frames are ignored by its id, and
 the next handshake starts on the same connection at the next PEER or 1 s later, its bound doubled up to 20 s (item 350); a fatal refusal

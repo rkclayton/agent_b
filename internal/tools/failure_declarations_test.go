@@ -14,7 +14,7 @@ func TestCoveredToolFailureDeclarations(t *testing.T) {
 		"read_file.go":       {"Call"},
 		"edit_file.go":       {"Call"},
 		"retained_read.go":   {"CallDetailed", "retained"},
-		"shell_execution.go": {"Call", "CallDetailed", "CallAsOperator", "call", "waitShellProcess"},
+		"shell_execution.go": {"Call", "CallDetailed", "CallAsOperator", "call", "callDirect", "waitShellProcess"},
 		"run_script.go":      {"Call", "CallDetailed", "CallAsOperator", "call"},
 	}
 	for filename, functions := range files {
@@ -91,7 +91,7 @@ func unclassifiedReturns(fn *ast.FuncDecl, readForward bool) []token.Pos {
 				}
 			case *ast.CallExpr:
 				switch failureExprName(value.Fun) {
-				case "fail", "r.retained", "s.call", "t.call", "powerShellTextWriteNotice":
+				case "fail", "r.retained", "s.call", "s.callDirect", "t.call", "powerShellTextWriteNotice":
 				default:
 					failures = append(failures, ret.Pos())
 				}

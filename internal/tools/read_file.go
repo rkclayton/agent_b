@@ -48,19 +48,22 @@ func (r *ReadFile) SchemaForWindow(nctx int) map[string]any {
 		"limit":              map[string]any{"type": "integer", "description": "Maximum bytes to return; byte mode only", "default": defaultLimit, "maximum": cfg.MaxLimit},
 		"line":               map[string]any{"type": "integer", "description": "One-based starting line; line mode only", "minimum": 1},
 		"lines":              map[string]any{"type": "integer", "description": "Maximum lines to return; line mode only", "default": 200, "minimum": 1, "maximum": 2000},
-		"windows":            map[string]any{"type": "array", "description": "Ordered byte or line windows on this file", "items": window, "minItems": 1, "maxItems": 32},
+		"windows":            map[string]any{"type": "array", "description": "Multiple reads. Put selectors inside each window and omit top-level offset, limit, line and lines. Example [{\"line\":1,\"lines\":10}].", "items": window, "minItems": 1, "maxItems": 32},
 		"visualization_only": map[string]any{"type": "boolean", "description": "Retain one bounded complete JSON file as a Visualization result reference instead of returning its rows"},
 	}, "required": []string{"path"}}
 }
 func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
 	cfg := r.limits(toolWindow(s))
 	path, ok := args["path"].(string)
-	if !ok || path == "" {
-		return "", failuref(FailureInvalidArgs, "path is required; supply the file path")
+	if !ok || strings.TrimSpace(path) == "" {
+		return "", failuref(FailureInvalidArgs, "path is required; use {\"path\":\"file.txt\"}")
 	}
 	if session.IsRetainedResultPath(path) {
 		detail := r.retained(ctx, s, path, args)
 		return detail.Content, detail.Err
+	}
+	if err := validateReadSelection(args); err != nil {
+		return "", declareCause(err, FailureInvalidArgs)
 	}
 	path = skills.ResolveIndexPath(s.SkillsRoot, path)
 	archivePath, member, zipped := splitZIPPath(path)
@@ -143,15 +146,7 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 		return "", failuref(FailureInvalidArgs, "binary file refused: %s; select a UTF-8 text file", path)
 	}
 	if rawWindows, batch := args["windows"]; batch {
-		for _, key := range []string{"offset", "limit", "line", "lines"} {
-			if _, mixed := args[key]; mixed {
-				return "", failuref(FailureInvalidArgs, "windows cannot be combined with top-level %s", key)
-			}
-		}
-		windows, ok := rawWindows.([]any)
-		if !ok || len(windows) < 1 || len(windows) > 32 {
-			return "", failuref(FailureInvalidArgs, "windows must contain between 1 and 32 entries")
-		}
+		windows := rawWindows.([]any)
 		results := make([]string, 0, len(windows))
 		succeeded := false
 		for index, rawWindow := range windows {
@@ -213,21 +208,18 @@ func ContentDigest(data []byte) string {
 }
 
 func readFileWindow(text string, args map[string]any, cfg config.ReadFileTool) (string, error) {
+	if _, nested := args["windows"]; nested {
+		return "", failuref(FailureInvalidArgs, "a window cannot contain windows; put each line or byte selector in the top-level windows array")
+	}
+	if err := validateReadSelection(args); err != nil {
+		return "", declareCause(err, FailureInvalidArgs)
+	}
 	if _, lineMode := args["line"]; lineMode {
-		if _, byteOffset := args["offset"]; byteOffset {
-			return "", failuref(FailureInvalidArgs, "line mode cannot be combined with byte offset")
-		}
-		if _, byteLimit := args["limit"]; byteLimit {
-			return "", failuref(FailureInvalidArgs, "line mode cannot be combined with byte limit")
-		}
 		result, lineErr := numberedReadFileLines(text, number(args["line"], 1), number(args["lines"], 200))
 		if lineErr != nil {
 			return "", lineErr
 		}
 		return result, nil
-	}
-	if _, linesOnly := args["lines"]; linesOnly {
-		return "", failuref(FailureInvalidArgs, "lines requires line")
 	}
 	offset := number(args["offset"], 1)
 	limit := number(args["limit"], cfg.DefaultLimit)
@@ -237,6 +229,36 @@ func readFileWindow(text string, args map[string]any, cfg config.ReadFileTool) (
 		return "", declareCause(err, FailureInvalidArgs)
 	}
 	return numberedReadFileWindow(text, window), nil
+}
+
+func validateReadSelection(args map[string]any) error {
+	mixed := func(keys ...string) []string {
+		var out []string
+		for _, key := range keys {
+			if _, ok := args[key]; ok {
+				out = append(out, key)
+			}
+		}
+		return out
+	}
+	if raw, batch := args["windows"]; batch {
+		if fields := mixed("offset", "limit", "line", "lines"); len(fields) > 0 {
+			return failuref(FailureInvalidArgs, "windows cannot be combined with top-level %s; keep path and windows, and remove those top-level fields", strings.Join(fields, ", "))
+		}
+		windows, ok := raw.([]any)
+		if !ok || len(windows) < 1 || len(windows) > 32 {
+			return failuref(FailureInvalidArgs, "windows must contain between 1 and 32 entries")
+		}
+		return nil
+	}
+	if _, line := args["line"]; line {
+		if fields := mixed("offset", "limit"); len(fields) > 0 {
+			return failuref(FailureInvalidArgs, "line mode cannot be combined with byte %s; keep line and optional lines", strings.Join(fields, ", "))
+		}
+	} else if _, lines := args["lines"]; lines {
+		return failuref(FailureInvalidArgs, "lines requires line; add \"line\":1 to read from the start")
+	}
+	return nil
 }
 
 func numberedReadFileLines(text string, line, count int) (string, error) {

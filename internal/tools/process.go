@@ -21,6 +21,7 @@ type managedProcess struct {
 	id, sessionID, runID, command        string
 	purpose, operation, state, stopState string
 	retryKey, target, scope, workspace   string
+	directVerificationTarget             string
 	process                              runningShellProcess
 	output                               *lockedBuffer
 	done                                 chan struct{}
@@ -47,10 +48,10 @@ func NewProcess(shell *Shell) *Process {
 }
 func (*Process) Name() string { return "process" }
 func (*Process) Description() string {
-	return "Start a command when you need to read output, send input, or wait across calls. " + commandFolderDescription + " A running process keeps its own state until it exits or the run ends."
+	return "Start long-running work with a process ID for output, input and waits. Use executable with arguments for a native program, or command for shell syntax. " + commandFolderDescription
 }
 func (*Process) Schema() map[string]any {
-	return map[string]any{"type": "object", "properties": map[string]any{
+	properties := map[string]any{
 		"action":        map[string]any{"description": "Start a process, list processes, read output, write input, wait for exit, or kill it.", "type": "string", "enum": []string{"start", "list", "read", "write", "wait", "kill"}},
 		"command":       map[string]any{"description": "Command to run for start.", "type": "string"},
 		"id":            map[string]any{"description": "Process ID returned by start; required for read, write, wait and kill.", "type": "string"},
@@ -61,7 +62,9 @@ func (*Process) Schema() map[string]any {
 		"from_end":      map[string]any{"description": "Read the last 4096 captured bytes and return their absolute offsets.", "type": "boolean"},
 		"purpose":       purposeSchema(),
 		"intent":        commandIntentSchema(),
-	}, "required": []string{"action"}}
+	}
+	addDirectLaunchSchema(properties)
+	return map[string]any{"type": "object", "properties": properties, "required": []string{"action"}}
 }
 func (p *Process) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
 	d := p.CallDetailed(ctx, s, args)
@@ -87,27 +90,64 @@ func (p *Process) OperatorCommandWith(args map[string]any, additional []string) 
 func (p *Process) call(ctx context.Context, s *session.Session, args map[string]any, operator bool) CallDetail {
 	action, _ := args["action"].(string)
 	if action != "start" {
+		for _, key := range []string{"executable", "arguments", "working_directory", "environment"} {
+			if _, present := args[key]; present {
+				return CallDetail{Err: failuref(FailureInvalidArgs, "%s requires action start; use id for an existing process", key)}
+			}
+		}
 		return p.control(ctx, s, args, action)
 	}
+	launch, launchErr := parseDirectLaunch(args)
+	if launchErr != nil {
+		return CallDetail{Err: launchErr}
+	}
 	command, _ := args["command"].(string)
-	if strings.TrimSpace(command) == "" {
+	if launch != nil {
+		command = DirectCommandText(args)
+	} else if strings.TrimSpace(command) == "" {
 		return CallDetail{Err: errors.New("command is required")}
 	}
 	cfg := p.shell.config()
-	if denied := deniedCommand(command, cfg.Deny); denied != "" {
-		return CallDetail{Err: fmt.Errorf("command blocked by deny list entry %q", denied)}
-	}
-	outside := outsideCommandDecision(command, s, cfg.TrustedFolders)
-	if !operator && outside.trusted && outside.card == "" && outside.missing == "" && cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
-		operator = true
-	}
-	if !operator && !cfg.ServiceAccount.Enabled && !cfg.OperatorContext && outside.card != "" {
-		return CallDetail{Content: "command was not started: " + outside.card, OperatorOverrideReason: outside.card, Metadata: outsideMetadata(outside.folders, true)}
-	}
-	if !operator && cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
-		if name := operatorOnlyInterpreter(command, exec.LookPath, operatorHome()); name != "" {
-			reason := name + " runs only as you; needs Run as you"
-			return CallDetail{Content: reason, OperatorOverrideReason: reason}
+	workspace, _ := s.WorkspaceLocation()
+	if launch != nil {
+		var outside outsideDecision
+		var err error
+		operator, outside, err = launch.prepare(ctx, s, cfg, args, operator)
+		if err != nil {
+			return CallDetail{Err: err}
+		}
+		if outside.card != "" {
+			return CallDetail{Content: "command was not started: " + outside.card, OperatorOverrideReason: outside.card, Metadata: outsideMetadata(outside.folders, true)}
+		}
+		if !operator && cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
+			if reason := p.shell.directOperatorReason(launch); reason != "" {
+				return CallDetail{Content: reason, OperatorOverrideReason: reason}
+			}
+		}
+		workspace = launch.directory
+		if operator || cfg.OperatorContext || !cfg.ServiceAccount.Enabled {
+			if err := confirmOperatorExecution(ctx, cfg, s, OperatorInvocation{
+				Tool: "process", Workspace: workspace, Executable: launch.resolved, Arguments: launch.arguments, Args: args,
+			}); err != nil {
+				return CallDetail{Err: declareCause(err, FailureDenied)}
+			}
+		}
+	} else {
+		if denied := deniedCommand(command, cfg.Deny); denied != "" {
+			return CallDetail{Err: fmt.Errorf("command blocked by deny list entry %q", denied)}
+		}
+		outside := outsideCommandDecision(command, s, cfg.TrustedFolders)
+		if !operator && outside.trusted && outside.card == "" && outside.missing == "" && cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
+			operator = true
+		}
+		if !operator && !cfg.ServiceAccount.Enabled && !cfg.OperatorContext && outside.card != "" {
+			return CallDetail{Content: "command was not started: " + outside.card, OperatorOverrideReason: outside.card, Metadata: outsideMetadata(outside.folders, true)}
+		}
+		if !operator && cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
+			if name := operatorOnlyInterpreter(command, exec.LookPath, operatorHome()); name != "" {
+				reason := name + " runs only as you; needs Run as you"
+				return CallDetail{Content: reason, OperatorOverrideReason: reason}
+			}
 		}
 	}
 	p.mu.Lock()
@@ -154,12 +194,27 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 	started := time.Now()
 	initial := CommandOutcome{ID: id, Run: runID, State: "launched", Purpose: commandPurpose(args), Operation: CommandOperation(command)}
 	output := newProcessWindow(processOutputLimit)
-	host := shellHostFor(cfg)
-	executed := shellCommandForHost(host, command)
-	argv := append(append([]string(nil), cfg.Command[1:]...), executed)
-	proc, service, err := p.shell.startBackground(cfg, s.Workspace, argv, output, operator)
-	scope := commandExecutionScope(s.Workspace, host.Executable, commandActor(cfg, operator, service))
-	initial.RetryKey, initial.RetryTarget = retryOperation(command, s.Workspace, scope)
+	var executable string
+	var proc runningShellProcess
+	var service bool
+	var err error
+	if launch == nil {
+		host := shellHostFor(cfg)
+		executable = host.Executable
+		executed := shellCommandForHost(host, command)
+		argv := append(append([]string(nil), cfg.Command[1:]...), executed)
+		proc, service, err = p.shell.startBackground(cfg, workspace, argv, output, operator)
+	} else {
+		executable = launch.resolved
+		output.childEnv = launch.environment
+		proc, service, err = p.shell.startBackgroundExecutable(cfg, executable, workspace, launch.arguments, output, operator)
+	}
+	scope := commandExecutionScope(workspace, executable, commandActor(cfg, operator, service))
+	if launch == nil {
+		initial.RetryKey, initial.RetryTarget = retryOperation(command, workspace, scope)
+	} else {
+		initial.RetryKey, initial.RetryTarget = launch.retryKey(scope), retryTargetName(launch.resolved)
+	}
 	initial.RetryScope = scope
 	if err != nil {
 		var required *operatorOverrideRequired
@@ -172,8 +227,11 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 		return CallDetail{Err: err, Metadata: map[string]any{"command_outcome": initial}}
 	}
 	item := &managedProcess{id: id, sessionID: s.ID, runID: runID, command: command, purpose: initial.Purpose, operation: initial.Operation,
-		retryKey: initial.RetryKey, target: initial.RetryTarget, scope: scope, workspace: s.Workspace,
+		retryKey: initial.RetryKey, target: initial.RetryTarget, scope: scope, workspace: workspace,
 		state: "running", started: started, process: proc, output: output, done: make(chan struct{})}
+	if launch != nil {
+		item.directVerificationTarget = launch.verificationTarget()
+	}
 	p.mu.Lock()
 	p.unreserve(s.ID)
 	reserved = false
@@ -202,7 +260,12 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 		item.treeActive()
 		close(item.done)
 	}()
-	return CallDetail{Content: "started " + id, OperatorContext: operator || cfg.OperatorContext, Metadata: map[string]any{"command_outcome": initial}}
+	detail := CallDetail{Content: "started " + id, OperatorContext: operator || cfg.OperatorContext, Metadata: map[string]any{"command_outcome": initial}}
+	if launch != nil {
+		detail.Content += "\nWorking directory: " + workspace
+		detail.Metadata["working_directory"], detail.Metadata["resolved_executable"] = workspace, executable
+	}
+	return detail
 }
 
 func (p *Process) unreserve(sessionID string) {
@@ -322,7 +385,11 @@ func (p *Process) control(ctx context.Context, s *session.Session, args map[stri
 func (item *managedProcess) waitResult() CallDetail {
 	outcome := item.outcome()
 	if outcome.Passed() && outcome.Purpose == "verification" {
-		outcome.Verification = verifiedProjectCommand(item.command, item.workspace, item.scope)
+		if item.directVerificationTarget != "" {
+			outcome.Verification = verifiedProjectTarget(item.directVerificationTarget, item.workspace, item.scope, item.operation)
+		} else {
+			outcome.Verification = verifiedProjectCommand(item.command, item.workspace, item.scope)
+		}
 	}
 	if item.err != nil {
 		return CallDetail{Err: item.err, Metadata: map[string]any{"command_outcome": outcome}}

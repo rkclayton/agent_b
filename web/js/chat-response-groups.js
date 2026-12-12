@@ -4,6 +4,13 @@ import { changedFiles } from "./file-changes.js";
 
 export const thinThoughtTokenLimit = 64;
 
+export function commandActivity(args) {
+  if (typeof args?.command === "string" && args.command) return args.command;
+  if (typeof args?.executable !== "string" || !args.executable) return "";
+  const argv = Array.isArray(args.arguments) ? args.arguments : [];
+  return JSON.stringify([args.executable, ...argv]);
+}
+
 export function hasVisibleChatContent(item) {
   if (!item || typeof item !== "object") return true;
   // A run that finished had nothing to say, so its notice was hidden.
@@ -245,7 +252,7 @@ export function finishedWorkKey(item) {
   const args = item.args || {};
   const target = item.name === "fetch_url" ? shortToolTarget(item.name, args)
     : args.service ? `${args.service}\n${args.method || ""}\n${args.path || ""}`
-      : (args.command ?? args.path ?? args.file ?? args.filename ?? args.script ?? args.query ?? args.question ?? args.task ?? args.name ?? args.scope ?? "");
+      : (commandActivity(args) || (args.path ?? args.file ?? args.filename ?? args.script ?? args.query ?? args.question ?? args.task ?? args.name ?? args.scope ?? ""));
   return `${item.name}\n${toolActionKind(item)}\n${target}`;
 }
 
@@ -394,7 +401,7 @@ export function newestRows(rows, open = false, limit = newestStepRows) {
 // a command row: named by what was started, its whole time from the start to its last call
 export function commandRowLabel(units, workspace, live = false) {
   const start = units.find((unit) => unit.item.args?.action === "start")?.item;
-  const target = start ? shortToolTarget("shell", { command: start.args.command }, workspace) : processID(units[0].item);
+  const target = start ? shortToolTarget("shell", start.args, workspace) : processID(units[0].item);
   const outcome = units.findLast(unit => unit.item.result?.command_outcome)?.item.result.command_outcome;
   const status = commandOutcomeLabel(outcome);
   return (status ? `${status} · ` : "") + (live ? "Running " : "Ran ") + (target || "a command");
@@ -451,6 +458,9 @@ function simpleCommand(command, workspace, fallback) {
 export function shortToolTarget(name, args, workspace) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return "";
   if (name === "shell" || (name === "process" && args.action === "start")) {
+    if (!args.command && typeof args.executable === "string") {
+      return args.executable.split(/[\\/]/).filter(Boolean).at(-1) || "a command";
+    }
     return simpleCommand(String(args.command || "").trim(), workspace, "a command");
   }
   if (name === "run_script") {

@@ -86,13 +86,21 @@ func mergeCommandOutcome(metadata map[string]any, outcome CommandOutcome) map[st
 	return metadata
 }
 
-func annotateCommandOutcome(detail *CallDetail, item *session.Session, args map[string]any, command, workspace, scope string) {
+func annotateCommandOutcome(detail *CallDetail, item *session.Session, args map[string]any, command, workspace, scope string, launch *directLaunch) {
 	if outcome, ok := detail.Metadata["command_outcome"].(CommandOutcome); ok {
 		outcome.Run, outcome.Purpose, outcome.Operation = item.Snapshot().Run.RunID, commandPurpose(args), CommandOperation(command)
-		outcome.RetryKey, outcome.RetryTarget = retryOperation(command, workspace, scope)
 		outcome.RetryScope = scope
-		if outcome.Passed() && outcome.Purpose == "verification" {
-			outcome.Verification = verifiedProjectCommand(command, workspace, scope)
+		verified := outcome.Passed() && outcome.Purpose == "verification"
+		if launch != nil {
+			outcome.RetryKey, outcome.RetryTarget = launch.retryKey(scope), retryTargetName(launch.resolved)
+			if verified {
+				outcome.Verification = verifiedProjectTarget(launch.verificationTarget(), workspace, scope, outcome.Operation)
+			}
+		} else {
+			outcome.RetryKey, outcome.RetryTarget = retryOperation(command, workspace, scope)
+			if verified {
+				outcome.Verification = verifiedProjectCommand(command, workspace, scope)
+			}
 		}
 		if outcome.Failed() {
 			diagnostic := detail.Content

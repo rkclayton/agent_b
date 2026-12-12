@@ -132,6 +132,19 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 				return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
 			}
 		}
+		if (modelRequest.stream && user === "acceptance: direct argv activity") {
+			const results = messages.slice(userAt + 1).filter(message => message.role === "tool");
+			const launch = { executable: "where.exe", arguments: ['fixture café & "quote"'], environment: { NO_COLOR: "fixtureOnly" } };
+			const id = String(results[1]?.content || "").match(/^started (p[0-9a-f]+)(?:\n|$)/)?.[1];
+			const next = results.length === 0 ? { name: "shell", args: launch }
+				: results.length === 1 ? { name: "process", args: { ...launch, action: "start" } }
+					: results.length === 2 && id ? { name: "process", args: { action: "wait", id } } : null;
+			if (next) {
+				const call = { index: 0, id: `direct-argv-${results.length}`, type: "function", function: { name: next.name, arguments: JSON.stringify(next.args) } };
+				response.writeHead(200, { "Content-Type": "text/event-stream" });
+				return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+			}
+		}
 		if (modelRequest.stream && user === "acceptance: generate portrait and landscape" && !messages.slice(userAt + 1).some(message => message.role === "tool")) {
 			const call = { index: 0, id: "picture-fixture", type: "function", function: { name: "image", arguments: JSON.stringify({ description: "portrait and landscape" }) } };
 			response.writeHead(200, { "Content-Type": "text/event-stream" });

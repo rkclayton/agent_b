@@ -1,3 +1,5 @@
+import { commandActivity } from "./chat-response-groups.js";
+
 // Item 363: a closed step's tooltip is the start of what opening it shows, never the row's own
 // words. Plain text only (a title attribute interprets nothing), at most six lines and 400
 // characters. It is built from what the row already holds; nothing is fetched for it.
@@ -46,7 +48,12 @@ export function toolTooltip(entry) {
   const status = result.status !== undefined && result.status !== null ? `HTTP ${result.status}` : result.service_error || "";
   switch (entry?.name) {
     case "shell":
-      return tooltipText(error, args.purpose, args.command);
+      return tooltipText(error, args.purpose, commandActivity(args));
+    case "process":
+      if (args.action === "start" && args.executable) {
+        return tooltipText(error, args.purpose, commandActivity(args));
+      }
+      break;
     case "run_script":
       return tooltipText(error, args.purpose, args.source);
     case "call_service": {
@@ -59,11 +66,9 @@ export function toolTooltip(entry) {
       const state = result.delegate?.outcome || result.delegate?.status || (entry?.result ? (result.ok === false ? "failed" : "done") : "running");
       return tooltipText(error, firstLine(args.task), `state: ${state}`);
     }
-    default: {
-      const shown = Object.entries(args).filter(([, value]) => value !== undefined && value !== "").slice(0, 3).map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
-      return tooltipText(error, ...shown, error ? "" : firstLine(resultBody(content)));
-    }
   }
+  const shown = Object.entries(args).filter(([, value]) => value !== undefined && value !== "").slice(0, 3).map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
+  return tooltipText(error, ...shown, error ? "" : firstLine(resultBody(content)));
 }
 
 // a thought's tooltip is its first lines

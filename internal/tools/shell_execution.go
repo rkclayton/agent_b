@@ -65,11 +65,11 @@ func (s *Shell) Description() string {
 	cfg, operatorCommands := s.configWithOperatorCommands()
 	// the description names the dialect the command actually runs in.
 	syntax := shellHostFor(cfg).Dialect()
-	description := "Run one foreground command for its immediate result. " + commandFolderDescription + " "
+	description := "Run one command for its immediate result. Use executable with arguments for a native program, command for shell syntax, and process for work you need to wait on. When changing folders use Set-Location (PowerShell syntax, not cmd.exe's `cd /d`). " + commandFolderDescription + " "
 	if cfg.ServiceAccount.Enabled {
 		description += "Shell has no public network (enforced outside the tool layer); use web_search or fetch_url for public network reads. "
 	}
-	description += "Use run_script for multi-line source. When changing folders use Set-Location (PowerShell syntax, not cmd.exe's `cd /d`). " + syntax
+	description += "Use run_script for multiline source. Use working_directory for an executable's one-time folder override. " + syntax
 	description += " Run `& $env:AGENTB_EXE browser` with no further arguments to read its page-rendering and driving verbs on demand."
 	if cfg.ServiceAccount.Enabled && len(operatorCommands) > 0 {
 		description += " Git and other configured commands need one decision per run; expect one prompt, not one per call."
@@ -78,13 +78,14 @@ func (s *Shell) Description() string {
 }
 func (s *Shell) Schema() map[string]any {
 	cfg := s.config()
-	return map[string]any{"type": "object", "properties": map[string]any{
+	properties := map[string]any{
 		"command":   map[string]any{"description": "Command text to execute in the working folder.", "type": "string"},
 		"timeout_s": map[string]any{"description": "Execution time limit in seconds; omit for the configured command timeout.", "type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS},
 		"ssh_login": map[string]any{"type": "object", "description": "Saved password login for an SSH connection the user explicitly requested. The approved destination must match.",
 			"properties": map[string]any{"system": map[string]string{"type": "string", "description": "System the user named"}, "name": map[string]string{"type": "string", "description": "Saved password credential name from lookup"}}, "required": []string{"system", "name"}},
-		"deliverables": deliverablesSchema(), "purpose": purposeSchema(), "intent": commandIntentSchema()},
-		"required": []string{"command"}}
+		"deliverables": deliverablesSchema(), "purpose": purposeSchema(), "intent": commandIntentSchema()}
+	addDirectLaunchSchema(properties)
+	return map[string]any{"type": "object", "properties": properties}
 }
 
 const MaxDeclaredDeliverables = 16
@@ -133,6 +134,13 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 	cfg.MaxOutputLinesHead = config.ContextToolLimit(cfg.MaxOutputLinesHead, 60, window)
 	cfg.MaxOutputLinesTail = config.ContextToolLimit(cfg.MaxOutputLinesTail, 40, window)
 	defer func() { detail.OperatorContext = cfg.OperatorContext && !forceOperator }()
+	launch, launchErr := parseDirectLaunch(args)
+	if launchErr != nil {
+		return CallDetail{Err: declareCause(launchErr, FailureInvalidArgs)}
+	}
+	if launch != nil {
+		return s.callDirect(ctx, item, args, cfg, launch, forceOperator)
+	}
 	command, ok := args["command"].(string)
 	if !ok || strings.TrimSpace(command) == "" {
 		return CallDetail{Err: failuref(FailureInvalidArgs, "command is required; pass a nonempty command")}
@@ -235,7 +243,7 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 			}
 		}
 		detail = CallDetail{Err: declareCause(err, FailureInternal), Metadata: mergeCommandOutcome(nil, CommandOutcome{State: "launch_failed"})}
-		annotateCommandOutcome(&detail, item, args, command, workspace, commandExecutionScope(workspace, host.Executable, commandActor(cfg, forceOperator, usedService)))
+		annotateCommandOutcome(&detail, item, args, command, workspace, commandExecutionScope(workspace, host.Executable, commandActor(cfg, forceOperator, usedService)), nil)
 		return CallDetail{Err: detail.Err, Metadata: detail.Metadata}
 	}
 	if login != nil {
@@ -244,9 +252,62 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 		}
 	}
 	detail = waitShellProcess(ctx, process, usedService, timeout, cfg, output, command)
-	annotateCommandOutcome(&detail, item, args, command, workspace, commandExecutionScope(workspace, host.Executable, commandActor(cfg, forceOperator, usedService)))
+	annotateCommandOutcome(&detail, item, args, command, workspace, commandExecutionScope(workspace, host.Executable, commandActor(cfg, forceOperator, usedService)), nil)
 	changes.finish(ctx, detail)
 	return powerShellTextWriteNotice(host, command, detail)
+}
+
+func (s *Shell) callDirect(ctx context.Context, item *session.Session, args map[string]any, cfg config.Shell, launch *directLaunch, operator bool) (detail CallDetail) {
+	operator, outside, err := launch.prepare(ctx, item, cfg, args, operator)
+	if err != nil {
+		return CallDetail{Err: declareCause(err, FailureInvalidArgs)}
+	}
+	if outside.card != "" {
+		return CallDetail{Content: "command was not started: " + outside.card, OperatorOverrideReason: outside.card, Metadata: outsideMetadata(outside.folders, true)}
+	}
+	if !operator && cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
+		if reason := s.directOperatorReason(launch); reason != "" {
+			return CallDetail{Content: reason, OperatorOverrideReason: reason}
+		}
+	}
+	if operator || cfg.OperatorContext || !cfg.ServiceAccount.Enabled {
+		if err := confirmOperatorExecution(ctx, cfg, item, OperatorInvocation{
+			Tool: "shell", Workspace: launch.directory, Executable: launch.resolved, Arguments: launch.arguments, Args: args,
+		}); err != nil {
+			return CallDetail{Err: declareCause(err, FailureDenied)}
+		}
+	}
+	command := DirectCommandText(args)
+	output := newLockedBuffer(ctx)
+	output.childEnv = launch.environment
+	changes := beginCommandChanges(ctx, launch.directory, command, args)
+	var process runningShellProcess
+	var usedService bool
+	if operator {
+		process, err = startHarnessProcess(launch.resolved, launch.arguments, launch.directory, output)
+	} else {
+		process, usedService, err = s.startExecutable(cfg, launch.resolved, launch.directory, launch.arguments, output)
+	}
+	if err != nil {
+		var required *operatorOverrideRequired
+		if errors.As(err, &required) {
+			return CallDetail{Content: "service-account executable was not started: " + required.reason, OperatorOverrideReason: required.reason}
+		}
+		detail = CallDetail{Err: declareCause(err, FailureInternal), Metadata: mergeCommandOutcome(nil, CommandOutcome{State: "launch_failed"})}
+	} else {
+		detail = waitShellProcess(ctx, process, usedService, commandTimeout(args["timeout_s"], cfg), cfg, output, command)
+	}
+	annotateCommandOutcome(&detail, item, args, command, launch.directory, commandExecutionScope(launch.directory, launch.resolved, commandActor(cfg, operator, usedService)), launch)
+	detail.Metadata["working_directory"] = launch.directory
+	detail.Metadata["resolved_executable"] = launch.resolved
+	if detail.Err != nil && ctx.Err() == nil {
+		detail.Err = declareCause(fmt.Errorf("%w\nWorking directory: %s", detail.Err, launch.directory), FailureInternal)
+	}
+	if detail.Err == nil {
+		detail.Content += "\nWorking directory: " + launch.directory
+	}
+	changes.finish(ctx, detail)
+	return CallDetail{Content: detail.Content, Err: detail.Err, Metadata: detail.Metadata, OperatorOverrideReason: detail.OperatorOverrideReason, OperatorContext: cfg.OperatorContext && !operator}
 }
 
 // deniedCommand matches entries only at shell command positions. Separators in
@@ -447,6 +508,7 @@ type lockedBuffer struct {
 	limitReached    chan struct{}
 	inheritedOutput bool // written before Wait returns
 	loginEnv        []string
+	childEnv        map[string]string
 	loginSecrets    []string
 	mu              sync.Mutex
 	b               bytes.Buffer

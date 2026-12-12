@@ -126,7 +126,7 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 		return CallDetail{Err: declareCause(err, FailureInternal)}
 	}
 	detail = waitShellProcess(ctx, process, usedService, timeout, cfg, output, executable)
-	annotateCommandOutcome(&detail, item, args, language+"\x00"+source, workspace, commandExecutionScope(workspace, executable, commandActor(cfg, forceOperator, usedService)))
+	annotateCommandOutcome(&detail, item, args, language+"\x00"+source, workspace, commandExecutionScope(workspace, executable, commandActor(cfg, forceOperator, usedService)), nil)
 	changes.finish(ctx, detail)
 	return powerShellTextWriteNotice(powerShell, source, detail)
 }

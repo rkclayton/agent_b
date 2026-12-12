@@ -37,6 +37,26 @@ func (s *Shell) OperatorCommand(args map[string]any) (OperatorCommand, bool) {
 	return s.OperatorCommandWith(args, nil)
 }
 func (s *Shell) OperatorCommandWith(args map[string]any, additional []string) (OperatorCommand, bool) {
+	if _, direct := args["executable"]; direct {
+		launch, err := parseDirectLaunch(args)
+		if err != nil || launch == nil {
+			return OperatorCommand{}, false
+		}
+		var resolved string
+		if paths, replaced := launch.environment["PATH"]; replaced && !directProgramPath(launch.program) {
+			for _, directory := range filepath.SplitList(paths) {
+				if filepath.IsAbs(directory) {
+					resolved = directExecutable(filepath.Join(directory, launch.program))
+					if resolved != "" {
+						break
+					}
+				}
+			}
+		} else if !directProgramPath(launch.program) || filepath.IsAbs(launch.program) {
+			resolved, _ = resolveOperatorExecutable(launch.program)
+		}
+		return s.matchOperatorExecutable(resolved, launch.arguments, additional)
+	}
 	command, _ := args["command"].(string)
 	segments := splitShellCommands(command)
 	if len(segments) == 0 {
@@ -59,7 +79,14 @@ func (s *Shell) OperatorCommandWith(args map[string]any, additional []string) (O
 	if !ok {
 		return OperatorCommand{}, false
 	}
-	if len(words) > 1 && strings.EqualFold(words[1], "browser") {
+	return s.matchOperatorExecutable(resolved, words[1:], additional)
+}
+
+func (s *Shell) matchOperatorExecutable(resolved string, arguments, additional []string) (OperatorCommand, bool) {
+	if resolved == "" {
+		return OperatorCommand{}, false
+	}
+	if len(arguments) > 0 && strings.EqualFold(arguments[0], "browser") {
 		if current, err := os.Executable(); err == nil {
 			current, _ = filepath.Abs(current)
 			if evaluated, evalErr := filepath.EvalSymlinks(current); evalErr == nil {
@@ -81,6 +108,32 @@ func (s *Shell) OperatorCommandWith(args map[string]any, additional []string) (O
 	return OperatorCommand{}, false
 }
 
+func (s *Shell) directOperatorReason(launch *directLaunch) string {
+	if command, matched := s.matchOperatorExecutable(launch.resolved, launch.arguments, nil); matched {
+		return command.Name + " requires your approval"
+	}
+	if name := operatorOnlyExecutable(launch.resolved, operatorHome()); name != "" {
+		return name + " runs only as you; needs Run as you"
+	}
+	return ""
+}
+
+func operatorOnlyExecutable(executable, home string) string {
+	if home == "" {
+		return ""
+	}
+	name := shellCommandName(executable)
+	if name == "py" {
+		name = "python"
+	}
+	switch name {
+	case "python", "node", "go", "dotnet":
+		if strings.HasPrefix(strings.ToLower(filepath.Clean(executable)), strings.ToLower(filepath.Clean(home))+string(os.PathSeparator)) {
+			return name
+		}
+	}
+	return ""
+}
 func resolveOperatorExecutable(value string) (string, bool) {
 	value = cleanShellScriptToken(value)
 	if value == "" || strings.ContainsAny(value, "$%*?`") {
@@ -152,8 +205,11 @@ func serviceBoundaryReason(operatorCommand, output string) string {
 }
 
 func (s *Shell) start(cfg config.Shell, workspace string, argv []string, output *lockedBuffer) (runningShellProcess, bool, error) {
+	return s.startExecutable(cfg, shellHostFor(cfg).Executable, workspace, argv, output)
+}
+
+func (s *Shell) startExecutable(cfg config.Shell, executable, workspace string, argv []string, output *lockedBuffer) (runningShellProcess, bool, error) {
 	service := cfg.ServiceAccount
-	executable := shellHostFor(cfg).Executable
 	if cfg.OperatorContext || !service.Enabled {
 		process, err := startHarnessProcess(executable, argv, workspace, output)
 		return process, false, err
@@ -165,7 +221,8 @@ func (s *Shell) start(cfg config.Shell, workspace string, argv []string, output 
 		password, err := s.credential.Read()
 		if err == nil {
 			defer clearBytes(password)
-			process, spawnErr := s.startService(executable, argv, workspace, minimalShellEnvironment(service, workspace), service, password, output)
+			environment := childCommandEnvironment(minimalShellEnvironment(service, workspace), output.childEnv)
+			process, spawnErr := s.startService(executable, argv, workspace, environment, service, password, output)
 			if spawnErr == nil {
 				s.setIdentity(s.configuredIdentityStatus())
 				return process, true, nil
@@ -183,15 +240,20 @@ func (s *Shell) start(cfg config.Shell, workspace string, argv []string, output 
 }
 
 func (s *Shell) startBackground(cfg config.Shell, workspace string, argv []string, output *lockedBuffer, forceOperator bool) (runningShellProcess, bool, error) {
+	return s.startBackgroundExecutable(cfg, shellHostFor(cfg).Executable, workspace, argv, output, forceOperator)
+}
+
+func (s *Shell) startBackgroundExecutable(cfg config.Shell, executable, workspace string, argv []string, output *lockedBuffer, forceOperator bool) (runningShellProcess, bool, error) {
 	if forceOperator || cfg.OperatorContext || !cfg.ServiceAccount.Enabled {
-		process, err := startHarnessBackgroundProcess(shellHostFor(cfg).Executable, argv, workspace, output)
+		process, err := startHarnessBackgroundProcess(executable, argv, workspace, output)
 		return process, false, err
 	}
 	if s.credential != nil {
 		password, err := s.credential.Read()
 		if err == nil {
 			defer clearBytes(password)
-			process, spawnErr := startServiceAccountBackgroundProcess(shellHostFor(cfg).Executable, argv, workspace, minimalShellEnvironment(cfg.ServiceAccount, workspace), cfg.ServiceAccount, password, output)
+			environment := childCommandEnvironment(minimalShellEnvironment(cfg.ServiceAccount, workspace), output.childEnv)
+			process, spawnErr := startServiceAccountBackgroundProcess(executable, argv, workspace, environment, cfg.ServiceAccount, password, output)
 			if spawnErr == nil {
 				s.setIdentity(s.configuredIdentityStatus())
 				return process, true, nil

@@ -11,6 +11,21 @@ import (
 const redactedToolValue = "[redacted]"
 
 func sanitizedToolArguments(name string, args map[string]any) map[string]any {
+	if name == "shell" || name == "process" {
+		if raw, hasEnvironment := args["environment"]; hasEnvironment {
+			copy := cloneToolValue(args).(map[string]any)
+			if values, ok := raw.(map[string]any); ok {
+				redacted := make(map[string]any, len(values))
+				for key := range values {
+					redacted[key] = redactedToolValue
+				}
+				copy["environment"] = redacted
+			} else {
+				copy["environment"] = redactedToolValue
+			}
+			return copy
+		}
+	}
 	if name != "call_service" {
 		return args
 	}
@@ -35,15 +50,23 @@ func sanitizedToolArguments(name string, args map[string]any) map[string]any {
 func sanitizedToolCalls(calls []events.ToolCall) []events.ToolCall {
 	out := append([]events.ToolCall(nil), calls...)
 	for index := range out {
-		if out[index].Name != "call_service" {
+		name := out[index].Name
+		if name != "call_service" && name != "shell" && name != "process" {
 			continue
 		}
 		args, err := decodeToolArguments(out[index].Arguments)
 		if err != nil {
-			out[index].Arguments = `{"redacted":"invalid call_service arguments"}`
+			if name == "call_service" {
+				out[index].Arguments = `{"redacted":"invalid call_service arguments"}`
+			} else if strings.Contains(out[index].Arguments, "environment") {
+				out[index].Arguments = `{"redacted":"invalid command environment"}`
+			}
 			continue
 		}
-		encoded, err := json.Marshal(sanitizedToolArguments(out[index].Name, args))
+		if _, hasEnvironment := args["environment"]; name != "call_service" && !hasEnvironment {
+			continue
+		}
+		encoded, err := json.Marshal(sanitizedToolArguments(name, args))
 		if err != nil {
 			out[index].Arguments = `{"redacted":"unavailable"}`
 			continue
@@ -55,6 +78,16 @@ func sanitizedToolCalls(calls []events.ToolCall) []events.ToolCall {
 
 func redactToolCallHeaders(raw string, calls []events.ToolCall) string {
 	for _, call := range calls {
+		if call.Name == "shell" || call.Name == "process" {
+			if args, err := decodeToolArguments(call.Arguments); err == nil {
+				values, _ := args["environment"].(map[string]any)
+				for _, value := range values {
+					if text, ok := value.(string); ok && len(text) >= 4 {
+						raw = strings.ReplaceAll(raw, text, redactedToolValue)
+					}
+				}
+			}
+		}
 		if call.Name != "call_service" {
 			continue
 		}

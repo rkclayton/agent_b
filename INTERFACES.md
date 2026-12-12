@@ -468,6 +468,12 @@ reference also works. The record retains its working directory, verification tim
 receive one matching project note or revalidated prerequisite for its current execution context. `recall` can inspect stored prerequisites, and
 `remember` with an empty note and the returned reference removes one.
 
+`shell` and `process {action:"start"}` accept either `command` for shell syntax or `executable` with an optional `arguments` array for a literal
+native launch. Direct mode accepts an approved `working_directory` for that invocation and child-only `environment` overrides for `PATH`, `LANG`,
+`LC_ALL`, `LC_CTYPE` and `NO_COLOR`. Each supplied PATH entry must be an absolute permitted directory. A launch reports the effective working
+directory. The activity displays the argument array and redacts environment values. A background launch returns its process ID before exit.
+Line and byte selectors for `read_file` are exclusive. Batch reads place all selectors inside individual `windows` entries.
+
 ## HTTP API
 
 Desktop `GET /api/chats/search?q=<words>` returns the first matching retained user or assistant message per chat, up to 50 chats. Its `entry_key` identifies the projected transcript row and can be passed as `GET /api/sessions/{id}/history?entry_key=<key>` to receive the bounded 50-entry page around that row. A missing row returns HTTP 404. The paired chat search and history routes keep their existing fields and paging.

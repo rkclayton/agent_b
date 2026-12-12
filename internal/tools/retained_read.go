@@ -48,6 +48,9 @@ func (r *ReadFile) CallDetailed(ctx context.Context, s *session.Session, args ma
 }
 
 func (r *ReadFile) retained(ctx context.Context, s *session.Session, id string, args map[string]any) CallDetail {
+	if err := validateReadSelection(args); err != nil {
+		return CallDetail{Err: declareCause(err, FailureInvalidArgs)}
+	}
 	if args["visualization_only"] == true {
 		return CallDetail{Err: failuref(FailureInvalidArgs, "read the saved result by window")}
 	}
@@ -65,16 +68,7 @@ func (r *ReadFile) retained(ctx context.Context, s *session.Session, id string, 
 	page := &RetainedRead{}
 	windows := []any{args}
 	if raw, found := args["windows"]; found {
-		var ok bool
-		windows, ok = raw.([]any)
-		if !ok || len(windows) == 0 || len(windows) > 32 {
-			return CallDetail{Err: failuref(FailureInvalidArgs, "windows must contain between 1 and 32 entries")}
-		}
-		for _, key := range []string{"offset", "limit", "line", "lines"} {
-			if _, mixed := args[key]; mixed {
-				return CallDetail{Err: failuref(FailureInvalidArgs, "windows cannot be combined with %s", key)}
-			}
-		}
+		windows = raw.([]any)
 	}
 	cfg := r.limits(toolWindow(s))
 	remaining := cfg.MaxLimit
@@ -96,6 +90,12 @@ func (r *ReadFile) retained(ctx context.Context, s *session.Session, id string, 
 }
 
 func retainedWindowFor(id, text string, args map[string]any, cfg config.ReadFileTool, bytesLeft int) (retainedWindow, error) {
+	if _, nested := args["windows"]; nested {
+		return retainedWindow{}, failuref(FailureInvalidArgs, "a window cannot contain windows; put each selector in the top-level windows array")
+	}
+	if err := validateReadSelection(args); err != nil {
+		return retainedWindow{}, err
+	}
 	label, _ := args["label"].(string)
 	if len(label) > 80 {
 		label = strings.ToValidUTF8(label[:80], "")

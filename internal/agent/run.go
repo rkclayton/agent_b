@@ -838,11 +838,11 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	}
 	cfg := r.cfg()
 	eventArgs := sanitizedToolArguments(name, args)
-	if name == "shell" || name == "run_script" {
+	if name == "shell" || name == "run_script" || processStart && tools.DirectCommandText(args) != "" {
 		ctx = r.reviewOperatorInvocation(ctx, s, runID, callID)
 	}
 	if cfg.Credentials.AskBeforeUse || name == "shell" && args["ssh_login"] != nil {
-		text, _ := json.Marshal(args)
+		text, _ := json.Marshal(eventArgs)
 		callText := name + " " + string(text)
 		if command, ok := args["command"].(string); ok {
 			callText = command
@@ -875,6 +875,9 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 		}
 	}
 	if outcome, routed := r.routeByIdentity(ctx, s, runID, callID, name, args, cfg, shellStart, processStart); routed {
+		if outcome.OperatorOverrideAvailable && tools.DirectCommandText(args) != "" {
+			return r.operatorOverride(ctx, s, runID, callID, name, path, args, cfg, shellStart, outcome)
+		}
 		return outcome
 	}
 	if name == "ask" {
@@ -1126,6 +1129,9 @@ func (r *Runner) connectorCardArgs(ctx context.Context, cfg config.Config, event
 // once as the operator when he allows it.
 func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID, callID, name, path string, args map[string]any, cfg config.Config, shellStart bool, outcome tools.CallOutcome) tools.CallOutcome {
 	command, _ := args["command"].(string)
+	if command == "" {
+		command = tools.DirectCommandText(args)
+	}
 	subject := "tool call"
 	scope := "rerun this exact tool call once"
 	if shellStart || name == "run_script" {
@@ -1171,8 +1177,14 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 	if outsideCard && r.hasPolicyChatGrant(s.ID, outsideFolderChatGrant) {
 		overrideDecision = "once"
 	} else {
-		if (name == "shell" || name == "run_script") && cfg.Shell.ConfirmUntrustedOperator() && s.ExternalContentSeen() && !untrustedConfirmOff(ctx, s) {
+		if (name == "shell" || name == "run_script" || name == "process" && tools.DirectCommandText(args) != "") && cfg.Shell.ConfirmUntrustedOperator() && s.ExternalContentSeen() && !untrustedConfirmOff(ctx, s) {
 			reviewedWorkspace, _ = s.WorkspaceLocation()
+			if requested, ok := args["working_directory"].(string); ok && requested != "" && tools.DirectCommandText(args) != "" {
+				if !filepath.IsAbs(requested) {
+					requested = filepath.Join(reviewedWorkspace, requested)
+				}
+				reviewedWorkspace = filepath.Clean(requested)
+			}
 			for key, value := range operatorReviewArgs(name, reviewedWorkspace, args) {
 				overrideArgs[key] = value
 			}
@@ -1201,6 +1213,9 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 	}
 	if reuseReview {
 		ctx = tools.WithReviewedOperatorCall(ctx, name, reviewedWorkspace, args)
+	}
+	if outsideCard && tools.DirectCommandText(args) != "" {
+		ctx = tools.WithDirectFolderApproval(ctx, args)
 	}
 	outsideScope, trustNote := overrideDecision, ""
 	if len(outsideFolders) > 0 {
@@ -1363,7 +1378,7 @@ func (r *Runner) stage(s *session.Session, runID string, turn int, name string, 
 	r.bus.Publish(events.New(events.Stage, s.ID, runID, map[string]any{"stage": name, "state": "exit", "turn": turn, "ms": time.Since(start).Milliseconds()}))
 }
 func shortActivityTarget(args map[string]any) string {
-	for _, key := range []string{"path", "pattern", "command", "service", "task"} {
+	for _, key := range []string{"path", "pattern", "command", "executable", "service", "task"} {
 		if value, _ := args[key].(string); strings.TrimSpace(value) != "" {
 			value = strings.Join(strings.Fields(value), " ")
 			if len(value) > 80 {

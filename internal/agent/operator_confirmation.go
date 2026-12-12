@@ -119,7 +119,11 @@ func (r *Runner) reviewOperatorInvocation(ctx context.Context, chat *session.Ses
 		// a clean "matches" runs the command without the card
 		if r.cfg().Shell.QuickCheckUntrusted && !chat.Unattended {
 			target, targetRun, _ := operatorReviewTarget(wait, chat, runID, callID)
-			verdict := r.quickCheckCommand(wait, target, invocation.Tool, commandText(invocation.Args), invocation.Workspace)
+			command := commandText(invocation.Args)
+			if tools.DirectCommandText(invocation.Args) != "" {
+				command = tools.DirectCommandText(map[string]any{"executable": invocation.Executable, "arguments": invocation.Arguments})
+			}
+			verdict := r.quickCheckCommand(wait, target, invocation.Tool, command, invocation.Workspace)
 			r.recordCommandCheck(target, targetRun, invocation.Tool, verdict)
 			if verdict.Verdict == "matches" && verdict.Failure == "" {
 				return nil
@@ -195,5 +199,5 @@ func commandText(args map[string]any) string {
 			return value
 		}
 	}
-	return ""
+	return tools.DirectCommandText(args)
 }

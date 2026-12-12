@@ -66,6 +66,27 @@ func TestPromptNamesTrustedFoldersAndSaysWhenThereAreNone(t *testing.T) {
 	}
 }
 
+func TestPromptSeparatesCurrentFolderFromPermittedLocations(t *testing.T) {
+	renderer := &PromptRenderer{text: "Current working directory: {{workspace}}\nAdditional permitted locations: {{permitted_locations}}"}
+	local, share := `C:\work\acme`, `\\192.168.1.10\acme`
+	renderer.SetTrustedFolders(func() []config.TrustedFolder {
+		return []config.TrustedFolder{{Path: local}, {Path: `c:\WORK\acme\`}, {Path: share}, {Path: local[:3]}}
+	})
+	item := &session.Session{Workspace: local}
+	before := renderer.RenderMemoryParts(&config.Connection{}, item, nil, "")
+	if !strings.HasPrefix(before, "Current working directory: "+local+"\n") ||
+		!strings.Contains(before, "acme ("+share+")") || !strings.Contains(before, `Drive C: (C:\)`) ||
+		strings.Count(strings.ToLower(before), strings.ToLower(local)) != 1 {
+		t.Fatalf("local working directory and permissions: %q", before)
+	}
+	item.Workspace = share
+	after := renderer.RenderMemoryParts(&config.Connection{}, item, nil, "")
+	if !strings.HasPrefix(after, "Current working directory: "+share+"\n") ||
+		!strings.Contains(after, "acme ("+local+")") || strings.Count(after, share) != 1 {
+		t.Fatalf("switched working directory and permissions: %q", after)
+	}
+}
+
 func TestPromptIncludesOSDateAndContextWithoutInventingCity(t *testing.T) {
 	renderer := &PromptRenderer{text: "date={{date}} context={{os_context}}"}
 	connection := &config.Connection{}

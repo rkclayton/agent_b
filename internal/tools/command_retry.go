@@ -179,11 +179,17 @@ func retryDiagnostic(content string) string {
 
 func verifiedProjectCommand(command, workspace, scope string) *memory.Prerequisite {
 	invocation := commandInvocationFor(command)
-	target := invocation.target
 	// A bare executable name might resolve to a tool bundled with an unrelated
 	// application on PATH. Only explicit paths rooted in the working directory
 	// can become project prerequisites.
-	if !invocation.localPath || retryTargetName(target) == "" {
+	if !invocation.localPath {
+		return nil
+	}
+	return verifiedProjectTarget(invocation.target, workspace, scope, CommandOperation(command))
+}
+
+func verifiedProjectTarget(target, workspace, scope, recipe string) *memory.Prerequisite {
+	if target == "" || retryTargetName(target) == "" {
 		return nil
 	}
 	if !filepath.IsAbs(target) {
@@ -205,7 +211,7 @@ func verifiedProjectCommand(command, workspace, scope string) *memory.Prerequisi
 	}
 	return &memory.Prerequisite{
 		Target: filepath.ToSlash(relative), Scope: scope, Stamp: stamp,
-		Recipe: CommandOperation(command), Verified: time.Now().UTC().Format(time.RFC3339),
+		Recipe: recipe, Verified: time.Now().UTC().Format(time.RFC3339),
 		Workspace: retryDigest(filepath.Clean(workspace)), Directory: directory,
 	}
 }

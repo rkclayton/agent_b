@@ -106,9 +106,11 @@ func (r *PromptRenderer) RenderSkillParts(connection *config.Connection, s *sess
 			template = strings.TrimRight(template, "\r\n") + "\n{{agent}}\n"
 		}
 	}
-	value := strings.ReplaceAll(template, "{{workspace}}", s.Workspace)
-	value = strings.ReplaceAll(value, "{{folder}}", s.Workspace)
+	workspace, _ := s.WorkspaceLocation()
+	value := strings.ReplaceAll(template, "{{workspace}}", workspace)
+	value = strings.ReplaceAll(value, "{{folder}}", workspace)
 	folderText := "none yet"
+	permittedText := "none"
 	if folders != nil {
 		entries := folders()
 		if len(entries) > 0 {
@@ -117,9 +119,13 @@ func (r *PromptRenderer) RenderSkillParts(connection *config.Connection, s *sess
 				items = append(items, filepath.Base(entry.Path)+" ("+entry.Path+")")
 			}
 			folderText = strings.Join(items, "; ")
+			if permitted := promptPermittedLocations(workspace, entries); len(permitted) > 0 {
+				permittedText = strings.Join(permitted, "; ")
+			}
 		}
 	}
 	value = strings.ReplaceAll(value, "{{folders}}", folderText)
+	value = strings.ReplaceAll(value, "{{permitted_locations}}", permittedText)
 	value = strings.ReplaceAll(value, "{{network_boundary}}", s.NetworkBoundary)
 	value = strings.ReplaceAll(value, "{{media_capabilities}}", s.MediaCapabilities)
 	value = strings.ReplaceAll(value, "{{tools}}", strings.Join(toolNames, ", "))
@@ -154,6 +160,41 @@ func (r *PromptRenderer) RenderSkillParts(connection *config.Connection, s *sess
 		value = strings.TrimRight(value, "\r\n")
 	}
 	return value
+}
+
+func promptPermittedLocations(workspace string, entries []config.TrustedFolder) []string {
+	seen := map[string]bool{promptLocationKey(workspace): true}
+	var locations []string
+	for _, entry := range entries {
+		folder := strings.TrimSpace(entry.Path)
+		key := promptLocationKey(folder)
+		if folder == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		pathText := strings.TrimRight(strings.ReplaceAll(folder, "\\", "/"), "/")
+		label := pathText
+		if slash := strings.LastIndexByte(pathText, '/'); slash >= 0 {
+			label = pathText[slash+1:]
+		}
+		if strings.HasSuffix(label, ":") && len(label) == 2 {
+			label = "Drive " + label
+		}
+		if label == "" {
+			label = "Filesystem root"
+		}
+		locations = append(locations, label+" ("+folder+")")
+	}
+	return locations
+}
+
+func promptLocationKey(folder string) string {
+	slashed := strings.ReplaceAll(strings.TrimSpace(folder), "\\", "/")
+	clean := filepath.ToSlash(filepath.Clean(slashed))
+	if strings.HasPrefix(slashed, "//") || len(slashed) > 1 && slashed[1] == ':' {
+		return strings.ToLower(clean)
+	}
+	return clean
 }
 
 func memoryPromptLine(folderMemory string) string {

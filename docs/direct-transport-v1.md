@@ -200,17 +200,20 @@ kind from another, so the kind list below is the SENDING CLIENT's duty.
 
 | On the relay | App-message kinds |
 | --- | --- |
-| Carried | `snapshot`, `patch`, `event`, `response` to a carried request; upstream `message`, `stop`, `approve`, `state`, `resync`, `chat.open`, `chat.history`, `chat.list.page`, `chat.create`, `chat.rename`, `chat.delete`, `chat.close`, `chat.reopen`, `chat.archive`, `chat.unarchive`, `chat.archived`, `chat.search`, `tool`, `model.start`, `model.stop`, `direct.hello` |
-| Waits for a direct route | `chat.attachment.upload`, `chat.file`, `part`, `chat.mirror`, `chat.mirror.since`, `chat.mirror.take`, `skill.author`, `chat.delete.all` |
+| Carried | `snapshot`, `patch`, `event`, `response` to a carried request; upstream `message`, `stop`, `approve`, `state`, `resync`, `chat.open`, `chat.history`, `chat.list.page`, `chat.create`, `chat.rename`, `chat.delete`, `chat.close`, `chat.reopen`, `chat.archive`, `chat.unarchive`, `chat.archived`, `chat.search`, `tool`, `model.start`, `model.stop`, `direct.hello`, `phone.access`, `phone.setting.set`, `phone.folder.list` |
+| Waits for a direct route | `chat.attachment.upload`, `chat.file`, `part`, `chat.mirror`, `chat.mirror.since`, `chat.mirror.take`, `skill.author`, `chat.delete.all`, `phone.file.pull`, `phone.file.send` |
 
 A kind that waits is not sent on the relay. Its request is answered locally with the app-message
 error word `direct_route_required`, and the client says so where the action was taken. A request
 of a waiting kind that arrives on the relay anyway is not executed: the receiving end answers it
 `{"v":1,"kind":"response","id":"<its id>","status":409,"body":{"error":"direct_route_required"}}`.
+For `phone.file.pull` and `phone.file.send`, the receiving end answers status 202 with
+`{"state":"waiting_for_direct","message":"waiting for a direct route"}` and leaves the file operation pending.
 A unit that waits is kept, in the order sent and within a bound, and starts by itself when a direct
 route is pinned, in that transport session or a later one; the user does not ask twice. The shared
 client (`pkg/brokerclient`) does this for the device: a send of a waiting kind on the relay returns
 the error `direct_route_required` with a delivery handle that ends when the unit is delivered.
+
 Deferred, not built: some accounts (administrators, for example) may later be allowed files on the
 relay (operator, 2026-12-06: "we will asses it for later use over relay - perhaps a few accts can
 (admins ect)"). Nothing in any client or the broker checks an account for it. The list is

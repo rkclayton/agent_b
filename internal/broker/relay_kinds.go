@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // The relay as a limited fallback (docs/direct-transport-v1.md § 7.1, decision D9, decided
@@ -49,11 +50,13 @@ var relayWaitingRoutes = map[string]bool{
 	"chat.mirror.take":       true,
 	"skill.author":           true,
 	"chat.delete.all":        true,
+	"phone.file.pull":        true,
+	"phone.file.send":        true,
 }
 
 // RelayWaitingKinds is § 7.1's waiting row in the document's order.
 func RelayWaitingKinds() []string {
-	return []string{"chat.attachment.upload", "chat.file", "part", "chat.mirror", "chat.mirror.since", "chat.mirror.take", "skill.author", "chat.delete.all"}
+	return []string{"chat.attachment.upload", "chat.file", "part", "chat.mirror", "chat.mirror.since", "chat.mirror.take", "skill.author", "chat.delete.all", "phone.file.pull", "phone.file.send"}
 }
 
 // unitHead is the only part of an app-message unit this package reads: its kind, and a
@@ -76,7 +79,7 @@ func readUnitHead(plaintext []byte) (unitHead, bool) {
 // relay: a `part`, or a request whose route is in the waiting row.
 func WaitsForDirect(plaintext []byte) bool {
 	// a cheap screen first: every waiting unit names "part" or one of the routes
-	if !bytes.Contains(plaintext, []byte(`"part"`)) && !bytes.Contains(plaintext, []byte(`"chat.`)) && !bytes.Contains(plaintext, []byte(`"skill.author"`)) {
+	if !bytes.Contains(plaintext, []byte(`"part"`)) && !bytes.Contains(plaintext, []byte(`"chat.`)) && !bytes.Contains(plaintext, []byte(`"skill.author"`)) && !bytes.Contains(plaintext, []byte(`"phone.file.`)) {
 		return false
 	}
 	head, ok := readUnitHead(plaintext)
@@ -87,12 +90,17 @@ func WaitsForDirect(plaintext []byte) bool {
 }
 
 // directRouteRequiredAnswer is the local answer to a waiting request that came on the
-// relay: the app-message response for the request's id, status 409, error word
-// direct_route_required (§ 7.1). It is never executed.
+// relay: the app-message response for the request's id. Scoped files report a
+// waiting state; the older direct-only requests keep their status and error word.
 func directRouteRequiredAnswer(plaintext []byte) ([]byte, bool) {
 	head, ok := readUnitHead(plaintext)
 	if !ok || head.Kind != "request" || head.ID == "" || !relayWaitingRoutes[head.Route] {
 		return nil, false
+	}
+	status, body := 409, map[string]string{"error": DirectRouteRequired}
+	if strings.HasPrefix(head.Route, "phone.file.") {
+		status = 202
+		body = map[string]string{"state": "waiting_for_direct", "message": "waiting for a direct route"}
 	}
 	out, err := json.Marshal(struct {
 		V      int               `json:"v"`
@@ -100,7 +108,7 @@ func directRouteRequiredAnswer(plaintext []byte) ([]byte, bool) {
 		ID     string            `json:"id"`
 		Status int               `json:"status"`
 		Body   map[string]string `json:"body"`
-	}{1, "response", head.ID, 409, map[string]string{"error": DirectRouteRequired}})
+	}{1, "response", head.ID, status, body})
 	return out, err == nil
 }
 

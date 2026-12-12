@@ -41,7 +41,12 @@
     "chat.attachment.upload",
     "capture.list",
     "capture.send",
-    "capture.remove"
+    "capture.remove",
+    "phone.access",
+    "phone.setting.set",
+    "phone.folder.list",
+    "phone.file.pull",
+    "phone.file.send"
   ],
   "vectors": [
     {
@@ -1693,6 +1698,93 @@
       "bytes": "{\"body\":{\"id\":\"00000000000000000000000000000001\"},\"id\":\"00000000000000000000000000000067\",\"kind\":\"request\",\"route\":\"capture.remove\",\"v\":1}",
       "byte_length": 138,
       "sha256": "2b70788e3bc475dee01ce0b9d370e96c8961666e1f63346f649fc7994bc81bc1"
+    },
+    {
+      "name": "phone.access",
+      "note": "PC-approved paired-phone request.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "phone.access",
+        "route": "phone.access",
+        "body": {}
+      },
+      "bytes": "{\"body\":{},\"id\":\"phone.access\",\"kind\":\"request\",\"route\":\"phone.access\",\"v\":1}",
+      "byte_length": 77,
+      "sha256": "0b89b336a1822136fae56d33a78478e33327a2be8e9722e5dfb0170dd7f22dff"
+    },
+    {
+      "name": "phone.setting.set",
+      "note": "PC-approved paired-phone request.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "phone.setting.set",
+        "route": "phone.setting.set",
+        "body": {
+          "setting": "chat.text_size",
+          "value": 16
+        }
+      },
+      "bytes": "{\"body\":{\"setting\":\"chat.text_size\",\"value\":16},\"id\":\"phone.setting.set\",\"kind\":\"request\",\"route\":\"phone.setting.set\",\"v\":1}",
+      "byte_length": 124,
+      "sha256": "04b3ca871a3d2aa2f8b8e8c22b54d28c885bc12115f269df306e2f26c1dc60cb"
+    },
+    {
+      "name": "phone.folder.list",
+      "note": "PC-approved paired-phone request.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "phone.folder.list",
+        "route": "phone.folder.list",
+        "body": {
+          "folder": "fixture-folder",
+          "path": ""
+        }
+      },
+      "bytes": "{\"body\":{\"folder\":\"fixture-folder\",\"path\":\"\"},\"id\":\"phone.folder.list\",\"kind\":\"request\",\"route\":\"phone.folder.list\",\"v\":1}",
+      "byte_length": 122,
+      "sha256": "e948c82d754dd82426d4414217b53913360c5ada0126c1eb97902abb97ca33db"
+    },
+    {
+      "name": "phone.file.pull",
+      "note": "PC-approved paired-phone request.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "phone.file.pull",
+        "route": "phone.file.pull",
+        "body": {
+          "folder": "fixture-folder",
+          "path": "sample.txt",
+          "offset": 0
+        }
+      },
+      "bytes": "{\"body\":{\"folder\":\"fixture-folder\",\"offset\":0,\"path\":\"sample.txt\"},\"id\":\"phone.file.pull\",\"kind\":\"request\",\"route\":\"phone.file.pull\",\"v\":1}",
+      "byte_length": 139,
+      "sha256": "38c752f7a04971fb24d02954d7bbf069ec7b2172cba5403df172f99679c619a5"
+    },
+    {
+      "name": "phone.file.send",
+      "note": "PC-approved paired-phone request.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "phone.file.send",
+        "route": "phone.file.send",
+        "body": {
+          "folder": "fixture-folder",
+          "path": "",
+          "name": "sample.txt",
+          "bytes": 3,
+          "offset": 0,
+          "content": "YWJj"
+        }
+      },
+      "bytes": "{\"body\":{\"bytes\":3,\"content\":\"YWJj\",\"folder\":\"fixture-folder\",\"name\":\"sample.txt\",\"offset\":0,\"path\":\"\"},\"id\":\"phone.file.send\",\"kind\":\"request\",\"route\":\"phone.file.send\",\"v\":1}",
+      "byte_length": 176,
+      "sha256": "3367de822ea85f4aaf8efb25fd5f439e1e0a46841394c3346204e78e3eefe490"
     }
   ],
   "split": {

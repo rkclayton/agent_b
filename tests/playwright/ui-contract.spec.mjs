@@ -48,6 +48,49 @@ async function thinkingFixture(browser, width = 1280, apiResponse = null, scale 
 }
 const fixtureThought = { type: "agent", key: "reason", run_id: "run", reasoning: "Checking the fixture.", reasoningTokens: 616, thinkingMS: 18000, done: false };
 
+test("paired phone scope is granted and revoked only in PC Settings 36b", async ({ browser }, testInfo) => {
+  const settings = [{ id: "chat.text_size", label: "Text size", kind: "number", writable: false }];
+  const approved = [], folders = [], actions = [];
+  const folder = "C:\\workspace\\fixture";
+  const fixture = await thinkingFixture(browser, 1280, (path, request) => {
+    if (path === "/api/broker/status") return { state: "phone connected", paired_device: "Fixture phone" };
+    if (path === "/api/folder-picker") return { path: folder };
+    if (path !== "/api/phone-access") return {};
+    if (request.method() === "POST") {
+      const body = request.postDataJSON();
+      actions.push(body);
+      if (body.action === "grant_setting") { approved.push(body.id); settings[0].writable = body.write; }
+      if (body.action === "grant_folder") folders.push({ id: "fixture-folder", path: body.path, writable: body.write });
+      if (body.action === "revoke_folder") folders.length = 0;
+    }
+    return { paired: true, settings, approved, folders };
+  });
+  try {
+    const { page } = fixture;
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "phone" } })));
+    await page.getByRole("button", { name: "Phone access", exact: true }).click();
+    const scope = page.locator(".phone-access-settings");
+    await scope.getByRole("combobox", { name: "Phone access mode" }).selectOption("write");
+    await scope.getByRole("button", { name: "Grant", exact: true }).click();
+    await expect(scope.getByText("Read and write", { exact: true }).last()).toBeVisible();
+    await scope.getByRole("button", { name: "Choose folder…" }).click();
+    await expect(scope.getByText(folder, { exact: true })).toBeVisible();
+    expect(actions.map(({ action }) => action)).toEqual(["grant_setting", "grant_folder"]);
+    expect(actions.every(({ write }) => write)).toBe(true);
+    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await scope.locator(".setting-row").first().scrollIntoViewIfNeeded();
+      expect(await scope.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`phone-access-${width}.png`) });
+    }
+    await scope.locator(".setting-row").filter({ hasText: folder }).getByRole("button", { name: "Revoke" }).click();
+    await expect(scope.getByText(folder, { exact: true })).toHaveCount(0);
+    expect(actions.at(-1)).toMatchObject({ action: "revoke_folder", id: "fixture-folder" });
+  } finally {
+    await fixture.context.close();
+  }
+});
+
 test("33a shows scheduled text on demand and tracks operator expiry", async ({ browser }, testInfo) => {
   const sent = "## Scheduled skill: fixture\n\nLook at the example.\nDaily fixture prompt.";
   let reads = 0;

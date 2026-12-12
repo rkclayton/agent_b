@@ -443,6 +443,8 @@ What this means for an administrator deciding whether to use it:
 
 ## Network exposure
 
+The paired phone's expanded Settings and file access requires an explicit grant in local Phone settings. Grants are scoped to the active profile, pairing, setting or opened directory, and read or write permission. They expire after one hour and end on restart or revocation. The phone's screen lock remains a device-side safeguard. File operations use handles rooted in the directory approved on the PC. Protected application and system directories are outside the grant flow. Incoming files are staged and published only after receipt of the full file. Name collisions offer rename or cancel. File bytes use the direct route.
+
 Agent_b has no user login and ships with `listen` bound to loopback. Each launch generates separate browser-session and mutation capabilities.
 A verified operator browser receives an HttpOnly, SameSite=Strict session cookie and the mutation capability once in the page response;
 the native WebView2 host carries its bootstrap capability in the URL fragment, removes it before making the exchange request,

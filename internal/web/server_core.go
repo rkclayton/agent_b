@@ -91,6 +91,7 @@ type Server struct {
 	attachmentState    attachmentState
 	phoneUpload        phoneTransfer
 	phoneDownload      phoneTransfer
+	phoneAccess        phoneAccessState
 	detectLocal        func(context.Context, string) (any, error)
 	workspaceState     *workspaceinfo.Manager
 	memoryState        *memory.Manager
@@ -180,6 +181,7 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 func (s *Server) Close() {
 	s.phoneUpload.close()
 	s.phoneDownload.close()
+	s.phoneAccess.setPeer("")
 	if s.modelInstaller != nil {
 		s.modelInstaller.Close()
 	}
@@ -473,6 +475,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/credentials", s.credentialsEndpoint)
 	mux.HandleFunc("/api/browser-data", s.replayGuard(s.browserDataEndpoint))
 	mux.HandleFunc("/api/broker", s.replayGuard(s.brokerAction))
+	mux.HandleFunc("/api/phone-access", s.replayGuard(s.localPhoneAccess))
 	mux.HandleFunc("/api/local-detection", s.localDetection)
 	mux.HandleFunc("/api/files/", s.file)
 	mux.HandleFunc("/api/delivered-svg", s.deliveredSVG)
@@ -646,7 +649,7 @@ func (s *Server) browserSessionGuard(next http.Handler) http.Handler {
 		// the credential listing joins the protected reads. It carries no
 		// value, but it names what is stored and where it may go, and only the operator's
 		// own page may see that.
-		protectedRead := r.Method == http.MethodGet && (r.URL.Path == "/api/state" || r.URL.Path == "/api/events" || r.URL.Path == "/api/credentials" || r.URL.Path == "/api/browser-data" || r.URL.Path == "/api/storage-usage")
+		protectedRead := r.Method == http.MethodGet && (r.URL.Path == "/api/state" || r.URL.Path == "/api/events" || r.URL.Path == "/api/credentials" || r.URL.Path == "/api/browser-data" || r.URL.Path == "/api/storage-usage" || r.URL.Path == "/api/phone-access")
 		protectedRead = protectedRead || (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 			(r.URL.Path == "/api/delivered-svg" || r.URL.Path == "/api/visualization-workbook")
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions

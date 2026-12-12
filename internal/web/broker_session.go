@@ -60,6 +60,7 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 	c.stopSessionLocked()
 	c.mu.Unlock()
 	device := "broker:" + hex.EncodeToString(pairing.PairingID) + ":" + hex.EncodeToString(pairing.DeviceKeyID)
+	server.phoneAccess.setPeer(device)
 	ctx, stop := context.WithCancel(context.Background())
 	var client *broker.Client
 	live := newPhoneStreamState()

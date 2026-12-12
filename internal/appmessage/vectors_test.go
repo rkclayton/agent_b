@@ -336,6 +336,7 @@ func TestOnlyPublishedChatRoutesWereAddedAndTheRestStayRefused2my(t *testing.T) 
 
 	// The closed set, exactly.
 	want := []string{"message", "stop", "approve", "tool", "state", "resync", "chat.create", "chat.history", "chat.mirror", "chat.mirror.since", "chat.mirror.take", "chat.rename", "chat.delete", "chat.open", "chat.list.page", "skill.author", "model.start", "model.stop", "chat.close", "chat.reopen", "chat.archive", "chat.unarchive", "chat.archived", "chat.delete.all", "chat.search", "notification.target", "chat.file", "chat.attachment.upload", "capture.list", "capture.send", "capture.remove"}
+	want = append(want, "phone.access", "phone.setting.set", "phone.folder.list", "phone.file.pull", "phone.file.send")
 	if len(file.Routes) != len(want) {
 		t.Fatalf("the route set is %v, want %v", file.Routes, want)
 	}

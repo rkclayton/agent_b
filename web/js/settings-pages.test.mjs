@@ -217,13 +217,16 @@ test("Security restores the service identity toggle and names a locked Repair de
 	assert.match(page, /data-action="setup-service-account" disabled/);
 });
 
-test("Phone draws exactly one section: broker pairing titled Paired phone 2pl", () => {
+test("Phone shows Paired phone and keeps paired access collapsed until opened 2pl 36b", () => {
 	const context = pageContext();
 	context.brokerStatus = { state: "holding", paired_device: "Phone" };
 	const security = securityPages(context);
 	assert.equal([...security.matchAll(/settings-subhead[^>]*>Paired phone</g)].length, 1);
 	assert.match(renderSecurityPage("phone", null, context), /data-action="broker-revoke"/);
-	assert.doesNotMatch(security, /Phone access|away from home|phone-enrol|phone-revoke|phone-push-toggle/i);
+	assert.match(security, /data-action="phone-access-open" aria-expanded="false"/);
+	assert.doesNotMatch(security, /phone-access-settings|away from home|phone-enrol|phone-revoke|phone-push-toggle/i);
+	context.brokerStatus = {state: "not paired"};
+	assert.doesNotMatch(renderSecurityPage("phone", null, context), /data-action="phone-access-open"/);
 	for (const action of ["broker-pair", "broker-revoke"]) assert.match(security, new RegExp(`data-action="${action}"`));
 });
 

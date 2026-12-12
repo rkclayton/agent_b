@@ -129,6 +129,7 @@ func (s *Server) brokerAction(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadGateway, err.Error(), "broker")
 			return
 		}
+		s.phoneAccess.setPeer("")
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	default:
 		writeError(w, http.StatusBadRequest, "unknown broker action "+strconv.Quote(body.Action), "action")

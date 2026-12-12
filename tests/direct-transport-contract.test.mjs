@@ -79,7 +79,7 @@ test("the relay kind table and the vectors agree, and D9 and D10 are decided", (
   const text = readFileSync(document, "utf8");
   const vectors = JSON.parse(readFileSync(vectorsPath, "utf8"));
   const table = relayKindTable(text);
-  assert.ok(table.carried.length > 20 && table.waits.length === 8, "the table's two rows were read");
+  assert.ok(table.carried.length > 20 && table.waits.length === 10, "the table's two rows were read");
   assert.deepEqual(vectors.relay_kinds.carried, table.carried);
   assert.deepEqual(vectors.relay_kinds.waits, table.waits);
   assert.equal(vectors.relay_kinds.error_word, "direct_route_required");

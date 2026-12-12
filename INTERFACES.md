@@ -843,6 +843,8 @@ Connections with `tool_calls=false`, `overflow_behavior=truncate`, `streaming=fa
 
 ## Phone pairing and application messages
 
+The scoped phone access routes publish the current PC grants for one pairing. Local Settings can grant a safe setting or a folder for one hour, with read and write separated. The phone renders setting kind, label, group, safe value and choices where supplied. Settings save through the desktop's validation. Folder pages carry bounded metadata, and file parts carry offsets and digest only over direct transport. Paired requests and retries check their live grant. The detailed request and refusal shapes are in [app-message v1](docs/app-message-v1.md).
+
 The listener remains on `127.0.0.1`, and Agent_b provides no remote reachability path. A phone connects only by pairing through the broker.
 It speaks the separately versioned application message specified in `docs/app-message-v1.md`,
 with normative vectors at `internal/appmessage/testdata/vectors-v1.json`; that document defines framing, the 8 MiB split rule and the closed route set.

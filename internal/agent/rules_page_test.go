@@ -39,6 +39,7 @@ func TestRulesPageMatchesRuntime2vg(t *testing.T) {
 	page := ruleRead(t, filepath.Join(root, "docs", "RULES.md"))
 	runEnds, codes, problems := rulesPageCodes(page)
 	paths := []string{filepath.Join(root, "cmd", "harness", "startup_services.go"), filepath.Join(root, "internal", "context", "one_rule.go"), filepath.Join(root, "internal", "context", "prune_order.go"), filepath.Join(root, "internal", "context", "compact.go"), filepath.Join(root, "internal", "web", "skills.go"), filepath.Join(root, "cmd", "agentb", "main.go")}
+	paths = append(paths, filepath.Join(root, "internal", "web", "phone_access.go"), filepath.Join(root, "internal", "web", "phone_access_files.go"))
 	for _, dir := range []string{"agent", "tools", "credential"} {
 		entries, err := os.ReadDir(filepath.Join(root, "internal", dir))
 		if err != nil {
@@ -61,6 +62,8 @@ func TestRulesPageMatchesRuntime2vg(t *testing.T) {
 			}
 			values = append(values, value)
 			switch {
+			case strings.Contains(slash, "/web/phone_access") && strings.HasPrefix(value, "phone_") && value != "phone_access":
+				exact[value] = "scoped phone refusal"
 			case strings.Contains(slash, "/tools/") && strings.HasPrefix(value, "error: "):
 				exact[value] = "call refusal"
 			case strings.Contains(value, "[tool result cut") || strings.Contains(value, "result removed at compaction") || strings.HasPrefix(value, "engines_benched:") || strings.HasPrefix(value, "[elided:"):

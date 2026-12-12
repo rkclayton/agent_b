@@ -39,6 +39,7 @@
 | You start Setup or an update | Setup stages and verifies files, applies the install, and can restore the previous copy after failure. A requested managed model install downloads its runtime and model from the configured publisher. | Setup progress, update outcome and local model installer. |
 | A phone is paired | The broker connection carries paired requests, chat updates and keepalives. It reconnects and retries delivery within bounds. When the phone's app can, the two set up a direct route through the broker for up to five seconds; on it each end sends a keepalive every 15 seconds and ends the route after 45 seconds of silence. If the server connection drops while the route is healthy, the route keeps the session for up to two minutes while the computer reconnects. A message the server holds back is sent again after one second, then at doubling waits up to 30 seconds, and given up after two minutes. Messages written while one is held back wait behind it. On a direct route a large transfer sends its next part only when less than a quarter of a part is still waiting, so a stop goes out behind at most one part. Unpairing ends it at once. | Link status and pairing controls. |
 | A notification is due | Agent_b delivers it to the selected Windows, paired-device or configured notification destination, after the set delay. A paired phone is not alerted for a chat while this PC's window is in front, unlocked, showing that chat and used in the last two minutes; nothing held back is sent later, and one approval or one run's end alerts once. | Notifications. |
+| You grant a paired phone access to a folder or setting | The grant expires locally after one hour. A folder listing or staged transfer expires after five minutes without use. | Phone → Phone access. |
 | Diagnostics or maintenance is due | Local health and resource samples are recorded. Enabled anonymous diagnostics go to the configured receiver in bounded batches or during shutdown. Local log retention and temporary file cleanup run on their own schedules. | Diagnostics and log retention. |
 | The desktop view is open | The browser refreshes status and the loopback event stream sends keepalives. Window placement, chat lists and notification status settle after changes. | Visible status. No refresh interval setting. |
 | Agent_b closes or loses its connection | It cancels in-flight work, closes listeners and child processes, records the outcome when possible, and flushes enabled local or outbound diagnostics. | Launcher and diagnostic records. |
@@ -134,6 +135,7 @@ timer internal/web/appmessage_dispatch.go 1
 timer internal/web/broker_host.go 3
 timer internal/web/broker_session.go 1
 timer internal/web/operator_context.go 1
+timer internal/web/phone_access.go 1
 timer internal/web/reachability.go 1
 timer internal/web/server_core.go 1
 timer internal/web/server_state.go 4

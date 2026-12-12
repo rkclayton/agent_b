@@ -504,7 +504,10 @@
       "tool",
       "model.start",
       "model.stop",
-      "direct.hello"
+      "direct.hello",
+      "phone.access",
+      "phone.setting.set",
+      "phone.folder.list"
     ],
     "waits": [
       "chat.attachment.upload",
@@ -514,7 +517,9 @@
       "chat.mirror.since",
       "chat.mirror.take",
       "skill.author",
-      "chat.delete.all"
+      "chat.delete.all",
+      "phone.file.pull",
+      "phone.file.send"
     ],
     "error_word": "direct_route_required",
     "refused_answer": {

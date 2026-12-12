@@ -85,6 +85,11 @@ var appMessageRoutes = map[string]struct {
 	"skill.author":           {http.MethodPost, ""},
 	"model.start":            {http.MethodPost, "/api/model/start"},
 	"model.stop":             {http.MethodPost, "/api/model/stop"},
+	"phone.access":           {http.MethodPost, ""},
+	"phone.setting.set":      {http.MethodPost, ""},
+	"phone.folder.list":      {http.MethodPost, ""},
+	"phone.file.pull":        {http.MethodPost, ""},
+	"phone.file.send":        {http.MethodPost, ""},
 }
 
 type appRequestUnit struct {
@@ -178,6 +183,10 @@ func (s *Server) dispatchAppMessage(deviceID string, unit []byte, live *phoneStr
 	}
 	if request.V != 1 || request.Kind != "request" || request.ID == "" {
 		return s.appProblem(request.ID, http.StatusBadRequest, "the unit is not an app-message v1 request")
+	}
+	if phoneAccessRoute(request.Route) {
+		// The scope is checked on every part, including retries after revocation.
+		return s.scopedPhoneAccess(deviceID, request)
 	}
 	cacheID := request.ID
 	if request.Route == "chat.attachment.upload" {

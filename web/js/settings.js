@@ -57,6 +57,9 @@ let serviceAccountSteps = [];
 let serviceAccountLog = "";
 // the broker's own state, refreshed while the sheet is open.
 let brokerStatus = {};
+let phoneAccess = null;
+let phoneAccessOpen = false;
+let phoneAccessError = "";
 // the credential listing. It carries names, origins and dates and never a
 // value, because the endpoint that answers it has none to give.
 let credentialList = [];
@@ -659,7 +662,7 @@ function settingsPageContext(active) {
   return {
     active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, manageServers, modelEdits, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillPreview, shareableNotes, languageSetup,
     memoryFacts: memorySelectionKey === agentMemorySelection().key ? memoryFacts : null, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
-    brokerStatus, brokerMessage, brokerAlarm,
+    brokerStatus, brokerMessage, brokerAlarm, phoneAccess, phoneAccessOpen, phoneAccessError,
     credentialList, credentialQuery, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
     serviceAccountMessage, serviceAccountAlarm, hardeningStatus, hardeningBusy, hardeningMessage,
     hardeningAlarm, connectionList,
@@ -1810,8 +1813,33 @@ async function runAction(event, button, action, id) {
 		}
 		await refreshBrokerStatus();
 		if (verb === "pair" || verb === "confirm") watchBrokerPairing();
+		if (verb === "revoke") { phoneAccess = null; phoneAccessOpen = false; }
 		return render();
 	}
+  if (action === "phone-access-open") {
+    phoneAccessOpen = !phoneAccessOpen;
+    phoneAccessError = "";
+    if (phoneAccessOpen) {
+      try { phoneAccess = await api("/api/phone-access", undefined, "GET"); }
+      catch (error) { phoneAccess = null; phoneAccessError = error.message; }
+    }
+    return render();
+  }
+  if (["phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder"].includes(action)) {
+    const write = sheet.querySelector("#phone-access-mode")?.value === "write";
+    const body = { action: action.slice(6).replace("-", "_"), id, write };
+    phoneAccessError = "";
+    try {
+      if (action === "phone-grant-setting") body.id = sheet.querySelector("#phone-access-setting")?.value || "";
+      if (action === "phone-grant-folder") {
+        const picked = await api("/api/folder-picker", {});
+        if (!picked.path) return;
+        body.path = picked.path;
+      }
+      phoneAccess = await api("/api/phone-access", body);
+    } catch (error) { phoneAccessError = error.message; }
+    return render();
+  }
   if (action === "connector-add" || action === "connector-edit") {
     if (connectorEditor || connectorBusy) return;
     connectorEditor = { name: id || "", error: "" };
@@ -2394,6 +2422,10 @@ async function blur(event) {
 
 async function change(event) {
   if (protectedSelect === event.target) protectedSelect = null;
+  if (event.target.matches("#phone-access-mode, #phone-access-setting")) {
+    actionDrafts.set(event.target.id, event.target.value);
+    return;
+  }
   if (event.target.matches("#connector-kind")) {
     actionDrafts.set("connector-kind", event.target.value);
     return render();

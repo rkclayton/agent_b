@@ -1740,6 +1740,9 @@
 .credential-table th:last-child { width: 26%; }
 .credential-table .settings-actions, .credential-form .settings-actions { flex-wrap: wrap; gap: var(--s2); justify-content: flex-start; }
 .credential-form .settings-actions { gap: var(--s2); }
+.settings-content .phone-access-settings .setting-row select { width: auto; max-width: 100%; min-width: 0; flex: none; }
+.phone-access-settings .settings-actions { flex-wrap: wrap; justify-content: flex-start; gap: var(--s2); }
+.phone-access-settings .settings-actions button { white-space: nowrap; }
 .setting-row > div:has(> [data-action="check-update"]) { flex-wrap: wrap; }
 .setting-row > div > [data-action="check-update"] { white-space: nowrap; }
 .credential-table button, .credential-form button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }

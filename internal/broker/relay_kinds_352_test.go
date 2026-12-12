@@ -145,6 +145,9 @@ func TestAWaitingRequestOnTheRelayIsAnsweredWithTheErrorWord352(t *testing.T) {
 		select {
 		case got := <-received:
 			want := fmt.Sprintf(`{"v":1,"kind":"response","id":"old-%s","status":409,"body":{"error":"direct_route_required"}}`, kind)
+			if strings.HasPrefix(kind, "phone.file.") {
+				want = fmt.Sprintf(`{"v":1,"kind":"response","id":"old-%s","status":202,"body":{"message":"waiting for a direct route","state":"waiting_for_direct"}}`, kind)
+			}
 			if got != want {
 				t.Fatalf("%s answered %s", kind, got)
 			}

@@ -57,6 +57,12 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Unattended boundary | A scheduled or unattended run reaches a call that would ask you; it is denied without asking. | `[!] boundary: ` | always | not asked for; found 2026-11-29 |
 | Hook refuses | A `before_tool` hook exits 2; the call does not run. | `error: hook refused ` | hooks | not asked for; found 2026-11-29 |
 | **Your folders and files** |  |  |  |  |
+| PC-approved phone scope | A paired device requests a setting or folder beyond its current PC grant. | `phone_access_required` · Grant the specific read or write in local Phone settings. | Settings → Phone → Phone access | you, revised item 36b |
+| Phone grant expired | A scoped request or continuation arrives after its local grant expires. | `phone_scope_expired` · Renew access on the PC. | Settings → Phone → Phone access | you, revised item 36b |
+| Phone path refused | A scoped request names an invalid, unavailable or out-of-scope relative path. | `phone_path_refused` · Choose an accessible path within the approved folder. | Approved folder | you, revised item 36b |
+| Phone folder cursor expired or changed | A folder page cannot continue its original cursor. | `phone_cursor_invalid` · Open the folder again. | Phone folder view | you, revised item 36b |
+| Phone transfer cursor expired or changed | A part cannot continue its original file transfer. | `phone_transfer_invalid` · Start the transfer again. | Phone file view | you, revised item 36b |
+| Phone file name collision | A completed upload has a destination name that already exists. | `phone_name_in_use` · Give the upload a new name or cancel. | Phone file view | you, revised item 36b |
 | Project choice required | A repository note could belong to more than one active project. | `error: repository note refused: name one project: ` | always | built-in |
 | Project missing | A repository note has no active project. | `error: repository note refused: no project is in scope` | always | built-in |
 | Tool unavailable | The requested tool is absent or disabled for this agent. | `error: tool %s is not available` | Settings → profiles → tools | built-in |

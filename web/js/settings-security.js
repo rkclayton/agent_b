@@ -162,7 +162,7 @@ function shell(page, context) {
 	${errors.get("registered_folders") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("registered_folders"))}</p>` : ""}
 	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}
 	${standingGrantRows()}`,
-	phone: () => brokerRows(),
+	phone: () => brokerRows() + phoneAccessRows(context),
 	credentials: () => credentialRows(context.credentialQuery || "") + connectors(context),
 	advanced: () => `${subhead("Experimental")}
 	${row("quick check", `<button type="button" role="switch" aria-checked="${quickCheck}" aria-label="Quick check before confirmations" aria-describedby="quick-check-tip" class="switch ${quickCheck ? "on" : ""}" data-action="config-toggle" data-path="shell.quick_check_untrusted" data-value="${!quickCheck}"><span></span></button><span class="setting-tip" tabindex="0" role="note" id="quick-check-tip" aria-label="${attr(quickCheckTip)}" data-tip="${attr(quickCheckTip)}">ⓘ</span>`)}
@@ -342,6 +342,27 @@ function brokerRows() {
 	${feedback(brokerMessage, brokerAlarm)}`;
 }
 
+function phoneAccessRows({ phoneAccessOpen, phoneAccess, phoneAccessError, actionDrafts }) {
+  if (!brokerStatus.paired_device) return "";
+  const button = `<button type="button" data-action="phone-access-open" aria-expanded="${!!phoneAccessOpen}">Phone access</button>`;
+  if (!phoneAccessOpen) return button;
+  const error = feedback(phoneAccessError, true);
+  if (!phoneAccess?.paired) return button + error;
+  const approved = new Set(phoneAccess.approved || []);
+  const settings = phoneAccess.settings || [], folders = phoneAccess.folders || [];
+  const revoke = (id, kind) => `<button type="button" data-action="phone-revoke-${kind}" data-id="${attr(id)}">Revoke</button>`;
+  const grantRow = (label, item, kind) => row(label, `<span class="settings-actions"><span>${item.writable ? "Read and write" : "Read"}</span>${revoke(item.id, kind)}</span>`);
+  const selected = actionDrafts?.get("phone-access-setting");
+  const write = actionDrafts?.get("phone-access-mode") === "write";
+  const options = settings.map((item) => `<option value="${attr(item.id)}"${item.id === selected ? " selected" : ""}>${html(item.label)}</option>`).join("");
+  return button + `<div class="phone-access-settings">
+    ${row("Access for one hour", `<select id="phone-access-mode" aria-label="Phone access mode"><option value="read">Read</option><option value="write"${write ? " selected" : ""}>Read and write</option></select>`)}
+    ${row("Setting", `<span class="settings-actions"><select id="phone-access-setting" aria-label="Phone setting">${options}</select><button type="button" data-action="phone-grant-setting">Grant</button></span>`)}
+    ${settings.filter((item) => approved.has(item.id)).map((item) => grantRow(item.label, item, "setting")).join("")}
+    ${row("Folder", '<button type="button" data-action="phone-grant-folder">Choose folder…</button>')}
+    ${folders.map((item) => grantRow(item.path, item, "folder")).join("")}</div>` + error;
+}
+
 function feedback(message, alarm, fallback) {
 	const value = message || fallback || "";
 	if (!value) return "";
@@ -382,6 +403,7 @@ export const securityActions = actionTable([
   "test-shell-credential", "clear-shell-credential", "setup-service-account",
   "service-identity-toggle", "disable-service-account", "refresh-service-account",
   "broker-pair", "broker-confirm", "broker-revoke", "broker-cancel",
+  "phone-access-open", "phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder",
   "credential-open-add", "credential-edit", "credential-cancel-add", "credential-add", "credential-login-add", "credential-entra-add", "credential-google-add", "credential-sign-in",
   "credential-device-code", "credential-sign-out", "credential-remove",
   "apply-hardening", "verify-hardening", "refresh-hardening", "remove-hardening",

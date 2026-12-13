@@ -117,7 +117,9 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 		}
 	}
 	changes := beginCommandChanges(ctx, workspace, source, args)
-	process, usedService, err := t.shell.startInput(cfg, executable, argv, []byte(source), workspace, output, forceOperator)
+	executed, steps := prepareCommandSteps(source, powerShell.Version != "", true, true)
+	output.steps = steps
+	process, usedService, err := t.shell.startInput(cfg, executable, argv, []byte(executed), workspace, output, forceOperator)
 	if err != nil {
 		var required *operatorOverrideRequired
 		if errors.As(err, &required) {

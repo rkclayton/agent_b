@@ -275,7 +275,7 @@ export function itemFailed(item) {
   if (item.result?.ok === false) return true;
   const outcome = item.result?.command_outcome;
   return !!outcome && outcome.purpose !== "inspection" &&
-    (outcome.state === "exited" && outcome.exit !== 0 || ["launch_failed", "timed_out", "unknown"].includes(outcome.state));
+    (outcome.steps?.first_failed > 0 || outcome.state === "exited" && outcome.exit !== 0 || ["launch_failed", "timed_out", "unknown"].includes(outcome.state));
 }
 
 function processIdentity(item) {
@@ -303,7 +303,12 @@ export function commandOutcomeLabel(outcome) {
   if (outcome.verification_status === "skipped") return "Verification skipped";
   if (outcome.wait_timed_out) return "Wait timed out · process running";
   switch (outcome.state) {
-    case "exited": return `Exit ${outcome.exit}`;
+    case "exited": {
+      const step = outcome.steps?.first_failed;
+      if (step) return `Step ${step} failed · Exit ${outcome.exit}`;
+      if (outcome.steps?.status === "unknown") return `Steps unverified · Exit ${outcome.exit}`;
+      return `Exit ${outcome.exit}`;
+    }
     case "launch_failed": return "Launch failed";
     case "timed_out": return "Process timed out";
     case "cancelled": return "Process cancelled";
@@ -319,7 +324,7 @@ export function responseStepOutcome(items = [], { movedPast = false } = {}) {
     const outcome = item?.result?.command_outcome;
     const failed = itemFailed(item);
     if (outcome?.purpose === "verification" && outcome.operation) {
-      if (failed || outcome.verification_status === "skipped") openChecks.add(outcome.operation);
+      if (failed || outcome.verification_status === "skipped" || outcome.steps?.status === "unknown") openChecks.add(outcome.operation);
       else if (outcome.state === "exited" && outcome.exit === 0) openChecks.delete(outcome.operation);
     }
   }

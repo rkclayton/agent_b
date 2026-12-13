@@ -64,6 +64,36 @@ func TestProcessRecoveryKeepsTheOpenVerificationAcrossRestart37a(t *testing.T) {
 	}
 }
 
+func TestCompoundCheckKeepsMeasuredFailureAcrossRestart37t(t *testing.T) {
+	s := &session.Session{ID: "fixture", Workspace: t.TempDir()}
+	x := &runState{s: s, runID: "before", recovery: runRecovery{Version: 1}}
+	task := events.Message{ID: "objective", Role: "user", Content: "Verify the fixture."}
+	x.recovery.begin(task.ID, x.runID, []events.Message{task})
+	zero, one := int64(0), int32(1)
+	compound := tools.CommandOutcome{Run: x.runID, State: "exited", Purpose: "verification", Operation: "fixture", Exit: &zero,
+		Steps: &tools.CommandSteps{Status: "mixed", Observed: 1, FirstFailed: 1, FirstExit: &one}}
+	x.recordCommand(compound, "mixed-result")
+	compound.Steps = &tools.CommandSteps{Status: "unknown"}
+	x.recordCommand(compound, "unobserved-retry")
+	if err := x.recovery.save(s); err != nil {
+		t.Fatal(err)
+	}
+	x.recovery = openRecovery(s)
+	if len(x.recovery.Checks) != 2 || x.recovery.Checks[0].Basis != "step_status" || x.recovery.Checks[0].Status != "failed" ||
+		x.recovery.Checks[1].Status != "unknown" || len(x.recovery.Failures) != 1 {
+		t.Fatalf("checks=%+v failures=%+v", x.recovery.Checks, x.recovery.Failures)
+	}
+	failure := x.recovery.Failures[0]
+	if failure.Resolved != "" || failure.Cause != "command_step_failed" || failure.Command.Steps.FirstFailed != 1 {
+		t.Fatalf("recorded failure = %+v", failure)
+	}
+	compound.Steps = &tools.CommandSteps{Status: "observed", Observed: 1}
+	x.recordCommand(compound, "observed-retry")
+	if x.recovery.Failures[0].Resolved != "observed-retry" {
+		t.Fatalf("observed retry did not resolve the failure: %+v", x.recovery.Failures)
+	}
+}
+
 func TestRetainedResultRotationAndBatchedUTF8Receipts33v(t *testing.T) {
 	root := t.TempDir()
 	s := &session.Session{ID: "one", Workspace: root}

@@ -398,7 +398,7 @@ func (h *runRecovery) recordCheck(check recoveryCheck) {
 }
 
 func (h *runRecovery) recordCommandFailure(command recoveryCommand) {
-	if command.Purpose == "inspection" || !command.Terminal() {
+	if command.Purpose == "inspection" || !command.Terminal() || !command.Passed() && !command.Failed() {
 		return
 	}
 	key := commandRecoveryKey(command.CommandOutcome)
@@ -491,6 +491,9 @@ func (h *runRecovery) priorCommandEvidence(out tools.CommandOutcome, runID strin
 }
 
 func commandCause(outcome tools.CommandOutcome) string {
+	if outcome.Steps != nil && outcome.Steps.FirstFailed > 0 {
+		return "command_step_failed"
+	}
 	if outcome.State == "exited" && outcome.Failed() {
 		return "nonzero_exit"
 	}
@@ -551,12 +554,22 @@ func (x *runState) recordCommand(outcome tools.CommandOutcome, evidence string) 
 	h.Commands = append(h.Commands, record)
 	h.recordCommandFailure(record)
 	if outcome.Terminal() && outcome.Purpose == "verification" {
-		status := "failed"
-		if outcome.Passed() {
+		status, basis := "unknown", "process_exit"
+		switch {
+		case outcome.VerificationStatus == "skipped":
+			status, basis = "skipped", "test_status"
+		case outcome.Steps != nil && outcome.Steps.FirstFailed > 0:
+			status, basis = "failed", "step_status"
+		case outcome.Failed():
+			status = "failed"
+		case outcome.Passed():
 			status = "passed"
+			if outcome.Steps != nil {
+				basis = "step_status"
+			}
 		}
 		key := commandRecoveryKey(outcome)
-		h.recordCheck(recoveryCheck{Operation: "command", Key: key, Evidence: evidence, Status: status, Basis: "process_exit"})
+		h.recordCheck(recoveryCheck{Operation: "command", Key: key, Evidence: evidence, Status: status, Basis: basis})
 	}
 }
 

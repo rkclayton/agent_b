@@ -33,6 +33,7 @@ type CommandOutcome struct {
 	WaitTimedOut       bool                 `json:"wait_timed_out,omitempty"`
 	OutputState        string               `json:"output_state,omitempty"`
 	VerificationStatus string               `json:"verification_status,omitempty"`
+	Steps              *CommandSteps        `json:"steps,omitempty"`
 	ExecutionIdentity  ExecutionIdentity    `json:"-"`
 }
 
@@ -41,11 +42,16 @@ func (out CommandOutcome) Terminal() bool {
 }
 
 func (out CommandOutcome) Passed() bool {
+	return out.processSucceeded() && out.VerificationStatus != "skipped" &&
+		(out.Steps == nil || out.Steps.Status == "observed")
+}
+
+func (out CommandOutcome) processSucceeded() bool {
 	return out.State == "exited" && out.Exit != nil && *out.Exit == 0
 }
 
 func (out CommandOutcome) Failed() bool {
-	return out.Terminal() && !out.Passed()
+	return out.Terminal() && (!out.processSucceeded() || out.Steps != nil && out.Steps.FirstFailed > 0)
 }
 
 func commandPurpose(args map[string]any) string {
@@ -93,10 +99,12 @@ func annotateCommandOutcome(detail *CallDetail, item *session.Session, args map[
 		outcome.Run, outcome.Purpose, outcome.Operation = item.Snapshot().Run.RunID, commandPurpose(args), CommandOperation(command)
 		outcome.RetryScope = scope
 		verified := outcome.Passed() && outcome.Purpose == "verification"
-		if verified && skippedGoVerification(command, launch, detail.Content) {
+		if verified && outcome.Steps == nil && skippedGoVerification(command, launch, detail.Content) {
 			outcome.VerificationStatus = "skipped"
-			detail.Content += "\nGo verification was skipped."
 			verified = false
+		}
+		if note := commandEvidenceNote(outcome); note != "" {
+			detail.Content = strings.TrimSpace(detail.Content + "\n" + note)
 		}
 		if launch != nil {
 			outcome.RetryKey, outcome.RetryTarget = launch.retryKey(scope), retryTargetName(launch.resolved)
@@ -161,6 +169,7 @@ func (item *managedProcess) outcome() CommandOutcome {
 	if item.verificationSkipped {
 		out.VerificationStatus = "skipped"
 	}
+	out.Steps = item.output.commandSteps(out)
 	if out.Failed() && out.Next > 0 {
 		out.Diagnostic = retryDiagnostic(item.output.readProcess(0, true, false).text)
 	}

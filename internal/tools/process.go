@@ -22,7 +22,7 @@ type managedProcess struct {
 	purpose, operation, state, stopState string
 	retryKey, target, scope, workspace   string
 	directVerificationTarget             string
-	executionIdentity                     ExecutionIdentity
+	executionIdentity                    ExecutionIdentity
 	verificationSkipped                  bool
 	process                              runningShellProcess
 	output                               *lockedBuffer
@@ -204,6 +204,11 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 		host := shellHostFor(cfg)
 		executable = host.Executable
 		executed := shellCommandForHost(host, command)
+		observed, steps := prepareCommandSteps(command, host.Version != "", observesPowerShellCommand(cfg.Command), false)
+		output.steps = steps
+		if observed != command {
+			executed = powerShellUTF8Output + observed
+		}
 		argv := append(append([]string(nil), cfg.Command[1:]...), executed)
 		proc, service, err = p.shell.startBackground(cfg, workspace, argv, output, operator)
 	} else {
@@ -250,7 +255,7 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 			deadline.Stop()
 		}
 		skipped := false
-		if err == nil && exit == 0 && item.purpose == "verification" {
+		if err == nil && exit == 0 && item.purpose == "verification" && output.steps == nil {
 			retained, _ := output.processBounds()
 			if retained == 0 && goVerificationCommand(command, launch) {
 				skipped = onlySkippedGoTests(output.String())
@@ -301,8 +306,8 @@ func (item *managedProcess) stop(state string) {
 }
 
 func processDetail(content string, outcome CommandOutcome) CallDetail {
-	if outcome.VerificationStatus == "skipped" {
-		content += "\nGo verification was skipped."
+	if note := commandEvidenceNote(outcome); note != "" {
+		content = strings.TrimSpace(content + "\n" + note)
 	}
 	detail := CallDetail{Content: content, Metadata: map[string]any{"command_outcome": outcome}}
 	identifyExecution(&detail, outcome.ExecutionIdentity)
@@ -321,6 +326,9 @@ func (p *Process) control(ctx context.Context, s *session.Session, args map[stri
 				state := outcome.State
 				if outcome.Exit != nil {
 					state = fmt.Sprintf("exit=%d", *outcome.Exit)
+				}
+				if note := commandEvidenceNote(outcome); note != "" {
+					state += " " + note
 				}
 				lines = append(lines, v.id+" "+state+" "+v.command)
 				outcomes = append(outcomes, outcome)
@@ -401,7 +409,7 @@ func (p *Process) control(ctx context.Context, s *session.Session, args map[stri
 
 func (item *managedProcess) waitResult() CallDetail {
 	outcome := item.outcome()
-	if outcome.Passed() && outcome.Purpose == "verification" && outcome.VerificationStatus != "skipped" {
+	if outcome.Passed() && outcome.Purpose == "verification" {
 		if item.directVerificationTarget != "" {
 			outcome.Verification = verifiedProjectTarget(item.directVerificationTarget, item.workspace, item.scope, item.operation)
 		} else {

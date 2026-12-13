@@ -190,9 +190,18 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 	if scratch || !session.SamePath(location, bound) {
 		t.Fatalf("workspace=%q scratch=%v", location, scratch)
 	}
+	if len(item.Snapshot().ProjectFiles) != 0 {
+		t.Fatal("folder selection loaded instructions before a run used them")
+	}
+	if _, err := registry.BeginSubmission(item.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, prepared, err := item.PrepareProject(); err != nil || !prepared {
+		t.Fatalf("preparing the selected project: prepared=%t err=%v", prepared, err)
+	}
 	connection, _ := server.Connection("main")
 	template := filepath.Join(root, "prompt.txt")
-	if err := os.WriteFile(template, []byte("Folder: {{folder}}"), 0o600); err != nil {
+	if err := os.WriteFile(template, []byte("Folder: {{folder}}\n{{project}}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	renderer, err := agent.LoadTemplate(template)
@@ -200,11 +209,8 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 		t.Fatal(err)
 	}
 	prompt := renderer.RenderMemoryParts(connection, item, nil, item.ProjectBlock)
-	if !strings.Contains(prompt, location) || !strings.Contains(item.ProjectBlock, "project route rule") {
+	if !strings.Contains(prompt, location) || !strings.Contains(prompt, "project route rule") {
 		t.Fatalf("the selected folder and instructions did not reach the prompt: %q", prompt)
-	}
-	if _, err := registry.BeginSubmission(item.ID, false); err != nil {
-		t.Fatal(err)
 	}
 	item.EndSubmission()
 	item.Append(events.Message{ID: "fixture-message", Role: "user", Content: "Inspect the example."})

@@ -879,7 +879,7 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 			return tools.CallOutcome{FailureClass: ClassDenied, Content: "error: call canceled"}
 		}
 		if !approvalGranted(decision) {
-			return tools.CallOutcome{FailureClass: ClassDenied, Content: "error: call denied by user"}
+			return tools.CallOutcome{FailureClass: ClassDenied, Content: scheduledPolicyDenial(ctx, s)}
 		}
 	}
 	if outcome, routed := r.routeByIdentity(ctx, s, runID, callID, name, args, cfg, shellStart, processStart); routed {
@@ -1068,7 +1068,7 @@ func (r *Runner) approveTool(ctx context.Context, s *session.Session, runID, cal
 		return &tools.CallOutcome{FailureClass: ClassDenied, Content: "error: call canceled"}
 	}
 	if !approvalGranted(decision) {
-		return &tools.CallOutcome{FailureClass: ClassDenied, Content: "error: call denied by user"}
+		return &tools.CallOutcome{FailureClass: ClassDenied, Content: scheduledPolicyDenial(ctx, s)}
 	}
 	if shellStart && decision == "run" {
 		r.grantShellRun(s, runID, shellRunGrant{Rule: shellGrantPolicy, Identity: "service"})

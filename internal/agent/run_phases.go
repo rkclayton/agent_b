@@ -91,6 +91,8 @@ type runState struct {
 	system                                          string
 	skillIndex                                      string
 	ownedSchedule                                   bool
+	scheduled, serviceIdentityUnavailable           bool
+	schemaReferences                                map[string]map[string]any
 	budgetErr                                       error
 	budgetBusy                                      bool
 	pinReady, flightReady, wallReady, deliveryReady bool
@@ -183,6 +185,7 @@ func (x *runState) start() runOutcome {
 	r := x.r
 	messages := x.s.RunMessages()
 	x.ownedSchedule = x.s.OwnedSchedule()
+	x.scheduled = session.IsScheduledRun(x.ctx)
 	skillsDisabled := r.skillsDisabled(x.ctx, x.s)
 	x.ctx = context.WithValue(x.ctx, skillAccessKey{}, skillsDisabled)
 	if skillsDisabled && (requestedRunSkill(messages) || session.IsScheduledRun(x.ctx) && x.s.ScheduledSkillsRequired()) {
@@ -246,6 +249,7 @@ func (x *runState) start() runOutcome {
 		log.Printf("tool identity: process (service split disabled) session=%s run=%s", x.s.ID, x.runID)
 	} else if !cfg.Shell.OperatorContext {
 		if err := r.tools.PreflightServiceIdentity(); err != nil {
+			x.serviceIdentityUnavailable = true
 			log.Printf("tool identity: service identity not set up session=%s run=%s reason=%q", x.s.ID, x.runID, err.Error())
 			if r.identityInvitation.CompareAndSwap(false, true) {
 				r.bus.Publish(events.New(events.ServiceIdentityUnavailable, x.s.ID, x.runID, serviceIdentityUnavailableData(err.Error())))
@@ -298,7 +302,9 @@ func (x *runState) start() runOutcome {
 	if !snapshot.Runnable {
 		return x.stop("connection_not_runnable", snapshot.NotRunnableReason, 0)
 	}
-	x.skillIndex = r.skillIndex(x.s, skillsDisabled)
+	if !x.scheduled || !x.s.ScheduledSkillsRequired() {
+		x.skillIndex = r.skillIndex(x.s, skillsDisabled)
+	}
 	x.budgetReady = true
 	x.turn = 0
 	x.answeredThisRun = false
@@ -358,6 +364,9 @@ func (x *runState) turnBoundary() runOutcome {
 	x.s.SetRun(state)
 	x.s.RefreshImageCapability(r.cfg(), x.connection)
 	x.enabled = x.s.EnabledTools()
+	if x.scheduled {
+		delete(x.enabled, "cronjob")
+	}
 	x.toolNames = r.tools.Names(x.enabled)
 	// Non-configurable read-only tools are returned by Names even when they
 	// have no toggle entry. The response guard must use the offered set too.
@@ -368,6 +377,9 @@ func (x *runState) turnBoundary() runOutcome {
 	x.points.offered(r.tools.Names(x.enabled))
 	if x.s.ReadGrant != "" {
 		x.schemas = tools.ScopeReadGrant(x.schemas, x.s.ReadGrant)
+	}
+	if x.scheduled {
+		x.schemas, x.schemaReferences = tools.CompactSchemas(x.schemas)
 	}
 	x.system = ""
 	x.budgetBusy = false
@@ -388,6 +400,20 @@ func (x *runState) buildRequest() runOutcome {
 		workspaceMemory := x.s.WorkspaceMemory()
 		systemWorkspaceMemory := r.prompt.RenderSkillParts(x.connection, x.s, x.toolNames, x.s.ProjectBlock, skills, workspaceMemory, "")
 		x.system = r.prompt.RenderSkillParts(x.connection, x.s, x.toolNames, x.s.ProjectBlock, skills, workspaceMemory, x.s.AgentMemory())
+		withoutToolSystems := r.withoutToolSystems(x.connection, x.s, x.enabled, workspaceMemory)
+		allSchemas := r.tools.AllSchemas(x.connection.Context.NCtx)
+		if x.scheduled {
+			guidance := "\n\n" + r.scheduledGuidance(x.ctx, x.s, x.toolNames, x.serviceIdentityUnavailable)
+			systemBase += guidance
+			systemProject += guidance
+			systemSkills += guidance
+			systemWorkspaceMemory += guidance
+			x.system += guidance
+			for name, system := range withoutToolSystems {
+				withoutToolSystems[name] = system + guidance
+			}
+			allSchemas = tools.CompactSchemaMap(allSchemas, x.schemas)
+		}
 		x.system, x.budgetErr = r.withRecordDirectory(x.system, x.s)
 		if x.budgetErr != nil {
 			return
@@ -423,7 +449,7 @@ func (x *runState) buildRequest() runOutcome {
 		}
 
 		x.request = llm.Request{Messages: messages, Tools: x.schemas, ToolChoice: "auto", Thinking: x.connection.Reasoning.Enabled}
-		x.budget, x.budgetErr = r.budget.MeasureWithBusy(x.ctx, x.connection, x.s, r.cfg().Context, budgetInput{SystemBase: systemBase, SystemProject: systemProject, SystemSkills: systemSkills, SystemWorkspaceMemory: systemWorkspaceMemory, System: x.system, WithoutToolSystems: r.withoutToolSystems(x.connection, x.s, x.enabled, workspaceMemory), Schemas: x.schemas, AllSchemas: r.tools.AllSchemas(x.connection.Context.NCtx), Messages: messages[1:], Records: requestRecords}, false, func(err error) {
+		x.budget, x.budgetErr = r.budget.MeasureWithBusy(x.ctx, x.connection, x.s, r.cfg().Context, budgetInput{SystemBase: systemBase, SystemProject: systemProject, SystemSkills: systemSkills, SystemWorkspaceMemory: systemWorkspaceMemory, System: x.system, WithoutToolSystems: withoutToolSystems, Schemas: x.schemas, AllSchemas: allSchemas, Messages: messages[1:], Records: requestRecords}, false, func(err error) {
 			x.budgetBusy = true
 			r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": err.Error()}))
 		})
@@ -906,12 +932,21 @@ func (x *runState) finishOrRunTools() runOutcome {
 func (x *runState) runRawTool(item *runToolResult) {
 	r := x.r
 	start := time.Now()
+	referenceOnly := x.scheduled && item.args["reference_only"] == true
 	if item.held != "" {
 		item.content = item.held
 		item.metadata = map[string]any{"delegate_status": "pending"}
 	} else if item.argErr != nil {
 		item.content = "error: " + item.argErr.Error()
 		item.failureClass = ClassInvalidArgs
+	} else if referenceOnly {
+		if len(item.args) != 1 {
+			item.content = "error: send reference_only by itself to read the tool's arguments"
+			item.failureClass = ClassInvalidArgs
+		} else {
+			item.content = r.tools.CompactReference(item.call.Name, x.schemaReferences[item.call.Name], x.s.ReadGrant != "", x.connection.Context.NCtx)
+			item.ok = item.content != ""
+		}
 	} else if before := r.runHooks(x.ctx, x.s, x.runID, x.hooks, hookInput{event: "before_tool", tool: item.call.Name, arguments: item.args}); before.refusal != "" {
 		item.content = before.refusal
 		item.failureClass = ClassDenied
@@ -975,7 +1010,7 @@ func (x *runState) runRawTool(item *runToolResult) {
 			x.s.MarkUntrustedInTurn()
 		}
 	}
-	if item.argErr == nil {
+	if item.argErr == nil && !referenceOnly {
 		after := r.runHooks(x.ctx, x.s, x.runID, x.hooks, hookInput{event: "after_tool", tool: item.call.Name, arguments: item.args, success: item.ok})
 		for _, output := range after.output {
 			if compactStructuredResult(item) && item.ok {
@@ -1035,7 +1070,7 @@ func (x *runState) runRawTools() {
 		for index := start; index < end; index++ {
 			item := &x.results[index]
 			// a helper reading through one grant sees only that grant's schema, never the whole reference
-			if name := item.call.Name; x.s.ReadGrant == "" && r.tools.ShortFormed(name) && !sent[name] && !chatHoldsReference(x.s, name) {
+			if name := item.call.Name; !x.scheduled && x.s.ReadGrant == "" && r.tools.ShortFormed(name) && !sent[name] && !chatHoldsReference(x.s, name) {
 				sent[name] = true
 				reference := "\n\n" + r.tools.Reference(name, x.connection.Context.NCtx)
 				if compactStructuredResult(item) && item.ok {

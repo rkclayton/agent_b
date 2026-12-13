@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "join": {
+    "id": "fixture-chat",
+    "label": "Fixture chat",
+    "schedule": {
+      "count": 2,
+      "status": "scheduled",
+      "next_local": "2026-12-13T09:00:00-06:00"
+    }
+  },
+  "updates": [
+    {
+      "operation": "schedules",
+      "summaries": {
+        "fixture-chat": {
+          "count": 2,
+          "status": "running"
+        }
+      }
+    },
+    {
+      "operation": "schedules",
+      "summaries": {
+        "fixture-chat": {
+          "count": 2,
+          "status": "paused"
+        }
+      }
+    },
+    {
+      "operation": "schedules",
+      "summaries": {}
+    }
+  ]
+}

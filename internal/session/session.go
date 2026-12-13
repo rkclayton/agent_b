@@ -193,6 +193,10 @@ type Session struct {
 	credentialIdleGap       time.Duration
 	mu                      sync.Mutex
 	scheduledMessageID      string
+	scheduledMessageFloor   int
+	ownedSchedule           bool
+	scheduleSilent          string
+	scheduleDeferred        map[string]bool
 	scheduledPrompt         string
 	scheduledSkillsRequired bool
 	projectVerifications    [8]memory.Prerequisite
@@ -1014,6 +1018,44 @@ func (s *Session) KeepScheduledPrompt(id, prompt string) {
 	s.scheduledMessageID, s.scheduledPrompt = id, prompt
 }
 
+func (s *Session) BeginOwnedSchedule(message events.Message, prompt string, required, unattended bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.scheduledMessageFloor = len(s.Messages)
+	s.scheduledMessageID, s.scheduledPrompt = message.ID, prompt
+	s.scheduledSkillsRequired = required
+	s.ownedSchedule, s.scheduleSilent = true, ""
+	s.Unattended = unattended
+	s.Messages = append(s.Messages, message)
+}
+
+func (s *Session) ExcludeFromOwnedSchedule(messageID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.scheduleDeferred == nil {
+		s.scheduleDeferred = make(map[string]bool)
+	}
+	s.scheduleDeferred[messageID] = true
+}
+
+func (s *Session) OwnedSchedule() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ownedSchedule
+}
+
+func (s *Session) SetScheduleSilent(answer string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.scheduleSilent = answer
+}
+
+func (s *Session) ScheduleSilent() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.scheduleSilent
+}
+
 func (s *Session) RequireScheduledSkills() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1041,6 +1083,12 @@ func (s *Session) ClearScheduledPrompt(id string) {
 	if s.scheduledMessageID == id {
 		s.scheduledMessageID, s.scheduledPrompt = "", ""
 		s.scheduledSkillsRequired = false
+		if s.scheduledMessageFloor > 0 || s.Origin != "scheduled" {
+			s.Unattended = false
+		}
+		s.scheduledMessageFloor = 0
+		s.ownedSchedule, s.scheduleSilent = false, ""
+		s.scheduleDeferred = nil
 	}
 }
 
@@ -1048,6 +1096,33 @@ func (s *Session) MessagesCopy() []events.Message {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]events.Message(nil), s.Messages...)
+}
+
+// RunMessages retains only the new turn's model input during an owned schedule.
+func (s *Session) RunMessages() []events.Message {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current := s.Messages[min(s.scheduledMessageFloor, len(s.Messages)):]
+	result := make([]events.Message, 0, len(current))
+	for _, message := range current {
+		if !s.scheduleDeferred[message.ID] {
+			result = append(result, message)
+		}
+	}
+	return result
+}
+
+func (s *Session) ReplaceRunMessages(messages []events.Message) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	floor := min(s.scheduledMessageFloor, len(s.Messages))
+	deferred := make([]events.Message, 0, len(s.scheduleDeferred))
+	for _, message := range s.Messages[floor:] {
+		if s.scheduleDeferred[message.ID] {
+			deferred = append(deferred, message)
+		}
+	}
+	s.Messages = append(append(s.Messages[:floor], messages...), deferred...)
 }
 func (s *Session) ReplaceMessages(messages []events.Message) {
 	s.mu.Lock()

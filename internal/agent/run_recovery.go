@@ -207,7 +207,7 @@ func (x *runState) journalRecovery() {
 	for _, failure := range x.recovery.Failures {
 		x.toldFailures[failure.Key] = recoveryFailureNoticeKey(failure)
 	}
-	messages := x.s.MessagesCopy()
+	messages := x.s.RunMessages()
 	for index := len(messages) - 1; index >= 0; index-- {
 		if messages[index].Role == llm.RoleHarness && strings.HasPrefix(messages[index].Content, events.RecoveryNoteHeader) {
 			if messages[index].Content == note {

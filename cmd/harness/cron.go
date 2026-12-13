@@ -26,6 +26,7 @@ type scheduledRuns struct {
 	scheduler *agent.Scheduler
 	bus       *events.Bus
 	web       *webserver.Server
+	manager   *cron.Manager
 	timer     func(time.Duration) scheduledAlarm
 	mu        sync.Mutex
 }
@@ -44,6 +45,9 @@ func newScheduledAlarm(duration time.Duration) scheduledAlarm {
 func (r *scheduledRuns) setProfile(root string) { r.mu.Lock(); r.profile = root; r.mu.Unlock() }
 
 func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
+	if job.Owner != nil {
+		return r.runOwned(ctx, job)
+	}
 	r.mu.Lock()
 	profile := r.profile
 	r.mu.Unlock()
@@ -52,14 +56,26 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 	if len(job.Skills) > 0 && settings.AgentSkillsDisabled(agentID) {
 		return cron.Result{Failed: true, Failure: config.SkillsDisabledMessage}
 	}
+	prompt, err := scheduledPrompt(profile, job)
+	if err != nil {
+		return cron.Result{Failed: true, Failure: err.Error()}
+	}
+	item, err := r.registry.CreateScheduled(job.Name, agentID, job.Unattended)
+	if err != nil {
+		return cron.Result{Failed: true, Failure: err.Error()}
+	}
+	return r.runLegacy(ctx, job, item, prompt)
+}
+
+func scheduledPrompt(profile string, job cron.Job) (string, error) {
 	prompt := strings.Builder{}
 	for _, name := range job.Skills {
 		if filepath.Base(name) != name || name == "." || name == "" {
-			return cron.Result{Failed: true, Failure: fmt.Sprintf("skill %q is invalid", name)}
+			return "", fmt.Errorf("skill %q is invalid", name)
 		}
 		body, skillPath, statePath, readErr := skills.Load(filepath.Join(profile, "skills"), filepath.Join(profile, "skill-state"), name)
 		if readErr != nil {
-			return cron.Result{Failed: true, Failure: fmt.Sprintf("load skill %s: %v", name, readErr)}
+			return "", fmt.Errorf("load skill %s: %w", name, readErr)
 		}
 		fmt.Fprintf(&prompt, "## Scheduled skill: %s\nSKILL.md: %s\n", name, filepath.ToSlash(skillPath))
 		if statePath != "" {
@@ -68,10 +84,10 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 		fmt.Fprintf(&prompt, "%s\n\n", body)
 	}
 	prompt.WriteString(job.Prompt)
-	item, err := r.registry.CreateScheduled(job.Name, agentID, job.Unattended)
-	if err != nil {
-		return cron.Result{Failed: true, Failure: err.Error()}
-	}
+	return prompt.String(), nil
+}
+
+func (r *scheduledRuns) runLegacy(ctx context.Context, job cron.Job, item *session.Session, prompt string) cron.Result {
 	if len(job.Skills) > 0 {
 		item.RequireScheduledSkills()
 	}
@@ -82,7 +98,7 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 	}
 	stream, dropped, unsubscribe := r.bus.ListenMatchingUntilDrop("scheduled runs", match)
 	defer func() { unsubscribe() }()
-	result, err := r.scheduler.SubmitScheduled(ctx, item.ID, prompt.String(), job.Name+"\n\n"+job.Prompt)
+	result, err := r.scheduler.SubmitScheduled(ctx, item.ID, prompt, job.Name+"\n\n"+job.Prompt)
 	if err != nil {
 		if cleanupErr := r.web.DeleteChatHeadless(item.ID); cleanupErr != nil {
 			log.Printf("scheduled submission cleanup failed: %v", cleanupErr)
@@ -197,6 +213,48 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 	}
 }
 
+func (r *scheduledRuns) runOwned(ctx context.Context, job cron.Job) cron.Result {
+	ref := *job.Owner
+	if r.manager != nil && !r.manager.OwnsCurrentProfile(ref) {
+		return cron.Result{Failed: true, Pause: true, Failure: "Open the schedule's profile before resuming it."}
+	}
+	done, err := r.scheduler.SubmitOwnedSchedule(ctx, ref.ID, agent.OwnedSchedule{
+		Name: job.Name, Shown: job.Name + "\n\n" + job.Prompt, CreatedAt: ref.CreatedAt,
+		Unattended: job.Unattended, NeedsSkills: len(job.Skills) != 0,
+		MaxTime: time.Duration(r.cfg().Cron.MaxRunMinutes) * time.Minute,
+		Prepare: func(_ context.Context, _ *session.Session) (string, error) {
+			r.mu.Lock()
+			profile := r.profile
+			r.mu.Unlock()
+			return scheduledPrompt(profile, job)
+		},
+		Executing: func() {
+			if r.manager != nil {
+				r.manager.MarkExecuting(job.ID)
+			}
+		},
+	})
+	if err != nil {
+		return cron.Result{Failed: true, Pause: true, ChatID: ref.ID, Failure: "Reopen or restore the owner chat before resuming this schedule."}
+	}
+	select {
+	case outcome := <-done:
+		failure := outcome.Detail
+		if failure == "" && outcome.Reason != "done" {
+			failure = outcome.Reason
+		}
+		return cron.Result{
+			Answer: outcome.Answer, RunID: outcome.RunID, ChatID: ref.ID, Failure: failure,
+			Failed: outcome.Reason != "done", Interrupted: outcome.Reason == "cron_shutdown",
+			Retryable: outcome.Reason == "model_unreachable" && outcome.Answer == "",
+			Pause:     outcome.Reason == "workspace_not_runnable" || outcome.Reason == "connection_not_runnable" || outcome.Reason == "skills_disabled",
+		}
+	case <-ctx.Done():
+		r.scheduler.CancelOwnedSchedules(ref.ID)
+		return cron.Result{Failed: true, Interrupted: true, Failure: "scheduled run canceled", ChatID: ref.ID}
+	}
+}
+
 func (r *scheduledRuns) scheduledChat(job cron.Job, item *session.Session) *cron.ChatRef {
 	if job.RetainedChat != nil {
 		if existing, ok := r.registry.Get(job.RetainedChat.ID); ok && existing.Origin == "scheduled" && existing.CreatedAt.Format(time.RFC3339Nano) == job.RetainedChat.CreatedAt {
@@ -208,6 +266,13 @@ func (r *scheduledRuns) scheduledChat(job cron.Job, item *session.Session) *cron
 
 func (r *scheduledRuns) finish(job cron.Job, result cron.Result, keep bool) {
 	id := result.ChatID
+	if job.Owner != nil {
+		if result.Notify {
+			result.Answer = scheduledNoticeAnswer(result.Answer)
+			r.web.NotifyOwnedSchedule(*job.Owner, job.Name, result)
+		}
+		return
+	}
 	if keep && result.RetainedChat != nil && result.RetainedChat.ID == id && result.SentMessage != "" {
 		record := events.New(events.MessageUpdated, id, result.RunID, map[string]any{"id": result.SentMessage})
 		record.Body = result.SentText

@@ -43,7 +43,7 @@ func (x *runState) compactAtRunEnd() {
 	}
 	// the request last sent, and the answer that ended the run
 	used := guardedPromptTokens(x.budget)
-	if messages := x.s.MessagesCopy(); len(messages) > 0 {
+	if messages := x.s.RunMessages(); len(messages) > 0 {
 		used += messages[len(messages)-1].Tokens
 	}
 	x.compactAt(soft, "run_end", used)
@@ -112,7 +112,7 @@ func (x *runState) trimAfterSummary() bool {
 	if window <= 0 || required <= 0 {
 		return false
 	}
-	messages := x.s.MessagesCopy()
+	messages := x.s.RunMessages()
 	candidates := make([]int, 0)
 	for i, message := range messages {
 		if message.Role == "tool" && !message.Elided && message.Tokens > 0 {
@@ -143,7 +143,7 @@ func (x *runState) trimAfterSummary() bool {
 	if freed == 0 {
 		return false
 	}
-	x.s.ReplaceMessages(messages)
+	x.s.ReplaceRunMessages(messages)
 	x.s.RecordCompaction(-freed)
 	x.r.bus.Publish(events.New(events.Compaction, x.s.ID, x.runID, map[string]any{
 		"kind": "prune", "trigger": "summary_pct", "before": before, "after": before - freed,

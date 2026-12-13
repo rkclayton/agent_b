@@ -180,7 +180,7 @@ func stableRunPinValue(value any) any {
 	case map[string]any:
 		out := make(map[string]any, len(typed))
 		for key, item := range typed {
-			if key == "duration_ms" || key == "ms" {
+			if key == "duration_ms" || key == "request_first_ms" || key == "ms" {
 				continue
 			}
 			if key == "host" {

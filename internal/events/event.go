@@ -113,6 +113,7 @@ const (
 	NavigationMeasured         = "navigation.measured"
 	NavigationSuppressed       = "navigation.suppressed"
 	ScheduledFinished          = "scheduled.finished"
+	SchedulesChanged           = "scheduled.jobs_changed"
 	CredentialNeeded           = "credential.needed"
 	NotificationFailed         = "notification.failed"
 	NotificationChanged        = "notification.changed"

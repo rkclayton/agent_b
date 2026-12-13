@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/url"
@@ -24,6 +25,7 @@ type queuedRun struct {
 	userMessage          events.Message
 	source               string
 	phonePairing         string
+	owned                *ownedSubmission
 }
 
 type desktopRequestKey struct{}
@@ -34,6 +36,7 @@ type activeRun struct {
 	done                  chan struct{}
 	userMessageID, source string
 	returned              bool
+	owned                 bool
 	modelRetries          atomic.Int32
 	titleConnection       string
 	started               time.Time // item 36r: how long a run in session has been working
@@ -216,6 +219,9 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 			item.KeepScheduledPrompt(message.ID, message.Content)
 			message.Content = shown
 		}
+		if active := s.active[sessionID]; active != nil && active.owned {
+			item.ExcludeFromOwnedSchedule(message.ID)
+		}
 		s.runner.AppendUser(item, message)
 		return message, nil
 	}
@@ -287,7 +293,7 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 	}
 	snapshot := entry.s.Snapshot()
 	previous := snapshot.Run
-	if previous.LastStopReason != "" && previous.LastStopReason != "done" {
+	if entry.owned == nil && previous.LastStopReason != "" && previous.LastStopReason != "done" {
 		host := ""
 		if connection, ok := s.cfg().Connection(entry.s.ConnectionID); ok {
 			host = modelHost(connection)
@@ -297,7 +303,11 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 		entry.s.Append(message)
 		s.bus.Publish(events.New(events.MessageAppended, entry.s.ID, entry.runID, map[string]any{"message": message}))
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	parent := context.Background()
+	if entry.owned != nil {
+		parent = entry.owned.ctx
+	}
+	ctx, cancel := context.WithCancel(parent)
 	ctx = tools.WithLoginSource(ctx, entry.source)
 	if entry.phonePairing != "" {
 		ctx = WithPhoneOutput(ctx, entry.phonePairing)
@@ -307,31 +317,70 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 	}
 	if entry.source == "scheduled" {
 		ctx = session.WithScheduledRun(ctx)
+		if entry.owned != nil {
+			entry.s.KeepScheduledPrompt(entry.userMessageID, "")
+		}
 	} else if entry.s.Origin == "scheduled" {
 		entry.s.Unattended = false
 	}
-	active := &activeRun{cancel: cancel, runID: entry.runID, done: make(chan struct{}), userMessageID: entry.userMessageID, source: entry.source, started: time.Now()}
+	active := &activeRun{cancel: cancel, runID: entry.runID, done: make(chan struct{}), userMessageID: entry.userMessageID, source: entry.source, started: time.Now(), owned: entry.owned != nil}
 	if s.runner.renameSession != nil {
 		active.titleConnection = firstTitleConnection(snapshot, entry.userMessageID, entry.source)
 	}
 	s.active[entry.s.ID] = active
 	entry.s.SetRun(session.RunState{Status: "running", RunID: entry.runID})
 	runCfg := s.cfg().Run
-	s.bus.Publish(events.New(events.RunStarted, entry.s.ID, entry.runID, map[string]any{"run_id": entry.runID, "user_message_id": entry.userMessageID, "work_clock": true, "backstops": map[string]any{"wall_clock_seconds": runCfg.MaxWallClockSeconds}}))
+	startData := map[string]any{"run_id": entry.runID, "user_message_id": entry.userMessageID, "work_clock": true, "backstops": map[string]any{"wall_clock_seconds": runCfg.MaxWallClockSeconds}}
+	if entry.owned != nil {
+		startData["local_queue_ms"] = time.Since(entry.owned.queuedAt).Milliseconds()
+	}
+	s.bus.Publish(events.New(events.RunStarted, entry.s.ID, entry.runID, startData))
 	entry.s.ResetBoundaryHits()
 	releaseFolder := entry.s.UseRunFolder()
 	go func() {
-		reason, detail, turns := s.runner.runWithRetries(ctx, entry.s, entry.runID, &active.modelRetries)
+		owned := OwnedScheduleResult{RunID: entry.runID}
+		if entry.owned != nil {
+			owned = s.prepareOwnedSchedule(ctx, entry)
+		}
+		reason, detail, turns := owned.Reason, owned.Detail, 0
+		if reason == "" {
+			runCtx := ctx
+			stopDeadline := func() {}
+			if entry.owned != nil && entry.owned.MaxTime > 0 {
+				runCtx, stopDeadline = context.WithTimeout(ctx, entry.owned.MaxTime)
+			}
+			reason, detail, turns = s.runner.runWithRetries(runCtx, entry.s, entry.runID, &active.modelRetries)
+			if entry.owned != nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+				reason, detail = "cron_timeout", "Scheduled run reached its time limit."
+			}
+			stopDeadline()
+		}
+		if entry.owned != nil && ctx.Err() != nil {
+			reason = "cron_shutdown"
+		}
 		// the stop lists every card refused on this run.
 		if hits := entry.s.BoundaryHits(); len(hits) > 0 {
 			detail = strings.TrimSpace(detail + "\n" + strings.Join(hits, "\n"))
 		}
 		if entry.source == "scheduled" {
+			if entry.owned != nil && owned.Started {
+				owned.Answer = lastAssistantSummary(entry.s.RunMessages())
+				if quiet := entry.s.ScheduleSilent(); quiet != "" {
+					owned.Answer = quiet
+					for _, removed := range entry.s.RemoveMessages([]string{entry.userMessageID}) {
+						s.bus.Publish(events.New(events.MessageRemoved, entry.s.ID, entry.runID, map[string]any{"id": removed.ID, "reason": "scheduled_silent"}))
+					}
+				}
+			}
 			entry.s.ClearScheduledPrompt(entry.userMessageID)
 		}
 		releaseFolder()
 		s.finish(entry, reason, detail, turns)
 		close(active.done)
+		if entry.owned != nil {
+			owned.Reason, owned.Detail = reason, detail
+			entry.owned.done <- owned
+		}
 	}()
 }
 
@@ -364,7 +413,7 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 	if active != nil && active.stopReason != "" {
 		reason = active.stopReason
 	}
-	if reason == "model_unreachable" {
+	if reason == "model_unreachable" && entry.owned == nil {
 		s.unreachable[entry.s.ID] = true
 	}
 	state := session.RunState{Status: "idle", LastStopReason: reason, LastStopDetail: detail, LastRunID: entry.runID}
@@ -461,6 +510,15 @@ func (s *Scheduler) drainLocked() {
 	}
 	for index := 0; index < len(s.queue); {
 		next := s.queue[index]
+		if next.owned != nil && (next.owned.ctx.Err() != nil || next.s.IsClosed()) {
+			s.queue = append(s.queue[:index], s.queue[index+1:]...)
+			next.owned.done <- OwnedScheduleResult{RunID: next.runID, Reason: "cron_shutdown"}
+			continue
+		}
+		if s.active[next.s.ID] != nil {
+			index++
+			continue
+		}
 		if !s.admitLocked(next.s) {
 			index++
 			continue
@@ -726,6 +784,11 @@ func (s *Scheduler) stopReason(sessionID string, all bool, requestedReason strin
 	kept := s.queue[:0]
 	for _, entry := range s.queue {
 		if all || entry.s.ID == sessionID {
+			if entry.owned != nil {
+				entry.owned.done <- OwnedScheduleResult{RunID: entry.runID, Reason: "cron_shutdown"}
+				stopped = append(stopped, entry.s.ID)
+				continue
+			}
 			idleAgents[entry.s.Snapshot().AgentID] = true
 			s.returnPendingLocked(entry.s.ID)
 			reason := requestedReason

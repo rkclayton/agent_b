@@ -43,6 +43,10 @@ type RunTime struct {
 	ModelMS      int64  `json:"model_ms"`
 	PromptMS     *int64 `json:"prompt_ms,omitempty"`
 	GenerationMS *int64 `json:"generation_ms,omitempty"`
+	LocalQueueMS *int64 `json:"local_queue_ms,omitempty"`
+	FirstMS      *int64 `json:"request_first_ms,omitempty"`
+	ServerQueue  *int64 `json:"provider_queue_ms,omitempty"`
+	ModelLoad    *int64 `json:"model_load_ms,omitempty"`
 	// ToolMS is the SUM of tool durations. Tools run in parallel, so this can
 	// exceed the wall clock, and a reader comparing it to TotalMS must know that.
 	ToolMS int64 `json:"tool_ms"`
@@ -76,6 +80,17 @@ type RunOutcome struct {
 	ModelCalls int       `json:"model_calls"`
 	ToolCalls  int       `json:"tool_calls"`
 	Usage      *RunUsage `json:"usage,omitempty"`
+}
+
+func addReportedMS(target **int64, raw any) {
+	value, ok := floatValue(raw)
+	if !ok || value < 0 || value >= 1e12 {
+		return
+	}
+	if *target == nil {
+		*target = new(int64)
+	}
+	**target += int64(value + 0.5)
 }
 
 type RunUsage struct {
@@ -123,9 +138,6 @@ type runAccumulator struct {
 	modelCall, toolCall span
 	reportedToolMS      int64
 	out                 RunOutcome
-	promptMS            float64
-	generationMS        float64
-	sawTimings          bool
 	// A card is open from required to decided. Parallel cards overlap, so the
 	// waiting span is the UNION of the open windows, not their sum.
 	openCards  map[string]time.Time
@@ -225,24 +237,23 @@ func (t *RunTally) Observe(kind, sessionID, runID, ts string, data map[string]an
 	case "run.started", "run.resumed":
 		if entry.startedAt.IsZero() {
 			entry.startedAt = at
+			addReportedMS(&entry.out.Time.LocalQueueMS, data["local_queue_ms"])
 		}
 	case "model.response":
 		entry.modelCall = span{}
 		entry.out.ModelCalls++
 		entry.out.countUsage(data["usage"])
 		entry.out.Time.ModelMS += int64Value(data["duration_ms"])
+		addReportedMS(&entry.out.Time.FirstMS, data["request_first_ms"])
 		// timings can arrive as a named map type (llm.Timings) rather than as
 		// map[string]any, and an assertion to the unnamed type does not match a
 		// named one. That silently cost every live timing until it was read
 		// structurally instead.
 		if timings := mapField(data["timings"]); timings != nil {
-			prompt, hasPrompt := floatValue(timings["prompt_ms"])
-			predicted, hasPredicted := floatValue(timings["predicted_ms"])
-			if hasPrompt || hasPredicted {
-				entry.sawTimings = true
-				entry.promptMS += prompt
-				entry.generationMS += predicted
-			}
+			addReportedMS(&entry.out.Time.PromptMS, timings["prompt_ms"])
+			addReportedMS(&entry.out.Time.GenerationMS, timings["predicted_ms"])
+			addReportedMS(&entry.out.Time.ServerQueue, timings["queue_ms"])
+			addReportedMS(&entry.out.Time.ModelLoad, timings["load_ms"])
 		}
 		if isEmptyReply(data) {
 			entry.out.EmptyReplies++
@@ -321,8 +332,15 @@ func (a *runAccumulator) finish(stoppedAt time.Time, reason string) RunOutcome {
 	}
 	// The queue span is waiting too: it is time the operator spent with nothing
 	// happening on his behalf.
-	if !a.queuedAt.IsZero() && !a.startedAt.IsZero() && a.startedAt.After(a.queuedAt) {
-		out.Time.WaitingMS += a.startedAt.Sub(a.queuedAt).Milliseconds()
+	if out.Time.LocalQueueMS != nil {
+		out.Time.WaitingMS += *out.Time.LocalQueueMS
+		if a.queuedAt.IsZero() {
+			out.Time.TotalMS += *out.Time.LocalQueueMS
+		}
+	} else if !a.queuedAt.IsZero() && !a.startedAt.IsZero() && a.startedAt.After(a.queuedAt) {
+		queued := a.startedAt.Sub(a.queuedAt).Milliseconds()
+		out.Time.LocalQueueMS = &queued
+		out.Time.WaitingMS += queued
 	}
 	// A card still open when the run stopped was open until it stopped.
 	windows := append([]span(nil), a.cardWindow...)
@@ -332,11 +350,6 @@ func (a *runAccumulator) finish(stoppedAt time.Time, reason string) RunOutcome {
 		}
 	}
 	out.Time.WaitingMS += unionMS(windows)
-	if a.sawTimings {
-		prompt := int64(a.promptMS + 0.5)
-		generation := int64(a.generationMS + 0.5)
-		out.Time.PromptMS, out.Time.GenerationMS = &prompt, &generation
-	}
 	// Tool time can overlap itself, so the accounted total is clamped at the wall
 	// clock rather than allowed to produce a negative remainder.
 	accounted := out.Time.ModelMS + out.Time.ToolMS + out.Time.WaitingMS + out.Time.CompactionMS

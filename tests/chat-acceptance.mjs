@@ -1014,14 +1014,10 @@ if (cronOnly) {
 		throw new Error(`${name} did not run`);
 	};
 	const scheduledReply = async (name) => {
-		const events = await sessionEvents();
-		const scheduled = events.filter((event) => event.type === "session.created" && event.data?.created_by === "scheduled" && event.data?.session?.label === name)
-			.sort((a, b) => a.seq - b.seq).at(-1);
-		assert.ok(scheduled, `${name} must retain a scheduled chat`);
-		await waitEvent(scheduled.session_id, (event) => event.type === "run.stopped", `${name} stopped`);
-		// The paired chat.history route uses the same handler. Push carries only job and outcome.
-		const { chat } = await json(`http://127.0.0.1:${appPort}/api/sessions/${scheduled.session_id}/history`);
-		return chat.filter((entry) => entry.type === "agent" && entry.done).map((entry) => entry.text).join("\n");
+		const scheduled = (await sessionEvents(created.id)).findLast(event => event.type === "message.appended" && event.data?.message?.role === "user" && event.data?.message?.content?.startsWith(name + "\n\n"));
+		assert.ok(scheduled?.run_id, `${name} must run in the owner chat`);
+		const { chat } = await json(`http://127.0.0.1:${appPort}/api/sessions/${created.id}/history`);
+		return chat.filter(entry => entry.run_id === scheduled.run_id && entry.type === "agent" && entry.done).map(entry => entry.text).join("\n");
 	};
 	await send("acceptance: ledger grocery");
 	const ledgerState = join(profileData, "skill-state", "ledger"), ledgerPath = join(ledgerState, "ledger.jsonl"), ledgerCSV = join(ledgerState, "ledger.csv");
@@ -1047,20 +1043,21 @@ if (cronOnly) {
 	await writeFile(ledgerPath, ledgerJSONL(dailyRows));
 	await writeFile(join(ledgerState, "bills.json"), JSON.stringify({ "Fixture rent": { due_day: 4 }, "Fixture paid": { due_day: 4, last_paid: "2026-11-01" } }));
 	ledgerDailyCase = "due"; ledgerDailyRuns = 0;
-	const noticesBefore = notificationPosts.length, firstDaily = await runJob("ledger daily");
+	const ledgerNotices = () => notificationPosts.filter(post => JSON.stringify(post).includes("ledger daily"));
+	const noticesBefore = ledgerNotices().length, firstDaily = await runJob("ledger daily");
 	assert.match(firstDaily, /^ledger: 1 expiring, 1 untouched, 1 bills due/m);
 	assert.match(firstDaily, /Fixture chicken.*Fixture rent due/s);
 	assert.doesNotMatch(firstDaily, /Fixture old brush|Fixture paid/);
 	assert.ok(firstDaily.trim().split("\n").length <= 8);
 	const secondDaily = await runJob("ledger daily");
 	assert.doesNotMatch(secondDaily, /still have/);
-	for (const deadline = Date.now() + 5000; Date.now() < deadline && notificationPosts.length < noticesBefore + 2;) await sleep(50);
-	assert.equal(notificationPosts.length, noticesBefore + 2);
-	assert.match(JSON.stringify(notificationPosts.at(-2)), /ledger: 1 expiring.*Fixture chicken/s);
+	for (const deadline = Date.now() + 5000; Date.now() < deadline && ledgerNotices().length < noticesBefore + 2;) await sleep(50);
+	assert.equal(ledgerNotices().length, noticesBefore + 2);
+	assert.match(JSON.stringify(ledgerNotices().at(-2)), /ledger: 1 expiring.*Fixture chicken/s);
 	assert.match(await scheduledReply("ledger daily"), /ledger: 1 expiring.*Fixture chicken.*Fixture rent due/s);
 	ledgerDailyCase = "silent";
 	assert.equal((await runJob("ledger daily")).trim(), "[SILENT]");
-	assert.equal(notificationPosts.length, noticesBefore + 2);
+	assert.equal(ledgerNotices().length, noticesBefore + 2);
 	await writeFile(ledgerCSV, "item,qty,unit,price,store,bought,category,use_by,status\nFixture expired,1,each,2,Fixture Market,2026-10-20,food,2026-10-25,\n");
 	ledgerDailyCase = "gone";
 	assert.equal((await runJob("ledger daily")).trim(), "[SILENT]");
@@ -1148,25 +1145,12 @@ if (cronOnly) {
 	}
 	assert.match(loudOutput, /REAL CLOCK LOUD ANSWER/);
 	assert.match(quietOutput, /\[SILENT\] REAL CLOCK QUIET ANSWER/);
-	const chatsRoot = join(profileData, "chats");
-	let chatBodies = [];
-	let cleanSince = 0;
-	for (const limit = Date.now() + 10000; Date.now() < limit;) {
-		const chatFiles = (await readdir(chatsRoot, { recursive: true }))
-			.filter((name) => name.startsWith("Scheduled\\") || name.startsWith("Scheduled/"))
-			.map((name) => join(chatsRoot, name));
-		chatBodies = await Promise.all(chatFiles.map((path) => readFile(path, "utf8").catch(() => "")));
-		const currentJobs = JSON.parse(await readFile(join(profileData, "cron", "jobs.json"), "utf8")).filter((job) => job.name.startsWith("Real clock "));
-		if (!currentJobs.length && !chatBodies.some((body) => body.includes("Real clock silent"))) {
-			if (!cleanSince) cleanSince = Date.now();
-			if (Date.now() - cleanSince >= 2000) break;
-		} else {
-			cleanSince = 0;
-		}
-		await sleep(50);
-	}
-	assert.ok(chatBodies.some((body) => body.includes("Real clock loud")), "the loud job must leave its named Scheduled chat");
-	assert.ok(!chatBodies.some((body) => body.includes("Real clock silent")), "the silent job must leave no chat");
+	assert.equal(loud.owner?.id, created.id);
+	assert.equal(quiet.owner?.id, created.id);
+	assert.match(await scheduledReply("Real clock loud"), /REAL CLOCK LOUD ANSWER/);
+	const { chat: ownerChat } = await json(`http://127.0.0.1:${appPort}/api/sessions/${created.id}/history`);
+	assert.ok(!ownerChat.some(entry => entry.text?.includes("REAL CLOCK QUIET ANSWER")), "the silent answer must stay out of its owner's transcript");
+	assert.ok(!(await sessionEvents()).some(event => event.type === "session.created" && event.data?.created_by === "scheduled"), "jobs must not create another chat");
 	for (const limit = Date.now() + 5000; Date.now() < limit && !notificationPosts.some((post) => JSON.stringify(post).includes("Real clock loud"));) await sleep(50);
 	const loudNotices = notificationPosts.filter((post) => JSON.stringify(post).includes("Real clock loud"));
 	assert.equal(loudNotices.length, 1, "the loud job must send exactly one notice");

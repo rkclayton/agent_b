@@ -115,7 +115,7 @@ func (c *Compactor) Settle(s *session.Session, runID, pointer string, ids []stri
 	if len(wanted) == 0 {
 		return false
 	}
-	messages, affected := s.MessagesCopy(), []string{}
+	messages, affected := s.RunMessages(), []string{}
 	before := tokenSum(messages)
 	for index, message := range messages {
 		if !wanted[message.ID] || message.Elided || (message.Role != "user" && message.Role != "assistant") {
@@ -132,7 +132,7 @@ func (c *Compactor) Settle(s *session.Session, runID, pointer string, ids []stri
 	if len(affected) == 0 {
 		return false
 	}
-	s.ReplaceMessages(messages)
+	s.ReplaceRunMessages(messages)
 	after := tokenSum(messages)
 	s.RecordCompaction(after - before)
 	if c.bus != nil {

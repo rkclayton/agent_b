@@ -33,7 +33,7 @@ type OneRuleResult struct {
 
 // Compact is the sole decision point for changing a model request's context.
 func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID string, in OneRuleInput) OneRuleResult {
-	result := OneRuleResult{BeforeChangeable: tokenSum(s.MessagesCopy()), CrossingTokens: in.Used}
+	result := OneRuleResult{BeforeChangeable: tokenSum(s.RunMessages()), CrossingTokens: in.Used}
 	if in.RefusalAttempt >= 2 {
 		result.Triggered, result.Stop = true, in.RefusalSentence
 		return result
@@ -47,7 +47,7 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 		result.Stop = fmt.Sprintf("fixed prompt is %d tokens and does not fit the %d-token window", in.Fixed, in.Window)
 		return result
 	}
-	messages := s.MessagesCopy()
+	messages := s.RunMessages()
 	keep := oneRuleKeep(messages, in.Pin, max(0, in.Window-in.Fixed)/4)
 	older, kept := splitOneRule(messages, keep)
 	handoffID := in.HandOffID
@@ -93,7 +93,7 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 			next := append([]events.Message{note}, messages...)
 			result.HandOffTokens, result.KeptIDs = note.Tokens, messageIDs(messages)
 			result.AfterChangeable = tokenSum(next)
-			s.ReplaceMessages(next)
+			s.ReplaceRunMessages(next)
 			s.RecordCompaction(result.AfterChangeable - result.BeforeChangeable)
 			result.Changed, result.Retry = true, in.RefusalSentence != ""
 			c.publishOneRule(s, runID, in, result, "", prune, prune.ids, note)
@@ -111,7 +111,7 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 	result.HandOffTokens = handoff.Tokens
 	result.KeptIDs = messageIDs(kept)
 	result.AfterChangeable = handoff.Tokens + tokenSum(kept)
-	s.ReplaceMessages(append([]events.Message{handoff}, kept...))
+	s.ReplaceRunMessages(append([]events.Message{handoff}, kept...))
 	s.RecordCompaction(result.AfterChangeable - result.BeforeChangeable)
 	result.Changed, result.Retry = true, in.RefusalSentence != ""
 	if result.AfterChangeable > in.Window-in.Fixed {
@@ -119,7 +119,7 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 		kept = newestOneRule(messages, in.Pin)
 		result.AfterChangeable = handoff.Tokens + tokenSum(kept)
 		result.KeptIDs = messageIDs(kept)
-		s.ReplaceMessages(append([]events.Message{handoff}, kept...))
+		s.ReplaceRunMessages(append([]events.Message{handoff}, kept...))
 		s.RecordCompactionDelta(result.AfterChangeable - priorAfter)
 		result.Stop = oneRuleTooBig(kept, in.Fixed, in.Window, result.AfterChangeable)
 	}

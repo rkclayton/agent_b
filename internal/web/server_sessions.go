@@ -865,6 +865,9 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		// DELETE ON AN OPEN OR RUNNING CHAT IS ONE ACT. "if its live chat
 		// you close the chat then delete it": a running run is stopped, the chat is
 		// closed, and then it is deleted.
+		if s.schedules != nil && s.scheduler != nil {
+			s.scheduler.CancelOwnedSchedules(id)
+		}
 		if item.IsRunning() && s.scheduler != nil {
 			s.scheduler.Stop(id, false)
 		}
@@ -911,7 +914,18 @@ func (s *Server) deleteChat(item *session.Session) (events.SessionInventory, []s
 	}
 	// DELETE DELETES. No export is written; what was said is gone, and
 	// every client — the paired phone included — is told so it drops its copy.
-	inventory, err := s.registry.Delete(id)
+	var inventory events.SessionInventory
+	remove := func() error {
+		var err error
+		inventory, err = s.registry.Delete(id)
+		return err
+	}
+	var err error
+	if s.schedules == nil {
+		err = remove()
+	} else {
+		err = s.schedules.DeleteOwner(scheduleOwner(item), remove)
+	}
 	if err != nil {
 		return inventory, nil, err
 	}

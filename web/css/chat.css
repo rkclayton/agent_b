@@ -44,6 +44,18 @@
 .chat-list-folder-delete { color: var(--alarm); }
 .chat-list-row { position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-width:0;min-height:calc(var(--lead-tight) + 4px); }
 .chat-list-row.selected { background:rgba(232,238,244,.10); }
+.chat-list-title { display:flex;align-items:center; min-width:0; }
+.chat-list-title .chat-list-name,.chat-list-title .chats-window-name { min-width:0; }
+.chat-schedule-robot { width:24px; height:24px; padding:2px; display:grid; place-items:center; flex:none; border:0; background:transparent; color:var(--ink); }
+.chat-schedule-robot.paused { color:var(--mute); opacity:.65; }
+.chat-schedule-robot > span { width:16px; height:16px; }
+.chat-schedule-menu { width: min(40ch, 92vw); padding:var(--s2); color:var(--ink); overflow-wrap:anywhere; }
+.chat-schedule-menu > strong,.chat-schedule-menu > label,.chat-schedule-job > :is(span,strong) { display:block; }
+.chat-schedule-job { border-top:1px solid var(--line); margin-block-start:var(--s2); padding-block-start:var(--s2); }
+.chat-schedule-job > span { color:var(--mute); }
+.chat-schedule-menu input { width:100%; min-width:0; margin-block:var(--s1); }
+.chat-schedule-menu .chat-list-menu-action { display:inline-flex; width:auto; min-block-size:28px; margin:var(--s1) var(--s1) 0 0; color:var(--ink); }
+.chat-schedule-status:empty { display:none; }
 .chat-list-row .chat-list-name.offline { color:var(--alarm); }
 .chat-list-needs { color:var(--trace);font-size:calc(var(--ct) * 5 / 6);padding-inline:4px 8px;white-space:nowrap; }
 .chat-list-row:has(.chat-list-needs):is(:hover,:focus-within,.menu-open) .chat-list-needs { padding-inline-end:28px; }

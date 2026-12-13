@@ -167,6 +167,8 @@ export function reduce(event) {
         operator_context_expires_at: data.expires_at || "", reason: data.enabled ? data.reason || store.shell_identity.reason : "" };
       operatorReconciler.observed();
       break;
+    case "scheduled.jobs_changed":
+      break;
     case "error":
       store.error = data;
       break;
@@ -517,7 +519,7 @@ function applyServerEvent(event) {
   }
 }
 source.onmessage = applyServerEvent;
-for (const type of ["snapshot", "projection.patch", "connection.probed", "connection.health", "config.changed", "agent.connection_change", "shell.identity", "shell.credential", "operator.context", "chat.list.patch", "update.changed", "app.close_asked"])
+for (const type of ["snapshot", "projection.patch", "connection.probed", "connection.health", "config.changed", "agent.connection_change", "shell.identity", "shell.credential", "operator.context", "chat.list.patch", "scheduled.jobs_changed", "update.changed", "app.close_asked"])
   source.addEventListener(type, applyServerEvent);
 function reconcileVisibleClient() { if (!document.hidden) void operatorReconciler.reconcile().catch(() => {}); }
 document.addEventListener("visibilitychange", reconcileVisibleClient);

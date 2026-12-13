@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"harness/internal/chatstore"
 	"harness/internal/config"
+	"harness/internal/cron"
 	"harness/internal/events"
 	"harness/internal/memory"
 )
@@ -217,7 +219,16 @@ func (s *Server) removeListedChat(agentID string, row removalChat) error {
 	if err != nil {
 		return err
 	}
-	if _, err = s.writers.DeleteSession(row.ID); err != nil {
+	remove := func() error {
+		_, err := s.writers.DeleteSession(row.ID)
+		return err
+	}
+	if s.schedules == nil {
+		err = remove()
+	} else {
+		err = s.schedules.DeleteOwner(cron.ChatRef{ID: row.ID, CreatedAt: entry.Metadata.Created.UTC().Format(time.RFC3339Nano)}, remove)
+	}
+	if err != nil {
 		return err
 	}
 	if s.projector != nil {

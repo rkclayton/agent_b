@@ -12,6 +12,7 @@ import { createAppMenus } from "./app-menus.js";
 import "./app-close.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { createChatsWindow, DELETE_CHAT_QUESTION } from "./chats-window.js";
+import { connectSchedules, patchScheduleRobot, scheduleDeleteMessage, scheduleSummary, watchSchedules } from "./chat-schedules.js";
 import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 
 const activeRunStates = new Set(["running", "queued", "stopping"]);
@@ -473,12 +474,20 @@ function createShell(options = {}) {
     const renderRow = (session, parent, place, standalone = false) => {
       const meta = (chatTree.chats || []).find((chat) => chat.id === session.id) || {};
       const status = chatState(session);
+      const schedule = scheduleSummary(session.id);
       const renaming = !!renameState && renameState.id === session.id && (renameState.place || "recent") === place;
       const signature = JSON.stringify([session.id, place, standalone, chatRowText(session), displayedName(session), status, session.id === store.selection.session_id, (meta.categories || []).join(","), renaming]);
+      const openRun = run => {
+        const entry = store.sessions[session.id]?.chat?.find(item => item.run_id === run);
+        void openIndexedChat(session.id, entry?.key || "");
+      };
       const existing = oldRows.get(`${place}|${session.id}`);
       const existingRename = !!existing?.querySelector(".agent-chat-rename-form");
       if (existing && existing.dataset.renderSignature === signature && existingRename === renaming) {
         existing._session = session; existing._meta = meta; oldRows.delete(`${place}|${session.id}`); parent.append(existing);
+        const title = existing.querySelector(".chat-list-title");
+        if (title) patchScheduleRobot(title, session.id, openRun);
+        existing.querySelector(".chat-list-name")?.classList.toggle("working", status === "running" && schedule.status !== "running");
         if (status === "running") existing.querySelector(".chat-list-name")?.style.setProperty("--chat-pulse-delay", pulseDelay);
         const menu = existing.querySelector(".chat-list-row-menu"), more = existing.querySelector(".chat-list-more");
         if (menu && more) menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => { existing.classList.remove("menu-open"); listMenuClosed(); } }));
@@ -489,7 +498,7 @@ function createShell(options = {}) {
       const name = button(optimisticNames.has(session.id) ? displayedName(session) : chatRowText(session), displayedName(session), "chat-list-name");
 
       if (status === "offline") { name.classList.add("offline"); name.setAttribute("aria-description", "Model unreachable"); }
-      if (status === "running") {
+      if (status === "running" && schedule.status !== "running") {
         name.classList.add("working");
         name.style.setProperty("--chat-pulse-delay", pulseDelay);
       }
@@ -528,13 +537,16 @@ function createShell(options = {}) {
         }
         const rename = button("Rename", "Rename", "chat-list-menu-action"); rename.onclick = () => { menuControllers.get(menu)?.close(); beginRename(row, session); };
         const archive = button("Archive", "Archive", "chat-list-menu-action"); archive.onclick = () => { menuControllers.get(menu)?.close(); void act({ action:"archive", id:session.id }, false, { kind:"chat", id:session.id }); };
-        const remove = button("Delete", "Delete", "chat-list-menu-action alarm"); remove.onclick = async () => { menuControllers.get(menu)?.close(); if (await requestConfirmation(DELETE_CHAT_QUESTION.message, { ...DELETE_CHAT_QUESTION, anchor: more })) void deleteChat(session); };
+        const remove = button("Delete", "Delete", "chat-list-menu-action alarm"); remove.onclick = async () => { menuControllers.get(menu)?.close(); if (await requestConfirmation(scheduleDeleteMessage(session.id, DELETE_CHAT_QUESTION.message), { ...DELETE_CHAT_QUESTION, anchor: more })) void deleteChat(session); };
         menu.append(...actions, rename); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); revealMenu(menu, more);
       };
       if (renaming) {
         row.append(renameEditor(session));
       } else {
-        row.append(name);
+        const title = node("div", "chat-list-title");
+        title.append(name);
+        patchScheduleRobot(title, session.id, openRun);
+        row.append(title);
         if (status === "waiting") {
           const hint = node("span", "chat-list-needs");
           hint.textContent = "needs you";
@@ -838,6 +850,8 @@ function createShell(options = {}) {
       render(false);
     }).catch(() => {}); // The normal startup snapshot also carries the list.
   }
+  watchSchedules(renderChatPanel);
+  connectSchedules(api, subscribe);
   subscribe((_state, event) => {
     if (event.type === "chat.list.patch") {
       if (event.data?.operation === "activity") renderChatPanel();

@@ -90,6 +90,7 @@ type runState struct {
 	body                                            map[string]any
 	system                                          string
 	skillIndex                                      string
+	ownedSchedule                                   bool
 	budgetErr                                       error
 	budgetBusy                                      bool
 	pinReady, flightReady, wallReady, deliveryReady bool
@@ -179,7 +180,8 @@ func (x *runState) stop(reason, detail string, turns int) runOutcome {
 
 func (x *runState) start() runOutcome {
 	r := x.r
-	messages := x.s.MessagesCopy()
+	messages := x.s.RunMessages()
+	x.ownedSchedule = x.s.OwnedSchedule()
 	skillsDisabled := r.skillsDisabled(x.ctx, x.s)
 	x.ctx = context.WithValue(x.ctx, skillAccessKey{}, skillsDisabled)
 	if skillsDisabled && (requestedRunSkill(messages) || session.IsScheduledRun(x.ctx) && x.s.ScheduledSkillsRequired()) {
@@ -377,7 +379,7 @@ func (x *runState) turnBoundary() runOutcome {
 func (x *runState) buildRequest() runOutcome {
 	r := x.r
 	r.stage(x.s, x.runID, x.turn, "assemble", func() {
-		records := x.s.MessagesCopy()
+		records := x.s.RunMessages()
 		skills := x.skillIndex
 		systemBase := r.prompt.RenderSkillParts(x.connection, x.s, x.toolNames, "", "")
 		systemProject := r.prompt.RenderSkillParts(x.connection, x.s, x.toolNames, x.s.ProjectBlock, "")
@@ -585,6 +587,9 @@ func (x *runState) callModelStep() runOutcome {
 					x.s.UpdatePartial(x.partial)
 				}
 				data := map[string]any{"turn": x.turn, "kind": delta.Kind, "index": delta.Index, "text": durableModelDeltaText(delta.Kind, delta.Text)}
+				if x.ownedSchedule && (delta.Kind == "content" || delta.Kind == "reasoning") {
+					data["text"] = ""
+				}
 				if delta.Kind == "tool_call" {
 					call := arguments[delta.Index]
 					call.last = time.Now()
@@ -801,7 +806,15 @@ func (x *runState) readAnswer() runOutcome {
 		reasoningTokens, reasoningTokensEstimated = x.response.Usage.ReasoningTokens, false
 	}
 	x.durableToolCalls = sanitizedToolCalls(x.toolCalls)
+	silent := x.ownedSchedule && len(x.toolCalls) == 0 && strings.Contains(x.response.Content, "[SILENT]")
+	if silent {
+		x.s.SetScheduleSilent(x.response.Content)
+		x.response.Content = ""
+	}
 	responseData := map[string]any{"turn": x.turn, "finish_reason": x.response.FinishReason, "content": x.response.Content, "reasoning_tokens": reasoningTokens, "reasoning_tokens_estimated": reasoningTokensEstimated, "tool_calls": x.durableToolCalls, "usage": map[string]any{"prompt_tokens": x.response.Usage.PromptTokens, "completion_tokens": x.response.Usage.CompletionTokens, "cached_tokens": nullable(x.response.Usage.CachedTokens)}, "timings": x.response.Timings, "duration_ms": x.response.DurationMS}
+	if !x.firstOutput.IsZero() && !x.firstOutput.Before(x.answerStarted) {
+		responseData["request_first_ms"] = x.firstOutput.Sub(x.answerStarted).Milliseconds()
+	}
 	if ms, source := generationMS(x.response.Timings, x.firstToken, x.answerEnded); ms > 0 {
 		responseData["generation_ms"], responseData["generation_source"] = ms, source
 	}
@@ -814,6 +827,9 @@ func (x *runState) readAnswer() runOutcome {
 		r.bus.Publish(events.New(events.DelegatedUsage, x.s.ParentSessionID, x.runID, map[string]any{"connection_id": x.connection.ID, "usage": responseData["usage"], "tool_calls": x.durableToolCalls}))
 	}
 	r.stage(x.s, x.runID, x.turn, "parse", func() {})
+	if silent {
+		return x.stop("done", "", x.turn)
+	}
 	if x.response.FinishReason == "length" && len(x.toolCalls) > 0 {
 		return x.stop("length", "The model's tool call was cut off", x.turn)
 	}
@@ -1040,7 +1056,7 @@ func (x *runState) runRawTools() {
 // one a compaction removed or stubbed no longer does.
 func chatHoldsReference(s *session.Session, name string) bool {
 	marker := tools.ReferenceMarker(name)
-	for _, message := range s.MessagesCopy() {
+	for _, message := range s.RunMessages() {
 		if message.Role == "tool" && !message.Elided && strings.Contains(message.Content, marker) {
 			return true
 		}

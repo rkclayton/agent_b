@@ -24,6 +24,7 @@ import (
 	"harness/internal/agent"
 	"harness/internal/config"
 	"harness/internal/credential"
+	"harness/internal/cron"
 	"harness/internal/detection"
 	"harness/internal/events"
 	"harness/internal/hardening"
@@ -63,6 +64,7 @@ type Server struct {
 	registry           *session.Registry
 	webDir             string
 	scheduler          *agent.Scheduler
+	schedules          *cron.Manager
 	runner             *agent.Runner
 	prompt             *agent.PromptRenderer
 	replay             *projection.Replay
@@ -507,6 +509,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/chats/tree", s.replayGuard(s.chatTree))
 	mux.HandleFunc("/api/chats/search", s.replayGuard(s.chatSearch))
 	mux.HandleFunc("/api/chats/delete-all", s.replayGuard(s.deleteAllChats))
+	mux.HandleFunc("/api/schedules", s.replayGuard(s.scheduleRequest))
 	mux.HandleFunc("/api/repositories", s.replayGuard(s.repositories))
 	mux.HandleFunc("/api/folder-picker", s.replayGuard(s.folderPicker))
 	mux.HandleFunc("/api/sessions/", s.replayGuard(s.session))

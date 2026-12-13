@@ -302,6 +302,7 @@ func (s *Server) chatFolders() ([]string, error) {
 }
 
 func (s *Server) decorateChatList(sessions map[string]projection.Snapshot) []string {
+	s.decorateSchedules(sessions)
 	folders, _ := s.chatFolders()
 	store := s.chatState.storeSnapshot()
 	if store == nil {
@@ -495,6 +496,11 @@ func (s *Server) deleteAllChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := s.registry.ListEntries()
+	if s.schedules != nil && s.scheduler != nil {
+		for _, item := range items {
+			s.scheduler.CancelOwnedSchedules(item.ID)
+		}
+	}
 	for _, item := range items {
 		if item.IsRunning() {
 			writeError(w, http.StatusConflict, item.Label+" is running", "chat")

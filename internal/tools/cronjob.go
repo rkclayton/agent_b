@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"harness/internal/cron"
 	"harness/internal/session"
@@ -56,6 +57,12 @@ func (c *Cronjob) Call(ctx context.Context, item *session.Session, raw map[strin
 	a.Skill, _ = raw["skill"].(string)
 	a.JobID, _ = raw["job_id"].(string)
 	a.Deliver, _ = raw["deliver"].(string)
+	if a.Action == "create" {
+		if item == nil || item.ID == "" || item.CreatedAt.IsZero() || item.ParentSessionID != "" {
+			return "", errors.New("create this schedule from its owner chat")
+		}
+		a.Owner = &cron.ChatRef{ID: item.ID, CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339Nano)}
+	}
 	if value, ok := raw["unattended"].(bool); ok {
 		a.Unattended = &value
 	}

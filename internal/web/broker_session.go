@@ -292,7 +292,7 @@ func (s *Server) deviceListRow(listed *deviceListed, current projection.Snapshot
 		return row
 	})
 	current.Folder, current.LastActivity = row[0], cmp.Or(latestChatActivity(current), row[1])
-	return current
+	return s.decorateSchedule(current)
 }
 
 func (l *deviceListed) set(page map[string]projection.Snapshot) {
@@ -314,6 +314,12 @@ func (l *deviceListed) add(id string) bool {
 	lacked := !l.ids[id]
 	l.ids[id] = true
 	return lacked
+}
+
+func (l *deviceListed) has(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.ids[id] && !l.archived[id]
 }
 
 func listOrNone(next string) any {
@@ -890,6 +896,25 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				return
 			}
 			listed.follow(event)
+			if event.Type == events.SchedulesChanged && s.schedules != nil {
+				rows := map[string]projection.Snapshot{}
+				for _, job := range s.schedules.Views() {
+					if job.Owner != nil && listed.has(job.Owner.ID) {
+						if current, found := s.projector.CurrentChat(job.Owner.ID, false); found {
+							rows[job.Owner.ID] = current
+						}
+					}
+				}
+				s.decorateSchedules(rows)
+				summaries := map[string]*projection.ScheduleSummary{}
+				for id, row := range rows {
+					if row.Schedule != nil {
+						summaries[id] = row.Schedule
+					}
+				}
+				send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", map[string]any{"operation": "schedules", "summaries": summaries})})
+				continue
+			}
 			if change, _ := event.Data.(map[string]any); event.Type == events.ChatListPatch && change["operation"] == "archive" {
 				send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatDeleted, "", "", map[string]any{"session_id": change["session_id"]})})
 				continue

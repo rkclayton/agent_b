@@ -66,6 +66,33 @@ func TestAbortedToolTimingPreservesWaitingAndReportedWork32l(t *testing.T) {
 	}
 }
 
+func TestRunTimingKeepsUnreportedProviderPhasesUnknown(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		tally := NewRunTally()
+		start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		observe := func(seconds int, kind string, data map[string]any) map[string]any {
+			return tally.Observe(kind, "chat", "run", start.Add(time.Duration(seconds)*time.Second).Format(time.RFC3339), data)
+		}
+		observe(0, "run.started", map[string]any{"local_queue_ms": 2000})
+		timings := map[string]any{"prompt_ms": 70000, "predicted_ms": 8000}
+		if explicit {
+			timings["queue_ms"], timings["load_ms"] = 12000, 42000
+		}
+		observe(580, "model.response", map[string]any{"duration_ms": 580000, "request_first_ms": 572000, "timings": timings})
+		time := mapField(observe(580, "run.stopped", map[string]any{"reason": "done"})["time"])
+		if time["model_ms"] != float64(580000) || time["request_first_ms"] != float64(572000) || time["prompt_ms"] != float64(70000) || time["generation_ms"] != float64(8000) || time["total_ms"] != float64(582000) {
+			t.Fatalf("overlapping timing changed the totals: %v", time)
+		}
+		if explicit {
+			if time["provider_queue_ms"] != float64(12000) || time["model_load_ms"] != float64(42000) {
+				t.Fatalf("reported provider phases absent: %v", time)
+			}
+		} else if time["provider_queue_ms"] != nil || time["model_load_ms"] != nil {
+			t.Fatalf("inferred an unknown provider phase: %v", time)
+		}
+	}
+}
+
 func journalDir() string {
 	return filepath.Join("..", "projection", "testdata", "pins", "sources")
 }

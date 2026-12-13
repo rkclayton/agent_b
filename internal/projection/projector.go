@@ -147,9 +147,16 @@ type ChatEntry struct {
 
 // Snapshot is the serializable session projection. Complete is false when the log has no
 // session.created seed, so callers cannot mistake guessed defaults for reconstructed state.
+type ScheduleSummary struct {
+	Count     int    `json:"count"`
+	Status    string `json:"status"`
+	NextLocal string `json:"next_local,omitempty"`
+}
+
 type Snapshot struct {
-	ListIDFloor  int64  `json:"-"`
-	ListActivity string `json:"-"`
+	Schedule     *ScheduleSummary `json:"schedule,omitempty"`
+	ListIDFloor  int64            `json:"-"`
+	ListActivity string           `json:"-"`
 	taskCard     int
 	taskCallID   string
 

@@ -92,6 +92,16 @@ sent them all. The first patch of a chat the join did not send is preceded by
 new full folder path. These list events use the existing `event` unit and do not alter a chat's
 projection cursor.
 
+For a chat with owned schedules, a list row can include `schedule` with `count`,
+`status` (`scheduled`, `paused`, or `running`) and optional `next_local` (RFC3339
+with its local offset). `running` covers scheduled execution only. A
+`chat.list.patch` with `{operation:"schedules",summaries:{chat_id:summary}}`
+replaces the schedule summaries for the rows known to that device. An omitted
+row has no schedules. Requests, prompts, job details and edit controls stay
+on the desktop in this revision. A v1 consumer can ignore the additive data.
+The [schedule vector](../internal/appmessage/testdata/chat-schedules-v1.json)
+covers the join row, start, pause and removal.
+
 A device receives these session-less events and no others: `agent.tools`, `chat.deleted`, `chat.list.patch`, `chat.list.snapshot`, `model.state`.
 Every other session-less event (`config.changed` among them) stays on the desktop; the desktop
 counts each one it withholds, by type, in its diagnostics export. A chat's own events are not

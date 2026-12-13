@@ -110,6 +110,10 @@ export function runTimeHover(data) {
   const lines = [`total ${clock(time.total_ms)}`];
   for (const [label, key] of [
     ["model", "model_ms"],
+    ["local queue", "local_queue_ms"],
+    ["request to first response (within model time)", "request_first_ms"],
+    ["provider queue (within model time)", "provider_queue_ms"],
+    ["model load (within model time)", "model_load_ms"],
     ["prompt processing", "prompt_ms"],
     ["generating", "generation_ms"],
     ["tools (sum, they overlap)", "tool_ms"],

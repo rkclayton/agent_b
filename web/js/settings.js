@@ -94,7 +94,7 @@ let notificationMessage = "";
 let notificationAlarm = false, signInStart = { loaded: false, enabled: false, busy: false, error: "" };
 let settingsSaving = false;
 let settingsSaveDone = Promise.resolve();
-let settingsSaveMessage = "Saved";
+let settingsSaveMessage = "";
 let settingsSaveAlarm = false;
 let activeSection = "models";
 let imageTimingRequest = 0, imageReadinessRequest = 0, imageTestController = null, imageTestScope = "";
@@ -109,7 +109,9 @@ const settingMenus = new WeakMap();
 // opened from inside this one, where it closes onto the chat beneath it.
 let openedFrom = "";
 let hardeningConnectionID = "";
-let agentTab = "roster";
+let agentTab = "auto";
+let renderedSettingsView = "";
+const settingsScroll = new Map();
 let skillPreview = null;
 let skillPreviewPath = "";
 let workspaceState = [];
@@ -202,9 +204,8 @@ export function initSettings(entry = {}) {
     credentialQuery = event.target.querySelector("input").value;
     render();
   });
-  window.addEventListener("resize", () => { if (confirmPending) placeConfirmPopover(false); });
   sheet.addEventListener("focusin", (event) => {
-    if (event.target.matches("select")) protectedSelect = event.target;
+    if (event.target.matches(".settings-content select")) protectedSelect = event.target;
     if (!restoringSettingsFocus && event.target.matches("[data-credential-last]")) {
       const row = event.target.closest("label");
       const actions = row.nextElementSibling;
@@ -215,7 +216,7 @@ export function initSettings(entry = {}) {
   sheet.addEventListener("change", change);
   sheet.addEventListener("pointerdown", (event) => {
     pressedControl = event.target.closest("button[data-action]");
-		if (event.target.matches("select")) protectedSelect = event.target;
+		if (event.target.matches(".settings-content select")) protectedSelect = event.target;
 		if (!event.target.matches('.setting-input[data-path$=".model"]')) return;
 		void listConnectionModels(event.target.dataset.path.split(".")[1]);
 	});
@@ -440,8 +441,8 @@ export function openSettings(section = "") {
   if (imageSkillsVisible()) void refreshImageReadiness();
   if (imageTimingVisible()) void refreshImageTiming();
   requestAnimationFrame(() => {
-    const selected = sheet.querySelector(".settings-nav button.selected");
-    selected?.scrollIntoView({ block: "nearest", inline: "start" });
+    const rail = sheet.querySelector(".settings-nav");
+    const selected = rail?.offsetWidth ? rail.querySelector("button.selected") : sheet.querySelector("#settings-section-picker");
     selected?.focus({ preventScroll: true });
   });
   recordViewMount("settings", performance.now() - started);
@@ -452,6 +453,8 @@ export function closeSettings(surface = "chat") {
   discardConnectionDrafts([...drafts.keys()].filter((path) => path.startsWith("connections.") && (serverDraftPaths.has(path) || !path.endsWith(".stop_when_idle_minutes"))));
   const returnFocus = lastFocus;
   open = false;
+  renderedSettingsView = "";
+  settingsScroll.clear();
   cancelConfirmation(false);
   pressedControl = null;
   modelEdits.clear();
@@ -508,7 +511,11 @@ function render(force = false) {
   }
   deferredSettingsRender = false;
   const active = store.sessions[store.active];
-  const scrollTop = sheet.querySelector(".settings-content")?.scrollTop || 0;
+  const priorView = renderedSettingsView;
+  if (priorView) settingsScroll.set(priorView, sheet.querySelector(".settings-content")?.scrollTop || 0);
+  renderedSettingsView = activeSection === "agents"
+    ? `agents/${visibleAgentTab()}/${visibleAgentTab() === "roster" ? "" : settingsAgentID()}`
+    : activeSection === "models" && manageServers ? "models/servers" : activeSection;
   const focusedInput = document.activeElement?.matches("input.setting-input, textarea.setting-input") ? document.activeElement : null;
   const focusKey = controlKey(document.activeElement);
   const secretValues = new Map(
@@ -543,28 +550,26 @@ function render(force = false) {
     about: () => renderAboutPage(settingsPageContext(active)),
     session: () => renderSecurityPage("session", active, settingsPageContext(active)),
   };
-  const label = sectionLabels.find(([id]) => id === activeSection)?.[1] || "Settings";
+  const label = activeSection === "models" && manageServers ? "Servers" : sectionLabels.find(([id]) => id === activeSection)?.[1] || "Settings";
   // an adopted panel is put back in its source holder before the
   // sheet is rewritten. Assigning innerHTML destroys whatever is inside, and
   // the panels are the only nodes here that cannot be rebuilt from a string.
   returnAdoptedPanels();
   sheet.innerHTML = `
     <header class="settings-head">
-      <div><strong>Settings</strong><span data-save-status class="${settingsSaveAlarm ? "alarm" : ""}">${html(settingsSaveMessage)}</span></div>
+      <div><strong>Settings</strong><span data-save-status role="status" class="${settingsSaveAlarm ? "alarm" : ""}">${html(settingsSaveMessage)}</span></div>
       <div class="settings-head-actions"><button type="button" data-action="close" aria-label="Close" title="Close">×</button></div>
     </header>
     <div class="settings-layout">
       <nav class="settings-nav" aria-label="Settings sections">
         ${navSections().map(([id, name, heading]) => `${heading ? `<span class="settings-nav-group">${heading}</span>` : ""}<button type="button" class="${id === activeSection ? "selected" : ""}" data-action="settings-section" data-id="${id}" aria-current="${id === activeSection ? "page" : "false"}">${name}</button>`).join("")}
       </nav>
+      <label class="settings-compact-nav" for="settings-section-picker"><span class="sr-only">Settings section</span><select id="settings-section-picker" class="settings-section-picker setting-input">${navSections().map(([id, name]) => `<option value="${id}" ${id === activeSection ? "selected" : ""}>${name}</option>`).join("")}</select></label>
       <div class="settings-content" tabindex="-1">${group(label, content[activeSection](), activeSection)}${confirmPopover()}${errorPanelMarkup()}</div>
     </div>`;
   adoptPanels();
   const contentNode = sheet.querySelector(".settings-content");
-  contentNode.scrollTop = scrollTop;
-  const nav = sheet.querySelector(".settings-nav"), selectedNav = nav?.querySelector(".selected");
-  if (selectedNav && (selectedNav.offsetLeft < nav.scrollLeft || selectedNav.offsetLeft + selectedNav.offsetWidth > nav.scrollLeft + nav.clientWidth))
-    nav.scrollLeft = Math.max(0, selectedNav.offsetLeft + selectedNav.offsetWidth - nav.clientWidth);
+  contentNode.scrollTop = settingsScroll.get(renderedSettingsView) || 0;
   for (const input of sheet.querySelectorAll('input[type="password"]')) {
     const value = secretValues.get(controlKey(input));
     if (value) input.value = value;
@@ -577,6 +582,9 @@ function render(force = false) {
   for (const node of sheet.querySelectorAll("[data-setting-colour]")) node.style.color = node.dataset.settingColour;
   let focusNode = [...sheet.querySelectorAll("button, input, textarea, select, summary")]
     .find((node) => focusKey && controlKey(node) === focusKey);
+  if (!focusNode && focusKey && priorView !== renderedSettingsView && activeSection === "agents") {
+    focusNode = sheet.querySelector(visibleAgentTab() === "roster" ? `.agent-roster-row[data-agent-id="${CSS.escape(settingsAgentID())}"]` : '.agent-navigation [aria-current="page"]');
+  }
   // Retain the input itself: number fields do not expose selectionStart, and
   // rebuilding one between Select All and Delete loses its selection.
   if (focusedInput && focusNode && focusedInput.value === focusNode.value) {
@@ -593,7 +601,8 @@ function render(force = false) {
   }
   for (const menu of sheet.querySelectorAll(".setting-menu")) {
     const anchor = menu.previousElementSibling;
-    settingMenus.set(anchor, registerMenu(menu, { anchor, onClose: () => anchor.setAttribute("aria-expanded", "false") }));
+    const aligned = menu.classList.contains("model-action-menu");
+    settingMenus.set(anchor, registerMenu(menu, { anchor, align: aligned ? "end" : null, escapeFocus: () => anchor, onClose: () => anchor.setAttribute("aria-expanded", "false") }));
   }
   if (activeSection === "appearance" && !fontsLoaded) void refreshFonts(false);
   syncLanguageSetup();
@@ -660,20 +669,14 @@ async function refreshFonts(refresh) {
 //
 // The position is taken AFTER the render, from the control's own live rectangle, in
 // the scroller's coordinates. Nothing is captured that a layout can invalidate.
-function placeConfirmPopover(register = true) {
+function placeConfirmPopover() {
   const popover = sheet.querySelector(".confirm-popover");
   if (!popover || !confirmPending) return;
   const selector = `[data-action="${confirmPending.action}"]${confirmPending.id ? `[data-id="${CSS.escape(confirmPending.id)}"]` : ""}`;
-  const control = sheet.querySelector(selector);
-  const scroller = sheet.querySelector(".settings-content");
-  if (!control || !scroller) return;
-  if (register) registerMenu(popover, { anchor: control, onClose: () => { cancelConfirmation(false); popover.remove(); } });
-  const box = control.getBoundingClientRect();
-  const host = scroller.getBoundingClientRect();
-  const top = box.bottom - host.top + scroller.scrollTop + 6;
-  const left = box.right - host.left + scroller.scrollLeft - popover.offsetWidth;
-  popover.style.top = `${Math.round(Math.max(0, top))}px`;
-  popover.style.setProperty("--confirm-left", `${Math.round(left)}px`);
+  const action = sheet.querySelector(selector);
+  const control = action?.closest(".model-action-menu")?.previousElementSibling || action;
+  if (!control) return;
+  registerMenu(popover, { anchor: control, align: "end", escapeFocus: () => control, onClose: () => { cancelConfirmation(false); popover.remove(); } });
 }
 
 // the two panels are MOVED between their source holder and the open
@@ -832,7 +835,9 @@ function group(name, content, section = "") {
         : ["config"];
   const groupErrors = groupKeys.map((key) => errorMarkup(errors.get(key), `group:${key}`, "settings-group-error field-error")).join("");
   const line = sectionLines[section] ? `<p class="settings-page-line">${sectionLines[section]}</p>` : "";
-  return `<section class="settings-group"><h2>${name}</h2>${line}${scoped}${groupErrors}${content}</section>`;
+  const actions = section === "agents" && visibleAgentTab() === "roster"
+    ? `<button type="button" data-action="agent-add" ${store.replay ? "disabled" : ""}>Add agent</button>` : "";
+  return `<section class="settings-group"><header class="settings-section-heading"><h2>${name}</h2>${actions}</header>${line}${scoped}${groupErrors}${content}</section>`;
 }
 
 async function refreshWorkspaceState() {
@@ -868,12 +873,39 @@ function selectSettingsSection(section, agentID = "") {
   if (target === "agents") {
     const chosen = agentID || new URLSearchParams(query).get("agent");
     chooseSettingsAgent(chosen);
-    agentTab = requested === "skills" ? "skills" : ["skills", "memory"].includes(tab) ? tab : chosen || tab === "overview" || tab === "detail" ? "detail" : "roster";
+    agentTab = requested === "skills" ? "skills" : ["skills", "memory"].includes(tab) ? tab
+      : chosen || tab === "overview" || tab === "detail" ? "detail" : "auto";
   }
 }
 
+function showSettingsDestination(action, id, agentID, modelID) {
+  cancelConfirmation(false);
+  if (action === "agent-tab") agentTab = id;
+  else {
+    const previousAgent = settingsAgentID();
+    selectSettingsSection(id, agentID);
+    if (id === "models" && modelID) expanded.add(modelID);
+    if (previousAgent !== settingsAgentID()) {
+      skillPreview = null;
+      skillPreviewPath = "";
+      errors.delete("profiles");
+      errors.delete("skills");
+    }
+  }
+  if (activeSection === "storage") void refreshStorage();
+  if (activeSection === "permissions") void refreshPermissionLists();
+  if (agentMemoryVisible()) void refreshAgentMemory();
+  if (activeSection === "about") refreshAbout();
+  if (imageSkillsVisible()) void refreshImageReadiness();
+  if (imageTimingVisible()) void refreshImageTiming();
+  notePage(activeSection);
+  writeSettingsAddress();
+  render(true);
+}
+
 function visibleAgentTab() {
-  return agentTab === "roster" && (store.config.agents?.length || 0) === 1 ? "detail" : agentTab;
+  if (agentTab !== "auto") return agentTab;
+  return store.config.agents?.length === 1 ? "detail" : "roster";
 }
 
 function writeSettingsAddress() {
@@ -1389,29 +1421,7 @@ async function runAction(event, button, action, id) {
   }
   if (action === "agent-add") return editAgent("add");
   if (action === "settings-section" || action === "agent-tab") {
-    if (action === "agent-tab") agentTab = id;
-    else {
-      const previousAgent = settingsAgentID();
-      selectSettingsSection(id, button.dataset.agentId || button.dataset.skillProfile);
-      if (id === "models" && button.dataset.modelId) expanded.add(button.dataset.modelId);
-      if (previousAgent !== settingsAgentID()) {
-        skillPreview = null;
-        skillPreviewPath = "";
-        errors.delete("profiles");
-        errors.delete("skills");
-      }
-    }
-    if (activeSection === "storage") void refreshStorage();
-    if (activeSection === "permissions") void refreshPermissionLists();
-    if (agentMemoryVisible()) void refreshAgentMemory();
-    if (activeSection === "about") refreshAbout();
-    if (imageSkillsVisible()) void refreshImageReadiness();
-    if (imageTimingVisible()) void refreshImageTiming();
-    notePage(activeSection);
-    writeSettingsAddress();
-		render();
-		sheet.querySelector(".settings-content")?.scrollTo({ top: 0, left: 0 });
-		return;
+    return showSettingsDestination(action, id, button.dataset.agentId || button.dataset.skillProfile, button.dataset.modelId);
   }
   if (action === "edit-connection-save" || action === "edit-connection-cancel") {
     const editor = button.closest(".connection-editor");
@@ -1456,7 +1466,6 @@ async function runAction(event, button, action, id) {
     manageServers = action === "manage-servers";
     writeSettingsAddress();
     render();
-    sheet.querySelector(".settings-content")?.scrollTo(0, 0);
     return;
   }
   if (action === "edit-model") {
@@ -1540,16 +1549,17 @@ async function runAction(event, button, action, id) {
     catch (error) { errors.set("profiles", error.message); }
     return render();
   }
-	if (action === "skill-toggle" || action === "tool-toggle") {
-    const skill = action === "skill-toggle";
+	if (action === "skills-master" || action === "skill-toggle" || action === "tool-toggle") {
+    const skill = action !== "tool-toggle";
+    const master = action === "skills-master";
     const agent_id = button.dataset.agentId || settingsAgentID();
-    const key = `${agent_id}:${skill ? "skill" : "tool"}:${id}`;
+    const key = master ? `${agent_id}:skills-master` : `${agent_id}:${skill ? "skill" : "tool"}:${id}`;
     if (button.disabled || capabilityWrites.has(key)) return;
     capabilityWrites.add(key);
     errors.delete(key);
     const enabled = button.dataset.value === "true";
     try {
-      const result = skill ? await api("/api/skills", { action: "enable", name: id, agent_id, enabled })
+      const result = skill ? await api("/api/skills", { action: master ? "master" : "enable", name: id, agent_id, enabled })
         : await api(`/api/tools/${encodeURIComponent(id)}`, { agent_id, enabled });
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
       if (result.deferred_chats) { settingsSaveMessage = "Saved for new chats. Existing chats keep their tools."; settingsSaveAlarm = false; }
@@ -2513,6 +2523,11 @@ async function blur(event) {
 }
 
 async function change(event) {
+  if (event.target.id === "settings-section-picker") {
+    showSettingsDestination("settings-section", event.target.value);
+    sheet.querySelector("#settings-section-picker")?.focus({ preventScroll: true });
+    return;
+  }
   if (protectedSelect === event.target) protectedSelect = null;
   if (event.target.matches("#phone-access-mode, #phone-access-setting")) {
     actionDrafts.set(event.target.id, event.target.value);

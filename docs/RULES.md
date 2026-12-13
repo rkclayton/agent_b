@@ -15,6 +15,7 @@ This page describes the build of 2026-12-06.
 | App ended | The app ended without closing: Windows shut down or signed out, or the process was ended or crashed. The next start records the run with the time of its last record. | `app_ended` | always | you 2026-12-09, item 36r |
 | **Your folders and files** |  |  |  |  |
 | Folder unavailable | The run ends before its first turn because the chat's folder is missing, is not a folder, or, for a scratch chat, cannot be created. | `workspace_not_runnable` | the chat's folder | built-in |
+| Skills off | A queued request or scheduled job explicitly requires a skill and the selected agent has Skills switched off when the run starts. The message directs you to turn on Skills in Agents → Skills & Tools and try again. | `skills_disabled` | Agents → Skills & Tools | you, item 37f |
 | **The model's context** |  |  |  |  |
 | Context exhausted | The next request cannot fit the model window, even after compaction, or the server reports that its context is exhausted. The fixed prompt (system, skills, memory and tools) must fit under the ceiling — the window less the output reserve, one eighth of the window up to 32,768 — or the run stops before any request with "fixed prompt is N tokens and does not fit the M-token window" (you 2026-12-09, item 36s). | `context_exhausted` | connection context | built-in |
 | Cycle detected | One tool's loop key gives the same result again: three times tells the model once; six ends the run as `cycle` in boundary-only mode, or asks you in approval mode. A different key starts a new streak. The same call with identical arguments and an identical result for the whole repeat window also ends it. | `cycle` | always; repeat window: cycle_window | you 2026-10-23 |
@@ -41,6 +42,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Rule | When | You see | Set where | Asked by |
 | --- | --- | --- | --- | --- |
 | Local server ownership | Stop targets a server the app did not launch and no stop command is saved. | Save a stop command for a server started outside this app | Connections → server → stop command | you 2026-11-16, item 2yb |
+| Skills off | A request explicitly asks to use a skill, or a run requests an installed skill definition, with Skills switched off for this agent. | Turn on Skills in Agents → Skills & Tools and try again. | Agents → Skills & Tools | you, item 37f |
 | **Your approval** |  |  |  |  |
 | Elevated application start | Agent_b starts with an elevated Administrator token. | SECURITY: Agent_b refuses to run with an elevated Administrator token; local administrators can launch it normally by double-clicking start-Agent_b.cmd in File Explorer (do not use Run as administrator) | always | item 2as |
 | User override unavailable | A tool has no implementation for running as the signed-in user. | `error: tool %s has no user-identity override` | always | built-in |

@@ -605,6 +605,9 @@ func (r *Runner) QueueUserAttachments(ctx context.Context, s *session.Session, t
 	if !ok {
 		return events.Message{}, fmt.Errorf("connection not found")
 	}
+	if r.skillsDisabled(ctx, s) && requestsSkill(text) {
+		return events.Message{}, errors.New(config.SkillsDisabledMessage)
+	}
 	attachments = prepareNativeAttachmentsWithBudget(connection, s.Workspace, attachments, remainingNativeAttachmentBudget(connection, s.Workspace, s.MessagesCopy()))
 	message := events.Message{ID: r.id("m"), Role: "user", Content: text, Category: "history", Attachments: append([]events.Attachment(nil), attachments...)}
 	if !s.CreatedAt.IsZero() {
@@ -864,6 +867,9 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	}
 	path, _ := args["path"].(string)
 	skillRead := (name == "read_file" || name == "list_dir" || name == "search" || name == "search_text" || name == "find_files") && s.IsSkillPath(path)
+	if (skillRead || isSkillReference(path)) && r.skillsDisabled(ctx, s) {
+		return tools.CallOutcome{FailureClass: ClassDenied, Content: config.SkillsDisabledMessage}
+	}
 	skillPath, skillName, skillMutation := tools.SkillMutation(name, args, s)
 	if skillMutation {
 		eventArgs["skill"] = skillName
@@ -1536,10 +1542,7 @@ func (r *Runner) measureSession(ctx context.Context, p *config.Connection, s *se
 	schemas := r.tools.Schemas(enabled)
 	base := r.prompt.RenderSkillParts(p, s, toolNames, "", "")
 	project := r.prompt.RenderSkillParts(p, s, toolNames, s.ProjectBlock, "")
-	skillsBlock := ""
-	if r.skills != nil {
-		skillsBlock = r.skills.Index(s.AgentIDCopy())
-	}
+	skillsBlock := r.skillIndex(s, r.skillsDisabled(ctx, s))
 	skillsSystem := r.prompt.RenderSkillParts(p, s, toolNames, s.ProjectBlock, skillsBlock)
 	memoryBlock := s.WorkspaceMemory()
 	workspaceMemory := r.prompt.RenderSkillParts(p, s, toolNames, s.ProjectBlock, skillsBlock, memoryBlock, "")

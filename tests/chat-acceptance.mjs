@@ -1332,8 +1332,13 @@ if (realModel) {
 		await waitEvent(sessionID, (event) => event.seq > added.seq && event.type === "run.stopped" && event.data?.reason === "done", "operator-folder skill added");
 		await page.reload();
 		await openSettings();
-		await page.locator('.settings-nav [data-id="skills"]').click();
-		const skillRow = page.locator('.skill-table-row', { hasText: "fixture-skill" });
+		const settingsPicker = page.locator('#settings-section-picker');
+		if (await settingsPicker.isVisible()) await settingsPicker.selectOption('agents');
+		else await page.locator('.settings-nav [data-id="agents"]').click();
+		const roster = page.locator('.agent-roster-row[data-agent-id="agent_b"]');
+		if (await roster.isVisible()) await roster.click();
+		await page.locator('.agent-navigation [data-id="skills"]').click();
+		const skillRow = page.locator('[data-capability-id="skill:fixture-skill"]');
 		await skillRow.waitFor({ state: "visible" });
 		assert.match(await skillRow.innerText(), /fixture-skill/);
 		await captureWithMasks(page, join(args.evidence, "captures", "skill-settings-row.png"));

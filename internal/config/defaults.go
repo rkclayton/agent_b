@@ -368,6 +368,16 @@ func (c Config) Agent(id string) (*Agent, bool) {
 	return nil, false
 }
 
+const SkillsDisabledMessage = "Skills are off for this agent. Turn on Skills in Agents → Skills & Tools and try again."
+
+func (c Config) AgentSkillsDisabled(id string) bool {
+	if id == "" {
+		id = c.DefaultAgentID()
+	}
+	agent, found := c.Agent(id)
+	return found && agent.SkillsDisabled
+}
+
 // AgentConnection resolves the connection and model an agent uses for a role.
 func (c Config) AgentConnection(id, role string) (*Connection, bool) {
 	agent, ok := c.Agent(id)

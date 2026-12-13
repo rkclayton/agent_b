@@ -142,7 +142,7 @@ export function welcomeMark(doc) {
   letter.setAttribute("d", "M21 9h25l12 10v8l-5 4 7 5v9l-9 7H21V9zm8 8v11h15l6-4v-3l-6-4H29zm0 18v9h19l4-3v-2l-7-4H29z");
   letter.setAttribute("fill-rule", "evenodd"); letter.setAttribute("class", "chat-welcome-letter");
   const signal = doc.createElementNS(ns, "path");
-  signal.setAttribute("d", "M3 48h18v4H3z"); signal.setAttribute("class", "chat-welcome-signal");
+  signal.setAttribute("d", "M12 48h18v4H12z"); signal.setAttribute("class", "chat-welcome-signal");
   svg.append(letter, signal);
   return svg;
 }

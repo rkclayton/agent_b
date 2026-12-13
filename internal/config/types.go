@@ -120,6 +120,7 @@ type Agent struct {
 	Model             string                  `json:"model,omitempty"` // legacy model override
 	Prompt            string                  `json:"prompt,omitempty"`
 	Private           bool                    `json:"private,omitempty"`
+	SkillsDisabled    bool                    `json:"skills_disabled,omitempty"`
 	Skills            map[string]SkillSetting `json:"skills,omitempty"`
 }
 

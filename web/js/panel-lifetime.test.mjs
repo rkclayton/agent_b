@@ -24,9 +24,11 @@ test("Agent editing, Skills & Tools and lifetime instruments remain accessible",
   const script = fs.readFileSync(new URL("app.js", import.meta.url), "utf8");
   // Item 2iq (a): panel-agent-vision is built per row now, beside the connection
   // it describes, so it is no longer a fixed element in the markup.
-  for (const value of ["panel-agent-name", "panel-roles", "panel-agent-memory", "panel-stats", "clear-stats", "flush-memory", "panel-live", "panel-live-compactions", "panel-live-content", "panel-maintenance-title"]) assert.match(html, new RegExp(value));
+  for (const value of ["panel-roles", "panel-agent-memory", "panel-stats", "clear-stats", "flush-memory", "panel-live", "panel-live-compactions", "panel-live-content", "panel-maintenance-title"]) assert.match(html, new RegExp(value));
+  const profiles = fs.readFileSync(new URL("settings-profiles.js", import.meta.url), "utf8");
+  assert.match(profiles, /id="panel-agent-name"/);
   const skills = fs.readFileSync(new URL("settings-skills.js", import.meta.url), "utf8");
-  assert.match(skills, /<section aria-label="Tools">/);
+  assert.match(skills, /<section[^>]*aria-label="Tools">/);
   for (const field of ["name", "connection", "model", "prompt", "private"]) assert.match(script, new RegExp(`data\\.field|data-field|dataset\\.field`));
   assert.doesNotMatch(html + script, /panel-closed|renderClosed|deleteChat/);
   // Item 2ip (b): the apparatus shows while a run is live, or when the operator

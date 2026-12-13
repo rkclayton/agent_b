@@ -536,6 +536,7 @@ func TestCanonicalTerminalReasonsAreClosed(t *testing.T) {
 		// there. The four that fell through now have words of their own.
 		"cycle":       "cycle",
 		"reply_empty": "reply-empty", "connection_not_runnable": "connection-not-runnable", "workspace_not_runnable": "workspace-not-runnable",
+		"skills_disabled": "skills-disabled",
 		// And the reason rel-1.20.0/W1 found live and undeclared.
 		"malformed_turn": "model-error",
 	}

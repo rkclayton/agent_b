@@ -194,6 +194,7 @@ type Session struct {
 	mu                      sync.Mutex
 	scheduledMessageID      string
 	scheduledPrompt         string
+	scheduledSkillsRequired bool
 	projectVerifications    [8]memory.Prerequisite
 	nextProjectVerification int
 }
@@ -1013,6 +1014,18 @@ func (s *Session) KeepScheduledPrompt(id, prompt string) {
 	s.scheduledMessageID, s.scheduledPrompt = id, prompt
 }
 
+func (s *Session) RequireScheduledSkills() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.scheduledSkillsRequired = true
+}
+
+func (s *Session) ScheduledSkillsRequired() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.scheduledSkillsRequired
+}
+
 func (s *Session) ScheduledPrompt(message events.Message) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1027,6 +1040,7 @@ func (s *Session) ClearScheduledPrompt(id string) {
 	defer s.mu.Unlock()
 	if s.scheduledMessageID == id {
 		s.scheduledMessageID, s.scheduledPrompt = "", ""
+		s.scheduledSkillsRequired = false
 	}
 }
 

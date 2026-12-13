@@ -64,6 +64,8 @@ to the second.
 
 The timing buckets appear as top-level integer millisecond fields in the batch. In the local journal the same measured fields are grouped under `time`. Optional model timings are omitted when unavailable.
 
+`skills_disabled` means a queued request required a skill that was switched off at run start. The selected agent, skill name and settings text stay out of the event.
+
 ```json vector:run.stopped
 {"type":"run.stopped","at":"2026-10-04T21:00:00Z","reason":"done","turns":1,"total_ms":1500,"model_ms":1000,"tool_ms":100,"waiting_ms":400,"compaction_ms":0,"retries":0,"compactions":0,"empty_replies":0,"repeated_calls":0,"model_calls":1,"tool_calls":1,"model_class":"local"}
 ```

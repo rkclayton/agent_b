@@ -92,6 +92,10 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request.Action = strings.ToLower(strings.TrimSpace(request.Action))
+	if request.Action == "master" {
+		s.setAgentSkillsMaster(w, request.AgentID, request.Enabled)
+		return
+	}
 	if request.AgentID == "" {
 		request.AgentID = s.cfg.DefaultAgentID()
 	}
@@ -102,6 +106,10 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 	persist, publish := true, true
 	switch request.Action {
 	case "enable":
+		if s.cfg.AgentSkillsDisabled(request.AgentID) {
+			err = errors.New(config.SkillsDisabledMessage)
+			break
+		}
 		value := settings[request.Name]
 		value.Enabled = request.Enabled
 		settings[request.Name] = value
@@ -214,6 +222,43 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 		s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked, "skills": state}))
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "skills": state, "preview": response})
+}
+
+func (s *Server) setAgentSkillsMaster(w http.ResponseWriter, id string, enabled bool) {
+	s.mu.Lock()
+	if id == "" {
+		id = s.cfg.DefaultAgentID()
+	}
+	for index, agent := range s.cfg.Agents {
+		if config.AgentID(agent.Name) != id {
+			continue
+		}
+		if agent.SkillsDisabled != !enabled {
+			s.cfg.Agents[index].SkillsDisabled = !enabled
+			var err error
+			if s.profiles == nil {
+				err = s.cfg.Save(s.configPath)
+			} else {
+				err = s.profiles.SaveActive()
+			}
+			if err != nil {
+				s.cfg.Agents[index].SkillsDisabled = agent.SkillsDisabled
+				s.mu.Unlock()
+				writeError(w, http.StatusInternalServerError, err.Error(), "skills")
+				return
+			}
+			if s.runner != nil {
+				s.runner.InvalidateSkillCosts()
+			}
+		}
+		masked := s.cfg.Masked()
+		s.mu.Unlock()
+		s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked}))
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "enabled": enabled})
+		return
+	}
+	s.mu.Unlock()
+	writeError(w, http.StatusNotFound, "Agent not found", "agent_id")
 }
 
 func normalizeSkillImportPath(value string) string {

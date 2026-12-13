@@ -6,27 +6,26 @@ export function renderProfilesPage(context) {
   ({ html, attr, store, errors, expanded = new Set() } = context);
   const agents = store.config?.agents || [];
   const agent = agents.find(item => agentKey(item) === context.selectedAgent);
+  const connections = context.connectionList?.() || store.connections || store.config?.connections || [];
   const tab = context.agentTab;
-  const add = `<button type="button" data-action="agent-add" ${store.replay ? "disabled" : ""}>Add agent</button>`;
   if (!agent || tab === "roster") {
-    const connections = context.connectionList();
     const rows = agents.map(item => {
       const connection = assignedConnection(item, connections);
       const choice = modelChoice(connection, item.model_assignment?.model || item.model || connection?.model);
       const health = store.connection_health?.[connection?.id];
-      const issue = !choice.name || choice.name === "model" ? "Choose a model" : health && health.lamp !== "ready" ? health.word : "";
-      return `<button type="button" class="agent-roster-row" data-action="settings-section" data-id="agents" data-agent-id="${attr(agentKey(item))}"><strong>${html(item.name)}</strong><span>${html(choice.name)}</span><span>${html(choice.server)}</span>${issue ? `<span>${html(issue)}</span>` : ""}</button>`;
+      const status = !choice.name || choice.name === "model" ? "Choose a model" : health?.word || "Checking";
+      return `<button type="button" class="agent-roster-row" data-action="settings-section" data-id="agents" data-agent-id="${attr(agentKey(item))}"><strong>${html(item.name)}</strong><span>${html(choice.name)}</span><span title="${attr(choice.server)}">${html(choice.server)}</span><span class="agent-availability">${html(status)}</span></button>`;
     }).join("");
     const empty = store.loaded ? "No configured agents" : "";
-    return `<div class="settings-actions agent-navigation">${add}</div><div class="agent-roster">${rows || empty}</div>`;
+    const headings = rows ? '<div class="agent-roster-head" aria-hidden="true"><span>Agent</span><span>Model</span><span>Server</span><span>Status</span></div>' : "";
+    return `<div class="agent-roster">${headings}${rows || empty}</div>`;
   }
-  const nav = `<nav class="settings-actions agent-navigation" aria-label="Agent sections">${agents.length > 1 ? '<button type="button" data-action="agent-tab" data-id="roster">All agents</button>' : ""}${tab === "detail" ? add : '<button type="button" data-action="agent-tab" data-id="detail">Back to agent</button>'}<button type="button" data-action="agent-tab" data-id="skills" aria-current="${tab === "skills" ? "page" : "false"}">Skills &amp; Tools</button><button type="button" data-action="agent-tab" data-id="memory" aria-current="${tab === "memory" ? "page" : "false"}">Memory</button></nav>`;
+  const health = store.connection_health?.[assignedConnection(agent, connections)?.id];
+  const heading = `<div class="agent-profile-heading"><button type="button" data-action="agent-tab" data-id="roster">All agents</button><h3 id="panel-agent-name">${html(agent.name)}</h3>${health?.word ? `<span class="agent-availability" role="status">${html(health.word)}</span>` : ""}</div>`;
+  const nav = `<nav class="agent-navigation" aria-label="Agent sections">${[["detail", "Details"], ["skills", "Skills &amp; Tools"], ["memory", "Memory"]].map(([id, label]) => `<button type="button" data-action="agent-tab" data-id="${id}" aria-current="${tab === id ? "page" : "false"}">${label}</button>`).join("")}</nav>`;
   const panel = `<div data-adopt="agents-panel"></div>`;
-  if (tab === "skills" || tab === "memory") {
-    const heading = `<h3>${html(agent.name)}</h3>`;
-    return nav + heading + (tab === "skills" ? context.renderSkills() : panel + renderAgentMemory(context));
-  }
-  return nav + panel;
+  const content = tab === "skills" ? context.renderSkills() : tab === "memory" ? panel + renderAgentMemory(context) : panel;
+  return heading + nav + content;
 }
 
 function renderAgentMemory(context) {

@@ -79,7 +79,11 @@ roleTable.addEventListener("change", (event) => {
   if (event.target instanceof HTMLSelectElement && event.target.dataset.role) void changeAgentConnection(event.target.value, event.target.dataset.role);
 });
 roleTable.addEventListener("input", (event) => {
-  if (event.target.dataset?.field === "prompt") instructionDrafts.set(selectedAgent, event.target.value);
+  if (event.target.dataset?.field !== "prompt") return;
+  instructionDrafts.set(selectedAgent, event.target.value);
+  const saved = (store.config.agents || []).find((agent) => agentKey(agent) === selectedAgent)?.prompt || "";
+  const feedback = roleTable.querySelector(".agent-prompt-state");
+  if (feedback) feedback.textContent = event.target.value === saved ? "" : "Unsaved changes";
 });
 roleTable.addEventListener("keydown", (event) => {
   if (event.target.dataset?.field !== "prompt" || !event.ctrlKey || event.key.toLowerCase() !== "s") return;
@@ -263,8 +267,6 @@ function renderAgentConnection(agent) {
   drawnAgent = state;
   const actions = document.getElementById("panel-agent-actions");
   const memory = document.getElementById("panel-agent-memory");
-  const title = document.getElementById("panel-agent-name");
-  title.textContent = agent?.name || "";
   agentMenuControl?.close();
   agentMenuControl = null;
   if (!agent) { roleTable.replaceChildren(); actions.replaceChildren(); memory.replaceChildren(); return; }
@@ -354,12 +356,22 @@ function renderAgentConnection(agent) {
   modelRow.classList.add("agent-model-row");
   const instructions = node("div", "agent-instructions");
   instructions.append(prompt);
-  const instructionsRow = field("Instructions", instructions, "prompt");
+  prompt.id = "agent-opening-instructions";
+  const instructionsRow = field("Opening instructions", instructions, "prompt");
+  const instructionsLabel = document.createElement("label");
+  instructionsLabel.htmlFor = prompt.id;
+  instructionsLabel.textContent = instructionsRow.firstChild.textContent;
+  instructionsRow.firstChild.replaceWith(instructionsLabel);
+  instructionsRow.classList.add("agent-instructions-row");
   const rows = [modelRow, instructionsRow];
   if (!builtIn) {
     const save = button("Save instructions", "Save instructions");
     save.dataset.action = "prompt"; save.disabled = store.replay;
-    rows.push(save);
+    const label = text(prompt.value === (agent.prompt || "") ? "" : "Unsaved changes", "agent-prompt-state");
+    label.setAttribute("role", "status");
+    const controls = node("div", "settings-actions agent-prompt-actions");
+    controls.append(save, label);
+    rows.push(controls);
   }
   const advanced = document.createElement("details");
   advanced.open = roleTable.querySelector(".agent-advanced")?.open === true;
@@ -378,8 +390,8 @@ function renderAgentConnection(agent) {
   const menuButton = button("⋯", "Agent actions"); menuButton.setAttribute("aria-expanded", "false"); menuButton.disabled = store.replay;
   const menu = node("div", "agent-action-menu raised"); menu.hidden = true;
   const duplicate = button("Duplicate", "Duplicate"); duplicate.dataset.action = "duplicate"; menu.append(duplicate);
-  if (!builtIn) { const remove = button("Delete", "Delete"); remove.dataset.action = "delete"; menu.append(remove); }
-  actions.replaceChildren(...(builtIn ? [] : [rename]), menuButton, menu);
+  if (!builtIn) { const remove = button("Delete", "Delete"); remove.dataset.action = "delete"; menu.prepend(rename); menu.append(remove); }
+  actions.replaceChildren(menuButton, menu);
   for (const key of ["name", "duplicate", "delete"]) {
     if (!agentErrors.has(key)) continue;
     const error = text(agentErrors.get(key), "field-error");
@@ -440,7 +452,7 @@ export async function editAgent(action, value = "") {
       if (result.partial) showDialog({ title: "Agent removal", body: text(result.message) });
       else showFeedback(result.message);
     }
-    if (action === "prompt") instructionDrafts.delete(body.id);
+    if (action === "prompt" && instructionDrafts.get(body.id) === body.prompt) instructionDrafts.delete(body.id);
     if (action === "name" && result.agent_id && instructionDrafts.has(body.id)) {
       instructionDrafts.set(result.agent_id, instructionDrafts.get(body.id));
       instructionDrafts.delete(body.id);

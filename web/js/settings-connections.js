@@ -122,9 +122,10 @@ function servers(context) {
       ${connectionFormActions("server", group.key)}
     </div></section>` : "";
     const managedAction = managed ? `<button type="button" data-action="model-${["running","loading"].includes(managed.state) ? "stop" : "start"}" data-id="${attr(first.id)}">${["running","loading"].includes(managed.state) ? "Stop" : "Start"}</button>` : "";
-    return `<div class="connection-row server-row ${serverOpen ? "selected" : ""} ${serverRefusal ? "refused" : ""}" ${managed ? `data-managed-model="${attr(first.id)}"` : ""} data-action="server-toggle" data-id="${attr(group.key)}" role="row" tabindex="0" aria-expanded="${serverOpen}"><span class="connection-summary" role="presentation"><span role="cell" class="connection-name"><span class="lamp ${managed ? managed.state === "running" ? "ready" : managed.state === "loading" ? "amber" : managed.state === "failed" ? "alarm" : "" : health.lamp}"></span>${group.connections.length} model${group.connections.length === 1 ? "" : "s"}</span><span role="cell" class="connection-url"><strong>${html(address)}</strong></span>${value(managed ? managed.state === "failed" ? "did not start" : managed.state : health.word, "connection-state")}<span role="cell">${editorLabel()}</span></span>${managedAction}${serverRefusal ? errorMarkup(serverRefusal, `server:${group.key}:refusal`, "connection-refusal alarm") : ""}</div>${serverEditor}<button type="button" class="connection-add-model" data-action="open-setup" data-server-id="${attr(first.id)}">Add model</button>`;
+    const name = first.label || address;
+    return `<div class="connection-row server-row ${serverOpen ? "selected" : ""} ${serverRefusal ? "refused" : ""}" ${managed ? `data-managed-model="${attr(first.id)}"` : ""} data-action="server-toggle" data-id="${attr(group.key)}" role="row" tabindex="0" aria-expanded="${serverOpen}"><span class="connection-summary" role="presentation"><span role="cell" class="connection-name"><span class="lamp ${managed ? managed.state === "running" ? "ready" : managed.state === "loading" ? "amber" : managed.state === "failed" ? "alarm" : "" : health.lamp}"></span><strong>${html(name)}</strong></span><span role="cell" class="connection-url" title="${attr(first.base_url)}">${html(address)}</span>${value(managed ? managed.state === "failed" ? "did not start" : managed.state : health.word, "connection-state")}<span role="cell">${group.connections.length} model${group.connections.length === 1 ? "" : "s"} · ${editorLabel()}</span></span>${managedAction}${serverRefusal ? errorMarkup(serverRefusal, `server:${group.key}:refusal`, "connection-refusal alarm") : ""}</div>${serverEditor}<button type="button" class="connection-add-model" data-action="open-setup" data-server-id="${attr(first.id)}">Add model</button>`;
   }).join("");
-  return `<div class="settings-table-title">${subhead("Servers")}<div class="settings-actions settings-connections-actions"><button type="button" data-action="model-list">Back to Models</button><button type="button" data-action="open-setup">Add server</button></div></div>
+  return `<div class="settings-table-title"><div class="settings-actions settings-connections-actions"><button type="button" data-action="model-list">Back to Models</button><button type="button" data-action="open-setup">Add server</button></div></div>
     <div class="connection-list models-table flat-model-list" role="table" aria-label="Servers">
       ${rows || '<p class="settings-note inline">No servers configured.</p>'}
     </div>`;
@@ -470,14 +471,17 @@ function modelDetail(connection, choice, context) {
   const compaction = Number(connection.context?.compact_at_pct) > 0 ? Number(connection.context.compact_at_pct) : Number(store.config?.context?.summary_pct || .9);
   const editing = context.modelEdits.has(id);
   return `<section class="connection-editor model-editor" aria-label="${attr(choice.name)} model detail">
-    <h3>${html(choice.name)}</h3><div>${html(choice.server)}</div>
+    <dl class="model-context-facts model-context-primary">
+      <dt>Usable input</dt><dd>${effective ? `${count(Math.max(0, effective - reserve))} tokens` : "Unknown"}</dd>
+      <dt>Output reserve</dt><dd>${effective ? `${count(reserve)} tokens` : "Unknown"}</dd>
+      <dt>Effective window</dt><dd>${effective ? `${count(effective)} tokens` : "Unknown"}</dd>
+    </dl>
     <dl class="model-context-facts">
       <dt>Available context</dt><dd>${html(available)}${verified ? ` · <time datetime="${attr(verified)}">${html(new Date(verified).toLocaleString())}</time>` : ""}</dd>
-      ${requested && requested !== measured ? `<dt>Requested</dt><dd>${count(requested)} tokens</dd>` : ""}
-      <dt>Effective window</dt><dd>${effective ? `${count(effective)} tokens` : "Unknown"}</dd>
-      ${effective ? `<dt>Output reserve</dt><dd>${count(reserve)} tokens</dd><dt>Usable input</dt><dd>${count(Math.max(0, effective - reserve))} tokens</dd>` : ""}
+      ${requested ? `<dt>Requested</dt><dd>${count(requested)} tokens</dd>` : ""}
       <dt>Compaction</dt><dd>${count(compaction * 100)}% <button type="button" data-action="settings-section" data-id="advanced">Advanced</button></dd>
     </dl>
+    <details class="settings-advanced"><summary>Model and server details</summary><dl class="model-context-facts"><dt>Model ID</dt><dd>${html(choice.fullName)}</dd><dt>Server address</dt><dd>${html(connection.base_url)}</dd></dl></details>
     <div class="settings-actions model-context-actions"><button type="button" data-action="check-model-window" data-id="${attr(id)}" ${context.checkingWindows.has(id) ? "disabled" : ""}>${context.checkingWindows.has(id) ? "Checking…" : "Check again"}</button>${editing ? "" : `<button type="button" data-action="edit-model" data-id="${attr(id)}">Edit settings</button>`}</div>
     ${context.windowErrors.has(id) ? errorMarkup(context.windowErrors.get(id), `connection:${id}:window`) : ""}
     ${editing ? `<div class="connection-fields">${connectionFields(connection, connectionReason(connection), probeMessages.get(id))}${connectionFormActions("connection", id)}</div>` : ""}
@@ -503,15 +507,16 @@ function models(context) {
     const label = attr(choice.fullName);
     const target = attr([choice.name, choice.server].filter(Boolean).join(" · "));
     const status = managed?.state === "failed" ? "did not start" : managed?.state || health.word;
+    const serverName = connection.id === "installed-local" ? "This computer" : connection.label || choice.server;
     return `<div class="${rowClass}" data-action="connection-toggle" data-id="${attr(id)}" role="row" tabindex="0" aria-expanded="${opened}">
-      <span class="connection-summary" role="presentation"><strong role="cell" class="connection-name" title="${label}">${html(choice.name)}</strong><span role="cell" class="connection-url">${html(choice.server)}</span><span role="cell" class="connection-state">${html(status)}</span><span role="cell" class="connection-agent-view">${usedBy(id)}</span></span>
-      <span class="connection-actions" role="cell"><button type="button" class="row-action" data-action="duplicate-connection" data-id="${attr(id)}" aria-label="Duplicate ${target}" title="Duplicate ${target}">${connectionIcons.duplicate}</button><button type="button" class="row-action" data-action="remove-connection" data-id="${attr(id)}" data-confirm="${target}" aria-label="Delete ${target}" title="Delete ${target}">${connectionIcons.trash}</button></span>
+      <span class="connection-summary" role="presentation"><strong role="cell" class="connection-name" title="${label}">${html(choice.name)}</strong><span role="cell" class="connection-state">${html(status)}</span><span role="cell" class="connection-url" title="${attr(choice.server)}">${html(serverName)}</span><span role="cell" class="connection-agent-view">${usedBy(id)}</span></span>
+      <div class="connection-actions" role="cell"><button type="button" class="row-action" data-action="setting-menu-toggle" data-id="${attr(id)}" aria-label="Actions for ${target}" aria-haspopup="true" aria-expanded="false">⋯</button><div class="setting-menu model-action-menu raised" hidden><button type="button" data-action="duplicate-connection" data-id="${attr(id)}">${connectionIcons.duplicate} Duplicate</button><button type="button" data-action="remove-connection" data-id="${attr(id)}" data-confirm="${target}">${connectionIcons.trash} Delete</button></div></div>
       ${refusal ? errorMarkup(refusal, `connection:${id}:refusal`, "connection-refusal alarm") : ""}${!opened ? failedTestLine(probeMessages.get(id), id) : ""}
     </div>${opened ? modelDetail(connection, choice, context) : ""}`;
   }).join("");
   return `<div class="settings-table-title"><div class="settings-actions settings-connections-actions"><button type="button" data-action="open-setup">Add model</button><button type="button" data-action="manage-servers">Manage servers</button></div></div>
     <div class="connection-list models-table flat-model-list" role="table" aria-label="Assignable models">
-      <div class="connection-table-head" role="row">${["Model", "Server", "Status", "Used by"].map(label => `<span role="columnheader">${label}</span>`).join("")}</div>
+      <div class="connection-table-head" role="row">${["Model", "Status", "Server", "Used by"].map(label => `<span role="columnheader">${label}</span>`).join("")}</div>
       ${rows || '<p class="settings-note inline">No models configured.</p>'}
     </div>`;
 }

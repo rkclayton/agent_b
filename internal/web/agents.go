@@ -1,6 +1,7 @@
 package web
 
 import (
+	"maps"
 	"net/http"
 	"strings"
 
@@ -90,8 +91,10 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 		next := s.cfg.Agents[source]
 		next.Name = name
 		next.OwnerID = config.NewAgentOwnerID()
+		next.Skills = maps.Clone(next.Skills)
 		if body.Action == "add" {
 			next.Thinking = true
+			next.SkillsDisabled = false
 		}
 		next.AssignModel("")
 		s.cfg.Agents = append(s.cfg.Agents, next)

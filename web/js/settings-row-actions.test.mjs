@@ -13,17 +13,13 @@ const all = Object.values(sources).join("\n");
 // (no icon, small caps lettering button robotic) delete (trash can) duplicate (two
 // robot heads layered on each other) but all these icons in the line on the right
 // side of [the connection]".
-test("each connection row carries duplicate and delete at its right, and no input or save", () => {
-  // The slice ends at the actions span's OWN close rather than at the row's closing
-  // div: item 2nc (a) puts a refusal line between the two, and an end marker that
-  // assumed they were adjacent silently swallowed the editor's markup with it.
+test("each model row has a labeled overflow with duplicate and delete", () => {
   const source = sources["settings-connections.js"];
-  const start = source.indexOf('<span class="connection-actions" role="cell"><button');
-  // And the end marker is the actions span's OWN close on its own line: item 2nn (c)
-  // puts a span inside the Test control, so the first "</span>" after the start is
-  // now that one and a slice ending there stops before three of the four controls.
-  const row = source.slice(start, source.indexOf("</span>", start) + 7);
-  assert.ok(row, "the connection row has no actions span");
+  const start = source.indexOf('<div class="connection-actions" role="cell"><button');
+  assert.ok(start >= 0, "the model row has no actions cell");
+  const row = source.slice(start, source.indexOf("\n", start));
+	assert.match(row, /aria-label="Actions for .*?" aria-haspopup="true" aria-expanded="false"/);
+	assert.match(row, /class="setting-menu model-action-menu raised" hidden/);
 	for (const action of ["duplicate-connection", "remove-connection"]) {
     assert.match(row, new RegExp(`data-action="${action}"`), `${action} is not on the connection's own line`);
   }
@@ -33,7 +29,8 @@ test("each connection row carries duplicate and delete at its right, and no inpu
 	for (const icon of ["connectionIcons.duplicate", "connectionIcons.trash"]) {
     assert.ok(row.includes(icon), `${icon} is not used in the row`);
   }
-  assert.equal((row.match(/aria-label=/g) || []).length, 2, "not every icon action is labelled");
+  assert.match(row, /connectionIcons\.duplicate\} Duplicate/);
+  assert.match(row, /connectionIcons\.trash\} Delete/);
   // Item 2px CHECK 1: the header holds no input element.
   const headerStart = source.indexOf('<div class="${rowClass}"');
   const header = source.slice(headerStart, source.indexOf("</div>${opened ? modelDetail", headerStart));
@@ -93,6 +90,6 @@ test("confirmation is one small anchored popover that cancels cleanly", () => {
   assert.match(settings, /data-action="confirm-cancel"/);
   assert.match(settings, /data-action="confirm-proceed"/);
   assert.match(settings, /if \(event\.key === "Escape" && open && confirmPending\) \{ cancelConfirmation\(\); return; \}/);
-	assert.match(settings, /registerMenu\(popover, \{ anchor: control, onClose: \(\) => \{ cancelConfirmation\(false\); popover\.remove\(\); \} \}\)/, "a press outside removes the popover without rebuilding the pressed control before its click");
+	assert.match(settings, /registerMenu\(popover, \{ anchor: control, align: "end", .*onClose: \(\) => \{ cancelConfirmation\(false\); popover\.remove\(\); \} \}\)/, "the shared anchored menu closes without consuming the outside click");
 	assert.match(settings, /function cancelConfirmation\(redraw = true\) \{[\s\S]{0,160}confirmPending = null;/, "cancel does not leave things as they were");
 });

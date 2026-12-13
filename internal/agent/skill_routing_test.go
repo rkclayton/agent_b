@@ -117,3 +117,51 @@ func TestSkillIntentAndToolEffectsReachBudgetedRequest33x(t *testing.T) {
 		t.Logf("four offered effects: %d estimated tokens; full skill index: %d estimated tokens", effectTokens, estimatedTokenCount(catalog.Index("")))
 	}
 }
+
+func TestSkillsMasterChangesTheNextRequestsForOnlyThatAgent(t *testing.T) {
+	stub := newByteLimitStub(t, 1<<30)
+	runner, chat, connection := byteLimitRunner(t, stub)
+	cfg := runner.cfg()
+	review := len(cfg.Agents)
+	owner := config.NewAgentOwnerID()
+	cfg.Agents = append(cfg.Agents, config.Agent{Name: "Review", OwnerID: owner, B: connection.ID, Toolset: []string{"read_file"}})
+	runner.cfg = func() config.Config { return cfg }
+	runner.prompt = &PromptRenderer{text: "Fixture base instructions\n{{memory}}"}
+	runner.tools = tools.New(tools.NewReadFile(cfg.Tools.ReadFile))
+	host := &profileSkillHost2u7{}
+	runner.SetSkillHost(host)
+	chat.AgentID, chat.OwnerID = "review", owner
+	chat.ToolsEnabled["read_file"] = true
+	chat.Append(events.Message{ID: "fixture-user", Role: "user", Content: "Check the supplied text."})
+	check := func(id string, wantSkill bool) {
+		t.Helper()
+		if reason, detail, _ := runner.Run(t.Context(), chat, id); reason != "done" {
+			t.Fatalf("run=%s %s", reason, detail)
+		}
+		hasSkill := strings.Contains(stub.last, "Review skill.")
+		hasInstructions := strings.Contains(stub.last, "Fixture base instructions")
+		hasTools := strings.Contains(stub.last, "read_file")
+		if hasSkill != wantSkill || !hasInstructions || !hasTools {
+			t.Fatalf("request: skill=%t want=%t instructions=%t tools=%t", hasSkill, wantSkill, hasInstructions, hasTools)
+		}
+	}
+	check("r1", true)
+	previous := len(host.seen)
+	cfg.Agents[review].SkillsDisabled = true
+	check("r2", false)
+	if len(host.seen) != previous || cfg.AgentSkillsDisabled("agent_b") {
+		t.Fatal("Skills off still scanned the catalog or changed another agent")
+	}
+	if received := runner.executeTool(t.Context(), chat, "r2", "fixture-read", "read_file", map[string]any{"path": "skill:/review/SKILL.md"}); received.OK || !strings.Contains(received.Content, config.SkillsDisabledMessage) {
+		t.Fatalf("explicit tool read outcome: %+v", received)
+	}
+	if _, err := runner.QueueUser(t.Context(), chat, "Use the review skill."); err == nil || !strings.Contains(err.Error(), config.SkillsDisabledMessage) {
+		t.Fatalf("explicit skill request error=%v", err)
+	}
+	chat.RequireScheduledSkills()
+	if reason, detail, turns := runner.Run(session.WithScheduledRun(t.Context()), chat, "scheduled"); reason != "skills_disabled" || detail != config.SkillsDisabledMessage || turns != 0 {
+		t.Fatalf("scheduled result=%s %q turns=%d", reason, detail, turns)
+	}
+	cfg.Agents[review].SkillsDisabled = false
+	check("r3", true)
+}

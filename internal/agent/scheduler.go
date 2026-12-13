@@ -916,6 +916,8 @@ func canonicalTerminalReason(reason string) string {
 		return "connection-not-runnable"
 	case "workspace_not_runnable":
 		return "workspace-not-runnable"
+	case "skills_disabled":
+		return "skills-disabled"
 	default:
 		return "harness-error"
 	}

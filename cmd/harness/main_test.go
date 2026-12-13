@@ -451,6 +451,16 @@ func TestScheduledRunFindsItsEndingAfterEventPressure32j(t *testing.T) {
 	}
 }
 
+func TestSkillsMasterRejectsScheduledRequirementsBeforeExecution(t *testing.T) {
+	cfg := config.Defaults(t.TempDir())
+	cfg.Agents[0].SkillsDisabled = true
+	runs := &scheduledRuns{profile: t.TempDir(), cfg: func() config.Config { return cfg }}
+	result := runs.run(t.Context(), cron.Job{Name: "Fixture job", Skills: []string{"report"}})
+	if !result.Failed || result.Retryable || result.ChatID != "" || result.Failure != config.SkillsDisabledMessage {
+		t.Fatalf("scheduled outcome=%+v", result)
+	}
+}
+
 func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 	var requests atomic.Int32
 	var fixture atomic.Pointer[scheduledRuns]

@@ -8,11 +8,12 @@ import { renderNotificationsPage } from "./settings-notifications.js";
 const row = (label, control, extra = "", hint = "") => `<div class="setting-row ${extra}" title="${hint}"><label>${label}</label><div>${control}</div></div>`;
 const subhead = (label, hint = "") => `<div class="settings-subhead" title="${hint}">${label}</div>`;
 
-test("Settings panel uses four fifths and rows start values beside labels 2tx", () => {
+test("Settings uses a wide content pane, a compact navigator, and values beside labels", () => {
   const css = fs.readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
-  assert.match(css, /\.settings-page\s*\{[^}]*width:\s*80vw;[^}]*height:\s*80dvh;/s);
+  assert.match(css, /\.settings-page\s*\{[^}]*width:\s*min\(1280px, calc\(100vw - 64px\)\);/s);
   assert.match(css, /\.setting-row\s*>\s*div\s*\{[^}]*justify-content:\s*flex-start;/s);
-  assert.match(css, /@media \(max-width:\s*639px\)[\s\S]*?\.settings-page\s*\{[^}]*inset:/);
+  assert.match(css, /@media \(max-width:\s*800px\), \(max-height:\s*680px\)[\s\S]*?\.settings-page\s*\{[^}]*inset:/);
+  assert.match(css, /\.settings-compact-nav\s*\{\s*display: block/);
 });
 
 test("About renders anonymous diagnostics as an ordinary labelled row 2tx", () => {

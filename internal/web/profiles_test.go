@@ -469,6 +469,36 @@ func TestReplacingSkillPreservesEveryProfileSwitchAndIncludedCannotReplace2u7(t 
 	}
 }
 
+func TestSkillsMasterPersistsWithoutChangingIndividualChoices(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	cfg.Agents[0].Skills = map[string]config.SkillSetting{"report": {Enabled: true}, "review": {Enabled: false}}
+	cfg.Agents = append(cfg.Agents, config.Agent{Name: "Review", Toolset: config.FullToolset(), Skills: map[string]config.SkillSetting{"review": {Enabled: true}}})
+	path := filepath.Join(root, "harness.json")
+	if err := cfg.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	server := newTestServer(t, &cfg, path, root, RuntimeRoots{Data: root, Profile: root}, events.NewBus())
+	for _, enabled := range []bool{false, true} {
+		request := httptest.NewRequest(http.MethodPost, "/api/skills", strings.NewReader(`{"action":"master","agent_id":"agent_b","enabled":`+strconv.FormatBool(enabled)+`}`))
+		response := httptest.NewRecorder()
+		server.skillsEndpoint(response, request)
+		if response.Code != 200 {
+			t.Fatalf("save: %d %s", response.Code, response.Body.String())
+		}
+		restored, _, _, err := config.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if restored.AgentSkillsDisabled("agent_b") == enabled || restored.AgentSkillsDisabled("review") {
+			t.Fatal("the master setting did not persist independently")
+		}
+		if !restored.Agents[0].Skills["report"].Enabled || restored.Agents[0].Skills["review"].Enabled || !restored.Agents[1].Skills["review"].Enabled {
+			t.Fatal("a master switch changed a saved individual choice")
+		}
+	}
+}
+
 // Item 30r upgrade replay: a skill the removed Hermes import wrote — its folder
 // under the profile's skills, its manifest beside them and its setting saved as
 // imported from a folder — is still listed, loads and runs its script.

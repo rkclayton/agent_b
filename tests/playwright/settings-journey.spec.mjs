@@ -817,7 +817,9 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   // watch the row go.
   await toggleSettings(page);
   await page.locator('.settings-nav [data-id="models"]').click();
-  await page.locator(`.connection-row [data-action="remove-connection"][data-id="${id}"]`).click();
+  const model = page.locator(`.model-row[data-id="${id}"]`);
+  await model.locator('[data-action="setting-menu-toggle"]').click();
+  await model.locator('[data-action="remove-connection"]').click();
   const popover = page.locator(".confirm-popover");
   await expect(popover).toBeVisible();
   await popover.locator('[data-action="confirm-proceed"]').click();
@@ -1004,22 +1006,28 @@ test("the confirmation popover stays with its control on a scrolled sheet", asyn
     await addServerFixture(page, { name: `Fixture ${index}` });
     await expect(page.locator(".model-row")).toHaveCount(before + 1);
   }
+  const picker = page.locator("#settings-section-picker");
+  const lastRow = page.locator(".model-row").last();
+  const openConfirm = async () => {
+    await lastRow.locator('[data-action="setting-menu-toggle"]').click();
+    await lastRow.locator('[data-action="remove-connection"]').click();
+  };
   // Scrolled by the control the operator would be reaching for, and read back in the
   // same evaluation, because a render restores this scroller's position.
   const scrolled = await page.evaluate(() => {
     const content = document.querySelector(".settings-content");
-    const last = [...document.querySelectorAll('[data-action="remove-connection"]')].pop();
+    const last = [...document.querySelectorAll('.model-row [data-action="setting-menu-toggle"]')].pop();
     last.scrollIntoView({ block: "end" });
     content.scrollTop = content.scrollHeight;
     return content.scrollTop;
   });
   expect(scrolled, "the sheet did not scroll, so this case proves nothing").toBeGreaterThan(0);
 
-  await page.locator('.connection-row [data-action="remove-connection"]').last().click();
+  await openConfirm();
   const popover = page.locator(".confirm-popover");
   await expect(popover).toBeVisible();
   const geometry = await page.evaluate(() => {
-    const anchor = [...document.querySelectorAll('[data-action="remove-connection"]')].pop().getBoundingClientRect();
+    const anchor = [...document.querySelectorAll('.model-row [data-action="setting-menu-toggle"]')].pop().getBoundingClientRect();
     const box = document.querySelector(".confirm-popover").getBoundingClientRect();
     return {
       anchorTop: anchor.top, boxTop: box.top, boxBottom: box.bottom,
@@ -1037,19 +1045,19 @@ test("the confirmation popover stays with its control on a scrolled sheet", asyn
   }).map((control) => control.id || control.className || control.tagName));
   expect(blocked, `popover blocked outside control centres: ${blocked.join(", ")}`).toEqual([]);
   await page.locator(".settings-head").click(); await expect(popover).toHaveCount(0);
-  await page.locator('.connection-row [data-action="remove-connection"]').last().click(); await page.locator('.settings-nav [data-id="about"]').click();
-  await expect(popover).toHaveCount(0); await expect(page.locator('.settings-nav [data-id="about"]')).toHaveClass(/selected/);
-  await page.locator('.settings-nav [data-id="models"]').click(); await page.locator('.connection-row [data-action="remove-connection"]').last().click();
+  await openConfirm(); await picker.selectOption("about");
+  await expect(popover).toHaveCount(0); await expect(picker).toHaveValue("about");
+  await picker.selectOption("models"); await openConfirm();
   await page.keyboard.press("Escape"); await expect(popover).toHaveCount(0);
-  await page.locator('.connection-row [data-action="remove-connection"]').last().click();
+  await openConfirm();
   await toggleSettings(page);
   await expect(popover).toHaveCount(0);
   await page.locator(".shell-session-title").click();
   await expect(page.locator(".shell-connection-menu")).toBeVisible();
   await page.keyboard.press("Escape");
   await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="models"]').click();
-  await page.locator('.connection-row [data-action="remove-connection"]').last().click();
+  await picker.selectOption("models");
+  await openConfirm();
   await page.locator('.confirm-popover [data-action="confirm-cancel"]').click();
   await expect(popover).toHaveCount(0);
 });
@@ -1726,8 +1734,9 @@ test("30w preferences commit and server forms save or cancel before the write", 
     await saveSetupServer(page);
     await expect.poll(connectionCount).toBe(total + 1);
     const saved = (await f.getState()).config.connections.find((connection) => connection.label === "Fixture server");
-    const remove = page.locator(`[data-action="remove-connection"][data-id="${saved.id}"]`);
-    await remove.click();
+    const model = page.locator(`.model-row[data-id="${saved.id}"]`);
+    await model.locator('[data-action="setting-menu-toggle"]').click();
+    await model.locator('[data-action="remove-connection"]').click();
     await expect(page.locator(".confirm-popover")).toHaveCount(1);
     await expect(remove).toHaveAttribute("aria-label", /^Delete ui-harness · Fixture server/);
     await button("confirm-cancel").click();
@@ -2158,6 +2167,7 @@ test("agent instructions survive restart with the existing model template and se
     await expect(page.locator("#panel-agent-name")).toHaveText("agent_b");
     await expect(page.getByRole("textbox", { name: "Instructions" })).toBeDisabled();
     for (const [name, content] of [["First fixture", "First opening line\nFirst additional line"], ["Second fixture", "Second opening line"]]) {
+      await page.getByRole("button", { name: "All agents", exact: true }).click();
       await page.getByRole("button", { name: "Add agent", exact: true }).click();
       await page.getByRole("textbox", { name: "Agent name", exact: true }).fill(name);
       await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -2168,7 +2178,7 @@ test("agent instructions survive restart with the existing model template and se
       const instructions = page.getByRole("textbox", { name: "Instructions" });
       await instructions.fill(content);
       await page.getByRole("button", { name: "Memory", exact: true }).click();
-      await page.getByRole("button", { name: "Back to agent", exact: true }).click();
+      await page.getByRole("button", { name: "Details", exact: true }).click();
       await expect(instructions).toHaveValue(content);
       expect((await f.getState()).config.agents.find(agent => agent.name === name).prompt || "").toBe("");
       await page.getByRole("button", { name: "Save instructions" }).click();

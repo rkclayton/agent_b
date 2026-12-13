@@ -523,6 +523,7 @@ test("image tool details have two shared routing picks and save them 2s3", async
 test("Advanced offers one fallback dropdown of the other connections 2ro", async () => {
 	const evidence = join(repo, "logs", "evidence", "rel-1.62.41", "captures"); await mkdir(evidence, { recursive: true });
 	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat#settings/models`);
+	await page.locator('.model-row[data-id="ui"] [data-action="setting-menu-toggle"]').click();
 	await page.locator('[data-action="duplicate-connection"][data-id="ui"]').click(); await expect(page.locator('[data-action="connection-toggle"]')).toHaveCount(2);
 	await openModelEditor(page); await page.locator('[data-connection-advanced="ui"] > summary').click(); const fallback = page.locator('[data-path="connections.ui.fallback"]');
 	await expect(fallback.locator("option")).toHaveText(["none", "UI copy"]);
@@ -735,7 +736,8 @@ test("a duplicate keeps the stored key and Show hides it again 2qn", async () =>
   await expect(key).toHaveAttribute("type", "password");
   await expect(key).toHaveValue("");
   await page.getByRole("button", { name: "Back to Models", exact: true }).click();
-  await page.locator('.connection-row[data-id="ui"] [data-action="duplicate-connection"]').click();
+  await page.locator('.model-row[data-id="ui"] [data-action="setting-menu-toggle"]').click();
+  await page.locator('.model-row[data-id="ui"] [data-action="duplicate-connection"]').click();
   const copyModel = page.locator('.model-editor [data-path$=".model"]:not([data-path="connections.ui.model"])');
   await expect(copyModel).toBeVisible();
   const copyID = (await copyModel.getAttribute("data-path")).split(".")[1];
@@ -745,7 +747,8 @@ test("a duplicate keeps the stored key and Show hides it again 2qn", async () =>
   const tested = page.waitForResponse((response) => response.url().endsWith(`/api/connections/${copyID}/probe`));
   await page.locator(`.connection-editor [data-action="probe"][data-id="${copyID}"]`).click();
   expect((await tested).status()).toBeLessThan(400);
-  await page.locator(`.connection-row [data-action="remove-connection"][data-id="${copyID}"]`).click();
+  await page.locator(`.model-row[data-id="${copyID}"] [data-action="setting-menu-toggle"]`).click();
+  await page.locator(`.model-row[data-id="${copyID}"] [data-action="remove-connection"]`).click();
   await page.locator('[data-action="confirm-proceed"]').click();
   await expect(page.locator(`.connection-row [data-action="connection-toggle"][data-id="${copyID}"]`)).toHaveCount(0);
   await manageServers(page);
@@ -1057,7 +1060,8 @@ test("Duplicate is a ready keyed row with a refreshed model list 2r9", async () 
   await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.connections[0].api_key).toContain("set");
   const back = page.getByRole("button", { name: "Back to Models", exact: true });
   if (await back.isVisible()) await back.click();
-  await page.locator('.connection-row[data-id="ui"] [data-action="duplicate-connection"]').click();
+  await page.locator('.model-row[data-id="ui"] [data-action="setting-menu-toggle"]').click();
+  await page.locator('.model-row[data-id="ui"] [data-action="duplicate-connection"]').click();
   const model = page.locator('.model-editor [data-path$=".model"]:not([data-path="connections.ui.model"])');
   await expect(model).toBeVisible();
   await expect(model.locator("option")).toHaveText(["one", "two", "three", "type a name…"]);
@@ -1100,7 +1104,7 @@ test("Profiles and Connections share fields, whole numbers, switches, and stable
     await openAgent(page, await name.textContent());
     await page.getByRole("button", { name: "Memory", exact: true }).click();
     await expect(page.getByRole("switch", { name: "Write only to agent memory" })).toBeVisible();
-    await page.getByRole("button", { name: "Back to agent", exact: true }).click();
+    await page.getByRole("button", { name: "Details", exact: true }).click();
     await page.getByRole("button", { name: "Change", exact: true }).click();
     await settle(page);
     const added = await stableAgentMetrics();

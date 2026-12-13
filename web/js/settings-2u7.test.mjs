@@ -29,13 +29,14 @@ const store = {
 
 test("Skills is profile-scoped and protects shipped skills 2u7", () => {
   const page = renderSkillsPage({ ...helpers, store, selectedAgent: "agent_b" });
-  assert.match(page, /<section aria-label="Skills">[^]*<section aria-label="Tools">/);
+  assert.match(page, /<section [^>]*aria-label="Skills">[^]*<section [^>]*aria-label="Tools">/);
+  assert.match(page, /aria-label="Skills" aria-checked="true" data-action="skills-master"/);
   assert.match(page, /data-capability-id="skill:shipped"[^]*capability-main[^]*role="switch"/);
   assert.match(page, /data-capability-id="tool:visualization"[^]*capability-main[^]*role="switch"[^]*disabled/);
   assert.match(page, /data-agent-id="agent_b"/);
   assert.match(page, /data-id="shipped"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-id="shipped"/);
   assert.doesNotMatch(page.slice(page.indexOf('data-capability-id="skill:shipped"'), page.indexOf('data-capability-id="skill:added"')), />Remove</);
-  assert.match(page.slice(page.indexOf('data-capability-id="skill:added"'), page.indexOf('<section aria-label="Tools">')), />Remove</);
+  assert.match(page.slice(page.indexOf('data-capability-id="skill:added"'), page.indexOf('aria-label="Tools"')), />Remove</);
   assert.match(page, /data-action="skill-add-pick"[^>]*>Add skill/);
   assert.doesNotMatch(page, /Hermes/i);
 
@@ -49,7 +50,7 @@ test("Navigate code keeps the saved tool key on its switch", () => {
     const agent = { name: "Review", toolset: enabled ? ["code"] : [] };
     const settings = { ...store, config: { agents: [agent] }, tools: [{ name: "code" }] };
     const page = renderSkillsPage({ ...helpers, store: settings, selectedAgent: "review" });
-    assert.match(page, /data-id="code"[^>]*>Navigate code</);
+    assert.match(page, /data-action="tool-row-toggle" data-id="code"[^>]*>[^]*?<\/span>Navigate code</);
     assert.ok(page.includes(`aria-label="Navigate code" aria-checked="${enabled}" data-action="tool-toggle" data-id="code"`));
   }
 });
@@ -90,7 +91,7 @@ test("A replacement asks for Save and an invalid skill cannot be saved 2u7", () 
   assert.match(invalid, /data-action="skill-add-cancel">Cancel</);
 });
 
-test("Long descriptions stay in the row and invalid skills explain their disabled switch", () => {
+test("Long descriptions open on demand and unavailable skills explain their disabled switch", () => {
   const description = "x".repeat(300);
   const varied = { ...store, skills: [
     ...store.skills,
@@ -98,8 +99,9 @@ test("Long descriptions stay in the row and invalid skills explain their disable
     { name: "broken", reason: "frontmatter name is missing", valid: false, included: false },
   ] };
   const closed = renderSkillsPage({ ...helpers, store: varied, selectedAgent: "agent_b" });
-  assert.match(closed, new RegExp(description));
-  assert.match(closed, /data-capability-id="skill:broken"[\s\S]*?frontmatter name is missing[\s\S]*?aria-label="broken"[^>]*disabled title="Invalid skill"/);
+  assert.doesNotMatch(closed, new RegExp(description));
+  assert.match(closed, /data-capability-id="skill:broken"[\s\S]*?frontmatter name is missing[\s\S]*?aria-label="broken"[^>]*disabled title="Unavailable"/);
   const opened = renderSkillsPage({ ...helpers, store: varied, selectedAgent: "agent_b", expanded: new Set(["skill:long"]) });
   assert.match(opened, /data-id="long" aria-expanded="true"/);
+  assert.match(opened, new RegExp(description));
 });

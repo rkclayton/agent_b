@@ -112,10 +112,6 @@ async function attachReviews(reportPath, reviewsPath) {
 
 async function openSettings(page, base) {
   await page.goto(`${base}/chat`, { waitUntil: "domcontentloaded" });
-  if (!await page.locator(".chat-list-row.selected[data-session]").count()) {
-    await page.locator(".chat-list-new").click();
-    await page.locator(".chat-list-row.selected[data-session]").waitFor({ state: "visible" });
-  }
   await page.getByRole("button", { name: "File", exact: true }).click();
   await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
   await page.locator("#settings-page").waitFor({ state: "visible" });
@@ -146,14 +142,18 @@ async function capture(exe, evidence, only = "") {
       // --only chat measures the chat states alone (a change that touches no Settings page).
       if (only !== "chat") {
       await openSettings(page, harness.base);
-      const nav = id => page.locator(`.settings-nav [data-id="${id}"]`);
-      assert.equal(await nav("repos").count(), 0, "the retired Repos tab is absent");
+      const nav = async id => {
+        const picker = page.locator("#settings-section-picker");
+        if (await picker.isVisible()) return picker.selectOption(id);
+        return page.locator(`.settings-nav [data-id="${id}"]`).click();
+      };
+      assert.equal(await page.locator('.settings-nav [data-id="repos"], #settings-section-picker option[value="repos"]').count(), 0, "the retired Repos tab is absent");
       assert.equal((await page.request.get(`${harness.base}/plan`)).status(), 404, "the retired Plan route is absent");
       for (const [id, label] of [["activity","Activity"], ["agents","Agents"], ["notifications","Notifications"], ["permissions","Permissions"], ["phone","Phone"], ["about","About"]]) {
-        await nav(id).click();
+        await nav(id);
         await captureState(page, label, "rest", size);
       }
-      await nav("agents").click();
+      await nav("agents");
       // With more than one agent the page opens on the roster (item 34m); the
       // panel belongs to one agent's detail, so the roster is measured and an
       // agent is opened, as a person does.
@@ -171,21 +171,23 @@ async function capture(exe, evidence, only = "") {
       const registered = await page.request.post(`${harness.base}/api/repositories`, {
         data: { path: repoFixture }, headers: { "X-AgentB-Mutation-Token": harness.mutationToken },
       });
-      assert.ok(registered.ok(), "the fixture folder registered");
-      await page.goto(`${harness.base}/chat?setup=skip#settings/permissions`, { waitUntil: "domcontentloaded" });
+      assert.ok(registered.ok() && (await registered.json()).repo, "the fixture folder registered");
+      const repos = await page.request.get(`${harness.base}/api/repositories`);
+      assert.ok((await repos.json()).some(entry => entry.name === `repo-${size.name}`), "the fixture folder is listed");
+      await nav("permissions");
       await page.getByText("Folder access (includes subfolders)", { exact: true }).waitFor();
       const removeFromPicker = page.getByRole("button", { name: "Remove from chat picker", exact: true }).first();
       await removeFromPicker.waitFor();
       await removeFromPicker.evaluate(node => node.scrollIntoView({ block: "nearest" }));
       assert.equal(await page.locator(".settings-content [data-repository-add]").count(), 0, "folders are added from Chat");
       await captureState(page, "Permissions", "registered-folder", size);
-      await nav("storage").click();
+      await nav("storage");
       const workspaceHistory = page.getByText("Workspace history", { exact: true });
       await workspaceHistory.waitFor();
       await page.evaluate(() => [...document.querySelectorAll(".settings-subhead")]
         .find(node => node.textContent === "Workspace history")?.scrollIntoView({ block: "start" }));
       await captureState(page, "Storage", "workspace-history", size);
-      await nav("models").click();
+      await nav("models");
       await captureState(page, "Connections", "rest", size);
       await page.locator('[data-action="connection-toggle"]').first().click();
       await captureState(page, "Connections", "open-profile-field", size);

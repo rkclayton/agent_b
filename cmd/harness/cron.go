@@ -47,6 +47,11 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 	r.mu.Lock()
 	profile := r.profile
 	r.mu.Unlock()
+	settings := r.cfg()
+	agentID := settings.DefaultAgentID()
+	if len(job.Skills) > 0 && settings.AgentSkillsDisabled(agentID) {
+		return cron.Result{Failed: true, Failure: config.SkillsDisabledMessage}
+	}
 	prompt := strings.Builder{}
 	for _, name := range job.Skills {
 		if filepath.Base(name) != name || name == "." || name == "" {
@@ -63,9 +68,12 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 		fmt.Fprintf(&prompt, "%s\n\n", body)
 	}
 	prompt.WriteString(job.Prompt)
-	item, err := r.registry.CreateScheduled(job.Name, r.cfg().DefaultAgentID(), job.Unattended)
+	item, err := r.registry.CreateScheduled(job.Name, agentID, job.Unattended)
 	if err != nil {
 		return cron.Result{Failed: true, Failure: err.Error()}
+	}
+	if len(job.Skills) > 0 {
+		item.RequireScheduledSkills()
 	}
 	var started atomic.Bool
 	match := func(event events.Event) bool {

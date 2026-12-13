@@ -79,6 +79,7 @@ test("the page, its route and its tab-menu entry are gone", async () => {
   const shell = await readFile(new URL("./shell.js", js), "utf8");
   const workspace = await readFile(new URL("./workspace.js", js), "utf8");
   const settings = await readFile(new URL("./settings.js", js), "utf8");
+  const profiles = await readFile(new URL("./settings-profiles.js", js), "utf8");
 
   assert.doesNotMatch(html, /id="panel-surface"/);
   assert.doesNotMatch(workspace, /switchView: \(next/);
@@ -87,7 +88,8 @@ test("the page, its route and its tab-menu entry are gone", async () => {
   // Every group it held has a home: two sections of Settings, and the chat.
   assert.match(settings, /\["agents", "Agents"\]/);
   assert.match(settings, /\["activity", "Activity"/);
-  for (const id of ["panel-agent-name", "panel-roles", "panel-agent-memory"]) {
+  assert.match(profiles, /id="panel-agent-name"/);
+  for (const id of ["panel-roles", "panel-agent-memory"]) {
     assert.match(html, new RegExp(`id="${id}"[\\s\\S]*id="activity-panel"`), id);
   }
   assert.match(settings, /renderSkillsPage\(context\)/);

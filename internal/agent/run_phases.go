@@ -89,6 +89,7 @@ type runState struct {
 	schemas                                         []any
 	body                                            map[string]any
 	system                                          string
+	skillIndex                                      string
 	budgetErr                                       error
 	budgetBusy                                      bool
 	pinReady, flightReady, wallReady, deliveryReady bool
@@ -170,7 +171,7 @@ var runAgainOutcome = runOutcome{again: true}
 // test reads them here and refuses an x.stop("…") whose reason is not in the table. Reasons
 // that arrive computed — wall_clock and the aborted_mid_ ones from contextStop, the reply_empty
 // ones, announced_action_and_stopped — the test reads from their own returns.
-var runStopReasons = []string{"workspace_not_runnable", "connection_not_runnable", "done", "model_unreachable", "model_error", "context_exhausted", "length", "malformed_turn", "cycle"}
+var runStopReasons = []string{"workspace_not_runnable", "connection_not_runnable", "skills_disabled", "done", "model_unreachable", "model_error", "context_exhausted", "length", "malformed_turn", "cycle"}
 
 func (x *runState) stop(reason, detail string, turns int) runOutcome {
 	return runOutcome{stop: true, reason: reason, detail: detail, turns: turns}
@@ -178,6 +179,12 @@ func (x *runState) stop(reason, detail string, turns int) runOutcome {
 
 func (x *runState) start() runOutcome {
 	r := x.r
+	messages := x.s.MessagesCopy()
+	skillsDisabled := r.skillsDisabled(x.ctx, x.s)
+	x.ctx = context.WithValue(x.ctx, skillAccessKey{}, skillsDisabled)
+	if skillsDisabled && (requestedRunSkill(messages) || session.IsScheduledRun(x.ctx) && x.s.ScheduledSkillsRequired()) {
+		return x.stop("skills_disabled", config.SkillsDisabledMessage, 0)
+	}
 
 	x.s.MarkNetworkBoundaryStale(session.NetworkBoundary(r.cfg()))
 	workspaceOK, workspaceReason, workspaceChanged := x.s.EnsureWorkspace()
@@ -192,7 +199,6 @@ func (x *runState) start() runOutcome {
 		return x.stop("workspace_not_runnable", workspaceReason, 0)
 	}
 	x.s.ResetRunTouches()
-	messages := x.s.MessagesCopy()
 	desktopRequestID, _ := x.ctx.Value(desktopRequestKey{}).(string)
 	for _, message := range messages {
 		if message.Role == "user" {
@@ -289,6 +295,7 @@ func (x *runState) start() runOutcome {
 	if !snapshot.Runnable {
 		return x.stop("connection_not_runnable", snapshot.NotRunnableReason, 0)
 	}
+	x.skillIndex = r.skillIndex(x.s, skillsDisabled)
 	x.budgetReady = true
 	x.turn = 0
 	x.answeredThisRun = false
@@ -371,10 +378,7 @@ func (x *runState) buildRequest() runOutcome {
 	r := x.r
 	r.stage(x.s, x.runID, x.turn, "assemble", func() {
 		records := x.s.MessagesCopy()
-		skills := ""
-		if r.skills != nil {
-			skills = r.skills.Index(x.s.AgentIDCopy())
-		}
+		skills := x.skillIndex
 		systemBase := r.prompt.RenderSkillParts(x.connection, x.s, x.toolNames, "", "")
 		systemProject := r.prompt.RenderSkillParts(x.connection, x.s, x.toolNames, x.s.ProjectBlock, "")
 		systemSkills := r.prompt.RenderSkillParts(x.connection, x.s, x.toolNames, x.s.ProjectBlock, skills)
@@ -860,7 +864,7 @@ func (x *runState) readAnswer() runOutcome {
 			return x.stop(stopReason, stopDetail, x.turn)
 		}
 		x.deliveryAnswer = finalContent
-		if r.skills != nil {
+		if r.skills != nil && !r.skillsDisabled(x.ctx, x.s) {
 			if detail, err := r.skills.Proposal(x.ctx, x.s, x.runID); err != nil {
 				return x.stop("done", "skill proposal: "+err.Error(), x.turn)
 			} else if detail != "" {

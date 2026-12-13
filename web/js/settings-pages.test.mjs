@@ -469,20 +469,13 @@ test("a refused removal expands its row, and a successful one clears the refusal
 	assert.match(remover, /errors\.set\(error\.field \|\| `connections\.\$\{id\}`/, "the server's own field is not used");
 });
 
-// (c): the popover is anchored in the settings scroller's space, not the viewport's, so
-// it stays with its control however far the sheet is scrolled.
-test("the confirmation popover is anchored in the scroller's space and clamped", () => {
+test("the shared anchored confirmation follows the control while Settings scrolls", () => {
 	const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
 	const anchor = controller.slice(controller.indexOf("function placeConfirmPopover"), controller.indexOf("function returnAdoptedPanels"));
-	assert.match(anchor, /scroller\.scrollTop/, "the anchor ignores the sheet's scroll");
-	assert.match(anchor, /getBoundingClientRect\(\)/);
-	assert.match(anchor, /Math\.max\(0, top\)/, "the anchor is not clamped");
-	const css = fs.readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
-	const popover = css.slice(css.indexOf(".confirm-popover {"), css.indexOf(".confirm-popover p"));
-	assert.match(popover, /position: absolute/, "the popover is still fixed to the viewport");
-	assert.doesNotMatch(popover, /position: fixed/);
-	assert.match(popover, /left: clamp\(8px, var\(--confirm-left, 8px\), max\(8px, calc\(100% - 240px\)\)\)/);
-	// And it is rendered inside the scroller, which is what makes absolute mean that.
+  assert.match(anchor, /registerMenu\(popover, \{ anchor: control, align: "end"/);
+  const menus = fs.readFileSync(new URL("menu-behavior.js", import.meta.url), "utf8");
+  assert.match(menus, /root\.addEventListener\("scroll", place, true\)/);
+  assert.match(menus, /getBoundingClientRect\(\)/);
 	assert.match(controller, /settings-content" tabindex="-1">\$\{group\(label, content\[activeSection\]\(\), activeSection\)\}\$\{confirmPopover\(\)\}/);
 });
 

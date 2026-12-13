@@ -138,7 +138,7 @@ func TestRepeatedShellProofReportsEvidenceBeforeStopping(t *testing.T) {
 				SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}}
 			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 			defer cancel()
-			if _, err := runner.AddUser(ctx, chat, "Verify the folder picker using the project proof."); err != nil {
+			if _, err := runner.AddUser(ctx, chat, "Run the folder-picker proof in this disposable fixture."); err != nil {
 				t.Fatal(err)
 			}
 			reason, detail, _ := runner.Run(ctx, chat, "run-picker")

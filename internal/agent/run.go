@@ -395,6 +395,12 @@ func (r *Runner) SetDelegateFileCoordinator(value *tools.FileCoordinator) { r.de
 func (r *Runner) id(prefix string) string { return fmt.Sprintf("%s-%d", prefix, r.ids.Add(1)) }
 
 func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, request tools.DelegateRequest) (tools.DelegateResult, error) {
+	if readOnlyRequest.MatchString(request.Task) || reviewRequest.MatchString(request.Task) && !editRequest.MatchString(request.Task) {
+		ctx = context.WithValue(ctx, worktreeScopeKey{}, worktreeReview)
+	}
+	if request.Write && ctx.Value(worktreeScopeKey{}) == worktreeReview {
+		return tools.DelegateResult{}, errors.New(worktreeReviewBlocked + ". Use a read-only helper for this review.")
+	}
 	started := time.Now()
 	parentState := parent.Snapshot()
 	// the plan is checked before any connection approval or helper turn
@@ -806,6 +812,20 @@ func toolResultEventData(turn int, callID, name, content, failureClass string, o
 }
 
 func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, callID, name string, args map[string]any) (final tools.CallOutcome) {
+	var denied *tools.CallOutcome
+	var stamp *reviewTargetStamp
+	args, stamp, denied = r.protectWorktree(ctx, s, runID, callID, name, args)
+	if denied != nil {
+		return *denied
+	}
+	if stamp != nil {
+		index, ok := stamp.copyIndex()
+		if !ok {
+			return *worktreeProtectionDenial("index_changed", worktreeMutationDenied+". The index could not be isolated.")
+		}
+		defer os.Remove(index)
+		ctx = tools.WithReviewRestore(ctx, index, stamp.stillCurrent)
+	}
 	switch name {
 	case "write_file", "edit_file", "shell", "run_script":
 		var observed func() []tools.FileChange

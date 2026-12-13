@@ -29,6 +29,14 @@ func HumanNoticeFor(eventType string, data map[string]any) HumanNotice {
 	case ApprovalRequired:
 		name := textValue(data["name"], "This action")
 		if args, ok := data["args"].(map[string]any); ok {
+			if name == "worktree.change" && args["worktree_mutation"] == true {
+				return HumanNotice{
+					Happened:      textValue(args["reason"], "This command changes the worktree."),
+					HarnessAction: "The review paused before changing the named file.",
+					Question:      "Run this exact command once?",
+					Actions:       []string{"Run once", "No"},
+				}
+			}
 			name = textValue(args["approval_action"], name)
 		}
 		if data["kind"] == "cycle" || name == "run.cycle" {

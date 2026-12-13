@@ -464,6 +464,8 @@ an outstanding operation. A request after compaction or reopen can carry that re
 IDs, and the recovery action. This detail can be expanded in the timeline.
 
 Literal command retries match the target, explicit inputs, working directory, execution context, intent, failure step and diagnostic.
+
+The protected worktree review checks precede shell, script, process and helper dispatch. An exact file replacement can publish an approval named `worktree.change` with `worktree_mutation:true`, the displayed command and folder, and the effect. The available choices are one execution or denial. This approval never persists a grant.
 The repeat decision cites the first evidence and the next check. A wait that times out while its child continues, an inspection, and repeated reads
 of the same terminal process do not accumulate command failures.
 

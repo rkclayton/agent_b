@@ -8,6 +8,7 @@ export function shellGrantApproval(data = {}) {
 }
 
 export function approvalChoices(data = {}) {
+	if (data.name === "worktree.change" && data.args?.worktree_mutation) return [["once", "Run once"], ["deny", "No"]];
 	if (data.args?.untrusted_operator_confirmation) return [["once", "Run once"], ["session", "Don't ask again in this chat"], ["deny", "No"]];
 	if (data.kind === "credential") return [["session", "Yes, for this chat"], ["once", "Just once"], ["deny", "No"]];
 	if (data.kind === "cycle" || data.name === "run.cycle") return [["continue", "Continue"], ["stop", "Stop"]];
@@ -73,6 +74,10 @@ function skillProposalDetail(args = {}) {
 
 export function approvalText(data = {}) {
 	if (data.kind === "credential") return { title: "", request: "Use a stored credential?", reason: "", detail: "" };
+	if (data.name === "worktree.change" && data.args?.worktree_mutation) {
+		return { title: "Worktree change", request: "Replace this file from the index?", reason: data.args.reason,
+			command: data.args.command, folder: data.args.working_folder };
+	}
 	if (data.args?.untrusted_operator_confirmation) {
 		const review = data.args;
 		const { command, source, language, ...parameters } = review.arguments || {};
@@ -226,7 +231,7 @@ function createCommandConfirmation(document, data, wording, options) {
 			const button = document.createElement("button");
 			button.type = "button";
 			button.textContent = label;
-			if (decision === "once") {
+			if (decision === "once" && data.name !== "worktree.change") {
 				button.className = "default";
 				button.autofocus = true;
 			}
@@ -270,7 +275,9 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 		decided.textContent = `${subject}: ${approvalDecisionText(entry.decision)}${note}`;
 		return decided;
 	}
-	if (data.args?.untrusted_operator_confirmation) return createCommandConfirmation(document, data, wording, options);
+	if (data.args?.untrusted_operator_confirmation || data.name === "worktree.change" && data.args?.worktree_mutation) {
+		return createCommandConfirmation(document, data, wording, options);
+	}
 	const content = document.createElement("section");
 	content.className = "approval-card chat-approval";
 	if (data.kind === "question") content.classList.add("question");

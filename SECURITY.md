@@ -184,6 +184,8 @@ with the reason; because off is persisted, a later start does not repeat that no
 visible **Run everything as me for 20 minutes** mode. The alternate path preserves the initial working directory, combined output, timeout,
 and process-tree termination through a Windows job object, but it still requires an operator-machine test before being relied upon.
 A separate account limits reach; it is not a sandbox and does not contain an exploit.
+
+Worktree reviews carry the user's read-only scope through the dispatcher and helpers. Git discovery in that scope runs only the built-in queries the harness can invoke without an interpreter, supplied executable, or Git configuration override. Opaque commands, scripts and workspace hooks do not run under that scope. A protected review can offer a separate one-call decision for replacing an exact file from the index. The reply expires with the call, and a changed file or index invalidates it. Approval for a folder, account or past command does not authorize shelving a worktree.
 Follow [Windows host hardening](docs/HARDENING.md) before relying on the split.
 
 Browser commands always take the existing **Run as you** approval because the service identity has no public network. They launch headless Edge with a fresh isolated profile under the operator's temp directory, never the operator's signed-in browser profile; therefore cookies, saved logins, extensions, and open tabs are not in reach. The local debugging endpoint binds loopback, the command state is user-only, and an idle watcher kills the browser and removes that isolated profile after ten minutes. Page content remains untrusted, and browser approval does not replace any later file or command approval.

@@ -166,8 +166,10 @@ write cmd/harness/main.go 8
 write cmd/harness/startup_launch.go 1
 write internal/agent/delegate_write.go 12
 write internal/agent/gate.go 2
+write internal/agent/run.go 1
 write internal/agent/run_recovery.go 4
 write internal/agent/tool_window.go 2
+write internal/agent/worktree_review.go 2
 write internal/attachment/attachment.go 1
 write internal/capture/pc.go 2
 write internal/capture/store.go 6

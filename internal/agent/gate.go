@@ -272,7 +272,8 @@ func (g *Gate) WaitBoundaryDecision(ctx context.Context, s *session.Session, run
 	}
 	grant := standingGrant(s, name, args, "boundary")
 	once, _ := args["untrusted_operator_confirmation"].(bool)
-	if g.standingPath == "" || once {
+	worktree := name == "worktree.change" && args["worktree_mutation"] == true
+	if g.standingPath == "" || once || worktree {
 		grant = StandingGrant{}
 	}
 	if grant.ID != "" && (g.hasStandingGrant(grant.ID) || g.hasLegacyStandingGrant(grant)) {
@@ -288,7 +289,9 @@ func (g *Gate) WaitBoundaryDecision(ctx context.Context, s *session.Session, run
 	g.sequenceMu.Lock()
 	wait, cleanup := g.beginWait(s, runID, callID, kind, grant)
 	wait.name = name
-	if !once {
+	if worktree {
+		wait.allowed = map[string]bool{"once": true, "approve": true, "deny": true}
+	} else if !once {
 		_, wait.folder = args["outside_folders"]
 		wait.allowed = cardChoices(args, grant)
 	} else {

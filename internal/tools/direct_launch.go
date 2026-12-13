@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"runtime"
 	"sort"
 	"strings"
@@ -327,20 +328,20 @@ func directProgramPolicy(executable string, arguments, entries []string) error {
 	case "cmd", "powershell", "pwsh", "sh", "bash", "dash", "ash", "zsh", "ksh", "fish", "wsl":
 		return failuref(FailureInvalidArgs, "use command for a shell interpreter, or executable for the program it would launch")
 	}
+	forms := [][]string{arguments}
+	if name == "git" && len(arguments) > len(reviewGitOptions) && slices.Equal(arguments[:len(reviewGitOptions)], reviewGitOptions) {
+		forms = append(forms, arguments[len(reviewGitOptions):])
+	}
 	for _, entry := range entries {
 		prefix := strings.Fields(entry)
-		if len(prefix) == 0 || !strings.EqualFold(name, shellCommandName(prefix[0])) || len(arguments) < len(prefix)-1 {
+		if len(prefix) == 0 || !strings.EqualFold(name, shellCommandName(prefix[0])) {
 			continue
 		}
-		matched := true
-		for index, word := range prefix[1:] {
-			if !strings.EqualFold(word, arguments[index]) {
-				matched = false
-				break
+		words := prefix[1:]
+		for _, form := range forms {
+			if len(form) >= len(words) && slices.EqualFunc(words, form[:len(words)], strings.EqualFold) {
+				return failuref(FailureDenied, "executable blocked by deny list entry %q", entry)
 			}
-		}
-		if matched {
-			return failuref(FailureDenied, "executable blocked by deny list entry %q", entry)
 		}
 	}
 	return nil

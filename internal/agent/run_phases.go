@@ -187,6 +187,12 @@ func (x *runState) stop(reason, detail string, turns int) runOutcome {
 func (x *runState) start() runOutcome {
 	r := x.r
 	messages := x.s.RunMessages()
+	if scope := runWorktreeScope(x.ctx, x.s, messages); scope != "" {
+		x.ctx = context.WithValue(x.ctx, worktreeScopeKey{}, scope)
+		if scope == worktreeReview {
+			x.hooks = nil
+		}
+	}
 	x.ownedSchedule = x.s.OwnedSchedule()
 	if x.ownedSchedule {
 		x.occurrence = cron.CurrentOccurrence(x.ctx)
@@ -1014,6 +1020,11 @@ func (x *runState) finishOrRunTools() runOutcome {
 func (x *runState) runRawTool(item *runToolResult) {
 	r := x.r
 	start := time.Now()
+	ctx, hooks := x.ctx, x.hooks
+	if toolWorktreeScope(ctx, x.s, item.args) == worktreeReview {
+		ctx = context.WithValue(ctx, worktreeScopeKey{}, worktreeReview)
+		hooks = nil
+	}
 	referenceOnly := x.schemaReferences[item.call.Name] != nil && item.args["reference_only"] == true
 	if item.held != "" {
 		item.content = item.held
@@ -1029,12 +1040,11 @@ func (x *runState) runRawTool(item *runToolResult) {
 			item.content = r.tools.CompactReference(item.call.Name, x.schemaReferences[item.call.Name], x.s.ReadGrant != "" || item.call.Name == "image", x.connection.Context.NCtx)
 			item.ok = item.content != ""
 		}
-	} else if before := r.runHooks(x.ctx, x.s, x.runID, x.hooks, hookInput{event: "before_tool", tool: item.call.Name, arguments: item.args}); before.refusal != "" {
+	} else if before := r.runHooks(ctx, x.s, x.runID, hooks, hookInput{event: "before_tool", tool: item.call.Name, arguments: item.args}); before.refusal != "" {
 		item.content = before.refusal
 		item.failureClass = ClassDenied
 	} else {
 		r.setFlightTool(x.s.ID, x.runID, x.turn, item.durableCall, item.args)
-		ctx := x.ctx
 		if item.call.Name == "call_service" && item.args["credential_lookup"] != nil || item.call.Name == "shell" && item.args["ssh_login"] != nil {
 			ctx = tools.WithCredentialRequest(ctx, x.credentialRequest)
 		}
@@ -1093,7 +1103,7 @@ func (x *runState) runRawTool(item *runToolResult) {
 		}
 	}
 	if item.argErr == nil && !referenceOnly {
-		after := r.runHooks(x.ctx, x.s, x.runID, x.hooks, hookInput{event: "after_tool", tool: item.call.Name, arguments: item.args, success: item.ok})
+		after := r.runHooks(ctx, x.s, x.runID, hooks, hookInput{event: "after_tool", tool: item.call.Name, arguments: item.args, success: item.ok})
 		for _, output := range after.output {
 			if compactStructuredResult(item) && item.ok {
 				item.afterContent += "\n\n" + output

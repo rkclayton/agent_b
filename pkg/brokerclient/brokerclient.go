@@ -5,16 +5,15 @@
 package brokerclient
 
 import (
-	"harness/internal/appmessage"
 	"harness/internal/broker"
 )
 
-const GeneratedImageCapability = appmessage.GeneratedImageCapability
+const GeneratedImageCapability = broker.GeneratedImageCapability
 
 type (
-	GeneratedImage        = appmessage.GeneratedImage
-	GeneratedImages       = appmessage.GeneratedImages
-	GeneratedImageRequest = appmessage.GeneratedImageRequest
+	GeneratedImage        = broker.GeneratedImage
+	GeneratedImages       = broker.GeneratedImages
+	GeneratedImageRequest = broker.GeneratedImageRequest
 	Client                = broker.Client
 	CiphertextFrame       = broker.CiphertextFrame
 	Counters              = broker.Counters

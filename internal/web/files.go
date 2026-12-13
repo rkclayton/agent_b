@@ -14,7 +14,7 @@ import (
 	"runtime"
 	"strings"
 
-	"harness/internal/appmessage"
+	"harness/internal/broker"
 	"harness/internal/delivery"
 	"harness/internal/events"
 	"harness/internal/projection"
@@ -362,7 +362,7 @@ func openContainingFolder(path string) error {
 
 func (s *Server) readPhoneDelivery(deviceID string, request appRequestUnit) []byte {
 	var asked struct {
-		appmessage.GeneratedImageRequest
+		broker.GeneratedImageRequest
 		Item *int `json:"item"`
 	}
 	if !decodePhoneFields(request.Body, &asked) || !phoneChatID(asked.SessionID) || !phoneChatID(asked.RunID) {

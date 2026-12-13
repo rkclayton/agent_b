@@ -3,7 +3,7 @@ package agent
 import (
 	"context"
 
-	"harness/internal/appmessage"
+	"harness/internal/broker"
 	"harness/internal/events"
 )
 
@@ -24,7 +24,7 @@ func (x *runState) publishGeneratedImages(item *runToolResult) {
 		return
 	}
 	files, _ := item.metadata["files"].([]any)
-	output := appmessage.GeneratedImages{Capability: appmessage.GeneratedImageCapability, Turn: x.turn, CallID: item.call.ID}
+	output := broker.GeneratedImages{Capability: broker.GeneratedImageCapability, Turn: x.turn, CallID: item.call.ID}
 	for _, value := range files[:min(len(files), 8)] {
 		file, _ := value.(map[string]any)
 		name, _ := file["path"].(string)
@@ -33,11 +33,11 @@ func (x *runState) publishGeneratedImages(item *runToolResult) {
 		height, _ := file["height"].(int)
 		bytes, _ := file["bytes"].(int64)
 		digest, _ := file["sha256"].(string)
-		image := appmessage.GeneratedImage{Name: name, MIME: mime, Width: width, Height: height, Bytes: bytes, SHA256: digest}
+		image := broker.GeneratedImage{Name: name, MIME: mime, Width: width, Height: height, Bytes: bytes, SHA256: digest}
 		if !image.Valid() {
 			continue
 		}
-		image.ID = appmessage.GeneratedImageID(pairing, x.s.ID, x.runID, item.call.ID, image)
+		image.ID = broker.GeneratedImageID(pairing, x.s.ID, x.runID, item.call.ID, image)
 		output.Images = append(output.Images, image)
 	}
 	if len(output.Images) > 0 {

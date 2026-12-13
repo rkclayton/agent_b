@@ -1,4 +1,4 @@
-package appmessage
+package broker
 
 import (
 	"crypto/sha256"

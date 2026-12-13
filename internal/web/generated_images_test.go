@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"harness/internal/agent"
-	"harness/internal/appmessage"
 	"harness/internal/broker"
 	"harness/internal/config"
 	"harness/internal/delivery"
@@ -90,7 +89,7 @@ func TestPhoneImageOutputSurvivesReopenAndUsesDirectChunks37d(t *testing.T) {
 				t.Fatalf("no run receipt: %s", submit.Body)
 			}
 			generated := waitGeneratedImageRun(t, live, receipt.RunID)
-			if generated.Capability != appmessage.GeneratedImageCapability || len(generated.Images) != 2 || pictureCalls.Load() != 1 {
+			if generated.Capability != broker.GeneratedImageCapability || len(generated.Images) != 2 || pictureCalls.Load() != 1 {
 				t.Fatalf("generation receipt=%+v, provider calls=%d", generated, pictureCalls.Load())
 			}
 			for index, picture := range generated.Images {
@@ -105,7 +104,7 @@ func TestPhoneImageOutputSurvivesReopenAndUsesDirectChunks37d(t *testing.T) {
 				bytes.Contains(reopened.Body, []byte(pairing)) {
 				t.Fatal("reopened chat lost its output or exposed its pairing binding")
 			}
-			request := appmessage.GeneratedImageRequest{
+			request := broker.GeneratedImageRequest{
 				SessionID: chat.ID, RunID: receipt.RunID, OutputID: generated.Images[0].ID, Variant: "preview",
 			}
 			send(pairing, "chat.file", map[string]any{
@@ -172,7 +171,7 @@ func TestPhoneImageOutputSurvivesReopenAndUsesDirectChunks37d(t *testing.T) {
 
 func TestGeneratedIllustrationPreviewLeavesOriginalUntouched37d(t *testing.T) {
 	original := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640"><rect width="960" height="640" fill="none"/></svg>`)
-	preview, mime := generatedImagePreview(original, appmessage.GeneratedImage{MIME: "image/svg+xml", Width: 960, Height: 640})
+	preview, mime := generatedImagePreview(original, broker.GeneratedImage{MIME: "image/svg+xml", Width: 960, Height: 640})
 	if mime != "image/svg+xml" || !bytes.Contains(preview, []byte(`width="640" height="427" viewBox="0 0 960 640"`)) ||
 		!bytes.Contains(original, []byte(`width="960" height="640" viewBox="0 0 960 640"`)) {
 		t.Fatalf("preview changed original or drawing geometry: %q", preview)
@@ -222,11 +221,11 @@ func generatedAppRequests(t *testing.T, server *Server) func(string, string, any
 	}
 }
 
-func waitGeneratedImageRun(t *testing.T, live <-chan events.Event, run string) appmessage.GeneratedImages {
+func waitGeneratedImageRun(t *testing.T, live <-chan events.Event, run string) broker.GeneratedImages {
 	t.Helper()
 	deadline := time.NewTimer(20 * time.Second)
 	defer deadline.Stop()
-	var generated appmessage.GeneratedImages
+	var generated broker.GeneratedImages
 	for {
 		select {
 		case e := <-live:
@@ -235,7 +234,7 @@ func waitGeneratedImageRun(t *testing.T, live <-chan events.Event, run string) a
 			}
 			switch e.Type {
 			case events.ImagesGenerated:
-				result, ok := e.Data.(appmessage.GeneratedImages)
+				result, ok := e.Data.(broker.GeneratedImages)
 				if !ok || generated.Images != nil {
 					t.Fatal("unexpected duplicate or invalid output event")
 				}

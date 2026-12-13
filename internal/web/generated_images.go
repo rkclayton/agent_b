@@ -16,7 +16,7 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 
-	"harness/internal/appmessage"
+	"harness/internal/broker"
 	"harness/internal/events"
 )
 
@@ -27,7 +27,7 @@ const (
 	generatedDecodePixels     = 20_000_000
 )
 
-func (s *Server) readGeneratedImage(device, id string, asked appmessage.GeneratedImageRequest) []byte {
+func (s *Server) readGeneratedImage(device, id string, asked broker.GeneratedImageRequest) []byte {
 	if decoded, err := hex.DecodeString(asked.OutputID); err != nil || len(decoded) != sha256.Size ||
 		(asked.Variant != "original" && asked.Variant != "preview") ||
 		(asked.Offset != nil && (*asked.Offset < 0 || asked.Variant == "preview")) {
@@ -95,43 +95,43 @@ func (s *Server) readGeneratedImage(device, id string, asked appmessage.Generate
 	})
 }
 
-func (s *Server) generatedImageRecord(device string, asked appmessage.GeneratedImageRequest) (appmessage.GeneratedImage, string, bool) {
+func (s *Server) generatedImageRecord(device string, asked broker.GeneratedImageRequest) (broker.GeneratedImage, string, bool) {
 	snapshot, found := s.projector.CurrentChat(asked.SessionID, false)
 	if !found || len(snapshot.Timeline) == 0 {
 		snapshot, _, found = s.openProjectedChat(asked.SessionID)
 	}
 	if !found {
-		return appmessage.GeneratedImage{}, "", false
+		return broker.GeneratedImage{}, "", false
 	}
 	for index := len(snapshot.Timeline) - 1; index >= 0; index-- {
 		event := snapshot.Timeline[index]
 		if event.Type != events.ImagesGenerated || event.RunID != asked.RunID {
 			continue
 		}
-		var generated appmessage.GeneratedImages
+		var generated broker.GeneratedImages
 		encoded, err := json.Marshal(event.Data)
-		if err != nil || json.Unmarshal(encoded, &generated) != nil || generated.Capability != appmessage.GeneratedImageCapability {
+		if err != nil || json.Unmarshal(encoded, &generated) != nil || generated.Capability != broker.GeneratedImageCapability {
 			continue
 		}
 		for _, picture := range generated.Images {
 			if picture.ID != asked.OutputID || !picture.Valid() || !phoneFileName(picture.Name) {
 				continue
 			}
-			expected := appmessage.GeneratedImageID(device, asked.SessionID, asked.RunID, generated.CallID, picture)
+			expected := broker.GeneratedImageID(device, asked.SessionID, asked.RunID, generated.CallID, picture)
 			if subtle.ConstantTimeCompare([]byte(expected), []byte(picture.ID)) != 1 {
-				return appmessage.GeneratedImage{}, "", false
+				return broker.GeneratedImage{}, "", false
 			}
 			tool, found := s.retainedToolResult(asked.SessionID, "tool:"+generated.CallID)
 			if found && tool.Name == "image" && tool.RunID == asked.RunID && tool.ToolWorkspace != "" && tool.Result["ok"] == true {
 				return picture, tool.ToolWorkspace, true
 			}
-			return appmessage.GeneratedImage{}, "", false
+			return broker.GeneratedImage{}, "", false
 		}
 	}
-	return appmessage.GeneratedImage{}, "", false
+	return broker.GeneratedImage{}, "", false
 }
 
-func (s *Server) startGeneratedImageTransfer(device, id string, asked appmessage.GeneratedImageRequest, picture appmessage.GeneratedImage, file *os.File) []byte {
+func (s *Server) startGeneratedImageTransfer(device, id string, asked broker.GeneratedImageRequest, picture broker.GeneratedImage, file *os.File) []byte {
 	transfer := &s.phoneDownload
 	transfer.mu.Lock()
 	defer transfer.mu.Unlock()
@@ -156,7 +156,7 @@ func (s *Server) startGeneratedImageTransfer(device, id string, asked appmessage
 	return s.phoneChunkResponse(transfer, id, 0)
 }
 
-func generatedImagePreview(source []byte, picture appmessage.GeneratedImage) ([]byte, string) {
+func generatedImagePreview(source []byte, picture broker.GeneratedImage) ([]byte, string) {
 	if picture.MIME == "image/svg+xml" {
 		const original = `width="960" height="640"`
 		const bounded = `width="640" height="427"`

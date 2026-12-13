@@ -56,7 +56,7 @@ func visualizationLayout(html string) ([]*visualizationLayoutNode, error) {
 				"h2", "h3", "h4", "p", "ul", "ol", "li", "strong", "em", "span", "br",
 				"ab-value", "ab-chart", "ab-table", "ab-timeline", "ab-source", "ab-caption",
 			}, tag) {
-				return fail("element %q is not allowed", tag)
+				return fail("use a supported layout element in place of %q", tag)
 			}
 			if parent.Ref != "" || parent.Tag == "br" {
 				return fail("element %q must be empty", parent.Tag)
@@ -80,7 +80,7 @@ func visualizationLayout(html string) ([]*visualizationLayoutNode, error) {
 				case name == "span" && value >= "2" && value <= "4" && len(value) == 1:
 					child.Span = value
 				default:
-					return fail("attribute %q or its value is not allowed on %s", name, tag)
+					return fail("attribute %q on %s needs a supported name and value", name, tag)
 				}
 			}
 			if strings.HasPrefix(tag, "ab-") && child.Ref == "" {

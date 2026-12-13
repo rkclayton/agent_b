@@ -158,7 +158,7 @@ try {
   await assertExact(composed().nth(1), "3.75");
   await expect(composed().nth(1).getByText("Device changes", { exact: true })).toBeVisible();
   await expect(composed().nth(1).getByText("Agent estimate 999", { exact: true })).toBeVisible();
-  await expect(page.getByText(/attribute "style" or its value is not allowed/).last()).toBeVisible();
+  await expect(page.getByText(/attribute "style" on section needs a supported name and value/).last()).toBeVisible();
   await expect(page.locator(".chat-visualization").getByText("Removed fixture content")).toHaveCount(0);
   await download(composed().nth(0), "Download CSV", "before.csv");
   await download(composed().nth(0), "Download Excel (.xlsx)", "before.xlsx");

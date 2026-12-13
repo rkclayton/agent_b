@@ -76,6 +76,7 @@ type runState struct {
 	// item 34x: the first streamed token and the end of the call, so the time
 	// the model spent generating is known apart from waiting and prefill.
 	firstToken, answerEnded                         time.Time
+	outputTiming                                    modelOutputTiming
 	firstOutput                                     time.Time // item 35u: the first streamed delta of any kind but progress
 	capacityWaits                                   int       // item 345: waits behind another chat on a busy server
 	modelRetries                                    *atomic.Int32
@@ -542,8 +543,10 @@ func (x *runState) callModelStep() runOutcome {
 	r.stage(x.s, x.runID, x.turn, "call_model", func() {
 		for attempt := 0; ; attempt++ {
 			statusCtx, stopStatus := context.WithCancel(x.callCtx)
+			x.outputTiming = modelOutputTiming{started: time.Now()}
 			x.response, x.callErr = x.client.ChatStreamStatus(x.callCtx, x.request, func(delta llm.Delta) {
 				stopStatus()
+				x.outputTiming.observe(delta)
 				if delta.Kind != "progress" {
 					if !x.answerBegan {
 						x.firstOutput = time.Now()
@@ -780,6 +783,7 @@ func (x *runState) readAnswer() runOutcome {
 	}
 	x.durableToolCalls = sanitizedToolCalls(x.toolCalls)
 	responseData := map[string]any{"turn": x.turn, "finish_reason": x.response.FinishReason, "content": x.response.Content, "reasoning_tokens": reasoningTokens, "reasoning_tokens_estimated": reasoningTokensEstimated, "tool_calls": x.durableToolCalls, "usage": map[string]any{"prompt_tokens": x.response.Usage.PromptTokens, "completion_tokens": x.response.Usage.CompletionTokens, "cached_tokens": nullable(x.response.Usage.CachedTokens)}, "timings": x.response.Timings, "duration_ms": x.response.DurationMS}
+	x.outputTiming.appendTo(responseData, x.response.Content, x.answerEnded)
 	if ms, source := generationMS(x.response.Timings, x.firstToken, x.answerEnded); ms > 0 {
 		responseData["generation_ms"], responseData["generation_source"] = ms, source
 	}

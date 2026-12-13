@@ -14,6 +14,7 @@ await mkdir(dirname(args.evidence), { recursive: true });
 await mkdir(args.evidence, { recursive: true });
 const configPath = join(args.data, "harness.json");
 const config = JSON.parse(await readFile(configPath, "utf8"));
+config.telemetry = { enabled: false };
 const replayConnection = config.connections?.[0]?.id || "local";
 config.agents = [{
   name: "Acceptance",

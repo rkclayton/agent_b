@@ -380,10 +380,11 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 		for (const connection of config.connections || []) connection.base_url = `http://127.0.0.1:${modelPort}`;
 	}
   if (configure) configure(config);
+  config.telemetry = { enabled: false };
   await writeFile(configPath, JSON.stringify(config, null, 2));
 
   let stderr = "";
-  const app = spawn(resolve(exe), ["-config", configPath, "-app-root", resolve(appRoot), "-data-root", dataRoot], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+  const app = spawn(resolve(exe), ["-config", configPath, "-app-root", resolve(appRoot), "-data-root", dataRoot], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, AGENTB_FIXTURE_TELEMETRY: "1" } });
   app.stderr.on("data", (chunk) => { stderr += String(chunk); });
 
   const base = `http://127.0.0.1:${appPort}`;

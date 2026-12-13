@@ -62,7 +62,7 @@ Names follow the OpenTelemetry GenAI conventions where one exists.
 | `span` | Fields |
 |---|---|
 | `invoke_agent` | `run` (8 hex), `gen_ai.provider.name` (`local` or `api`), `gen_ai.request.model` (file name), `context_size`, `prompt_template_hash`, `tools_offered` (names), `stop_reason` (absent while running) |
-| `chat` | one inference: `seq`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens` (absent when the server did not say), `context_fill_pct`, `ttft_ms` (absent when nothing streamed), `duration_ms`, `gen_ai.response.finish_reasons`, `tool_calls_since_user`, `repeat_4gram_ratio` |
+| `chat` | one inference: `seq`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens` (absent when the server did not say), `context_fill_pct`, `ttft_ms` (absent when no generated token streamed), `duration_ms`, `gen_ai.response.finish_reasons`, `tool_calls_since_user`, `repeat_4gram_ratio` |
 | `execute_tool` | one tool call: `seq`, `gen_ai.tool.name`, `offered`, `args` (`key`, `len`, `hmac` each), `retry_index` (earlier identical calls in the run), `result` (`ok`, `empty`, an error class from docs/TELEMETRY.md, or `error`), `result_bytes`, `duration_ms`. A call to a tool that was not offered is `offered: false`, `result: "not_offered"` and nothing else. |
 | `tool_parse_error` | `seq`, `class`: `arguments` (unparseable arguments), `malformed_tool_turn`, `truncated_tool_call`, `malformed_tool_history` |
 | `loop` | `seq`, `gen_ai.tool.name`, `repeats`: the same tool with the same argument HMAC the third time in a run; follows that call's span |
@@ -125,7 +125,7 @@ and 2 KiB. `connection.state` and `update` are built once per change.
 | `max_fill_pct` | int | the fullest the context got, percent of the window |
 | `loop` | bool | a `loop` span fired |
 | `stop_reason` | string | the run's stop reason |
-| `ttft_ms` | int, optional | the first inference's time to first token |
+| `ttft_ms` | int, optional | the first completed inference's time to the first generated stream token, when available for that inference |
 | `reasoning_tokens` | int | reasoning tokens over the run |
 | `compactions` | int | compactions in the run |
 | `approval_wait_seconds` | int | seconds spent waiting on approval cards |
@@ -240,8 +240,21 @@ the upper bound. The client begins sending after the intake admits this event.
 
 One per run. Each of `ttft_ms`, `prompt_ms`, `tokens_per_second`,
 `prompt_tokens`, `cached_tokens`, `completion_tokens` and `reasoning_tokens` is
-`{"p50","p95","max"}` over the run's model calls; one is absent when the server
-never reported it.
+`{"p50","p95","max"}` over the calls with a sample for that metric. A metric
+without samples is absent. The call count covers all completed calls in the run.
+
+Windows v1.67.1 measures `ttft_ms` on the successful attempt, from dispatch to
+the first generated content, reasoning or tool argument text. Empty messages,
+role and tool envelopes, prompt progress and connection status carry no token.
+Failed attempts contribute no timing sample. A genuine fast response can record
+zero milliseconds. A complete nonstreaming answer has no stream token timing.
+Time to the first visible answer text is a separate local measurement.
+
+`tokens_per_second` uses a positive provider generation duration and the count
+of tokens generated in that same call. Total request time and a standalone rate
+are insufficient. Windows builds before v1.67.1 could sample the first delta
+envelope and use total request time as the rate denominator. Keep their
+historical series distinct when comparing versions.
 
 | Field | Type | Meaning |
 |---|---|---|

@@ -72,14 +72,14 @@ type run struct {
 	seq      int
 	salt     []byte
 	started  time.Time
-	asked    time.Time
-	ttft     int64
+	turn     int
+	awaiting bool
 	calls    int
 	repeats  map[string]int
 	pending  map[string]map[string]any
 	nctx     int
 	summary  map[string]any
-	firstTTF int64
+	firstTTF int
 	health   *health
 }
 
@@ -95,7 +95,7 @@ func (r *Recorder) Bytes() int { r.mu.Lock(); defer r.mu.Unlock(); return r.tota
 
 var observed = map[string]bool{
 	events.RunStarted: true, events.RunStopped: true, events.RunAborted: true, events.ChatDeleted: true,
-	events.ModelRequest: true, events.ModelDelta: true, events.ModelResponse: true, events.ModelRetry: true,
+	events.ModelRequest: true, events.ModelResponse: true, events.ModelRetry: true,
 	events.ToolCallEvent: true, events.ToolResult: true, events.ToolUnoffered: true, events.Compaction: true,
 	events.CompactionSummary: true, events.ApprovalRequired: true, events.ApprovalDecided: true,
 	events.ModelRefused: true, events.ConnectionHealth: true, events.UpdateChanged: true,
@@ -149,6 +149,9 @@ func (r *Recorder) observe(event events.Event, data map[string]any) {
 	if current == nil {
 		return
 	}
+	if event.Type == events.ModelResponse && (!current.awaiting || current.turn != number(data["turn"])) {
+		return
+	}
 	at := stamp(event.TS)
 	current.health.observe(event.Type, data, at)
 	switch event.Type {
@@ -161,11 +164,7 @@ func (r *Recorder) observe(event events.Event, data map[string]any) {
 			current.invoke["tools_offered"] = toolNames(data["tools_offered"])
 		}
 		current.nctx = number(data["n_ctx"])
-		current.asked, current.ttft = at, -1
-	case events.ModelDelta:
-		if current.ttft < 0 && !current.asked.IsZero() {
-			current.ttft = at.Sub(current.asked).Milliseconds()
-		}
+		current.turn, current.awaiting = number(data["turn"]), true
 	case events.ModelResponse:
 		usage := asMap(data["usage"])
 		input := number(usage["prompt_tokens"])
@@ -182,10 +181,12 @@ func (r *Recorder) observe(event events.Event, data map[string]any) {
 			span["context_fill_pct"] = fill
 			current.summary["max_fill_pct"] = max(number(current.summary["max_fill_pct"]), fill)
 		}
-		if current.ttft >= 0 {
-			span["ttft_ms"] = current.ttft
-			if current.firstTTF < 0 {
-				current.firstTTF = current.ttft
+		current.awaiting = false
+		if ttft, ok := nonnegativeMetric(data["first_token_ms"]); ok {
+			span["ttft_ms"] = ttft
+			current.health.sample("ttft_ms", ttft)
+			if number(current.summary["inference_calls"]) == 0 {
+				current.firstTTF = ttft
 			}
 		}
 		current.summary["inference_calls"] = number(current.summary["inference_calls"]) + 1
@@ -277,7 +278,7 @@ func (r *Recorder) close(key string) {
 func (r *Recorder) start(key, chat string, at time.Time) {
 	salt := make([]byte, 16)
 	_, _ = rand.Read(salt)
-	current := &run{chat: chat, salt: salt, started: at, ttft: -1, firstTTF: -1,
+	current := &run{chat: chat, salt: salt, started: at, firstTTF: -1,
 		invoke:  map[string]any{"span": "invoke_agent", "run": randomID()},
 		repeats: map[string]int{}, pending: map[string]map[string]any{},
 		summary: map[string]any{"inference_calls": 0, "tool_calls": 0, "max_fill_pct": 0, "loop": false}, health: newHealth(),

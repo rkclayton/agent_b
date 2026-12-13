@@ -3,10 +3,13 @@ package web
 import (
 	"encoding/json"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +17,53 @@ import (
 	"harness/internal/events"
 	"harness/internal/telemetry"
 )
+
+func TestDisposableProfileCannotStartTelemetry37m(t *testing.T) {
+	t.Setenv("AGENTB_FIXTURE_TELEMETRY", "1")
+	var sent atomic.Int32
+	bus := events.NewBus()
+	cfg := config.Config{Telemetry: config.Telemetry{Enabled: true}}
+	server := &Server{bus: bus, cfg: &cfg}
+	server.roots.Profile = t.TempDir()
+	server.telemetry.transport = func([]byte) error { sent.Add(1); return nil }
+	before := bus.SubscriberCount()
+	server.ApplyTelemetry()
+	if cfg.Telemetry.InstallID != "" {
+		t.Fatal("the disposable profile created a telemetry identity")
+	}
+	server.applyTelemetry(cfg)
+	server.queueRunTelemetry(events.ModelPerf, map[string]any{"connection_kind": "local", "calls": 1})
+	if server.TelemetryRunning() || bus.SubscriberCount() != before || sent.Load() != 0 {
+		t.Fatal("the disposable profile subscribed or sent telemetry")
+	}
+}
+
+func TestDisposableTelemetrySinkCannotRedirect37m(t *testing.T) {
+	t.Setenv("AGENTB_FIXTURE_TELEMETRY", "1")
+	var reached, redirected atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		redirected.Add(1)
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer target.Close()
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		reached.Add(1)
+		http.Redirect(w, req, target.URL, http.StatusTemporaryRedirect)
+	}))
+	defer sink.Close()
+	root := t.TempDir()
+	cfg := config.Config{Telemetry: config.Telemetry{Enabled: true, Endpoint: sink.URL, InstallID: telemetry.NewInstallID()}}
+	server := &Server{bus: events.NewBus(), cfg: &cfg}
+	server.roots.Profile = root
+	server.applyTelemetry(cfg)
+	t.Cleanup(func() { server.applyTelemetry(config.Config{}) })
+	if !server.QueueStartupTelemetry(events.AppStart, time.Now().Format(time.RFC3339Nano), map[string]any{"listen_ms": 10}) {
+		t.Fatal("local fixture sink did not accept an event")
+	}
+	if reached.Load() != 1 || redirected.Load() != 0 {
+		t.Fatalf("local requests=%d, redirected=%d", reached.Load(), redirected.Load())
+	}
+}
 
 // Off is asserted at the bus boundary: no subscriber means no request can leave.
 func TestOffLeavesNoSubscriberOnTheBus2jg(t *testing.T) {

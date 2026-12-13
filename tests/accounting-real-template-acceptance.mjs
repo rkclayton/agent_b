@@ -35,6 +35,7 @@ const connection = {
 };
 const config = {
   config_version: 7, listen: `127.0.0.1:${port}`, workspace, log_dir: join(data, "logs"),
+  telemetry: { enabled: false },
   connections: [connection], services: {}, agents: [{ name: "Real template", b: connection.id, toolset: [] }],
   roles: { main: connection.id, aux: "" }, context: { soft_pct: 0.75, summary_pct: 0.85, accounting: "exact" },
   memory: { enabled: false, dir: join(data, "memory"), max_tokens: 1500 },

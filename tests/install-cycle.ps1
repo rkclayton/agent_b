@@ -22,6 +22,7 @@ $registry = 'HKCU:\Software\Agent_b-Installer-Test-' + [Guid]::NewGuid().ToStrin
 $setup = Join-Path $Candidate 'Agent_b.exe'
 Assert-AgentBSuiteLaunch -ApplicationRoot $application -DataRoot $data -SuiteRoots @($root)
 $env:AGENTB_NO_HOST_WINDOW = '1'
+$env:AGENTB_FIXTURE_TELEMETRY = '1'
 $env:AGENT_B_INSTALL_NO_BROWSER = '1'
 $env:AGENT_B_INSTALL_LOG = Join-Path $root 'install.log'
 

@@ -2,6 +2,7 @@ package recorder
 
 import (
 	"encoding/json"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -22,8 +23,7 @@ var behaviourCounts = []string{"empty_replies", "unparseable_tool_calls", "unoff
 
 type health struct {
 	kind                     string
-	asked                    time.Time
-	streamed                 bool
+	calls                    int
 	samples                  map[string][]int
 	prompt, cached           int
 	completion, reasoning    int
@@ -73,12 +73,7 @@ func (h *health) observe(eventType string, data map[string]any, at time.Time) {
 		if h.kind == "" {
 			h.kind = word(data["connection_kind"])
 		}
-		h.estimate, h.asked, h.streamed = number(data["est_prompt_tokens"]), at, false
-	case events.ModelDelta:
-		if !h.streamed && !h.asked.IsZero() {
-			h.streamed = true
-			h.sample("ttft_ms", int(at.Sub(h.asked).Milliseconds()))
-		}
+		h.estimate = number(data["est_prompt_tokens"])
 	case events.ModelResponse:
 		h.response(data)
 	case events.ToolCallEvent:
@@ -156,6 +151,7 @@ func (h *health) observe(eventType string, data map[string]any, at time.Time) {
 }
 
 func (h *health) response(data map[string]any) {
+	h.calls++
 	usage, timings := asMap(data["usage"]), asMap(data["timings"])
 	prompt, completion, reasoning := number(usage["prompt_tokens"]), number(usage["completion_tokens"]), number(data["reasoning_tokens"])
 	cached := number(usage["cached_tokens"])
@@ -165,17 +161,23 @@ func (h *health) response(data map[string]any) {
 	if h.compacted {
 		h.promptAfter, h.cachedAfter, h.compacted = h.promptAfter+prompt, h.cachedAfter+cached, false
 	}
-	h.sample("prompt_tokens", prompt)
-	h.sample("cached_tokens", cached)
-	h.sample("completion_tokens", completion)
-	h.sample("reasoning_tokens", reasoning)
-	if value, ok := timings["prompt_ms"]; ok {
-		h.sample("prompt_ms", number(value))
+	if prompt > 0 {
+		h.sample("prompt_tokens", prompt)
 	}
-	if value, ok := timings["predicted_per_second"]; ok {
-		h.sample("tokens_per_second", number(value))
-	} else if duration := number(data["duration_ms"]); duration > 0 && completion > 0 {
-		h.sample("tokens_per_second", completion*1000/duration)
+	if value, ok := nonnegativeMetric(usage["cached_tokens"]); ok {
+		h.sample("cached_tokens", value)
+	}
+	if completion > 0 {
+		h.sample("completion_tokens", completion)
+	}
+	if _, ok := nonnegativeMetric(data["reasoning_tokens"]); ok {
+		h.sample("reasoning_tokens", reasoning)
+	}
+	if value, ok := nonnegativeMetric(timings["prompt_ms"]); ok {
+		h.sample("prompt_ms", value)
+	}
+	if rate, ok := generationRate(timings, completion); ok {
+		h.sample("tokens_per_second", rate)
 	}
 	if h.estimate > 0 && prompt > 0 {
 		gap := h.estimate - prompt
@@ -198,6 +200,53 @@ func (h *health) response(data map[string]any) {
 	if text(data["finish_reason"]) == "length" {
 		h.behaviour["cut_by_length"]++
 	}
+}
+
+func metricValue(value any) (float64, bool) {
+	var n float64
+	switch v := value.(type) {
+	case json.Number:
+		var err error
+		n, err = v.Float64()
+		if err != nil {
+			return 0, false
+		}
+	case float64:
+		n = v
+	case int:
+		n = float64(v)
+	case int64:
+		n = float64(v)
+	default:
+		return 0, false
+	}
+	return n, n >= 0 && n < float64(math.MaxInt)
+}
+
+func nonnegativeMetric(value any) (int, bool) {
+	n, ok := metricValue(value)
+	if !ok {
+		return 0, false
+	}
+	return int(n), true
+}
+
+func generationRate(timings map[string]any, completion int) (int, bool) {
+	ms, ok := metricValue(timings["predicted_ms"])
+	if !ok || ms == 0 {
+		return 0, false
+	}
+	tokens := float64(completion)
+	if raw, provided := timings["predicted_n"]; provided {
+		tokens, ok = metricValue(raw)
+		if !ok || tokens != math.Trunc(tokens) {
+			return 0, false
+		}
+	}
+	if tokens <= 0 {
+		return 0, false
+	}
+	return nonnegativeMetric(tokens * 1000 / ms)
 }
 
 func (h *health) decided(data map[string]any, at time.Time) {
@@ -272,8 +321,8 @@ func (h *health) emits(summary map[string]any) []emitted {
 	}
 	summary["reasoning_tokens"], summary["compactions"], summary["approval_wait_seconds"] = h.reasoning, h.compactions, h.waitSeconds
 	out := []emitted{{events.RunSummary, summary}}
-	if calls := len(h.samples["prompt_tokens"]); calls > 0 {
-		perf := map[string]any{"connection_kind": h.kind, "calls": calls, "cache_hit_pct": percent(h.cached, h.prompt), "reasoning_share_pct": percent(h.reasoning, h.completion)}
+	if h.calls > 0 {
+		perf := map[string]any{"connection_kind": h.kind, "calls": h.calls, "cache_hit_pct": percent(h.cached, h.prompt), "reasoning_share_pct": percent(h.reasoning, h.completion)}
 		for _, metric := range perfMetrics {
 			if values := h.samples[metric]; len(values) > 0 {
 				perf[metric] = spread(values, true)

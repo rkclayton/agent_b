@@ -6,6 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$env:AGENTB_FIXTURE_TELEMETRY = '1'
 $repository = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 # the arms name packages relative to the repository: started from another folder, go found no module
 Set-Location -LiteralPath $repository

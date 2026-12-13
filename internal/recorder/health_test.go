@@ -394,7 +394,7 @@ func TestAFortyCallRunAddsAtMostTwelveEvents2q6(t *testing.T) {
 		publish(events.ModelRequest, map[string]any{"est_prompt_tokens": 9000 + call*100, "n_ctx": 32768, "connection_kind": "local"})
 		publish(events.ModelDelta, map[string]any{"kind": "content"})
 		publish(events.ModelResponse, map[string]any{"finish_reason": "tool_calls", "content": "", "tool_calls": []any{map[string]any{}}, "reasoning_tokens": 300,
-			"usage": map[string]any{"prompt_tokens": 9000 + call*110, "completion_tokens": 400, "cached_tokens": 8000}, "timings": map[string]any{"prompt_ms": 900.5, "predicted_per_second": 41.2}})
+			"first_token_ms": 410, "usage": map[string]any{"prompt_tokens": 9000 + call*110, "completion_tokens": 400, "cached_tokens": 8000}, "timings": map[string]any{"prompt_ms": 900.5, "predicted_ms": 9700.0}})
 		tool := []string{"read_file", "search", "shell", "list_dir"}[call%4]
 		publish(events.ToolCallEvent, map[string]any{"call_id": fmt.Sprint(call), "name": tool, "args": map[string]any{"path": fmt.Sprint(call % 7)}})
 		publish(events.ToolResult, map[string]any{"call_id": fmt.Sprint(call), "name": tool, "ok": call%9 != 0, "class": "timeout", "ms": 20 + call, "bytes": 3000})

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -56,7 +57,7 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 	s.telemetry.mu.Lock()
 	defer s.telemetry.mu.Unlock()
 	s.stopTelemetryLocked()
-	if !cfg.Telemetry.Enabled {
+	if !cfg.Telemetry.Enabled || fixtureTelemetryBlocked(cfg.Telemetry.Endpoint) {
 		return
 	}
 	endpoint := cfg.Telemetry.Endpoint
@@ -69,6 +70,13 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 		AgentVersion: buildinfo.Current().Tag,
 		DataRoot:     s.profileRoot(),
 		Delivered:    s.updateTelemetryDelivered,
+	}
+	if os.Getenv("AGENTB_FIXTURE_TELEMETRY") == "1" {
+		options.Client = &http.Client{
+			Timeout:       30 * time.Second,
+			Transport:     &http.Transport{},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 	if s.telemetry.transport != nil {
 		forward := s.telemetry.transport
@@ -156,7 +164,7 @@ func (s *Server) stopTelemetryLocked() {
 func (s *Server) ApplyTelemetry() {
 	s.mu.Lock()
 	cfg := *s.cfg
-	if cfg.Telemetry.Enabled && !telemetry.ValidInstallID(cfg.Telemetry.InstallID) {
+	if cfg.Telemetry.Enabled && !fixtureTelemetryBlocked(cfg.Telemetry.Endpoint) && !telemetry.ValidInstallID(cfg.Telemetry.InstallID) {
 		cfg.Telemetry.InstallID = telemetry.NewInstallID()
 		if err := s.saveMachineConfig(cfg); err != nil {
 			cfg.Telemetry.Enabled = false
@@ -167,6 +175,16 @@ func (s *Server) ApplyTelemetry() {
 	}
 	s.mu.Unlock()
 	s.applyTelemetry(cfg)
+}
+
+// A disposable test profile may inherit an enabled configuration. It can send
+// only to an explicitly configured, literal loopback address for its test sink.
+func fixtureTelemetryBlocked(endpoint string) bool {
+	if os.Getenv("AGENTB_FIXTURE_TELEMETRY") != "1" {
+		return false
+	}
+	u, err := url.Parse(endpoint)
+	return err != nil || u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback()
 }
 
 // TelemetryRunning reports whether anything is collecting. It exists for the

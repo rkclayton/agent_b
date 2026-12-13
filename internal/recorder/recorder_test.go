@@ -29,7 +29,7 @@ func script(bus *events.Bus, chat, runID string) {
 	publish(events.MessageAppended, map[string]any{"message": map[string]any{"role": "user", "content": "please read " + secret}})
 	publish(events.ModelRequest, map[string]any{"turn": 1, "connection_kind": "local", "model_file": "Qwen3-" + "8B.gguf", "n_ctx": 32768, "prompt_hash": "9e2d41c0", "tools_offered": []string{"read_file", "list_dir"}, "est_prompt_tokens": 4000})
 	publish(events.ModelDelta, map[string]any{"turn": 1, "kind": "content", "text": secret})
-	publish(events.ModelResponse, map[string]any{"turn": 1, "finish_reason": "tool_calls", "content": "reading " + secret, "usage": map[string]any{"prompt_tokens": 4120, "completion_tokens": 96, "cached_tokens": 0}, "duration_ms": 2280})
+	publish(events.ModelResponse, map[string]any{"turn": 1, "finish_reason": "tool_calls", "content": "reading " + secret, "usage": map[string]any{"prompt_tokens": 4120, "completion_tokens": 96, "cached_tokens": 0}, "duration_ms": 2280, "first_token_ms": 410, "timings": map[string]any{"predicted_ms": 1860}})
 	for index := 1; index <= 3; index++ {
 		id := fmt.Sprintf("call-%d", index)
 		publish(events.ToolCallEvent, map[string]any{"turn": 1, "call_id": id, "name": "read_file", "args": map[string]any{"path": `acme\` + secret + `.txt`}})

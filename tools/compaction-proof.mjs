@@ -357,6 +357,7 @@ async function prepare(sourceData, root, window, stubURL = "") {
   if (stubURL) selected.record.connection = "stand-in model";
   const declaredWindow = window || selected.record.window; model.context.n_ctx = declaredWindow;
   machine.connections = [connection]; machine.listen = `127.0.0.1:${await freePort()}`;
+  machine.telemetry = { enabled: false };
   machine.workspace = join(root, "workspace"); machine.log_dir = join(root, "data", "logs");
   machine.profiles = { active, names: [active] }; machine.context.summary_pct = .9;
   machine.run.max_turns = Math.max(machine.run.max_turns || 0, 600); machine.run.max_tool_calls = Math.max(machine.run.max_tool_calls || 0, 600);

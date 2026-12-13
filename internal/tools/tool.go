@@ -385,5 +385,14 @@ func DecodeArgs(raw string) (map[string]any, error) {
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return nil, fmt.Errorf("invalid JSON arguments: %v", err)
 	}
+	if aggregate, ok := out["aggregate"].(map[string]any); ok && aggregate["mode"] != nil {
+		// Keep exact decimal literals for the typed operation without changing
+		// the numeric argument types other tools consume.
+		decoder := json.NewDecoder(strings.NewReader(raw))
+		decoder.UseNumber()
+		if err := decoder.Decode(&out); err != nil {
+			return nil, fmt.Errorf("invalid JSON arguments: %v", err)
+		}
+	}
 	return out, nil
 }

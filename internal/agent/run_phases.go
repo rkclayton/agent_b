@@ -104,6 +104,7 @@ type runToolResult struct {
 	argErr          error
 	failureClass    string
 	content         string
+	afterContent    string
 	ok              bool
 	operatorContext bool
 	category        string
@@ -924,27 +925,26 @@ func (x *runState) runRawTool(item *runToolResult) {
 		item.content, item.ok, item.operatorContext = outcome.Content, outcome.OK, outcome.OperatorContext
 		item.category, item.untrusted, item.metadata = outcome.Category, outcome.Untrusted, outcome.Metadata
 		item.failureClass = outcome.FailureClass
-		retainUpTo := tools.VisualizationSourceBytes
-		if x.s.ReadGrant != "" {
-			retainUpTo = tools.HelperResultBytes
-		}
-		if status, _ := item.metadata["status"].(int); item.ok && item.call.Name == "call_service" && (x.enabled["visualization"] || x.s.ReadGrant != "") &&
-			status >= 200 && status < 300 && len(item.call.ID) <= 160 && len(item.content) <= retainUpTo &&
-			item.metadata["file"] == nil && strings.HasPrefix(item.content, "{") {
+		if status, _ := item.metadata["status"].(int); item.ok && item.call.Name == "call_service" &&
+			status >= 200 && status < 300 && len(item.call.ID) <= 160 && len(item.content) <= tools.HelperResultBytes &&
+			item.metadata["file"] == nil && !compactStructuredResult(item) && strings.HasPrefix(item.content, "{") {
 			id, _ := json.Marshal(item.call.ID)
 			item.content = `{"result_id":` + string(id) + "," + item.content[1:]
 			if x.s.ReadGrant != "" {
 				r.keepHelperResultContent(x.s.ID, item.call.ID, item.content)
 			}
 		}
-		if item.ok && x.enabled["visualization"] && len(item.call.ID) <= 160 &&
+		if item.ok && (x.enabled["visualization"] || x.enabled["call_service"]) && len(item.call.ID) <= 160 &&
 			(item.call.Name == "read_file" || item.call.Name == "fetch_url") && !strings.HasPrefix(item.content, "[visualization JSON]\n") {
 			if _, valid := tools.VisualizationResult(item.call.Name, item.content); valid {
 				item.content = "Visualization result_id: " + item.call.ID + "\n" + item.content
 			}
 		}
-		if item.args["visualization_only"] != true {
+		if item.args["visualization_only"] != true && !compactStructuredResult(item) {
 			r.setFlightToolOutput(x.s.ID, x.runID, item.content)
+		}
+		if compactStructuredResult(item) {
+			item.untrusted = true
 		}
 		if item.ok {
 			attachmentRead := item.call.Name == "read_file" && untrustedAttachmentRead(x.s, item.args)
@@ -978,7 +978,11 @@ func (x *runState) runRawTool(item *runToolResult) {
 	if item.argErr == nil {
 		after := r.runHooks(x.ctx, x.s, x.runID, x.hooks, hookInput{event: "after_tool", tool: item.call.Name, arguments: item.args, success: item.ok})
 		for _, output := range after.output {
-			item.content += "\n\n" + output
+			if compactStructuredResult(item) && item.ok {
+				item.afterContent += "\n\n" + output
+			} else {
+				item.content += "\n\n" + output
+			}
 		}
 	}
 	// item 363: the step's time is the time it ran; a wait for the person is its own figure
@@ -1033,7 +1037,12 @@ func (x *runState) runRawTools() {
 			// a helper reading through one grant sees only that grant's schema, never the whole reference
 			if name := item.call.Name; x.s.ReadGrant == "" && r.tools.ShortFormed(name) && !sent[name] && !chatHoldsReference(x.s, name) {
 				sent[name] = true
-				item.content = strings.TrimRight(item.content, "\n") + "\n\n" + r.tools.Reference(name, x.connection.Context.NCtx)
+				reference := "\n\n" + r.tools.Reference(name, x.connection.Context.NCtx)
+				if compactStructuredResult(item) && item.ok {
+					item.afterContent += reference
+				} else {
+					item.content = strings.TrimRight(item.content, "\n") + reference
+				}
 			}
 		}
 		// 2rt check 11: a write helper is a barrier. When its writes did not
@@ -1123,6 +1132,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 				continue
 			}
 			r.retainVisualizationInput(x.s, item)
+			item.content += item.afterContent
 			resultTokens := r.textTokens(x.ctx, x.connection, item.content)
 			allowance := remainingResultTokens
 			if allowance >= 0 {

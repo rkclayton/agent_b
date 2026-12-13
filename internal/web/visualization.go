@@ -89,7 +89,7 @@ func (s *Server) VisualizationSource(item *session.Session, id string) (string, 
 		offset, size = storedResultInt(entry.Result["visualization_saved_offset"]), storedResultInt(entry.Result["visualization_saved_bytes"])
 	}
 	if session.IsImmutableResultID(path) {
-		if offset != 1 || size < 1 || size > tools.VisualizationSourceBytes+4096 {
+		if offset != 1 || size < 1 || size > tools.RetainedSourceLimit(entry.Name) {
 			return "", false
 		}
 		content, err := item.ReadRetainedResult(path)
@@ -101,7 +101,7 @@ func (s *Server) VisualizationSource(item *session.Session, id string) (string, 
 	if path != session.SavedToolResultDir+"/results-1.txt" && path != session.SavedToolResultDir+"/results-2.txt" {
 		return "", false
 	}
-	if offset < 1 || size < 1 || size > tools.VisualizationSourceBytes+4096 {
+	if offset < 1 || size < 1 || size > tools.RetainedSourceLimit(entry.Name) {
 		return "", false
 	}
 	filename := filepath.Join(item.ToolResultDirectory(), filepath.Base(path))

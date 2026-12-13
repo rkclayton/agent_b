@@ -51,7 +51,7 @@ func (r *ReadFile) retained(ctx context.Context, s *session.Session, id string, 
 	if err := validateReadSelection(args); err != nil {
 		return CallDetail{Err: declareCause(err, FailureInvalidArgs)}
 	}
-	if args["visualization_only"] == true {
+	if args["visualization_only"] == true || args["structured_only"] == true {
 		return CallDetail{Err: failuref(FailureInvalidArgs, "read the saved result by window")}
 	}
 	if err := ctx.Err(); err != nil {

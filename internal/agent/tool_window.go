@@ -102,7 +102,7 @@ func (r *Runner) fitWindowResult(
 			first = ranges[0].End
 		}
 		bounded["read_receipts"] = []tools.ResultReceipt{{ID: id, Unit: "bytes", Requested: tools.ResultRange{Start: 1, End: len(content) + 1}, Delivered: ranges, Next: first, Limit: "context"}}
-		if (name == "call_service" || name == "read_file" || name == "fetch_url") && ok && len(content) <= tools.VisualizationSourceBytes+4096 && bounded["visualization_source_sha256"] == nil {
+		if (name == "call_service" || name == "read_file" || name == "fetch_url") && ok && len(content) <= tools.RetainedSourceLimit(name) && bounded["visualization_source_sha256"] == nil {
 			bounded["visualization_source_sha256"] = fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
 		}
 	}
@@ -110,25 +110,62 @@ func (r *Runner) fitWindowResult(
 }
 
 func (r *Runner) retainVisualizationInput(s *session.Session, item *runToolResult) {
-	if item.args["visualization_only"] != true || !item.ok {
+	compact := compactStructuredResult(item)
+	if (item.args["visualization_only"] != true && !compact) || !item.ok {
 		return
 	}
 	raw, ok := tools.VisualizationResult(item.call.Name, item.content)
 	if !ok || len(item.call.ID) > 160 {
 		item.content, item.ok = "The tool did not return a complete Visualization source.", false
+		if compact {
+			item.content = "The tool did not return a usable structured JSON source."
+		}
+		return
+	}
+	derived := item.metadata[tools.StructuredCompactMetadata] == true
+	var preview string
+	if compact && !derived {
+		var err error
+		preview, err = tools.StructuredSourcePreview(raw, item.call.ID)
+		if err != nil {
+			item.content, item.ok = err.Error(), false
+			return
+		}
+	} else if !compact {
+		preview = fmt.Sprintf("Visualization result_id: %s\nThe tool retained %d bytes of JSON in this chat. %s", item.call.ID, len(raw), tools.VisualizationSourceShape(raw))
+	}
+	if compact && s.ReadGrant != "" && len(raw) > tools.HelperResultBytes {
+		item.content, item.ok = "The structured result exceeds the helper's retained byte limit; select a smaller source.", false
 		return
 	}
 	path, offset, err := r.saveToolResult(s, item.content)
 	if err != nil {
-		item.content, item.ok = "The chat could not retain the Visualization source.", false
+		item.content, item.ok = "The chat could not retain the structured result.", false
 		return
 	}
+	if derived {
+		recordID := s.RetainedResultID(path, offset, item.content)
+		preview, err = tools.StructuredResultPreview(raw, item.call.ID, recordID)
+		if err != nil {
+			item.content, item.ok = err.Error(), false
+			return
+		}
+	}
+	if compact && s.ReadGrant != "" {
+		r.keepHelperResultContent(s.ID, item.call.ID, raw)
+	}
 	item.metadata = cloneMetadata(item.metadata)
+	delete(item.metadata, tools.StructuredCompactMetadata)
 	item.metadata["visualization_saved_path"] = path
 	item.metadata["visualization_saved_offset"] = offset
 	item.metadata["visualization_saved_bytes"] = len(item.content)
 	item.metadata["visualization_source_sha256"] = fmt.Sprintf("%x", sha256.Sum256([]byte(item.content)))
-	item.content = fmt.Sprintf("Visualization result_id: %s\nThe tool retained %d bytes of JSON in this chat. %s", item.call.ID, len(raw), tools.VisualizationSourceShape(raw))
+	item.content = preview
+}
+
+func compactStructuredResult(item *runToolResult) bool {
+	return item.metadata[tools.StructuredCompactMetadata] == true || item.args["structured_only"] == true &&
+		(item.call.Name == "read_file" || item.call.Name == "fetch_url" || item.call.Name == "call_service")
 }
 
 func (r *Runner) saveToolResult(s *session.Session, content string) (string, int, error) {

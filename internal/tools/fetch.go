@@ -78,6 +78,7 @@ func (f *Fetch) Schema() map[string]any {
 			"mode":               map[string]any{"type": "string", "enum": []string{"feed", "article", "raw"}, "description": "HTML defaults to article; feed parses RSS/Atom; raw keeps all visible HTML text"},
 			"via":                map[string]any{"type": "string", "enum": []string{"browser"}, "description": "Render a script-dependent page in the headless browser"},
 			"visualization_only": map[string]any{"type": "boolean", "description": "Retain a single bounded JSON response and return a Visualization result reference"},
+			"structured_only":    structuredOnlySchema,
 		},
 	}
 }
@@ -88,8 +89,10 @@ func (f *Fetch) Call(ctx context.Context, s *session.Session, args map[string]an
 }
 
 func (f *Fetch) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) (detail CallDetail) {
-	if args["visualization_only"] == true && len(args) != 2 {
-		return CallDetail{Category: "fetched", Untrusted: true, Err: fmt.Errorf("visualization_only requires one URL without a window")}
+	if args["visualization_only"] == true || args["structured_only"] == true {
+		if _, single := args["url"].(string); !single || len(args) != 2 {
+			return CallDetail{Category: "fetched", Untrusted: true, Err: fmt.Errorf("a structured reference requires one URL without a window")}
+		}
 	}
 	if raw, exists := args["urls"]; exists {
 		values, ok := raw.([]any)
@@ -339,7 +342,7 @@ func (f *Fetch) callOneDetailed(ctx context.Context, s *session.Session, args ma
 			return detail
 		}
 	}
-	if args["visualization_only"] == true {
+	if args["visualization_only"] == true || args["structured_only"] == true {
 		source := target.String()
 		if final, _ := meta["final_url"].(string); final != "" {
 			source = final

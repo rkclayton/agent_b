@@ -178,6 +178,8 @@ function toolActionKind(item) {
   if (name === "edit_file") return "changed_file";
   if (name === "run_script") return "ran_script";
   if (name === "shell" || name === "process") return "ran_command";
+  if (name === "call_service" && item.args?.aggregate?.mode === "compute") return "computed_result";
+  if (name === "call_service" && item.args?.aggregate?.mode === "inspect") return "inspected_result";
   const known = new Set(["read_file", "fetch_url", "web_search", "call_service", "code", "image", "cronjob", "remember", "recall", "chat_history", "todo", "ask", "delegate"]);
   return known.has(name) ? name : `used:${name}`;
 }
@@ -197,6 +199,8 @@ function actionClause({ kind, count }) {
   case "web_search": return one ? "searched the web" : `searched the web ${count} times`;
   case "fetch_url": return one ? "fetched a page" : `fetched ${count} pages`;
   case "call_service": return one ? "called a service" : `called ${count} services`;
+  case "computed_result": return one ? "calculated from saved data" : `ran ${count} calculations`;
+  case "inspected_result": return one ? "inspected saved data" : `inspected ${count} saved results`;
   case "code": return one ? "navigated code" : `navigated code ${count} times`;
   case "image": return one ? "read a picture" : `read ${count} pictures`;
   case "cronjob": return one ? "scheduled a job" : `scheduled ${count} jobs`;
@@ -457,6 +461,7 @@ function simpleCommand(command, workspace, fallback) {
 
 export function shortToolTarget(name, args, workspace) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return "";
+  if (name === "call_service" && (args.aggregate?.mode === "compute" || args.aggregate?.mode === "inspect")) return "";
   if (name === "shell" || (name === "process" && args.action === "start")) {
     if (!args.command && typeof args.executable === "string") {
       return args.executable.split(/[\\/]/).filter(Boolean).at(-1) || "a command";

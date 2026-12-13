@@ -9,7 +9,7 @@ import (
 
 // VisualizationResult decodes only a response already returned to this chat.
 func VisualizationResult(name, content string) (string, bool) {
-	if len(content) > VisualizationSourceBytes+4096 {
+	if len(content) > RetainedSourceLimit(name) {
 		return "", false
 	}
 	if strings.HasPrefix(content, "Visualization result_id: ") {
@@ -18,14 +18,22 @@ func VisualizationResult(name, content string) (string, bool) {
 	if name == "call_service" || ((name == "read_file" || name == "fetch_url") && strings.HasPrefix(content, "[visualization JSON]\n")) {
 		content = strings.TrimPrefix(content, "[visualization JSON]\n")
 		var envelope struct {
-			Body   json.RawMessage `json:"body"`
-			Status int             `json:"status"`
+			Body    json.RawMessage `json:"body"`
+			Status  int             `json:"status"`
+			Receipt string          `json:"receipt"`
+			Targets json.RawMessage `json:"targets"`
+			Groups  json.RawMessage `json:"groups"`
 		}
-		if err := json.NewDecoder(strings.NewReader(content)).Decode(&envelope); err != nil ||
-			envelope.Status < 200 || envelope.Status >= 300 || !structuredJSON(envelope.Body) {
+		decoder := json.NewDecoder(strings.NewReader(content))
+		if err := decoder.Decode(&envelope); err != nil ||
+			envelope.Status < 200 || envelope.Status >= 300 {
 			return "", false
 		}
-		return content, true
+		if !structuredJSON(envelope.Body) && (name != "call_service" ||
+			!(envelope.Receipt != "" && structuredJSON(envelope.Targets) || structuredJSON(envelope.Groups))) {
+			return "", false
+		}
+		return content[:decoder.InputOffset()], true
 	}
 	switch name {
 	case "read_file":
@@ -65,6 +73,15 @@ func VisualizationResult(name, content string) (string, bool) {
 		return visualizationEnvelope(strings.ReplaceAll(body, "\n> ", "\n"), source)
 	}
 	return "", false
+}
+
+// RetainedSourceLimit reuses the larger batch receipt bound for service inputs.
+// Derived results still fit the existing visualization source limit.
+func RetainedSourceLimit(name string) int {
+	if name == "call_service" {
+		return HelperResultBytes
+	}
+	return VisualizationSourceBytes + 4096
 }
 
 func structuredJSON(body []byte) bool {

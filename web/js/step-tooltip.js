@@ -57,6 +57,9 @@ export function toolTooltip(entry) {
     case "run_script":
       return tooltipText(error, args.purpose, args.source);
     case "call_service": {
+      if (args.aggregate?.mode === "inspect" || args.aggregate?.mode === "compute") {
+        return tooltipText(error, args.aggregate.result_id, error ? "" : firstLine(resultBody(content)));
+      }
       const request = [String(args.method || "GET").toUpperCase(), args.service, args.path].filter(Boolean).join(" ");
       return tooltipText(error, request, error ? "" : status || "", error ? "" : entry?.result ? serviceReply(entry) : "");
     }

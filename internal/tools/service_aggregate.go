@@ -133,29 +133,33 @@ func (c *CallService) retainedRows(item *session.Session, resultID, path string)
 	if err := decoder.Decode(&decoded); err != nil {
 		return nil, false, fmt.Errorf("result %s is not JSON", resultID)
 	}
-	complete := true
-	if object, ok := decoded.(map[string]any); ok {
-		if cursor, ok := object["cursor"].(map[string]any); ok && cursor["more"] == true {
-			complete = false
-		}
-		if coverage, ok := object["coverage"].(string); ok && !strings.HasPrefix(coverage, "complete") {
-			complete = false
-		}
-		// item 368: a receipt that did not keep every body it read is not a whole source,
-		// whatever its coverage line says (receipts before v1.60.160 said complete)
-		for _, field := range []string{"bodies_omitted", "bodies_elsewhere"} {
-			if number, ok := object[field].(json.Number); ok && number.String() != "0" {
-				complete = false
-			}
-		}
-	}
 	rows := []map[string]any{}
 	for _, value := range walkRows(decoded, strings.Split(path, ".")) {
 		if row, ok := value.(map[string]any); ok {
 			rows = append(rows, row)
 		}
 	}
-	return rows, complete, nil
+	object, _ := decoded.(map[string]any)
+	return rows, retainedSourceComplete(object), nil
+}
+
+func retainedSourceComplete(object map[string]any) bool {
+	if cursor, ok := object["cursor"].(map[string]any); ok {
+		if cursor["more"] == true || cursor["offset"] != nil && cursor["offset"] != json.Number("1") {
+			return false
+		}
+	}
+	if coverage, ok := object["coverage"].(string); ok && !strings.HasPrefix(coverage, "complete") {
+		return false
+	}
+	// A receipt that omitted bodies does not provide complete data even if
+	// every remote target was read.
+	for _, field := range []string{"bodies_omitted", "bodies_elsewhere"} {
+		if number, ok := object[field].(json.Number); ok && number.String() != "0" {
+			return false
+		}
+	}
+	return true
 }
 
 // walkRows is walkField with * over an object's values in key order.

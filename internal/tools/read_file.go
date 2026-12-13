@@ -50,6 +50,7 @@ func (r *ReadFile) SchemaForWindow(nctx int) map[string]any {
 		"lines":              map[string]any{"type": "integer", "description": "Maximum lines to return; line mode only", "default": 200, "minimum": 1, "maximum": 2000},
 		"windows":            map[string]any{"type": "array", "description": "Multiple reads. Put selectors inside each window and omit top-level offset, limit, line and lines. Example [{\"line\":1,\"lines\":10}].", "items": window, "minItems": 1, "maxItems": 32},
 		"visualization_only": map[string]any{"type": "boolean", "description": "Retain one bounded complete JSON file as a Visualization result reference instead of returning its rows"},
+		"structured_only":    structuredOnlySchema,
 	}, "required": []string{"path"}}
 }
 func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
@@ -85,9 +86,9 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	if info, statErr := os.Stat(resolved); statErr == nil && info.IsDir() {
 		return "path is a folder; use list_dir to inspect it.", nil
 	}
-	if args["visualization_only"] == true {
+	if args["visualization_only"] == true || args["structured_only"] == true {
 		if zipped || len(args) != 2 {
-			return "", failuref(FailureInvalidArgs, "visualization_only requires one JSON file without a window")
+			return "", failuref(FailureInvalidArgs, "a structured reference requires one JSON file without a window")
 		}
 		file, err := os.Open(resolved)
 		if err != nil {

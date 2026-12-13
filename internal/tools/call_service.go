@@ -157,19 +157,35 @@ func (c *CallService) Schema() map[string]any {
 			"limit":             map[string]any{"type": "integer", "description": "Maximum response-body bytes, capped by the configured service maximum"},
 			"reads":             readsSchema,
 			"aggregate":         aggregateSchema,
+			"structured_only":   structuredOnlySchema,
 		},
 	}
 }
 
 // aggregateSchema counts retained rows exactly (item 348 check 5).
-var aggregateSchema = map[string]any{"type": "object", "description": "Count a retained result's rows exactly instead of counting by hand; use these figures in prose, tables and charts", "properties": map[string]any{
+var aggregateSchema = map[string]any{"type": "object", "description": "Calculate on authorized retained results from read_file, fetch_url or call_service. Send aggregate alone. Inspect paths and schema first, then compute from the retained ID. Use the derived ID for the same figures in prose, charts or exports.", "properties": map[string]any{
 	"result_id": map[string]any{"description": "Retained result ID whose rows to count.", "type": "string"},
+	"mode":      map[string]any{"type": "string", "enum": []string{"inspect", "compute"}, "description": "Inspect the schema and coverage, optionally paging rows. Compute on all included rows and retain a derived result. Omit for the original count formats."},
 	"rows":      map[string]any{"type": "string", "description": "Dotted path to the rows, [] for a list and * for every value of a receipt's results, such as body.items[] or results.*"},
+	"select":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Fields to keep when returning individual rows."},
+	"filter":    structuredListSchema("{field, op, value}; op eq, ne, lt, lte, gt, gte, present or missing. Multiple filters all apply."),
+	"measures":  structuredListSchema("{as, op, field?, other?, ties?, unit_field?, from_unit?, unit?, factor?, offset?, places?}. Operations count, sum, average, min, max, most_common (ties all, first or error), difference and ratio (paired sums). Conversion uses factor and optional offset. Rounding uses places."),
+	"sort":      structuredListSchema("{field, desc?}; order by selected field, group or measure."),
+	"day":       map[string]any{"type": "string", "description": "Group by the calendar day of this timestamp field; supply timezone."},
+	"timezone":  map[string]any{"type": "string", "description": "IANA timezone for day."},
+	"offset":    map[string]any{"type": "integer", "description": "Inspect from this one-based row index."},
+	"limit":     map[string]any{"type": "integer", "description": "Inspect this many rows, up to 25. Omit to return schema and counts only."},
 	"group_by":  map[string]any{"description": "Row fields to count by distinct value; omit for an overall count.", "type": "array", "items": map[string]any{"type": "string"}},
 	"repeated":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Fields whose shared values to list, such as target and rule"},
 	"window":    map[string]any{"type": "object", "description": "{field, from, to}: rows opened in the window, apart from all rows open at query"},
 	"names":     map[string]any{"type": "object", "description": "{id, name?, lookup?: {result_id, rows, id, name}}: names for each distinct id"},
 }}
+
+var structuredOnlySchema = map[string]any{"type": "boolean", "description": "Retain bounded JSON in this chat and return its result_id, row paths, schema and coverage without returning all records."}
+
+func structuredListSchema(description string) map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": "object", "additionalProperties": true}, "description": description}
+}
 
 // readsSchema is item 348's keyed batch read.
 var readsSchema = map[string]any{"type": "object", "description": "Read many keyed targets of this service in one call (GET only); the result is a coverage receipt with each target's state and data", "properties": map[string]any{
@@ -503,6 +519,13 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 			detail.Metadata = map[string]any{"service_error": "outside the helper's read-only grant", "class": "denied"}
 			return detail
 		}
+	}
+	if spec, ok := args["aggregate"].(map[string]any); ok && spec["mode"] != nil {
+		if len(args) != 1 {
+			detail.Err = failuref(FailureInvalidArgs, "send a structured aggregate without network or connector arguments")
+			return detail
+		}
+		return c.structuredQuery(ctx, item, spec)
 	}
 	if change, present, err := ParseConnectorChange(args); present {
 		if err != nil {
@@ -1932,7 +1955,7 @@ func (c *CallService) operationsDescription() string {
 // proposal's fields, batch reads and exact counts are in the whole reference that comes with the
 // first use, and are accepted from the first call.
 func (*CallService) ShortDescription() string {
-	return "Call HTTP, imported operations or MCP. Find credentials for a system the user named. Full reference on first use."
+	return "HTTP, imported operations or MCP. Find credential metadata. Full reference on first use."
 }
 
 func (c *CallService) ShortSchema() map[string]any {
@@ -1954,6 +1977,7 @@ func (c *CallService) ShortSchema() map[string]any {
 		properties[name] = shortProperty(full[name], description)
 	}
 	properties["reads"] = map[string]any{"type": "object", "description": "Batch keyed GET requests."}
-	properties["aggregate"] = map[string]any{"type": "object", "description": "Count retained result rows."}
+	properties["aggregate"] = map[string]any{"type": "object", "description": "Inspect or compute from a retained result_id."}
+	properties["structured_only"] = shortProperty(full["structured_only"], "Keep JSON by ID.")
 	return map[string]any{"type": "object", "properties": properties}
 }

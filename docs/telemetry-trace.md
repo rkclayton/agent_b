@@ -853,6 +853,107 @@ are `context_size`, `instructions`, `tool_schemas`, `transcript`, `prompt`,
 {"type":"ondevice.run","at":"2026-10-04T21:00:05Z","sizes":{"context_size":4096,"instructions":512,"tool_schemas":1024,"transcript":2048,"prompt":4096,"goal":256,"facts":256,"notes":128,"recent":1024,"recall":256}}
 ```
 
+## Voluntary feedback v1
+
+Contract revision `feedback-v1.0.0` is for VPS O142 and PC block 549. Feedback
+has dedicated endpoints and is never a recorder event or part of a telemetry
+batch. The current PC release publishes this contract and its vectors only.
+The receiver admits the revision before any client submits it. A receiver
+without the endpoints returns `404` and the client keeps the unsent form
+available for an explicit retry.
+
+### Rating submission
+
+Send `POST /v1/feedback/rating` as HTTPS JSON, at most 2,048 UTF-8 bytes.
+The closed top-level shape has required `version` (integer `1`),
+`request_token` (32 lowercase hex digits from 16 random bytes, fresh per
+submission), `consent` (literal `true` from explicit Send), `scope`
+(`response` or `chat`) and `rating` (`positive` or `negative`). Optional
+`reason` is one of `incorrect`, `missed_instructions`, `slow`,
+`tool_or_connection`, `presentation`, `other`. Omit unanswered fields.
+
+Optional `diagnostics` contains only the fields below. Preview the actual
+included values and apply the selection to the rated answer's run or the
+rated chat's retained runs. Whole-chat scope grants no permission to share
+transcript content or load old projects. Collect only from already available
+bounded summaries, omit facts with missing coverage and omit the object
+entirely when anonymous diagnostics is disabled. Disabled diagnostics permits
+an explicitly sent bare rating and fixed reason.
+
+| Field | Accepted values |
+| --- | --- |
+| `build` | Public three-part product version, optional leading `v`, up to five decimal digits per part |
+| `model_class` | `local`, `remote`, `mixed` |
+| `active_time`, `wait_time` | `under_1s`, `1s_to_9s`, `10s_to_59s`, `1m_to_4m`, `5m_or_more` |
+| `context_fill` | `under_50_pct`, `50_to_79_pct`, `80_to_94_pct`, `95_pct_or_more` |
+| `tool_errors`, `model_retries`, `compactions` | Integer 0–100, with 100 meaning at least 100 |
+
+Active time excludes recorded user-approval wait. Wait time measures recorded
+user-approval wait. Exclude names, model names, stable identifiers, paths,
+addresses, raw errors, prompts, chat titles, free text and arbitrary keys.
+The receiver rejects extra keys, duplicate JSON keys, invalid UTF-8 and
+unknown values at any depth. A sender may omit diagnostics even when enabled.
+Rate limits use short-lived abuse state. Rating summaries retain bounded
+daily counts only and can be viewed by maintainers. Do not keep individual
+rating payloads, source addresses, chat/user identifiers or tokens in summary
+views or access logs.
+
+### Intentional content submission
+
+Send independently via `POST /v1/feedback/content` as HTTPS JSON, at most
+12,288 UTF-8 bytes. Required fields are `version`, `request_token` and
+`consent` as above, using a new token unrelated to any rating. Also require
+`preview_confirmed: true`, representing review of the exact outgoing content
+followed by a separate explicit Send. Require at least one nonblank field
+from `comment` (up to 2,048 UTF-8 bytes) and `excerpt` (up to 8,192 UTF-8
+bytes). An excerpt additionally requires literal `excerpt_opt_in: true` and
+the exact redacted text shown in preview. An excerpt without opt-in, or opt-in
+without an excerpt, is invalid. The excerpt starts empty and is manually
+selected and editable. Exclude credentials, tokens, private keys, names,
+paths and addresses before preview. Disable Send for detected secrets and
+allow editing, never silent redaction after confirmation. The receiver
+rejects detected secrets with a fixed code and returns no supplied text.
+
+Content is independent of the diagnostics switch and is private to authorized
+product maintainers handling feedback. Store accepted content in restricted
+storage with access auditing and encryption at rest. Exclude content and
+tokens from telemetry, logs, dashboards, aggregates and backup retention
+beyond expiry. Expire content and all copies after 30 days. Return a random,
+unguessable `receipt` capability and `expires_at` UTC; the client shows them
+only to the submitter. Delete early via `DELETE /v1/feedback/content` with the
+receipt as `Authorization: Bearer …`. Successful deletion returns `204`;
+an expired or already deleted receipt also returns `204`. Keep receipts out
+of URLs and logs. Content is unavailable when retention and access controls
+cannot be enforced. Content failure does not roll back a separately accepted
+rating.
+
+### Acknowledgement, retries and synthetic submissions
+
+A new accepted request returns `201 {"accepted":true}` for ratings, with
+`receipt` and `expires_at` additionally for content. For 24 hours a retry
+with the same endpoint, token and canonical parsed body returns `200` and
+the original acknowledgement without storing or counting again. Reusing the
+token with a different body within that period is `409 token_conflict`.
+The receiver stores a keyed digest for retry matching and the minimal
+acknowledgement in a separate bounded store. Never correlate tokens across
+endpoints. After the retry window the client asks for a new explicit
+decision instead of resending automatically. On `429 rate_limited` or
+`503 unavailable`, retain the reviewed form locally for explicit retry.
+Other fixed errors are `400 invalid_payload`, `413 too_large`,
+`415 invalid_type`, `422 unsupported_version`, `422 consent_required`,
+`422 preview_required` and `422 secret_detected`. Error bodies have only
+`{"error":"fixed_code"}`. Never echo submissions.
+
+Tests and any live-intake probes use `X-Agentb-Synthetic: 1`. Validate them
+with the same rules, return a synthetic acknowledgement and keep them out
+of production counts and content storage. After acceptance their retry
+state, where exercised, is isolated from real submissions. No draft,
+declined action, automatic rating or automatic retry sends a request.
+
+The executable protocol fixtures for both consumers are in
+[feedback-v1-vectors.json](feedback-v1-vectors.json). The receiver uses
+the stated consent and status cases before a sending client is admitted.
+
 ## The allow-list
 
 These types travel in batches of their own, never beside the older types: a

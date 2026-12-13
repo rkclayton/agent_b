@@ -1,0 +1,491 @@
+{
+  "contract": "feedback-v1.0.0",
+  "purpose": "Synthetic protocol acceptance for VPS O142 and PC 549",
+  "cases": [
+    {
+      "name": "response rating with diagnostics",
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/rating",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "00000000000000000000000000000001",
+          "consent": true,
+          "scope": "response",
+          "rating": "positive",
+          "reason": "presentation",
+          "diagnostics": {
+            "build": "v1.67.5",
+            "model_class": "local",
+            "active_time": "1s_to_9s",
+            "wait_time": "under_1s",
+            "context_fill": "50_to_79_pct",
+            "tool_errors": 1,
+            "model_retries": 0,
+            "compactions": 0
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "accepted": true,
+        "production_count_delta": 0,
+        "production_content_delta": 0
+      }
+    },
+    {
+      "name": "chat rating without diagnostics",
+      "state": {
+        "client_diagnostics": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/rating",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "00000000000000000000000000000002",
+          "consent": true,
+          "scope": "chat",
+          "rating": "negative",
+          "reason": "missed_instructions"
+        }
+      },
+      "expect": {
+        "status": 201,
+        "accepted": true,
+        "production_count_delta": 0,
+        "production_content_delta": 0
+      }
+    },
+    {
+      "name": "same endpoint token and body retry",
+      "state": {
+        "previously_accepted": "response rating with diagnostics",
+        "age_seconds": 30
+      },
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/rating",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "00000000000000000000000000000001",
+          "consent": true,
+          "scope": "response",
+          "rating": "positive",
+          "reason": "presentation",
+          "diagnostics": {
+            "build": "v1.67.5",
+            "model_class": "local",
+            "active_time": "1s_to_9s",
+            "wait_time": "under_1s",
+            "context_fill": "50_to_79_pct",
+            "tool_errors": 1,
+            "model_retries": 0,
+            "compactions": 0
+          }
+        }
+      },
+      "expect": {
+        "status": 200,
+        "accepted": true,
+        "production_count_delta": 0,
+        "production_content_delta": 0
+      }
+    },
+    {
+      "name": "token reused with changed rating",
+      "state": {
+        "previously_accepted": "response rating with diagnostics",
+        "age_seconds": 30
+      },
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/rating",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "00000000000000000000000000000001",
+          "consent": true,
+          "scope": "response",
+          "rating": "negative",
+          "reason": "presentation",
+          "diagnostics": {
+            "build": "v1.67.5",
+            "model_class": "local",
+            "active_time": "1s_to_9s",
+            "wait_time": "under_1s",
+            "context_fill": "50_to_79_pct",
+            "tool_errors": 1,
+            "model_retries": 0,
+            "compactions": 0
+          }
+        }
+      },
+      "expect": {
+        "status": 409,
+        "error": "token_conflict"
+      }
+    },
+    {
+      "name": "absent rating consent",
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/rating",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "00000000000000000000000000000003",
+          "scope": "response",
+          "rating": "positive"
+        }
+      },
+      "expect": {
+        "status": 422,
+        "error": "consent_required"
+      }
+    },
+    {
+      "name": "forged chat identifier",
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/rating",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "00000000000000000000000000000004",
+          "consent": true,
+          "scope": "chat",
+          "rating": "positive",
+          "chat_id": "fixture-chat"
+        }
+      },
+      "expect": {
+        "status": 400,
+        "error": "invalid_payload"
+      }
+    },
+    {
+      "name": "forged nested content in diagnostics",
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/rating",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "00000000000000000000000000000005",
+          "consent": true,
+          "scope": "response",
+          "rating": "positive",
+          "diagnostics": {
+            "tool_errors": 0,
+            "raw_error": "fixture text"
+          }
+        }
+      },
+      "expect": {
+        "status": 400,
+        "error": "invalid_payload"
+      }
+    },
+    {
+      "name": "unknown protocol version",
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/rating",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 2,
+          "request_token": "00000000000000000000000000000006",
+          "consent": true,
+          "scope": "response",
+          "rating": "positive"
+        }
+      },
+      "expect": {
+        "status": 422,
+        "error": "unsupported_version"
+      }
+    },
+    {
+      "name": "reviewed independent comment",
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/content",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "00000000000000000000000000000007",
+          "consent": true,
+          "preview_confirmed": true,
+          "comment": "The fixture heading was hard to see."
+        }
+      },
+      "expect": {
+        "status": 201,
+        "accepted": true,
+        "production_count_delta": 0,
+        "production_content_delta": 0,
+        "receipt_present": true,
+        "expiry_days": 30
+      }
+    },
+    {
+      "name": "separately opted-in redacted excerpt",
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/content",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "00000000000000000000000000000008",
+          "consent": true,
+          "preview_confirmed": true,
+          "excerpt_opt_in": true,
+          "excerpt": "[redacted] opened the example report."
+        }
+      },
+      "expect": {
+        "status": 201,
+        "accepted": true,
+        "production_count_delta": 0,
+        "production_content_delta": 0,
+        "receipt_present": true,
+        "expiry_days": 30
+      }
+    },
+    {
+      "name": "excerpt without its own opt-in",
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/content",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "00000000000000000000000000000009",
+          "consent": true,
+          "preview_confirmed": true,
+          "excerpt": "Example excerpt."
+        }
+      },
+      "expect": {
+        "status": 422,
+        "error": "consent_required"
+      }
+    },
+    {
+      "name": "content without confirmed preview",
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/content",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "0000000000000000000000000000000a",
+          "consent": true,
+          "preview_confirmed": false,
+          "comment": "Fixture comment."
+        }
+      },
+      "expect": {
+        "status": 422,
+        "error": "preview_required"
+      }
+    },
+    {
+      "name": "secret-shaped content",
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/content",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "0000000000000000000000000000000b",
+          "consent": true,
+          "preview_confirmed": true,
+          "comment": "-----BEGIN PRIVATE KEY-----\nFIXTURE ONLY\n-----END PRIVATE KEY-----"
+        }
+      },
+      "expect": {
+        "status": 422,
+        "error": "secret_detected"
+      }
+    },
+    {
+      "name": "unavailable server",
+      "state": {
+        "receiver_unavailable": true
+      },
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/rating",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "0000000000000000000000000000000c",
+          "consent": true,
+          "scope": "response",
+          "rating": "positive"
+        }
+      },
+      "expect": {
+        "status": 503,
+        "error": "unavailable",
+        "retain_reviewed_draft": true
+      }
+    },
+    {
+      "name": "installed receiver lacks feedback",
+      "state": {
+        "receiver_feedback_supported": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/rating",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "0000000000000000000000000000000d",
+          "consent": true,
+          "scope": "response",
+          "rating": "positive"
+        }
+      },
+      "expect": {
+        "status": 404,
+        "retain_reviewed_draft": true
+      }
+    },
+    {
+      "name": "disable diagnostics keeps rating available",
+      "state": {
+        "client_diagnostics": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/rating",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "0000000000000000000000000000000e",
+          "consent": true,
+          "scope": "response",
+          "rating": "negative",
+          "reason": "slow"
+        }
+      },
+      "expect": {
+        "status": 201,
+        "accepted": true,
+        "production_count_delta": 0,
+        "production_content_delta": 0
+      }
+    },
+    {
+      "name": "declined preview sends nothing",
+      "state": {
+        "client_send_clicked": false
+      },
+      "request": null,
+      "expect": {
+        "sent": false
+      }
+    },
+    {
+      "name": "size limit before JSON parsing",
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/content",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "oversized_body_bytes": 12289
+      },
+      "expect": {
+        "status": 413,
+        "error": "too_large"
+      }
+    },
+    {
+      "name": "rate-limited retry",
+      "state": {
+        "receiver_rate_limited": true
+      },
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/content",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "0000000000000000000000000000000f",
+          "consent": true,
+          "preview_confirmed": true,
+          "comment": "Synthetic text."
+        }
+      },
+      "expect": {
+        "status": 429,
+        "error": "rate_limited",
+        "retain_reviewed_draft": true
+      }
+    },
+    {
+      "name": "closed rating enums",
+      "request": {
+        "method": "POST",
+        "path": "/v1/feedback/rating",
+        "headers": {
+          "X-Agentb-Synthetic": "1"
+        },
+        "body": {
+          "version": 1,
+          "request_token": "00000000000000000000000000000010",
+          "consent": true,
+          "scope": "response",
+          "rating": "positive",
+          "reason": "The whole fixture answer."
+        }
+      },
+      "expect": {
+        "status": 400,
+        "error": "invalid_payload"
+      }
+    }
+  ]
+}

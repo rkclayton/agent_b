@@ -28,7 +28,7 @@ test("speech speaks one answer at a time and ignores late callbacks", () => {
   const first = fake.spoken[0];
   speech.speak("b", "second answer");
   assert.equal(speech.speakingID(), "b", "starting another answer replaces the first");
-  assert.ok(fake.cancels() >= 2, "the first answer's audio was cancelled before the second");
+  assert.equal(fake.cancels(), 1, "the first answer's audio was cancelled before the second");
   first.onend();
   assert.equal(speech.speakingID(), "b", "a late end of the cancelled utterance did not stop the new one");
   speech.stop();
@@ -51,8 +51,18 @@ test("without speech the control says so and is disabled", () => {
   assert.equal(voice.attributes["aria-label"], "Speech is not available on this PC");
 });
 
+test("speech never hands answer text to a remote default voice", () => {
+  const fake = fakeSpeechPlatform({ voices: [{ name: "Remote", localService: false, default: true }] });
+  const speech = createSpeech(fake.platform);
+  const status = [];
+  speech.subscribe((...args) => status.push(args));
+  assert.equal(speech.speak("answer", "Fixture text"), false);
+  assert.deepEqual(fake.spoken, []);
+  assert.match(status[0][2], /No local Windows voice/);
+});
+
 test("copy keeps the answer's markdown and the time is the recorded one", async () => {
-  assert.equal(copyText("  **Bold** and `code`\n\n- item  "), "**Bold** and `code`\n\n- item");
+  assert.equal(copyText("  **Bold** and `code`\n\n- item  "), "  **Bold** and `code`\n\n- item  ");
   assert.equal(respondedAtLabel("not a time"), "");
   assert.notEqual(respondedAtLabel("2026-12-06T05:00:00Z", "en-US"), "");
   let written = "";
@@ -62,4 +72,19 @@ test("copy keeps the answer's markdown and the time is the recorded one", async 
   assert.equal(written, "# Title\n\nBody");
   assert.equal(row.children[2].tag, "time");
   assert.equal(row.children[2].dateTime, "2026-12-06T05:00:00Z");
+});
+
+test("a denied copy offers retry and writes the complete answer on success", async () => {
+  const document = { createElement: () => ({ dataset: {}, children: [], setAttribute() {}, getAttribute() {}, append(...nodes) { this.children.push(...nodes); } }) };
+  const markdown = "Café  \n\n```go\nfmt.Println(\"世界\")\n```\n";
+  let denied = true;
+  let copied;
+  const clipboard = { async writeText(value) { if (denied) throw Error("denied"); copied = value; } };
+  const row = createResponseActions(document, { id: "answer", markdown, clipboard, controller: createSpeech({}) });
+  await row.children[0].onclick();
+  assert.match(row.children.at(-1).textContent, /retry/);
+  denied = false;
+  await row.children[0].onclick();
+  assert.equal(copied, markdown);
+  assert.equal(row.children.at(-1).textContent, "Copied");
 });

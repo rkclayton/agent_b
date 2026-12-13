@@ -125,11 +125,11 @@ var allowList = map[string]Classification{
 	"navigation.suppressed": dropped, "navigation.document_started": dropped,
 	"navigation.document_completed": dropped,
 	"notification.failed":           dropped, "notification.changed": dropped,
-	"scheduled.finished": dropped,
-	"credential.needed":  dropped,
-	"update.changed":     dropped,
-	"app.close_asked":    dropped,
-	"speech":             dropped, "attachment.ocr_progress": dropped, "agent.connection_change": dropped,
+	"scheduled.finished": dropped, "scheduled.jobs_changed": dropped,
+	"credential.needed": dropped,
+	"update.changed":    dropped,
+	"app.close_asked":   dropped,
+	"speech":            dropped, "attachment.ocr_progress": dropped, "agent.connection_change": dropped,
 	// projection.patch and snapshot are the same material: the whole conversation
 	// as a client reads it. Dropped, emphatically.
 	"projection.patch": dropped, "snapshot": dropped,

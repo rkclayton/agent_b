@@ -129,7 +129,46 @@ func TestPairedVisualizationFixtures(t *testing.T) {
 	}
 }
 
-func capturePairedVisualization(t *testing.T, id string, args map[string]any) (pairedVisualizationFixture, pairedVisualizationFixture) {
+func TestPairedVisualizationComposition37k(t *testing.T) {
+	args := map[string]any{"view": "table", "result_id": "fixture-source", "composition": map[string]any{
+		"version":  1,
+		"html":     `<section layout="columns"><h2>Device readings</h2><ab-value ref="current"/><ab-table ref="detail"/></section>`,
+		"bindings": []map[string]any{{"id": "current", "result_id": "fixture-source", "field": "temperature", "row": 0, "unit": "unit"}},
+		"components": []map[string]any{{"id": "detail", "result_id": "fixture-source", "options": map[string]any{
+			"view": "table", "fields": []string{"station", "temperature", "unit"},
+		}}},
+	}}
+	results := map[string]string{"fixture-source": `{"status":200,"body":[{"station":"007","temperature":-7.250,"unit":"C"}]}`}
+	live, reopened := capturePairedVisualization(t, "fixture-composition", args, results)
+	live = pairedVisualizationGolden(t, "composition-live", live)
+	reopened = pairedVisualizationGolden(t, "composition-reopened", reopened)
+	view := pairedVisualizationFromUnits(t, live)
+	if !bytes.Equal(view, pairedVisualizationFromUnits(t, reopened)) {
+		t.Fatal("reopened composition differs from the live patch")
+	}
+	var payload struct {
+		View        string                       `json:"view"`
+		Rows        [][]*pairedVisualizationCell `json:"rows"`
+		Composition struct {
+			Version int `json:"version"`
+			Slots   map[string]struct {
+				Value  *pairedVisualizationCell `json:"value"`
+				Status string                   `json:"status"`
+			} `json:"slots"`
+		} `json:"composition"`
+	}
+	if err := json.Unmarshal(view, &payload); err != nil {
+		t.Fatal(err)
+	}
+	slot := payload.Composition.Slots["current"]
+	if payload.View != "table" || payload.Composition.Version != 1 || slot.Value == nil || slot.Value.Text != "-7.250" ||
+		slot.Status != "checked" || len(payload.Rows) != 5 || payload.Rows[0][2].Text != "Device readings" || payload.Rows[1][2].Text != "-7.250" ||
+		payload.Rows[2][2].Text != "007" || !payload.Rows[1][2].Number {
+		t.Fatalf("wire fallback or composition lost exact values: %s", view)
+	}
+}
+
+func capturePairedVisualization(t *testing.T, id string, args map[string]any, results ...map[string]string) (pairedVisualizationFixture, pairedVisualizationFixture) {
 	t.Helper()
 	server := measuredServer(t, 0, 0)
 	path, err := server.writers.OpenSession(id)
@@ -162,7 +201,14 @@ func capturePairedVisualization(t *testing.T, id string, args map[string]any) (p
 	}
 	request := open("fixture-open", liveState, device)
 	const run, call = "fixture-run", "fixture-call"
-	result := tools.NewVisualization(nil).CallDetailed(ctx, &session.Session{ID: id}, args)
+	resolve := func(owner *session.Session, key string) (string, bool) {
+		if owner == nil || owner.ID != id || len(results) == 0 {
+			return "", false
+		}
+		value, ok := results[0][key]
+		return value, ok
+	}
+	result := tools.NewVisualization(resolve).CallDetailed(ctx, &session.Session{ID: id}, args)
 	if result.Err != nil || result.Metadata["visualization"] == nil {
 		t.Fatalf("visualization tool result: %v", result.Err)
 	}

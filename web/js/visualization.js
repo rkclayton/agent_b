@@ -3,6 +3,7 @@ import { externalHTTPLink } from "./external-link.js";
 import { registerMenu } from "./menu-behavior.js";
 import { delimitedRows } from "./tabular-values.js";
 import { displayTimestamp, isChart, visualizationChart } from "./visualization-charts.js";
+import { hasVisualizationComposition, visualizationCompositionContent, visualizationCompositionSources, visualizationCompositionViews } from "./visualization-composition.js";
 
 const make = (document, tag, text) => {
   const node = document.createElement(tag);
@@ -27,12 +28,19 @@ export function createVisualization(document, data, scroller, onExplore, source 
   root.className = "chat-visualization";
   root.setAttribute("aria-label", "Visualization");
   const name = headingName(data);
+  const composed = hasVisualizationComposition(data);
   const open = artifactAction(make(document, "button"), "Show all data", "▦");
   open.type = "button";
   const inline = make(document, "div");
   inline.className = "visualization-content";
   if (name) inline.append(make(document, "strong", name));
-  inline.append(view(document, data, true));
+  const diagram = compact => composed ? visualizationCompositionContent(document, data, component => {
+    const section = make(document, "div");
+    section.append(view(document, component, compact), coverage(document, component, compact));
+    return section;
+  }) : view(document, data, compact);
+  inline.append(diagram(true));
+  appendVisualizationDiagnostics(document, inline, data);
   inline.append(coverage(document, data, true));
   const exact = breakdownValues(data);
   const actions = visualizationActions(document, data, exact, name, source);
@@ -56,7 +64,9 @@ export function createVisualization(document, data, scroller, onExplore, source 
     const body = make(document, "div");
     body.className = "visualization-content";
     body.append(visualizationActions(document, data, exact, name, source));
-    if (isChart(data.view) || data.view === "grouped") body.append(view(document, data, false));
+    if (composed || isChart(data.view) || data.view === "grouped") body.append(diagram(false));
+    appendVisualizationDiagnostics(document, body, data);
+    if (composed) body.append(visualizationCompositionSources(document, data.composition));
     body.append(pagedTable(document, exact, data.view === "before_after" ? changeText : cell => display(cell, data)));
     if (data.detail_rows?.length) {
       const detail = make(document, "section");
@@ -80,6 +90,14 @@ export function createVisualization(document, data, scroller, onExplore, source 
     back.focus();
   });
   return root;
+}
+
+function appendVisualizationDiagnostics(document, box, data) {
+  if (!Array.isArray(data.diagnostics) || data.diagnostics.length === 0) return;
+  const warnings = make(document, "ul");
+  warnings.className = "visualization-composition-warning";
+  for (const message of data.diagnostics) warnings.append(make(document, "li", message));
+  box.append(warnings);
 }
 
 function breakdownValues(data) {
@@ -116,10 +134,10 @@ function visualizationActions(document, data, exact, title, source) {
     if (!menu.hidden) menu.querySelector("a")?.focus();
   };
   const basename = String(title || "breakdown").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "breakdown";
-  const add = (label, extension, target) => {
+  const add = (label, extension, target, suffix = "") => {
     const link = make(document, "a", label);
     link.href = typeof target === "string" ? target : "#";
-    link.download = basename + extension;
+    link.download = basename + suffix + extension;
     link.onclick = () => {
       if (typeof target !== "string") {
         const url = URL.createObjectURL(target());
@@ -136,13 +154,19 @@ function visualizationActions(document, data, exact, title, source) {
   }
   add("Download CSV", ".csv", () =>
     new Blob([delimitedValues(exact, ",")], { type: "text/csv;charset=utf-8" }));
-  if (isChart(data.view)) {
-    add("Download chart image", ".svg", () => {
-      const width = Math.min(1800, Math.max(700, data.view === "bar" ? exact.rows.length * 58 : 0));
-      const chart = visualizationChart(document, { ...data, rows: exact.rows }, { portable: true, width, title });
+  const addChart = (chartData, rows, title, suffix) => {
+    add(suffix ? "Download " + title + " image" : "Download chart image", ".svg", () => {
+      const width = Math.min(1800, Math.max(700, chartData.view === "bar" ? rows.length * 58 : 0));
+      const chart = visualizationChart(document, { ...chartData, rows }, { portable: true, width, title });
       const xml = new window.XMLSerializer().serializeToString(chart);
       return new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
-    });
+    }, suffix);
+  };
+  if (isChart(data.view)) addChart(data, exact.rows, title, "");
+  if (hasVisualizationComposition(data)) {
+    for (const [id, component] of visualizationCompositionViews(data.composition)) {
+      if (isChart(component.view)) addChart(component, breakdownValues(component).rows, component.title || id, "-" + id);
+    }
   }
   wrap.append(toggle, menu);
   actions.append(wrap);

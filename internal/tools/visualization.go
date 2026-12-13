@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"math"
 	"math/big"
@@ -12,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"harness/internal/session"
 )
@@ -75,6 +78,7 @@ func (v *Visualization) Schema() map[string]any {
 		"reported":    field("Body path to the reported observation count."),
 		"expected":    field("Body path to the expected observation count."),
 		"source_link": field("Body path to a source-provided link."),
+		"composition": map[string]any{"type": "object", "description": visualizationCompositionReference},
 	}}
 }
 
@@ -86,36 +90,38 @@ type visualizationCell struct {
 }
 
 type visualizationData struct {
-	Summary       string                 `json:"-"`
-	MoreRows      [][]*visualizationCell `json:"more_rows,omitempty"`
-	TimeZone      string                 `json:"timezone,omitempty"`
-	AxisMode      string                 `json:"axis_mode,omitempty"`
-	TimelineEnd   int                    `json:"timeline_end,omitempty"`
-	Direction     string                 `json:"direction,omitempty"`
-	DetailFields  []string               `json:"detail_fields,omitempty"`
-	DetailRows    [][]*visualizationCell `json:"detail_rows,omitempty"`
-	View          string                 `json:"view"`
-	Fields        []string               `json:"fields"`
-	Rows          [][]*visualizationCell `json:"rows"`
-	Unit          string                 `json:"unit,omitempty"`
-	Delta         string                 `json:"delta,omitempty"`
-	Partial       bool                   `json:"partial,omitempty"`
-	Loaded        int                    `json:"loaded"`
-	AsOf          string                 `json:"as_of,omitempty"`
-	Reported      *int                   `json:"reported,omitempty"`
-	Expected      *int                   `json:"expected,omitempty"`
-	SourceLink    string                 `json:"source_link,omitempty"`
-	SourceLabels  []string               `json:"source_labels,omitempty"`
-	Title         string                 `json:"title,omitempty"`
-	Sample        bool                   `json:"sample,omitempty"`
-	UserFigures   bool                   `json:"user_figures,omitempty"` // item 351: sample_rows the user typed, not invented
-	CoveredInputs int                    `json:"covered_inputs,omitempty"`
-	Skipped       int                    `json:"skipped,omitempty"`
-	Observed      int                    `json:"observed,omitempty"`
-	Missing       int                    `json:"missing,omitempty"`
-	ItemNoun      string                 `json:"item_noun,omitempty"`
-	Total         string                 `json:"total,omitempty"`
-	GroupCounts   map[string]int         `json:"group_counts,omitempty"`
+	Composition   *visualizationComposition `json:"composition,omitempty"`
+	Diagnostics   []string                  `json:"diagnostics,omitempty"`
+	Summary       string                    `json:"-"`
+	MoreRows      [][]*visualizationCell    `json:"more_rows,omitempty"`
+	TimeZone      string                    `json:"timezone,omitempty"`
+	AxisMode      string                    `json:"axis_mode,omitempty"`
+	TimelineEnd   int                       `json:"timeline_end,omitempty"`
+	Direction     string                    `json:"direction,omitempty"`
+	DetailFields  []string                  `json:"detail_fields,omitempty"`
+	DetailRows    [][]*visualizationCell    `json:"detail_rows,omitempty"`
+	View          string                    `json:"view"`
+	Fields        []string                  `json:"fields"`
+	Rows          [][]*visualizationCell    `json:"rows"`
+	Unit          string                    `json:"unit,omitempty"`
+	Delta         string                    `json:"delta,omitempty"`
+	Partial       bool                      `json:"partial,omitempty"`
+	Loaded        int                       `json:"loaded"`
+	AsOf          string                    `json:"as_of,omitempty"`
+	Reported      *int                      `json:"reported,omitempty"`
+	Expected      *int                      `json:"expected,omitempty"`
+	SourceLink    string                    `json:"source_link,omitempty"`
+	SourceLabels  []string                  `json:"source_labels,omitempty"`
+	Title         string                    `json:"title,omitempty"`
+	Sample        bool                      `json:"sample,omitempty"`
+	UserFigures   bool                      `json:"user_figures,omitempty"` // item 351: sample_rows the user typed, not invented
+	CoveredInputs int                       `json:"covered_inputs,omitempty"`
+	Skipped       int                       `json:"skipped,omitempty"`
+	Observed      int                       `json:"observed,omitempty"`
+	Missing       int                       `json:"missing,omitempty"`
+	ItemNoun      string                    `json:"item_noun,omitempty"`
+	Total         string                    `json:"total,omitempty"`
+	GroupCounts   map[string]int            `json:"group_counts,omitempty"`
 	// Mark and SourceFigures are for rows the agent worked out (item 35d): "checked against
 	// source" when every figure was reproduced from the results named, "prepared by the
 	// agent" otherwise; a figure reproduced differently is given beside the row, by index.
@@ -140,7 +146,36 @@ func (v *Visualization) Call(ctx context.Context, s *session.Session, args map[s
 	return result.Content, result.Err
 }
 
-func (v *Visualization) CallDetailed(_ context.Context, s *session.Session, args map[string]any) CallDetail {
+func (v *Visualization) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) CallDetail {
+	if input, present := args["composition"]; present {
+		started := time.Now()
+		composed, err := v.compose(ctx, s, input)
+		if err == nil {
+			message := "Visualization selected. Explain the result in prose."
+			if len(composed.Diagnostics) > 0 {
+				message += " " + strings.Join(composed.Diagnostics, " ")
+			}
+			return CallDetail{Content: message, Metadata: map[string]any{"visualization": composed}}
+		}
+		if ctx.Err() != nil {
+			return CallDetail{Err: ctx.Err()}
+		}
+		var invalidLayout visualizationLayoutError
+		if errors.As(err, &invalidLayout) {
+			log.Printf("visualization composition failed phase=layout class=invalid duration_ms=%d", time.Since(started).Milliseconds())
+			ordinary, buildErr := v.build(s, args)
+			if buildErr == nil && ordinary.View != "summary" && ordinary.Loaded > 0 {
+				ordinary.Diagnostics = []string{invalidLayout.Error()}
+				return CallDetail{
+					Content:  "The ordinary view is available. " + invalidLayout.Error(),
+					Metadata: map[string]any{"visualization": ordinary},
+				}
+			}
+		} else {
+			log.Printf("visualization composition failed phase=bindings class=invalid duration_ms=%d", time.Since(started).Milliseconds())
+		}
+		return CallDetail{Err: visualizationRefusal(err, args)}
+	}
 	view, err := v.build(s, args)
 	if err != nil {
 		return CallDetail{Err: visualizationRefusal(err, args)}

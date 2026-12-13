@@ -372,6 +372,35 @@ the existing file, network and service permissions. Service responses retain
 their existing redaction. Opening a visualization reads the delivered cells
 without granting source-file or service access.
 
+### Visualization composition v1
+
+A composed result keeps `view:"table"`, `fields`, `rows` and optional `more_rows`
+as its ordered fallback. Clients can use those fields for display and export
+without composition support. The rows follow the authored reading order and
+carry checked and proposed values, units, source IDs and status as separate
+cells. A layout refusal can return an ordinary visualization with
+`diagnostics` to keep the safe view available.
+
+With `composition.version:1`, read `layout` as an inert tree of `tag`, escaped
+`text`, `children`, optional `ref`, and enumerated `layout`, `span` and `space`.
+The `ab-value`, `ab-chart`, `ab-table`, `ab-timeline`, `ab-source` and
+`ab-caption` nodes resolve by `ref` in `slots`. Each value slot carries its
+exact cell, optional unit and separate agent proposal. Chart, table and
+timeline slots reuse the normal visualization data and may carry coverage
+and field mappings. `snapshots` identifies the retained results by ID and
+SHA-256 and can carry the deterministic calculation and its coverage.
+Use `calculation_json` to display the saved calculation text with exact numeric
+literals, including filters and conversion factors.
+
+Make labels, source controls, and warnings from the typed slot data. Slot
+status is one of `checked`, `partial`, `missing`, `interpretation`, `user` or
+`illustrative`. Treat authored text and captions as agent commentary.
+Keep the visible status distinct from commentary and preserve exact signs,
+units, and missing values. Ignore unknown composition versions and use the
+ordered fallback. Render from the validated tree and treat any HTML in the
+original tool arguments as text. Reopening or expanding the result uses the
+retained view without looking up the source again.
+
 The paired-bar implementation was first released in `v1.60.127` from source
 commit `7da259d`. iOS O155 and Android O49 use the four shared fixtures below.
 Each JSON file contains a `request` and ordered `units` from the paired
@@ -388,6 +417,7 @@ are omitted from the capture.
 | Line | [visualization-line-live.json](../internal/appmessage/testdata/visualization-line-live.json) | [visualization-line-reopened.json](../internal/appmessage/testdata/visualization-line-reopened.json) |
 | Pie | [visualization-pie-live.json](../internal/appmessage/testdata/visualization-pie-live.json) | [visualization-pie-reopened.json](../internal/appmessage/testdata/visualization-pie-reopened.json) |
 | Timeline | [visualization-timeline-live.json](../internal/appmessage/testdata/visualization-timeline-live.json) | [visualization-timeline-reopened.json](../internal/appmessage/testdata/visualization-timeline-reopened.json) |
+| Composition v1 | [visualization-composition-live.json](../internal/appmessage/testdata/visualization-composition-live.json) | [visualization-composition-reopened.json](../internal/appmessage/testdata/visualization-composition-reopened.json) |
 
 `chat.rename` and `chat.delete` call the same handlers as the PC. Rename therefore applies the
 same label validation and retained-folder rename. Delete performs 2py's one act: it stops a running

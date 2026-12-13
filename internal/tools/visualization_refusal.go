@@ -74,7 +74,7 @@ func visualRowFieldNames(rows []any, limit int) []string {
 // counted as invalid_args and not as a fault of the tool (item 35d).
 func visualizationRefusal(err error, args map[string]any) error {
 	if errors.Is(err, errVisualizationSource) {
-		return err
+		return fmt.Errorf("%w; use a retained result_id from this chat or read the original JSON again", err)
 	}
 	var field *visualFieldError
 	if errors.As(err, &field) && field.path == "" {

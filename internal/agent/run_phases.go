@@ -783,11 +783,11 @@ func (x *runState) readAnswer() runOutcome {
 	}
 	x.durableToolCalls = sanitizedToolCalls(x.toolCalls)
 	responseData := map[string]any{"turn": x.turn, "finish_reason": x.response.FinishReason, "content": x.response.Content, "reasoning_tokens": reasoningTokens, "reasoning_tokens_estimated": reasoningTokensEstimated, "tool_calls": x.durableToolCalls, "usage": map[string]any{"prompt_tokens": x.response.Usage.PromptTokens, "completion_tokens": x.response.Usage.CompletionTokens, "cached_tokens": nullable(x.response.Usage.CachedTokens)}, "timings": x.response.Timings, "duration_ms": x.response.DurationMS}
-	x.outputTiming.appendTo(responseData, x.response.Content, x.answerEnded)
 	if ms, source := generationMS(x.response.Timings, x.firstToken, x.answerEnded); ms > 0 {
 		responseData["generation_ms"], responseData["generation_source"] = ms, source
 	}
 	responseEvent := events.New(events.ModelResponse, x.s.ID, x.runID, responseData)
+	responseEvent.ModelTiming = x.outputTiming.result(x.response.Content, x.answerEnded)
 	responseEvent.Raw = redactToolCallHeaders(string(x.response.Raw), rawToolCalls)
 	r.bus.Publish(responseEvent)
 	if x.s.Role == "e" && x.s.ParentSessionID != "" {

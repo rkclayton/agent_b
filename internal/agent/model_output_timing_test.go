@@ -35,13 +35,12 @@ func TestModelOutputTimingSeparatesGeneratedAndVisibleText(t *testing.T) {
 			if !timing.firstToken.IsZero() && !timing.firstText.IsZero() && timing.firstText.Before(timing.firstToken) {
 				t.Fatalf("visible text was measured before the first generated token: %+v", timing)
 			}
-			data := map[string]any{}
-			timing.appendTo(data, check.content, time.Now())
-			if token, present := data["first_token_ms"]; present != check.token || (present && token.(int64) < 0) {
-				t.Fatalf("token timing: %v", data)
+			result := timing.result(check.content, time.Now())
+			if present := result != nil && result.FirstTokenMS >= 0; present != check.token {
+				t.Fatalf("token timing: %+v", result)
 			}
-			if text, present := data["first_visible_text_ms"]; present != check.text || (present && text.(int64) < 0) {
-				t.Fatalf("visible timing: %v", data)
+			if present := result != nil && result.FirstVisibleTextMS >= 0; present != check.text {
+				t.Fatalf("visible timing: %+v", result)
 			}
 		})
 	}
@@ -71,8 +70,8 @@ func TestModelOutputTimingDiscardsPartialFailedAttempt(t *testing.T) {
 			retry = retry || data["partial"] == true
 		case events.ModelResponse:
 			response = true
-			if data["first_token_ms"] != nil || data["first_visible_text_ms"] != nil {
-				t.Fatalf("empty retry borrowed time from a failed response: %v", data)
+			if event.ModelTiming != nil {
+				t.Fatalf("empty retry borrowed time from a failed response: %+v", event.ModelTiming)
 			}
 		}
 	}

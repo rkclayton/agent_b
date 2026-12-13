@@ -15,6 +15,14 @@ type Event struct {
 	Data      any    `json:"data"`
 	Body      any    `json:"body,omitempty"`
 	Raw       any    `json:"raw,omitempty"`
+	// Live producer measurements are available to the recorder without changing
+	// the journal or client response shape.
+	ModelTiming *ModelOutputTiming `json:"-"`
+}
+
+// A negative duration means that the attempt had no sample for that metric.
+type ModelOutputTiming struct {
+	FirstTokenMS, FirstVisibleTextMS int64
 }
 
 const (

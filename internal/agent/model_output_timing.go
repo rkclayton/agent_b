@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"harness/internal/events"
 	"harness/internal/llm"
 )
 
@@ -33,19 +34,24 @@ func (m *modelOutputTiming) observe(delta llm.Delta) {
 	}
 }
 
-func (m modelOutputTiming) appendTo(response map[string]any, content string, ended time.Time) {
+func (m modelOutputTiming) result(content string, ended time.Time) *events.ModelOutputTiming {
 	if m.started.IsZero() {
-		return
+		return nil
 	}
+	result := events.ModelOutputTiming{FirstTokenMS: -1, FirstVisibleTextMS: -1}
 	if !m.firstToken.IsZero() {
-		response["first_token_ms"] = m.firstToken.Sub(m.started).Milliseconds()
+		result.FirstTokenMS = m.firstToken.Sub(m.started).Milliseconds()
 	}
 	if strings.TrimSpace(content) != "" {
 		if m.firstText.IsZero() {
 			m.firstText = ended
 		}
 		if !m.firstText.Before(m.started) {
-			response["first_visible_text_ms"] = m.firstText.Sub(m.started).Milliseconds()
+			result.FirstVisibleTextMS = m.firstText.Sub(m.started).Milliseconds()
 		}
 	}
+	if result.FirstTokenMS < 0 && result.FirstVisibleTextMS < 0 {
+		return nil
+	}
+	return &result
 }

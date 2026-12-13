@@ -182,7 +182,8 @@ func (r *Recorder) observe(event events.Event, data map[string]any) {
 			current.summary["max_fill_pct"] = max(number(current.summary["max_fill_pct"]), fill)
 		}
 		current.awaiting = false
-		if ttft, ok := nonnegativeMetric(data["first_token_ms"]); ok {
+		if timing := event.ModelTiming; timing != nil && timing.FirstTokenMS >= 0 {
+			ttft := int(timing.FirstTokenMS)
 			span["ttft_ms"] = ttft
 			current.health.sample("ttft_ms", ttft)
 			if number(current.summary["inference_calls"]) == 0 {

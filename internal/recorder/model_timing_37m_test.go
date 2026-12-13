@@ -25,7 +25,18 @@ func TestPerformanceKeepsMissingSamplesAndGenuineFastOutput37m(t *testing.T) {
 	}
 	record := New()
 	publish := func(eventType string, data map[string]any) {
-		record.Observe(events.New(eventType, "chat", "run", data))
+		event := events.New(eventType, "chat", "run", data)
+		if eventType == events.ModelResponse {
+			timing := events.ModelOutputTiming{FirstTokenMS: -1, FirstVisibleTextMS: -1}
+			if sample, ok := nonnegativeMetric(data["first_token_ms"]); ok {
+				timing.FirstTokenMS = int64(sample)
+			}
+			if sample, ok := nonnegativeMetric(data["first_visible_text_ms"]); ok {
+				timing.FirstVisibleTextMS = int64(sample)
+			}
+			event.ModelTiming = &timing
+		}
+		record.Observe(event)
 	}
 	publish(events.RunStarted, nil)
 	for _, result := range fixture.Calls {

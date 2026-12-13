@@ -39,7 +39,14 @@ func TestDirectExecutableFixture(t *testing.T) {
 		}
 		folder, _ := os.Getwd()
 		executable, _ := os.Executable()
-		_ = json.NewEncoder(os.Stdout).Encode(launchProof{Arguments: args, Folder: filepath.Base(folder), ChildPath: os.Getenv("PATH") == filepath.Dir(executable)})
+		entries := filepath.SplitList(os.Getenv("PATH"))
+		childPath := false
+		if len(entries) == 1 {
+			entry, entryErr := os.Stat(entries[0])
+			bin, binErr := os.Stat(filepath.Dir(executable))
+			childPath = entryErr == nil && binErr == nil && os.SameFile(entry, bin)
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(launchProof{Arguments: args, Folder: filepath.Base(folder), ChildPath: childPath})
 		os.Exit(0)
 	}
 }

@@ -122,7 +122,17 @@ func (r *Registry) Configure(cfg config.Config) {
 	}
 }
 func (r *Registry) PreflightServiceIdentity() error {
+	var seen map[*FileIdentity]bool
 	for _, tool := range r.ordered {
+		if wrapped, ok := tool.(*identityFileTool); ok {
+			if seen[wrapped.identity] {
+				continue
+			}
+			if seen == nil {
+				seen = map[*FileIdentity]bool{}
+			}
+			seen[wrapped.identity] = true
+		}
 		if preflight, ok := tool.(serviceIdentityPreflighter); ok {
 			return preflight.PreflightServiceIdentity()
 		}
@@ -174,7 +184,12 @@ func (r *Registry) Names(enabled map[string]bool) []string {
 func (r *Registry) LoopKey(name string, args map[string]any) string {
 	text := func(key string) string { value, _ := args[key].(string); return strings.TrimSpace(value) }
 	switch name {
-	case "list_dir", "read_file", "write_file", "edit_file":
+	case "list_dir":
+		if repository := text("repository"); repository != "" {
+			return repository
+		}
+		return text("path")
+	case "read_file", "write_file", "edit_file":
 		return text("path")
 	case "shell":
 		return text("command")
@@ -369,10 +384,12 @@ func (r *Registry) CallAsOperatorOutcome(ctx context.Context, s *session.Session
 		return outcome
 	}
 	result, err := override.CallAsOperator(ctx, s, args)
+	detail := CallDetail{}
+	identifyExecution(&detail, ExecutionApproved)
 	if err != nil {
-		return CallOutcome{Content: "error: " + err.Error(), FailureClass: declaredClass(err)}
+		return CallOutcome{Content: "error: " + err.Error(), FailureClass: declaredClass(err), Metadata: detail.Metadata}
 	}
-	return CallOutcome{Content: result, OK: true}
+	return CallOutcome{Content: result, OK: true, Metadata: detail.Metadata}
 }
 
 func (r *Registry) OperatorCommand(name string, args map[string]any) (OperatorCommand, bool) {

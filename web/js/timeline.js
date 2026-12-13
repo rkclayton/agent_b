@@ -264,7 +264,7 @@ function inlineRow(session, event, decisions, state) {
     const shellPolicy = !boundaryEscape && data.name === "shell";
     const path = data.args?.path || "";
     text.textContent = boundaryEscape
-      ? `Privilege escalation · ${data.args?.reason || "Service identity denied the operation"}`
+      ? `Additional approval · ${data.args?.reason || "This operation needs your approval"}`
       : shellPolicy
         ? `Run shell command · ${keyArgument(data.args || {})}`
         : `Policy confirmation · ${friendly(data.name)} ${path}`;

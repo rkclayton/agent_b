@@ -267,6 +267,10 @@ func (l *directLaunch) resolve(cfg config.Shell, operator bool) (string, error) 
 		if resolved := directExecutable(file); resolved != "" {
 			return resolved, nil
 		}
+		if _, err := os.Stat(file); err != nil {
+			return "", declareCause(err, FailureNotFound)
+		}
+		return "", failuref(FailureInvalidArgs, "the specified path is not a native executable")
 	} else {
 		environment := os.Environ()
 		if cfg.ServiceAccount.Enabled && !cfg.OperatorContext && !operator {
@@ -284,7 +288,7 @@ func (l *directLaunch) resolve(cfg config.Shell, operator bool) (string, error) 
 			}
 		}
 	}
-	return "", failuref(FailureNotFound, "executable is missing or cannot be launched directly; check the approved path and use a native executable")
+	return "", failuref(FailureNotFound, "command was not found on the effective PATH; use its approved absolute executable path if installed")
 }
 
 func (l *directLaunch) prepare(ctx context.Context, s *session.Session, cfg config.Shell, args map[string]any, operator bool) (bool, outsideDecision, error) {

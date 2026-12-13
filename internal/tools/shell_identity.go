@@ -185,21 +185,9 @@ func operatorOnlyInterpreter(command string, lookPath func(string) (string, erro
 	return ""
 }
 
-func serviceBoundaryReason(operatorCommand, output string) string {
+func serviceBoundaryReason(output string) string {
 	if permissionDeniedOutput(output) {
 		return "service account was denied permission"
-	}
-	lower := strings.ToLower(output)
-	if !strings.Contains(lower, "is not recognized as the name of a") || !strings.Contains(lower, "cmdlet") {
-		return ""
-	}
-	for _, token := range shellPolicyTokens(operatorCommand) {
-		candidate := cleanShellScriptToken(token)
-		if filepath.IsAbs(candidate) {
-			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-				return "service account could not access a user-visible executable"
-			}
-		}
 	}
 	return ""
 }

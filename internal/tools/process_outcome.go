@@ -15,23 +15,25 @@ import (
 const processTailLimit = 4096
 
 type CommandOutcome struct {
-	ID           string               `json:"id,omitempty"`
-	Run          string               `json:"run,omitempty"`
-	State        string               `json:"state"`
-	Purpose      string               `json:"purpose"`
-	Operation    string               `json:"operation,omitempty"`
-	RetryKey     string               `json:"retry_key,omitempty"`
-	Diagnostic   string               `json:"diagnostic_hash,omitempty"`
-	RetryTarget  string               `json:"-"`
-	RetryScope   string               `json:"-"`
-	Verification *memory.Prerequisite `json:"-"`
-	Exit         *int64               `json:"exit,omitempty"`
-	NativeExit   *uint32              `json:"native_exit,omitempty"`
-	ElapsedMS    int64                `json:"elapsed_ms"`
-	Retained     int64                `json:"retained_from,omitempty"`
-	Next         int64                `json:"next,omitempty"`
-	WaitTimedOut bool                 `json:"wait_timed_out,omitempty"`
-	OutputState  string               `json:"output_state,omitempty"`
+	ID                 string               `json:"id,omitempty"`
+	Run                string               `json:"run,omitempty"`
+	State              string               `json:"state"`
+	Purpose            string               `json:"purpose"`
+	Operation          string               `json:"operation,omitempty"`
+	RetryKey           string               `json:"retry_key,omitempty"`
+	Diagnostic         string               `json:"diagnostic_hash,omitempty"`
+	RetryTarget        string               `json:"-"`
+	RetryScope         string               `json:"-"`
+	Verification       *memory.Prerequisite `json:"-"`
+	Exit               *int64               `json:"exit,omitempty"`
+	NativeExit         *uint32              `json:"native_exit,omitempty"`
+	ElapsedMS          int64                `json:"elapsed_ms"`
+	Retained           int64                `json:"retained_from,omitempty"`
+	Next               int64                `json:"next,omitempty"`
+	WaitTimedOut       bool                 `json:"wait_timed_out,omitempty"`
+	OutputState        string               `json:"output_state,omitempty"`
+	VerificationStatus string               `json:"verification_status,omitempty"`
+	ExecutionIdentity  ExecutionIdentity    `json:"-"`
 }
 
 func (out CommandOutcome) Terminal() bool {
@@ -91,6 +93,11 @@ func annotateCommandOutcome(detail *CallDetail, item *session.Session, args map[
 		outcome.Run, outcome.Purpose, outcome.Operation = item.Snapshot().Run.RunID, commandPurpose(args), CommandOperation(command)
 		outcome.RetryScope = scope
 		verified := outcome.Passed() && outcome.Purpose == "verification"
+		if verified && skippedGoVerification(command, launch, detail.Content) {
+			outcome.VerificationStatus = "skipped"
+			detail.Content += "\nGo verification was skipped."
+			verified = false
+		}
 		if launch != nil {
 			outcome.RetryKey, outcome.RetryTarget = launch.retryKey(scope), retryTargetName(launch.resolved)
 			if verified {
@@ -113,6 +120,30 @@ func annotateCommandOutcome(detail *CallDetail, item *session.Session, args map[
 	}
 }
 
+func skippedGoVerification(command string, launch *directLaunch, output string) bool {
+	return goVerificationCommand(command, launch) && onlySkippedGoTests(output)
+}
+
+func goVerificationCommand(command string, launch *directLaunch) bool {
+	var program string
+	var args []string
+	if launch != nil {
+		program, args = launch.resolved, launch.arguments
+	} else {
+		words := shellPolicyTokens(command)
+		if len(words) == 0 {
+			return false
+		}
+		program, args = words[0], words[1:]
+	}
+	return strings.TrimSuffix(shellCommandName(program), ".exe") == "go" && len(args) > 0 && args[0] == "test"
+}
+
+func onlySkippedGoTests(output string) bool {
+	return !strings.Contains(output, "--- PASS:") &&
+		(strings.Contains(output, "--- SKIP:") || strings.Contains(output, "[no tests to run]") || strings.Contains(output, "[no test files]"))
+}
+
 func (item *managedProcess) outcome() CommandOutcome {
 	item.mu.Lock()
 	defer item.mu.Unlock()
@@ -122,11 +153,14 @@ func (item *managedProcess) outcome() CommandOutcome {
 	}
 	out := CommandOutcome{ID: item.id, Run: item.runID, State: state, Purpose: item.purpose,
 		Operation: item.operation, RetryKey: item.retryKey, RetryTarget: item.target, RetryScope: item.scope,
-		ElapsedMS: ended.Sub(item.started).Milliseconds()}
+		ElapsedMS: ended.Sub(item.started).Milliseconds(), ExecutionIdentity: item.executionIdentity}
 	if !item.ended.IsZero() && item.err == nil {
 		commandExit(&out, item.exit)
 	}
 	out.Retained, out.Next = item.output.processBounds()
+	if item.verificationSkipped {
+		out.VerificationStatus = "skipped"
+	}
 	if out.Failed() && out.Next > 0 {
 		out.Diagnostic = retryDiagnostic(item.output.readProcess(0, true, false).text)
 	}

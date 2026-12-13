@@ -196,7 +196,7 @@ func TestDirectLaunchRejectsAmbiguousMissingAndUnsafeOptions(t *testing.T) {
 		{map[string]any{"executable": "fixture", "arguments": []any{17}}, "arguments[0]"},
 		{map[string]any{"executable": "fixture", "environment": map[string]any{"LD_PRELOAD": "fixture"}}, "environment accepts PATH"},
 		{map[string]any{"executable": "fixture", "environment": map[string]any{"PATH": "relative"}}, "PATH entries must be absolute"},
-		{map[string]any{"executable": "unavailable-argv-fixture"}, "executable is missing"},
+		{map[string]any{"executable": "unavailable-argv-fixture"}, "command was not found on the effective PATH"},
 	}
 	interpreter := "sh"
 	if runtime.GOOS == "windows" {

@@ -187,6 +187,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
 - `list_dir {path?,depth?}` enumerates a directory with directories first, case-insensitive alphabetical order, two-space nesting,
   configured ignored directories, depth 1 by default and 3 maximum, and a configured result cap.
   Inaccessible descendants are skipped and counted instead of aborting the enumeration. Directories end in `/`; an empty result is `directory is empty`.
+  `list_dir {repository}` by itself resolves a named source checkout from the selected workspace and current profile's registered folders. It returns bounded candidate paths and an ambiguity state. It skips unrelated network locations and leaves workspace selection and access unchanged.
 - `write_file {path,content}` atomically creates or replaces a file, creates parent directories, and refuses content over 512 KiB.
   A successful result reports the path and written line count. After a successful write or edit, `tools.diagnostics` maps the file extension to a local
   language-server command. If its executable is installed, Agent_b starts it under the same OS identity as `shell`, reuses it for that folder, and sends
@@ -386,7 +387,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
 - `model.retry` `{turn,next_turn?,reason:truncated_tool_call|malformed_tool_history|announced_action|model_connection,tool,attempt,max_attempts}` is a visible harness-authored event. Connection retries carry `class`, `partial` and `delay_ms`. Stream recovery uses `stream_empty` or `stream_interrupted` in `class`.
   `announced_action` adds the user-role harness note `[harness note]\nContinue from the recorded context.` once; the other retry reasons never create a user-role message or other mid-run prompt injection.
 - `tool.call` [4] `{turn,call_id,name,args}`; `tool.result` [4] `{turn,call_id,name,ok,operator_context,untrusted,ms,bytes,tokens,preview,...tool_metadata}`;
-  Command calls can carry local `command_outcome {id?,run?,state,purpose,operation?,exit?,native_exit?,elapsed_ms,retained_from?,next?,wait_timed_out?,output_state?}`. A process list can carry several outcomes. The tool result's `ok` records whether the call delivered its result. The command state and exit fields record what happened to the child.
+  Operating-system calls can carry `execution_identity` and a fixed `execution_reason` when already observed. Command calls can carry local `command_outcome {id?,run?,state,purpose,operation?,exit?,native_exit?,elapsed_ms,retained_from?,next?,wait_timed_out?,output_state?,verification_status?}`. A process list can carry several outcomes. The tool result's `ok` records whether the call delivered its result. The command state and exit fields record what happened to the child. A wholly skipped Go verification records `verification_status:skipped` independently of exit status.
   `tool.toggled` [4] `{name,enabled}`. `operator_context:true` marks a shell/file call that executed with the Agent_b operator identity or a `call_service` call
   whose `exec:` credential derives from that identity. A nonzero shell exit produces `ok:false`; its model-visible result begins with `error:`,
   includes `exit=<code>`, and retains nonempty combined stdout/stderr.

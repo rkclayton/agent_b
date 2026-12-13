@@ -134,6 +134,7 @@ func (a *harnessApp) wireTools() {
 	toolRegistry := registeredToolCatalog(a.cfg, fileIdentity, coordinator, catalogBindings{
 		shell: shellTool, fetch: fetchTool, remember: rememberTool, recall: recallTool, delegate: delegateTool,
 		service: callServiceTool, image: imageTool, process: processTool, cron: a.cronManager, code: tools.NewCode(diagnostics), source: a.web.VisualizationSource,
+		repositories: a.registry.LookupRepository,
 	})
 	// the threshold under which a PDF is sent inline rather
 	// than read from its extracted text.
@@ -172,24 +173,25 @@ func (a *harnessApp) startCron() {
 }
 
 type catalogBindings struct {
-	shell    *tools.Shell
-	fetch    *tools.Fetch
-	remember *tools.Remember
-	recall   *tools.Recall
-	delegate *tools.Delegate
-	service  *tools.CallService
-	image    *tools.Image
-	process  *tools.Process
-	cron     *cron.Manager
-	code     *tools.Code
-	source   func(*session.Session, string) (string, bool)
+	shell        *tools.Shell
+	fetch        *tools.Fetch
+	remember     *tools.Remember
+	recall       *tools.Recall
+	delegate     *tools.Delegate
+	service      *tools.CallService
+	image        *tools.Image
+	process      *tools.Process
+	cron         *cron.Manager
+	code         *tools.Code
+	source       func(*session.Session, string) (string, bool)
+	repositories tools.RepositoryLookup
 }
 
 // registeredToolCatalog fixes the order and wrappers used in every model request.
 func registeredToolCatalog(cfg *config.Config, fileIdentity *tools.FileIdentity, coordinator *tools.FileCoordinator, bound catalogBindings) *tools.Registry {
 	return tools.New(
 		fileIdentity.Wrap(tools.NewReadFile(cfg.Tools.ReadFile)),
-		fileIdentity.Wrap(tools.NewListDir(cfg.Tools.ListDir)),
+		fileIdentity.Wrap(tools.NewListDir(cfg.Tools.ListDir, bound.repositories)),
 		fileIdentity.Wrap(tools.NewWriteFile(coordinator)),
 		fileIdentity.Wrap(tools.NewEditFile(coordinator)),
 		tools.NewSearch(

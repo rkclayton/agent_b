@@ -990,7 +990,11 @@ func (r *Runner) routeByIdentity(ctx context.Context, s *session.Session, runID,
 			}
 			switch name {
 			case "read_file", "list_dir", "search", "search_text", "find_files":
-				return r.callFileAsOperator(ctx, s, name, args), true
+				outcome := r.callFileAsOperator(ctx, s, name, args)
+				outcome.Metadata = mergeResultMetadata(outcome.Metadata, map[string]any{
+					"execution_identity": string(tools.ExecutionUser), "execution_reason": "service_identity_unavailable",
+				})
+				return outcome, true
 			case "write_file", "edit_file", "shell", "process", "run_script", "call_service":
 				if name == "process" && !processStart {
 					break
@@ -998,7 +1002,8 @@ func (r *Runner) routeByIdentity(ctx context.Context, s *session.Session, runID,
 				if s.Scratch && (name == "write_file" || name == "edit_file") {
 					break
 				}
-				return tools.CallOutcome{FailureClass: ClassDenied, Content: "error: service identity not set up"}, true
+				return tools.CallOutcome{FailureClass: ClassDenied, Content: "error: service identity not set up",
+					Metadata: map[string]any{"execution_identity": string(tools.ExecutionUnavailable), "execution_reason": "service_identity_unavailable"}}, true
 			}
 		}
 	}

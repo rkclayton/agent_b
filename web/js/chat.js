@@ -1654,7 +1654,7 @@ function toolTick(sessionID, entry, thought = null, change = null) {
   const liveCommand = !entry.result && (entry.name === "shell" || entry.name === "run_script" || (entry.name === "process" && entry.args?.action === "start"));
   const label = granted ? `Helper · ${granted} · read-only` : covered || (liveCommand && `Running ${target}`) || (entry.result && concreteToolLabel(entry, workspace)) || (target ? `${action} · ${target}` : action);
   const commandStatus = commandOutcomeLabel(entry.result?.command_outcome);
-  const phrase = `${failed ? "Failed · " : ""}${commandStatus && (failed || entry.name === "process") ? `${commandStatus} · ` : ""}${label}`;
+  const phrase = `${failed ? "Failed · " : ""}${commandStatus && (failed || entry.name === "process" || entry.result?.command_outcome?.verification_status === "skipped") ? `${commandStatus} · ` : ""}${label}`;
   setText(view.button.children[0], open ? "▾" : "▸");
   setText(view.button.children[1], phrase);
   // item 363: the tooltip is the start of the step's contents, not the row's words
@@ -1722,7 +1722,8 @@ function toolTick(sessionID, entry, thought = null, change = null) {
         content = split < 0 ? "" : content.slice(split + 1);
       }
       const detail = change ? changeDetail(entry, content) : { args: entry.args, content };
-      view.pre.textContent = child ? delegateDetail(detail.args, child) : `${entry.name}${result ? ` · ${result}` : ""}${commandStatus ? ` · ${commandStatus}` : ""}${partial ? " · partial" : ""}${shortened}${providers}\narguments\n${JSON.stringify(detail.args, null, 2)}${detail.content ? `\n\nresult\n${detail.content}` : ""}`;
+      const runtime = entry.result?.execution_identity;
+      view.pre.textContent = child ? delegateDetail(detail.args, child) : `${entry.name}${runtime ? ` · ${runtime}` : ""}${result ? ` · ${result}` : ""}${commandStatus ? ` · ${commandStatus}` : ""}${partial ? " · partial" : ""}${shortened}${providers}\narguments\n${JSON.stringify(detail.args, null, 2)}${detail.content ? `\n\nresult\n${detail.content}` : ""}`;
       view.displayedResult = view.loaded;
       view.displayedError = view.loadError;
     }

@@ -94,7 +94,7 @@ type runState struct {
 	skillIndex                                                     string
 	ownedSchedule                                                  bool
 	occurrence                                                     *cron.Occurrence
-	scheduled, serviceIdentityObserved, serviceIdentityUnavailable bool
+	scheduled bool
 	schemaReferences                                               map[string]map[string]any
 	budgetErr                                                      error
 	budgetBusy                                                     bool
@@ -257,21 +257,10 @@ func (x *runState) start() runOutcome {
 	x.pinReady = true
 	r.beginFlight(x.s.ID, x.runID)
 	x.flightReady = true
-	if cfg := r.cfg(); !cfg.Shell.ServiceAccount.Enabled {
-		log.Printf("tool identity: process (service split disabled) session=%s run=%s", x.s.ID, x.runID)
-	} else if !cfg.Shell.OperatorContext {
-		x.serviceIdentityObserved = true
-		if err := r.tools.PreflightServiceIdentity(); err != nil {
-			x.serviceIdentityUnavailable = true
-			log.Printf("tool identity: service identity not set up session=%s run=%s reason=%q", x.s.ID, x.runID, err.Error())
-			if r.identityInvitation.CompareAndSwap(false, true) {
-				r.bus.Publish(events.New(events.ServiceIdentityUnavailable, x.s.ID, x.runID, serviceIdentityUnavailableData(err.Error())))
-			}
-		} else {
-			log.Printf("tool identity: service session=%s run=%s", x.s.ID, x.runID)
-		}
-	} else {
+	if cfg := r.cfg(); cfg.Shell.OperatorContext {
 		log.Printf("tool identity: operator mode session=%s run=%s", x.s.ID, x.runID)
+	} else if !cfg.Shell.ServiceAccount.Enabled {
+		log.Printf("tool identity: process (service split disabled) session=%s run=%s", x.s.ID, x.runID)
 	}
 	x.runCfg = r.cfg().Run
 	if x.runCfg.MaxWallClockSeconds <= 0 {
@@ -377,7 +366,8 @@ func (x *runState) turnBoundary() runOutcome {
 	state.Turn = x.turn
 	x.s.SetRun(state)
 	x.s.RefreshImageCapability(settings, x.connection)
-	x.capabilities = r.effectiveRequestCapabilities(x.ctx, x.s, x.connection, settings, x.scheduled, x.occurrence != nil, x.serviceIdentityObserved, x.serviceIdentityUnavailable)
+	observedIdentity, missingIdentity := r.observeRequestIdentity(settings.Shell, x.s, x.runID)
+	x.capabilities = r.effectiveRequestCapabilities(x.ctx, x.s, x.connection, settings, x.scheduled, x.occurrence != nil, observedIdentity, missingIdentity)
 	x.enabled, x.toolNames = x.capabilities.enabled, x.capabilities.names
 	x.schemas, x.schemaReferences = x.capabilities.schemas, x.capabilities.references
 	x.points.offered(x.toolNames)

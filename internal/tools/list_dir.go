@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,25 +20,54 @@ type ListDir struct {
 	cfg     config.ListDirTool
 	ignored map[string]bool
 	readDir func(string) ([]os.DirEntry, error)
+	lookup  RepositoryLookup
 }
 
-func NewListDir(cfg config.ListDirTool) *ListDir {
+type RepositoryLookup func(context.Context, *session.Session, string) (session.RepositoryLookup, error)
+
+func NewListDir(cfg config.ListDirTool, lookup ...RepositoryLookup) *ListDir {
 	t := &ListDir{cfg: cfg, ignored: map[string]bool{"build": true}, readDir: os.ReadDir}
+	if len(lookup) > 0 {
+		t.lookup = lookup[0]
+	}
 	for _, name := range cfg.Ignore {
 		t.ignored[name] = true
 	}
 	return t
 }
 func (*ListDir) Name() string { return "list_dir" }
-func (*ListDir) Description() string {
+func (t *ListDir) Description() string {
+	if t.lookup != nil {
+		return "List a directory. Use repository alone to look up a named checkout from the selected folder and known local projects."
+	}
 	return "List entries under local directory path to depth. Unlike search, it enumerates contents without a filename pattern."
 }
-func (*ListDir) Schema() map[string]any {
-	return map[string]any{"type": "object", "properties": map[string]any{
+func (t *ListDir) Schema() map[string]any {
+	arguments := map[string]any{
 		"path":  map[string]any{"description": "Folder to list; defaults to the current folder.", "type": "string", "default": "."},
-		"depth": map[string]any{"description": "Directory levels to list, from one (default) through three.", "type": "integer", "default": 1, "maximum": 3}}}
+		"depth": map[string]any{"description": "Directory levels to list, from one (default) through three.", "type": "integer", "default": 1, "maximum": 3},
+	}
+	if t.lookup != nil {
+		arguments["repository"] = map[string]any{"type": "string", "maxLength": 128, "description": "A checkout name. If lookup is ambiguous, ask which candidate to use. Lookup does not grant folder access."}
+	}
+	return map[string]any{"type": "object", "properties": arguments}
 }
 func (t *ListDir) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
+	if value, present := args["repository"]; present {
+		if t.lookup == nil {
+			return "", failuref(FailureNotFound, "checkout lookup is unavailable")
+		}
+		name, ok := value.(string)
+		if !ok || len(args) != 1 {
+			return "", failuref(FailureInvalidArgs, "pass the checkout name in repository by itself")
+		}
+		answer, err := t.lookup(ctx, s, name)
+		if err != nil {
+			return "", err
+		}
+		raw, err := json.Marshal(answer)
+		return string(raw), err
+	}
 	cfg, ignored := t.config()
 	cfg.MaxEntries = config.ContextToolLimit(cfg.MaxEntries, 300, toolWindow(s))
 	path, _ := args["path"].(string)

@@ -666,17 +666,12 @@ func TestPermissionDeniedOutput(t *testing.T) {
 	}
 }
 
-func TestServiceBoundaryReasonOffersOverrideOnlyForOperatorVisibleAbsoluteExecutable(t *testing.T) {
-	executable := filepath.Join(t.TempDir(), "python.exe")
-	if err := os.WriteFile(executable, []byte("fixture"), 0600); err != nil {
-		t.Fatal(err)
+func TestServiceBoundaryRequiresObservedAccessDenial(t *testing.T) {
+	if reason := serviceBoundaryReason("The command is not recognized as the name of a cmdlet"); reason != "" {
+		t.Fatalf("command lookup was treated as a permission denial: %q", reason)
 	}
-	output := "The term '" + executable + "' is not recognized as the name of a \r\n cmdlet"
-	if reason := serviceBoundaryReason("& "+quotePowerShellTest(executable)+" task.py", output); !strings.Contains(reason, "user-visible executable") {
-		t.Fatalf("reason=%q", reason)
-	}
-	if reason := serviceBoundaryReason("missing-command task.py", "missing-command is not recognized as the name of a cmdlet"); reason != "" {
-		t.Fatalf("a typo must not offer an operator retry: %q", reason)
+	if reason := serviceBoundaryReason("Access is denied."); reason != "service account was denied permission" {
+		t.Fatalf("observed denial lost its service context: %q", reason)
 	}
 }
 

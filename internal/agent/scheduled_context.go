@@ -23,7 +23,7 @@ func (r *Runner) scheduledGuidanceFor(ctx context.Context, chat *session.Session
 		if r.hasPolicyChatGrant(chat.ID, policyChatKey(name, nil)) {
 			continue
 		}
-		if approvalRequired(cfg.Approval.Mode, name) || name == "run_script" && cfg.Shell.ServiceAccount.Enabled {
+		if approvalRequired(cfg.Approval.Mode, name) || name == "run_script" && cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext {
 			policy = append(policy, name)
 		}
 	}

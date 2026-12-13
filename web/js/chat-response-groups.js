@@ -300,6 +300,7 @@ function uniqueFailures(items) {
 
 export function commandOutcomeLabel(outcome) {
   if (!outcome) return "";
+  if (outcome.verification_status === "skipped") return "Verification skipped";
   if (outcome.wait_timed_out) return "Wait timed out · process running";
   switch (outcome.state) {
     case "exited": return `Exit ${outcome.exit}`;
@@ -318,7 +319,7 @@ export function responseStepOutcome(items = [], { movedPast = false } = {}) {
     const outcome = item?.result?.command_outcome;
     const failed = itemFailed(item);
     if (outcome?.purpose === "verification" && outcome.operation) {
-      if (failed) openChecks.add(outcome.operation);
+      if (failed || outcome.verification_status === "skipped") openChecks.add(outcome.operation);
       else if (outcome.state === "exited" && outcome.exit === 0) openChecks.delete(outcome.operation);
     }
   }

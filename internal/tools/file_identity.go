@@ -83,13 +83,19 @@ func (t *identityFileTool) Call(ctx context.Context, s *session.Session, args ma
 	return detail.Content, detail.Err
 }
 
-func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) CallDetail {
+func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) (detail CallDetail) {
+	if t.tool.Name() == "list_dir" && args["repository"] != nil {
+		result, err := t.tool.Call(ctx, s, args)
+		return CallDetail{Content: result, Err: err}
+	}
 	if path, _ := args["path"].(string); t.tool.Name() == "read_file" && session.IsRetainedResultPath(path) {
 		if reader, ok := t.tool.(*ReadFile); ok {
 			return reader.retained(ctx, s, path, args)
 		}
 	}
 	service, operatorContext, trusted, credential, runner := t.identity.snapshot()
+	var actor ExecutionIdentity
+	defer func() { identifyExecution(&detail, actor) }()
 	t.identity.mu.RLock()
 	unavailable := t.identity.unavailable
 	t.identity.mu.RUnlock()
@@ -105,14 +111,20 @@ func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session,
 		return withSearchIdentity(ctx, name)
 	}
 	if operatorContext {
+		actor = ExecutionOverride
 		result, err := t.tool.Call(callContext(withOSPathPolicy(ctx), "operator", "operator"), s, args)
 		return CallDetail{Content: result, Err: err, OperatorContext: true}
 	}
 	if trustedPath(target, trusted) {
+		actor = ExecutionUser
+		if service.Enabled {
+			actor = ExecutionApproved
+		}
 		result, err := t.tool.Call(callContext(withOSPathPolicy(ctx), "trusted", "trusted"), s, args)
 		return CallDetail{Content: result, Err: err, OperatorContext: true}
 	}
 	if !service.Enabled || unavailable != "" {
+		actor = ExecutionUser
 		result, err := t.tool.Call(callContext(ctx, "bound", "bound"), s, args)
 		// with no service identity the outside-folder refusal offers
 		// the same operator decision the service posture offers, and holds;
@@ -144,6 +156,7 @@ func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session,
 	// stat means the path exists — measured the two apart).
 	missing := false
 	result, err := runner(service, password, func() (string, error) {
+		actor = ExecutionService
 		result, err := t.tool.Call(callContext(ctx, "service:"+service.Domain+"\\"+service.Account, "service"), s, args)
 		// cold review: only the jail's outside-folder refusal is judged;
 		// a permission error inside the folder is the service account's denial
@@ -209,6 +222,9 @@ func (t *identityFileTool) PreflightServiceIdentity() error {
 	if err != nil {
 		return t.identity.markUnavailable(err.Error())
 	}
+	t.identity.mu.Lock()
+	t.identity.unavailable = ""
+	t.identity.mu.Unlock()
 	return nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,9 +13,10 @@ import (
 const repositoryLimit = 256
 
 type Repository struct {
-	Path    string `json:"repo"`
-	Name    string `json:"name"`
-	Missing bool   `json:"missing,omitempty"`
+	Path    string   `json:"repo"`
+	Name    string   `json:"name"`
+	Missing bool     `json:"missing,omitempty"`
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 type repositoryIndex struct {
@@ -26,12 +28,21 @@ func readRepositories(profile string) ([]Repository, error) {
 		return []Repository{}, nil
 	}
 	for _, path := range []string{filepath.Join(profile, "repos.json"), filepath.Join(profile, "plans", "repos.json")} {
-		data, err := os.ReadFile(path)
+		file, err := os.Open(path)
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
 			return nil, err
+		}
+		const indexBytes = 2 << 20
+		data, err := io.ReadAll(io.LimitReader(file, indexBytes+1))
+		_ = file.Close()
+		if err != nil {
+			return nil, err
+		}
+		if len(data) > indexBytes {
+			return nil, fmt.Errorf("folder index is too large")
 		}
 		var index repositoryIndex
 		if err = json.Unmarshal(data, &index); err != nil {
@@ -44,6 +55,9 @@ func readRepositories(profile string) ([]Repository, error) {
 			}
 			entry.Path = filepath.Clean(entry.Path)
 			entry.Name = filepath.Base(entry.Path)
+			if len(entry.Aliases) > 8 {
+				entry.Aliases = entry.Aliases[:8]
+			}
 			values = append(values, entry)
 		}
 		return values, nil

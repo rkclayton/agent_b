@@ -22,6 +22,8 @@ type managedProcess struct {
 	purpose, operation, state, stopState string
 	retryKey, target, scope, workspace   string
 	directVerificationTarget             string
+	executionIdentity                     ExecutionIdentity
+	verificationSkipped                  bool
 	process                              runningShellProcess
 	output                               *lockedBuffer
 	done                                 chan struct{}
@@ -228,7 +230,8 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 	}
 	item := &managedProcess{id: id, sessionID: s.ID, runID: runID, command: command, purpose: initial.Purpose, operation: initial.Operation,
 		retryKey: initial.RetryKey, target: initial.RetryTarget, scope: scope, workspace: workspace,
-		state: "running", started: started, process: proc, output: output, done: make(chan struct{})}
+		state: "running", started: started, process: proc, output: output, done: make(chan struct{}),
+		executionIdentity: launchedIdentity(cfg, service)}
 	if launch != nil {
 		item.directVerificationTarget = launch.verificationTarget()
 	}
@@ -246,6 +249,13 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 		if deadline != nil {
 			deadline.Stop()
 		}
+		skipped := false
+		if err == nil && exit == 0 && item.purpose == "verification" {
+			retained, _ := output.processBounds()
+			if retained == 0 && goVerificationCommand(command, launch) {
+				skipped = onlySkippedGoTests(output.String())
+			}
+		}
 		item.mu.Lock()
 		item.exit, item.err, item.ended = exit, err, time.Now()
 		switch {
@@ -255,12 +265,14 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 			item.state = "unknown"
 		default:
 			item.state = "exited"
+			item.verificationSkipped = skipped
 		}
 		item.mu.Unlock()
 		item.treeActive()
 		close(item.done)
 	}()
 	detail := CallDetail{Content: "started " + id, OperatorContext: operator || cfg.OperatorContext, Metadata: map[string]any{"command_outcome": initial}}
+	identifyExecution(&detail, item.executionIdentity)
 	if launch != nil {
 		detail.Content += "\nWorking directory: " + workspace
 		detail.Metadata["working_directory"], detail.Metadata["resolved_executable"] = workspace, executable
@@ -289,7 +301,12 @@ func (item *managedProcess) stop(state string) {
 }
 
 func processDetail(content string, outcome CommandOutcome) CallDetail {
-	return CallDetail{Content: content, Metadata: map[string]any{"command_outcome": outcome}}
+	if outcome.VerificationStatus == "skipped" {
+		content += "\nGo verification was skipped."
+	}
+	detail := CallDetail{Content: content, Metadata: map[string]any{"command_outcome": outcome}}
+	identifyExecution(&detail, outcome.ExecutionIdentity)
+	return detail
 }
 
 func (p *Process) control(ctx context.Context, s *session.Session, args map[string]any, action string) CallDetail {
@@ -384,7 +401,7 @@ func (p *Process) control(ctx context.Context, s *session.Session, args map[stri
 
 func (item *managedProcess) waitResult() CallDetail {
 	outcome := item.outcome()
-	if outcome.Passed() && outcome.Purpose == "verification" {
+	if outcome.Passed() && outcome.Purpose == "verification" && outcome.VerificationStatus != "skipped" {
 		if item.directVerificationTarget != "" {
 			outcome.Verification = verifiedProjectTarget(item.directVerificationTarget, item.workspace, item.scope, item.operation)
 		} else {

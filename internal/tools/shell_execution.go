@@ -66,12 +66,12 @@ func (s *Shell) Description() string {
 	// the description names the dialect the command actually runs in.
 	syntax := shellHostFor(cfg).Dialect()
 	description := "Run one command for its immediate result. Use executable with arguments for a native program, command for shell syntax, and process for work you need to wait on. When changing folders use Set-Location (PowerShell syntax, not cmd.exe's `cd /d`). " + commandFolderDescription + " "
-	if cfg.ServiceAccount.Enabled {
+	if cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
 		description += "Shell has no public network (enforced outside the tool layer); use web_search or fetch_url for public network reads. "
 	}
 	description += "Use run_script for multiline source. Use working_directory for an executable's one-time folder override. " + syntax
 	description += " Run `& $env:AGENTB_EXE browser` with no further arguments to read its page-rendering and driving verbs on demand."
-	if cfg.ServiceAccount.Enabled && len(operatorCommands) > 0 {
+	if cfg.ServiceAccount.Enabled && !cfg.OperatorContext && len(operatorCommands) > 0 {
 		description += " Git and other configured commands need one decision per run; expect one prompt, not one per call."
 	}
 	return description
@@ -251,7 +251,7 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 			login.Arm(p.PID())
 		}
 	}
-	detail = waitShellProcess(ctx, process, usedService, timeout, cfg, output, command)
+	detail = waitShellProcess(ctx, process, usedService, timeout, cfg, output)
 	annotateCommandOutcome(&detail, item, args, command, workspace, commandExecutionScope(workspace, host.Executable, commandActor(cfg, forceOperator, usedService)), nil)
 	changes.finish(ctx, detail)
 	return powerShellTextWriteNotice(host, command, detail)
@@ -307,7 +307,7 @@ func (s *Shell) callDirect(ctx context.Context, item *session.Session, args map[
 		}
 		detail = CallDetail{Err: declareCause(err, FailureInternal), Metadata: mergeCommandOutcome(nil, CommandOutcome{State: "launch_failed"})}
 	} else {
-		detail = waitShellProcess(ctx, process, usedService, commandTimeout(args["timeout_s"], cfg), cfg, output, command)
+		detail = waitShellProcess(ctx, process, usedService, commandTimeout(args["timeout_s"], cfg), cfg, output)
 	}
 	annotateCommandOutcome(&detail, item, args, command, launch.directory, commandExecutionScope(launch.directory, launch.resolved, commandActor(cfg, operator, usedService)), launch)
 	detail.Metadata["working_directory"] = launch.directory
@@ -382,7 +382,7 @@ func outsideMetadata(folders []string, boundary bool) map[string]any {
 	return map[string]any{"outside_folders": folders, "outside_folder_card": boundary}
 }
 
-func waitShellProcess(ctx context.Context, process runningShellProcess, usedService bool, timeout int, cfg config.Shell, output *lockedBuffer, operatorCommand string) (detail CallDetail) {
+func waitShellProcess(ctx context.Context, process runningShellProcess, usedService bool, timeout int, cfg config.Shell, output *lockedBuffer) (detail CallDetail) {
 	type waitResult struct {
 		code int
 		err  error
@@ -392,6 +392,7 @@ func waitShellProcess(ctx context.Context, process runningShellProcess, usedServ
 	defer func() {
 		outcome.ElapsedMS = time.Since(started).Milliseconds()
 		detail.Metadata = mergeCommandOutcome(detail.Metadata, outcome)
+		identifyExecution(&detail, launchedIdentity(cfg, usedService))
 	}()
 	done := make(chan waitResult, 1)
 	go func() {
@@ -458,9 +459,14 @@ func waitShellProcess(ctx context.Context, process runningShellProcess, usedServ
 			content += "\ngit needs a sign-in on this computer: sign in once from your own terminal"
 		}
 		if usedService {
-			if reason := serviceBoundaryReason(operatorCommand, body); reason != "" {
+			if reason := serviceBoundaryReason(body); reason != "" {
 				return CallDetail{Content: content, OperatorOverrideReason: reason, Metadata: metadata}
 			}
+		}
+		lower := strings.ToLower(body)
+		if strings.Contains(lower, "is not recognized as the name of a cmdlet") || strings.Contains(lower, "command not found") {
+			metadata["execution_reason"] = "command_missing"
+			return CallDetail{Err: failuref(FailureNotFound, "command was not found in the effective command environment\n%s", content), Metadata: metadata}
 		}
 		return CallDetail{Err: failuref(FailureExitNonzero, "command failed\n%s", content), Metadata: metadata}
 	}

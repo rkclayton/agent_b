@@ -39,6 +39,10 @@ Connections are entered again; their keys are still in the credential store unde
 
 <!-- agent-help: Settings pages -->
 Open **File → Settings**. Configure and test models in **Models** and edit instructions in **Agents**. Manage skills and tools in **Agents → Skills & Tools**. **Credentials** holds sign-ins, keys and connectors. **Permissions** owns command confirmation and service identity. Use **Storage** for folders and retained results, **Phone** for pairing and access, and **Advanced → View effective prompt** for the current request instructions and offered tools.
+
+Use the live execution context in the prompt and the tool result to tell which identity ran a command. The optional service identity is off by default. With it off, check the current user's PATH and file access first. A skipped test is a separate verification outcome.
+
+For a named source checkout, pass its name alone as `list_dir.repository`. Ask which candidate to use when the result is ambiguous. The installed app, saved profile and source checkout are separate locations. Use an explicit folder choice for repository work.
 <!-- /agent-help -->
 
 ## When the app cannot start

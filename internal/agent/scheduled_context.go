@@ -53,9 +53,9 @@ func (r *Runner) scheduledGuidance(ctx context.Context, chat *session.Session, n
 	}
 	if (offered["shell"] || offered["run_script"] || offered["process"]) && cfg.Shell.ConfirmUntrustedOperator() && !untrustedConfirmOff(ctx, chat) {
 		if chat.ExternalContentSeen() {
-			notes = append(notes, "This chat has received outside content. Commands using the operator identity require confirmation after outside content.")
+			notes = append(notes, "This chat has received outside content. Commands running as the user require confirmation after outside content.")
 		} else {
-			notes = append(notes, "Commands using the operator identity will require confirmation if this chat reads outside content.")
+			notes = append(notes, "Commands running as the user will require confirmation if this chat reads outside content.")
 		}
 		if cfg.Shell.QuickCheckUntrusted && !r.gate.unattended(chat) {
 			notes = append(notes, "The configured quick check can confirm a matching command before an approval card.")

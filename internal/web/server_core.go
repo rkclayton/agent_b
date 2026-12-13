@@ -241,8 +241,15 @@ func (s *Server) SetStats(manager *stats.Manager)                 { s.statsState
 func (s *Server) SetOperatorFiles(manager *operatorfiles.Manager) { s.operatorFiles = manager }
 func (s *Server) SetReplay(replay *projection.Replay)             { s.replay = replay }
 func (s *Server) SetProjection(projector *projection.Store, writers *events.Writers) {
+	s.mu.Lock()
 	s.projector, s.writers = projector, writers
 	s.retainedResults.Store(writers.RetainedResults())
+	s.mu.Unlock()
+}
+func (s *Server) projectionView() (*projection.Store, *events.Writers) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.projector, s.writers
 }
 func (s *Server) SetShellSecurity(store *credential.Store, shell *tools.Shell) {
 	s.credential = store

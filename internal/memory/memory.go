@@ -56,6 +56,20 @@ func (m *Manager) Path(workspace string) string {
 	return m.folderFile(workspace, RepoRoot(workspace))
 }
 
+// DisplayPath finds an already-stored folder note file using only local memory
+// files. Execution still resolves the selected workspace's actual repository.
+func (m *Manager) DisplayPath(workspace string) string {
+	for dir := filepath.Clean(workspace); ; dir = filepath.Dir(dir) {
+		path := m.folderFile(dir, dir)
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return path
+		}
+		if filepath.Dir(dir) == dir {
+			return m.folderFile(workspace, "")
+		}
+	}
+}
+
 func (m *Manager) folderFile(workspace, repo string) string {
 	if repo != "" {
 		workspace = repo

@@ -9,6 +9,11 @@ import (
 	"harness/internal/events"
 )
 
+type deferredProjection struct {
+	load   func() (Snapshot, error)
+	loaded bool
+}
+
 // Store is a discardable live cache over JSONL. It has no persisted state: the first
 // snapshot projects through a captured record boundary; later durable records are
 // folded once and emitted as versioned projection patches.
@@ -18,7 +23,7 @@ type Store struct {
 	states      map[string]Snapshot
 	sources     map[string]events.LogCursor
 	initialized map[string]bool
-	deferred    map[string]bool
+	deferred    map[string]*deferredProjection
 	stale       map[string]string
 	subscribers map[int]chan Patch
 	next        int
@@ -27,14 +32,45 @@ type Store struct {
 func NewStore() *Store {
 	return &Store{
 		cache: NewCache(), states: map[string]Snapshot{}, sources: map[string]events.LogCursor{},
-		initialized: map[string]bool{}, deferred: map[string]bool{}, stale: map[string]string{}, subscribers: map[int]chan Patch{},
+		initialized: map[string]bool{}, deferred: map[string]*deferredProjection{}, stale: map[string]string{}, subscribers: map[int]chan Patch{},
 	}
 }
 
-func (s *Store) SeedChatList(state Snapshot) {
+func (s *Store) SeedChatList(state Snapshot, load func() (Snapshot, error)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.states[state.ID], s.initialized[state.ID], s.deferred[state.ID] = state, true, true
+	s.states[state.ID], s.initialized[state.ID] = state, true
+	s.deferred[state.ID] = &deferredProjection{load: load}
+}
+
+// OpenDeferred reads one transcript independently of the operational session.
+// A live append, deletion or profile replacement wins over a pending read.
+func (s *Store) OpenDeferred(id string) (Snapshot, bool, error) {
+	s.mu.RLock()
+	entry := s.deferred[id]
+	if entry == nil {
+		s.mu.RUnlock()
+		return Snapshot{}, false, nil
+	}
+	if entry.loaded {
+		value := SnapshotForRead(s.states[id])
+		s.mu.RUnlock()
+		return value, true, nil
+	}
+	s.mu.RUnlock()
+	value, err := entry.load()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.deferred[id] != entry {
+		return Snapshot{}, false, nil
+	}
+	if err != nil {
+		return Snapshot{}, false, err
+	}
+	if !entry.loaded {
+		s.states[id], entry.loaded = value, true
+	}
+	return SnapshotForRead(s.states[id]), true, nil
 }
 
 func (s *Store) DefaultChatID() string {
@@ -201,7 +237,7 @@ func (s *Store) CurrentChat(id string, history bool) (Snapshot, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	state := s.states[id]
-	if !s.initialized[id] || (history && s.deferred[id]) {
+	if !s.initialized[id] || (history && s.deferred[id] != nil && !s.deferred[id].loaded) {
 		return Snapshot{}, false
 	}
 	if reason := s.stale[id]; reason != "" {

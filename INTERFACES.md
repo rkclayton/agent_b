@@ -34,9 +34,9 @@ Schema 1 additive workspace fields are `workspace_dir` (the canonical bound dire
 `project_content`, `project_files`, `project_notes`.
 The working folder's first available instruction file in the order `AGENT_B.md`, `AGENTS.md`, `CLAUDE.md` is loaded into the request and named in the chat. Application data and profile folders are excluded from instruction discovery.
 Folder notes live in the app's memory directory. A repository and its subfolders share the root's note file. On first access, existing `.agentb/NOTES.md` notes are copied to that store. The original and the Git exclude file are left intact.
-A repository outside the chat folder joins from the request after either the user names its absolute folder while it is trusted,
-or a successful file tool call works in it after any approval; its root instructions and repository notes then load, and a repository note routes there.
-With zero projects the note is refused; with more than one, `remember.project` must name its folder or basename.
+The selected working folder determines instruction discovery and repository memory. A path in a message or a permitted external file tool call keeps its own access checks and leaves the chat folder and memory target unchanged.
+The retained chat list and transcript can open without checking a project drive. The first run after restore verifies the selected folder and rebuilds its instruction and memory context. Legacy incidental roots remain in historical records and are excluded from active context.
+When the selected folder has no containing repository, repository notes require choosing a folder in a repository.
 Each instruction file contributes at most 2,000 counted tokens and all files at most 4,000; a cut names its file,
 deeper `AGENTS.md` files are listed rather than loaded, and `project.instructions` records loaded files and counts.
 These repository words guide work but cannot approve a card, grant access, or widen a boundary, and files are re-read before every run.

@@ -27,7 +27,7 @@ func (s *Server) snapshot() map[string]any {
 	if s.replay != nil {
 		return s.snapshotWithSessions(s.firstScreenSessions(s.replay.Sessions, ""), true)
 	}
-	if s.projector != nil && s.writers != nil {
+	if projector, writers := s.projectionView(); projector != nil && writers != nil {
 		sessions := s.currentChatList("")
 		s.decorateChatList(sessions)
 		return s.snapshotWithSessions(s.firstScreenSessions(sessions, ""), false)
@@ -286,41 +286,68 @@ var deviceStateKeys = []string{
 
 // openProjectedChat projects only the requested chat when a restart has left
 // its operational journal ready but no browser or phone has subscribed yet.
-func (s *Server) openProjectedChat(id string) (projection.Snapshot, events.LogCursor, bool) {
-	if s.registry != nil {
-		_, _ = s.registry.Get(id)
+func (s *Server) openProjectedChat(id string) (view projection.Snapshot, cursor events.LogCursor, ok bool) {
+	projector, writers := s.projectionView()
+	if projector == nil || writers == nil {
+		return projection.Snapshot{}, events.LogCursor{}, false
 	}
-	source, found := s.writers.SessionCursor(id)
+	defer func() {
+		if active, _ := s.projectionView(); active != projector {
+			view, cursor, ok = projection.Snapshot{}, events.LogCursor{}, false
+		}
+	}()
+	if current, found, err := projector.OpenDeferred(id); err != nil {
+		s.reportProjectionReadError(err)
+		return projection.Snapshot{}, events.LogCursor{}, false
+	} else if found {
+		source := events.LogCursor{Generation: current.Cursor.Generation, Offset: current.Cursor.Offset, Path: current.LogPath}
+		return current, source, true
+	}
+	source, found := writers.SessionCursor(id)
 	if !found {
 		return projection.Snapshot{}, source, false
 	}
-	if current, ok := s.projector.CurrentChat(id, true); ok {
+	if current, ok := projector.CurrentChat(id, true); ok {
 		return current, source, true
 	}
-	snapshots, err := s.projector.Snapshot(map[string]events.LogCursor{id: source})
+	snapshots, err := projector.Snapshot(map[string]events.LogCursor{id: source})
 	if err != nil {
-		stage, reason := "decode", "invalid_record"
-		var pathErr *os.PathError
-		if errors.Is(err, os.ErrNotExist) {
-			stage, reason = "read", "missing"
-		} else if errors.As(err, &pathErr) {
-			stage, reason = "read", "unreadable"
-		}
-		s.queueRunTelemetry(events.ChatRestoreFailed, map[string]any{"stage": stage, "reason": reason})
+		s.reportProjectionReadError(err)
 		return projection.Snapshot{}, source, false
 	}
 	current, found := snapshots[id]
 	return current, source, found
 }
 
+func (s *Server) reportProjectionReadError(err error) {
+	stage, reason := "decode", "invalid_record"
+	var pathErr *os.PathError
+	if errors.Is(err, os.ErrNotExist) {
+		stage, reason = "read", "missing"
+	} else if errors.As(err, &pathErr) {
+		stage, reason = "read", "unreadable"
+	}
+	s.queueRunTelemetry(events.ChatRestoreFailed, map[string]any{"stage": stage, "reason": reason})
+}
+
 func (s *Server) currentChatList(selected string) map[string]projection.Snapshot {
+	projector, _ := s.projectionView()
+	if projector == nil {
+		return map[string]projection.Snapshot{}
+	}
 	if selected == "" {
-		selected = s.projector.DefaultChatID()
+		selected = projector.DefaultChatID()
 	}
-	if selected != "" && selected != "-" && s.registry != nil {
-		_, _ = s.registry.Get(selected)
+	list := projector.CurrentList("-")
+	if selected != "" && selected != "-" {
+		if chat, _, ok := s.openProjectedChat(selected); ok {
+			list[selected] = chat
+		}
 	}
-	return s.projector.CurrentList(selected)
+	if active, _ := s.projectionView(); active != projector {
+		return map[string]projection.Snapshot{}
+	}
+	return list
 }
 
 func (s *Server) currentUpdateState() any {
@@ -358,13 +385,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	total, next := 0, ""
 	if s.replay != nil {
 		snapshot = s.snapshotWithSessions(s.firstScreenSessions(s.replay.Sessions, selected), true)
-	} else if s.projector != nil && s.writers != nil {
+	} else if projector, writers := s.projectionView(); projector != nil && writers != nil {
 		sessions := s.currentChatList(selected)
-		if _, present := sessions[selected]; selected != "" && selected != "-" && !present {
-			if chat, _, ok := s.openProjectedChat(selected); ok {
-				sessions[selected] = chat
-			}
-		}
 		total = len(sessions)
 		if phone {
 			s.decorateChatList(sessions)

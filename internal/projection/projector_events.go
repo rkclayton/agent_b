@@ -430,8 +430,17 @@ func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Sn
 	if !next.Runnable && strings.TrimSpace(next.NotRunnableReason) == "" {
 		next.NotRunnableReason = "chat is not runnable"
 	}
-	if roots := stringSlice(data["project_roots"]); roots != nil {
-		next.ProjectRoots = roots
+	if _, ok := data["project_roots"]; ok {
+		next.ProjectRoots = stringSlice(data["project_roots"])
+	}
+	if value, ok := data["project_content"]; ok {
+		next.ProjectContent = stringValue(value)
+	}
+	if value, ok := data["project_files"]; ok {
+		next.ProjectFiles = stringSlice(value)
+	}
+	if value, ok := data["project_notes"]; ok {
+		next.ProjectNotes = stringSlice(value)
 	}
 	if _, ok := data["memory_path"]; ok {
 		next.MemoryPath = stringValue(data["memory_path"])

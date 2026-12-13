@@ -174,7 +174,6 @@ func (g *Glob) CallDetailed(ctx context.Context, s *session.Session, args map[st
 	})
 	if page != nil && (err == nil || errors.Is(err, errSearchPageLimit) || errors.Is(err, errContentSearchLimit) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
 		page.finish(err, skipped, fmt.Sprintf("%d entries", contentSearchEntryLimit), 0)
-		s.TouchProject(path)
 		return CallDetail{}
 	}
 	timedOut := errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
@@ -183,7 +182,6 @@ func (g *Glob) CallDetailed(ctx context.Context, s *session.Session, args map[st
 			return CallDetail{Err: err}
 		}
 	}
-	s.TouchProject(path)
 	if timedOut {
 		elapsed := time.Since(started).Round(time.Millisecond)
 		metadata := map[string]any{"truncated": true, "matches": total, "last_directory": lastDirectory, "duration_ms": elapsed.Milliseconds()}

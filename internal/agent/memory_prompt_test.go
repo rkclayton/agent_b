@@ -189,7 +189,7 @@ func TestRepositoryInstructionsAreCurrentAndWholeOnEveryRun2q0(t *testing.T) {
 	}
 }
 
-func TestTrustedOutsideProjectRulesAndNotesReachTheNextRecordedRequest2tt(t *testing.T) {
+func TestReferencePathsLeaveSelectedProjectInRecordedRequest(t *testing.T) {
 	stub := newByteLimitStub(t, 1<<30)
 	runner, item, _ := byteLimitRunner(t, stub)
 	runner.prompt = &PromptRenderer{text: "system\n{{project}}\n{{memory}}"}
@@ -200,21 +200,36 @@ func TestTrustedOutsideProjectRulesAndNotesReachTheNextRecordedRequest2tt(t *tes
 	if err := os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte("outside project fixture rule"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	item.ProjectRouting = true
-	item.ProjectAllowed = func(path string) bool { return session.SamePath(path, repo) }
-	item.ProjectTouch = func(string) {
-		loaded, err := workspace.LoadInstructions(repo, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		item.ProjectBlock, item.ProjectFiles, item.ProjectRoots = loaded.Block, loaded.Files, []string{repo}
-		item.ProjectMemoryBlocks = []string{"outside project fixture note"}
+	reference := filepath.Join(repo, "reference.txt")
+	if err := os.WriteFile(reference, []byte("fixture reference body"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	item.Append(events.Message{ID: "u1", Role: "user", Content: "work in " + repo, Category: "history"})
+	selected := item.Workspace
+	if err := os.WriteFile(filepath.Join(selected, "AGENTS.md"), []byte("selected workspace fixture rule"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	instructions, err := workspace.LoadInstructions(selected, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	item.ProjectBlock, item.ProjectFiles = instructions.Block, instructions.Files
+	settings := config.Defaults(selected)
+	settings.Shell.ServiceAccount.Enabled = false
+	identity := tools.NewFileIdentity(nil)
+	identity.Configure(settings)
+	read := identity.Wrap(tools.NewReadFile(settings.Tools.ReadFile))
+	result, err := read.Call(context.Background(), item, map[string]any{"path": reference})
+	if err != nil || !strings.Contains(result, "fixture reference body") {
+		t.Fatalf("reference read returned %q: %v", result, err)
+	}
+	if _, ok := item.LastSeenAt(session.FileKey(reference)); !ok || item.MemoryFolder() != selected {
+		t.Fatal("the reference changed the memory target or lost edit freshness")
+	}
+	item.Append(events.Message{ID: "u1", Role: "user", Content: "Read " + reference, Category: "history"})
 	if reason, detail, _ := runner.Run(context.Background(), item, "r1"); reason != "done" {
 		t.Fatalf("run=%s %s", reason, detail)
 	}
-	if !strings.Contains(stub.last, "outside project fixture rule") || strings.Contains(stub.last, "outside project fixture note") || !strings.Contains(stub.last, "This folder has 0 saved notes; recall reads them.") {
+	if !strings.Contains(stub.last, "selected workspace fixture rule") || strings.Contains(stub.last, "outside project fixture rule") || !strings.Contains(stub.last, "This folder has 0 saved notes; recall reads them.") {
 		t.Fatalf("request lacks project context: %s", stub.last)
 	}
 }

@@ -549,7 +549,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		if s.replay != nil {
 			value, ok = s.replay.Sessions[id]
 		} else if s.projector != nil {
-			value, ok = s.projector.CurrentChat(id, true)
+			value, _, ok = s.openProjectedChat(id)
 		}
 		if !ok {
 			writeError(w, http.StatusNotFound, "session not found", "session_id")

@@ -31,7 +31,7 @@ func (a *harnessApp) onProfileChanged(nextRoot string) error {
 		return openErr
 	}
 	a.memoryManager.SetBaseDir(nextRoot)
-	nextWorkspaceManager := workspaceinfo.New(a.memoryManager.Dir(), a.memoryManager.Path)
+	nextWorkspaceManager := workspaceinfo.New(a.memoryManager.Dir(), a.memoryManager.DisplayPath)
 	if switchErr := a.registry.SwitchProfile(nextWriters, a.memoryManager.Load, a.memoryManager.LoadAgent, nextWorkspaceManager, nextRoot); switchErr != nil {
 		_ = nextWriters.Close()
 		a.web.ApplyTelemetry()

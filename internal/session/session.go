@@ -129,10 +129,9 @@ type Session struct {
 	ProjectFiles           []string
 	ProjectNotes           []string
 	ProjectRoots           []string
-	ProjectMemoryBlocks    []string
-	ProjectAllowed         func(string) bool
 	ProjectRouting         bool
-	ProjectTouch           func(string)
+	projectPending         bool
+	projectExclude         func(string) bool
 	AgentName, BConnection string
 	Closed                 bool
 	NamePinned             bool
@@ -153,8 +152,8 @@ type Session struct {
 	generatedImages     int
 	ToolCalls           map[string]int
 	LastSeen            map[string]time.Time
-	// LoadFolderMemory loads one folder's memory layer for this chat's connection.
-	LoadFolderMemory  func(folder string) (string, string, error)
+	// loadFolderMemory loads the selected folder's memory layer for this chat's connection.
+	loadFolderMemory  func(folder string) (string, string, error)
 	CreatedAt         time.Time
 	LogPath           string
 	Runnable          bool
@@ -349,7 +348,7 @@ func (s *Session) MemoryProject(name string) (string, []string) {
 	}
 	wanted := strings.TrimSpace(name)
 	for _, root := range choices {
-		if wanted != "" && (SamePath(wanted, root) || strings.EqualFold(wanted, filepath.Base(root))) {
+		if wanted != "" && (FileKey(wanted) == FileKey(root) || strings.EqualFold(wanted, filepath.Base(root))) {
 			return root, choices
 		}
 	}
@@ -415,18 +414,12 @@ func (s *Session) CombinedMemory() string {
 	if s.MachineMemoryBlock != "" {
 		parts = append(parts, s.MachineMemoryBlock)
 	}
-	parts = append(parts, s.ProjectMemoryBlocks...)
 	return strings.Join(parts, "\n\n")
 }
 func (s *Session) WorkspaceMemory() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	parts := []string{}
-	if s.MemoryBlock != "" {
-		parts = append(parts, s.MemoryBlock)
-	}
-	parts = append(parts, s.ProjectMemoryBlocks...)
-	return strings.Join(parts, "\n\n")
+	return s.MemoryBlock
 }
 
 func (s *Session) AgentMemory() string {
@@ -496,55 +489,45 @@ func (s *Session) BeginSubmission() bool {
 func (s *Session) EndSubmission() { s.mu.Lock(); s.submitting--; s.mu.Unlock() }
 func (s *Session) Touch(path string) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.LastSeen == nil {
+		s.LastSeen = make(map[string]time.Time)
+	}
 	s.LastSeen[FileKey(path)] = time.Now().UTC()
-	hook := s.ProjectTouch
-	s.mu.Unlock()
-	if hook != nil {
-		hook(path)
-	}
-}
-func (s *Session) TouchProject(path string) {
-	s.mu.Lock()
-	hook := s.ProjectTouch
-	s.mu.Unlock()
-	if hook != nil {
-		hook(path)
-	}
 }
 
-// TouchMentionedProjects makes an absolute folder named in the user's message
-// available to the next request, but only when it is already inside this
-// chat's readable workspace. Text cannot widen the boundary.
-func (s *Session) TouchMentionedProjects(text string) {
+// PrepareProject initializes the selected folder context on the first run after
+// restore. The run owns the folder through cleanup and no registry lock is held.
+func (s *Session) PrepareProject() (workspaceinfo.Instructions, bool, error) {
 	s.mu.Lock()
-	hook := s.ProjectTouch
-	allowed := s.ProjectAllowed
+	pending, selected, scratch := s.projectPending, s.Workspace, s.Scratch
+	exclude, load := s.projectExclude, s.loadFolderMemory
 	s.mu.Unlock()
-	if hook == nil || allowed == nil {
-		return
+	if !pending {
+		return workspaceinfo.Instructions{}, false, nil
 	}
-	for _, word := range strings.Fields(text) {
-		candidate := strings.Trim(word, "\"'`()[]{}<>,;:!?")
-		candidate = filepath.Clean(filepath.FromSlash(candidate))
-		if filepath.IsAbs(candidate) && allowed(candidate) {
-			hook(candidate)
+	instructions, err := workspaceinfo.LoadInstructions(selected, "", exclude)
+	if err != nil {
+		return workspaceinfo.Instructions{}, false, err
+	}
+	var roots []string
+	if !scratch {
+		if root := memory.RepoRoot(selected); root != "" {
+			roots = []string{root}
 		}
 	}
-}
-
-func (s *Session) appendProjectRoot(root, memoryBlock string) bool {
+	var block, path string
+	if !scratch && load != nil {
+		block, path, err = load(selected)
+		if err != nil {
+			return workspaceinfo.Instructions{}, false, err
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, prior := range s.ProjectRoots {
-		if SamePath(prior, root) {
-			return false
-		}
-	}
-	s.ProjectRoots = append(s.ProjectRoots, root)
-	if memoryBlock != "" {
-		s.ProjectMemoryBlocks = append(s.ProjectMemoryBlocks, memoryBlock)
-	}
-	return true
+	s.ProjectBlock, s.ProjectFiles, s.ProjectNotes, s.ProjectRoots = instructions.Block, instructions.Files, instructions.Notes, roots
+	s.MemoryBlock, s.MemoryPath, s.projectPending = block, path, false
+	return instructions, true, nil
 }
 
 // RefreshProject re-reads the chat's instruction files at the start of a run and keeps
@@ -563,36 +546,6 @@ func (s *Session) RefreshProject() (string, bool) {
 	return block, true
 }
 
-func (s *Session) AppendProject(block string, files, notes []string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	newFiles := []string{}
-	for _, file := range files {
-		seen := false
-		for _, prior := range s.ProjectFiles {
-			if prior == file {
-				seen = true
-				break
-			}
-		}
-		if seen {
-			continue
-		}
-		newFiles = append(newFiles, file)
-	}
-	if len(newFiles) == 0 {
-		return false
-	}
-	if block != "" {
-		if s.ProjectBlock != "" {
-			s.ProjectBlock += "\n\n"
-		}
-		s.ProjectBlock += block
-	}
-	s.ProjectFiles = append(s.ProjectFiles, newFiles...)
-	s.ProjectNotes = append(s.ProjectNotes, notes...)
-	return true
-}
 func (s *Session) LastSeenAt(path string) (time.Time, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1005,7 +958,7 @@ func (s *Session) SetRunnable(ok bool, reason string) {
 // never invented or redirected when it has disappeared.
 func (s *Session) EnsureWorkspace() (ok bool, reason string, changed bool) {
 	s.mu.Lock()
-	workspace, scratch, readOnly := s.Workspace, s.Scratch, s.ReadOnlyHistory
+	workspace, scratch, readOnly, bound := s.Workspace, s.Scratch, s.ReadOnlyHistory, s.ProjectRouting
 	s.mu.Unlock()
 	if readOnly {
 		return false, "Read-only history", false
@@ -1028,7 +981,16 @@ func (s *Session) EnsureWorkspace() (ok bool, reason string, changed bool) {
 	}
 
 	info, err := os.Stat(workspace)
-	if err == nil && info.IsDir() {
+	reason = fmt.Sprintf("folder is missing or inaccessible: %s", workspace)
+	available := err == nil && info.IsDir()
+	if available && bound {
+		canonical, resolveErr := finalPath(workspace)
+		if resolveErr != nil || FileKey(canonical) != FileKey(workspace) {
+			reason = "The selected folder could not be verified. Choose the folder again."
+			available = false
+		}
+	}
+	if available {
 		s.mu.Lock()
 		if s.WorkspaceMissing {
 			changed = true
@@ -1037,7 +999,6 @@ func (s *Session) EnsureWorkspace() (ok bool, reason string, changed bool) {
 		s.mu.Unlock()
 		return true, "", changed
 	}
-	reason = fmt.Sprintf("folder is missing: %s", workspace)
 	s.mu.Lock()
 	changed = !s.WorkspaceMissing || s.Runnable || s.NotRunnableReason != reason
 	s.WorkspaceMissing, s.Runnable, s.NotRunnableReason = true, false, reason

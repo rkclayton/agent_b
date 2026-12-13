@@ -70,51 +70,6 @@ func TestNotRunnableAlwaysHasAReason2qr(t *testing.T) {
 	}
 }
 
-func TestOutsideProjectNamedOrWorkedInLoadsRulesAndNotes2tt(t *testing.T) {
-	base := t.TempDir()
-	chat, repo := filepath.Join(base, "chat"), filepath.Join(base, "project")
-	for _, dir := range []string{chat, filepath.Join(repo, ".git")} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte("project fixture rule"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("fixture"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cfg := config.Defaults(chat)
-	cfg.Shell.TrustedFolders = []config.TrustedFolder{{Path: repo}}
-	r := NewRegistry(events.NewBus(), nil, nil, 1, func() config.Config { return cfg })
-	newChat := func() *Session {
-		item := &Session{ID: "project", Workspace: chat, LastSeen: map[string]time.Time{}, LoadFolderMemory: func(folder string) (string, string, error) {
-			if !SamePath(folder, repo) {
-				t.Fatalf("loaded memory for %q, want %q", folder, repo)
-			}
-			return "project fixture note", filepath.Join(repo, ".agentb", "NOTES.md"), nil
-		}}
-		r.configureProjects(item)
-		return item
-	}
-	named := newChat()
-	named.TouchMentionedProjects("work in " + repo)
-	if snapshot := named.Snapshot(); !strings.Contains(snapshot.ProjectContent, "project fixture rule") || !strings.Contains(named.CombinedMemory(), "project fixture note") || !SamePath(named.MemoryFolder(), repo) {
-		t.Fatalf("named project=%+v memory=%q folder=%q", snapshot, named.CombinedMemory(), named.MemoryFolder())
-	}
-	worked := newChat()
-	worked.Touch(filepath.Join(repo, "file.txt"))
-	if !strings.Contains(worked.Snapshot().ProjectContent, "project fixture rule") || !strings.Contains(worked.CombinedMemory(), "project fixture note") {
-		t.Fatalf("worked project did not load: %+v %q", worked.Snapshot(), worked.CombinedMemory())
-	}
-	cfg.Shell.TrustedFolders = nil
-	untrusted := newChat()
-	untrusted.TouchMentionedProjects("work in " + repo)
-	if untrusted.Snapshot().ProjectContent != "" || strings.Contains(untrusted.CombinedMemory(), "project fixture note") {
-		t.Fatalf("untrusted named project loaded: %+v %q", untrusted.Snapshot(), untrusted.CombinedMemory())
-	}
-}
-
 // The run loop re-binds a session to its agent on every turn. It must re-bind
 // to the connection that role runs on: a worker created on the c connection was
 // switched to b on its first turn, so the real Go ran on the wrong model.
@@ -540,66 +495,6 @@ func TestScheduledChatStartsInItsCollisionResolvedFolder2za(t *testing.T) {
 	}
 }
 
-func TestProjectTouchOnlyAnnouncesLoadedInstructions307(t *testing.T) {
-	base := t.TempDir()
-	root := filepath.Join(base, "workspace")
-	empty := filepath.Join(root, "empty")
-	withFile := filepath.Join(root, "repo")
-	appData := filepath.Join(base, "app-data")
-	profile := filepath.Join(base, "profile")
-	for _, dir := range []string{empty, withFile, appData, profile} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	instructions := filepath.Join(withFile, "AGENT_B.md")
-	if err := os.WriteFile(instructions, []byte("Follow the fixture convention."), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	bus := events.NewBus()
-	stream, unsubscribe := bus.Subscribe()
-	defer unsubscribe()
-	registry := &Registry{bus: bus}
-	registry.SetDataRoot(appData)
-	registry.SetProfileRoot(profile)
-	item := &Session{ID: "fixture", Workspace: root}
-	touch := registry.projectTouch(item)
-	for _, dir := range []string{appData, profile} {
-		privateFile := filepath.Join(dir, "AGENT_B.md")
-		if err := os.WriteFile(privateFile, []byte("Private fixture instruction."), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		touch(privateFile)
-	}
-	touch(empty)
-	touch(withFile)
-	touch(withFile)
-	hasFile := false
-	for {
-		select {
-		case event := <-stream:
-			if event.Type != events.ProjectInstructions {
-				continue
-			}
-			files, _ := event.Data.(map[string]any)["files"].([]string)
-			if len(files) != 1 || files[0] != instructions || hasFile {
-				t.Fatalf("project instruction event files=%v, previously loaded=%t", files, hasFile)
-			}
-			hasFile = true
-		default:
-			if !hasFile {
-				t.Fatal("missing project instruction event")
-			}
-			if strings.Contains(item.Snapshot().ProjectContent, "Private fixture instruction") {
-				t.Fatal("app data or profile instructions entered the chat")
-			}
-			return
-		}
-	}
-}
-
-// Item 30j: a phone's message reopens a chat the PC had closed. The PC page, still holding
-// the chat as closed, asks to reopen it when he clicks it; that must open it, not refuse.
 func TestReopeningAChatAPhoneAlreadyReopenedSucceeds30j(t *testing.T) {
 	logs, source := t.TempDir(), t.TempDir()
 	writers, err := events.NewWriters(logs)

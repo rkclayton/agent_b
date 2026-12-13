@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"harness/internal/events"
@@ -129,11 +130,19 @@ func registerDeferredChat(writers *events.Writers, registry *session.Registry, b
 	view.ListIDFloor = record.Floor
 	registry.ReserveChatIDs([]string{view.ID})
 	created, _ := time.Parse(time.RFC3339Nano, view.CreatedAt)
+	load := sync.OnceValues(func() (projection.Snapshot, error) {
+		value, _, err := readRetainedProjection(writers.ProjectionCacheDir(), projection.NewCache(), path)
+		// The transcript keeps history. The next run rebuilds context
+		// for the chat's selected folder only.
+		value.ProjectContent, value.MemoryContent, value.MemoryPath = "", "", ""
+		value.ProjectFiles, value.ProjectNotes, value.ProjectRoots = nil, nil, nil
+		return value, err
+	})
 	registry.DeferChat(session.ListEntry{Created: created, Scratch: view.Scratch,
 		ID: view.ID, Label: view.Label, AgentID: view.AgentID, Workspace: view.WorkspaceDir,
 		Status: view.Run.Status, Closed: view.Closed,
 	}, func() {
-		snapshot, _, err := readRetainedProjection(writers.ProjectionCacheDir(), projection.NewCache(), path)
+		snapshot, err := load()
 		if err == nil {
 			_, _, _, err = restoreProjectedChat(registry, bus, snapshot, floor)
 		}
@@ -142,7 +151,7 @@ func registerDeferredChat(writers *events.Writers, registry *session.Registry, b
 			reportFailure(path, err)
 		}
 	})
-	projector.SeedChatList(view)
+	projector.SeedChatList(view, load)
 }
 
 // Checkpoint a bounded row when an idle chat changes. Interrupted runs, queued

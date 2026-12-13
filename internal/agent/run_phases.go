@@ -196,13 +196,28 @@ func (x *runState) start() runOutcome {
 	desktopRequestID, _ := x.ctx.Value(desktopRequestKey{}).(string)
 	for _, message := range messages {
 		if message.Role == "user" {
-			x.s.TouchMentionedProjects(message.Content)
 			if desktopRequestID != "" && message.ID == desktopRequestID && message.Category == "history" {
 				x.credentialRequest = message.Content
 			}
 		}
 	}
-	if block, changed := x.s.RefreshProject(); changed {
+	instructions, initialized, err := x.s.PrepareProject()
+	if err != nil {
+		return x.stop("workspace_not_runnable", "Could not load the selected folder's context: "+err.Error(), 0)
+	}
+	if initialized {
+		snapshot := x.s.Snapshot()
+		r.bus.Publish(events.New(events.SessionUpdated, x.s.ID, x.runID, map[string]any{
+			"project_content": instructions.Block, "project_files": instructions.Files,
+			"project_notes": instructions.Notes, "project_roots": snapshot.ProjectRoots,
+			"memory_path": snapshot.MemoryPath, "memory_content": snapshot.MemoryContent,
+		}))
+		if len(instructions.Files) != 0 {
+			r.bus.Publish(events.New(events.ProjectInstructions, x.s.ID, x.runID, map[string]any{
+				"block": instructions.Block, "files": instructions.Files, "tokens": instructions.Tokens, "notes": instructions.Notes,
+			}))
+		}
+	} else if block, changed := x.s.RefreshProject(); changed {
 		files := x.s.Snapshot().ProjectFiles
 		_, counts, _ := workspaceinfo.RenderInstructionSet(files)
 		r.bus.Publish(events.New(events.ProjectInstructions, x.s.ID, x.runID, map[string]any{"block": block, "files": files, "tokens": counts, "refreshed": true}))

@@ -219,14 +219,12 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 	})
 	if page != nil && (err == nil || errors.Is(err, errSearchPageLimit) || errors.Is(err, errContentSearchLimit) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
 		page.finish(err, skipped, limitReason, limited)
-		s.TouchProject(path)
 		return "", nil
 	}
 	bounded := errors.Is(err, errContentSearchLimit) || (errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil)
 	if err != nil && !bounded {
 		return "", err
 	}
-	s.TouchProject(path)
 	result := "no matches"
 	if total > 0 {
 		result = strings.Join(matches, "\n")

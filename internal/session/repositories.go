@@ -43,8 +43,6 @@ func readRepositories(profile string) ([]Repository, error) {
 				continue
 			}
 			entry.Path = filepath.Clean(entry.Path)
-			info, statErr := os.Stat(entry.Path)
-			entry.Missing = statErr != nil || !info.IsDir()
 			entry.Name = filepath.Base(entry.Path)
 			values = append(values, entry)
 		}
@@ -55,8 +53,9 @@ func readRepositories(profile string) ([]Repository, error) {
 
 func (r *Registry) Repositories() ([]Repository, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return readRepositories(r.profileRoot)
+	profile := r.profileRoot
+	r.mu.Unlock()
+	return readRepositories(profile)
 }
 
 func (r *Registry) folderRegisteredLocked(path string) (bool, error) {
@@ -95,7 +94,7 @@ func (r *Registry) addRepositoryLocked(folder string) (Repository, error) {
 		return Repository{}, err
 	}
 	for index, value := range values {
-		if SamePath(value.Path, path) {
+		if strings.EqualFold(value.Path, path) {
 			if index == 0 {
 				return value, nil
 			}
@@ -161,7 +160,9 @@ func (r *Registry) removeRepositoryLocked(folder string) error {
 		if !strings.EqualFold(clean, value.Path) && !strings.EqualFold(resolved, value.Path) {
 			continue
 		}
-		if r.repositoryRevoke != nil && !value.Missing {
+		info, statErr := os.Stat(value.Path)
+		available := statErr == nil && info.IsDir()
+		if r.repositoryRevoke != nil && available {
 			if current, refusal := RepositoryRegistration(r.dataRoot, value.Path); refusal != "" || !strings.EqualFold(current, value.Path) {
 				return fmt.Errorf("the folder now points to a different location")
 			}
@@ -171,7 +172,7 @@ func (r *Registry) removeRepositoryLocked(folder string) error {
 		}
 		remaining := append(append([]Repository{}, values[:index]...), values[index+1:]...)
 		if err := writeRepositories(r.profileRoot, remaining); err != nil {
-			if r.repositoryGrant != nil && !value.Missing {
+			if r.repositoryGrant != nil && available {
 				_ = r.repositoryGrant(value.Path)
 			}
 			return err
@@ -183,6 +184,10 @@ func (r *Registry) removeRepositoryLocked(folder string) error {
 }
 
 func (r *Registry) CreateInRepository(label, agentID, path string) (*Session, error) {
+	selected, refusal := RepositoryRegistration(r.dataRoot, path)
+	if refusal != "" {
+		return nil, errors.New(refusal)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	repos, err := readRepositories(r.profileRoot)
@@ -190,7 +195,7 @@ func (r *Registry) CreateInRepository(label, agentID, path string) (*Session, er
 		return nil, err
 	}
 	for _, repo := range repos {
-		if !repo.Missing && SamePath(repo.Path, path) {
+		if strings.EqualFold(repo.Path, selected) {
 			return r.createLocked(label, agentID, repo.Path, nil, "b", "operator")
 		}
 	}

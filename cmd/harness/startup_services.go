@@ -84,7 +84,7 @@ func (a *harnessApp) wireServices() {
 		return llm.New(connection).Tokenize(ctx, text, false)
 	}, a.roots.Data)
 	a.migrateMemoryRecords()
-	a.workspaceManager = workspaceinfo.New(a.memoryManager.Dir(), a.memoryManager.Path)
+	a.workspaceManager = workspaceinfo.New(a.memoryManager.Dir(), a.memoryManager.DisplayPath)
 	a.registry = session.NewRegistry(a.bus, a.writers, a.web.Connection, 0, a.web.ConfigSnapshot)
 	a.registry.SetDataRoot(a.paths.Data)
 	a.registry.SetMemoryLoader(a.memoryManager.Load)

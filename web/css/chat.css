@@ -56,6 +56,7 @@
 .chat-schedule-menu input { width:100%; min-width:0; margin-block:var(--s1); }
 .chat-schedule-menu .chat-list-menu-action { display:inline-flex; width:auto; min-block-size:28px; margin:var(--s1) var(--s1) 0 0; color:var(--ink); }
 .chat-schedule-status:empty { display:none; }
+.chat-schedule-state { white-space:pre-wrap; overflow-wrap:anywhere; margin:var(--s2) 0 0; }
 .chat-list-row .chat-list-name.offline { color:var(--alarm); }
 .chat-list-needs { color:var(--trace);font-size:calc(var(--ct) * 5 / 6);padding-inline:4px 8px;white-space:nowrap; }
 .chat-list-row:has(.chat-list-needs):is(:hover,:focus-within,.menu-open) .chat-list-needs { padding-inline-end:28px; }

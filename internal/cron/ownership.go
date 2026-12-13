@@ -162,5 +162,11 @@ func (m *Manager) DeleteOwner(owner ChatRef, remove func() error) error {
 			run.cancel()
 		}
 	}
-	return nil
+	var cleanup error
+	for _, job := range old {
+		if job.Owner != nil && *job.Owner == owner {
+			cleanup = errors.Join(cleanup, removeJobState(m.root, job))
+		}
+	}
+	return cleanup
 }

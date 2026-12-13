@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"harness/internal/config"
+	"harness/internal/cron"
 	"harness/internal/events"
 	"harness/internal/session"
 	"harness/internal/tools"
@@ -319,6 +320,7 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 		ctx = session.WithScheduledRun(ctx)
 		if entry.owned != nil {
 			entry.s.KeepScheduledPrompt(entry.userMessageID, "")
+			ctx = cron.WithOccurrence(ctx, entry.owned.Occurrence)
 		}
 	} else if entry.s.Origin == "scheduled" {
 		entry.s.Unattended = false
@@ -364,7 +366,13 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 		}
 		if entry.source == "scheduled" {
 			if entry.owned != nil && owned.Started {
-				owned.Answer = lastAssistantSummary(entry.s.RunMessages())
+				if entry.owned.Occurrence != nil {
+					if reason == "done" {
+						owned.Answer, owned.Turn = entry.owned.Occurrence.Answer()
+					}
+				} else {
+					owned.Answer = lastAssistantSummary(entry.s.RunMessages())
+				}
 				if quiet := entry.s.ScheduleSilent(); quiet != "" {
 					owned.Answer = quiet
 					for _, removed := range entry.s.RemoveMessages([]string{entry.userMessageID}) {

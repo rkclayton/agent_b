@@ -262,6 +262,19 @@ func (s *Store) ToolResult(sessionID, key string) (ChatEntry, bool) {
 	return FindToolResult(s.states[sessionID].Chat, key)
 }
 
+func (s *Store) HasChatKey(sessionID, key string) bool {
+	s.seed(sessionID)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	chat := s.states[sessionID].Chat
+	for index := len(chat) - 1; index >= 0; index-- {
+		if chat[index].Key == key {
+			return true
+		}
+	}
+	return false
+}
+
 // RecentToolResult bounds in-run presentation lookup to the recent transcript.
 func (s *Store) RecentToolResult(sessionID, key string) (ChatEntry, bool) {
 	s.mu.RLock()

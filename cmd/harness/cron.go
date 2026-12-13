@@ -13,6 +13,7 @@ import (
 	"harness/internal/agent"
 	"harness/internal/config"
 	"harness/internal/cron"
+	"harness/internal/delivery"
 	"harness/internal/events"
 	"harness/internal/session"
 	"harness/internal/skills"
@@ -27,6 +28,7 @@ type scheduledRuns struct {
 	bus       *events.Bus
 	web       *webserver.Server
 	manager   *cron.Manager
+	deliver   func(*session.Session, string, []delivery.Source) delivery.Result
 	timer     func(time.Duration) scheduledAlarm
 	mu        sync.Mutex
 }
@@ -221,7 +223,8 @@ func (r *scheduledRuns) runOwned(ctx context.Context, job cron.Job) cron.Result 
 	done, err := r.scheduler.SubmitOwnedSchedule(ctx, ref.ID, agent.OwnedSchedule{
 		Name: job.Name, Shown: job.Name + "\n\n" + job.Prompt, CreatedAt: ref.CreatedAt,
 		Unattended: job.Unattended, NeedsSkills: len(job.Skills) != 0,
-		MaxTime: time.Duration(r.cfg().Cron.MaxRunMinutes) * time.Minute,
+		Occurrence: cron.CurrentOccurrence(ctx),
+		MaxTime:    time.Duration(r.cfg().Cron.MaxRunMinutes) * time.Minute,
 		Prepare: func(_ context.Context, _ *session.Session) (string, error) {
 			r.mu.Lock()
 			profile := r.profile
@@ -245,6 +248,7 @@ func (r *scheduledRuns) runOwned(ctx context.Context, job cron.Job) cron.Result 
 		}
 		return cron.Result{
 			Answer: outcome.Answer, RunID: outcome.RunID, ChatID: ref.ID, Failure: failure,
+			Turn:   outcome.Turn,
 			Failed: outcome.Reason != "done", Interrupted: outcome.Reason == "cron_shutdown",
 			Retryable: outcome.Reason == "model_unreachable" && outcome.Answer == "",
 			Pause:     outcome.Reason == "workspace_not_runnable" || outcome.Reason == "connection_not_runnable" || outcome.Reason == "skills_disabled",
@@ -267,6 +271,15 @@ func (r *scheduledRuns) scheduledChat(job cron.Job, item *session.Session) *cron
 func (r *scheduledRuns) finish(job cron.Job, result cron.Result, keep bool) {
 	id := result.ChatID
 	if job.Owner != nil {
+		if r.deliver != nil && len(result.Artifacts) != 0 {
+			r.web.WithScheduleOwner(*job.Owner, func(item *session.Session) {
+				sources := make([]delivery.Source, 0, len(result.Artifacts))
+				for _, artifact := range result.Artifacts {
+					sources = append(sources, delivery.Source{Path: artifact.Path, Bytes: artifact.Bytes, SHA256: artifact.Digest, Explicit: artifact.Explicit})
+				}
+				r.deliver(item, result.RunID, sources)
+			})
+		}
 		if result.Notify {
 			result.Answer = scheduledNoticeAnswer(result.Answer)
 			r.web.NotifyOwnedSchedule(*job.Owner, job.Name, result)

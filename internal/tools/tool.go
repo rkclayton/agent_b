@@ -283,7 +283,13 @@ func (r *Registry) CallDetailed(ctx context.Context, s *session.Session, name st
 		name = "search"
 	}
 	tool := r.byName[name]
-	if tool == nil || !toolAvailable(tool, s.EnabledTools()) {
+	available := tool != nil && toolAvailable(tool, s.EnabledTools())
+	if scoped, ok := tool.(interface {
+		AvailableIn(context.Context, *session.Session) bool
+	}); ok {
+		available = scoped.AvailableIn(ctx, s)
+	}
+	if !available {
 		return CallOutcome{Content: fmt.Sprintf("error: tool %s is not available", name), FailureClass: FailureNotFound}
 	}
 	if err := ctx.Err(); err != nil {

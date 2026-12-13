@@ -67,6 +67,9 @@ func (r *Runner) scheduledGuidance(ctx context.Context, chat *session.Session, n
 	if offered["call_service"] && !(identityUnavailable && cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext) && !approvalRequired(cfg.Approval.Mode, "call_service") {
 		notes = append(notes, "Saved JSON arithmetic uses call_service aggregate with mode inspect or compute. The structured_only option on JSON reads returns references and coverage without repeating the data.")
 	}
+	if offered["schedule_state"] {
+		notes = append(notes, "Prose alongside a tool call stays with that work. The completed reply is the report. Ordinary state changes commit with it; silent checkpoints use checkpoint:true.")
+	}
 	notes = append(notes, "If authority remains necessary to finish, report the unfinished step and the approval or access it needs.")
 	return strings.Join(notes, "\n")
 }

@@ -46,7 +46,8 @@ func TestOwnedScheduleKeepsHistoryAndRunsOnlyTheCurrentPrompt(t *testing.T) {
 	}
 	manager := cron.New(root, nil, runs.run)
 	runs.manager = manager
-	manager.RequireOwners(nil)
+	runs.web.SetSchedules(manager)
+	manager.SetReportPublisher(runs.web.PublishOwnedScheduleReport)
 	initial := len(owner.MessagesCopy())
 	for _, task := range []string{"scheduled fixture", "quiet schedule"} {
 		ref := cron.ChatRef{ID: owner.ID, CreatedAt: owner.CreatedAt.UTC().Format(time.RFC3339Nano)}

@@ -685,7 +685,7 @@ func (w *Writers) writeRecord(event, retained Event) (LogCursor, error) {
 	}
 	line := append(data, '\n')
 	pair, _ := event.Data.(MessageAppendData)
-	scheduledTurn := event.Type == MessageAppended && pair.Reply != nil
+	scheduledTurn := event.Type == MessageAppended && (pair.Reply != nil || pair.Message.ScheduledReport != "")
 	var chat *os.File
 	if event.SessionID != "" && retained.Type != "" && event.Type != SessionRestoreFailed {
 		chat, err = w.durableChatLocked(event.SessionID, event.Type == SessionCreated)

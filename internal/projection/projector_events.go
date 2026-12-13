@@ -767,6 +767,12 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		next.ExternalContentSeen = true
 		next.OutsideSource = events.AttachedFileSource(attached[len(attached)-1].Path)
 	}
+	if wrapper.Message.Role == "assistant" && wrapper.Message.ScheduledReport != "" {
+		next.Messages = append(cloneMessages(next.Messages), wrapper.Message)
+		next.Chat = append(cloneChat(next.Chat), ChatEntry{Type: "agent", Key: wrapper.Message.ID, RunID: record.Event.RunID,
+			Turn: wrapper.Message.Turn, AgentRole: "b", Text: wrapper.Message.Content, RespondedAt: record.Event.TS, Done: true})
+		return next, nil
+	}
 	next.Messages = cloneMessages(next.Messages)
 	if wrapper.Message.Category == "summary" {
 		at := min(1, len(next.Messages))
@@ -791,7 +797,7 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	}
 	if wrapper.Message.Role == "assistant" {
 		if entry := chatTurnAny(next.Chat, wrapper.Message.Turn); entry != nil {
-			if content := events.StripRecoveryEcho(wrapper.Message.Content); content != "" {
+			if content := events.StripRecoveryEcho(wrapper.Message.Content); content != "" && !wrapper.Message.ScheduledDraft {
 				entry.Text = content
 			}
 			entry.Reasoning = wrapper.Message.Reasoning

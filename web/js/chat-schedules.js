@@ -99,7 +99,26 @@ function openSchedules(anchor, jobs, { openRun, title = "Schedules" } = {}) {
         status.textContent = `Next ${local(next_run)}`;
       } catch (error) { status.textContent = error.message; }
     }), action("Save", () => save(job, "update", input.value)), action("Cancel", render), status);
+    controller.reposition();
     input.focus({ preventScroll: true });
+  }
+  async function showState(job, operation = "state") {
+    try {
+      const {state} = await api("/api/schedules", {action: operation, id: job.id});
+      if (!menu.isConnected) return;
+      start();
+      status.textContent = "";
+      const content = state.history?.length || Object.keys(state.values || {}).length
+        ? JSON.stringify(state, null, 2) : "No saved state";
+      const back = action("Back", render);
+      menu.append(node("strong", job.name), back, action("Reset state", async () => {
+        if (await requestConfirmation(`Clear saved values and history for ${job.name}?`, {anchor, confirmLabel: "Reset state", danger: true})) {
+          await showState(job, "reset_state");
+        }
+      }), node("pre", content, "chat-schedule-state"), status);
+      controller.reposition();
+      back.focus({preventScroll: true});
+    } catch (error) { status.textContent = error.message; }
   }
   function render() {
     start();
@@ -117,6 +136,7 @@ function openSchedules(anchor, jobs, { openRun, title = "Schedules" } = {}) {
       if (job.last_run_id && openRun) group.append(action("Open last run", () => { controller.close(); openRun(job.last_run_id); }));
       if (job.owner) {
         group.append(action("Edit schedule", () => edit(job)), action("Run now", () => save(job, "run")), action(job.paused ? "Resume" : "Pause", () => save(job, job.paused ? "resume" : "pause")));
+        group.append(action("Saved state", () => showState(job)));
       } else if (job.attach) group.append(action("Attach to retained chat", () => save(job, "attach")));
       group.append(action("Delete schedule", async () => {
         if (await requestConfirmation(`Delete ${job.name}?`, { anchor, confirmLabel: "Delete schedule", danger: true })) await save(job, "remove");
@@ -124,6 +144,7 @@ function openSchedules(anchor, jobs, { openRun, title = "Schedules" } = {}) {
       menu.append(group);
     }
     menu.append(status);
+    controller.reposition();
   }
   const controller = registerMenu(menu, { anchor, align: "start", escapeFocus: () => anchor, onClose: () => {
     anchor.setAttribute("aria-expanded", "false");

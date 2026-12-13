@@ -21,6 +21,34 @@ func scheduleOwner(item *session.Session) cron.ChatRef {
 	return cron.ChatRef{ID: item.ID, CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339Nano)}
 }
 
+func (s *Server) WithScheduleOwner(owner cron.ChatRef, action func(*session.Session)) {
+	s.chatDeleteMu.Lock()
+	defer s.chatDeleteMu.Unlock()
+	item, found := s.registry.Get(owner.ID)
+	if found && scheduleOwner(item).CreatedAt == owner.CreatedAt && s.schedules.OwnsCurrentProfile(owner) {
+		action(item)
+	}
+}
+
+func (s *Server) PublishOwnedScheduleReport(job cron.Job, result cron.Result) error {
+	var publishErr error
+	s.WithScheduleOwner(*job.Owner, func(item *session.Session) {
+		key := "scheduled-report:" + result.Occurrence + ":final"
+		if result.Replayed && s.projector != nil && s.projector.HasChatKey(item.ID, key) {
+			return
+		}
+		message := events.Message{
+			ID: key, Role: "assistant", Category: "history", Content: result.Answer,
+			Turn: result.Turn, Estimated: true, ScheduledReport: result.Occurrence,
+		}
+		_, publishErr = s.bus.PublishWithError(events.New(events.MessageAppended, item.ID, result.RunID, events.MessageAppendData{Message: message}))
+		if publishErr == nil {
+			item.Append(message)
+		}
+	})
+	return publishErr
+}
+
 func (s *Server) NotifyOwnedSchedule(owner cron.ChatRef, name string, result cron.Result) {
 	s.chatDeleteMu.Lock()
 	defer s.chatDeleteMu.Unlock()
@@ -110,6 +138,13 @@ func (s *Server) scheduleRequest(w http.ResponseWriter, r *http.Request) {
 		}
 	case "run":
 		_, err = s.schedules.StartNow(body.ID)
+	case "state", "reset_state":
+		var state cron.StateSnapshot
+		state, err = s.schedules.InspectState(body.ID, body.Action == "reset_state")
+		if err == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"state": state})
+			return
+		}
 	case "update", "pause", "resume", "remove":
 		_, err = s.schedules.Apply(r.Context(), cron.Args{Action: body.Action, JobID: body.ID, Schedule: body.Schedule})
 	case "attach":

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"harness/internal/config"
+	"harness/internal/cron"
 	"harness/internal/events"
 	"harness/internal/session"
 )
@@ -20,10 +21,12 @@ type OwnedSchedule struct {
 	MaxTime     time.Duration
 	Prepare     func(context.Context, *session.Session) (string, error)
 	Executing   func()
+	Occurrence  *cron.Occurrence
 }
 
 type OwnedScheduleResult struct {
 	RunID, Answer, Reason, Detail string
+	Turn                          int
 	Started                       bool
 }
 

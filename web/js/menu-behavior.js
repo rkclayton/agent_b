@@ -75,12 +75,12 @@ export function registerMenu(menu, { anchor = null, align = null, onClose = null
   const entry = { menu, anchor, onClose, escapeFocus };
   menus.add(entry);
   install(root);
+  const place = () => { if (align && live(entry)) placePopup(menu, anchor, align); };
   const open = () => {
     for (const other of menus) if (other !== entry) close(other);
     menu.hidden = false;
     if (align && !entry.stopPositioning) {
       const view = root.defaultView, viewport = view.visualViewport;
-      const place = () => placePopup(menu, anchor, align);
       menu.setAttribute("popover", "manual");
       Object.assign(menu.style, { position: "fixed", inset: "auto", margin: "0", overflow: "auto" });
       menu.showPopover();
@@ -100,7 +100,7 @@ export function registerMenu(menu, { anchor = null, align = null, onClose = null
     }
   };
   if (!menu.hidden) open();
-  return { open, close: () => close(entry), toggle: () => menu.hidden ? open() : close(entry) };
+  return { open, reposition: place, close: () => close(entry), toggle: () => menu.hidden ? open() : close(entry) };
 }
 
 let activeQuestion = null;

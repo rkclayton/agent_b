@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"harness/internal/config"
+	"harness/internal/cron"
 	"harness/internal/delivery"
 	"harness/internal/events"
 	"harness/internal/llm"
@@ -91,6 +92,7 @@ type runState struct {
 	system                                          string
 	skillIndex                                      string
 	ownedSchedule                                   bool
+	occurrence                                      *cron.Occurrence
 	scheduled, serviceIdentityUnavailable           bool
 	schemaReferences                                map[string]map[string]any
 	budgetErr                                       error
@@ -185,6 +187,9 @@ func (x *runState) start() runOutcome {
 	r := x.r
 	messages := x.s.RunMessages()
 	x.ownedSchedule = x.s.OwnedSchedule()
+	if x.ownedSchedule {
+		x.occurrence = cron.CurrentOccurrence(x.ctx)
+	}
 	x.scheduled = session.IsScheduledRun(x.ctx)
 	skillsDisabled := r.skillsDisabled(x.ctx, x.s)
 	x.ctx = context.WithValue(x.ctx, skillAccessKey{}, skillsDisabled)
@@ -366,6 +371,9 @@ func (x *runState) turnBoundary() runOutcome {
 	x.enabled = x.s.EnabledTools()
 	if x.scheduled {
 		delete(x.enabled, "cronjob")
+	}
+	if x.occurrence != nil {
+		x.enabled["schedule_state"] = true
 	}
 	x.toolNames = r.tools.Names(x.enabled)
 	// Non-configurable read-only tools are returned by Names even when they
@@ -839,6 +847,9 @@ func (x *runState) readAnswer() runOutcome {
 		x.response.Content = ""
 	}
 	responseData := map[string]any{"turn": x.turn, "finish_reason": x.response.FinishReason, "content": x.response.Content, "reasoning_tokens": reasoningTokens, "reasoning_tokens_estimated": reasoningTokensEstimated, "tool_calls": x.durableToolCalls, "usage": map[string]any{"prompt_tokens": x.response.Usage.PromptTokens, "completion_tokens": x.response.Usage.CompletionTokens, "cached_tokens": nullable(x.response.Usage.CachedTokens)}, "timings": x.response.Timings, "duration_ms": x.response.DurationMS}
+	if x.occurrence != nil || x.ownedSchedule && len(x.toolCalls) > 0 {
+		responseData["content"] = ""
+	}
 	if !x.firstOutput.IsZero() && !x.firstOutput.Before(x.answerStarted) {
 		responseData["request_first_ms"] = x.firstOutput.Sub(x.answerStarted).Milliseconds()
 	}
@@ -867,7 +878,9 @@ func (x *runState) readAnswer() runOutcome {
 			// marked truncated, so the Continue action on the stop card has
 			// something to continue from instead of the run being thrown away.
 			detail := truncationDetail(x.connection, x.response, x.request.MaxTokens)
-			r.keepTruncatedAnswer(x.ctx, x.s, x.runID, x.connection, x.response, x.turn, x.currentReasoning)
+			if x.occurrence == nil {
+				r.keepTruncatedAnswer(x.ctx, x.s, x.runID, x.connection, x.response, x.turn, x.currentReasoning)
+			}
 			return x.stop("length", detail, x.turn)
 		}
 		finalContent := x.response.Content
@@ -889,8 +902,15 @@ func (x *runState) readAnswer() runOutcome {
 			}
 		}
 		r.stage(x.s, x.runID, x.turn, "append", func() {
+			if x.occurrence != nil && !continueAnnouncedAction {
+				if stopReason == "done" {
+					x.occurrence.KeepAnswer(finalContent, x.turn)
+				}
+				return
+			}
 			message, _ := r.makeMessage(x.ctx, x.connection, "assistant", finalContent, "history", x.turn)
 			message.Reasoning = x.response.Reasoning
+			message.ScheduledDraft = x.occurrence != nil
 
 			x.currentReasoning[message.ID] = true
 			x.s.Append(message)
@@ -923,6 +943,7 @@ func (x *runState) readAnswer() runOutcome {
 
 	x.currentReasoning[x.assistant.ID] = true
 	x.assistant.ToolCalls = x.durableToolCalls
+	x.assistant.ScheduledDraft = x.ownedSchedule
 	return runGoOnOutcome
 }
 func (x *runState) finishOrRunTools() runOutcome {
@@ -1312,6 +1333,17 @@ func (x *runState) cleanupDelivery(reason, detail *string, turns int) {
 		return
 	}
 	x.r.stage(x.s, x.runID, turns, "append", func() {
+		if x.occurrence != nil {
+			if *reason == "done" && x.ctx.Err() == nil {
+				sources := deliveryCandidates(x.produced, x.deliveryAnswer)
+				artifacts := make([]cron.Artifact, 0, len(sources))
+				for _, source := range sources {
+					artifacts = append(artifacts, cron.Artifact{Path: source.Path, Bytes: source.Bytes, Digest: source.SHA256, Explicit: source.Explicit})
+				}
+				x.occurrence.KeepArtifacts(artifacts)
+			}
+			return
+		}
 		if x.r.deliver != nil {
 			x.r.deliver(x.s, x.runID, deliveryCandidates(x.produced, x.deliveryAnswer))
 		}

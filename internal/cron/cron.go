@@ -230,6 +230,7 @@ type Job struct {
 	LastRunID    string    `json:"last_run_id,omitempty"`
 	LastDuration int64     `json:"last_duration_ms,omitempty"`
 	LastOutcome  string    `json:"last_outcome,omitempty"`
+	Occurrence   string    `json:"occurrence,omitempty"`
 }
 
 type ChatRef struct {
@@ -262,27 +263,32 @@ type Result struct {
 	RetainedChat *ChatRef
 	Notify       bool
 	Pause        bool
+	Occurrence   string     `json:",omitempty"`
+	Turn         int        `json:",omitempty"`
+	Artifacts    []Artifact `json:",omitempty"`
+	Replayed     bool       `json:"-"`
 }
 
 func (r Result) Silent() bool { return !r.Failed && strings.Contains(r.Answer, "[SILENT]") }
 
 type Runner func(context.Context, Job) Result
 type Manager struct {
-	mu         sync.Mutex
-	runMu      sync.Mutex
-	root       string
-	now        func() time.Time
-	run        Runner
-	jobs       []Job
-	storeInfo  os.FileInfo
-	runContext context.Context
-	notice     func(string)
-	finish     func(Job, Result, bool)
-	changed    func()
-	owned      bool
-	active     map[string]ownedRun
-	starting   map[string]bool
-	ownerJobs  map[ChatRef][]int
+	mu           sync.Mutex
+	runMu        sync.Mutex
+	root         string
+	now          func() time.Time
+	run          Runner
+	jobs         []Job
+	storeInfo    os.FileInfo
+	runContext   context.Context
+	notice       func(string)
+	finish       func(Job, Result, bool)
+	publishOwned func(Job, Result) error
+	changed      func()
+	owned        bool
+	active       map[string]ownedRun
+	starting     map[string]bool
+	ownerJobs    map[ChatRef][]int
 }
 
 func New(profileRoot string, now func() time.Time, run Runner) *Manager {
@@ -349,7 +355,8 @@ func (m *Manager) StartNow(ref string) (Job, error) {
 	m.starting[j.ID] = true
 	m.mu.Unlock()
 	go func() {
-		_ = m.runOne(ctx, j, true)
+		started := time.Now()
+		reportScheduleFailure(m.runOne(ctx, j, true), started)
 		m.mu.Lock()
 		delete(m.starting, j.ID)
 		m.mu.Unlock()
@@ -388,26 +395,22 @@ func (m *Manager) load() error {
 		if _, err := hex.DecodeString(job.ID); err != nil {
 			return errors.New("invalid job id in store")
 		}
+		if job.Occurrence != "" && !validOccurrenceID(job.Occurrence) {
+			return errors.New("invalid schedule occurrence in store")
+		}
 	}
 	m.jobs, m.storeInfo = jobs, info
 	m.indexOwners()
 	return nil
 }
 func (m *Manager) saveLocked() error {
-	if err := os.MkdirAll(m.root, 0700); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(m.jobs, "", "  ")
 	if err != nil {
 		return err
 	}
 	data = append(data, '\n')
-	tmp := filepath.Join(m.root, ".jobs.json.tmp")
-	if err = os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
 	path := filepath.Join(m.root, "jobs.json")
-	if err := os.Rename(tmp, path); err != nil {
+	if err := writeScheduleFile(path, data); err != nil {
 		return err
 	}
 	m.storeInfo, _ = os.Stat(path)
@@ -551,8 +554,13 @@ func (m *Manager) Apply(ctx context.Context, a Args) (Reply, error) {
 		err = m.saveLocked()
 		if err != nil {
 			m.jobs = old
-		} else if run, running := m.active[j.ID]; running {
-			run.cancel()
+		} else {
+			if run, running := m.active[j.ID]; running {
+				run.cancel()
+			}
+			if j.Owner != nil {
+				err = removeJobState(m.root, j)
+			}
 		}
 		m.mu.Unlock()
 		return Reply{Job: j, Message: "removed " + j.Name}, err
@@ -581,7 +589,9 @@ func (m *Manager) Tick(ctx context.Context) error {
 	}
 	due := []Job{}
 	for _, j := range m.jobs {
-		if !j.Paused && (!m.owned || j.Owner != nil) && !j.Next.After(now) {
+		prepared := j.Occurrence != ""
+		resuming := prepared && (j.RetryCount == 0 || j.Paused)
+		if (!m.owned || j.Owner != nil) && (resuming || !j.Paused && !j.Next.After(now)) {
 			due = append(due, j)
 		}
 	}
@@ -603,17 +613,53 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 		return err
 	}
 	i, err := m.findLocked(j.ID)
-	if err != nil || (!manual && (m.jobs[i].Paused || !m.jobs[i].Next.Equal(j.Next))) {
+	if err != nil || (!manual && (!m.jobs[i].Next.Equal(j.Next) || m.jobs[i].Occurrence != j.Occurrence)) {
 		m.mu.Unlock()
 		return nil
 	}
 	j = m.jobs[i]
+	pausedRecovery := !manual && j.Paused
+	if pausedRecovery && (j.Occurrence == "" || !m.owned || j.Owner == nil) {
+		m.mu.Unlock()
+		return nil
+	}
 	if m.owned && j.Owner == nil {
 		m.mu.Unlock()
 		return errors.New("attach a chat before running this schedule")
 	}
 	runner, root := m.run, m.root
+	var staged *Occurrence
+	var saved jobState
+	var replayed bool
+	if m.owned && j.Owner != nil {
+		if j.Occurrence == "" {
+			j.Occurrence = id()
+			m.jobs[i] = j
+			if err := m.saveLocked(); err != nil {
+				m.jobs[i].Occurrence = ""
+				m.mu.Unlock()
+				return err
+			}
+		}
+		saved, err = readJobState(root, j)
+		if err != nil {
+			m.mu.Unlock()
+			return schedulePhase("state_read", err)
+		}
+		replayed = saved.Receipt != nil && saved.Receipt.ID == j.Occurrence
+		// A paused schedule can finish publishing a committed manual run.
+		// Any unfinished attempt still requires an explicit run or resume.
+		if pausedRecovery && !replayed {
+			m.mu.Unlock()
+			return nil
+		}
+		staged = &Occurrence{owner: *j.Owner, id: j.Occurrence, report: cloneState(saved.Values), checkpoint: cloneState(saved.Values)}
+		defer staged.close()
+	}
 	startedAt := m.now()
+	if replayed {
+		startedAt = saved.Receipt.At
+	}
 	clock := time.Now()
 	if j.Owner != nil {
 		var cancel context.CancelFunc
@@ -626,13 +672,18 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 		defer m.endOwnedRun(j.ID)
 	}
 	m.mu.Unlock()
-	if runner == nil {
+	if runner == nil && !replayed {
 		return errors.New("scheduled runner is unavailable")
 	}
 	if ctx.Err() != nil {
 		return nil
 	}
-	result := runner(ctx, j)
+	var result Result
+	if replayed {
+		result = saved.Receipt.Result
+	} else {
+		result = runner(WithOccurrence(ctx, staged), j)
+	}
 	m.mu.Lock()
 	if m.root != root {
 		m.mu.Unlock()
@@ -648,6 +699,10 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 		return nil
 	}
 	current := m.jobs[i]
+	if staged != nil && (current.Owner == nil || *current.Owner != staged.owner || current.Occurrence != staged.id) {
+		m.mu.Unlock()
+		return nil
+	}
 	current.LastRun, current.LastRunID, current.LastDuration = startedAt, result.RunID, time.Since(clock).Milliseconds()
 	current.LastOutcome = "done"
 	if result.Failed {
@@ -655,6 +710,7 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 	}
 	if result.Pause {
 		current.Paused, current.LastFailure = true, result.Failure
+		current.Occurrence = ""
 		m.jobs[i] = current
 		err := m.saveLocked()
 		finish := m.finish
@@ -665,7 +721,7 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 		}
 		return err
 	}
-	if result.Interrupted {
+	if result.Interrupted || staged != nil && ctx.Err() != nil {
 		current.Next = m.now()
 		m.jobs[i] = current
 		err := m.saveLocked()
@@ -694,24 +750,20 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 			return err
 		}
 	}
-	m.mu.Unlock()
-	stamp := m.now().UTC().Format("20060102T150405.000000000Z")
-	dir := filepath.Join(root, "output", j.ID)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	body := result.Answer
-	if result.Failed && result.Failure != "" {
-		body += "\n\nFailure: " + result.Failure
-	}
-	if err := os.WriteFile(filepath.Join(dir, stamp+".md"), []byte(body+"\n"), 0600); err != nil {
-		return err
-	}
-	if entries, _ := os.ReadDir(dir); len(entries) > maxOutputsPerJob {
-		sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
-		for _, entry := range entries[:len(entries)-maxOutputsPerJob] {
-			_ = os.Remove(filepath.Join(dir, entry.Name()))
+	if staged != nil {
+		if err := m.settleOwnedLocked(root, j, staged, &saved, result, startedAt); err != nil {
+			m.mu.Unlock()
+			return schedulePhase("state_commit", err)
 		}
+		result = saved.Receipt.Result
+	}
+	m.mu.Unlock()
+	if staged != nil {
+		if err := m.publishOccurrence(root, j, &saved, replayed); err != nil {
+			return err
+		}
+	} else if err := writeOutput(root, j.ID, m.now(), "", result); err != nil {
+		return err
 	}
 	silent := result.Silent()
 	keep := !silent
@@ -734,6 +786,7 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 			current.LastOutcome = "silent"
 		}
 		current.Runs++
+		current.Occurrence = ""
 		current.RetryCount, current.RetryUntil = 0, time.Time{}
 		if keep && result.RetainedChat != nil {
 			current.RetainedChat = result.RetainedChat
@@ -758,16 +811,30 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 			}
 			m.jobs[i] = current
 		}
-		_ = m.saveLocked()
+		saveErr := m.saveLocked()
+		if saveErr != nil && staged != nil {
+			if remove {
+				m.jobs = append(m.jobs, j)
+			} else {
+				m.jobs[i] = j
+			}
+			m.indexOwners()
+			m.mu.Unlock()
+			return saveErr
+		}
 		notice, finish := m.notice, m.finish
+		if remove && staged != nil {
+			saveErr = removeJobState(root, j)
+		}
 		m.mu.Unlock()
-		if notify && notice != nil {
+		if staged == nil && notify && notice != nil {
 			notice(j.Name)
 		}
-		if finish != nil {
+		if staged == nil && finish != nil {
 			result.Notify = notify
 			finish(j, result, keep)
 		}
+		return saveErr
 	} else {
 		m.mu.Unlock()
 	}
@@ -784,13 +851,17 @@ func (m *Manager) Run(ctx context.Context) {
 	}()
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
-	_ = m.Tick(ctx)
+	tick := func() {
+		started := time.Now()
+		reportScheduleFailure(m.Tick(ctx), started)
+	}
+	tick()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_ = m.Tick(ctx)
+			tick()
 		}
 	}
 }

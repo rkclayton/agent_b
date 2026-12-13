@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -254,9 +255,19 @@ func TestBatchReadsReportCoverageFromResponses348(t *testing.T) {
 // Item 35u: reads follows a cursor named in the page's body, reads one list to its end
 // when the path has no {id}, and puts {id} into a query value; a granted helper may count.
 func TestReadsFollowACursorAndAWindowInTheQuery35u(t *testing.T) {
+	var mu sync.Mutex
 	var seen []string
+	takeRequests := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		requests := seen
+		seen = nil
+		return requests
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		seen = append(seen, r.URL.RequestURI())
+		mu.Unlock()
 		cursor := r.URL.Query().Get("cursor")
 		switch {
 		case r.URL.Path == "/devices" && cursor == "":
@@ -275,13 +286,15 @@ func TestReadsFollowACursorAndAWindowInTheQuery35u(t *testing.T) {
 	if detail.Err != nil || !strings.Contains(detail.Content, `"complete":1`) || !strings.Contains(detail.Content, `"id":3`) {
 		t.Fatalf("cursor read: %v %s", detail.Err, detail.Content)
 	}
-	if strings.Join(seen, " ") != "/devices /devices?cursor=c2" {
-		t.Fatalf("requests=%v", seen)
+	if requests := takeRequests(); strings.Join(requests, " ") != "/devices /devices?cursor=c2" {
+		t.Fatalf("requests=%v", requests)
 	}
-	seen = nil
 	detail = tool.CallDetailed(context.Background(), nil, map[string]any{"service": "fleet", "reads": map[string]any{"path": "alerts", "ids": []any{"2026-12-01", "2026-12-02"}, "query": map[string]any{"from": "{id}T00:00:00Z"}}})
-	if detail.Err != nil || !strings.Contains(detail.Content, `2026-12-02T00:00:00Z`) || len(seen) != 2 {
-		t.Fatalf("window read: %v %v %s", detail.Err, seen, detail.Content)
+	requests := takeRequests()
+	slices.Sort(requests)
+	want := []string{"/alerts?from=2026-12-01T00%3A00%3A00Z", "/alerts?from=2026-12-02T00%3A00%3A00Z"}
+	if detail.Err != nil || !strings.Contains(detail.Content, `2026-12-02T00:00:00Z`) || !slices.Equal(requests, want) {
+		t.Fatalf("window read: %v %v %s", detail.Err, requests, detail.Content)
 	}
 	if detail = tool.CallDetailed(context.Background(), nil, map[string]any{"service": "fleet", "reads": map[string]any{"path": "alerts", "ids": []any{"1"}}}); detail.Err == nil || !strings.Contains(detail.Err.Error(), "{id}") {
 		t.Fatalf("ids without {id}: %v", detail.Err)

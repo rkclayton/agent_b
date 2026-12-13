@@ -120,7 +120,7 @@ var allowList = map[string]Classification{
 	"operator.context": dropped, "ui.error": dropped, "subscriber.dropped": dropped,
 	"log.retention": dropped, "hook.ran": dropped,
 	"item.done": dropped, "item.stuck": dropped, "plan.done": dropped, "c.job": dropped,
-	"stats.cleared": dropped, "files.delivered": dropped,
+	"stats.cleared": dropped, "files.delivered": dropped, "images.generated": dropped,
 	"navigation.started": dropped, "navigation.measured": dropped,
 	"navigation.suppressed": dropped, "navigation.document_started": dropped,
 	"navigation.document_completed": dropped,

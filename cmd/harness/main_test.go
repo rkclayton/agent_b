@@ -793,8 +793,11 @@ func TestIdleRetainedChatsDeferOperationalRestore328(t *testing.T) {
 		return web.DispatchAppMessage("fixture", unit)
 	}
 	openAnswer := dispatch("open", "chat.open", remaining[0])
-	if !bytes.Contains(openAnswer, []byte("\"status\":200")) || !bytes.Contains(openAnswer, []byte("Retained ask")) || len(registry.List()) != 2 {
-		t.Fatalf("phone open did not hydrate only the selected chat: %s", openAnswer)
+	if !bytes.Contains(openAnswer, []byte("\"status\":200")) || !bytes.Contains(openAnswer, []byte("Retained ask")) || len(registry.List()) != 1 {
+		t.Fatalf("phone open did not return the selected transcript without an operational restore: %s", openAnswer)
+	}
+	if _, found := writers.SessionCursor(remaining[0]); found {
+		t.Fatal("opening the retained transcript created an operational journal")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
@@ -807,7 +810,7 @@ func TestIdleRetainedChatsDeferOperationalRestore328(t *testing.T) {
 		if event.SessionID == remaining[1] && event.Type == events.RunStopped {
 			item, _ := registry.Get(remaining[1])
 			messages := item.MessagesCopy()
-			if len(messages) < 3 || messages[len(messages)-1].Content != "Phone reply." || len(registry.List()) != 3 {
+			if len(messages) < 3 || messages[len(messages)-1].Content != "Phone reply." || len(registry.List()) != 2 {
 				t.Fatalf("phone submit did not append the reply to the selected history: %+v", messages)
 			}
 			return

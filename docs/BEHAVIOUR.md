@@ -145,6 +145,7 @@ timer web/js/chat.js 3
 timer web/js/chats-window.js 1
 timer web/js/navigation-guard.js 1
 timer web/js/page-health.js 1
+timer web/js/response-actions.js 1
 timer web/js/settings.js 8
 timer web/js/setup.js 1
 timer web/js/shell.js 2

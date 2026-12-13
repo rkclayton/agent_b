@@ -68,6 +68,13 @@ func (s *Server) profileEndpoint(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err == nil {
+			if s.runner != nil {
+				s.runner.ClearPromptInspections()
+			}
+			s.mu.Lock()
+			clear(s.skillIndexes[:])
+			s.nextSkillIndex = 0
+			s.mu.Unlock()
 			s.roots.Profile = s.profiles.Root(s.profiles.Active())
 			if s.registry != nil {
 				s.registry.SetSkillsRoot(filepath.Join(s.roots.Profile, "skills"))

@@ -123,7 +123,7 @@ func TestPromptPrefixRetainsBoundedSamples334(t *testing.T) {
 	}
 }
 
-func TestPromptPrefixStaysStableAcrossDateAndTaskListChanges334(t *testing.T) {
+func TestPromptDateAndPrefixFollowTheCurrentRequest334(t *testing.T) {
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "Fixture complete."}, "finish_reason": "stop"}}})
 	}))
@@ -141,7 +141,7 @@ func TestPromptPrefixStaysStableAcrossDateAndTaskListChanges334(t *testing.T) {
 		return nil
 	})
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.Local)
-	renderer := &PromptRenderer{text: "Current date: {{date}}.\nConfirmed folders: {{folders}}.", now: func() time.Time { return now }}
+	renderer := &PromptRenderer{text: "Use the fixture workspace.\nCurrent date: {{date}}. Timezone: {{os_context}}.", now: func() time.Time { return now }}
 	runner := NewRunner(bus, tools.New(tools.NewTodo()), renderer, func(string) (*config.Connection, bool) { return &connection, true }, func() config.Config { return cfg })
 	item := &session.Session{ID: "fixture", ConnectionID: connection.ID, Workspace: t.TempDir(), Runnable: true, CreatedAt: now, ToolsEnabled: map[string]bool{"todo": true}}
 	ctx := context.Background()
@@ -168,18 +168,22 @@ func TestPromptPrefixStaysStableAcrossDateAndTaskListChanges334(t *testing.T) {
 	}
 	addTodo("todo-2", `{"items":[{"text":"fixture task","status":"done"}]}`)
 	second := run("r2")
-	if first[0].Content != second[0].Content || !strings.Contains(first[0].Content.(string), "2026-01-01") {
-		t.Fatalf("system prompt changed across dates: %q -> %q", first[0].Content, second[0].Content)
+	if !strings.Contains(first[0].Content.(string), "2026-01-01") ||
+		!strings.Contains(second[0].Content.(string), "Current date: 2026-01-02.") ||
+		strings.Contains(second[0].Content.(string), "2026-01-01") {
+		t.Fatalf("system instructions did not follow the current local date: %q -> %q", first[0].Content, second[0].Content)
 	}
-	if second[2].ToolCalls[0].Function.Arguments != old || !strings.Contains(second[5].Content.(string), "Current date: 2026-01-02.") {
-		t.Fatalf("history did not keep its original task and append today's date: %#v", second)
+	if second[2].ToolCalls[0].Function.Arguments != old ||
+		!strings.Contains(second[1].Content.(string), "Recorded local date: 2026-01-01.") ||
+		strings.Contains(second[5].Content.(string), "2026-01-02") {
+		t.Fatalf("history did not retain its original task and date without repeating today's date: %#v", second)
 	}
-	if status := request.Data.(map[string]any)["prompt_prefix"]; status != "Previous prompt inputs matched" {
-		t.Fatalf("prefix status = %q", status)
+	if status := request.Data.(map[string]any)["prompt_prefix"]; status != "System text changed" {
+		t.Fatalf("prefix status at rollover = %q", status)
 	}
 	cfg.Shell.TrustedFolders = []config.TrustedFolder{{Path: t.TempDir()}}
 	run("r3")
-	if status := request.Data.(map[string]any)["prompt_prefix"]; status != "Trusted folders setting changed" {
-		t.Fatalf("prefix status after changing trusted folders = %q", status)
+	if status := request.Data.(map[string]any)["prompt_prefix"]; status != "Previous prompt inputs matched" {
+		t.Fatalf("same-day prefix status after changing unrelated trusted folders = %q", status)
 	}
 }

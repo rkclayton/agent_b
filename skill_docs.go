@@ -4,12 +4,13 @@ package productdocs
 
 import (
 	"embed"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"strings"
 )
 
-//go:embed docs/CONNECTORS.md docs/SKILLS.md docs/INSTALL.md
+//go:embed docs/CONNECTORS.md docs/SKILLS.md docs/INSTALL.md web/js/settings.js
 var shipped embed.FS
 
 // AgentHelp extracts the short operator instructions from the same documents
@@ -41,5 +42,23 @@ func AgentHelp(source fs.FS) (string, error) {
 		}
 		fmt.Fprintf(&body, "\n\n## %s\n\n%s", section.title, text)
 	}
-	return body.String() + "\n", nil
+	navigation, err := fs.ReadFile(source, "web/js/settings.js")
+	if err != nil {
+		return "", err
+	}
+	_, list, found := strings.Cut(string(navigation), "const sectionLabels = ")
+	jsonText, _, ended := strings.Cut(list, "];")
+	var rows [][]string
+	if !found || !ended || json.Unmarshal([]byte(jsonText+"]"), &rows) != nil || len(rows) == 0 {
+		return "", fmt.Errorf("settings navigation must export its ordered section labels")
+	}
+	labels := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if len(row) < 2 || row[0] == "" || row[1] == "" {
+			return "", fmt.Errorf("settings navigation has an incomplete section")
+		}
+		labels = append(labels, row[1])
+	}
+	fmt.Fprintf(&body, "\n\nSettings lists %s in that order.\n", strings.Join(labels, ", "))
+	return body.String(), nil
 }

@@ -184,7 +184,7 @@ func TestWarningsAndTwentySkillIndex(t *testing.T) {
 
 func TestAgentHelpRebuildReadsTheShippedDocs(t *testing.T) {
 	docs := fstest.MapFS{}
-	for _, name := range []string{"docs/CONNECTORS.md", "docs/SKILLS.md", "docs/INSTALL.md"} {
+	for _, name := range []string{"docs/CONNECTORS.md", "docs/SKILLS.md", "docs/INSTALL.md", "web/js/settings.js"} {
 		data, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(name)))
 		if err != nil {
 			t.Fatal(err)
@@ -196,12 +196,33 @@ func TestAgentHelpRebuildReadsTheShippedDocs(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
+	previous := filepath.Join(root, ".included", "agent_b", "SKILL.md")
+	personal := filepath.Join(root, "fixture-skill", "SKILL.md")
+	for path, body := range map[string]string{
+		previous: "Old bundled help",
+		personal: "User-authored fixture",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := EnsureIncluded(root); err != nil {
 		t.Fatal(err)
 	}
 	built, _, _, err := Load(root, "", "agent_b")
 	if err != nil || !strings.HasSuffix(built, original) {
 		t.Fatalf("installed skill must end with the generated help: %v", err)
+	}
+	if value, err := os.ReadFile(personal); err != nil || string(value) != "User-authored fixture" {
+		t.Fatal("upgrading bundled help changed a user-authored skill")
+	}
+	for _, link := range []string{"File → Settings", "Agents → Skills & Tools", "Settings → Credentials", "Advanced → View effective prompt"} {
+		if !strings.Contains(original, link) {
+			t.Fatalf("generated help omitted %s", link)
+		}
 	}
 	for _, title := range []string{"Credentials", "Connectors", "Skills", "Scheduled jobs", "Notifications", "Settings pages"} {
 		if strings.Count(original, "## "+title+"\n") != 1 {

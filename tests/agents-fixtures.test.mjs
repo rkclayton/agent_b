@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 const load = async name => JSON.parse(await readFile(new URL(`../docs/agents-fixtures/${name}.json`, import.meta.url)));
@@ -16,8 +17,12 @@ const checks = {
 test("agents-1 valid fixtures match every documented record shape", async () => { const f = await load("valid"); assert.deepEqual(Object.keys(f).sort(), Object.keys(checks).sort()); for (const [n,c] of Object.entries(checks)) assert.ok(c(f[n]), n); });
 test("agents-1 invalid fixtures fail for every documented reason", async () => { const f = await load("invalid"); assert.deepEqual(Object.keys(f).sort(), Object.keys(checks).sort()); for (const [n,c] of Object.entries(checks)) { assert.match(f[n]._reason, /\S/); assert.equal(Boolean(c(f[n])), false, `${n}: ${f[n]._reason}`); } });
 test("the shipped baseline is byte-identical to the approved model after its harness header", async () => {
-  const approved = (await readFile(new URL("../docs/agents-fixtures/baseline.txt", import.meta.url), "utf8")).replace(/\r\n/g, "\n"), prompt = await readFile(new URL("../prompts/system.md", import.meta.url), "utf8");
+  const fixture = async name => (await readFile(new URL(`../docs/agents-fixtures/${name}`, import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+  const historic = await fixture("baseline.txt");
+  assert.equal(createHash("sha256").update(historic).digest("hex"), "b10379a98c66906fd172170e700ade3d839fcdda47d5c238173655ca27366c50");
+  const approved = await fixture("baseline-v1.73.0.txt");
+  const prompt = await readFile(new URL("../prompts/system.md", import.meta.url), "utf8");
   const shipped = prompt.replace(/^<!-- Harness blocks: ([^>]+) -->\r?\n/, "").replace(/\r\n/g, "\n");
   assert.equal(shipped, approved);
-  assert.deepEqual([...prompt.matchAll(/\{\{([a-z_]+)\}\}/g)].map(x => x[1]), ["date","os_context","workspace","permitted_locations","network_boundary","media_capabilities","agent","project","memory"]); // item 34y: the approved text names no tool list
+  assert.deepEqual([...prompt.matchAll(/\{\{([a-z_]+)\}\}/g)].map(x => x[1]), ["workspace","network_boundary","media_capabilities","agent","project","memory","date","os_context"]);
 });

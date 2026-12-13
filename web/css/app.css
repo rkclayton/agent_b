@@ -1131,6 +1131,36 @@
 .settings-page[hidden] {
   display: none;
 }
+.effective-prompt-dialog {
+	width: min(46rem, calc(100vw - var(--s6)));
+	max-height: calc(100dvh - var(--s6));
+	overflow: auto;
+	padding: 0 var(--s3) var(--s3);
+	border: 1px solid var(--raised-edge);
+	border-radius: var(--raised-radius);
+	background: var(--raised-fill);
+	color: var(--ink);
+}
+.effective-prompt-dialog::backdrop { background: color-mix(in srgb, var(--bezel) 85%, transparent); }
+.effective-prompt-dialog > header {
+	position: sticky;
+	top: 0;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: var(--s2);
+	padding-block: var(--s2);
+	background: var(--raised-fill);
+	border-bottom: 1px solid var(--hairline);
+}
+.effective-prompt-controls { display: flex; flex-wrap: wrap; gap: var(--s3); margin-block-start: var(--s2); }
+.effective-prompt-controls > label { display: flex; align-items: center; gap: var(--s1); min-width: 0; }
+.effective-prompt-controls select { max-width: 100%; min-width: 0; }
+.effective-prompt-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s2); }
+.effective-prompt-facts dd { margin: 0; overflow-wrap: anywhere; }
+.effective-prompt-body summary { cursor: pointer; padding-block: var(--s1); }
+.effective-prompt-body pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
+
 .settings-head {
   display: flex;
   align-items: center;

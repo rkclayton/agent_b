@@ -191,6 +191,9 @@ func (r *Registry) LoopKey(name string, args map[string]any) string {
 // Reads reports whether a call may share an execution group. Every other call
 // is a change and remains a full ordering barrier.
 func (r *Registry) Reads(name string, args map[string]any) bool {
+	if args["reference_only"] == true {
+		return true
+	}
 	if name == "call_service" {
 		if _, batch := args["reads"]; batch { // item 348: keyed GET reads
 			return true

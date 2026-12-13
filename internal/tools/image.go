@@ -49,6 +49,42 @@ func (*Image) Schema() map[string]any {
 		"scene":       illustrationSchema(),
 	}, "required": []string{"description"}}
 }
+
+func ImageEffect(decision config.ImageDecision, args map[string]any) string {
+	if args["reference_only"] == true {
+		return "Reads the offered tool definition without executing it."
+	}
+	pictures, _ := args["pictures"].([]any)
+	if decision.Illustration && (!decision.HasProvider || isIllustrationEdit(pictures)) {
+		return "Renders an SVG illustration locally and saves the output."
+	}
+	if decision.HasProvider {
+		return "Sends the prompt and any edit images to the selected provider and saves its output."
+	}
+	return "The selected image provider is currently unavailable."
+}
+
+func ImageSchemaFor(decision config.ImageDecision, schema map[string]any) {
+	properties, _ := schema["properties"].(map[string]any)
+	field := func(name, description string) {
+		if spec, ok := properties[name].(map[string]any); ok {
+			spec["description"] = description
+		}
+	}
+	if decision.Illustration && !decision.HasProvider {
+		field("count", "One offline scene per call.")
+		if count, ok := properties["count"].(map[string]any); ok {
+			count["maximum"] = 1
+		}
+		field("pictures", "A single SVG illustration previously created by this tool can be edited.")
+		field("size", "Provider dimensions. An offline illustration uses the dimensions in its scene.")
+	} else if decision.HasProvider {
+		field("count", "One to four images per provider call, eight per run. Offline illustrations use one.")
+		if !decision.Provider.Edit {
+			field("pictures", "The selected workflow generates from text. A workflow with an image input supports edits.")
+		}
+	}
+}
 func (i *Image) Configure(cfg config.Config) { i.mu.Lock(); i.cfg = cfg; i.mu.Unlock() }
 
 // DescriptionFor offers changing pictures only when the backend can (item 345:

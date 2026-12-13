@@ -427,6 +427,26 @@ func (s *Session) WorkspaceMemory() string {
 	return s.MemoryBlock
 }
 
+// PromptPreviewCopy copies the working prompt inputs without copying history,
+// opening a workspace, or changing the running session.
+func (s *Session) PromptPreviewCopy() *Session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	enabled := make(map[string]bool, len(s.ToolsEnabled))
+	for name, available := range s.ToolsEnabled {
+		enabled[name] = available
+	}
+	return &Session{
+		ID: s.ID, AgentID: s.AgentID, AgentName: s.AgentName, OwnerID: s.OwnerID,
+		ConnectionID: s.ConnectionID, Role: s.Role, Origin: s.Origin,
+		Workspace: s.Workspace, WorkspaceMissing: s.WorkspaceMissing, Scratch: s.Scratch,
+		ParentSessionID: s.ParentSessionID, ReadGrant: s.ReadGrant, Unattended: s.Unattended,
+		ProjectBlock: s.ProjectBlock, PromptAddendum: s.PromptAddendum, ToolsEnabled: enabled,
+		MemoryBlock: s.MemoryBlock, AgentMemoryBlock: s.AgentMemoryBlock,
+		NetworkBoundary: s.NetworkBoundary, MediaCapabilities: s.MediaCapabilities,
+	}
+}
+
 func (s *Session) AgentMemory() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

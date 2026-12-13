@@ -38,7 +38,7 @@ Connections are entered again; their keys are still in the credential store unde
 ## Settings pages
 
 <!-- agent-help: Settings pages -->
-Open Settings from the chat menu. **Activity** shows usage, **Repos** opens repository work, **Connections** configures and tests model endpoints, **Profiles** manages agent profiles and tools, **Skills** manages enabled procedures, and **Chats** controls the chat display. Use **Notifications** for delivery, **Security** for credentials and service identity, and **About** for the installed build.
+Open **File → Settings**. Configure and test models in **Models** and edit instructions in **Agents**. Manage skills and tools in **Agents → Skills & Tools**. **Credentials** holds sign-ins, keys and connectors. **Permissions** owns command confirmation and service identity. Use **Storage** for folders and retained results, **Phone** for pairing and access, and **Advanced → View effective prompt** for the current request instructions and offered tools.
 <!-- /agent-help -->
 
 ## When the app cannot start

@@ -67,6 +67,8 @@ type Server struct {
 	schedules          *cron.Manager
 	runner             *agent.Runner
 	prompt             *agent.PromptRenderer
+	skillIndexes       [16]cachedSkillIndex
+	nextSkillIndex     int
 	replay             *projection.Replay
 	projector          *projection.Store
 	writers            *events.Writers
@@ -506,6 +508,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/navigation-measurements", s.replayGuard(s.navigationMeasurement))
 	mux.HandleFunc("/api/navigation-suppressions", s.replayGuard(s.navigationSuppression))
 	mux.HandleFunc("/api/sessions", s.replayGuard(s.sessions))
+	mux.HandleFunc("/api/prompt-inspection", s.promptInspection)
 	mux.HandleFunc("/api/chats/tree", s.replayGuard(s.chatTree))
 	mux.HandleFunc("/api/chats/search", s.replayGuard(s.chatSearch))
 	mux.HandleFunc("/api/chats/delete-all", s.replayGuard(s.deleteAllChats))
@@ -662,7 +665,7 @@ func (s *Server) browserSessionGuard(next http.Handler) http.Handler {
 		// the credential listing joins the protected reads. It carries no
 		// value, but it names what is stored and where it may go, and only the operator's
 		// own page may see that.
-		protectedRead := r.Method == http.MethodGet && (r.URL.Path == "/api/state" || r.URL.Path == "/api/events" || r.URL.Path == "/api/credentials" || r.URL.Path == "/api/browser-data" || r.URL.Path == "/api/storage-usage" || r.URL.Path == "/api/phone-access")
+		protectedRead := r.Method == http.MethodGet && (r.URL.Path == "/api/state" || r.URL.Path == "/api/events" || r.URL.Path == "/api/credentials" || r.URL.Path == "/api/browser-data" || r.URL.Path == "/api/storage-usage" || r.URL.Path == "/api/phone-access" || r.URL.Path == "/api/prompt-inspection")
 		protectedRead = protectedRead || (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 			(r.URL.Path == "/api/delivered-svg" || r.URL.Path == "/api/visualization-workbook")
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions

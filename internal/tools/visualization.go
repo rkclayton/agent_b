@@ -608,7 +608,7 @@ func visualizationDelta(before, after string) string {
 // Item 36s: sent short. The arguments are the ones his journals' calls used most; the rest are in
 // the whole reference that comes with the first use, and are accepted from the first call.
 func (*Visualization) ShortDescription() string {
-	return "Draw one view with a title and explain it in prose. Full reference on first use; all arguments accepted."
+	return "Use prose by default. A bar needs retained result_id, label and value."
 }
 
 func (v *Visualization) ShortSchema() map[string]any {
@@ -618,16 +618,17 @@ func (v *Visualization) ShortSchema() map[string]any {
 		"view":        "Display layout; grouped collects rows by label.",
 		"title":       "Optional chart title.",
 		"result_id":   "Earlier JSON result ID.",
-		"rows_path":   "Dotted path to result rows.",
+		"rows_path":   "Dotted array path.",
 		"sample_rows": "Inline rows to draw.",
-		"rows_source": "Origin of inline rows: invented (default), user-supplied or agent-derived.",
-		"label":       "Category or date field.",
+		"rows_source": "Invented examples, user figures or agent-derived rows.",
+		"label":       "Category or ISO date.",
 		"value":       "Numeric field.",
-		"value2":      "Second numeric field.",
+		"value2":      "Second measure for bar, line or comparison.",
 		"fields":      "Fields to display in order.",
 	} {
 		properties[name] = shortProperty(full[name], description)
 	}
+	properties["composition"] = map[string]any{"type": "object", "description": "Layout v1. See reference_only."}
 	return map[string]any{"type": "object", "required": []string{"view"}, "properties": properties}
 }
 

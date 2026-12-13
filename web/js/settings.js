@@ -7,6 +7,7 @@ import { aboutActions, renderAboutPage } from "./settings-about.js";
 import { chatActions, renderChatsPage } from "./settings-chats.js";
 import { generalActions, renderGeneralPage } from "./settings-general.js";
 import { renderContextPage } from "./settings-context.js";
+import { effectivePromptActions, openEffectivePrompt, renderEffectivePromptEntry } from "./settings-effective-prompt.js";
 import { renderRunPage } from "./settings-run.js";
 import { notificationActions, renderNotificationsPage } from "./settings-notifications.js";
 import { profileActions, renderProfilesPage } from "./settings-profiles.js";
@@ -122,13 +123,14 @@ let permissionsRequest = 0;
 let operatorFileState = { attachment_files: 0, attachment_bytes: 0, instruction_found: [] };
 const connectionList = () => Array.isArray(store.connections) ? store.connections : [];
 
-// Settings sections in navigation order. A third value starts a named group.
+// Settings sections in navigation order. Product help reads this same table.
 const sectionLabels = [
   ["models", "Models", "Agent"], ["agents", "Agents"],
   ["permissions", "Permissions", "Safety"], ["credentials", "Credentials"],
   ["appearance", "Appearance", "App"], ["notifications", "Notifications"], ["phone", "Phone"], ["storage", "Storage"],
-  ["activity", "Activity", "System"], ["advanced", "Advanced"], ["about", "About"],
+  ["activity", "Activity", "System"], ["advanced", "Advanced"], ["about", "About"]
 ];
+
 // The one line a page carries under its title, where the design gives one.
 const sectionLines = {
   permissions: "What the agent may do without asking.",
@@ -174,6 +176,7 @@ export function initSettings(entry = {}) {
     render();
   });
   document.addEventListener("keydown", (event) => {
+		if (document.querySelector(".effective-prompt-dialog[open]")) return;
 		if (open && event.key === "Enter" && !event.shiftKey && sheet.contains(event.target) && event.target.matches('input.setting-input[data-path], textarea.setting-input[data-path], input[data-field], #discord-webhook-url') && !event.target.closest(".connection-editor")) {
 			event.preventDefault();
 			event.target.blur();
@@ -546,7 +549,7 @@ function render(force = false) {
     notifications: () => renderNotificationsPage(settingsPageContext(active)),
     phone: () => renderSecurityPage("phone", active, settingsPageContext(active)),
     storage: () => renderWorkspacePage(settingsPageContext(active)),
-    advanced: () => renderContextPage(active, settingsPageContext(active)) + renderGeneralPage("limits", active, settingsPageContext(active)) + renderSecurityPage("advanced", active, settingsPageContext(active)),
+    advanced: () => renderContextPage(active, settingsPageContext(active), renderEffectivePromptEntry()) + renderGeneralPage("limits", active, settingsPageContext(active)) + renderSecurityPage("advanced", active, settingsPageContext(active)),
     about: () => renderAboutPage(settingsPageContext(active)),
     session: () => renderSecurityPage("session", active, settingsPageContext(active)),
   };
@@ -1326,6 +1329,7 @@ const settingsActions = {
 	...securityActions,
 	...workspaceActions,
 	...aboutActions,
+	...effectivePromptActions,
 };
 
 // The section tables select the original action body without changing it.
@@ -1402,6 +1406,7 @@ async function runAction(event, button, action, id) {
 	}
 	if (action === "close-error-details") { errorPanel = ""; return render(); }
 	if (action === "close") return void leaveSettingsForChat();
+	if (action === "effective-prompt") return void openEffectivePrompt(button, store.selection.session_id || store.active);
 	if (action === "delete-all-chats") {
     storageDeleteResult = "";
     errors.delete("chat_root");

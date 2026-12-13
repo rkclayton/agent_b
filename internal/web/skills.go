@@ -27,16 +27,51 @@ type skillRequest struct {
 	Include            []string
 }
 
+type cachedSkillIndex struct {
+	root, agentID, block string
+	settings             map[string]skills.Setting
+}
+
 func (s *Server) skillState() []skills.Skill {
 	list, _ := s.skillCatalog(s.ConfigSnapshot().DefaultAgentID())
 	return list
 }
 
 func (s *Server) skillCatalog(agentID string) ([]skills.Skill, string) {
+	root := s.profileRoot()
 	s.mu.Lock()
 	settings := s.agentSkillSettingsCopyLocked(agentID)
 	s.mu.Unlock()
-	return skills.Scan(filepath.Join(s.profileRoot(), "skills"), filepath.Join(s.profileRoot(), "skill-state"), settings)
+	list, block := skills.Scan(filepath.Join(root, "skills"), filepath.Join(root, "skill-state"), settings)
+	s.mu.Lock()
+	slot := s.nextSkillIndex
+	for index, cached := range s.skillIndexes {
+		if cached.root == root && cached.agentID == agentID {
+			slot = index
+			break
+		}
+	}
+	s.skillIndexes[slot] = cachedSkillIndex{root, agentID, block, settings}
+	if slot == s.nextSkillIndex {
+		s.nextSkillIndex = (slot + 1) % len(s.skillIndexes)
+	}
+	s.mu.Unlock()
+	return list, block
+}
+
+func (s *Server) CachedSkillIndex(agentID string) string {
+	root := s.profileRoot()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	settings := s.agentSkillSettingsCopyLocked(agentID)
+	for _, cached := range s.skillIndexes {
+		if cached.root == root && cached.agentID == agentID && maps.EqualFunc(settings, cached.settings, func(left, right skills.Setting) bool {
+			return left.Enabled == right.Enabled && left.Source == right.Source
+		}) {
+			return cached.block
+		}
+	}
+	return ""
 }
 
 func (s *Server) Index(agentID string) string { _, block := s.skillCatalog(agentID); return block }

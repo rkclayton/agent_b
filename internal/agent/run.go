@@ -122,6 +122,7 @@ type Runner struct {
 	budget             *Budgeter
 	prefixMu           sync.Mutex
 	prefixes           [32]promptPrefix
+	promptViews        promptInspectionStore
 	compact            *contextmgr.Compactor
 	toolActivity       func(string)
 	deliver            func(*session.Session, string, []delivery.Source) delivery.Result
@@ -610,12 +611,9 @@ func (r *Runner) QueueUserAttachments(ctx context.Context, s *session.Session, t
 	}
 	attachments = prepareNativeAttachmentsWithBudget(connection, s.Workspace, attachments, remainingNativeAttachmentBudget(connection, s.Workspace, s.MessagesCopy()))
 	message := events.Message{ID: r.id("m"), Role: "user", Content: text, Category: "history", Attachments: append([]events.Attachment(nil), attachments...)}
-	if !s.CreatedAt.IsZero() {
-		now := r.prompt.calendarTime().Local()
-		date := now.Format(time.DateOnly)
-		if date != s.CreatedAt.Local().Format(time.DateOnly) {
-			message.PromptCalendar = fmt.Sprintf("Current date: %s. OS context: %s.", date, operatingSystemContext(now))
-		}
+	if s.Origin != "scheduled" && !session.IsScheduledRun(ctx) {
+		now := r.prompt.calendarTime()
+		message.PromptCalendar = fmt.Sprintf("Recorded local date: %s. Timezone: %s.", now.Format(time.DateOnly), promptTimezone(now))
 	}
 	if len(requestIDs) > 0 {
 		message.RequestID = requestIDs[0]
@@ -1576,10 +1574,10 @@ func (r *Runner) measureSession(ctx context.Context, p *config.Connection, s *se
 		messages = append(messages, converted)
 	}
 	messages, records, _ = prepareRequestHistory(messages, records)
-	return r.budget.Measure(ctx, p, s, r.cfg().Context, budgetInput{SystemBase: base, SystemProject: project, SystemSkills: skillsSystem, SystemWorkspaceMemory: workspaceMemory, System: system, WithoutToolSystems: r.withoutToolSystems(p, s, enabled, memoryBlock), Schemas: schemas, AllSchemas: r.tools.AllSchemas(), Messages: messages, Records: records}, mark)
+	return r.budget.Measure(ctx, p, s, r.cfg().Context, budgetInput{SystemBase: base, SystemProject: project, SystemSkills: skillsSystem, SystemWorkspaceMemory: workspaceMemory, System: system, WithoutToolSystems: r.withoutToolSystems(p, s, enabled, memoryBlock, nil), Schemas: schemas, AllSchemas: r.tools.AllSchemas(), Messages: messages, Records: records}, mark)
 }
 
-func (r *Runner) withoutToolSystems(p *config.Connection, s *session.Session, enabled map[string]bool, memory string) map[string]string {
+func (r *Runner) withoutToolSystems(p *config.Connection, s *session.Session, enabled map[string]bool, memory string, facts *EffectiveRequestFacts) map[string]string {
 	out := map[string]string{}
 	for _, name := range r.tools.Names(enabled) {
 		without := make(map[string]bool, len(enabled))
@@ -1587,7 +1585,11 @@ func (r *Runner) withoutToolSystems(p *config.Connection, s *session.Session, en
 			without[candidate] = value
 		}
 		without[name] = false
-		out[name] = r.prompt.Render(p, s, r.tools.Names(without), memory)
+		if facts != nil {
+			out[name] = r.prompt.renderRequestParts(*facts, true, p, s, r.tools.Names(without), s.ProjectBlock, "", memory)
+		} else {
+			out[name] = r.prompt.Render(p, s, r.tools.Names(without), memory)
+		}
 	}
 	return out
 }

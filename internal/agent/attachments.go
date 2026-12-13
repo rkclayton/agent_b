@@ -42,7 +42,7 @@ func renderedUserTextAt(connection *config.Connection, s *session.Session, messa
 		content = s.ScheduledPrompt(message)
 	}
 	if message.PromptCalendar != "" {
-		lines = append(lines, "[harness note] "+message.PromptCalendar)
+		lines = append(lines, "[harness note] "+strings.Replace(message.PromptCalendar, "Current date:", "Recorded local date:", 1))
 	}
 	if content != "" {
 		lines = append(lines, content)

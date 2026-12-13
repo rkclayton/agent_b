@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"harness/internal/config"
 	"harness/internal/session"
@@ -87,12 +88,15 @@ func TestPromptSeparatesCurrentFolderFromPermittedLocations(t *testing.T) {
 	}
 }
 
-func TestPromptIncludesOSDateAndContextWithoutInventingCity(t *testing.T) {
-	renderer := &PromptRenderer{text: "date={{date}} context={{os_context}}"}
+func TestPromptIncludesLocalDateAndExactTimezone(t *testing.T) {
+	zone := time.FixedZone("FixtureLocal", 5*60*60+30*60)
+	renderer := &PromptRenderer{text: "date={{date}} context={{os_context}}", now: func() time.Time {
+		return time.Date(2026, 12, 13, 2, 0, 0, 0, zone)
+	}}
 	connection := &config.Connection{}
 	value := renderer.Render(connection, &session.Session{Workspace: "workspace"}, nil, "")
-	if strings.Contains(value, "{{") || !strings.Contains(value, "date=") || !strings.Contains(value, "timezone") {
-		t.Fatalf("OS context was not rendered: %q", value)
+	if value != "date=2026-12-13 context=FixtureLocal (UTC+05:30)" {
+		t.Fatalf("local date and timezone were not rendered: %q", value)
 	}
 }
 

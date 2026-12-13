@@ -902,6 +902,14 @@ func (r *Registry) Has(id string) bool {
 	return r.sessions[id] != nil || r.deferred[id] != nil
 }
 
+// Loaded returns an in-memory chat without starting deferred restoration.
+func (r *Registry) Loaded(id string) (*Session, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	item := r.sessions[id]
+	return item, item != nil
+}
+
 func (r *Registry) Get(id string) (*Session, bool) {
 	r.mu.Lock()
 	item, deferred := r.sessions[id], r.deferred[id]

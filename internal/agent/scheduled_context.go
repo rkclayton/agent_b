@@ -9,7 +9,10 @@ import (
 )
 
 func (r *Runner) scheduledGuidance(ctx context.Context, chat *session.Session, names []string, identityUnavailable bool) string {
-	cfg := r.cfg()
+	return r.scheduledGuidanceFor(ctx, chat, names, identityUnavailable, r.cfg())
+}
+
+func (r *Runner) scheduledGuidanceFor(ctx context.Context, chat *session.Session, names []string, identityUnavailable bool, cfg config.Config) string {
 	var policy, notes []string
 	offered := make(map[string]bool, len(names))
 	for _, name := range names {

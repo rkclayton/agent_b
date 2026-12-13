@@ -26,7 +26,7 @@ function context(active) {
 }
 
 
-export function renderContextPage(active, pageContext) {
+export function renderContextPage(active, pageContext, effectivePromptEntry = "") {
   useSettingsContext(pageContext);
-  return context(active);
+  return effectivePromptEntry + context(active);
 }

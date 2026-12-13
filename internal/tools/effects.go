@@ -40,6 +40,9 @@ func serviceReadMethod(method string) bool {
 // Effect reports known invocation details for the local tool event. It cannot
 // authorize, refuse or regroup a call.
 func (r *Registry) Effect(name string, args map[string]any) string {
+	if args["reference_only"] == true {
+		return "Reads the offered tool definition without executing it."
+	}
 	fallback := toolEffects[name].description
 	if fallback == "" {
 		fallback = "Effects unknown."

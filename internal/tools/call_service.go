@@ -1955,12 +1955,15 @@ func (c *CallService) operationsDescription() string {
 // proposal's fields, batch reads and exact counts are in the whole reference that comes with the
 // first use, and are accepted from the first call.
 func (*CallService) ShortDescription() string {
-	return "HTTP, imported operations or MCP. Find credential metadata. Full reference on first use."
+	return "HTTP, imported operations or MCP. For a read use service, GET and path."
 }
 
 func (c *CallService) ShortSchema() map[string]any {
 	full := c.Schema()["properties"].(map[string]any)
-	properties := map[string]any{"service": full["service"], "operation": full["operation"]}
+	properties := map[string]any{
+		"service":   shortProperty(full["service"], "Saved service or URL."),
+		"operation": shortProperty(full["operation"], "Imported operation ID."),
+	}
 	for name, description := range map[string]string{
 		"method":            "Allowed HTTP verb.",
 		"path":              "Path relative to service.",
@@ -1972,12 +1975,12 @@ func (c *CallService) ShortSchema() map[string]any {
 		"arguments":         "MCP tool inputs.",
 		"schema":            "Inspect MCP tool inputs.",
 		"connector":         "Propose a requested connector change for approval.",
-		"credential_lookup": "System named by the user. Returns metadata only. Ask if several match.",
+		"credential_lookup": "Metadata for a user-named target.",
 	} {
 		properties[name] = shortProperty(full[name], description)
 	}
 	properties["reads"] = map[string]any{"type": "object", "description": "Batch keyed GET requests."}
-	properties["aggregate"] = map[string]any{"type": "object", "description": "Inspect or compute from a retained result_id."}
+	properties["aggregate"] = map[string]any{"type": "object", "description": "Use inspect or compute with result_id."}
 	properties["structured_only"] = shortProperty(full["structured_only"], "Keep JSON by ID.")
 	return map[string]any{"type": "object", "properties": properties}
 }

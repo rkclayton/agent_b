@@ -558,7 +558,8 @@ func TestCallServiceToolsBlockByteDelta(t *testing.T) {
 	// Item 35v gives each short-form argument its own description.
 	// Item 376 adds the scoped credential lookup to the short form.
 	// Item 37h adds the saved JSON form and names typed queries in aggregate.
-	const wantDelta = 1593
+	// Item 37u shortens the first-use service and operation guidance.
+	const wantDelta = 1461
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("call_service tools-block byte delta=%d, want %d", delta, wantDelta)
 	}

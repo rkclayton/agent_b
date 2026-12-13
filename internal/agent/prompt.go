@@ -83,6 +83,14 @@ func (r *PromptRenderer) RenderMemoryParts(connection *config.Connection, s *ses
 // This list lives here, not in prompts/system.md: a note in the template is
 // filled in like everything else and sent to the model (item 34v).
 func (r *PromptRenderer) RenderSkillParts(connection *config.Connection, s *session.Session, toolNames []string, project, skills string, layers ...string) string {
+	return r.renderSkillPartsAt(r.calendarTime(), connection, s, toolNames, project, skills, layers...)
+}
+
+func (r *PromptRenderer) renderSkillPartsAt(at time.Time, connection *config.Connection, s *session.Session, toolNames []string, project, skills string, layers ...string) string {
+	return r.renderRequestParts(EffectiveRequestFacts{At: at}, false, connection, s, toolNames, project, skills, layers...)
+}
+
+func (r *PromptRenderer) renderRequestParts(facts EffectiveRequestFacts, live bool, connection *config.Connection, s *session.Session, toolNames []string, project, skills string, layers ...string) string {
 	r.mu.RLock()
 	template := r.text
 	delegate := r.delegate
@@ -107,11 +115,15 @@ func (r *PromptRenderer) RenderSkillParts(connection *config.Connection, s *sess
 		}
 	}
 	workspace, _ := s.WorkspaceLocation()
+	network, media := s.NetworkBoundary, s.MediaCapabilities
+	if live {
+		workspace, network, media = facts.Workspace, facts.Network, facts.Media
+	}
 	value := strings.ReplaceAll(template, "{{workspace}}", workspace)
 	value = strings.ReplaceAll(value, "{{folder}}", workspace)
 	folderText := "none yet"
 	permittedText := "none"
-	if folders != nil {
+	if folders != nil && (strings.Contains(template, "{{folders}}") || strings.Contains(template, "{{permitted_locations}}")) {
 		entries := folders()
 		if len(entries) > 0 {
 			items := make([]string, 0, len(entries))
@@ -126,8 +138,8 @@ func (r *PromptRenderer) RenderSkillParts(connection *config.Connection, s *sess
 	}
 	value = strings.ReplaceAll(value, "{{folders}}", folderText)
 	value = strings.ReplaceAll(value, "{{permitted_locations}}", permittedText)
-	value = strings.ReplaceAll(value, "{{network_boundary}}", s.NetworkBoundary)
-	value = strings.ReplaceAll(value, "{{media_capabilities}}", s.MediaCapabilities)
+	value = strings.ReplaceAll(value, "{{network_boundary}}", network)
+	value = strings.ReplaceAll(value, "{{media_capabilities}}", media)
 	value = strings.ReplaceAll(value, "{{tools}}", strings.Join(toolNames, ", "))
 	value = strings.ReplaceAll(value, "{{agent}}", agentBlock)
 	value = strings.ReplaceAll(value, "{{project}}", project)
@@ -143,13 +155,8 @@ func (r *PromptRenderer) RenderSkillParts(connection *config.Connection, s *sess
 	}
 	memory := strings.TrimSpace(strings.Join(present, "\n\n"))
 	value = strings.ReplaceAll(value, "{{memory}}", memory)
-	started := s.CreatedAt
-	if started.IsZero() {
-		started = r.calendarTime()
-	}
-	started = started.Local()
-	value = strings.ReplaceAll(value, "{{os_context}}", operatingSystemContext(started))
-	value = strings.ReplaceAll(value, "{{date}}", started.Format(time.DateOnly))
+	value = strings.ReplaceAll(value, "{{os_context}}", promptTimezone(facts.At))
+	value = strings.ReplaceAll(value, "{{date}}", facts.At.Format(time.DateOnly))
 	for _, name := range toolNames {
 		if name == "recall" {
 			value = strings.TrimRight(value, "\r\n") + "\n\nEarlier turns remain in this chat's record; use recall to search or read them."
@@ -160,6 +167,10 @@ func (r *PromptRenderer) RenderSkillParts(connection *config.Connection, s *sess
 		value = strings.TrimRight(value, "\r\n")
 	}
 	return value
+}
+
+func promptTimezone(at time.Time) string {
+	return at.Format("MST (UTC-07:00)")
 }
 
 func promptPermittedLocations(workspace string, entries []config.TrustedFolder) []string {

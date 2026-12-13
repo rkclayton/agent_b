@@ -2,8 +2,49 @@ package tools
 
 import (
 	"encoding/json"
+	"maps"
 	"strings"
 )
+
+// OfferSchemaReferences adds a read-only alternative to the offered arguments.
+// Required execution fields still apply to normal calls.
+func (r *Registry) OfferSchemaReferences(schemas []any) ([]any, map[string]map[string]any) {
+	offered := make([]any, 0, len(schemas))
+	references := make(map[string]map[string]any, len(schemas))
+	for _, entry := range schemas {
+		schema, _ := entry.(map[string]any)
+		original, _ := schema["function"].(map[string]any)
+		name, _ := original["name"].(string)
+		parameters, _ := original["parameters"].(map[string]any)
+		properties, _ := parameters["properties"].(map[string]any)
+		if name == "" || properties == nil {
+			offered = append(offered, entry)
+			continue
+		}
+		references[name] = original
+		if !r.ShortFormed(name) {
+			offered = append(offered, entry)
+			continue
+		}
+		fields := maps.Clone(properties)
+		fields["reference_only"] = map[string]any{"type": "boolean"}
+		updated := maps.Clone(parameters)
+		updated["properties"] = fields
+		if required, ok := parameters["required"]; ok {
+			delete(updated, "required")
+			updated["anyOf"] = []any{
+				map[string]any{"required": required},
+				map[string]any{"required": []string{"reference_only"}},
+			}
+		}
+		function := maps.Clone(original)
+		function["parameters"] = updated
+		outer := maps.Clone(schema)
+		outer["function"] = function
+		offered = append(offered, outer)
+	}
+	return offered, references
+}
 
 // CompactSchemas keeps every offered tool and its argument names. The
 // original definitions remain available as local references during the run.

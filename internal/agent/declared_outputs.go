@@ -12,8 +12,8 @@ import (
 )
 
 type declaredOutput struct {
-	root, path, location string
-	info                 os.FileInfo
+	root, path, location, rootID string
+	info                         os.FileInfo
 }
 
 func outputPath(root, requested string) (string, string, bool) {
@@ -73,8 +73,12 @@ func declaredOutputLocation(workspace, requested string, trusted []config.Truste
 		if err != nil || !filepath.IsLocal(relative) {
 			return declaredOutput{}, false
 		}
-		_, relative, ok := outputPath(root, relative)
-		return declaredOutput{root: root, path: relative, location: location}, ok
+		resolvedRoot, err := session.RealPath(root)
+		if err != nil {
+			return declaredOutput{}, false
+		}
+		_, relative, ok := outputPath(resolvedRoot, relative)
+		return declaredOutput{root: resolvedRoot, path: relative, location: location, rootID: delivery.EvidenceRootID(root)}, ok
 	}
 	if target, ok := check(workspace, "workspace"); ok {
 		return target, true
@@ -108,6 +112,9 @@ func completedOutputs(outputs []declaredOutput) map[string]any {
 		}
 		evidence := delivery.VerifyOutput(output.root, relative, output.location)
 		if evidence != nil {
+			if output.location == "approved" {
+				evidence["root_id"] = output.rootID
+			}
 			evidence["explicit"] = true
 			seen[key] = true
 			files = append(files, evidence)

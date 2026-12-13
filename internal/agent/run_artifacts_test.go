@@ -103,6 +103,9 @@ func TestDeclaredOutputIncludesOnlyCreatedAndModifiedFiles(t *testing.T) {
 
 func TestDeclaredOutputVerifiesOnlyTheNamedLocation37d(t *testing.T) {
 	workspace, approved := t.TempDir(), t.TempDir()
+	if runtime.GOOS == "windows" && !strings.HasPrefix(approved, `\`) {
+		approved = `\\?\` + approved
+	}
 	trusted := []config.TrustedFolder{{Path: approved}}
 	if runtime.GOOS == "windows" {
 		trusted = append(trusted, config.TrustedFolder{Path: `\\192.168.1.10\acme`})
@@ -115,18 +118,24 @@ func TestDeclaredOutputVerifiesOnlyTheNamedLocation37d(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(approved, filename), []byte("same name elsewhere"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	first := completedOutputs(before)["files"].([]any)
+	first, _ := completedOutputs(before)["files"].([]any)
+	if len(first) != 1 {
+		t.Fatalf("expected one verified chat folder output; tracked=%d verified=%d", len(before), len(first))
+	}
 	local := first[0].(map[string]any)
-	if len(first) != 1 || local["location"] != "workspace" || local["path"] != filename || local["root_id"] != nil {
+	if local["location"] != "workspace" || local["path"] != filename || local["root_id"] != nil {
 		t.Fatalf("incorrect source evidence: %v", first)
 	}
 	before = declaredOutputs(workspace, []any{filepath.Join(approved, filename)}, trusted...)
 	if err := os.WriteFile(filepath.Join(approved, filename), []byte("another revision, longer"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	second := completedOutputs(before)["files"].([]any)
+	second, _ := completedOutputs(before)["files"].([]any)
+	if len(second) != 1 {
+		t.Fatalf("expected one verified approved output; tracked=%d verified=%d", len(before), len(second))
+	}
 	remote := second[0].(map[string]any)
-	if len(second) != 1 || remote["location"] != "approved" || remote["path"] != filename || remote["root_id"] != delivery.EvidenceRootID(approved) || remote["sha256"] == local["sha256"] {
+	if remote["location"] != "approved" || remote["path"] != filename || remote["root_id"] != delivery.EvidenceRootID(approved) || remote["sha256"] == local["sha256"] {
 		t.Fatalf("incorrect revised evidence: %v", second)
 	}
 	x := runState{produced: map[string]delivery.Source{}}

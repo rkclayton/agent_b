@@ -22,6 +22,13 @@ func TestRestoreDoesNotWaitForIncidentalProject(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Folder selection journals the canonical location. The Windows runner's
+	// temporary directory can use a short path spelling or an alias.
+	bound, refusal := RepositoryRegistration("", selected)
+	if refusal != "" {
+		t.Fatal(refusal)
+	}
+	selected = bound
 	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("ancestor fixture rule"), 0o600); err != nil {
 		t.Fatal(err)
 	}

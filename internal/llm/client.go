@@ -1,7 +1,6 @@
 package llm
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -12,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -274,30 +274,31 @@ func (c *Client) ChatStreamStatus(ctx context.Context, request Request, onDelta 
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
-		raw, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 		logSystemRoleViolation(request.Messages, response.StatusCode)
-		return Response{}, fmt.Errorf("chat stream HTTP %d: %s", response.StatusCode, raw)
+		return Response{}, streamHTTPRefusal(response)
 	}
 	result := Response{Usage: Usage{CachedTokens: -1}}
-	var rawStream bytes.Buffer
-	recognizedChunks := 0
+	err = parseChatStream(response.Body, &result, onDelta)
+	result.DurationMS = time.Since(start).Milliseconds()
+	return result, streamResponseError(response, err)
+}
+
+func parseChatStream(body io.Reader, result *Response, onDelta func(Delta)) error {
+	var frame streamFrame
+	var content, reasoning strings.Builder
+	defer func() {
+		result.Content, result.Reasoning = content.String(), reasoning.String()
+	}()
 	arguments := map[int]*strings.Builder{}
 	calls := map[int]*ToolCall{}
-	scanner := bufio.NewScanner(response.Body)
-	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if !strings.HasPrefix(line, "data: ") || line == "data: [DONE]" {
-			continue
-		}
-		rawStream.WriteString(line)
-		rawStream.WriteByte('\n')
+	err := frame.scan(body, func(data []byte) error {
 		var chunk struct {
 			Choices []struct {
 				Delta struct {
 					Content          string `json:"content"`
 					ReasoningContent string `json:"reasoning_content"`
 					Reasoning        string `json:"reasoning"`
+					Refusal          string `json:"refusal"`
 					ToolCalls        []struct {
 						Index    int          `json:"index"`
 						ID       string       `json:"id"`
@@ -307,6 +308,7 @@ func (c *Client) ChatStreamStatus(ctx context.Context, request Request, onDelta 
 				} `json:"delta"`
 				FinishReason string `json:"finish_reason"`
 			} `json:"choices"`
+			Error json.RawMessage `json:"error"`
 			Usage *struct {
 				PromptTokens        int `json:"prompt_tokens"`
 				CompletionTokens    int `json:"completion_tokens"`
@@ -321,13 +323,18 @@ func (c *Client) ChatStreamStatus(ctx context.Context, request Request, onDelta 
 				Processed int `json:"processed"`
 			} `json:"prompt_progress"`
 		}
-		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &chunk); err != nil {
-			return Response{}, fmt.Errorf("decode chat stream chunk: %w", err)
+		if err := json.Unmarshal(data, &chunk); err != nil {
+			return frame.invalidChunk()
+		}
+		if err := frame.providerError(chunk.Error); err != nil {
+			return err
 		}
 		if len(chunk.Choices) == 0 && chunk.Usage == nil && chunk.Timings == nil && chunk.PromptProgress == nil {
-			return Response{}, fmt.Errorf("chat stream chunk contained no recognized fields")
+			// Some compatible servers send an empty choices array before output.
+			if chunk.Choices == nil {
+				return frame.unrecognizedChunk()
+			}
 		}
-		recognizedChunks++
 		if chunk.Usage != nil {
 			result.Usage.PromptTokens = chunk.Usage.PromptTokens
 			result.Usage.CompletionTokens = chunk.Usage.CompletionTokens
@@ -343,15 +350,19 @@ func (c *Client) ChatStreamStatus(ctx context.Context, request Request, onDelta 
 			onDelta(Delta{Kind: "progress", Total: chunk.PromptProgress.Total, Cache: chunk.PromptProgress.Cache, Processed: chunk.PromptProgress.Processed})
 		}
 		for _, choice := range chunk.Choices {
+			if choice.Delta.Refusal != "" || choice.FinishReason == "content_filter" {
+				refusal, _ := json.Marshal(choice.Delta.Refusal)
+				return frame.providerError(refusal)
+			}
 			if choice.Delta.ReasoningContent != "" {
-				result.Reasoning += choice.Delta.ReasoningContent
+				reasoning.WriteString(choice.Delta.ReasoningContent)
 				onDelta(Delta{Kind: "reasoning", Text: choice.Delta.ReasoningContent})
 			} else if choice.Delta.Reasoning != "" {
-				result.Reasoning += choice.Delta.Reasoning
+				reasoning.WriteString(choice.Delta.Reasoning)
 				onDelta(Delta{Kind: "reasoning", Text: choice.Delta.Reasoning})
 			}
 			if choice.Delta.Content != "" {
-				result.Content += choice.Delta.Content
+				content.WriteString(choice.Delta.Content)
 				onDelta(Delta{Kind: "content", Text: choice.Delta.Content})
 			}
 			for _, part := range choice.Delta.ToolCalls {
@@ -376,24 +387,26 @@ func (c *Client) ChatStreamStatus(ctx context.Context, request Request, onDelta 
 				onDelta(Delta{Kind: "tool_call", Index: part.Index, CallID: call.ID, Name: call.Function.Name, Text: part.Function.Arguments})
 			}
 			if choice.FinishReason != "" {
+				frame.terminal = "finish_reason"
 				result.FinishReason = choice.FinishReason
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	if err := scanner.Err(); err != nil {
-		return result, streamReadError(err)
+	indexes := make([]int, 0, len(calls))
+	for index := range calls {
+		indexes = append(indexes, index)
 	}
-	if recognizedChunks == 0 {
-		return Response{}, fmt.Errorf("chat stream contained no decodable chunks")
-	}
-	for index := 0; index < len(calls); index++ {
+	slices.Sort(indexes)
+	for _, index := range indexes {
 		call := calls[index]
 		call.Function.Arguments = arguments[index].String()
 		result.ToolCalls = append(result.ToolCalls, *call)
 	}
-	result.DurationMS = time.Since(start).Milliseconds()
-	result.Raw = rawStream.Bytes()
-	return result, nil
+	return frame.complete(result, content.Len() > 0 || reasoning.Len() > 0 || len(calls) > 0 || result.FinishReason != "")
 }
 
 func parseResponse(raw []byte) (Response, error) {

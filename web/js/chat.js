@@ -1803,7 +1803,7 @@ function updateWorkDisclosure(view, phrase, time, failed, tooltip = "") {
 function noticeDisclosure(content, entry) {
   const type = entry.event?.type;
   const data = entry.event?.data || {};
-  if (content.querySelector(".chat-unrun-call") || (type === "run.stopped" && (data.reason === "done" || malformedReplyStop(data))) || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
+  if (content.querySelector(".chat-unrun-call") || (type === "run.stopped" && (data.reason === "done" || data.reason === "model_stream_exhausted" || malformedReplyStop(data))) || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
   if (!type) {
     content.classList.add("chat-plain-notice");
     titleWhenCut(content);
@@ -1849,14 +1849,40 @@ function renderNotice(session, entry) {
     if (disclosure.tagName === "DETAILS" && view?.row.firstElementChild?.open) disclosure.open = true;
     row.append(disclosure);
     view = { row, content, fingerprint };
+    if (entry.event?.type === "run.stopped" && entry.event.data?.reason === "model_stream_exhausted") {
+      row.classList.add("chat-stream-recovery");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Continue";
+      button.className = "chat-retry";
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          await api("/api/message", { session_id: session.id, text: "Continue" });
+        } catch (error) {
+          button.disabled = false;
+          localNotice = error.message;
+          localAlarm = true;
+          renderComposer(store.sessions[selectedID()]);
+        }
+      };
+      row.append(button);
+      view.continueStream = button;
+    }
     entryViews.set(viewKey, view);
   }
   usedEntryViews.add(viewKey);
 	setAttribute(view.row, "data-entry-key", entry.key);
 	setAttribute(view.row, "aria-label", agentAuthor(session, entryRole(entry)));
   const reason = entry.event?.data?.reason;
+  if (view.continueStream) {
+    const available = !store.replay && session.runnable && !session.read_only_history &&
+      !(session.origin === "phone" && session.owner === "phone") &&
+      session.run?.status === "idle" && session.run.last_run_id === entry.event.run_id;
+    setProperty(view.continueStream, "hidden", !available);
+  }
   setTranscriptCopyRecord(view.row, entry.event?.type === "run.stopped"
-    ? malformedReplyStop(entry.event.data) ? view.content.textContent : `stopped: ${String(reason || "").replaceAll("_", " ")}`
+    ? malformedReplyStop(entry.event.data) || reason === "model_stream_exhausted" ? view.content.textContent : `stopped: ${String(reason || "").replaceAll("_", " ")}`
     : `— harness —\n${view.content.innerText || view.content.textContent || entry.text || ""}`);
   return view.row;
 }
@@ -1900,6 +1926,8 @@ function noticeContent(session, entry, actionable) {
 			if (data.detail) content.title = data.detail;
 		} else if (malformedReplyStop(data)) {
 			content.textContent = data.detail || reason;
+		} else if (data.reason === "model_stream_exhausted") {
+			content.textContent = data.detail || "Model stream ended before completion.";
 		} else if (sizeRefusalNotice(event)) {
 			content.classList.add("chat-size-refusal");
 			content.textContent = data.detail;

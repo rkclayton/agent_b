@@ -1118,8 +1118,13 @@ func TestModelReadFailureRetriesBeforeFirstAnswer2zd(t *testing.T) {
 						continue
 					}
 					data := event.Data.(map[string]any)
-					if failure == "exhausted" {
-						if requests.Load() != 3 || data["reason"] != "model_error" || data["retries"] != 2 || !strings.Contains(fmt.Sprint(data["detail"]), "your message is back in the box") || containsUser(item.MessagesCopy(), "recover from a failed read") {
+					if failure == "exhausted" || failure == "timeout" {
+						wantRequests, wantRetries := int32(3), 2
+						if failure == "timeout" {
+							wantRequests, wantRetries = 1, 0
+						}
+						if requests.Load() != wantRequests || data["reason"] != "model_stream_exhausted" || data["retries"] != wantRetries ||
+							!strings.Contains(fmt.Sprint(data["detail"]), "Model stream interrupted") || !containsUser(item.MessagesCopy(), "recover from a failed read") {
 							t.Errorf("requests=%d, terminal event=%+v", requests.Load(), data)
 						}
 					} else if failure == "after-tool-2zj" {

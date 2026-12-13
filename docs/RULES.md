@@ -24,6 +24,7 @@ This page describes the build of 2026-12-06.
 | Announced, no call | The model twice in a row announces an action and makes no call. | `announced_action_and_stopped` | always | you 2026-10-19 |
 | Malformed turn | The model declares a tool call but sends none, or returns calls with no offered name. The run ends at that reply. | `malformed_turn` · The model started a tool call and sent none / The model named a tool that is not offered | always | you 2026-12-01 |
 | Model error | The model server returns an ordinary model error. | `model_error` | connection | built-in |
+| Stream recovery exhausted | The model stream is empty or interrupted and the inference reaches its attempt or time limit. Continue uses the retained chat and completed tool results. | `model_stream_exhausted` | connection timeout | you, item 37q |
 | Model unreachable | The configured model server cannot be reached. | `model_unreachable` | connection | built-in |
 | Reasoning-only reply | The model returns reasoning but no final reply. | `reply_empty_reasoning_shown` | always | built-in |
 | Reply empty | The model returns no usable reply. | `reply_empty` | always | built-in |

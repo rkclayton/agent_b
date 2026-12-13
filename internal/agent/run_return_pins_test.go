@@ -116,9 +116,9 @@ func TestUncoveredModelAnswerReturnsPinWholeRequestsAndEvents2uf(t *testing.T) {
 		// The exact wire pins include the tool effect descriptions and their budget, and the
 		// connection a new install makes (item 36j: it keeps reasoning between turns).
 		{name: "empty tool turn", reason: "malformed_turn", answers: []answer{{finish: "tool_calls"}}, want: "6c0477af4ae4c50267013dfc51ac49a695a0f280004ea740849a9410b6aa199d"},
-		{name: "truncated tool", reason: "length", answers: []answer{{finish: "length", tool: "c1", name: "write_file"}}, want: "2dae0781254dc6653571046ca3a79d2bff4b8debd66cd87c63f5318eeeafebd9"},
+		{name: "truncated tool", reason: "length", answers: []answer{{finish: "length", tool: "c1", name: "write_file"}}, want: "1a61294a75dcfc3301709c377f623cd17c07777f0a941cccd5146afc6024af24"},
 		{name: "unoffered tool", reason: "malformed_turn", answers: []answer{{finish: "tool_calls", tool: "c1", name: "unknown"}}, want: "4211a439012a60c2c885d853c11924b6e789c42bb5f4901eb078d25777792db7"},
-		{name: "truncated final answer", reason: "length", answers: []answer{{finish: "length", text: "partial answer"}}, want: "97c34ed3c06b1822f81e53e7bb6fd84df4125bd45e589a5220bdf7c7bbacc393"},
+		{name: "truncated final answer", reason: "length", answers: []answer{{finish: "length", text: "partial answer"}}, want: "8e355ef098ff1840abcfbde5623c81ee13af52dff6071e56cf962d0b44385b51"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

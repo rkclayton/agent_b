@@ -399,6 +399,8 @@ func priorRunLine(reason, detail, host string) string {
 		return "The prior run ended because the app was closed while it worked."
 	case "app_ended":
 		return "The prior run ended because the app ended while it worked (Windows shut down, or the app was ended or crashed): " + strings.TrimSpace(detail)
+	case "model_stream_exhausted":
+		return "The prior run stopped before the model response completed. Use the recorded tool results to continue."
 	}
 	if strings.HasPrefix(reason, "aborted_") {
 		return "The prior run ended because you stopped it."
@@ -967,7 +969,7 @@ func canonicalTerminalReason(reason string) string {
 	// calls twice and the run stopped with a reason nothing named, so the
 	// accounting called it a harness defect. It is the model s output that was
 	// malformed, so it belongs here.
-	case "model_error", "model_unreachable", "length", "malformed_turn", "announced_action_and_stopped":
+	case "model_error", "model_stream_exhausted", "model_unreachable", "length", "malformed_turn", "announced_action_and_stopped":
 		return "model-error"
 	case "tool_errors":
 		return "tool-errors"

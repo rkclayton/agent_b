@@ -976,6 +976,12 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
 .chat-notice-row.alarm {
   color: var(--alarm);
 }
+.chat-stream-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s2);
+}
 .chat-render-failure .chat-content {
   overflow: hidden;
   text-overflow: ellipsis;

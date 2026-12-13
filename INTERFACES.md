@@ -76,7 +76,7 @@ All requests use JSON and the connection's request timeout. Standard sampling, m
 and usage fields are always OpenAI-shaped. `top_k`, `min_p`, `repeat_penalty`, `cache_prompt`, `return_progress`,
 and `chat_template_kwargs` are sent only when the probed server is llama.cpp.
 Reasoning controls never send an effort outside the connection's probed `valid_efforts`.
-Streaming tool-call arguments may arrive whole or as indexed fragments and are accumulated by index. **No after-run pass (item 30q).**
+Streaming tool-call arguments may arrive whole or as indexed fragments and are accumulated by index. A completed stream must have a protocol terminal signal and any dispatchable tool arguments must form JSON objects. Empty or interrupted streams can retry the same inference up to three attempts within its deadline. The retry clears the superseded partial display and leaves completed messages, tool results and approvals in place. Exhausted stream recovery records the local stop reason `model_stream_exhausted` under the existing terminal category `model-error`. The local stream diagnostic records only HTTP status, media class, bytes read, event count, terminal marker, failure class and attempt. **No after-run pass (item 30q).**
 Nothing calls the model after a run closes or on a timer, and no memory note is written but by `remember` in a run;
 a store an earlier version left at `<profile>/reflection/reflection.db` is never opened. A note's provenance is the TRAILING bracketed field
 the loader parses, and notes an earlier version tagged there load, list and delete like any other.
@@ -383,7 +383,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
 - `model.response` [4]
   `{turn,finish_reason,content,reasoning_tokens,reasoning_tokens_estimated,tool_calls:[{id,name,arguments}],usage:{prompt_tokens,completion_tokens,cached_tokens:null|int},timings:null|object,duration_ms,generation_ms?,generation_source?:server|measured}`.
   `generation_ms` (item 34x) is the time the model spent generating: the server's `timings.predicted_ms` where it gave one, else first streamed token to the end of the call; absent when no token streamed.
-- `model.retry` `{turn,next_turn?,reason:truncated_tool_call|malformed_tool_history|announced_action,tool,attempt,max_attempts}` is a visible harness-authored event.
+- `model.retry` `{turn,next_turn?,reason:truncated_tool_call|malformed_tool_history|announced_action|model_connection,tool,attempt,max_attempts}` is a visible harness-authored event. Connection retries carry `class`, `partial` and `delay_ms`. Stream recovery uses `stream_empty` or `stream_interrupted` in `class`.
   `announced_action` adds the user-role harness note `[harness note]\nContinue from the recorded context.` once; the other retry reasons never create a user-role message or other mid-run prompt injection.
 - `tool.call` [4] `{turn,call_id,name,args}`; `tool.result` [4] `{turn,call_id,name,ok,operator_context,untrusted,ms,bytes,tokens,preview,...tool_metadata}`;
   Command calls can carry local `command_outcome {id?,run?,state,purpose,operation?,exit?,native_exit?,elapsed_ms,retained_from?,next?,wait_timed_out?,output_state?}`. A process list can carry several outcomes. The tool result's `ok` records whether the call delivered its result. The command state and exit fields record what happened to the child.

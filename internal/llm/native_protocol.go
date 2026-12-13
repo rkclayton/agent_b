@@ -1,7 +1,6 @@
 package llm
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -10,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptrace"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -73,8 +73,7 @@ func (c *Client) nativeChatStream(ctx context.Context, request Request, onDelta 
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		raw, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-		return Response{}, fmt.Errorf("chat stream HTTP %d: %s", response.StatusCode, raw)
+		return Response{}, streamHTTPRefusal(response)
 	}
 	result := Response{Usage: Usage{CachedTokens: -1}}
 	if c.connection.Protocol == config.ProtocolAnthropicMessages {
@@ -83,7 +82,7 @@ func (c *Client) nativeChatStream(ctx context.Context, request Request, onDelta 
 		err = parseResponsesStream(response.Body, &result, onDelta)
 	}
 	result.DurationMS = time.Since(started).Milliseconds()
-	return result, err
+	return result, streamResponseError(response, err)
 }
 
 func nativeRequest(connection *config.Connection, request Request) (string, map[string]any) {
@@ -247,43 +246,54 @@ func responsesTools(tools []any) []any {
 	return out
 }
 
-func scanSSE(reader io.Reader, visit func(map[string]any) error) error {
-	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 64<<10), 4<<20)
-	seen := false
-	for scanner.Scan() {
-		line := scanner.Text()
-		if !strings.HasPrefix(line, "data:") {
-			continue
-		}
-		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if data == "" || data == "[DONE]" {
-			continue
-		}
+func scanNative(frame *streamFrame, reader io.Reader, visit func(string, map[string]any) error) error {
+	recognized := false
+	err := frame.scan(reader, func(data []byte) error {
 		var event map[string]any
-		if err := json.Unmarshal([]byte(data), &event); err != nil {
-			return err
+		if err := json.Unmarshal(data, &event); err != nil {
+			return frame.invalidChunk()
 		}
-		seen = true
-		if err := visit(event); err != nil {
-			return err
+		typ, _ := event["type"].(string)
+		if value := event["error"]; value != nil {
+			return frame.nativeError(value)
 		}
+		if typ == "" {
+			return frame.unrecognizedChunk()
+		}
+		switch typ {
+		case "ping", "message_start", "message_delta", "message_stop", "content_block_start", "content_block_delta", "content_block_stop",
+			"response.created", "response.in_progress", "response.output_text.delta", "response.reasoning_summary_text.delta",
+			"response.reasoning_text.delta", "response.output_item.added", "response.function_call_arguments.delta",
+			"response.completed", "response.incomplete", "response.refusal.delta", "response.refusal.done":
+			recognized = true
+		}
+		return visit(typ, event)
+	})
+	if err == nil && frame.events > 0 && !recognized && frame.terminal != "done" {
+		return frame.unrecognizedChunk()
 	}
-	if err := scanner.Err(); err != nil {
-		return streamReadError(err)
-	}
-	if !seen {
-		return fmt.Errorf("chat stream contained no decodable chunks")
-	}
-	return nil
+	return err
+}
+
+func (s *streamFrame) nativeError(value any) error {
+	raw, _ := json.Marshal(value)
+	return s.providerError(raw)
 }
 
 func parseAnthropicStream(reader io.Reader, result *Response, delta func(Delta)) error {
+	var frame streamFrame
+	var content, reasoning strings.Builder
+	defer func() {
+		result.Content = content.String()
+		if result.Reasoning == "" {
+			result.Reasoning = reasoning.String()
+		}
+	}()
 	blocks := map[int]map[string]any{}
 	args := map[int]*strings.Builder{}
 	var state []map[string]any
-	err := scanSSE(reader, func(e map[string]any) error {
-		typ, _ := e["type"].(string)
+	finished := false
+	err := scanNative(&frame, reader, func(typ string, e map[string]any) error {
 		index := intNumber(e["index"])
 		switch typ {
 		case "message_start":
@@ -295,90 +305,136 @@ func parseAnthropicStream(reader io.Reader, result *Response, delta func(Delta))
 			if block["type"] == "tool_use" {
 				args[index] = &strings.Builder{}
 			}
+			if text, _ := block["text"].(string); block["type"] == "text" && text != "" {
+				content.WriteString(text)
+				delta(Delta{Kind: "content", Text: text})
+			}
 		case "content_block_delta":
 			d := mapValueAny(e["delta"])
 			switch d["type"] {
 			case "text_delta":
 				text, _ := d["text"].(string)
-				result.Content += text
+				content.WriteString(text)
 				delta(Delta{Kind: "content", Text: text})
 			case "thinking_delta":
 				text, _ := d["thinking"].(string)
-				result.Reasoning += text
+				reasoning.WriteString(text)
 				delta(Delta{Kind: "reasoning", Text: text})
 			case "signature_delta":
+				if blocks[index] == nil {
+					return frame.invalidChunk()
+				}
 				blocks[index]["signature"] = d["signature"]
 			case "input_json_delta":
 				text, _ := d["partial_json"].(string)
+				if args[index] == nil {
+					return frame.invalidChunk()
+				}
 				args[index].WriteString(text)
 				delta(Delta{Kind: "tool_call", Index: index, Text: text})
 			}
 		case "message_delta":
 			d := mapValueAny(e["delta"])
-			result.FinishReason = anthropicStop(fmt.Sprint(d["stop_reason"]))
+			if reason, _ := d["stop_reason"].(string); reason != "" {
+				if reason == "refusal" {
+					return frame.nativeError("The model refused to answer.")
+				}
+				result.FinishReason = anthropicStop(reason)
+				finished, frame.terminal = true, "message_delta"
+			}
 			setAnthropicUsage(result, mapValueAny(e["usage"]))
+		case "message_stop":
+			finished, frame.terminal = true, "message_stop"
 		case "error":
-			er := mapValueAny(e["error"])
-			return fmt.Errorf("chat stream: %v: %v", er["type"], er["message"])
+			return frame.nativeError("")
 		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	for i := 0; i < len(blocks); i++ {
+	indexes := make([]int, 0, len(blocks))
+	for i := range blocks {
+		indexes = append(indexes, i)
+	}
+	slices.Sort(indexes)
+	for _, i := range indexes {
 		block := blocks[i]
 		switch block["type"] {
 		case "thinking", "redacted_thinking":
 			if block["type"] == "thinking" {
-				block["thinking"] = VisibleReasoning(result.Reasoning)
+				block["thinking"] = reasoning.String()
 			}
 			state = append(state, block)
 		case "tool_use":
-			call := ToolCall{ID: fmt.Sprint(block["id"]), Type: "function", Function: FunctionCall{Name: fmt.Sprint(block["name"]), Arguments: args[i].String()}}
+			id, _ := block["id"].(string)
+			name, _ := block["name"].(string)
+			arguments := args[i].String()
+			if arguments == "" && block["input"] != nil {
+				raw, _ := json.Marshal(block["input"])
+				arguments = string(raw)
+			}
+			call := ToolCall{ID: id, Type: "function", Function: FunctionCall{Name: name, Arguments: arguments}}
 			result.ToolCalls = append(result.ToolCalls, call)
 		}
 	}
-	result.Reasoning = joinNativeState(result.Reasoning, state)
-	return nil
+	result.Reasoning = joinNativeState(reasoning.String(), state)
+	return frame.completeNative(result, content.Len() > 0 || reasoning.Len() > 0 || len(state) > 0, finished)
 }
 
 func parseResponsesStream(reader io.Reader, result *Response, delta func(Delta)) error {
+	var frame streamFrame
+	var content, reasoning strings.Builder
+	defer func() {
+		result.Content = content.String()
+		if result.Reasoning == "" {
+			result.Reasoning = reasoning.String()
+		}
+	}()
 	calls := map[int]*ToolCall{}
 	args := map[int]*strings.Builder{}
 	var state []map[string]any
-	err := scanSSE(reader, func(e map[string]any) error {
-		typ, _ := e["type"].(string)
+	finished := false
+	err := scanNative(&frame, reader, func(typ string, e map[string]any) error {
 		index := intNumber(e["output_index"])
 		switch typ {
 		case "response.output_text.delta":
 			text, _ := e["delta"].(string)
-			result.Content += text
+			content.WriteString(text)
 			delta(Delta{Kind: "content", Text: text})
 		case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
 			text, _ := e["delta"].(string)
-			result.Reasoning += text
+			reasoning.WriteString(text)
 			delta(Delta{Kind: "reasoning", Text: text})
 		case "response.output_item.added":
 			item := mapValueAny(e["item"])
 			if item["type"] == "function_call" {
-				calls[index] = &ToolCall{ID: fmt.Sprint(item["call_id"]), Type: "function", Function: FunctionCall{Name: fmt.Sprint(item["name"])}}
+				id, _ := item["call_id"].(string)
+				name, _ := item["name"].(string)
+				arguments, _ := item["arguments"].(string)
+				calls[index] = &ToolCall{ID: id, Type: "function", Function: FunctionCall{Name: name, Arguments: arguments}}
 				args[index] = &strings.Builder{}
 			}
 		case "response.function_call_arguments.delta":
 			text, _ := e["delta"].(string)
-			if args[index] != nil {
-				args[index].WriteString(text)
+			if args[index] == nil {
+				return frame.invalidChunk()
 			}
+			args[index].WriteString(text)
 			delta(Delta{Kind: "tool_call", Index: index, Text: text})
 		case "response.completed", "response.incomplete":
 			response := mapValueAny(e["response"])
+			finished, frame.terminal = true, "response_completed"
 			usage := mapValueAny(response["usage"])
 			result.Usage.PromptTokens = intNumber(usage["input_tokens"])
 			result.Usage.CompletionTokens = intNumber(usage["output_tokens"])
 			result.Usage.CachedTokens = intNumber(mapValueAny(usage["input_tokens_details"])["cached_tokens"])
 			result.Usage.ReasoningTokens = intNumber(mapValueAny(usage["output_tokens_details"])["reasoning_tokens"])
-			if response["status"] == "incomplete" {
+			if typ == "response.incomplete" || response["status"] == "incomplete" {
+				if mapValueAny(response["incomplete_details"])["reason"] == "content_filter" {
+					return frame.nativeError("The provider filtered the response.")
+				}
+				frame.terminal = "response_incomplete"
 				result.FinishReason = "length"
 			} else if len(calls) > 0 {
 				result.FinishReason = "tool_calls"
@@ -393,7 +449,13 @@ func parseResponsesStream(reader io.Reader, result *Response, delta func(Delta))
 				}
 			}
 		case "error", "response.failed":
-			return fmt.Errorf("chat stream: %v", e)
+			failure := mapValueAny(e["response"])["error"]
+			if failure == nil {
+				failure = e
+			}
+			return frame.nativeError(failure)
+		case "response.refusal.delta", "response.refusal.done":
+			return frame.nativeError("The model refused to answer.")
 		}
 		return nil
 	})
@@ -404,19 +466,15 @@ func parseResponsesStream(reader io.Reader, result *Response, delta func(Delta))
 	for index := range calls {
 		indexes = append(indexes, index)
 	}
-	for i := 0; i < len(indexes); i++ {
-		for j := i + 1; j < len(indexes); j++ {
-			if indexes[j] < indexes[i] {
-				indexes[i], indexes[j] = indexes[j], indexes[i]
-			}
-		}
-	}
+	slices.Sort(indexes)
 	for _, index := range indexes {
-		calls[index].Function.Arguments = args[index].String()
+		if args[index].Len() > 0 {
+			calls[index].Function.Arguments = args[index].String()
+		}
 		result.ToolCalls = append(result.ToolCalls, *calls[index])
 	}
-	result.Reasoning = joinNativeState(result.Reasoning, state)
-	return nil
+	result.Reasoning = joinNativeState(reasoning.String(), state)
+	return frame.completeNative(result, content.Len() > 0 || reasoning.Len() > 0 || len(state) > 0, finished)
 }
 
 func mapValueAny(value any) map[string]any {

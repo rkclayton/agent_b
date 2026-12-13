@@ -551,6 +551,9 @@ func projectRunStarted(next Snapshot, record Record, data map[string]any) Snapsh
 }
 
 func projectRunStopped(next Snapshot, record Record, data map[string]any) Snapshot {
+	if stringValue(data["reason"]) == "model_stream_exhausted" {
+		next = projectModelConnectionRetry(next, record, map[string]any{"turn": data["turns"], "partial": true})
+	}
 	next.Activity.StateStartedAt = eventMillis(record.Event)
 	next.ModelBusy = nil
 	status := "idle"

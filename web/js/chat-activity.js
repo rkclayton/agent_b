@@ -111,6 +111,7 @@ export function modelRequestText(activity = {}, busy = null) {
   if (processed > 0) return `reading ${formatK(processed)}${total > 0 ? ` of ${formatK(total)}` : ""}${cached > 0 ? `, ${formatK(cached)} cached` : ""}`;
 	if (busy?.detail === "loading model") return "loading model";
 	if (busy?.detail?.startsWith("model unreachable · trying again")) return busy.detail;
+	if (busy?.detail?.startsWith("empty stream · retrying") || busy?.detail?.startsWith("stream interrupted · retrying")) return busy.detail;
 	if (busy?.detail === "connected; waiting for model response") return "waiting for model response";
 	return busy ? "waiting for model" : "connecting";
 }

@@ -178,7 +178,7 @@ var runAgainOutcome = runOutcome{again: true}
 // test reads them here and refuses an x.stop("…") whose reason is not in the table. Reasons
 // that arrive computed — wall_clock and the aborted_mid_ ones from contextStop, the reply_empty
 // ones, announced_action_and_stopped — the test reads from their own returns.
-var runStopReasons = []string{"workspace_not_runnable", "connection_not_runnable", "skills_disabled", "done", "model_unreachable", "model_error", "context_exhausted", "length", "malformed_turn", "cycle"}
+var runStopReasons = []string{"workspace_not_runnable", "connection_not_runnable", "skills_disabled", "done", "model_unreachable", "model_error", "model_stream_exhausted", "context_exhausted", "length", "malformed_turn", "cycle"}
 
 func (x *runState) stop(reason, detail string, turns int) runOutcome {
 	return runOutcome{stop: true, reason: reason, detail: detail, turns: turns}
@@ -585,6 +585,7 @@ func (x *runState) callModelStep() runOutcome {
 		id           string
 	}
 	arguments := make(map[int]argumentStream)
+	var partialText strings.Builder
 	x.toolArgumentMS = nil
 	var streamBusy atomic.Bool
 	// a ceiling on ONE answer, never on a run or a chat. Zero,
@@ -596,11 +597,24 @@ func (x *runState) callModelStep() runOutcome {
 		x.callCtx, cancelAnswer = context.WithTimeout(x.ctx, ceiling)
 		defer cancelAnswer()
 	}
+	attemptCtx := x.callCtx
+	cancelStreamRecovery := func() {}
+	defer func() { cancelStreamRecovery() }()
+	var streamFailure *llm.StreamFailure
+	attempts := 0
 	r.stage(x.s, x.runID, x.turn, "call_model", func() {
 		for attempt := 0; ; attempt++ {
-			statusCtx, stopStatus := context.WithCancel(x.callCtx)
+			if err := attemptCtx.Err(); err != nil {
+				x.callErr = err
+				break
+			}
+			attempts++
+			statusCtx, stopStatus := context.WithCancel(attemptCtx)
 			x.outputTiming = modelOutputTiming{started: time.Now()}
-			x.response, x.callErr = x.client.ChatStreamStatus(x.callCtx, x.request, func(delta llm.Delta) {
+			x.response, x.callErr = x.client.ChatStreamStatus(attemptCtx, x.request, func(delta llm.Delta) {
+				if attemptCtx.Err() != nil {
+					return
+				}
 				stopStatus()
 				x.outputTiming.observe(delta)
 				if delta.Kind != "progress" {
@@ -618,7 +632,8 @@ func (x *runState) callModelStep() runOutcome {
 					return
 				}
 				if delta.Kind == "content" {
-					x.partial += delta.Text
+					partialText.WriteString(delta.Text)
+					x.partial = partialText.String()
 					x.s.UpdatePartial(x.partial)
 				}
 				data := map[string]any{"turn": x.turn, "kind": delta.Kind, "index": delta.Index, "text": durableModelDeltaText(delta.Kind, delta.Text)}
@@ -646,6 +661,9 @@ func (x *runState) callModelStep() runOutcome {
 				streamBusy.Store(true)
 				r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": "connected; waiting for model response"}))
 				go watchConnectionModelLoading(statusCtx, x.client, x.connection, 5*time.Second, func(loading bool) {
+					if statusCtx.Err() != nil {
+						return
+					}
 					detail := "connected; waiting for model response"
 					if loading {
 						detail = "loading model"
@@ -655,10 +673,26 @@ func (x *runState) callModelStep() runOutcome {
 			})
 			x.answerEnded = time.Now()
 			stopStatus()
+			failure := llm.StreamFailureOf(x.callErr)
+			if failure != nil {
+				log.Printf("model stream: %s", failure.Diagnostic(attempts))
+				if failure.Transient() {
+					if streamFailure == nil {
+						if timeout := time.Duration(x.connection.RequestTimeoutS) * time.Second; timeout > 0 {
+							attemptCtx, cancelStreamRecovery = context.WithDeadline(x.callCtx, x.answerStarted.Add(timeout))
+						}
+					}
+					streamFailure = failure
+				}
+			}
+			if err := attemptCtx.Err(); err != nil {
+				x.callErr = err
+				break
+			}
 			// item 345 check 3: a busy server's explicit refusal of a request it had
 			// not accepted, while another chat's run holds the same connection,
 			// waits behind that run (visible, cancellable, bounded) and is sent again
-			if x.callErr != nil && x.callCtx.Err() == nil && !x.answerBegan && x.capacityWaits < capacityWaits &&
+			if streamFailure == nil && x.callErr != nil && !x.answerBegan && x.capacityWaits < capacityWaits &&
 				r.connectionWaiter != nil && modelFailureClass(x.callErr) == failureCapacity {
 				r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": "waiting for model · busy with another chat"}))
 				if r.connectionWaiter(x.callCtx, x.s.ID, x.connection.ID, capacityWaitLimit) {
@@ -677,15 +711,19 @@ func (x *runState) callModelStep() runOutcome {
 			}
 			kind := llm.TransportKindOf(x.callErr)
 			tries := len(r.modelRetryDelays) + 1
-			if kind == llm.TransportStream {
+			if streamFailure.Transient() {
 				tries = min(tries, 3)
 			}
 			// Tools dispatch only after a complete response. Broken streamed calls
 			// have not reached dispatch, so resending cannot run a tool twice.
-			if x.callErr == nil || x.callCtx.Err() != nil || (x.answerBegan && kind != llm.TransportStream) || attempt+1 >= tries || !retryableModelCall(x.callErr) {
+			if x.callErr == nil || (x.answerBegan && !failure.Transient()) || attempt+1 >= tries ||
+				(streamFailure.Transient() && attempts >= tries) || !retryableModelCall(x.callErr) {
 				break
 			}
 			next := attempt + 2
+			if streamFailure.Transient() {
+				next = attempts + 1
+			}
 			if x.modelRetries != nil {
 				x.modelRetries.Add(1)
 			}
@@ -693,18 +731,28 @@ func (x *runState) callModelStep() runOutcome {
 			if reason == "" {
 				reason = "server_unavailable"
 			}
+			detail := fmt.Sprintf("model unreachable · trying again · try %d of %d", next, tries)
+			if failure.Transient() {
+				reason = string(failure.Kind)
+				cause := "empty stream"
+				if failure.Kind == llm.StreamInterrupted {
+					cause = "stream interrupted"
+				}
+				detail = fmt.Sprintf("%s · retrying (%d/%d)", cause, next, tries)
+			}
 			r.bus.Publish(events.New(events.ModelRetry, x.s.ID, x.runID, map[string]any{"turn": x.turn, "reason": "model_connection", "class": reason, "attempt": next, "max_attempts": tries, "partial": x.answerBegan, "delay_ms": r.modelRetryDelays[attempt].Milliseconds()}))
-			r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": fmt.Sprintf("model unreachable · trying again · try %d of %d", next, tries)}))
+			r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": detail}))
 			x.partial, x.answerBegan, x.firstToken = "", false, time.Time{}
+			partialText.Reset()
 			x.s.UpdatePartial("")
 			clear(arguments)
 			r.setFlightStage(x.s.ID, x.runID, x.turn, "assemble")
 			r.setFlightStage(x.s.ID, x.runID, x.turn, "call_model")
 			timer := time.NewTimer(r.modelRetryDelays[attempt])
 			select {
-			case <-x.callCtx.Done():
+			case <-attemptCtx.Done():
 				timer.Stop()
-				x.callErr = x.callCtx.Err()
+				x.callErr = attemptCtx.Err()
 				return
 			case <-timer.C:
 			}
@@ -751,6 +799,18 @@ func (x *runState) callModelStep() runOutcome {
 		if x.beginFallback(x.callErr) {
 			x.turn--
 			return runAgainOutcome
+		}
+		if streamFailure.Transient() && (attemptCtx.Err() != nil || retryableModelCall(x.callErr)) {
+			cause := "Model stream interrupted"
+			if streamFailure.Kind == llm.StreamEmpty {
+				cause = "Model stream was empty"
+			}
+			unit := "attempts"
+			if attempts == 1 {
+				unit = "attempt"
+			}
+			detail := fmt.Sprintf("%s after %d %s.", cause, attempts, unit)
+			return x.stop("model_stream_exhausted", detail, x.turn)
 		}
 		if r.publishModelUnreachable(x.s, x.runID, x.connection, x.callErr) {
 			if !x.answerBegan && !x.answeredThisRun && r.returnMessage != nil && r.returnMessage(x.s, x.runID) {

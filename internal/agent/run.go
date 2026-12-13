@@ -667,7 +667,7 @@ func messageLimitError(err error) (int, string, bool) {
 	if err == nil {
 		return 0, "", false
 	}
-	match := messageLimitPattern.FindStringSubmatch(err.Error())
+	match := messageLimitPattern.FindStringSubmatch(modelErrorMessage(err))
 	if len(match) == 0 {
 		return 0, "", false
 	}
@@ -690,7 +690,7 @@ func byteLimitError(err error) (int, string, bool) {
 	if err == nil {
 		return 0, "", false
 	}
-	match := byteLimitPattern.FindStringSubmatch(err.Error())
+	match := byteLimitPattern.FindStringSubmatch(modelErrorMessage(err))
 	if len(match) < 3 {
 		return 0, "", false
 	}
@@ -1614,6 +1614,15 @@ var (
 // serverRefusal reads an HTTP refusal's status and the server's error type
 // word out of a model call's error; zero when the error was not a refusal.
 func serverRefusal(err error) (int, string) {
+	if failure := llm.StreamFailureOf(err); failure != nil {
+		if failure.Kind == llm.StreamRefused && failure.Status >= 400 {
+			return failure.Status, failure.ProviderType
+		}
+		return 0, ""
+	}
+	if err == nil {
+		return 0, ""
+	}
 	text := err.Error()
 	match := refusalStatus.FindStringSubmatch(text)
 	if match == nil {
@@ -1632,6 +1641,9 @@ func retryableModelCall(err error) bool {
 	if _, matched := sizeRefusalSentence(err); matched {
 		return false
 	}
+	if llm.StreamFailureOf(err).Transient() {
+		return true
+	}
 	if llm.TransportKindOf(err) != "" {
 		return true
 	}
@@ -1642,6 +1654,9 @@ func retryableModelCall(err error) bool {
 func fallbackEligible(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return false
+	}
+	if llm.StreamFailureOf(err).Transient() {
+		return true
 	}
 	if llm.TransportKindOf(err) != "" {
 		return true
@@ -1698,7 +1713,7 @@ func sizeRefusalSentence(err error) (string, bool) {
 	if !matched && !tokenWindowRefusal(err) {
 		return "", false
 	}
-	text := err.Error()
+	text := modelErrorMessage(err)
 	if start := strings.Index(text, "{"); start >= 0 {
 		var body struct {
 			Error json.RawMessage `json:"error"`
@@ -1720,6 +1735,13 @@ func sizeRefusalSentence(err error) (string, bool) {
 		return sentence, true
 	}
 	return text, true
+}
+
+func modelErrorMessage(err error) string {
+	if failure := llm.StreamFailureOf(err); failure != nil && failure.Kind == llm.StreamRefused {
+		return failure.RefusalMessage()
+	}
+	return err.Error()
 }
 
 func tokenWindowRefusal(err error) bool {

@@ -2,8 +2,7 @@ package llm
 
 import (
 	"errors"
-	"io"
-	"net"
+	"fmt"
 )
 
 type TransportKind string
@@ -30,10 +29,58 @@ func TransportKindOf(err error) TransportKind {
 	return ""
 }
 
-func streamReadError(err error) error {
-	var networkError net.Error
-	if errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &networkError) {
-		return &TransportError{Kind: TransportStream, Err: err}
+type StreamFailureKind string
+
+const (
+	StreamEmpty       StreamFailureKind = "stream_empty"
+	StreamFormat      StreamFailureKind = "stream_format"
+	StreamInterrupted StreamFailureKind = "stream_interrupted"
+	StreamRefused     StreamFailureKind = "stream_refused"
+)
+
+// StreamFailure describes the failed response without retaining its body.
+type StreamFailure struct {
+	Kind         StreamFailureKind
+	Status       int
+	Media        string
+	Bytes        int64
+	Events       int
+	End          string
+	ProviderType string
+	detail       string
+	cause        error
+}
+
+func (e *StreamFailure) Error() string {
+	if e.Status > 0 && e.Status != 200 {
+		return fmt.Sprintf("chat stream HTTP %d: %s", e.Status, e.detail)
 	}
-	return err
+	return e.detail
+}
+func (e *StreamFailure) Unwrap() error { return e.cause }
+
+func (e *StreamFailure) RefusalMessage() string {
+	if e.Kind != StreamRefused {
+		return ""
+	}
+	return e.detail
+}
+
+func (e *StreamFailure) Transient() bool {
+	return e != nil && (e.Kind == StreamEmpty || e.Kind == StreamInterrupted)
+}
+
+func StreamFailureOf(err error) *StreamFailure {
+	var failure *StreamFailure
+	if errors.As(err, &failure) {
+		return failure
+	}
+	return nil
+}
+
+// Diagnostic is suitable for the local log. The provider's refusal sentence
+// is for the caller, and is deliberately absent from this record.
+func (e *StreamFailure) Diagnostic(attempt int) string {
+	return fmt.Sprintf("status=%d media=%s bytes=%d events=%d terminal=%s class=%s attempt=%d",
+		e.Status, e.Media, e.Bytes, e.Events, e.End, e.Kind, attempt)
 }

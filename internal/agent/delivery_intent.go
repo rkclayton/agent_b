@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"net/url"
 	"path"
 	"regexp"
@@ -29,14 +30,49 @@ func explicitArtifact(tool string, args, file map[string]any, single bool) bool 
 	return false
 }
 
-func (x *runState) recordArtifact(name string, bytes int64, explicit bool) {
+func (x *runState) recordArtifact(name string, bytes int64, explicit bool, digest string) {
 	key := artifactPathKey(name)
 	if key == "" {
 		return
 	}
 	previous, known := x.produced[key]
 	if known || len(x.produced) < maxRunArtifactCandidates {
-		x.produced[key] = delivery.Source{Path: name, Bytes: bytes, Explicit: explicit || previous.Explicit}
+		x.produced[key] = delivery.Source{Path: name, Bytes: bytes, Explicit: explicit || previous.Explicit, SHA256: digest}
+	}
+}
+
+func (x *runState) recordToolOutput(item *runToolResult) {
+	file, _ := item.metadata["file"].(map[string]any)
+	files, _ := item.metadata["files"].([]any)
+	var receipts []string
+	add := func(entry map[string]any, single bool) {
+		name, _ := entry["path"].(string)
+		if name == "" {
+			return
+		}
+		size, _ := entry["bytes"].(int64)
+		digest, _ := entry["sha256"].(string)
+		location, _ := entry["location"].(string)
+		if location != "approved" {
+			x.recordArtifact(name, size, explicitArtifact(item.call.Name, item.args, entry, single), digest)
+		}
+		if digest != "" {
+			folder := "this chat's folder"
+			if location == "approved" {
+				folder = "the approved folder explicitly named in the command"
+			}
+			receipts = append(receipts, fmt.Sprintf("Verified write: %q in %s (%d bytes).", name, folder, size))
+		}
+	}
+	add(file, true)
+	for _, value := range files {
+		entry, _ := value.(map[string]any)
+		add(entry, false)
+	}
+	if len(receipts) > 0 {
+		item.content += "\n" + strings.Join(receipts, "\n")
+	} else if declared, _ := item.args["deliverables"].([]any); len(declared) > 0 {
+		item.content += "\nOutput location is unverified."
 	}
 }
 

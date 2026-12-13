@@ -1077,21 +1077,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 					fileMetadata := producedFileMetadata(x.s, item.call.Name, item.args)
 					item.metadata = mergeResultMetadata(item.metadata, fileMetadata)
 					item.metadata = mergeResultMetadata(item.metadata, browserScreenshotMetadata(x.s, item.call.Name, item.content))
-					if file, ok := item.metadata["file"].(map[string]any); ok {
-						path, _ := file["path"].(string)
-						bytes, _ := file["bytes"].(int64)
-						x.recordArtifact(path, bytes, explicitArtifact(item.call.Name, item.args, file, true))
-					}
-					if files, ok := item.metadata["files"].([]any); ok {
-						for _, value := range files {
-							file, _ := value.(map[string]any)
-							path, _ := file["path"].(string)
-							bytes, _ := file["bytes"].(int64)
-							if path != "" {
-								x.recordArtifact(path, bytes, explicitArtifact(item.call.Name, item.args, file, false))
-							}
-						}
-					}
+					x.recordToolOutput(item)
 				}
 			}
 			if x.ctx.Err() != nil {
@@ -1121,6 +1107,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 			}
 			x.s.IncrementToolCall(item.call.Name)
 			r.bus.Publish(events.New(events.ToolResult, x.s.ID, x.runID, data))
+			x.publishGeneratedImages(item)
 		}
 	})
 	if x.ctx.Err() != nil {

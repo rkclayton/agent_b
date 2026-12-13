@@ -1,0 +1,62 @@
+{
+  "capability": "chat.generated-image/1",
+  "live_patch_operation": {
+    "op": "append",
+    "path": "/chat",
+    "value": {
+      "type": "notice",
+      "key": "event:14",
+      "run_id": "fixture-run",
+      "event": {
+        "seq": 14,
+        "ts": "2026-12-12T12:00:00Z",
+        "session_id": "fixture-chat",
+        "run_id": "fixture-run",
+        "type": "images.generated",
+        "data": {
+          "capability": "chat.generated-image/1",
+          "call_id": "fixture-image",
+          "turn": 2,
+          "images": [
+            {
+              "output_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "name": "picture, portrait.png",
+              "mime": "image/png",
+              "width": 800,
+              "height": 1200,
+              "bytes": 5040302,
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "reopen": {
+    "method": "chat.open",
+    "body": { "session_id": "fixture-chat" },
+    "response_path": "body.snapshot.chat",
+    "retained_row": "event:14"
+  },
+  "preview": {
+    "v": 1, "kind": "request", "id": "fixture-preview", "route": "chat.file",
+    "body": {
+      "session_id": "fixture-chat", "run_id": "fixture-run",
+      "output_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "variant": "preview"
+    }
+  },
+  "original": {
+    "v": 1, "kind": "request", "id": "fixture-original", "route": "chat.file",
+    "body": {
+      "session_id": "fixture-chat", "run_id": "fixture-run",
+      "output_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "variant": "original", "offset": 0
+    }
+  },
+  "errors": [
+    { "case": "wrong pairing, wrong chat, missing or changed revision", "status": 404, "body": { "error": "generated image is unavailable" } },
+    { "case": "continuation after transfer expired", "status": 409, "body": { "error": "restart file download" } },
+    { "case": "inline original exceeds 4 MiB", "status": 413, "body": { "error": "file_too_large" } }
+  ]
+}

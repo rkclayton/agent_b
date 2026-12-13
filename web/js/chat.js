@@ -687,6 +687,7 @@ function groupResponses(entries, activeID) {
       response = null;
       continue;
     }
+    if (entry.event?.type === "images.generated") continue;
     const role = entryRole(entry);
     if (entry.event?.type === "run.stopped" && entry.run_id) {
       const data = entry.event.data || {};
@@ -1521,8 +1522,8 @@ function safeEntryValue(entry, key) {
 
 function renderFileChip(session, file, delivered = false) {
   const svg = delivered ? deliveredSVGURL(session.id, file) : "";
-  const url = svg || fileURL(session.id, file.path);
-  const key = `${session.id}:${file.path.toLowerCase()}:${file.callID}:${delivered}${svg ? ":" + session.workspace_dir : ""}`;
+  const url = svg || fileURL(session.id, file.path, file.sha256 ? file.callID : "");
+  const key = `${session.id}:${file.path.toLowerCase()}:${file.callID}:${delivered}${file.sha256 || (svg ? ":" + session.workspace_dir : "")}`;
   usedFileViews.add(key);
   let state = fileStates.get(key);
   if (!state) {
@@ -1534,15 +1535,15 @@ function renderFileChip(session, file, delivered = false) {
       schedule();
     });
   }
-  const fingerprint = `${state.state}|${state.bytes}|${file.bytes}|${file.path}|${file.callID}|${file.openPath}|${file.openScope}|${!!file.illustration}`;
+  const fingerprint = `${state.state}|${state.bytes}|${file.bytes}|${file.path}|${file.callID}|${file.openPath}|${file.openScope}|${!!file.illustration}|${file.exchangePath || ""}`;
   let view = fileViews.get(key);
   if (view?.fingerprint === fingerprint) return view.node;
   view?.node.disposePreview?.();
   const open = async endpoint => {
     try {
-      await api(endpoint, { session_id: session.id, path: file.openPath, scope: file.openScope });
+      await api(endpoint, { session_id: session.id, path: file.openPath, scope: file.openScope, ...(file.sha256 ? { call_id: file.callID } : {}) });
     } catch (error) {
-      if (delivered && error.status === 404 && file.openScope === "workspace" && fileViews.has(key)) {
+      if (delivered && error.status === 404 && file.openScope !== "exchange" && fileViews.has(key)) {
         fileStates.set(key, { state: "missing", bytes: null });
         schedule();
       }

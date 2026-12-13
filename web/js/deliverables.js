@@ -31,13 +31,15 @@ export function filesFromResponse(items, recordedDelivery) {
         const path = entry?.path;
         const key = artifactPathKey(path);
         if (!key || !confirmed.has(key) && !explicitResultFile(item, entry, key)) continue;
-        files.set(key, {
+        const verified = typeof entry.sha256 === "string" && ["workspace", "approved"].includes(entry.location);
+        files.set(verified && entry.location === "approved" ? key + ":" + entry.root_id : key, {
           path,
           bytes: Number.isFinite(entry?.bytes) ? entry.bytes : null,
           callID: item.callID || "",
           runID: item.run_id || callRuns.get(item.callID) || "",
-          openScope: "workspace",
+          openScope: verified ? "recorded" : "workspace",
           openPath: path,
+          ...(verified ? { sha256: entry.sha256, location: entry.location, width: entry.width, height: entry.height } : {}),
           ...(entry.kind === "illustration" && entry.editable === true ? { illustration: true } : {}),
         });
       }
@@ -48,6 +50,10 @@ export function filesFromResponse(items, recordedDelivery) {
       if (!item.exchange_path || !["copied", "identical"].includes(item.status)) continue;
       const file = files.get(artifactPathKey(item.source_path));
       if (!file) continue;
+      if (file.sha256) {
+        if (file.sha256 === item.sha256) file.exchangePath = item.exchange_path;
+        continue;
+      }
       file.openScope = "exchange";
       file.openPath = item.exchange_path;
     }
@@ -98,16 +104,19 @@ function legacyRelativePath(value) {
   return parts.join("/");
 }
 
-export function fileURL(sessionID, path) {
+export function fileURL(sessionID, path, callID = "") {
   const encoded = path.split("/").map(encodeURIComponent).join("/");
   const query = new URLSearchParams();
   if (sessionID) query.set("session", sessionID);
+  if (callID) { query.set("scope", "recorded"); query.set("call", callID); }
   return `/api/files/${encoded}${query.size ? `?${query}` : ""}`;
 }
 
 export function deliveredSVGURL(sessionID, file) {
   if (!file.callID || !/\.svg$/i.test(file.path)) return "";
-  return "/api/delivered-svg?" + new URLSearchParams({ session: sessionID, call: file.callID, path: file.path });
+  const query = new URLSearchParams({ session: sessionID, call: file.callID, path: file.path });
+  if (file.sha256) query.set("scope", "recorded");
+  return "/api/delivered-svg?" + query;
 }
 
 export async function probeFile(url, fetcher = fetch) {
@@ -178,11 +187,17 @@ export function createDeliveredFile(document, file, status, actions, url, svg = 
   title.title = file.path;
   detail.className = "chat-delivered-detail";
   const kind = file.illustration ? "Offline illustration" : image || svg ? "Image" : /^(CSV|XLS|XLSX|TSV)$/.test(type) ? "Spreadsheet" : /^(ZIP|7Z|TAR|GZ)$/.test(type) ? "Archive" : openableFile(file.path) ? "Document" : "File";
-  const description = `${kind} · ${formatBytes(status.bytes ?? file.bytes)}`;
-  detail.textContent = missing ? "No longer on disk" : description;
+  const location = file.location === "workspace" ? "Chat folder" : file.location === "approved" ? "Approved folder" : "";
+  const description = [location || kind, formatBytes(status.bytes ?? file.bytes), file.exchangePath ? "Exchange copy confirmed" : ""].filter(Boolean).join(" · ");
+  detail.textContent = missing ? (file.sha256 ? "Location unverified" : "No longer on disk") : description;
   icon.textContent = type;
   words.append(title, detail);
-  root.append(icon, words);
+  if (image || svg) {
+    title.title = title.textContent;
+    root.append(words);
+  } else {
+    root.append(icon, words);
+  }
   if (!missing) {
     const controls = document.createElement("div");
     controls.className = "chat-delivered-actions";
@@ -192,10 +207,10 @@ export function createDeliveredFile(document, file, status, actions, url, svg = 
       download.download = name;
       artifactAction(download, svg ? "Download SVG" : "Download", "↓");
       controls.append(download);
-      if (svg) {
+      if (image || svg) {
         const expand = document.createElement("button");
         expand.type = "button";
-        artifactAction(expand, "View full size", "↗");
+        artifactAction(expand, "View full size", "⤢");
         expand.onclick = () => {
           const { body } = openArtifactDialog(document, expand, name);
           const fullSize = document.createElement("img");
@@ -254,7 +269,18 @@ export function createDeliveredFile(document, file, status, actions, url, svg = 
       preview.remove();
       detail.textContent = `${description} · Preview unavailable`;
     };
-    preview.onload = () => { detail.textContent = `${description} · ${preview.naturalWidth} × ${preview.naturalHeight}`; };
+    const sizeFrame = (width, height) => {
+      if (width > 0 && height > 0) {
+        root.style.setProperty("--image-width", width + "px");
+        root.style.setProperty("--image-ratio", String(width / height));
+        root.classList.add("image-sized");
+      }
+    };
+    sizeFrame(file.width, file.height);
+    preview.onload = () => {
+      detail.textContent = `${description} · ${preview.naturalWidth} × ${preview.naturalHeight}`;
+      sizeFrame(preview.naturalWidth, preview.naturalHeight);
+    };
     preview.src = previewURL;
     root.append(preview);
   }

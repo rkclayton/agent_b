@@ -23,6 +23,7 @@ type queuedRun struct {
 	runID, userMessageID string
 	userMessage          events.Message
 	source               string
+	phonePairing         string
 }
 
 type desktopRequestKey struct{}
@@ -185,6 +186,7 @@ func (s *Scheduler) SubmitScheduled(ctx context.Context, sessionID, prompt, show
 func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, shown string, attachments []events.Attachment, source string, reopen bool, requestID string) (SubmitResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	phonePairing, _ := ctx.Value(phoneOutputKey{}).(string)
 	if err := s.registry.ApplyPendingFolder(sessionID); err != nil {
 		return SubmitResult{}, fmt.Errorf("could not change the chat folder: %w", err)
 	}
@@ -225,7 +227,7 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 		if err != nil {
 			return SubmitResult{}, err
 		}
-		s.pending[sessionID] = append(s.pending[sessionID], queuedRun{s: item, userMessageID: message.ID, userMessage: message, source: source})
+		s.pending[sessionID] = append(s.pending[sessionID], queuedRun{s: item, userMessageID: message.ID, userMessage: message, source: source, phonePairing: phonePairing})
 		position := len(s.pending[sessionID])
 		item.SetQueuedMessages(position)
 		state := item.Snapshot().Run
@@ -247,7 +249,7 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 		if err != nil {
 			return SubmitResult{}, err
 		}
-		s.pending[sessionID] = append(s.pending[sessionID], queuedRun{s: item, userMessageID: message.ID, userMessage: message, source: source})
+		s.pending[sessionID] = append(s.pending[sessionID], queuedRun{s: item, userMessageID: message.ID, userMessage: message, source: source, phonePairing: phonePairing})
 		position := len(s.pending[sessionID])
 		item.SetQueuedMessages(position)
 		s.bus.Publish(events.New(events.MessageQueued, sessionID, "", map[string]any{"message_id": message.ID, "position": position}))
@@ -268,10 +270,10 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 		return SubmitResult{}, err
 	}
 	if s.admitLocked(item) {
-		s.startLocked(queuedRun{s: item, runID: runID, userMessageID: message.ID, source: source})
+		s.startLocked(queuedRun{s: item, runID: runID, userMessageID: message.ID, source: source, phonePairing: phonePairing})
 		return SubmitResult{RunID: runID, ScheduledText: scheduledText}, nil
 	}
-	entry := queuedRun{s: item, runID: runID, userMessageID: message.ID, source: source}
+	entry := queuedRun{s: item, runID: runID, userMessageID: message.ID, source: source, phonePairing: phonePairing}
 	s.queue = append(s.queue, entry)
 	position := len(s.queue)
 	item.SetRun(session.RunState{Status: "queued", RunID: runID, QueuePosition: position})
@@ -297,6 +299,9 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	ctx = tools.WithLoginSource(ctx, entry.source)
+	if entry.phonePairing != "" {
+		ctx = WithPhoneOutput(ctx, entry.phonePairing)
+	}
 	if entry.source == "" && entry.userMessageID != "" {
 		ctx = context.WithValue(ctx, desktopRequestKey{}, entry.userMessageID)
 	}

@@ -717,7 +717,7 @@ func projectToolResult(next Snapshot, record Record, data map[string]any, live b
 		}
 		entry.Result = cloneMap(data)
 		entry.Content = stringValue(data["preview"])
-		if boolValue(data["ok"]) && hasSVGOutput(*entry) {
+		if boolValue(data["ok"]) && hasLocatedOutput(*entry) {
 			entry.ToolWorkspace = next.WorkspaceDir
 		}
 	}
@@ -729,23 +729,24 @@ func exposedToolResult(data map[string]any) bool {
 		(boolValue(data["untrusted"]) || (stringValue(data["name"]) == "call_service" && data["status"] != nil))
 }
 
-func hasSVGOutput(entry ChatEntry) bool {
-	isSVG := func(path any) bool {
-		name, _ := path.(string)
-		return strings.HasSuffix(strings.ToLower(name), ".svg")
+func hasLocatedOutput(entry ChatEntry) bool {
+	hasLocation := func(file map[string]any) bool {
+		name, _ := file["path"].(string)
+		location, _ := file["location"].(string)
+		return location == "workspace" || strings.HasSuffix(strings.ToLower(name), ".svg")
 	}
 	if files, ok := entry.Result["files"].([]any); ok {
 		for _, file := range files {
-			if isSVG(eventMap(file)["path"]) {
+			if hasLocation(eventMap(file)) {
 				return true
 			}
 		}
 		return false
 	}
 	if file := entry.Result["file"]; file != nil {
-		return isSVG(eventMap(file)["path"])
+		return hasLocation(eventMap(file))
 	}
-	return (entry.Name == "write_file" || entry.Name == "edit_file") && entry.Args != nil && isSVG((*entry.Args)["path"])
+	return (entry.Name == "write_file" || entry.Name == "edit_file") && entry.Args != nil && hasLocation(*entry.Args)
 }
 
 func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, error) {

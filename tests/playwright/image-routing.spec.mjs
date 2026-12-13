@@ -3,14 +3,14 @@
 // the workflow and says where it was made.
 import { expect, test } from "@playwright/test";
 import { execFile } from "node:child_process";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { start } from "../ui-harness.mjs";
+import { imagePixels, start } from "../ui-harness.mjs";
 
 const run = promisify(execFile);
 const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -43,6 +43,7 @@ function comfyStandIn() {
   });
   return new Promise((done) => server.listen(0, "127.0.0.1", () => done({ server, jobs, pictures, url: `http://127.0.0.1:${server.address().port}` })));
 }
+
 
 test("the image routing takes a ComfyUI workflow and its Test makes a picture", async ({}, testInfo) => {
   test.setTimeout(180_000);
@@ -109,14 +110,14 @@ test("the image routing takes a ComfyUI workflow and its Test makes a picture", 
     await image.getByRole("button", { name: "Save timeout" }).click();
     await expect.poll(async () => (await harness.getState()).config.images.timings[0].manual_ms).toBe(30_000);
     for (const [name, width, height] of [["portrait", 600, 900], ["landscape", 1200, 600]]) {
-      const data = await page.evaluate(({ width, height }) => {
+      const data = await page.evaluate(({ name, width, height }) => {
         const canvas = document.createElement("canvas");
         canvas.width = width; canvas.height = height;
         const context = canvas.getContext("2d"), fill = context.createLinearGradient(0, 0, width, height);
-        fill.addColorStop(0, "#42636b"); fill.addColorStop(1, "#b3d7a7");
+        fill.addColorStop(0, "#42636b"); fill.addColorStop(1, name === "portrait" ? "#b3d7a766" : "#b3d7a7");
         context.fillStyle = fill; context.fillRect(0, 0, width, height);
-        return canvas.toDataURL("image/png").split(",")[1];
-      }, { width, height });
+        return canvas.toDataURL(name === "portrait" ? "image/png" : "image/jpeg").split(",")[1];
+      }, { name, width, height });
       comfy.pictures.set(`${name}.png`, Buffer.from(data, "base64"));
     }
     await page.goto(`${harness.base}/chat?setup=skip`);
@@ -142,6 +143,29 @@ test("the image routing takes a ComfyUI workflow and its Test makes a picture", 
     releaseImages();
     await expect.poll(() => previews.first().evaluate(node => node.naturalWidth)).toBe(600);
     expect(await earlier.evaluate(message => message.getBoundingClientRect().top)).toBeCloseTo(earlierTop, 0);
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.locator("#chat-task").focus();
+    await page.mouse.move(5, 5);
+    const setTexture = enabled => page.evaluate(visible => {
+      document.documentElement.style.setProperty("--etch-fade", visible ? "" : "0");
+      document.querySelector(".etch-current").style.opacity = visible ? "" : "0";
+    }, enabled);
+    for (const running of [false, true]) {
+      await page.evaluate(active => {
+        document.body.classList.toggle("run-active", active);
+        for (const animation of document.querySelector(".etch-current").getAnimations()) {
+          animation.pause();
+          animation.currentTime = 3000;
+        }
+      }, running);
+      for (const preview of await previews.all()) {
+        const withTexture = await imagePixels(page, preview);
+        await setTexture(false);
+        expect(await imagePixels(page, preview)).toEqual(withTexture);
+        await setTexture(true);
+      }
+    }
+    await page.evaluate(() => document.body.classList.remove("run-active"));
     for (const [width, height] of [[304, 430], [304, 254], [1280, 860], [1920, 1080]]) {
       await page.setViewportSize({ width, height });
       if (height === 430) await page.getByRole("separator", { name: "Collapse chats" }).press("Enter");
@@ -166,6 +190,71 @@ test("the image routing takes a ComfyUI workflow and its Test makes a picture", 
     await page.reload();
     await expect(previews).toHaveCount(2);
     await expect(page.locator(".chat-delivered-image").getByRole("link", { name: "Download" })).toHaveCount(2);
+    const first = page.locator(".chat-delivered-image").first();
+    const actions = first.locator(".chat-delivered-actions");
+    await page.mouse.move(5, 5);
+    await expect(actions).toHaveCSS("opacity", "0");
+    await first.getByRole("link", { name: "Download" }).focus();
+    await expect(actions).toHaveCSS("opacity", "1");
+    await page.screenshot({ path: testInfo.outputPath("image-controls-keyboard.png") });
+    await first.getByRole("button", { name: "View full size" }).click();
+    await expect(page.locator(".artifact-dialog-image")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".artifact-dialog-image")).toHaveCount(0);
+    const downloadPromise = page.waitForEvent("download");
+    await first.getByRole("link", { name: "Download" }).click();
+    const download = await downloadPromise;
+    expect(await readFile(await download.path())).toEqual(comfy.pictures.get("portrait.png"));
+    const solidPNG = Buffer.from(await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 360;
+      canvas.height = 280;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#527496";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/png").split(",")[1];
+    }), "base64");
+    const [chat] = Object.values((await harness.getState()).sessions);
+    await writeFile(join(chat.workspace_dir, "weather-seed.png"), solidPNG);
+    await task.fill("acceptance: verify weather image location");
+    await task.press("Enter");
+    await expect(page.locator(".chat-response-answer").getByText("weather.png is in this chat's folder.")).toBeVisible();
+    const weather = page.locator(".chat-delivered-image").filter({ hasText: "weather.png" });
+    await expect(weather.locator(".chat-delivered-detail")).toHaveText(/Chat folder/);
+    expect(await readFile(join(chat.workspace_dir, "weather.png"))).toEqual(solidPNG);
+    const weatherImage = weather.locator(".chat-image-preview");
+    await expect.poll(() => weatherImage.evaluate(image => image.naturalWidth)).toBe(360);
+    await page.mouse.move(5, 5);
+    const weatherPixels = await imagePixels(page, weatherImage);
+    await setTexture(false);
+    expect(await imagePixels(page, weatherImage)).toEqual(weatherPixels);
+    await setTexture(true);
+    let folderRequest;
+    await page.route("**/api/open-folder", async route => {
+      folderRequest = route.request().postDataJSON();
+      await route.fulfill({ json: { path: "weather.png" } });
+    });
+    const showFolder = weather.getByRole("button", { name: "Show in folder" });
+    await showFolder.focus();
+    await showFolder.click();
+    expect(folderRequest).toMatchObject({ path: "weather.png", scope: "recorded", call_id: "verified-weather" });
+    await page.screenshot({ path: testInfo.outputPath("verified-weather-location.png") });
+    await page.reload();
+    await expect(weather.locator(".chat-delivered-detail")).toHaveText(/Chat folder/);
+    const touch = await harness.browser.newContext({
+      storageState: await harness.context.storageState(), hasTouch: true, viewport: { width: 390, height: 740 },
+    });
+    try {
+      const handheld = await touch.newPage();
+      await handheld.goto(page.url());
+      const touchActions = handheld.locator(".chat-delivered-image").filter({ hasText: "weather.png" }).locator(".chat-delivered-actions");
+      await expect(touchActions).toHaveCSS("opacity", "1");
+      await expect(touchActions).toHaveCSS("position", "static");
+      await touchActions.scrollIntoViewIfNeeded();
+      await handheld.screenshot({ path: testInfo.outputPath("image-controls-touch.png") });
+    } finally {
+      await touch.close();
+    }
   } finally {
     await harness.stop();
     comfy.server.close();

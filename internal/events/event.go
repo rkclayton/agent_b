@@ -108,6 +108,7 @@ const (
 	CompactionSummary          = "compaction.summary"
 	BudgetEvent                = "budget"
 	FilesDelivered             = "files.delivered"
+	ImagesGenerated            = "images.generated"
 	NavigationStarted          = "navigation.started"
 	NavigationMeasured         = "navigation.measured"
 	NavigationSuppressed       = "navigation.suppressed"

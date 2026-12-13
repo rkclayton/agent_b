@@ -65,7 +65,7 @@ func TestChosenFolderDoesNotHoldSavedToolResults32z(t *testing.T) {
 }
 
 func declaredSources(workspace string, before []declaredOutput) map[string]delivery.Source {
-	files, _ := completedOutputs(workspace, before)["files"].([]any)
+	files, _ := completedOutputs(before)["files"].([]any)
 	result := make(map[string]delivery.Source, len(files))
 	for _, file := range files {
 		entry := file.(map[string]any)
@@ -98,6 +98,42 @@ func TestDeclaredOutputIncludesOnlyCreatedAndModifiedFiles(t *testing.T) {
 	got := declaredSources(root, before)
 	if len(got) != 2 || got["changed.txt"].Path != "changed.txt" || got["created.txt"].Path != "created.txt" {
 		t.Fatalf("changes=%#v", got)
+	}
+}
+
+func TestDeclaredOutputVerifiesOnlyTheNamedLocation37d(t *testing.T) {
+	workspace, approved := t.TempDir(), t.TempDir()
+	trusted := []config.TrustedFolder{{Path: approved}}
+	if runtime.GOOS == "windows" {
+		trusted = append(trusted, config.TrustedFolder{Path: `\\192.168.1.10\acme`})
+	}
+	const filename = "weather.png"
+	before := declaredOutputs(workspace, []any{filename}, trusted...)
+	if err := os.WriteFile(filepath.Join(workspace, filename), []byte("first revision"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(approved, filename), []byte("same name elsewhere"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first := completedOutputs(before)["files"].([]any)
+	local := first[0].(map[string]any)
+	if len(first) != 1 || local["location"] != "workspace" || local["path"] != filename || local["root_id"] != nil {
+		t.Fatalf("incorrect source evidence: %v", first)
+	}
+	before = declaredOutputs(workspace, []any{filepath.Join(approved, filename)}, trusted...)
+	if err := os.WriteFile(filepath.Join(approved, filename), []byte("another revision, longer"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	second := completedOutputs(before)["files"].([]any)
+	remote := second[0].(map[string]any)
+	if len(second) != 1 || remote["location"] != "approved" || remote["path"] != filename || remote["root_id"] != delivery.EvidenceRootID(approved) || remote["sha256"] == local["sha256"] {
+		t.Fatalf("incorrect revised evidence: %v", second)
+	}
+	x := runState{produced: map[string]delivery.Source{}}
+	item := runToolResult{ok: true, metadata: map[string]any{"files": first}, content: "saved at a different location"}
+	x.recordToolOutput(&item)
+	if !strings.Contains(item.content, "Verified write: \"weather.png\" in this chat's folder") {
+		t.Fatalf("the model did not receive verified evidence: %q", item.content)
 	}
 }
 

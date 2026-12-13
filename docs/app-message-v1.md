@@ -246,6 +246,32 @@ The desktop holds one temporary file in each direction for up to five minutes id
 An older desktop can refuse these extra fields with 400. A sender checks its file
 size before sending any content and never retries an oversize file as an inline upload.
 
+### Generated images in a phone-requested chat
+
+A PC advertising the capability `chat.generated-image/1` emits
+`images.generated` into the chat's live projection and reopened history. Its
+payload has the run's turn and an ordered array of images. Each image carries an
+opaque output ID, a basename, its MIME type, original dimensions, byte length
+and SHA-256. The PC keeps the image reference when the phone disconnects. The
+event confirms generation on the PC. Receipt requires verifying the downloaded
+bytes on the phone.
+
+Use the existing direct-only `chat.file` route with
+`{session_id,run_id,output_id,variant}`. The variant is `preview` or `original`.
+These fields replace the legacy exchange `item` field. The current pairing must
+match the pairing that requested the image. A reference is also scoped to its
+PC, chat and run. An absent or changed revision returns 404. Each file response
+uses the existing length, digest and base64url content format plus its MIME type.
+Previews are bounded to 640 pixels on the longest side and up to 524,288 bytes.
+The full image uses the existing chunk option, transfer limits and restart
+response. A 409 on continuation restarts at offset zero. The caller may keep a
+pending reference while the connection is relay-only and resume when direct
+becomes available. The broker carries no image bytes.
+
+The shared Go client exposes the generated-image request and receipt types.
+The live patch, reopened notice, request and error fixtures are in
+`internal/appmessage/testdata/generated-images-v1.json`.
+
 An inline attachment upload carries unpadded base64url and one file name with no
 directory. Its decoded limit is the smaller of the desktop attachment limit and
 4 MiB, so the request fits the broker's existing encrypted frame. Oversize

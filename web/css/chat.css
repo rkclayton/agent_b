@@ -648,6 +648,19 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
 .chat-delivered-files summary { width:fit-content; cursor:pointer; margin-bottom:var(--s1); }
 .chat-delivered-files details .chat-delivered-file + .chat-delivered-file { margin-top:var(--s2); }
 @media(max-width:600px) { .chat-delivered-file { grid-template-columns:auto minmax(0,1fr); } .chat-delivered-actions { grid-column:1 / -1; } .chat-artifact-preview { grid-row:auto; order:1; } }
+.chat-delivered-image { position:relative; grid-template-columns:minmax(0,1fr); justify-self:start; width:fit-content; max-width:100%; padding:0; gap:0; }
+.chat-delivered-image.image-sized { width:min(100%,var(--image-width),calc(min(65dvh,95cqh) * var(--image-ratio) + 2px)); }
+.chat-delivered-image > .chat-image-preview { position:relative; z-index:4; grid-row:1; grid-column:1; border-start-start-radius:var(--raised-radius); border-start-end-radius:var(--raised-radius); background:var(--bezel); }
+.chat-delivered-image > .chat-delivered-words { grid-column:1; min-width:0; display:flex; flex-wrap:wrap; column-gap:var(--s2); padding:var(--s1) var(--s2); font-size:var(--ct); }
+.chat-delivered-image > .chat-delivered-words > * { min-width:0; }
+.chat-delivered-image > .chat-delivered-words .chat-delivered-name { white-space:nowrap; }
+.chat-delivered-image > .chat-delivered-actions { position:absolute; z-index:5; inset:var(--s1) var(--s1) auto auto; max-width:calc(100% - var(--s2)); flex-wrap:wrap; justify-content:end; opacity:0; pointer-events:none; }
+.chat-delivered-image:is(:hover,:focus-within) > .chat-delivered-actions { opacity:1; pointer-events:auto; }
+.chat-delivered-image > .chat-delivered-actions > :is(a,button) { display:grid; place-items:center; min-width:24px; min-height:24px; padding:0 var(--s1); background:var(--bezel); color:var(--ink); border:1px solid var(--raised-edge); border-radius:var(--raised-radius-tight); }
+.artifact-dialog-image { position:relative; z-index:4; background:var(--bezel); }
+@media (hover:none),(pointer:coarse) {
+  .chat-delivered-image > .chat-delivered-actions { position:static; justify-content:start; padding:0 var(--s2) var(--s1); max-width:100%; opacity:1; pointer-events:auto; }
+}
 .chat-work-controls { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2); min-width:0; }
 .chat-work-undo-result { min-width:0; color:var(--mute); overflow-wrap:anywhere; }
 .chat-work-files-toggle { display:inline-flex; align-items:center; flex:none; gap:var(--s1); padding-inline:var(--s1); color:inherit; background:transparent; white-space:nowrap; text-align:left; }

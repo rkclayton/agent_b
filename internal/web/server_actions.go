@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"harness/internal/agent"
 	"harness/internal/config"
 	"harness/internal/events"
 )
@@ -72,7 +73,11 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "text or attachments required", "text")
 		return
 	}
-	result, err := s.scheduler.SubmitAttachmentsFromReopening(r.Context(), body.SessionID, body.Text, attachments, source, requestID)
+	ctx := r.Context()
+	if pairing, _ := ctx.Value(pairedDeviceContextKey{}).(string); pairing != "" {
+		ctx = agent.WithPhoneOutput(ctx, pairing)
+	}
+	result, err := s.scheduler.SubmitAttachmentsFromReopening(ctx, body.SessionID, body.Text, attachments, source, requestID)
 	if err != nil {
 		status := 400
 		if strings.Contains(err.Error(), "in progress") || strings.Contains(err.Error(), "queue full") {

@@ -4,27 +4,35 @@
 // phone's core builds; everything else stays internal.
 package brokerclient
 
-import "harness/internal/broker"
+import (
+	"harness/internal/appmessage"
+	"harness/internal/broker"
+)
+
+const GeneratedImageCapability = appmessage.GeneratedImageCapability
 
 type (
-	Client          = broker.Client
-	CiphertextFrame = broker.CiphertextFrame
-	Counters        = broker.Counters
-	DeviceClient    = broker.DeviceClient
-	DeviceDelivery  = broker.DeviceDelivery
-	Dialer          = broker.Dialer
-	ErrorPayload    = broker.ErrorPayload
-	Frame           = broker.Frame
-	Identity        = broker.Identity
-	IDOnlyFrame     = broker.IDOnlyFrame
-	Pairing         = broker.Pairing
-	PairingOffer    = broker.PairingOffer
-	PairPeerPayload = broker.PairPeerPayload
-	PushPayload     = broker.PushPayload
-	Problem         = broker.Problem
-	Session         = broker.Session
-	SessionFrame    = broker.SessionFrame
-	Transport       = broker.Transport
+	GeneratedImage        = appmessage.GeneratedImage
+	GeneratedImages       = appmessage.GeneratedImages
+	GeneratedImageRequest = appmessage.GeneratedImageRequest
+	Client                = broker.Client
+	CiphertextFrame       = broker.CiphertextFrame
+	Counters              = broker.Counters
+	DeviceClient          = broker.DeviceClient
+	DeviceDelivery        = broker.DeviceDelivery
+	Dialer                = broker.Dialer
+	ErrorPayload          = broker.ErrorPayload
+	Frame                 = broker.Frame
+	Identity              = broker.Identity
+	IDOnlyFrame           = broker.IDOnlyFrame
+	Pairing               = broker.Pairing
+	PairingOffer          = broker.PairingOffer
+	PairPeerPayload       = broker.PairPeerPayload
+	PushPayload           = broker.PushPayload
+	Problem               = broker.Problem
+	Session               = broker.Session
+	SessionFrame          = broker.SessionFrame
+	Transport             = broker.Transport
 )
 
 // CloseReason supplies the fixed link.session word when the phone cancels a

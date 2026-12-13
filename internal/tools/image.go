@@ -1,10 +1,16 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"net"
 	"net/http"
 	"os"
@@ -12,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	_ "golang.org/x/image/webp"
 
 	"harness/internal/attachment"
 	"harness/internal/config"
@@ -74,6 +82,7 @@ func (i *Image) Call(ctx context.Context, item *session.Session, args map[string
 
 type imageRun struct {
 	timing, providerReason, illustrationPath string
+	files                                    []any
 }
 
 func (i *Image) call(ctx context.Context, item *session.Session, args map[string]any, result *imageRun) (string, error) {
@@ -148,8 +157,8 @@ func (i *Image) call(ctx context.Context, item *session.Session, args map[string
 		item.ReleaseGeneratedImages(count - len(results))
 	}
 	paths := make([]string, 0, len(results))
-	for index, result := range results {
-		ext, valid := imageExtension(result.Data, result.Format)
+	for index, picture := range results {
+		ext, valid := imageExtension(picture.Data, picture.Format)
 		if !valid {
 			return "", fmt.Errorf("server returned a file that is not a picture")
 		}
@@ -162,9 +171,14 @@ func (i *Image) call(ctx context.Context, item *session.Session, args map[string
 		if resolveErr != nil {
 			return "", resolveErr
 		}
-		if writeErr := os.WriteFile(path, result.Data, 0o600); writeErr != nil {
+		if writeErr := os.WriteFile(path, picture.Data, 0o600); writeErr != nil {
 			return "", writeErr
 		}
+		record := imageOutput(name, http.DetectContentType(picture.Data), picture.Data)
+		if dimensions, _, err := image.DecodeConfig(bytes.NewReader(picture.Data)); err == nil {
+			record["width"], record["height"] = dimensions.Width, dimensions.Height
+		}
+		result.files = append(result.files, record)
 		paths = append(paths, filepath.ToSlash(name))
 	}
 	return "saved pictures: " + strings.Join(paths, ", "), nil
@@ -239,7 +253,18 @@ func (i *Image) illustrate(ctx context.Context, item *session.Session, args map[
 	}
 	committed = true
 	result.illustrationPath = name
+	record := imageOutput(name, "image/svg+xml", body)
+	record["kind"], record["editable"] = "illustration", true
+	record["width"], record["height"] = 960, 640
+	result.files = append(result.files, record)
 	return "saved pictures: " + name, nil
+}
+
+func imageOutput(name, mime string, data []byte) map[string]any {
+	return map[string]any{
+		"path": name, "mime": mime, "bytes": int64(len(data)), "sha256": fmt.Sprintf("%x", sha256.Sum256(data)),
+		"location": "workspace", "explicit": true,
+	}
 }
 
 func (i *Image) CallDetailed(ctx context.Context, item *session.Session, args map[string]any) CallDetail {
@@ -252,28 +277,7 @@ func (i *Image) CallDetailed(ctx context.Context, item *session.Session, args ma
 	if err != nil {
 		return CallDetail{Err: err, Metadata: metadata}
 	}
-	names := strings.Split(strings.TrimPrefix(content, "saved pictures: "), ", ")
-	files := make([]any, 0, len(names))
-	for _, name := range names {
-		root, rootErr := item.WriteRoot(name)
-		if rootErr != nil {
-			return CallDetail{Err: rootErr}
-		}
-		path, resolveErr := Resolve(root, name)
-		if resolveErr != nil {
-			return CallDetail{Err: resolveErr}
-		}
-		info, statErr := os.Stat(path)
-		if statErr != nil {
-			return CallDetail{Err: statErr}
-		}
-		file := map[string]any{"path": name, "bytes": info.Size()}
-		if name == result.illustrationPath {
-			file["kind"], file["mime"], file["editable"] = "illustration", "image/svg+xml", true
-		}
-		files = append(files, file)
-	}
-	metadata["files"] = files
+	metadata["files"] = result.files
 	if result.illustrationPath != "" {
 		content += "\nOffline illustration · editable SVG. PNG export is available in the desktop chat."
 		if result.providerReason != "" {

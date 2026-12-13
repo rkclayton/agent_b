@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { removeTreeWithinAllowedRoots } from "../tools/removal-guard.mjs";
-import { start, waitFor } from "./ui-harness.mjs";
+import { imagePixels, start, waitFor } from "./ui-harness.mjs";
 
 const exe = resolve(process.argv[2] || "dist/Agent_b.exe");
 const evidence = resolve(process.argv[3] || "logs/evidence/svg-delivery");
@@ -123,9 +123,30 @@ try {
   assert.ok(requests[0].tools.some(tool => tool.function.name === "write_file"));
   assert.ok(!requests[0].tools.some(tool => tool.function.name === "visualization"));
   await download(card, name, drawing);
-  await card.getByRole("button", { name: "View full size" }).click();
+  const expand = card.getByRole("button", { name: "View full size" });
+  await expand.focus();
+  await expand.click();
   const expanded = page.getByRole("dialog", { name }).getByRole("img", { name });
   await waitFor(() => expanded.evaluate(hasImage), "full-size SVG decode");
+  await page.mouse.move(5, 5);
+  await page.evaluate(() => document.body.classList.add("run-active"));
+  for (const backing of ["#0d1014", "#eeeeee"]) {
+    await page.evaluate(value => document.documentElement.style.setProperty("--bezel", value), backing);
+    const textured = await imagePixels(page, expanded);
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty("--etch-fade", "0");
+      document.querySelector(".etch-current").style.opacity = "0";
+    });
+    assert.deepEqual(await imagePixels(page, expanded), textured);
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty("--etch-fade");
+      document.querySelector(".etch-current").style.removeProperty("opacity");
+    });
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty("--bezel");
+    document.body.classList.remove("run-active");
+  });
   await page.getByRole("dialog", { name }).getByRole("button", { name: "Close" }).click();
   const reference = new URL(await card.getByRole("link", { name: "Download SVG" }).getAttribute("href"), harness.base);
   const direct = new URL(previewResponse.url());
@@ -182,6 +203,11 @@ try {
     await reopened.screenshot({ path: join(evidence, `svg-${width}.png`) });
   }
   await download(reopened, name, drawing);
+  await page.evaluate(() => { document.documentElement.style.zoom = "1.25"; });
+  await reopened.getByRole("img", { name }).scrollIntoViewIfNeeded();
+  assert.equal(await reopened.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+  await page.screenshot({ path: join(evidence, "svg-reopened-zoom.png") });
+  await page.evaluate(() => { document.documentElement.style.zoom = ""; });
   const changedRoot = join(root, "other-folder");
   await mkdir(changedRoot);
   await writeFile(join(changedRoot, name), drawing);

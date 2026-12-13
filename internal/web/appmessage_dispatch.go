@@ -674,6 +674,7 @@ const phoneChunkSize = 512 << 10
 
 type phoneTransferKey struct {
 	device, chat, name, run, digest, transfer, exchange string
+	outputID, mime                                      string
 	index                                               int
 	size                                                int64
 }

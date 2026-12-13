@@ -18,6 +18,7 @@ type Source struct {
 	Path     string `json:"path"`
 	Bytes    int64  `json:"bytes"`
 	Explicit bool   `json:"-"`
+	SHA256   string `json:"-"`
 }
 
 type Item struct {
@@ -102,6 +103,10 @@ func copySource(workspace, folder string, source Source) Item {
 	}
 	item.Bytes = info.Size()
 	item.SHA256 = fmt.Sprintf("%x", hash.Sum(nil))
+	if source.SHA256 != "" && (source.SHA256 != item.SHA256 || source.Bytes != item.Bytes) {
+		item.Error = "source changed since the verified write"
+		return item
+	}
 	if _, err := input.Seek(0, io.SeekStart); err != nil {
 		item.Error = fmt.Sprintf("rewind source: %v", err)
 		return item
@@ -128,7 +133,11 @@ func copySource(workspace, folder string, source Source) Item {
 			item.Error = fmt.Sprintf("create destination: %v", err)
 			return item
 		}
-		_, copyErr := io.Copy(output, input)
+		copied := sha256.New()
+		count, copyErr := io.Copy(io.MultiWriter(output, copied), io.LimitReader(input, item.Bytes+1))
+		if copyErr == nil && (count != item.Bytes || fmt.Sprintf("%x", copied.Sum(nil)) != item.SHA256) {
+			copyErr = fmt.Errorf("source changed during copy")
+		}
 		if copyErr == nil {
 			copyErr = output.Sync()
 		}

@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 
+	"harness/internal/appmessage"
 	"harness/internal/delivery"
 	"harness/internal/events"
 	"harness/internal/projection"
@@ -33,13 +34,18 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	workspace, ok := s.fileWorkspace(r.URL.Query().Get("session"))
-	if !ok {
-		http.NotFound(w, r)
-		return
+	query := r.URL.Query()
+	var file *os.File
+	var info os.FileInfo
+	if query.Get("scope") == "recorded" && !pairedDeviceAuthenticated(r) {
+		file, info = s.openRecordedArtifact(query.Get("session"), query.Get("call"), path)
+		w.Header().Set("Cache-Control", "no-store")
+	} else if query.Get("scope") == "" {
+		if workspace, ok := s.fileWorkspace(query.Get("session")); ok {
+			file, info, _ = openWorkspaceFile(workspace, path)
+		}
 	}
-	file, info, ok := openWorkspaceFile(workspace, path)
-	if !ok {
+	if file == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -140,14 +146,18 @@ func (s *Server) deliveredSVG(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	root, ok := s.fileWorkspace(id)
-	entry, retained := s.retainedToolResult(id, "tool:"+call)
-	if !ok || !retained || entry.ToolWorkspace == "" || !session.SamePath(root, entry.ToolWorkspace) || !resultContainsFile(entry, path) {
-		http.NotFound(w, r)
-		return
+	var file *os.File
+	var info os.FileInfo
+	if query.Get("scope") == "recorded" && !pairedDeviceAuthenticated(r) {
+		file, info = s.openRecordedArtifact(id, call, path)
+	} else if query.Get("scope") == "" {
+		root, ok := s.fileWorkspace(id)
+		entry, retained := s.retainedToolResult(id, "tool:"+call)
+		if ok && retained && entry.ToolWorkspace != "" && session.SamePath(root, entry.ToolWorkspace) && resultContainsFile(entry, path) {
+			file, info, _ = openWorkspaceFile(root, path)
+		}
 	}
-	file, info, ok := openWorkspaceFile(root, path)
-	if !ok {
+	if file == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -254,11 +264,12 @@ func (s *Server) openDelivered(w http.ResponseWriter, r *http.Request, file bool
 		SessionID string `json:"session_id"`
 		Path      string `json:"path"`
 		Scope     string `json:"scope"`
+		CallID    string `json:"call_id"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	root := ""
+	root, resolved := "", ""
 	if body.Scope == "" || body.Scope == "workspace" {
 		var ok bool
 		root, ok = s.fileWorkspace(body.SessionID)
@@ -273,14 +284,25 @@ func (s *Server) openDelivered(w http.ResponseWriter, r *http.Request, file bool
 			writeError(w, http.StatusBadRequest, err.Error(), "deliver.exchange_folder")
 			return
 		}
+	} else if body.Scope == "recorded" && !pairedDeviceAuthenticated(r) {
+		verified, _ := s.openRecordedArtifact(body.SessionID, body.CallID, body.Path)
+		if verified == nil {
+			writeError(w, http.StatusNotFound, "output location is unverified", "path")
+			return
+		}
+		resolved = verified.Name()
+		verified.Close()
 	} else {
 		writeError(w, http.StatusBadRequest, "scope must be folder or exchange", "scope")
 		return
 	}
-	resolved, err := tools.Resolve(root, body.Path)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "file not found", "path")
-		return
+	if resolved == "" {
+		var err error
+		resolved, err = tools.Resolve(root, body.Path)
+		if err != nil {
+			writeError(w, http.StatusNotFound, "file not found", "path")
+			return
+		}
 	}
 	info, err := os.Stat(resolved)
 	if err != nil || !info.Mode().IsRegular() {
@@ -340,12 +362,19 @@ func openContainingFolder(path string) error {
 
 func (s *Server) readPhoneDelivery(deviceID string, request appRequestUnit) []byte {
 	var asked struct {
-		SessionID string `json:"session_id"`
-		RunID     string `json:"run_id"`
-		Item      *int   `json:"item"`
-		Offset    *int64 `json:"offset"`
+		appmessage.GeneratedImageRequest
+		Item *int `json:"item"`
 	}
-	if !decodePhoneFields(request.Body, &asked) || !phoneChatID(asked.SessionID) || !phoneChatID(asked.RunID) || asked.Item == nil || *asked.Item < 0 {
+	if !decodePhoneFields(request.Body, &asked) || !phoneChatID(asked.SessionID) || !phoneChatID(asked.RunID) {
+		return s.appProblem(request.ID, http.StatusBadRequest, "file fetch requires a chat, run and item index")
+	}
+	if asked.OutputID != "" || asked.Variant != "" {
+		if asked.Item != nil {
+			return s.appProblem(request.ID, http.StatusBadRequest, "choose a generated image or an exchange item")
+		}
+		return s.readGeneratedImage(deviceID, request.ID, asked.GeneratedImageRequest)
+	}
+	if asked.Item == nil || *asked.Item < 0 {
 		return s.appProblem(request.ID, http.StatusBadRequest, "file fetch requires a chat, run and item index")
 	}
 	missing := func() []byte { return s.appProblem(request.ID, http.StatusNotFound, "delivered item is unavailable") }
@@ -480,5 +509,9 @@ func (s *Server) phoneChunkResponse(t *phoneTransfer, id string, offset int64) [
 	if next == t.key.size {
 		defer t.clear()
 	}
-	return s.appResponse(id, 200, map[string]any{"name": t.key.name, "bytes": t.key.size, "sha256": t.key.digest, "offset": offset, "next": next, "content": base64.RawURLEncoding.EncodeToString(chunk)})
+	body := map[string]any{"name": t.key.name, "bytes": t.key.size, "sha256": t.key.digest, "offset": offset, "next": next, "content": base64.RawURLEncoding.EncodeToString(chunk)}
+	if t.key.mime != "" {
+		body["mime"] = t.key.mime
+	}
+	return s.appResponse(id, 200, body)
 }

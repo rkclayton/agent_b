@@ -5,13 +5,15 @@ import (
 	"path/filepath"
 	"strings"
 
+	"harness/internal/config"
+	"harness/internal/delivery"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
 
 type declaredOutput struct {
-	path string
-	info os.FileInfo
+	root, path, location string
+	info                 os.FileInfo
 }
 
 func outputPath(root, requested string) (string, string, bool) {
@@ -34,7 +36,7 @@ func outputPath(root, requested string) (string, string, bool) {
 	return resolved, filepath.ToSlash(relative), true
 }
 
-func declaredOutputs(workspace string, values []any) []declaredOutput {
+func declaredOutputs(workspace string, values []any, trusted ...config.TrustedFolder) []declaredOutput {
 	if len(values) == 0 {
 		return nil
 	}
@@ -45,31 +47,56 @@ func declaredOutputs(workspace string, values []any) []declaredOutput {
 	var outputs []declaredOutput
 	for _, value := range values[:min(len(values), tools.MaxDeclaredDeliverables)] {
 		path, _ := value.(string)
-		resolved, _, ok := outputPath(root, path)
+		target, ok := declaredOutputLocation(root, path, trusted)
 		if !ok {
 			continue
 		}
-		info, err := os.Stat(resolved)
+		info, err := os.Stat(filepath.Join(target.root, target.path))
 		if err == nil || os.IsNotExist(err) {
-			outputs = append(outputs, declaredOutput{path, info})
+			target.info = info
+			outputs = append(outputs, target)
 		}
 	}
 	return outputs
 }
 
-func completedOutputs(workspace string, outputs []declaredOutput) map[string]any {
-	if len(outputs) == 0 {
-		return nil
+func declaredOutputLocation(workspace, requested string, trusted []config.TrustedFolder) (declaredOutput, bool) {
+	requested = filepath.FromSlash(requested)
+	if !filepath.IsAbs(requested) {
+		_, path, ok := outputPath(workspace, requested)
+		return declaredOutput{root: workspace, path: path, location: "workspace"}, ok
 	}
-	root, err := session.RealPath(workspace)
-	if err != nil {
+	// Compare the supplied absolute name lexically before opening anything.
+	// A same-named file in another trusted folder is never probed.
+	check := func(root, location string) (declaredOutput, bool) {
+		relative, err := filepath.Rel(root, requested)
+		if err != nil || !filepath.IsLocal(relative) {
+			return declaredOutput{}, false
+		}
+		_, relative, ok := outputPath(root, relative)
+		return declaredOutput{root: root, path: relative, location: location}, ok
+	}
+	if target, ok := check(workspace, "workspace"); ok {
+		return target, true
+	}
+	for _, folder := range trusted {
+		if target, ok := check(folder.Path, "approved"); ok {
+			return target, true
+		}
+	}
+	return declaredOutput{}, false
+}
+
+func completedOutputs(outputs []declaredOutput) map[string]any {
+	if len(outputs) == 0 {
 		return nil
 	}
 	var files []any
 	seen := make(map[string]bool, len(outputs))
 	for _, output := range outputs {
-		resolved, relative, ok := outputPath(root, output.path)
-		if !ok || seen[strings.ToLower(relative)] {
+		resolved, relative, ok := outputPath(output.root, output.path)
+		key := delivery.EvidenceRootID(output.root) + "/" + strings.ToLower(relative)
+		if !ok || seen[key] {
 			continue
 		}
 		info, err := os.Stat(resolved)
@@ -79,8 +106,12 @@ func completedOutputs(workspace string, outputs []declaredOutput) map[string]any
 		if output.info != nil && os.SameFile(output.info, info) && output.info.Size() == info.Size() && output.info.ModTime().Equal(info.ModTime()) {
 			continue
 		}
-		seen[strings.ToLower(relative)] = true
-		files = append(files, map[string]any{"path": relative, "bytes": info.Size()})
+		evidence := delivery.VerifyOutput(output.root, relative, output.location)
+		if evidence != nil {
+			evidence["explicit"] = true
+			seen[key] = true
+			files = append(files, evidence)
+		}
 	}
 	if len(files) == 0 {
 		return nil

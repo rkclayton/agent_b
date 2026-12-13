@@ -736,10 +736,12 @@ func producedFileMetadata(s *session.Session, name string, args map[string]any) 
 	if err != nil || relative == "." || filepath.IsAbs(relative) || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return nil
 	}
-	return map[string]any{"file": map[string]any{
-		"path":  filepath.ToSlash(relative),
-		"bytes": info.Size(),
-	}}
+	if session.SamePath(root, s.Workspace) {
+		if evidence := delivery.VerifyOutput(root, relative, "workspace"); evidence != nil {
+			return map[string]any{"file": evidence}
+		}
+	}
+	return map[string]any{"file": map[string]any{"path": filepath.ToSlash(relative), "bytes": info.Size()}}
 }
 
 func browserScreenshotMetadata(s *session.Session, name, content string) map[string]any {
@@ -818,10 +820,10 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 		}()
 	}
 	if outputs, ok := args["deliverables"].([]any); ok && (name == "shell" || name == "run_script") {
-		before := declaredOutputs(s.Workspace, outputs)
+		before := declaredOutputs(s.Workspace, outputs, r.cfg().Shell.TrustedFolders...)
 		defer func() {
 			if final.OK && ctx.Err() == nil {
-				final.Metadata = mergeResultMetadata(final.Metadata, completedOutputs(s.Workspace, before))
+				final.Metadata = mergeResultMetadata(final.Metadata, completedOutputs(before))
 			}
 		}()
 	}

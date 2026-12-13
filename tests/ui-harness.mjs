@@ -47,6 +47,23 @@ async function stopChild(child) {
 
 const TOOLSET = ["read_file", "list_dir", "write_file", "edit_file", "search", "shell", "remember", "recall", "fetch_url", "web_search", "run_script", "call_service"];
 
+export async function imagePixels(page, image) {
+  const capture = await image.screenshot({ animations: "allow" });
+  return page.evaluate(async source => {
+    const captured = new Image();
+    captured.src = "data:image/png;base64," + source;
+    await captured.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = captured.naturalWidth;
+    canvas.height = captured.naturalHeight;
+    const context = canvas.getContext("2d");
+    context.drawImage(captured, 0, 0);
+    const pixels = context.getImageData(4, 4, canvas.width - 8, canvas.height - 8).data;
+    const digest = await crypto.subtle.digest("SHA-256", pixels);
+    return Array.from(new Uint8Array(digest));
+  }, capture.toString("base64"));
+}
+
 function configFor({ appPort, modelPort, data, workspace, agents = [], connectionModel = "ui-harness", brokerURL = "", memoryEnabled = false, validEfforts = [] }) {
   return {
     config_version: 15, listen: `127.0.0.1:${appPort}`, workspace, log_dir: join(data, "logs"),
@@ -144,6 +161,21 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 				response.writeHead(200, { "Content-Type": "text/event-stream" });
 				return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
 			}
+		}
+		if (modelRequest.stream && user === "acceptance: verify weather image location") {
+			const result = messages.slice(userAt + 1).find(message => message.role === "tool");
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			if (result) {
+				const verified = String(result.content).includes("Verified write: \"weather.png\" in this chat's folder");
+				const content = verified ? "weather.png is in this chat's folder." : "The weather image location is unverified.";
+				return void response.end("data: " + JSON.stringify({ choices: [{ delta: { content }, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n");
+			}
+			const source = [
+				"Copy-Item -LiteralPath 'weather-seed.png' -Destination 'weather.png'",
+				"Write-Output ('Saved at ' + [char]92 + [char]92 + '192.168.1.10' + [char]92 + 'acme' + [char]92 + 'weather.png')",
+			].join("\n");
+			const call = { index: 0, id: "verified-weather", type: "function", function: { name: "run_script", arguments: JSON.stringify({ language: "powershell", source, deliverables: ["weather.png"] }) } };
+			return void response.end("data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] }) + "\n\ndata: [DONE]\n\n");
 		}
 		if (modelRequest.stream && user === "acceptance: generate portrait and landscape" && !messages.slice(userAt + 1).some(message => message.role === "tool")) {
 			const call = { index: 0, id: "picture-fixture", type: "function", function: { name: "image", arguments: JSON.stringify({ description: "portrait and landscape" }) } };

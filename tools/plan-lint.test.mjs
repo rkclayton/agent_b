@@ -84,10 +84,11 @@ function prepare(root) {
 }
 
 {
+  // Item 383: what an item's metadata says is a warning line, never a refusal.
   const root = makeFixture("\n- W1 **2a proposed work.**", [{ id: "2a", where: "items", text: item("2a", { state: "proposed", unknown: true }) }]);
   prepare(root);
   const result = run(root);
-  assert.notEqual(result.status, 0);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stderr, /ORDER GATE: executable item 2a is proposed/);
   assert.match(result.stderr, /unresolved milestone/);
 }
@@ -96,8 +97,8 @@ function prepare(root) {
   const root = makeFixture("\n- W1 **2a operator authorization denial.**", [{ id: "2a", where: "items", text: item("2a").replace("authorization: operator\n", "").replace("Operator-authorized fixture scope.", "No operator authorization recorded on purpose.") }]);
   prepare(root);
   const result = run(root);
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /no recorded authorization/);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stderr, /WARN .*no recorded authorization/);
 }
 
 {
@@ -106,7 +107,7 @@ function prepare(root) {
   const itemPath = path.join(root, "plan", "items", "2a.md");
   fs.writeFileSync(itemPath, fs.readFileSync(itemPath, "utf8").replace("authorization: operator", "authorization: no operator authorization recorded on purpose"));
   const result = run(root);
-  assert.notEqual(result.status, 0);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stderr, /invalid authorization/);
   assert.match(result.stderr, /no recorded authorization/);
 }
@@ -118,9 +119,8 @@ function prepare(root) {
   const root = makeFixture("\nNo product changes.", [{ id: "2a", where: "items", text: drafted }]);
   prepare(root);
   const missing = validateProposal({ ...loadPublishedProposal(root), itemContents: loadPublishedProposal(root).itemContents.map((entry) => entry.relative === "plan/items/2a.md" ? { ...entry, text: drafted.replace(/^@health.*\n/m, "") } : entry) });
-  assert.match(missing.errors.join("\n"), /planner draft needs one @health line/);
-  const complete = validateProposal(loadPublishedProposal(root));
-  assert.doesNotMatch(complete.errors.join("\n"), /planner draft/);
+  // Item 383: a planner draft no longer needs @budget or @health lines.
+  assert.doesNotMatch([...missing.errors, ...missing.warnings].join("\n"), /planner draft|@health|@budget/);
 }
 
 {
@@ -161,8 +161,10 @@ function prepare(root) {
   assert.equal(validation.admission.errors.length, 0, "a runtime blocker must not be mislabeled as an admission failure");
   assert.equal(validation.blockers.length, 1);
   assert.match(validation.blockers[0].message, /ORDER BLOCKER: item 2a/);
+  // Item 383: a non-empty Unresolved is reported to the worker, never a refusal.
   const result = run(root);
-  assert.notEqual(result.status, 0, "a genuine blocker must pause execution");
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stderr, /WARN ORDER BLOCKER: item 2a/);
 }
 
 {
@@ -188,8 +190,8 @@ function prepare(root) {
   const validation = validateProposal({ ...loadPublishedProposal(root), structuralOnly: true });
   assert.equal(validation.completion[0].implementationComplete, false);
   assert.equal(validation.completion[0].status, "partial", "acceptance metadata cannot close an item whose implementation step did not complete");
-  assert.match(validation.errors.join("\n"), /RECONCILE: archived shipped item 2a is missing completed implementation marker\(s\): W2/);
-  assert.notEqual(run(root, "--structural").status, 0, "structural validation must refuse premature archival");
+  assert.match(validation.warnings.join("\n"), /RECONCILE: archived shipped item 2a is missing completed implementation marker\(s\): W2/);
+  assert.equal(run(root, "--structural").status, 0, "premature archival is a warning (item 383)");
 }
 
 {
@@ -292,8 +294,8 @@ function prepare(root) {
   prepare(root);
   fs.writeFileSync(path.join(root, "PLAN.md"), fs.readFileSync(path.join(root, "PLAN.md"), "utf8").replace("## Index", "## Completed work order — old\n\nClosed.\n\n## Index"));
   const result = run(root, "--structural");
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /completed-order heading is not allowed/);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stderr, /WARN PLAN\.md: completed-order heading is not allowed/);
 }
 
 {
@@ -305,9 +307,9 @@ function prepare(root) {
     ? { ...entry, text: item("2a", { state: "proposed", unknown: true }) }
     : entry);
   const proposed = validateProposal({ ...published, orderBody, itemContents: proposedItems });
-  assert.match(proposed.errors.join("\n"), /ORDER GATE: executable item 2a is proposed/);
-  assert.match(proposed.errors.join("\n"), /unresolved milestone/);
-  assert.ok(proposed.errorDetails.every(({ field, expected }) => field && expected), "proposal errors must carry an offending field and expected form");
+  assert.match(proposed.warnings.join("\n"), /ORDER GATE: executable item 2a is proposed/);
+  assert.match(proposed.warnings.join("\n"), /unresolved milestone/);
+  assert.ok(proposed.warningDetails.every(({ field, expected }) => field && expected), "proposal findings must carry an offending field and expected form");
   assert.match(proposed.proposalId, /^sha256:[0-9a-f]{64}$/);
   const changed = validateProposal({ ...published, orderBody: `${orderBody}\n\nChanged proposal.`, itemContents: proposedItems });
   assert.notEqual(changed.proposalId, proposed.proposalId, "a changed proposal must not reuse a stale validation identity");
@@ -316,7 +318,7 @@ function prepare(root) {
 
   fs.writeFileSync(path.join(root, "plan", "items", "2a.md"), proposedItems.find((entry) => entry.relative === "plan/items/2a.md").text);
   const publishedResult = validateProposal(loadPublishedProposal(root));
-  assert.deepEqual(proposed.errors, publishedResult.errors, "proposed and published inputs must report the same validation errors");
+  assert.deepEqual(proposed.warnings, publishedResult.warnings, "proposed and published inputs must report the same findings");
 }
 
 {

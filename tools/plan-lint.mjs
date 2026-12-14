@@ -282,6 +282,12 @@ export function releaseFindings(orderText, tags) {
 export function validateProposal({ planText, orderBody = null, itemContents, structuralOnly = false, inputErrors = [], packageMap: generatedPackageMap = null, releaseTags: tags = null }) {
   const errors = [...inputErrors];
   const warnings = [];
+  // Item 383 (operator 2026-12-14: "i absolutely hate getting stuck on these ceremonial things"):
+  // publication stops only when the agent cannot work from the plan -- no readable order, an
+  // ordered item file missing, more than one current order, an In flight marker of another
+  // order -- and on the release-number checks. Every finding about how a planner file is written
+  // is a warning: one line in the report, never a refusal.
+  const note = (message) => warnings.push(message);
   const admission = { errors: [], warnings: [] };
   const blockers = [];
   const completion = [];
@@ -297,63 +303,64 @@ export function validateProposal({ planText, orderBody = null, itemContents, str
     const location = relative.startsWith("plan/archive/") ? "archive"
       : relative.startsWith("plan/items/") ? "items" : null;
     if (!location || !relative.endsWith(".md")) {
-      errors.push(`${relative}: expected an item path under plan/items or plan/archive ending in .md`);
+      note(`${relative}: expected an item path under plan/items or plan/archive ending in .md`);
       continue;
     }
     const id = path.posix.basename(relative, ".md");
+    const shape = [];
+    const parsed = parseMetadata(text, relative, shape);
+    const heading = parsed?.body.match(/^# ([0-9]+[a-z0-9]*) — ([^\n]+)$/m) ?? null;
+    // A file under plan/archive that does not read as an item (a planner's note, rel-1.62.493)
+    // is never read as one.
+    if (location === "archive" && (!parsed || !heading)) {
+      note(`${relative}: not an item; ignored`);
+      continue;
+    }
     sourceTexts.push({ relative, text });
-    const parsed = parseMetadata(text, relative, errors);
-    if (!parsed) continue;
-    const { metadata, body } = parsed;
+    shape.forEach(note);
+    const { metadata, body } = parsed ?? { metadata: new Map(), body: text };
     const state = metadata.get("state");
     const milestone = metadata.get("milestone");
     const firstKeys = [...metadata.keys()];
-    if (firstKeys[0] !== "state" || firstKeys[1] !== "milestone") errors.push(`${relative}: state and milestone must be the first two metadata fields`);
-    if (!validStates.has(state)) errors.push(`${relative}: invalid state ${JSON.stringify(state)}`);
-    if (!/^(?:unknown|-|[01]\.\d+)$/.test(milestone ?? "")) errors.push(`${relative}: invalid milestone ${JSON.stringify(milestone)}`);
-    if (location === "items" && !["proposed", "live"].includes(state)) errors.push(`${relative}: state ${state} must not live in plan/items`);
-    if (location === "archive" && ["proposed", "live"].includes(state)) errors.push(`${relative}: state ${state} must not live in plan/archive`);
+    if (firstKeys[0] !== "state" || firstKeys[1] !== "milestone") note(`${relative}: state and milestone must be the first two metadata fields`);
+    if (!validStates.has(state)) note(`${relative}: invalid state ${JSON.stringify(state)}`);
+    if (!/^(?:unknown|-|[01]\.\d+)$/.test(milestone ?? "")) note(`${relative}: invalid milestone ${JSON.stringify(milestone)}`);
+    if (location === "items" && !["proposed", "live"].includes(state)) note(`${relative}: state ${state} must not live in plan/items`);
+    if (location === "archive" && ["proposed", "live"].includes(state)) note(`${relative}: state ${state} must not live in plan/archive`);
     const required = state === "live" ? ["state", "milestone", "kind", "surfaces", "evidence", "acceptance"]
       : state === "proposed" ? ["state", "milestone", "kind", "surfaces", "evidence"] : ["state", "milestone"];
-    for (const field of required) if (!metadata.has(field) || metadata.get(field) === "") errors.push(`${relative}: missing required metadata ${field}`);
+    for (const field of required) if (!metadata.has(field) || metadata.get(field) === "") note(`${relative}: missing required metadata ${field}`);
     const kind = metadata.get("kind");
-    if (kind && kind !== "unknown" && !validKinds.has(kind)) errors.push(`${relative}: invalid kind ${JSON.stringify(kind)}`);
+    if (kind && kind !== "unknown" && !validKinds.has(kind)) note(`${relative}: invalid kind ${JSON.stringify(kind)}`);
     const rawSurfaces = metadata.get("surfaces");
     const surfaces = rawSurfaces?.split(",").map((value) => value.trim()).filter(Boolean) ?? [];
-    if (rawSurfaces && rawSurfaces !== "unknown" && (!surfaces.length || surfaces.some((surface) => !validSurfaces.has(surface)))) errors.push(`${relative}: invalid surfaces ${JSON.stringify(rawSurfaces)}`);
+    if (rawSurfaces && rawSurfaces !== "unknown" && (!surfaces.length || surfaces.some((surface) => !validSurfaces.has(surface)))) note(`${relative}: invalid surfaces ${JSON.stringify(rawSurfaces)}`);
     const authorization = metadata.get("authorization");
-    if (authorization && authorization !== "unknown" && !validAuthorizations.has(authorization)) errors.push(`${relative}: invalid authorization ${JSON.stringify(authorization)}`);
+    if (authorization && authorization !== "unknown" && !validAuthorizations.has(authorization)) note(`${relative}: invalid authorization ${JSON.stringify(authorization)}`);
     for (const field of ["milestone", "kind", "surfaces", "evidence", "acceptance"]) if (metadata.get(field) === "unknown") warnings.push(`${relative}: unresolved metadata ${field}`);
-    const heading = body.match(/^# ([0-9]+[a-z0-9]*) — ([^\n]+)$/m);
-    if (!heading) {
-      errors.push(`${relative}: missing top-level item heading`);
-      continue;
-    }
-    if (heading[1] !== id) errors.push(`${relative}: heading id ${heading[1]} does not match filename ${id}`);
+    if (!heading) note(`${relative}: missing top-level item heading`);
+    else if (heading[1] !== id) note(`${relative}: heading id ${heading[1]} does not match filename ${id}`);
     if (items.has(id)) {
-      errors.push(`${relative}: duplicate item id ${id}`);
+      note(`${relative}: duplicate item id ${id}`);
       continue;
     }
     const unresolved = body.match(/\n## Unresolved\n\n([\s\S]*)$/);
-    if (!unresolved) errors.push(`${relative}: missing ## Unresolved`);
+    if (!unresolved) note(`${relative}: missing ## Unresolved`);
     if (state === "shipped" && !/\bv\d+\.\d+\.\d+\b|\b[0-9a-f]{7,40}\b/i.test(text)) warnings.push(`${relative}: shipped item names no tag or commit`);
     const lines = lineCount(text);
     if (lines > 100) warnings.push(`${relative}: long item (${lines} lines)`);
     const unresolvedText = unresolved ? unresolved[1].trim() : null;
     const contract = body.match(/^## Contract\s*$\n([\s\S]*?)(?=^## |$(?![\s\S]))/mi)?.[1] ?? "";
-	const plannerDraft = state === "proposed" && /planner draft/i.test(metadata.get("evidence") ?? "");
-	if (plannerDraft && !/^@budget\s+net LOC\s*(?:≤|<=)\s*\+?\d+/mi.test(contract)) errors.push(`${relative}: planner draft needs a complete @budget line`);
-	if (plannerDraft && !/^@health\s+(?:warnings|tests|LOC|files|deps|config keys|tokens this order)\s+[+-]\d+\s*$/mi.test(contract)) errors.push(`${relative}: planner draft needs one @health line naming a health number and signed movement`);
     const causalClaim = /\[causal\]/i.test(contract);
     const repairScope = kind === "defect" && /^@change\b/im.test(contract);
     if (repairScope && causalClaim && !namesDistinguishingMeasurement(body)) {
       warnings.push(`CAUSAL GATE: repair item ${id} has a [causal] contract claim and @change but names no non-empty ### Distinguishing measurement`);
     }
-    items.set(id, { id, state, milestone, kind: kind ?? "", surfaces, rawSurfaces: rawSurfaces ?? "", relative, title: heading[2], lines, unresolved: unresolvedText, unresolvedEntries: unresolvedEntries(unresolvedText), metadata });
+    items.set(id, { id, state, milestone, kind: kind ?? "", surfaces, rawSurfaces: rawSurfaces ?? "", relative, title: heading?.[2] ?? id, lines, unresolved: unresolvedText, unresolvedEntries: unresolvedEntries(unresolvedText), metadata });
   }
 
   for (const { relative, text } of sourceTexts) {
-    for (const match of text.matchAll(/\[\[([0-9]+[a-z0-9]*)\]\]/g)) if (!items.has(match[1])) errors.push(`${relative}: unresolved item reference [[${match[1]}]]`);
+    for (const match of text.matchAll(/\[\[([0-9]+[a-z0-9]*)\]\]/g)) if (!items.has(match[1])) note(`${relative}: unresolved item reference [[${match[1]}]]`);
   }
   // An item whose metadata is malformed has already produced its own error above;
   // the index must not die on it first. rel-1.35.0 met exactly that: two item files
@@ -371,11 +378,10 @@ export function validateProposal({ planText, orderBody = null, itemContents, str
 
   const effectivePlan = replaceCurrentOrderBody(String(planText ?? ""), orderBody);
   if (!inputErrors.includes("missing PLAN.md")) {
-  for (const match of effectivePlan.matchAll(/\[\[([0-9]+[a-z0-9]*)\]\]/g)) if (!items.has(match[1])) errors.push(`PLAN.md: unresolved item reference [[${match[1]}]]`);
+  for (const match of effectivePlan.matchAll(/\[\[([0-9]+[a-z0-9]*)\]\]/g)) if (!items.has(match[1])) note(`PLAN.md: unresolved item reference [[${match[1]}]]`);
   const indexMatch = effectivePlan.match(/^## Index\s*$[\s\S]*$/m);
-  if (!indexMatch) errors.push("PLAN.md: missing ## Index");
-  else if (indexMatch[0].replaceAll("\r\n", "\n").replace(/\s+$/, "") !== indexSection.replace(/\s+$/, "")) errors.push("PLAN.md index: stale or malformed; run node tools/plan-lint.mjs --write-index --structural");
-  if (/^## (?:Completed|Closed|Previous) work order\b/im.test(effectivePlan)) errors.push("PLAN.md: completed-order heading is not allowed");
+  if (!indexMatch || indexMatch[0].replaceAll("\r\n", "\n").replace(/\s+$/, "") !== indexSection.replace(/\s+$/, "")) errors.push("PLAN.md index: stale or malformed; run node tools/plan-lint.mjs --write-index --structural");
+  if (/^## (?:Completed|Closed|Previous) work order\b/im.test(effectivePlan)) note("PLAN.md: completed-order heading is not allowed");
   const mapRegion = effectivePlan.match(packageMapRegion)?.[0];
   if (mapRegion && generatedPackageMap !== null && mapRegion.replaceAll("\r\n", "\n") !== generatedPackageMap) errors.push(packageMapStaleError);
   const currentMatch = effectivePlan.match(/^## Current work order([^\n]*)\n([\s\S]*?)(?=^## (?:Next work order|In flight|Index)|(?![\s\S]))/m);
@@ -405,8 +411,8 @@ export function validateProposal({ planText, orderBody = null, itemContents, str
     // with three unresolved frontmatter fields. Name it rather than skip it.
     for (const lettered of currentText.matchAll(/^- (W\d+[a-z]+)\s+\*\*(?:item\s+)?([0-9]+[a-z0-9]*)\b/gmi)) {
       const message = `ORDER GATE: W headings must be plain W<number>; ${lettered[1]} names item ${lettered[2].toLowerCase()} and would never be gated`;
-      errors.push(message);
-      admission.errors.push(message);
+      note(message);
+      admission.warnings.push(message);
     }
     if (!/No product changes/i.test(currentText)) {
       const executable = new Map();
@@ -424,8 +430,8 @@ export function validateProposal({ planText, orderBody = null, itemContents, str
       }
       if (!structuralOnly && !executable.size) {
         const message = "ORDER GATE: no executable item IDs found in W headings";
-        errors.push(message);
-        admission.errors.push(message);
+        note(message);
+        admission.warnings.push(message);
       }
       for (const [id, execution] of executable) {
         const item = items.get(id);
@@ -454,26 +460,26 @@ export function validateProposal({ planText, orderBody = null, itemContents, str
         });
         if (acceptanceEvidence && !implementationComplete) {
           const missing = execution.workIds.filter((workId) => !completedWork.includes(workId));
-          errors.push(`RECONCILE: archived shipped item ${id} is missing completed implementation marker(s): ${missing.join(", ")}`);
+          note(`RECONCILE: archived shipped item ${id} is missing completed implementation marker(s): ${missing.join(", ")}`);
         }
         if (structuralOnly) continue;
         if (item.state !== "live") {
           const message = `ORDER GATE: executable item ${id} is ${item.state}, expected live`;
-          errors.push(message);
-          admission.errors.push(message);
+          note(message);
+          admission.warnings.push(message);
         }
         for (const field of ["milestone", "kind", "surfaces", "evidence", "acceptance"]) {
           const value = item.metadata.get(field);
           if (!value || value === "unknown" || (field === "milestone" && value === "-")) {
             const message = `ORDER GATE: executable item ${id} has unresolved ${field}`;
-            errors.push(message);
-            admission.errors.push(message);
+            note(message);
+            admission.warnings.push(message);
           }
         }
         if (item.metadata.get("authorization") !== "operator") {
           const message = `ORDER GATE: executable item ${id} has no recorded authorization for this scope`;
-          errors.push(message);
-          admission.errors.push(message);
+          note(message);
+          admission.warnings.push(message);
         }
         const discoveries = item.unresolvedEntries.filter(({ category }) => category === "discovery");
         const itemBlockers = item.unresolvedEntries.filter(({ category }) => category === "blocker");
@@ -486,12 +492,12 @@ export function validateProposal({ planText, orderBody = null, itemContents, str
         for (const entry of itemBlockers) {
           const blocker = { itemId: id, reason: entry.text, message: `ORDER BLOCKER: item ${id}: ${entry.text}` };
           blockers.push(blocker);
-          errors.push(blocker.message);
+          note(blocker.message);
         }
         if (legacy.length) {
           const message = `ORDER GATE: executable item ${id} has non-empty ## Unresolved not covered by its W clause`;
-          errors.push(message);
-          admission.errors.push(message);
+          note(message);
+          admission.warnings.push(message);
         }
       }
     }
@@ -665,7 +671,8 @@ function runCLI() {
     if (!result.errors.filter((message) => message !== stale && message !== packageMapStaleError).length) {
       const newline = loaded.planText.includes("\r\n") ? "\r\n" : "\n";
       const mapped = loaded.planText.replaceAll("\r\n", "\n").replace(packageMapRegion, () => loaded.packageMap);
-      fs.writeFileSync(path.join(root, "PLAN.md"), mapped.replace(/^## Index\s*$[\s\S]*$/m, () => result.indexSection).replaceAll("\n", newline), "utf8");
+      const indexed = /^## Index\s*$/m.test(mapped) ? mapped.replace(/^## Index\s*$[\s\S]*$/m, () => result.indexSection) : `${mapped.replace(/\s*$/, "")}\n\n${result.indexSection}`;
+      fs.writeFileSync(path.join(root, "PLAN.md"), indexed.replaceAll("\n", newline), "utf8");
       result = validateProposal({ ...loadPublishedProposal(root), structuralOnly });
     }
   }

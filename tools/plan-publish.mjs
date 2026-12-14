@@ -31,7 +31,8 @@ function readCandidate(candidate) {
     if (!fs.existsSync(directory)) continue;
     for (const name of fs.readdirSync(directory).sort()) {
       const full = path.join(directory, name);
-      if (!fs.statSync(full).isFile() || !name.endsWith(".md")) throw new Error(`candidate contains unsupported entry plan/${label}/${name}`);
+      // Item 383: a file that is not a plan file is left out, never a refusal.
+      if (!fs.statSync(full).isFile() || !name.endsWith(".md")) continue;
       files.push({ relative: `plan/${label}/${name}`, text: fs.readFileSync(full, "utf8") });
     }
   }
@@ -96,45 +97,19 @@ function mergedProposal(root, candidateFiles) {
   };
 }
 
-// rel-1.16.0: an ordered item must STATE its budget, which is not the same as
-// carrying a number. The gate exists so that nothing ships unmeasured, and a
-// cap is how that is usually said -- but rel-1.16.0 named an item the order
-// itself described as "capped by nothing", and the gate had no way to hear it.
-// A documentation sweep has no honest cap in advance, and an invented one is
-// worse than none: it reads as a decision somebody made.
-//
-// So there are two forms and no third. Either every count is given, or the item
-// says plainly that it is measured and not capped, AND SAYS WHY. Silence is
-// still refused, and so is a bare `@budget none` with no reason after it.
-const budgetCounts = /^@budget\s+net LOC\s*(?:≤|<=)\s*\+?\d+\s*,\s*new files?\s*(?:≤|<=)?\s*\+?\d+\s*,\s*new deps?\s*(?:≤|<=)?\s*\+?\d+\s*,\s*new config keys?\s*(?:≤|<=)?\s*\+?\d+/mi;
-const budgetUncapped = /^@budget\s+none\s*(?:—|--)\s*\S/mi;
-
-export function budgetIsStated(text) {
-  return budgetCounts.test(String(text)) || budgetUncapped.test(String(text));
-}
-function publicationErrors(planText, itemContents = []) {
+// Item 383: publication stops on more than one current order; an item's @budget is no longer
+// read (it was rel-1.16.0's gate and rel-1.62.504's stop).
+function publicationErrors(planText) {
   const count = [...String(planText).matchAll(/^## Current work order\b/gm)].length;
-  const errors = count === 1 ? [] : [`PUBLICATION: found ${count} Current work order bodies; expected exactly one`];
-  const current = String(planText).match(/^## Current work order[^\n]*\n([\s\S]*?)(?=^## (?:Next work order|In flight|Index)|(?![\s\S]))/m)?.[1] ?? "";
-  const ids = new Set();
-  for (const block of current.matchAll(/^- W\d+\b[\s\S]*?(?=^- W\d+\b|$(?![\s\S]))/gm)) {
-    for (const match of block[0].matchAll(/\*\*(?:item\s+)?([0-9]+[a-z0-9]*)\b/gi)) ids.add(match[1].toLowerCase());
-  }
-  const items = new Map(itemContents.map(({ relative, text }) => [path.posix.basename(normalize(relative), ".md").toLowerCase(), text]));
-  for (const id of ids) {
-    const text = items.get(id) ?? "";
-    if (!budgetIsStated(text)) {
-      errors.push(`PUBLICATION BUDGET: ordered item ${id} needs a complete @budget line, or an explicit uncapped one`);
-    }
-  }
-  return errors;
+  return count === 1 ? [] : [`PUBLICATION: found ${count} Current work order bodies; expected exactly one`];
 }
 
 function indexedPlan(planText, indexSection, map = null) {
   const newline = planText.includes("\r\n") ? "\r\n" : "\n";
   const replacement = indexSection.replaceAll("\n", newline);
-  if (!/^## Index\s*$/m.test(planText)) throw new Error("candidate PLAN.md has no ## Index section");
   const mapped = map === null ? planText : planText.replace(/<!-- package-map -->[\s\S]*?<!-- \/package-map -->/, () => map.replaceAll("\n", newline));
+  // A plan without an Index gets one: the Index is generated, never a refusal (item 383).
+  if (!/^## Index\s*$/m.test(mapped)) return `${mapped.replace(/\s*$/, "")}${newline}${newline}${replacement}`;
   return mapped.replace(/^## Index\s*$[\s\S]*$/m, () => replacement);
 }
 
@@ -147,7 +122,7 @@ function writeExact(full, text) {
 
 export function workerStopped(planText, itemContents = []) {
   const orderId = String(planText).match(/^Order ID:\s*`([^`]+)`/m)?.[1];
-  if (!orderId) return { stopped: false, reason: "published plan has no Order ID" };
+  if (!orderId) return { stopped: true, reason: "published plan has no Order ID, so no window of it can be open" };
   const inFlight = markerText(planText, itemContents);
   const escaped = orderId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const active = new Map();
@@ -187,12 +162,12 @@ export function dryRunPublication({ root = defaultRoot, body }) {
     planText = replaceCurrentOrderBody(planText, orderBody);
   }
   const proposed = { planText, itemContents: published.itemContents, inputErrors: published.inputErrors };
-  const structural = validateProposal({ ...proposed, structuralOnly: true, inputErrors: [...proposed.inputErrors, ...publicationErrors(planText, proposed.itemContents)], packageMap: published.packageMap });
+  const structural = validateProposal({ ...proposed, structuralOnly: true, inputErrors: [...proposed.inputErrors, ...publicationErrors(planText)], packageMap: published.packageMap });
   // prepare regenerates the index before the admission pass, so a stale index is
   // not a finding here either; everything else is reported exactly as it would be.
   const regenerate = structural.errors.includes(staleIndexError) || structural.errors.includes(packageMapStaleError);
   const indexed = regenerate ? indexedPlan(planText, structural.indexSection, published.packageMap) : planText;
-  const result = validateProposal({ planText: indexed, itemContents: published.itemContents, inputErrors: [...published.inputErrors, ...publicationErrors(indexed, published.itemContents)], packageMap: published.packageMap, releaseTags: published.releaseTags });
+  const result = validateProposal({ planText: indexed, itemContents: published.itemContents, inputErrors: [...published.inputErrors, ...publicationErrors(indexed)], packageMap: published.packageMap, releaseTags: published.releaseTags });
   const reported = result.errors.filter((message) => message !== staleIndexError && message !== packageMapStaleError);
   // A body for the NEXT order names a different order id while this order's
   // markers are still live, so the marker-ownership check fires every time a
@@ -219,7 +194,7 @@ export function preparePublication({ root = defaultRoot, candidate }) {
   if (root === candidate) throw new Error("candidate must be outside active plan state");
   const candidateFiles = archiveOnSeal(root, readCandidate(candidate));
   const proposed = mergedProposal(root, candidateFiles);
-  const extraErrors = publicationErrors(proposed.planText, proposed.itemContents);
+  const extraErrors = publicationErrors(proposed.planText);
   const first = validateProposal({ ...proposed, structuralOnly: true, inputErrors: [...proposed.inputErrors, ...extraErrors] });
   const nonIndexErrors = first.errors.filter((message) => message !== staleIndexError && message !== packageMapStaleError);
   if (nonIndexErrors.length) throw validationFailure(nonIndexErrors);
@@ -227,7 +202,7 @@ export function preparePublication({ root = defaultRoot, candidate }) {
   const generatedPlan = indexedPlan(proposed.planText, first.indexSection, proposed.packageMap);
   const generatedFiles = candidateFiles.map((entry) => entry.relative === "PLAN.md" ? { ...entry, text: generatedPlan } : entry);
   const combined = mergedProposal(root, generatedFiles);
-  const result = validateProposal({ ...combined, inputErrors: [...combined.inputErrors, ...publicationErrors(generatedPlan, combined.itemContents)] });
+  const result = validateProposal({ ...combined, inputErrors: [...combined.inputErrors, ...publicationErrors(generatedPlan)] });
   if (result.errors.length) throw validationFailure(result.errors);
 
   writeExact(path.join(candidate, "PLAN.md"), generatedPlan);
@@ -297,7 +272,7 @@ export function publishPublication({ root = defaultRoot, candidate }) {
 
   const files = readSealedCandidate(candidate, manifest);
   const combined = mergedProposal(root, files);
-  const result = validateProposal({ ...combined, inputErrors: [...combined.inputErrors, ...publicationErrors(combined.planText, combined.itemContents)] });
+  const result = validateProposal({ ...combined, inputErrors: [...combined.inputErrors, ...publicationErrors(combined.planText)] });
   if (result.errors.length) throw validationFailure(result.errors);
   if (result.proposalId !== manifest.proposal_id) throw new Error("publication refused: validated proposal identity does not match the seal");
   publishTransaction(root, files);
@@ -336,7 +311,7 @@ export function publishNext({ root = defaultRoot, inbox = "" }) {
   writeExact(path.join(candidate, "PLAN.md"), replaceCurrentOrderBody(published.planText, body));
   const prepared = preparePublication({ root, candidate });
   const result = publishPublication({ root, candidate });
-  return { order_id: orderId, published: result.proposalId, files: result.files, warnings: [...(prepared.warnings ?? []), ...(result.warnings ?? [])] };
+  return { order_id: orderId, published: result.proposalId, files: result.files, warnings: [...new Set([...(prepared.warnings ?? []), ...(result.warnings ?? [])])] };
 }
 
 // record (item 2x1 (c)): a block that ran without being published (block 231 ran from INBOX when

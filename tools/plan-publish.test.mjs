@@ -84,10 +84,31 @@ function expectPrepareFailure(root, candidate, pattern) {
   assert.deepEqual(activeBytes(root), before, "failed preparation must leave active state byte-unchanged");
 }
 
+// Item 383: a planner-file format finding is one warning line each, and publication goes on.
+// An item with no @budget, an unknown surface, a non-empty Unresolved and a missing metadata
+// field, beside a note file under plan/archive, publishes.
 {
   const root = makeRoot();
-  const withoutBudget = item("2b").replace(/^@budget.*\n/m, "");
-  expectPrepareFailure(root, makeCandidate(root, "- W1 **2b missing budget.**", [{ id: "2b", text: withoutBudget }]), /PUBLICATION BUDGET: ordered item 2b/);
+  const loose = item("2b", { acceptance: null }).replace(/^@budget.*\n/m, "").replace("surfaces: plan, tests", "surfaces: plan, somewhere").replace("(none)", "Which cache is it?");
+  fs.writeFileSync(path.join(root, "plan", "items", "2b.md"), loose);
+  fs.writeFileSync(path.join(root, "plan", "archive", "planner-note.md"), "# A note the planner kept\n\nNot an item.\n");
+  const inbox = path.join(root, "INBOX.md");
+  fs.writeFileSync(inbox, ["# PUBLISH THEN EXECUTE", "", "## Current work order — loose", "", "Order ID: `LOOSE`", "", "- W1 **2b loose work.**", ""].join("\n"));
+  const result = publishNext({ root, inbox });
+  assert.equal(result.order_id, "LOOSE");
+  const findings = (pattern) => result.warnings.filter((line) => pattern.test(line));
+  assert.equal(findings(/2b\.md: invalid surfaces/).length, 1, result.warnings.join("\n"));
+  assert.equal(findings(/2b\.md: missing required metadata acceptance/).length, 1);
+  assert.equal(findings(/item 2b has non-empty ## Unresolved/).length, 1);
+  assert.equal(findings(/archive\/planner-note\.md: not an item; ignored/).length, 1);
+  assert.equal(findings(/budget/i).length, 0, "@budget is no longer read");
+  assert.match(fs.readFileSync(path.join(root, "PLAN.md"), "utf8"), /^Order ID: `LOOSE`$/m);
+}
+
+// Item 383: an ordered item file that does not exist still stops publication.
+{
+  const root = makeRoot();
+  expectPrepareFailure(root, makeCandidate(root, "- W1 **2q absent work.**"), /ORDER GATE: executable item 2q does not exist/);
 }
 
 {
@@ -106,12 +127,12 @@ function expectPrepareFailure(root, candidate, pattern) {
 
 {
   const root = makeRoot();
-  expectPrepareFailure(root, makeCandidate(root, "- W1 **2b invalid authorization.**", [{ id: "2b", text: item("2b", { authorization: "planner" }) }]), /invalid authorization/);
+  assert.match(preparePublication({ root, candidate: makeCandidate(root, "- W1 **2b invalid authorization.**", [{ id: "2b", text: item("2b", { authorization: "planner" }) }]) }).warnings.join("\n"), /invalid authorization/);
 }
 
 {
   const root = makeRoot();
-  expectPrepareFailure(root, makeCandidate(root, "- W1 **2b missing acceptance.**", [{ id: "2b", text: item("2b", { acceptance: null }) }]), /missing required metadata acceptance/);
+  assert.match(preparePublication({ root, candidate: makeCandidate(root, "- W1 **2b missing acceptance.**", [{ id: "2b", text: item("2b", { acceptance: null }) }]) }).warnings.join("\n"), /missing required metadata acceptance/);
 }
 
 {
@@ -158,7 +179,7 @@ function expectPrepareFailure(root, candidate, pattern) {
   const root = makeRoot();
   fs.writeFileSync(path.join(root, "plan", "archive", "2z.md"), item("2z", { state: "shipped" }));
   const candidate = makeCandidate(root, "- W1 **2z stale archived work.**");
-  expectPrepareFailure(root, candidate, /RECONCILE: archived shipped item 2z is missing completed implementation marker\(s\): W1/);
+  assert.match(preparePublication({ root, candidate }).warnings.join("\n"), /RECONCILE: archived shipped item 2z is missing completed implementation marker\(s\): W1/);
 }
 
 assert.equal(workerStopped(plan("- W1 **2a work.**", "TEST/W1 started 12:00")).stopped, false);
@@ -169,11 +190,7 @@ assert.equal(crypto.createHash("sha256").update(fs.readFileSync(linter)).digest(
 assert.equal(fs.existsSync(publisher), true);
 
 
-// rel-1.16.0: an item may say it is measured and not capped, and be published --
-// but only if it says WHY. Silence and a bare `none` are still refused, so the
-// gate still means what it always meant: nothing ships without stating its
-// budget. The order that forced this named an item it described itself as
-// "capped by nothing", which the gate had no way to hear.
+// Item 383: an @budget line of any form, or none, publishes.
 {
   const root = makeRoot();
   const uncapped = item("2b").replace(/^@budget.*$/m, "@budget  none — a documentation sweep has no honest cap in advance");
@@ -185,7 +202,7 @@ assert.equal(fs.existsSync(publisher), true);
 {
   const root = makeRoot();
   const bare = item("2b").replace(/^@budget.*$/m, "@budget  none");
-  expectPrepareFailure(root, makeCandidate(root, "- W1 **2b bare none.**", [{ id: "2b", text: bare }]), /PUBLICATION BUDGET: ordered item 2b/);
+  assert.doesNotThrow(() => preparePublication({ root, candidate: makeCandidate(root, "- W1 **2b bare none.**", [{ id: "2b", text: bare }]) }));
 }
 // rel-1.62.154: a two-block INBOX whose first block carries a ruling before its
 // order heading publishes that first block, with one order heading.

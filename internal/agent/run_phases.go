@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -740,7 +741,14 @@ func (x *runState) callModelStep() runOutcome {
 				}
 				detail = fmt.Sprintf("%s · retrying (%d/%d)", cause, next, tries)
 			}
-			r.bus.Publish(events.New(events.ModelRetry, x.s.ID, x.runID, map[string]any{"turn": x.turn, "reason": "model_connection", "class": reason, "attempt": next, "max_attempts": tries, "partial": x.answerBegan, "delay_ms": r.modelRetryDelays[attempt].Milliseconds()}))
+			retryData := map[string]any{"turn": x.turn, "reason": "model_connection", "class": reason, "attempt": next, "max_attempts": tries, "partial": x.answerBegan, "delay_ms": r.modelRetryDelays[attempt].Milliseconds()}
+			// item 381: what ended the attempt, and how long it waited with nothing back
+			var transport *llm.TransportError
+			if errors.As(x.callErr, &transport) {
+				retryData["cause"], retryData["waited_ms"], retryData["first_byte_wait_s"] = transport.Cause(), transport.WaitMS, transport.WaitMS/1000
+				retryData["reused_connection"], retryData["idle_s"] = transport.Reused, transport.IdleMS/1000
+			}
+			r.bus.Publish(events.New(events.ModelRetry, x.s.ID, x.runID, retryData))
 			r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": detail}))
 			x.partial, x.answerBegan, x.firstToken = "", false, time.Time{}
 			partialText.Reset()

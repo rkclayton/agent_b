@@ -583,3 +583,31 @@ func TestFetchReachesPrivateAndLinkLocalAddresses30p(t *testing.T) {
 		t.Errorf("loopback: err=%v content=%q", detail.Err, detail.Content)
 	}
 }
+
+// Item 381: a +json or +xml media type is read as the text it names; real binary is still refused.
+func TestFetchReadsSuffixedJSONAndXML381(t *testing.T) {
+	for _, item := range []struct {
+		mediaType, body string
+		ok              bool
+	}{
+		{"application/geo+json", `{"type":"FeatureCollection"}`, true},
+		{"application/ld+json; charset=utf-8", `{"@context":"x"}`, true},
+		{"application/problem+json", `{"title":"no"}`, true},
+		{"application/atom+xml", `<feed></feed>`, true},
+		{"image/png", "\x89PNG\r\n", false},
+		{"application/octet-stream", "\x00\x01", false},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", item.mediaType)
+			w.Write([]byte(item.body))
+		}))
+		detail := NewFetch(fetchTestConfig()).CallDetailed(context.Background(), &session.Session{}, map[string]any{"url": server.URL})
+		server.Close()
+		if item.ok && (detail.Err != nil || !strings.Contains(detail.Content, item.body)) {
+			t.Errorf("%s: err=%v content=%q", item.mediaType, detail.Err, detail.Content)
+		}
+		if !item.ok && (detail.Err == nil || !strings.Contains(detail.Err.Error(), "unsupported content type")) {
+			t.Errorf("%s was not refused: %v", item.mediaType, detail.Err)
+		}
+	}
+}

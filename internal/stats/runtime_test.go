@@ -451,3 +451,21 @@ func TestCredentialSetupExcludesItsWaitFromWork323(t *testing.T) {
 		t.Fatalf("total=%d ms waiting=%d ms", total, waiting)
 	}
 }
+
+// Item 381: a failed attempt's wait for a first byte is counted as retry_wait_ms, not unaccounted.
+func TestARetriedAttemptsWaitIsNamed381(t *testing.T) {
+	at := func(seconds int) string {
+		return time.Date(2026, 12, 14, 4, 30, 0, 0, time.UTC).Add(time.Duration(seconds) * time.Second).Format(time.RFC3339)
+	}
+	tally := NewRunTally()
+	tally.Observe("run.started", "s", "r", at(0), nil)
+	tally.Observe("model.retry", "s", "r", at(191), map[string]any{"reason": "model_connection", "waited_ms": int64(191_000), "cause": "reset"})
+	tally.Observe("model.response", "s", "r", at(197), map[string]any{"duration_ms": int64(4_000)})
+	timeFields, _ := tally.Observe("run.stopped", "s", "r", at(197), map[string]any{"reason": "done"})["time"].(map[string]any)
+	if got := int64Value(timeFields["retry_wait_ms"]); got != 191_000 {
+		t.Fatalf("retry_wait_ms %d, want 191000", got)
+	}
+	if got := int64Value(timeFields["unaccounted_ms"]); got != 2_000 {
+		t.Fatalf("unaccounted_ms %d, want 2000 (the retry delay)", got)
+	}
+}

@@ -3,11 +3,14 @@ package llm
 import (
 	"context"
 	"crypto/tls"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -88,5 +91,70 @@ func TestReadBoundedRejectsTruncation(t *testing.T) {
 	}
 	if raw, err := readBounded(strings.NewReader("12345"), 5); err != nil || string(raw) != "12345" {
 		t.Fatalf("at-limit body raw=%q err=%v", raw, err)
+	}
+}
+
+// Item 381, the three stand-ins of its W0: what ends a first attempt that gets no answer.
+func TestWhatEndsAFirstAttemptWithNoAnswer381(t *testing.T) {
+	answer := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+	}
+	request := Request{Messages: []Message{{Role: RoleUser, Content: "hello"}}}
+
+	// 1. Accepts and never answers: our own request timeout ends it, as "timeout".
+	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.Copy(io.Discard, r.Body); <-r.Context().Done() }))
+	defer silent.Close()
+	started := time.Now()
+	_, err := New(&config.Connection{BaseURL: silent.URL, RequestTimeoutS: 2}).ChatStream(context.Background(), request, func(Delta) {})
+	var transport *TransportError
+	if !errors.As(err, &transport) || transport.Cause() != "timeout" || transport.Kind != TransportConnected || time.Since(started) > 4*time.Second || transport.WaitMS < 1900 {
+		t.Fatalf("silent server: %v %+v", err, transport)
+	}
+
+	// 2. Drops a kept-alive connection while it is idle: the next request goes out on a fresh
+	// connection and is answered at once.
+	var conns []net.Conn
+	dropper := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { answer(w) }))
+	dropper.Config.ConnState = func(conn net.Conn, state http.ConnState) {
+		if state == http.StateIdle {
+			conns = append(conns, conn)
+		}
+	}
+	dropper.Start()
+	defer dropper.Close()
+	client := New(&config.Connection{BaseURL: dropper.URL, RequestTimeoutS: 30})
+	if _, err := client.ChatStream(context.Background(), request, func(Delta) {}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	for _, conn := range conns {
+		if tcp, ok := conn.(*net.TCPConn); ok {
+			_ = tcp.SetLinger(0) // closed with a reset, as a far end that forgot it
+		}
+		_ = conn.Close()
+	}
+	started = time.Now()
+	if _, err := client.ChatStream(context.Background(), request, func(Delta) {}); err != nil || time.Since(started) > 2*time.Second {
+		t.Fatalf("after a dropped idle connection: %v in %s", err, time.Since(started))
+	}
+
+	// 3. Answers slowly: it is waited for.
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { time.Sleep(3 * time.Second); answer(w) }))
+	defer slow.Close()
+	if response, err := New(&config.Connection{BaseURL: slow.URL, RequestTimeoutS: 30}).ChatStream(context.Background(), request, func(Delta) {}); err != nil || response.Content != "hi" {
+		t.Fatalf("slow server: %v %q", err, response.Content)
+	}
+}
+
+func TestTransportCauseWords381(t *testing.T) {
+	for err, want := range map[error]string{
+		context.Canceled: "canceled", context.DeadlineExceeded: "timeout", io.EOF: "closed",
+		&net.OpError{Op: "read", Err: syscall.Errno(10054)}: "reset", &net.OpError{Op: "dial", Err: syscall.Errno(10061)}: "refused",
+		errors.New("anything"): "other",
+	} {
+		if got := (&TransportError{Err: err}).Cause(); got != want {
+			t.Errorf("%v: %s, want %s", err, got, want)
+		}
 	}
 }

@@ -2,6 +2,8 @@ package agent
 
 import (
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -77,5 +79,49 @@ func TestModelOutputTimingDiscardsPartialFailedAttempt(t *testing.T) {
 	}
 	if requests.Load() < 2 || !retry || !response {
 		t.Fatalf("requests=%d partial retry=%t response=%t", requests.Load(), retry, response)
+	}
+}
+
+// Item 381: a connection that is dropped before any byte comes back is retried, and the retry
+// record says what ended the attempt and how long it waited.
+func TestARetrySaysWhatEndedTheAttempt381(t *testing.T) {
+	var requests atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if requests.Add(1) == 1 {
+			time.Sleep(300 * time.Millisecond)
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				if tcp, ok := conn.(*net.TCPConn); ok {
+					_ = tcp.SetLinger(0)
+				}
+				_ = conn.Close()
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\n")
+	}))
+	defer model.Close()
+	runner, chat, bus, _ := fallbackConnectionFixture(t, model.URL, model.URL, "", 0)
+	chat.Append(events.Message{ID: "u1", Role: "user", Content: "hello", Category: "history"})
+	runner.Run(t.Context(), chat, "r1")
+	var retry map[string]any
+	for _, event := range bus.Recent(chat.ID) {
+		if data, _ := event.Data.(map[string]any); event.Type == events.ModelRetry && data["reason"] == "model_connection" {
+			retry = data
+		}
+	}
+	if requests.Load() != 2 || retry == nil {
+		t.Fatalf("requests=%d retry=%v", requests.Load(), retry)
+	}
+	if cause := retry["cause"]; cause != "reset" && cause != "closed" {
+		t.Fatalf("cause %v", cause)
+	}
+	if waited, _ := retry["waited_ms"].(int64); waited < 250 {
+		t.Fatalf("waited_ms %v", retry["waited_ms"])
+	}
+	if _, ok := retry["reused_connection"].(bool); !ok {
+		t.Fatalf("no reused_connection: %v", retry)
 	}
 }

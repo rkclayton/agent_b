@@ -1,8 +1,12 @@
 package llm
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"syscall"
 )
 
 type TransportKind string
@@ -16,6 +20,35 @@ const (
 type TransportError struct {
 	Kind TransportKind
 	Err  error
+	// Item 381: what the attempt went out on and how long it waited with no byte back.
+	Reused bool
+	IdleMS int64
+	WaitMS int64
+}
+
+// Cause is what ended the attempt, as a fixed word (item 381): timeout, canceled, reset,
+// aborted, refused, closed or other.
+func (e *TransportError) Cause() string {
+	var timeout net.Error
+	var errno syscall.Errno
+	switch {
+	case errors.Is(e.Err, context.Canceled):
+		return "canceled"
+	case errors.Is(e.Err, context.DeadlineExceeded) || errors.As(e.Err, &timeout) && timeout.Timeout():
+		return "timeout"
+	case errors.As(e.Err, &errno):
+		switch errno {
+		case 10054, 104: // WSAECONNRESET, ECONNRESET
+			return "reset"
+		case 10053, 103: // WSAECONNABORTED, ECONNABORTED
+			return "aborted"
+		case 10061, 111: // WSAECONNREFUSED, ECONNREFUSED
+			return "refused"
+		}
+	case errors.Is(e.Err, io.EOF) || errors.Is(e.Err, io.ErrUnexpectedEOF):
+		return "closed"
+	}
+	return "other"
 }
 
 func (e *TransportError) Error() string { return e.Err.Error() }

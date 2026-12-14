@@ -318,7 +318,9 @@ func (f *Fetch) callOneDetailed(ctx context.Context, s *session.Session, args ma
 			base = response.Request.URL
 		}
 		readable, err = extractHTML(data, base)
-	case strings.HasPrefix(mediaType, "text/") || mediaType == "application/json" || mediaType == "application/xml" || mediaType == "application/javascript":
+	// item 381: a +json or +xml type (application/geo+json, application/atom+xml) is the text it names
+	case strings.HasPrefix(mediaType, "text/") || mediaType == "application/json" || mediaType == "application/xml" || mediaType == "application/javascript" ||
+		strings.HasPrefix(mediaType, "application/") && (strings.HasSuffix(mediaType, "+json") || strings.HasSuffix(mediaType, "+xml")):
 		readable = string(data)
 	default:
 		err = fmt.Errorf("binary or unsupported content type refused: %s", mediaType)

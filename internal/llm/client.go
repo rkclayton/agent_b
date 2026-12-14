@@ -261,8 +261,11 @@ func (c *Client) ChatStreamStatus(ctx context.Context, request Request, onDelta 
 		return Response{}, err
 	}
 	start := time.Now()
-	var connected atomic.Bool
-	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) {
+	var connected, reused atomic.Bool
+	var idle atomic.Int64
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+		reused.Store(info.Reused)
+		idle.Store(info.IdleTime.Milliseconds())
 		connected.Store(true)
 		if onConnected != nil {
 			onConnected()
@@ -270,7 +273,7 @@ func (c *Client) ChatStreamStatus(ctx context.Context, request Request, onDelta 
 	}}))
 	response, err := c.http.Do(req)
 	if err != nil {
-		return Response{}, &TransportError{Kind: transportKind(connected.Load()), Err: err}
+		return Response{}, &TransportError{Kind: transportKind(connected.Load()), Err: err, Reused: reused.Load(), IdleMS: idle.Load(), WaitMS: time.Since(start).Milliseconds()}
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {

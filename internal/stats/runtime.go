@@ -54,6 +54,9 @@ type RunTime struct {
 	// required to decided, plus the queue span before the run started.
 	WaitingMS    int64 `json:"waiting_ms"`
 	CompactionMS int64 `json:"compaction_ms"`
+	// RetryWaitMS is how long failed model attempts waited with no byte back before they were
+	// retried (item 381), counted here rather than left unaccounted.
+	RetryWaitMS int64 `json:"retry_wait_ms"`
 	// Unaccounted is what is left of the wall clock after the buckets above. It
 	// is reported rather than hidden, because a bucket nobody named is exactly
 	// what a summary like this is tempted to bury.
@@ -260,6 +263,7 @@ func (t *RunTally) Observe(kind, sessionID, runID, ts string, data map[string]an
 		}
 	case "model.retry":
 		entry.out.Retries++
+		entry.out.Time.RetryWaitMS += int64Value(data["waited_ms"])
 	case "tool.call":
 		signature := toolSignature(data)
 		if signature != "" {
@@ -352,7 +356,7 @@ func (a *runAccumulator) finish(stoppedAt time.Time, reason string) RunOutcome {
 	out.Time.WaitingMS += unionMS(windows)
 	// Tool time can overlap itself, so the accounted total is clamped at the wall
 	// clock rather than allowed to produce a negative remainder.
-	accounted := out.Time.ModelMS + out.Time.ToolMS + out.Time.WaitingMS + out.Time.CompactionMS
+	accounted := out.Time.ModelMS + out.Time.ToolMS + out.Time.WaitingMS + out.Time.CompactionMS + out.Time.RetryWaitMS
 	remainder := max(0, out.Time.TotalMS-accounted)
 	switch reason {
 	case "aborted_mid_model":

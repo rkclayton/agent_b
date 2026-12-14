@@ -20,20 +20,21 @@ import (
 
 type Setting = config.SkillSetting
 type Skill struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Exclusion   string   `json:"exclusion,omitempty"`
-	Path        string   `json:"path"`
-	Source      string   `json:"source"`
-	LastRead    string   `json:"last_read"`
-	Reason      string   `json:"reason,omitempty"`
-	Enabled     bool     `json:"enabled"`
-	Valid       bool     `json:"valid"`
-	IndexTokens int      `json:"index_tokens"`
-	Warnings    []string `json:"warnings,omitempty"`
-	Included    bool     `json:"included,omitempty"`
-	State       bool     `json:"state,omitempty"`
-	StatePath   string   `json:"state_path,omitempty"`
+	Name        string       `json:"name"`
+	Description string       `json:"description"`
+	Exclusion   string       `json:"exclusion,omitempty"`
+	Path        string       `json:"path"`
+	Source      string       `json:"source"`
+	LastRead    string       `json:"last_read"`
+	Reason      string       `json:"reason,omitempty"`
+	Enabled     bool         `json:"enabled"`
+	Valid       bool         `json:"valid"`
+	IndexTokens int          `json:"index_tokens"`
+	Warnings    []string     `json:"warnings,omitempty"`
+	Included    bool         `json:"included,omitempty"`
+	State       bool         `json:"state,omitempty"`
+	StatePath   string       `json:"state_path,omitempty"`
+	Capture     *CaptureFlow `json:"-"`
 }
 
 //go:embed included
@@ -206,6 +207,9 @@ func Scan(root, stateRoot string, settings map[string]Setting) ([]Skill, string)
 		} else {
 			skill.Name, skill.Description, skill.Exclusion, skill.State, skill.Reason = frontmatter(string(data))
 			skill.Valid = skill.Reason == ""
+			if skill.Valid {
+				skill.Capture = captureFlow(string(data))
+			}
 			skill.Warnings = warnings(filepath.Dir(path), string(data))
 			if skill.State {
 				skill.StatePath = filepath.Join(stateRoot, skill.Name)

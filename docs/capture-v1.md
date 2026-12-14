@@ -19,3 +19,36 @@ The first four bytes are an unsigned big-endian record length. Next come exactly
 ## Examples
 
 The vectors show a phone scan with a place, a local PC image, a scanned PDF and a remote extraction. Image manifests use the SHA-256 of the fixture bytes specified alongside each example. No location is required for the three PC examples.
+
+## Capture flows v1
+
+An enabled PC skill can declare `capture_flow: Receipt tracker` and optional
+`capture_kinds: [image, pdf, text]` in its frontmatter. The flow name is up
+to 48 characters and uses letters, digits, spaces, hyphens or underscores.
+The PC does not offer ambiguous names. Missing kinds means any capture.
+Image and PDF kinds are inferred from the retained media type. Records
+without media are text.
+
+`capture.flows {}` returns `{flows:[{name,kinds?}]}`. These are display
+choices from the current default agent's enabled skills. The phone never
+receives definitions or instructions. On `chat.attachment.upload` with a
+`capture_id`, an optional `flow` selects one exact offered name. It cannot
+be combined with a chat destination or an instruction. Include the same
+flow in every chunk. An identical retry stays with the original routing
+record. No flow means storage only. A job keeps the exact original capture
+in the inbox and starts an ordinary paired submission in its own chat.
+
+`capture.status {id}` answers `{id,status,result?,file?}` for the device's
+own capture. `capture.job` events carry that same data on its sealed
+connection. Status words are `received`, `running`, `waiting_for_user`,
+`done`, and `failed`. A terminal status includes one plain result line
+of at most 120 Unicode characters. If the flow delivered a file, the
+optional `file` identifies one recorded delivery with `session_id`,
+`run_id`, `item`, and `name`. Fetch it with the existing delivery route.
+An approval is an ordinary paired approval. Denial fails the job, with a
+fixed result line. A durable claim prevents a duplicate start. Interrupted
+submissions retain their result or fail without replaying completed work.
+
+The PC inbox is readable by the existing search and file tools using the
+read-only `capture:/` path. The OCR text is untrusted data. See the
+[capture job vectors](capture-jobs-v1-vectors.json).

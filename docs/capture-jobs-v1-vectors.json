@@ -1,0 +1,16 @@
+{
+  "revision": "capture-jobs-v1",
+  "flows": {
+    "request": {"v": 1, "kind": "request", "id": "flows", "route": "capture.flows", "body": {}},
+    "body": {"flows": [{"name": "Receipt tracker", "kinds": ["image"]}]}
+  },
+  "routing": {"capture_id": "0123456789abcdef0123456789abcdef", "flow": "Receipt tracker"},
+  "status": {
+    "request": {"v": 1, "kind": "request", "id": "status", "route": "capture.status", "body": {"id": "0123456789abcdef0123456789abcdef"}},
+    "received": {"id": "0123456789abcdef0123456789abcdef", "status": "received"},
+    "running": {"id": "0123456789abcdef0123456789abcdef", "status": "running"},
+    "waiting": {"id": "0123456789abcdef0123456789abcdef", "status": "waiting_for_user"},
+    "done": {"id": "0123456789abcdef0123456789abcdef", "status": "done", "result": "Filed: fixture receipt, 12 items"},
+    "failed": {"id": "0123456789abcdef0123456789abcdef", "status": "failed", "result": "Approval declined."}
+  }
+}

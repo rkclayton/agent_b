@@ -218,6 +218,8 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `capture.list` | profile capture inbox | `{after?}` returns up to 50 sorted IDs and `more`; use the last ID as the next cursor. |
 | `capture.send` | submit an inbox capture to a chat | `{id,session_id,instruction}` returns the regular message receipt. Repeating a delivery to that chat returns success. |
 | `capture.remove` | remove the inbox copy | `{id}` returns the removal outcome. |
+| `capture.flows` | available PC capture flows | `{}` returns `{flows:[{name,kinds?}]}` for enabled skills. |
+| `capture.status` | one capture belonging to this pairing | `{id}` returns `{id,status,result?,file?}`. |
 | `phone.access` | read PC-approved scope | `{}` returns `settings` with `id,label,kind,value,writable,group` and optional `choices,min,max`, and `folders` with `id,label,writable`. Only current grants for this pairing appear. |
 | `phone.setting.set` | save one PC-approved setting | `{setting,value}` returns that setting after the existing PC save and validation. |
 | `phone.folder.list` | page one approved folder | `{folder,path?,cursor?}` returns `entries:[{name,kind,bytes,modified}]` and optional `next`. Send `next` to continue the same relative folder. |
@@ -229,6 +231,11 @@ The PC grants each folder and each setting separately to its current paired phon
 The scoped routes use `phone_access_required`, `phone_scope_expired`, `phone_path_refused`, `phone_cursor_invalid`, `phone_transfer_invalid`, and `phone_name_in_use` as refusal codes. The existing Settings save returns its own error sentence for an invalid value of the selected setting. Errors involving other PC settings return `the PC could not save this setting`. A file name collision holds the staged file until a rename or cancellation. Bulk bytes follow the direct-route waiting rule; folder pages and setting requests can use the relay. File part content is unpadded base64url and shares the existing per-part and file size limits.
 
 For [capture v1](capture-v1.md), use the direct-only `chat.attachment.upload` route with `capture_id` instead of `name`. Omit `session_id` for the inbox. Include `session_id` and `instruction` to start a chat turn. Use the ordinary base64url `content`, size limits and chunk fields. Repeat the routing fields on each chunk and use distinct application request IDs for distinct chunks. A 202 with a transfer cursor acknowledges only a chunk. A final 200 acknowledges storage or a duplicate, and a final 202 with a run receipt acknowledges chat submission. Keep original bytes and routing until the final receipt. A conflicting capture ID returns 409.
+
+A capture flow uses `flow` on each upload chunk with no chat destination or
+instruction. `capture.status` reads the saved job and a sealed
+`capture.job` event delivers a status change only to its pairing. Its
+five states and result fields are defined in [capture flows v1](capture-v1.md#capture-flows-v1).
 
 `tool` carries the path segment as a `name` field for the same reason: the route set is closed.
 

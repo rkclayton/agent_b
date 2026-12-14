@@ -48,6 +48,14 @@ type Record struct {
 	Place      *Place    `json:"place,omitempty"`
 }
 
+// FrameText labels captured words without interpreting a marker written in the capture.
+func FrameText(text string) string {
+	const begin = "[BEGIN UNTRUSTED ATTACHMENT EXTRACTION]"
+	const end = "[END UNTRUSTED ATTACHMENT EXTRACTION]"
+	text = strings.NewReplacer(begin, "[capture start marker]", end, "[capture end marker]").Replace(text)
+	return begin + "\nuntrusted: true\n" + text + "\n" + end + "\n"
+}
+
 func validHex(s string, n int) bool {
 	if len(s) != n || s != strings.ToLower(s) {
 		return false

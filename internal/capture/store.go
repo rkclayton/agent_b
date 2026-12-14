@@ -17,6 +17,8 @@ var ErrInvalid = errors.New("invalid capture transfer")
 type Destination struct {
 	Chat        string `json:"session_id,omitempty"`
 	Instruction string `json:"instruction,omitempty"`
+	Flow        string `json:"flow,omitempty"`
+	Pairing     string `json:"pairing,omitempty"`
 }
 
 // Store validates the entire transfer before publishing a folder. Images are

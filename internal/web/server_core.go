@@ -96,6 +96,7 @@ type Server struct {
 	phoneUpload        phoneTransfer
 	phoneDownload      phoneTransfer
 	phoneAccess        phoneAccessState
+	captureJobs        captureJobs
 	detectLocal        func(context.Context, string) (any, error)
 	workspaceState     *workspaceinfo.Manager
 	memoryState        *memory.Manager
@@ -184,6 +185,7 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 // runs, waiting for each, so nothing writes into the data root after it returns.
 // A test's cleanup calls it before its folder is removed (item 2wr).
 func (s *Server) Close() {
+	s.captureJobs.close()
 	s.phoneUpload.close()
 	s.phoneDownload.close()
 	s.phoneAccess.setPeer("")
@@ -226,6 +228,7 @@ func (s *Server) SetRegistry(registry *session.Registry) {
 	}
 	s.registry = registry
 	s.chatState.reset(filepath.Join(s.profileRoot(), "chats"), registry)
+	s.restoreCaptureIndex(s.captureRoot())
 }
 func (s *Server) SetProfiles(manager *profiles.Manager) { s.profiles = manager }
 func (s *Server) SetProfileChanged(change func(string) error) {

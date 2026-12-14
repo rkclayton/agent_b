@@ -64,6 +64,7 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 	ctx, stop := context.WithCancel(context.Background())
 	var client *broker.Client
 	live := newPhoneStreamState()
+	live.device = device
 	client = broker.NewClient(c.identity, pairing, c.dial, func(_ []byte, plaintext []byte) []byte {
 		if c.deliverMirrorResponse(plaintext) {
 			return nil
@@ -605,6 +606,7 @@ type phoneStreamState struct {
 	held     []projection.Patch
 	changed  chan struct{}
 	listed   deviceListed
+	device   string
 }
 
 func newPhoneStreamState() *phoneStreamState {
@@ -900,6 +902,14 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		case event, ok := <-raw:
 			if !ok {
 				return
+			}
+			if event.Type == captureJobEvent {
+				notice, valid := event.Data.(captureJobNotice)
+				if valid && live != nil && live.device != "" && live.device == notice.pairing {
+					event.Data = notice.view
+					send(map[string]any{"v": 1, "kind": "event", "data": event})
+				}
+				continue
 			}
 			listed.follow(event)
 			if event.Type == events.SchedulesChanged && s.schedules != nil {

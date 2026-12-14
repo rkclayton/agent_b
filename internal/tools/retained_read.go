@@ -40,11 +40,12 @@ type RetainedRead struct{ windows []retainedWindow }
 const RetainedReadMetadata = "_retained_read"
 
 func (r *ReadFile) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) CallDetail {
-	if path, _ := args["path"].(string); session.IsRetainedResultPath(path) {
+	path, _ := args["path"].(string)
+	if session.IsRetainedResultPath(path) {
 		return r.retained(ctx, s, path, args)
 	}
 	content, err := r.Call(ctx, s, args)
-	return CallDetail{Content: content, Err: err}
+	return captureReadDetail(s, path, CallDetail{Content: content, Err: err})
 }
 
 func (r *ReadFile) retained(ctx context.Context, s *session.Session, id string, args map[string]any) CallDetail {

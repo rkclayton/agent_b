@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"harness/internal/memory"
 	"os"
@@ -113,6 +114,7 @@ type Session struct {
 	Role, SkillsRoot, SkillStateRoot                     string
 	ReadOnlyHistory                                      bool
 	OperatorRoot                                         string
+	captureIndex                                         string
 	ParentSessionID                                      string
 	Unattended                                           bool
 	// cards refused while unattended, for this run.
@@ -282,6 +284,15 @@ func (s *Session) ReadRoot(path string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	candidate := filepath.FromSlash(path)
+	if strings.HasPrefix(path, "capture:/") {
+		if _, err := s.captureAlias(path); err != nil {
+			return "", err
+		}
+		return s.captureIndex, nil
+	}
+	if s.captureIndex != "" && filepath.IsAbs(candidate) && pathWithin(s.captureIndex, candidate) {
+		return s.captureIndex, nil
+	}
 	if filepath.IsAbs(candidate) && s.SkillStateRoot != "" && pathWithin(s.SkillStateRoot, candidate) {
 		return s.SkillStateRoot, nil
 	}
@@ -302,6 +313,9 @@ func (s *Session) WriteRoot(path string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	candidate := filepath.FromSlash(resolveOperatorAlias(path, s.OperatorRoot))
+	if s.isCaptureIndex(path) {
+		return "", errors.New("capture inbox is read-only")
+	}
 	if filepath.IsAbs(candidate) && s.SkillStateRoot != "" && pathWithin(s.SkillStateRoot, candidate) {
 		return s.SkillStateRoot, nil
 	}
@@ -314,7 +328,32 @@ func (s *Session) WriteRoot(path string) (string, error) {
 func (s *Session) ResolveOperatorPath(path string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if strings.HasPrefix(path, "capture:/") {
+		if target, err := s.captureAlias(path); err == nil {
+			return target
+		}
+	}
 	return resolveOperatorAlias(path, s.OperatorRoot)
+}
+
+func (s *Session) IsCaptureIndex(path string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.isCaptureIndex(path)
+}
+
+func (s *Session) isCaptureIndex(path string) bool {
+	candidate := filepath.FromSlash(path)
+	return s.captureIndex != "" && (strings.HasPrefix(path, "capture:/") ||
+		filepath.IsAbs(candidate) && pathWithin(s.captureIndex, candidate))
+}
+
+func (s *Session) captureAlias(path string) (string, error) {
+	name := filepath.FromSlash(strings.TrimPrefix(path, "capture:/"))
+	if s.captureIndex == "" || (name != "" && !filepath.IsLocal(name)) {
+		return "", errors.New("capture inbox path is unavailable")
+	}
+	return filepath.Join(s.captureIndex, name), nil
 }
 
 func resolveOperatorAlias(path, root string) string {

@@ -51,7 +51,7 @@ func withOSPathPolicy(ctx context.Context) context.Context {
 
 func resolveForSessionTool(ctx context.Context, s *session.Session, root, path string) (string, error) {
 	// Paths use the current filesystem identity.
-	resolved, err := resolvePath(root, s.ResolveOperatorPath(path), false)
+	resolved, err := resolvePath(root, s.ResolveOperatorPath(path), s.IsCaptureIndex(path))
 	if err != nil {
 		return "", err
 	}

@@ -954,6 +954,15 @@ The executable protocol fixtures for both consumers are in
 [feedback-v1-vectors.json](feedback-v1-vectors.json). The receiver uses
 the stated consent and status cases before a sending client is admitted.
 
+## Capture job counts
+
+The proposed `capture.job.count` event carries `status`, `outcome` and
+`count`. Status is one of `received`, `running`, `waiting_for_user`,
+`done` or `failed`. Outcome is `pending`, `completed`, `declined`,
+`interrupted`, `unavailable` or `run_failed`. Count is a positive
+integer capped at 100. No capture, chat, flow, device, result or
+attachment values occur in this event. Receiver admission is pending.
+
 ## The allow-list
 
 These types travel in batches of their own, never beside the older types: a

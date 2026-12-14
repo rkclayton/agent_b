@@ -885,6 +885,7 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	}
 	path, _ := args["path"].(string)
 	skillRead := (name == "read_file" || name == "list_dir" || name == "search" || name == "search_text" || name == "find_files") && s.IsSkillPath(path)
+	captureRead := (name == "read_file" || name == "search") && s.IsCaptureIndex(path)
 	if (skillRead || isSkillReference(path)) && r.skillsDisabled(ctx, s) {
 		return tools.CallOutcome{FailureClass: ClassDenied, Content: config.SkillsDisabledMessage}
 	}
@@ -913,7 +914,7 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 		return *refused
 	}
 	var outcome tools.CallOutcome
-	if skillRead {
+	if skillRead || captureRead {
 		outcome = r.callFileAsOperator(ctx, s, name, args)
 	} else {
 		outcome = r.callDetailed(ctx, s, name, args)

@@ -50,8 +50,9 @@ func finishCapture(root, id string) error {
 	return os.RemoveAll(folder)
 }
 
-func (s *Server) receiveCapture(device string, req appRequestUnit, id, chat, instruction string, src io.Reader, size int64) []byte {
+func (s *Server) receiveCapture(device string, req appRequestUnit, id string, destination capture.Destination, src io.Reader, size int64) []byte {
 	root := s.captureRoot()
+	chat, instruction := destination.Chat, destination.Instruction
 	old, err := captureReceipt(root, id)
 	if err != nil {
 		return s.appProblem(req.ID, 500, "capture receipt unavailable")
@@ -80,7 +81,12 @@ func (s *Server) receiveCapture(device string, req appRequestUnit, id, chat, ins
 			return s.appProblem(req.ID, 404, "chat not found")
 		}
 	}
-	record, dup, err := capture.Store(root, id, src, size, capture.Destination{Chat: chat, Instruction: instruction})
+	if destination.Flow != "" {
+		if _, err := os.Stat(filepath.Join(root, id, "destination.json")); os.IsNotExist(err) && s.captureOffer(destination.Flow) == nil {
+			return s.appProblem(req.ID, 400, "capture flow unavailable")
+		}
+	}
+	record, dup, err := capture.Store(root, id, src, size, destination)
 	switch {
 	case errors.Is(err, capture.ErrConflict):
 		return s.appProblem(req.ID, 409, err.Error())
@@ -91,14 +97,11 @@ func (s *Server) receiveCapture(device string, req appRequestUnit, id, chat, ins
 	}
 	if dup {
 		route, err := os.ReadFile(filepath.Join(root, id, "destination.json"))
-		var destination capture.Destination
+		destination = capture.Destination{}
 		if err != nil || json.Unmarshal(route, &destination) != nil {
 			return s.appProblem(req.ID, 500, "capture destination unavailable")
 		}
 		chat, instruction = destination.Chat, destination.Instruction
-		if chat == "" {
-			return s.appResponse(req.ID, 200, map[string]string{"outcome": "duplicate"})
-		}
 	}
 	if chat != "" {
 		answer, ok := s.sendCapture(device, req, record, chat, instruction)
@@ -110,6 +113,16 @@ func (s *Server) receiveCapture(device string, req appRequestUnit, id, chat, ins
 		}
 		return answer
 	}
+	if err := indexCapture(root, record); err != nil {
+		return s.appProblem(req.ID, 500, "capture text index unavailable")
+	}
+	if destination.Flow != "" {
+		return s.startCaptureJob(device, req, root, record, destination)
+	}
+	if dup {
+		return s.appResponse(req.ID, 200, map[string]string{"outcome": "duplicate"})
+	}
+	s.emitCaptureJob(captureJob{View: captureJobView{ID: id, Status: "received"}, Pairing: device})
 	return s.appResponse(req.ID, 200, map[string]string{"outcome": "stored"})
 }
 
@@ -148,6 +161,12 @@ func (s *Server) captureAction(device string, req appRequestUnit) []byte {
 	if req.Route == "capture.remove" {
 		if q.Chat != "" || q.Instruction != "" {
 			return s.appProblem(req.ID, 400, "remove takes a capture id")
+		}
+		if s.captureJobs.contains(filepath.Join(root, q.ID)) {
+			return s.appProblem(req.ID, 409, "capture job running")
+		}
+		if err := removeCaptureIndex(root, q.ID); err != nil {
+			return s.appProblem(req.ID, 500, "capture index cleanup pending")
 		}
 		if err := finishCapture(root, q.ID); err != nil {
 			return s.appProblem(req.ID, 500, "capture could not be removed")
@@ -321,7 +340,7 @@ func chatCaptureCopies(workspace, folder string, r capture.Record, owner string)
 	if err = addFile(prefix+".capture.json", filepath.Join(folder, "capture.json")); err != nil {
 		return nil, err
 	}
-	framed := "[BEGIN UNTRUSTED ATTACHMENT EXTRACTION]\nuntrusted: true\n" + r.Text + "\n[END UNTRUSTED ATTACHMENT EXTRACTION]\n"
+	framed := capture.FrameText(r.Text)
 	if err = add(prefix+".capture.txt", strings.NewReader(framed)); err != nil {
 		return nil, err
 	}

@@ -74,6 +74,7 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 	if path == "" {
 		path = "."
 	}
+	captureIndex := s.IsCaptureIndex(path)
 	glob, _ := args["glob"].(string)
 	if glob != "" {
 		if _, err := filepath.Match(glob, "probe"); err != nil {
@@ -180,7 +181,10 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 			page.checkpoint(relative)
 			return nil
 		}
-		rel := workspaceRel(readRoot, filePath)
+		rel := filepath.ToSlash(workspaceRel(readRoot, filePath))
+		if captureIndex {
+			rel = "capture:/" + rel
+		}
 		index := 0
 		var info fs.FileInfo
 		for line := range strings.SplitSeq(normalizeLF(string(data)), "\n") {
@@ -202,7 +206,7 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 			if len(runes) > cfg.MaxLineChars {
 				line = string(runes[:cfg.MaxLineChars]) + "…"
 			}
-			result := fmt.Sprintf("%s:%d: %s", filepath.ToSlash(rel), index, line)
+			result := fmt.Sprintf("%s:%d: %s", rel, index, line)
 			if page == nil {
 				matches = append(matches, result)
 				continue

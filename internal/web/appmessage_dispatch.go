@@ -21,6 +21,7 @@ import (
 
 	"harness/internal/capture"
 	"harness/internal/projection"
+	"harness/internal/skills"
 )
 
 type pairedDeviceContextKey struct{}
@@ -77,6 +78,8 @@ var appMessageRoutes = map[string]struct {
 	"capture.list":           {http.MethodPost, ""},
 	"capture.send":           {http.MethodPost, ""},
 	"capture.remove":         {http.MethodPost, ""},
+	"capture.flows":          {http.MethodPost, ""},
+	"capture.status":         {http.MethodPost, ""},
 	"chat.attachment.upload": {http.MethodPost, "/api/attachments"},
 	"chat.history":           {http.MethodGet, "/api/sessions/"},
 	"chat.list.page":         {http.MethodPost, ""},
@@ -346,6 +349,8 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 		body = nil
 	case "capture.list", "capture.remove", "capture.send":
 		return s.captureAction(deviceID, request)
+	case "capture.flows", "capture.status":
+		return s.captureJobRequest(deviceID, request)
 	case "chat.file":
 		return s.readPhoneDelivery(deviceID, request)
 	case "chat.attachment.upload":
@@ -601,6 +606,7 @@ func phoneFileName(name string) bool {
 func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, path string) []byte {
 	var asked struct {
 		CaptureID   string  `json:"capture_id,omitempty"`
+		Flow        string  `json:"flow,omitempty"`
 		Instruction string  `json:"instruction,omitempty"`
 		SessionID   string  `json:"session_id"`
 		Name        string  `json:"name"`
@@ -614,12 +620,13 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 	}
 	isCapture := asked.CaptureID != ""
 	if isCapture {
-		if !capture.ValidID(asked.CaptureID) || asked.Name != "" || (asked.SessionID != "" && !phoneChatID(asked.SessionID)) || len(asked.Instruction) > 65536 || (asked.SessionID == "" && asked.Instruction != "") {
+		if !capture.ValidID(asked.CaptureID) || asked.Name != "" || (asked.SessionID != "" && !phoneChatID(asked.SessionID)) || len(asked.Instruction) > 65536 || (asked.SessionID == "" && asked.Instruction != "") ||
+			(asked.Flow != "" && (!skills.ValidCaptureFlowName(asked.Flow) || asked.SessionID != "")) {
 			return s.appProblem(request.ID, 400, "invalid capture destination")
 		}
 		s.agentChangeMu.Lock()
 		defer s.agentChangeMu.Unlock()
-	} else if !phoneChatID(asked.SessionID) || !phoneFileName(asked.Name) || asked.Instruction != "" {
+	} else if !phoneChatID(asked.SessionID) || !phoneFileName(asked.Name) || asked.Instruction != "" || asked.Flow != "" {
 		return s.appProblem(request.ID, http.StatusBadRequest, "attachment upload requires a chat, simple file name and content")
 	}
 	if asked.Bytes != nil && *asked.Bytes > phoneTransferLimit {
@@ -659,6 +666,7 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 			key.exchange = s.profileRoot()
 			key.digest = asked.CaptureID
 			key.run = asked.Instruction
+			key.flow = asked.Flow
 		}
 		if *asked.Offset == 0 {
 			if t.file != nil && t.key.device != deviceID {
@@ -683,7 +691,7 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 		}
 		defer t.clear()
 		if isCapture {
-			return s.receiveCapture(deviceID, request, asked.CaptureID, asked.SessionID, asked.Instruction, io.NewSectionReader(t.file, 0, t.offset), t.offset)
+			return s.receiveCapture(deviceID, request, asked.CaptureID, capture.Destination{Chat: asked.SessionID, Instruction: asked.Instruction, Flow: asked.Flow, Pairing: deviceID}, io.NewSectionReader(t.file, 0, t.offset), t.offset)
 		}
 		return s.storePhoneAttachment(deviceID, request, path, asked.SessionID, asked.Name, io.NewSectionReader(t.file, 0, t.offset))
 	}
@@ -699,7 +707,7 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 		return s.appProblem(request.ID, http.StatusBadRequest, "invalid attachment encoding")
 	}
 	if isCapture {
-		return s.receiveCapture(deviceID, request, asked.CaptureID, asked.SessionID, asked.Instruction, bytes.NewReader(content), int64(len(content)))
+		return s.receiveCapture(deviceID, request, asked.CaptureID, capture.Destination{Chat: asked.SessionID, Instruction: asked.Instruction, Flow: asked.Flow, Pairing: deviceID}, bytes.NewReader(content), int64(len(content)))
 	}
 	return s.storePhoneAttachment(deviceID, request, path, asked.SessionID, asked.Name, bytes.NewReader(content))
 }
@@ -709,6 +717,7 @@ const phoneChunkSize = 512 << 10
 type phoneTransferKey struct {
 	device, chat, name, run, digest, transfer, exchange string
 	outputID, mime                                      string
+	flow                                                string
 	index                                               int
 	size                                                int64
 }

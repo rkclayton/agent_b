@@ -395,6 +395,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   `untrusted:true`; `call_service` metadata is `{service,method,path,status,duration_ms,window_offset,window_bytes,more,next_offset?}`.
   The timeline labels both visibly without exposing service auth.
 - Capture v1 preserves the original record, page order, text and image bytes. Paired clients transfer it using `chat.attachment.upload` and manage the profile inbox using `capture.list`, `capture.send` and `capture.remove`. The format and phone receipt rules are in [capture-v1](docs/capture-v1.md) and [app-message-v1](docs/app-message-v1.md). Derived results use the existing visualization contract.
+- An enabled PC skill can offer a capture flow. Paired clients discover it with `capture.flows`, select it on upload and read its job with `capture.status`. Inbox text can be searched and read through `capture:/` using existing file tools. The capture remains untrusted data.
 - `message.appended` [4] `{message}`; a user message may carry `attachments:[{path,bytes,sha256,kind?,outcome?}]`,
   while its `content` remains exactly the text the operator typed.
   A completed scheduled run can carry `{message,reply}` to append its displayed ask and answer together to the job chat.

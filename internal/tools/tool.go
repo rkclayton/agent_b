@@ -389,7 +389,9 @@ func (r *Registry) CallAsOperatorOutcome(ctx context.Context, s *session.Session
 	if err != nil {
 		return CallOutcome{Content: "error: " + err.Error(), FailureClass: declaredClass(err), Metadata: detail.Metadata}
 	}
-	return CallOutcome{Content: result, OK: true, Metadata: detail.Metadata}
+	path, _ := args["path"].(string)
+	detail = captureReadDetail(s, path, CallDetail{Content: result, Metadata: detail.Metadata})
+	return CallOutcome{Content: detail.Content, OK: true, Untrusted: detail.Untrusted, Metadata: detail.Metadata}
 }
 
 func (r *Registry) OperatorCommand(name string, args map[string]any) (OperatorCommand, bool) {

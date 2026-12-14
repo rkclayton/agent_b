@@ -265,6 +265,13 @@ func (r *Registry) setProfileRootLocked(root string) {
 func (r *Registry) SetSkillsRoot(root string)     { r.skillsRoot = filepath.Clean(root) }
 func (r *Registry) SetSkillStateRoot(root string) { r.skillStateRoot = filepath.Clean(root) }
 func (r *Registry) SetOperatorRoot(root string)   { r.operatorRoot = filepath.Clean(root) }
+
+func (r *Registry) captureIndexPath() string {
+	if r.profileRoot == "" {
+		return ""
+	}
+	return filepath.Join(r.profileRoot, "captures", "index")
+}
 func (r *Registry) SetRepositoryAccess(grant, revoke func(string) error) {
 	r.repositoryGrant = grant
 	r.repositoryRevoke = revoke
@@ -447,6 +454,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		pendingModel:        saved.PendingModel,
 		LogPath:             logPath, Runnable: runnable, NotRunnableReason: notRunnableReason,
 		toolResultDirectory: r.writers.ToolResultDirectory(saved.ID),
+		captureIndex:        r.captureIndexPath(),
 		retainedResults:     r.writers.RetainedResults(),
 		loadFolderMemory:    r.folderLoader(connectionID), AgentMemoryBlock: saved.AgentMemoryContent, AgentMemoryPath: saved.AgentMemoryPath,
 		SchemaTokens: schemaTokens, MarginalTokens: marginalTokens, queuedMessages: saved.QueuedMessages, queuedMessageIDs: append([]string(nil), saved.QueuedMessageIDs...),
@@ -606,6 +614,7 @@ func (r *Registry) createInChatFolderLocked(label, agentID, workspace string, en
 	settings := r.config()
 	session := &Session{loadFolderMemory: r.folderLoader(connectionID), ID: id, Label: label, OwnerID: agent.OwnerID, AgentID: agentID, ConnectionID: connectionID, AgentName: agent.Name, BConnection: connection.Label, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: NetworkBoundary(settings), NetworkBoundarySet: true, MediaCapabilities: MediaCapabilities(settings, connection, tools), MediaCapabilitiesSet: true, Workspace: abs, WorkspaceMissing: setup.Missing, Scratch: scratch, ProjectBlock: setup.Instructions.Block, ProjectFiles: setup.Instructions.Files, ProjectNotes: setup.Instructions.Notes, Run: RunState{Status: "idle"}, ToolsEnabled: tools, ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, CreatedAt: createdAt, LogPath: logPath, Runnable: runnable, NotRunnableReason: reason, DegradedNotes: degradedFeatures(connection, settings.Context.Accounting), MemoryBlock: memoryBlock, MemoryPath: memoryPath, AgentMemoryBlock: agentMemoryBlock, AgentMemoryPath: agentMemoryPath, MachineMemoryBlock: machineMemoryBlock, MachineMemoryPath: machineMemoryPath, MemoryMaxTokens: settings.Memory.MaxTokens, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}, toolResultDirectory: r.writers.ToolResultDirectory(id)}
 	session.retainedResults = r.writers.RetainedResults()
+	session.captureIndex = r.captureIndexPath()
 	if r.workspaces != nil {
 		if setup.Missing {
 			session.ProjectRouting = true

@@ -46,7 +46,7 @@ func (*Search) Description() string {
 func (*Search) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
 		"pattern": map[string]any{"description": "Content pattern or filename glob, according to target.", "type": "string"},
-		"path":    map[string]any{"description": "Folder to search; defaults to the current folder.", "type": "string", "default": "."},
+		"path":    map[string]any{"description": "Folder to search; defaults to the current folder. Use capture:/ to find inbox captures by name, date, or text.", "type": "string", "default": "."},
 		"target":  map[string]any{"description": "Search file content (default) or match file names.", "type": "string", "enum": []string{"content", "name"}, "default": "content"},
 		"glob":    map[string]any{"type": "string", "description": "with target=content only: limit to filenames matching this glob"},
 		"cursor":  map[string]any{"type": "string", "description": "resume a partial search with the same arguments"},
@@ -70,7 +70,7 @@ func (s *Search) Call(ctx context.Context, item *session.Session, args map[strin
 // CallDetailed passes through when the tool behind the target has one, so a
 // narrowly scoped operator retry is still offered exactly as it was.
 func (s *Search) CallDetailed(ctx context.Context, item *session.Session, args map[string]any) CallDetail {
-	return s.run(ctx, item, args, func(ctx context.Context) CallDetail {
+	result := s.run(ctx, item, args, func(ctx context.Context) CallDetail {
 		tool := s.pick(args)
 		if detailed, ok := tool.(DetailedTool); ok {
 			return detailed.CallDetailed(ctx, item, args)
@@ -78,6 +78,8 @@ func (s *Search) CallDetailed(ctx context.Context, item *session.Session, args m
 		content, err := tool.Call(ctx, item, args)
 		return CallDetail{Content: content, Err: err}
 	})
+	path, _ := args["path"].(string)
+	return captureReadDetail(item, path, result)
 }
 
 func (s *Search) CallAsOperator(ctx context.Context, item *session.Session, args map[string]any) (string, error) {

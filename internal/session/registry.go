@@ -385,8 +385,8 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 	}
 	if saved.RestoreConfiguredTools {
 		tools = agentToolset(*agent)
-	} else if !agent.ToolsetCustomized && agentToolset(*agent)["visualization"] {
-		upgradeVisualizationToolset(tools)
+	} else if !agent.ToolsetCustomized {
+		upgradeSavedToolset(tools, agentToolset(*agent))
 	}
 	role := "b"
 	readOnlyHistory := saved.ReadOnlyHistory || saved.Role == "c" || saved.Role == "d"
@@ -1469,17 +1469,24 @@ func (r *Registry) ApplyAgentToolset(agentID string, enabled map[string]bool) {
 	}
 }
 
-func upgradeVisualizationToolset(enabled map[string]bool) {
+func upgradeSavedToolset(enabled, configured map[string]bool) {
 	current := config.FullToolset()
-	if len(enabled) != len(current)-1 {
+	// The first 19 tools preceded visualization. The next complete set
+	// included it and preceded ask_photo.
+	previous := len(enabled)
+	if previous != 19 && previous != 20 {
 		return
 	}
-	for _, name := range current[:len(current)-1] {
+	for _, name := range current[:previous] {
 		if !enabled[name] {
 			return
 		}
 	}
-	enabled["visualization"] = true
+	for _, name := range current[previous:21] {
+		if configured[name] {
+			enabled[name] = true
+		}
+	}
 }
 func (r *Registry) Reset(id string) (string, error) {
 	s, ok := r.Get(id)

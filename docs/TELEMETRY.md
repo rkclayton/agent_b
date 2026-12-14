@@ -83,7 +83,9 @@ Error classes: `exit_nonzero`, `invalid_args`, `not_found`, `timeout`, `denied`,
 `too_large`, `internal`. `internal` means the harness itself failed; a command
 that ran and returned a non-zero exit status is `exit_nonzero`.
 
-Only registered tool names leave the PC. An unregistered model-supplied name has no wire representation.
+The released receiver admits a closed set of registered names for `tool.result`.
+The installed client keeps `ask_photo` results local until the receiver admits
+that name. Unregistered model-supplied names have no representation in this record.
 
 ```json vector:tool.result
 {"type":"tool.result","at":"2026-10-04T21:00:01Z","name":"read_file","ok":true,"ms":12}

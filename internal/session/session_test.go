@@ -227,24 +227,35 @@ func TestToolsetFreezesAfterFirstModelTurn(t *testing.T) {
 	}
 }
 
-func TestVisualizationMigrationAddsOnlyAnAbsentToolToACompleteMap(t *testing.T) {
+func TestSavedToolsetMigrationOnlyAddsToolsToACompleteMap(t *testing.T) {
+	configured := map[string]bool{"visualization": true, "ask_photo": true}
 	legacy := map[string]bool{}
 	for _, name := range config.FullToolset()[:19] {
 		legacy[name] = true
 	}
-	upgradeVisualizationToolset(legacy)
-	if !legacy["visualization"] {
+	upgradeSavedToolset(legacy, configured)
+	if !legacy["visualization"] || !legacy["ask_photo"] {
 		t.Fatal("complete previous list was not upgraded")
 	}
+	delete(legacy, "ask_photo")
+	upgradeSavedToolset(legacy, map[string]bool{"visualization": true})
+	if legacy["ask_photo"] {
+		t.Fatal("a tool absent from the agent configuration was added to the chat")
+	}
+	upgradeSavedToolset(legacy, configured)
+	if !legacy["ask_photo"] {
+		t.Fatal("the complete visualization-era chat did not gain the photo tool")
+	}
 	legacy["visualization"] = false
-	upgradeVisualizationToolset(legacy)
+	upgradeSavedToolset(legacy, configured)
 	if legacy["visualization"] {
 		t.Fatal("a saved explicit refusal was overwritten")
 	}
 	delete(legacy, "visualization")
+	delete(legacy, "ask_photo")
 	legacy["shell"] = false
-	upgradeVisualizationToolset(legacy)
-	if legacy["visualization"] {
+	upgradeSavedToolset(legacy, configured)
+	if legacy["visualization"] || legacy["ask_photo"] {
 		t.Fatal("a restricted profile was widened")
 	}
 }

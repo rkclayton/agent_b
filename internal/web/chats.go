@@ -447,6 +447,7 @@ func turnActivity(event events.Event) string {
 
 func (s *Server) writePhoneArchivedChats(w http.ResponseWriter) {
 	chats := []map[string]string{}
+	projector, _ := s.projectionView()
 	if store := s.chatState.storeSnapshot(); store != nil {
 		entries, err := s.chatState.cachedEntries()
 		if err != nil {
@@ -461,7 +462,12 @@ func (s *Server) writePhoneArchivedChats(w http.ResponseWriter) {
 			if activity.IsZero() {
 				activity = entry.Metadata.Created
 			}
-			chats = append(chats, map[string]string{"id": entry.Metadata.ID, "name": entry.Metadata.Label, "last_activity": activity.UTC().Format(time.RFC3339Nano)})
+			var lastSaid string
+			if projector != nil {
+				row, _ := projector.CurrentChat(entry.Metadata.ID, false)
+				lastSaid = row.LastSaid
+			}
+			chats = append(chats, map[string]string{"id": entry.Metadata.ID, "name": entry.Metadata.Label, "last_activity": activity.UTC().Format(time.RFC3339Nano), "last_said": lastSaid})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"chats": chats})

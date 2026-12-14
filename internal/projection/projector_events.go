@@ -382,6 +382,7 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 	if next.taskCard > 0 {
 		next.taskCallID = next.Chat[next.taskCard-1].CallID
 	}
+	next.recoverLastSaid()
 	return next, nil
 }
 
@@ -673,6 +674,7 @@ func projectModelResponse(next Snapshot, record Record, data map[string]any) Sna
 	for _, call := range toolCalls(data["tool_calls"]) {
 		entry.ToolCallIDs = append(entry.ToolCallIDs, call.ID)
 	}
+	next.rememberLastSaid(*entry)
 	return next
 }
 
@@ -774,6 +776,7 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		next.Messages = append(cloneMessages(next.Messages), wrapper.Message)
 		next.Chat = append(cloneChat(next.Chat), ChatEntry{Type: "agent", Key: wrapper.Message.ID, RunID: record.Event.RunID,
 			Turn: wrapper.Message.Turn, AgentRole: "b", Text: wrapper.Message.Content, RespondedAt: record.Event.TS, Done: true})
+		next.rememberLastSaid(next.Chat[len(next.Chat)-1])
 		return next, nil
 	}
 	next.Messages = cloneMessages(next.Messages)
@@ -797,6 +800,7 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	} else if wrapper.Message.Role == "user" {
 		sentText, _ := record.Event.Body.(string)
 		next.Chat = append(next.Chat, ChatEntry{Type: "user", RequestID: wrapper.Message.RequestID, Key: "message:" + wrapper.Message.ID, Text: wrapper.Message.Content, Attachments: append([]events.Attachment(nil), wrapper.Message.Attachments...), ScheduledTextAvailable: wrapper.Reply != nil && sentText != ""})
+		next.rememberLastSaid(next.Chat[len(next.Chat)-1])
 	}
 	if wrapper.Message.Role == "assistant" {
 		if entry := chatTurnAny(next.Chat, wrapper.Message.Turn); entry != nil {
@@ -809,6 +813,9 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 				entry.ToolCallIDs = append(entry.ToolCallIDs, call.ID)
 			}
 			entry.Done = true
+			if !wrapper.Message.ScheduledDraft {
+				next.rememberLastSaid(*entry)
+			}
 		}
 	}
 	if wrapper.Message.Role == "tool" {
@@ -819,6 +826,7 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	if reply := wrapper.Reply; wrapper.Message.Role == "user" && reply != nil && reply.Role == "assistant" {
 		next.Messages = append(next.Messages, *reply)
 		next.Chat = append(next.Chat, ChatEntry{Type: "agent", Key: "message:" + reply.ID, RunID: record.Event.RunID, AgentRole: "b", Text: reply.Content, Done: true})
+		next.rememberLastSaid(next.Chat[len(next.Chat)-1])
 	}
 	return next, nil
 }
@@ -899,6 +907,9 @@ func projectMessageRemoved(next Snapshot, data map[string]any) Snapshot {
 		next.Chat = removeChatKey(next.Chat, "tool:"+removed.ToolCallID)
 	} else if removed.Role == "assistant" {
 		next.Chat = removeAssistantTurn(next.Chat, removed.Turn)
+	}
+	if removed.Role == "assistant" || removed.Role == "user" && next.lastSaidKey == "message:"+removed.ID {
+		next.recoverLastSaid()
 	}
 	return next
 }

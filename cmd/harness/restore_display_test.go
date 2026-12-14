@@ -77,6 +77,9 @@ func TestRetainedDisplayDoesNotOpenOperationalChats(t *testing.T) {
 			if len(list) != size || len(writers.SessionCursors()) != 0 {
 				t.Fatal("startup did not leave the idle chats deferred")
 			}
+			if row := list["s1"]; row.LastSaid != "Retained fixture" || len(row.Chat) != 0 {
+				t.Fatal("the deferred list did not retain the final line independently of its transcript")
+			}
 			for _, id := range []string{fmt.Sprintf("s%d", size), "s1"} {
 				started := time.Now()
 				view, ok, err := projector.OpenDeferred(id)
@@ -94,8 +97,8 @@ func TestRetainedDisplayDoesNotOpenOperationalChats(t *testing.T) {
 			if restored, _, err := restoreRetainedChats(writers, registry, bus, 0, warm); err != nil || len(restored) != 0 {
 				t.Fatalf("warm startup restores=%d err=%v", len(restored), err)
 			}
-			if list := warm.CurrentList("-"); len(list) != size {
-				t.Fatalf("warm startup returned %d of %d list rows", len(list), size)
+			if list := warm.CurrentList("-"); len(list) != size || list["s1"].LastSaid != "Retained fixture" {
+				t.Fatalf("warm startup returned %d of %d rows or lost the final line", len(list), size)
 			}
 			t.Logf("warm first list, %d chats: %s", size, time.Since(started))
 			started = time.Now()

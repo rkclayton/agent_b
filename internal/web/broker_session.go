@@ -818,7 +818,10 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				}
 			}
 			if !reconnect {
-				send(map[string]any{"v": 1, "kind": "snapshot", "session_id": id, "data": bounded})
+				send(map[string]any{"v": 1, "kind": "snapshot", "session_id": id, "data": withPhoneLastSaid(bounded)})
+			} else if previous.LastSaid != bounded.LastSaid {
+				row := phoneChatListPatch(bounded, projection.Patch{}, true)
+				send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", row)})
 			}
 			if resume != nil {
 				resume[id] = bounded
@@ -848,11 +851,14 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 			}
 			current, found := s.projector.CurrentChat(patch.SessionID, false)
 			// a chat the device's list lacks arrives as a row before its patch.
-			if lacked := found && !listed.isArchived(patch.SessionID) && listed.add(patch.SessionID); lacked || found && !listed.isArchived(patch.SessionID) && live != nil && live.opened() {
-				if row := phoneChatListPatch(current, patch, lacked); row != nil {
-					placed, session := s.deviceListRow(listed, current), row["session"].(map[string]any)
-					session["folder"], session["last_activity"] = placed.Folder, placed.LastActivity
-					send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", row)})
+			if found && !listed.isArchived(patch.SessionID) {
+				lacked := listed.add(patch.SessionID)
+				if lacked || patch.LastSaidChanged || live != nil && live.opened() {
+					if row := phoneChatListPatch(current, patch, lacked); row != nil {
+						placed, session := s.deviceListRow(listed, current), row["session"].(map[string]any)
+						session["folder"], session["last_activity"] = placed.Folder, placed.LastActivity
+						send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", row)})
+					}
 				}
 			}
 			s.noteDeviceStream(patch.SessionID, current.Run.RunID, 1, 0)
@@ -943,6 +949,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 }
 
 func phoneChatListPatch(current projection.Snapshot, patch projection.Patch, listChange bool) map[string]any {
+	listChange = listChange || patch.LastSaidChanged
 	for _, operation := range patch.Operations {
 		switch operation.Path {
 		case "/complete", "/id", "/label", "/agent_id", "/connection_id", "/agent_name", "/b_connection", "/role", "/created_at", "/run", "/queued_messages", "/runnable", "/not_runnable_reason", "/closed":
@@ -958,6 +965,7 @@ func phoneChatListPatch(current projection.Snapshot, patch projection.Patch, lis
 		"b_connection": current.BConnection, "role": current.Role, "created_at": current.CreatedAt,
 		"run": current.Run, "queued_messages": current.QueuedMessages, "runnable": current.Runnable,
 		"not_runnable_reason": current.NotRunnableReason, "closed": current.Closed,
+		"folder": current.Folder, "last_activity": current.LastActivity, "last_said": current.LastSaid,
 	}}
 }
 

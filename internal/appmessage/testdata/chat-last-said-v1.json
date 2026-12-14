@@ -1,0 +1,6 @@
+{
+  "join": {"v": 1, "kind": "snapshot", "session_id": "fixture-chat", "data": {"id": "fixture-chat", "label": "Fixture", "folder": "", "last_activity": "2026-01-02T03:04:05Z", "last_said": "The fixture is ready."}},
+  "upsert": {"operation": "upsert", "session": {"id": "fixture-chat", "label": "Fixture", "folder": "", "last_activity": "2026-01-02T03:04:05Z", "last_said": "The fixture is ready."}},
+  "empty": {"id": "fixture-empty", "last_said": ""},
+  "max_code_points": 120
+}

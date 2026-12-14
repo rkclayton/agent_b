@@ -92,6 +92,16 @@ sent them all. The first patch of a chat the join did not send is preceded by
 new full folder path. These list events use the existing `event` unit and do not alter a chat's
 projection cursor.
 
+Each list row on join, `state`, `chat.list.page`, `chat.archived` and a list upsert carries
+`last_said`. It is the final plain-text line of the latest eligible user
+message or finished assistant reply, trimmed to 120 Unicode code points
+and empty when no eligible line is available. The line excludes tool results,
+commands, paths, file contents, attachments, hidden prompts and reasoning.
+Code and path-like lines are omitted. The PC derives this value from its
+retained projection and sends it inside the end-to-end sealed unit. Older
+devices can ignore it. The desktop list does not carry the field.
+See the [list-row vector](../internal/appmessage/testdata/chat-last-said-v1.json).
+
 For a chat with owned schedules, a list row can include `schedule` with `count`,
 `status` (`scheduled`, `paused`, or `running`) and optional `next_local` (RFC3339
 with its local offset). `running` covers scheduled execution only. A

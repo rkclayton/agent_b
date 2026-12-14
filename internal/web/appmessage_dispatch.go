@@ -565,7 +565,7 @@ func (s *Server) dispatchChatListPage(request appRequestUnit, live *phoneStreamS
 			live.listed.add(id)
 		}
 	}
-	return s.appResponse(request.ID, http.StatusOK, map[string]any{"sessions": s.firstScreenSessions(page, "-"), "next": listOrNone(next)})
+	return s.appResponse(request.ID, http.StatusOK, map[string]any{"sessions": s.firstScreenDeviceSessions(page, "-"), "next": listOrNone(next)})
 }
 
 func (s *Server) serveAsPhone(deviceID string, request appRequestUnit, method, path string, body json.RawMessage) []byte {

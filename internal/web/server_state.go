@@ -134,6 +134,14 @@ func summarizeToolBodies(session projection.Snapshot) projection.Snapshot {
 }
 
 func (s *Server) firstScreenSessions(sessions map[string]projection.Snapshot, selected string) map[string]projection.Snapshot {
+	return firstScreen(sessions, selected, false)
+}
+
+func (s *Server) firstScreenDeviceSessions(sessions map[string]projection.Snapshot, selected string) map[string]projection.Snapshot {
+	return firstScreen(sessions, selected, true)
+}
+
+func firstScreen(sessions map[string]projection.Snapshot, selected string, phone bool) map[string]projection.Snapshot {
 	if selected == "" {
 		for id, candidate := range sessions {
 			current, found := sessions[selected]
@@ -143,6 +151,10 @@ func (s *Server) firstScreenSessions(sessions map[string]projection.Snapshot, se
 		}
 	}
 	result := make(map[string]projection.Snapshot, len(sessions))
+	var lines []string
+	if phone {
+		lines = make([]string, 0, len(sessions))
+	}
 	for id, value := range sessions {
 		value.HistoryTotal = max(value.HistoryTotal, len(value.Chat))
 		value.HistoryStart = value.HistoryTotal
@@ -155,9 +167,19 @@ func (s *Server) firstScreenSessions(sessions map[string]projection.Snapshot, se
 		} else {
 			value.Chat, value.Messages, value.Timeline = nil, nil, nil
 		}
+		if phone {
+			lines = append(lines, value.LastSaid)
+			value.PhoneLastSaid = &lines[len(lines)-1]
+		}
 		result[id] = value
 	}
 	return result
+}
+
+func withPhoneLastSaid(value projection.Snapshot) projection.Snapshot {
+	line := value.LastSaid
+	value.PhoneLastSaid = &line
+	return value
 }
 
 func (s *Server) openingSnapshot(sessions map[string]projection.Snapshot, replay bool) map[string]any {
@@ -393,7 +415,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			s.omitArchivedChats(sessions)
 			total = len(sessions)
 			sessions, next, _ = deviceChatPage(sessions, selected, "", deviceListPage)
-			snapshot = s.snapshotWithSessions(s.firstScreenSessions(sessions, selected), false)
+			snapshot = s.snapshotWithSessions(s.firstScreenDeviceSessions(sessions, selected), false)
 		} else {
 			snapshot = s.snapshotWithSessions(s.desktopFirstScreenSessions(sessions, selected), false)
 		}

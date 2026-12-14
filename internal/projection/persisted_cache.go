@@ -53,6 +53,8 @@ type cacheEntry struct {
 	Offset         int64          `json:"offset"`
 	Snapshot       Snapshot       `json:"snapshot"`
 	ToolWorkspaces map[int]string `json:"tool_workspaces,omitempty"`
+	LastSaid       *string        `json:"last_said,omitempty"`
+	LastSaidKey    string         `json:"last_said_key,omitempty"`
 }
 
 // CacheEntryPath is where one journal's snapshot lives. The name is the journal's
@@ -138,6 +140,11 @@ func LoadCachedSnapshot(dir, journal string) (Snapshot, bool) {
 	}
 	state := entry.Snapshot
 	applyToolWorkspaces(state.Chat, entry.ToolWorkspaces)
+	if entry.LastSaid == nil {
+		state.recoverLastSaid()
+	} else {
+		state.LastSaid, state.lastSaidKey = *entry.LastSaid, entry.LastSaidKey
+	}
 	state.LogPath = journal
 	if entry.Offset == info.Size() {
 		return state, true
@@ -228,6 +235,8 @@ func StoreCachedSnapshot(dir, journal string, snapshot Snapshot, offset int64) e
 		Offset:         offset,
 		Snapshot:       snapshot,
 		ToolWorkspaces: collectToolWorkspaces(snapshot.Chat),
+		LastSaid:       &snapshot.LastSaid,
+		LastSaidKey:    snapshot.lastSaidKey,
 	})
 	if err != nil {
 		return err

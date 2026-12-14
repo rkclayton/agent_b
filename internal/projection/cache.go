@@ -23,6 +23,8 @@ type Cache struct {
 type cachedSnapshot struct {
 	encoded        []byte
 	toolWorkspaces map[int]string
+	lastSaid       string
+	lastSaidKey    string
 }
 
 func NewCache() *Cache { return &Cache{entries: map[CacheKey]cachedSnapshot{}} }
@@ -49,6 +51,7 @@ func (c *Cache) ProjectFile(path string, through int64) (Snapshot, error) {
 			return Snapshot{}, fmt.Errorf("decode cached projection %s: %w", abs, err)
 		}
 		applyToolWorkspaces(value.Chat, cached.toolWorkspaces)
+		value.LastSaid, value.lastSaidKey = cached.lastSaid, cached.lastSaidKey
 		return value, nil
 	}
 	c.mu.Unlock()
@@ -62,7 +65,7 @@ func (c *Cache) ProjectFile(path string, through int64) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("encode cached projection %s: %w", abs, err)
 	}
-	cached := cachedSnapshot{encoded: encoded, toolWorkspaces: collectToolWorkspaces(value.Chat)}
+	cached := cachedSnapshot{encoded: encoded, toolWorkspaces: collectToolWorkspaces(value.Chat), lastSaid: value.LastSaid, lastSaidKey: value.lastSaidKey}
 	c.mu.Lock()
 	c.entries[key] = cached
 	c.mu.Unlock()

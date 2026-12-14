@@ -154,11 +154,14 @@ type ScheduleSummary struct {
 }
 
 type Snapshot struct {
-	Schedule     *ScheduleSummary `json:"schedule,omitempty"`
-	ListIDFloor  int64            `json:"-"`
-	ListActivity string           `json:"-"`
-	taskCard     int
-	taskCallID   string
+	Schedule      *ScheduleSummary `json:"schedule,omitempty"`
+	ListIDFloor   int64            `json:"-"`
+	ListActivity  string           `json:"-"`
+	LastSaid      string           `json:"-"`
+	PhoneLastSaid *string          `json:"last_said,omitempty"`
+	lastSaidKey   string
+	taskCard      int
+	taskCallID    string
 
 	ExternalContentSeen bool   `json:"-"`
 	OutsideSource       string `json:"-"`
@@ -247,12 +250,13 @@ type Operation struct {
 }
 
 type Patch struct {
-	SchemaVersion  int         `json:"schema_version"`
-	SessionID      string      `json:"session_id"`
-	PreviousCursor Cursor      `json:"previous_cursor"`
-	Cursor         Cursor      `json:"cursor"`
-	Operations     []Operation `json:"operations"`
-	Transient      bool        `json:"transient,omitempty"`
+	SchemaVersion   int         `json:"schema_version"`
+	SessionID       string      `json:"session_id"`
+	PreviousCursor  Cursor      `json:"previous_cursor"`
+	Cursor          Cursor      `json:"cursor"`
+	Operations      []Operation `json:"operations"`
+	Transient       bool        `json:"transient,omitempty"`
+	LastSaidChanged bool        `json:"-"`
 }
 
 // connectionFieldAliases is the single compatibility table for endpoint
@@ -741,7 +745,7 @@ func (value seed) snapshot(cursor Cursor) Snapshot {
 }
 
 func diff(before, after Snapshot) Patch {
-	patch := Patch{SchemaVersion: SchemaVersion, SessionID: after.ID, PreviousCursor: before.Cursor, Cursor: after.Cursor, Operations: []Operation{}}
+	patch := Patch{SchemaVersion: SchemaVersion, SessionID: after.ID, PreviousCursor: before.Cursor, Cursor: after.Cursor, Operations: []Operation{}, LastSaidChanged: before.LastSaid != after.LastSaid}
 	fields := []struct {
 		path        string
 		before, now any

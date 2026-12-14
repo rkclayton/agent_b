@@ -21,6 +21,7 @@ type cachedChatListRecord struct {
 	Schema                int
 	Size, Modified, Floor int64
 	View                  projection.Snapshot
+	LastSaid              string
 }
 
 func retainedListPath(writers *events.Writers, journal string) string {
@@ -41,8 +42,8 @@ func readRetainedList(writers *events.Writers, journal string) (cachedChatListRe
 	// A missing or modified journal goes through ordinary startup recovery, including its queue.
 	_, dateErr := time.Parse(time.RFC3339Nano, record.View.CreatedAt)
 	info, err := os.Stat(journal)
-	return record, err == nil && dateErr == nil && record.Floor >= 0 && record.View.PendingApproval == nil && record.View.ModelBusy == nil && record.View.ModelUnreachable == nil && info.Size() == record.Size && info.ModTime().UnixNano() == record.Modified &&
-		record.Schema == 1 && record.View.ID != "" && filepath.Base(journal) == record.View.ID+".jsonl" && record.View.Run.Status == "idle" && record.View.QueuedMessages == 0 && len(record.View.QueuedMessageIDs) == 0 &&
+	return record, err == nil && dateErr == nil && record.Floor >= 0 && len(record.LastSaid) <= 480 && record.View.PendingApproval == nil && record.View.ModelBusy == nil && record.View.ModelUnreachable == nil && info.Size() == record.Size && info.ModTime().UnixNano() == record.Modified &&
+		record.Schema == 2 && record.View.ID != "" && filepath.Base(journal) == record.View.ID+".jsonl" && record.View.Run.Status == "idle" && record.View.QueuedMessages == 0 && len(record.View.QueuedMessageIDs) == 0 &&
 		len(record.View.Chat)+len(record.View.Messages)+len(record.View.Timeline) == 0
 }
 
@@ -93,6 +94,7 @@ func writeChatListRecord(writers *events.Writers, view projection.Snapshot, floo
 	if err != nil {
 		return err
 	}
+	lastSaid := view.LastSaid
 	view = projection.Snapshot{
 		SchemaVersion: view.SchemaVersion, Complete: view.Complete, ID: view.ID, Label: view.Label,
 		AgentID: view.AgentID, OwnerID: view.OwnerID, AgentName: view.AgentName, ConnectionID: view.ConnectionID, BConnection: view.BConnection,
@@ -102,7 +104,7 @@ func writeChatListRecord(writers *events.Writers, view projection.Snapshot, floo
 		Closed: view.Closed, NamePinned: view.NamePinned, Origin: view.Origin, Owner: view.Owner,
 		Runnable: view.Runnable, HistoryTotal: max(view.HistoryTotal, len(view.Chat)),
 	}
-	raw, err := json.Marshal(cachedChatListRecord{Schema: 1, Size: info.Size(), Modified: info.ModTime().UnixNano(), Floor: floor, View: view})
+	raw, err := json.Marshal(cachedChatListRecord{Schema: 2, Size: info.Size(), Modified: info.ModTime().UnixNano(), Floor: floor, View: view, LastSaid: lastSaid})
 	if err != nil {
 		return err
 	}
@@ -128,6 +130,7 @@ func registerDeferredChat(writers *events.Writers, registry *session.Registry, b
 	path string, record cachedChatListRecord, floor int64, reportFailure func(string, error)) {
 	view := record.View
 	view.ListIDFloor = record.Floor
+	view.LastSaid = record.LastSaid
 	registry.ReserveChatIDs([]string{view.ID})
 	created, _ := time.Parse(time.RFC3339Nano, view.CreatedAt)
 	load := sync.OnceValues(func() (projection.Snapshot, error) {
@@ -167,7 +170,7 @@ func applyWithListRecord(writers *events.Writers, store *projection.Store) func(
 			if data, ok := event.Data.(map[string]any); ok && data["restored"] == true {
 				return
 			}
-		case events.RunStopped, events.SessionUpdated, events.SessionRenamed, events.BudgetEvent, events.MessageAppended:
+		case events.RunStopped, events.SessionUpdated, events.SessionRenamed, events.BudgetEvent, events.MessageAppended, events.MessageRemoved:
 		default:
 			return
 		}

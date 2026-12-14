@@ -7,6 +7,7 @@ import { chromium } from "playwright";
 import { captureWithMasks } from "./screenshot-masks.mjs";
 import { decodePNG } from "./png.mjs";
 import { compareMasked } from "./screenshot-gate.mjs";
+import { rebuildRequests } from "./jsonl-extract.mjs";
 
 const args = Object.fromEntries(Array.from({ length: Math.floor(process.argv.slice(2).length / 2) }, (_, index) => {
   const offset = index * 2 + 2;
@@ -634,7 +635,7 @@ const sessionEvents = async (sessionID) => {
       if (!sessionID || event.session_id === sessionID) values.push(event);
     }
   }
-  return values;
+  return rebuildRequests(values);
 };
 const waitEvent = async (sessionID, predicate, label, timeout = 12000) => {
   const deadline = Date.now() + timeout;

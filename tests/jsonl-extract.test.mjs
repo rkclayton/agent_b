@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { extractRun, readJSONL, selectRun } from "./jsonl-extract.mjs";
+import { extractRun, readJSONL, rebuildRequests, selectRun } from "./jsonl-extract.mjs";
 import { removeTreeWithinAllowedRoots } from "../tools/removal-guard.mjs";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentb-jsonl-extract-"));
@@ -37,6 +37,13 @@ try {
     rereads: 2, elapsed_ms: 7000,
     prompt_tokens: 100, completion_tokens: 20, tokens: 120, cached_tokens: 60, cache_hit: 0.6, records: 10,
   });
+  // Item 386: a request logged as a change is rebuilt whole; an old whole body is unchanged.
+  const whole = { seq: 1, session_id: "s1", type: "model.request", body: { model: "m", max_tokens: 1, tools: [1], messages: [{ role: "system" }, { role: "user" }] } };
+  const delta = { seq: 3, session_id: "s1", type: "model.request", body: { delta_of: 1, base_sha256: "x", keep: 1, messages: [{ role: "user", content: "again" }], set: { max_tokens: 2 }, unset: ["tools"] } };
+  rebuildRequests([delta, whole]);
+  assert.deepEqual(whole.body, { model: "m", max_tokens: 1, tools: [1], messages: [{ role: "system" }, { role: "user" }] });
+  assert.deepEqual(delta.body, { model: "m", max_tokens: 2, messages: [{ role: "system" }, { role: "user", content: "again" }] });
+  assert.throws(() => rebuildRequests([{ ...delta, body: { ...delta.body, delta_of: 2 } }, whole]), /not the request before it/);
   process.stdout.write("PASS shared JSONL extraction\n");
 } finally {
   removeTreeWithinAllowedRoots(root, [os.tmpdir()], "jsonl-extract test cleanup");

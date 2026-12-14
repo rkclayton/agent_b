@@ -34,6 +34,28 @@ function sameCall(left, right) {
   return leftName === rightName && JSON.stringify(stableValue(toolArguments(left))) === JSON.stringify(stableValue(toolArguments(right)));
 }
 
+// Item 386: a run log writes a model.request after the first of its run as the change from the
+// request before it ({delta_of, keep, messages, set, unset}). rebuildRequests puts each body back
+// whole, in place, for a reader that wants the request as sent; a log written before item 386
+// has only whole bodies and passes through unchanged.
+export function rebuildRequests(records) {
+  const last = new Map();
+  for (const record of [...records].sort((a, b) => a.seq - b.seq)) {
+    if (record.type !== "model.request" || !record.body) continue;
+    const delta = record.body;
+    if (delta.delta_of !== undefined) {
+      const base = last.get(record.session_id);
+      if (!base || base.seq !== delta.delta_of) throw new Error(`request ${record.seq}: base ${delta.delta_of} is not the request before it`);
+      const body = { ...base.body, ...(delta.set || {}) };
+      for (const key of delta.unset || []) delete body[key];
+      body.messages = [...base.body.messages.slice(0, delta.keep), ...delta.messages];
+      record.body = body;
+    }
+    last.set(record.session_id, record);
+  }
+  return records;
+}
+
 export function classifyToolError(value) {
   const text = String(value || "");
   if (/outside (?:the )?(?:workspace|folder|allowed root|jail)|workspace boundary|jail (?:refused|denied)|path is not under/i.test(text)) return "outside jail";

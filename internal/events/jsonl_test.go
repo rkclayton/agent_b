@@ -1,7 +1,11 @@
 package events
 
 import (
+	"bufio"
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -302,4 +306,188 @@ func TestDurableJournalStartsOnlyAtSessionCreated30u(t *testing.T) {
 	if data, err := os.ReadFile(journal); err != nil || strings.Count(string(data), "\n") != 2 || !strings.Contains(strings.SplitN(string(data), "\n", 2)[0], SessionCreated) {
 		t.Fatalf("journal %q: %v", data, err)
 	}
+}
+
+// Item 386: a run's requests are logged as changes and rebuilt byte for byte; the first of a
+// run and the first after a compaction are whole; streamed chunks are written as before.
+func TestRunLogWritesRequestChangesAndRebuildsThem386(t *testing.T) {
+	writers := testWriters(t, t.TempDir())
+	t.Cleanup(func() { _ = writers.Close() })
+	path := testSession(t, writers, "s1")
+	seq := int64(0)
+	write := func(kind, run string, data any, body any) {
+		seq++
+		event := New(kind, "s1", run, data)
+		event.Seq, event.Body = seq, body
+		if _, err := writers.WriteRetainedRecord(event, Event{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var sent [][]byte
+	messages := []any{map[string]any{"role": "system", "content": "rules <&>"}}
+	request := func(run string, max int) {
+		messages = append(messages, map[string]any{"role": "user", "content": fmt.Sprintf("step %d %s", len(messages), strings.Repeat("y", 2000))})
+		body := map[string]any{"model": "m", "max_tokens": max, "messages": append([]any(nil), messages...), "tools": []any{map[string]any{"name": "read_file"}}}
+		if max == 7 {
+			delete(body, "tools")
+		}
+		encoded, _ := json.Marshal(body)
+		sent = append(sent, encoded)
+		write(ModelRequest, run, map[string]any{"turn": len(sent)}, body)
+	}
+	write(RunStarted, "r1", map[string]any{}, nil)
+	for turn := 1; turn <= 6; turn++ {
+		request("r1", 1000+turn)
+		for chunk := 0; chunk < 50; chunk++ {
+			write(ModelDelta, "r1", map[string]any{"turn": turn, "kind": "content", "text": "ab"}, nil)
+		}
+		if turn == 3 {
+			write(ModelRetry, "r1", map[string]any{"reason": "model_connection"}, nil)
+			continue
+		}
+		write(ModelResponse, "r1", map[string]any{"turn": turn, "content": strings.Repeat("ab", 50)}, nil)
+	}
+	request("r1", 7)
+	write(Compaction, "r1", map[string]any{"kind": "fresh"}, nil)
+	messages = messages[:1]
+	request("r1", 2000)
+	request("r1", 2001)
+	write(RunStopped, "r1", map[string]any{"reason": "done"}, nil)
+	request("r2", 3000)
+	if err := writers.CloseSession("s1"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var whole, deltas, chunks int
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var record struct {
+			Type string         `json:"type"`
+			Data map[string]any `json:"data"`
+			Body map[string]any `json:"body"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case record.Type == ModelRequest && record.Body["delta_of"] != nil:
+			deltas++
+		case record.Type == ModelRequest:
+			whole++
+		case record.Type == ModelDelta:
+			chunks++
+		}
+	}
+	// whole: the run's first, the first after the compaction, the next run's first.
+	if whole != 3 || deltas != 7 || chunks != 300 {
+		t.Fatalf("whole %d deltas %d chunks %d", whole, deltas, chunks)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	rebuilt, err := RebuildRequests(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rebuilt) != len(sent) {
+		t.Fatalf("rebuilt %d of %d requests", len(rebuilt), len(sent))
+	}
+	for index := range sent {
+		if !bytes.Equal(rebuilt[index].Body, sent[index]) {
+			t.Fatalf("request %d differs:\n%s\n%s", index, rebuilt[index].Body, sent[index])
+		}
+	}
+}
+
+// Item 386's measurement: AGENTB_REPLAY_LOG names a copy of a recorded run log. Its events are
+// written again through the run log writer; the test prints both sizes and rebuilds every
+// request byte for byte against the recording.
+func TestRunLogReplayOfARecordedRun386(t *testing.T) {
+	source := os.Getenv("AGENTB_REPLAY_LOG")
+	if source == "" {
+		t.Skip("AGENTB_REPLAY_LOG names no recorded run log")
+	}
+	input, err := os.Open(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	info, _ := input.Stat()
+	writers := testWriters(t, t.TempDir())
+	t.Cleanup(func() { _ = writers.Close() })
+	opened := map[string]string{}
+	var sent [][]byte
+	decoder := json.NewDecoder(bufio.NewReaderSize(input, 1<<20))
+	for {
+		// The body is carried as the bytes that were sent, so the comparison is with them.
+		var recorded struct {
+			Event
+			Body json.RawMessage `json:"body"`
+		}
+		if err := decoder.Decode(&recorded); err == io.EOF {
+			break
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		event := recorded.Event
+		if len(recorded.Body) > 0 {
+			event.Body = recorded.Body
+		}
+		if event.SessionID != "" && opened[event.SessionID] == "" {
+			opened[event.SessionID] = testSession(t, writers, event.SessionID)
+		}
+		if event.Type == ModelRequest && event.Body != nil {
+			sent = append(sent, []byte(recorded.Body))
+		}
+		if _, err := writers.WriteRetainedRecord(event, Event{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var after int64
+	var rebuilt []RebuiltRequest
+	for id, path := range opened {
+		if err := writers.CloseSession(id); err != nil {
+			t.Fatal(err)
+		}
+		stat, _ := os.Stat(path)
+		after += stat.Size()
+		file, _ := os.Open(path)
+		requests, err := RebuildRequests(file)
+		file.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rebuilt = append(rebuilt, requests...)
+	}
+	if len(rebuilt) != len(sent) {
+		t.Fatalf("rebuilt %d of %d requests", len(rebuilt), len(sent))
+	}
+	for index := range sent {
+		if !bytes.Equal(rebuilt[index].Body, sent[index]) {
+			t.Fatalf("request %d (seq %d) differs", index, rebuilt[index].Seq)
+		}
+	}
+	// The recording itself is a log written before item 386: it still reads, every body whole.
+	if _, err := input.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	old, err := RebuildRequests(input)
+	if err != nil || len(old) != len(sent) {
+		t.Fatalf("old log read %d of %d requests: %v", len(old), len(sent), err)
+	}
+	for index := range sent {
+		if !bytes.Equal(old[index].Body, sent[index]) {
+			at := 0
+			for at < len(sent[index]) && at < len(old[index].Body) && sent[index][at] == old[index].Body[at] {
+				at++
+			}
+			from, to := max(0, at-60), min(at+60, len(sent[index]), len(old[index].Body))
+			t.Fatalf("old request %d (seq %d) differs at byte %d:\n%s\n%s", index, old[index].Seq, at, old[index].Body[from:to], sent[index][from:to])
+		}
+	}
+	t.Logf("replayed %d requests: before %d bytes, after %d bytes (%.2f%%)", len(sent), info.Size(), after, float64(after)*100/float64(info.Size()))
 }

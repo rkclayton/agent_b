@@ -3,6 +3,8 @@ package events
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,6 +27,7 @@ type Writers struct {
 	sizes               map[string]int64
 	history             map[string]*historyIndex
 	results             *RetainedResults
+	bases               map[string]*requestBase // item 386: each session's last logged request
 }
 
 // LogCursor identifies a complete record boundary in one JSONL generation.
@@ -72,7 +75,7 @@ func NewWriters(dir string) (*Writers, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Writers{dir: dir, chatDir: chatDir, start: stamp, global: file, sessions: map[string]*os.File{}, chats: map[string]*os.File{}, pending: map[string]*os.File{}, paths: map[string]string{}, sizes: map[string]int64{}, history: map[string]*historyIndex{}, results: NewRetainedResults(filepath.Dir(dir))}, nil
+	return &Writers{dir: dir, chatDir: chatDir, start: stamp, global: file, sessions: map[string]*os.File{}, chats: map[string]*os.File{}, pending: map[string]*os.File{}, paths: map[string]string{}, sizes: map[string]int64{}, history: map[string]*historyIndex{}, bases: map[string]*requestBase{}, results: NewRetainedResults(filepath.Dir(dir))}, nil
 }
 
 const retainedLogCount = 128
@@ -514,6 +517,7 @@ func (w *Writers) RotateSession(id string) (string, LogCursor, error) {
 	w.sessions[id] = file
 	w.paths[id] = path
 	w.sizes[id] = info.Size()
+	delete(w.bases, id) // a request's base is always in its own file
 	if w.history[id] == nil {
 		w.history[id] = newHistoryIndex()
 	}
@@ -533,6 +537,7 @@ func (w *Writers) CloseSession(id string) error {
 		delete(w.paths, id)
 		delete(w.sizes, id)
 		delete(w.history, id)
+		delete(w.bases, id)
 	}
 	if syncErr != nil {
 		return syncErr
@@ -679,7 +684,11 @@ func (w *Writers) writeRecord(event, retained Event) (LogCursor, error) {
 		file = w.sessions[event.SessionID]
 		path = w.paths[event.SessionID]
 	}
-	data, err := json.Marshal(event)
+	logged := event
+	if event.SessionID != "" && file != nil && file == w.sessions[event.SessionID] {
+		logged = w.logShape(event)
+	}
+	data, err := json.Marshal(logged)
 	if err != nil {
 		return LogCursor{}, err
 	}
@@ -932,4 +941,166 @@ func (w *Writers) SubmittedRequest(sessionID, requestID string) (bool, error) {
 	}
 	record, ok := index.records[key]
 	return ok && record.meta.RequestID == requestID, nil
+}
+
+// Item 386 (operator 2026-12-14: "thats way too large of a logfile"): a long chat's run log
+// grew by the whole request on every model call -- 152 MB of 168 MB was request bodies that
+// repeated the one before. The run log now writes a request as what changed since the run's
+// previous request.
+// The first request of a run, of a log file and after a compaction is written whole, and
+// RebuildRequests gives every request back byte for byte. The bus, the chat journal, the
+// pending-turn file and every other record are unchanged.
+
+// requestBase is the last request logged for a session, held so the next can be written as a
+// change. One per open session, freed when its run stops.
+type requestBase struct {
+	run      string
+	seq      int64
+	sum      string
+	fields   map[string]json.RawMessage // every top-level field but messages
+	messages []json.RawMessage
+}
+
+// RequestDelta is a model.request body in the run log that names its base.
+type RequestDelta struct {
+	DeltaOf    int64                      `json:"delta_of"`
+	BaseSHA256 string                     `json:"base_sha256"`
+	Keep       int                        `json:"keep"`
+	Messages   []json.RawMessage          `json:"messages"`
+	Set        map[string]json.RawMessage `json:"set,omitempty"`
+	Unset      []string                   `json:"unset,omitempty"`
+}
+
+// logShape is what the run log writes for one event: a request as its change from the run's
+// previous one; everything else as it is. Streamed chunks stay one record each, because the run
+// log is what the chat view is projected from while a turn streams.
+func (w *Writers) logShape(event Event) Event {
+	switch event.Type {
+	case ModelRequest:
+		return w.requestShape(event)
+	case Compaction, RunStopped, RunAborted:
+		delete(w.bases, event.SessionID)
+	}
+	return event
+}
+
+func (w *Writers) requestShape(event Event) Event {
+	id := event.SessionID
+	base := w.bases[id]
+	delete(w.bases, id)
+	if event.Body == nil {
+		return event
+	}
+	body, err := json.Marshal(event.Body)
+	var fields map[string]json.RawMessage
+	if err != nil || json.Unmarshal(body, &fields) != nil {
+		return event
+	}
+	var messages []json.RawMessage
+	if raw, ok := fields["messages"]; !ok || json.Unmarshal(raw, &messages) != nil {
+		return event
+	}
+	delete(fields, "messages")
+	sum := sha256.Sum256(body)
+	w.bases[id] = &requestBase{run: event.RunID, seq: event.Seq, sum: hex.EncodeToString(sum[:]), fields: fields, messages: messages}
+	if base == nil || base.run != event.RunID {
+		return event
+	}
+	keep := 0
+	for keep < len(base.messages) && keep < len(messages) && bytes.Equal(base.messages[keep], messages[keep]) {
+		keep++
+	}
+	if keep == 0 {
+		return event
+	}
+	delta := RequestDelta{DeltaOf: base.seq, BaseSHA256: base.sum, Keep: keep, Messages: messages[keep:]}
+	for key, value := range fields {
+		if !bytes.Equal(base.fields[key], value) {
+			if delta.Set == nil {
+				delta.Set = map[string]json.RawMessage{}
+			}
+			delta.Set[key] = value
+		}
+	}
+	for key := range base.fields {
+		if _, ok := fields[key]; !ok {
+			delta.Unset = append(delta.Unset, key)
+		}
+	}
+	sort.Strings(delta.Unset)
+	event.Body = delta
+	return event
+}
+
+// RebuiltRequest is one model request as it was sent, rebuilt from a run log.
+type RebuiltRequest struct {
+	SessionID string
+	RunID     string
+	Seq       int64
+	Body      []byte
+}
+
+// RebuildRequests reads a run log, old or new, and returns every model request's body exactly
+// as it was marshalled when sent.
+func RebuildRequests(source io.Reader) ([]RebuiltRequest, error) {
+	decoder := json.NewDecoder(source)
+	last := map[string]RebuiltRequest{}
+	var out []RebuiltRequest
+	for {
+		var record struct {
+			Seq       int64           `json:"seq"`
+			SessionID string          `json:"session_id"`
+			RunID     string          `json:"run_id"`
+			Type      string          `json:"type"`
+			Body      json.RawMessage `json:"body"`
+		}
+		if err := decoder.Decode(&record); err == io.EOF {
+			return out, nil
+		} else if err != nil {
+			return out, err
+		}
+		if record.Type != ModelRequest || len(record.Body) == 0 {
+			continue
+		}
+		body := []byte(record.Body)
+		var probe struct {
+			DeltaOf *int64 `json:"delta_of"`
+		}
+		if json.Unmarshal(body, &probe) == nil && probe.DeltaOf != nil {
+			var delta RequestDelta
+			if err := json.Unmarshal(body, &delta); err != nil {
+				return out, err
+			}
+			base, ok := last[record.SessionID]
+			sum := sha256.Sum256(base.Body)
+			if !ok || base.Seq != delta.DeltaOf || hex.EncodeToString(sum[:]) != delta.BaseSHA256 {
+				return out, fmt.Errorf("request %d: base %d is not the request before it", record.Seq, delta.DeltaOf)
+			}
+			var fields map[string]json.RawMessage
+			var messages []json.RawMessage
+			if err := json.Unmarshal(base.Body, &fields); err != nil {
+				return out, err
+			}
+			if err := json.Unmarshal(fields["messages"], &messages); err != nil || delta.Keep > len(messages) {
+				return out, fmt.Errorf("request %d: base %d has no %d messages", record.Seq, delta.DeltaOf, delta.Keep)
+			}
+			for key, value := range delta.Set {
+				fields[key] = value
+			}
+			for _, key := range delta.Unset {
+				delete(fields, key)
+			}
+			joined, err := json.Marshal(append(messages[:delta.Keep:delta.Keep], delta.Messages...))
+			if err != nil {
+				return out, err
+			}
+			fields["messages"] = joined
+			if body, err = json.Marshal(fields); err != nil {
+				return out, err
+			}
+		}
+		request := RebuiltRequest{SessionID: record.SessionID, RunID: record.RunID, Seq: record.Seq, Body: body}
+		last[record.SessionID] = request
+		out = append(out, request)
+	}
 }

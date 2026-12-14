@@ -752,6 +752,29 @@ func producedFileMetadata(s *session.Session, name string, args map[string]any) 
 	return map[string]any{"file": map[string]any{"path": filepath.ToSlash(relative), "bytes": info.Size()}}
 }
 
+// pictureRead (item 384): read_file named a picture. A model that reads images is shown it on
+// the tool's message, the way a browser screenshot is; any other model is told so in one line.
+func pictureRead(s *session.Session, connection *config.Connection, item *runToolResult) {
+	if item.call.Name != "read_file" || !strings.HasPrefix(item.content, tools.PicturePrefix) {
+		return
+	}
+	requested := strings.TrimPrefix(item.content, tools.PicturePrefix)
+	if cut := strings.LastIndex(requested, " ("); cut > 0 {
+		requested = requested[:cut]
+	}
+	if !connection.NativeImageInput() {
+		item.content = requested + " is a picture, and this model cannot see pictures."
+		return
+	}
+	resolved, err := tools.Resolve(s.Workspace, requested)
+	info, statErr := os.Stat(resolved)
+	if err != nil || statErr != nil {
+		item.content = requested + " is a picture outside this chat's folder, so it cannot be shown."
+		return
+	}
+	item.metadata = mergeResultMetadata(item.metadata, map[string]any{"picture": map[string]any{"path": filepath.ToSlash(requested), "bytes": info.Size()}})
+}
+
 func browserScreenshotMetadata(s *session.Session, name, content string) map[string]any {
 	if name != "shell" {
 		return nil

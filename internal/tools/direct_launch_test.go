@@ -266,11 +266,39 @@ func TestReadSelectorsNameConflictsBeforeOpeningTheFile(t *testing.T) {
 		{map[string]any{}, "path is required"},
 		{map[string]any{"path": "missing.txt", "windows": windows, "line": 1, "offset": 1}, "top-level offset, line"},
 		{map[string]any{"path": "missing.txt", "line": 2, "limit": 8}, "byte limit"},
-		{map[string]any{"path": "missing.txt", "lines": 3}, "add \"line\":1"},
+		// Item 384: lines alone reads from line 1, so it opens the file; mixed with bytes it is still named.
+		{map[string]any{"path": "missing.txt", "lines": 3, "offset": 1}, "byte offset"},
 	}
 	for _, item := range cases {
 		if _, err := read.Call(context.Background(), chat, item.args); err == nil || !strings.Contains(err.Error(), item.want) {
 			t.Errorf("validation for %#v = %v, want %q", item.args, err, item.want)
 		}
+	}
+}
+
+// Item 384: lines alone reads from line 1; a picture is named, not refused; other binary is refused.
+func TestReadFileLinesFromTheTopAndPicturesNamed384(t *testing.T) {
+	cfg := config.Defaults(t.TempDir())
+	read := NewReadFile(cfg.Tools.ReadFile)
+	chat := &session.Session{ID: "read-384", Workspace: cfg.Workspace}
+	text := ""
+	for line := 1; line <= 30; line++ {
+		text += fmt.Sprintf("row %d\n", line)
+	}
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00")
+	for name, data := range map[string][]byte{"x.txt": []byte(text), "shot.png": png, "blob.bin": {0, 1, 2}} {
+		if err := os.WriteFile(filepath.Join(cfg.Workspace, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := read.Call(context.Background(), chat, map[string]any{"path": "x.txt", "lines": 20})
+	if err != nil || !strings.Contains(got, "row 1\n") || !strings.Contains(got, "row 20") || strings.Contains(got, "row 21") {
+		t.Fatalf("lines alone: %q %v", got, err)
+	}
+	if got, err := read.Call(context.Background(), chat, map[string]any{"path": "shot.png"}); err != nil || got != PicturePrefix+"shot.png (29 bytes)" {
+		t.Fatalf("picture: %q %v", got, err)
+	}
+	if _, err := read.Call(context.Background(), chat, map[string]any{"path": "blob.bin"}); err == nil || !strings.Contains(err.Error(), "binary file refused") {
+		t.Fatalf("other binary: %v", err)
 	}
 }

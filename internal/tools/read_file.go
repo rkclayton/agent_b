@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,7 +48,7 @@ func (r *ReadFile) SchemaForWindow(nctx int) map[string]any {
 		"offset":             map[string]any{"type": "integer", "description": "One-based byte offset; byte mode only", "default": 1},
 		"limit":              map[string]any{"type": "integer", "description": "Maximum bytes to return; byte mode only", "default": defaultLimit, "maximum": cfg.MaxLimit},
 		"line":               map[string]any{"type": "integer", "description": "One-based starting line; line mode only", "minimum": 1},
-		"lines":              map[string]any{"type": "integer", "description": "Maximum lines to return; line mode only", "default": 200, "minimum": 1, "maximum": 2000},
+		"lines":              map[string]any{"type": "integer", "description": "Maximum lines to return; line mode only, from line 1 when line is absent", "default": 200, "minimum": 1, "maximum": 2000},
 		"windows":            map[string]any{"type": "array", "description": "Multiple reads. Put selectors inside each window and omit top-level offset, limit, line and lines. Example [{\"line\":1,\"lines\":10}].", "items": window, "minItems": 1, "maxItems": 32},
 		"visualization_only": map[string]any{"type": "boolean", "description": "Retain one bounded complete JSON file as a Visualization result reference instead of returning its rows"},
 		"structured_only":    structuredOnlySchema,
@@ -143,6 +144,12 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	if len(sample) > 8192 {
 		sample = sample[:8192]
 	}
+	// Item 384: a picture is not refused as binary. The result names it, and the run shows it to a
+	// model that reads images, as an attached picture is shown, or says this model cannot see it.
+	if !zipped && attachment.Classify(path) == attachment.Image && strings.HasPrefix(http.DetectContentType(sample), "image/") {
+		s.Touch(resolved)
+		return fmt.Sprintf("%s%s (%d bytes)", PicturePrefix, path, len(data)), nil
+	}
 	if bytes.IndexByte(sample, 0) >= 0 {
 		return "", failuref(FailureInvalidArgs, "binary file refused: %s; select a UTF-8 text file", path)
 	}
@@ -215,7 +222,7 @@ func readFileWindow(text string, args map[string]any, cfg config.ReadFileTool) (
 	if err := validateReadSelection(args); err != nil {
 		return "", declareCause(err, FailureInvalidArgs)
 	}
-	if _, lineMode := args["line"]; lineMode {
+	if lineMode(args) {
 		result, lineErr := numberedReadFileLines(text, number(args["line"], 1), number(args["lines"], 200))
 		if lineErr != nil {
 			return "", lineErr
@@ -252,14 +259,22 @@ func validateReadSelection(args map[string]any) error {
 		}
 		return nil
 	}
-	if _, line := args["line"]; line {
+	if lineMode(args) {
 		if fields := mixed("offset", "limit"); len(fields) > 0 {
 			return failuref(FailureInvalidArgs, "line mode cannot be combined with byte %s; keep line and optional lines", strings.Join(fields, ", "))
 		}
-	} else if _, lines := args["lines"]; lines {
-		return failuref(FailureInvalidArgs, "lines requires line; add \"line\":1 to read from the start")
 	}
 	return nil
+}
+
+// PicturePrefix opens read_file's result for a picture (item 384).
+const PicturePrefix = "picture: "
+
+// lineMode: line or lines selects lines; lines alone reads from line 1 (item 384).
+func lineMode(args map[string]any) bool {
+	_, line := args["line"]
+	_, lines := args["lines"]
+	return line || lines
 }
 
 func numberedReadFileLines(text string, line, count int) (string, error) {

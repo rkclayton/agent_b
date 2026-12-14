@@ -179,7 +179,8 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   every answer begins with one `[file sha256=<12 hex>]` line — the digest of the WHOLE file, not of the window — which `edit_file` takes back as `read_sha256`.
   Byte mode uses a one-based byte offset and budget; its header reports `offset`, source `bytes`, `total`, `more`, optional `next_offset`, `start_line`,
   `start_mid_line`, and `end_mid_line`, with display line prefixes outside the byte budget.
-  Line mode uses one-based `line` and `lines` and cannot mix with byte arguments.
+  Line mode uses one-based `line` and `lines` and cannot mix with byte arguments; `lines` without `line` starts at line 1 (item 384).
+  A PNG, JPEG, GIF or WebP answers `picture: <path> (<n> bytes)`: a connection that reads images gets it on that tool message as an image part, bounded as attachments are; any other gets `<path> is a picture, and this model cannot see pictures.` Other binary files are refused.
   `windows` accepts 1–32 ordered `{label?,offset?,limit?}` or `{label?,line,lines?}` windows for the same path, cannot mix with top-level window arguments,
   and reports an invalid member under its own label without suppressing successful siblings.
   When `more` is true the returned cursor advances the corresponding mode.

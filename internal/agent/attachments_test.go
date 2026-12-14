@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -521,5 +522,79 @@ func TestARefusedAttachmentPartIsRetriedOnceAsText2wb(t *testing.T) {
 				t.Fatalf("refused: calls=%d lines=%v second=%s", len(bodies), lines, bodies[len(bodies)-1])
 			}
 		})
+	}
+}
+
+// Item 384: read_file of a picture shows it to a model that reads images, as one scaled image
+// part on the tool's message, and tells any other model in one line; the run goes on either way.
+func TestReadFileShowsAPictureToAModelThatReadsImages384(t *testing.T) {
+	for _, reads := range []bool{true, false} {
+		var bodies []map[string]any
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+			if request.URL.Path != "/v1/chat/completions" {
+				http.NotFound(w, request)
+				return
+			}
+			var body map[string]any
+			_ = json.NewDecoder(request.Body).Decode(&body)
+			bodies = append(bodies, body)
+			if len(bodies) == 1 {
+				writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{
+					map[string]any{"index": 0, "id": "pic", "type": "function", "function": map[string]any{"name": "read_file", "arguments": `{"path":"shots/wait.png"}`}},
+				}}, "finish_reason": "tool_calls"}}, "usage": map[string]any{"prompt_tokens": 100, "completion_tokens": 20}})
+				return
+			}
+			writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "seen"}, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": 100, "completion_tokens": 1}})
+		}))
+		cfg := config.Defaults(t.TempDir())
+		connection := cfg.Connections[0]
+		connection.ID, connection.Label, connection.BaseURL, connection.Model = "main", "main", server.URL, "test-model"
+		connection.RequestTimeoutS, connection.Context.NCtx, connection.Context.ReserveOutput = 5, 32768, 10240
+		connection.Capabilities.NCtx, connection.Capabilities.Streaming, connection.Capabilities.ToolCalls = 32768, true, true
+		connection.ReadsImages = reads
+		cfg.Connections = []config.Connection{connection}
+		cfg.Agents = []config.Agent{{Name: "Main", B: "main", Toolset: config.FullToolset()}}
+		bus := newCapturedBus()
+		runner := NewRunner(bus.Bus, tools.New(tools.NewReadFile(cfg.Tools.ReadFile)), &PromptRenderer{text: "system {{workspace}} {{memory}} {{tools}}"}, cfg.Connection, func() config.Config { return cfg })
+		item := &session.Session{ID: "main", ConnectionID: "main", Workspace: t.TempDir(), Run: session.RunState{Status: "running"}, Runnable: true, ToolsEnabled: map[string]bool{"read_file": true}, ToolCalls: map[string]int{}, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}, Budget: events.Budget{NCtx: 32768, Reserve: 10240}}
+		if err := os.MkdirAll(filepath.Join(item.Workspace, "shots"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(item.Workspace, "shots", "wait.png"), smallPNG(t), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		item.Append(events.Message{ID: "task", Role: "user", Category: "history", Content: "look at the screenshot"})
+		reason, _, turns := runner.Run(context.Background(), item, "r-picture")
+		server.Close()
+		if reason != "done" || turns != 2 || len(bodies) != 2 {
+			t.Fatalf("reads=%v: run=(%q,%d) requests=%d", reads, reason, turns, len(bodies))
+		}
+		var tool map[string]any
+		for _, message := range bodies[1]["messages"].([]any) {
+			if entry := message.(map[string]any); entry["role"] == "tool" {
+				tool = entry
+			}
+		}
+		parts, _ := tool["content"].([]any)
+		images := 0
+		for _, part := range parts {
+			if part.(map[string]any)["type"] == "image_url" {
+				images++
+			}
+		}
+		var journaled []events.Attachment
+		for _, event := range bus.Recent(item.ID) {
+			if data, _ := event.Data.(map[string]any); event.Type == events.MessageAppended {
+				if message, ok := data["message"].(events.Message); ok && message.ToolCallID == "pic" {
+					journaled = message.Attachments
+				}
+			}
+		}
+		if reads && (images != 1 || len(journaled) != 1 || journaled[0].Path != "shots/wait.png") {
+			t.Fatalf("a model that reads images got %d image parts, journal %#v: %#v", images, journaled, tool["content"])
+		}
+		if !reads && (images != 0 || len(journaled) != 0 || tool["content"] != "shots/wait.png is a picture, and this model cannot see pictures.") {
+			t.Fatalf("a model that cannot see got %#v", tool["content"])
+		}
 	}
 }

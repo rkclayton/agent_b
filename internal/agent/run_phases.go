@@ -1253,6 +1253,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 					fileMetadata := producedFileMetadata(x.s, item.call.Name, item.args)
 					item.metadata = mergeResultMetadata(item.metadata, fileMetadata)
 					item.metadata = mergeResultMetadata(item.metadata, browserScreenshotMetadata(x.s, item.call.Name, item.content))
+					pictureRead(x.s, x.connection, item)
 					x.recordToolOutput(item)
 				}
 			}
@@ -1319,6 +1320,11 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 				if strings.EqualFold(filepath.Ext(path), ".png") {
 					message.Attachments = []events.Attachment{{Path: path, Bytes: bytes}}
 				}
+			}
+			if picture, ok := item.metadata["picture"].(map[string]any); ok {
+				path, _ := picture["path"].(string)
+				bytes, _ := picture["bytes"].(int64)
+				message.Attachments = []events.Attachment{{Path: path, Bytes: bytes}}
 			}
 			x.s.Append(message)
 			r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, map[string]any{"message": message}))

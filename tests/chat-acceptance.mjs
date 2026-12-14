@@ -43,6 +43,11 @@ let operatorSkillDraftSource = "";
 let slowAccountingArmed = false;
 const slowAccountingTrace = [];
 const notificationPosts = [];
+const repositoryPromptCopies = [];
+let ownedScheduleStarts = 0;
+const ownedScheduleName = "Fixture scheduled report";
+const ownedScheduleReport = "FIXTURE SCHEDULE REPORT COMPLETE";
+const ownedScheduleDraft = "UNPUBLISHED FIXTURE DRAFT";
 let watchPrice = 950;
 let watchPhrase = "waiting";
 let priceAlerted = false;
@@ -204,6 +209,21 @@ const fakeHandler = async (request, response) => {
 	if (!body.stream && user === "Reply OK.") {
 		response.setHeader("Content-Type", "application/json");
 		return void response.end(JSON.stringify({ choices: [{ message: { content: "OK" }, finish_reason: "stop" }], usage: { prompt_tokens: response.agentbPromptTokens, completion_tokens: 1 } }));
+	}
+	if (user === "acceptance: repository history") return stream(response, { content: "REPOSITORY HISTORY FIXTURE" });
+	if (user === "acceptance: repository instructions") {
+		const copies = (body.messages || []).reduce((sum, message) => sum + String(message.content).split("Use the fixture convention.").length - 1, 0);
+		repositoryPromptCopies.push(copies);
+		return stream(response, { content: "Acceptance response." });
+	}
+	if (user === "acceptance: create owned schedule") {
+		if (hasToolAfterLatestUser(body)) return stream(response, { content: "FIXTURE SCHEDULE CREATED" });
+		return stream(response, { tool_calls: [{ index: 0, id: "fixture-schedule-create", type: "function", function: { name: "cronjob", arguments: JSON.stringify({ action: "create", schedule: "in 1h", name: ownedScheduleName, prompt: "acceptance: run owned schedule" }) } }] }, "tool_calls");
+	}
+	if (user.includes("acceptance: run owned schedule")) {
+		if (hasToolAfterLatestUser(body)) return stream(response, { content: ownedScheduleReport });
+		ownedScheduleStarts++;
+		return stream(response, { content: ownedScheduleDraft, tool_calls: [{ index: 0, id: "fixture-schedule-read", type: "function", function: { name: "list_dir", arguments: JSON.stringify({ path: "." }) } }] }, "tool_calls");
 	}
 	if (user.includes("acceptance: create real-clock cron jobs")) {
 		const count = toolCountAfterLatestUser(body);
@@ -926,19 +946,33 @@ if (args.journey && !["scheduled-work", "skills", "chat-management"].includes(ar
     // item 34b: New chat keeps a chat that has no turn yet, so the selection
     // may stay; any selected chat without a turn serves here
     await browser.wait(`Boolean(new URLSearchParams(location.search).get('session'))`, "repository chat selected");
+    const selected = new URL(page.url()).searchParams.get("session");
+    await setTask("acceptance: repository history");
+    await waitProjectedChatText(selected, "REPOSITORY HISTORY FIXTURE", "repository saved history");
+    await settleSession(selected, "changing the saved chat folder");
     await page.locator(".chat-folder-choices").getByRole("button", { name: /^Folder/ }).click();
     await page.getByRole("button", { name: "Choose folder…" }).click();
     await page.locator("#chat-task").waitFor({ state: "visible" });
     await page.locator(".chat-folder-choices").getByRole("button", { name: /Folder.*fixture-repo/ }).waitFor({ state: "visible" });
     assert.deepEqual(await readdir(repo), ["AGENT_B.md"]);
+    assert.equal(await readFile(join(repo, "AGENT_B.md"), "utf8"), "Use the fixture convention.\n");
     record("repository-registration-preserves-files");
-    const selected = new URL(page.url()).searchParams.get("session");
-    const current = (await state()).sessions[selected];
+    const mutation = (await state()).mutation_token;
+    await json(`http://127.0.0.1:${appPort}/api/sessions/${selected}/close`, { method: "POST", headers: { "X-AgentB-Mutation-Token": mutation } });
+    await page.reload();
+    await page.locator(`.chat-list-row[data-session="${selected}"] .chat-list-name`).click();
+    await browser.wait(`new URLSearchParams(location.search).get('session') === ${JSON.stringify(selected)}`, "saved repository chat reopened");
+    await page.locator("#chat-log").getByText("REPOSITORY HISTORY FIXTURE", { exact: true }).waitFor({ state: "visible" });
+    const current = (await state(selected)).sessions[selected];
     assert.equal(current.workspace_dir.toLowerCase(), repo.toLowerCase());
-    assert.deepEqual(current.project_files, [join(repo, "AGENT_B.md")]);
+    assert.deepEqual(current.project_files ?? [], []);
+    assert.deepEqual(repositoryPromptCopies, []);
+    record("repository-saved-chat-opens-before-preparation");
     await setTask("acceptance: repository instructions");
     await waitProjectedChatText(selected, "Acceptance response.", "repository chat answer");
-    assert.equal(await page.locator("#chat-log").getByText("AGENT_B.md", { exact: false }).count(), 1);
+    assert.deepEqual(repositoryPromptCopies, [1]);
+    assert.deepEqual(await readdir(repo), ["AGENT_B.md"]);
+    assert.equal(await readFile(join(repo, "AGENT_B.md"), "utf8"), "Use the fixture convention.\n");
     record("repository-chat-loads-named-instructions");
     await page.unroute("**/api/folder-picker");
   } else if (name === "settings-pages" || name === "connections") {
@@ -985,6 +1019,39 @@ if (args.journey && !["scheduled-work", "skills", "chat-management"].includes(ar
   }
   record(`journey-${name}`);
   await finishJourney(name, sessionID);
+}
+
+if (journeyName === "scheduled-work") {
+  const owner = new URL(page.url()).searchParams.get("session");
+  assert.ok(owner, "the schedule needs a selected owner chat");
+  await setTask("acceptance: create owned schedule");
+  await waitProjectedChatText(owner, "FIXTURE SCHEDULE CREATED", "schedule created from chat");
+  await settleSession(owner, "running the newly created schedule");
+  const origin = `http://127.0.0.1:${appPort}`;
+  const { jobs } = await json(`${origin}/api/schedules`);
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].owner, owner);
+  const ownerRow = page.locator(`.chat-list-row[data-session="${owner}"]`);
+  await ownerRow.getByRole("button", { name: /^1 schedule,/ }).click();
+  assert.equal(await page.locator(".chat-list-row .chat-schedule-robot").count(), 1);
+  const drawer = page.getByRole("dialog", { name: "Schedules", exact: true });
+  await drawer.getByText(ownedScheduleName, { exact: true }).waitFor({ state: "visible" });
+  record("schedule-is-listed-under-its-owner");
+  await drawer.getByRole("button", { name: "Run now", exact: true }).click();
+  await waitProjectedChatText(owner, ownedScheduleReport, "scheduled final report", 25000);
+  await waitEvent(owner, (event) => event.type === "message.appended" && event.data?.message?.scheduled_report, "scheduled report saved in the owner chat");
+  const reports = (await sessionEvents(owner)).filter((event) => event.data?.message?.scheduled_report);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].data.message.content, ownedScheduleReport);
+  assert.equal(ownedScheduleStarts, 1);
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await page.locator("#chat-log").getByText(ownedScheduleReport, { exact: true }).waitFor({ state: "visible" });
+  assert.equal(await page.locator("#chat-log").getByText(ownedScheduleReport, { exact: true }).count(), 1);
+  assert.equal(await page.locator("#chat-log").getByText(ownedScheduleDraft, { exact: true }).count(), 0);
+  record("schedule-run-leaves-one-durable-final-report");
+  record("journey-scheduled-work");
+  await finishJourney("scheduled-work", owner);
 }
 
 if (cronOnly) {

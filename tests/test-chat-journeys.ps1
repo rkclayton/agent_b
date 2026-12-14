@@ -17,6 +17,7 @@ $decodedManifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'accep
 # pipeline object; enumerate it once so the thirteen journey objects stay thirteen.
 $manifest = @($decodedManifest | ForEach-Object { $_ })
 $known = @($manifest | ForEach-Object name)
+$RequiredJourneys += @($manifest | Where-Object { $_.required -eq $true } | ForEach-Object name)
 if (-not $Journeys.Count) { $Journeys = $known }
 foreach ($name in @($Journeys + $RequiredJourneys)) { if ($name -notin $known) { throw "Unknown acceptance journey: $name" } }
 if ([string]::IsNullOrWhiteSpace($EvidenceDirectory)) { $EvidenceDirectory = Join-Path $repository ('logs\evidence\journeys-' + [Guid]::NewGuid().ToString('N')) }

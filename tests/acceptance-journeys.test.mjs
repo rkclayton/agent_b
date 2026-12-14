@@ -11,11 +11,20 @@ const signer = readFileSync(new URL("../tools/sign-test-candidate.ps1", import.m
 test("every former packaged checkpoint belongs to exactly one named journey 2vm", () => {
   const former = [...source.matchAll(/record\("([^"]+)"\)/g)].map((match) => match[1]).filter((name) => !name.startsWith("journey-"));
   const expected = [...new Set(former)].sort();
-  const mapped = journeys.flatMap(({ steps }) => steps);
+  const mapped = journeys.flatMap(({ steps, legacy_cron_steps = [] }) => [...steps, ...legacy_cron_steps]);
   assert.equal(journeys.length, 13);
   assert.deepEqual([...new Set(mapped)].sort(), expected);
   assert.equal(mapped.length, new Set(mapped).size, "a former checkpoint is assigned more than once");
   assert.deepEqual(journeys.find(({ name }) => name === "undo")?.steps, []);
+});
+
+test("the repository and scheduled-work journeys report real failures 37v", () => {
+  assert.deepEqual(journeys.filter(({ required }) => required).map(({ name }) => name).sort(), ["repositories", "scheduled-work"]);
+  const scheduled = journeys.find(({ name }) => name === "scheduled-work");
+  assert.equal(scheduled.mode, "journey");
+  assert.deepEqual(scheduled.steps, ["schedule-is-listed-under-its-owner", "schedule-run-leaves-one-durable-final-report"]);
+  assert.ok(scheduled.legacy_cron_steps.includes("cron-real-clock-loud-and-silent"));
+  assert.match(runner, /\$RequiredJourneys \+= @\(\$manifest \| Where-Object \{ \$_\.required -eq \$true \}/);
 });
 
 test("the journey runner builds once, isolates profiles, and reruns one failure once 2vm", () => {

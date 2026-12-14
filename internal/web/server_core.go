@@ -482,6 +482,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/state", s.state)
 	// one read-only export of what this installation already knows.
 	mux.HandleFunc("/api/diagnostics", s.diagnostics)
+	mux.HandleFunc("/api/feedback/rating", s.replayGuard(s.feedbackRating))
+	mux.HandleFunc("/api/feedback/preview", s.replayGuard(s.feedbackPreview))
+	mux.HandleFunc("/api/feedback/content", s.replayGuard(s.feedbackContent))
 	mux.HandleFunc("/api/browser-session", s.browserSessionEndpoint)
 	mux.HandleFunc("/api/broker/status", s.brokerStatus)
 	mux.HandleFunc("/api/credentials", s.credentialsEndpoint)

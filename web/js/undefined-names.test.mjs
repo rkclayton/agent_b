@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const globals = new Set([
   "AbortController", "Array", "Blob", "Boolean", "CustomEvent", "Date", "Error", "EventSource", "File", "FileReader", "FormData", "JSON", "Map", "Math", "MutationObserver",
-  "Number", "Object", "Promise", "RegExp", "ResizeObserver", "Set", "String", "URL", "URLSearchParams", "WeakMap", "WeakSet", "WebSocket",
+  "Number", "Object", "Promise", "RegExp", "ResizeObserver", "Set", "String", "Uint8Array", "URL", "URLSearchParams", "WeakMap", "WeakSet", "WebSocket",
   "addEventListener", "alert", "atob", "btoa", "clearInterval", "clearTimeout", "confirm", "decodeURIComponent", "encodeURIComponent",
   "fetch", "getComputedStyle", "matchMedia", "parseFloat", "parseInt", "prompt", "queueMicrotask", "requestAnimationFrame",
   "setInterval", "setTimeout", "structuredClone",

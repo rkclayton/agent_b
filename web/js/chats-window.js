@@ -30,7 +30,7 @@ function activityLabel(value) {
   return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function createChatsWindow({ getTree, getSession, onTreeAction, onDelete, onRename, onOpen, onSearch }) {
+export function createChatsWindow({ getTree, getSession, onTreeAction, onDelete, onRename, onOpen, onSearch, onFeedback }) {
   const backdrop = element("div", "chats-window-backdrop"); backdrop.hidden = true;
   const sheet = element("section", "chats-window"); sheet.hidden = true; sheet.setAttribute("aria-label", "Chats"); sheet.setAttribute("aria-hidden", "true");
   const head = element("header", "chats-window-head"); const title = element("strong", "", "Chats"); const close = element("button", "chats-window-close", "×"); close.type = "button"; close.title = "Dismiss Chats"; close.setAttribute("aria-label","Close Chats"); head.append(title, close);
@@ -141,7 +141,17 @@ export function createChatsWindow({ getTree, getSession, onTreeAction, onDelete,
     const moveOne = element("button", "chat-list-menu-action", moveLabel); moveOne.dataset.menuReveal = ""; moveOne.onclick = () => chooseFolder([row.id], moveOne, anchor, row.id);
     const archiveOne=element("button","chat-list-menu-action",archiveLabel); archiveOne.onclick=()=>void runTree({action:"archive",id:row.id});
     const del = element("button", "chat-list-menu-action alarm", deleteLabel); del.onclick = async () => { if (!await requestConfirmation(scheduleDeleteMessage(row.id, DELETE_CHAT_QUESTION.message), { ...DELETE_CHAT_QUESTION, anchor })) return; try { await onDelete(row.id); refresh(); } catch (error) { errors.set(row.id, error.message); refresh(); } };
-    for (const button of [rename, moveOne, archiveOne, del, ...removals]) button.type = "button"; menu.append(moveOne, ...removals, rename); if(!["running","queued","stopping","paused"].includes(session.run?.status)&&!session.pending_approval)menu.append(archiveOne); menu.append(del); openMenu();
+    for (const button of [rename, moveOne, archiveOne, del, ...removals]) button.type = "button";
+    menu.append(moveOne, ...removals, rename);
+    if (onFeedback) {
+      const feedback = element("button", "chat-list-menu-action", "Give feedback");
+      feedback.type = "button";
+      feedback.onclick = () => { activeRowMenu?.controller.close(); onFeedback(row.id, row.name, anchor); };
+      menu.append(feedback);
+    }
+    if (!["running","queued","stopping","paused"].includes(session.run?.status) && !session.pending_approval) menu.append(archiveOne);
+    menu.append(del);
+    openMenu();
   };
 
   function createRow(id) {

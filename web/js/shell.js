@@ -7,6 +7,7 @@ import { surfaceForPage } from "./surfaces.js";
 import { connectionHealth } from "./settings-connections.js";
 import { beginNavigation } from "./navigation-telemetry.js";
 import { arrangeChats, menuLabels, panelDrag } from "./chat-list.js";
+import { openChatFeedback } from "./feedback.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
 import { createAppMenus } from "./app-menus.js";
 import "./app-close.js";
@@ -89,6 +90,7 @@ function createShell(options = {}) {
     onDelete: deleteIndexedChat,
     onRename: async (id, label) => { await api(`/api/sessions/${encodeURIComponent(id)}`, { label }); reduce({ type:"snapshot", data:await api("/api/state", undefined, "GET") }); renderChatPanel(); },
     onOpen: openIndexedChat,
+    onFeedback: openChatFeedback,
 		onSearch: (query) => api(`/api/chats/search?q=${encodeURIComponent(query)}`, undefined, "GET"),
   });
   searchChatsButton.onclick = () => chatsWindow.open();
@@ -536,9 +538,11 @@ function createShell(options = {}) {
           actions.push(add);
         }
         const rename = button("Rename", "Rename", "chat-list-menu-action"); rename.onclick = () => { menuControllers.get(menu)?.close(); beginRename(row, session); };
+        const feedback = button("Give feedback", "Give feedback", "chat-list-menu-action");
+        feedback.onclick = () => { menuControllers.get(menu)?.close(); openChatFeedback(session.id, displayedName(session), more); };
         const archive = button("Archive", "Archive", "chat-list-menu-action"); archive.onclick = () => { menuControllers.get(menu)?.close(); void act({ action:"archive", id:session.id }, false, { kind:"chat", id:session.id }); };
         const remove = button("Delete", "Delete", "chat-list-menu-action alarm"); remove.onclick = async () => { menuControllers.get(menu)?.close(); if (await requestConfirmation(scheduleDeleteMessage(session.id, DELETE_CHAT_QUESTION.message), { ...DELETE_CHAT_QUESTION, anchor: more })) void deleteChat(session); };
-        menu.append(...actions, rename); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); revealMenu(menu, more);
+        menu.append(...actions, rename, feedback); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); revealMenu(menu, more);
       };
       if (renaming) {
         row.append(renameEditor(session));

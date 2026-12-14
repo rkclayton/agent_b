@@ -4,6 +4,7 @@ import { renderMarkdown } from "./markdown.js";
 import { changeDetail, changedFiles, partialComparison, partialNoteMemory, renderFileChanges } from "./file-changes.js";
 import { createSourceCards, recordCitationSource } from "./chat-citations.js";
 import { createResponseActions, speech } from "./response-actions.js";
+import { openFeedback, visibleFeedbackText } from "./feedback.js";
 import { createVisualization } from "./visualization.js";
 import { setWaitProgress, waitElement } from "./wait.js";
 import { operatorLogEntry } from "./operator-log.js";
@@ -16,7 +17,7 @@ import { createApprovalCard } from "./approval.js";
 import { callServiceKey, callServiceStatus } from "./call-service-display.js";
 import { attachmentChipFile, attachmentMetadata, uploadAttachment } from "./attachment-upload.js";
 import { attachmentReadability } from "./attachment-readability.js";
-import { agentAuthor, isRunning, isUnstartedChat, openSessions } from "./chat-lifecycle.js";
+import { agentAuthor, chatName, isRunning, isUnstartedChat, openSessions } from "./chat-lifecycle.js";
 import { renderSendStop } from "./stop-state.js";
 import { activeRunMS, runTimeHover } from "./run-summary.js";
 import { toolTooltip, tooltipText, unlessRepeated } from "./step-tooltip.js";
@@ -975,6 +976,8 @@ function renderResponse(session, entry) {
     nodes.push(renderTurnWork(session, view, `${entry.key}:worked`, entry.run_id, classified, active, entry.outcome, changedFiles));
     if (active) activeWorkRendered = true;
   }
+  const media = !active && !finalBlock && entry.items.findLast(item =>
+    item.type === "tool" && item.result?.ok === true && (item.name === "image" || item.result.visualization));
   if (finalBlock) {
     const answer = renderResponseBlock(view, finalBlock, true, session.id, entry.sources);
     if (!view.finished) {
@@ -982,15 +985,16 @@ function renderResponse(session, entry) {
       view.finished.className = "chat-finished-answer";
     }
     const cards = responseSourceCards(view, finalBlock, session.id, entry.sources);
-    reconcileChildren(view.finished, [answer, cards, finalBlock.prose.text ? responseActionsRow(view, finalBlock) : null].filter(Boolean));
+    reconcileChildren(view.finished, [answer, cards, finalBlock.prose.text ? responseActionsRow(session, view, finalBlock.prose, finalBlock) : null].filter(Boolean));
     nodes.push(view.finished);
-  } else if (view.actions) {
+  } else if (!media && view.actions) {
     view.actions.node.dispose();
     view.actions = null;
   }
   if (!active && remainingFiles.size) {
     nodes.push(renderDeliveredFiles(session, view, Array.from(remainingFiles)));
   }
+  if (media) nodes.push(responseActionsRow(session, view, media));
   reconcileChildren(view.rows, nodes);
   for (const key of view.blocks.keys()) if (!usedBlocks.has(key)) view.blocks.delete(key);
   for (const key of view.visualizations.keys()) if (!visibleVisuals.has(key)) view.visualizations.delete(key);
@@ -998,8 +1002,7 @@ function renderResponse(session, entry) {
   return view.row;
 }
 
-function responseActionsRow(view, block) {
-  const item = block.prose;
+function responseActionsRow(session, view, item, block) {
   const previous = view.actions?.item;
   if (previous?.key !== item.key || previous?.text !== item.text || previous?.responded_at !== item.responded_at) {
     view.actions?.node.dispose();
@@ -1010,8 +1013,22 @@ function responseActionsRow(view, block) {
       for (const control of text.querySelectorAll("button,[hidden],[aria-hidden='true']")) control.remove();
       return text.textContent || item.text;
     };
-    view.actions = { item, node: createResponseActions(document, { id: item.key, markdown: item.text, spoken, respondedAt: item.responded_at }) };
+    const rate = (value, trigger) => {
+      const current = store.sessions[session.id];
+      if (!current || store.selection.session_id !== session.id) return;
+      const entry = view.actions.item;
+      let index = current.chat.indexOf(entry);
+      if (index < 0) {
+        index = current.chat.findIndex(candidate => candidate.key === entry.key);
+        if (index < 0 || current.chat.findLastIndex(candidate => candidate.key === entry.key) !== index) return;
+      }
+      const target = { session_id: session.id, entry_key: entry.key, index: Number(current.history_start || 0) + index };
+      const answer = block && view.blocks.get(block.key)?.answer;
+      openFeedback({ target, label: chatName(current), excerpt: answer ? () => visibleFeedbackText(answer) : null }, trigger, value);
+    };
+    view.actions = { item, node: createResponseActions(document, { id: item.key, markdown: block ? item.text : "", spoken, respondedAt: item.responded_at, rate }) };
   }
+  view.actions.item = item;
   return view.actions.node;
 }
 

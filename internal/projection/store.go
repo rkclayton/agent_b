@@ -262,6 +262,29 @@ func (s *Store) ToolResult(sessionID, key string) (ChatEntry, bool) {
 	return FindToolResult(s.states[sessionID].Chat, key)
 }
 
+// FeedbackEntry checks the visible history position supplied by the client.
+// A stale position is refused without loading or searching another page.
+func (s *Store) FeedbackEntry(sessionID, key string, index int) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	state := s.states[sessionID]
+	if key == "" || index < 0 || index >= len(state.Chat) {
+		return false
+	}
+	item := state.Chat[index]
+	if item.Key != key {
+		return false
+	}
+	if item.RunID != "" && item.RunID == state.Run.RunID {
+		switch state.Run.Status {
+		case "running", "queued", "paused", "stopping", "held":
+			return false
+		}
+	}
+	return item.Type == "agent" && item.Done && item.Text != "" ||
+		item.Type == "tool" && item.Result["ok"] == true && (item.Result["visualization"] != nil || item.Name == "image")
+}
+
 func (s *Store) HasChatKey(sessionID, key string) bool {
 	s.seed(sessionID)
 	s.mu.RLock()

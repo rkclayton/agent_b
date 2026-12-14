@@ -80,7 +80,9 @@ test("the relay kind table and the vectors agree, and D9 and D10 are decided", (
   const vectors = JSON.parse(readFileSync(vectorsPath, "utf8"));
   const table = relayKindTable(text);
   assert.ok(table.carried.length > 20 && table.waits.length === 10, "the table's two rows were read");
-  assert.deepEqual(vectors.relay_kinds.carried, table.carried);
+  const folders = JSON.parse(readFileSync(new URL("../internal/appmessage/testdata/chat-folders-v1.json", import.meta.url), "utf8"));
+  assert.ok(JSON.stringify(folders).includes('"route":"chat.move"'));
+  assert.deepEqual(table.carried, vectors.relay_kinds.carried.flatMap(kind => kind === "chat.create" ? [kind, "chat.move"] : [kind]));
   assert.deepEqual(vectors.relay_kinds.waits, table.waits);
   assert.equal(vectors.relay_kinds.error_word, "direct_route_required");
   assert.ok(text.includes("`direct_route_required`"), "the document names the error word");

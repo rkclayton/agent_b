@@ -204,8 +204,8 @@
               "compaction_serial": 0,
               "completed_stages": [],
               "dispatch_alarm": false,
-              "stage": "",
-              "stage_state": "",
+              "stage": "assemble",
+              "stage_state": "enter",
               "started_at": 1767225602000,
               "state_started_at": 1767225602000
             }
@@ -263,8 +263,8 @@
               "compaction_serial": 0,
               "completed_stages": [],
               "dispatch_alarm": false,
-              "stage": "",
-              "stage_state": "",
+              "stage": "assemble",
+              "stage_state": "enter",
               "started_at": 1767225602000,
               "state_started_at": 1767225602000,
               "stream": {
@@ -279,6 +279,10 @@
                 "reasoning_tokens": 0,
                 "started_at": 1767225603000,
                 "total_chars": 0
+              },
+              "wait": {
+                "kind": "model_waiting",
+                "since_ms": 1767225603000
               }
             }
           },
@@ -343,8 +347,8 @@
               "compaction_serial": 0,
               "completed_stages": [],
               "dispatch_alarm": false,
-              "stage": "",
-              "stage_state": "",
+              "stage": "assemble",
+              "stage_state": "enter",
               "started_at": 1767225602000,
               "state_started_at": 1767225602000,
               "stream": {
@@ -442,8 +446,8 @@
               "compaction_serial": 0,
               "completed_stages": [],
               "dispatch_alarm": false,
-              "stage": "",
-              "stage_state": "",
+              "stage": "assemble",
+              "stage_state": "enter",
               "started_at": 1767225602000,
               "state_started_at": 1767225605000,
               "stream": {
@@ -525,8 +529,8 @@
               "compaction_serial": 0,
               "completed_stages": [],
               "dispatch_alarm": false,
-              "stage": "",
-              "stage_state": "",
+              "stage": "assemble",
+              "stage_state": "enter",
               "started_at": 1767225602000,
               "state_started_at": 1767225606000,
               "stream": {
@@ -730,8 +734,8 @@
               "compaction_serial": 0,
               "completed_stages": [],
               "dispatch_alarm": false,
-              "stage": "",
-              "stage_state": "",
+              "stage": "assemble",
+              "stage_state": "enter",
               "started_at": 1767225602000,
               "state_started_at": 1767225606000,
               "stream": {

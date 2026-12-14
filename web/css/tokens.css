@@ -49,7 +49,9 @@ button:hover{background:rgba(232,238,244,.12)}button:active{background:rgba(232,
 .agent-robot-press{display:none;fill:none;stroke:var(--mute);stroke-width:1.5;stroke-linecap:round;transform-box:fill-box;transform-origin:center}.agent-robot[data-doing=compacting] .agent-robot-press{display:block;animation:agent-robot-press 1.9s ease-in-out infinite}.agent-robot[data-doing=compacting] .agent-robot-head{animation:agent-robot-crush 1.9s ease-in-out infinite}.agent-robot[data-doing=compacting] .agent-robot-eyes{animation:none}.agent-robot[data-doing=compacting] .agent-robot-eye{animation:agent-robot-squint 1.9s ease-in-out infinite}.agent-robot[data-doing=compacting] .agent-robot-mouth{animation:agent-robot-flatten 1.9s ease-in-out infinite}.agent-robot[data-doing=compacting] .agent-robot-lamp{animation:agent-robot-tick .95s steps(1,end) infinite}
 .shell-app-robot .shell-idle-mark{display:none;color:color-mix(in srgb,var(--ink) 65%,var(--mute))}
 .shell-app-robot.idle svg > :not(.shell-idle-mark){display:none}
-.shell-app-robot.idle .shell-idle-mark{display:inline}
+.shell-app-robot.idle .shell-idle-mark{display:inline;transform:translate(-.25px,-.5px)}
+/* item 382: the mark is centred over New chat + (24px from the window's edge, the bar pads 4px); what follows keeps its place */
+.shell-left{margin-left:-2px}.shell-app-robot{margin-right:2px}
 .well-robot{--line:var(--mute)}
 .well-robot{width:48px;height:48px;color:var(--signal)}
 .well-robot .agent-robot-line,.well-robot .agent-robot-shell,.well-robot .agent-robot-mouth{stroke:var(--line)}

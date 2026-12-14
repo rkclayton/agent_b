@@ -515,8 +515,8 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "",
-      "stage_state": "",
+      "stage": "assemble",
+      "stage_state": "enter",
       "completed_stages": [],
       "active_tool": "",
       "alarm_tool": "",
@@ -565,21 +565,6 @@
       "queue_position": 0,
       "partial": "",
       "last_stop_reason": ""
-     }
-    },
-    {
-     "op": "replace",
-     "path": "/activity",
-     "value": {
-      "stage": "assemble",
-      "stage_state": "enter",
-      "completed_stages": [],
-      "active_tool": "",
-      "alarm_tool": "",
-      "dispatch_alarm": false,
-      "compaction_serial": 0,
-      "started_at": 21037,
-      "state_started_at": 21038
      }
     },
     {
@@ -753,6 +738,10 @@
      "value": {
       "stage": "assemble",
       "stage_state": "exit",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 21330
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -830,6 +819,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 21330
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -891,6 +884,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 21330
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -958,6 +955,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 21330
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1025,6 +1026,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 21330
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1092,6 +1097,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 21330
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1159,6 +1168,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 21330
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1239,6 +1252,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1311,6 +1328,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1383,6 +1404,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1455,6 +1480,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1527,6 +1556,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1599,6 +1632,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1671,6 +1708,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1743,6 +1784,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1815,6 +1860,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1887,6 +1936,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -1959,6 +2012,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2031,6 +2088,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2103,6 +2164,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2175,6 +2240,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2247,6 +2316,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2319,6 +2392,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2391,6 +2468,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2463,6 +2544,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2535,6 +2620,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2607,6 +2696,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2679,6 +2772,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2751,6 +2848,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2818,6 +2919,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2885,6 +2990,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -2952,6 +3061,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -3019,6 +3132,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -3086,6 +3203,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -3153,6 +3274,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -3220,6 +3345,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -3287,6 +3416,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -3354,6 +3487,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 23085
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -5415,6 +5552,10 @@
      "value": {
       "stage": "assemble",
       "stage_state": "exit",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 25237
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -5509,6 +5650,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 25237
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -5587,6 +5732,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 25237
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -5665,6 +5814,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 25237
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -5743,6 +5896,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 25237
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -5834,6 +5991,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 25527
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -5917,6 +6078,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 25527
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -6000,6 +6165,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 25527
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -6083,6 +6252,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 25527
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -6166,6 +6339,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 25527
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -6249,6 +6426,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 25527
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -6332,6 +6513,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 25527
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -6415,6 +6600,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 25527
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -6498,6 +6687,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 25527
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -11479,7 +11672,7 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "wait_user",
+      "stage": "assemble",
       "stage_state": "enter",
       "completed_stages": [
        "assemble",
@@ -11844,6 +12037,10 @@
      "value": {
       "stage": "assemble",
       "stage_state": "exit",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 50946
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -11938,6 +12135,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 50946
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -12016,6 +12217,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 50946
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -12094,6 +12299,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 50946
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -12172,6 +12381,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 50946
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -12250,6 +12463,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 50946
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -12341,6 +12558,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -12424,6 +12645,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -12507,6 +12732,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -12590,6 +12819,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -12673,6 +12906,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -12756,6 +12993,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -12839,6 +13080,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -12922,6 +13167,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -13005,6 +13254,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -13088,6 +13341,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -13171,6 +13428,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -13254,6 +13515,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -13337,6 +13602,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -13420,6 +13689,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -13503,6 +13776,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -13586,6 +13863,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -13669,6 +13950,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -13752,6 +14037,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -13835,6 +14124,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -13918,6 +14211,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -14001,6 +14298,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -14084,6 +14385,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -14167,6 +14472,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -14250,6 +14559,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -14333,6 +14646,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -14416,6 +14733,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -14499,6 +14820,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -14582,6 +14907,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -14665,6 +14994,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -14748,6 +15081,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -14831,6 +15168,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -14914,6 +15255,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -14997,6 +15342,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -15080,6 +15429,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -15163,6 +15516,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -15246,6 +15603,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -15329,6 +15690,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -15412,6 +15777,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -15490,6 +15859,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -15568,6 +15941,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -15646,6 +16023,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -15724,6 +16105,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -15802,6 +16187,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -15880,6 +16269,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -15958,6 +16351,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -16036,6 +16433,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -16114,6 +16515,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -16192,6 +16597,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -16270,6 +16679,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -16348,6 +16761,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -16426,6 +16843,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -16504,6 +16925,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -16582,6 +17007,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -16660,6 +17089,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -16738,6 +17171,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -16816,6 +17253,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -16894,6 +17335,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -16972,6 +17417,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -17050,6 +17499,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -17128,6 +17581,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -17206,6 +17663,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -17284,6 +17745,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -17362,6 +17827,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -17440,6 +17909,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -17518,6 +17991,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -17596,6 +18073,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -17674,6 +18155,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -17752,6 +18237,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -17830,6 +18319,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -17908,6 +18401,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -17986,6 +18483,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -18064,6 +18565,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -18142,6 +18647,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -18220,6 +18729,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -18298,6 +18811,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -18376,6 +18893,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -18454,6 +18975,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -18532,6 +19057,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -18610,6 +19139,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -18688,6 +19221,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -18766,6 +19303,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -18844,6 +19385,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -18922,6 +19467,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -19000,6 +19549,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -19078,6 +19631,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -19156,6 +19713,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -19234,6 +19795,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -19312,6 +19877,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -19390,6 +19959,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -19468,6 +20041,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -19546,6 +20123,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -19624,6 +20205,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -19702,6 +20287,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -19780,6 +20369,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -19858,6 +20451,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -19936,6 +20533,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -20014,6 +20615,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 51660
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -23014,6 +23619,10 @@
      "value": {
       "stage": "assemble",
       "stage_state": "exit",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 60377
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -23108,6 +23717,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 60377
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -23186,6 +23799,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 60377
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -23264,6 +23881,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 60377
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -23342,6 +23963,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 60377
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -23433,6 +24058,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -23516,6 +24145,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -23599,6 +24232,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -23682,6 +24319,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -23765,6 +24406,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -23848,6 +24493,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -23931,6 +24580,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -24014,6 +24667,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -24097,6 +24754,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -24180,6 +24841,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -24263,6 +24928,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -24346,6 +25015,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -24429,6 +25102,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -24512,6 +25189,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -24595,6 +25276,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -24678,6 +25363,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -24761,6 +25450,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -24844,6 +25537,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -24927,6 +25624,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],
@@ -25010,6 +25711,10 @@
      "value": {
       "stage": "call_model",
       "stage_state": "enter",
+      "wait": {
+       "kind": "model_thinking",
+       "since_ms": 60676
+      },
       "completed_stages": [
        "assemble"
       ],

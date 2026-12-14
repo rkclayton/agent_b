@@ -364,8 +364,8 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "",
-      "stage_state": "",
+      "stage": "assemble",
+      "stage_state": "enter",
       "completed_stages": [],
       "active_tool": "",
       "alarm_tool": "",
@@ -419,8 +419,12 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "",
-      "stage_state": "",
+      "stage": "assemble",
+      "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 1577836803000
+      },
       "completed_stages": [],
       "active_tool": "",
       "alarm_tool": "",
@@ -501,8 +505,8 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "",
-      "stage_state": "",
+      "stage": "assemble",
+      "stage_state": "enter",
       "completed_stages": [],
       "active_tool": "",
       "alarm_tool": "",
@@ -585,8 +589,8 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "",
-      "stage_state": "",
+      "stage": "assemble",
+      "stage_state": "enter",
       "completed_stages": [],
       "active_tool": "recall",
       "alarm_tool": "",
@@ -669,8 +673,8 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "",
-      "stage_state": "",
+      "stage": "assemble",
+      "stage_state": "enter",
       "completed_stages": [],
       "active_tool": "",
       "alarm_tool": "",
@@ -745,8 +749,12 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "",
-      "stage_state": "",
+      "stage": "assemble",
+      "stage_state": "enter",
+      "wait": {
+       "kind": "model_waiting",
+       "since_ms": 1577836807000
+      },
       "completed_stages": [],
       "active_tool": "",
       "alarm_tool": "",
@@ -829,8 +837,8 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "",
-      "stage_state": "",
+      "stage": "assemble",
+      "stage_state": "enter",
       "completed_stages": [],
       "active_tool": "",
       "alarm_tool": "",
@@ -925,8 +933,8 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "",
-      "stage_state": "",
+      "stage": "assemble",
+      "stage_state": "enter",
       "completed_stages": [],
       "active_tool": "shell",
       "alarm_tool": "",
@@ -1000,8 +1008,8 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "",
-      "stage_state": "",
+      "stage": "assemble",
+      "stage_state": "enter",
       "completed_stages": [],
       "active_tool": "list_dir",
       "alarm_tool": "",
@@ -1075,8 +1083,8 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "",
-      "stage_state": "",
+      "stage": "assemble",
+      "stage_state": "enter",
       "completed_stages": [],
       "active_tool": "read_file",
       "alarm_tool": "",
@@ -1178,8 +1186,8 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "",
-      "stage_state": "",
+      "stage": "assemble",
+      "stage_state": "enter",
       "completed_stages": [],
       "active_tool": "read_file",
       "alarm_tool": "",

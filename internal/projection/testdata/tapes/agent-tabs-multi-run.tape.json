@@ -248,8 +248,8 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "",
-      "stage_state": "",
+      "stage": "assemble",
+      "stage_state": "enter",
       "completed_stages": [],
       "active_tool": "",
       "alarm_tool": "",
@@ -385,7 +385,7 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "wait_user",
+      "stage": "assemble",
       "stage_state": "enter",
       "completed_stages": [],
       "active_tool": "",
@@ -468,7 +468,7 @@
      "op": "replace",
      "path": "/activity",
      "value": {
-      "stage": "wait_user",
+      "stage": "assemble",
       "stage_state": "enter",
       "completed_stages": [],
       "active_tool": "",

@@ -19,6 +19,11 @@ import (
 
 const MetadataFile = "chat.json"
 
+var (
+	ErrChatFolder   = errors.New("chat folder is invalid or missing")
+	ErrChatNotFound = errors.New("chat not found")
+)
+
 // Windows readers can hold the replacement target open; writers also share a
 // temporary filename. One lock bounds coordination without a per-chat lock map.
 var metadataIO sync.RWMutex
@@ -64,12 +69,27 @@ func (s *Store) Create(id, label string, created time.Time) (string, error) {
 	if err := os.MkdirAll(s.root, 0o700); err != nil {
 		return "", err
 	}
+	return createChatAt(s.root, id, label, created)
+}
+
+func (s *Store) CreateInFolder(id, label, folder string, created time.Time) (string, error) {
+	parent, err := s.ExistingFolder(folder)
+	if err != nil {
+		return "", err
+	}
+	return createChatAt(parent, id, label, created)
+}
+
+func createChatAt(parent, id, label string, created time.Time) (string, error) {
+	if id == "" {
+		return "", fmt.Errorf("chat id is empty")
+	}
 	for {
-		name, err := availableChatName(s.root, label)
+		name, err := availableChatName(parent, label)
 		if err != nil {
 			return "", err
 		}
-		path := filepath.Join(s.root, name)
+		path := filepath.Join(parent, name)
 		if err := os.Mkdir(path, 0o700); os.IsExist(err) {
 			continue
 		} else if err != nil {
@@ -81,6 +101,36 @@ func (s *Store) Create(id, label string, created time.Time) (string, error) {
 		}
 		return path, nil
 	}
+}
+
+// ExistingFolder resolves a slash-delimited chat list folder selected by a
+// paired client. Chat homes and app storage do not belong in that picker.
+func (s *Store) ExistingFolder(relative string) (string, error) {
+	if relative == "" {
+		return s.root, nil
+	}
+	if len(relative) > 512 || relative == "." || !fs.ValidPath(relative) || strings.ContainsAny(relative, "\\:\x00\r\n") || AppOwnedFolder(strings.ToLower(relative)) {
+		return "", ErrChatFolder
+	}
+	parts := strings.Split(relative, "/")
+	if len(parts) > 32 {
+		return "", ErrChatFolder
+	}
+	path := s.root
+	for _, name := range parts {
+		if !filepath.IsLocal(name) || strings.HasSuffix(name, " ") || strings.HasSuffix(name, ".") {
+			return "", ErrChatFolder
+		}
+		path = filepath.Join(path, name)
+		info, err := os.Lstat(path)
+		if err != nil || !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return "", ErrChatFolder
+		}
+		if _, err = os.Lstat(filepath.Join(path, MetadataFile)); !os.IsNotExist(err) {
+			return "", ErrChatFolder
+		}
+	}
+	return path, nil
 }
 
 func WriteMetadata(path string, metadata Metadata) error {
@@ -273,14 +323,18 @@ func (s *Store) Move(id, folder string) (string, error) {
 	defer s.mu.Unlock()
 	entry, found, err := s.Find(id)
 	if err != nil || !found {
-		return "", errors.Join(err, fmt.Errorf("chat not found"))
+		return "", errors.Join(err, ErrChatNotFound)
 	}
 	parent, err := s.folder(folder)
 	if err != nil {
 		return "", err
 	}
-	if info, err := os.Stat(parent); err != nil || !info.IsDir() {
+	info, err := os.Stat(parent)
+	if err != nil || !info.IsDir() {
 		return "", fmt.Errorf("folder not found")
+	}
+	if previous, err := os.Stat(filepath.Dir(entry.Path)); err == nil && os.SameFile(info, previous) {
+		return entry.Path, nil
 	}
 	name, err := AvailableName(parent, filepath.Base(entry.Path))
 	if err != nil {

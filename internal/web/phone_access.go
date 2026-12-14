@@ -371,6 +371,13 @@ func (s *Server) scopedPhoneAccess(peer string, req appRequestUnit) []byte {
 	return s.appProblem(req.ID, http.StatusNotImplemented, "phone_access_required")
 }
 
+func (s *Server) phoneChatFolderScope(peer string) bool {
+	a := &s.phoneAccess
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return peer != "" && peer == a.peer && (a.profile == "" || s.profileRoot() == a.profile)
+}
+
 func (s *Server) setPhoneSetting(req appRequestUnit, a *phoneAccessState) []byte {
 	var asked struct {
 		Setting string          `json:"setting"`

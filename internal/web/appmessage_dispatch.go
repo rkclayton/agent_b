@@ -61,6 +61,7 @@ var appMessageRoutes = map[string]struct {
 	"state":                  {http.MethodGet, "/api/state"},
 	"resync":                 {http.MethodGet, "/api/state"},
 	"chat.create":            {http.MethodPost, "/api/sessions"},
+	"chat.move":              {http.MethodPost, "/api/chats/tree"},
 	"chat.open":              {http.MethodPost, ""},
 	"chat.rename":            {http.MethodPost, "/api/sessions/"},
 	"chat.delete":            {http.MethodDelete, "/api/sessions/"},
@@ -176,6 +177,18 @@ func (s *Server) DispatchAppMessage(deviceID string, unit []byte) []byte {
 	return s.dispatchAppMessage(deviceID, unit, nil)
 }
 
+func phoneCreateNamesFolder(request appRequestUnit) bool {
+	if request.Route != "chat.create" {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(request.Body, &fields) != nil {
+		return false
+	}
+	_, found := fields["folder"]
+	return found
+}
+
 func (s *Server) dispatchAppMessage(deviceID string, unit []byte, live *phoneStreamState) []byte {
 	var request appRequestUnit
 	if err := json.Unmarshal(unit, &request); err != nil {
@@ -187,6 +200,9 @@ func (s *Server) dispatchAppMessage(deviceID string, unit []byte, live *phoneStr
 	if phoneAccessRoute(request.Route) {
 		// The scope is checked on every part, including retries after revocation.
 		return s.scopedPhoneAccess(deviceID, request)
+	}
+	if (request.Route == "chat.move" || phoneCreateNamesFolder(request)) && !s.phoneChatFolderScope(deviceID) {
+		return s.appProblem(request.ID, http.StatusForbidden, "chat_scope_required")
 	}
 	cacheID := request.ID
 	if request.Route == "chat.attachment.upload" {
@@ -284,6 +300,18 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 			}
 			body, _ = json.Marshal(map[string]string{"action": action, "id": asked.SessionID})
 		}
+	case "chat.move":
+		var asked struct {
+			SessionID string  `json:"session_id"`
+			Folder    *string `json:"folder"`
+		}
+		if !decodePhoneFields(body, &asked) || !phoneChatID(asked.SessionID) {
+			return s.appProblem(request.ID, http.StatusBadRequest, "invalid_chat_move")
+		}
+		if asked.Folder == nil {
+			return s.appProblem(request.ID, http.StatusBadRequest, "chat_folder_invalid")
+		}
+		body, _ = json.Marshal(map[string]string{"action": "move", "id": asked.SessionID, "folder": *asked.Folder})
 	case "chat.archived":
 		if !decodePhoneFields(body, &struct{}{}) {
 			return s.appProblem(request.ID, http.StatusBadRequest, "an archived list request carries an empty object")
@@ -346,8 +374,14 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 				return s.appProblem(request.ID, http.StatusBadRequest, "the chat.create body is not an object")
 			}
 			for name := range fields {
-				if (request.Route != "chat.create" && name != "connection_id") || (request.Route == "chat.create" && name != "label" && name != "connection_id" && name != "agent_id") {
+				if (request.Route != "chat.create" && name != "connection_id") || (request.Route == "chat.create" && name != "label" && name != "connection_id" && name != "agent_id" && name != "folder") {
 					return s.appProblem(request.ID, http.StatusBadRequest, request.Route+" does not carry "+name)
+				}
+			}
+			if raw, found := fields["folder"]; found {
+				var folder *string
+				if json.Unmarshal(raw, &folder) != nil || folder == nil {
+					return s.appProblem(request.ID, http.StatusBadRequest, "chat_folder_invalid")
 				}
 			}
 		}

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "cases": [
+    {"name":"legacy-root","request":{"v":1,"kind":"request","id":"legacy-root","route":"chat.create","body":{"label":"Fixture root chat"}},"response":{"status":201,"folder":""}},
+    {"name":"create-in-folder","request":{"v":1,"kind":"request","id":"create-in-folder","route":"chat.create","body":{"label":"Fixture folder chat","folder":"Work"}},"response":{"status":201,"folder":"Work"}},
+    {"name":"create-unknown-folder","request":{"v":1,"kind":"request","id":"create-unknown-folder","route":"chat.create","body":{"folder":"Missing"}},"response":{"status":400,"error":"chat_folder_invalid"}},
+    {"name":"create-unsafe-folder","request":{"v":1,"kind":"request","id":"create-unsafe-folder","route":"chat.create","body":{"folder":"Work/../Later"}},"response":{"status":400,"error":"chat_folder_invalid"}},
+    {"name":"create-app-storage","request":{"v":1,"kind":"request","id":"create-app-storage","route":"chat.create","body":{"folder":"tool-results"}},"response":{"status":400,"error":"chat_folder_invalid"}},
+    {"name":"create-malformed-folder","request":{"v":1,"kind":"request","id":"create-malformed-folder","route":"chat.create","body":{"folder":null}},"response":{"status":400,"error":"chat_folder_invalid"}},
+    {"name":"move-between-folders","request":{"v":1,"kind":"request","id":"move-between-folders","route":"chat.move","body":{"session_id":"$chat","folder":"Later"}},"response":{"status":200,"folder":"Later"}},
+    {"name":"move-running-chat","given":"chat-running","request":{"v":1,"kind":"request","id":"move-running-chat","route":"chat.move","body":{"session_id":"$chat","folder":"Work"}},"response":{"status":409,"error":"chat_busy"}},
+    {"name":"move-other-pairing","given":"different-pairing","request":{"v":1,"kind":"request","id":"move-other-pairing","route":"chat.move","body":{"session_id":"$chat","folder":"Work"}},"response":{"status":403,"error":"chat_scope_required"}},
+    {"name":"move-unknown-chat","request":{"v":1,"kind":"request","id":"move-unknown-chat","route":"chat.move","body":{"session_id":"missing-fixture","folder":"Work"}},"response":{"status":404,"error":"chat_not_found"}},
+    {"name":"move-unknown-folder","request":{"v":1,"kind":"request","id":"move-unknown-folder","route":"chat.move","body":{"session_id":"$chat","folder":"Missing"}},"response":{"status":400,"error":"chat_folder_invalid"}},
+    {"name":"move-unsafe-folder","request":{"v":1,"kind":"request","id":"move-unsafe-folder","route":"chat.move","body":{"session_id":"$chat","folder":"../Work"}},"response":{"status":400,"error":"chat_folder_invalid"}},
+    {"name":"move-missing-folder","request":{"v":1,"kind":"request","id":"move-missing-folder","route":"chat.move","body":{"session_id":"$chat"}},"response":{"status":400,"error":"chat_folder_invalid"}},
+    {"name":"move-malformed-request","request":{"v":1,"kind":"request","id":"move-malformed-request","route":"chat.move","body":{"session_id":"$chat","folder":"Work","action":"delete"}},"response":{"status":400,"error":"invalid_chat_move"}},
+    {"name":"move-filesystem-refusal","given":"filesystem-error","request":{"v":1,"kind":"request","id":"move-filesystem-refusal","route":"chat.move","body":{"session_id":"$chat","folder":"Work"}},"response":{"status":409,"error":"chat_move_failed"}},
+    {"name":"move-to-root","request":{"v":1,"kind":"request","id":"move-to-root","route":"chat.move","body":{"session_id":"$chat","folder":""}},"response":{"status":200,"folder":""}}
+  ]
+}

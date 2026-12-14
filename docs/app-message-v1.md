@@ -185,7 +185,8 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `tool` | `POST /api/tools/{name}` | `{name,enabled}` and `agent_id` or `session_id` |
 | `state` | `GET /api/state` | `{}` |
 | `resync` | `GET /api/state` for one session | `{session_id}` |
-| `chat.create` | `POST /api/sessions` | `{label?,agent_id?,connection_id?}` — connection selection added 2026-09-30; agent selection added 2026-10-09 |
+| `chat.create` | `POST /api/sessions` | `{label?,agent_id?,connection_id?,folder?}` — connection selection added 2026-09-30; agent selection added 2026-10-09; folder added 2026-12-13 |
+| `chat.move` | `POST /api/chats/tree` | `{session_id,folder}` — 200 `{session_id,folder}`, added 2026-12-13 |
 | `chat.open` | open one chat's phone stream | `{session_id,have?}` — added 2026-10-13 |
 | `chat.history` | `GET /api/sessions/{session_id}/history` | `{session_id,before?}` — 50 older entries at a time |
 | `chat.list.page` | the next chats of the device's list | `{before,n?}` — added 2026-10-26 |
@@ -314,11 +315,15 @@ Everything else in the PC's own answer, its chat folder's path first, stays on t
 context-token count. It carries no URL path, credential, API key, system prompt, sampling value or
 probe finding.
 
-`chat.create` carries an optional `label`, `agent_id`, and legacy `connection_id`, and NOTHING ELSE. State lists safe agent rows `{id,name,connection_id,model,tools,read_only?}` beside connections. A named agent creates the chat on it. A released client naming a connection maps to `agent_b` when it uses that connection, otherwise the first matching agent. With neither id, the desktop uses `agent_b`. A known id creates the
+`chat.create` carries optional `label`, `agent_id`, legacy `connection_id`, and `folder`. State lists safe agent rows `{id,name,connection_id,model,tools,read_only?}` beside connections. A named agent creates the chat on it. A released client naming a connection maps to `agent_b` when it uses that connection, otherwise the first matching agent. With neither id, the desktop uses `agent_b`. A known id creates the
 same ordinary PC chat as choosing that agent in the top strip. An unknown id returns the ordinary
 `400` field refusal and creates nothing. It still cannot carry `role` or
 `source_session_id`. With no `label`, the desktop
 names the chat as it names any unlabelled one.
+
+A folder is an existing slash-delimited path from the paired desktop's chat list, such as `Work/Later`. The empty string selects the active profile's Chats root. An omitted `chat.create` folder still uses that root. Creation sends the normal chat-list upsert with the chat's folder. `chat.move` requires the `folder` key, including for a move to root, and emits the existing chat-list `move` event. It keeps the chat ID, its schedule ownership and any separately selected working folder. Folder creation, renaming and deletion are desktop actions.
+
+Both routes return `400 chat_folder_invalid` for an unacceptable destination. Requests that name a folder require the current pairing and profile. A different pairing or a phone-owned or read-only chat receives `403 chat_scope_required`. Moves return `400 invalid_chat_move` for a malformed request, `404 chat_not_found` for a missing chat, `409 chat_busy` for an active run or submission, or `409 chat_move_failed` if the filesystem operation fails. Refusals leave the chat list and folders in place. The folder request and refusal vectors are in `internal/appmessage/testdata/chat-folders-v1.json`.
 
 An agents row's `tools` is `[{name,enabled}]` in the toolset's own order: the tools the PC's
 PROFILES page offers for that agent (`web_search` and `delegate` are not offered there and are not
@@ -522,7 +527,7 @@ including, explicitly:
   frame is not such a request and cannot become one.
 - `POST /api/update` — no install is startable from a device.
 - `POST /api/host-window` and `/api/repositories`,
-  folder move and any session-lifecycle route outside the table,
+  folder creation, renaming and deletion and any session-lifecycle route outside the table,
   notifications, operator files except a named delivered item, workspaces and
   their policy routes, and standing-grant management.
 - Anything reached by a path rather than a name: there is no generic passthrough, and `route` is

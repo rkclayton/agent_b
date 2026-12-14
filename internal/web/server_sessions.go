@@ -108,11 +108,23 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		var item *session.Session
 		var err error
 		if body.Folder != "" {
-			if pairedDeviceAuthenticated(r) || body.Repository != "" || !filepath.IsAbs(body.Folder) {
+			if pairedDeviceAuthenticated(r) {
+				defer s.chatState.lockForMutation()()
+				item, err = s.registry.CreateOperatorChatInFolder(body.Label, body.AgentID, body.Folder)
+				if errors.Is(err, chatstore.ErrChatFolder) {
+					writeError(w, http.StatusBadRequest, "chat_folder_invalid", "folder")
+					return
+				}
+				if err == nil {
+					path, _ := item.WorkspaceLocation()
+					s.chatState.refreshMutation(item.ID, path)
+				}
+			} else if body.Repository != "" || !filepath.IsAbs(body.Folder) {
 				writeError(w, http.StatusBadRequest, "choose a local folder for this new chat", "folder")
 				return
+			} else {
+				item, err = s.registry.CreateWithPickedFolder(body.Label, body.AgentID, body.Folder)
 			}
-			item, err = s.registry.CreateWithPickedFolder(body.Label, body.AgentID, body.Folder)
 		} else if body.Repository != "" {
 			item, err = s.registry.CreateInRepository(body.Label, body.AgentID, body.Repository)
 		} else {

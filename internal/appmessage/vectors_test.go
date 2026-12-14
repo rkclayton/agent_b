@@ -240,6 +240,19 @@ func TestOversizeUnitSplitsAndReassembles(t *testing.T) {
 // adding a route to one and not the other fails here.
 func TestDocumentAndVectorsAgree(t *testing.T) {
 	file, document := load(t)
+	var folders struct {
+		Cases []struct{ Request struct{ Route string } }
+	}
+	data, err := os.ReadFile("testdata/chat-folders-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &folders); err != nil {
+		t.Fatal(err)
+	}
+	for _, fixture := range folders.Cases {
+		file.Routes = append(file.Routes, fixture.Request.Route)
+	}
 	document = strings.ReplaceAll(document, "\r\n", "\n")
 	if !strings.Contains(document, file.Document) && !strings.Contains(file.Document, "app-message-v1.md") {
 		t.Errorf("the vectors name document %q", file.Document)
@@ -349,7 +362,7 @@ func TestOnlyPublishedChatRoutesWereAddedAndTheRestStayRefused2my(t *testing.T) 
 	// 2ow added connection_id and 2s6 adds agent_id. Role/source copying remains
 	// unavailable, while both safe selection sheets are exact.
 	for _, wanted := range []string{
-		"{label?,agent_id?,connection_id?}", "It still cannot carry `role` or", "`source_session_id`",
+		"{label?,agent_id?,connection_id?,folder?}", "It still cannot carry `role` or", "`source_session_id`",
 		"`{id,label,model,host,vision,docs,tools,ctx}`", "no URL path, credential, API key",
 	} {
 		if !strings.Contains(document, wanted) {
@@ -360,7 +373,7 @@ func TestOnlyPublishedChatRoutesWereAddedAndTheRestStayRefused2my(t *testing.T) 
 	// (c): the lifecycle routes other than those named are still refused, and the exposure is
 	// stated rather than left for a reader to infer.
 	for _, wanted := range []string{
-		"folder move and any session-lifecycle route outside the table",
+		"folder creation, renaming and deletion and any session-lifecycle route outside the table",
 		"standing-grant management",
 		"there is no generic passthrough",
 		"close, reopen, archive, unarchive, search or permanently delete chats",

@@ -282,6 +282,11 @@ func (r *Registry) CreateRole(label, agentID, workspace, role string) (*Session,
 func (r *Registry) CreateOperatorRole(label, agentID, workspace, role string) (*Session, error) {
 	return r.create(label, agentID, workspace, nil, role, "operator")
 }
+func (r *Registry) CreateOperatorChatInFolder(label, agentID, folder string) (*Session, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.createInChatFolderLocked(label, agentID, "", nil, "b", "operator", folder)
+}
 func (r *Registry) CreateLike(sourceID string) (*Session, error) {
 	return r.createLike(sourceID, "")
 }
@@ -490,6 +495,10 @@ func (r *Registry) create(label, agentID, workspace string, enabled map[string]b
 }
 
 func (r *Registry) createLocked(label, agentID, workspace string, enabled map[string]bool, role, createdBy string, unattended ...bool) (*Session, error) {
+	return r.createInChatFolderLocked(label, agentID, workspace, enabled, role, createdBy, "", unattended...)
+}
+
+func (r *Registry) createInChatFolderLocked(label, agentID, workspace string, enabled map[string]bool, role, createdBy, chatFolder string, unattended ...bool) (*Session, error) {
 	agent, ok := r.resolveAgent(agentID)
 	if !ok {
 		return nil, fmt.Errorf("agent_id: unknown agent %s", agentID)
@@ -513,6 +522,14 @@ func (r *Registry) createLocked(label, agentID, workspace string, enabled map[st
 		return nil, fmt.Errorf("agent_id: %s connection %s was not found", role, connectionID)
 	}
 	connectionID = connection.ID
+	if chatFolder != "" {
+		if r.chatRoot == "" {
+			return nil, chatstore.ErrChatFolder
+		}
+		if _, err := chatstore.New(r.chatRoot).ExistingFolder(chatFolder); err != nil {
+			return nil, err
+		}
+	}
 	id, err := r.allocateChatIDLocked(createdBy != "scheduled" && len(r.sessions) == 0)
 	if err != nil {
 		return nil, fmt.Errorf("reserve chat ID: %w", err)
@@ -532,7 +549,12 @@ func (r *Registry) createLocked(label, agentID, workspace string, enabled map[st
 		if createdBy == "scheduled" {
 			root = filepath.Join(root, "Scheduled")
 		}
-		workspace, createErr = chatstore.New(root).Create(id, label, createdAt)
+		store := chatstore.New(root)
+		if chatFolder == "" {
+			workspace, createErr = store.Create(id, label, createdAt)
+		} else {
+			workspace, createErr = store.CreateInFolder(id, label, chatFolder, createdAt)
+		}
 		if createErr != nil {
 			return nil, createErr
 		}

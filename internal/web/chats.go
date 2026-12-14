@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -16,6 +17,7 @@ import (
 	"harness/internal/chatstore"
 	"harness/internal/events"
 	"harness/internal/projection"
+	"harness/internal/session"
 )
 
 type chatSearchMatch struct {
@@ -193,9 +195,33 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 		}
 	case "move":
 		var destination string
+		paired := pairedDeviceAuthenticated(r)
+		if paired {
+			if store == nil {
+				writeError(w, http.StatusBadRequest, "chat_folder_invalid", "folder")
+				return
+			}
+			if _, err = store.ExistingFolder(body.Folder); err != nil {
+				writeError(w, http.StatusBadRequest, "chat_folder_invalid", "folder")
+				return
+			}
+		}
 		resume := s.chatState.pauseMutation(body.ID)
-		destination, err = store.Move(body.ID, body.Folder)
+		if paired {
+			destination, err = s.registry.MoveIdleChatHome(body.ID, func() (string, error) {
+				if _, err := store.ExistingFolder(body.Folder); err != nil {
+					return "", err
+				}
+				return store.Move(body.ID, body.Folder)
+			})
+		} else {
+			destination, err = store.Move(body.ID, body.Folder)
+		}
 		resume()
+		if paired && err != nil {
+			writePairedChatMoveError(w, err)
+			return
+		}
 		if err == nil {
 			affected = []string{destination}
 			changed = map[string]any{"operation": "move", "session_id": body.ID, "folder": s.relativeChatPath(filepath.Dir(destination))}
@@ -233,10 +259,29 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 		s.bus.Publish(events.New(events.ChatListPatch, "", "", changed))
 	}
 	if pairedDeviceAuthenticated(r) {
+		if body.Action == "move" {
+			writeJSON(w, http.StatusOK, map[string]any{"session_id": body.ID, "folder": changed["folder"]})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"session_id": body.ID, "archived": body.Action == "archive"})
 		return
 	}
 	s.writeChatTree(w)
+}
+
+func writePairedChatMoveError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, chatstore.ErrChatFolder):
+		writeError(w, http.StatusBadRequest, "chat_folder_invalid", "folder")
+	case errors.Is(err, session.ErrChatMoveMissing), errors.Is(err, chatstore.ErrChatNotFound):
+		writeError(w, http.StatusNotFound, "chat_not_found", "session_id")
+	case errors.Is(err, session.ErrChatMoveScope):
+		writeError(w, http.StatusForbidden, "chat_scope_required", "session_id")
+	case errors.Is(err, session.ErrChatMoveBusy):
+		writeError(w, http.StatusConflict, "chat_busy", "session_id")
+	default:
+		writeError(w, http.StatusConflict, "chat_move_failed", "chats")
+	}
 }
 
 func writeChatActionError(w http.ResponseWriter, r *http.Request, status int, err error) {

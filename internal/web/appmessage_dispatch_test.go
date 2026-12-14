@@ -537,8 +537,8 @@ func TestPhoneRenameAndDeleteUseTheDesktopHandlers2qk(t *testing.T) {
 		data, _ := unit["data"].(map[string]any)
 		return unit["kind"] == "event" && data["type"] == events.ChatDeleted && strings.Contains(fmt.Sprint(data["data"]), body.Session.ID)
 	})
-	for _, route := range []string{"chat.move", "config"} {
-		response := dispatch(t, server, `{"v":1,"kind":"request","id":"no","route":"`+route+`","body":{}}`)
+	for _, route := range []string{"chat.folder.create", "chat.folder.rename", "chat.folder.delete", "config"} {
+		response := dispatch(t, server, `{"v":1,"kind":"request","id":"no-`+route+`","route":"`+route+`","body":{}}`)
 		if response.Status != http.StatusNotImplemented {
 			t.Errorf("route %q = %d, want 501", route, response.Status)
 		}
@@ -699,7 +699,7 @@ func TestPairedChatParityUsesTheExistingHandlers(t *testing.T) {
 	}
 	send("chat.file", map[string]any{"session_id": item.ID, "run_id": "r1", "item": 0}, 404)
 	send("chat.file", map[string]any{"session_id": item.ID, "run_id": "r1", "item": 0, "path": "note.txt"}, 400)
-	for _, route := range []string{"config", "updates", "shell-credential", "service-account", "hardening", "workspaces", "standing-grants", "chat.move", "operator-context"} {
+	for _, route := range []string{"config", "updates", "shell-credential", "service-account", "hardening", "workspaces", "standing-grants", "chat.folder.create", "operator-context"} {
 		send(route, map[string]any{}, 501)
 	}
 	send("chat.delete.all", map[string]bool{"confirm": false}, 400)

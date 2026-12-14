@@ -658,10 +658,12 @@ func (x *runState) callModelStep() runOutcome {
 			}, func() {
 				streamBusy.Store(true)
 				r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": "connected; waiting for model response"}))
+				lastLoading := false
 				go watchConnectionModelLoading(statusCtx, x.client, x.connection, 5*time.Second, func(loading bool) {
-					if statusCtx.Err() != nil {
+					if statusCtx.Err() != nil || loading == lastLoading {
 						return
 					}
+					lastLoading = loading
 					detail := "connected; waiting for model response"
 					if loading {
 						detail = "loading model"

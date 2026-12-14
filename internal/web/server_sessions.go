@@ -585,7 +585,9 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		}
 		start := max(0, before-firstScreenEntries)
 		chat := value.Chat[start:before]
-		if !pairedDeviceAuthenticated(r) {
+		if pairedDeviceAuthenticated(r) {
+			chat, _ = phoneStatusSlice(chat, phoneStatusEntry)
+		} else {
 			chat = toolRowSummaries(chat)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{

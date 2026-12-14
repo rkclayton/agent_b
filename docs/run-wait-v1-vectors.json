@@ -1,0 +1,12 @@
+{
+  "revision": "run-wait-v1",
+  "activity_wait": [
+    {"kind":"model_loading","since_ms":1767322985000},
+    {"kind":"model_waiting","since_ms":1767323075000},
+    {"kind":"model_thinking","since_ms":1767323135000},
+    {"kind":"model_retry","since_ms":1767322995000,"attempt":2,"of":4},
+    {"kind":"model_queued","since_ms":1767322975000},
+    {"kind":"compacting","since_ms":1767323175000}
+  ],
+  "wait_cleared": {"op":"replace","path":"/activity","value":{"stage":"call_model","stage_state":"enter","completed_stages":[]}}
+}

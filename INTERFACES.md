@@ -32,6 +32,9 @@ Session schema 1 carries `agent_id`, `role`, and `scratch`. Desktop chats use ro
 
 Schema 1 additive workspace fields are `workspace_dir` (the canonical bound directory; legacy `workspace` remains an alias), `workspace_missing`,
 `project_content`, `project_files`, `project_notes`.
+Activity has an optional `wait:{kind,since_ms,attempt?,of?}` while a run waits on the model or compacts.
+The [app-message contract](docs/app-message-v1.md#downstream-desktop--device) defines the wait kinds
+and the paired view of model status.
 The working folder's first available instruction file in the order `AGENT_B.md`, `AGENTS.md`, `CLAUDE.md` is loaded into the request and named in the chat. Application data and profile folders are excluded from instruction discovery.
 Folder notes live in the app's memory directory. A repository and its subfolders share the root's note file. On first access, existing `.agentb/NOTES.md` notes are copied to that store. The original and the Git exclude file are left intact.
 The selected working folder determines instruction discovery and repository memory. A path in a message or a permitted external file tool call keeps its own access checks and leaves the chat folder and memory target unchanged.

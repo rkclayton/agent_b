@@ -89,6 +89,14 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 	if err != nil {
 		return "", err
 	}
+	if captureIndex {
+		// The walk yields canonical paths. Use that same root for the virtual
+		// names even when Windows opened the profile through a short path.
+		readRoot, err = session.RealPath(readRoot)
+		if err != nil {
+			return "", err
+		}
+	}
 	page, err := pageForSearch(ctx, root, []any{cfg, ignore})
 	if err != nil {
 		return "", err

@@ -19,7 +19,9 @@ func (*AskPhoto) Description() string {
 }
 func (*AskPhoto) Schema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"question"},
-		"properties": map[string]any{"question": map[string]any{"type": "string", "maxLength": 200}}}
+		"properties": map[string]any{"question": map[string]any{
+			"type": "string", "maxLength": 200, "description": "One short sentence describing what to photograph.",
+		}}}
 }
 func (*AskPhoto) Question(args map[string]any) (string, []string, error) {
 	text, _ := args["question"].(string)

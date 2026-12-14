@@ -67,14 +67,36 @@ the first time it must.
 {"v":1,"kind":"event","data":{ … {seq,ts,session_id,run_id,type,data} … }}
 ```
 
-`data` is the envelope the tailnet client already receives, byte-for-byte after JSON re-encoding.
-A released device's view through the broker remains its view over the tailnet — the same join snapshots and every later patch — except that the join's snapshots are bounded as the next paragraph says. After a device uses `chat.open`, the rules below narrow that connection to the newest opened chat while preserving the same cursor semantics.
+`data` uses the same envelope as the tailnet client. The phone receives bounded join snapshots and
+the later patches. Model status keeps fixed details for loading, waiting and interruption, with the
+model host and diagnostic error omitted from the paired view. After a device uses `chat.open`, the
+rules below narrow that connection to the newest opened chat while preserving the same cursor semantics.
 
 A paused run's `run` also carries `paused_for`, one fixed word for why it waits: `approval` (approval of a
 tool call, including outside-folder approval), `credential` (a credential to approve or enter) or `answer` (an answer to a
 question). It is absent when the run is not paused, and a device that does not know it ignores it.
 While paused, `activity.worked_ms` gives the accumulated active time before the pause in milliseconds, with zero omitted. It stays fixed until the run resumes.
 After a pause, `activity.waited_ms` gives the sum of completed waits in milliseconds for the active clock. Tool chat entries carry their owning `run_id`. New `run.stopped` events can carry `data.usage` with `sent`, `cached`, `written`, and `cache_unknown` counts. These fields are additive.
+
+The selected chat's `activity.wait` is optional. It is `{kind,since_ms,attempt?,of?}`, with
+`since_ms` given in Unix milliseconds by the PC. The six supported kinds are:
+
+| `kind` | Begins when |
+|---|---|
+| `model_loading` | The PC or model reports loading. |
+| `model_waiting` | A model request is sent and has yet to return reasoning, answer text, or tool arguments. |
+| `model_thinking` | The model returns reasoning before its answer text or tool arguments. |
+| `model_retry` | A model connection or stream is retried. `attempt` and `of` are one-based and give the next attempt and the maximum. |
+| `model_queued` | The run is waiting for a model slot. |
+| `compacting` | The run starts fitting the chat into the model's context window. |
+
+The PC sends wait changes in the ordinary activity patch and includes the current wait in a snapshot.
+A wait repeated by another event keeps its original time. Phones render the elapsed time from that value
+locally. Answer text, tool activity, a user approval, or a finished wait clears the field. The existing
+run state and activity stage continue during transitions between steps. The direct route's own keepalives
+continue during model silence. No wait carries the model's name, address, error text, or user content.
+Older phones ignore the field. Fixtures are in [run-wait-v1-vectors.json](run-wait-v1-vectors.json).
+
 When a message is withdrawn on the PC, the usual patches remove its chat entry and update `queued_message_ids` and the queue count. The withdrawal event carries its message ID and the reason `queued_withdrawn`.
 
 Each chat snapshot also carries `folder` (the slash-separated path below the PC's Chats root, or

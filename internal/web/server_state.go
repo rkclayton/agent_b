@@ -168,6 +168,7 @@ func firstScreen(sessions map[string]projection.Snapshot, selected string, phone
 			value.Chat, value.Messages, value.Timeline = nil, nil, nil
 		}
 		if phone {
+			value = phoneStatusSnapshot(value)
 			lines = append(lines, value.LastSaid)
 			value.PhoneLastSaid = &lines[len(lines)-1]
 		}
@@ -407,7 +408,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	var snapshot map[string]any
 	total, next := 0, ""
 	if s.replay != nil {
-		snapshot = s.snapshotWithSessions(s.firstScreenSessions(s.replay.Sessions, selected), true)
+		snapshot = s.snapshotWithSessions(firstScreen(s.replay.Sessions, selected, phone), true)
 	} else if projector, writers := s.projectionView(); projector != nil && writers != nil {
 		sessions := s.currentChatList(selected)
 		total = len(sessions)

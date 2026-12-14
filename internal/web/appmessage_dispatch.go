@@ -510,6 +510,7 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 	sessions := map[string]projection.Snapshot{sessionID: current}
 	s.decorateChatList(sessions)
 	bounded := s.firstScreenSessions(map[string]projection.Snapshot{sessionID: sessions[sessionID]}, sessionID)[sessionID]
+	bounded = phoneStatusSnapshot(bounded)
 	var have *projection.Cursor
 	if raw, present := fields["have"]; present && string(raw) != "null" {
 		have = &projection.Cursor{}
@@ -527,6 +528,9 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 		base, err := projection.ProjectFileState(source.Path, have.Offset)
 		if err == nil && base.Cursor == *have {
 			end, patches, tailErr := projection.ProjectTailPatches(source.Path, have.Offset, base)
+			for i, patch := range patches {
+				patches[i] = phoneStatusPatch(patch)
+			}
 			patchBytes, _ := json.Marshal(patches)
 			snapshotBytes, _ := json.Marshal(bounded)
 			if tailErr == nil && end.Cursor == current.Cursor && len(patchBytes) < len(snapshotBytes) {

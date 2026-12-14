@@ -56,6 +56,7 @@ type Tool struct {
 type Activity struct {
 	Stage            string            `json:"stage"`
 	StageState       string            `json:"stage_state"`
+	Wait             *ActivityWait     `json:"wait,omitempty"`
 	CompletedStages  []string          `json:"completed_stages"`
 	ActiveTool       string            `json:"active_tool"`
 	AlarmTool        string            `json:"alarm_tool"`
@@ -509,6 +510,7 @@ func nextState(previous Snapshot, record Record, live bool) (Snapshot, error) {
 	case events.MemoryNoted:
 		next = projectMemoryNoted(next, data)
 	}
+	next = projectActivityWait(next, record.Event, data)
 	next = finishProjection(next, record, data, live)
 	next.ListIDFloor = max(previous.ListIDFloor, numericIDSuffix(record.Event.RunID), numericIDSuffix(next.Run.LastRunID))
 	if record.Event.Type == events.SessionCreated {

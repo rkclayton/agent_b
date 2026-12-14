@@ -728,6 +728,9 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 	var sent, list, snapshots, joinPatches int64
 	joining := true
 	deliver := func(unit map[string]any) int {
+		if patch, ok := unit["data"].(projection.Patch); ok {
+			unit["data"] = phoneStatusPatch(patch)
+		}
 		encoded, err := appCanonical(unit)
 		sink := mirrorSink(client, unit)
 		if err == nil {
@@ -837,7 +840,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				}
 			}
 			if !reconnect {
-				send(map[string]any{"v": 1, "kind": "snapshot", "session_id": id, "data": withPhoneLastSaid(bounded)})
+				send(map[string]any{"v": 1, "kind": "snapshot", "session_id": id, "data": withPhoneLastSaid(phoneStatusSnapshot(bounded))})
 			} else if previous.LastSaid != bounded.LastSaid {
 				row := phoneChatListPatch(bounded, projection.Patch{}, true)
 				send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", row)})
@@ -997,11 +1000,12 @@ func phoneChatListPatch(current projection.Snapshot, patch projection.Patch, lis
 	if !listChange {
 		return nil
 	}
+	run, _ := phoneRunView(current.Run)
 	return map[string]any{"operation": "upsert", "session": map[string]any{
 		"id": current.ID, "label": current.Label, "agent_id": current.AgentID,
 		"connection_id": current.ConnectionID, "agent_name": current.AgentName,
 		"b_connection": current.BConnection, "role": current.Role, "created_at": current.CreatedAt,
-		"run": current.Run, "queued_messages": current.QueuedMessages, "runnable": current.Runnable,
+		"run": run, "queued_messages": current.QueuedMessages, "runnable": current.Runnable,
 		"not_runnable_reason": current.NotRunnableReason, "closed": current.Closed,
 		"folder": current.Folder, "last_activity": current.LastActivity, "last_said": current.LastSaid,
 	}}

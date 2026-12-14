@@ -28,6 +28,7 @@ type approvalWait struct {
 	grant     StandingGrant
 	folder    bool
 	name      string
+	photo     *photoWait
 	// allowed is the decision words this card's own choices send (item 34w);
 	// nil means the card kind checks its words itself.
 	allowed map[string]bool
@@ -93,6 +94,7 @@ const (
 	approvalQuestion
 	approvalCredential
 	approvalOperatorOnce
+	approvalPhoto
 )
 
 type Gate struct {
@@ -100,6 +102,7 @@ type Gate struct {
 	sequenceMu       sync.Mutex
 	waiting          map[string]*approvalWait
 	pendingBySession map[string]string
+	photos           map[string]*approvalWait
 	bus              *events.Bus
 	cfg              func() config.Config
 	// the scheduler's hooks. A run waiting on a card gives up its
@@ -474,6 +477,9 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 	wait, ok := g.waiting[approvalKey(sessionID, callID)]
 	if !ok {
 		return fmt.Errorf("approval not found")
+	}
+	if wait.scopeKind == approvalPhoto {
+		return fmt.Errorf("the linked phone answers this photo request")
 	}
 	if wait.allowed != nil && !wait.allowed[decision] {
 		return fmt.Errorf("this card does not offer %s", decision)

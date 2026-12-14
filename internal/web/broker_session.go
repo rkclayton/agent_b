@@ -9,11 +9,13 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"harness/internal/agent"
 	"harness/internal/broker"
 	"harness/internal/events"
 	"harness/internal/projection"
@@ -775,6 +777,21 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		flush()
 		deliver(unit)
 	}
+	pcName, _ := os.Hostname()
+	if pcName == "" {
+		pcName = "PC"
+	}
+	sendPhoto := func(event events.Event, request agent.PhotoRequest) {
+		if live == nil || live.device == "" || live.device != request.Pairing {
+			return
+		}
+		data := map[string]any{"session_id": request.SessionID, "call_id": request.ID}
+		if event.Type == agent.PhotoRequested {
+			data["question"], data["chat_name"], data["pc_name"], data["expires_at"] = request.Question, request.ChatName, pcName, request.Expires
+		}
+		event.Data = data
+		send(map[string]any{"v": 1, "kind": "event", "data": event})
+	}
 	var patches <-chan projection.Patch
 	var liveChanged <-chan struct{}
 	if live != nil {
@@ -836,6 +853,11 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		patches = subscribed
 	}
 	joining = false
+	if live != nil && live.device != "" && s.runner != nil {
+		for _, request := range s.runner.Gate().PendingPhotos(live.device) {
+			sendPhoto(events.New(agent.PhotoRequested, "", "", nil), request)
+		}
+	}
 	for _, state := range s.modelStates() {
 		send(map[string]any{"v": 1, "kind": "event", "data": events.New("model.state", "", "", state)})
 	}
@@ -902,6 +924,12 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		case event, ok := <-raw:
 			if !ok {
 				return
+			}
+			if event.Type == agent.PhotoRequested || event.Type == agent.PhotoClosed {
+				if request, ok := event.Data.(agent.PhotoRequest); ok {
+					sendPhoto(event, request)
+				}
+				continue
 			}
 			if event.Type == captureJobEvent {
 				notice, valid := event.Data.(captureJobNotice)

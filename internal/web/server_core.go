@@ -97,6 +97,7 @@ type Server struct {
 	phoneDownload      phoneTransfer
 	phoneAccess        phoneAccessState
 	captureJobs        captureJobs
+	phonePhotos        phonePhotoState
 	detectLocal        func(context.Context, string) (any, error)
 	workspaceState     *workspaceinfo.Manager
 	memoryState        *memory.Manager
@@ -285,6 +286,7 @@ func (s *Server) SetRuntime(scheduler *agent.Scheduler, runner *agent.Runner, pr
 		s.tryAgentIdle = scheduler.TryAgentIdle
 	}
 	if runner != nil {
+		runner.SetPhotoPairing(s.photoPairing)
 		runner.SetSkillHost(s)
 		runner.SetManagedModel(s.acquireModel)
 		runner.SetReportedSlots(s.reportedSlots)

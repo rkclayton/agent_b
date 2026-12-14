@@ -233,6 +233,10 @@ func listCaptures(root, after string) ([]string, bool, error) {
 }
 
 func (s *Server) sendCapture(device string, req appRequestUnit, r capture.Record, chat, instruction string) ([]byte, bool) {
+	return s.sendCaptureFrom(device, req, r, chat, instruction, filepath.Join(s.captureRoot(), r.ID), "capture.v1/send/"+r.ID)
+}
+
+func (s *Server) sendCaptureFrom(device string, req appRequestUnit, r capture.Record, chat, instruction, folder, identity string) ([]byte, bool) {
 	s.chatDeleteMu.Lock()
 	defer s.chatDeleteMu.Unlock()
 	if s.registry == nil || s.scheduler == nil {
@@ -243,7 +247,7 @@ func (s *Server) sendCapture(device string, req appRequestUnit, r capture.Record
 		return s.appProblem(req.ID, 404, "chat not found"), false
 	}
 	// Use a separate namespace from the phone's message submission identifiers.
-	sum := sha256.Sum256([]byte("capture.v1/send/" + r.ID))
+	sum := sha256.Sum256([]byte(identity))
 	key := fmt.Sprintf("%x", sum[:16])
 	done, err := s.registry.SubmittedRequest(chat, key)
 	if err != nil {
@@ -253,7 +257,6 @@ func (s *Server) sendCapture(device string, req appRequestUnit, r capture.Record
 		return s.appResponse(req.ID, 200, map[string]string{"outcome": "duplicate"}), true
 	}
 	workspace, _ := item.WorkspaceLocation()
-	folder := filepath.Join(s.captureRoot(), r.ID)
 	owner := captureCopyOwner(chat, item.CreatedAt.UTC().Format(time.RFC3339Nano))
 	files, err := chatCaptureCopies(workspace, folder, r, owner)
 	if err != nil {

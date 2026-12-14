@@ -213,6 +213,7 @@ func registeredToolCatalog(cfg *config.Config, fileIdentity *tools.FileIdentity,
 		bound.process,
 		fileIdentity.Wrap(bound.code),
 		tools.NewVisualization(bound.source),
+		tools.NewAskPhoto(),
 		tools.ScheduleState{},
 	)
 }

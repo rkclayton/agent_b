@@ -317,7 +317,7 @@ func (s *Server) followCaptureJob(stop <-chan struct{}, incoming <-chan events.E
 			s.captureInterrupted(folder, &job)
 			return
 		case <-dropped:
-			s.scheduler.StopReason(job.Chat, "capture_observer_lost")
+			s.scheduler.StopReason(job.Chat, "aborted_mid_run")
 			s.captureInterrupted(folder, &job)
 			return
 		case event, ok := <-incoming:
@@ -340,7 +340,7 @@ func (s *Server) followCaptureJob(stop <-chan struct{}, incoming <-chan events.E
 				s.setCaptureJob(folder, &job, "waiting_for_user", "", nil)
 			case events.ApprovalDecided:
 				if data["decision"] == "deny" || data["decision"] == "stop" {
-					s.scheduler.StopReason(job.Chat, "capture_approval_declined")
+					s.scheduler.StopReason(job.Chat, "aborted_mid_tool")
 					s.setCaptureJob(folder, &job, "failed", "Approval declined.", nil)
 					return
 				}

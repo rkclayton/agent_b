@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"harness/internal/capture"
 	"harness/internal/config"
 	"harness/internal/cron"
 	"harness/internal/delivery"
@@ -76,33 +77,34 @@ type runState struct {
 	answerStarted                             time.Time
 	// item 34x: the first streamed token and the end of the call, so the time
 	// the model spent generating is known apart from waiting and prefill.
-	firstToken, answerEnded                                        time.Time
-	outputTiming                                                   modelOutputTiming
-	firstOutput                                                    time.Time // item 35u: the first streamed delta of any kind but progress
-	capacityWaits                                                  int       // item 345: waits behind another chat on a busy server
-	modelRetries                                                   *atomic.Int32
-	toolCalls, durableToolCalls                                    []events.ToolCall
-	toolArgumentMS                                                 map[string]int
-	assistant                                                      events.Message
-	results                                                        []runToolResult
-	hooks                                                          []config.Hook
-	toolNames                                                      []string
-	capabilities                                                   effectiveRequestCapabilities
-	schemas                                                        []any
-	body                                                           map[string]any
-	system                                                         string
-	skillIndex                                                     string
-	ownedSchedule                                                  bool
-	occurrence                                                     *cron.Occurrence
-	scheduled bool
-	schemaReferences                                               map[string]map[string]any
-	budgetErr                                                      error
-	budgetBusy                                                     bool
-	pinReady, flightReady, wallReady, deliveryReady                bool
-	shellReady, fileReady, budgetReady                             bool
+	firstToken, answerEnded                         time.Time
+	outputTiming                                    modelOutputTiming
+	firstOutput                                     time.Time // item 35u: the first streamed delta of any kind but progress
+	capacityWaits                                   int       // item 345: waits behind another chat on a busy server
+	modelRetries                                    *atomic.Int32
+	toolCalls, durableToolCalls                     []events.ToolCall
+	toolArgumentMS                                  map[string]int
+	assistant                                       events.Message
+	results                                         []runToolResult
+	hooks                                           []config.Hook
+	toolNames                                       []string
+	capabilities                                    effectiveRequestCapabilities
+	schemas                                         []any
+	body                                            map[string]any
+	system                                          string
+	skillIndex                                      string
+	ownedSchedule                                   bool
+	occurrence                                      *cron.Occurrence
+	scheduled                                       bool
+	schemaReferences                                map[string]map[string]any
+	budgetErr                                       error
+	budgetBusy                                      bool
+	pinReady, flightReady, wallReady, deliveryReady bool
+	shellReady, fileReady, budgetReady              bool
 }
 
 type runToolResult struct {
+	attachments     []events.Attachment
 	call            events.ToolCall
 	durableCall     events.ToolCall
 	args            map[string]any
@@ -1041,7 +1043,15 @@ func (x *runState) runRawTool(item *runToolResult) {
 		outcome := r.executeTool(ctx, x.s, x.runID, item.call.ID, item.call.Name, item.args)
 		item.content, item.ok, item.operatorContext = outcome.Content, outcome.OK, outcome.OperatorContext
 		item.category, item.untrusted, item.metadata = outcome.Category, outcome.Untrusted, outcome.Metadata
+		item.attachments = outcome.Attachments
 		item.failureClass = outcome.FailureClass
+		if item.ok && item.call.Name == "read_file" {
+			path, _ := item.args["path"].(string)
+			if captureAttachment(path) == "record" && untrustedAttachmentRead(x.s, item.args) {
+				item.content = capture.FrameText(item.content)
+				item.untrusted = true
+			}
+		}
 		if status, _ := item.metadata["status"].(int); item.ok && item.call.Name == "call_service" &&
 			status >= 200 && status < 300 && len(item.call.ID) <= 160 && len(item.content) <= tools.HelperResultBytes &&
 			item.metadata["file"] == nil && !compactStructuredResult(item) && strings.HasPrefix(item.content, "{") {
@@ -1282,6 +1292,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 		x.s.Append(x.assistant)
 		r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, map[string]any{"message": x.assistant}))
 		recoveryChanged := false
+		var photoFiles []events.Attachment
 		for _, item := range x.results {
 			if item.ok && item.call.Name == "read_file" && r.skills != nil {
 				if path, ok := item.args["path"].(string); ok {
@@ -1299,6 +1310,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 			message.ToolCallID = item.call.ID
 			message.Name = item.call.Name
 			message.OK = boolPointer(item.ok)
+			photoFiles = append(photoFiles, item.attachments...)
 			if file, ok := item.metadata["file"].(map[string]any); ok && x.connection.NativeImageInput() {
 				path, _ := file["path"].(string)
 				bytes, _ := file["bytes"].(int64)
@@ -1311,6 +1323,14 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 			recoveryChanged = x.recordToolRecovery(item, message.ID) || recoveryChanged
 			if item.ok && item.call.Name == "remember" && strings.HasPrefix(item.content, "ok: noted;") {
 				r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, "Memory was saved for new chats; this chat's system prompt remains unchanged.")
+			}
+		}
+		if len(photoFiles) != 0 {
+			photo, err := r.QueueUserAttachments(x.ctx, x.s, "", photoFiles)
+			if err == nil {
+				photo.Turn = x.turn
+				x.s.Append(photo)
+				r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, map[string]any{"message": photo}))
 			}
 		}
 		if recoveryChanged {

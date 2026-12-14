@@ -220,6 +220,7 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `capture.remove` | remove the inbox copy | `{id}` returns the removal outcome. |
 | `capture.flows` | available PC capture flows | `{}` returns `{flows:[{name,kinds?}]}` for enabled skills. |
 | `capture.status` | one capture belonging to this pairing | `{id}` returns `{id,status,result?,file?}`. |
+| `photo.answer` | answer one open photo request | `{session_id,call_id,answer:"declined"|"queued"}`. |
 | `phone.access` | read PC-approved scope | `{}` returns `settings` with `id,label,kind,value,writable,group` and optional `choices,min,max`, and `folders` with `id,label,writable`. Only current grants for this pairing appear. |
 | `phone.setting.set` | save one PC-approved setting | `{setting,value}` returns that setting after the existing PC save and validation. |
 | `phone.folder.list` | page one approved folder | `{folder,path?,cursor?}` returns `entries:[{name,kind,bytes,modified}]` and optional `next`. Send `next` to continue the same relative folder. |
@@ -236,6 +237,32 @@ A capture flow uses `flow` on each upload chunk with no chat destination or
 instruction. `capture.status` reads the saved job and a sealed
 `capture.job` event delivers a status change only to its pairing. Its
 five states and result fields are defined in [capture flows v1](capture-v1.md#capture-flows-v1).
+
+### Photo requests v1
+
+The PC sends `photo.request` as a sealed event to the linked pairing.
+The card shows its `question`, `chat_name` and `pc_name`. The event also
+has `session_id`, `call_id` and an RFC3339 `expires_at`. The PC repeats
+a pending request after reconnect. Match repeated cards by session and call.
+The tool waits for up to two minutes. Stop cancels the wait. A
+`photo.closed` event carries the session and call so the phone can close
+its card after a decision, expiry or Stop.
+
+To attach a new or retained capture, send the direct-only
+`chat.attachment.upload` capture route with `session_id` and
+`photo_request` equal to the card's call ID, plus the ordinary capture
+and transfer fields. Repeat those fields in each chunk. Earlier chunks
+acknowledge staging. The final receipt acknowledges the same capture on
+retry. Reused request IDs with different bytes conflict. The original
+capture and the untrusted text boundary follow capture v1.
+
+The decline answer returns a plain result. If photos must wait for a direct
+route, the phone can send `queued` over either route. The current run
+receives “Photo is on its way.” The phone keeps the capture and original
+request fields for up to 24 hours. A later direct delivery attaches the
+capture to the same chat through the ordinary paired submission. An expired,
+stopped, cancelled or other-pairing request refuses a new attachment.
+See the [photo request vectors](photo-requests-v1-vectors.json).
 
 `tool` carries the path segment as a `name` field for the same reason: the route set is closed.
 

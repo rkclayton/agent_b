@@ -122,6 +122,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Delivered item unavailable | The item lacks a matching PC-origin delivery record or the exchange copy is missing or changed. | 404 | app-message v1 | you 2026-11-29 |
 | Capture ID reused for different bytes | A paired upload repeats a capture ID with different contents. | 409 capture id already holds different content | always | you 2026-12-07, item 354 |
 | One run per capture and flow | A paired upload repeats the same capture and selected PC flow. | The first job's status is returned. | always | you 2026-12-12, item 35o |
+| Phone photo request | The agent calls `ask_photo`. The linked phone can send a photo, say it is queued, or decline. Stop or two minutes without an answer ends the wait. | No phone linked. / Photo is on its way. / Photo declined. / No photo answer arrived. | the agent's configured toolset | you 2026-12-12, item 35p |
 | Phone transfer size | A phone declares an upload above 500 MB or requests a delivered file above 500 MB. | 413 file_too_large | phone transfer | you 2026-12-01 |
 | Paired file size | An inline download exceeds 4 MiB or an inline upload exceeds the lower of 4 MiB and the desktop attachment limit. | 413 | attachment settings and broker framing | you 2026-11-29 |
 

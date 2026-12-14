@@ -731,6 +731,11 @@ function groupResponses(entries, activeID) {
     // A decided card belongs to the turn that asked: its line is drawn among
     // that turn's steps, at the call it answered, live and after reopen, and
     // never stacks below the last message (item 34f).
+    if (entry.type === "notice" && entry.event?.type === "approval.required" && entry.event.data?.kind === "photo") {
+      response = null;
+      grouped.push(entry);
+      continue;
+    }
     if (entry.type === "notice" && entry.event?.type === "approval.required" && entry.decision && entry.run_id && !answeredQuestion(entry)) {
       forRun(entry.run_id, role, true).items.push(entry);
       continue;
@@ -1556,7 +1561,8 @@ function safeEntryValue(entry, key) {
 
 function renderFileChip(session, file, delivered = false) {
   const svg = delivered ? deliveredSVGURL(session.id, file) : "";
-  const url = svg || fileURL(session.id, file.path, file.sha256 ? file.callID : "");
+  const recordedCall = file.sha256 && file.openScope === "recorded" ? file.callID : "";
+  const url = svg || fileURL(session.id, file.path, recordedCall);
   const key = `${session.id}:${file.path.toLowerCase()}:${file.callID}:${delivered}${file.sha256 || (svg ? ":" + session.workspace_dir : "")}`;
   usedFileViews.add(key);
   let state = fileStates.get(key);
@@ -2190,7 +2196,8 @@ function renderComposer(session) {
   const queued = session?.queued_messages || 0;
   // a run queued behind its model connection says whose run it waits on.
   const queuedBehind = session?.run?.status === "queued" && session.run.waiting_behind ? `waiting for model · behind ${session.run.waiting_behind}` : "";
-  const state = session?.pending_approval ? "waiting for you" : queuedBehind || session?.run?.status || "idle";
+  const photoPending = session?.pending_approval?.event?.data?.kind === "photo";
+  const state = photoPending ? "waiting for phone" : session?.pending_approval ? "waiting for you" : queuedBehind || session?.run?.status || "idle";
   const unreachable = session?.model_unreachable;
   const busy = session?.model_busy;
   const expiry = operatorExpiryText(store.shell_identity);

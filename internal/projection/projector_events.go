@@ -287,7 +287,7 @@ func projectApprovalRequired(next Snapshot, record Record) Snapshot {
 	next.Run.Status = "paused"
 	next.Run.PausedFor = "approval"
 	switch stringValue(eventMap(record.Event.Data)["kind"]) {
-	case "question":
+	case "question", "photo":
 		next.Run.PausedFor = "answer"
 	case "credential":
 		next.Run.PausedFor = "credential"

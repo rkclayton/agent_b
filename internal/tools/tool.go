@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"harness/internal/config"
+	"harness/internal/events"
 	"harness/internal/session"
 )
 
@@ -35,6 +36,7 @@ func windowSchema(tool Tool, windows []int) map[string]any {
 // CallOutcome carries dispatcher-only control information that is deliberately
 // absent from the model-facing tool schema and result text.
 type CallOutcome struct {
+	Attachments               []events.Attachment
 	FailureClass              string
 	Content                   string
 	OK                        bool

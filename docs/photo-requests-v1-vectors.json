@@ -1,0 +1,8 @@
+{
+  "revision": "photo-requests-v1",
+  "request": {"type": "photo.request", "data": {"session_id": "fixture-chat", "call_id": "fixture-ask", "question": "Photograph the fixture label.", "chat_name": "Fixture chat", "pc_name": "Fixture PC", "expires_at": "2026-01-02T03:06:05Z"}},
+  "decline": {"v": 1, "kind": "request", "id": "decline", "route": "photo.answer", "body": {"session_id": "fixture-chat", "call_id": "fixture-ask", "answer": "declined"}},
+  "queued": {"v": 1, "kind": "request", "id": "queued", "route": "photo.answer", "body": {"session_id": "fixture-chat", "call_id": "fixture-ask", "answer": "queued"}},
+  "capture_routing": {"session_id": "fixture-chat", "call_id": "fixture-ask", "upload_field": "photo_request", "capture_id": "0123456789abcdef0123456789abcdef"},
+  "closed": {"type": "photo.closed", "data": {"session_id": "fixture-chat", "call_id": "fixture-ask"}}
+}

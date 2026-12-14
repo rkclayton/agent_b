@@ -32,6 +32,7 @@
 | A managed server starts, becomes idle or Agent_b closes | Agent_b checks readiness at its local server or configured host. It can stop a managed server it started and close its managed processes on shutdown. | Stop when idle and the connection's start and stop controls. |
 | A schedule becomes due | A minute check can dispatch the saved job. It waits for a model, enforces the job time limit and records the result. | Schedules and scheduled run time. |
 | A task waits or times out | Run, approval, network retry, shell, connector and cleanup timers advance or end local work. Connector and model requests use their configured hosts. | The corresponding run, command or connection limits. |
+| The agent asks the linked phone for a photo | A sealed request waits up to two minutes. The phone can send the capture, decline or report that its upload is waiting for a direct route. | The chat's photo request row and normal Stop control. |
 | You open a chat search result | A local timer clears the matching message's temporary highlight. | The reading position stays on the matching message until you move it. |
 | You download a visualization CSV or image | A short local timer releases the temporary browser URL used for the download. | The download uses the selected chart or table. |
 | Run as you is active | The idle timer expires locally. Qualifying use moves the expiry. Restart clears it. | Permissions shows the expiry. No separate setting is exposed for restart. |
@@ -98,6 +99,7 @@ timer cmd/harness/install_mode.go 1
 timer cmd/harness/lifetime_windows.go 1
 timer cmd/harness/startup_failure.go 1
 timer internal/agent/capacity.go 1
+timer internal/agent/photo.go 1
 timer internal/agent/run.go 1
 timer internal/agent/run_phases.go 2
 timer internal/agent/scheduler.go 1
@@ -220,9 +222,12 @@ write internal/web/agent_removal.go 2
 write internal/web/artifact_preview.go 3
 write internal/web/attachments.go 6
 write internal/web/broker_host.go 4
+write internal/web/capture_index.go 2
+write internal/web/capture_job.go 2
 write internal/web/captures.go 6
 write internal/web/chat_mirror.go 2
 write internal/web/folder_windows.go 2
+write internal/web/phone_photo.go 1
 write internal/web/phone_temp_other.go 2
 write internal/web/server_actions.go 1
 write internal/web/server_connections.go 2

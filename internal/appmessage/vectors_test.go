@@ -253,6 +253,31 @@ func TestDocumentAndVectorsAgree(t *testing.T) {
 	for _, fixture := range folders.Cases {
 		file.Routes = append(file.Routes, fixture.Request.Route)
 	}
+	var captureJobs struct {
+		Flows, Status struct{ Request struct{ Route string } }
+	}
+	var photoRequests struct {
+		Decline, Queued struct{ Route string }
+	}
+	for _, fixture := range []struct {
+		name string
+		into any
+	}{
+		{"capture-jobs-v1-vectors.json", &captureJobs},
+		{"photo-requests-v1-vectors.json", &photoRequests},
+	} {
+		data, err := os.ReadFile("../../docs/" + fixture.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, fixture.into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if photoRequests.Decline.Route != photoRequests.Queued.Route {
+		t.Fatal("both photo answers must share the same route")
+	}
+	file.Routes = append(file.Routes, captureJobs.Flows.Request.Route, captureJobs.Status.Request.Route, photoRequests.Decline.Route)
 	document = strings.ReplaceAll(document, "\r\n", "\n")
 	if !strings.Contains(document, file.Document) && !strings.Contains(file.Document, "app-message-v1.md") {
 		t.Errorf("the vectors name document %q", file.Document)

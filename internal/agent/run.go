@@ -111,6 +111,7 @@ func cutHookText(value string, limit int) (string, bool) {
 }
 
 type Runner struct {
+	photoPairing       func() string
 	recordDirectory    func(string, string) (string, error)
 	stopping           stoppingStore // item 36n (i): a finished run's stopping-point counts
 	bus                *events.Bus
@@ -909,6 +910,9 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	}
 	if name == "ask" {
 		return r.askTool(ctx, s, runID, callID, name, args)
+	}
+	if name == "ask_photo" {
+		return r.askPhoto(ctx, s, runID, callID, args)
 	}
 	if refused := r.approveTool(ctx, s, runID, callID, name, args, eventArgs, cfg, shellStart, processStart, skillMutation); refused != nil {
 		return *refused

@@ -174,7 +174,7 @@ func TestCaptureFlowSingleRunAndPrivateStatus(t *testing.T) {
 				match := search.CallDetailed(t.Context(), f.session, map[string]any{"path": "capture:/", "pattern": term})
 				if match.Err != nil || !match.Untrusted || !strings.Contains(match.Content, term) ||
 					!strings.Contains(match.Content, "capture:/"+id+".txt") {
-					t.Fatalf("capture index did not return framed match for %q: %v", term, match.Err)
+					t.Fatalf("capture index did not return framed match for %q: untrusted=%v, result=%q, error=%v", term, match.Untrusted, match.Content, match.Err)
 				}
 			}
 			reader := tools.NewReadFile(cfg.Tools.ReadFile)

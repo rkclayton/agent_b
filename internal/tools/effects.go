@@ -31,6 +31,7 @@ var toolEffects = map[string]toolEffect{
 	"schedule_state": {"Reads or stages state for the current scheduled run.", false},
 	"todo":           {"Reads or changes the chat's task list.", false},
 	"ask":            {"Asks the user for input.", false},
+	"ask_photo":      {"Sends a request to the linked phone and waits for its answer.", false},
 }
 
 func serviceReadMethod(method string) bool {

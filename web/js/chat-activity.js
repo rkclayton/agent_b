@@ -9,7 +9,7 @@ const toolWords = {
   read_file: "file access", list_dir: "folder access", fetch_url: "web page", call_service: "service call",
   web_search: "web search", delegate: "helper",
   cronjob: "scheduled job", code: "code navigation", image: "image", todo: "task list", process: "process", remember: "saving a memory",
-  search: "search", recall: "recall", ask: "question", visualization: "chart",
+  search: "search", recall: "recall", ask: "question", visualization: "chart", ask_photo: "photo request",
 };
 
 export function pendingWords(data = {}) {
@@ -35,6 +35,7 @@ export function liveActivityText(session, now = Date.now(), waitingFor = "", sho
   if (session?.pending_approval) {
     const pending = session.pending_approval.event;
     const event = pending?.event || pending || {};
+    if (event.data?.kind === "photo") return withElapsed("waiting for phone");
     return withElapsed(`${why} — ${pendingWords(event.data || {})}`);
   }
   if (!new Set(["running", "queued", "paused", "stopping"]).has(status)) return "";
@@ -48,6 +49,7 @@ export function liveActivityText(session, now = Date.now(), waitingFor = "", sho
     return withElapsed(`delegate — ${step}${child.turn ? ` · turn ${child.turn}` : ""}`);
   }
   if (activity.active_tool) {
+    if (activity.active_tool === "ask_photo") return withElapsed("requesting a photo");
     const target = activity.tool_target ? ` ${activity.tool_target}` : "";
     const line = activity.tool_last_line ? ` · ${activity.tool_last_line}` : "";
     return withElapsed(`running ${activity.active_tool}${target}${line}`);

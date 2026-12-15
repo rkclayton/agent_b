@@ -121,7 +121,8 @@ func (d *DeviceClient) reportHandshake(step string, started time.Time, err error
 	if errors.As(err, &failure) {
 		step = failure.step
 	}
-	d.observe("link.handshake", map[string]any{"step": step, "elapsed_ms": max(int64(0), d.now().Sub(started).Milliseconds())})
+	// item 35e: a device dial is tried once here; nothing schedules the next one
+	d.observe("link.handshake", failedHandshakeFields(step, d.now().Sub(started), err, 1, 0))
 }
 
 type deviceCloseCause string

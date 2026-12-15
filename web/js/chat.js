@@ -1,5 +1,5 @@
 import { installComposerResize } from "./composer-resize.js";
-import { api, historyWindowEntries, loadHistoryEntry, loadSessionHistory, reduce, setSelection, store, subscribe, subscribeBeforePatch } from "./bus.js";
+import { api, ignoreStatus, historyWindowEntries, loadHistoryEntry, loadSessionHistory, reduce, setSelection, store, subscribe, subscribeBeforePatch } from "./bus.js";
 import { renderMarkdown } from "./markdown.js";
 import { changeDetail, changedFiles, partialComparison, partialNoteMemory, renderFileChanges } from "./file-changes.js";
 import { createSourceCards, recordCitationSource } from "./chat-citations.js";
@@ -2178,7 +2178,7 @@ function noticeContent(session, entry, actionable) {
 		}
 		return createApprovalCard(document, entry, {
 			replay: store.replay,
-			decide: actionable ? (callID, decision, answer) => api("/api/approve", { session_id: session.id, call_id: callID, decision, answer }) : null,
+			decide: actionable ? (callID, decision, answer) => api("/api/approve", { session_id: session.id, call_id: callID, decision, answer }).catch(ignoreStatus(404)) : null,
 		});
   }
   if (entryRole(entry) === "c") {
@@ -2361,7 +2361,7 @@ function renderComposer(session) {
 	const approvalNodes = [];
 	if (session?.pending_approval) approvalNodes.push(cachedComposerApproval(`session:${session.id}`, session.pending_approval, () => createApprovalCard(document, session.pending_approval, {
 		replay: store.replay,
-		decide: (callID, decision, answer) => api("/api/approve", { session_id: session.id, call_id: callID, decision, answer }),
+		decide: (callID, decision, answer) => api("/api/approve", { session_id: session.id, call_id: callID, decision, answer }).catch(ignoreStatus(404)),
 	})));
 	reconcileChildren(pendingApproval, approvalNodes);
 	for (const key of composerApprovalViews.keys()) if (!approvalNodes.includes(composerApprovalViews.get(key).node)) composerApprovalViews.delete(key);

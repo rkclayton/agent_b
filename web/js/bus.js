@@ -1,3 +1,4 @@
+import { requestFamily } from "./request-family.js";
 import { compareWithServer } from "./build-check.js";
 import { createOperatorReconciler } from "./operator-reconcile.js";
 import { navigationEventSourceConstructed, navigationEventSourceOpened, navigationSnapshotStarted, navigationStateFetchEnded, navigationStateFetchStarted } from "./navigation-telemetry.js";
@@ -472,6 +473,12 @@ function persistSelection() {
   try { globalThis.sessionStorage?.setItem("agentb.selection", JSON.stringify(store.selection)); } catch {}
 	if (globalThis.chrome?.webview && !store.replay && store.mutation_token) void api("/api/notifications", { action: "viewing", session: store.selection.session_id || "" }).catch(() => {});
 }
+// item 35e: a refusal the page expects and has nothing to show for — a decision on an approval
+// card the run no longer holds (404) — settles quietly; any other failure still rejects, and an
+// uncaught one reaches the page-health record with its request family and status
+export function ignoreStatus(...statuses) {
+  return (error) => { if (!statuses.includes(error?.status)) throw error; };
+}
 export async function api(path, body, method = "POST", requestOptions = {}) {
 	if (method === "GET" && path === "/api/state" && store.selection.session_id) path += `?session=${encodeURIComponent(store.selection.session_id)}`;
   const options = { ...requestOptions, method, headers: { ...(requestOptions.headers || {}) } };
@@ -482,7 +489,8 @@ export async function api(path, body, method = "POST", requestOptions = {}) {
   try { response = await fetch(path, options); }
   finally { navigationStateFetchEnded(sample); }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) { const error = new Error(data.error || `HTTP ${response.status}`); error.field = data.field || ""; error.status = response.status; error.data = data; throw error; }
+  // item 35e: a failed request names its path family and status, so a page error says which request failed
+  if (!response.ok) { const error = new Error(data.error || `HTTP ${response.status}`); error.field = data.field || ""; error.status = response.status; error.family = requestFamily(path); error.data = data; throw error; }
   return data;
 }
 

@@ -113,6 +113,9 @@ func (s *Server) uiError(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 		File string `json:"file"`
 		Line int    `json:"line"`
+		// item 35e: a failed request's family, from the fixed list, and its status
+		Family string `json:"family"`
+		Status int    `json:"status"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -146,6 +149,9 @@ func (s *Server) uiError(w http.ResponseWriter, r *http.Request) {
 	}
 	if uiErrorFile.MatchString(body.File) && body.Line > 0 {
 		data["file"], data["line"] = body.File, body.Line
+	}
+	if uiRequestFamilies[body.Family] && body.Status >= 100 && body.Status <= 599 {
+		data["family"], data["status"] = body.Family, body.Status
 	}
 	s.bus.Publish(events.New(events.UIError, body.SessionID, "", data))
 	w.WriteHeader(http.StatusNoContent)

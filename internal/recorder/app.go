@@ -74,6 +74,9 @@ type App struct {
 type jsError struct {
 	name, file string
 	line       int
+	// item 35e: a failed request's family and status, empty and 0 for any other error
+	family string
+	status int
 }
 
 func NewApp(started time.Time) *App {
@@ -189,7 +192,9 @@ var (
 	pagePattern = regexp.MustCompile(`^[a-z]{1,24}$`)
 	errorName   = regexp.MustCompile(`^[A-Za-z]{1,40}$`)
 	ourFile     = regexp.MustCompile(`^[a-z0-9-]{1,40}\.m?js$`)
-	refusalCode = regexp.MustCompile(`^ERROR code=([a-z_]{1,40})`)
+	// the page sends only names from its fixed list; this keeps the record to one word
+	requestFamily = regexp.MustCompile(`^[a-z0-9_-]{1,40}$`)
+	refusalCode   = regexp.MustCompile(`^ERROR code=([a-z_]{1,40})`)
 	// the broker client's own fixed words (internal/broker/rate_limit.go)
 	rateLimitDetail = regexp.MustCompile(`^ERROR code=rate_limited detail=(blocked|over_allowance|other)$`)
 	pushAnswer      = regexp.MustCompile(`^PUSH kind=[a-z_]+ answer=([a-z_]{1,24})`)
@@ -259,7 +264,10 @@ func (a *App) Observe(event events.Event) {
 			a.pageLoad = append(a.pageLoad, number(ms))
 		}
 	case events.UIError:
-		key := jsError{name: text(data["name"]), file: text(data["file"]), line: number(data["line"])}
+		key := jsError{name: text(data["name"]), file: text(data["file"]), line: number(data["line"]), family: text(data["family"]), status: number(data["status"])}
+		if !requestFamily.MatchString(key.family) || key.status < 100 || key.status > 599 {
+			key.family, key.status = "", 0
+		}
 		if !errorName.MatchString(key.name) {
 			key.name = "unnamed"
 		}
@@ -449,7 +457,11 @@ func (a *App) errorList() []map[string]any {
 	sort.Slice(keys, func(i, j int) bool { return a.jsErrors[keys[i]] > a.jsErrors[keys[j]] })
 	out := make([]map[string]any, 0, len(keys))
 	for _, key := range keys {
-		out = append(out, map[string]any{"name": key.name, "file": key.file, "line": key.line, "count": a.jsErrors[key]})
+		row := map[string]any{"name": key.name, "file": key.file, "line": key.line, "count": a.jsErrors[key]}
+		if key.family != "" {
+			row["family"], row["status"] = key.family, key.status
+		}
+		out = append(out, row)
 	}
 	return out
 }

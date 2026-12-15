@@ -65,7 +65,10 @@ export function errorOrigin(error, filename = "", line = 0) {
 		if (frame) [file, at] = [frame[1], Number(frame[2])];
 	}
 	const ours = /\/js\/([a-z0-9-]+\.m?js)$/.exec(String(file).split("?")[0]) || /^([a-z0-9-]+\.m?js)$/.exec(String(file));
-	return ours ? { name, file: ours[1], line: Number(at) || 0 } : { name };
+	// item 35e: a failed request also says which family of request and the status it got
+	const request = typeof error?.family === "string" && /^[a-z0-9_-]{1,40}$/.test(error.family) && Number.isInteger(error.status) && error.status >= 100 && error.status <= 599
+		? { family: error.family, status: error.status } : {};
+	return ours ? { name, file: ours[1], line: Number(at) || 0, ...request } : { name, ...request };
 }
 
 function stringify(value) {

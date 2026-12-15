@@ -319,3 +319,32 @@ test("a snapshot older than patches already applied does not move a session back
   reduce({ type: "snapshot", data: { sessions: { w: { ...base, id: "w", cursor: { generation: "g", offset: 30 }, pending_approval: null } }, replay: false, connections: [], config: {} } });
   assert.equal(store.sessions.w.cursor.offset, 30, "a newer snapshot still replaces the session");
 });
+
+test("a failed request says its family and status, never its path 35e", async () => {
+	const { api } = await import("./bus.js");
+	const previous = globalThis.fetch;
+	globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => ({ error: "busy" }) });
+	try {
+		const error = await api("/api/sessions/s-secret-7/messages?q=acme", {}).then(() => null, (failure) => failure);
+		assert.equal(error.family, "sessions");
+		assert.equal(error.status, 503);
+		const other = await api("/elsewhere/s-secret-7", {}).then(() => null, (failure) => failure);
+		assert.equal(other.family, "other");
+	} finally { globalThis.fetch = previous; }
+});
+
+test("a refused decision on an approval card the run no longer holds settles without a page error 35e", async () => {
+	const { api, ignoreStatus } = await import("./bus.js");
+	const { readFile } = await import("node:fs/promises");
+	const previous = globalThis.fetch;
+	let status = 404;
+	globalThis.fetch = async () => ({ ok: false, status, json: async () => ({ error: "call not found" }) });
+	try {
+		assert.equal(await api("/api/approve", { call_id: "c1" }).catch(ignoreStatus(404)), undefined);
+		status = 500;
+		const error = await api("/api/approve", { call_id: "c1" }).catch(ignoreStatus(404)).then(() => null, (failure) => failure);
+		assert.deepEqual([error.family, error.status], ["approve", 500]);
+	} finally { globalThis.fetch = previous; }
+	const chat = await readFile(new URL("./chat.js", import.meta.url), "utf8");
+	assert.equal(chat.match(/api\("\/api\/approve", [^\n]*?\)\.catch\(ignoreStatus\(404\)\)/g)?.length, 2);
+});

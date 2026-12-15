@@ -441,10 +441,13 @@ next start as `previous_exit: "unrecorded"`.
 | `state_ms` | object, optional | `{"p50","p95"}` of state answer time |
 | `page_load_ms` | object, optional | `{"p50","p95"}` of in-app navigations, click to painted |
 | `longest_freeze_ms` | int | the longest task that held the page |
-| `js_errors` | array | per JavaScript error kind, at most 16: `name` (the error's own name, e.g. `TypeError`, or `unnamed`), `file` and `line` in OUR code (`shell.js`, 412; empty and 0 when not ours), `count`. Never a message or a value. |
+| `js_errors` | array | per JavaScript error kind, at most 16: `name` (the error's own name, e.g. `TypeError`, or `unnamed`), `file` and `line` in OUR code (`shell.js`, 412; empty and 0 when not ours), `count`; for a failed request to the program's own API, also `family` (the first word of its path after `/api/`, from the fixed list in `web/js/request-family.js`, e.g. `approve`, `sessions`, `other`) and `status` (the HTTP status, 100–599) — absent for every other error (item 35e). A refusal the page expects and has nothing to show for is not an error and has no row. Never a message, a path, an id or a value. |
 
 ```json vector:page.health
 {"type":"page.health","at":"2026-10-04T21:00:05Z","state_bytes":33554432,"state_ms":{"p50":180,"p95":2400},"page_load_ms":{"p50":120,"p95":900},"longest_freeze_ms":640,"js_errors":[{"name":"TypeError","file":"shell.js","line":412,"count":3}]}
+```
+```json vector:page.health
+{"type":"page.health","at":"2026-10-04T21:00:05Z","state_bytes":33554432,"state_ms":{"p50":180,"p95":2400},"page_load_ms":{"p50":120,"p95":900},"longest_freeze_ms":640,"js_errors":[{"name":"Error","file":"bus.js","line":487,"count":4,"family":"approve","status":409},{"name":"TypeError","file":"shell.js","line":412,"count":3}]}
 ```
 
 ### `link.health`

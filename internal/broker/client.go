@@ -279,16 +279,36 @@ func (c *Client) handshakeError(step string, started time.Time, err error) error
 	return &handshakeFailure{step: step, elapsed: c.now().Sub(started), err: err}
 }
 
-func (c *Client) reportHandshake(err error) {
+// reportHandshake sends one failed handshake with why it failed, how many failed in a row and
+// the wait before the next try (item 35e: dials went out with no class and the digest could
+// only say "unclassified"). It says whether it sent one, so the caller can count the run.
+func (c *Client) reportHandshake(err error, attempt int, backoff time.Duration) bool {
 	var failure *handshakeFailure
 	if !errors.As(err, &failure) || failure.reported {
-		return
+		return false
 	}
-	ms := failure.elapsed.Milliseconds()
-	if ms < 0 {
-		ms = 0
+	c.observe("link.handshake", failedHandshakeFields(failure.step, failure.elapsed, failure.err, attempt, backoff))
+	return true
+}
+
+// failedHandshakeFields is the failed link.handshake record: counts and fixed words only.
+func failedHandshakeFields(step string, elapsed time.Duration, err error, attempt int, backoff time.Duration) map[string]any {
+	// a peer handshake ends in its own three words (ready, abandoned, refused) and carries no
+	// error class; one that ended any other way keeps the legacy record, as the document says
+	if step == "peer" {
+		return map[string]any{"step": step, "elapsed_ms": max(int64(0), elapsed.Milliseconds())}
 	}
-	c.observe("link.handshake", map[string]any{"step": failure.step, "elapsed_ms": ms})
+	class, code := handshakeErrorClass(step, err)
+	// the document gives a failed dial five words only; a dial that failed another way is `other`
+	if step == "dial" && class != "dns" && class != "refused" && class != "timeout" && class != "tls" {
+		class, code = "other", ""
+	}
+	fields := map[string]any{"step": step, "elapsed_ms": max(int64(0), elapsed.Milliseconds()), "outcome": "failed", "error": class,
+		"attempt": min(max(attempt, 1), 999), "backoff_ms": min(max(int64(0), backoff.Milliseconds()), int64(2147483647))}
+	if code != "" {
+		fields["code"] = code
+	}
+	return fields
 }
 
 func (c *Client) recordEvent(message string) {
@@ -472,12 +492,12 @@ func (c *Client) Run(ctx context.Context) error {
 		}
 	}()
 	backoff := time.Second
+	failures := 0
 	for ctx.Err() == nil {
 		err := c.once(ctx, work)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		c.reportHandshake(err)
 		c.mu.Lock()
 		wasConnected := c.status.State == "holding" || c.status.State == "phone connected"
 		c.mu.Unlock()
@@ -486,10 +506,20 @@ func (c *Client) Run(ctx context.Context) error {
 		// the same thing again on the next one (item 2wq).
 		fatal := errors.As(err, &problem) && problem.Fatal
 		if wasConnected {
+			failures = 0
 			if !fatal {
 				backoff = time.Second
 			}
 			c.recordEvent("disconnected reason=" + c.safeReason(err))
+		}
+		// no retry follows a replaced connection or a revoked pairing: its wait is 0
+		final := problem != nil && (problem.Code == "connection_replaced" || problem.Fatal && (problem.Code == "revoked" || problem.Code == "not_paired"))
+		wait := backoff
+		if final {
+			wait = 0
+		}
+		if c.reportHandshake(err, failures+1, wait) {
+			failures++
 		}
 		if errors.As(err, &problem) && c.refused != nil {
 			c.refused(problem.Code, problem.Detail)

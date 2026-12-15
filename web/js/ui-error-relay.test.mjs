@@ -46,3 +46,13 @@ test("2q7: an error is told by its name and our own file:line, never its message
 	assert.deepEqual(errorOrigin({ name: "secret value" }, "https://elsewhere.example/x.js", 1), { name: "" });
 	assert.equal(JSON.stringify(errorOrigin(error)).includes("secret"), false);
 });
+
+test("35e: a failed request's page error carries its family and status and nothing else of it", async () => {
+	const { errorOrigin } = await import(`./ui-error-relay.js?family=${Date.now()}`);
+	const error = new Error("secret acme");
+	error.stack = "Error: secret acme\n    at api (http://127.0.0.1:8080/js/bus.js:487:9)";
+	Object.assign(error, { family: "approve", status: 409, data: { error: "secret acme" } });
+	assert.deepEqual(errorOrigin(error), { name: "Error", file: "bus.js", line: 487, family: "approve", status: 409 });
+	assert.deepEqual(errorOrigin(Object.assign(new Error("x"), { family: "/api/sessions/s1", status: 409, stack: "" })), { name: "Error" });
+	assert.deepEqual(errorOrigin(Object.assign(new Error("x"), { family: "approve", status: 99, stack: "" })), { name: "Error" });
+});

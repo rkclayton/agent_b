@@ -453,6 +453,7 @@ func appSession(t *testing.T) (*App, map[string]map[string]any) {
 	publish(events.ModelResponse, "s1", map[string]any{"content": "answer"})
 	publish(events.NavigationMeasured, "", map[string]any{"end_to_end_ms": 120})
 	publish(events.UIError, "", map[string]any{"kind": "unhandled exception", "message": "ZEBRA secret", "name": "TypeError", "file": "shell.js", "line": 412, "repeat_count": 3})
+	publish(events.UIError, "", map[string]any{"kind": "unhandled rejection", "message": "ZEBRA secret", "name": "Error", "file": "bus.js", "line": 487, "family": "approve", "status": 409})
 	publish(events.ApprovalRequired, "s1", map[string]any{"call_id": "c1", "name": "shell.operator_override"})
 	publish(events.ApprovalDecided, "s1", map[string]any{"call_id": "c1", "decision": "folder"})
 	app.Link("connected")
@@ -508,7 +509,8 @@ func TestTheAppAroundTheRunsIsReported2q7(t *testing.T) {
 	if use["settings_pages"].(map[string]int)["connections"] != 2 || use["tools"].(map[string]int)["read_file"] != 2 || use["attachments"].(map[string]int)["image"] != 2 || use["approvals"].(map[string]int)["shell.operator_override.folder"] != 1 {
 		t.Errorf("feature.use = %v", use)
 	}
-	if errors := got[events.PageHealth]["js_errors"].([]map[string]any); len(errors) != 1 || errors[0]["name"] != "TypeError" || errors[0]["file"] != "shell.js" || errors[0]["line"] != 412 || errors[0]["count"] != 3 {
+	if errors := got[events.PageHealth]["js_errors"].([]map[string]any); len(errors) != 2 || errors[0]["name"] != "TypeError" || errors[0]["file"] != "shell.js" || errors[0]["line"] != 412 || errors[0]["count"] != 3 || errors[0]["family"] != nil ||
+		errors[1]["family"] != "approve" || errors[1]["status"] != 409 || errors[1]["file"] != "bus.js" { // item 35e
 		t.Errorf("js_errors = %v", errors)
 	}
 	encoded, _ := json.Marshal(got)

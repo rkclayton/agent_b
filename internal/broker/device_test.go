@@ -591,7 +591,11 @@ func TestDeviceRecords2y7(t *testing.T) {
 			})
 			started := time.Now().Add(-20 * time.Millisecond)
 			d.reportHandshake(step, started, context.DeadlineExceeded)
-			if fields["step"] != step || fields["elapsed_ms"].(int64) < 20 || len(fields) != 2 {
+			if fields["step"] != step || fields["elapsed_ms"].(int64) < 20 {
+				t.Fatalf("handshake: %v", fields)
+			}
+			// item 35e: a peer handshake keeps its two fields; any other failed step says why
+			if step == "peer" && len(fields) != 2 || step != "peer" && (fields["outcome"] != "failed" || fields["error"] != "timeout" || fields["attempt"] != 1 || fields["backoff_ms"] != int64(0)) {
 				t.Fatalf("handshake: %v", fields)
 			}
 		})

@@ -149,3 +149,33 @@ func TestUIErrorRelayRejectsUnknownKind(t *testing.T) {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
 }
+
+// Item 35e check 2: a failed request's page error carries its family from the fixed list and its
+// status; a family outside the list, or a status that is not one, never reaches the record.
+func TestUIErrorCarriesRequestFamilyAndStatus35e(t *testing.T) {
+	server, _ := operatorFileServer(t)
+	channel, cancel := server.bus.Subscribe()
+	defer cancel()
+	for _, tc := range []struct{ body, family string }{
+		{`{"kind":"unhandled rejection","message":"m","name":"Error","file":"bus.js","line":487,"family":"approve","status":409}`, "approve"},
+		{`{"kind":"unhandled rejection","message":"m","name":"Error","family":"/api/sessions/s1","status":409}`, ""},
+		{`{"kind":"unhandled rejection","message":"m","name":"Error","family":"approve","status":42}`, ""},
+	} {
+		response := httptest.NewRecorder()
+		server.uiError(response, httptest.NewRequest(http.MethodPost, "/api/ui-errors", strings.NewReader(tc.body)))
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+		}
+		select {
+		case event := <-channel:
+			data, _ := event.Data.(map[string]any)
+			family, hasFamily := data["family"]
+			_, hasStatus := data["status"]
+			if tc.family == "" && (hasFamily || hasStatus) || tc.family != "" && (family != tc.family || data["status"] != 409) {
+				t.Fatalf("body %s gave %v", tc.body, event.Data)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("UI error event not published")
+		}
+	}
+}

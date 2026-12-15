@@ -61,14 +61,29 @@ Hudson: 9</ab-chart>`,
  <text x="100" y="95" fill="#E8EEF4" text-anchor="middle">6 of 12 testers</text>
 </svg>`,
   seal: `<style>@import url("${away}/import.css");@font-face{font-family:Away;src:url(${away}/font.woff2)}.own{color:rgb(1, 2, 3);font-family:Away;background:url(${away}/bg.png)}</style>
-<script>top.document.title = "frame script ran"</script>
-<p class="own" id="own" style="width:200px;border-left:4px solid rgb(4, 5, 6)" onclick="top.document.title='handler ran'">Styled by the agent</p>
+<p class="own" id="own" style="width:200px;border-left:4px solid rgb(4, 5, 6)" onclick="this.dataset.clicks = Number(this.dataset.clicks || 0) + 1">Styled by the agent</p>
+<p id="drawn"></p><p id="ticks">0</p><p id="out"></p>
+<script>
+document.getElementById("drawn").textContent = "drawn by its script";
+let ticks = 0; const tick = () => { document.getElementById("ticks").textContent = String(++ticks); requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+const out = {}; const note = (way, what) => { out[way] = what; document.getElementById("out").textContent = JSON.stringify(out); };
+fetch("${away}/fetch").then(() => note("fetch", "reached"), () => note("fetch", "blocked"));
+try { const x = new XMLHttpRequest(); x.open("GET", "${away}/xhr"); x.onload = () => note("xhr", "reached"); x.onerror = () => note("xhr", "blocked"); x.send(); } catch { note("xhr", "blocked"); }
+try { const w = new WebSocket("${away.replace("http", "ws")}/ws"); w.onopen = () => note("socket", "reached"); w.onerror = () => note("socket", "blocked"); } catch { note("socket", "blocked"); }
+const picture = new Image(); picture.onload = () => note("image", "reached"); picture.onerror = () => note("image", "blocked"); picture.src = "${away}/picture.png";
+try { parent.document.title = "frame script ran"; note("parent", "reached"); } catch { note("parent", "blocked"); }
+try { localStorage.setItem("a", "1"); note("storage", "reached"); } catch { note("storage", "blocked"); }
+try { document.cookie = "a=1"; note("cookie", document.cookie ? "reached" : "blocked"); } catch { note("cookie", "blocked"); }
+try { top.location.href = "${away}/navigated"; note("navigate", "reached"); } catch { note("navigate", "blocked"); }
+</script>
 <img src="${away}/image.png" alt="outside image">
 <form action="${away}/post"><input name="q"><button>Send</button></form>
 <iframe src="${away}/embedded"></iframe>
 <a id="link" href="${away}/clicked">the source</a>
 <svg viewBox="0 0 40 40" width="40"><circle id="dot" cx="20" cy="20" r="18" fill="rgb(7, 8, 9)"/></svg>`,
+  spin: `<p id="spin" onclick="for (;;) {}">Spin</p>`,
 };
+const names = Object.keys(frames);
 const sequence = [
   ["", [["read_file", "call_3", { path: "fleet.json", visualization_only: true }],
     ["todo", "tasks", { action: "write", items: [{ text: "Read the fleet status", status: "done" }, { text: "Ask the two sites' contacts about power", status: "doing" }, { text: "Recheck at 09:00", status: "pending" }] }]]],
@@ -121,7 +136,7 @@ try {
     const tab = await harness.context.newPage();
     const errors = [];
     tab.on("pageerror", error => errors.push(error.message));
-    await tab.addInitScript(() => localStorage.setItem("agentb.chat-list", '{"hidden":true}'));
+    await tab.addInitScript(() => { if (window === top) localStorage.setItem("agentb.chat-list", '{"hidden":true}'); });
     await tab.goto(harness.base + "/chat?setup=skip&session=" + id);
     tab.errors = errors;
     return tab;
@@ -131,8 +146,8 @@ try {
   await page.locator("#chat-send").click();
   await page.getByText("Two sites lost power; both are shown above.").waitFor({ timeout: 30000 });
   assert.equal(seen.get("bad"), 'Shown in the chat. 1 not drawn: chart not drawn · call_3 has no column "down" · it has: devices_down, since, site.');
-  for (const name of ["fleet", "diagram", "free", "seal"]) assert.equal(seen.get(name), "Shown in the chat.", name);
-  step("tool results", "four frames shown; the bad one names its element and why, in the same turn");
+  for (const name of ["fleet", "diagram", "free", "seal", "spin"]) assert.equal(seen.get(name), "Shown in the chat.", name);
+  step("tool results", "five frames shown; the bad one names its element and why, in the same turn");
 
   const frame = index => page.locator(".chat-visualization iframe").nth(index);
   const inside = async (index, fn, arg) => {
@@ -142,8 +157,8 @@ try {
     return content.evaluate(fn, arg);
   };
   const verify = async label => {
-    await page.locator(".chat-visualization iframe").nth(4).waitFor({ timeout: 20000 });
-    assert.equal(await page.locator(".chat-visualization iframe").count(), 5);
+    await page.locator(".chat-visualization iframe").nth(5).waitFor({ timeout: 20000 });
+    assert.equal(await page.locator(".chat-visualization iframe").count(), 6);
     const fleetDrawn = await inside(0, () => ({
       bars: document.querySelectorAll(".ab-chart .ab-s1 rect").length,
       rows: document.querySelectorAll(".ab-table tbody tr").length,
@@ -162,19 +177,27 @@ try {
       gauge: getComputedStyle(document.querySelector(".gauge")).stroke,
     }));
     assert.deepEqual(free, { grid: "grid", red: "rgb(228, 98, 79)", gauge: "rgb(242, 178, 51)" });
+    await frame(4).evaluate(() => new Promise(done => setTimeout(done, 1500)));
     const seal = await inside(4, () => ({
-      scripts: document.scripts.length, forms: document.forms.length, inputs: document.querySelectorAll("input,button,iframe,img").length,
-      handler: document.getElementById("own").getAttribute("onclick"),
+      forms: document.forms.length, inputs: document.querySelectorAll("input,button,iframe,img").length,
+      drawn: document.getElementById("drawn").textContent, animating: Number(document.getElementById("ticks").textContent) > 5,
+      ways: JSON.parse(document.getElementById("out").textContent || "{}"),
       color: getComputedStyle(document.getElementById("own")).color, width: getComputedStyle(document.getElementById("own")).width,
       border: getComputedStyle(document.getElementById("own")).borderLeftColor,
       dot: getComputedStyle(document.getElementById("dot")).fill,
       link: document.getElementById("link").target, addr: document.querySelector(".ab-addr")?.textContent,
     }));
-    assert.deepEqual(seal, { scripts: 0, forms: 0, inputs: 0, handler: null, color: "rgb(1, 2, 3)", width: "200px", border: "rgb(4, 5, 6)", dot: "rgb(7, 8, 9)", link: "_blank", addr: `127.0.0.1:${outside.address().port}/clicked` });
+    const blocked = "blocked";
+    assert.deepEqual(seal, { forms: 0, inputs: 0, drawn: "drawn by its script", animating: true,
+      ways: { fetch: blocked, xhr: blocked, socket: blocked, image: blocked, parent: blocked, storage: blocked, cookie: blocked, navigate: blocked }, color: "rgb(1, 2, 3)", width: "200px", border: "rgb(4, 5, 6)", dot: "rgb(7, 8, 9)", link: "_blank", addr: `127.0.0.1:${outside.address().port}/clicked` });
     await page.waitForTimeout(500);
     assert.deepEqual(reached, [], "nothing in a frame loads from outside");
-    assert.ok(!/ran/.test(await page.title()), "no script or handler ran");
-    step(`${label}: drawn`, "fleet 5 bars, 5 rows, checked mark, 3 steps; diagram 3 boxes; error line and prepared mark; agent styles applied; seal held");
+    assert.ok(!/ran/.test(await page.title()), "a frame's script cannot reach the page");
+    const content = await (await frame(4).elementHandle()).contentFrame();
+    await content.locator("#own").click();
+    assert.equal(await content.evaluate(() => document.getElementById("own").dataset.clicks), "1", "the agent's click handler runs");
+    assert.ok(page.url().startsWith(app.url || "http://127.0.0.1"), "the app was not navigated");
+    step(`${label}: drawn`, "fleet 5 bars, 5 rows, checked mark, 3 steps; diagram 3 boxes; error line and prepared mark; agent styles applied; its script drew, animates and handles a click; fetch, request, socket, image, parent, storage, cookie and navigation all refused");
   };
   await verify("live");
 
@@ -182,14 +205,20 @@ try {
   const capture = async label => {
     for (const [width, height] of sizes) {
       await page.setViewportSize({ width, height });
-      for (let index = 0; index < 5; index += 1) {
+      for (let index = 0; index < 6; index += 1) {
         const card = page.locator(".chat-visualization").nth(index);
         await card.scrollIntoViewIfNeeded();
         await page.waitForTimeout(150);
         const fits = await inside(index, () => document.body.scrollWidth <= document.documentElement.clientWidth + 1);
-        const sized = await frame(index).evaluate(node => Math.abs(node.getBoundingClientRect().height - node.contentDocument.body.getBoundingClientRect().height) <= 2);
+        // the frame reports its height by message, so give it up to two seconds to arrive
+        let sized = false;
+        for (let tries = 0; tries < 20 && !sized; tries += 1) {
+          const body = await inside(index, () => document.body.getBoundingClientRect().height);
+          sized = await frame(index).evaluate((node, inner) => Math.abs(node.getBoundingClientRect().height - inner) <= 2, body);
+          if (!sized) await page.waitForTimeout(100);
+        }
         assert.ok(fits && sized, `frame ${index} at ${width}: fits ${fits}, sized ${sized}`);
-        await card.screenshot({ path: join(evidence, `${label}-${["fleet", "diagram", "bad", "free", "seal"][index]}-${width}.png`) });
+        await card.screenshot({ path: join(evidence, `${label}-${names[index]}-${width}.png`) });
       }
       if (width === 304) assert.ok(await inside(1, () => getComputedStyle(document.querySelector(".ab-dv")).display === "block"), "the narrow diagram is drawn top to bottom");
       assert.deepEqual(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".chat-response-rows")), [], `layout at ${width}`);
@@ -209,6 +238,27 @@ try {
   await opened.close();
   step("link", "nothing reached outside until the click; the click opened the address in a new window");
   reached.length = 0;
+
+  // a script that never stops leaves the chat usable
+  // the browser names its renderers and their time; the one that spins is the one to end after
+  const browserSession = await harness.browser.newBrowserCDPSession();
+  const renderers = async () => new Map((await browserSession.send("SystemInfo.getProcessInfo")).processInfo.filter(info => info.type === "renderer").map(info => [info.id, info.cpuTime]));
+  const before = await renderers();
+  const spinning = await (await frame(5).elementHandle()).contentFrame();
+  await spinning.evaluate(() => { setTimeout(() => document.getElementById("spin").click(), 50); });
+  await page.waitForTimeout(1000);
+  const started = Date.now();
+  await page.locator("#chat-task").fill("still typing", { timeout: 5000 });
+  const answered = await page.evaluate(() => document.querySelector("#chat-task").value);
+  assert.equal(answered, "still typing");
+  await page.locator(".chat-response-rows").evaluate(node => node.scrollTop = 0);
+  await page.locator("#chat-task").fill("");
+  const after = await renderers();
+  const [spinner] = [...after].map(([pid, time]) => [pid, time - (before.get(pid) ?? 0)]).sort((a, b) => b[1] - a[1])[0];
+  process.kill(spinner); // a renderer stuck in a script does not answer the browser's close
+  await frame(5).evaluate(node => node.remove());
+  await browserSession.detach();
+  step("spinning script", `the chat answered in ${Date.now() - started} ms while a frame's script ran forever`);
 
   assert.deepEqual(page.errors, []);
   await harness.stop();

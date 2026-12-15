@@ -52,6 +52,10 @@ Hudson: 9</ab-chart>`},
  <path d="M20 100A80 80 0 0 1 150 45" stroke="#F2B233" stroke-width="14" fill="none"/>
  <text x="100" y="95" fill="#E8EEF4" text-anchor="middle">6 of 12 testers</text>
 </svg>`},
+	{"scripted", `<p>Tested: <b id="n">0</b> of 12 <span onclick="step()">next</span></p>
+<script>let n = 0; function step() { n = (n + 1) % 13; document.getElementById("n").textContent = n; }
+setInterval(step, 1000);</script>
+<script src="https://example.test/library.js"></script>`},
 }
 
 const fleetResult38k = `{"status":200,"body":{"sites":[{"site":"Hilltop","devices_down":12,"since":"06:10"},{"site":"Hudson","devices_down":9,"since":"06:10"},{"site":"Maple","devices_down":1,"since":"07:42"},{"site":"Eagan","devices_down":0,"since":null},{"site":"Burnsville","devices_down":0,"since":null}]}}`
@@ -88,7 +92,11 @@ func TestPairedPhonesReceiveTheFinishedFrame38k(t *testing.T) {
 				t.Fatal(err)
 			}
 			lower := strings.ToLower(sent.HTML)
-			if sent.Style != "ab-frame-1" || sent.Text == "" || strings.Contains(lower, "<script") || strings.Contains(lower, "<ab-") || strings.Contains(lower, " on") && strings.Contains(lower, "=\"") && strings.Contains(lower, "onclick") {
+			// the agent's inline scripts and handlers travel to the phone; a script from an
+			// address does not, and neither does an unfilled element
+			scripted := example.name == "scripted"
+			if sent.Style != "ab-frame-1" || sent.Text == "" || strings.Contains(lower, "<ab-") || strings.Contains(lower, "example.test") ||
+				strings.Contains(lower, "<script>") != scripted || strings.Contains(lower, "onclick=") != scripted || strings.Contains(sent.Text, "setInterval") {
 				t.Fatalf("record: %s", record)
 			}
 			if (example.name == "not-filled") != (len(sent.Errors) == 1) {

@@ -196,6 +196,8 @@ The Chat delivery chip's open action runs in the harness process as the operator
 because a default open of a script or executable would run it.
 Delivered SVG previews require the desktop browser session and a successful file result in the same chat and workspace. The browser loads the preview in an image element. The preview route requires an image destination and denies scripts, frames and external resources with a sandboxed policy. Downloads use attachment disposition and keep the original bytes.
 
+The agent's visualization HTML runs its own inline scripts (operator 2026-12-15, "allowed"). The desktop serves each finished frame as its own document, sandboxed with scripts allowed and no origin, under a policy that permits no connection, no outside image, font or media, no form and no navigation of the app; the frame cannot read the app's storage, cookies or page, and only asks the page to open a link he clicked (http, https or mailto, while his click is live). A frame that never stops runs in its own browser process; the chat stays usable. A paired phone runs the same scripts in a web view with no network and no bridge to the app.
+
 PDF attachments (item 2fj) add one dependency, `github.com/ledongthuc/pdf` (BSD-3-Clause, pure Go, no cgo, no dependencies of its own),
 which reads a PDF's text layer locally when the connection has no document input and no extraction service is configured. It parses untrusted input:
 its panics are recovered and reported as an unreadable PDF, never allowed to reach the server,

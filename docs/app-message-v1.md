@@ -428,12 +428,15 @@ result to its own tool call and keep the recorded order. The record is:
 | `style` | The stylesheet the frame is drawn with: `ab-frame-1` is [`web/css/frame.css`](../web/css/frame.css). A phone bundles that file and draws `html` inside `<body class="ab-frame">` with it. |
 | `errors` | Optional: one line per element the PC could not fill. Each is already drawn in `html` as a `div.ab-err`; nothing more to do. |
 
-What the PC already removed, and what a phone must still never do: run a script (the web
-view's JavaScript is off), load anything (no network: block every request the web view
-makes; the HTML holds only `data:image/` images and `#fragment` references), submit a form,
-fill an element or re-read a source (the PC did that), or reach the app from the frame.
+`html` carries the agent's inline scripts and event handlers (operator 2026-12-15: they
+run). A phone runs them in a web view with JavaScript on, NO NETWORK (block every request
+the web view makes: fetch, XHR, WebSocket, images, fonts, media; the HTML holds only
+`data:image/` images and `#fragment` references) and NO BRIDGE to the app (no JavaScript
+interface, no message handler, no file or content access, its own empty storage). A script
+that never stops must not freeze the chat: run the frame off the chat's thread or stop it.
+A phone must never submit a form, fill an element or re-read a source (the PC did that).
 A link is an `<a target="_blank">` followed by `span.ab-addr` showing its address; it opens
-in the phone's browser only when the person taps it. The agent's own `<style>`, inline
+in the phone's browser only when the person taps it, never because a script navigated. The agent's own `<style>`, inline
 styles and SVG drawings are part of `html` and are drawn as they are: only reach is
 sealed, never looks. Size the web view to its content.
 

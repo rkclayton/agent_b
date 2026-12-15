@@ -122,6 +122,10 @@ func Build(src string, source Source) (Frame, error) {
 		switch t.kind {
 		case 't':
 			switch {
+			case t.name == "script":
+				if len(stack) > 0 && stack[len(stack)-1].name == "script" {
+					w.write(t.text) // ends before "</script" by how it was read
+				}
 			case t.name == "style":
 				if len(stack) > 0 && stack[len(stack)-1].name == "style" {
 					w.write(cleanCSS(t.text))
@@ -168,6 +172,10 @@ func Build(src string, source Source) (Frame, error) {
 				continue // unwrapped: its content stays
 			}
 			if lower == "style" && inSVG() {
+				continue
+			}
+			if lower == "script" && !scriptInline(t.attrs) {
+				skip, skipName = 1, name // a script from an address is removed with its body
 				continue
 			}
 			tag := lower
@@ -251,4 +259,13 @@ func (w *writer) close(name, link string, svg bool) {
 	if block[name] {
 		w.line()
 	}
+}
+
+func scriptInline(attrs [][2]string) bool {
+	for _, a := range attrs {
+		if a[0] == "src" {
+			return false
+		}
+	}
+	return true
 }

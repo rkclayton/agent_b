@@ -2,21 +2,26 @@ package web
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 
 	"harness/internal/projection"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
 
-// visualizationFrame serves one finished frame (item 38k) as its own sealed document:
-// no script runs, nothing loads from outside the app, no form submits, and a link opens
-// only in a new window on his click. The page reads its height; nothing in it reaches out.
+// visualizationFrame serves one finished frame (item 38k) as its own sealed document. The
+// agent's scripts run (operator 2026-12-15 13:15); the frame has no origin of its own, so it
+// cannot reach the app, its storage or the page, and its policy lets nothing load or connect.
+// Its stylesheet and fonts are inside the document. A small script of the app's reports the
+// frame's height and passes a link click to the page, which opens only the frame's own links.
 func (s *Server) visualizationFrame(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		method(w)
@@ -44,12 +49,48 @@ func (s *Server) visualizationFrame(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="stylesheet" href="/static/css/frame.css"></head><body class="ab-frame">%s</body></html>`, body)
+	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><style>%s</style><script>%s</script></head><body class="ab-frame">%s</body></html>`, s.frameStyle(), frameHelper, body)
 }
 
-// frameSeal is the frame's own policy. allow-same-origin without allow-scripts lets the
-// page measure the frame and leaves the frame unable to run anything.
-const frameSeal = "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+// frameSeal is the frame's own policy: scripts run, with no origin (sandbox without
+// allow-same-origin), no network of any kind, no forms, no popups and no navigation of
+// the app; images and fonts only from inside the document.
+const frameSeal = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; media-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+
+// frameHelper runs first in every frame: it tells the page the frame's height, and turns
+// a real click on a link into a request the page answers by opening that link.
+const frameHelper = `(()=>{const say=m=>parent.postMessage(Object.assign({abFrame:1},m),"*");` +
+	`const size=()=>say({height:Math.ceil(document.body.getBoundingClientRect().height)});` +
+	`addEventListener("DOMContentLoaded",()=>{new ResizeObserver(size).observe(document.body);size()});` +
+	`addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a)return;e.preventDefault();if(e.isTrusted)say({open:a.href})},true)})()`
+
+var frameStyleOnce struct {
+	sync.Once
+	css string
+}
+
+// frameStyle is web/css/frame.css with its fonts inside it, read once: the frame has no
+// origin, so it cannot fetch them from the app.
+func (s *Server) frameStyle() string {
+	frameStyleOnce.Do(func() {
+		css, err := os.ReadFile(filepath.Join(s.webDir, "css", "frame.css"))
+		if err != nil {
+			return
+		}
+		frameStyleOnce.css = fontURL.ReplaceAllStringFunc(string(css), func(found string) string {
+			name := fontURL.FindStringSubmatch(found)[1]
+			data, err := os.ReadFile(filepath.Join(s.webDir, "assets", "fonts", filepath.Base(name)))
+			if err != nil {
+				return "none"
+			}
+			return `url("data:font/woff2;base64,` + base64.StdEncoding.EncodeToString(data) + `")`
+		})
+		frameStyleOnce.css = strings.ReplaceAll(frameStyleOnce.css, "</", `<\/`)
+	})
+	return frameStyleOnce.css
+}
+
+var fontURL = regexp.MustCompile(`url\("\.\./assets/fonts/([a-z0-9-]+\.woff2)"\)`)
 
 // VisualizationSource resolves a successful authorized result in the active chat.
 func (s *Server) VisualizationSource(item *session.Session, id string) (string, bool) {

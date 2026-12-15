@@ -38,6 +38,15 @@
         "style": "ab-frame-1",
         "text": "Release readiness\n14/14 checks\n2 open faults\n6 testers"
       }
+    },
+    {
+      "name": "scripted",
+      "agent_html": "\u003cp\u003eTested: \u003cb id=\"n\"\u003e0\u003c/b\u003e of 12 \u003cspan onclick=\"step()\"\u003enext\u003c/span\u003e\u003c/p\u003e\n\u003cscript\u003elet n = 0; function step() { n = (n + 1) % 13; document.getElementById(\"n\").textContent = n; }\nsetInterval(step, 1000);\u003c/script\u003e\n\u003cscript src=\"https://example.test/library.js\"\u003e\u003c/script\u003e",
+      "record": {
+        "html": "\u003cp\u003eTested: \u003cb id=\"n\"\u003e0\u003c/b\u003e of 12 \u003cspan onclick=\"step()\"\u003enext\u003c/span\u003e\u003c/p\u003e\n\u003cscript\u003elet n = 0; function step() { n = (n + 1) % 13; document.getElementById(\"n\").textContent = n; }\nsetInterval(step, 1000);\u003c/script\u003e\n",
+        "style": "ab-frame-1",
+        "text": "Tested: 0 of 12 next"
+      }
     }
   ],
   "style": "ab-frame-1",

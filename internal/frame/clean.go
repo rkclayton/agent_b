@@ -1,6 +1,8 @@
 // Package frame turns the HTML an agent writes into a sealed, finished frame (item 38k):
-// the four ab- elements filled, everything that could run, load or reach outside removed,
-// and a plain-text form beside it. The PC page and a paired phone draw the same result.
+// the four ab- elements filled, everything that could load or reach outside removed, and a
+// plain-text form beside it. The agent's own inline scripts stay and run inside the frame
+// (operator 2026-12-15 13:15, "allowed"); the frame's policy, not this cleaning, keeps them
+// from the network and the app. The PC page and a paired phone draw the same result.
 package frame
 
 import (
@@ -22,11 +24,11 @@ const (
 	fillLimit   = 16
 )
 
-var keep = set("a abbr article aside b blockquote br caption code col colgroup dd del details div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark nav ol p pre q s section small span strong style sub summary sup table tbody td tfoot th thead time tr u ul " +
+var keep = set("script a abbr article aside b blockquote br caption code col colgroup dd del details div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark nav ol p pre q s section small span strong style sub summary sup table tbody td tfoot th thead time tr u ul " +
 	"svg g path rect circle ellipse line polyline polygon text tspan defs marker lineargradient radialgradient stop title desc use clippath pattern symbol")
 
 // Dropped with everything inside them.
-var drop = set("script iframe object embed noscript template select textarea button frameset frame applet canvas video audio math foreignobject head")
+var drop = set("iframe object embed noscript template select textarea button frameset frame applet canvas video audio math foreignobject head")
 
 // Dropped where they stand (they hold nothing).
 var void = set("br hr img col input link meta base source track param wbr keygen")
@@ -206,6 +208,7 @@ var (
 	cssURL    = regexp.MustCompile(`(?i)url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)`)
 	cssImport = regexp.MustCompile(`(?i)@import[^;]*;?`)
 	cssLoads  = regexp.MustCompile(`(?i)\b(image-set|src|expression|-moz-binding|behavior)\s*[(:]`)
+	handler   = regexp.MustCompile(`^on[a-z]{2,30}$`)
 	dataImage = regexp.MustCompile(`^data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+$`)
 )
 
@@ -226,8 +229,14 @@ func cleanCSS(css string) string {
 }
 
 func cleanAttr(tag, key, value string, inSVG bool) (string, string, bool) {
-	if strings.HasPrefix(key, "on") || strings.Contains(key, ":") && key != "xlink:href" {
+	if handler.MatchString(key) {
+		return key, value, true // the agent's own handler runs in the frame like its scripts
+	}
+	if strings.Contains(key, ":") && key != "xlink:href" {
 		return "", "", false
+	}
+	if tag == "script" {
+		return key, value, key == "type" // a script is inline only: no src
 	}
 	switch {
 	case key == "href" || key == "xlink:href":

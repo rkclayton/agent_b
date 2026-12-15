@@ -115,7 +115,8 @@ func TestADiagramIsDrawnFromItsLines38k(t *testing.T) {
 	}
 }
 
-// The seal: nothing runs, loads, submits or reaches out; every look stays.
+// The seal: nothing loads, submits or reaches out; every look stays, and the agent's
+// inline scripts and handlers stay to run inside the frame (its policy keeps them in).
 func TestTheSealRemovesReachAndKeepsLooks38k(t *testing.T) {
 	f := build(t, `<style>@import url("http://outside.test/a.css");@font-face{font-family:x;src:url(http://outside.test/f.woff2)}.k{color:#E4624F;background:url(http://outside.test/bg.png);display:grid}</style>
 <script>top.ran=1</script><SCRIPT src="http://outside.test/x.js"></SCRIPT>
@@ -129,19 +130,19 @@ func TestTheSealRemovesReachAndKeepsLooks38k(t *testing.T) {
 	if strings.Count(f.HTML, "<img") != 1 {
 		t.Fatalf("an outside image left a tag: %s", f.HTML)
 	}
-	for _, banned := range []string{"<script", "outside.test", "onclick", "onmouseover", "onload", "<form", "<input", "<button", "<iframe", "<object", "<meta", "<base", "javascript:", "@import", "top.ran"} {
+	for _, banned := range []string{"outside.test", "x.js", "<form", "<input", "<button", "<iframe", "<object", "<meta", "<base", "javascript:", "@import"} {
 		if strings.Contains(h, banned) {
 			t.Fatalf("%q survived:\n%s", banned, f.HTML)
 		}
 	}
-	for _, kept := range []string{".k{color:#E4624F;background:none;display:grid}", `style="width:40px;color:red;background-image:none"`, `src="data:image/png;base64,iVBORw0KGgo="`,
+	for _, kept := range []string{"<script>top.ran=1</script>", `onclick="top.ran=2"`, `onload="x()"`, ".k{color:#E4624F;background:none;display:grid}", `style="width:40px;color:red;background-image:none"`, `src="data:image/png;base64,iVBORw0KGgo="`,
 		`<svg viewBox="0 0 200 110">`, `stroke="#F2B233"`, `fill="url(#g)"`, "Kept words",
-		`<a href="https://example.test/a/b?c=1" target="_blank" rel="noopener noreferrer">the report</a> <span class="ab-addr">example.test/a/b</span>`} {
+		`<a href="https://example.test/a/b?c=1" onmouseover="x()" target="_blank" rel="noopener noreferrer">the report</a> <span class="ab-addr">example.test/a/b</span>`} {
 		if !strings.Contains(f.HTML, kept) {
 			t.Fatalf("%q lost:\n%s", kept, f.HTML)
 		}
 	}
-	if strings.Contains(f.Text, "6 of 12") || !strings.Contains(f.Text, "the report") {
+	if strings.Contains(f.Text, "6 of 12") || strings.Contains(f.Text, "top.ran") || !strings.Contains(f.Text, "the report") {
 		t.Fatalf("text: %s", f.Text)
 	}
 }

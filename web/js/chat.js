@@ -72,6 +72,9 @@ const selectedID = () => store.selection.session_id;
 installTranscriptCopy(log);
 const expanded = new Set();
 let follow = true;
+// item 389: where the transcript was at its last scroll event or the app's own pin to the end, and
+// whether he holds the scrollbar, when nothing pins it
+let lastScrollTop = 0, pointerHeld = false;
 let readingDetail = false;
 let readingAnchor = null;
 let jumpFrame = 0;
@@ -150,6 +153,7 @@ const jumpButton = document.getElementById("chat-jump");
 jumpButton.onclick = () => {
   readingDetail = false;
   follow = true;
+  scrollInputUntil = 0; // item 389: its own scroll to the end is not his scroll up
   readingAnchor = null;
   cancelMessageSearch();
 	const session = store.sessions[selectedID()];
@@ -466,7 +470,7 @@ function scrollTranscript(delta) {
 // One state, changed only by him (item 30b): following keeps the newest content in
 // view and shows no arrow; not following never moves the transcript and shows it.
 function syncJumpAfterLayout() {
-  const pinned = () => { if (showsLatest(store.sessions[selectedID()]) && follow && !readingDetail) log.scrollTop = log.scrollHeight; };
+  const pinned = () => { if (showsLatest(store.sessions[selectedID()]) && follow && !readingDetail && !pointerHeld) { log.scrollTop = log.scrollHeight; lastScrollTop = log.scrollTop; } };
   pinned();
   setProperty(jumpButton, "hidden", follow);
   if (jumpFrame) return;
@@ -2364,10 +2368,12 @@ async function submit() {
 
 async function sendDraft(session, draft, text) {
   if (!session || store.replay || session.read_only_history) return;
-  if (!readingDetail && atLatestBottom()) {
-    follow = true;
-    scrollInputUntil = 0;
-  }
+  // item 389: sending is one of the three things that return him to the newest row
+  readingDetail = false;
+  readingAnchor = null;
+  follow = true;
+  scrollInputUntil = 0;
+  if (!showsLatest(session)) void loadSessionHistory(session.id, false);
   input.value = "";
   queuedAttachments = [];
   attachmentQueues.set(session.id, queuedAttachments);
@@ -2655,17 +2661,20 @@ log.addEventListener("click", (event) => {
 }, true);
 // A scroll is his when his wheel, touch, keys or a held pointer (the scrollbar) caused
 // it; one a row, a notice or a redraw caused changes nothing (item 30b).
-let scrollInputUntil = 0, pointerHeld = false;
-const scrollInput = () => {
+// item 389: the way his last input went, -1 up, 1 down, 0 where only the scroll can say (a touch,
+// the scrollbar); a scroll up never gives following back, however near the end it stops
+let scrollInputUntil = 0, inputWay = 0;
+const scrollInput = (way = 0) => {
   readingDetail = false;
   readingAnchor = null;
   resumeFollow = false;
   heldOpen.clear();
+  inputWay = way;
   scrollInputUntil = performance.now() + 400;
 };
 for (const type of ["wheel", "touchmove"]) log.addEventListener(type, (event) => {
   if (event.ctrlKey) return;
-  scrollInput();
+  scrollInput(type === "wheel" ? Math.sign(event.deltaY) : 0);
   if (event.deltaY < 0 && log.scrollHeight - log.clientHeight > 1) {
     follow = false;
     setProperty(jumpButton, "hidden", false);
@@ -2677,16 +2686,26 @@ for (const type of ["wheel", "touchmove"]) log.addEventListener(type, (event) =>
   }
 }, { passive: true });
 log.addEventListener("keydown", (event) => {
-  if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key) &&
-      !event.target.closest("button, a, input, summary")) scrollInput();
+  if (!["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key) ||
+      event.target.closest("button, a, input, summary")) return;
+  const up = ["ArrowUp", "PageUp", "Home"].includes(event.key) || event.key === " " && event.shiftKey;
+  scrollInput(up ? -1 : 1);
+  // item 389: a key up lets go at once, as a wheel up does, before its smooth scroll's first frame
+  if (up) {
+    follow = false;
+    setProperty(jumpButton, "hidden", false);
+  }
 });
 log.addEventListener("pointerdown", (event) => { if (event.target === log) pointerHeld = true; });
 window.addEventListener("pointerup", () => { if (pointerHeld) { pointerHeld = false; scrollInput(); } });
 log.addEventListener("scroll", () => {
   const manual = pointerHeld || performance.now() < scrollInputUntil;
+  const moved = log.scrollTop - lastScrollTop;
+  lastScrollTop = log.scrollTop;
   if (manual) {
     if (pointerHeld) scrollInput();
-    follow = !readingDetail && atLatestBottom();
+    const way = inputWay || Math.sign(Math.trunc(moved * 2));
+    follow = !readingDetail && atLatestBottom() && way >= 0 && (follow || way > 0);
     setProperty(jumpButton, "hidden", follow);
   }
 	const session = store.sessions[selectedID()];

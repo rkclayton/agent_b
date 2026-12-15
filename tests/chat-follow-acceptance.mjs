@@ -32,6 +32,12 @@ function measure() {
   return { follow: jump.hidden, gap: +(log.scrollHeight - log.clientHeight - log.scrollTop).toFixed(2), lastBottom: +lastBottom.toFixed(2), limit: +limit.toFixed(2), inside: lastBottom <= limit + 1, scrollable: log.scrollHeight > log.clientHeight + 40 };
 }
 
+// the chat list shows its chats inside folders; open them so the row can be clicked
+async function openChat(target, id) {
+  await target.locator(".chat-list-folder").evaluateAll((folders) => folders.forEach((folder) => { folder.open = true; }));
+  await target.locator(`.chat-list-row[data-session="${id}"] .chat-list-name`).first().click();
+}
+
 async function settle(ms = 1500) { await sleep(ms); return page.evaluate(measure); }
 
 // each path starts from following, as he would be: the arrow, if it shows, puts him back
@@ -55,17 +61,19 @@ async function record(path, before, afterwards) {
 
 before(async () => {
   const temp = await mkdtemp(join(tmpdir(), "agentb-36h-"));
-  harness = await start({ exe: join(app, "Agent_b.exe"), appRoot: resolve("."), data: join(temp, "data"), viewport: { width: 1280, height: 860 },
-    configure: (config) => { config.run.max_turns = 400; config.run.cycle_window = 0; config.connections[0].request_timeout_s = 10; } });
+  harness = await start({ exe: join(app, "Agent_b.exe"), appRoot: resolve("."), data: join(temp, "data"), viewport: { width: 1280, height: 860 }, browserArgs: ["--enable-smooth-scrolling"],
+    configure: (config) => { config.run.max_turns = 400; config.run.cycle_window = 0; config.connections[0].request_timeout_s = 120; } });
   sessionID = Object.keys(harness.initial.sessions)[0];
   const created = await post("/api/sessions", { label: "Other chat" });
   const body = await created.json();
   otherID = body.id || body.session?.id || body.session_id;
+  // an empty chat is not listed: each gets its first message before it is clicked
+  assert.ok((await post("/api/message", { session_id: otherID, text: "follow fixture 0 1" })).ok());
+  assert.ok((await post("/api/message", { session_id: sessionID, text: "follow fixture 400 450" })).ok());
   page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`, { waitUntil: "domcontentloaded" });
-  await page.locator(`.chat-list-row[data-session="${sessionID}"] .chat-list-name`).click();
+  await openChat(page, sessionID);
   await page.locator("#chat-composer").waitFor({ state: "attached" });
-  assert.ok((await post("/api/message", { session_id: sessionID, text: "follow fixture 400 450" })).ok());
   // the run's steps open, as he had them
   const fold = page.locator(".chat-work-summary-toggle").last();
   await fold.waitFor();
@@ -147,9 +155,9 @@ test("path 5: the chat list and Settings opened and closed over it 36h", async (
 
 test("path 6: a switch to another chat and back 36h", async () => {
   const before = await following();
-  await page.locator(`.chat-list-row[data-session="${otherID}"] .chat-list-name`).click();
+  await openChat(page, otherID);
   await sleep(800);
-  await page.locator(`.chat-list-row[data-session="${sessionID}"] .chat-list-name`).click();
+  await openChat(page, sessionID);
   await record("6 switch away and back", before, await settle());
 });
 
@@ -192,8 +200,9 @@ test("at 100, 125, 150 and 175 percent a 200-row live run ends on its newest row
     const id = made.id || made.session?.id || made.session_id;
     const context = await harness.browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: scale });
     const scaled = await context.newPage();
+    assert.ok((await post("/api/message", { session_id: id, text: "follow fixture 200 5 list" })).ok());
     await scaled.goto(`${harness.base}/chat`, { waitUntil: "domcontentloaded" });
-    await scaled.locator(`.chat-list-row[data-session="${id}"] .chat-list-name`).click();
+    await openChat(scaled, id);
     await scaled.locator("#chat-composer").waitFor({ state: "attached" });
     await scaled.evaluate(() => {
       window.__36hGaps = { max: 0, lost: 0 };
@@ -206,7 +215,6 @@ test("at 100, 125, 150 and 175 percent a 200-row live run ends on its newest row
       };
       requestAnimationFrame(sample);
     });
-    assert.ok((await post("/api/message", { session_id: id, text: "follow fixture 200 5 list" })).ok());
     const fold = scaled.locator(".chat-work-summary-toggle").last();
     await fold.waitFor();
     if ((await fold.getAttribute("aria-expanded")) !== "true") await fold.click();
@@ -222,4 +230,104 @@ test("at 100, 125, 150 and 175 percent a 200-row live run ends on its newest row
     assert.ok(end.follow && end.inside, `at ${scale * 100}% the run ended at ${JSON.stringify(end)}`);
     assert.equal(gaps.lost, 0, `at ${scale * 100}% following was lost for ${gaps.lost} frames`);
   }
+});
+
+// Item 389: once he scrolls up, nothing but his scroll back down, the arrow or a send brings the
+// newest row back, while thinking or answer text streams. The live row is grown every 16 ms, as
+// a row the agent is writing grows, so every size change has its chance to pull him back.
+const smooth = (frames) => page.evaluate(async (frames) => {
+  const log = document.getElementById("chat-log");
+  log.dispatchEvent(new WheelEvent("wheel", { deltaY: frames.reduce((a, b) => a + b, 0), bubbles: true }));
+  let expected = log.scrollTop;
+  for (const step of frames) {
+    await new Promise((done) => requestAnimationFrame(done));
+    if (Math.abs(log.scrollTop - expected) > 0.5) return;
+    log.scrollTop += step;
+    expected = log.scrollTop;
+  }
+}, frames);
+const inputs389 = {
+  // the window scrolls a wheel notch or a trackpad flick smoothly, a little each frame, and drops
+  // the rest of it when something else moves the transcript; headless does not, so it is done here
+  "smooth wheel notch, as the window scrolls it": () => smooth([-1, -2, -4, -8, -14, -20, -22, -20, -14, -9, -4, -2]),
+  "smooth trackpad flick with momentum": () => smooth([-1, -1, -1, -2, -3, -5, -6, -5, -4, -3, -2, -1, -1, -1]),
+  "wheel one notch": async () => { await page.mouse.wheel(0, -120); },
+  "wheel three notches": async () => { for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -120); await sleep(40); } },
+  "trackpad small steps with momentum": async () => { for (const d of [-1, -1, -2, -3, -6, -9, -7, -5, -3, -2, -1, -1]) { await page.mouse.wheel(0, d); await sleep(16); } },
+  "PageUp": async () => { await page.locator("#chat-log").focus(); await page.keyboard.press("PageUp"); },
+  // the scrollbar: a held pointer on the transcript itself, moved up a pixel at a time
+  "scrollbar drag": async () => {
+    await page.evaluate(async () => {
+      const log = document.getElementById("chat-log");
+      log.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      for (let i = 0; i < 12; i++) { log.scrollTop -= 1 + i; await new Promise((done) => requestAnimationFrame(done)); }
+      window.dispatchEvent(new PointerEvent("pointerup"));
+    });
+  },
+};
+
+async function streaming(mode) {
+  await post("/api/stop", { session_id: sessionID });
+  for (let tries = 0; tries < 80 && await running(); tries++) await sleep(250);
+  await page.bringToFront();
+  assert.ok((await post("/api/message", { session_id: sessionID, text: `stream fixture ${mode} 120 20` })).ok());
+  await sleep(1500);
+  await page.evaluate(() => {
+    clearInterval(window.__389grow);
+    const log = document.getElementById("chat-log");
+    window.__389grow = setInterval(() => { const pad = document.getElementById("grow-389") || log.lastElementChild.appendChild(Object.assign(document.createElement("div"), { id: "grow-389" })); pad.style.height = `${(parseFloat(pad.style.height) || 0) + 1}px`; }, 16);
+  });
+}
+
+// where the row in the middle of his view sits on screen: what he is reading, not scrollTop, which
+// the browser moves to keep it still when something above it changes size
+const position = (pick = false) => page.evaluate((pick) => {
+  const log = document.getElementById("chat-log"), box = log.getBoundingClientRect();
+  if (pick || !window.__389row?.isConnected) window.__389row = [...log.children].find((row) => { const r = row.getBoundingClientRect(); return r.bottom > box.top + box.height / 2; });
+  return { top: window.__389row ? window.__389row.getBoundingClientRect().top : null, picked: pick, gap: log.scrollHeight - log.clientHeight - log.scrollTop, arrow: !document.getElementById("chat-jump").hidden };
+}, pick);
+
+for (const mode of ["think", "answer"]) {
+  test(`scrolled up during streamed ${mode} text, the transcript stays for 30 s whatever the input 389`, async () => {
+    await streaming(mode);
+    const box = await page.locator("#chat-log").boundingBox();
+    for (const [name, act] of Object.entries(inputs389)) {
+      await following();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await act();
+      await sleep(300);
+      const start = await position(true);
+      assert.ok(start.arrow && start.gap > 0.5, `${mode}, ${name}: following stopped (${JSON.stringify(start)})`);
+      for (let t = 0; t < 10; t++) {
+        await sleep(600);
+        const now = await position();
+        assert.ok(now.arrow && now.top !== null && Math.abs(now.top - start.top) <= 1, `${mode}, ${name}: moved from ${start.top} to ${now.top} after ${(t + 1) * 0.6} s`);
+      }
+      results.push({ path: `389 ${mode} ${name}`, start });
+    }
+    assert.ok(await running(), `${mode}: still streaming at the end`);
+  });
+}
+
+test("scrolling back to the bottom, the arrow and a send each resume following 389", async () => {
+  await streaming("think");
+  const box = await page.locator("#chat-log").boundingBox();
+  // back over the transcript before each wheel: the arrow it clicks sits where the mouse was
+  const over = () => page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const resumed = async (how) => { await sleep(1500); const now = await position(); assert.ok(!now.arrow && now.gap <= 2, `${how}: following again (${JSON.stringify(now)})`); };
+  await following();
+  await over();
+  await page.mouse.wheel(0, -360); await sleep(300);
+  for (let i = 0; i < 8; i++) { await page.mouse.wheel(0, 120); await sleep(40); }
+  await resumed("scrolling back down");
+  await over();
+  await page.mouse.wheel(0, -360); await sleep(300);
+  await page.locator("#chat-jump").click();
+  await resumed("the arrow");
+  await over();
+  await page.mouse.wheel(0, -360); await sleep(300);
+  await page.locator("#chat-composer textarea").fill("a note while it works");
+  await page.keyboard.press("Enter");
+  await resumed("a send");
+  await page.evaluate(() => clearInterval(window.__389grow));
 });

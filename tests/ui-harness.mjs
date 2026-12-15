@@ -91,7 +91,7 @@ function configFor({ appPort, modelPort, data, workspace, agents = [], connectio
 // start brings up the harness. `reachable: false` leaves the model port unbound,
 // which is what the operator had. `routeFailures` is a set of API path prefixes
 // the browser context fails, so a scenario can break `/api/plan` alone.
-export async function start({ exe, appRoot, data, reachable = true, viewport = { width: 1250, height: 975 }, readyTimeout = 15000, agents = [], modelIDs = ["ui-harness"], connectionModel = "ui-harness", brokerURL = "", streamDelayMs = 0, memoryEnabled = false, reuseConfig = false, validEfforts = [], contextSize = 32768, reportedContext = 32768, runtimeWindow, freshSetup = false, browserSite = "", isolatedBrowser = false, configure, tokenCounts = false }) {
+export async function start({ exe, appRoot, data, reachable = true, viewport = { width: 1250, height: 975 }, readyTimeout = 15000, agents = [], modelIDs = ["ui-harness"], connectionModel = "ui-harness", brokerURL = "", streamDelayMs = 0, memoryEnabled = false, reuseConfig = false, validEfforts = [], contextSize = 32768, reportedContext = 32768, runtimeWindow, freshSetup = false, browserSite = "", isolatedBrowser = false, configure, tokenCounts = false, browserArgs = [] }) {
   const dataRoot = resolve(data);
   const workspace = join(dataRoot, "workspace");
   await mkdir(workspace, { recursive: true });
@@ -230,6 +230,18 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 				return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: results % 7 === 3 ? `Step ${results} of the follow fixture, a line of narration.` : "", tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
 			}
 			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "follow fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+		}
+		// item 389: "stream fixture <think|answer> <seconds> <ms between chunks>" streams one line of
+		// thinking or answer text per chunk for that long, then answers
+		const streamRun = /^stream fixture (think|answer) (\d+) (\d+)$/.exec(user);
+		if (modelRequest.stream && streamRun) {
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			const field = streamRun[1] === "think" ? "reasoning_content" : "content";
+			for (let index = 0, end = Date.now() + Number(streamRun[2]) * 1000; Date.now() < end && !response.destroyed; index++) {
+				response.write(`data: ${JSON.stringify({ choices: [{ delta: { [field]: `Line ${index} of the stream fixture, written while he reads.\n\n` }, finish_reason: null }] })}\n\n`);
+				await sleep(Number(streamRun[3]));
+			}
+			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "stream fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
 		}
 		// item 36c: "commands fixture <n> [edit <word>]" runs n read-only commands in the chat's folder,
 		// the last one writing <word> into file-007.txt when an edit is given, then answers
@@ -431,7 +443,7 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
     throw new Error(`${error.message}; stderr: ${stderr.slice(-800)}`);
   });
 
-  const launchOptions = { channel: "msedge", headless: true };
+  const launchOptions = { channel: "msedge", headless: true, args: browserArgs };
   const browserServer = isolatedBrowser ? await chromium.launchServer(launchOptions) : null;
   const browser = browserServer ? await chromium.connect(browserServer.wsEndpoint()) : await chromium.launch(launchOptions);
   const context = await browser.newContext({ viewport });

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -125,6 +126,68 @@ func (t *watchedChatTree) forget(path string, removed *[]string) {
 	_ = t.watcher.Remove(path)
 }
 
+// watchFeed takes every notification and error off the watcher as it arrives, whatever the loop
+// is doing. On Windows a registration (AddWith, Remove) is answered by the same reader that hands
+// these over, so a loop that registers while the reader waits to hand one over would wait forever
+// (item 37z). The queue is bounded; past the bound it is a lost-notification reset, as an overflow.
+type watchFeed struct {
+	mu     sync.Mutex
+	events []fsnotify.Event
+	errs   []error
+	lost   bool
+	ready  chan struct{}
+	closed chan struct{}
+}
+
+const watchFeedLimit = 4096
+
+func pumpWatcher(w *fsnotify.Watcher) *watchFeed {
+	f := &watchFeed{ready: make(chan struct{}, 1), closed: make(chan struct{})}
+	add := func(event *fsnotify.Event, err error) {
+		f.mu.Lock()
+		switch {
+		case len(f.events)+len(f.errs) >= watchFeedLimit:
+			f.lost = true
+		case event != nil:
+			f.events = append(f.events, *event)
+		default:
+			f.errs = append(f.errs, err)
+		}
+		f.mu.Unlock()
+		select {
+		case f.ready <- struct{}{}:
+		default:
+		}
+	}
+	go func() {
+		defer close(f.closed)
+		events, errs := w.Events, w.Errors
+		for events != nil || errs != nil {
+			select {
+			case event, ok := <-events:
+				if !ok {
+					return
+				}
+				add(&event, nil)
+			case err, ok := <-errs:
+				if !ok {
+					return
+				}
+				add(nil, err)
+			}
+		}
+	}()
+	return f
+}
+
+func (f *watchFeed) take() ([]fsnotify.Event, []error, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	events, errs, lost := f.events, f.errs, f.lost
+	f.events, f.errs, f.lost = nil, nil, false
+	return events, errs, lost
+}
+
 // WatchChanges delivers only affected chat folders, except at registration
 // and after lost notifications. Install each watch before enumerating children.
 type TreeRefresh struct {
@@ -172,6 +235,44 @@ func (t *watchedChatTree) watch(ctx context.Context, refresh <-chan TreeRefresh,
 	timer.Stop()
 	defer timer.Stop()
 	schedule := func() { timer.Reset(250 * time.Millisecond) }
+	feed := pumpWatcher(w)
+	onEvent := func(event fsnotify.Event) {
+		if overflow {
+			return
+		}
+		path := event.Name
+		if filepath.Base(path) == MetadataFile {
+			path = filepath.Dir(path)
+			if _, known := t.children[path]; !known {
+				return
+			}
+			if _, queued := pending[path]; !queued {
+				pending[path] = false
+			}
+		} else {
+			if !event.Has(fsnotify.Remove) && !event.Has(fsnotify.Rename) && !event.Has(fsnotify.Create) {
+				return
+			}
+			if _, known := t.children[path]; !known {
+				if !event.Has(fsnotify.Create) {
+					return
+				}
+				if _, insideChat := t.rows[filepath.Dir(path)]; insideChat {
+					return
+				}
+				info, err := os.Lstat(path)
+				if err != nil || !info.IsDir() {
+					return
+				}
+			}
+			pending[path] = true
+		}
+		if len(pending) > 4096 {
+			clear(pending)
+			overflow = true
+		}
+		schedule()
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -221,55 +322,26 @@ func (t *watchedChatTree) watch(ctx context.Context, refresh <-chan TreeRefresh,
 			}
 			changed(false, updates, removed)
 			close(request.Done)
-		case event, ok := <-w.Events:
-			if !ok {
-				return nil
-			}
-			if overflow {
-				continue
-			}
-			path := event.Name
-			if filepath.Base(path) == MetadataFile {
-				path = filepath.Dir(path)
-				if _, known := t.children[path]; !known {
-					continue
-				}
-				if _, queued := pending[path]; !queued {
-					pending[path] = false
-				}
-			} else {
-				if !event.Has(fsnotify.Remove) && !event.Has(fsnotify.Rename) && !event.Has(fsnotify.Create) {
-					continue
-				}
-				if _, known := t.children[path]; !known {
-					if !event.Has(fsnotify.Create) {
-						continue
-					}
-					if _, insideChat := t.rows[filepath.Dir(path)]; insideChat {
-						continue
-					}
-					info, err := os.Lstat(path)
-					if err != nil || !info.IsDir() {
-						continue
-					}
-				}
-				pending[path] = true
-			}
-			if len(pending) > 4096 {
-				clear(pending)
-				overflow = true
-			}
-			schedule()
-		case watchErr, ok := <-w.Errors:
-			if !ok {
-				return nil
-			}
-			if errors.Is(watchErr, fsnotify.ErrEventOverflow) {
+		case <-feed.closed:
+			return nil
+		case <-feed.ready:
+			events, errs, lost := feed.take()
+			if lost {
 				clear(pending)
 				overflow = true
 				schedule()
-			} else {
-				log.Printf("chat tree watcher: %v", watchErr)
+			}
+			for _, event := range events {
+				onEvent(event)
+			}
+			for _, watchErr := range errs {
+				if errors.Is(watchErr, fsnotify.ErrEventOverflow) {
+					clear(pending)
+					overflow = true
+					schedule()
+				} else {
+					log.Printf("chat tree watcher: %v", watchErr)
+				}
 			}
 		case <-timer.C:
 			if overflow {

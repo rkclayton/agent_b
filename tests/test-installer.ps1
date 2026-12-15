@@ -1068,9 +1068,10 @@ try {
     if (-not $shortcut.IconLocation.Equals("$expectedIcon,0", [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $expectedIcon -PathType Leaf)) {
         throw 'Shortcut icon does not resolve to the installed Agent_b product icon.'
     }
-    $approvedIcon = Join-Path $repositoryRoot 'plan\designs\2u5\Agent_b.ico'
+    # Item 38h: the approved icon is the B tile, rendered from web/assets/mark.svg (tools/build-icon.mjs --check)
+    $approvedIcon = Join-Path $repositoryRoot 'web\assets\Agent_b.ico'
     if ((Get-FileHash -LiteralPath $expectedIcon -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $approvedIcon -Algorithm SHA256).Hash) {
-        throw 'The installed product icon is not the approved robot icon.'
+        throw 'The installed product icon is not the approved B tile icon.'
     }
     $binaryText = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($expectedExe))
     $iconText = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($approvedIcon))
@@ -1602,7 +1603,7 @@ Write-MatrixProof 'PROOF the check catches it: a shortcut aimed straight at Agen
     Write-MatrixProof 'PASS: an update from a build without agentb.exe installs it, signed and timestamped'
     $strictUtf8 = [Text.UTF8Encoding]::new($false, $true)
     $upgradeTranscript = $strictUtf8.GetString([IO.File]::ReadAllBytes($upgradeTranscriptPath))
-    if ((Get-FileHash -LiteralPath $expectedIcon -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath (Join-Path $repositoryRoot 'plan\designs\2u5\Agent_b.ico') -Algorithm SHA256).Hash -or
+    if ((Get-FileHash -LiteralPath $expectedIcon -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath (Join-Path $repositoryRoot 'web\assets\Agent_b.ico') -Algorithm SHA256).Hash -or
         ([regex]::Matches($upgradeTranscript, 'Windows icon cache notified once\.')).Count -ne 1) {
         throw 'The update did not restore the approved icon and notify the Windows shell exactly once.'
     }

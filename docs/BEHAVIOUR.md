@@ -66,6 +66,10 @@
 | An explicit close, crash, install or update is recorded | Appends local diagnostics, records install progress, and may update restart or intentional-quit markers. Native Close does not flip the Windows startup switch. | About, launcher log and install transcript. |
 | Run as you changes | Updates the expiring runtime state. It is reset when Agent_b starts. | Permissions. |
 
+## Release tooling
+
+At the end of every release, `tools/prune-evidence.mjs` deletes from `logs\evidence`, `.tmp` and `candidates` everything but the last 10 releases' evidence, the newest candidate and the one being built, paths a live item, `INBOX.md` or `plan/_inflight.md` names, and anything changed in the last day.
+
 ## Limits of the build check
 
 The test compares the source inventory below against model-client calls and raw model-probe HTTP calls, the Go timer constructors and browser timeout calls, and common Go filesystem and registry write boundaries. It notices additions or removals by file and category. It cannot tell whether an existing call changes its payload or trigger. It does not cover effects hidden in external programs, indirect calls, scripts or libraries that bypass the checked boundaries. Those need source review and stand-in runs.

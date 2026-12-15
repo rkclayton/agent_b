@@ -218,5 +218,8 @@ try {
 }
 
 Invoke-AgentBPostReleaseSweep -Repository $repository | Write-Host
+# Item 38c: evidence, scratch copies and candidates keep the last 10 releases' worth; a failed prune holds nothing.
+$pruneLines = @(& node (Join-Path $repository 'tools\prune-evidence.mjs') --building $Tag 2>&1)
+if ($LASTEXITCODE -ne 0) { Write-Host "PRUNE FAILED: exit $LASTEXITCODE" } else { $pruneLines | Write-Host }
 Write-Host "DEPLOY COMPLETE: the required installer was built, signed, timestamped, verified, and published at $setupPath"
 exit 0

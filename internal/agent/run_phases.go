@@ -658,18 +658,28 @@ func (x *runState) callModelStep() runOutcome {
 				r.bus.Publish(events.New(events.ModelDelta, x.s.ID, x.runID, data))
 			}, func() {
 				streamBusy.Store(true)
+				kind := x.connection.Capabilities.Server
+				if kind == "" {
+					kind = "unknown"
+				}
 				r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": "connected; waiting for model response"}))
-				lastLoading := false
-				go watchConnectionModelLoading(statusCtx, x.client, x.connection, 5*time.Second, func(loading bool) {
-					if statusCtx.Err() != nil || loading == lastLoading {
+				// item 38f: each change the watcher sees is one journaled event naming the server
+				// kind, the endpoint that answered, its state and when it was heard
+				var last modelLoad
+				waited := time.Now()
+				go watchConnectionModelLoading(statusCtx, x.client, x.connection, 5*time.Second, func(load modelLoad) {
+					if statusCtx.Err() != nil || load == last {
 						return
 					}
-					lastLoading = loading
+					last = load
 					detail := "connected; waiting for model response"
-					if loading {
+					if load.State == "loading" {
 						detail = "loading model"
 					}
-					r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": detail}))
+					// the endpoint that answered names the server better than an unprobed record
+					named := map[string]string{"models_status": "llama.cpp router", "running": "llama-swap", "health": "llama.cpp", "": kind}[load.Signal]
+					r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": detail,
+						"server_kind": named, "signal": load.Signal, "state": load.State, "heard_at": time.Now().UTC().Format(time.RFC3339), "elapsed_ms": time.Since(waited).Milliseconds()}))
 				})
 			})
 			x.answerEnded = time.Now()

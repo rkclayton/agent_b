@@ -243,6 +243,11 @@ type Snapshot struct {
 type ModelAvailability struct {
 	Host   string `json:"host"`
 	Detail string `json:"detail,omitempty"`
+	// item 38f: what the model server last said while a call waited
+	ServerKind string `json:"server_kind,omitempty"`
+	Signal     string `json:"signal,omitempty"`
+	State      string `json:"state,omitempty"`
+	HeardAt    string `json:"heard_at,omitempty"`
 }
 type Operation struct {
 	Op    string          `json:"op"`

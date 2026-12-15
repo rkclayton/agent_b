@@ -98,6 +98,7 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 
   const modelPort = await freePort();
   const modelRequests = [];
+  let loadingUntil = 0;
   let model = null;
   if (reachable) {
     model = createServer(async (request, response) => {
@@ -105,7 +106,8 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
         const props = runtimeWindow ? { total_slots: 4, default_generation_settings: { n_ctx: runtimeWindow() } } : { connection: "ui-harness", n_ctx: reportedContext };
         return void response.end(JSON.stringify(props));
       }
-      if (request.url === "/v1/models") return void response.end(JSON.stringify({ data: modelIDs.map((id) => ({ id })) }));
+      // item 38f: while a "load fixture" reply waits, the listed model says it is loading, as a router does
+      if (request.url === "/v1/models") return void response.end(JSON.stringify({ data: modelIDs.map((id) => ({ id, ...(loadingUntil && { status: { value: Date.now() < loadingUntil ? "loading" : "loaded" } }) })) }));
       // item 36s: tokenCounts makes the stand-in count one token per four characters, so a window's
       // arithmetic runs at real sizes; otherwise every text is one token
       if (tokenCounts && (request.url === "/tokenize" || request.url === "/apply-template")) {
@@ -230,6 +232,15 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 				return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: results % 7 === 3 ? `Step ${results} of the follow fixture, a line of narration.` : "", tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
 			}
 			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "follow fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+		}
+		// item 38f: "load fixture <seconds> <seconds after>" holds the reply while the model "loads",
+		// then for the seconds after with the model loaded, then answers
+		const loadRun = /^load fixture (\d+) (\d+)$/.exec(user);
+		if (modelRequest.stream && loadRun) {
+			loadingUntil = Date.now() + Number(loadRun[1]) * 1000;
+			await sleep(Number(loadRun[1]) * 1000 + Number(loadRun[2]) * 1000);
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "load fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
 		}
 		// item 389: "stream fixture <think|answer> <seconds> <ms between chunks>" streams one line of
 		// thinking or answer text per chunk for that long, then answers

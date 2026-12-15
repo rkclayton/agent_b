@@ -1014,6 +1014,17 @@ function renderResponse(session, entry) {
   return view.row;
 }
 
+// item 38f: while a call waits, the head's hover says what the model server last said; clock
+// times, not counts, so it holds still between changes (item 363)
+const loadWords = { loading: "loading the model", loaded: "model loaded", unloaded: "model not loaded", failed: "model failed to load", no_answer: "no answer", no_signal: "no loading status" };
+function modelWaitHover(session) {
+  const busy = session?.model_busy, activity = session?.activity || {};
+  if (!busy?.server_kind || activity.stage !== "call_model") return "";
+  const clock = (value) => new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return [`Server ${busy.server_kind}`, `${loadWords[busy.state] || busy.state}${busy.signal ? ` (${busy.signal.replace("_", " ")})` : ""}`,
+    activity.state_started_at ? `waiting since ${clock(activity.state_started_at)}` : "", busy.heard_at ? `last heard ${clock(busy.heard_at)}` : ""].filter(Boolean).join(" · ");
+}
+
 function responseActionsRow(session, view, item, block) {
   const previous = view.actions?.item;
   if (previous?.key !== item.key || previous?.text !== item.text || previous?.responded_at !== item.responded_at) {
@@ -1149,7 +1160,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const tokenDetail = usage ? `${usage.sent.toLocaleString()} sent · ${usage.cached.toLocaleString()} cached · ${usage.written.toLocaleString()} written${usage.cache_unknown ? ` · cache not reported for ${usage.cache_unknown} ${usage.cache_unknown === 1 ? "call" : "calls"}` : ""}` : "";
   // item 363: while working, the head's tooltip is one line that holds still; it repeated the live
   // words and changed with every tick, so it flashed in and out under a resting pointer
-  const title = active ? (activity.started_at ? `Started ${new Date(activity.started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "") : [tokenDetail, runTimeHover(outcome), finishedWorkSentence(summary)].filter(Boolean).join("\n");
+  const title = active ? [activity.started_at ? `Started ${new Date(activity.started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "", modelWaitHover(session)].filter(Boolean).join("\n") : [tokenDetail, runTimeHover(outcome), finishedWorkSentence(summary)].filter(Boolean).join("\n");
   if (active) updateAgentRobot(work.robot, { state: session.run.status === "paused" ? "waiting" : "running", doing: liveActivityLook(session) });
   setProperty(work.robot, "hidden", !active);
   setText(work.summaryText, prefix);

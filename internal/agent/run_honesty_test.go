@@ -41,7 +41,7 @@ func TestModelLoadingWatchUsesThePublishedStatusAndStopsWithTheAnswer2rw(t *test
 	ctx, cancel := context.WithCancel(context.Background())
 	reports := make(chan bool, 3)
 	started := time.Now()
-	go watchModelLoading(ctx, llm.New(&config.Connection{BaseURL: model.URL, RequestTimeoutS: 1}), "chosen", 20*time.Millisecond, func(loading bool) { reports <- loading })
+	go watchConnectionModelLoading(ctx, llm.New(&config.Connection{BaseURL: model.URL, RequestTimeoutS: 1}), &config.Connection{Model: "chosen", Capabilities: config.Capabilities{Server: "llama.cpp"}}, 20*time.Millisecond, func(load modelLoad) { reports <- load.State == "loading" })
 	if !<-reports || <-reports {
 		t.Fatal("loading did not move to loaded")
 	}
@@ -54,9 +54,108 @@ func TestModelLoadingWatchUsesThePublishedStatusAndStopsWithTheAnswer2rw(t *test
 	if requests.Load() != count {
 		t.Fatal("status question followed the first answer byte")
 	}
-	watchConnectionModelLoading(context.Background(), llm.New(&config.Connection{BaseURL: model.URL}), &config.Connection{Capabilities: config.Capabilities{Server: "ollama"}}, time.Millisecond, func(bool) {})
+	watchConnectionModelLoading(context.Background(), llm.New(&config.Connection{BaseURL: model.URL}), &config.Connection{Capabilities: config.Capabilities{Server: "ollama"}}, time.Millisecond, func(modelLoad) {})
 	if requests.Load() != count {
 		t.Fatal("a server without loading status was questioned")
+	}
+}
+
+// item 38f: each server kind with a loading signal shows loading, then loaded, in order, whatever
+// server kind the connection recorded.
+func watchStandIn(t *testing.T, recorded string, answer func(path string, call int) (int, string)) []modelLoad {
+	t.Helper()
+	var calls atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		status, body := answer(request.URL.Path, int(calls.Add(1)))
+		w.WriteHeader(status)
+		fmt.Fprint(w, body)
+	}))
+	defer model.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	var seen []modelLoad
+	var last modelLoad
+	connection := &config.Connection{BaseURL: model.URL, Model: "chosen", RequestTimeoutS: 1, Capabilities: config.Capabilities{Server: recorded}}
+	watchConnectionModelLoading(ctx, llm.New(connection), connection, 20*time.Millisecond, func(load modelLoad) {
+		if load != last {
+			seen = append(seen, load)
+			last = load
+		}
+	})
+	return seen
+}
+
+func loadStates(seen []modelLoad) string {
+	states := []string{}
+	for _, load := range seen {
+		states = append(states, load.Signal+":"+load.State)
+	}
+	return strings.Join(states, " ")
+}
+
+func TestARouterShowsLoadingThenLoaded38f(t *testing.T) {
+	seen := watchStandIn(t, "", func(path string, call int) (int, string) {
+		if path != "/v1/models" {
+			return 404, ""
+		}
+		if call < 4 {
+			return 200, `{"data":[{"id":"other","status":{"value":"loaded"}},{"id":"chosen","status":{"value":"loading"}}]}`
+		}
+		return 200, `{"data":[{"id":"chosen","status":{"value":"loaded"}}]}`
+	})
+	if got := loadStates(seen); got != "models_status:loading models_status:loaded" {
+		t.Fatalf("router states = %q", got)
+	}
+}
+
+func TestLlamaSwapShowsLoadingThenLoaded38f(t *testing.T) {
+	seen := watchStandIn(t, "openai-compatible", func(path string, call int) (int, string) {
+		switch {
+		case path == "/v1/models":
+			return 200, `{"data":[{"id":"chosen"}]}`
+		case path == "/running" && call < 6:
+			return 200, `{"running":[{"model":"chosen","state":"starting"}]}`
+		case path == "/running":
+			return 200, `{"running":[{"model":"chosen","state":"ready"}]}`
+		}
+		return 404, ""
+	})
+	if got := loadStates(seen); got != "running:loading running:loaded" {
+		t.Fatalf("llama-swap states = %q", got)
+	}
+}
+
+func TestASingleLlamaServerShowsLoadingThenLoaded38f(t *testing.T) {
+	seen := watchStandIn(t, "llama.cpp", func(path string, call int) (int, string) {
+		switch {
+		case path == "/health" && call < 8:
+			return 503, `{"error":{"code":503,"message":"Loading model","type":"unavailable_error"}}`
+		case path == "/health":
+			return 200, `{"status":"ok"}`
+		case path == "/v1/models" && call < 8:
+			return 503, `{"error":{"code":503,"message":"Loading model","type":"unavailable_error"}}`
+		case path == "/v1/models":
+			return 200, `{"data":[{"id":"chosen"}]}`
+		}
+		return 404, ""
+	})
+	if got := loadStates(seen); got != "health:loading health:loaded" {
+		t.Fatalf("single llama-server states = %q", got)
+	}
+}
+
+func TestAServerWithNoLoadingSignalKeepsWaiting38f(t *testing.T) {
+	seen := watchStandIn(t, "openai-compatible", func(path string, _ int) (int, string) {
+		if path == "/v1/models" {
+			return 200, `{"data":[{"id":"chosen"}]}`
+		}
+		if path == "/health" {
+			return 200, `{"status":"ok"}`
+		}
+		return 404, ""
+	})
+	if got := loadStates(seen); got != ":no_signal" {
+		t.Fatalf("a server with no loading signal reported %q", got)
 	}
 }
 

@@ -1510,38 +1510,106 @@ func modelHost(connection *config.Connection) string {
 	return host
 }
 
-func watchModelLoading(ctx context.Context, client *llm.Client, model string, every time.Duration, report func(bool)) {
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
-	for {
-		raw, status, err := client.DoJSON(ctx, "GET", "/v1/models", nil)
-		var listed struct {
-			Data []struct {
-				ID     string `json:"id"`
-				Status struct {
-					Value string `json:"value"`
-				} `json:"status"`
-			} `json:"data"`
-		}
-		if err == nil && status == 200 && json.Unmarshal(raw, &listed) == nil {
-			for _, item := range listed.Data {
-				if item.ID == model {
-					report(item.Status.Value == "loading")
-					break
+// modelLoad is what the model server last said about the model while a call waited (item 38f):
+// the signal is the endpoint that answered and the state one of loading, loaded, unloaded,
+// failed or no_answer, or no_signal when no endpoint says anything about loading.
+type modelLoad struct{ Signal, State string }
+
+// askModelLoad asks one signal. ok is false when the answer says nothing about loading.
+func askModelLoad(ctx context.Context, client *llm.Client, model, signal string, known bool) (modelLoad, bool) {
+	path := map[string]string{"models_status": "/v1/models", "running": "/running", "health": "/health"}[signal]
+	raw, status, err := client.DoJSON(ctx, "GET", path, nil)
+	if err != nil || status == 0 {
+		return modelLoad{signal, "no_answer"}, known
+	}
+	var listed struct {
+		Data []struct {
+			ID     string `json:"id"`
+			Status struct {
+				Value string `json:"value"`
+			} `json:"status"`
+		} `json:"data"`
+		Running []struct {
+			Model string `json:"model"`
+			State string `json:"state"`
+		} `json:"running"`
+	}
+	_ = json.Unmarshal(raw, &listed)
+	switch signal {
+	case "models_status":
+		for _, item := range listed.Data {
+			if item.ID == model && item.Status.Value != "" {
+				state := item.Status.Value
+				if state != "loading" && state != "loaded" && state != "unloaded" {
+					state = "failed"
 				}
+				return modelLoad{signal, state}, true
 			}
 		}
+	case "running":
+		if status == 200 && listed.Running != nil {
+			for _, item := range listed.Running {
+				if item.Model == model && item.State == "starting" {
+					return modelLoad{signal, "loading"}, true
+				}
+				if item.Model == model && item.State == "ready" {
+					return modelLoad{signal, "loaded"}, true
+				}
+			}
+			return modelLoad{signal, "unloaded"}, true
+		}
+	case "health":
+		if status == 503 && strings.Contains(strings.ToLower(string(raw)), "loading model") {
+			return modelLoad{signal, "loading"}, true
+		}
+		if status == 200 && known {
+			return modelLoad{signal, "loaded"}, true
+		}
+	}
+	return modelLoad{signal, "no_answer"}, known && status != 200
+}
+
+// watchConnectionModelLoading asks the server every interval, while a call waits, whether it is
+// loading the model: a llama-server router's model status, llama-swap's running list, or a single
+// llama-server's /health. The first signal that answers is the one asked from then on. Servers
+// with no loading signal (ollama, vllm) are not asked.
+func watchConnectionModelLoading(ctx context.Context, client *llm.Client, connection *config.Connection, every time.Duration, report func(modelLoad)) {
+	if kind := connection.Capabilities.Server; kind == "ollama" || kind == "vllm" {
+		return
+	}
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	signal := ""
+	// a server not recorded as llama.cpp is first asked after one interval, so a reply that
+	// comes at once is never questioned and a server that answers every path is left alone
+	if connection.Capabilities.Server != "llama.cpp" {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
 	}
-}
-
-func watchConnectionModelLoading(ctx context.Context, client *llm.Client, connection *config.Connection, every time.Duration, report func(bool)) {
-	if connection.Capabilities.Server == "llama.cpp" {
-		watchModelLoading(ctx, client, connection.Model, every, report)
+	for {
+		signals := []string{"models_status", "running", "health"}
+		if signal != "" {
+			signals = []string{signal}
+		}
+		heard := false
+		for _, candidate := range signals {
+			if load, ok := askModelLoad(ctx, client, connection.Model, candidate, signal != ""); ok && ctx.Err() == nil {
+				signal, heard = candidate, true
+				report(load)
+				break
+			}
+		}
+		if !heard && ctx.Err() == nil {
+			report(modelLoad{State: "no_signal"}) // once: the caller reports changes only
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 

@@ -80,6 +80,9 @@ var appMessageRoutes = map[string]struct {
 	"capture.remove":         {http.MethodPost, ""},
 	"capture.flows":          {http.MethodPost, ""},
 	"capture.status":         {http.MethodPost, ""},
+	"capture.routes":         {http.MethodPost, ""},
+	"capture.batch.deliver":  {http.MethodPost, ""},
+	"capture.batch.status":   {http.MethodPost, ""},
 	"photo.answer":           {http.MethodPost, ""},
 	"chat.attachment.upload": {http.MethodPost, "/api/attachments"},
 	"chat.history":           {http.MethodGet, "/api/sessions/"},
@@ -352,6 +355,8 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 		return s.captureAction(deviceID, request)
 	case "capture.flows", "capture.status":
 		return s.captureJobRequest(deviceID, request)
+	case "capture.routes", "capture.batch.deliver", "capture.batch.status":
+		return s.captureBatchRequest(deviceID, request)
 	case "photo.answer":
 		return s.answerPhonePhoto(deviceID, request)
 	case "chat.file":

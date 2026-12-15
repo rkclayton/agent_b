@@ -360,7 +360,9 @@ function phoneAccessRows({ phoneAccessOpen, phoneAccess, phoneAccessError, actio
     ${row("Setting", `<span class="settings-actions"><select id="phone-access-setting" aria-label="Phone setting">${options}</select><button type="button" data-action="phone-grant-setting">Grant</button></span>`)}
     ${settings.filter((item) => approved.has(item.id)).map((item) => grantRow(item.label, item, "setting")).join("")}
     ${row("Folder", '<button type="button" data-action="phone-grant-folder">Choose folder…</button>')}
-    ${folders.map((item) => grantRow(item.path, item, "folder")).join("")}</div>` + error;
+    ${folders.map((item) => grantRow(item.path, item, "folder")).join("")}
+    ${row("Capture route", `<span class="settings-actions"><input id="phone-route-name" aria-label="Capture route name" maxlength="48" value="${attr(actionDrafts?.get("phone-route-name") || "")}"><select id="phone-route-formats" aria-label="Capture route formats">${[["csv", "CSV"], ["json", "JSON"], ["csv,json", "CSV and JSON"]].map(([value, label]) => `<option value="${value}"${actionDrafts?.get("phone-route-formats") === value ? " selected" : ""}>${label}</option>`).join("")}</select><button type="button" data-action="phone-add-route">Choose folder…</button></span>`)}
+    ${(phoneAccess.routes || []).map((item) => row(item.name, `<span class="settings-actions"><span>${html(item.folder)} · ${html(item.formats.join(", ").toUpperCase())}</span><button type="button" data-action="phone-remove-route" data-id="${attr(item.id)}">Remove</button></span>`)).join("")}</div>` + error;
 }
 
 function feedback(message, alarm, fallback) {
@@ -403,7 +405,7 @@ export const securityActions = actionTable([
   "test-shell-credential", "clear-shell-credential", "setup-service-account",
   "service-identity-toggle", "disable-service-account", "refresh-service-account",
   "broker-pair", "broker-confirm", "broker-revoke", "broker-cancel",
-  "phone-access-open", "phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder",
+  "phone-access-open", "phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder", "phone-add-route", "phone-remove-route",
   "credential-open-add", "credential-edit", "credential-cancel-add", "credential-add", "credential-login-add", "credential-entra-add", "credential-google-add", "credential-sign-in",
   "credential-device-code", "credential-sign-out", "credential-remove",
   "apply-hardening", "verify-hardening", "refresh-hardening", "remove-hardening",

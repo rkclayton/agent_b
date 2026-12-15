@@ -240,10 +240,12 @@ func (s *Server) localPhoneAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost {
 		var body struct {
-			Action string `json:"action"`
-			ID     string `json:"id"`
-			Path   string `json:"path"`
-			Write  bool   `json:"write"`
+			Action  string   `json:"action"`
+			ID      string   `json:"id"`
+			Path    string   `json:"path"`
+			Write   bool     `json:"write"`
+			Name    string   `json:"name"`
+			Formats []string `json:"formats"`
 		}
 		if !decode(w, r, &body) {
 			return
@@ -273,6 +275,12 @@ func (s *Server) localPhoneAccess(w http.ResponseWriter, r *http.Request) {
 			}
 		case "revoke_folder":
 			a.removeFolder(body.ID)
+		case "add_route", "remove_route":
+			// item 379: a capture route is a standing PC setting for this paired phone
+			if err := s.changeCaptureRoutes(a.peer, body.Action, body.ID, body.Name, body.Path, body.Formats); err != "" {
+				writeError(w, http.StatusBadRequest, err, "route")
+				return
+			}
 		default:
 			writeError(w, http.StatusBadRequest, "choose a phone access action", "action")
 			return
@@ -289,6 +297,7 @@ func (s *Server) localPhoneAccess(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	answer["approved"], answer["paired"] = approved, a.peer != ""
+	answer["routes"] = s.captureRoutesFor(a.peer)
 	writeJSON(w, http.StatusOK, answer)
 }
 
@@ -319,10 +328,8 @@ func (s *Server) grantPhoneFolder(a *phoneAccessState, name string, permission p
 	if err != nil || !filepath.IsAbs(path) {
 		return "the PC could not identify that folder"
 	}
-	for _, protected := range []string{s.profileRoot(), s.roots.Data, s.roots.Application, os.Getenv("SystemRoot"), os.Getenv("ProgramData"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")} {
-		if protected != "" && (phonePathContains(path, protected) || phonePathContains(protected, path)) {
-			return "choose a folder outside protected system and application data"
-		}
+	if s.protectedPhoneFolder(path) {
+		return "choose a folder outside protected system and application data"
 	}
 	for id, old := range a.folders {
 		if !old.expires.After(a.clock()) || strings.EqualFold(old.path, path) {
@@ -342,6 +349,17 @@ func (s *Server) grantPhoneFolder(a *phoneAccessState, name string, permission p
 	a.folders[id] = &phoneFolderGrant{phonePermission: permission, id: id, path: path, root: root}
 	owned = true
 	return ""
+}
+
+// protectedPhoneFolder is true for a folder in or around system and application data; a phone
+// never reads or writes there, whether by a folder grant or a capture route (item 379).
+func (s *Server) protectedPhoneFolder(path string) bool {
+	for _, protected := range []string{s.profileRoot(), s.roots.Data, s.roots.Application, os.Getenv("SystemRoot"), os.Getenv("ProgramData"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")} {
+		if protected != "" && (phonePathContains(path, protected) || phonePathContains(protected, path)) {
+			return true
+		}
+	}
+	return false
 }
 
 func phonePathContains(parent, path string) bool {

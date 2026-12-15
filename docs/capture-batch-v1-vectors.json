@@ -1,0 +1,914 @@
+{
+  "version": 1,
+  "canonical_form": [
+    {
+      "input": "{ \"b\": 1, \"a\": [true, null, 1.50], \"c\": \"<é>\" }",
+      "canonical": "{\"a\":[true,null,1.50],\"b\":1,\"c\":\"<é>\"}"
+    }
+  ],
+  "template_identity": {
+    "id": "3f9a1c7e5b2d4086a1c3e5f7092b4d6e",
+    "version": 2,
+    "name": "Receiving",
+    "definition": {
+      "fields": [
+        {
+          "anchor": "PO #",
+          "id": "po",
+          "label": "PO number",
+          "pattern": "[0-9]{3,8}",
+          "type": "text"
+        },
+        {
+          "anchor": "Vendor",
+          "id": "vendor",
+          "label": "Vendor",
+          "type": "text"
+        }
+      ],
+      "rows": {
+        "end": "Total",
+        "fields": [
+          {
+            "id": "sku",
+            "type": "text"
+          },
+          {
+            "id": "qty",
+            "type": "number"
+          }
+        ],
+        "start": "Item"
+      }
+    },
+    "canonical": "{\"fields\":[{\"anchor\":\"PO #\",\"id\":\"po\",\"label\":\"PO number\",\"pattern\":\"[0-9]{3,8}\",\"type\":\"text\"},{\"anchor\":\"Vendor\",\"id\":\"vendor\",\"label\":\"Vendor\",\"type\":\"text\"}],\"rows\":{\"end\":\"Total\",\"fields\":[{\"id\":\"sku\",\"type\":\"text\"},{\"id\":\"qty\",\"type\":\"number\"}],\"start\":\"Item\"}}",
+    "digest": "13e8566b61932248a84bde8fcf9289692fbc9b92570aa26b10b4bd11e73e5efb",
+    "rules": [
+      "template_id is 16 random bytes as 32 lowercase hex digits, made offline on first save",
+      "renaming keeps id, version and digest; the name is not part of the definition",
+      "an edit to fields or rows advances version by one and changes the digest",
+      "a duplicate gets a fresh id and version 1",
+      "one id and version with two different digests is a conflict and never matches an automation"
+    ]
+  },
+  "batches": [
+    {
+      "name": "purchase order, two pages, a repeated item, a corrected null, leading zeros, a formula-like cell",
+      "batch": {
+        "v": 1,
+        "batch_id": "6a1f0c2e9b7d4e3a8c5b1d0f2e4a6c8b",
+        "revision": 1,
+        "created_at": "2026-12-15T09:30:00-06:00",
+        "template": {
+          "id": "3f9a1c7e5b2d4086a1c3e5f7092b4d6e",
+          "version": 2,
+          "name": "Receiving",
+          "digest": "13e8566b61932248a84bde8fcf9289692fbc9b92570aa26b10b4bd11e73e5efb"
+        },
+        "columns": [
+          {
+            "id": "po",
+            "label": "PO number",
+            "type": "text"
+          },
+          {
+            "id": "vendor",
+            "label": "Vendor",
+            "type": "text"
+          },
+          {
+            "id": "sku",
+            "label": "Item",
+            "type": "text"
+          },
+          {
+            "id": "qty",
+            "label": "Quantity",
+            "type": "number"
+          },
+          {
+            "id": "received",
+            "label": "Received",
+            "type": "date"
+          }
+        ],
+        "documents": [
+          {
+            "id": "d1",
+            "pages": 2
+          }
+        ],
+        "rows": [
+          {
+            "id": "r1",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "12",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r2",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "3",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r3",
+            "document": "d1",
+            "page": 2,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "=SUM(A1)",
+              "qty": "-2.50",
+              "received": null
+            }
+          }
+        ]
+      },
+      "digest": "e19dd7c221766c6907d0502bb74fe7bf57606648fdbb65af360e9d642f501cb1",
+      "csv": "PO number,Vendor,Item,Quantity,Received,row,document,page\n00451,Northwind Supply,0012-A,12,2026-12-14,r1,d1,1\n00451,Northwind Supply,0012-A,3,2026-12-14,r2,d1,1\n00451,Northwind Supply,'=SUM(A1),-2.50,,r3,d1,2\n"
+    },
+    {
+      "name": "second order: different PO, vendor and item count, two documents",
+      "batch": {
+        "v": 1,
+        "batch_id": "b0c1d2e3f405162738495a6b7c8d9e0f",
+        "revision": 1,
+        "created_at": "2026-12-15T10:05:00-06:00",
+        "template": {
+          "id": "3f9a1c7e5b2d4086a1c3e5f7092b4d6e",
+          "version": 2,
+          "name": "Receiving",
+          "digest": "13e8566b61932248a84bde8fcf9289692fbc9b92570aa26b10b4bd11e73e5efb"
+        },
+        "columns": [
+          {
+            "id": "po",
+            "label": "PO number",
+            "type": "text"
+          },
+          {
+            "id": "vendor",
+            "label": "Vendor",
+            "type": "text"
+          },
+          {
+            "id": "sku",
+            "label": "Item",
+            "type": "text"
+          },
+          {
+            "id": "qty",
+            "label": "Quantity",
+            "type": "number"
+          },
+          {
+            "id": "received",
+            "label": "Received",
+            "type": "date"
+          }
+        ],
+        "documents": [
+          {
+            "id": "d1",
+            "pages": 1
+          },
+          {
+            "id": "d2",
+            "pages": 1
+          }
+        ],
+        "rows": [
+          {
+            "id": "r1",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "7730",
+              "vendor": "Contoso Parts",
+              "sku": "B-77",
+              "qty": "40",
+              "received": "2026-12-15"
+            }
+          },
+          {
+            "id": "r2",
+            "document": "d2",
+            "page": 1,
+            "values": {
+              "po": "7730",
+              "vendor": "Contoso Parts",
+              "sku": "B-78",
+              "qty": "0",
+              "received": "2026-12-15"
+            }
+          }
+        ]
+      },
+      "digest": "dc9c18018e663da57b581716f9bd25569eb526fb193fed35ee3697ad200e5b04",
+      "csv": "PO number,Vendor,Item,Quantity,Received,row,document,page\n7730,Contoso Parts,B-77,40,2026-12-15,r1,d1,1\n7730,Contoso Parts,B-78,0,2026-12-15,r2,d2,1\n"
+    }
+  ],
+  "invalid": [
+    {
+      "reason": "a number column holds a value that is not a number",
+      "batch": {
+        "v": 1,
+        "batch_id": "6a1f0c2e9b7d4e3a8c5b1d0f2e4a6c8b",
+        "revision": 1,
+        "created_at": "2026-12-15T09:30:00-06:00",
+        "template": {
+          "id": "3f9a1c7e5b2d4086a1c3e5f7092b4d6e",
+          "version": 2,
+          "name": "Receiving",
+          "digest": "13e8566b61932248a84bde8fcf9289692fbc9b92570aa26b10b4bd11e73e5efb"
+        },
+        "columns": [
+          {
+            "id": "po",
+            "label": "PO number",
+            "type": "text"
+          },
+          {
+            "id": "vendor",
+            "label": "Vendor",
+            "type": "text"
+          },
+          {
+            "id": "sku",
+            "label": "Item",
+            "type": "text"
+          },
+          {
+            "id": "qty",
+            "label": "Quantity",
+            "type": "number"
+          },
+          {
+            "id": "received",
+            "label": "Received",
+            "type": "date"
+          }
+        ],
+        "documents": [
+          {
+            "id": "d1",
+            "pages": 2
+          }
+        ],
+        "rows": [
+          {
+            "id": "r1",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "12 pcs",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r2",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "3",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r3",
+            "document": "d1",
+            "page": 2,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "=SUM(A1)",
+              "qty": "-2.50",
+              "received": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "reason": "a row names a column the batch does not declare",
+      "batch": {
+        "v": 1,
+        "batch_id": "6a1f0c2e9b7d4e3a8c5b1d0f2e4a6c8b",
+        "revision": 1,
+        "created_at": "2026-12-15T09:30:00-06:00",
+        "template": {
+          "id": "3f9a1c7e5b2d4086a1c3e5f7092b4d6e",
+          "version": 2,
+          "name": "Receiving",
+          "digest": "13e8566b61932248a84bde8fcf9289692fbc9b92570aa26b10b4bd11e73e5efb"
+        },
+        "columns": [
+          {
+            "id": "po",
+            "label": "PO number",
+            "type": "text"
+          },
+          {
+            "id": "vendor",
+            "label": "Vendor",
+            "type": "text"
+          },
+          {
+            "id": "sku",
+            "label": "Item",
+            "type": "text"
+          },
+          {
+            "id": "qty",
+            "label": "Quantity",
+            "type": "number"
+          },
+          {
+            "id": "received",
+            "label": "Received",
+            "type": "date"
+          }
+        ],
+        "documents": [
+          {
+            "id": "d1",
+            "pages": 2
+          }
+        ],
+        "rows": [
+          {
+            "id": "r1",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "12",
+              "received": "2026-12-14",
+              "note": "x"
+            }
+          },
+          {
+            "id": "r2",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "3",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r3",
+            "document": "d1",
+            "page": 2,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "=SUM(A1)",
+              "qty": "-2.50",
+              "received": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "reason": "a row leaves out a declared column (send null for an empty one)",
+      "batch": {
+        "v": 1,
+        "batch_id": "6a1f0c2e9b7d4e3a8c5b1d0f2e4a6c8b",
+        "revision": 1,
+        "created_at": "2026-12-15T09:30:00-06:00",
+        "template": {
+          "id": "3f9a1c7e5b2d4086a1c3e5f7092b4d6e",
+          "version": 2,
+          "name": "Receiving",
+          "digest": "13e8566b61932248a84bde8fcf9289692fbc9b92570aa26b10b4bd11e73e5efb"
+        },
+        "columns": [
+          {
+            "id": "po",
+            "label": "PO number",
+            "type": "text"
+          },
+          {
+            "id": "vendor",
+            "label": "Vendor",
+            "type": "text"
+          },
+          {
+            "id": "sku",
+            "label": "Item",
+            "type": "text"
+          },
+          {
+            "id": "qty",
+            "label": "Quantity",
+            "type": "number"
+          },
+          {
+            "id": "received",
+            "label": "Received",
+            "type": "date"
+          }
+        ],
+        "documents": [
+          {
+            "id": "d1",
+            "pages": 2
+          }
+        ],
+        "rows": [
+          {
+            "id": "r1",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "sku": "0012-A",
+              "qty": "12",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r2",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "3",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r3",
+            "document": "d1",
+            "page": 2,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "=SUM(A1)",
+              "qty": "-2.50",
+              "received": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "reason": "two rows share an ID",
+      "batch": {
+        "v": 1,
+        "batch_id": "6a1f0c2e9b7d4e3a8c5b1d0f2e4a6c8b",
+        "revision": 1,
+        "created_at": "2026-12-15T09:30:00-06:00",
+        "template": {
+          "id": "3f9a1c7e5b2d4086a1c3e5f7092b4d6e",
+          "version": 2,
+          "name": "Receiving",
+          "digest": "13e8566b61932248a84bde8fcf9289692fbc9b92570aa26b10b4bd11e73e5efb"
+        },
+        "columns": [
+          {
+            "id": "po",
+            "label": "PO number",
+            "type": "text"
+          },
+          {
+            "id": "vendor",
+            "label": "Vendor",
+            "type": "text"
+          },
+          {
+            "id": "sku",
+            "label": "Item",
+            "type": "text"
+          },
+          {
+            "id": "qty",
+            "label": "Quantity",
+            "type": "number"
+          },
+          {
+            "id": "received",
+            "label": "Received",
+            "type": "date"
+          }
+        ],
+        "documents": [
+          {
+            "id": "d1",
+            "pages": 2
+          }
+        ],
+        "rows": [
+          {
+            "id": "r1",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "12",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r1",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "3",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r3",
+            "document": "d1",
+            "page": 2,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "=SUM(A1)",
+              "qty": "-2.50",
+              "received": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "reason": "a row names a page its document does not have",
+      "batch": {
+        "v": 1,
+        "batch_id": "6a1f0c2e9b7d4e3a8c5b1d0f2e4a6c8b",
+        "revision": 1,
+        "created_at": "2026-12-15T09:30:00-06:00",
+        "template": {
+          "id": "3f9a1c7e5b2d4086a1c3e5f7092b4d6e",
+          "version": 2,
+          "name": "Receiving",
+          "digest": "13e8566b61932248a84bde8fcf9289692fbc9b92570aa26b10b4bd11e73e5efb"
+        },
+        "columns": [
+          {
+            "id": "po",
+            "label": "PO number",
+            "type": "text"
+          },
+          {
+            "id": "vendor",
+            "label": "Vendor",
+            "type": "text"
+          },
+          {
+            "id": "sku",
+            "label": "Item",
+            "type": "text"
+          },
+          {
+            "id": "qty",
+            "label": "Quantity",
+            "type": "number"
+          },
+          {
+            "id": "received",
+            "label": "Received",
+            "type": "date"
+          }
+        ],
+        "documents": [
+          {
+            "id": "d1",
+            "pages": 2
+          }
+        ],
+        "rows": [
+          {
+            "id": "r1",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "12",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r2",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "3",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r3",
+            "document": "d1",
+            "page": 3,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "=SUM(A1)",
+              "qty": "-2.50",
+              "received": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "reason": "the template ID is not 32 lowercase hex digits",
+      "batch": {
+        "v": 1,
+        "batch_id": "6a1f0c2e9b7d4e3a8c5b1d0f2e4a6c8b",
+        "revision": 1,
+        "created_at": "2026-12-15T09:30:00-06:00",
+        "template": {
+          "id": "Receiving",
+          "version": 2,
+          "name": "Receiving",
+          "digest": "13e8566b61932248a84bde8fcf9289692fbc9b92570aa26b10b4bd11e73e5efb"
+        },
+        "columns": [
+          {
+            "id": "po",
+            "label": "PO number",
+            "type": "text"
+          },
+          {
+            "id": "vendor",
+            "label": "Vendor",
+            "type": "text"
+          },
+          {
+            "id": "sku",
+            "label": "Item",
+            "type": "text"
+          },
+          {
+            "id": "qty",
+            "label": "Quantity",
+            "type": "number"
+          },
+          {
+            "id": "received",
+            "label": "Received",
+            "type": "date"
+          }
+        ],
+        "documents": [
+          {
+            "id": "d1",
+            "pages": 2
+          }
+        ],
+        "rows": [
+          {
+            "id": "r1",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "12",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r2",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "3",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r3",
+            "document": "d1",
+            "page": 2,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "=SUM(A1)",
+              "qty": "-2.50",
+              "received": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "reason": "revisions start at 1",
+      "batch": {
+        "v": 1,
+        "batch_id": "6a1f0c2e9b7d4e3a8c5b1d0f2e4a6c8b",
+        "revision": 0,
+        "created_at": "2026-12-15T09:30:00-06:00",
+        "template": {
+          "id": "3f9a1c7e5b2d4086a1c3e5f7092b4d6e",
+          "version": 2,
+          "name": "Receiving",
+          "digest": "13e8566b61932248a84bde8fcf9289692fbc9b92570aa26b10b4bd11e73e5efb"
+        },
+        "columns": [
+          {
+            "id": "po",
+            "label": "PO number",
+            "type": "text"
+          },
+          {
+            "id": "vendor",
+            "label": "Vendor",
+            "type": "text"
+          },
+          {
+            "id": "sku",
+            "label": "Item",
+            "type": "text"
+          },
+          {
+            "id": "qty",
+            "label": "Quantity",
+            "type": "number"
+          },
+          {
+            "id": "received",
+            "label": "Received",
+            "type": "date"
+          }
+        ],
+        "documents": [
+          {
+            "id": "d1",
+            "pages": 2
+          }
+        ],
+        "rows": [
+          {
+            "id": "r1",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "12",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r2",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "3",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r3",
+            "document": "d1",
+            "page": 2,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "=SUM(A1)",
+              "qty": "-2.50",
+              "received": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "reason": "a date column holds an impossible date",
+      "batch": {
+        "v": 1,
+        "batch_id": "6a1f0c2e9b7d4e3a8c5b1d0f2e4a6c8b",
+        "revision": 1,
+        "created_at": "2026-12-15T09:30:00-06:00",
+        "template": {
+          "id": "3f9a1c7e5b2d4086a1c3e5f7092b4d6e",
+          "version": 2,
+          "name": "Receiving",
+          "digest": "13e8566b61932248a84bde8fcf9289692fbc9b92570aa26b10b4bd11e73e5efb"
+        },
+        "columns": [
+          {
+            "id": "po",
+            "label": "PO number",
+            "type": "text"
+          },
+          {
+            "id": "vendor",
+            "label": "Vendor",
+            "type": "text"
+          },
+          {
+            "id": "sku",
+            "label": "Item",
+            "type": "text"
+          },
+          {
+            "id": "qty",
+            "label": "Quantity",
+            "type": "number"
+          },
+          {
+            "id": "received",
+            "label": "Received",
+            "type": "date"
+          }
+        ],
+        "documents": [
+          {
+            "id": "d1",
+            "pages": 2
+          }
+        ],
+        "rows": [
+          {
+            "id": "r1",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "12",
+              "received": "2026-02-30"
+            }
+          },
+          {
+            "id": "r2",
+            "document": "d1",
+            "page": 1,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "0012-A",
+              "qty": "3",
+              "received": "2026-12-14"
+            }
+          },
+          {
+            "id": "r3",
+            "document": "d1",
+            "page": 2,
+            "values": {
+              "po": "00451",
+              "vendor": "Northwind Supply",
+              "sku": "=SUM(A1)",
+              "qty": "-2.50",
+              "received": null
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

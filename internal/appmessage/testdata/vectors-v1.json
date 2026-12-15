@@ -46,7 +46,10 @@
     "phone.setting.set",
     "phone.folder.list",
     "phone.file.pull",
-    "phone.file.send"
+    "phone.file.send",
+    "capture.routes",
+    "capture.batch.deliver",
+    "capture.batch.status"
   ],
   "vectors": [
     {
@@ -1786,6 +1789,131 @@
       "bytes": "{\"body\":{\"bytes\":3,\"content\":\"YWJj\",\"folder\":\"fixture-folder\",\"name\":\"sample.txt\",\"offset\":0,\"path\":\"\"},\"id\":\"phone.file.send\",\"kind\":\"request\",\"route\":\"phone.file.send\",\"v\":1}",
       "byte_length": 176,
       "sha256": "3367de822ea85f4aaf8efb25fd5f439e1e0a46841394c3346204e78e3eefe490"
+    },
+    {
+      "name": "capture.routes",
+      "note": "Reviewed capture batch route (item 379).",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "capture.routes",
+        "route": "capture.routes",
+        "body": {}
+      },
+      "bytes": "{\"body\":{},\"id\":\"capture.routes\",\"kind\":\"request\",\"route\":\"capture.routes\",\"v\":1}",
+      "byte_length": 81,
+      "sha256": "06afe50912947e90700dcb5451c595d8f8c05ed2de22bfb1ee331570fc100858"
+    },
+    {
+      "name": "capture.batch.deliver",
+      "note": "Reviewed capture batch route (item 379).",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "capture.batch.deliver",
+        "route": "capture.batch.deliver",
+        "body": {
+          "route": "0123456789abcdef",
+          "format": "csv",
+          "batch": {
+            "v": 1,
+            "batch_id": "b0c1d2e3f405162738495a6b7c8d9e0f",
+            "revision": 1,
+            "created_at": "2026-12-15T10:05:00-06:00",
+            "template": {
+              "id": "3f9a1c7e5b2d4086a1c3e5f7092b4d6e",
+              "version": 2,
+              "name": "Receiving",
+              "digest": "13e8566b61932248a84bde8fcf9289692fbc9b92570aa26b10b4bd11e73e5efb"
+            },
+            "columns": [
+              {
+                "id": "po",
+                "label": "PO number",
+                "type": "text"
+              },
+              {
+                "id": "vendor",
+                "label": "Vendor",
+                "type": "text"
+              },
+              {
+                "id": "sku",
+                "label": "Item",
+                "type": "text"
+              },
+              {
+                "id": "qty",
+                "label": "Quantity",
+                "type": "number"
+              },
+              {
+                "id": "received",
+                "label": "Received",
+                "type": "date"
+              }
+            ],
+            "documents": [
+              {
+                "id": "d1",
+                "pages": 1
+              },
+              {
+                "id": "d2",
+                "pages": 1
+              }
+            ],
+            "rows": [
+              {
+                "id": "r1",
+                "document": "d1",
+                "page": 1,
+                "values": {
+                  "po": "7730",
+                  "vendor": "Contoso Parts",
+                  "sku": "B-77",
+                  "qty": "40",
+                  "received": "2026-12-15"
+                }
+              },
+              {
+                "id": "r2",
+                "document": "d2",
+                "page": 1,
+                "values": {
+                  "po": "7730",
+                  "vendor": "Contoso Parts",
+                  "sku": "B-78",
+                  "qty": "0",
+                  "received": "2026-12-15"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "bytes": "{\"body\":{\"batch\":{\"batch_id\":\"b0c1d2e3f405162738495a6b7c8d9e0f\",\"columns\":[{\"id\":\"po\",\"label\":\"PO number\",\"type\":\"text\"},{\"id\":\"vendor\",\"label\":\"Vendor\",\"type\":\"text\"},{\"id\":\"sku\",\"label\":\"Item\",\"type\":\"text\"},{\"id\":\"qty\",\"label\":\"Quantity\",\"type\":\"number\"},{\"id\":\"received\",\"label\":\"Received\",\"type\":\"date\"}],\"created_at\":\"2026-12-15T10:05:00-06:00\",\"documents\":[{\"id\":\"d1\",\"pages\":1},{\"id\":\"d2\",\"pages\":1}],\"revision\":1,\"rows\":[{\"document\":\"d1\",\"id\":\"r1\",\"page\":1,\"values\":{\"po\":\"7730\",\"qty\":\"40\",\"received\":\"2026-12-15\",\"sku\":\"B-77\",\"vendor\":\"Contoso Parts\"}},{\"document\":\"d2\",\"id\":\"r2\",\"page\":1,\"values\":{\"po\":\"7730\",\"qty\":\"0\",\"received\":\"2026-12-15\",\"sku\":\"B-78\",\"vendor\":\"Contoso Parts\"}}],\"template\":{\"digest\":\"13e8566b61932248a84bde8fcf9289692fbc9b92570aa26b10b4bd11e73e5efb\",\"id\":\"3f9a1c7e5b2d4086a1c3e5f7092b4d6e\",\"name\":\"Receiving\",\"version\":2},\"v\":1},\"format\":\"csv\",\"route\":\"0123456789abcdef\"},\"id\":\"capture.batch.deliver\",\"kind\":\"request\",\"route\":\"capture.batch.deliver\",\"v\":1}",
+      "byte_length": 990,
+      "sha256": "ad1d8d371535f94f509a46067aeae437c799c24d38f4f0b8c4814925b6264467"
+    },
+    {
+      "name": "capture.batch.status",
+      "note": "Reviewed capture batch route (item 379).",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "capture.batch.status",
+        "route": "capture.batch.status",
+        "body": {
+          "batch_id": "b0c1d2e3f405162738495a6b7c8d9e0f",
+          "revision": 1,
+          "route": "0123456789abcdef",
+          "format": "csv"
+        }
+      },
+      "bytes": "{\"body\":{\"batch_id\":\"b0c1d2e3f405162738495a6b7c8d9e0f\",\"format\":\"csv\",\"revision\":1,\"route\":\"0123456789abcdef\"},\"id\":\"capture.batch.status\",\"kind\":\"request\",\"route\":\"capture.batch.status\",\"v\":1}",
+      "byte_length": 193,
+      "sha256": "3dd0b0a1a1f1de7e97ff9f0606a1c186944c6f207488ba6cad278a3763f37c32"
     }
   ],
   "split": {

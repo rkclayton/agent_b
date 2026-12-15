@@ -130,7 +130,7 @@ test("377 edit changes share the step and only the requested file gets a card", 
 
 test("paired phone scope is granted and revoked only in PC Settings 36b", async ({ browser }, testInfo) => {
   const settings = [{ id: "chat.text_size", label: "Text size", kind: "number", writable: false }];
-  const approved = [], folders = [], actions = [];
+  const approved = [], folders = [], routes = [], actions = [];
   const folder = "C:\\workspace\\fixture";
   const fixture = await thinkingFixture(browser, 1280, (path, request) => {
     if (path === "/api/broker/status") return { state: "phone connected", paired_device: "Fixture phone" };
@@ -142,8 +142,10 @@ test("paired phone scope is granted and revoked only in PC Settings 36b", async 
       if (body.action === "grant_setting") { approved.push(body.id); settings[0].writable = body.write; }
       if (body.action === "grant_folder") folders.push({ id: "fixture-folder", path: body.path, writable: body.write });
       if (body.action === "revoke_folder") folders.length = 0;
+      if (body.action === "add_route") routes.push({ id: "0123456789abcdef", name: body.name, kind: "folder", folder: body.path, formats: body.formats });
+      if (body.action === "remove_route") routes.length = 0;
     }
-    return { paired: true, settings, approved, folders };
+    return { paired: true, settings, approved, folders, routes };
   });
   try {
     const { page } = fixture;
@@ -153,16 +155,24 @@ test("paired phone scope is granted and revoked only in PC Settings 36b", async 
     await scope.getByRole("combobox", { name: "Phone access mode" }).selectOption("write");
     await scope.getByRole("button", { name: "Grant", exact: true }).click();
     await expect(scope.getByText("Read and write", { exact: true }).last()).toBeVisible();
-    await scope.getByRole("button", { name: "Choose folder…" }).click();
+    await scope.getByRole("button", { name: "Choose folder…" }).first().click();
     await expect(scope.getByText(folder, { exact: true })).toBeVisible();
     expect(actions.map(({ action }) => action)).toEqual(["grant_setting", "grant_folder"]);
     expect(actions.every(({ write }) => write)).toBe(true);
+    // item 379: a capture route is a name, a folder and its formats, beside the grants
+    await scope.getByRole("textbox", { name: "Capture route name" }).fill("Receiving");
+    await scope.getByRole("combobox", { name: "Capture route formats" }).selectOption("csv,json");
+    await scope.getByRole("button", { name: "Choose folder…" }).last().click();
+    await expect(scope.locator(".setting-row").filter({ hasText: "Receiving" })).toContainText(`${folder} · CSV, JSON`);
+    expect(actions.at(-1)).toMatchObject({ action: "add_route", name: "Receiving", path: folder, formats: ["csv", "json"] });
     for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
       await page.setViewportSize({ width, height });
       await scope.locator(".setting-row").first().scrollIntoViewIfNeeded();
       expect(await scope.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`phone-access-${width}.png`) });
     }
+    await scope.locator(".setting-row").filter({ hasText: "Receiving" }).getByRole("button", { name: "Remove" }).click();
+    expect(actions.at(-1)).toMatchObject({ action: "remove_route", id: "0123456789abcdef" });
     await scope.locator(".setting-row").filter({ hasText: folder }).getByRole("button", { name: "Revoke" }).click();
     await expect(scope.getByText(folder, { exact: true })).toHaveCount(0);
     expect(actions.at(-1)).toMatchObject({ action: "revoke_folder", id: "fixture-folder" });

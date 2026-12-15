@@ -97,6 +97,7 @@ type Server struct {
 	phoneDownload      phoneTransfer
 	phoneAccess        phoneAccessState
 	captureJobs        captureJobs
+	captureBatchMu     sync.Mutex
 	phonePhotos        phonePhotoState
 	detectLocal        func(context.Context, string) (any, error)
 	workspaceState     *workspaceinfo.Manager

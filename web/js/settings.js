@@ -240,7 +240,7 @@ export function initSettings(entry = {}) {
     event.target.open ? advancedConnections.add(key) : advancedConnections.delete(key);
   }, true);
   sheet.addEventListener("input", (event) => {
-    if (event.target.id && event.target.matches('input:not([type="password"]):not(.setting-input[data-path]), textarea:not(.setting-input[data-path]), select[id^="connector-"]')) {
+    if (event.target.id && event.target.matches('input:not([type="password"]):not(.setting-input[data-path]), textarea:not(.setting-input[data-path]), select[id^="connector-"], select[id^="phone-route-"]')) {
       actionDrafts.set(event.target.id, event.target.value);
     }
     if (event.target.matches(".setting-input[data-path]")) {
@@ -1932,17 +1932,19 @@ async function runAction(event, button, action, id) {
     }
     return render();
   }
-  if (["phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder"].includes(action)) {
+  if (["phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder", "phone-add-route", "phone-remove-route"].includes(action)) {
     const write = sheet.querySelector("#phone-access-mode")?.value === "write";
     const body = { action: action.slice(6).replace("-", "_"), id, write };
     phoneAccessError = "";
     try {
       if (action === "phone-grant-setting") body.id = sheet.querySelector("#phone-access-setting")?.value || "";
-      if (action === "phone-grant-folder") {
+      if (action === "phone-grant-folder" || action === "phone-add-route") {
         const picked = await api("/api/folder-picker", {});
         if (!picked.path) return;
         body.path = picked.path;
       }
+      // item 379: a capture route is a name, a folder and the formats the phone may send
+      if (action === "phone-add-route") Object.assign(body, { name: sheet.querySelector("#phone-route-name")?.value || "", formats: (sheet.querySelector("#phone-route-formats")?.value || "csv").split(",") });
       phoneAccess = await api("/api/phone-access", body);
     } catch (error) { phoneAccessError = error.message; }
     return render();

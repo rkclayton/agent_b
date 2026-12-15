@@ -248,6 +248,9 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `phone.folder.list` | page one approved folder | `{folder,path?,cursor?}` returns `entries:[{name,kind,bytes,modified}]` and optional `next`. Send `next` to continue the same relative folder. |
 | `phone.file.pull` | read one approved file on the direct route | `{folder,path,offset?,transfer?}` returns `name,bytes,sha256,offset,next,transfer,content`. Repeat the approved folder and relative path and send the last `next` and `transfer` after reconnect. |
 | `phone.file.send` | send one file to an approved destination on the direct route | `{folder,path?,name,bytes,offset,content,transfer?,choice?,new_name?}` returns a cursor, a completed receipt, or a collision. On a collision, send `choice:"rename"` with a new name, or `choice:"cancel"`, using the same transfer. |
+| `capture.routes` | PC-defined capture routes for this pairing | `{}` returns `routes:[{id,name,kind,formats}]`. See [capture batch v1](capture-batch-v1.md). |
+| `capture.batch.deliver` | deliver one reviewed capture batch | `{route,format,batch,confirm_resubmit?}` returns `{outcome,receipt}`; refusals `capture_batch_invalid`, `capture_route_unavailable`, `capture_batch_changed`, `capture_batch_confirm`, `capture_batch_not_saved`. |
+| `capture.batch.status` | one delivery's receipt | `{batch_id,revision,route,format}` returns the receipt or 404. |
 
 The PC grants each folder and each setting separately to its current paired phone through local Settings. The approval can grant reading or reading and writing. New settings have no grant. The phone's unlock check belongs to the phone's interface. Each request and each resumed part checks the PC grant. Paths are relative to an approved folder; excluded paths and links that leave it are refused. Secret values, credential changes, grants, privileged identity and destructive storage controls belong to local Settings.
 

@@ -147,7 +147,7 @@ function input(event) {
 }
 
 function captureDraft() {
-  draft.base_url = field("address") || draft.base_url;
+  draft.base_url = withScheme(field("address")) || draft.base_url;
   draft.label = field("name") || draft.label;
   draft.api_key = field("api-key") || draft.api_key;
   draft.model = field("model") || draft.model;
@@ -246,7 +246,7 @@ async function runChecks(from) {
     await runTestMessage();
   } catch (error) {
     const detail = error.message || String(error);
-    if (error.status === 401 || error.status === 403 || /refused (?:the )?(?:api )?key|(?:401|403)/i.test(detail)) return failRow(0, "The server refused the key.", detail);
+    if (error.status === 401 || error.status === 403 || /refused (?:the )?(?:api )?key|(?:401|403)/i.test(detail)) return keyFailure(detail);
     return failRow(0, "Nothing answered at that address.", detail);
   } finally { checking = false; render(); }
 }
@@ -269,7 +269,7 @@ async function runTestMessage() {
     render();
   } catch (error) {
     const detail = error.message || String(error);
-    if (error.status === 401 || error.status === 403 || /refused (?:the )?(?:api )?key|(?:401|403)/i.test(detail)) return failRow(0, "The server refused the key.", detail);
+    if (error.status === 401 || error.status === 403 || /refused (?:the )?(?:api )?key|(?:401|403)/i.test(detail)) return keyFailure(detail);
     if (/no models|model.*not.*served|choose a listed model/i.test(detail)) return failRow(1, "No model is loaded on that server.", detail);
     return failRow(3, "The model did not answer.", detail);
   }
@@ -296,6 +296,12 @@ async function saveCheckedConnection() {
   if (!snapshot.config?.agents?.length) patch.agents = savedConnectionAgents("");
   snapshot.config = await request("/api/config", patch);
   snapshot = await request("/api/state", undefined, "GET");
+}
+
+// item 38m: a server that wants a key opens the key field for Back, and says whether one was sent
+function keyFailure(detail) {
+  more = true;
+  return failRow(0, draft.api_key ? "The server refused the key." : "The server asks for an API key.", detail);
 }
 
 function failRow(index, line, detail) {
@@ -339,6 +345,8 @@ function savedConnectionAgents(id) {
 }
 
 function progressText() { const done = Number(installState?.downloaded_bytes || 0), total = Number(installState?.total_bytes || 0); return total > 0 ? `${bytes(done)} of ${bytes(total)}` : ""; }
+// item 38m: an address typed as host:port, as a server prints it, is completed with http://
+function withScheme(value) { return value && !/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? `http://${value}` : value; }
 function field(name) { return root.querySelector(`[data-field="${name}"]`)?.value?.trim() || ""; }
 function uniqueID(base) { let id = base, n = 2; while (snapshot.config?.connections?.some((item) => item.id === id)) id = `${base}-${n++}`; return id; }
 function localBackend(report = {}) { const gpus = report.gpus || []; if (report.accelerators?.cuda) return { backend: "cuda", gpu: gpus.find((item) => item.vendor === "NVIDIA") || gpus[0] }; if (report.accelerators?.vulkan) return { backend: "vulkan", gpu: gpus[0] }; return { backend: "cpu", gpu: null }; }

@@ -69,13 +69,15 @@ foreach ($name in $Journeys) {
         if ($exitCode -eq 0) { break }
     }
     $passed = $attempts[$attempts.Count - 1].exit_code -eq 0
-    $status = if ($passed -and $attempts.Count -eq 2) { 'flaky' } elseif ($passed) { 'passed' } elseif ($name -in $RequiredJourneys) { 'failed-required' } else { 'known-failure' }
+    $status = if ($passed -and $attempts.Count -eq 2) { 'flaky' } elseif ($passed) { 'passed' } elseif ($name -in $RequiredJourneys) { 'failed-required' } elseif ($definition.known_failure) { 'known-failure' } else { 'failed' }
     $firstFailure = if ($attempts.Count -eq 2) {
         $failureLines = @(Get-Content -LiteralPath $attempts[0].stderr -ErrorAction SilentlyContinue)
         [string]($failureLines | Where-Object { $_ -match '(?i)(assertionerror|error:|fail(?:ed|ure)|timeout|exception)' } | Select-Object -First 1)
     } else { '' }
-    $results.Add([ordered]@{ name=$name; required=$name -in $RequiredJourneys; status=$status; first_failure=$firstFailure; attempts=$attempts.ToArray(); steps=@($definition.steps) })
+    $results.Add([ordered]@{ name=$name; required=$name -in $RequiredJourneys; status=$status; known_cause=[string]$definition.known_failure; first_failure=$firstFailure; attempts=$attempts.ToArray(); steps=@($definition.steps) })
     $failureNote = if ($firstFailure) { "; first failure: $firstFailure" } else { '' }
+    # Item 37y: a known failure is named with its cause; a failure without one is plain 'failed'.
+    if ($status -eq 'known-failure') { $failureNote += "; known cause: $($definition.known_failure)" }
     Write-Host "JOURNEY $name $status $($attempts[-1].duration_ms) ms$failureNote"
 }
 $report = [ordered]@{ schema=1; commit=$ExpectedCommit; built_once=$true; test_signature_timestamped=$false; results=$results.ToArray() }

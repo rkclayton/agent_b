@@ -37,10 +37,9 @@ func renderedUserText(connection *config.Connection, s *session.Session, message
 // or PDF is then named, not re-sent, and the line says how to see it again.
 func renderedUserTextAt(connection *config.Connection, s *session.Session, message events.Message, inline bool) string {
 	lines := make([]string, 0, len(message.Attachments)+1)
-	content := message.Content
-	if s.Origin == "scheduled" {
-		content = s.ScheduledPrompt(message)
-	}
+	// item 37y: a schedule runs in its owner chat (37g), so the swap is by message, not by the
+	// chat's origin; only the scheduled message itself is replaced by its full instructions
+	content := s.ScheduledPrompt(message)
 	if message.PromptCalendar != "" {
 		lines = append(lines, "[harness note] "+strings.Replace(message.PromptCalendar, "Current date:", "Recorded local date:", 1))
 	}

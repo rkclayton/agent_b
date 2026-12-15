@@ -48,3 +48,11 @@ test("packaged acceptance uses a trusted untimestamped test copy without a times
   assert.match(signer, /if \(\$NoTimestamp\) \{ return Set-AuthenticodeSignature[^\n]+-HashAlgorithm SHA256 \}\r?\n[\s\S]*Set-AuthenticodeSignature[^\n]+-TimestampServer \$TimestampUrl/);
   assert.doesNotMatch(signer.match(/if \(\$NoTimestamp\) \{ return [^\n]+/)[0], /TimestampServer/);
 });
+
+test("a journey is a known failure only with its cause beside it 37y", () => {
+  assert.match(runner, /elseif \(\$definition\.known_failure\) \{ 'known-failure' \} else \{ 'failed' \}/);
+  assert.match(runner, /known cause: /);
+  for (const journey of journeys) {
+    if ("known_failure" in journey) assert.ok(typeof journey.known_failure === "string" && journey.known_failure.length > 20, `${journey.name} names a known failure without its cause`);
+  }
+});

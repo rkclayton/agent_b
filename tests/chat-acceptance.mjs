@@ -236,7 +236,9 @@ const fakeHandler = async (request, response) => {
 	if (user.includes("acceptance: cron silent")) return stream(response, { content: "[SILENT] REAL CLOCK QUIET ANSWER" });
 	const joined = (body.messages || []).map((message) => String(message.content || "")).join("\n");
 	const indexedSkill = name => joined.split("\n").map(line => line.split(" | ")[0]).find(path => path.startsWith("skill:/") && path.endsWith("/" + name + "/SKILL.md"));
-	const stateRoot = /STATE=([^\n]+)/.exec(joined)?.[1];
+	// Item 37y: a scheduled run carries its skill's own folder as "STATE FOLDER: <state>/<skill>"
+	// rather than the chat's skills index line.
+	const stateRoot = /STATE=([^\n]+)/.exec(joined)?.[1] ?? /STATE FOLDER: ([^\n]+)\/[^/\n]+\n/.exec(joined)?.[1];
 	const watchCall = (id, name, args) => stream(response, { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } }] }, "tool_calls");
 	if (user.includes("acceptance: ledger grocery")) {
 		const count = toolCountAfterLatestUser(body), folder = `${stateRoot}/ledger`, grocery = ledgerJSONL(ledgerGroceryRows);

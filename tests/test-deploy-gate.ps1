@@ -112,8 +112,17 @@ if ($deploy -notmatch 'Invoke-AgentBPostReleaseSweep' -or $deploy.IndexOf('Invok
 $sweepFailure = @(Invoke-AgentBPostReleaseSweep -Repository $repository -Runner { throw 'fixture sweep refusal' })
 if (($sweepFailure -join "`n") -notmatch '^SWEEP FAILED: fixture sweep refusal$') { throw 'A failed release sweep did not become exactly one non-holding report line.' }
 if ($deploy -match '--notes\s+"Agent_b') { throw 'Deploy still publishes a placeholder release body.' }
-foreach ($required in @('$commitExit', '$headExit', '$statusExit', 'run list', 'privacy-gate.mjs')) {
+foreach ($required in @('$commitExit', '$headExit', '$statusExit', 'privacy-gate.mjs')) {
     if ($deploy -notmatch [regex]::Escape($required)) { throw "Deploy entry point does not preserve host repair $required." }
+}
+# Item 37y: hosted CI is read by tools/release-ci.mjs, which lists the push runs of ci.yml for the
+# exact commit; deploy refuses unless it exits zero.
+if ($deploy -notmatch "& node \(Join-Path \`$repository 'tools\\release-ci\.mjs'\) \`$commit\s*[\r\n]+if \(\`$LASTEXITCODE -ne 0\) \{ throw `"DEPLOY REFUSED: hosted CI is not green") {
+    throw 'Deploy does not refuse unless tools/release-ci.mjs passes for the tagged commit.'
+}
+$releaseCi = Get-Content -Raw -LiteralPath (Join-Path $repository 'tools\release-ci.mjs')
+if ($releaseCi -notmatch '"run", "list", "--workflow", "ci\.yml", "--event", "push", "--commit"') {
+    throw 'release-ci.mjs no longer lists the push runs of ci.yml for the exact commit.'
 }
 if ($deploy -match 'rev-parse[^\r\n]*\|\s*Select-Object') {
     throw 'Deploy still reads a piped git command through inherited LASTEXITCODE.'

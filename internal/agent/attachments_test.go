@@ -598,3 +598,19 @@ func TestReadFileShowsAPictureToAModelThatReadsImages384(t *testing.T) {
 		}
 	}
 }
+
+// Item 37y: a schedule that runs in its owner chat sends the model its full instructions (skill
+// text and STATE FOLDER), while the chat shows the short request; other messages are unchanged.
+func TestAnOwnedScheduleSendsItsFullInstructions37y(t *testing.T) {
+	item := &session.Session{}
+	earlier := events.Message{ID: "m1", Role: "user", Content: "an earlier message"}
+	shown := events.Message{ID: "m2", Role: "user", Content: "ledger daily\n\nLedger daily check."}
+	full := "## Scheduled skill: ledger\nSTATE FOLDER: fixture/skill-state/ledger\nskill text\n\nLedger daily check."
+	item.BeginOwnedSchedule(shown, full, true, false)
+	if got := renderedUserText(nil, item, shown); got != full {
+		t.Fatalf("the scheduled message reached the model as %q", got)
+	}
+	if got := renderedUserText(nil, item, earlier); got != earlier.Content {
+		t.Fatalf("another message changed: %q", got)
+	}
+}

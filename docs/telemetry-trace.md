@@ -192,8 +192,9 @@ One record per transport retry, emitted at the end of its run so `answered`
 can say whether that run presented an answer (boolean). `cause` is `dial`
 (no connection), `headers` (connected, no response headers), `read` (response
 body interrupted), or `server_transient` (retryable HTTP status). `attempt`
-is the number of the new attempt, a whole number from 2 to 4. The client begins
-sending after the intake admits this event.
+is the number of the new attempt, a whole number from 2 to 4. This PC sends it
+(item 380); a capacity wait or an attachment resend is not a transport retry and
+is not counted.
 
 ```json vector:model_retry
 {"type":"model_retry","at":"2026-10-04T21:00:05Z","cause":"read","attempt":2,"answered":true}
@@ -215,8 +216,8 @@ sending after the intake admits this event.
 One record when input in a waiting run returns to the composer before it has
 received an answer. `cause` is `user_canceled` or `model_unavailable`.
 `waited_seconds` is elapsed waiting time in whole seconds from 0 to 2147483647,
-saturated at the upper bound. The client begins sending after the intake admits
-this event.
+saturated at the upper bound. This PC sends it (item 380): `model_unavailable`
+when the run's model failed before answering, `user_canceled` otherwise.
 
 ```json vector:run.not_sent
 {"type":"run.not_sent","at":"2026-10-04T21:00:05Z","cause":"user_canceled","waited_seconds":20}
@@ -230,7 +231,9 @@ login. `outcome` is `completed`, `failed`, or `canceled`. `failure_class` is
 `none` for completed, `canceled` for canceled, or one of `invalid_input`,
 `refused`, `expired`, `revoked`, `scope`, `unavailable`, `storage`, or `other` for
 failed. `elapsed_seconds` is a whole number from 0 to 2147483647, saturated at
-the upper bound. The client begins sending after the intake admits this event.
+the upper bound. This PC sends `sign_in`, `key` and `login` setups from Settings
+(item 380); a canceled setup leaves no answer for the PC to read, so it sends
+`completed` or `failed` only.
 
 ```json vector:credential.setup
 {"type":"credential.setup","at":"2026-10-04T21:00:05Z","kind":"sign_in","provider":"microsoft","outcome":"failed","failure_class":"refused","elapsed_seconds":7}
@@ -963,6 +966,74 @@ The proposed `capture.job.count` event carries `status`, `outcome` and
 integer capped at 100. No capture, chat, flow, device, result or
 attachment values occur in this event. Receiver admission is pending.
 
+## Wanted fields (item 380)
+
+Proposed here for the receiver first; the PC sends none of them until the
+receiver admits it. Each is fixed words and whole numbers only: no path, name,
+host, address, identifier, chat, file or message content. Elapsed values are
+whole milliseconds saturated at 2147483647; counts are capped as stated.
+
+| Event | Fields and fixed values |
+|---|---|
+| `image.transfer` | `phase`: `offer`, `send`, `verify`, `store`; `outcome`: `completed`, `failed`, `canceled`; `class`: `none`, `size`, `digest`, `type`, `link`, `storage`, `other`; `elapsed_ms` |
+| `generated_file.transfer` | `variant`: `original`, `compressed`; `outcome`: `completed`, `failed`; `class`: `none`, `size`, `digest`, `link`, `storage`, `other`; `bytes` (capped at 2147483647); `elapsed_ms` |
+| `schedule.create` | `outcome`: `created`, `refused`, `failed`; `reason`: `none`, `invalid_schedule`, `no_owner`, `limit`, `storage`, `other` |
+| `schedule.settle` | `phase`: `state_commit`, `publish`, `notify`, `retain`; `outcome`: `completed`, `failed`; `class`: `none`, `storage`, `conflict`, `other`; `elapsed_ms` |
+| `repeat.decision` | `decision`: `continued`, `asked`, `stopped`; `matches`: 0–100 |
+| `workspace.prepare_failed` | `stage`: `resolve`, `create`, `permission`, `other`; `elapsed_ms` |
+| `answer.copy` | `outcome`: `copied`, `failed`; `reason`: `none`, `denied`, `unavailable`, `other`; `elapsed_ms` |
+| `speech.start` | `outcome`: `started`, `failed`, `canceled`; `reason`: `none`, `no_voice`, `blocked`, `interrupted`, `other`; `elapsed_ms` |
+| `launch.result` | `route`: `shortcut`, `direct`, `sign_in`, `update`; `outcome`: `started`, `joined`, `refused`, `failed`; `elapsed_ms` |
+| `tool.path` | `identity`: `process`, `service`, `operator`; `reason`: `none`, `outside`, `protected`, `missing`, `denied`, `other` |
+| `command.steps` | `state`: `completed`, `failed`, `stopped`; `steps`: 0–100; `first_failed`: 0–100, 0 when none failed |
+| `phone.chat_folder` | `result`: `created`, `refused`, `failed`; `reason`: `none`, `outside`, `protected`, `missing`, `limit`, `other` |
+| `visualization.failed` | `phase`: `layout`, `binding`; `reason`: `invalid_spec`, `too_large`, `missing_data`, `other`; `elapsed_ms` |
+
+`chat.restore_failed` gains `elapsed_ms` under the same rule.
+
+```json proposed-vector:image.transfer
+{"type":"image.transfer","at":"2026-12-15T09:00:00Z","phase":"verify","outcome":"failed","class":"digest","elapsed_ms":1840}
+```
+```json proposed-vector:generated_file.transfer
+{"type":"generated_file.transfer","at":"2026-12-15T09:00:00Z","variant":"compressed","outcome":"completed","class":"none","bytes":482113,"elapsed_ms":920}
+```
+```json proposed-vector:schedule.create
+{"type":"schedule.create","at":"2026-12-15T09:00:00Z","outcome":"refused","reason":"invalid_schedule"}
+```
+```json proposed-vector:schedule.settle
+{"type":"schedule.settle","at":"2026-12-15T09:00:00Z","phase":"state_commit","outcome":"failed","class":"conflict","elapsed_ms":35}
+```
+```json proposed-vector:repeat.decision
+{"type":"repeat.decision","at":"2026-12-15T09:00:00Z","decision":"asked","matches":4}
+```
+```json proposed-vector:workspace.prepare_failed
+{"type":"workspace.prepare_failed","at":"2026-12-15T09:00:00Z","stage":"permission","elapsed_ms":210}
+```
+```json proposed-vector:answer.copy
+{"type":"answer.copy","at":"2026-12-15T09:00:00Z","outcome":"copied","reason":"none","elapsed_ms":12}
+```
+```json proposed-vector:speech.start
+{"type":"speech.start","at":"2026-12-15T09:00:00Z","outcome":"failed","reason":"no_voice","elapsed_ms":40}
+```
+```json proposed-vector:launch.result
+{"type":"launch.result","at":"2026-12-15T09:00:00Z","route":"sign_in","outcome":"joined","elapsed_ms":600}
+```
+```json proposed-vector:tool.path
+{"type":"tool.path","at":"2026-12-15T09:00:00Z","identity":"service","reason":"protected"}
+```
+```json proposed-vector:command.steps
+{"type":"command.steps","at":"2026-12-15T09:00:00Z","state":"failed","steps":5,"first_failed":3}
+```
+```json proposed-vector:phone.chat_folder
+{"type":"phone.chat_folder","at":"2026-12-15T09:00:00Z","result":"refused","reason":"outside"}
+```
+```json proposed-vector:visualization.failed
+{"type":"visualization.failed","at":"2026-12-15T09:00:00Z","phase":"binding","reason":"missing_data","elapsed_ms":18}
+```
+```json proposed-vector:chat.restore_failed
+{"type":"chat.restore_failed","at":"2026-12-15T09:00:00Z","stage":"read","reason":"unreadable","elapsed_ms":64}
+```
+
 ## The allow-list
 
 These types travel in batches of their own, never beside the older types: a
@@ -998,6 +1069,9 @@ field the allow-list does not keep is dropped in `internal/telemetry` before it 
 | `feature.use` | `chats_created`, `messages_sent`, `tools`, `attachments`, `voice`, `settings_pages`, `approvals` |
 | `header.state` | `state`, `reason_code` |
 | `direct.attempt` | `stage`, `class`, `nat`, `cand_host`, `cand_srflx`, `family`, `net`, `ms`, `fell_back`, `client` |
+| `model_retry` | `cause`, `attempt`, `answered` |
+| `run.not_sent` | `cause`, `waited_seconds` |
+| `credential.setup` | `kind`, `provider`, `outcome`, `failure_class`, `elapsed_seconds` |
 
 Defined in this document and NOT sent by this PC — a phone client's, or still
 awaiting the intake; the PC's allow-list does not send them:
@@ -1005,10 +1079,20 @@ awaiting the intake; the PC's allow-list does not send them:
 | Type | Fields |
 |---|---|
 | `scheduled.outcome` | `outcome`, `reason`, `tries`, `waited_seconds`, `worked_seconds` |
-| `model_retry` | `cause`, `attempt`, `answered` |
-| `run.not_sent` | `cause`, `waited_seconds` |
-| `credential.setup` | `kind`, `provider`, `outcome`, `failure_class`, `elapsed_seconds` |
 | `chat.resync` | `cause` |
 | `link.replaced` | `role`, `age_s`, `second` |
 | `model.install` | `step`, `outcome`, `error`, `elapsed_s`, `bytes_done`, `bytes_total`, `backend`, `ram_bytes`, `gpu_bytes` |
 | `ondevice.run` | `availability`, `errors`, `pictures`, `prewarm`, `routes`, `sizes` |
+| `image.transfer` | `phase`, `outcome`, `class`, `elapsed_ms` |
+| `generated_file.transfer` | `variant`, `outcome`, `class`, `bytes`, `elapsed_ms` |
+| `schedule.create` | `outcome`, `reason` |
+| `schedule.settle` | `phase`, `outcome`, `class`, `elapsed_ms` |
+| `repeat.decision` | `decision`, `matches` |
+| `workspace.prepare_failed` | `stage`, `elapsed_ms` |
+| `answer.copy` | `outcome`, `reason`, `elapsed_ms` |
+| `speech.start` | `outcome`, `reason`, `elapsed_ms` |
+| `launch.result` | `route`, `outcome`, `elapsed_ms` |
+| `tool.path` | `identity`, `reason` |
+| `command.steps` | `state`, `steps`, `first_failed` |
+| `phone.chat_folder` | `result`, `reason` |
+| `visualization.failed` | `phase`, `reason`, `elapsed_ms` |

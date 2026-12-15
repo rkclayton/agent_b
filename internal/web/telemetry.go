@@ -90,6 +90,7 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 	channel, listenerDone := s.bus.ListenWithDone(listenerContext, "telemetry")
 	stop := make(chan struct{})
 	done := make(chan struct{})
+	outcomes := newOutcomeTracker()
 	go func() {
 		defer close(done)
 		for {
@@ -117,6 +118,9 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 			}
 			if !telemetry.RecorderTypes[event.Type] {
 				sender.Observe(event.Type, event.TS, data)
+			}
+			for _, record := range outcomes.observe(event, data, time.Now()) {
+				sender.Observe(record.kind, event.TS, record.data)
 			}
 		}
 	}()

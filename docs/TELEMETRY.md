@@ -126,7 +126,8 @@ fatal stderr without absolute program counters stays local and is not sent.
 `budget.drift`, `compaction`, `approval.wait`, `model.refused`,
 `connection.state`, `update`, `settings.shape`, `header.state`, `chat.restore_failed`,
 `app.start`, `app.lifecycle`, `page.health`, `link.health`, `link.session`, `link.handshake`,
-`direct.attempt`, `install`, `resource` and `feature.use` (items 2pw, 2q6, 2q7, 2xl, 34d) are
+`direct.attempt`, `install`, `resource`, `feature.use`, `model_retry`, `run.not_sent` and
+`credential.setup` (items 2pw, 2q6, 2q7, 2xl, 34d, 380) are
 specified in [`docs/telemetry-trace.md`](telemetry-trace.md), with their fields,
 their vectors and their allow-list. With the three above, these are every event
 this PC sends; a test fails when this list, that document's allow-list and the

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"harness/internal/credential"
 	"harness/internal/identity"
@@ -112,6 +113,55 @@ func credentialEntry(entries []credential.Entry, name string) (credential.Entry,
 	return credential.Entry{}, false
 }
 
+var credentialSetupKinds = map[string]string{"add_login": "login", "save_key": "key", "add": "key", "sign_in": "sign_in"}
+
+type setupStatus struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *setupStatus) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+// recordCredentialSetup sends fixed words only: never the credential's name, origin or error text.
+func (s *Server) recordCredentialSetup(vault *credential.Vault, name, kind string, status int, elapsed time.Duration) {
+	microsoft := false
+	if kind == "sign_in" && vault != nil {
+		if entry, err := vault.Lookup(name); err == nil {
+			microsoft = entry.Microsoft
+		}
+	}
+	s.queueRunTelemetry(events.CredentialSetup, credentialSetupRecord(kind, microsoft, status, elapsed))
+}
+
+func credentialSetupRecord(kind string, microsoft bool, status int, elapsed time.Duration) map[string]any {
+	provider := "none"
+	if kind == "sign_in" {
+		provider = "google"
+		if microsoft {
+			provider = "microsoft"
+		}
+	}
+	outcome, class := "completed", "none"
+	if status >= 300 {
+		outcome = "failed"
+		switch {
+		case kind == "sign_in" && status == http.StatusBadRequest:
+			class = "refused"
+		case status == http.StatusBadRequest:
+			class = "invalid_input"
+		case status >= 500:
+			class = "storage"
+		default:
+			class = "other"
+		}
+	}
+	return map[string]any{"kind": kind, "provider": provider, "outcome": outcome, "failure_class": class,
+		"elapsed_seconds": max(0, min(int64(elapsed/time.Second), 2147483647))}
+}
+
 func writeCredentialInputError(w http.ResponseWriter, err error) {
 	field := "credentials"
 	var input *credential.FieldError
@@ -174,6 +224,13 @@ func (s *Server) credentialsEndpoint(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		name := strings.TrimSpace(body.Name)
+		// item 380: one credential.setup record per setup, from its answer's status
+		if kind := credentialSetupKinds[strings.TrimSpace(body.Action)]; kind != "" {
+			recorder := &setupStatus{ResponseWriter: w, status: http.StatusOK}
+			w = recorder
+			started := time.Now()
+			defer func() { s.recordCredentialSetup(vault, name, kind, recorder.status, time.Since(started)) }()
+		}
 		switch strings.TrimSpace(body.Action) {
 		case "add_login":
 			var err error

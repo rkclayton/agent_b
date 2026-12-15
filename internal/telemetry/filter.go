@@ -84,11 +84,15 @@ var allowList = map[string]Classification{
 	"link.session":        sent("role", "sent", "acked", "unacked", "received", "received_unacked", "ack_p50_ms", "ack_max_ms", "age_s", "close", "code", "wake_to_connect_ms", "state"),
 	"link.handshake":      sent("step", "elapsed_ms", "outcome", "wait", "code"),
 	"chat.restore_failed": sent("stage", "reason"),
-	"install":             sent("step", "class", "from", "to"),
-	"resource":            sent("memory_peak_bytes", "data_bytes", "chats_bytes", "chats", "ram_bytes", "arch", "os_version"),
-	"feature.use":         sent("chats_created", "messages_sent", "tools", "attachments", "voice", "settings_pages", "approvals"),
-	"header.state":        sent("state", "reason_code"),
-	"error":               sent("where", "class", "stack_tree"),
+	// item 380: the run outcomes the receiver admits, derived in the PC's telemetry listener
+	"model_retry":      sent("cause", "attempt", "answered"),
+	"run.not_sent":     sent("cause", "waited_seconds"),
+	"credential.setup": sent("kind", "provider", "outcome", "failure_class", "elapsed_seconds"),
+	"install":          sent("step", "class", "from", "to"),
+	"resource":         sent("memory_peak_bytes", "data_bytes", "chats_bytes", "chats", "ram_bytes", "arch", "os_version"),
+	"feature.use":      sent("chats_created", "messages_sent", "tools", "attachments", "voice", "settings_pages", "approvals"),
+	"header.state":     sent("state", "reason_code"),
+	"error":            sent("where", "class", "stack_tree"),
 
 	// ------------------------------------------------------------ dropped
 	"model.delta": dropped, "model.progress": dropped, "model.request": dropped,

@@ -39,11 +39,15 @@ const (
 	// startup. Its journal is left on disk untouched.
 	SessionRestoreFailed = "session.restore_failed"
 	ChatRestoreFailed    = "chat.restore_failed"
-	ChatDeleted          = "chat.deleted"
-	ChatListSnapshot     = "chat.list.snapshot"
-	ChatListPatch        = "chat.list.patch"
-	ConnectionProbed     = "connection.probed"
-	ConnectionHealth     = "connection.health"
+	// item 380: run outcomes the telemetry listener derives; never published on the bus
+	ModelRetryOutcome = "model_retry"
+	RunNotSent        = "run.not_sent"
+	CredentialSetup   = "credential.setup"
+	ChatDeleted       = "chat.deleted"
+	ChatListSnapshot  = "chat.list.snapshot"
+	ChatListPatch     = "chat.list.patch"
+	ConnectionProbed  = "connection.probed"
+	ConnectionHealth  = "connection.health"
 	// one per address the endpoint walk tries, as it lands, so the sheet
 	// can say what is being tried instead of sitting idle for the length of the walk.
 	ConnectionDiscovering      = "connection.discovering"

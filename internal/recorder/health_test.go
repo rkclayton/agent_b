@@ -208,8 +208,10 @@ func TestPendingReceiverVectorsUseTheWireBuilder2zk(t *testing.T) {
 			if buildErr != nil || docErr != nil || !bytes.Equal(built, documented) {
 				t.Fatalf("builder %s (%v), document %s (%v)", built, buildErr, documented, docErr)
 			}
-			if class, _ := telemetry.Classify(event.Type); class.Sent || telemetry.RecorderTypes[event.Type] {
-				t.Fatal("the future record is already enabled for sending")
+			// item 380: the receiver admits these, so the PC sends them from its telemetry
+			// listener, never from the recorder
+			if class, _ := telemetry.Classify(event.Type); !class.Sent || telemetry.RecorderTypes[event.Type] {
+				t.Fatal("an admitted run outcome is not sent from the listener")
 			}
 		})
 	}

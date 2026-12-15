@@ -1,6 +1,7 @@
 import { checkIcon, iconFiles } from "./build-icon.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +21,8 @@ function iconSizes(bytes) {
   return sizes;
 }
 
-test("both icon files are the B tile drawing at every size 38h", { skip: process.platform !== "win32" && "the drawing is rendered by Edge" }, async () => {
+const browserInstalled = (() => { try { createRequire(import.meta.url).resolve("@playwright/test"); return true; } catch { return false; } })();
+test("both icon files are the B tile drawing at every size 38h", { skip: (process.platform !== "win32" || !browserInstalled) && "the drawing is rendered by Edge through Playwright" }, async () => {
   for (const file of iconFiles) assert.deepEqual(await checkIcon(file), [], file);
 });
 

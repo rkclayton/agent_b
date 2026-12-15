@@ -4,7 +4,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "@playwright/test";
 
 export const iconSizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -12,6 +11,7 @@ export const iconFiles = [join(root, "web", "assets", "Agent_b.ico"), join(root,
 
 // render returns each size's RGBA pixels and PNG bytes; given PNG entries, it decodes those too
 async function render(svg, entries = []) {
+  const { chromium } = await import("@playwright/test");
   const browser = await chromium.launch({ channel: "msedge", headless: true });
   try {
     const page = await browser.newPage();

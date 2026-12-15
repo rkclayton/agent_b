@@ -376,6 +376,10 @@ func (r *Runner) connectionLimit(connection *config.Connection) int {
 	if connection.MaxConcurrent > 0 {
 		return connection.MaxConcurrent
 	}
+	// item 356: Evaluate's measured number, when he typed none
+	if connection.Measurement != nil && connection.Measurement.RunsAtOnce > 0 {
+		return connection.Measurement.RunsAtOnce
+	}
 	if r != nil && r.reportedSlots != nil {
 		if slots, checked := r.reportedSlots(connection); checked {
 			return max(1, slots)

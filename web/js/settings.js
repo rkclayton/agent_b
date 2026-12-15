@@ -2185,7 +2185,7 @@ async function refreshMeasurement(id) {
       continue;
     }
     if (!state) continue;
-    probeMessages.set(id, { ...(probeMessages.get(id) || {}), measureRunning: false, harnessWalking: null, message: state.error || state.text || "Evaluation Harness complete", alarm: !!state.error });
+    probeMessages.set(id, { ...(probeMessages.get(id) || {}), measureRunning: false, harnessWalking: null, message: state.error || "", alarm: !!state.error }); // item 356: the grade is shown once, by renderMeasurement
     reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
     if (open && activeSection === "models") render();
     return;

@@ -643,21 +643,15 @@ func (s *Server) recommendConnection(w http.ResponseWriter, r *http.Request, id 
 			values["reasoning.preserve"], sources["reasoning.preserve"] = true, "shipped default"
 		}
 	}
-	check, cancel := context.WithTimeout(r.Context(), time.Duration(max(3, min(connection.RequestTimeoutS, 8)))*time.Second)
-	defer cancel()
 	window := 0
-	if entries, err := llm.New(connection).ModelCatalog(check); err == nil {
-		for _, entry := range entries {
-			if entry.ContextLength > 0 && (strings.EqualFold(strings.TrimSpace(entry.ID), strings.TrimSpace(connection.Model)) || len(entries) == 1) {
-				window = entry.ContextLength
-				break
-			}
-		}
+	if connection.Measurement != nil && connection.Measurement.ContextWindow > 0 {
+		window = connection.Measurement.ContextWindow
+	} else {
+		window = serverContextWindow(r.Context(), connection)
 	}
-	if window == 0 {
-		if props, err := llm.New(connection).Props(check); err == nil {
-			window = props.DefaultGenerationSettings.NCtx
-		}
+	// item 356: the measured runs at once is recommended where it differs from what he typed
+	if connection.Measurement != nil && connection.Measurement.RunsAtOnce > 0 && connection.MaxConcurrent > 0 && connection.MaxConcurrent != connection.Measurement.RunsAtOnce {
+		values["max_concurrent"], sources["max_concurrent"] = connection.Measurement.RunsAtOnce, "Eval"
 	}
 	if window > 0 {
 		if ceiling, source := usableContextCeiling(connection.Capabilities); ceiling > 0 && source == "Eval size limit" {
@@ -669,6 +663,24 @@ func (s *Server) recommendConnection(w http.ResponseWriter, r *http.Request, id 
 		values["context.n_ctx"] = window
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"values": values, "sources": sources, "message": "Recommended values are unsaved"})
+}
+
+// serverContextWindow is the window the server reports for the connection's model, 0 when it
+// reports none; it never invents one.
+func serverContextWindow(ctx context.Context, connection *config.Connection) int {
+	check, cancel := context.WithTimeout(ctx, time.Duration(max(3, min(connection.RequestTimeoutS, 8)))*time.Second)
+	defer cancel()
+	if entries, err := llm.New(connection).ModelCatalog(check); err == nil {
+		for _, entry := range entries {
+			if entry.ContextLength > 0 && (strings.EqualFold(strings.TrimSpace(entry.ID), strings.TrimSpace(connection.Model)) || len(entries) == 1) {
+				return entry.ContextLength
+			}
+		}
+	}
+	if props, err := llm.New(connection).Props(check); err == nil {
+		return props.DefaultGenerationSettings.NCtx
+	}
+	return 0
 }
 
 func usableContextCeiling(caps config.Capabilities) (int, string) {

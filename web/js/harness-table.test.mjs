@@ -8,17 +8,18 @@ import test from "node:test";
 // — the convention the other settings contract tests follow.
 const source = fs.readFileSync(new URL("./settings-connections.js", import.meta.url), "utf8");
 
-test("the measurement surface shows one run, speed and the window 2tp", () => {
+test("Evaluate shows one grade and nothing else 356", () => {
   const fn = source.slice(source.indexOf("export function renderMeasurement"));
   assert.ok(fn.length > 0, "renderMeasurement is not exported");
-  for (const shown of ["passed", "tool_errors", "completion_ms", "n_ctx", "window_tokens"]) {
-	assert.ok(fn.includes(shown), `the result does not show ${shown}`);
-  }
-  for (const gone of ["reasoning_on", "reasoning_off", "decision?.line", "thinking on", "thinking off"]) assert.ok(!fn.includes(gone), `the old two-arm result still reads ${gone}`);
+  assert.ok(fn.includes("grade ${html(evaluationGrade(measurement))}"), "the grade is not shown");
+  for (const gone of ["passed</li>", "tool errors</li>", "ms p95", "window_tokens", "reasoning_on", "decision?.line"]) assert.ok(!fn.slice(0, fn.indexOf("\n}")).includes(gone), `the result still shows ${gone}`);
 });
 
-test("an older measurement still renders its common results", () => {
-  const fn = source.slice(source.indexOf("export function renderMeasurement"));
-  assert.ok(fn.includes("passed</li>"), "the common pass result was dropped");
-  assert.ok(fn.includes("tool errors</li>"), "the common tool-error result was dropped");
+test("an older measurement without a grade gets one from its pass count 356", async () => {
+  const grade = source.slice(source.indexOf("export function evaluationGrade"), source.indexOf("export function renderMeasurement"));
+  const evaluationGrade = new Function(`${grade.replace("export ", "")}; return evaluationGrade;`)();
+  assert.equal(evaluationGrade({ passed: 10, total: 10, briefs_run: 10 }), "A");
+  assert.equal(evaluationGrade({ passed: 8, total: 10, briefs_run: 10 }), "B");
+  assert.equal(evaluationGrade({ passed: 4, total: 10, briefs_run: 10 }), "F");
+  assert.equal(evaluationGrade({ grade: "C" }), "C");
 });

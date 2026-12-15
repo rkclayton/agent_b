@@ -2,9 +2,13 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -137,7 +141,25 @@ func (s *Server) runMeasurement(ctx context.Context, connectionID string, connec
 		s.pageMeasurements.clearCancel(connectionID)
 	}()
 
-	measured, runErr := s.measureArm(ctx, connectionID, connection)
+	var detail []string
+	for _, finding := range connection.Capabilities.Findings {
+		detail = append(detail, "check: "+finding)
+	}
+	measured, runErr := s.measureArm(ctx, connectionID, connection, &detail)
+	runsAtOnce, steps := 0, []probe.ConcurrencyStep(nil)
+	if ctx.Err() == nil && measured.BriefsRun > 0 && measured.Passed+measured.ToolErrors+measured.EmptyReplies > 0 {
+		s.setMeasurement(connectionID, measureState{Running: true, Text: "runs at once", Processed: len(measurementBriefs), Total: len(measurementBriefs)})
+		runsAtOnce, steps = probe.MeasureConcurrency(ctx, concurrencySend(connection))
+		for _, step := range steps {
+			detail = append(detail, fmt.Sprintf("runs at once: level %d answered %d tokens %d in %d ms, %.1f tokens/s %s", step.Level, step.Answered, step.Tokens, step.Elapsed.Milliseconds(), step.TokensPerSecond, step.Failure))
+		}
+		detail = append(detail, fmt.Sprintf("runs at once: measured %d", runsAtOnce))
+	}
+	window := 0
+	if ctx.Err() == nil {
+		window = serverContextWindow(ctx, &connection)
+		detail = append(detail, fmt.Sprintf("context window reported by the server: %d", window))
+	}
 	result := &config.Measurement{
 		Passed: measured.Passed, Total: len(measurementBriefs), BriefsRun: measured.BriefsRun,
 		ToolErrors: measured.ToolErrors, ToolErrorRate: measurementErrorRate(measured.ToolErrors, measured.BriefsRun), Trials: 1,
@@ -146,19 +168,22 @@ func (s *Server) runMeasurement(ctx context.Context, connectionID string, connec
 		CompletionMS: measured.CompletionMS,
 		Capped:       measured.Capped, Stopped: measured.Stopped,
 		NCtx: connection.Context.NCtx, WindowTokens: connection.Context.NCtx - connection.Context.OutputReserve(),
+		Grade: evaluationGrade(measured.Passed, len(measurementBriefs), measured.BriefsRun), RunsAtOnce: runsAtOnce, ContextWindow: window,
 	}
+	detail = append(detail, fmt.Sprintf("tool-call test: %d of %d passed, %d tool errors, %d empty replies; grade %s", measured.Passed, len(measurementBriefs), measured.ToolErrors, measured.EmptyReplies, result.Grade))
+	s.writeEvaluationLog(connectionID, detail)
 
 	if err := s.storeMeasurement(connectionID, result); err != nil {
 		runErr = err
 	}
-	state := measureState{Text: fmt.Sprintf("%d/%d passed · %d tool errors", measured.Passed, measured.Total, measured.ToolErrors), Result: result}
+	state := measureState{Text: "grade " + result.Grade, Result: result}
 	if runErr != nil {
 		state.Error = runErr.Error()
 	}
 	s.setMeasurement(connectionID, state)
 }
 
-func (s *Server) measureArm(ctx context.Context, connectionID string, connection config.Connection) (config.MeasurementArm, error) {
+func (s *Server) measureArm(ctx context.Context, connectionID string, connection config.Connection, detail *[]string) (config.MeasurementArm, error) {
 	armConnection := connection
 	armConnection.Reasoning.Enabled = false
 	client := llm.New(&armConnection)
@@ -185,6 +210,7 @@ func (s *Server) measureArm(ctx context.Context, connectionID string, connection
 			Tools: []any{measurementTool}, ToolChoice: "required", MaxTokens: 256,
 		})
 		completions = append(completions, time.Since(at).Milliseconds())
+		*detail = append(*detail, briefDetail(index, response, err))
 		if err != nil {
 			if ctx.Err() != nil {
 				arm.Capped = ctx.Err() == context.DeadlineExceeded
@@ -243,14 +269,98 @@ func measurementErrorRate(toolErrors, briefsRun int) float64 {
 	return float64(toolErrors) / float64(briefsRun)
 }
 
-func validMeasurementCall(calls []llm.ToolCall, brief string) bool {
+// validMeasurementCall checks the call's shape: one call of the offered tool with its required
+// argument as text. Item 356 check 2: the brief's exact words were also required, which failed a
+// working model that put the brief in its own words.
+func validMeasurementCall(calls []llm.ToolCall, _ string) bool {
 	if len(calls) != 1 || calls[0].Function.Name != "inspect_workspace" {
 		return false
 	}
 	var args struct {
 		Request string `json:"request"`
 	}
-	return json.Unmarshal([]byte(calls[0].Function.Arguments), &args) == nil && strings.TrimSpace(args.Request) == brief
+	return json.Unmarshal([]byte(calls[0].Function.Arguments), &args) == nil && strings.TrimSpace(args.Request) != ""
+}
+
+// evaluationGrade is the one grade Evaluate shows (docs/RULES.md, item 356): the share of the ten
+// tool-call briefs answered with a well-formed call. A: all ten; B: eight or nine; C: five to
+// seven; F: fewer, or the test could not run.
+func evaluationGrade(passed, total, briefsRun int) string {
+	switch {
+	case briefsRun == 0 || total == 0:
+		return "F"
+	case passed >= total:
+		return "A"
+	case passed*10 >= total*8:
+		return "B"
+	case passed*10 >= total*5:
+		return "C"
+	}
+	return "F"
+}
+
+const evaluationDetailLimit = 400
+
+func briefDetail(index int, response llm.Response, err error) string {
+	cut := func(text string) string {
+		text = strings.Join(strings.Fields(text), " ")
+		if len(text) > evaluationDetailLimit {
+			return text[:evaluationDetailLimit] + "…"
+		}
+		return text
+	}
+	if err != nil {
+		return fmt.Sprintf("brief %d: error: %s", index+1, cut(err.Error()))
+	}
+	line := fmt.Sprintf("brief %d: finish %q, %d calls", index+1, response.FinishReason, len(response.ToolCalls))
+	for _, call := range response.ToolCalls {
+		line += fmt.Sprintf("; call %s(%s)", cut(call.Function.Name), cut(call.Function.Arguments))
+	}
+	if text := strings.TrimSpace(response.Content); text != "" {
+		line += "; text: " + cut(text)
+	}
+	if response.Reasoning != "" {
+		line += fmt.Sprintf("; reasoning %d characters", len(response.Reasoning))
+	}
+	return line
+}
+
+// concurrencySend is one short request with reasoning off, counting the tokens that came back.
+func concurrencySend(connection config.Connection) probe.ConcurrencySend {
+	connection.Reasoning.Enabled = false
+	client := llm.New(&connection)
+	return func(ctx context.Context) (int, error) {
+		response, err := client.Chat(ctx, llm.Request{Messages: []llm.Message{{Role: "user", Content: "Count from one to twenty in words."}}, MaxTokens: 64})
+		if err != nil {
+			return 0, err
+		}
+		if response.Usage.CompletionTokens > 0 {
+			return response.Usage.CompletionTokens, nil
+		}
+		return max(1, len(strings.Fields(response.Content))), nil
+	}
+}
+
+// writeEvaluationLog keeps the last evaluation's detail for a connection in AgentB's data; the
+// screen shows none of it. One file per connection, replaced each time, a bounded number of lines.
+func (s *Server) writeEvaluationLog(connectionID string, lines []string) {
+	if s.roots.Data == "" {
+		return
+	}
+	if len(lines) > 200 {
+		lines = lines[:200]
+	}
+	path := evaluationLogPath(s.roots.Data, connectionID)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return
+	}
+	body := "evaluated " + time.Now().UTC().Format(time.RFC3339) + "\n" + strings.Join(lines, "\n") + "\n"
+	_ = os.WriteFile(path, []byte(body), 0o600)
+}
+
+func evaluationLogPath(dataRoot, connectionID string) string {
+	sum := sha256.Sum256([]byte(connectionID))
+	return filepath.Join(dataRoot, "logs", "evaluations", hex.EncodeToString(sum[:4])+".log")
 }
 
 func (s *Server) setMeasurement(connectionID string, state measureState) {

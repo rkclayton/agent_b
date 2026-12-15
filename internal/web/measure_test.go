@@ -20,16 +20,23 @@ func TestMeasurementRunsTenBriefsAndPersistsProvenance(t *testing.T) {
 	var calls atomic.Int32
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
+			Tools    []any `json:"tools"`
 			Messages []struct {
 				Content any `json:"content"`
 			} `json:"messages"`
+		}
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 			return
 		}
 		brief, _ := body.Messages[len(body.Messages)-1].Content.(string)
-		calls.Add(1)
+		if len(body.Tools) != 0 { // item 356: the briefs offer the tool; the runs-at-once requests do not
+			calls.Add(1)
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{"message": map[string]any{"tool_calls": []any{map[string]any{"id": "c", "type": "function", "function": map[string]any{"name": "inspect_workspace", "arguments": `{"request":` + quoted(brief) + `}`}}}}, "finish_reason": "tool_calls"}},
 			"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5},
@@ -56,7 +63,7 @@ func TestMeasurementRunsTenBriefsAndPersistsProvenance(t *testing.T) {
 	if got := server.ConfigSnapshot().Connections[0].Capabilities; got.ProbedAt == "" || len(got.Findings) == 0 {
 		t.Fatalf("Eval did not store capability findings: %+v", got)
 	}
-	if state.Result.ReasoningOn != nil || state.Result.ReasoningOff != nil || state.Result.Decision != nil || !strings.Contains(state.Text, "10/10 passed") {
+	if state.Result.ReasoningOn != nil || state.Result.ReasoningOff != nil || state.Result.Decision != nil || state.Text != "grade A" || state.Result.Passed != 10 {
 		t.Fatalf("measurement still has reasoning arms or a decision: state=%q result=%+v", state.Text, state.Result)
 	}
 	if calls.Load() != 10 {
@@ -143,6 +150,7 @@ func containsAll(value string, needles ...string) bool {
 func TestTheHarnessWritesTheDecisionItMeasured2ih(t *testing.T) {
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
+			Tools    []any `json:"tools"`
 			Messages []struct {
 				Content any `json:"content"`
 			} `json:"messages"`
@@ -206,12 +214,15 @@ func TestAConnectionThatCannotExpressTheSwitchIsNotMeasured2ih(t *testing.T) {
 	var calls atomic.Int32
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
+			Tools    []any `json:"tools"`
 			Messages []struct {
 				Content any `json:"content"`
 			} `json:"messages"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		calls.Add(1)
+		if len(body.Tools) != 0 { // item 356: count the briefs only
+			calls.Add(1)
+		}
 		brief, _ := body.Messages[len(body.Messages)-1].Content.(string)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{"message": map[string]any{"tool_calls": []any{map[string]any{"id": "c", "type": "function", "function": map[string]any{"name": "inspect_workspace", "arguments": `{"request":` + quoted(brief) + `}`}}}}, "finish_reason": "tool_calls"}},

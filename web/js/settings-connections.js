@@ -299,8 +299,11 @@ function connectionFields(connection, reason, discovery) {
   const health = store.connection_health?.[id];
   const savedSlots = caps.findings?.some(value => value === "parallel capacity: measured" || value === "parallel capacity: default") ? 0 : caps.parallel_capacity;
   const reportedSlots = health?.slots_checked ? health.reported_slots : savedSlots;
-  const capacityOrigin = connection.max_concurrent > 0 ? "typed" : reportedSlots > 0 ? "reported" : "default";
-  const capacityInUse = connection.max_concurrent || reportedSlots || 1;
+  // item 356: Evaluate's measured number is used when none is typed, and recommended beside a typed one
+  const measuredSlots = Number(connection.measurement?.runs_at_once || 0);
+  const capacityOrigin = connection.max_concurrent > 0 ? "typed" : measuredSlots > 0 ? "measured" : reportedSlots > 0 ? "reported" : "default";
+  const capacityInUse = connection.max_concurrent || measuredSlots || reportedSlots || 1;
+  const capacityNote = `${capacityInUse} · ${capacityOrigin}${connection.max_concurrent > 0 && measuredSlots > 0 && measuredSlots !== connection.max_concurrent ? ` · recommended ${measuredSlots}` : ""}`;
   const llama = caps.server === "llama.cpp";
   const nativeSampling = ["anthropic-messages", "openai-responses"].includes(connection.protocol);
   const separateReasoningCap = connection.protocol === "anthropic-messages" ||
@@ -394,7 +397,9 @@ function connectionFields(connection, reason, discovery) {
 	const imageControl = row("reads images", switchControl(imagePath, readsImages, "reads images"), "", false);
 	const serverWindow = Number(store?.connection_health?.[id]?.window || caps.n_ctx || 0);
 	const contextProblem = reason?.startsWith("context ") ? reason : "";
-	const contextFact = serverWindow > 0 ? `blank: what the server reports (${serverWindow})` : "";
+	const recommendedWindow = Number(shown.measurement?.context_window || 0);
+	const typedWindow = Number(shown.context.n_ctx || 0);
+	const contextFact = serverWindow > 0 ? `blank: what the server reports (${serverWindow})${typedWindow > 0 && recommendedWindow > 0 && recommendedWindow !== typedWindow ? ` · recommended ${recommendedWindow}` : ""}` : "";
 	const contextNote = contextFact || !contextProblem ? contextFact ? `<p class="settings-note">${html(contextFact)}</p>` : "" : `<p class="${contextProblem.startsWith("context unknown") ? "settings-note" : "field-error"}">${html(contextProblem)}</p>`;
 	const contextPath = `${p}.context.n_ctx`;
 	const contextValue = drafts.get(contextPath) ?? (shown.context.n_ctx || "");
@@ -412,7 +417,7 @@ function connectionFields(connection, reason, discovery) {
 	${serverWindow > 0 ? contextControl : ""}${imageControl}${advancedActions}
 	${text(`${p}.extract_url`, "extract_url", connection.extract_url || "", "text", false)}
 	${choices(`${p}.attachment_handling`, "attachment handling", ["auto", "native", "extract"], shown.attachment_handling || "auto", false)}
-	${number(`${p}.max_concurrent`, "runs at once", connection.max_concurrent || "", "1", false, `${capacityInUse} · ${capacityOrigin}`, false, "number", false)}
+	${number(`${p}.max_concurrent`, "runs at once", connection.max_concurrent || "", "1", false, capacityNote, false, "number", false)}
     ${choices(`${p}.probe_mode`, "probe mode", ["full", "minimal", "off"], connection.probe_mode, false)}
 	${fallbackControl}</div>
 	    <div class="connection-fieldset connection-reasoning"><h4>Reasoning &amp; context</h4>
@@ -554,13 +559,16 @@ function preserveControl(path, saved, caps, measurement) {
   return toggle(path, "preserve", saved, `<span class="settings-note inline">${html(note)}</span>`);
 }
 
+// item 356: the one grade; the detail is in the evaluation's log file, never on the screen
+export function evaluationGrade(measurement) {
+  if (measurement.grade) return String(measurement.grade);
+  const passed = Number(measurement.passed || 0), total = Number(measurement.total || 10);
+  if (measurement.briefs_run !== undefined && !Number(measurement.briefs_run)) return "F";
+  return passed >= total ? "A" : passed * 10 >= total * 8 ? "B" : passed * 10 >= total * 5 ? "C" : "F";
+}
+
 export function renderMeasurement(measurement) {
-  const when = html(measurement.measured_at || "measured");
-  const rows = [`<ul><li>${Number(measurement.passed || 0)}/${Number(measurement.total || 10)} passed</li><li>${Number(measurement.tool_errors || 0)} tool errors</li><li>${Number(measurement.completion_ms || 0)} ms p95</li></ul>`];
-  if (measurement.n_ctx) {
-    rows.push(`<p class="settings-note">window ${Number(measurement.window_tokens || 0).toLocaleString()} of ${Number(measurement.n_ctx).toLocaleString()} tokens</p>`);
-  }
-  return `<div class="findings"><span class="settings-note">${when}</span>${rows.join("")}</div>`;
+  return `<p class="settings-note evaluation-grade" title="${attr(measurement.measured_at || "")}">grade ${html(evaluationGrade(measurement))}</p>`;
 }
 import { actionTable } from "./settings-action-table.js";
 

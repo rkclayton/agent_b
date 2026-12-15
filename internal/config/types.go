@@ -363,6 +363,12 @@ type Measurement struct {
 	Decision     *ReasoningDecision `json:"decision,omitempty"`
 	NCtx         int                `json:"n_ctx,omitempty"`
 	WindowTokens int                `json:"window_tokens,omitempty"`
+	// item 356: what Evaluate recommends and the one grade it shows. RunsAtOnce is used when
+	// runs at once is not typed; ContextWindow is the server's reported window, 0 when it
+	// reports none.
+	Grade         string `json:"grade,omitempty"`
+	RunsAtOnce    int    `json:"runs_at_once,omitempty"`
+	ContextWindow int    `json:"context_window,omitempty"`
 }
 
 type Service struct {

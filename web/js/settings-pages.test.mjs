@@ -433,7 +433,7 @@ test("the model picker immediately renders the selected model's own settings", (
   assert.doesNotMatch(page, /context\.reserve_output/);
   assert.match(page, /value="96000"/);
   assert.match(page, /connections\.local\.sampling\.thinking\.temperature\|0\.6/);
-  assert.match(page, /2\/2 passed/);
+  assert.match(page, /grade A/); // item 356: the selected model's own measurement, as its grade
 });
 
 // Item 2nc (a) and (d): THE OPERATOR'S CASE. A collapsed row, a connection held by a

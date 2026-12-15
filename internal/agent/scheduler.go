@@ -387,6 +387,13 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 		close(active.done)
 		if entry.owned != nil {
 			owned.Reason, owned.Detail = reason, detail
+			owned.ModelRetries = int(active.modelRetries.Load())
+			for _, message := range entry.s.RunMessages() {
+				if message.Role == "assistant" && (strings.TrimSpace(message.Content) != "" || len(message.ToolCalls) != 0) {
+					owned.Answered = true
+					break
+				}
+			}
 			entry.owned.done <- owned
 		}
 	}()

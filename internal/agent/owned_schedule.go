@@ -28,6 +28,29 @@ type OwnedScheduleResult struct {
 	RunID, Answer, Reason, Detail string
 	Turn                          int
 	Started                       bool
+	// item 355: whether the model said anything in this run, and how many times its call was
+	// tried again for a connection or server failure
+	Answered     bool
+	ModelRetries int
+}
+
+// ScheduledNoAnswer is the plain words a job's row and its chat carry for such a run.
+const ScheduledNoAnswer = "The model server did not answer"
+
+// ModelDidNotAnswer says a scheduled run ended because its model server never answered: it
+// refused the connection, or it dropped or failed every try of the run's own retries before
+// any answer. Such a run is not the job's run for its period (item 355).
+func ModelDidNotAnswer(reason string, modelRetries int, answered bool) bool {
+	if answered {
+		return false
+	}
+	switch reason {
+	case "model_unreachable":
+		return true
+	case "model_error", "model_stream_exhausted":
+		return modelRetries > 0
+	}
+	return false
 }
 
 type ownedSubmission struct {

@@ -128,7 +128,7 @@ func (r *scheduledRuns) runLegacy(ctx context.Context, job cron.Job, item *sessi
 		r.scheduler.StopReason(item.ID, "cron_shutdown")
 		return cron.Result{Failed: true, Interrupted: true, Failure: "application closed", ChatID: item.ID}
 	}
-	completed := func(runID, reason, detail string) cron.Result {
+	completed := func(runID, reason, detail string, retries int) cron.Result {
 		answer := ""
 		messages := item.MessagesCopy()
 		for i := len(messages) - 1; i >= 0; i-- {
@@ -138,13 +138,17 @@ func (r *scheduledRuns) runLegacy(ctx context.Context, job cron.Job, item *sessi
 			}
 		}
 		failure := ""
+		retryable := agent.ModelDidNotAnswer(reason, retries, started.Load())
 		if reason != "done" {
 			failure = reason
+			if retryable {
+				failure = scheduledNoAnswer
+			}
 			if detail != "" {
 				failure += " - " + detail
 			}
 		}
-		outcome := cron.Result{Answer: answer, Failed: reason != "done", Failure: failure, Retryable: !started.Load() && reason == "model_unreachable", Interrupted: reason == "cron_shutdown", ChatID: item.ID, RunID: runID}
+		outcome := cron.Result{Answer: answer, Failed: reason != "done", Failure: failure, Retryable: retryable, Interrupted: reason == "cron_shutdown", ChatID: item.ID, RunID: runID}
 		if started.Load() {
 			outcome.SentText = result.ScheduledText
 			for _, message := range messages {
@@ -162,7 +166,7 @@ func (r *scheduledRuns) runLegacy(ctx context.Context, job cron.Job, item *sessi
 	terminal := func() (cron.Result, bool) {
 		state := item.Snapshot().Run
 		if state.LastRunID != "" && (result.RunID == "" || state.LastRunID == result.RunID) && state.LastStopReason != "" {
-			return completed(state.LastRunID, state.LastStopReason, state.LastStopDetail), true
+			return completed(state.LastRunID, state.LastStopReason, state.LastStopDetail, 0), true
 		}
 		return cron.Result{}, false
 	}
@@ -210,10 +214,21 @@ func (r *scheduledRuns) runLegacy(ctx context.Context, job cron.Job, item *sessi
 			data, _ := event.Data.(map[string]any)
 			reason, _ := data["reason"].(string)
 			detail, _ := data["detail"].(string)
-			return completed(event.RunID, reason, detail)
+			retries := 0
+			switch count := data["retries"].(type) {
+			case int:
+				retries = count
+			case float64:
+				retries = int(count)
+			}
+			return completed(event.RunID, reason, detail, retries)
 		}
 	}
 }
+
+// scheduledNoAnswer is the job row's and the scheduled chat's plain words for a run whose model
+// server never answered (item 355).
+const scheduledNoAnswer = agent.ScheduledNoAnswer
 
 func (r *scheduledRuns) runOwned(ctx context.Context, job cron.Job) cron.Result {
 	ref := *job.Owner
@@ -246,11 +261,15 @@ func (r *scheduledRuns) runOwned(ctx context.Context, job cron.Job) cron.Result 
 		if failure == "" && outcome.Reason != "done" {
 			failure = outcome.Reason
 		}
+		retryable := agent.ModelDidNotAnswer(outcome.Reason, outcome.ModelRetries, outcome.Answered) && outcome.Answer == ""
+		if retryable {
+			failure = strings.TrimSpace(scheduledNoAnswer + " - " + outcome.Detail)
+		}
 		return cron.Result{
 			Answer: outcome.Answer, RunID: outcome.RunID, ChatID: ref.ID, Failure: failure,
 			Turn:   outcome.Turn,
 			Failed: outcome.Reason != "done", Interrupted: outcome.Reason == "cron_shutdown",
-			Retryable: outcome.Reason == "model_unreachable" && outcome.Answer == "",
+			Retryable: retryable,
 			Pause:     outcome.Reason == "workspace_not_runnable" || outcome.Reason == "connection_not_runnable" || outcome.Reason == "skills_disabled",
 		}
 	case <-ctx.Done():

@@ -210,7 +210,7 @@ func TestScheduledModelWaitAndShutdownReplay2zj(t *testing.T) {
 						t.Fatalf("late load result=%+v", got)
 					}
 				case "never-answers":
-					if !got.Failed || !got.Retryable || !strings.Contains(got.Failure, "model_unreachable") {
+					if !got.Failed || !got.Retryable || !strings.HasPrefix(got.Failure, scheduledNoAnswer) { // item 355: plain words
 						t.Fatalf("unavailable result=%+v", got)
 					}
 				default:

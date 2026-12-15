@@ -177,8 +177,10 @@ the field after the intake admits it. The proposed vectors below become release-
 
 One outcome per scheduled occurrence after its final attempt. It includes the
 closed `outcome` (`completed`, `failed`, `interrupted`) and `reason` (`done`,
-`model_unavailable`, `work_limit`, `application_closed`, `other`). `tries` is
-1–4. `waited_seconds` and `worked_seconds` are nonnegative whole seconds
+`model_unavailable`, `work_limit`, `application_closed`, `other`). A run whose
+model server refused or dropped every try before any answer is
+`model_unavailable`, and the scheduler's later tries (5, 15 and 30 minutes,
+item 355) are counted in `tries`, which is 1–4. `waited_seconds` and `worked_seconds` are nonnegative whole seconds
 saturated at 2147483647. Job names, paths, and reply content are excluded.
 The client begins sending after the intake admits this event.
 

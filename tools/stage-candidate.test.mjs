@@ -1,3 +1,4 @@
+import { checkIcon, iconFiles } from "./build-icon.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -19,7 +20,11 @@ function iconSizes(bytes) {
   return sizes;
 }
 
-test("the approved robot icon is copied whole and carries every Windows size 2u5", () => {
+test("both icon files are the B tile drawing at every size 38h", { skip: process.platform !== "win32" && "the drawing is rendered by Edge" }, async () => {
+  for (const file of iconFiles) assert.deepEqual(await checkIcon(file), [], file);
+});
+
+test("the approved icon is copied whole and carries every Windows size 2u5", () => {
   const shipped = fs.readFileSync(path.join(repository, "web", "assets", "Agent_b.ico"));
   assert.deepEqual(iconSizes(shipped), [16, 20, 24, 32, 40, 48, 64, 128, 256]);
   assert.deepEqual(fs.readFileSync(path.join(repository, "cmd", "harness", "Agent_b.ico")), shipped);

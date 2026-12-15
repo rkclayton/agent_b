@@ -1602,7 +1602,7 @@ div.visualization-composition-slot { display:grid; }
 @container (max-width:23.9px){.chat-list{visibility:hidden}}
 /* item 36g (34b check 3): the empty chat's mark and saying, just above the composer */
 .chat-composer > .chat-welcome{display:grid;justify-items:center;gap:var(--s3);padding-bottom:var(--s4)}
-.chat-welcome-mark{width:62px;height:58px}
+.chat-welcome-mark{width:224px;height:68px}
 .chat-welcome-letter{fill:color-mix(in srgb,var(--ink) 65%,var(--mute))}
 .chat-welcome-signal{fill:var(--signal);animation:chat-welcome-signal .35s ease-out both}
 .chat-welcome.settled .chat-welcome-signal{animation:none}

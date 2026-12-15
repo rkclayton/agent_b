@@ -133,17 +133,28 @@ export function drawLine(chatID, storage = globalThis.localStorage, random = Mat
   return lines[chosen];
 }
 
-// welcomeMark is the angular B with its signal underscore.
+// welcomeMark is "agent_B" (item 38h): "agent" in the B's angular strokes, then the B and its signal underscore.
+const word = [
+  ["0", "M2 22h19l9 8v22h-8v-2l-3 2H8l-8-7v-6l8-7h14v-2l-2-2H2zM8 39v4l2 2h12v-8H10z"],
+  ["35", "M8 22h22v34l-6 6H4v-8h18v-2H8l-8-7V30zM8 31v10l3 3h11V30H9z"],
+  ["70", "M8 22h14l8 8v11H8v3l2 2h20v6H8l-8-8V30zM8 30v4h14v-2l-2-2z"],
+  ["105", "M0 52V22h22l8 8v22h-8V30H8v22z"],
+  ["140", "M8 12h8v10h10v8H16v14h10v8H14l-6-6V30H2v-8h6z"],
+  ["159", "M21 9h25l12 10v8l-5 4 7 5v9l-9 7H21V9zm8 8v11h15l6-4v-3l-6-4H29zm0 18v9h19l4-3v-2l-7-4H29z"],
+];
 export function welcomeMark(doc) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = doc.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 64 60"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "chat-welcome-mark");
-  const letter = doc.createElementNS(ns, "path");
-  letter.setAttribute("d", "M21 9h25l12 10v8l-5 4 7 5v9l-9 7H21V9zm8 8v11h15l6-4v-3l-6-4H29zm0 18v9h19l4-3v-2l-7-4H29z");
-  letter.setAttribute("fill-rule", "evenodd"); letter.setAttribute("class", "chat-welcome-letter");
+  svg.setAttribute("viewBox", "-6 0 231 70"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "chat-welcome-mark");
+  for (const [x, d] of word) {
+    const letter = doc.createElementNS(ns, "path");
+    letter.setAttribute("d", d); letter.setAttribute("transform", `translate(${x})`);
+    letter.setAttribute("fill-rule", "evenodd"); letter.setAttribute("class", "chat-welcome-letter");
+    svg.append(letter);
+  }
   const signal = doc.createElementNS(ns, "path");
-  signal.setAttribute("d", "M12 48h18v4H12z"); signal.setAttribute("class", "chat-welcome-signal");
-  svg.append(letter, signal);
+  signal.setAttribute("d", "M12 48h18v4H12z"); signal.setAttribute("transform", "translate(159)"); signal.setAttribute("class", "chat-welcome-signal");
+  svg.append(signal);
   return svg;
 }
 

@@ -197,6 +197,11 @@ test("an empty chat shows the mark and its saying above the message box, kept ac
   assert.ok(saying.length > 0);
   const mark = await box(page, ".chat-welcome"), input = await box(page, ".chat-input-wrap");
   assert.ok(mark.bottom <= input.top + 0.5, "it sits above the message box");
+  // item 38h: the mark is "agent_B", five lowercase letters then the B, its underscore on the B's foot
+  const word = await box(page, ".chat-welcome-mark"), letters = await page.locator(".chat-welcome-letter").count();
+  assert.deepEqual([Math.round(word.width), Math.round(word.height), letters], [224, 68, 6], "agent_B at the B's size");
+  const [b, bar] = await Promise.all([".chat-welcome-letter >> nth=5", ".chat-welcome-signal"].map((selector) => box(page, selector)));
+  assert.ok(bar.left < b.left && bar.right > b.left && bar.top < b.bottom && bar.bottom > b.top + b.height * 0.8, "the underscore covers the foot of the B");
   const fresh = page.url();
   await page.locator(".chat-list-row .chat-list-name", { hasText: "ui harness reply" }).first().click().catch(() => {});
   await sleep(500);

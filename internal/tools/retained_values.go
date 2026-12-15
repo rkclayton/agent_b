@@ -3,107 +3,20 @@ package tools
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
+	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
+
+// Helpers the retained-result tools and the workbook writer share; they outlived the
+// old visualization form (item 38k).
 
 type workbookChart struct {
 	kind, title, unit string
 	category, first   int
-}
-
-// VisualizationWorkbook exports only the cells already retained on the tool result.
-func VisualizationWorkbook(result any) ([]byte, string, error) {
-	body, err := json.Marshal(result)
-	if err != nil || len(body) > 3*visualizationChangeBytes {
-		return nil, "", fmt.Errorf("visualization result exceeds the export limit")
-	}
-	var data visualizationData
-	if err := json.Unmarshal(body, &data); err != nil || len(data.Fields) == 0 || len(data.Fields) > 8 ||
-		len(data.Rows)+len(data.MoreRows) > visualizationScanRows {
-		return nil, "", fmt.Errorf("visualization result has no exportable data")
-	}
-	title := data.Title
-	if title == "" && len(data.Fields) == 2 && (data.View == "line" || data.View == "pie" || data.View == "bar" || data.View == "comparison") {
-		title = data.Fields[1]
-	}
-	if title == "" {
-		title = "Breakdown"
-	}
-	rows := append(data.Rows, data.MoreRows...)
-	if data.View == "grouped" {
-		groups := make(map[string][][]*visualizationCell)
-		var order []string
-		for _, row := range rows {
-			name := ""
-			if len(row) > 0 && row[0] != nil {
-				name = row[0].Text
-			}
-			if _, exists := groups[name]; !exists {
-				order = append(order, name)
-			}
-			groups[name] = append(groups[name], row)
-		}
-		rows = make([][]*visualizationCell, 0, len(rows))
-		for _, name := range order {
-			rows = append(rows, groups[name]...)
-		}
-	}
-	sheet := workbookSheet{name: "Data", rows: [][]string{data.Fields}, numeric: [][]bool{make([]bool, len(data.Fields))}}
-	switch data.View {
-	case "line", "pie":
-		sheet.chart = &workbookChart{kind: data.View, title: title, unit: data.Unit, first: 1}
-	case "bar", "comparison":
-		sheet.chart = &workbookChart{kind: "bar", title: title, unit: data.Unit, first: 1}
-	case "timeline":
-		sheet.chart = &workbookChart{kind: "scatter", title: title, unit: "Elapsed hours", category: len(data.Fields), first: len(data.Fields) + 1}
-		sheet.rows[0] = append(sheet.rows[0], "Elapsed hours", "Event sequence")
-		sheet.numeric[0] = append(sheet.numeric[0], false, false)
-	}
-	var firstTime int64
-	for index, row := range rows {
-		values := make([]string, len(sheet.rows[0]))
-		numeric := make([]bool, len(values))
-		for column, cell := range row[:min(len(row), len(data.Fields))] {
-			if cell != nil {
-				values[column] = cell.Text
-				numeric[column] = cell.Number && !identifierField(data.Fields[column]) &&
-					(sheet.chart == nil || column != sheet.chart.category) && excelAcceptsNumber(cell.Text)
-			}
-		}
-		if data.View == "timeline" && len(row) > 0 && row[0] != nil {
-			at := int64(0)
-			if row[0].Time != nil {
-				at = *row[0].Time
-			} else if parsed, kind := parseVisualizationTime(row[0].Text); kind != "" {
-				at = parsed.UnixMilli()
-			}
-			if index == 0 {
-				firstTime = at
-			}
-			values[len(values)-2] = strconv.FormatFloat(float64(at-firstTime)/3_600_000, 'g', -1, 64)
-			values[len(values)-1] = strconv.Itoa(index + 1)
-			numeric[len(numeric)-2], numeric[len(numeric)-1] = true, true
-		}
-		sheet.rows = append(sheet.rows, values)
-		sheet.numeric = append(sheet.numeric, numeric)
-	}
-	if len(sheet.rows) < 2 {
-		sheet.chart = nil
-	}
-	workbook, err := buildWorkbook([]workbookSheet{sheet})
-	return workbook, title, err
-}
-
-func excelAcceptsNumber(value string) bool {
-	number, err := strconv.ParseFloat(value, 64)
-	if err != nil || math.Abs(number) > 9.99999999999999e307 || number != 0 && math.Abs(number) < 2.2250738585072014e-308 {
-		return false
-	}
-	mantissa := strings.SplitN(strings.ToLower(value), "e", 2)[0]
-	significant := strings.Trim(strings.NewReplacer(".", "", "-", "", "+", "").Replace(mantissa), "0")
-	return len(significant) <= 15
 }
 
 func workbookChartParts(index int, sheet workbookSheet) []struct{ name, content string } {
@@ -206,4 +119,115 @@ func workbookChartXML(sheet workbookSheet) string {
 	}
 	out.WriteString(`<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>`)
 	return out.String()
+}
+
+func excelAcceptsNumber(value string) bool {
+	number, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.Abs(number) > 9.99999999999999e307 || number != 0 && math.Abs(number) < 2.2250738585072014e-308 {
+		return false
+	}
+	mantissa := strings.SplitN(strings.ToLower(value), "e", 2)[0]
+	significant := strings.Trim(strings.NewReplacer(".", "", "-", "", "+", "").Replace(mantissa), "0")
+	return len(significant) <= 15
+}
+
+func shortProperty(value any, description string) map[string]any {
+	property := maps.Clone(value.(map[string]any))
+	property["description"] = description
+	return property
+}
+
+func visualizationDay(text string, zone *time.Location) (string, bool) {
+	stamp, kind := parseVisualizationTime(text)
+	switch kind {
+	case "":
+		return "", false
+	case "instant":
+		if zone != nil {
+			stamp = stamp.In(zone)
+		}
+	}
+	return stamp.Format(time.DateOnly), true
+}
+
+func visualizationText(value any) string {
+	if cell := visualizationCellValue(value); cell != nil && cell.Kind != "json" {
+		return cell.Text
+	}
+	return ""
+}
+
+func visualizationCellValue(value any) *visualizationCell {
+	switch value := value.(type) {
+	case string:
+		cell := &visualizationCell{Text: value}
+		if len(value) >= 10 && visualizationDate(value) {
+			cell.Kind = "timestamp"
+		}
+		return cell
+	case json.Number:
+		number, err := value.Float64()
+		if _, exponent, found := strings.Cut(strings.ToLower(value.String()), "e"); found {
+			power, parseErr := strconv.Atoi(exponent)
+			if parseErr != nil || power < -324 || power > 308 {
+				return nil
+			}
+		}
+		if len(value) <= 64 && err == nil && !math.IsInf(number, 0) {
+			return &visualizationCell{Text: value.String(), Number: true}
+		}
+	case bool:
+		return &visualizationCell{Text: strconv.FormatBool(value), Kind: "boolean"}
+	case map[string]any, []any:
+		encoded, _ := json.Marshal(value)
+		return &visualizationCell{Text: string(encoded), Kind: "json"}
+	}
+	return nil
+}
+
+func loadVisualizationZone(value string) (*time.Location, error) {
+	if value == "Local" {
+		return nil, fmt.Errorf("use an IANA zone")
+	}
+	return time.LoadLocation(value)
+}
+
+func visualizationLink(value any) string {
+	text, ok := value.(string)
+	if !ok || len(text) > 2048 {
+		return ""
+	}
+	link, err := url.Parse(text)
+	if err != nil || link.Hostname() == "" || link.User != nil || (link.Scheme != "https" && link.Scheme != "http") {
+		return ""
+	}
+	return link.String()
+}
+
+type visualizationCell struct {
+	Text   string `json:"text"`
+	Number bool   `json:"number,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	Time   *int64 `json:"time,omitempty"`
+}
+
+func visualizationDate(value string) bool {
+	_, kind := parseVisualizationTime(value)
+	return kind != ""
+}
+
+func parseVisualizationTime(value string) (time.Time, string) {
+	if date, err := time.Parse(time.DateOnly, value); err == nil {
+		return date, "date"
+	}
+	if date, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return date, "instant"
+	}
+	if date, err := time.Parse(time.DateTime, strings.Replace(value, "T", " ", 1)); err == nil {
+		return date, "local"
+	}
+	if date, err := time.Parse("2006-01-02T15:04", value); err == nil {
+		return date, "local"
+	}
+	return time.Time{}, ""
 }

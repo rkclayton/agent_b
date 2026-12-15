@@ -25,7 +25,7 @@ var toolEffects = map[string]toolEffect{
 	"process":        {"Executes commands or reads, writes to, or stops an existing process.", false},
 	"call_service":   {"Sends request data or runs an MCP tool; can start a local server or change state.", false},
 	"image":          {"Sends the prompt and supplied pictures to the image service and saves its output.", false},
-	"visualization":  {"Creates a chart from supplied or retained data.", false},
+	"visualization":  {"Shows an HTML answer in the chat, filling charts, tables, steps and diagrams from this chat's results.", false},
 	"code":           {"Reads source and can start a configured language server.", false},
 	"cronjob":        {"Reads or changes scheduled jobs.", false},
 	"schedule_state": {"Reads or stages state for the current scheduled run.", false},

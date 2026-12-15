@@ -42,15 +42,14 @@ const model = createServer(async (request, response) => {
     const result = id => body.messages.findLast(item => item.role === "tool" && item.tool_call_id === id)?.content;
     let choice;
     if (!result("explain")) {
-      choice = ["visualization", "explain", { reference_only: true }];
+      choice = ["call_service", "explain", { reference_only: true }];
     } else if (!result("read")) {
-      assert.match(result("explain"), /\[visualization reference\]/);
-      assert.match(result("explain"), /composition/);
+      assert.match(result("explain"), /\[call_service reference\]/);
       choice = ["read_file", "read", { path: "observation.json", visualization_only: true }];
     } else if (!result("draw")) {
-      choice = ["visualization", "draw", { view: "bar", result_id: "read", rows_path: "rows", label: "day", value: "value" }];
+      choice = ["visualization", "draw", { html: '<ab-chart kind="bar" rows="read" path="rows" x="day" y="value"></ab-chart>' }];
     } else {
-      assert.match(result("draw"), /Visualization selected/);
+      assert.match(result("draw"), /^Shown in the chat\.$/);
     }
     const delta = choice ? { tool_calls: [{ index: 0, id: choice[1], type: "function",
       function: { name: choice[0], arguments: JSON.stringify(choice[2]) } }] } : { content: final };
@@ -151,7 +150,7 @@ try {
     firstSystem: Buffer.byteLength(first.messages[0].content),
     firstTools: Buffer.byteLength(JSON.stringify(first.tools)),
     firstPrompt: Buffer.byteLength(JSON.stringify(first.messages)),
-    firstCall: "reference_only then authorized read and first-use visualization",
+    firstCall: "call_service reference_only, then authorized read and visualization",
   };
   await writeFile(join(evidence, "prompt-metrics.json"), JSON.stringify(metrics, null, 2) + "\n");
   console.log("Serialized requests, pre-call reference, redacted live snapshot, alternate-agent preview, no outbound inspector work and layout passed.");

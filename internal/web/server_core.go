@@ -500,7 +500,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/local-detection", s.localDetection)
 	mux.HandleFunc("/api/files/", s.file)
 	mux.HandleFunc("/api/delivered-svg", s.deliveredSVG)
-	mux.HandleFunc("/api/visualization-workbook", s.visualizationWorkbook)
+	mux.HandleFunc("/api/visualization-frame", s.visualizationFrame)
 	mux.HandleFunc("/api/open-folder", s.openFileFolder)
 	mux.HandleFunc("/api/open-file", s.openDeliveredFile)
 	mux.HandleFunc("/api/release-history", s.releaseHistory)
@@ -676,7 +676,7 @@ func (s *Server) browserSessionGuard(next http.Handler) http.Handler {
 		// own page may see that.
 		protectedRead := r.Method == http.MethodGet && (r.URL.Path == "/api/state" || r.URL.Path == "/api/events" || r.URL.Path == "/api/credentials" || r.URL.Path == "/api/browser-data" || r.URL.Path == "/api/storage-usage" || r.URL.Path == "/api/phone-access" || r.URL.Path == "/api/prompt-inspection")
 		protectedRead = protectedRead || (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
-			(r.URL.Path == "/api/delivered-svg" || r.URL.Path == "/api/visualization-workbook")
+			(r.URL.Path == "/api/delivered-svg" || r.URL.Path == "/api/visualization-frame")
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
 		if (protectedRead || mutation) && r.URL.Path != "/api/browser-session" {
 			cookie, err := r.Cookie(browserSessionCookie)

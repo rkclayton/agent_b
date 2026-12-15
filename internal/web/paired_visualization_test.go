@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -23,152 +22,114 @@ type pairedVisualizationFixture struct {
 	Units   []json.RawMessage `json:"units"`
 }
 
-type pairedVisualizationCell struct {
-	Text   string `json:"text"`
-	Number bool   `json:"number,omitempty"`
+// The design page's examples (plan/designs/38k-html-frame.html), sent as the agent would.
+var frameExamples38k = []struct{ name, html string }{
+	{"fleet", `<h3>Fleet status this morning</h3>
+<p>Two sites are down; both lost power at 06:10.</p>
+<ab-chart kind="bar" rows="call_3" x="site" y="devices_down"></ab-chart>
+<ab-table rows="call_3" cols="site,devices_down,since"></ab-table>
+<p>Next:</p>
+<ab-steps from="todo"></ab-steps>`},
+	{"diagram", "<ab-diagram>\nPhone -> Broker : relay\nBroker -> PC : relay\nPhone -> PC : direct\n</ab-diagram>"},
+	{"not-filled", `<ab-chart kind="bar" rows="call_3" x="site" y="down"></ab-chart>
+<p>Numbers the agent typed itself are drawn too:</p>
+<ab-chart kind="bar">Hilltop: 12
+Hudson: 9</ab-chart>`},
+	{"free-layout", `<style>
+.k{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.k div{border-radius:10px;padding:12px;background:#1d1520}
+.k b{display:block;font-size:28px}
+.r b{color:#E4624F}.g b{color:#3CF08A}
+</style>
+<h3>Release readiness</h3>
+<div class="k">
+ <div class="g"><b>14/14</b>checks</div>
+ <div class="r"><b>2</b>open faults</div>
+ <div><b>6</b>testers</div>
+</div>
+<svg viewBox="0 0 200 110">
+ <path d="M20 100A80 80 0 0 1 180 100" stroke="#333" stroke-width="14" fill="none"/>
+ <path d="M20 100A80 80 0 0 1 150 45" stroke="#F2B233" stroke-width="14" fill="none"/>
+ <text x="100" y="95" fill="#E8EEF4" text-anchor="middle">6 of 12 testers</text>
+</svg>`},
 }
 
-// The fixtures use the real visualization formatter, projector, and paired
-// sender. A fresh projector reads the durable journal for the reopened view.
-func TestPairedVisualizationFixtures(t *testing.T) {
-	rows := []any{
-		map[string]any{"region": "North", "planned": 12, "actual": 9, "identifier": "007", "reading": json.Number("12.2500")},
-		map[string]any{"region": "South", "planned": 8, "actual": 11, "identifier": "008"},
+const fleetResult38k = `{"status":200,"body":{"sites":[{"site":"Hilltop","devices_down":12,"since":"06:10"},{"site":"Hudson","devices_down":9,"since":"06:10"},{"site":"Maple","devices_down":1,"since":"07:42"},{"site":"Eagan","devices_down":0,"since":null},{"site":"Burnsville","devices_down":0,"since":null}]}}`
+
+// A paired phone receives the frame finished: every element filled, the HTML sealed, its
+// text form and the stylesheet's version; live and reopened are the same record. The
+// vector file holds each example as sent, for the phone repositories.
+func TestPairedPhonesReceiveTheFinishedFrame38k(t *testing.T) {
+	type vector struct {
+		Name   string          `json:"name"`
+		Sent   string          `json:"agent_html"`
+		Record json.RawMessage `json:"record"`
 	}
-	for _, test := range []struct {
-		name, view string
-		args       map[string]any
-		fields     []string
-		want       [][]*pairedVisualizationCell
-		rows       []any
-	}{
-		{
-			name: "chart", view: "bar",
-			args:   map[string]any{"label": "region", "value": "planned", "value2": "actual"},
-			fields: []string{"Region", "Planned", "Actual"},
-			want: [][]*pairedVisualizationCell{
-				{{Text: "North"}, {Text: "12", Number: true}, {Text: "9", Number: true}},
-				{{Text: "South"}, {Text: "8", Number: true}, {Text: "11", Number: true}},
-			},
-		},
-		{
-			name: "table", view: "table",
-			args:   map[string]any{"fields": []any{"region", "identifier", "reading"}},
-			fields: []string{"Region", "Identifier", "Reading"},
-			want: [][]*pairedVisualizationCell{
-				{{Text: "North"}, {Text: "007"}, {Text: "12.2500", Number: true}},
-				{{Text: "South"}, {Text: "008"}, nil},
-			},
-		},
-		{
-			name: "line", view: "line", args: map[string]any{"title": "Visits"},
-			fields: []string{"Day", "Visits"},
-			rows: []any{
-				map[string]any{"day": "2026-04-03", "visits": 9},
-				map[string]any{"day": "2026-04-04", "visits": 12},
-			},
-			want: [][]*pairedVisualizationCell{
-				{{Text: "2026-04-03"}, {Text: "9", Number: true}},
-				{{Text: "2026-04-04"}, {Text: "12", Number: true}},
-			},
-		},
-		{
-			name: "pie", view: "pie", args: map[string]any{"title": "Channel share"},
-			fields: []string{"Channel", "Visits"},
-			rows: []any{
-				map[string]any{"channel": "Direct", "visits": 9},
-				map[string]any{"channel": "Referral", "visits": 3},
-			},
-			want: [][]*pairedVisualizationCell{
-				{{Text: "Direct"}, {Text: "9", Number: true}},
-				{{Text: "Referral"}, {Text: "3", Number: true}},
-			},
-		},
-		{
-			name: "timeline", view: "timeline", args: map[string]any{"title": "Outage"},
-			fields: []string{"At", "Event"},
-			rows: []any{
-				map[string]any{"at": "2026-04-03T11:00:00.123", "event": "Recovered"},
-				map[string]any{"at": "2026-04-03T08:00:00", "event": "Detected"},
-			},
-			want: [][]*pairedVisualizationCell{
-				{{Text: "2026-04-03T08:00:00"}, {Text: "Detected"}},
-				{{Text: "2026-04-03T11:00:00.123"}, {Text: "Recovered"}},
-			},
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			chosen := test.rows
-			if chosen == nil {
-				chosen = rows
+	var vectors []vector
+	for _, example := range frameExamples38k {
+		t.Run(example.name, func(t *testing.T) {
+			args := map[string]any{"html": example.html}
+			live, reopened := capturePairedVisualization(t, "fixture-"+example.name, args, nil, map[string]string{"call_3": fleetResult38k})
+			if example.name == "fleet" {
+				live = pairedVisualizationGolden(t, "frame-live", live)
+				reopened = pairedVisualizationGolden(t, "frame-reopened", reopened)
 			}
-			test.args["view"], test.args["sample_rows"] = test.view, chosen
-			test.args["column_labels"] = map[string]any{"region": "Region", "planned": "Planned", "actual": "Actual", "identifier": "Identifier", "reading": "Reading"}
-			live, reopened := capturePairedVisualization(t, "fixture-"+test.name, test.args)
-			live = pairedVisualizationGolden(t, test.name+"-live", live)
-			reopened = pairedVisualizationGolden(t, test.name+"-reopened", reopened)
-			liveView := pairedVisualizationFromUnits(t, live)
-			reopenedView := pairedVisualizationFromUnits(t, reopened)
-			if !bytes.Equal(liveView, reopenedView) {
-				t.Fatalf("live and reopened visualization differ:\n%s\n%s", liveView, reopenedView)
+			record := pairedVisualizationFromUnits(t, live)
+			if !bytes.Equal(record, pairedVisualizationFromUnits(t, reopened)) {
+				t.Fatalf("live and reopened frames differ:\n%s", record)
 			}
-			var view struct {
-				View   string                       `json:"view"`
-				Fields []string                     `json:"fields"`
-				Rows   [][]*pairedVisualizationCell `json:"rows"`
-				Loaded int                          `json:"loaded"`
-				Sample bool                         `json:"sample"`
+			var sent struct {
+				HTML   string   `json:"html"`
+				Text   string   `json:"text"`
+				Style  string   `json:"style"`
+				Errors []string `json:"errors"`
 			}
-			if err := json.Unmarshal(liveView, &view); err != nil {
+			if err := json.Unmarshal(record, &sent); err != nil {
 				t.Fatal(err)
 			}
-			if view.View != test.view || !view.Sample || view.Loaded != 2 || !reflect.DeepEqual(view.Fields, test.fields) || !reflect.DeepEqual(view.Rows, test.want) {
-				t.Fatalf("fixture did not preserve the exact bounded values: %s", liveView)
+			lower := strings.ToLower(sent.HTML)
+			if sent.Style != "ab-frame-1" || sent.Text == "" || strings.Contains(lower, "<script") || strings.Contains(lower, "<ab-") || strings.Contains(lower, " on") && strings.Contains(lower, "=\"") && strings.Contains(lower, "onclick") {
+				t.Fatalf("record: %s", record)
 			}
+			if (example.name == "not-filled") != (len(sent.Errors) == 1) {
+				t.Fatalf("errors: %q", sent.Errors)
+			}
+			vectors = append(vectors, vector{Name: example.name, Sent: example.html, Record: record})
 		})
 	}
-}
-
-func TestPairedVisualizationComposition37k(t *testing.T) {
-	args := map[string]any{"view": "table", "result_id": "fixture-source", "composition": map[string]any{
-		"version":  1,
-		"html":     `<section layout="columns"><h2>Device readings</h2><ab-value ref="current"/><ab-table ref="detail"/></section>`,
-		"bindings": []map[string]any{{"id": "current", "result_id": "fixture-source", "field": "temperature", "row": 0, "unit": "unit"}},
-		"components": []map[string]any{{"id": "detail", "result_id": "fixture-source", "options": map[string]any{
-			"view": "table", "fields": []string{"station", "temperature", "unit"},
-		}}},
-	}}
-	results := map[string]string{"fixture-source": `{"status":200,"body":[{"station":"007","temperature":-7.250,"unit":"C"}]}`}
-	live, reopened := capturePairedVisualization(t, "fixture-composition", args, results)
-	live = pairedVisualizationGolden(t, "composition-live", live)
-	reopened = pairedVisualizationGolden(t, "composition-reopened", reopened)
-	view := pairedVisualizationFromUnits(t, live)
-	if !bytes.Equal(view, pairedVisualizationFromUnits(t, reopened)) {
-		t.Fatal("reopened composition differs from the live patch")
-	}
-	var payload struct {
-		View        string                       `json:"view"`
-		Rows        [][]*pairedVisualizationCell `json:"rows"`
-		Composition struct {
-			Version int `json:"version"`
-			Slots   map[string]struct {
-				Value  *pairedVisualizationCell `json:"value"`
-				Status string                   `json:"status"`
-			} `json:"slots"`
-		} `json:"composition"`
-	}
-	if err := json.Unmarshal(view, &payload); err != nil {
+	encoded, err := json.MarshalIndent(map[string]any{"style": "ab-frame-1", "stylesheet": "web/css/frame.css", "examples": vectors}, "", "  ")
+	if err != nil {
 		t.Fatal(err)
 	}
-	slot := payload.Composition.Slots["current"]
-	if payload.View != "table" || payload.Composition.Version != 1 || slot.Value == nil || slot.Value.Text != "-7.250" ||
-		slot.Status != "checked" || len(payload.Rows) != 5 || payload.Rows[0][2].Text != "Device readings" || payload.Rows[1][2].Text != "-7.250" ||
-		payload.Rows[2][2].Text != "007" || !payload.Rows[1][2].Number {
-		t.Fatalf("wire fallback or composition lost exact values: %s", view)
+	path := filepath.Join("..", "appmessage", "testdata", "visualization-frame-vectors.json")
+	if os.Getenv("AGENTB_REFRESH_PAIRED_VISUALIZATION") == "1" {
+		if err := os.WriteFile(path, append(encoded, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil || strings.TrimSpace(strings.ReplaceAll(string(want), "\r\n", "\n")) != string(encoded) {
+		t.Fatalf("vector file changed: %v", err)
 	}
 }
 
-func capturePairedVisualization(t *testing.T, id string, args map[string]any, results ...map[string]string) (pairedVisualizationFixture, pairedVisualizationFixture) {
+// An older chat's visualization, saved by the old form, reopens drawn by the new elements.
+func TestAnOlderChatsSavedVisualizationReopens38k(t *testing.T) {
+	saved := map[string]any{"view": "bar", "title": "Visits", "fields": []any{"Day", "Visits"}, "loaded": 2, "mark": "checked against source",
+		"rows": []any{[]any{map[string]any{"text": "Mon"}, map[string]any{"text": "9", "number": true}}, []any{map[string]any{"text": "Tue"}, map[string]any{"text": "12", "number": true}}}}
+	live, reopened := capturePairedVisualization(t, "fixture-saved", map[string]any{"view": "bar"}, saved)
+	for _, record := range [][]byte{pairedVisualizationFromUnits(t, live), pairedVisualizationFromUnits(t, reopened)} {
+		var sent struct{ HTML, Text, Style string }
+		if err := json.Unmarshal(record, &sent); err != nil {
+			t.Fatal(err)
+		}
+		if sent.Style != "ab-frame-1" || strings.Count(sent.HTML, "<rect ") != 2 || !strings.Contains(sent.HTML, "<h3>Visits</h3>") || !strings.Contains(sent.HTML, "checked against the rows") || !strings.Contains(sent.Text, "Mon 9") {
+			t.Fatalf("saved record: %s", record)
+		}
+	}
+}
+
+func capturePairedVisualization(t *testing.T, id string, args map[string]any, saved any, results ...map[string]string) (pairedVisualizationFixture, pairedVisualizationFixture) {
 	t.Helper()
 	server := measuredServer(t, 0, 0)
 	path, err := server.writers.OpenSession(id)
@@ -208,7 +169,17 @@ func capturePairedVisualization(t *testing.T, id string, args map[string]any, re
 		value, ok := results[0][key]
 		return value, ok
 	}
-	result := tools.NewVisualization(resolve).CallDetailed(ctx, &session.Session{ID: id}, args)
+	owner := &session.Session{ID: id}
+	tasks, err := events.ParseTaskItems([]any{map[string]any{"text": "Read the fleet status", "status": "done"},
+		map[string]any{"text": "Ask the two sites' contacts about power", "status": "doing"}, map[string]any{"text": "Recheck at 09:00", "status": "pending"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner.SetTaskItems(tasks)
+	result := tools.CallDetail{Content: "Saved by the old form.", Metadata: map[string]any{"visualization": saved}}
+	if saved == nil {
+		result = tools.NewVisualization(resolve).CallDetailed(ctx, owner, args)
+	}
 	if result.Err != nil || result.Metadata["visualization"] == nil {
 		t.Fatalf("visualization tool result: %v", result.Err)
 	}

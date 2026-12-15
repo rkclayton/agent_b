@@ -1,33 +1,29 @@
 package agent
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"harness/internal/session"
 	"harness/internal/tools"
 )
 
-// Item 35d check 2: the visualization tool's refusals of its arguments are counted as
-// invalid_args, whatever field names they list; a missing source stays not_found.
+// Item 35d check 2, under item 38k: the tool refuses only HTML it cannot take (none, or too
+// much), counted as invalid_args; an element it cannot fill is drawn as one line, not refused.
 func TestVisualizationRefusalsAreInvalidArgs35d(t *testing.T) {
-	source := `{"status":200,"body":[{"time":"2026-12-01T10:00:00Z","blocked_by":"denied-list","n":1},{"time":"2026-12-02T10:00:00Z","blocked_by":"x","n":2}]}`
-	tool := tools.NewVisualization(func(_ *session.Session, key string) (string, bool) { return source, key == "rows" })
-	for _, args := range []map[string]any{
-		{"result_id": "rows", "view": "bar", "label": "day", "aggregate": "count"},
-		{"result_id": "rows", "view": "table", "fields": []any{"siteName"}},
-		{"result_id": "rows", "view": "pie", "label": "time", "value": "n", "value2": "n"},
-		{"result_id": "rows", "view": "comparison", "value": "n"},
-	} {
+	tool := tools.NewVisualization(func(_ *session.Session, key string) (string, bool) { return "", false })
+	for _, args := range []map[string]any{{}, {"html": "  "}, {"html": strings.Repeat("x", 17<<10)}} {
 		result := tool.CallDetailed(t.Context(), &session.Session{ID: "main"}, args)
 		if result.Err == nil {
-			t.Fatalf("%v was drawn", args)
+			t.Fatalf("%d bytes were drawn", len(fmt.Sprint(args["html"])))
 		}
 		if class := ToolErrorClass("error: " + result.Err.Error()); class != ClassInvalidArgs {
-			t.Fatalf("%v: class %s for %q", args, class, result.Err)
+			t.Fatalf("class %s for %q", class, result.Err)
 		}
 	}
-	missing := tool.CallDetailed(t.Context(), &session.Session{ID: "main"}, map[string]any{"result_id": "gone", "view": "table"})
-	if class := ToolErrorClass("error: " + missing.Err.Error()); class != ClassNotFound {
-		t.Fatalf("a missing source: class %s for %q", class, missing.Err)
+	gone := tool.CallDetailed(t.Context(), &session.Session{ID: "main"}, map[string]any{"html": `<ab-table rows="gone"></ab-table>`})
+	if gone.Err != nil || !strings.Contains(gone.Content, "table not drawn · gone is not a JSON result of this chat") {
+		t.Fatalf("a missing source: %+v", gone)
 	}
 }

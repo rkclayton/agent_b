@@ -204,9 +204,9 @@ func TestEveryReaderOfAReceiptSaysPartial368(t *testing.T) {
 			t.Fatalf("small receipt: %v %s", small.Err, receiptOf(t, small).Coverage)
 		}
 		chart := NewVisualization(func(_ *session.Session, id string) (string, bool) { return f.source(id), id == "small" })
-		drawn := chart.CallDetailed(context.Background(), &session.Session{ID: "chat"}, map[string]any{"result_id": "small", "rows_path": "results.s.items", "view": "table", "label": "id", "value": "n"})
-		view, _ := drawn.Metadata["visualization"].(*visualizationData)
-		if drawn.Err != nil || view == nil || !view.Partial {
+		drawn := chart.CallDetailed(context.Background(), &session.Session{ID: "chat"}, map[string]any{"html": `<ab-table rows="small" path="results.s.items"></ab-table>`})
+		view, _ := drawn.Metadata["visualization"].(map[string]any)
+		if drawn.Err != nil || view == nil || !strings.Contains(view["html"].(string), "partial: the result holds only some of the rows") {
 			t.Fatalf("chart: %v %+v", drawn.Err, view)
 		}
 	})

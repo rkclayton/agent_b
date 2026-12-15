@@ -517,7 +517,7 @@ test("artifact previews and ordinary tables stay inside the centered chat column
     { type: "agent", key: "artifact-answer", run_id, done: true, text: `A complete prose answer. ${"The text remains left aligned and readable. ".repeat(15)}\n\n${table}` },
     { type: "user", key: "chart-question", text: "Show the trend" },
     { type: "tool", key: "chart-data", callID: "chart-data", run_id: "chart-run", name: "visualization", result: { ok: true, visualization: {
-      view: "bar", fields: ["Month", "Count"], title: "Fixture trend", rows: [[{ text: "Jan" }, { text: "12", number: true }], [{ text: "Feb" }, { text: "18", number: true }]], total_rows: 2, loaded: 2,
+      text: "Fixture trend\nBar chart: Count by Month — Jan 12, Feb 18.", style: "ab-frame-1",
     } } },
     { type: "agent", key: "chart-answer", run_id: "chart-run", done: true, text: "February has more entries." },
   ];

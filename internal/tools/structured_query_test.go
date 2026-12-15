@@ -62,7 +62,7 @@ func TestStructuredQueryForecast37h(t *testing.T) {
 		t.Fatalf("preview does not match retained result: %s, %v", preview, err)
 	}
 	results["derived"] = computed.Content
-	chart := NewVisualization(tool.retained).CallDetailed(t.Context(), owner, map[string]any{"view": "bar", "title": "Rain", "result_id": "derived", "label": "time", "value": "rain", "unit": "rain_unit"})
+	chart := NewVisualization(tool.retained).CallDetailed(t.Context(), owner, map[string]any{"html": `<ab-chart kind="bar" title="Rain" rows="derived" x="time" y="rain"></ab-chart>`})
 	drawn, _ := json.Marshal(chart.Metadata)
 	if chart.Err != nil || !strings.Contains(string(drawn), "0.8") {
 		t.Fatalf("visualization could not use the same numbers: %+v", chart)

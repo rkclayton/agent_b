@@ -5,13 +5,13 @@
     "id": "fixture-open",
     "route": "chat.open",
     "body": {
-      "session_id": "fixture-table"
+      "session_id": "fixture-fleet"
     }
   },
   "units": [
     {
       "body": {
-        "session_id": "fixture-table",
+        "session_id": "fixture-fleet",
         "snapshot": {
           "activity": {
             "active_tool": "",
@@ -53,11 +53,11 @@
           "connection_id": "",
           "created_at": "2026-01-01T00:00:00Z",
           "cursor": {
-            "generation": "fixture-table.jsonl",
+            "generation": "fixture-fleet.jsonl",
             "offset": 238
           },
           "folder": "",
-          "id": "fixture-table",
+          "id": "fixture-fleet",
           "label": "Visualization fixture",
           "log_path": "",
           "memory_content": "",
@@ -85,7 +85,7 @@
               "data": {
                 "session": {
                   "created_at": "2026-01-01T00:00:00Z",
-                  "id": "fixture-table",
+                  "id": "fixture-fleet",
                   "label": "Visualization fixture",
                   "run": {
                     "status": "idle"
@@ -94,7 +94,7 @@
               },
               "run_id": "",
               "seq": 1,
-              "session_id": "fixture-table",
+              "session_id": "fixture-fleet",
               "ts": "2026-01-01T00:00:00Z",
               "type": "session.created"
             }
@@ -113,7 +113,7 @@
     {
       "data": {
         "cursor": {
-          "generation": "fixture-table.jsonl",
+          "generation": "fixture-fleet.jsonl",
           "offset": 524
         },
         "operations": [
@@ -160,18 +160,18 @@
               },
               "run_id": "",
               "seq": 2,
-              "session_id": "fixture-table",
+              "session_id": "fixture-fleet",
               "ts": "2026-01-01T00:00:01Z",
               "type": "message.appended"
             }
           }
         ],
         "previous_cursor": {
-          "generation": "fixture-table.jsonl",
+          "generation": "fixture-fleet.jsonl",
           "offset": 238
         },
         "schema_version": 1,
-        "session_id": "fixture-table"
+        "session_id": "fixture-fleet"
       },
       "kind": "patch",
       "v": 1
@@ -179,7 +179,7 @@
     {
       "data": {
         "cursor": {
-          "generation": "fixture-table.jsonl",
+          "generation": "fixture-fleet.jsonl",
           "offset": 703
         },
         "operations": [
@@ -220,18 +220,18 @@
               },
               "run_id": "fixture-run",
               "seq": 3,
-              "session_id": "fixture-table",
+              "session_id": "fixture-fleet",
               "ts": "2026-01-01T00:00:02Z",
               "type": "run.started"
             }
           }
         ],
         "previous_cursor": {
-          "generation": "fixture-table.jsonl",
+          "generation": "fixture-fleet.jsonl",
           "offset": 524
         },
         "schema_version": 1,
-        "session_id": "fixture-table"
+        "session_id": "fixture-fleet"
       },
       "kind": "patch",
       "v": 1
@@ -239,7 +239,7 @@
     {
       "data": {
         "cursor": {
-          "generation": "fixture-table.jsonl",
+          "generation": "fixture-fleet.jsonl",
           "offset": 834
         },
         "operations": [
@@ -295,18 +295,18 @@
               },
               "run_id": "fixture-run",
               "seq": 5,
-              "session_id": "fixture-table",
+              "session_id": "fixture-fleet",
               "ts": "2026-01-01T00:00:03Z",
               "type": "model.request"
             }
           }
         ],
         "previous_cursor": {
-          "generation": "fixture-table.jsonl",
+          "generation": "fixture-fleet.jsonl",
           "offset": 703
         },
         "schema_version": 1,
-        "session_id": "fixture-table"
+        "session_id": "fixture-fleet"
       },
       "kind": "patch",
       "v": 1
@@ -314,7 +314,7 @@
     {
       "data": {
         "cursor": {
-          "generation": "fixture-table.jsonl",
+          "generation": "fixture-fleet.jsonl",
           "offset": 1041
         },
         "operations": [
@@ -382,18 +382,18 @@
               },
               "run_id": "fixture-run",
               "seq": 6,
-              "session_id": "fixture-table",
+              "session_id": "fixture-fleet",
               "ts": "2026-01-01T00:00:04Z",
               "type": "model.response"
             }
           }
         ],
         "previous_cursor": {
-          "generation": "fixture-table.jsonl",
+          "generation": "fixture-fleet.jsonl",
           "offset": 834
         },
         "schema_version": 1,
-        "session_id": "fixture-table"
+        "session_id": "fixture-fleet"
       },
       "kind": "patch",
       "v": 1
@@ -401,8 +401,8 @@
     {
       "data": {
         "cursor": {
-          "generation": "fixture-table.jsonl",
-          "offset": 1561
+          "generation": "fixture-fleet.jsonl",
+          "offset": 1648
         },
         "operations": [
           {
@@ -410,34 +410,7 @@
             "path": "/chat",
             "value": {
               "args": {
-                "column_labels": {
-                  "actual": "Actual",
-                  "identifier": "Identifier",
-                  "planned": "Planned",
-                  "reading": "Reading",
-                  "region": "Region"
-                },
-                "fields": [
-                  "region",
-                  "identifier",
-                  "reading"
-                ],
-                "sample_rows": [
-                  {
-                    "actual": 9,
-                    "identifier": "007",
-                    "planned": 12,
-                    "reading": 12.25,
-                    "region": "North"
-                  },
-                  {
-                    "actual": 11,
-                    "identifier": "008",
-                    "planned": 8,
-                    "region": "South"
-                  }
-                ],
-                "view": "table"
+                "html": "\u003ch3\u003eFleet status this morning\u003c/h3\u003e\n\u003cp\u003eTwo sites are down; both lost power at 06:10.\u003c/p\u003e\n\u003cab-chart kind=\"bar\" rows=\"call_3\" x=\"site\" y=\"devices_down\"\u003e\u003c/ab-chart\u003e\n\u003cab-table rows=\"call_3\" cols=\"site,devices_down,since\"\u003e\u003c/ab-table\u003e\n\u003cp\u003eNext:\u003c/p\u003e\n\u003cab-steps from=\"todo\"\u003e\u003c/ab-steps\u003e"
               },
               "callID": "fixture-call",
               "key": "tool:fixture-call",
@@ -480,34 +453,7 @@
             "value": {
               "data": {
                 "args": {
-                  "column_labels": {
-                    "actual": "Actual",
-                    "identifier": "Identifier",
-                    "planned": "Planned",
-                    "reading": "Reading",
-                    "region": "Region"
-                  },
-                  "fields": [
-                    "region",
-                    "identifier",
-                    "reading"
-                  ],
-                  "sample_rows": [
-                    {
-                      "actual": 9,
-                      "identifier": "007",
-                      "planned": 12,
-                      "reading": 12.25,
-                      "region": "North"
-                    },
-                    {
-                      "actual": 11,
-                      "identifier": "008",
-                      "planned": 8,
-                      "region": "South"
-                    }
-                  ],
-                  "view": "table"
+                  "html": "\u003ch3\u003eFleet status this morning\u003c/h3\u003e\n\u003cp\u003eTwo sites are down; both lost power at 06:10.\u003c/p\u003e\n\u003cab-chart kind=\"bar\" rows=\"call_3\" x=\"site\" y=\"devices_down\"\u003e\u003c/ab-chart\u003e\n\u003cab-table rows=\"call_3\" cols=\"site,devices_down,since\"\u003e\u003c/ab-table\u003e\n\u003cp\u003eNext:\u003c/p\u003e\n\u003cab-steps from=\"todo\"\u003e\u003c/ab-steps\u003e"
                 },
                 "call_id": "fixture-call",
                 "name": "visualization",
@@ -515,18 +461,18 @@
               },
               "run_id": "fixture-run",
               "seq": 7,
-              "session_id": "fixture-table",
+              "session_id": "fixture-fleet",
               "ts": "2026-01-01T00:00:05Z",
               "type": "tool.call"
             }
           }
         ],
         "previous_cursor": {
-          "generation": "fixture-table.jsonl",
+          "generation": "fixture-fleet.jsonl",
           "offset": 1041
         },
         "schema_version": 1,
-        "session_id": "fixture-table"
+        "session_id": "fixture-fleet"
       },
       "kind": "patch",
       "v": 1
@@ -534,8 +480,8 @@
     {
       "data": {
         "cursor": {
-          "generation": "fixture-table.jsonl",
-          "offset": 2102
+          "generation": "fixture-fleet.jsonl",
+          "offset": 6010
         },
         "operations": [
           {
@@ -571,54 +517,25 @@
             "path": "/timeline",
             "value": {
               "data": {
-                "bytes": 40,
+                "bytes": 18,
                 "call_id": "fixture-call",
                 "ms": 1,
                 "name": "visualization",
                 "ok": true,
                 "operator_context": false,
-                "preview": "Visualization selected. Answer in prose.",
+                "preview": "Shown in the chat.",
                 "tokens": 8,
                 "turn": 1,
                 "untrusted": false,
                 "visualization": {
-                  "fields": [
-                    "Region",
-                    "Identifier",
-                    "Reading"
-                  ],
-                  "loaded": 2,
-                  "observed": 2,
-                  "rows": [
-                    [
-                      {
-                        "text": "North"
-                      },
-                      {
-                        "text": "007"
-                      },
-                      {
-                        "number": true,
-                        "text": "12.2500"
-                      }
-                    ],
-                    [
-                      {
-                        "text": "South"
-                      },
-                      {
-                        "text": "008"
-                      },
-                      null
-                    ]
-                  ],
-                  "sample": true,
-                  "view": "table"
+                  "html": "\u003ch3\u003eFleet status this morning\u003c/h3\u003e\n\u003cp\u003eTwo sites are down; both lost power at 06:10.\u003c/p\u003e\n\u003cfigure class=\"ab-chart ab-bar\"\u003e\u003csvg class=\"ab-svg\" viewBox=\"0 0 436 180\" style=\"max-width:436px\" role=\"img\" aria-label=\"bar chart\"\u003e\u003cg class=\"ab-grid\"\u003e\u003cline x1=\"48\" y1=\"152\" x2=\"428\" y2=\"152\"/\u003e\u003cline x1=\"48\" y1=\"82\" x2=\"428\" y2=\"82\"/\u003e\u003cline x1=\"48\" y1=\"12\" x2=\"428\" y2=\"12\"/\u003e\u003c/g\u003e\u003cg class=\"ab-axis\" text-anchor=\"end\"\u003e\u003ctext x=\"40\" y=\"156\"\u003e0\u003c/text\u003e\u003ctext x=\"40\" y=\"86\"\u003e6\u003c/text\u003e\u003ctext x=\"40\" y=\"16\"\u003e12\u003c/text\u003e\u003c/g\u003e\u003cg class=\"ab-s1\"\u003e\u003crect x=\"59.4\" y=\"12\" width=\"53.2\" height=\"140\" rx=\"2\"\u003e\u003ctitle\u003eHilltop: 12\u003c/title\u003e\u003c/rect\u003e\u003crect x=\"135.4\" y=\"47\" width=\"53.2\" height=\"105\" rx=\"2\"\u003e\u003ctitle\u003eHudson: 9\u003c/title\u003e\u003c/rect\u003e\u003crect x=\"211.4\" y=\"140.3\" width=\"53.2\" height=\"11.7\" rx=\"2\"\u003e\u003ctitle\u003eMaple: 1\u003c/title\u003e\u003c/rect\u003e\u003crect x=\"287.4\" y=\"152\" width=\"53.2\" height=\"0\" rx=\"2\"\u003e\u003ctitle\u003eEagan: 0\u003c/title\u003e\u003c/rect\u003e\u003crect x=\"363.4\" y=\"152\" width=\"53.2\" height=\"0\" rx=\"2\"\u003e\u003ctitle\u003eBurnsville: 0\u003c/title\u003e\u003c/rect\u003e\u003c/g\u003e\u003cg class=\"ab-label\" text-anchor=\"middle\"\u003e\u003ctext x=\"86\" y=\"172\"\u003e\u003ctitle\u003eHilltop\u003c/title\u003eHilltop\u003c/text\u003e\u003ctext x=\"162\" y=\"172\"\u003e\u003ctitle\u003eHudson\u003c/title\u003eHudson\u003c/text\u003e\u003ctext x=\"238\" y=\"172\"\u003e\u003ctitle\u003eMaple\u003c/title\u003eMaple\u003c/text\u003e\u003ctext x=\"314\" y=\"172\"\u003e\u003ctitle\u003eEagan\u003c/title\u003eEagan\u003c/text\u003e\u003ctext x=\"390\" y=\"172\"\u003e\u003ctitle\u003eBurnsville\u003c/title\u003eBurnsville\u003c/text\u003e\u003c/g\u003e\u003c/svg\u003e\u003cdiv class=\"ab-cap\"\u003edevices_down by site · from call_3 · \u003cspan class=\"ab-ok\"\u003e\u003ci\u003e\u003c/i\u003echecked against the rows\u003c/span\u003e\u003c/div\u003e\u003c/figure\u003e\n\u003ctable class=\"ab-table\"\u003e\u003cthead\u003e\u003ctr\u003e\u003cth\u003eSite\u003c/th\u003e\u003cth\u003eDevices down\u003c/th\u003e\u003cth\u003eSince\u003c/th\u003e\u003c/tr\u003e\u003c/thead\u003e\u003ctbody\u003e\u003ctr\u003e\u003ctd\u003eHilltop\u003c/td\u003e\u003ctd class=\"num\"\u003e12\u003c/td\u003e\u003ctd\u003e06:10\u003c/td\u003e\u003c/tr\u003e\u003ctr\u003e\u003ctd\u003eHudson\u003c/td\u003e\u003ctd class=\"num\"\u003e9\u003c/td\u003e\u003ctd\u003e06:10\u003c/td\u003e\u003c/tr\u003e\u003ctr\u003e\u003ctd\u003eMaple\u003c/td\u003e\u003ctd class=\"num\"\u003e1\u003c/td\u003e\u003ctd\u003e07:42\u003c/td\u003e\u003c/tr\u003e\u003ctr\u003e\u003ctd\u003eEagan\u003c/td\u003e\u003ctd class=\"num\"\u003e0\u003c/td\u003e\u003ctd\u003e—\u003c/td\u003e\u003c/tr\u003e\u003ctr\u003e\u003ctd\u003eBurnsville\u003c/td\u003e\u003ctd class=\"num\"\u003e0\u003c/td\u003e\u003ctd\u003e—\u003c/td\u003e\u003c/tr\u003e\u003c/tbody\u003e\u003c/table\u003e\n\u003cp\u003eNext:\u003c/p\u003e\n\u003cul class=\"ab-steps\"\u003e\u003cli class=\"done\"\u003e\u003cb\u003e✓\u003c/b\u003eRead the fleet status\u003c/li\u003e\u003cli class=\"now\"\u003e\u003cb\u003e›\u003c/b\u003eAsk the two sites\u0026#39; contacts about power\u003c/li\u003e\u003cli class=\"next\"\u003e\u003cb\u003e·\u003c/b\u003eRecheck at 09:00\u003c/li\u003e\u003c/ul\u003e",
+                  "style": "ab-frame-1",
+                  "text": "Fleet status this morning\nTwo sites are down; both lost power at 06:10.\nBar chart: devices_down by site — Hilltop 12, Hudson 9, Maple 1, Eagan 0, Burnsville 0.\nSite | Devices down | Since\nHilltop | 12 | 06:10\nHudson | 9 | 06:10\nMaple | 1 | 07:42\nEagan | 0 |\nBurnsville | 0 |\nNext:\n✓ Read the fleet status\n› Ask the two sites' contacts about power\n· Recheck at 09:00"
                 }
               },
               "run_id": "fixture-run",
               "seq": 9,
-              "session_id": "fixture-table",
+              "session_id": "fixture-fleet",
               "ts": "2026-01-01T00:00:06Z",
               "type": "tool.result"
             }
@@ -628,83 +545,27 @@
             "path": "/chat/tool:fixture-call",
             "value": {
               "args": {
-                "column_labels": {
-                  "actual": "Actual",
-                  "identifier": "Identifier",
-                  "planned": "Planned",
-                  "reading": "Reading",
-                  "region": "Region"
-                },
-                "fields": [
-                  "region",
-                  "identifier",
-                  "reading"
-                ],
-                "sample_rows": [
-                  {
-                    "actual": 9,
-                    "identifier": "007",
-                    "planned": 12,
-                    "reading": 12.25,
-                    "region": "North"
-                  },
-                  {
-                    "actual": 11,
-                    "identifier": "008",
-                    "planned": 8,
-                    "region": "South"
-                  }
-                ],
-                "view": "table"
+                "html": "\u003ch3\u003eFleet status this morning\u003c/h3\u003e\n\u003cp\u003eTwo sites are down; both lost power at 06:10.\u003c/p\u003e\n\u003cab-chart kind=\"bar\" rows=\"call_3\" x=\"site\" y=\"devices_down\"\u003e\u003c/ab-chart\u003e\n\u003cab-table rows=\"call_3\" cols=\"site,devices_down,since\"\u003e\u003c/ab-table\u003e\n\u003cp\u003eNext:\u003c/p\u003e\n\u003cab-steps from=\"todo\"\u003e\u003c/ab-steps\u003e"
               },
               "callID": "fixture-call",
-              "content": "Visualization selected. Answer in prose.",
+              "content": "Shown in the chat.",
               "key": "tool:fixture-call",
               "name": "visualization",
               "result": {
-                "bytes": 40,
+                "bytes": 18,
                 "call_id": "fixture-call",
                 "ms": 1,
                 "name": "visualization",
                 "ok": true,
                 "operator_context": false,
-                "preview": "Visualization selected. Answer in prose.",
+                "preview": "Shown in the chat.",
                 "tokens": 8,
                 "turn": 1,
                 "untrusted": false,
                 "visualization": {
-                  "fields": [
-                    "Region",
-                    "Identifier",
-                    "Reading"
-                  ],
-                  "loaded": 2,
-                  "observed": 2,
-                  "rows": [
-                    [
-                      {
-                        "text": "North"
-                      },
-                      {
-                        "text": "007"
-                      },
-                      {
-                        "number": true,
-                        "text": "12.2500"
-                      }
-                    ],
-                    [
-                      {
-                        "text": "South"
-                      },
-                      {
-                        "text": "008"
-                      },
-                      null
-                    ]
-                  ],
-                  "sample": true,
-                  "view": "table"
+                  "html": "\u003ch3\u003eFleet status this morning\u003c/h3\u003e\n\u003cp\u003eTwo sites are down; both lost power at 06:10.\u003c/p\u003e\n\u003cfigure class=\"ab-chart ab-bar\"\u003e\u003csvg class=\"ab-svg\" viewBox=\"0 0 436 180\" style=\"max-width:436px\" role=\"img\" aria-label=\"bar chart\"\u003e\u003cg class=\"ab-grid\"\u003e\u003cline x1=\"48\" y1=\"152\" x2=\"428\" y2=\"152\"/\u003e\u003cline x1=\"48\" y1=\"82\" x2=\"428\" y2=\"82\"/\u003e\u003cline x1=\"48\" y1=\"12\" x2=\"428\" y2=\"12\"/\u003e\u003c/g\u003e\u003cg class=\"ab-axis\" text-anchor=\"end\"\u003e\u003ctext x=\"40\" y=\"156\"\u003e0\u003c/text\u003e\u003ctext x=\"40\" y=\"86\"\u003e6\u003c/text\u003e\u003ctext x=\"40\" y=\"16\"\u003e12\u003c/text\u003e\u003c/g\u003e\u003cg class=\"ab-s1\"\u003e\u003crect x=\"59.4\" y=\"12\" width=\"53.2\" height=\"140\" rx=\"2\"\u003e\u003ctitle\u003eHilltop: 12\u003c/title\u003e\u003c/rect\u003e\u003crect x=\"135.4\" y=\"47\" width=\"53.2\" height=\"105\" rx=\"2\"\u003e\u003ctitle\u003eHudson: 9\u003c/title\u003e\u003c/rect\u003e\u003crect x=\"211.4\" y=\"140.3\" width=\"53.2\" height=\"11.7\" rx=\"2\"\u003e\u003ctitle\u003eMaple: 1\u003c/title\u003e\u003c/rect\u003e\u003crect x=\"287.4\" y=\"152\" width=\"53.2\" height=\"0\" rx=\"2\"\u003e\u003ctitle\u003eEagan: 0\u003c/title\u003e\u003c/rect\u003e\u003crect x=\"363.4\" y=\"152\" width=\"53.2\" height=\"0\" rx=\"2\"\u003e\u003ctitle\u003eBurnsville: 0\u003c/title\u003e\u003c/rect\u003e\u003c/g\u003e\u003cg class=\"ab-label\" text-anchor=\"middle\"\u003e\u003ctext x=\"86\" y=\"172\"\u003e\u003ctitle\u003eHilltop\u003c/title\u003eHilltop\u003c/text\u003e\u003ctext x=\"162\" y=\"172\"\u003e\u003ctitle\u003eHudson\u003c/title\u003eHudson\u003c/text\u003e\u003ctext x=\"238\" y=\"172\"\u003e\u003ctitle\u003eMaple\u003c/title\u003eMaple\u003c/text\u003e\u003ctext x=\"314\" y=\"172\"\u003e\u003ctitle\u003eEagan\u003c/title\u003eEagan\u003c/text\u003e\u003ctext x=\"390\" y=\"172\"\u003e\u003ctitle\u003eBurnsville\u003c/title\u003eBurnsville\u003c/text\u003e\u003c/g\u003e\u003c/svg\u003e\u003cdiv class=\"ab-cap\"\u003edevices_down by site · from call_3 · \u003cspan class=\"ab-ok\"\u003e\u003ci\u003e\u003c/i\u003echecked against the rows\u003c/span\u003e\u003c/div\u003e\u003c/figure\u003e\n\u003ctable class=\"ab-table\"\u003e\u003cthead\u003e\u003ctr\u003e\u003cth\u003eSite\u003c/th\u003e\u003cth\u003eDevices down\u003c/th\u003e\u003cth\u003eSince\u003c/th\u003e\u003c/tr\u003e\u003c/thead\u003e\u003ctbody\u003e\u003ctr\u003e\u003ctd\u003eHilltop\u003c/td\u003e\u003ctd class=\"num\"\u003e12\u003c/td\u003e\u003ctd\u003e06:10\u003c/td\u003e\u003c/tr\u003e\u003ctr\u003e\u003ctd\u003eHudson\u003c/td\u003e\u003ctd class=\"num\"\u003e9\u003c/td\u003e\u003ctd\u003e06:10\u003c/td\u003e\u003c/tr\u003e\u003ctr\u003e\u003ctd\u003eMaple\u003c/td\u003e\u003ctd class=\"num\"\u003e1\u003c/td\u003e\u003ctd\u003e07:42\u003c/td\u003e\u003c/tr\u003e\u003ctr\u003e\u003ctd\u003eEagan\u003c/td\u003e\u003ctd class=\"num\"\u003e0\u003c/td\u003e\u003ctd\u003e—\u003c/td\u003e\u003c/tr\u003e\u003ctr\u003e\u003ctd\u003eBurnsville\u003c/td\u003e\u003ctd class=\"num\"\u003e0\u003c/td\u003e\u003ctd\u003e—\u003c/td\u003e\u003c/tr\u003e\u003c/tbody\u003e\u003c/table\u003e\n\u003cp\u003eNext:\u003c/p\u003e\n\u003cul class=\"ab-steps\"\u003e\u003cli class=\"done\"\u003e\u003cb\u003e✓\u003c/b\u003eRead the fleet status\u003c/li\u003e\u003cli class=\"now\"\u003e\u003cb\u003e›\u003c/b\u003eAsk the two sites\u0026#39; contacts about power\u003c/li\u003e\u003cli class=\"next\"\u003e\u003cb\u003e·\u003c/b\u003eRecheck at 09:00\u003c/li\u003e\u003c/ul\u003e",
+                  "style": "ab-frame-1",
+                  "text": "Fleet status this morning\nTwo sites are down; both lost power at 06:10.\nBar chart: devices_down by site — Hilltop 12, Hudson 9, Maple 1, Eagan 0, Burnsville 0.\nSite | Devices down | Since\nHilltop | 12 | 06:10\nHudson | 9 | 06:10\nMaple | 1 | 07:42\nEagan | 0 |\nBurnsville | 0 |\nNext:\n✓ Read the fleet status\n› Ask the two sites' contacts about power\n· Recheck at 09:00"
                 }
               },
               "run_id": "fixture-run",
@@ -713,11 +574,11 @@
           }
         ],
         "previous_cursor": {
-          "generation": "fixture-table.jsonl",
-          "offset": 1561
+          "generation": "fixture-fleet.jsonl",
+          "offset": 1648
         },
         "schema_version": 1,
-        "session_id": "fixture-table"
+        "session_id": "fixture-fleet"
       },
       "kind": "patch",
       "v": 1
@@ -725,8 +586,8 @@
     {
       "data": {
         "cursor": {
-          "generation": "fixture-table.jsonl",
-          "offset": 2288
+          "generation": "fixture-fleet.jsonl",
+          "offset": 6196
         },
         "operations": [
           {
@@ -786,18 +647,18 @@
               },
               "run_id": "fixture-run",
               "seq": 10,
-              "session_id": "fixture-table",
+              "session_id": "fixture-fleet",
               "ts": "2026-01-01T00:00:07Z",
               "type": "model.response"
             }
           }
         ],
         "previous_cursor": {
-          "generation": "fixture-table.jsonl",
-          "offset": 2102
+          "generation": "fixture-fleet.jsonl",
+          "offset": 6010
         },
         "schema_version": 1,
-        "session_id": "fixture-table"
+        "session_id": "fixture-fleet"
       },
       "kind": "patch",
       "v": 1
@@ -805,8 +666,8 @@
     {
       "data": {
         "cursor": {
-          "generation": "fixture-table.jsonl",
-          "offset": 2458
+          "generation": "fixture-fleet.jsonl",
+          "offset": 6366
         },
         "operations": [
           {
@@ -834,7 +695,7 @@
                 },
                 "run_id": "fixture-run",
                 "seq": 11,
-                "session_id": "fixture-table",
+                "session_id": "fixture-fleet",
                 "ts": "2026-01-01T00:00:08Z",
                 "type": "run.stopped"
               },
@@ -882,18 +743,18 @@
               },
               "run_id": "fixture-run",
               "seq": 11,
-              "session_id": "fixture-table",
+              "session_id": "fixture-fleet",
               "ts": "2026-01-01T00:00:08Z",
               "type": "run.stopped"
             }
           }
         ],
         "previous_cursor": {
-          "generation": "fixture-table.jsonl",
-          "offset": 2288
+          "generation": "fixture-fleet.jsonl",
+          "offset": 6196
         },
         "schema_version": 1,
-        "session_id": "fixture-table"
+        "session_id": "fixture-fleet"
       },
       "kind": "patch",
       "v": 1

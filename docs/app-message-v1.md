@@ -414,86 +414,38 @@ cursor or `null` after the last. Running and waiting chats are never in a page â
 
 `chat.open` accepts `have:{generation,offset}` when the phone holds that chat. It answers `200` with either `{session_id,snapshot}` (the newest page) or `{session_id,patches:[â€¦],cursor}` (every change after `have`). Patches are used only for the current generation, a cursor not ahead, and a smaller encoding than the snapshot; otherwise it snapshots. From the answer cursor onward only the newest opened chat's content patches are live; `{session_id:""}` makes none live. Other chats still send list activity, run state, rename, move, delete and creation. A device that never sends `chat.open` keeps the join, resume and all-chat patch stream unchanged.
 
-### Paired charts and tables
+### Paired visualizations: the finished frame (item 38k)
 
-A successful Visualization tool row carries `result.visualization`. A live
-`patch` upserts that row at `/chat/tool:<call_id>`. The corresponding agent
-turn names the call in `toolCallIDs`. Apply patches in cursor order. A reopened
-`chat.open` snapshot carries the same row in `body.snapshot.chat`. A `chat.open`
-tail uses the same upserts. A reply can carry multiple successful results. Match
-each result to its own tool call, retain the recorded order, and leave failed
-calls without a chart.
+A successful Visualization tool row carries `result.visualization`, the frame the PC
+finished. A live `patch` upserts that row at `/chat/tool:<call_id>`; the agent turn names
+the call in `toolCallIDs`; a reopened `chat.open` snapshot carries the same row. Match each
+result to its own tool call and keep the recorded order. The record is:
 
-For chart and table views, `fields` gives the column labels in
-display order and `rows` carries the exact cells in that order. A paired bar's
-first column is the category and its next two columns are the measures in
-series order. Each cell has `text` and may have `number:true` to indicate a
-numeric value. Preserve `text` for Show all data, including precision and
-leading zeros. JSON `null` means a missing value. The chart and table carry
-their breakdown inline in the same bounded result. `sample:true` remains
-source metadata. Use `loaded` and `partial` for the covered results.
+| Field | Meaning |
+| --- | --- |
+| `html` | The frame's body, finished: every `ab-` element already filled and drawn as ordinary HTML and inline SVG, and cleaned to what the seal allows. At most 192 KiB. |
+| `text` | The same answer as plain text (headings, paragraphs, tables as `a \| b` lines, one line per chart or diagram giving its title and what it shows). At most about 4 KiB. For a notification, and for an app too old to draw frames. |
+| `style` | The stylesheet the frame is drawn with: `ab-frame-1` is [`web/css/frame.css`](../web/css/frame.css). A phone bundles that file and draws `html` inside `<body class="ab-frame">` with it. |
+| `errors` | Optional: one line per element the PC could not fill. Each is already drawn in `html` as a `div.ab-err`; nothing more to do. |
 
-The `rows` preview includes up to 64 rows. Append optional `more_rows` for
-paging and export. Tables allow up to eight selected fields. For a line or
-timeline, the first cell is the time label. It can include `kind:"timestamp"`
-and a numeric `time` coordinate in milliseconds. The `axis_mode` distinguishes
-`date`, `local` and `instant` coordinates. A supplied `timezone` selects the
-display zone for instants. `timeline_end`, when present, is the zero-based
-column of an event's end timestamp. Keep the source `text` for export. A pie
-uses a label followed by an amount for each share. The no-cursor reopen response
-carries the newest 50 transcript entries.
-The existing unit and split limits apply. These are ordinary authorized paired
-chat results. Source resolution uses successful results from the same chat and
-the existing file, network and service permissions. Service responses retain
-their existing redaction. Opening a visualization reads the delivered cells
-without granting source-file or service access.
+What the PC already removed, and what a phone must still never do: run a script (the web
+view's JavaScript is off), load anything (no network: block every request the web view
+makes; the HTML holds only `data:image/` images and `#fragment` references), submit a form,
+fill an element or re-read a source (the PC did that), or reach the app from the frame.
+A link is an `<a target="_blank">` followed by `span.ab-addr` showing its address; it opens
+in the phone's browser only when the person taps it. The agent's own `<style>`, inline
+styles and SVG drawings are part of `html` and are drawn as they are: only reach is
+sealed, never looks. Size the web view to its content.
 
-### Visualization composition v1
+A visualization saved by the old form (before v1.78.0) reaches a phone in this same shape:
+the PC draws it from its saved rows when it reads the chat.
 
-A composed result keeps `view:"table"`, `fields`, `rows` and optional `more_rows`
-as its ordered fallback. Clients can use those fields for display and export
-without composition support. The rows follow the authored reading order and
-carry checked and proposed values, units, source IDs and status as separate
-cells. A layout refusal can return an ordinary visualization with
-`diagnostics` to keep the safe view available.
-
-With `composition.version:1`, read `layout` as an inert tree of `tag`, escaped
-`text`, `children`, optional `ref`, and enumerated `layout`, `span` and `space`.
-The `ab-value`, `ab-chart`, `ab-table`, `ab-timeline`, `ab-source` and
-`ab-caption` nodes resolve by `ref` in `slots`. Each value slot carries its
-exact cell, optional unit and separate agent proposal. Chart, table and
-timeline slots reuse the normal visualization data and may carry coverage
-and field mappings. `snapshots` identifies the retained results by ID and
-SHA-256 and can carry the deterministic calculation and its coverage.
-Use `calculation_json` to display the saved calculation text with exact numeric
-literals, including filters and conversion factors.
-
-Make labels, source controls, and warnings from the typed slot data. Slot
-status is one of `checked`, `partial`, `missing`, `interpretation`, `user` or
-`illustrative`. Treat authored text and captions as agent commentary.
-Keep the visible status distinct from commentary and preserve exact signs,
-units, and missing values. Ignore unknown composition versions and use the
-ordered fallback. Render from the validated tree and treat any HTML in the
-original tool arguments as text. Reopening or expanding the result uses the
-retained view without looking up the source again.
-
-The paired-bar implementation was first released in `v1.60.127` from source
-commit `7da259d`. iOS O155 and Android O49 use the four shared fixtures below.
-Each JSON file contains a `request` and ordered `units` from the paired
-sender. The live fixtures start with the open response, followed by the chat
-patches. The reopened fixtures hold the response from a fresh projector that
-read the retained journal. Captures use synthetic timestamps, a stable
-journal-generation name and pretty-printed JSON. List and connection events
-are omitted from the capture.
-
-| View | Live fixture | Reopened fixture |
-| --- | --- | --- |
-| Paired chart | [visualization-chart-live.json](../internal/appmessage/testdata/visualization-chart-live.json) | [visualization-chart-reopened.json](../internal/appmessage/testdata/visualization-chart-reopened.json) |
-| Table | [visualization-table-live.json](../internal/appmessage/testdata/visualization-table-live.json) | [visualization-table-reopened.json](../internal/appmessage/testdata/visualization-table-reopened.json) |
-| Line | [visualization-line-live.json](../internal/appmessage/testdata/visualization-line-live.json) | [visualization-line-reopened.json](../internal/appmessage/testdata/visualization-line-reopened.json) |
-| Pie | [visualization-pie-live.json](../internal/appmessage/testdata/visualization-pie-live.json) | [visualization-pie-reopened.json](../internal/appmessage/testdata/visualization-pie-reopened.json) |
-| Timeline | [visualization-timeline-live.json](../internal/appmessage/testdata/visualization-timeline-live.json) | [visualization-timeline-reopened.json](../internal/appmessage/testdata/visualization-timeline-reopened.json) |
-| Composition v1 | [visualization-composition-live.json](../internal/appmessage/testdata/visualization-composition-live.json) | [visualization-composition-reopened.json](../internal/appmessage/testdata/visualization-composition-reopened.json) |
+The vector file [visualization-frame-vectors.json](../internal/appmessage/testdata/visualization-frame-vectors.json)
+holds the design page's four examples: the HTML the agent sent and the record a phone
+receives. [visualization-frame-live.json](../internal/appmessage/testdata/visualization-frame-live.json)
+and [visualization-frame-reopened.json](../internal/appmessage/testdata/visualization-frame-reopened.json)
+are the first example as the paired sender delivers it, live and reopened: a `request` and
+ordered `units`, with synthetic timestamps and a stable journal-generation name.
 
 `chat.rename` and `chat.delete` call the same handlers as the PC. Rename therefore applies the
 same label validation and retained-folder rename. Delete performs 2py's one act: it stops a running

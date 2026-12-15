@@ -992,7 +992,7 @@ whole milliseconds saturated at 2147483647; counts are capped as stated.
 | `tool.path` | `identity`: `process`, `service`, `operator`; `reason`: `none`, `outside`, `protected`, `missing`, `denied`, `other` |
 | `command.steps` | `state`: `completed`, `failed`, `stopped`; `steps`: 0–100; `first_failed`: 0–100, 0 when none failed |
 | `phone.chat_folder` | `result`: `created`, `refused`, `failed`; `reason`: `none`, `outside`, `protected`, `missing`, `limit`, `other` |
-| `visualization.failed` | `phase`: `layout`, `binding`; `reason`: `invalid_spec`, `too_large`, `missing_data`, `other`; `elapsed_ms` |
+| `visualization.frame` | item 38k: `outcome`: `drawn`, `partly`, `refused`; `filled`: 0–16; `not_drawn`: 0–16; `reason`: `none`, `no_result`, `no_column`, `bad_line`, `too_large`, `other`; `elapsed_ms` |
 
 `chat.restore_failed` gains `elapsed_ms` under the same rule.
 
@@ -1032,8 +1032,8 @@ whole milliseconds saturated at 2147483647; counts are capped as stated.
 ```json proposed-vector:phone.chat_folder
 {"type":"phone.chat_folder","at":"2026-12-15T09:00:00Z","result":"refused","reason":"outside"}
 ```
-```json proposed-vector:visualization.failed
-{"type":"visualization.failed","at":"2026-12-15T09:00:00Z","phase":"binding","reason":"missing_data","elapsed_ms":18}
+```json proposed-vector:visualization.frame
+{"type":"visualization.frame","at":"2026-12-15T09:00:00Z","outcome":"partly","filled":3,"not_drawn":1,"reason":"no_column","elapsed_ms":18}
 ```
 ```json proposed-vector:chat.restore_failed
 {"type":"chat.restore_failed","at":"2026-12-15T09:00:00Z","stage":"read","reason":"unreadable","elapsed_ms":64}
@@ -1100,4 +1100,4 @@ awaiting the intake; the PC's allow-list does not send them:
 | `tool.path` | `identity`, `reason` |
 | `command.steps` | `state`, `steps`, `first_failed` |
 | `phone.chat_folder` | `result`, `reason` |
-| `visualization.failed` | `phase`, `reason`, `elapsed_ms` |
+| `visualization.frame` | `outcome`, `filled`, `not_drawn`, `reason`, `elapsed_ms` |

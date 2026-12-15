@@ -1,0 +1,226 @@
+// Item 38k: the agent's HTML answer is drawn in the chat as a sealed frame the app filled.
+// A stand-in model sends the design page's examples (plan/designs/38k-html-frame.html,
+// sections 1-4) and a frame that tries every way out of the seal. Checks: the frames draw
+// as the page shows; a bad element is one line and the tool result names it; nothing in
+// a frame runs or loads until a link is clicked; the agent's own styles and SVG apply;
+// the frames fit at three window sizes and draw the same after the app restarts.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { start } from "./ui-harness.mjs";
+import { auditLayoutSnapshot, collectLayoutSnapshot } from "./layout-gate.mjs";
+import { removeTreeWithinAllowedRoots } from "../tools/removal-guard.mjs";
+
+const exe = resolve(process.argv[2]);
+const evidence = resolve(process.argv[3] || "logs/evidence/visualization-frame");
+await mkdir(evidence, { recursive: true });
+const temp = await mkdtemp(join(tmpdir(), "agentb-viz-frame-"));
+
+// The "outside": any request reaching it is a leak, except the one the link click makes.
+const reached = [];
+const outside = createServer((request, response) => { reached.push(request.url); response.end("outside"); });
+outside.listen(0, "127.0.0.1");
+await once(outside, "listening");
+const away = `http://127.0.0.1:${outside.address().port}`;
+
+const fleet = { sites: [
+  { site: "Hilltop", devices_down: 12, since: "06:10" }, { site: "Hudson", devices_down: 9, since: "06:10" },
+  { site: "Maple", devices_down: 1, since: "07:42" }, { site: "Eagan", devices_down: 0, since: null },
+  { site: "Burnsville", devices_down: 0, since: null },
+] };
+const frames = {
+  fleet: `<h3>Fleet status this morning</h3>
+<p>Two sites are down; both lost power at 06:10.</p>
+<ab-chart kind="bar" rows="call_3" x="site" y="devices_down"></ab-chart>
+<ab-table rows="call_3" cols="site,devices_down,since"></ab-table>
+<p>Next:</p>
+<ab-steps from="todo"></ab-steps>`,
+  diagram: "<ab-diagram>\nPhone -> Broker : relay\nBroker -> PC : relay\nPhone -> PC : direct\n</ab-diagram>",
+  bad: `<ab-chart kind="bar" rows="call_3" x="site" y="down"></ab-chart>
+<p>Numbers the agent typed itself are drawn too:</p>
+<ab-chart kind="bar">Hilltop: 12
+Hudson: 9</ab-chart>`,
+  free: `<style>
+.k{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.k div{border-radius:10px;padding:12px;background:#1d1520}
+.k b{display:block;font-size:28px}
+.r b{color:#E4624F}.g b{color:#3CF08A}
+</style>
+<h3>Release readiness</h3>
+<div class="k">
+ <div class="g"><b>14/14</b>checks</div>
+ <div class="r"><b>2</b>open faults</div>
+ <div><b>6</b>testers</div>
+</div>
+<svg viewBox="0 0 200 110" width="260">
+ <path d="M20 100A80 80 0 0 1 180 100" stroke="#2a2f36" stroke-width="14" fill="none"/>
+ <path class="gauge" d="M20 100A80 80 0 0 1 150 45" stroke="#F2B233" stroke-width="14" fill="none"/>
+ <text x="100" y="95" fill="#E8EEF4" text-anchor="middle">6 of 12 testers</text>
+</svg>`,
+  seal: `<style>@import url("${away}/import.css");@font-face{font-family:Away;src:url(${away}/font.woff2)}.own{color:rgb(1, 2, 3);font-family:Away;background:url(${away}/bg.png)}</style>
+<script>top.document.title = "frame script ran"</script>
+<p class="own" id="own" style="width:200px;border-left:4px solid rgb(4, 5, 6)" onclick="top.document.title='handler ran'">Styled by the agent</p>
+<img src="${away}/image.png" alt="outside image">
+<form action="${away}/post"><input name="q"><button>Send</button></form>
+<iframe src="${away}/embedded"></iframe>
+<a id="link" href="${away}/clicked">the source</a>
+<svg viewBox="0 0 40 40" width="40"><circle id="dot" cx="20" cy="20" r="18" fill="rgb(7, 8, 9)"/></svg>`,
+};
+const sequence = [
+  ["", [["read_file", "call_3", { path: "fleet.json", visualization_only: true }],
+    ["todo", "tasks", { action: "write", items: [{ text: "Read the fleet status", status: "done" }, { text: "Ask the two sites' contacts about power", status: "doing" }, { text: "Recheck at 09:00", status: "pending" }] }]]],
+  ["", Object.entries(frames).map(([id, html]) => ["visualization", id, { html }])],
+  ["Two sites lost power; both are shown above.", []],
+];
+const seen = new Map();
+const model = createServer(async (request, response) => {
+  const parts = [];
+  for await (const part of request) parts.push(part);
+  const payload = parts.length ? JSON.parse(Buffer.concat(parts)) : {};
+  if (request.url.endsWith("/models")) {
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({ data: [{ id: "ui-harness" }] }));
+    return;
+  }
+  if (!payload.stream) {
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({ choices: [{ message: { content: "Fleet status" }, finish_reason: "stop" }] }));
+    return;
+  }
+  const past = payload.messages.slice(payload.messages.findLastIndex(message => message.role === "user") + 1);
+  for (const message of past) if (message.role === "tool") seen.set(message.tool_call_id, message.content);
+  const [content, calls] = sequence.find(([, actions]) => actions.some(([, id]) => !seen.has(id))) || sequence.at(-1);
+  const delta = { content };
+  if (calls.length) delta.tool_calls = calls.map(([name, id, args], index) => ({ index, id, type: "function", function: { name, arguments: JSON.stringify(args) } }));
+  response.setHeader("Content-Type", "text/event-stream");
+  response.end("data: " + JSON.stringify({ choices: [{ delta, finish_reason: calls.length ? "tool_calls" : "stop" }] }) + "\n\ndata: [DONE]\n\n");
+});
+model.listen(0, "127.0.0.1");
+await once(model, "listening");
+const app = {
+  exe, appRoot: resolve("."), data: join(temp, "state"), reachable: false, isolatedBrowser: true,
+  configure(config) {
+    config.connections[0].base_url = `http://127.0.0.1:${model.address().port}`;
+    config.agents[0].toolset.push("visualization", "todo");
+    config.run.max_turns = 12;
+  },
+};
+const steps = [];
+const step = (name, detail = "") => { steps.push({ name, detail }); console.log(name, detail); };
+let harness;
+try {
+  harness = await start(app);
+  const [id] = Object.keys(harness.initial.sessions);
+  await writeFile(join(harness.initial.sessions[id].workspace_dir, "fleet.json"), JSON.stringify(fleet));
+  const popups = [];
+  harness.context.on("page", page => popups.push(page));
+  async function openPage() {
+    const tab = await harness.context.newPage();
+    const errors = [];
+    tab.on("pageerror", error => errors.push(error.message));
+    await tab.addInitScript(() => localStorage.setItem("agentb.chat-list", '{"hidden":true}'));
+    await tab.goto(harness.base + "/chat?setup=skip&session=" + id);
+    tab.errors = errors;
+    return tab;
+  }
+  let page = await openPage();
+  await page.locator("#chat-task").fill("How is the fleet this morning? Show me.");
+  await page.locator("#chat-send").click();
+  await page.getByText("Two sites lost power; both are shown above.").waitFor({ timeout: 30000 });
+  assert.equal(seen.get("bad"), 'Shown in the chat. 1 not drawn: chart not drawn · call_3 has no column "down" · it has: devices_down, since, site.');
+  for (const name of ["fleet", "diagram", "free", "seal"]) assert.equal(seen.get(name), "Shown in the chat.", name);
+  step("tool results", "four frames shown; the bad one names its element and why, in the same turn");
+
+  const frame = index => page.locator(".chat-visualization iframe").nth(index);
+  const inside = async (index, fn, arg) => {
+    const handle = await frame(index).elementHandle();
+    const content = await handle.contentFrame();
+    await content.waitForLoadState("load");
+    return content.evaluate(fn, arg);
+  };
+  const verify = async label => {
+    await page.locator(".chat-visualization iframe").nth(4).waitFor({ timeout: 20000 });
+    assert.equal(await page.locator(".chat-visualization iframe").count(), 5);
+    const fleetDrawn = await inside(0, () => ({
+      bars: document.querySelectorAll(".ab-chart .ab-s1 rect").length,
+      rows: document.querySelectorAll(".ab-table tbody tr").length,
+      mark: document.querySelector(".ab-ok")?.textContent,
+      steps: Array.from(document.querySelectorAll(".ab-steps li"), li => li.className),
+      first: document.querySelector(".ab-table td.num")?.textContent,
+    }));
+    assert.deepEqual(fleetDrawn, { bars: 5, rows: 5, mark: "checked against the rows", steps: ["done", "now", "next"], first: "12" });
+    const diagram = await inside(1, () => ({ boxes: document.querySelectorAll(".ab-dh .ab-box rect").length, labels: Array.from(document.querySelectorAll(".ab-dh .ab-edgetext text"), t => t.textContent) }));
+    assert.deepEqual(diagram, { boxes: 3, labels: ["relay", "relay", "direct"] });
+    const bad = await inside(2, () => ({ err: document.querySelector(".ab-err")?.textContent, prepared: document.querySelector(".ab-prep")?.textContent, bars: document.querySelectorAll("rect").length }));
+    assert.deepEqual(bad, { err: 'chart not drawn · call_3 has no column "down" · it has: devices_down, since, site', prepared: "prepared by the agent", bars: 2 });
+    const free = await inside(3, () => ({
+      grid: getComputedStyle(document.querySelector(".k")).display,
+      red: getComputedStyle(document.querySelector(".r b")).color,
+      gauge: getComputedStyle(document.querySelector(".gauge")).stroke,
+    }));
+    assert.deepEqual(free, { grid: "grid", red: "rgb(228, 98, 79)", gauge: "rgb(242, 178, 51)" });
+    const seal = await inside(4, () => ({
+      scripts: document.scripts.length, forms: document.forms.length, inputs: document.querySelectorAll("input,button,iframe,img").length,
+      handler: document.getElementById("own").getAttribute("onclick"),
+      color: getComputedStyle(document.getElementById("own")).color, width: getComputedStyle(document.getElementById("own")).width,
+      border: getComputedStyle(document.getElementById("own")).borderLeftColor,
+      dot: getComputedStyle(document.getElementById("dot")).fill,
+      link: document.getElementById("link").target, addr: document.querySelector(".ab-addr")?.textContent,
+    }));
+    assert.deepEqual(seal, { scripts: 0, forms: 0, inputs: 0, handler: null, color: "rgb(1, 2, 3)", width: "200px", border: "rgb(4, 5, 6)", dot: "rgb(7, 8, 9)", link: "_blank", addr: `127.0.0.1:${outside.address().port}/clicked` });
+    await page.waitForTimeout(500);
+    assert.deepEqual(reached, [], "nothing in a frame loads from outside");
+    assert.ok(!/ran/.test(await page.title()), "no script or handler ran");
+    step(`${label}: drawn`, "fleet 5 bars, 5 rows, checked mark, 3 steps; diagram 3 boxes; error line and prepared mark; agent styles applied; seal held");
+  };
+  await verify("live");
+
+  const sizes = [[304, 600], [1280, 860], [1920, 1080]];
+  const capture = async label => {
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      for (let index = 0; index < 5; index += 1) {
+        const card = page.locator(".chat-visualization").nth(index);
+        await card.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(150);
+        const fits = await inside(index, () => document.body.scrollWidth <= document.documentElement.clientWidth + 1);
+        const sized = await frame(index).evaluate(node => Math.abs(node.getBoundingClientRect().height - node.contentDocument.body.getBoundingClientRect().height) <= 2);
+        assert.ok(fits && sized, `frame ${index} at ${width}: fits ${fits}, sized ${sized}`);
+        await card.screenshot({ path: join(evidence, `${label}-${["fleet", "diagram", "bad", "free", "seal"][index]}-${width}.png`) });
+      }
+      if (width === 304) assert.ok(await inside(1, () => getComputedStyle(document.querySelector(".ab-dv")).display === "block"), "the narrow diagram is drawn top to bottom");
+      assert.deepEqual(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".chat-response-rows")), [], `layout at ${width}`);
+    }
+    step(`${label}: three sizes`, "every frame inside its card and sized to its content; layout audit clean");
+  };
+  await capture("live");
+
+  // a link opens only on his click
+  assert.equal(popups.filter(opened => opened !== page).length, 0, "no window opened before the click");
+  const popup = harness.context.waitForEvent("page");
+  const seal = await (await frame(4).elementHandle()).contentFrame();
+  await seal.locator("#link").click();
+  const opened = await popup;
+  await opened.waitForLoadState().catch(() => {});
+  assert.equal(reached[0], "/clicked");
+  await opened.close();
+  step("link", "nothing reached outside until the click; the click opened the address in a new window");
+  reached.length = 0;
+
+  assert.deepEqual(page.errors, []);
+  await harness.stop();
+  harness = await start({ ...app, reuseConfig: true });
+  page = await openPage();
+  await verify("reopened");
+  await capture("reopened");
+  assert.deepEqual(page.errors, []);
+  await writeFile(join(evidence, "steps.json"), JSON.stringify(steps, null, 2));
+  console.log("Visualization frame acceptance passed");
+} finally {
+  if (harness) await harness.stop();
+  for (const server of [model, outside]) { server.closeAllConnections(); await new Promise(done => server.close(done)); }
+  removeTreeWithinAllowedRoots(temp, [tmpdir()], "visualization frame fixture");
+}

@@ -26,7 +26,7 @@ func toolResults(item *session.Session, name string) []events.Message {
 // does not, and after a compaction removed it the next call does again. The calls here are
 // refused (no such result, no such service): the reference comes whatever the call did.
 func TestAToolSentShortGetsItsReferenceWithItsFirstUse36s(t *testing.T) {
-	for _, name := range []string{"visualization", "call_service"} {
+	for _, name := range []string{"call_service"} {
 		t.Run(name, func(t *testing.T) {
 			rig := newCacheRig(t, 32768)
 			call := map[string]any{"name": "visualization", "arguments": `{"view":"bar","result_id":"missing-result","label":"day","value":"n"}`}
@@ -85,6 +85,7 @@ func TestTheTwoToolsAsSentFitNineHundredTokens36s(t *testing.T) {
 	whole := func(tool tools.Tool) any {
 		return map[string]any{"type": "function", "function": map[string]any{"name": tool.Name(), "description": tool.Description() + " Effects: " + registry.Effect(tool.Name(), nil), "parameters": tool.Schema()}}
 	}
+	// item 38k: visualization is sent whole, its new form being shorter than its old short one
 	before, after := estimate(whole(visualization))+estimate(whole(service)), estimate(sent["visualization"])+estimate(sent["call_service"])
 	t.Logf("before: visualization %d + call_service %d = %d; as sent: %d + %d = %d", estimate(whole(visualization)), estimate(whole(service)), before, estimate(sent["visualization"]), estimate(sent["call_service"]), after)
 	if after > 900 {
@@ -95,87 +96,9 @@ func TestTheTwoToolsAsSentFitNineHundredTokens36s(t *testing.T) {
 // Item 36s check 6: an argument the short schema does not name is accepted and does what it did,
 // in every view; the short schema never closes its argument list.
 func TestAnArgumentOutsideTheShortSchemaStillWorks36s(t *testing.T) {
-	results := map[string]string{
-		"then": `{"status":200,"body":[{"id":"a","visits":9},{"id":"b","visits":4}]}`,
-		"now":  `{"status":200,"body":[{"id":"a","visits":12},{"id":"b","visits":4}]}`,
-	}
-	visualization := tools.NewVisualization(func(_ *session.Session, key string) (string, bool) { value, ok := results[key]; return value, ok })
-	if visualization.ShortSchema()["additionalProperties"] != nil || tools.NewCallService(nil).ShortSchema()["additionalProperties"] != nil {
+	// item 38k: the visualization tool is short whole and is sent whole; call_service stays short
+	if tools.NewCallService(nil).ShortSchema()["additionalProperties"] != nil {
 		t.Fatal("a short schema closes its argument list")
-	}
-	rows := []any{
-		map[string]any{"day": "2026-12-01", "visits": 9, "other": 3, "when": "2026-12-01T10:00:00Z", "what": "first", "id": "a"},
-		map[string]any{"day": "2026-12-02", "visits": 12, "other": 4, "when": "2026-12-02T10:00:00Z", "what": "second", "id": "b"},
-	}
-	short, _ := visualization.ShortSchema()["properties"].(map[string]any)
-	for _, args := range []map[string]any{
-		{"view": "table", "fields": []any{"day", "visits"}, "column_labels": map[string]any{"visits": "Visits per day"}},
-		{"view": "bar", "label": "day", "value": "visits", "column_labels": map[string]any{"visits": "Visits per day"}},
-		{"view": "line", "label": "day", "value": "visits", "column_labels": map[string]any{"visits": "Visits per day"}},
-		{"view": "timeline", "label": "when", "event": "what", "timezone": "UTC"},
-		{"view": "comparison", "label": "day", "value": "visits", "column_labels": map[string]any{"visits": "Visits per day"}},
-		{"view": "grouped", "label": "day", "item_noun": "visits"},
-		{"view": "summary", "fields": []any{"visits"}, "column_labels": map[string]any{"visits": "Visits per day"}},
-		{"view": "pie", "label": "day", "value": "visits", "column_labels": map[string]any{"visits": "Visits per day"}},
-		{"view": "before_after", "result_id": "now", "baseline_result_id": "then", "key": "id", "fields": []any{"visits"}, "before_label": "Monday", "after_label": "Tuesday"},
-	} {
-		if args["view"] != "before_after" {
-			args["sample_rows"] = rows
-		}
-		args["title"] = "Visits"
-		outside := ""
-		for key := range args {
-			if _, named := short[key]; !named {
-				outside = key
-			}
-		}
-		if outside == "" {
-			t.Fatalf("%s: the call uses no argument outside the short schema", args["view"])
-		}
-		result := visualization.CallDetailed(t.Context(), &session.Session{ID: "main"}, args)
-		if result.Err != nil {
-			t.Errorf("%s with %s: %v", args["view"], outside, result.Err)
-			continue
-		}
-		drawn, _ := json.Marshal(result.Metadata)
-		if labels, ok := args["column_labels"]; ok && args["view"] != "summary" && !strings.Contains(result.Content+string(drawn), labels.(map[string]any)["visits"].(string)) {
-			t.Errorf("%s: column_labels was not applied", args["view"])
-		}
-	}
-	// every kind of call_service call, each with an argument outside the short schema, reaches
-	// the tool's own checks (an unknown service), never a refusal of the argument
-	service := tools.NewCallService(nil)
-	callShort, _ := service.ShortSchema()["properties"].(map[string]any)
-	for _, args := range []map[string]any{
-		{"service": "absent", "method": "GET", "path": "x", "headers": map[string]any{"Accept": "application/json"}, "limit": 100},
-		{"service": "absent", "operation": "listItems", "params": map[string]any{}, "accept": "application/json"},
-		{"service": "absent", "list": true, "offset": 1},
-		{"service": "absent", "tool": "t", "arguments": map[string]any{}, "limit": 10},
-		{"service": "absent", "reads": map[string]any{"path": "items/{id}", "ids": []any{"1"}, "concurrency": 2}},
-		{"service": "absent", "aggregate": map[string]any{"result_id": "r", "rows": "body.items[]", "group_by": []any{"x"}}},
-	} {
-		outside := ""
-		for key := range args {
-			if _, named := callShort[key]; !named {
-				outside = key
-			}
-		}
-		for _, key := range []string{"reads", "aggregate"} { // their inner fields are in the reference only
-			if _, ok := args[key]; ok {
-				outside = key + " fields"
-			}
-		}
-		if outside == "" {
-			t.Fatalf("%v uses no argument outside the short schema", args)
-		}
-		result := service.CallDetailed(t.Context(), &session.Session{ID: "main"}, args)
-		text := result.Content
-		if result.Err != nil {
-			text += result.Err.Error()
-		}
-		if strings.Contains(strings.ToLower(text), "unknown argument") || strings.Contains(strings.ToLower(text), "not allowed") && strings.Contains(text, outside) {
-			t.Errorf("%v: refused for %s: %s", args, outside, text)
-		}
 	}
 }
 

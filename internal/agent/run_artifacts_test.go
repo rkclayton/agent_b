@@ -247,10 +247,7 @@ $bitmap.Dispose()`
 	if len(data) < 8 || string(data[:8]) != "\x89PNG\r\n\x1a\n" {
 		t.Fatalf("delivered raster is not PNG: % x", data)
 	}
-	workbook, _, err := tools.VisualizationWorkbook(map[string]any{"view": "table", "title": "Fixture", "fields": []string{"Name", "Value"}, "rows": []any{[]any{map[string]any{"text": "one"}, map[string]any{"text": "1"}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	workbook := []byte("PK\x03\x04 workbook fixture bytes")
 	command := `[IO.File]::WriteAllBytes((Join-Path (Get-Location) 'report.xlsx'),[Convert]::FromBase64String('` + base64.StdEncoding.EncodeToString(workbook) + `'))`
 	book := runner.executeTool(context.Background(), item, "raster-run", "workbook-call", "shell", map[string]any{"command": command, "deliverables": []any{"report.xlsx", "./report.xlsx", "../outside.xlsx"}})
 	files, _ = book.Metadata["files"].([]any)

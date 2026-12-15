@@ -1,24 +1,23 @@
 package web
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
-	"unicode"
 
 	"harness/internal/projection"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
 
-func (s *Server) visualizationWorkbook(w http.ResponseWriter, r *http.Request) {
+// visualizationFrame serves one finished frame (item 38k) as its own sealed document:
+// no script runs, nothing loads from outside the app, no form submits, and a link opens
+// only in a new window on his click. The page reads its height; nothing in it reaches out.
+func (s *Server) visualizationFrame(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		method(w)
 		return
@@ -35,31 +34,22 @@ func (s *Server) visualizationWorkbook(w http.ResponseWriter, r *http.Request) {
 			entry, ok = s.retainedToolResult(id, key)
 		}
 	}
-	if !ok || entry.Name != "visualization" || entry.Result["ok"] != true || entry.Result["visualization"] == nil {
+	record, _ := entry.Result["visualization"].(map[string]any)
+	body, _ := record["html"].(string)
+	if !ok || entry.Name != "visualization" || entry.Result["ok"] != true || record == nil {
 		http.NotFound(w, r)
 		return
 	}
-	body, title, err := tools.VisualizationWorkbook(entry.Result["visualization"])
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "workbook data is unavailable", "entry_key")
-		return
-	}
-	title = strings.Trim(strings.Map(func(letter rune) rune {
-		if unicode.IsLetter(letter) || unicode.IsNumber(letter) {
-			return unicode.ToLower(letter)
-		}
-		return '-'
-	}, title), "-")
-	if title == "" {
-		title = "breakdown"
-	}
-	name := title + ".xlsx"
+	w.Header().Set("Content-Security-Policy", frameSeal)
+	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
-	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="stylesheet" href="/static/css/frame.css"></head><body class="ab-frame">%s</body></html>`, body)
 }
+
+// frameSeal is the frame's own policy. allow-same-origin without allow-scripts lets the
+// page measure the frame and leaves the frame unable to run anything.
+const frameSeal = "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 
 // VisualizationSource resolves a successful authorized result in the active chat.
 func (s *Server) VisualizationSource(item *session.Session, id string) (string, bool) {

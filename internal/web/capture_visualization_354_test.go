@@ -32,12 +32,9 @@ func TestCaptureDerivedFileFeedsTableAndSummary354(t *testing.T) {
 	server.bus.Publish(events.New(events.ToolCallEvent, chat.ID, "r1", map[string]any{"call_id": id, "name": "read_file", "args": args}))
 	server.bus.Publish(events.New(events.ToolResult, chat.ID, "r1", map[string]any{"call_id": id, "name": "read_file", "ok": true, "preview": value}))
 	view := tools.NewVisualization(server.VisualizationSource)
-	table := view.CallDetailed(t.Context(), chat, map[string]any{"view": "table", "result_id": id, "fields": []any{"total"}})
-	if table.Err != nil || table.Metadata["visualization"] == nil {
+	table := view.CallDetailed(t.Context(), chat, map[string]any{"html": `<ab-table rows="` + id + `" cols="total"></ab-table>`})
+	record, _ := table.Metadata["visualization"].(map[string]any)
+	if table.Err != nil || record == nil || !strings.Contains(record["html"].(string), `<td class="num">7</td>`) || !strings.Contains(record["html"].(string), `<td class="num">5</td>`) {
 		t.Fatalf("table: %+v", table)
-	}
-	summary := view.CallDetailed(t.Context(), chat, map[string]any{"view": "summary", "result_id": id, "value": "total", "aggregate": "sum"})
-	if summary.Err != nil || !strings.Contains(summary.Content, "Total 12") {
-		t.Fatalf("summary: %+v", summary)
 	}
 }

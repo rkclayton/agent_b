@@ -7,6 +7,7 @@ import (
 
 	contextmgr "harness/internal/context"
 	"harness/internal/events"
+	"harness/internal/frame"
 )
 
 func prepareProjection(previous Snapshot, record Record) (Snapshot, map[string]any) {
@@ -776,6 +777,12 @@ func projectToolResult(next Snapshot, record Record, data map[string]any, live b
 			next.taskCard, next.taskCallID = index+1, entry.CallID
 		}
 		entry.Result = cloneMap(data)
+		if entry.Name == "visualization" {
+			// item 38k: a chart saved by the old form is drawn by the new elements
+			if saved, ok := frame.Saved(entry.Result["visualization"]); ok {
+				entry.Result["visualization"] = saved.Record()
+			}
+		}
 		entry.Content = stringValue(data["preview"])
 		if boolValue(data["ok"]) && hasLocatedOutput(*entry) {
 			entry.ToolWorkspace = next.WorkspaceDir

@@ -233,6 +233,8 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			}
 			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "follow fixture done" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
 		}
+		// item 38g: "server error fixture" answers every attempt with a server's stock 500
+		if (user === "server error fixture") { response.writeHead(500, { "Content-Type": "text/plain" }); return void response.end("500 Internal Server Error\n\nServer got itself in trouble"); }
 		// item 38f: "load fixture <seconds> <seconds after>" holds the reply while the model "loads",
 		// then for the seconds after with the model loaded, then answers
 		const loadRun = /^load fixture (\d+) (\d+)$/.exec(user);

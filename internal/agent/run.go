@@ -1769,8 +1769,14 @@ func retryableModelCall(err error) bool {
 		return true
 	}
 	status, _ := serverRefusal(err)
-	return status == 502 || status == 503 || status == 504 || status == 529
+	// item 38g: a 500 is tried again like 502-504, unless it says the prompt does not fit
+	if _, overflow := windowLimitError(err); overflow || promptDoesNotFit.MatchString(fmt.Sprint(err)) {
+		return false
+	}
+	return status == 500 || status == 502 || status == 503 || status == 504 || status == 529
 }
+
+var promptDoesNotFit = regexp.MustCompile(`(?i)context (length|size|window)|too many tokens|prompt is too long|exceeds the`)
 
 func fallbackEligible(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {

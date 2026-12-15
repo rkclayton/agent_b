@@ -1964,7 +1964,11 @@ function noticeContent(session, entry, actionable) {
 		} else if (data.reason === "model_unreachable") {
 			const returned=String(data.detail || "").includes("your message is back in the box"); const line=document.createElement("span"); line.textContent=returned ? "model unreachable · your message is back in the box" : `model unreachable · ${entry.text || session.model_unreachable?.host || "model"}`; if(data.detail) line.title=data.detail; content.append(line);
 		} else if (String(data.detail || "").includes("your message is back in the box")) {
-			content.textContent = `${reason} · your message is back in the box`;
+			// item 38g: a server error keeps its named line and the server's own sentence
+			const lines = String(data.detail).split("\n"), named = /answered HTTP \d+ after/.test(lines[0]);
+			const said = named ? (/chat stream HTTP \d+: ([\s\S]*?)\nyour message is back in the box/.exec(data.detail)?.[1] || "").replace(/\s+/g, " ").trim() : "";
+			content.textContent = [named ? lines[0] : reason, said, "your message is back in the box"].filter(Boolean).join(" · ");
+			if (named) content.title = data.detail;
 		} else if (data.reason === "aborted_mid_tool") {
 			content.textContent = "stopped mid-tool";
 			if (data.detail) content.title = data.detail;

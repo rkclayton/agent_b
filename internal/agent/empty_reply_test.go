@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -159,6 +160,67 @@ func TestClientErrorAndNoneDoNotSwitch2ro(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// item 38g: a model server's 500 uses the attempts left; a 4xx and a 500 saying the prompt does
+// not fit end the run on the first answer; a 500 that outlasts the attempts names the server.
+func runAgainstStandIn(t *testing.T, answer func(call int32, w http.ResponseWriter)) (string, string, int32, []events.Event) {
+	t.Helper()
+	var calls atomic.Int32
+	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { answer(calls.Add(1), w) }))
+	defer main.Close()
+	runner, item, bus, _ := fallbackConnectionFixture(t, main.URL, main.URL, "", 32768)
+	item.Append(events.Message{ID: "u1", Role: "user", Content: "hello", Category: "history"})
+	reason, detail, _ := runner.Run(context.Background(), item, "r1")
+	return reason, detail, calls.Load(), bus.Recent(item.ID)
+}
+
+func TestA500IsTriedAgainAndTheRunContinues38g(t *testing.T) {
+	reason, _, calls, recent := runAgainstStandIn(t, func(call int32, w http.ResponseWriter) {
+		if call == 1 {
+			http.Error(w, "500 Internal Server Error\n\nServer got itself in trouble", http.StatusInternalServerError)
+			return
+		}
+		streamReply(t, w, "answered")
+	})
+	if reason != "done" || calls != 2 {
+		t.Fatalf("reason=%q calls=%d", reason, calls)
+	}
+	retried := false
+	for _, event := range recent {
+		data, _ := event.Data.(map[string]any)
+		if event.Type == events.ModelRetry && data["status"] == 500 && data["attempt"] == 2 && data["class"] != "" {
+			retried = true
+		}
+	}
+	if !retried {
+		t.Fatal("the journal has no retry naming the 500")
+	}
+}
+
+func TestA400AndADoesNotFit500EndOnTheFirstAnswer38g(t *testing.T) {
+	for _, answer := range []struct {
+		status int
+		body   string
+	}{{http.StatusBadRequest, "bad request"}, {http.StatusInternalServerError, "prompt is too long for this model"}} {
+		reason, _, calls, _ := runAgainstStandIn(t, func(_ int32, w http.ResponseWriter) { http.Error(w, answer.body, answer.status) })
+		if reason != "model_error" || calls != 1 {
+			t.Fatalf("%d %q: reason=%q calls=%d", answer.status, answer.body, reason, calls)
+		}
+	}
+}
+
+func TestA500ThatOutlastsTheAttemptsNamesServerTokensAndAttempts38g(t *testing.T) {
+	reason, detail, calls, _ := runAgainstStandIn(t, func(_ int32, w http.ResponseWriter) {
+		http.Error(w, "Server got itself in trouble", http.StatusInternalServerError)
+	})
+	if reason != "model_error" || calls != 4 {
+		t.Fatalf("reason=%q calls=%d", reason, calls)
+	}
+	if !regexp.MustCompile(`^Main \(main-model\) answered HTTP 500 after 4 attempts · sent about \d+ prompt tokens to a 32768-token window\n`).MatchString(detail) ||
+		!strings.Contains(detail, "Server got itself in trouble") {
+		t.Fatalf("stop line = %q", detail)
 	}
 }
 

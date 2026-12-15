@@ -758,6 +758,9 @@ func (x *runState) callModelStep() runOutcome {
 				retryData["cause"], retryData["waited_ms"], retryData["first_byte_wait_s"] = transport.Cause(), transport.WaitMS, transport.WaitMS/1000
 				retryData["reused_connection"], retryData["idle_s"] = transport.Reused, transport.IdleMS/1000
 			}
+			if status, _ := serverRefusal(x.callErr); status > 0 {
+				retryData["status"] = status // item 38g
+			}
 			r.bus.Publish(events.New(events.ModelRetry, x.s.ID, x.runID, retryData))
 			r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": detail}))
 			x.partial, x.answerBegan, x.firstToken = "", false, time.Time{}
@@ -844,6 +847,16 @@ func (x *runState) callModelStep() runOutcome {
 		// item 345 check 3: the class of failure, in words, ahead of the server's own
 		if sentence := failureSentence(modelFailureClass(x.callErr)); sentence != "" {
 			detail = sentence + "\n" + detail
+		}
+		// item 38g: a server error says which server, what was sent against which window, and how
+		// many attempts were made, ahead of the server's own sentence
+		if status, _ := serverRefusal(x.callErr); status >= 500 {
+			unit := "attempts"
+			if attempts == 1 {
+				unit = "attempt"
+			}
+			detail = fmt.Sprintf("%s (%s) answered HTTP %d after %d %s · sent about %d prompt tokens to a %d-token window\n%s",
+				x.connection.Label, x.connection.Model, status, attempts, unit, x.budget.UsedEst, x.connection.Context.NCtx, detail)
 		}
 		return x.stop("model_error", detail, x.turn)
 	}

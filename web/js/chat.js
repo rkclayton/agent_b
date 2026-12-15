@@ -10,7 +10,7 @@ import { setWaitProgress, waitElement } from "./wait.js";
 import { operatorLogEntry } from "./operator-log.js";
 import { operatorExpiryText } from "./operator-status.js";
 import { createThinkingRenderer } from "./reasoning.js";
-import { formatDuration } from "./duration.js";
+import { formatDuration, formatRunTime } from "./duration.js";
 import { compactionFilesSummary } from "./compaction-row.js";
 import { createAttachmentBubble, createDeliveredFile, createFileChip, deliveredSVGURL, fileURL, filesFromResponse, probeFile } from "./deliverables.js";
 import { createApprovalCard } from "./approval.js";
@@ -717,6 +717,7 @@ function groupResponses(entries, activeID) {
       if (!stoppedBeforeDispatch) {
         const finished = forRun(entry.run_id, role);
         finished.outcome = data;
+        finished.endedAt = entry.event.ts;
         if (data.reason === "done") continue;
       }
       grouped.push(entry);
@@ -1005,16 +1006,18 @@ function renderResponse(session, entry) {
       view.finished.className = "chat-finished-answer";
     }
     const cards = responseSourceCards(view, finalBlock, session.id, entry.sources);
-    reconcileChildren(view.finished, [answer, cards, finalBlock.prose.text ? responseActionsRow(session, view, finalBlock.prose, finalBlock) : null].filter(Boolean));
+    reconcileChildren(view.finished, [answer, cards].filter(Boolean));
     nodes.push(view.finished);
-  } else if (!media && view.actions) {
+  }
+  const rated = finalBlock?.prose.text ? finalBlock.prose : media;
+  if (!rated && view.actions) {
     view.actions.node.dispose();
     view.actions = null;
   }
   if (!active && remainingFiles.size) {
     nodes.push(renderDeliveredFiles(session, view, Array.from(remainingFiles)));
   }
-  if (media) nodes.push(responseActionsRow(session, view, media));
+  if (!active && entry.outcome) nodes.push(turnEndLine(view, entry, responseSummary(workSteps).duration, rated && responseActionsRow(session, view, rated, rated === media ? null : finalBlock)));
   reconcileChildren(view.rows, nodes);
   for (const key of view.blocks.keys()) if (!usedBlocks.has(key)) view.blocks.delete(key);
   for (const key of view.visualizations.keys()) if (!visibleVisuals.has(key)) view.visualizations.delete(key);
@@ -1031,6 +1034,29 @@ function modelWaitHover(session) {
   const clock = (value) => new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   return [`Server ${busy.server_kind}`, `${loadWords[busy.state] || busy.state}${busy.signal ? ` (${busy.signal.replace("_", " ")})` : ""}`,
     activity.state_started_at ? `waiting since ${clock(activity.state_started_at)}` : "", busy.heard_at ? `last heard ${clock(busy.heard_at)}` : ""].filter(Boolean).join(" · ");
+}
+
+// item 388: under each finished turn, one line: how it ended, the run's time, when, and the answer's controls
+const stoppedByYou = new Set(["aborted_mid_run", "aborted_mid_tool", "aborted_mid_model", "user_stop", "cancellation_requested"]);
+const endedWords = { model_unreachable: "the model server stopped answering", model_error: "the model server returned an error", model_stream_exhausted: "the model's answer was cut off", length: "the answer reached its length limit", context_exhausted: "the conversation filled the model's window", wall_clock: "the time backstop was reached", cycle: "it repeated itself", malformed_turn: "the model's tool call was cut off", connection_not_runnable: "the connection cannot run", workspace_not_runnable: "the working folder cannot be used", reply_empty: "the model sent an empty reply", reply_empty_reasoning_shown: "the model sent an empty reply" };
+function turnEndLine(view, entry, stepsMS, actions) {
+  const line = view.endLine ||= Object.assign(document.createElement("div"), { className: "chat-turn-end" });
+  const parts = view.endParts ||= { state: document.createElement("span"), time: document.createElement("span"), at: document.createElement("time"), dots: [0, 1].map(() => Object.assign(document.createElement("span"), { className: "chat-turn-end-dot", textContent: "·" })) };
+  const outcome = entry.outcome || {}, reason = outcome.reason || "done";
+  const state = reason === "done" ? "" : stoppedByYou.has(reason) ? "stopped" : "failed";
+  setText(parts.state, !state ? "Done" : state === "stopped" ? "Stopped by you" : `Ended: ${endedWords[reason] || reason.replaceAll("_", " ")}`);
+  parts.state.className = `chat-turn-end-state ${state}`.trim();
+  setText(parts.time, formatRunTime(outcome.time ? activeRunMS(outcome.time) : stepsMS));
+  const ended = new Date(entry.endedAt || entry.items.findLast((item) => item?.responded_at)?.responded_at || "");
+  const known = Number.isFinite(ended.getTime());
+  if (known) {
+    const today = ended.toDateString() === new Date().toDateString();
+    setText(parts.at, today ? ended.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ended.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
+    setAttribute(parts.at, "datetime", ended.toISOString());
+    setAttribute(parts.at, "title", ended.toLocaleString([], { dateStyle: "full", timeStyle: "medium" }));
+  }
+  reconcileChildren(line, [parts.state, parts.dots[0], parts.time, known && parts.dots[1], known && parts.at, actions].filter(Boolean));
+  return line;
 }
 
 function responseActionsRow(session, view, item, block) {
@@ -1057,7 +1083,7 @@ function responseActionsRow(session, view, item, block) {
       const answer = block && view.blocks.get(block.key)?.answer;
       openFeedback({ target, label: chatName(current), excerpt: answer ? () => visibleFeedbackText(answer) : null }, trigger, value);
     };
-    view.actions = { item, node: createResponseActions(document, { id: item.key, markdown: block ? item.text : "", spoken, respondedAt: item.responded_at, rate }) };
+    view.actions = { item, node: createResponseActions(document, { id: item.key, markdown: block ? item.text : "", spoken, rate }) };
   }
   view.actions.item = item;
   return view.actions.node;
@@ -1164,7 +1190,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const lastAction = active && !session.pending_approval && liveActivityLook(session) === "thinking" ? lastActivityLabel(items, session.workspace_dir) : "";
   const prefix = active
     ? [activeCommand ? `Running ${commandTarget}` : liveActivityText(session, now, blocker?.label, false), lastAction].filter(Boolean).join(" · ")
-    : `Worked ${formatDuration(duration) || "0 s"}${actions ? ` · ${actions}` : ""}`;
+    : actions ? actions[0].toUpperCase() + actions.slice(1) : "Worked";
   const tokenDetail = usage ? `${usage.sent.toLocaleString()} sent · ${usage.cached.toLocaleString()} cached · ${usage.written.toLocaleString()} written${usage.cache_unknown ? ` · cache not reported for ${usage.cache_unknown} ${usage.cache_unknown === 1 ? "call" : "calls"}` : ""}` : "";
   // item 363: while working, the head's tooltip is one line that holds still; it repeated the live
   // words and changed with every tick, so it flashed in and out under a resting pointer
@@ -1215,14 +1241,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
     setText(work.fileLabel, fileText);
     countNode = work.runID && work.available !== false ? work.fileToggle : work.fileLabel;
   }
-  if (!session.read_only_history && !active && changed && work.runID && !work.undo) {
-    const undo = document.createElement("button"); undo.type = "button"; undo.className = "chat-work-undo";
-    artifactAction(undo, "Undo file changes", "↶");
-    undo.onclick = async () => { if (!await requestConfirmation("Undo file changes from this run? File tools only.", { confirmLabel: "Undo" })) return; undo.disabled = true; try { const result = await api("/api/file-undo", { session_id:session.id, run_id:work.runID, confirm:true }); work.result = [...(result.restored || []).map((name) => `restored ${name}`), ...(result.skipped || []).map((name) => `left changed ${name}`)].join(" · ") || "nothing to restore"; } catch (error) { work.result = error.message; undo.disabled = false; } render(); };
-    work.undo = undo;
-  }
-  const undo = !session.read_only_history && !active && changed && work.runID && work.available !== false ? work.undo : null;
-  reconcileChildren(work.head, [work.summaryToggle, countNode, undo].filter(Boolean));
+  reconcileChildren(work.head, [work.summaryToggle, countNode].filter(Boolean));
   if (work.result) { if (!work.outcome) { work.outcome = document.createElement("span"); work.outcome.className = "chat-work-undo-result"; work.controls.append(work.outcome); } setText(work.outcome, work.result); }
   const children = [work.controls, work.rows];
   if (work.filesOpen && work.runID) children.push(renderFileUndoList(session, work));
@@ -1417,6 +1436,14 @@ function renderFileUndoList(session, work) {
     nodes.push(item);
   }
   for (const id of views.keys()) if (!used.has(id)) views.delete(id);
+  // item 388: undoing the run's changes is the last row of the list it undoes
+  if (canUndo && work.files?.length) {
+    if (!work.undo) {
+      const undo = work.undo = document.createElement("button"); undo.type = "button"; undo.className = "chat-file-undo-all"; undo.textContent = "↶ Undo these changes";
+      undo.onclick = async () => { if (!await requestConfirmation("Undo file changes from this run? File tools only.", { confirmLabel: "Undo" })) return; undo.disabled = true; try { const result = await api("/api/file-undo", { session_id:session.id, run_id:work.runID, confirm:true }); work.result = [...(result.restored || []).map((name) => `restored ${name}`), ...(result.skipped || []).map((name) => `left changed ${name}`)].join(" · ") || "nothing to restore"; } catch (error) { work.result = error.message; undo.disabled = false; } render(); };
+    }
+    nodes.push(work.undo);
+  }
   reconcileChildren(list, nodes);
   return list;
 }

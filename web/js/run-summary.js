@@ -1,3 +1,4 @@
+import { formatRunTime } from "./duration.js";
 // where the run's time went, as a sentence.
 //
 // The operator was shown a dense one-line version of this and said: "that's not
@@ -16,15 +17,7 @@ const detailFloorMS = 10_000;
 
 function clock(milliseconds) {
   const value = Math.max(0, Math.round(Number(milliseconds) || 0));
-  if (value < 1000) return `${value} ms`;
-  const seconds = Math.round(value / 1000);
-  if (seconds < 60) return `${seconds} s`;
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  if (minutes < 60) return rest ? `${minutes} min ${rest} s` : `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  const restMinutes = minutes % 60;
-  return restMinutes ? `${hours} h ${restMinutes} min` : `${hours} h`;
+  return value < 1000 ? `${value} ms` : formatRunTime(value);
 }
 
 function count(value, singular, plural) {

@@ -39,7 +39,7 @@ test("live activity gives each model phase a measured status", () => {
   assert.equal(modelRequestText({ stream: { reasoning_chars: 605, total_chars: 605, rate: 37, rate_started_at: 1 } }), "thinking · ~37 tok/s");
   assert.equal(modelRequestText({ stream: { reasoning_chars: 605, total_chars: 750, rate: 41, rate_started_at: 1 } }), "writing · ~41 tok/s");
   assert.equal(modelRequestText({ stream: { reasoning_chars: 0, total_chars: 4, rate: 0, rate_started_at: 0 } }), "writing");
-  assert.equal(modelRequestText({ stream: { tool_calls: [{ name: "run_script", argument_bytes: 12400, started_at: 1000, last_chunk_at: 131000 }] } }), "calling run_script · 12 kB · 2m10s");
+  assert.equal(modelRequestText({ stream: { tool_calls: [{ name: "run_script", argument_bytes: 12400, started_at: 1000, last_chunk_at: 131000 }] } }), "calling run_script · 12 kB · 2m 10s");
   assert.equal(modelRequestText({}, { detail: "model unreachable · trying again · try 2 of 4" }), "model unreachable · trying again · try 2 of 4");
   assert.equal(liveActivityText(running({ stage: "execute", stage_state: "enter", active_tool: "read_file" })), "running read_file · 0s");
   assert.equal(liveActivityText(running({ stage: "execute", stage_state: "enter" })), "running tool — target unknown · 0s");
@@ -69,9 +69,9 @@ test("stream caret exists only beside unfinished prose that has started arriving
 
 test("every live status has elapsed time and never invents zero tokens 2qf", () => {
   const now = 66_000;
-  assert.equal(liveActivityText(running({ started_at: 6_000, stage: "call_model", stage_state: "enter", progress: {}, stream: { started_at: 6_000 } }), now), "connecting · 1m00s");
-  assert.equal(liveActivityText(running({ started_at: 6_000, stage: "execute", stage_state: "enter", active_tool: "shell", tool_target: "dotnet test", tool_last_line: "Passed 41 tests" }), now), "running shell dotnet test · Passed 41 tests · 1m00s");
-  assert.equal(liveActivityText(running({ started_at: 6_000, stage: "execute", stage_state: "enter", active_tool: "delegate", delegate: { status: "running", stage: "execute", tool: "read_file", target: "src/main.go", turn: 3 } }), now), "delegate — running read_file src/main.go · turn 3 · 1m00s");
+  assert.equal(liveActivityText(running({ started_at: 6_000, stage: "call_model", stage_state: "enter", progress: {}, stream: { started_at: 6_000 } }), now), "connecting · 1m 00s");
+  assert.equal(liveActivityText(running({ started_at: 6_000, stage: "execute", stage_state: "enter", active_tool: "shell", tool_target: "dotnet test", tool_last_line: "Passed 41 tests" }), now), "running shell dotnet test · Passed 41 tests · 1m 00s");
+  assert.equal(liveActivityText(running({ started_at: 6_000, stage: "execute", stage_state: "enter", active_tool: "delegate", delegate: { status: "running", stage: "execute", tool: "read_file", target: "src/main.go", turn: 3 } }), now), "delegate — running read_file src/main.go · turn 3 · 1m 00s");
   for (const activity of [
     { started_at: 1, stage: "assemble", stage_state: "enter" },
     { started_at: 1, stage: "call_model", stage_state: "enter", progress: {}, stream: {} },

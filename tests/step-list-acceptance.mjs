@@ -44,7 +44,7 @@ const openTurn = async () => {
 const done = async () => {
   await page.waitForFunction(() => {
     const folds = document.querySelectorAll("#chat-log .chat-work-fold"), last = folds[folds.length - 1];
-    return /^Worked/.test(last?.querySelector(".chat-work-summary")?.textContent || "") && /step list done/.test(last.closest(".chat-entry")?.textContent || "");
+    return !!last?.closest(".chat-entry")?.querySelector(".chat-turn-end") && /step list done/.test(last.closest(".chat-entry")?.textContent || "");
   }, null, { timeout: 240000 });
 };
 // a row is a direct child of the opened list that is not a file change drawn under its step

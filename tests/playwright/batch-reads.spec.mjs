@@ -52,12 +52,12 @@ test("a batch read reports partial coverage from its responses", async ({}, test
     expect(toolMessage).toContain('"coverage":"PARTIAL: 133 of 145 distinct targets fully read; 7 failed; 5 not read; resume with reads.resume receipt-');
     expect(toolMessage).toContain('"duplicates":2');
 
-    const fold = page.getByRole("button", { name: /Worked/ }).first();
+    const fold = page.locator(".chat-work-summary-toggle").first();
     if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
     await expect(page.getByRole("button", { name: /Read 133 of 145 · tickets · partial/ })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("batch-reads-1280.png") });
     await page.reload();
-    const reopened = page.getByRole("button", { name: /Worked/ }).first();
+    const reopened = page.locator(".chat-work-summary-toggle").first();
     await expect(reopened).toBeVisible({ timeout: 15_000 });
     if (await reopened.getAttribute("aria-expanded") !== "true") await reopened.click();
     await expect(page.getByRole("button", { name: /Read 133 of 145 · tickets · partial/ })).toBeVisible();

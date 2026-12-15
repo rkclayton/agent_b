@@ -93,7 +93,7 @@ test("377 edit changes share the step and only the requested file gets a card", 
     await expect(editRow(2).locator(".chat-file-change")).toHaveCount(0);
     await fixture.emit(rows, false);
     await checkCodeOnce([1]);
-    await expect(page.getByRole("button", { name: "Undo file changes" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Undo these changes/ })).toHaveCount(0);
     await fixture.emit(rows, true);
     await expect(cards).toHaveCount(1);
     await expect(cards).toContainText("report.txt");
@@ -105,8 +105,8 @@ test("377 edit changes share the step and only the requested file gets a card", 
     await files.press("Enter");
     await expect(page.getByRole("button", { name: "Undo this file" })).toBeVisible();
     expect(calls).toEqual(["GET", "GET"]);
-    const undo = page.getByRole("button", { name: "Undo file changes" });
-    await expect(undo).toHaveClass(/artifact-action/);
+    const undo = page.getByRole("button", { name: /Undo these changes/ });
+    await expect(undo).toHaveClass(/chat-file-undo-all/);
     for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
       await page.setViewportSize({width, height});
       if (width === 304) await page.evaluate(() => {
@@ -500,7 +500,7 @@ test("one turn work line stays above chronological steps 337", async ({ browser 
     await expect(page.locator(".approval-card:visible")).toHaveCount(1);
     await head.click();
     await fixture.emit(finished, true, { pending_approval: null });
-    await expect(head).toHaveText(/Worked 24\.0 s.*read a file.*260 tokens/);
+    await expect(head).toHaveText(/^Read a file.*260 tokens/);
     await expect(head).toHaveAttribute("aria-expanded", "true");
     await head.click();
     await expect(head).toHaveAttribute("aria-expanded", "false");
@@ -861,10 +861,10 @@ test("323 holds the pause timer and shows only worked time", async ({ browser },
           reason: "done", time: { total_ms: 80000, waiting_ms: 60000, model_ms: 18000, tool_ms: 2000 } } } }],
         true, { pending_approval: null, run: { status: "idle", last_run_id: "run" } });
       if (width === 304) await showChat();
-      await expect(page.locator(".chat-work-summary-toggle")).toContainText("Worked 20.0 s");
+      await expect(page.locator(".chat-turn-end")).toContainText(/Done\s*·\s*20s/);
       await page.locator(".chat-work-summary-toggle").scrollIntoViewIfNeeded();
       const failures = await page.evaluate(collectLayoutSnapshot, "body").then(auditLayoutSnapshot);
-      expect(failures.filter(({ element }) => element.includes("Worked"))).toEqual([]);
+      expect(failures.filter(({ element }) => element.includes("chat-turn-end") || element.includes("chat-work-summary"))).toEqual([]);
       await page.screenshot({ path: testInfo.outputPath("finished-" + width + ".png") });
     }
   } finally {
@@ -905,7 +905,7 @@ test("finished work keeps same-target calls and thoughts in journal order 303", 
       await fixture.emit([thought(0), ask, fetch(0), thought(1), fetch(1), thought(2), fetch(2), thought(3), fetch(3), thought(4), thought(5), final], true);
       const head = page.locator(".chat-work-summary-toggle");
       const actions = width === 304 ? "1 question, 4 pages" : "asked you 1 question, fetched 4 pages";
-      await expect(head).toHaveText(`Worked 26.8 s · ${actions}, thought 6 times`);
+      await expect(head).toHaveText(`${actions[0].toUpperCase()}${actions.slice(1)}, thought 6 times`);
       await expect(head).toHaveAttribute("aria-expanded", "false");
       await head.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath(`collapsed-${width}.png`) });
@@ -2328,14 +2328,14 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   const finished = await open("idle", "finished-2ql.test");
   const worked = finished.page.locator(".chat-work-summary");
   await expect(worked).toHaveCount(1);
-  await expect(worked).toContainText(/Worked .*ran 2 commands, continued once.*read a file/);
+  await expect(worked).toContainText(/Ran 2 commands, continued once.*read a file/);
   await expect(finished.page.getByText("The synthetic release proof is complete.")).toBeVisible();
   await expect(finished.page.getByText("Checked the build inputs.")).toBeVisible();
   await expect(finished.page.locator("#chat-status-line")).toHaveCount(0);
   await expect(worked.last()).toContainText("3 files · file tools only");
-  await expect(finished.page.getByRole("button", { name: "Undo file changes" })).toHaveCount(1);
+  await expect(finished.page.getByRole("button", { name: /Undo/ })).toHaveCount(0);
   const restingSummary = await worked.last().textContent();
-  expect(restingSummary).toMatch(/Worked .*read a file.*3 files/);
+  expect(restingSummary).toMatch(/^Ran .*read a file.*3 files/);
   await mkdir("logs/evidence/rel-1.62.36/captures", { recursive:true }); await mkdir("logs/evidence/rel-1.62.58/captures", { recursive:true });
   await finished.page.setViewportSize({ width:1280, height:860 });
   await finished.page.screenshot({ path:"logs/evidence/rel-1.62.36/captures/undo-file-changes-1280x860.png", fullPage:true });

@@ -365,7 +365,7 @@ test("repeated successful work regroups live and retained steps without closing 
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: "View all", exact: true })).toBeVisible();
   await app.update();
-  await expect(toggle).toContainText("Worked");
+  await expect(toggle).not.toContainText(/\d+ steps? ·/);
   await toggle.click();
   await expect(repeats.locator("summary > .chat-work-phrase")).toHaveText([
     "Edited cat-draw.ps1 6 times", "Edited cat-draw.ps1 2 times", "Edited cat-draw.ps1 3 times",

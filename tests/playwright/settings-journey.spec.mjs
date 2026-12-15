@@ -1466,7 +1466,7 @@ test("finished turns undo their own real file changes before and after restart 2
 	await alpha.locator(".chat-file-undo").first().click();
 	await page.locator(".confirm-popover").getByRole("button", { name: "Undo", exact: true }).click();
 	await expect(alpha.getByRole("button", { name: /1 files? changed/ })).toBeVisible();
-	await alpha.getByRole("button", { name: "Undo file changes" }).click();
+	await alpha.getByRole("button", { name: /Undo these changes/ }).click();
 	await page.locator(".confirm-popover").getByRole("button", { name: "Undo", exact: true }).click();
 	await expect(alpha.locator(".chat-work-undo-result")).toContainText("restored undo-alpha-two.txt");
 	for (const suffix of ["one", "two"]) expect(await readFile(join(workspace, `undo-alpha-${suffix}.txt`), "utf8")).toBe(original(`alpha-${suffix}`));
@@ -1490,7 +1490,7 @@ test("finished turns undo their own real file changes before and after restart 2
 	for (const file of await beta.locator(".chat-file-open").all()) await file.click();
 	await expect(beta.locator(".chat-file-diff")).toHaveCount(2);
 	const betaUndo = page.waitForRequest((request) => request.url().endsWith("/api/file-undo") && request.method() === "POST");
-	await beta.getByRole("button", { name: "Undo file changes" }).click();
+	await beta.getByRole("button", { name: /Undo these changes/ }).click();
 	await page.locator(".confirm-popover").getByRole("button", { name: "Undo", exact: true }).click();
 	expect((await betaUndo).postDataJSON().run_id).toBe(runIDs.beta);
 	await expect(beta.locator(".chat-work-undo-result")).toContainText("restored undo-beta-one.txt");
@@ -1498,7 +1498,8 @@ test("finished turns undo their own real file changes before and after restart 2
 		expect(await readFile(join(workspace, `undo-beta-${suffix}.txt`), "utf8")).toBe(original(`beta-${suffix}`));
 		expect(await readFile(join(workspace, `undo-gamma-${suffix}.txt`), "utf8")).toBe(`gamma-${suffix}-changed\n`);
 	}
-	await gamma.getByRole("button", { name: "Undo file changes" }).click();
+	await gamma.getByRole("button", { name: "2 files changed" }).click();
+	await gamma.getByRole("button", { name: /Undo these changes/ }).click();
 	await page.locator(".confirm-popover").getByRole("button", { name: "Undo", exact: true }).click();
 	await expect(gamma.locator(".chat-work-undo-result")).toContainText("restored undo-gamma-one.txt");
 	for (const suffix of ["one", "two"]) expect(await readFile(join(workspace, `undo-gamma-${suffix}.txt`), "utf8")).toBe(original(`gamma-${suffix}`));

@@ -288,7 +288,7 @@ async function capture(exe, evidence, only = "") {
 		assert.equal(await page.locator("#chat-log .chat-response .approval-decided").count(), 5, "five decided lines drawn inside the turn");
 		await captureState(page, "Chat", "decided-in-turn-open", size, true, "#chat-log");
 		// Item 343: a finished answer with numbered sources, its source folds and its
-		// controls (Copy, Speak, the recorded time); pointing at it moves no text.
+		// end line (item 388: Done, the time, Copy, Speak, the ratings); pointing at it moves no text.
 		await page.evaluate(async () => {
 			const busURL = performance.getEntriesByType("resource").map((entry) => entry.name).find((name) => name.endsWith("/js/bus.js"));
 			const { store, reduce } = await import(busURL);
@@ -299,12 +299,13 @@ async function capture(exe, evidence, only = "") {
 				{ type: "tool", key: "layout-sources-read", run_id: runID, name: "read_file", args: { path: "notes/plan.md", line: 12, lines: 8 }, result: { ok: true, ms: 4, preview: "12 Importer first, export second.\n13 Keep the old path one release." } },
 				{ type: "agent", key: "layout-sources-answer", run_id: runID, done: true, responded_at: "2026-12-06T06:10:00Z",
 					text: "Release 4.2 ships the importer and drops the legacy export [1]; our plan keeps the old path one more release [2].\n\n[1] Release notes — http://docs.example.test/release\n[2] Plan — notes/plan.md#L12" },
+				{ type: "notice", key: "layout-sources-stop", run_id: runID, event: { type: "run.stopped", ts: "2026-12-06T06:10:01Z", data: { reason: "done", time: { total_ms: 48000 } } } },
 			];
 			reduce({ type: "snapshot", data: { ...store, incremental: false, sessions: { ...store.sessions, [id]: { ...old, history_start: 0, history_end: chat.length, history_total: chat.length, cursor: { generation: "layout-sources", offset: Date.now() }, chat, pending_approval: null, run: { ...old.run, run_id: runID, status: "idle" } } } } });
 		});
 		await page.locator("#chat-log .chat-sources").waitFor();
 		assert.equal(await page.locator("#chat-log .chat-source-card").count(), 2, "two source folds");
-		assert.equal(await page.locator("#chat-log .chat-response-actions button").count(), 2, "Copy and Speak");
+		assert.equal(await page.locator("#chat-log .chat-turn-end .chat-response-actions button").count(), 4, "Copy, Speak and the two ratings, on the end line");
 		const prose = page.locator("#chat-log .chat-response-final").first();
 		// the answer's place in the transcript's content, so a scroll by the hover
 		// itself is not mistaken for text moving.

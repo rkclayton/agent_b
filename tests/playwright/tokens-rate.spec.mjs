@@ -37,7 +37,7 @@ test("the head shows the rate while answering, the total when settled, and Activ
     await expect(head).not.toHaveText(/\d+ tokens/);
     await page.screenshot({ path: join(evidence, "answering-1280.png") });
     // settled: the time it took and the tokens the model wrote
-    await expect(head).toHaveText(/^Worked /, { timeout: 30_000 });
+    await expect(page.locator(".chat-turn-end")).toHaveCount(1, { timeout: 30_000 });
     const totals = page.locator(".chat-work-summary-toggle").last();
     await expect(totals).toContainText("· 3 tokens");
     await page.reload();

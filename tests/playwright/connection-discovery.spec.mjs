@@ -230,7 +230,7 @@ test("large tool results load only when a retained row opens 2zs", async () => {
       const requests = [];
       page.on("request", (request) => { if (request.url().includes("/tool-result?")) requests.push(request.url()); });
       await page.goto(`${fixture.base}/chat?session=${id}`, { waitUntil: "domcontentloaded" });
-      const work = page.getByRole("button", { name: /^Worked/ });
+      const work = page.locator(".chat-work-summary-toggle").first();
       await expect(work).toBeVisible({ timeout: 30000 });
       const paintMS = await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(performance.now())))));
       await work.click();

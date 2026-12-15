@@ -1012,7 +1012,7 @@ if (args.journey && !["scheduled-work", "skills", "chat-management"].includes(ar
     await waitProjectedChatText(sessionID, "SCRATCH FILE COMPLETE", name);
     const response = page.locator(".chat-response").filter({ hasText: "SCRATCH FILE COMPLETE" });
     await response.getByRole("button", { name: /files? changed/ }).click();
-    await response.getByRole("button", { name: "Undo file changes" }).click();
+    await response.getByRole("button", { name: /Undo these changes/ }).click();
     await page.locator(".confirm-popover").getByRole("button", { name: "Undo", exact: true }).click();
     await response.locator(".chat-work-undo-result").waitFor({ state: "visible" });
   } else {
@@ -2069,7 +2069,7 @@ if (realModel) {
       text: document.querySelector('#chat-log')?.innerText || ''
     };
   });
-  assert.match(missingArgsInitial.collapsed, /^Worked /);
+  assert.doesNotMatch(missingArgsInitial.collapsed, /\d (ms|s)\b/, "the run time is on the end line only");
   assert.doesNotMatch(missingArgsInitial.collapsed, /failed/);
   assert.equal(missingArgsFixture.rows, 3);
   assert.equal(missingArgsFixture.responseAlarm, false);
@@ -2193,8 +2193,8 @@ if (realModel) {
       details: [...document.querySelectorAll('.chat-response')].at(-1).querySelectorAll('.chat-work-rows .tool-detail').length,
       text: document.querySelector('#chat-log')?.innerText || ''
   }));
-  // the recorded steps took 4 + 3 + 5 + 7 + 6 ms; collapsed, nothing below the head.
-  assert.equal(groupingInitial.collapsed, "Worked 25 ms · read 3 files, thought 2 times");
+  // collapsed, the head says what it did and nothing is below it.
+  assert.equal(groupingInitial.collapsed, "Read 3 files, thought 2 times");
   assert.equal(groupingInitial.collapsedRows, 0);
   // open: the five recorded rows, in the order they were recorded, each a row of the one list.
   assert.deepEqual(groupingOpen.keys, ["group:read-1", "thought:group:thin", "group:read-2", "thought:group:long", "group:read-3"]);
@@ -2335,8 +2335,8 @@ if (realModel) {
     };
   });
   assert.deepEqual(initial.prose, []);
-  // two tool turns; the recorded steps took 4 + 5 + 3 ms.
-  assert.equal(initial.worked, "Worked 12 ms · read a file, ran a command, used search_text");
+  // two tool turns.
+  assert.equal(initial.worked, "Read a file, ran a command, used search_text");
   assert.equal(initial.rows, 0);
   await page.locator(".chat-response").last().locator(".chat-work-summary-toggle").click();
   const expandedProse = await page.evaluate((head) => {

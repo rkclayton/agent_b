@@ -122,3 +122,97 @@ test("closing the panel or leaving the chat sends nothing 38d", async () => {
   await sleep(500);
   assert.equal(deliveries.length, sent, "nothing was sent");
 });
+
+// Item 388: one end line under each finished turn: how it ended, the run's time, when, and the
+// answer's controls; hidden until the pointer or focus is in the turn, taking its space throughout.
+const lastTurn = () => page.locator(".chat-response").last();
+const endLine = () => lastTurn().locator(".chat-turn-end");
+async function sendAndEnd(text, { stop = false } = {}) {
+  const before = await page.locator(".chat-turn-end").count();
+  await page.locator("#chat-composer textarea").fill(text);
+  await page.keyboard.press("Enter");
+  if (stop) {
+    await page.locator('#chat-send[data-mode="stop"]').waitFor({ timeout: 15000 });
+    await sleep(1500);
+    assert.equal(await page.locator(".chat-turn-end").count(), before, "no end line while the run works");
+    await page.locator("#chat-send").click();
+  }
+  await page.waitForFunction((count) => document.querySelectorAll(".chat-turn-end").length > count, before, { timeout: 60000 });
+  await page.mouse.move(2, 2);
+  await sleep(300);
+}
+const ending = () => endLine().evaluate((line) => ({
+  text: [...line.children].filter((node) => !node.matches(".chat-response-actions")).map((node) => node.textContent).join(" "),
+  title: line.querySelector("time")?.title || "", opacity: getComputedStyle(line).opacity,
+  buttons: [...line.querySelectorAll(".chat-response-action")].map((button) => button.getAttribute("aria-label")),
+  height: line.closest(".chat-response").getBoundingClientRect().height,
+}));
+
+test("a finished turn ends with one line, shown on hover and focus, moving nothing (388 checks 1-3)", async () => {
+  await sendAndEnd("hello again");
+  const hidden = await ending();
+  assert.equal(hidden.opacity, "0", "hidden while the pointer is elsewhere");
+  assert.match(hidden.text, /^Done · \d+s · \d{1,2}:\d{2}( [AP]M)?$/, hidden.text);
+  assert.ok(hidden.title.length > hidden.text.split(" · ").at(-1).length, "the full date and time on hover");
+  assert.equal(hidden.buttons.length, 4, "copy, read aloud and both ratings");
+  assert.deepEqual([hidden.buttons[0], ...hidden.buttons.slice(2)], ["Copy response", "Rate response thumbs up", "Rate response thumbs down"]);
+  assert.equal(await lastTurn().locator(".chat-finished-answer .chat-response-actions").count(), 0, "nothing to the right of the answer");
+  assert.doesNotMatch(await lastTurn().innerText(), /Worked \d/, "no Worked <n> s");
+  await lastTurn().hover();
+  const shown = await ending();
+  assert.equal(shown.opacity, "1", "shown with the pointer over the turn");
+  assert.equal(shown.height, hidden.height, "showing it moves nothing");
+  await page.mouse.move(2, 2);
+  await endLine().locator(".chat-response-action").first().focus();
+  assert.equal((await ending()).opacity, "1", "shown while keyboard focus is in it");
+});
+
+test("stopped by him and ended by the server each say so; reopened, every line is the same (388 checks 1 and 3)", async () => {
+  await sendAndEnd("load fixture 30 0", { stop: true });
+  const stopped = await ending();
+  assert.match(stopped.text, /^Stopped by you · \d+s · /, stopped.text);
+  assert.ok(!stopped.buttons.includes("Copy response") && !stopped.buttons.includes("Speak response"), "no copy or read aloud without answer text");
+  await sendAndEnd("server error fixture");
+  const failed = await ending();
+  assert.match(failed.text, /^Ended: the model server returned an error · \d+s · /, failed.text);
+  const before = await page.locator(".chat-turn-end").evaluateAll((lines) => lines.map((line) => line.textContent));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForFunction((count) => document.querySelectorAll(".chat-turn-end").length === count, before.length, { timeout: 15000 });
+  assert.deepEqual(await page.locator(".chat-turn-end").evaluateAll((lines) => lines.map((line) => line.textContent)), before, "the same lines after reopening");
+  if (out) {
+    try {
+      for (const [name, width] of [["1280", 1280], ["narrow", 304]]) {
+        await page.setViewportSize({ width, height: 860 });
+        if (width < 400) {
+          await page.evaluate(() => localStorage.setItem("agentb.chat-list", JSON.stringify({ width: 240, hidden: true })));
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await page.locator(".chat-turn-end").nth(before.length - 1).waitFor({ state: "attached" });
+        }
+        await sleep(400);
+        for (const [kind, turn] of [["done", page.locator(".chat-response").filter({ hasText: "ui harness reply" }).last()], ["stopped", page.locator(".chat-response").nth(before.length - 2)], ["ended", lastTurn()]]) {
+          await turn.scrollIntoViewIfNeeded();
+          await turn.hover();
+          await turn.screenshot({ path: join(out, `388-end-line-${kind}-${name}.png`) });
+        }
+      }
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 860 });
+      await page.evaluate(() => localStorage.removeItem("agentb.chat-list"));
+    }
+  }
+});
+
+test("undo is the last row of the opened files list, with its confirmation and result (388 check 4)", async () => {
+  await sendAndEnd("acceptance: undo-files alpha");
+  const turn = lastTurn();
+  assert.equal(await turn.getByRole("button", { name: "Undo file changes" }).count(), 0, "not on the turn head");
+  await turn.getByRole("button", { name: /files? changed/ }).click();
+  const last = turn.locator(".chat-file-list > :last-child");
+  await last.waitFor();
+  assert.equal(await last.textContent(), "↶ Undo these changes");
+  if (out) await turn.screenshot({ path: join(out, "388-undo-row.png") });
+  await last.click();
+  await page.locator(".confirm-popover").getByRole("button", { name: "Undo", exact: true }).click();
+  await turn.locator(".chat-work-undo-result").waitFor({ state: "visible" });
+  assert.match(await turn.locator(".chat-work-undo-result").textContent(), /restored undo-alpha-one\.txt/);
+});

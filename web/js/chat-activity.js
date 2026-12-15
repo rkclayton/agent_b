@@ -1,3 +1,4 @@
+import { formatRunTime } from "./duration.js";
 // run.paused_for's fixed words (docs/app-message-v1.md); "approval" keeps the plain wording.
 const pausedWords = { credential: "credential needed", answer: "waiting for your answer" };
 
@@ -144,8 +145,7 @@ function formatElapsed(start, end) {
 }
 
 export function formatClock(milliseconds) {
-  const seconds = Math.max(0, Math.floor(Number(milliseconds || 0) / 1000));
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
+  return formatRunTime(milliseconds);
 }
 
 export function showsStreamCaret(entry) {

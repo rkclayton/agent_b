@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"harness/internal/config"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
@@ -146,6 +147,18 @@ func (r *Runner) reviewOperatorInvocation(ctx context.Context, chat *session.Ses
 // outsideSource names, in the harness's own words, the outside content a tool
 // result brought into the chat. It uses only what the harness recorded about
 // the call — a host, a file name, a service name — never the content itself.
+// ownService says the call names a service saved in his settings by name; a bare address is not
+// one, even when it reaches the same host.
+func ownService(cfg config.Config, args map[string]any) bool {
+	name, _ := args["service"].(string)
+	name = strings.TrimSpace(name)
+	if name == "" || strings.Contains(name, "://") {
+		return false
+	}
+	_, saved := cfg.Services[name]
+	return saved
+}
+
 func outsideSource(name string, args map[string]any) string {
 	text := func(key string) string { value, _ := args[key].(string); return strings.TrimSpace(value) }
 	switch name {

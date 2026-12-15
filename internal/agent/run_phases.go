@@ -1116,7 +1116,17 @@ func (x *runState) runRawTool(item *runToolResult) {
 			if attachmentRead || item.call.Name == "read_file" && savedToolResultRead(item.args) {
 				item.untrusted = true
 			}
-			if item.untrusted || item.call.Name == "call_service" && item.metadata["status"] != nil {
+			// item 359 (his ruling, 2026-12-07): a reply from a service saved in his settings —
+			// typed there by him, or proposed by the agent and approved on his card — does not
+			// mark the chat as having read outside content; every other source does
+			own := item.call.Name == "call_service" && ownService(r.cfg(), item.args)
+			if own {
+				if item.metadata == nil {
+					item.metadata = map[string]any{}
+				}
+				item.metadata["own_service"] = true
+			}
+			if !own && (item.untrusted || item.call.Name == "call_service" && item.metadata["status"] != nil) {
 				// the command confirmation names this source; reading an
 				// attachment keeps the attachment's own name, recorded when it
 				// arrived, rather than its extracted text's file.

@@ -785,6 +785,10 @@ func projectToolResult(next Snapshot, record Record, data map[string]any, live b
 }
 
 func exposedToolResult(data map[string]any) bool {
+	// item 359: a reply from a service saved in his settings is not outside content
+	if boolValue(data["own_service"]) {
+		return false
+	}
 	return boolValue(data["ok"]) &&
 		(boolValue(data["untrusted"]) || (stringValue(data["name"]) == "call_service" && data["status"] != nil))
 }

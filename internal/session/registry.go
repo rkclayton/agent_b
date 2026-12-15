@@ -1377,7 +1377,8 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string, selectAg
 	s.MemoryBlock, s.MemoryPath, s.AgentMemoryBlock, s.AgentMemoryPath, s.Budget = memoryBlock, memoryPath, agentMemoryBlock, agentMemoryPath, initialBudget(connection)
 	s.mu.Unlock()
 	data := map[string]any{"session_id": id, "agent_id": agentID, "owner_id": ownerID, "connection_id": connectionID, "agent_name": agent.Name, "b_connection": connection.Label, "runnable": true, "not_runnable_reason": "", "memory_path": memoryPath, "memory_content": memoryBlock, "agent_memory_path": agentMemoryPath, "agent_memory_content": agentMemoryBlock}
-	if snapshot.AgentID != agentID {
+	// item 38e: before the first message a chat just starts with what is picked
+	if snapshot.AgentID != agentID && snapshot.started() {
 		data["notice"] = "Agent changed from " + snapshot.AgentName + " to " + agent.Name + "."
 	}
 	r.bus.Publish(events.New(events.SessionUpdated, id, "", data))

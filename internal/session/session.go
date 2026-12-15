@@ -1335,3 +1335,16 @@ func agentToolset(agent config.Agent) map[string]bool {
 	}
 	return enabled
 }
+
+// started says the chat has had a message: one sent, one queued, or a run.
+func (s Snapshot) started() bool {
+	if s.Run.LastRunID != "" || s.QueuedMessages > 0 || s.ModelTurns > 0 {
+		return true
+	}
+	for _, message := range s.Messages {
+		if message.Role == "user" {
+			return true
+		}
+	}
+	return false
+}

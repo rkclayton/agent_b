@@ -1,5 +1,5 @@
 import { installComposerResize } from "./composer-resize.js";
-import { api, loadHistoryEntry, loadSessionHistory, reduce, setSelection, store, subscribe, subscribeBeforePatch } from "./bus.js";
+import { api, historyWindowEntries, loadHistoryEntry, loadSessionHistory, reduce, setSelection, store, subscribe, subscribeBeforePatch } from "./bus.js";
 import { renderMarkdown } from "./markdown.js";
 import { changeDetail, changedFiles, partialComparison, partialNoteMemory, renderFileChanges } from "./file-changes.js";
 import { createSourceCards, recordCitationSource } from "./chat-citations.js";
@@ -74,7 +74,7 @@ const expanded = new Set();
 let follow = true;
 // item 389: where the transcript was at its last scroll event or the app's own pin to the end, and
 // whether he holds the scrollbar, when nothing pins it
-let lastScrollTop = 0, pointerHeld = false;
+let lastScrollTop = 0, pointerHeld = false, loadingEarlier = false;
 let readingDetail = false;
 let readingAnchor = null;
 let jumpFrame = 0;
@@ -141,14 +141,6 @@ let usedEntryViews = new Set();
 let usedFileViews = new Set();
 let usedToolViews = new Set();
 subscribeBeforePatch((state, event) => cacheQueuedDraft(state.sessions[event.data?.session_id]));
-const earlierButton = document.createElement("button");
-earlierButton.type = "button";
-earlierButton.className = "chat-earlier";
-earlierButton.onclick = () => {
-  follow = false;
-	const session = store.sessions[selectedID()];
-	if (session) void loadSessionHistory(session.id, true);
-};
 const jumpButton = document.getElementById("chat-jump");
 jumpButton.onclick = () => {
   readingDetail = false;
@@ -317,7 +309,22 @@ function render() {
   if (before !== null && log.contains(anchor)) scrollTranscript(anchor.getBoundingClientRect().top - before);
   else if (anchor) readingAnchor = null;
   syncJumpAfterLayout();
+  fillEarlier(session);
   navigationSurfaceReady("chat", store);
+}
+
+// item 38a: there is no button for earlier rows, so while the loaded rows do not fill the
+// transcript (it cannot scroll to its top), they load on their own; never so many that the
+// window would drop the newest rows
+let fillStopped = "";
+function fillEarlier(session) {
+  const begin = Number(session?.history_start || 0), loaded = session?.chat?.length || 0;
+  if (!begin || loadingEarlier || messageSearch || !showsLatest(session) || fillStopped === `${session.id}:${begin}` ||
+      loaded + Math.min(begin, 50) > historyWindowEntries || // 50: the server's page of earlier rows
+      log.scrollHeight > log.clientHeight + 1) return;
+  loadingEarlier = true;
+  void loadSessionHistory(session.id, true).then((count) => { if (!count) fillStopped = `${session.id}:${begin}`; },
+    () => { fillStopped = `${session.id}:${begin}`; }).finally(() => { loadingEarlier = false; });
 }
 
 function reconcileQueuedDraft(session) {
@@ -573,10 +580,6 @@ function renderLog(session) {
   }
   const nodes = [];
 	const start = 0, end = entries.length;
-	if (Number(session.history_start || 0) > 0) {
-		earlierButton.textContent = `earlier: ${session.history_start} entries`;
-    nodes.push(earlierButton);
-  }
   for (const [index, entry] of entries.slice(start, end).entries()) nodes.push(renderEntrySafely(session, entry, start + index));
   finishLogRender(nodes, true);
 }
@@ -2654,7 +2657,6 @@ input.addEventListener("keydown", (event) => {
     resize();
   }
 });
-let loadingEarlier = false;
 log.addEventListener("click", (event) => {
   const anchor = event.target.closest(".chat-work-row, .thinking-line, #chat-notice[aria-expanded]");
   if (anchor) holdOrResume(anchor);

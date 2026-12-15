@@ -331,3 +331,51 @@ test("scrolling back to the bottom, the arrow and a send each resume following 3
   await resumed("a send");
   await page.evaluate(() => clearInterval(window.__389grow));
 });
+
+// Item 38a: no "earlier:" row. Scrolling to the top loads older rows and keeps the row he was
+// reading where it was; a chat whose loaded rows cannot scroll loads older ones on its own.
+test("a long chat has no earlier row, and older rows come by scrolling or on their own 38a", async () => {
+  await post("/api/stop", { session_id: sessionID });
+  const chat = async (label, messages) => {
+    const made = await (await post("/api/sessions", { label })).json();
+    const id = made.id || made.session?.id || made.session_id;
+    for (const text of messages) {
+      assert.ok((await post("/api/message", { session_id: id, text })).ok());
+      await sleep(300);
+      for (let tries = 0; tries < 400 && (await harness.getState()).sessions[id]?.run?.status === "running"; tries++) await sleep(250);
+    }
+    return id;
+  };
+  const rows = await chat("Many short turns", Array.from({ length: 32 }, () => "follow fixture 0 1"));
+  const steps = await chat("One long turn", ["follow fixture 60 1"]);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const view = () => page.evaluate(() => { const log = document.getElementById("chat-log"); return { earlier: !!document.querySelector(".chat-earlier") || /earlier: \d+ entries/.test(log.textContent), scrollable: log.scrollHeight > log.clientHeight + 1 }; });
+  const earlierPages = [];
+  page.on("request", (request) => { const url = request.url(); if (/\/history\?before=\d+/.test(url)) earlierPages.push(url); });
+
+  await openChat(page, rows);
+  await sleep(1500);
+  assert.equal((await view()).earlier, false, "no earlier row");
+  const box = await page.locator("#chat-log").boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let i = 0; i < 40 && await page.evaluate(() => document.getElementById("chat-log").scrollTop > 0); i++) { await page.mouse.wheel(0, -600); await sleep(60); }
+  const before = await page.evaluate(() => { const log = document.getElementById("chat-log"), top = log.getBoundingClientRect().top; window.__38a = [...log.children].find((row) => row.getBoundingClientRect().bottom > top + 40); return window.__38a?.getBoundingClientRect().top; });
+  await page.mouse.wheel(0, -120);
+  await sleep(1500);
+  const after = await page.evaluate(() => window.__38a?.isConnected ? window.__38a.getBoundingClientRect().top : null);
+  results.push({ path: "38a scroll to top", before, after, pages: earlierPages.length });
+  assert.ok(earlierPages.some((url) => url.includes(encodeURIComponent(rows))), "scrolling to the top loaded older rows");
+  assert.ok(after !== null && Math.abs(after - before) <= 2, `the row he was reading moved from ${before} to ${after}`);
+  assert.equal((await view()).earlier, false, "still no earlier row");
+
+  earlierPages.length = 0;
+  await openChat(page, steps);
+  await sleep(1500);
+  for (let tries = 0; tries < 40 && !earlierPages.some((url) => url.includes(encodeURIComponent(steps))); tries++) await sleep(250);
+  await sleep(1500);
+  const short = await view();
+  results.push({ path: "38a short chat", short });
+  assert.equal(short.earlier, false, "no earlier row in the short chat");
+  assert.ok(earlierPages.some((url) => url.includes(encodeURIComponent(steps))), "the short chat loaded older rows on its own");
+  assert.ok(short.scrollable || /before=(\d+)/.exec(earlierPages.at(-1))?.[1] <= 50, `the short chat filled until it can scroll or reached its start (${earlierPages.at(-1)})`);
+});

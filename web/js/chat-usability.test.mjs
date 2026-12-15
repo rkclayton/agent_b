@@ -454,7 +454,7 @@ test("Chats split into Appearance, Permissions, Advanced and Storage in the desi
 });
 
 test("user messages are right-side composer-matched bubbles without changing other rows 2sl", () => {
-  assert.match(css, /#chat-log > :is\(\.chat-entry,\.chat-live-status,\.chat-earlier\)\s*\{[^}]*width: min\(100%, var\(--chat-column-width\)\)/s);
+  assert.match(css, /#chat-log > :is\(\.chat-entry,\.chat-live-status\)\s*\{[^}]*width: min\(100%, var\(--chat-column-width\)\)/s);
   assert.match(css, /\.chat-user\s*\{[^}]*display:flex[^}]*justify-content:flex-end/s);
   assert.doesNotMatch(chat, /chat-speaker/);
   assert.match(css, /\.chat-user \.chat-content\s*\{[^}]*width:max-content[^}]*max-width:80%[^}]*border-bottom-right-radius:var\(--raised-radius-tight\)!important/s);

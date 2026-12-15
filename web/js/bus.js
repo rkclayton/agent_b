@@ -24,7 +24,7 @@ const chatIndexes = new WeakMap();
 const historyLoads = new Map();
 const historyReplacements = new Map();
 const projectionLoads = new Map();
-const historyWindowEntries = 350;
+export const historyWindowEntries = 350;
 function indexChat(session) {
   const index = new Map((session?.chat || []).map((entry, at) => [entry.key || entry.id || entry.name, at]));
   if (session) chatIndexes.set(session, index);

@@ -347,7 +347,7 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   scrollbar-color: var(--mute) var(--bezel);
   box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.6);
 }
-#chat-log > :is(.chat-entry,.chat-live-status,.chat-earlier) {
+#chat-log > :is(.chat-entry,.chat-live-status) {
   width: min(100%, var(--chat-column-width));
   margin-inline: auto;
 }
@@ -1018,13 +1018,6 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
 	background: transparent;
 }
 .pending-approval button:last-child { color: var(--alarm); }
-.chat-earlier {
-  width: 100%;
-  color: var(--mute);
-  background: transparent;
-  text-align: left;
-  font: var(--ct)/var(--lead) var(--mono);
-}
 /* Keep the jump control clear of the transcript even when it is hidden. */
 .chat-page:has(> .chat-composer:not([hidden]) > .chat-jump:not([data-no-history])) > #chat-log {
   border-bottom: var(--s8) solid transparent;

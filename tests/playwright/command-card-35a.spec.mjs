@@ -49,8 +49,8 @@ export const STATES = [
   ["confirm-short", card("c2", { name: "shell.operator_override", boundary_escape: true, args: confirmation({ arguments: { command: "Get-ChildItem -Recurse .\\build" }, executable: "C:\\fixture\\pwsh.exe", launch_arguments: ["-NoProfile", "-Command", "Get-ChildItem -Recurse .\\build"], purpose: "List what the build left behind" }) })],
   ["confirm-no-sentence", card("c3", { name: "run_script.operator_override", boundary_escape: true, args: confirmation({ purpose: undefined }) })],
   ["confirm-helper", card("helper-chat:c4", { name: "shell.operator_override", boundary_escape: true, args: confirmation({ arguments: { command: "Get-Content .\\notes.md" }, launch_arguments: [], from_helper: true, purpose: "Read the notes the helper was given" }) })],
-  ["approval", card("a1", { name: "shell", boundary_escape: false, args: { command: "Remove-Item -Recurse .\\build", purpose: "Clear the old build folder before rebuilding" }, standing_grant: { id: "g", kind: "folder", subject: "C:\\fixture\\build", tool: "shell" } })],
-  ["approval-no-sentence", card("a2", { name: "shell", boundary_escape: false, args: { command: "Remove-Item -Recurse .\\build" } })],
+  ["approval", card("a1", { name: "shell", boundary_escape: false, args: { command: "Remove-Item .\\build\\old.log", purpose: "Clear the old build log before rebuilding" }, standing_grant: { id: "g", kind: "folder", subject: "C:\\fixture\\build", tool: "shell" } })],
+  ["approval-no-sentence", card("a2", { name: "shell", boundary_escape: false, args: { command: "Remove-Item .\\build\\old.log" } })],
   ["approval-long", card("a3", { name: "run_script", boundary_escape: false, args: { language: "python", source: script, purpose: "Validate the three written JSON files and count rows" } })],
 ];
 

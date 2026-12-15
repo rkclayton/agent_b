@@ -293,7 +293,9 @@ function render() {
     readingAnchor = null;
     follow = !pendingReadingPosition;
   }
-  const anchor = readingAnchor;
+  // item 38j: not following, the row in the middle of what he sees stays where it is when rows
+  // arrive above it (the browser anchors to a node at the top, which may be above them)
+  const anchor = readingAnchor || (!follow && !pointerHeld && !pendingReadingPosition ? rowInView() : null);
   const before = anchor && log.contains(anchor) ? anchor.getBoundingClientRect().top : null;
 	reconcileQueuedDraft(session);
   renderBudget(session);
@@ -307,7 +309,7 @@ function render() {
     else log.scrollTop = scroll;
   }
   if (before !== null && log.contains(anchor)) scrollTranscript(anchor.getBoundingClientRect().top - before);
-  else if (anchor) readingAnchor = null;
+  else if (anchor === readingAnchor) readingAnchor = null;
   syncJumpAfterLayout();
   fillEarlier(session);
   navigationSurfaceReady("chat", store);
@@ -436,6 +438,12 @@ function showsLatest(session) {
 // them and is far short of the smallest scroll he can make (a wheel notch, an arrow key)
 function atLatestBottom() {
   return showsLatest(store.sessions[selectedID()]) && log.scrollHeight - log.clientHeight - log.scrollTop <= 2;
+}
+
+function rowInView() {
+  const box = log.getBoundingClientRect();
+  const hit = box.height > 0 && document.elementFromPoint(box.left + box.width / 3, box.top + box.height / 2);
+  return hit && log.contains(hit) ? hit.closest(".chat-work-row, .chat-entry") : null;
 }
 
 function holdReadingPosition(anchor) {
@@ -1274,7 +1282,12 @@ function renderFlatWorkRows(session, view, blocks, active = false) {
       entries.push({ context, row });
     }
   }
-  const { earlier, rows } = newestRows(entries, !!view.earlierOpen);
+  let { earlier, rows } = newestRows(entries, !!view.earlierOpen);
+  // item 38j: while he is not following, the list does not slide: the first row shown stays, so
+  // a row he is reading is never taken away under him; following slides it again
+  const first = view.firstShown && (!follow || readingDetail) ? entries.findIndex(({ row }) => row.key === view.firstShown) : -1;
+  if (first >= 0 && first < earlier) ({ earlier, rows } = { earlier: first, rows: entries.slice(first) });
+  view.firstShown = rows[0]?.row.key || "";
   const nodes = earlier ? [earlierStepsRow(view, earlier)] : [];
   for (const { context, row } of rows) nodes.push(...renderWorkRow(session, context, row, active));
   for (const { blockView, usedItems, usedGroups } of contexts) {
@@ -1660,9 +1673,10 @@ function toolTick(sessionID, entry, thought = null, change = null) {
     button.innerHTML = '<span class="disclosure-caret" aria-hidden="true"></span><span class="chat-work-phrase"></span><span class="chat-work-time tool-ms"></span>';
     const pre = document.createElement("pre");
     pre.className = "tool-detail";
+    // holding his place, or giving following back on a fold, is the transcript's click listener's
+    // (holdOrResume); holding here again undid the fold's resume (item 38j)
     button.onclick = () => {
       button.getAttribute("aria-expanded") === "true" ? expanded.delete(entry.key) : expanded.add(entry.key);
-      holdReadingPosition(button);
       render();
     };
     root.append(button);

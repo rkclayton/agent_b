@@ -355,8 +355,18 @@ func (s *Server) grantPhoneFolder(a *phoneAccessState, name string, permission p
 // never reads or writes there, whether by a folder grant or a capture route (item 379).
 func (s *Server) protectedPhoneFolder(path string) bool {
 	for _, protected := range []string{s.profileRoot(), s.roots.Data, s.roots.Application, os.Getenv("SystemRoot"), os.Getenv("ProgramData"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")} {
-		if protected != "" && (phonePathContains(path, protected) || phonePathContains(protected, path)) {
-			return true
+		if protected == "" {
+			continue
+		}
+		// compare resolved forms too: a short (8.3) or linked name must not hide a protected folder
+		forms := []string{protected}
+		if resolved, err := filepath.EvalSymlinks(protected); err == nil {
+			forms = append(forms, resolved)
+		}
+		for _, form := range forms {
+			if phonePathContains(path, form) || phonePathContains(form, path) {
+				return true
+			}
 		}
 	}
 	return false

@@ -1627,3 +1627,20 @@ div.visualization-composition-slot { display:grid; }
 .workspace-child-form .path { overflow-wrap: anywhere; }
 /* item 357: one line per running helper, stacked */
 .chat-work-status.helper-lines, .chat-notice-text.helper-lines { display:inline-block; white-space:pre; vertical-align:top; }
+
+/* item 35a: the card that asks before a command runs, as the design page draws it */
+.approval-card.command-card { display: grid; gap: 8px; color: var(--ink); }
+.approval-card.command-card > .command-who { color: var(--mute); font: 500 calc(var(--ct) * 11 / 12)/var(--lead-tight) var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.command-card .command-say { font: 500 calc(var(--ct) * 4 / 3)/1.4 var(--chat-face, var(--sans)); overflow-wrap: anywhere; }
+.command-card .command-say.command-as-headline pre { margin: 0; color: var(--ink); font: 400 var(--ct)/var(--lead-tight) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.command-card .approval-command { justify-items: stretch; padding: 6px 8px; background: var(--well); border: 1px solid var(--bezel); border-radius: 4px; }
+.command-card .approval-command.bare { padding: 0; background: none; border: 0; }
+.command-card .approval-command pre { margin: 0; }
+.command-card .approval-command button.approval-command-more { justify-self: start; margin: 4px 0 0; padding: 0; color: var(--mute); font: var(--ct)/var(--lead-tight) var(--mono); }
+.command-card .command-rest pre { margin: 4px 0 0; color: var(--mute); font: var(--ct)/var(--lead-tight) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(35dvh, 16rem); overflow: auto; }
+.command-card .command-why { color: var(--trace); overflow-wrap: anywhere; }
+.command-card .command-why::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-end: 8px; border-radius: 50%; background: var(--trace); vertical-align: 1px; }
+.command-card .command-actions { align-items: center; gap: 8px; }
+.chat-approval.command-card .command-actions button { min-height: 28px; padding: 0 12px; border-radius: 3px; color: var(--ink); background: transparent; box-shadow: inset 0 0 0 1px var(--mute); }
+.chat-approval.command-card .command-actions button.go { color: var(--well); background: var(--signal); box-shadow: none; }
+.chat-approval.command-card .command-actions button.no { margin-left: auto !important; color: var(--alarm); box-shadow: none; }

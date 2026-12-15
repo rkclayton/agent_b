@@ -159,18 +159,29 @@ function commandCard(args = {}, entry = {}) {
 	return { card, decided };
 }
 
-test("the command confirmation shows the command, the reason, the folder and the agent's purpose", () => {
+// item 35a: find a part of the card by its class
+const part = (node, name) => {
+	if ((node.className || "").split(" ").includes(name)) return node;
+	for (const child of node.children || []) {
+		const found = part(child, name);
+		if (found) return found;
+	}
+	return null;
+};
+
+test("the command confirmation reads as the design page: who, the agent's sentence, the command, the reason, the choices 35a", () => {
 	const { card, decided } = commandCard({ purpose: "Check which files changed." });
 	const text = JSON.stringify(card);
-	assert.doesNotMatch(text, /Run as you/);
-	assert.equal(card.children[0].textContent, "Run this command?");
-	assert.equal(card.children[1].children[0].textContent, "This chat read a web page from example.test. Outside content can carry instructions, so check this is what you asked for.");
-	assert.equal(card.children[1].children[1].children[0].textContent, "git status");
-	assert.equal(card.children[1].children[1].children[0].tag, "pre");
-	assert.equal(card.children[1].children[2].textContent, "C:/work/acme");
-	assert.equal(card.children[1].children[3].textContent, "Agent says: Check which files changed.");
+	assert.doesNotMatch(text, /Run as you|Outside content can carry instructions|Agent says/);
+	assert.deepEqual(card.children.map((child) => child.className), ["command-who", "command-say", "approval-command", "command-why", "approval-actions command-actions"]);
+	assert.equal(card.children[0].textContent, "Agent_b wants to run a command");
+	assert.equal(card.children[1].textContent, "Check which files changed.");
+	assert.equal(card.children[2].children[0].tag, "pre");
+	assert.equal(card.children[2].children[0].textContent, "git status");
+	assert.equal(card.children[3].textContent, "Asking because this chat read a web page: example.test");
 	const buttons = card.children.at(-1).children;
 	assert.deepEqual(buttons.map((button) => button.textContent), ["Run once", "Don't ask again in this chat", "No"]);
+	assert.deepEqual(buttons.map((button) => button.className), ["default go", "quiet", "no"]);
 	assert.equal(buttons[0].autofocus, true);
 	assert.notEqual(buttons[1].autofocus, true);
 	let prevented = false;
@@ -180,26 +191,65 @@ test("the command confirmation shows the command, the reason, the folder and the
 	assert.deepEqual(decided, [["u1", "session"]]);
 });
 
-test("no purpose draws no Agent says line, and an unnamed source still explains", () => {
-	const { card } = commandCard({ outside_source: undefined });
-	assert.doesNotMatch(JSON.stringify(card), /Agent says/);
-	assert.equal(card.children[1].children[0].textContent, untrustedReason(""));
+test("the folder and the launch details are behind the one expander 35a", () => {
+	const { card } = commandCard({ purpose: "Check which files changed." });
+	const more = part(card, "approval-command-more"), rest = part(card, "command-rest");
+	assert.equal(more.textContent, "▸ where it runs");
+	assert.equal(rest.hidden, true);
+	more.onclick();
+	assert.equal(rest.hidden, false);
+	assert.match(rest.children[0].textContent, /^Runs in C:\/work\/acme\nExecutable pwsh\.exe\n/);
+	assert.match(rest.children[0].textContent, /-NoProfile/);
 });
 
-test("a long script shows four lines and expands in place", () => {
+test("no sentence from the agent: the command is the headline and the box is dropped 35a", () => {
+	const { card } = commandCard({ outside_source: undefined });
+	assert.doesNotMatch(JSON.stringify(card), /Agent says/);
+	assert.equal(card.children[1].className, "command-say command-as-headline");
+	assert.equal(card.children[1].children[0].textContent, "git status");
+	assert.equal(card.children[2].className, "approval-command bare");
+	assert.equal(card.children[3].textContent, "Asking because this chat read outside content");
+});
+
+test("a long script shows three lines and expands in place 35a", () => {
 	const NL = String.fromCharCode(10);
 	const source = ["one", "two", "three", "four", "five", "six"].join(NL);
-	const preview = ["one", "two", "three", "four"].join(NL);
-	const { card } = commandCard({ arguments: { language: "powershell", source } });
-	const block = card.children[1].children[1];
+	const preview = ["one", "two", "three"].join(NL);
+	const { card } = commandCard({ arguments: { language: "powershell", source }, purpose: "Count." });
+	const block = part(card, "approval-command");
 	assert.equal(block.children[0].textContent, preview);
 	const more = block.children[1];
-	assert.equal(more.textContent, "+2 lines");
+	assert.equal(more.textContent, "▸ all 6 lines · where it runs");
 	more.onclick();
 	assert.equal(block.children[0].textContent, source);
 	assert.equal(more.getAttribute("aria-expanded"), "true");
 	more.onclick();
 	assert.equal(block.children[0].textContent, preview);
+	assert.equal(commandCard({ arguments: { source }, purpose: "Count." }, {}).card.children[0].textContent, "Agent_b wants to run a command");
+});
+
+test("a helper's card in the parent chat says a helper asks, in the same shape 35a", () => {
+	const { card } = commandCard({ from_helper: true, purpose: "Read the notes." });
+	assert.equal(card.children[0].textContent, "A helper wants to run a command");
+	assert.equal(card.children.length, 5);
+});
+
+test("an ordinary approval for a command takes the same shape and keeps its choices 35a", () => {
+	const decided = [];
+	const data = { call_id: "a1", name: "shell", boundary_escape: false, standing_grant: { id: "g", kind: "folder", subject: "C:/work/build" },
+		args: { command: "Remove-Item -Recurse .\\build", purpose: "Clear the old build folder before rebuilding" } };
+	const card = createApprovalCard(fakeDocument(), { event: { data } }, { decide: (...call) => decided.push(call) });
+	assert.equal(card.children[0].textContent, "Agent_b wants to run a command");
+	assert.equal(card.children[1].textContent, "Clear the old build folder before rebuilding");
+	assert.equal(part(card, "command-why"), null);
+	const buttons = part(card, "command-actions").children;
+	assert.deepEqual(buttons.map((button) => button.textContent), approvalChoices(data).map(([, label]) => label));
+	assert.deepEqual(buttons.map((button) => button.textContent), ["Always allow this exact scope", "Yes, for this chat", "Just once", "No"]);
+	buttons[0].onclick();
+	assert.deepEqual(decided, [["a1", "approve"]]);
+	part(card, "approval-command-more").onclick();
+	assert.match(part(card, "command-rest").children[0].textContent, /Always covers folder: C:\/work\/build\nshell is restricted by your approval rules\./);
+	assert.equal(createApprovalCard(fakeDocument(), { event: { data }, decision: "once" }).textContent, "Allow this: allowed once");
 });
 
 test("a hostile purpose is one inert line cut at 160 characters", () => {
@@ -215,5 +265,31 @@ test("the decided command line never says Run as you", () => {
 	for (const [decision, line] of [["once", "Command: allowed once"], ["session", "Command: allowed for this chat"], ["deny", "Command: denied"]]) {
 		const { card } = commandCard({}, { decision });
 		assert.equal(card.textContent, line);
+	}
+});
+
+// Item 35a check 4: every fact the old cards showed is on the new card or behind its expander.
+test("every fact of the old command cards is still reachable 35a", () => {
+	const words = (node) => [node.textContent || "", ...(node.children || []).map(words)].join("\n");
+	const NL = String.fromCharCode(10);
+	const source = ["import os", "print(1)", "print(2)", "print(3)", "print(4)"].join(NL);
+	const confirmation = { untrusted_operator_confirmation: true, working_folder: "C:/work/acme", outside_source: "a web page from example.test",
+		arguments: { language: "python", source, timeout_s: 30 }, executable: "python.exe", launch_arguments: ["-I", "script.py"],
+		purpose: "Count the rows.", quick_check: "unmatched", quick_check_reason: "The check did not match." };
+	const data = { call_id: "u1", name: "run_script.operator_override", boundary_escape: true, args: confirmation };
+	const old = approvalText(data);
+	const card = createApprovalCard(fakeDocument(), { event: { data } }, { decide() {} });
+	part(card, "approval-command-more").onclick();
+	const now = words(card);
+	for (const fact of [old.command, old.folder, old.purpose, ...old.detail.split(NL), "example.test", "The check did not match."]) {
+		assert.ok(now.includes(fact.trim()), `missing: ${fact}`);
+	}
+	const plain = { call_id: "a1", name: "run_script", boundary_escape: false, standing_grant: { kind: "folder", subject: "C:/work" }, args: { language: "python", source, purpose: "Count the rows." } };
+	const oldPlain = approvalText(plain);
+	const plainCard = createApprovalCard(fakeDocument(), { event: { data: plain } }, { decide() {} });
+	part(plainCard, "approval-command-more").onclick();
+	const plainNow = words(plainCard);
+	for (const fact of [oldPlain.detail || source, "run_script is restricted by your approval rules.", "python", "C:/work"]) {
+		assert.ok(plainNow.includes(fact), `missing: ${fact}`);
 	}
 });

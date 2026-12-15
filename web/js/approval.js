@@ -91,6 +91,9 @@ export function approvalText(data = {}) {
 			title: "", request: "Run this command?", reason: untrustedReason(review.outside_source) + (review.quick_check === "unmatched" ? ` ${review.quick_check_reason || ""}`.trimEnd() : ""),
 			command: String(command ?? source ?? ""), folder: review.working_folder || ".",
 			purpose: commandPurpose(review.purpose), detail,
+			// item 35a: the card's own lines, as the design page draws them
+			who: commandWho(data.name, review.from_helper), why: askingBecause(review.outside_source),
+			check: review.quick_check === "unmatched" ? review.quick_check_reason || "" : "",
 		};
 	}
 	const human = data.human && typeof data.human === "object" ? data.human : null;
@@ -150,6 +153,26 @@ export function untrustedReason(source) {
 	return `This chat read ${named}. Outside content can carry instructions, so check this is what you asked for.`;
 }
 
+// item 35a: the card's small first line — who wants to run what kind of thing
+export function commandWho(name = "", fromHelper = false) {
+	const tool = String(name).split(".")[0];
+	return `${fromHelper ? "A helper" : "Agent_b"} wants to run ${tool === "run_script" ? "a script" : "a command"}`;
+}
+
+// item 35a: the one short reason line, naming what was read
+export function askingBecause(source) {
+	const named = typeof source === "string" && source.trim() ? source.trim().replace(/^a web page from /, "a web page: ") : "outside content";
+	return `Asking because this chat read ${named}`;
+}
+
+// item 35a: an ordinary approval for a command takes the command card's shape
+export function commandApproval(data = {}) {
+	if (data.kind || data.args?.outside_folder_card || data.args?.untrusted_operator_confirmation || data.args?.connector) return false;
+	if (!["shell", "run_script", "process"].includes(data.name)) return false;
+	const command = data.args?.command ?? data.args?.source;
+	return typeof command === "string";
+}
+
 export const COMMAND_PURPOSE_LIMIT = 160;
 
 // the agent's one sentence, made inert a second time on the page: no control,
@@ -161,7 +184,7 @@ export function commandPurpose(value) {
 	return chars.length > COMMAND_PURPOSE_LIMIT ? `${chars.slice(0, COMMAND_PURPOSE_LIMIT - 1).join("").trimEnd()}…` : text;
 }
 
-export const COMMAND_PREVIEW_LINES = 4;
+export const COMMAND_PREVIEW_LINES = 3;
 
 function commandBlock(document, text) {
 	const wrap = document.createElement("div");
@@ -189,6 +212,100 @@ function commandBlock(document, text) {
 		wrap.append(more);
 	}
 	return wrap;
+}
+
+// item 35a: one shape for every card that asks before a command runs, top to bottom — who wants
+// it, the agent's sentence, the command in its box with ONE expander for the rest of it and where it
+// runs, the reason line only when outside content is why, and the choices as buttons.
+function createCommandCard(document, data, parts, options) {
+	const content = document.createElement("section");
+	content.className = "approval-card chat-approval command-card";
+	if (parts.confirmation) content.classList.add("command-confirmation");
+	const who = document.createElement("span");
+	who.className = "command-who";
+	who.textContent = parts.who;
+	content.append(who);
+	const lines = parts.command.split(/\r?\n/);
+	const clipped = lines.length > COMMAND_PREVIEW_LINES;
+	const preview = lines.slice(0, COMMAND_PREVIEW_LINES).join("\n");
+	const say = document.createElement("strong");
+	say.className = parts.purpose ? "command-say" : "command-say command-as-headline";
+	const pre = document.createElement("pre");
+	pre.textContent = clipped ? preview : parts.command;
+	if (parts.purpose) say.textContent = parts.purpose;
+	else say.append(pre);
+	content.append(say);
+	const box = document.createElement("div");
+	box.className = parts.purpose ? "approval-command" : "approval-command bare";
+	if (parts.purpose) box.append(pre);
+	const rest = document.createElement("div");
+	rest.className = "command-rest";
+	rest.hidden = true;
+	if (parts.where.length) {
+		const where = document.createElement("pre");
+		where.className = "command-where";
+		where.textContent = parts.where.join("\n");
+		rest.append(where);
+	}
+	if (clipped || parts.where.length) {
+		const more = document.createElement("button");
+		more.type = "button";
+		more.className = "approval-command-more";
+		const label = [clipped ? `all ${lines.length} lines` : "", parts.where.length ? "where it runs" : ""].filter(Boolean).join(" · ");
+		more.textContent = `▸ ${label}`;
+		more.setAttribute("aria-expanded", "false");
+		more.onclick = () => {
+			const open = more.getAttribute("aria-expanded") !== "true";
+			pre.textContent = open || !clipped ? parts.command : preview;
+			rest.hidden = !open;
+			more.textContent = `${open ? "▾" : "▸"} ${label}`;
+			more.setAttribute("aria-expanded", String(open));
+		};
+		box.append(more, rest);
+	}
+	if (box.children.length) content.append(box);
+	if (parts.why) {
+		const why = document.createElement("span");
+		why.className = "command-why";
+		why.textContent = parts.why;
+		content.append(why);
+	}
+	if (!options.replay && options.decide) {
+		const actions = document.createElement("div");
+		actions.className = "approval-actions command-actions";
+		for (const [decision, label] of approvalChoices(data)) {
+			const button = document.createElement("button");
+			button.type = "button";
+			button.textContent = label;
+			button.className = decision === "once" ? "default go" : decision === "deny" ? "no" : "quiet";
+			if (decision === "once") button.autofocus = true;
+			// Enter never chooses to stop asking: only a deliberate click or Space does.
+			if (decision === "session") button.onkeydown = (event) => { if (event.key === "Enter") event.preventDefault(); };
+			button.onclick = () => options.decide(data.call_id, decision);
+			actions.append(button);
+		}
+		content.append(actions);
+	}
+	return content;
+}
+
+function confirmationParts(data, wording) {
+	const where = [`Runs in ${wording.folder}`];
+	if (wording.detail) where.push(wording.detail);
+	if (wording.check) where.push(wording.check);
+	return { confirmation: true, who: wording.who, purpose: wording.purpose, command: wording.command, where, why: wording.why };
+}
+
+function approvalParts(data) {
+	const args = data.args || {};
+	const { command, source, purpose, ...rest } = args;
+	const where = [];
+	if (args.working_folder) where.push(`Runs in ${args.working_folder}`);
+	const shown = Object.fromEntries(Object.entries(rest).filter(([key]) => key !== "working_folder"));
+	if (Object.keys(shown).length) where.push(JSON.stringify(shown, null, 2));
+	if (data.standing_grant) where.push(`Always covers ${data.standing_grant.kind}: ${data.standing_grant.subject}`);
+	where.push(`${data.name} is restricted by your approval rules.`);
+	return { confirmation: false, who: commandWho(data.name, args.from_helper), purpose: commandPurpose(purpose), command: String(command ?? source ?? ""), where, why: "" };
 }
 
 function createCommandConfirmation(document, data, wording, options) {
@@ -294,7 +411,9 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 		decided.textContent = `${subject}: ${approvalDecisionText(entry.decision)}${note}`;
 		return decided;
 	}
-	if (data.args?.untrusted_operator_confirmation || data.name === "worktree.change" && data.args?.worktree_mutation) {
+	if (data.args?.untrusted_operator_confirmation) return createCommandCard(document, data, confirmationParts(data, wording), options);
+	if (commandApproval(data)) return createCommandCard(document, data, approvalParts(data), options);
+	if (data.name === "worktree.change" && data.args?.worktree_mutation) {
 		return createCommandConfirmation(document, data, wording, options);
 	}
 	const content = document.createElement("section");

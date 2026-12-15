@@ -47,6 +47,10 @@ func (r *Runner) waitOperatorReview(ctx context.Context, chat *session.Session, 
 		args["outside_source"] = source
 	}
 	args["outside_kind"] = outsideKind(source)
+	// item 35a: a helper's card, shown in the chat that started it, says a helper asks
+	if target != chat {
+		args["from_helper"] = true
+	}
 	decision, err := r.gate.WaitBoundaryDecision(ctx, target, targetRun, targetCall, name, args)
 	// "Don't ask again in this chat" ends this confirmation for the chat and
 	// its helpers, and runs this one command exactly as "Run once" does. It

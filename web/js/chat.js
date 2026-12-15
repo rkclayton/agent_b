@@ -1198,6 +1198,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   if (active) updateAgentRobot(work.robot, { state: session.run.status === "paused" ? "waiting" : "running", doing: liveActivityLook(session) });
   setProperty(work.robot, "hidden", !active);
   setText(work.summaryText, prefix);
+  work.summaryText.classList.toggle("helper-lines", prefix.includes("\n")); // item 357
   setText(work.liveTotals, active ? liveTotals : tokens);
   setAttribute(work.summaryToggle, "title", title);
   let countNode;
@@ -1738,7 +1739,9 @@ function toolTick(sessionID, entry, thought = null, change = null) {
   const commandStatus = commandOutcomeLabel(entry.result?.command_outcome);
   const outcome = entry.result?.command_outcome;
   const showCommandStatus = failed || entry.name === "process" || outcome?.verification_status === "skipped" || outcome?.steps?.status === "unknown";
-  const phrase = `${failed && !outcome?.steps?.first_failed ? "Failed · " : ""}${commandStatus && showCommandStatus ? `${commandStatus} · ` : ""}${label}`;
+  // item 357: a finished helper's average speed and total tokens, once, on its row
+  const helperSpeed = delegated && Number(delegated.rate) > 0 ? ` · ${Number(delegated.rate)} tok/s · ${Number(delegated.tokens || 0).toLocaleString("en-US")} tokens` : "";
+  const phrase = `${failed && !outcome?.steps?.first_failed ? "Failed · " : ""}${commandStatus && showCommandStatus ? `${commandStatus} · ` : ""}${label}${helperSpeed}`;
   setText(view.button.children[0], open ? "▾" : "▸");
   setText(view.button.children[1], phrase);
   // item 363: the tooltip is the start of the step's contents, not the row's words
@@ -2317,6 +2320,7 @@ function renderComposer(session) {
     composerText.className = "chat-notice-text";
   }
   setText(composerText, message);
+  composerText.classList.toggle("helper-lines", String(message || "").includes("\n")); // item 357
   const title = modelLine && message === modelLine ? unreachable?.host || "" : "";
   setAttribute(composerText, "title", title);
   if (!mirrorTakeButton) {

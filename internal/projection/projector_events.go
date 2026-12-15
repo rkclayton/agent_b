@@ -232,6 +232,51 @@ func projectDelegatedUsage(next Snapshot, data map[string]any) Snapshot {
 	return next
 }
 
+const helperActivityLimit = 8
+
+// projectHelpers keeps one entry per running helper (item 357). A helper's time counts from its
+// own first event and is never reset by another's; its speed is the last one it reported.
+func projectHelpers(next Snapshot, record Record, data map[string]any) Snapshot {
+	id, status := stringValue(data["child_id"]), stringValue(data["status"])
+	if id == "" || status == "" {
+		return next
+	}
+	helpers := append([]DelegateActivity(nil), next.Activity.Helpers...)
+	at := -1
+	for index := range helpers {
+		if helpers[index].ID == id {
+			at = index
+			break
+		}
+	}
+	if status != "running" {
+		if at >= 0 {
+			helpers = append(helpers[:at], helpers[at+1:]...)
+		}
+		next.Activity.Helpers = helpers
+		return next
+	}
+	if at < 0 {
+		if len(helpers) >= helperActivityLimit {
+			return next
+		}
+		helpers = append(helpers, DelegateActivity{ID: id, Status: status, StartedAt: eventMillis(record.Event)})
+		at = len(helpers) - 1
+	}
+	helper := &helpers[at]
+	if stage, tool := stringValue(data["stage"]), stringValue(data["tool"]); stage != "" || tool != "" {
+		helper.Stage, helper.Tool, helper.Target = stage, tool, stringValue(data["target"])
+	}
+	if turn := intValue(data["turn"]); turn > 0 {
+		helper.Turn = turn
+	}
+	if rate := intValue(data["rate"]); rate > 0 {
+		helper.Rate = rate
+	}
+	next.Activity.Helpers = helpers
+	return next
+}
+
 func projectModelRequest(next Snapshot, record Record, data map[string]any) Snapshot {
 	at := eventMillis(record.Event)
 	next.Activity.Stream = &StreamTelemetry{Key: turnKey(record.Event, data), StartedAt: at, LastChunkAt: at}

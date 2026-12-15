@@ -93,7 +93,7 @@ model internal/probe/discover.go 1
 model internal/probe/probe.go 16
 model internal/tools/image_timing.go 1
 model internal/web/connection_health.go 3
-model internal/web/measure.go 1
+model internal/web/measure.go 2
 model internal/web/server_connections.go 7
 model internal/web/skill_author.go 1
 timer cmd/harness/browser_command.go 3
@@ -232,6 +232,7 @@ write internal/web/capture_job.go 2
 write internal/web/captures.go 6
 write internal/web/chat_mirror.go 2
 write internal/web/folder_windows.go 2
+write internal/web/measure.go 2
 write internal/web/phone_photo.go 1
 write internal/web/phone_temp_other.go 2
 write internal/web/server_actions.go 1

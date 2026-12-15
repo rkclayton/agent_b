@@ -44,10 +44,14 @@ export function liveActivityText(session, now = Date.now(), waitingFor = "", sho
   if (status === "queued") return withElapsed(session.run.waiting_behind ? `queued — behind ${session.run.waiting_behind}` : "queued — waiting for a model slot");
   if (status === "stopping") return withElapsed("stopping the run");
   if (status === "paused") return withElapsed(why);
+  const lines = helperLines(activity, now);
+  if (status === "running" && lines) return lines;
   if (activity.active_tool === "delegate" && activity.delegate?.status === "running") {
     const child = activity.delegate;
     const step = child.tool ? `running ${child.tool}${child.target ? ` ${child.target}` : ""}` : child.stage === "call_model" ? "thinking" : child.stage || "starting";
-    return withElapsed(`delegate — ${step}${child.turn ? ` · turn ${child.turn}` : ""}`);
+    const own = (activity.helpers || []).find((helper) => helper.id === child.id);
+    const rate = own?.rate > 0 ? ` · ${own.rate} tok/s` : "";
+    return withElapsed(`delegate — ${step}${rate}${child.turn ? ` · turn ${child.turn}` : ""}`);
   }
   if (activity.active_tool) {
     if (activity.active_tool === "ask_photo") return withElapsed("requesting a photo");
@@ -80,6 +84,18 @@ export function liveActivityText(session, now = Date.now(), waitingFor = "", sho
     case "wait_user": return withElapsed("waiting for you");
     default: return withElapsed("waiting — state unknown");
   }
+}
+
+// item 357: with two or more helpers running, one line each: its own step, its speed and its own
+// time since it started, which no other helper's events reset. One helper keeps the single line.
+export function helperLines(activity = {}, now = Date.now()) {
+  const helpers = (activity.helpers || []).filter((helper) => helper.status === "running");
+  if (helpers.length < 2) return "";
+  return helpers.map((helper, index) => {
+    const step = helper.tool ? `running ${helper.tool}` : helper.stage === "call_model" ? "thinking" : helper.stage || "starting";
+    const rate = helper.rate > 0 ? ` · ${helper.rate} tok/s` : "";
+    return `helper ${index + 1} — ${step}${rate} · ${formatElapsed(helper.started_at, now)}`;
+  }).join("\n");
 }
 
 export function liveActivityLook(session) {

@@ -1625,3 +1625,5 @@ div.visualization-composition-slot { display:grid; }
 
 .workspace-child-form { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); }
 .workspace-child-form .path { overflow-wrap: anywhere; }
+/* item 357: one line per running helper, stacked */
+.chat-work-status.helper-lines, .chat-notice-text.helper-lines { display:inline-block; white-space:pre; vertical-align:top; }

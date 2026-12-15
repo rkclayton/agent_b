@@ -485,11 +485,12 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 		}
 		result.Untrusted = child.ExternalContentSeen()
 		result.Steps, result.StepsDropped = r.helperStepsOf(child.ID)
+		result.Tokens, result.Rate = helperTotals(result.Steps)
 		if result.Summary == "" {
 			result.Summary = lastAssistantSummary(result.Transcript)
 		}
 		r.keepHelperResult(parent.ID, result)
-		r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "ref": ref, "status": outcome, "tool_calls": result.ToolCalls, "checks": len(result.Checks)}))
+		r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "ref": ref, "status": outcome, "tool_calls": result.ToolCalls, "checks": len(result.Checks), "tokens": result.Tokens, "rate": result.Rate}))
 	}
 	connection, ok := r.currentConnection(child)
 	if !ok {

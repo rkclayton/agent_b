@@ -78,6 +78,8 @@ question). It is absent when the run is not paused, and a device that does not k
 While paused, `activity.worked_ms` gives the accumulated active time before the pause in milliseconds, with zero omitted. It stays fixed until the run resumes.
 After a pause, `activity.waited_ms` gives the sum of completed waits in milliseconds for the active clock. Tool chat entries carry their owning `run_id`. New `run.stopped` events can carry `data.usage` with `sent`, `cached`, `written`, and `cache_unknown` counts. These fields are additive.
 
+The selected chat's `activity.helpers` is optional (item 357): one entry per helper running now, `{id,status,stage?,tool?,target?,turn?,started_at,rate?}`, where `started_at` is that helper's own start in Unix milliseconds and `rate` its last speed in tokens per second; a helper that ends leaves the list, which holds at most eight. `activity.delegate` is unchanged and names only the helper that reported last.
+
 The selected chat's `activity.wait` is optional. It is `{kind,since_ms,attempt?,of?}`, with
 `since_ms` given in Unix milliseconds by the PC. The six supported kinds are:
 

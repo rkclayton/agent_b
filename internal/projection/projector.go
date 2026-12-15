@@ -67,6 +67,9 @@ type Activity struct {
 	CompactionSerial int               `json:"compaction_serial"`
 	CompactionReason string            `json:"compaction_reason,omitempty"`
 	Delegate         *DelegateActivity `json:"delegate,omitempty"`
+	// item 357: every helper running now, each with its own start and speed; one that ends
+	// leaves the list. Bounded at helperActivityLimit.
+	Helpers []DelegateActivity `json:"helpers,omitempty"`
 	StartedAt        int64             `json:"started_at,omitempty"`
 	WorkedMS         int64             `json:"worked_ms,omitempty"`
 	WaitedMS         int64             `json:"waited_ms,omitempty"`
@@ -84,6 +87,8 @@ type DelegateActivity struct {
 	Tool      string `json:"tool,omitempty"`
 	Target    string `json:"target,omitempty"`
 	Turn      int    `json:"turn,omitempty"`
+	StartedAt int64  `json:"started_at,omitempty"`
+	Rate      int    `json:"rate,omitempty"`
 }
 
 type StreamTelemetry struct {
@@ -456,6 +461,7 @@ func nextState(previous Snapshot, record Record, live bool) (Snapshot, error) {
 		next = projectFileGrantLapsed(next, data)
 	case events.DelegatedUsage:
 		next = projectDelegatedUsage(next, data)
+		next = projectHelpers(next, record, data)
 	case events.Stage:
 		next = projectStage(next, record, data)
 	case events.ModelRequest:

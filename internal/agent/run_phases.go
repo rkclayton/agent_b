@@ -83,6 +83,7 @@ type runState struct {
 	firstOutput                                     time.Time // item 35u: the first streamed delta of any kind but progress
 	capacityWaits                                   int       // item 345: waits behind another chat on a busy server
 	modelRetries                                    *atomic.Int32
+	speed                                           helperSpeed // item 357
 	toolCalls, durableToolCalls                     []events.ToolCall
 	toolArgumentMS                                  map[string]int
 	assistant                                       events.Message
@@ -610,6 +611,7 @@ func (x *runState) callModelStep() runOutcome {
 			attempts++
 			statusCtx, stopStatus := context.WithCancel(attemptCtx)
 			x.outputTiming = modelOutputTiming{started: time.Now()}
+			x.helperAnswerBegins()
 			x.response, x.callErr = x.client.ChatStreamStatus(attemptCtx, x.request, func(delta llm.Delta) {
 				if attemptCtx.Err() != nil {
 					return
@@ -626,6 +628,9 @@ func (x *runState) callModelStep() runOutcome {
 					}
 				}
 				r.addFlightDelta(x.s.ID, x.runID, delta)
+				if delta.Kind != "progress" {
+					x.helperDelta(delta.Text, time.Now())
+				}
 				if delta.Kind == "progress" {
 					r.bus.Publish(events.New(events.ModelProgress, x.s.ID, x.runID, map[string]any{"turn": x.turn, "total": delta.Total, "cache": delta.Cache, "processed": delta.Processed}))
 					return

@@ -33,10 +33,13 @@ functions; `uint64be(n)` is eight big-endian bytes.
    `route_pinned` within the budget; otherwise it is the relay.
 5. The selected route is pinned for the life of this transport session. No unit moves between
    routes inside one session.
-6. A new transport session (reconnect, app resume, network change, route lost) repeats steps 2 to 5.
+6. A new transport session (reconnect, network change, route lost, or a resume after the device
+   ended its session) repeats steps 2 to 5.
 
-A device whose app is suspended sends nothing. A direct route therefore lasts at most one
-foreground session; resume and every network change start again from step 1 or step 2.
+A transport session ends when the device ends it. A device whose app is suspended sends nothing,
+and it may keep one transport session across a short background and reuse it on return; the PC
+then sees no new session. A direct route lasts at most one transport session: every network change,
+and a resume after the device ended its session, starts again from step 1 or step 2.
 
 ## 3 Version and capability negotiation
 

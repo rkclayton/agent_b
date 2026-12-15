@@ -148,10 +148,15 @@ func TestCaptureFlowSingleRunAndPrivateStatus(t *testing.T) {
 			}
 			var wantStatus, wantLine string
 			if decline {
-				status("waiting_for_user")
+				waiting := status("waiting_for_user")
 				job, err := readCaptureJob(filepath.Join(server.captureRoot(), id))
 				if err != nil || job.View.Status != "waiting_for_user" || calls.Load() != 2 {
 					t.Fatal("capture did not wait for an actual answer")
+				}
+				// item 38i: a job waiting on him names its chat, in the event and the status answer
+				asked := send(owner, "capture.status", map[string]any{"id": id}, 200)
+				if waiting["session_id"] != job.Chat || job.Chat == "" || !bytes.Contains(asked.Body, []byte(`"session_id":"`+job.Chat+`"`)) {
+					t.Fatalf("a job waiting for him does not name its chat: event %+v, status %s", waiting, asked.Body)
 				}
 				send(owner, "approve", map[string]any{"session_id": job.Chat, "call_id": "fixture-command", "decision": "deny"}, 200)
 				wantStatus, wantLine = "failed", "Approval declined."
@@ -159,7 +164,7 @@ func TestCaptureFlowSingleRunAndPrivateStatus(t *testing.T) {
 				wantStatus, wantLine = "done", "Filed: fixture receipt, 12 items"
 			}
 			final := status(wantStatus)
-			if final["result"] != wantLine || len(final) != 3 {
+			if final["result"] != wantLine || final["session_id"] == "" || len(final) != 4 {
 				t.Fatalf("wrong or private job result fields: %+v", final)
 			}
 			before := calls.Load()

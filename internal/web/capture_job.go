@@ -81,10 +81,12 @@ type captureJobFile struct {
 }
 
 type captureJobView struct {
-	ID     string          `json:"id"`
-	Status string          `json:"status"`
-	Result string          `json:"result,omitempty"`
-	File   *captureJobFile `json:"file,omitempty"`
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	// item 38i: the job's chat, from the moment it has one, so a phone can open its approval
+	SessionID string          `json:"session_id,omitempty"`
+	Result    string          `json:"result,omitempty"`
+	File      *captureJobFile `json:"file,omitempty"`
 }
 
 type captureJob struct {
@@ -275,7 +277,7 @@ func (s *Server) startCaptureJob(device string, req appRequestUnit, root string,
 		s.setCaptureJob(folder, &job, "failed", "Capture chat could not start.", nil)
 		return s.appResponse(req.ID, 200, map[string]any{"outcome": "stored", "job": job.View})
 	}
-	job.Chat = chat.ID
+	job.Chat, job.View.SessionID = chat.ID, chat.ID
 	if err := writeCaptureJob(folder, job); err != nil {
 		return s.appProblem(req.ID, 500, "capture status unavailable")
 	}

@@ -38,8 +38,9 @@ flow in every chunk. An identical retry stays with the original routing
 record. No flow means storage only. A job keeps the exact original capture
 in the inbox and starts an ordinary paired submission in its own chat.
 
-`capture.status {id}` answers `{id,status,result?,file?}` for the device's
-own capture. `capture.job` events carry that same data on its sealed
+`capture.status {id}` answers `{id,status,session_id?,result?,file?}` for
+the device's own capture; `session_id` names the job's chat in every status
+from the moment the job has one. `capture.job` events carry that same data on its sealed
 connection. Status words are `received`, `running`, `waiting_for_user`,
 `done`, and `failed`. A terminal status includes one plain result line
 of at most 120 Unicode characters. If the flow delivered a file, the

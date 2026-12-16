@@ -71,20 +71,19 @@ async function openModelFixture(page, id) {
 
 async function enterSetupServer(page, { address, model, name }) {
   await page.getByRole("button", { name: "Add model", exact: true }).click();
-  await page.getByRole("button", { name: /More options/ }).click();
   await page.getByLabel("Address").fill(address);
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("Model", { exact: true }).fill(model);
 }
 
 async function checkSetupServer(page) {
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
-  await page.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Save model" })).toBeVisible();
+  await page.locator('[data-action="new-model-test"]').click();
+  await expect(page.locator("[data-new-status]")).toHaveText("answered");
 }
 
 async function saveSetupServer(page) {
   await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".add-model-editor")).toHaveCount(0);
   await expect(page).toHaveURL(/#settings\/models$/);
 }
 
@@ -272,7 +271,7 @@ test("390 close setup survives restart at every step and shows HTTP details", as
       await after.goto(fresh.base+"/chat");
       await expect(after.locator("#chat-task")).toBeVisible();
       await after.goto(fresh.base+"/chat?from=setup#settings/models");
-      await after.locator('[data-action="open-setup"]').first().click();
+      await after.locator('[data-action="run-first-setup"]').first().click();
       await expect(after).toHaveURL(/\/setup/);
     } finally {await fresh.stop()}
   }
@@ -791,10 +790,66 @@ test("a live run keeps drawing beneath Settings 2sy", async () => {
 	await expect(page.locator("#chat-log")).toContainText("ui harness reply"); await expect.poll(async () => (await page.locator("#chat-log").innerText()).length).toBeGreaterThan(before); await expect(page.locator(".chat-list-name.working")).toHaveCount(0); await page.getByTitle("Close").click(); await page.locator(`.chat-list-row[data-session="${original}"] .chat-list-name`).click(); const streamRow = page.locator(`.chat-list-row[data-session="${streamed}"]`); await streamRow.hover(); await streamRow.locator(".chat-list-more").click(); await streamRow.locator(".chat-list-row-menu").getByRole("button", { name: "Delete", exact: true }).click(); await streamRow.locator(".chat-list-delete-confirm").getByRole("button", { name: "Delete", exact: true }).click(); await expect(streamRow).toHaveCount(0); await page.close();
 });
 
-test("the setup document uses an X, lands on chat, and reopens from Settings 2sy", async () => {
-	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat`); await toggleSettings(page); await page.locator('.settings-nav [data-id="models"]').click(); await page.getByRole("button", { name: "Add model", exact: true }).click();
-	await expect(page).toHaveURL(/\/setup\?from=settings/); await expect(page.locator(".setup-x")).toHaveText("×"); await expect(page.locator(".setup-x")).toHaveAttribute("title", "Close setup"); await expect(page.locator("body")).not.toContainText("⚙");
-	await page.locator(".setup-x").click(); await expect(page).toHaveURL(/\/chat\?setup=skip#settings\/models/); await expect(page.getByRole("button", { name: "Add model", exact: true })).toBeVisible(); await page.close();
+test("391 save a typed model without Test, a listed model, and an offline server",async()=>{
+  test.setTimeout(90000);
+  const f=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"settings-add"),modelIDs:["ui-harness","listed-model"]});
+  try{
+    const page=await f.context.newPage(), visits=[];
+    page.on("request",r=>{if(/\/setup\?|\/setup$|\/probe$/.test(r.url())) visits.push(r.url())});
+    await page.goto(f.base+"/chat#settings/models");
+    await page.getByText("Manage servers",{exact:true}).click();
+    await page.getByText("Add server",{exact:true}).click();
+    const form=page.locator(".add-model-editor");
+    await form.getByLabel("Address").fill("http://127.0.0.1:"+f.modelPort);
+    await form.getByLabel("API key").fill("fixture-key");
+    await form.getByLabel("Model",{exact:true}).fill("not-listed");
+    await form.getByText("Sampling",{exact:true}).click();
+    await form.getByLabel("top p").fill("0.9");
+    await expect(page.locator('#suggested-models option[value="listed-model"]')).toHaveCount(1);
+    for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
+      await page.setViewportSize({width,height});
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".settings-content"))).toEqual([]);
+      if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,"form-"+width+".png")});
+    }
+    await saveSetupServer(page);
+    const saved=(await f.getState()).config.connections.find(c=>c.model==="not-listed");
+    expect(saved.sampling.thinking.top_p).toBe(0.9);
+    expect(visits).toEqual([]);
+    await page.getByText("Manage servers",{exact:true}).click();
+    await page.locator('[data-server-id="'+saved.id+'"]').click();
+    await expect(page.locator('#suggested-models option[value="listed-model"]')).toHaveCount(1);
+    await form.getByLabel("Model",{exact:true}).fill("listed-model");
+    await saveSetupServer(page);
+    const state=await f.getState(), added=state.config.connections.find(c=>c.model==="listed-model");
+    expect(added.base_url).toBe(saved.base_url);
+    expect(visits).toEqual([]);
+    await enterSetupServer(page,{address:"http://127.0.0.1:"+await freePort(),model:"offline",name:"offline"});
+    await saveSetupServer(page);
+    await expect(page.locator(".model-row").filter({hasText:"offline"}).locator(".connection-refusal")).toContainText("Query models failed",{timeout:15000});
+    await page.evaluate(async id=>{
+      const {api}=await import("/static/js/bus.js");
+      const {config}=await api("/api/state",undefined,"GET");
+      const agent=config.agents[0];
+      await api("/api/agents/"+encodeURIComponent((await import("/static/js/panel-lifetime.js")).agentKey(agent))+"/connection",{action:"set",role:"b",connection_id:id});
+    },added.id);
+    await toggleSettings(page);
+    await page.locator("#chat-task").fill("first setup message");
+    await page.locator("#chat-send").click();
+    await expect(page.locator("#chat-log")).toContainText("ui harness reply");
+    expect(f.modelRequests.some(m=>m.model==="listed-model" && m.stream)).toBe(true);
+  }finally{await f.stop()}
+});
+
+test("Add model stays in Settings and Cancel returns to the list 391",async()=>{
+  const page=await harness.context.newPage();
+  await page.goto(harness.base+"/chat#settings/models");
+  await page.getByRole("button",{name:"Add model",exact:true}).click();
+  await expect(page.locator(".add-model-editor")).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/chat");
+  await expect(page).toHaveURL(/#settings\/models$/);
+  await page.locator('[data-action="new-model-cancel"]').click();
+  await expect(page.getByRole("button",{name:"Add model",exact:true})).toBeVisible();
+  await page.close();
 });
 
 test("the settings journey: type a host, pick a model, Test, save, chat, delete, remove", async () => {
@@ -845,7 +900,7 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   await expect(page.locator(`.model-row[data-id="${id}"]`).getByText("Unused", { exact: true })).toBeVisible();
   await toggleSettings(page);
   await expect(page.locator("#settings-page")).toBeHidden();
-  await expect(page.locator(".chat-list-row.selected .chat-list-name")).toHaveText("UI harness");
+  await expect(page.locator(".shell-chat-title")).toHaveText("UI harness");
 
   // 8. Send one message and see the answer on screen, from the controlled server.
   await page.locator("#chat-task").fill("journey: say something");
@@ -869,7 +924,7 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   await selected.hover();
   await selected.locator(".chat-list-more").click();
   await selected.locator(".chat-list-row-menu").getByRole("button", { name: "Delete", exact: true }).click();
-  await selected.locator(".chat-list-delete-confirm").getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog",{name:"Delete this chat permanently?"}).getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.locator(`.chat-list-row[data-session="${session}"]`)).toHaveCount(0);
 
   // 10. Remove the connection, through the anchored confirmation (item 2l4), and
@@ -1291,7 +1346,7 @@ test("servers group their models and add one without repeating server fields 2y4
   await page.locator('.connection-add-model[data-server-id="ui"]').click();
   await expect(page.getByLabel("Server", { exact: true })).toHaveValue("ui");
   expect((await harness.getState()).config.connections).toHaveLength(3);
-  await page.getByRole("button", { name: /More options/ }).click();
+  await expect(page.getByLabel("Address",{exact:true})).toHaveCount(0);
   await page.getByLabel("Name", { exact: true }).fill("Fixture model");
   await page.getByLabel("Model", { exact: true }).fill("journey-model");
   await checkSetupServer(page);
@@ -1785,7 +1840,7 @@ test("30w preferences commit and server forms save or cancel before the write", 
     const draft = { name: "Fixture server", address: `http://127.0.0.1:${f.modelPort}/v1`, model: "ui-harness" };
     await enterSetupServer(page, draft);
     expect(await connectionCount()).toBe(total);
-    await page.getByRole("button", { name: "Close setup" }).click();
+    await page.locator('[data-action="new-model-cancel"]').click();
     await expect(page).toHaveURL(/#settings\/models$/);
     expect(await connectionCount()).toBe(total);
     await enterSetupServer(page, draft);
@@ -2160,10 +2215,11 @@ test("Models verifies the served window again and uses it without overwriting th
     await models.locator(".model-row").click();
     const detail = page.getByRole("region", { name: "ui-harness model detail" });
     await detail.getByRole("button", { name: "Check again" }).click();
-    const facts = detail.locator(".model-context-facts");
+    const facts = detail.locator(".model-context-facts").filter({hasText:"Available context"});
     await expect(facts).toContainText("8,192 tokens");
     await expect(facts).toContainText("90,000 tokens");
-    await expect(facts).toContainText("4,096 tokens");
+    await expect(detail.locator(".model-context-primary")).toContainText("Output reserve1,024 tokens");
+    await expect(detail.locator(".model-context-primary")).toContainText("Usable input7,168 tokens");
     await expect(facts.locator("time")).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
     await expect(detail.locator("input[data-path]")).toHaveCount(0);
     await detail.getByRole("button", { name: "Edit settings" }).click();
@@ -2182,9 +2238,8 @@ test("Models verifies the served window again and uses it without overwriting th
     await page.getByRole("button", { name: "Add model", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Add model" })).toBeVisible();
     await page.getByRole("combobox", { name: "Server" }).selectOption("ui");
-    await page.getByRole("button", { name: "Connect", exact: true }).click();
-    await page.getByRole("combobox", { name: "Model" }).selectOption("second-model");
-    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.locator('#suggested-models option[value="second-model"]')).toHaveCount(1);
+    await page.getByLabel("Model",{exact:true}).fill("second-model");
     expect((await f.getState()).config.connections).toHaveLength(1);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(models.locator(".model-row")).toHaveCount(2);

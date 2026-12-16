@@ -1604,6 +1604,9 @@
   background: var(--well);
   border-bottom: 1px solid rgba(112, 125, 139, 0.28);
 }
+.add-model-editor {max-width: 540px; overflow-wrap:anywhere}
+.add-model-editor .settings-actions {margin-top:var(--s2)}
+.add-model-editor summary {cursor:pointer}
 .connection-fields {
   display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -584,8 +584,8 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   its name, shipped opening prompt and shipped tools are read-only and it cannot be deleted; its connection and model are editable. Custom agents carry `name`,
   B connection, optional `model`, `prompt`, `toolset`, and `private`. Adding copies `agent_b`; duplicating copies the named agent. `agent_a` is reserved.
   Deleting rebinds its chats to `agent_b` at their next idle boundary and removes its private memory and stats.
-- `GET /setup` serves Add model for first run, Models, and the agent model picker. It can use an existing server, a new endpoint, or a managed local model.
-  Endpoint and model checks precede Save. A save launched from an agent returns to that agent and assigns the new model. Cancel preserves the prior assignment.
+- `GET /setup` serves first run and the managed local install. Settings adds servers and models inline. An optional test uses the setup probe with the typed model and sampling. Save accepts an unlisted model and does not require reachability. Adding under a server sends the optional sampling pair to its duplicate endpoint. It can use an existing server, a new endpoint, or a managed local model.
+  In the wizard, endpoint and model checks precede Save. A save launched from an agent returns to that agent and assigns the new model. Cancel preserves the prior assignment.
   With no configured connections, `/` and `/chat` temporarily redirect to setup until `POST /api/config/dismiss-setup` records the profile’s choice. `?setup=skip` skips the redirect for the current request.
   First-run setup also offers the initial telemetry choice.
   `GET /api/local-detection` runs the installed read-only Windows detector and reports system/recommendation memory, GPUs, CUDA/Vulkan availability,

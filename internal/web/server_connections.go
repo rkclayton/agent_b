@@ -140,11 +140,12 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost && strings.HasSuffix(tail, "/duplicate") {
 		sourceID := strings.TrimSuffix(tail, "/duplicate")
 		var body struct {
-			ID         string  `json:"id"`
-			Label      string  `json:"label"`
-			EmptyModel bool    `json:"empty_model"`
-			Model      *string `json:"model"`
-			Context    int     `json:"context_size,omitempty"`
+			ID         string               `json:"id"`
+			Label      string               `json:"label"`
+			EmptyModel bool                 `json:"empty_model"`
+			Sampling   *config.SamplingPair `json:"sampling"`
+			Model      *string              `json:"model"`
+			Context    int                  `json:"context_size,omitempty"`
 		}
 		if !decode(w, r, &body) {
 			return
@@ -174,6 +175,10 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		if body.Model != nil {
 			duplicate.Models = append([]config.ConnectionModel(nil), duplicate.Models...)
 			duplicate.SelectModel(strings.TrimSpace(*body.Model), body.Context)
+			if body.Sampling != nil {
+				duplicate.Sampling = *body.Sampling
+				duplicate.StoreActiveModel()
+			}
 			if body.Context > 0 {
 				duplicate.Context.NCtx = body.Context
 			}
@@ -321,9 +326,10 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		// the one action uses what is on screen. A freshly typed
 		// address, key or timeout is used without a save first, and nothing typed
 		// is cleared by running it.
-		APIKey          string `json:"api_key"`
-		RequestTimeoutS int    `json:"request_timeout_s"`
-		Setup           bool   `json:"setup"`
+		APIKey          string               `json:"api_key"`
+		RequestTimeoutS int                  `json:"request_timeout_s"`
+		Setup           bool                 `json:"setup"`
+		Sampling        *config.SamplingPair `json:"sampling"`
 	}
 	if r.Body != nil && r.ContentLength != 0 && !decode(w, r, &body) {
 		return
@@ -357,6 +363,9 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		tested.Protocol = config.ProtocolForAddress(tested.BaseURL)
 	}
 	if body.Setup {
+		if body.Sampling != nil {
+			tested.Sampling = *body.Sampling
+		}
 		s.setupConnectionMessage(w, r, id, tested)
 		return
 	}

@@ -84,7 +84,7 @@ function servers(context) {
       const stop = managed.state === "running" || managed.state === "loading";
       const size = `${(Number(managed.bytes || 0) / 1024 ** 3).toFixed(1)} GB`;
       const failure = errors.get(`connections.${first.id}`) || errors.get(path);
-      return `<section class="managed-model" data-managed-model="${attr(first.id)}"><div class="managed-model-line"><span class="lamp ${managed.state === "running" ? "ready" : managed.state === "loading" ? "amber" : managed.state === "failed" ? "alarm" : ""}"></span><strong>This computer</strong><span class="connection-url">${html(managedModelText(managed))}</span><span class="managed-model-actions"><button type="button" data-action="model-${stop ? "stop" : "start"}" data-id="${attr(first.id)}">${stop ? "Stop" : "Start"}</button><button type="button" data-action="open-setup">Change</button><button type="button" data-action="model-remove" data-id="${attr(first.id)}" data-confirm="the downloaded model and free ${size} GB">Remove</button></span></div><div class="setting-row managed-model-idle"><label for="model-idle-${attr(first.id)}">stop when idle</label><input id="model-idle-${attr(first.id)}" class="setting-input number" type="number" step="1" min="0" data-path="${attr(path)}" data-kind="number" value="${attr(idle)}"><span>minutes · 0 = never</span></div>${failure ? errorMarkup(failure,`connection:${first.id}:refusal`,"connection-refusal alarm") : ""}</section>`;
+      return `<section class="managed-model" data-managed-model="${attr(first.id)}"><div class="managed-model-line"><span class="lamp ${managed.state === "running" ? "ready" : managed.state === "loading" ? "amber" : managed.state === "failed" ? "alarm" : ""}"></span><strong>This computer</strong><span class="connection-url">${html(managedModelText(managed))}</span><span class="managed-model-actions"><button type="button" data-action="model-${stop ? "stop" : "start"}" data-id="${attr(first.id)}">${stop ? "Stop" : "Start"}</button><button type="button" data-action="install-local-model">Change</button><button type="button" data-action="model-remove" data-id="${attr(first.id)}" data-confirm="the downloaded model and free ${size} GB">Remove</button></span></div><div class="setting-row managed-model-idle"><label for="model-idle-${attr(first.id)}">stop when idle</label><input id="model-idle-${attr(first.id)}" class="setting-input number" type="number" step="1" min="0" data-path="${attr(path)}" data-kind="number" value="${attr(idle)}"><span>minutes · 0 = never</span></div>${failure ? errorMarkup(failure,`connection:${first.id}:refusal`,"connection-refusal alarm") : ""}</section>`;
     }
     const states = group.connections.map((connection) => connectionHealth(store, connection.id));
     const health = states.find((state) => state.word !== "ready") || states[0] || { lamp: "", word: "checking" };
@@ -522,7 +522,7 @@ function models(context) {
   return `<div class="settings-table-title"><div class="settings-actions settings-connections-actions"><button type="button" data-action="open-setup">Add model</button><button type="button" data-action="manage-servers">Manage servers</button></div></div>
     <div class="connection-list models-table flat-model-list" role="table" aria-label="Assignable models">
       <div class="connection-table-head" role="row">${["Model", "Status", "Server", "Used by"].map(label => `<span role="columnheader">${label}</span>`).join("")}</div>
-      ${rows || '<p class="settings-note inline">No models configured.</p>'}
+      ${rows || '<p class="settings-note inline">No models configured.</p><button type="button" data-action="run-first-setup">Run setup again</button>'}
     </div>`;
 }
 
@@ -573,7 +573,7 @@ export function renderMeasurement(measurement) {
 import { actionTable } from "./settings-action-table.js";
 
 export const connectionActions = actionTable([
-  "manage-servers", "model-list", "edit-model", "check-model-window",
+  "run-first-setup", "install-local-model", "new-model-save", "new-model-test", "new-model-cancel", "manage-servers", "model-list", "edit-model", "check-model-window",
   "connection-toggle", "server-toggle", "edit-connection-save", "edit-connection-cancel", "edit-server-save", "edit-server-cancel", "show-key", "probe", "measure-connection",
   "recommended-connection", "duplicate-connection",
   "remove-connection",

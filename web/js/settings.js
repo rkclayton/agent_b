@@ -68,7 +68,7 @@ let credentialQuery = "";
 let browserDataBytes = null;
 let storageUsage = null;
 let storageDeleteResult = "";
-let manageServers = false;
+let manageServers = false, newModel = null;
 const modelEdits = new Set(), checkingWindows = new Set(), windowErrors = new Map();
 const capabilityWrites = new Set();
 let trustedFolderEditor = null;
@@ -239,7 +239,23 @@ export function initSettings(entry = {}) {
     const key = event.target.dataset.connectionAdvanced || event.target.dataset.settingsAdvanced;
     event.target.open ? advancedConnections.add(key) : advancedConnections.delete(key);
   }, true);
+  sheet.addEventListener("toggle",event=>{if(newModel && event.target.matches("[data-new-sampling]")) newModel.advanced=event.target.open},true);
+  sheet.addEventListener("change",event=>{
+    const key=event.target.dataset.newField;
+    if(!newModel||!key)return;
+    if(key==="source") chooseNewServer(newModel,event.target.value);
+    if(key==="base_url"||key==="api_key") void suggestModels(newModel);
+  });
   sheet.addEventListener("input", (event) => {
+    const key=event.target.dataset.newField;
+    if(newModel && key && key!=="source"){
+      newModel[key]=event.target.value;
+      newModel.test++;
+      if(key==="model") newModel.error=newModel.listError||"";
+      newModelStatus(newModel,"");
+      if(key==="base_url"||key==="api_key"){newModel.defaults=null;newModel.revision++;newModel.listError=newModel.error=""}
+      return;
+    }
     if (event.target.id && event.target.matches('input:not([type="password"]):not(.setting-input[data-path]), textarea:not(.setting-input[data-path]), select[id^="connector-"], select[id^="phone-route-"]')) {
       actionDrafts.set(event.target.id, event.target.value);
     }
@@ -452,6 +468,7 @@ export function openSettings(section = "") {
 }
 
 export function closeSettings(surface = "chat") {
+  newModel = null;
   if (!open) return;
   discardConnectionDrafts([...drafts.keys()].filter((path) => path.startsWith("connections.") && (serverDraftPaths.has(path) || !path.endsWith(".stop_when_idle_minutes"))));
   const returnFocus = lastFocus;
@@ -535,7 +552,7 @@ function render(force = false) {
     // there and this body is only what is shown when it cannot. The availability rule
     // that used to decide whether the tab existed decides that and nothing else: the
     // entry is always here.
-    models: () => renderConnectionsPage(settingsPageContext(active)),
+    models: () => newModel ? addModelForm(newModel) : renderConnectionsPage(settingsPageContext(active)),
     agents: () => {
       const context = settingsPageContext(active);
       return renderProfilesPage({ ...context, agentTab: visibleAgentTab(), renderSkills: () => renderSkillsPage(context) });
@@ -574,7 +591,7 @@ function render(force = false) {
   const contentNode = sheet.querySelector(".settings-content");
   contentNode.scrollTop = settingsScroll.get(renderedSettingsView) || 0;
   for (const input of sheet.querySelectorAll('input[type="password"]')) {
-    const value = secretValues.get(controlKey(input));
+    const value = input.dataset.newField ? newModel?.api_key : secretValues.get(controlKey(input));
     if (value) input.value = value;
   }
   for (const [id, value] of actionDrafts) {
@@ -787,7 +804,7 @@ async function refreshLanguageSetup(project) {
 }
 function controlKey(node) {
   if (!node || !sheet.contains(node)) return "";
-  return node.id || node.dataset?.path || [node.dataset?.action, node.dataset?.id || node.dataset?.setupAction].filter(Boolean).join(":") || node.getAttribute?.("aria-label") || "";
+  return node.id || node.dataset?.newField || node.dataset?.path || [node.dataset?.action, node.dataset?.id || node.dataset?.setupAction].filter(Boolean).join(":") || node.getAttribute?.("aria-label") || "";
 }
 
 // the surface says WHICH SCOPE it is, once per group rather than
@@ -867,6 +884,7 @@ async function refreshPermissionLists() {
 }
 
 function selectSettingsSection(section, agentID = "") {
+  newModel = null;
   const [path, query] = section.split("?");
   const [requested, tab] = path.split("/");
   const target = requested === "skills" ? "agents" : sectionAliases[requested] || requested;
@@ -1129,6 +1147,108 @@ async function listConnectionModels(id) {
 	probeMessages.set(id, { ...(probeMessages.get(id) || {}), models: [], modelListError: String(error.message || error) });
 	if (open) render();
 	}
+}
+
+const samplingLimits = {
+  temperature:[0,Infinity], top_p:[0,1], top_k:[0,Infinity], min_p:[0,1], presence_penalty:[-2,2], repeat_penalty:[0,Infinity]
+};
+
+function addModelForm(d) {
+  const row = (label, input) => `<div class="setting-row"><label>${label}</label><div>${input}</div></div>`;
+  const field = (label,key,type="text",extra="") => row(label,`<input class="setting-input" aria-label="${label}" data-new-field="${key}" type="${type}" value="${type==="password"?"":attr(d[key] || "")}" ${extra}>`);
+  const servers = connectionList().map(c=>`<option value="${attr(c.id)}" ${d.source===c.id?"selected":""}>${html(c.label || c.base_url)}</option>`).join("");
+  return `<section class="connection-editor add-model-editor">
+    <h3>${manageServers && !d.source ? "Add server" : "Add model"}</h3>
+    ${!manageServers || d.source ? row("Server",`<select aria-label="Server" data-new-field="source" class="setting-input"><option value="">New server</option>${servers}</select>`):""}
+    ${field("Name","label")}
+    ${d.source?"":field("Address","base_url")+field("API key","api_key","password",'autocomplete="off"')}
+    ${field("Model","model","text",'list="suggested-models" autocomplete="off"')}
+    <datalist id="suggested-models">${d.options || ""}</datalist>
+    ${field("Context size","context","number",'min="1" placeholder="server default"')}
+    <details data-new-sampling ${d.advanced?"open":""}><summary>Sampling</summary>
+    ${Object.keys(samplingLimits).map(k=>field(k.replaceAll("_"," "),k,"number",'step="any" placeholder="server default"')).join("")}</details>
+    <div class="settings-actions">${["Test","Save","Cancel"].map(label=>`<button type="button" data-action="new-model-${label.toLowerCase()}" ${d.saving?"disabled":""}>${label}</button>`).join("")}</div>
+    <div role="status" class="settings-note inline" data-new-status>${html(d.status||"")}</div>
+  </section>`;
+}
+
+function newModelStatus(d,text) {
+  d.status=text;
+  const node=sheet.querySelector("[data-new-status]");
+  if (node && newModel===d) node.textContent=text;
+}
+
+async function suggestModels(d) {
+  const revision=++d.revision;
+  d.options="";
+  d.listError=d.error="";
+  const list=sheet.querySelector("#suggested-models");
+  if(list) list.replaceChildren();
+  if(!d.base_url) return;
+  try {
+    const reply=await api(`/api/connections/${encodeURIComponent(d.source||d.id)}/models`,{base_url:d.base_url,api_key:d.api_key,check_window:true});
+    if(revision!==d.revision) return;
+    d.options=(reply.models||[]).slice(0,500).map(name=>`<option value="${attr(name)}"></option>`).join("");
+    const current=sheet.querySelector("#suggested-models");
+    if(newModel===d && current) current.innerHTML=d.options;
+    d.defaults=Object.fromEntries((reply.models||[]).slice(0,500).map(name=>[name,reply.model_defaults?.[name]?.context?.n_ctx]));
+  } catch(error) {
+    if(revision!==d.revision) return;
+    d.listError=d.error=error.message;
+    if(d.saved && open && connectionList().some(c=>c.id===d.id)){errors.set("connections."+d.id,d.error);render()}
+  }
+}
+
+function chooseNewServer(d,source) {
+  d.test++;
+  const saved=connectionList().find(c=>c.id===source);
+  Object.assign(d,{source,base_url:saved?.base_url||"",api_key:"",defaults:null,status:"",options:""});
+  render();
+  void suggestModels(d);
+}
+
+async function submitNewModel(d,test) {
+  if(d.saving) return;
+  const model=(d.model||"").trim(), base_url=(d.base_url||"").trim(), context=Number(d.context||0);
+  if(!base_url || !model) return newModelStatus(d,"Enter an address and model.");
+  if(d.context && (!Number.isSafeInteger(context)||context<1)) return newModelStatus(d,"Enter a positive whole context size.");
+  const values={};
+  for(const [key,[min,max]] of Object.entries(samplingLimits)){
+    if(!d[key]) continue;
+    const value=Number(d[key]);
+    if(!Number.isFinite(value)||value<min||value>max||(key==="top_p"&&value===0)||(key==="top_k"&&!Number.isInteger(value))) return newModelStatus(d,"Check "+key.replaceAll("_"," ")+".");
+    values[key]=value;
+  }
+  const sampling=Object.keys(values).length ? {thinking:values,nonthinking:values}:undefined;
+  const id=d.id, label=d.label?.trim()||model;
+  const data={base_url,model,api_key:d.api_key||undefined,sampling};
+  const path="/api/connections/"+encodeURIComponent(d.source||id);
+  const version=++d.test;
+  try {
+    if(test) {
+      newModelStatus(d,"Testing…");
+      const result=await api(path+"/probe",{...data,setup:true});
+      if(version===d.test){d.error=result.status==="passed"?"":result.message;newModelStatus(d,result.message)}
+      return;
+    }
+    d.saving=true;
+    const size=context||(Object.hasOwn(d.defaults||{},model)?d.defaults[model]:0)||0;
+    const config=d.source ? await api(path+"/duplicate",{id,label,model,context_size:size,sampling})
+      : await api("/api/config",{connections:[{id,label,...data,context:size?{n_ctx:size}:undefined}]});
+    d.saved=true;
+    reduce({type:"config.changed",data:{config}});
+    if(newModel===d){
+      newModel=null;
+      manageServers=false;
+      if(d.error) errors.set("connections."+id,d.error);
+      writeSettingsAddress();
+      render();
+    }
+    if(d.agent) await api("/api/agents/"+encodeURIComponent(d.agent)+"/connection",{action:"set",role:"b",connection_id:id});
+  } catch(error){
+    if(d.saved){errors.set("connections."+id,error.message);render()}
+    else if(!test || version===d.test) newModelStatus(d,error.message);
+  } finally {if(!test) d.saving=false}
 }
 
 function discardConnectionDrafts(paths) {
@@ -1734,14 +1854,18 @@ async function runAction(event, button, action, id) {
 		for (const input of sheet.querySelectorAll("[data-local-subnet]")) input.disabled = !enabled;
 		return;
 	}
-  if (action === "open-setup") {
-    const params = new URLSearchParams({ from: "settings" });
-    if (button.dataset.serverId) params.set("server", button.dataset.serverId);
-    if (button.dataset.agentId) params.set("agent", button.dataset.agentId);
-    if (drafts.size && !await requestConfirmation("Discard edits and open setup?", { confirmLabel: "Discard" })) return;
-    location.href = `/setup?${params}`;
+  if(action==="run-first-setup"){location.href="/setup";return}
+  if(action==="install-local-model"){ location.href="/setup?from=settings";return }
+  if(action==="open-setup"){
+    if(activeSection!=="models") selectSettingsSection("models");
+    newModel={id:uniqueID("new-model"),agent:button.dataset.agentId,revision:0,test:0};
+    chooseNewServer(newModel,button.dataset.serverId||"");
+    writeSettingsAddress();
+    sheet.querySelector(".settings-content")?.scrollTo(0,0);
     return;
   }
+  if(action==="new-model-cancel"){newModel=null;return render()}
+  if(newModel && (action==="new-model-test"||action==="new-model-save")) return submitNewModel(newModel,action==="new-model-test");
   if (action === "model-start" || action === "model-stop" || action === "model-remove") {
     try {
       if (action === "model-remove") {

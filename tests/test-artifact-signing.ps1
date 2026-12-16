@@ -5,15 +5,15 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\tools\deploy-candidate-state.ps1"
 
 function Test-OtherTenantBeforeSigning {
-    $pin = @{Account='personal@example.invalid'; Tenant='personal'; Subscription='expected'}
-    function Get-AzContext { @{Account=@{Id='other@example.invalid'}; Tenant=@{Id='work'}; Subscription=@{Id='other'}} }
+    $pin = @{Account='personal-fixture'; Tenant='personal'; Subscription='expected'}
+    function Get-AzContext { @{Account=@{Id='other-fixture'}; Tenant=@{Id='work'}; Subscription=@{Id='other'}} }
     function Get-ArtifactProfile { $pin }
     function Get-AzAccessToken { throw 'unexpected network request' }
     try {
         Invoke-ArtifactSigning -Root $PSScriptRoot -BinaryOnly
         throw 'Wrong account passed'
     } catch {
-        if ($_.Exception.Message -ne 'Active account other@example.invalid. Run Connect-AzAccount -UseDeviceAuthentication -Subscription expected') { throw }
+        if ($_.Exception.Message -ne 'Active account other-fixture. Run Connect-AzAccount -UseDeviceAuthentication -Subscription expected') { throw }
     }
     foreach ($wrong in @(@('wrong','personal','expected'),@($pin.Account,'wrong','expected'),@($pin.Account,'personal','wrong'))) {
         try { Assert-ArtifactContext $pin @wrong; throw 'Wrong context passed' }

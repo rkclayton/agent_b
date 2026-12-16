@@ -202,7 +202,7 @@ func (w *writer) chart(attrs map[string]string, body string) {
 		}
 	}
 	if len(points) == 0 {
-		w.fail("chart", "it has no rows and no \"label: number\" lines")
+		w.fail("chart", `put "label: number" lines between <ab-chart> and </ab-chart>, or give rows="RESULT_ID"`)
 		return
 	}
 	all := points

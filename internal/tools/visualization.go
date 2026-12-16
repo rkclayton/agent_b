@@ -33,15 +33,16 @@ func NewVisualization(source func(*session.Session, string) (string, bool)) *Vis
 func (*Visualization) Name() string { return "visualization" }
 
 func (*Visualization) Description() string {
-	return `Show the user an HTML answer in the chat, drawn in the app's look.
-The page is dark. CSS colours include var(--ink), --soft, --mute, --signal, --trace, --alarm and --blue.
-The current surfaces are var(--bezel), var(--well) and var(--hair) for borders.
-Write ordinary HTML: headings, paragraphs, lists, tables, your own <style>, inline styles and inline SVG all apply. Inline scripts run, with no network; forms and outside scripts, images or fonts are removed; links open on the user's click. The app fills four elements:
-<ab-chart kind="bar|line|pie" rows="RESULT_ID" x="FIELD" y="FIELD[,FIELD]"></ab-chart> charts rows of an earlier JSON result; without rows, write one "label: number" per line inside.
+	return `Show HTML in a dark chat frame. Use HTML, CSS, SVG and scripts without network access. Links open on click.
+Theme colours: --ink, --soft, --mute, --signal, --trace, --alarm, --blue, --bezel, --well, --hair.
+<ab-chart kind="bar|line|pie" rows="RESULT_ID" x="FIELD" y="FIELD[,FIELD]"></ab-chart>
 <ab-table rows="RESULT_ID" cols="FIELD,FIELD"></ab-table>
-<ab-steps from="todo"></ab-steps> shows this chat's tasks; or write lines "done: …", "now: …", "next: …".
-<ab-diagram>A -> B : label</ab-diagram>, one arrow per line.
-Add path="a.b" when the rows sit under a key.`
+Use earlier JSON result IDs and path="a.b" for nested rows. Put numbers and records inside charts and tables:
+<ab-chart kind="bar">Maine Coon: 24
+Ragdoll: 18</ab-chart>
+Use short chart labels and tables for long labels.
+<ab-steps from="todo"></ab-steps> or write lines "done: …", "now: …", "next: …".
+<ab-diagram>A -> B : label</ab-diagram> takes one arrow per line.`
 }
 
 func (*Visualization) Schema() map[string]any {

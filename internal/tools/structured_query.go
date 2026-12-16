@@ -350,7 +350,7 @@ func StructuredResultPreview(raw, id, recordID string) (string, error) {
 	return result.preview(1, 3, id, recordID)
 }
 
-func StructuredSourcePreview(raw, id string) (string, error) {
+func StructuredSourcePreview(raw, id string, includeSmallFetch bool) (string, error) {
 	source, err := decodeStructuredSource(raw)
 	if err != nil {
 		return "", err
@@ -358,8 +358,18 @@ func StructuredSourcePreview(raw, id string) (string, error) {
 	paths := structuredPaths(source)
 	result := structuredResult{Source: id, Kind: "source_backed", Paths: paths}
 	result.Coverage = structuredSourceCoverage(source)
-	if len(paths) == 1 {
+	switch {
+	case hasStructuredPath(paths, "body[]"):
+		result.Rows = "body[]"
+	case len(paths) == 1:
 		result.Rows = paths[0]
+	case len(paths) == 2 && hasStructuredPath(paths, "body.data[]") && hasStructuredPath(paths, "body.links[]"):
+		// In a Laravel page envelope, links carry pagination controls.
+		if page, ok := source["body"].(map[string]any); ok && page["current_page"] != nil && page["last_page"] != nil {
+			result.Rows = "body.data[]"
+		}
+	}
+	if result.Rows != "" {
 		for _, value := range walkRows(source, strings.Split(result.Rows, ".")) {
 			row, ok := value.(map[string]any)
 			if !ok {
@@ -375,7 +385,11 @@ func StructuredSourcePreview(raw, id string) (string, error) {
 		result.Coverage.Included = result.Count
 		result.Schema = structuredSchema(result.Body)
 	}
-	return result.preview(1, 0, id, "")
+	limit := 0
+	if includeSmallFetch && result.Count <= 5 {
+		limit = result.Count
+	}
+	return result.preview(1, limit, id, "")
 }
 
 func (result structuredResult) preview(offset, limit int, id, recordID string) (string, error) {
@@ -397,6 +411,9 @@ func (result structuredResult) preview(offset, limit int, id, recordID string) (
 		}
 		if result.Rows == "" {
 			head["row_count"] = nil
+			if len(result.Paths) > 1 {
+				head["note"] = "Choose a path from paths using call_service aggregate.rows with this result_id."
+			}
 		}
 		if id != "" {
 			head["result_id"] = id

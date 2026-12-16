@@ -91,7 +91,8 @@ func TestFirstCompletedReplyNamesItsChatOnce336(t *testing.T) {
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Fixture first answer.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 					return
 				}
-				if nameCalls.Add(1) == 1 && mode == "success" {
+				attempt := nameCalls.Add(1)
+				if attempt == 1 && mode == "success" {
 					close(titleEntered)
 					select {
 					case <-titleRelease:
@@ -99,10 +100,18 @@ func TestFirstCompletedReplyNamesItsChatOnce336(t *testing.T) {
 						return
 					}
 				}
+				wantMessage := "Check the synthetic fixture."
+				if attempt > 1 {
+					wantMessage = "Open the next fixture."
+				}
 				if body.MaxTokens != 24 || len(body.Messages) != 2 ||
 					body.Messages[0].Content != "Name this chat in five words or fewer. Return plain text only." ||
-					body.Messages[1].Content != "First message:\nCheck the synthetic fixture.\n\nFirst reply:\nFixture first answer." {
+					body.Messages[1].Content != "Message:\n"+wantMessage+"\n\nReply:\nFixture first answer." {
 					t.Errorf("unexpected naming request: %+v", body)
+				}
+				if attempt > 1 {
+					fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"Synthetic Follow-up Results"},"finish_reason":"stop"}]}`)
+					return
 				}
 				switch mode {
 				case "failure":
@@ -182,6 +191,10 @@ func TestFirstCompletedReplyNamesItsChatOnce336(t *testing.T) {
 				}
 			}
 			waitEvent(events.RunStopped)
+			if mode == "failure" || mode == "empty" || mode == "timeout" {
+				waitEvent(events.ChatNamed)
+				want, wantCalls = "Synthetic Follow-up Results", 2
+			}
 			if got := item.Snapshot().Label; got != want || nameCalls.Load() != wantCalls {
 				t.Fatalf("label=%q want=%q naming requests=%d want=%d", got, want, nameCalls.Load(), wantCalls)
 			}

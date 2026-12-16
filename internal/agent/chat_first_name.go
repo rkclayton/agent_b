@@ -84,7 +84,13 @@ func (r *Runner) nameFromFirstMessage(item *session.Session, text string) {
 }
 
 func firstTitleConnection(snapshot session.Snapshot, userMessageID, source string) string {
-	if snapshot.Role != "b" || snapshot.NamePinned || snapshot.ModelTurns > 0 || snapshot.Origin == "scheduled" || source == "scheduled" {
+	if snapshot.Role != "b" || snapshot.NamePinned || snapshot.Origin == "scheduled" || source == "scheduled" {
+		return ""
+	}
+	if userMessageID != "" && snapshot.TitleRetry {
+		return snapshot.ConnectionID
+	}
+	if snapshot.ModelTurns > 0 {
 		return ""
 	}
 	for _, message := range snapshot.Messages {
@@ -98,25 +104,16 @@ func firstTitleConnection(snapshot session.Snapshot, userMessageID, source strin
 	return ""
 }
 
-func (r *Runner) nameAfterFirstRun(item *session.Session, runID, connectionID string) {
+func (r *Runner) nameAfterReply(item *session.Session, runID, connectionID, user, reply string) {
 	if _, allowed := item.AutomaticName(); !allowed {
 		return
 	}
-	var firstUser, firstReply string
-	for _, message := range item.MessagesCopy() {
-		if message.Role == llm.RoleUser && firstUser == "" {
-			firstUser = message.Content
-		}
-		if message.Role == llm.RoleAssistant && strings.TrimSpace(message.Content) != "" {
-			firstReply = message.Content
-			break
-		}
-	}
-	if strings.TrimSpace(firstUser) == "" || firstReply == "" {
+	if strings.TrimSpace(user) == "" || strings.TrimSpace(reply) == "" {
 		return
 	}
 	started := time.Now()
 	record := func(outcome, reason, name string) {
+		item.SetTitleRetry(outcome == "failed")
 		r.bus.Publish(events.New(events.ChatNamed, item.ID, runID, map[string]any{"outcome": outcome, "reason": reason, "name": name, "duration_ms": time.Since(started).Milliseconds()}))
 	}
 	connection, ok := r.connection(connectionID)
@@ -128,7 +125,7 @@ func (r *Runner) nameAfterFirstRun(item *session.Session, runID, connectionID st
 	defer cancel()
 	response, err := llm.New(connection).Chat(ctx, llm.Request{Messages: []llm.Message{
 		{Role: llm.RoleSystem, Content: chatNameInstruction},
-		{Role: llm.RoleUser, Content: "First message:\n" + firstUser + "\n\nFirst reply:\n" + firstReply},
+		{Role: llm.RoleUser, Content: "Message:\n" + user + "\n\nReply:\n" + reply},
 	}, MaxTokens: 24})
 	if err != nil {
 		reason := "request_failed"

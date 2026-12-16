@@ -140,6 +140,7 @@ timer internal/updater/manager.go 2
 timer internal/web/appmessage_dispatch.go 1
 timer internal/web/broker_host.go 3
 timer internal/web/broker_session.go 1
+timer internal/web/kokoro.go 1
 timer internal/web/operator_context.go 1
 timer internal/web/phone_access.go 1
 timer internal/web/reachability.go 1
@@ -154,7 +155,7 @@ timer web/js/chats-window.js 1
 timer web/js/navigation-guard.js 1
 timer web/js/page-health.js 1
 timer web/js/response-actions.js 1
-timer web/js/settings.js 9
+timer web/js/settings.js 11
 timer web/js/setup.js 1
 timer web/js/shell.js 2
 timer web/js/ui-error-relay.js 1
@@ -163,6 +164,7 @@ write cmd/harness/chat_list_cache.go 3
 write cmd/harness/crash_record.go 4
 write cmd/harness/crash_stderr_windows.go 1
 write cmd/harness/host_window_windows.go 1
+write cmd/harness/install_box_windows.go 2
 write cmd/harness/install_log.go 4
 write cmd/harness/install_marker.go 4
 write cmd/harness/install_mode.go 10
@@ -234,6 +236,7 @@ write internal/web/capture_job.go 2
 write internal/web/captures.go 6
 write internal/web/chat_mirror.go 2
 write internal/web/folder_windows.go 2
+write internal/web/kokoro.go 8
 write internal/web/measure.go 2
 write internal/web/phone_photo.go 1
 write internal/web/phone_temp_other.go 2

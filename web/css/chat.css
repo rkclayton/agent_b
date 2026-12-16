@@ -1442,7 +1442,17 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .code-language { grid-area: language; padding: 4px 8px; font: var(--ct)/1.2 var(--mono); color: var(--mute); pointer-events: none; }
 .chat-todo { min-width: 0; }
 
-.chat-visualization { margin-block:var(--s2); width:100%; min-width:0; border:1px solid var(--raised-edge); border-radius:var(--raised-radius); background:var(--raised-fill); box-shadow:var(--raised-shadow); overflow:hidden; }
+.chat-visualization {
+  --visualization-width: max(100%, min(1100px, calc(100vw - var(--chat-pane-start) - 2 * var(--chat-column-gutter))));
+  width:var(--visualization-width);
+  margin:var(--s2) calc((100% - var(--visualization-width)) / 2);
+  min-width:0;
+  border:1px solid var(--raised-edge);
+  border-radius:var(--raised-radius);
+  background:var(--raised-fill);
+  box-shadow:var(--raised-shadow);
+  overflow:hidden;
+}
 /* item 38k: the sealed frame sizes to its content; the page measures it */
 .visualization-frame { display:block; width:100%; height:48px; border:0; background:transparent; color-scheme:dark; }
 .visualization-text { margin:0; padding:var(--s3); white-space:pre-wrap; color:var(--ink); }
@@ -1608,7 +1618,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-finished-answer, .chat-visualization { position:relative; }
 .chat-finished-answer:not(:has(table,pre)) > .answer-downloads { position:absolute; top:0; right:0; z-index:1; }
 .chat-finished-answer:not(:has(table,pre)) .chat-response-answer > :first-child::before { content:""; float:right; width:64px; height:24px; }
-.chat-visualization > .answer-downloads { position:absolute; inset:var(--s1) var(--s1) auto auto; z-index:1; }
+.chat-visualization > .answer-downloads { position:absolute; inset:var(--s1) calc(var(--s1) + max(0px, (100% - var(--chat-column-width)) / 2)) auto auto; z-index:1; }
 .chat-visualization:has(.answer-downloads) { padding-top:28px; }
 .answer-downloads { display:flex; justify-content:flex-end; gap:var(--s1); align-items:center; opacity:0; transition:opacity .12s; pointer-events:none; }
 :is(.chat-finished-answer,.chat-visualization):hover > .answer-downloads, .answer-downloads:is(:focus-within,:has(:popover-open),:has(.export-error:not(:empty))) { opacity:1; pointer-events:auto; }

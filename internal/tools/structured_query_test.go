@@ -130,7 +130,7 @@ func TestStructuredQueryShapeDoesNotGuess37h(t *testing.T) {
 		`{"status":200,"body":{"one":[{"id":1}],"two":[{"id":2}]}}`,
 		`{"status":200,"body":[{"id":1},null,2]}`,
 	} {
-		preview, err := StructuredSourcePreview(raw, "source")
+		preview, err := StructuredSourcePreview(raw, "source", false)
 		if err != nil || !strings.Contains(preview, `"row_count":null`) {
 			t.Fatalf("source has no single record count: %s, %v", preview, err)
 		}
@@ -149,4 +149,17 @@ func structuredFixtureCall(t *testing.T, tool *CallService, item *session.Sessio
 		t.Fatal(err)
 	}
 	return tool.CallDetailed(t.Context(), item, args)
+}
+
+func TestStructuredFetchUsesPaginatedRecords39h(t *testing.T) {
+	raw := `{"status":200,"body":{"current_page":1,"last_page":4,"data":[{"fact":"One"},{"fact":"Two"},{"fact":"Three"},{"fact":"Four"},{"fact":"Five"}],"links":[{"url":null,"label":"Previous","page":null,"active":false}]}}`
+	preview, err := StructuredSourcePreview(raw, "fixture", true)
+	if err != nil || !strings.Contains(preview, `"rows_path":"body.data[]"`) || !strings.Contains(preview, `"row_count":5`) || !strings.Contains(preview, `{"fact":"Five"}`) {
+		t.Fatalf("paginated fetch preview = %q, %v", preview, err)
+	}
+	raw = `{"status":200,"body":{"one":[{"id":1}],"two":[{"id":2}]}}`
+	preview, err = StructuredSourcePreview(raw, "fixture", true)
+	if err != nil || !strings.Contains(preview, "aggregate.rows") || !strings.Contains(preview, `"row_count":null`) {
+		t.Fatalf("ambiguous fetch preview = %q, %v", preview, err)
+	}
 }

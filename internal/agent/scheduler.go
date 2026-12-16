@@ -68,6 +68,7 @@ type Scheduler struct {
 	unreachable map[string]bool
 	stoppedRuns map[string]bool
 	naming      map[string]int
+	namingChats map[string]bool
 	// a run paused on a card holds no model slot. paused marks it;
 	// resuming lists answered runs waiting to take a slot back, served before
 	// the queue.
@@ -81,7 +82,7 @@ type Scheduler struct {
 func (s *Scheduler) ReserveIDs(floor int64) { reserveCounter(&s.ids, floor) }
 
 func NewScheduler(runner *Runner, registry *session.Registry, bus *events.Bus, cfg func() config.Config) *Scheduler {
-	s := &Scheduler{runner: runner, registry: registry, bus: bus, cfg: cfg, active: map[string]*activeRun{}, pending: map[string][]queuedRun{}, unreachable: map[string]bool{}, stoppedRuns: map[string]bool{}, paused: map[string]bool{}, naming: map[string]int{}}
+	s := &Scheduler{runner: runner, registry: registry, bus: bus, cfg: cfg, active: map[string]*activeRun{}, pending: map[string][]queuedRun{}, unreachable: map[string]bool{}, stoppedRuns: map[string]bool{}, paused: map[string]bool{}, naming: map[string]int{}, namingChats: map[string]bool{}}
 	if runner != nil {
 		runner.SetQueuedBoundary(s.takeQueuedAtBoundary)
 		runner.SetMessageReturn(s.returnActiveMessage)
@@ -488,6 +489,11 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 	if folderErr != nil {
 		s.returnPendingLocked(entry.s.ID)
 	}
+	connection := active.titleConnection
+	var titleUser, titleReply string
+	if reason == "done" && connection != "" && !s.namingChats[entry.s.ID] {
+		titleUser, titleReply = entry.s.TitleExchange()
+	}
 	if waiting := s.pending[entry.s.ID]; len(waiting) > 0 && !s.unreachable[entry.s.ID] && active.stopReason == "" && folderErr == nil {
 		runID, err := s.registry.AllocateRunID(s.ids.Load())
 		if err != nil {
@@ -498,13 +504,15 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 			s.queue = append(s.queue, next)
 		}
 	}
-	if connection := active.titleConnection; reason == "done" && connection != "" {
+	if titleUser != "" && titleReply != "" {
 		// The ordinary run has finished. Keep its connection slot for the
 		// title request so queuing still honors the saved concurrency.
 		s.naming[connection]++
+		s.namingChats[entry.s.ID] = true
 		go func() {
-			s.runner.nameAfterFirstRun(entry.s, entry.runID, connection)
+			s.runner.nameAfterReply(entry.s, entry.runID, connection, titleUser, titleReply)
 			s.mu.Lock()
+			delete(s.namingChats, entry.s.ID)
 			s.naming[connection]--
 			if s.naming[connection] == 0 {
 				delete(s.naming, connection)

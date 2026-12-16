@@ -126,7 +126,7 @@ func (r *Runner) retainVisualizationInput(s *session.Session, item *runToolResul
 	var preview string
 	if compact && !derived {
 		var err error
-		preview, err = tools.StructuredSourcePreview(raw, item.call.ID)
+		preview, err = tools.StructuredSourcePreview(raw, item.call.ID, item.call.Name == "fetch_url")
 		if err != nil {
 			item.content, item.ok = err.Error(), false
 			return

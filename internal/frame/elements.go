@@ -362,6 +362,10 @@ func checked(points []point, table Table, x, y string) bool {
 }
 
 func (w *writer) table(attrs map[string]string) {
+	if strings.TrimSpace(attrs["rows"]) == "" {
+		w.fail("table", `give rows="RESULT_ID", or use an HTML <table> for inline records`)
+		return
+	}
 	table, ok := w.rows("table", attrs)
 	if !ok {
 		return

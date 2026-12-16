@@ -37,7 +37,7 @@ func (*Visualization) Description() string {
 Theme colours: --ink, --soft, --mute, --signal, --trace, --alarm, --blue, --bezel, --well, --hair.
 <ab-chart kind="bar|line|pie" rows="RESULT_ID" x="FIELD" y="FIELD[,FIELD]"></ab-chart>
 <ab-table rows="RESULT_ID" cols="FIELD,FIELD"></ab-table>
-Use earlier JSON result IDs and path="a.b" for nested rows. Put numbers and records inside charts and tables:
+Use earlier JSON result IDs and path="a.b" for nested rows. Use HTML <table> for inline records and put inline numbers inside charts:
 <ab-chart kind="bar">Maine Coon: 24
 Ragdoll: 18</ab-chart>
 Use short chart labels and tables for long labels.

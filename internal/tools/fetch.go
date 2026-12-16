@@ -90,8 +90,8 @@ func (f *Fetch) Call(ctx context.Context, s *session.Session, args map[string]an
 
 func (f *Fetch) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) (detail CallDetail) {
 	if args["visualization_only"] == true || args["structured_only"] == true {
-		if _, single := args["url"].(string); !single || len(args) != 2 {
-			return CallDetail{Category: "fetched", Untrusted: true, Err: fmt.Errorf("a structured reference requires one URL without a window; drop limit, offset or any other window argument and call again")}
+		if _, single := args["url"].(string); !single || (len(args) != 2 && !(len(args) == 3 && args["mode"] == "raw")) {
+			return CallDetail{Category: "fetched", Untrusted: true, Err: fmt.Errorf("a structured reference requires one URL and optionally mode=raw; drop limit, offset or other extra arguments and call again")}
 		}
 	}
 	if raw, exists := args["urls"]; exists {

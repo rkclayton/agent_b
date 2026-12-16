@@ -1171,7 +1171,8 @@ function number(path, label, value, step = "1", disabled = false, note = "", ala
 }
 
 function numberControl(path, value, step = "1", disabled = false, kind = "number") {
-  return `<input class="setting-input number" type="number" step="${step}" data-path="${attr(path)}" data-kind="${kind}" value="${attr(current(path, value))}" ${disabled ? "disabled" : ""}>`;
+  if (path.includes(".sampling.")) kind = "sampling";
+  return `<input class="setting-input number" type="number" ${kind === "sampling" ? 'placeholder="server default"' : ""} step="${step}" data-path="${attr(path)}" data-kind="${kind}" value="${attr(current(path, value) ?? "")}" ${disabled ? "disabled" : ""}>`;
 }
 
 function textarea(path, label, value) {
@@ -2662,6 +2663,7 @@ function draftValue(raw, kind = "text") {
   if (kind === "boolean") return raw === true || raw === "true";
   if (kind.startsWith("automatic:")) return String(raw).trim() === "" ? Number(kind.slice(10)) : Number(raw);
   if (kind.startsWith("minutes:")) return String(raw).trim() === "" ? Number(kind.slice(8)) : Math.round(Number(raw) * 60);
+  if (kind === "sampling") return String(raw).trim() === "" ? null : Number(raw);
   if (kind === "number") return Number(raw);
   if (kind === "percent") return Number(raw) / 100;
   if (kind === "percent-blank") return String(raw).trim() === "" ? 0 : Number(raw) / 100; // item 36n: blank is the default or off

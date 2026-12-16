@@ -36,6 +36,7 @@
 | You open a chat search result | A local timer clears the matching message's temporary highlight. | The reading position stays on the matching message until you move it. |
 | Run as you is active | The idle timer expires locally. Qualifying use moves the expiry. Restart clears it. | Permissions shows the expiry. No separate setting is exposed for restart. |
 | The update check is on | A check runs at startup, hourly and on a stale window attach. It reads the configured release source. Update verifies the downloaded installer before launch. | About, Check for updates and Update. |
+| You close first-run setup | The app records the dismissal in the current profile so the next launch opens chat. | Close setup. |
 | You start Setup or an update | Setup stages and verifies files, applies the install, and can restore the previous copy after failure. A requested managed model install downloads its runtime and model from the configured publisher. | Setup progress, update outcome and local model installer. |
 | A phone is paired | The broker connection carries paired requests, chat updates and keepalives. It reconnects and retries delivery within bounds. When the phone's app can, the two set up a direct route through the broker for up to five seconds; on it each end sends a keepalive every 15 seconds and ends the route after 45 seconds of silence. If the server connection drops while the route is healthy, the route keeps the session for up to two minutes while the computer reconnects. A message the server holds back is sent again after one second, then at doubling waits up to 30 seconds, and given up after two minutes. Messages written while one is held back wait behind it. On a direct route a large transfer sends its next part only when less than a quarter of a part is still waiting, so a stop goes out behind at most one part. Unpairing ends it at once. | Link status and pairing controls. |
 | A notification is due | Agent_b delivers it to the selected Windows, paired-device or configured notification destination, after the set delay. A paired phone is not alerted for a chat while this PC's window is in front, unlocked, showing that chat and used in the last two minutes; nothing held back is sent later, and one approval or one run's end alerts once. | Notifications. |
@@ -237,6 +238,7 @@ write internal/web/server_actions.go 1
 write internal/web/server_connections.go 2
 write internal/web/server_core.go 1
 write internal/web/server_sessions.go 4
+write internal/web/server_state.go 1
 write internal/web/skills.go 5
 write internal/workspace/manager.go 3
 -->

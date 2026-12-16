@@ -14,7 +14,16 @@ func buildRequest(connection *config.Connection, request Request, stream bool) m
 		sampling = connection.Sampling.Thinking
 
 	}
-	body := map[string]any{"model": connection.Model, "messages": request.Messages, "temperature": sampling.Temperature, "top_p": sampling.TopP, "presence_penalty": sampling.PresencePenalty, "max_tokens": request.MaxTokens, "stream": stream}
+	body := map[string]any{"model": connection.Model, "messages": request.Messages, "max_tokens": request.MaxTokens, "stream": stream}
+	if sampling.Temperature != nil {
+		body["temperature"] = *sampling.Temperature
+	}
+	if sampling.TopP != nil && *sampling.TopP != 0 {
+		body["top_p"] = *sampling.TopP
+	}
+	if sampling.PresencePenalty != nil {
+		body["presence_penalty"] = *sampling.PresencePenalty
+	}
 	if request.MaxTokens == 0 {
 		body["max_tokens"] = config.DefaultReserveOutput
 	}
@@ -28,11 +37,17 @@ func buildRequest(connection *config.Connection, request Request, stream bool) m
 		body["stream_options"] = map[string]any{"include_usage": true}
 	}
 	if connection.Capabilities.Server == "llama.cpp" || contains(connection.Capabilities.Findings, "sampling top_k/min_p: accepted") {
-		body["top_k"] = sampling.TopK
-		body["min_p"] = sampling.MinP
+		if sampling.TopK != nil {
+			body["top_k"] = *sampling.TopK
+		}
+		if sampling.MinP != nil {
+			body["min_p"] = *sampling.MinP
+		}
 	}
 	if connection.Capabilities.Server == "llama.cpp" {
-		body["repeat_penalty"] = sampling.RepeatPenalty
+		if sampling.RepeatPenalty != nil {
+			body["repeat_penalty"] = *sampling.RepeatPenalty
+		}
 		body["cache_prompt"] = true
 		body["return_progress"] = true
 	}

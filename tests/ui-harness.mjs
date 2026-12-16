@@ -123,6 +123,10 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 		if (request.url !== "/v1/chat/completions") { response.statusCode = 404; return void response.end(); }
 		const modelRequest = JSON.parse(requestBody || "{}");
 		modelRequests.push(modelRequest);
+        if (freshSetup && (modelRequest.top_p <= 0 || modelRequest.model === "refusal-fixture")) {
+          response.statusCode = 400;
+          return void response.end(JSON.stringify({ error: { message: "top_p must be greater than zero" } }));
+        }
 		const messages = modelRequest.messages || [];
 		const userAt = messages.findLastIndex((message) => message.role === "user");
 		const user = String(messages[userAt]?.content || "");

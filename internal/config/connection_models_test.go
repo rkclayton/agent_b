@@ -15,7 +15,7 @@ func TestLegacyConnectionBecomesOneModelWithoutChangingItsResolvedSettings2s5(t 
 	if len(connection.Models) != 1 || connection.Models[0].Model != "first" {
 		t.Fatalf("models=%+v", connection.Models)
 	}
-	if connection.Context.NCtx != 64000 || connection.Reasoning.Effort != "high" || connection.Sampling.Nonthinking.Temperature != .4 || connection.MaxConcurrent != 3 {
+	if connection.Context.NCtx != 64000 || connection.Reasoning.Effort != "high" || connection.Sampling.Nonthinking.Temperature == nil || *connection.Sampling.Nonthinking.Temperature != .4 || connection.MaxConcurrent != 3 {
 		t.Fatalf("resolved=%+v", connection)
 	}
 	encoded, err := json.Marshal(connection)

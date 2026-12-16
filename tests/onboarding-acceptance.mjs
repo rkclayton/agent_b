@@ -74,6 +74,10 @@ const fake = createServer(async (request, response) => {
     response.statusCode = 404;
     return void response.end(JSON.stringify({ error: "not found" }));
   }
+  if (body.top_p <= 0) {
+    response.statusCode = 400;
+    return void response.end(JSON.stringify({error:{message:"top_p must be greater than zero"}}));
+  }
   if (JSON.stringify(body.messages || []).length > 100000) {
     response.statusCode = 400;
     return void response.end(JSON.stringify({ error: "context length exceeds token limit" }));

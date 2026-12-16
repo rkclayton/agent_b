@@ -240,6 +240,65 @@ test.beforeAll(async () => {
   harness = await start({ exe, appRoot: repo, data: join(root, "data"), modelIDs: ["journey-model", "second-model"], streamDelayMs: 800 });
 });
 
+test("390 close setup survives restart at every step and shows HTTP details", async () => {
+  test.setTimeout(180000);
+  for (const step of [1,2,3]) {
+    const options = {exe:join(root,"Agent_b.exe"), appRoot:repo, data:join(root,"close-"+step), freshSetup:true, modelIDs:[step===2?"refusal-fixture":"ui-harness"]};
+    let fresh=await start(options);
+    try {
+      const page=await fresh.context.newPage();
+      await page.route("**/api/local-detection", r=>r.fulfill({json:{}}));
+      await page.goto(fresh.base+"/chat");
+      if(step>1){
+        await page.getByLabel("Address").fill("http://127.0.0.1:"+fresh.modelPort);
+        await page.getByRole("button",{name:"Connect",exact:true}).click();
+        if(step===3) await page.getByRole("button",{name:"Next",exact:true}).click();
+        else {
+          await expect(page.locator("details span")).toHaveText("chat HTTP 400: top_p must be greater than zero");
+          for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
+            await page.setViewportSize({width,height});
+            expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".setup-main"))).toEqual([]);
+            if(process.env.PROOF) await page.screenshot({path:join(process.env.PROOF,"refusal-"+width+".png"),fullPage:true});
+          }
+        }
+      }
+      await page.getByTitle("Close setup").click();
+      await expect(page.locator("#chat-task")).toBeVisible();
+      await page.reload();
+      await expect(page.locator("#chat-task")).toBeVisible();
+      await fresh.stop();
+      fresh=await start({...options,reuseConfig:true});
+      const after=await fresh.context.newPage();
+      await after.goto(fresh.base+"/chat");
+      await expect(after.locator("#chat-task")).toBeVisible();
+      await after.goto(fresh.base+"/chat?from=setup#settings/models");
+      await after.locator('[data-action="open-setup"]').first().click();
+      await expect(after).toHaveURL(/\/setup/);
+    } finally {await fresh.stop()}
+  }
+});
+
+test("390 zero top-p in harness.json shows server default",async()=>{
+  const fresh=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"zero"),configure:cfg=>{cfg.connections[0].sampling.thinking.top_p=0}});
+  try{
+    const page=await fresh.context.newPage();
+    await page.goto(fresh.base+"/chat#settings/models");
+    await openModelFixture(page,fresh.initial.config.connections[0].id);
+    const field=page.locator('[data-path$=".sampling.thinking.top_p"]').first();
+    await field.evaluate(el=>{for(let p=el.parentElement;p;p=p.parentElement)if(p.tagName==="DETAILS")p.open=true});
+    await expect(field).toHaveValue("");
+    await expect(field).toHaveAttribute("placeholder","server default");
+    for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
+      await page.setViewportSize({width,height});
+      await field.scrollIntoViewIfNeeded();
+      await page.evaluate(()=>document.fonts.ready);
+      const space=await field.evaluate(el=>{const ctx=document.createElement("canvas").getContext("2d");ctx.font=getComputedStyle(el,"::placeholder").font;return el.clientWidth-10-ctx.measureText(el.placeholder).width});
+      expect(space, "placeholder space at "+width).toBeGreaterThanOrEqual(0);
+      if(process.env.PROOF) await page.locator(".sampling-grid").first().screenshot({path:join(process.env.PROOF,"sampling-"+width+".png")});
+    }
+  }finally{await fresh.stop()}
+});
+
 for (const mode of ["Connect", "Install"]) test(`2yk fresh setup ${mode} reaches a working chat`, async () => {
   test.setTimeout(120_000);
   const fresh = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, `fresh-${mode}`), freshSetup: true });

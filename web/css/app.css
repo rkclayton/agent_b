@@ -1695,7 +1695,15 @@
   gap: 5px;
 }
 .sampling-grid .sampling-note { grid-column: 1 / -1; margin: var(--s1) 0 0; }
+.sampling-grid input.number:placeholder-shown { width: 20ch; max-width: 100%; }
+.sampling-grid input.number:placeholder-shown::-webkit-inner-spin-button { display: none; }
+.sampling-grid input.number::placeholder { font: 12px/20px var(--sans, sans-serif); }
 .sampling-grid input.number:disabled { color: var(--mute); }
+@media (max-width: 480px) {
+  .connection-sampling .sampling-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .sampling-grid > div:first-child { display: none; }
+  .sampling-grid .sampling-label { grid-column: 1 / -1; }
+}
 .sampling-column,
 .sampling-label {
   color: var(--mute);

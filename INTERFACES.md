@@ -75,6 +75,7 @@ An explicit zero is rejected as ambiguous rather than silently becoming the defa
 ## Model-server transport
 
 Connections target the protocol at `base_url` (`internal/llm/client.go`, `internal/config/types.go`). `chat-completions` uses `POST /v1/chat/completions`; `anthropic-messages` uses `POST /v1/messages`, `x-api-key`, and `anthropic-version`; `openai-responses` uses `POST /v1/responses` and bearer authorization. The native adapters map their streamed text, parallel function calls, provider continuation state, images, stop reasons, and usage into the same run-loop values. Provider continuation state is carried inside the existing durable reasoning value and removed before display or token estimation; it adds no event field. Model enumeration remains `GET /v1/models`.
+Sampling fields accept null for the server default. Requests omit unset fields. A stored top_p of zero loads as null.
 All requests use JSON and the connection's request timeout. Standard sampling, messages, tools, tool choice, streaming,
 and usage fields are always OpenAI-shaped. `top_k`, `min_p`, `repeat_penalty`, `cache_prompt`, `return_progress`,
 and `chat_template_kwargs` are sent only when the probed server is llama.cpp.
@@ -585,7 +586,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   Deleting rebinds its chats to `agent_b` at their next idle boundary and removes its private memory and stats.
 - `GET /setup` serves Add model for first run, Models, and the agent model picker. It can use an existing server, a new endpoint, or a managed local model.
   Endpoint and model checks precede Save. A save launched from an agent returns to that agent and assigns the new model. Cancel preserves the prior assignment.
-  With no configured connections, `/` and `/chat` temporarily redirect to setup. `?setup=skip` skips the redirect for the current request.
+  With no configured connections, `/` and `/chat` temporarily redirect to setup until `POST /api/setup/dismiss` records the profile’s choice. `?setup=skip` skips the redirect for the current request.
   First-run setup also offers the initial telemetry choice.
   `GET /api/local-detection` runs the installed read-only Windows detector and reports system/recommendation memory, GPUs, CUDA/Vulkan availability,
   known running local connections, and interpreter executable ACL reachability for the configured service account.

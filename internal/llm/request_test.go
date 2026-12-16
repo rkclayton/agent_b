@@ -8,6 +8,33 @@ import (
 	"harness/internal/config"
 )
 
+func TestSamplingUnsetAndExplicit390(t *testing.T) {
+	for _, value := range []string{"0", "null", "0.9"} {
+		var c config.Connection
+		if err := json.Unmarshal([]byte(`{"model":"demo","sampling":{"nonthinking":{"temperature":0,"top_p":`+value+`}}}`), &c); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var saved config.Connection
+		if err = json.Unmarshal(raw, &saved); err != nil {
+			t.Fatal(err)
+		}
+		saved.Capabilities.Server = "llama.cpp"
+		b := BuildRequest(&saved, Request{}, false)
+		if b["temperature"] != 0.0 || (value == "0.9" && b["top_p"] != 0.9) || (value != "0.9" && b["top_p"] != nil) {
+			t.Fatalf("%s: %v", value, b)
+		}
+		for _, k := range []string{"min_p", "top_k", "presence_penalty", "repeat_penalty"} {
+			if _, ok := b[k]; ok {
+				t.Errorf("unexpected %s", k)
+			}
+		}
+	}
+}
+
 func TestSamplingFieldsOnWire33a(t *testing.T) {
 	fields := []string{"temperature", "top_p", "top_k", "min_p", "presence_penalty", "repeat_penalty"}
 	for _, fixture := range []struct {
@@ -20,7 +47,7 @@ func TestSamplingFieldsOnWire33a(t *testing.T) {
 		{"accepted", config.ProtocolChatCompletions, "unknown", []string{"sampling top_k/min_p: accepted"}, fields[:5]},
 		{"native", config.ProtocolAnthropicMessages, "unknown", nil, nil},
 	} {
-		connection := &config.Connection{Protocol: fixture.protocol, Capabilities: config.Capabilities{Server: fixture.server, Findings: fixture.findings}}
+		connection := &config.Connection{Sampling: config.DefaultSampling(), Protocol: fixture.protocol, Capabilities: config.Capabilities{Server: fixture.server, Findings: fixture.findings}}
 		request := Request{Thinking: true, MaxTokens: 2048}
 		body := BuildRequest(connection, request, true)
 		if fixture.protocol != config.ProtocolChatCompletions {

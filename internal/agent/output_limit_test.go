@@ -48,7 +48,7 @@ func TestSamplingAndThinkingCapMatchSettings32w(t *testing.T) {
 					connection.Reasoning.Control = "top_level"
 					connection.Reasoning.Enabled, connection.Reasoning.MaxTokens = thinking, cap
 					connection.Reasoning.Effort, connection.Reasoning.ValidEfforts = "high", []string{"low", "high"}
-					connection.Sampling.Thinking.Temperature, connection.Sampling.Nonthinking.Temperature = .6, .7
+					connection.Sampling = config.DefaultSampling()
 					connection.Capabilities.Findings = []string{"server reasoning budget: accepted; key: reasoning_budget_tokens"}
 					lookup := func(string) (*config.Connection, bool) { return &connection, true }
 					bus := newCapturedBus()
@@ -82,7 +82,7 @@ func TestSamplingAndThinkingCapMatchSettings32w(t *testing.T) {
 								sampling = connection.Sampling.Thinking
 								reasoningCap = float64(connection.Reasoning.TokenCap())
 							}
-							for field, want := range map[string]any{"temperature": sampling.Temperature, "top_p": sampling.TopP, "presence_penalty": sampling.PresencePenalty, "reasoning_budget_tokens": reasoningCap} {
+							for field, want := range map[string]any{"temperature": *sampling.Temperature, "top_p": *sampling.TopP, "presence_penalty": *sampling.PresencePenalty, "reasoning_budget_tokens": reasoningCap} {
 								if got := body[field]; got != want {
 									t.Errorf("%s %s=%v want %v", operation, field, got, want)
 								}

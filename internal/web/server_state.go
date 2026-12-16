@@ -685,6 +685,18 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	s.instrumentDocument(w, r, s.pageContent)
 }
 
+func (s *Server) dismissSetup(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		method(w)
+		return
+	}
+	if err := os.WriteFile(filepath.Join(s.profileRoot(), ".setup-dismissed"), []byte("1"), 0600); err != nil {
+		writeError(w, 500, "Could not save setup dismissal.", "setup")
+		return
+	}
+	writeJSON(w, 200, true)
+}
+
 func (s *Server) pageContent(w http.ResponseWriter, r *http.Request) {
 	name := "index.html"
 	if r.URL.Path == "/setup" {
@@ -701,8 +713,10 @@ func (s *Server) pageContent(w http.ResponseWriter, r *http.Request) {
 		firstRun := len(s.cfg.Connections) == 0
 		s.mu.RUnlock()
 		if firstRun {
-			http.Redirect(w, r, "/setup", http.StatusTemporaryRedirect)
-			return
+			if _, err := os.Stat(filepath.Join(s.profileRoot(), ".setup-dismissed")); os.IsNotExist(err) {
+				http.Redirect(w, r, "/setup", http.StatusTemporaryRedirect)
+				return
+			}
 		}
 	}
 	path := filepath.Join(s.webDir, name)

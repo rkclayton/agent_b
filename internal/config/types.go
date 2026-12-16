@@ -400,20 +400,24 @@ func (c Capabilities) CanSendReasoningBack() bool {
 	return c.ReasoningEmission != "none"
 }
 
+func DefaultSampling() SamplingPair {
+	return SamplingPair{
+		Thinking:    Sampling{Temperature: samplingValue(.6), TopP: samplingValue(.95), TopK: samplingValue(20), MinP: samplingValue(0.0), PresencePenalty: samplingValue(0.0), RepeatPenalty: samplingValue(1.0)},
+		Nonthinking: Sampling{Temperature: samplingValue(.7), TopP: samplingValue(.8), TopK: samplingValue(20), MinP: samplingValue(0.0), PresencePenalty: samplingValue(1.5), RepeatPenalty: samplingValue(1.0)},
+	}
+}
+
 func defaultConnection() Connection {
 	return Connection{
 		Protocol:           ProtocolChatCompletions,
 		RequestTimeoutS:    900,
 		ProbeMode:          "full",
 		AttachmentHandling: "auto",
-		Sampling: SamplingPair{
-			Thinking:    Sampling{Temperature: .6, TopP: .95, TopK: 20, RepeatPenalty: 1},
-			Nonthinking: Sampling{Temperature: .7, TopP: .8, TopK: 20, PresencePenalty: 1.5, RepeatPenalty: 1},
-		},
-		Reasoning:    Reasoning{Control: "auto", Enabled: true, Effort: "medium", ValidEfforts: []string{}},
-		Context:      Context{ReserveOutput: DefaultReserveOutput},
-		Capabilities: Capabilities{ValidEfforts: []string{}, Findings: []string{}},
-		initialized:  true,
+		Sampling:           DefaultSampling(),
+		Reasoning:          Reasoning{Control: "auto", Enabled: true, Effort: "medium", ValidEfforts: []string{}},
+		Context:            Context{ReserveOutput: DefaultReserveOutput},
+		Capabilities:       Capabilities{ValidEfforts: []string{}, Findings: []string{}},
+		initialized:        true,
 	}
 }
 

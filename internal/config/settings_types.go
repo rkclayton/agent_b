@@ -29,13 +29,30 @@ func (s *SamplingPair) UnmarshalJSON(data []byte) error {
 }
 
 type Sampling struct {
-	Temperature     float64 `json:"temperature"`
-	TopP            float64 `json:"top_p"`
-	TopK            int     `json:"top_k"`
-	MinP            float64 `json:"min_p"`
-	PresencePenalty float64 `json:"presence_penalty"`
-	RepeatPenalty   float64 `json:"repeat_penalty"`
+	Temperature     *float64 `json:"temperature"`
+	TopP            *float64 `json:"top_p"`
+	TopK            *int     `json:"top_k"`
+	MinP            *float64 `json:"min_p"`
+	PresencePenalty *float64 `json:"presence_penalty"`
+	RepeatPenalty   *float64 `json:"repeat_penalty"`
 }
+
+// A null field uses the server default. Older builds also wrote zero for an unset top-p.
+func (s *Sampling) UnmarshalJSON(data []byte) error {
+	type plain Sampling
+	var v plain
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	if v.TopP != nil && *v.TopP == 0 {
+		v.TopP = nil
+	}
+	*s = Sampling(v)
+	return nil
+}
+
+func samplingValue[T int | float64](n T) *T { return &n }
+
 type Reasoning struct {
 	Control      string   `json:"control"`
 	Enabled      bool     `json:"enabled"`

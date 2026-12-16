@@ -561,6 +561,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/speech", s.speechHandler)
 	mux.HandleFunc("/api/speech/stream", s.speechStreamHandler)
 	mux.HandleFunc("/api/speech/stop", s.replayGuard(s.speechStopHandler))
+	mux.HandleFunc("/api/setup/dismiss", s.replayGuard(s.dismissSetup))
 	mux.HandleFunc("/api/model-install", s.replayGuard(s.modelInstall))
 	mux.HandleFunc("/api/model/start", s.replayGuard(s.modelControl))
 	mux.HandleFunc("/api/model/stop", s.replayGuard(s.modelControl))

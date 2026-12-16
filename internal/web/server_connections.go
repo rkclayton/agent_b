@@ -313,7 +313,7 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSuffix(tail, "/probe")
 	connection, ok := s.Connection(id)
 	if !ok {
-		connection = &config.Connection{ID: id, Label: "My model", RequestTimeoutS: 30}
+		connection = &config.Connection{Sampling: config.DefaultSampling(), ID: id, Label: "My model", RequestTimeoutS: 30}
 	}
 	var body struct {
 		BaseURL string `json:"base_url"`
@@ -492,9 +492,13 @@ func (s *Server) setupConnectionMessage(w http.ResponseWriter, r *http.Request, 
 	defer stop()
 	answer, err := llm.New(&tested).Chat(check, llm.Request{Messages: []llm.Message{{Role: "user", Content: "Reply OK."}}, MaxTokens: 64})
 	if err != nil {
-		detail := strings.Join(strings.Fields(strings.TrimSpace(err.Error())), " ")
+		detail := err.Error()
 		if tested.APIKey != "" {
 			detail = strings.ReplaceAll(detail, tested.APIKey, "<api-key>")
+		}
+		detail = strings.Join(strings.Fields(detail), " ")
+		if len(detail) > 2048 {
+			detail = strings.ToValidUTF8(detail[:2048], "") + "…"
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			detail = fmt.Sprintf("the model did not answer in %d seconds", timeoutSeconds)
@@ -554,7 +558,7 @@ func writeConnectionTestFailure(w http.ResponseWriter, id, step, message, apiKey
 func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, id string) {
 	connection, ok := s.Connection(id)
 	if !ok {
-		connection = &config.Connection{ID: id, RequestTimeoutS: 30}
+		connection = &config.Connection{Sampling: config.DefaultSampling(), ID: id, RequestTimeoutS: 30}
 	}
 	var body struct {
 		BaseURL     string `json:"base_url"`

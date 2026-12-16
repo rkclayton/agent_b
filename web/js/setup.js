@@ -91,7 +91,7 @@ function checkRow(row, index) {
   let value = html(row.value);
   if (index === 1 && row.state === "pick") value = `<select data-field="model-pick" aria-label="Model"><option value=""></option>${models.map((model) => `<option value="${attr(model)}">${html(model)}</option>`).join("")}</select>`;
   if (index === 2 && contextNeedsInput) value = `<span class="setup-line"><input data-field="context-pick" aria-label="Context size" type="number" value="${draft.context || suggestedContext}"><span class="setup-fact">suggested</span></span>`;
-  if (row.state === "bad") value = `<span class="setup-failure-line">${html(row.value)}</span>${failure?.detail ? `<details><summary>details</summary><span>${html(failure.detail)}</span></details>` : ""}`;
+  if (row.state === "bad") value = `<span class="setup-failure-line">${html(row.value)}</span>${failure?.detail ? `<details${index === 3 && /HTTP \d{3}/.test(failure.detail) ? " open" : ""}><summary>details</summary><span>${html(failure.detail)}</span></details>` : ""}`;
   return `<div class="setup-check ${row.state}"><span class="setup-mark">${mark}</span><span>${html(row.label)}</span><span class="setup-check-value">${value}</span></div>`;
 }
 
@@ -207,7 +207,9 @@ async function cancelInstall() {
 }
 
 async function closeSetup() {
-  if (saving) return;
+  if (!addingFromSettings) {
+    try { await request("/api/setup/dismiss", {}); } catch (error) { showHeaderError(error); }
+  }
   if (installing) await cancelInstall();
   location.href = addingFromSettings ? settingsReturn() : "/chat?setup=skip&from=setup";
 }

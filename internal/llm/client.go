@@ -239,6 +239,10 @@ func (c *Client) Chat(ctx context.Context, request Request) (Response, error) {
 	}
 	if status != 200 {
 		logSystemRoleViolation(request.Messages, status)
+		var refusal struct{ Error struct{ Message string } }
+		if json.Unmarshal(raw, &refusal) == nil && refusal.Error.Message != "" {
+			raw = []byte(refusal.Error.Message)
+		}
 		return Response{}, fmt.Errorf("chat HTTP %d: %s", status, raw)
 	}
 	result, err := parseResponse(raw)

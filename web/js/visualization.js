@@ -61,7 +61,12 @@ export function createVisualization(document, data, _scroller, _onExplore, sourc
   frame.title = "Visualization";
   frame.setAttribute("sandbox", "allow-scripts");
   frame.setAttribute("referrerpolicy", "no-referrer");
-  frame.src = frameAddress(source);
+  const palette = document.defaultView?.getComputedStyle?.(document.documentElement);
+  const colors = ["ink","soft","mute","signal","trace","alarm","blue","well","bezel","hair"].map(key => {
+    const value = palette?.getPropertyValue("--" + key).trim();
+    return /^#[0-9a-f]{6}$/i.test(value) ? value.slice(1) : "";
+  });
+  frame.src = frameAddress(source) + (colors.some(Boolean) ? "&palette=" + colors.join(",") : "");
   root.append(frame);
   return root;
 }

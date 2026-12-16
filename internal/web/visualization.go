@@ -49,8 +49,21 @@ func (s *Server) visualizationFrame(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><style>%s</style><script>%s</script></head><body class="ab-frame">%s</body></html>`, s.frameStyle(), frameHelper, body)
+	style := s.frameStyle()
+	if palette := query.Get("palette"); len(palette) > 0 && len(palette) <= 69 {
+		var theme strings.Builder
+		colors := strings.Split(palette, ",")
+		for i, key := range []string{"ink", "soft", "mute", "signal", "trace", "alarm", "blue", "well", "bezel", "hair"} {
+			if i < len(colors) && frameColor.MatchString(colors[i]) {
+				fmt.Fprintf(&theme, "--%s:#%s;", key, colors[i])
+			}
+		}
+		style += ":root{" + theme.String() + "}"
+	}
+	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><style>%s</style><script>%s</script></head><body class="ab-frame">%s</body></html>`, style, frameHelper, body)
 }
+
+var frameColor = regexp.MustCompile("^[a-fA-F0-9]{6}$")
 
 // frameSeal is the frame's own policy: scripts run, with no origin (sandbox without
 // allow-same-origin), no network of any kind, no forms, no popups and no navigation of

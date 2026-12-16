@@ -240,6 +240,13 @@ func (w *writer) chart(attrs map[string]string, body string) {
 	case "pie":
 		w.write(pieSVG(points))
 	}
+	if kind != "pie" {
+		w.write(`<div class="ab-legend">`)
+		for i, p := range points {
+			w.write(fmt.Sprintf(`<span>%d. %s</span>`, i+1, esc(p.label)))
+		}
+		w.write(`</div>`)
+	}
 	if width > 1 {
 		w.write(`<div class="ab-legend">`)
 		for i, s := range series[:width] {

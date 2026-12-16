@@ -26,7 +26,10 @@ th{font:500 10.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;col
 td{padding:6px 14px 6px 0;border-bottom:1px solid var(--hair)}
 td.num{text-align:right;font-variant-numeric:tabular-nums}
 tr:last-child td{border-bottom:0}
-.ab-svg{display:block;width:100%;max-width:520px;height:auto;font-family:var(--mono);font-size:11px}
+.ab-svg{display:block;width:100%;height:auto;font-family:var(--mono);font-size:11px}
+.ab-chart{min-width:0;container-type:inline-size}
+.ab-chart .ab-legend span{min-width:0;overflow-wrap:anywhere}
+@container (min-width:480px){.ab-pie>.ab-svg{width:45%;display:inline-block;vertical-align:middle}.ab-pie>.ab-legend{display:inline-flex;vertical-align:middle;width:53%;padding-left:12px;flex-direction:column}}
 .ab-title{font-weight:500;margin-bottom:4px}
 .ab-grid line{stroke:var(--hair)}
 .ab-zero{stroke:rgba(112,125,139,.5)}

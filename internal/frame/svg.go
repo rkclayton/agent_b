@@ -7,13 +7,8 @@ import (
 	"strings"
 )
 
+// Logical coordinates only. The rendered width follows the containing section.
 const chartWidth, chartHeight = 520.0, 180.0
-
-// widthFor gives a short series a narrower drawing, so it keeps legible text when the
-// frame is narrow; a long one takes the full width.
-func widthFor(points []point) float64 {
-	return math.Max(280, math.Min(chartWidth, 56+76*float64(len(points))))
-}
 
 func num(v float64) string { return strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64) }
 
@@ -67,29 +62,22 @@ func axis(b *strings.Builder, low, high, top, bottom, left, right float64) func(
 	return y
 }
 
-func labels(b *strings.Builder, points []point, at func(int) float64, y float64, room float64) {
-	every := 1
-	for float64(every)*room < 48 && every < len(points) {
-		every++
-	}
-	limit := max(4, int(room*float64(every)/7))
+// Key each point to a wrapping HTML legend. Dense axes need only occasional ticks.
+func labels(b *strings.Builder, points []point, at func(int) float64, y, room float64) {
 	b.WriteString(`<g class="ab-label" text-anchor="middle">`)
-	for i, p := range points {
-		if i%every != 0 {
-			continue
-		}
-		fmt.Fprintf(b, `<text x="%s" y="%s"><title>%s</title>%s</text>`, num(at(i)), num(y), esc(p.label), esc(short(p.label, limit)))
+	for i := 0; i < len(points); i += max(1, int(math.Ceil(22/room))) {
+		fmt.Fprintf(b, `<text x="%s" y="%s">%d</text>`, num(at(i)), num(y), i+1)
 	}
 	b.WriteString(`</g>`)
 }
 
 func open(b *strings.Builder, width, height float64, label string) {
-	fmt.Fprintf(b, `<svg class="ab-svg" viewBox="0 0 %s %s" style="max-width:%spx" role="img" aria-label="%s">`, num(width), num(height), num(width), esc(label))
+	fmt.Fprintf(b, `<svg class="ab-svg" viewBox="0 0 %s %s" role="img" aria-label="%s">`, num(width), num(height), esc(label))
 }
 
 func barSVG(points []point) string {
 	var b strings.Builder
-	width := widthFor(points)
+	width := chartWidth
 	open(&b, width, chartHeight, "bar chart")
 	low, high := scale(points)
 	left, right, top, bottom := 48.0, width-8, 12.0, chartHeight-28
@@ -115,7 +103,7 @@ func barSVG(points []point) string {
 
 func lineSVG(points []point) string {
 	var b strings.Builder
-	width := widthFor(points)
+	width := chartWidth
 	open(&b, width, chartHeight, "line chart")
 	low, high := scale(points)
 	left, right, top, bottom := 48.0, width-12, 12.0, chartHeight-28
@@ -138,7 +126,7 @@ func lineSVG(points []point) string {
 		}
 		b.WriteString(`</g>`)
 	}
-	labels(&b, points, at, chartHeight-8, math.Max(step, 48))
+	labels(&b, points, at, chartHeight-8, math.Max(step, 1))
 	b.WriteString(`</svg>`)
 	return b.String()
 }
@@ -149,9 +137,8 @@ func pieSVG(points []point) string {
 	for _, p := range points {
 		total += math.Max(p.values[0], 0)
 	}
-	height := math.Max(chartHeight, 24+18*float64(min(len(points), 12)))
-	open(&b, 400, height, "pie chart")
-	cx, cy, r := 90.0, height/2, 74.0
+	open(&b, 180, 180, "pie chart")
+	cx, cy, r := 90.0, 90.0, 88.0
 	angle := -math.Pi / 2
 	for i, p := range points {
 		v := math.Max(p.values[0], 0)
@@ -174,21 +161,15 @@ func pieSVG(points []point) string {
 		}
 		angle += sweep
 	}
-	b.WriteString(`<g class="ab-key">`)
+	b.WriteString(`</svg><div class="ab-legend">`)
 	for i, p := range points {
-		if i == 12 {
-			fmt.Fprintf(&b, `<text x="196" y="%s">and %d more</text>`, num(24+18*float64(i)), len(points)-12)
-			break
-		}
 		share := 0.0
 		if total > 0 {
 			share = math.Max(p.values[0], 0) / total * 100
 		}
-		yy := 24 + 18*float64(i)
-		fmt.Fprintf(&b, `<rect class="ab-p%d" x="180" y="%s" width="10" height="10" rx="2"/><text x="196" y="%s">%s <tspan class="ab-dim">%s · %s%%</tspan></text>`,
-			i%8+1, num(yy-9), num(yy), esc(short(p.label, 28)), esc(strconv.FormatFloat(p.values[0], 'f', -1, 64)), num(share))
+		fmt.Fprintf(&b, `<span><svg width="10" height="10"><rect class="ab-p%d" width="10" height="10" rx="2"/></svg> %s %s · %s%%</span>`, i%8+1, esc(p.label), num(p.values[0]), num(share))
 	}
-	b.WriteString(`</g></svg>`)
+	b.WriteString(`</div>`)
 	return b.String()
 }
 

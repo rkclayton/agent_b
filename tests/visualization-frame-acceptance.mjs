@@ -42,7 +42,11 @@ const frames = {
   bad: `<ab-chart kind="bar" rows="call_3" x="site" y="down"></ab-chart>
 <p>Numbers the agent typed itself are drawn too:</p>
 <ab-chart kind="bar">Hilltop: 12
-Hudson: 9</ab-chart>`,
+Hudson: 9</ab-chart>
+<ab-chart kind="line">Long service availability label for a small screen: 12
+Another service: 5</ab-chart>
+<ab-chart kind="pie">Long service availability label for a small screen: 12
+Another service: 5</ab-chart>`,
   free: `<style>
 .k{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .k div{border-radius:10px;padding:12px;background:#1d1520}
@@ -142,6 +146,7 @@ try {
     return tab;
   }
   let page = await openPage();
+  await page.evaluate(()=>document.documentElement.style.setProperty("--bezel","#08161A"));
   await page.locator("#chat-task").fill("How is the fleet this morning? Show me.");
   await page.locator("#chat-send").click();
   await page.getByText("Two sites lost power; both are shown above.").waitFor({ timeout: 30000 });
@@ -159,6 +164,7 @@ try {
   const verify = async label => {
     await page.locator(".chat-visualization iframe").nth(5).waitFor({ timeout: 20000 });
     assert.equal(await page.locator(".chat-visualization iframe").count(), 6);
+    if(label==="live") assert.equal(await inside(0,()=>getComputedStyle(document.body).getPropertyValue("--bezel").trim().toLowerCase()),"#08161a");
     const fleetDrawn = await inside(0, () => ({
       bars: document.querySelectorAll(".ab-chart .ab-s1 rect").length,
       rows: document.querySelectorAll(".ab-table tbody tr").length,
@@ -169,7 +175,7 @@ try {
     assert.deepEqual(fleetDrawn, { bars: 5, rows: 5, mark: "checked against the rows", steps: ["done", "now", "next"], first: "12" });
     const diagram = await inside(1, () => ({ boxes: document.querySelectorAll(".ab-dh .ab-box rect").length, labels: Array.from(document.querySelectorAll(".ab-dh .ab-edgetext text"), t => t.textContent) }));
     assert.deepEqual(diagram, { boxes: 3, labels: ["relay", "relay", "direct"] });
-    const bad = await inside(2, () => ({ err: document.querySelector(".ab-err")?.textContent, prepared: document.querySelector(".ab-prep")?.textContent, bars: document.querySelectorAll("rect").length }));
+    const bad = await inside(2, () => ({ err: document.querySelector(".ab-err")?.textContent, prepared: document.querySelector(".ab-prep")?.textContent, bars: document.querySelectorAll(".ab-bar rect").length }));
     assert.deepEqual(bad, { err: 'chart not drawn · call_3 has no column "down" · it has: devices_down, since, site', prepared: "prepared by the agent", bars: 2 });
     const free = await inside(3, () => ({
       grid: getComputedStyle(document.querySelector(".k")).display,
@@ -209,6 +215,16 @@ try {
         const card = page.locator(".chat-visualization").nth(index);
         await card.scrollIntoViewIfNeeded();
         await page.waitForTimeout(150);
+        if(index===2) assert.ok(await inside(index,()=>{
+          const charts=[...document.querySelectorAll(".ab-chart:not(:has(.ab-error))")].filter(node=>node.querySelector(".ab-svg"));
+          return charts.length===3 && charts.every(chart=>{
+            const plot=chart.querySelector(".ab-svg"), legend=chart.querySelector(".ab-legend");
+            return Math.abs(chart.clientWidth-chart.parentElement.clientWidth+parseFloat(getComputedStyle(chart.parentElement).paddingInlineStart)+parseFloat(getComputedStyle(chart.parentElement).paddingInlineEnd))<=1 && chart.scrollWidth<=chart.clientWidth+1 &&
+              (plot.clientWidth>=chart.clientWidth-1 || (chart.matches(".ab-pie") && plot.clientWidth+legend.clientWidth>=chart.clientWidth*.97)) &&
+              (chart.matches(".ab-bar") || legend.textContent.includes("Long service availability label for a small screen")) &&
+              [...legend.children].every(el=>el.scrollWidth<=el.clientWidth+1);
+          });
+        }),"whole chart labels at "+width);
         const fits = await inside(index, () => document.body.scrollWidth <= document.documentElement.clientWidth + 1);
         // the frame reports its height by message, so give it up to two seconds to arrive
         let sized = false;
@@ -218,7 +234,12 @@ try {
           if (!sized) await page.waitForTimeout(100);
         }
         assert.ok(fits && sized, `frame ${index} at ${width}: fits ${fits}, sized ${sized}`);
+        // Keep the measured width and let the capture include tall frames in full.
+        const captureHeight = Math.ceil((await card.boundingBox()).height + 300);
+        if (captureHeight > height) await page.setViewportSize({width,height:captureHeight});
+        await card.evaluate(el=>el.scrollIntoView({block:"center"}));
         await card.screenshot({ path: join(evidence, `${label}-${names[index]}-${width}.png`) });
+        if (captureHeight > height) await page.setViewportSize({width,height});
       }
       if (width === 304) assert.ok(await inside(1, () => getComputedStyle(document.querySelector(".ab-dv")).display === "block"), "the narrow diagram is drawn top to bottom");
       assert.deepEqual(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".chat-response-rows")), [], `layout at ${width}`);

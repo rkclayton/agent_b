@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -152,8 +153,19 @@ func wireErrorLocation(where, class string) bool {
 	return false
 }
 
-// Observe folds one event. A type the allow-list has not classified is dropped
-// here and caught by the suite, never sent on a guess.
+func retryMillis(value any) bool {
+	switch v := value.(type) {
+	case int:
+		return v >= 0 && v <= 604800000
+	case int64:
+		return v >= 0 && v <= 604800000
+	case float64:
+		return v >= 0 && v <= 604800000 && v == math.Trunc(v)
+	}
+	return false
+}
+
+// Observe sends only data admitted by the allow-list.
 func (s *Sender) Observe(eventType, at string, data map[string]any) bool {
 	if s == nil {
 		return false
@@ -164,14 +176,26 @@ func (s *Sender) Observe(eventType, at string, data map[string]any) bool {
 	}
 	picked := Pick(class, data)
 	switch eventType {
+	case "model.retry":
+		switch picked["cause"] {
+		case "timeout", "canceled", "reset", "aborted", "refused", "closed", "other":
+		default:
+			picked = nil
+		}
+		if _, ok := picked["reused"].(bool); !ok || !retryMillis(picked["wait_ms"]) || !retryMillis(picked["idle_ms"]) {
+			picked = nil
+		}
 	case "run.stopped":
 		// Journal timings are grouped under time. Only the documented buckets go on the wire.
 		if timing, ok := data["time"].(map[string]any); ok && picked != nil {
-			for _, key := range []string{"total_ms", "model_ms", "tool_ms", "waiting_ms", "compaction_ms", "prompt_ms", "generation_ms"} {
+			for _, key := range []string{"total_ms", "model_ms", "tool_ms", "waiting_ms", "compaction_ms", "prompt_ms", "generation_ms", "retry_wait_ms"} {
 				if value, found := timing[key]; found && value != nil {
 					picked[key] = value
 				}
 			}
+		}
+		if !retryMillis(picked["retry_wait_ms"]) {
+			delete(picked, "retry_wait_ms")
 		}
 	case "error":
 		where, _ := data["where"].(string)
@@ -281,7 +305,7 @@ var RecorderTypes = map[string]bool{"trace": true, "run.summary": true, "compact
 // at the live link sites instead.
 var IsolatedTypes = func() map[string]bool {
 	out := map[string]bool{"link.session": true, "link.handshake": true, "chat.restore_failed": true, "direct.attempt": true,
-		"model_retry": true, "run.not_sent": true, "credential.setup": true}
+		"model.retry": true, "model_retry": true, "run.not_sent": true, "credential.setup": true}
 	for kind := range RecorderTypes {
 		out[kind] = true
 	}

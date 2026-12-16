@@ -45,7 +45,7 @@ var allowList = map[string]Classification{
 	"run.stopped": sent(
 		"reason", "turns",
 		"total_ms", "model_ms", "tool_ms", "waiting_ms", "compaction_ms",
-		"prompt_ms", "generation_ms",
+		"prompt_ms", "generation_ms", "retry_wait_ms",
 		"retries", "compactions", "empty_replies", "repeated_calls",
 		// the run's two counts. They are COUNTS -- how many model calls, how
 		// many tool results -- and carry no tool name, no model name and no
@@ -85,6 +85,7 @@ var allowList = map[string]Classification{
 	"link.handshake":      sent("step", "elapsed_ms", "outcome", "wait", "code", "error", "attempt", "backoff_ms"),
 	"chat.restore_failed": sent("stage", "reason"),
 	// item 380: the run outcomes the receiver admits, derived in the PC's telemetry listener
+	"model.retry":      sent("cause", "wait_ms", "reused", "idle_ms"),
 	"model_retry":      sent("cause", "attempt", "answered"),
 	"run.not_sent":     sent("cause", "waited_seconds"),
 	"credential.setup": sent("kind", "provider", "outcome", "failure_class", "elapsed_seconds"),
@@ -96,7 +97,7 @@ var allowList = map[string]Classification{
 
 	// ------------------------------------------------------------ dropped
 	"model.delta": dropped, "model.progress": dropped, "model.request": dropped,
-	"model.response": dropped, "model.retry": dropped, "model.unreachable": dropped,
+	"model.response": dropped, "model.unreachable": dropped,
 	"model.reachable": dropped, "model.busy": dropped, "delegate.usage": dropped,
 	"stage": dropped, "budget": dropped,
 	"message.appended": dropped, "message.updated": dropped, "message.removed": dropped,

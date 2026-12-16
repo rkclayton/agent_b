@@ -479,3 +479,56 @@ func TestInstallReplay397(t *testing.T) {
 		}
 	}
 }
+
+func TestRetryWire38o(t *testing.T) {
+	root := t.TempDir()
+	bus := events.NewBus()
+	cfg := config.Defaults(root)
+	cfg.Telemetry.Enabled = true
+	cfg.Telemetry.Endpoint = "https://receiver.invalid/ingest"
+	server := newTestServer(t, &cfg, filepath.Join(root, "harness.json"), root, RuntimeRoots{Data: root, Profile: root}, bus)
+	received := make(chan map[string]any, 8)
+	server.telemetry.transport = func(body []byte) error {
+		var batch struct{ Events []map[string]any }
+		json.Unmarshal(body, &batch)
+		for _, e := range batch.Events {
+			if e["type"] == "model.retry" || e["type"] == "run.stopped" {
+				received <- e
+			}
+		}
+		return nil
+	}
+	server.applyTelemetry(cfg)
+	defer func() { server.telemetry.mu.Lock(); server.stopTelemetryLocked(); server.telemetry.mu.Unlock() }()
+	e := events.New(events.ModelRetry, "s", "r", map[string]any{"cause": "reset", "waited_ms": int64(191000), "idle_s": 1, "reused_connection": true, "detail": "ZEBRA"})
+	idle := int64(1379)
+	e.RetryIdleMS = &idle
+	raw, _ := json.Marshal(e)
+	if strings.Contains(string(raw), "1379") {
+		t.Fatal("journal shape changed")
+	}
+	bus.Publish(e)
+	bus.Publish(events.New(events.RunStopped, "s", "r", map[string]any{"reason": "done", "time": map[string]any{"retry_wait_ms": 191000}, "detail": "ZEBRA"}))
+	want := map[string]string{"model.retry": `{"cause":"reset","idle_ms":1379,"reused":true,"type":"model.retry","wait_ms":191000}`, "run.stopped": `{"reason":"done","retry_wait_ms":191000,"type":"run.stopped"}`}
+	deadline := time.Now().Add(3 * time.Second)
+	for len(want) > 0 && time.Now().Before(deadline) {
+		server.telemetry.state.sender.Flush()
+		select {
+		case got := <-received:
+			if got["at"] == nil {
+				t.Fatal(got)
+			}
+			delete(got, "at")
+			data, _ := json.Marshal(got)
+			kind := got["type"].(string)
+			if string(data) != want[kind] {
+				t.Fatalf("got %s, want %s", data, want[kind])
+			}
+			delete(want, kind)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if len(want) > 0 {
+		t.Fatal(want)
+	}
+}

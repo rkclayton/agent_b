@@ -136,7 +136,11 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 					updater.RecordSetup(s.roots.Data, "first_chat_sent", "unknown", "none", "")
 				}
 			}
-			if !telemetry.RecorderTypes[event.Type] {
+			if event.Type == events.ModelRetry {
+				if event.RetryIdleMS != nil {
+					sender.Observe(event.Type, event.TS, map[string]any{"cause": data["cause"], "wait_ms": data["waited_ms"], "reused": data["reused_connection"], "idle_ms": *event.RetryIdleMS})
+				}
+			} else if !telemetry.RecorderTypes[event.Type] {
 				sender.Observe(event.Type, event.TS, data)
 			}
 			for _, record := range outcomes.observe(event, data, time.Now()) {

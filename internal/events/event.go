@@ -18,6 +18,7 @@ type Event struct {
 	// Live producer measurements are available to the recorder without changing
 	// the journal or client response shape.
 	ModelTiming *ModelOutputTiming `json:"-"`
+	RetryIdleMS *int64             `json:"-"`
 }
 
 // A negative duration means that the attempt had no sample for that metric.

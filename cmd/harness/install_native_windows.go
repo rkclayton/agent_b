@@ -400,16 +400,22 @@ func recordedUninstallRoots(plan *nativeInstallPlan) error {
 		value, _, err := key.GetStringValue(root.field)
 		if err != nil || !filepath.IsAbs(value) || value != filepath.Clean(value) ||
 			(*root.target != "" && !strings.EqualFold(*root.target, value)) ||
-			(!fixture && !strings.EqualFold(value, root.expected)) ||
-			(fixture && !pathWithin(value, os.TempDir())) {
+			(!fixture && !strings.EqualFold(value, root.expected)) {
 			return fmt.Errorf("uninstall refused for %s: %s", root.field, value)
 		}
 		// Do not follow a redirected intermediate folder into another tree.
 		boundary := local
 		if fixture {
-			boundary = filepath.Clean(os.TempDir())
+			boundary = os.TempDir()
 		}
-		for p := value; !strings.EqualFold(p, boundary); p = filepath.Dir(p) {
+		// The shell and Go can spell the same temporary directory with long
+		// and 8.3 names. Require the exact directory identity in the ancestor chain.
+		parent, err := os.Stat(boundary)
+		if err != nil {
+			return err
+		}
+		for p := value; ; p = filepath.Dir(p) {
+
 			if filepath.Dir(p) == p {
 				return fmt.Errorf("unexpected uninstall root %s", p)
 			}
@@ -419,6 +425,9 @@ func recordedUninstallRoots(plan *nativeInstallPlan) error {
 			}
 			if err != nil {
 				return err
+			}
+			if p != value && os.SameFile(parent, info) {
+				break
 			}
 			if !info.IsDir() || info.Sys().(*syscall.Win32FileAttributeData).FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
 				return fmt.Errorf("unsafe uninstall folder %s", p)

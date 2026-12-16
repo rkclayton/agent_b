@@ -57,6 +57,7 @@ to the second.
 | `reason` | string | one of the fixed stop reasons (item 2iw); never free text |
 | `turns` | int | |
 | `total_ms`, `model_ms`, `tool_ms`, `waiting_ms`, `compaction_ms` | int | item 2ji's buckets |
+| `retry_wait_ms` | int | total first-byte wait of failed attempts in milliseconds, 0–604800000 |
 | `prompt_ms`, `generation_ms` | int, **optional** | absent when the server reported no timings — **absent, never zero** |
 | `retries`, `compactions`, `empty_replies`, `repeated_calls` | int | |
 | `model_calls`, `tool_calls` | int | how many model calls the run made and how many tool results came back |
@@ -67,7 +68,7 @@ The timing buckets appear as top-level integer millisecond fields in the batch. 
 `skills_disabled` means a queued request required a skill that was switched off at run start. The selected agent, skill name and settings text stay out of the event.
 
 ```json vector:run.stopped
-{"type":"run.stopped","at":"2026-10-04T21:00:00Z","reason":"done","turns":1,"total_ms":1500,"model_ms":1000,"tool_ms":100,"waiting_ms":400,"compaction_ms":0,"retries":0,"compactions":0,"empty_replies":0,"repeated_calls":0,"model_calls":1,"tool_calls":1,"model_class":"local"}
+{"type":"run.stopped","at":"2026-10-04T21:00:00Z","reason":"done","turns":1,"total_ms":1500,"model_ms":1000,"tool_ms":100,"waiting_ms":400,"compaction_ms":0,"retry_wait_ms":0,"retries":0,"compactions":0,"empty_replies":0,"repeated_calls":0,"model_calls":1,"tool_calls":1,"model_class":"local"}
 ```
 
 ### `tool.result`
@@ -126,7 +127,7 @@ fatal stderr without absolute program counters stays local and is not sent.
 `budget.drift`, `compaction`, `approval.wait`, `model.refused`,
 `connection.state`, `update`, `settings.shape`, `header.state`, `chat.restore_failed`,
 `app.start`, `app.lifecycle`, `page.health`, `link.health`, `link.session`, `link.handshake`,
-`direct.attempt`, `install`, `resource`, `feature.use`, `model_retry`, `run.not_sent` and
+`direct.attempt`, `install`, `resource`, `feature.use`, `model.retry`, `model_retry`, `run.not_sent` and
 `credential.setup` (items 2pw, 2q6, 2q7, 2xl, 34d, 380) are
 specified in [`docs/telemetry-trace.md`](telemetry-trace.md), with their fields,
 their vectors and their allow-list. With the three above, these are every event
@@ -147,7 +148,7 @@ test in `internal/telemetry` fails if the product emits a type this document has
 not named in either list.
 
 Dropped: `model.delta`, `model.progress`, `model.request`, `model.response`,
-`model.retry`, `model.unreachable`, `model.reachable`, `model.busy`,
+`model.unreachable`, `model.reachable`, `model.busy`,
 `delegate.usage`, `stage`, `budget`, `message.appended`, `message.updated`,
 `message.removed`, `message.queued`, `messages.reminted`, `tool.call`,
 `tool.progress`, `tool.toggled`, `agent.tools`, `compaction.summary`, `session.created`,

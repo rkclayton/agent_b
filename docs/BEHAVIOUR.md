@@ -146,6 +146,7 @@ timer internal/web/reachability.go 1
 timer internal/web/server_core.go 1
 timer internal/web/server_state.go 4
 timer internal/web/telemetry.go 1
+timer web/js/answer-downloads.js 3
 timer web/js/app.js 1
 timer web/js/bus.js 1
 timer web/js/chat.js 3
@@ -220,6 +221,7 @@ write internal/tools/file_undo.go 5
 write internal/tools/image.go 2
 write internal/tools/language_setup.go 3
 write internal/tools/write_file.go 9
+write internal/updater/attempt.go 4
 write internal/updater/manager.go 10
 write internal/updater/progress.go 1
 write internal/web/agent_removal.go 2

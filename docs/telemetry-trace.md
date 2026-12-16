@@ -72,8 +72,15 @@ Names follow the OpenTelemetry GenAI conventions where one exists.
 
 A tool name that is not a registered-tool shape is sent as `<invalid>`.
 
-The local `model.retry` event records retry details. The shared retry outcome
-is defined under Run health.
+Only transport retries send `model.retry`. Cause is timeout, canceled, reset, aborted,
+refused, closed or other. Map waited_ms to wait_ms, reused_connection to reused,
+and the measured idle time before rounding to idle_ms. All six fields are required.
+Both durations and the run.stopped retry_wait_ms total are integers from 0 through
+604800000 milliseconds. The separate retry outcome is under Run health.
+
+```json vector:model.retry
+{"type":"model.retry","at":"2026-10-04T21:00:01Z","cause":"reset","wait_ms":191000,"reused":true,"idle_ms":1379}
+```
 
 ```json vector:trace
 {"type":"trace","at":"2026-10-04T21:00:00Z","report_id":"5c1e09ab","runs":[
@@ -1074,6 +1081,7 @@ field the allow-list does not keep is dropped in `internal/telemetry` before it 
 | `feature.use` | `chats_created`, `messages_sent`, `tools`, `attachments`, `voice`, `settings_pages`, `approvals` |
 | `header.state` | `state`, `reason_code` |
 | `direct.attempt` | `stage`, `class`, `nat`, `cand_host`, `cand_srflx`, `family`, `net`, `ms`, `fell_back`, `client` |
+| `model.retry` | `cause`, `wait_ms`, `reused`, `idle_ms` |
 | `model_retry` | `cause`, `attempt`, `answered` |
 | `run.not_sent` | `cause`, `waited_seconds` |
 | `credential.setup` | `kind`, `provider`, `outcome`, `failure_class`, `elapsed_seconds` |

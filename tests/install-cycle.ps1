@@ -177,6 +177,10 @@ try {
     # Uninstall as Installed apps runs it: the registered command. It keeps the data
     # folder and says so once; the program folder goes.
     Write-Config -Version 15
+    $entry = Get-ItemProperty -LiteralPath $registry
+    $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $application 'Agent_b.exe')
+    $publisher = if ($signature.Status -eq 'Valid') { $signature.SignerCertificate.GetNameInfo('SimpleName', $false) } else { 'Agent_b' }
+    Assert-Step '396 Installed apps shows the publisher and product site' ($entry.Publisher -ceq $publisher -and $entry.URLInfoAbout -ceq 'https://agentb.app')
     $quietUninstall = (Get-ItemProperty -LiteralPath $registry -Name QuietUninstallString).QuietUninstallString
     $ErrorActionPreference = 'Continue'
     $uninstall = & cmd.exe /d /s /c $quietUninstall 2>&1 | Out-String
@@ -194,6 +198,20 @@ try {
     Assert-Step 'fresh install over the kept data exits 0' ($fresh.Exit -eq 0) $fresh.Output
     $launch = Start-Installed
     Assert-Step 'fresh install over the kept data answers and the chat is there' (($launch.Exit -eq 0) -and (Test-Answers) -and (Test-Path -LiteralPath $chat)) $launch.Output
+    $workspace = $entry.WorkspaceLocation
+    $chosen = Join-Path $root 'chosen'
+    $profileFolder = Join-Path $root 'profile\Agent_b'
+    foreach ($folder in @($workspace,$chosen,$profileFolder)) {
+        $null = New-Item -ItemType Directory -Path $folder -Force
+        Set-Content -LiteralPath (Join-Path $folder 'marker') -Value 'fixture'
+    }
+    $quietPurge = (Get-ItemProperty -LiteralPath $registry).QuietUninstallString + ' --purge-data'
+    & cmd.exe /d /s /c $quietPurge
+    Assert-Step '396 purge accepted' ($LASTEXITCODE -eq 0)
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    while ((Test-Path -LiteralPath $registry) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
+    Assert-Step '396 purge removed app, registration, data and workspace' (@(@($application,$registry,$data,$workspace) | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0)
+    Assert-Step '396 purge left chosen and profile folders alone' ((Test-Path (Join-Path $chosen 'marker')) -and (Test-Path (Join-Path $profileFolder 'marker')))
     $passed = $true
     Write-Host 'INSTALL CYCLE PASSED'
 } finally {

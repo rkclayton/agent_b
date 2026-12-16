@@ -104,7 +104,7 @@ if ([string]::IsNullOrWhiteSpace($UninstallRegistryPath)) { $UninstallRegistryPa
 
 $applicationRoot = Assert-SafePath $ApplicationDirectory @('Agent_b') 'application removal'
 $dataRoot = Assert-SafePath $DataDirectory @('Agent_b') 'operator-data removal'
-$workspaceRoot = Assert-SafePath $WorkspaceDirectory @('workspace') 'workspace removal'
+$workspaceRoot = Assert-SafePath $WorkspaceDirectory @('workspace','Agent_b-workspace') 'workspace removal'
 $startMenuRoot = Get-FullPath $StartMenuDirectory
 if ([string]::IsNullOrWhiteSpace($SendToDirectory)) {
     if ($TestMode) {
@@ -178,17 +178,19 @@ if (Test-InstalledProcess $installedBinary) {
     throw 'Agent_b is running. Close it, then uninstall again.'
 }
 
-if (-not $Quiet -and -not $WhatIfPreference -and -not $purge) {
+if (-not $Quiet -and -not $WhatIfPreference) {
     Add-Type -AssemblyName System.Windows.Forms
-    $choice = [Windows.Forms.MessageBox]::Show(
-        "Remove operator configuration, credential, logs, memory, and the service workspace too?`n`nChoose No to keep them for a later reinstall.",
-        'Uninstall Agent_b',
-        [Windows.Forms.MessageBoxButtons]::YesNoCancel,
-        [Windows.Forms.MessageBoxIcon]::Question,
-        [Windows.Forms.MessageBoxDefaultButton]::Button2
-    )
-    if ($choice -eq [Windows.Forms.DialogResult]::Cancel) { Write-Host 'Uninstall canceled.'; exit 2 }
-    $purge = $choice -eq [Windows.Forms.DialogResult]::Yes
+    $form = New-Object Windows.Forms.Form -Property @{Text='Uninstall Agent_b'; Width=530; Height=210; StartPosition='CenterScreen'; FormBorderStyle='FixedDialog'; MaximizeBox=$false}
+    $box = New-Object Windows.Forms.CheckBox -Property @{Text='Also delete all my data: chats, memory, settings and logs'; Left=16; Top=12; AutoSize=$true}
+    $paths = New-Object Windows.Forms.Label -Property @{Text="$dataRoot  /  $workspaceRoot"; Left=16; Top=44; Width=478; Height=60}
+    $remove = New-Object Windows.Forms.Button -Property @{Text='Uninstall'; Left=320; Top=120; DialogResult='OK'}
+    $cancel = New-Object Windows.Forms.Button -Property @{Text='Cancel'; Left=408; Top=120; DialogResult='Cancel'}
+    $form.Controls.AddRange(@($box,$paths,$remove,$cancel))
+    $form.CancelButton = $cancel
+    try {
+        if ($form.ShowDialog() -ne 'OK') { exit 2 }
+        $purge = $box.Checked
+    } finally { $form.Dispose() }
 }
 
 if ($purge -and (Test-Path -LiteralPath $dataRoot -PathType Container)) {
@@ -275,5 +277,9 @@ if ($purge) {
 
 Write-Host "REMOVED: operator Start Menu shortcut and $(if ($AllUsers) { 'HKLM' } else { 'HKCU' }) Installed apps registration"
 Write-Host 'UNCHANGED: Windows service account, managed ACLs outside removed trees, and firewall policy; remove Host protections first when no longer needed.'
+if (-not $Quiet) {
+    $notice = if ($purge) { 'Agent_b and all its data were removed.' } else { "Agent_b was removed. Your chats and settings were kept in $dataRoot." }
+    [void][Windows.Forms.MessageBox]::Show($notice, 'Agent_b removed')
+}
 Write-Host 'UNINSTALL COMPLETE'
 exit 0

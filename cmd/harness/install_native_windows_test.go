@@ -71,7 +71,13 @@ func TestNativeUninstallRemovesExactDisposableRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	registration := fmt.Sprintf(`HKCU:\Software\Agent_b-Installer-Test-native-uninstall-%d`, time.Now().UnixNano())
-	if err := writeUninstallRegistration(registration, map[string]any{"DisplayName": "Agent_b"}); err != nil {
+	if err := writeUninstallRegistration(registration, map[string]any{"DisplayName": "Agent_b", "InstallLocation": application, "DataLocation": data, "WorkspaceLocation": filepath.Join(root, "workspace")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runNativeUninstall(application, root, start, send, registration, true, true, true, 0); err == nil {
+		t.Fatal("accepted a replacement data directory")
+	}
+	if _, err := os.Stat(application); err != nil {
 		t.Fatal(err)
 	}
 	if err := runNativeUninstall(application, data, start, send, registration, true, true, true, 0); err != nil {
@@ -160,6 +166,51 @@ func TestNativeStopProcess2y5(t *testing.T) {
 			}
 			if invalid && !processRunning(child.Process.Pid, processCreated(child.Process.Pid)) {
 				t.Fatal("unproven process was ended")
+			}
+		})
+	}
+}
+
+func TestUninstallChoices396(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		command uintptr
+		checked bool
+	}{
+		{"Cancel", 2, true}, {"Keep", 1, false}, {"Delete", 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			plan := nativeInstallPlan{Application: filepath.Join(root, "app"), Data: filepath.Join(root, "data"), Workspace: filepath.Join(root, "workspace"), StartMenu: root, SendTo: root}
+			paths := []string{plan.Application, plan.Data, plan.Workspace, filepath.Join(root, "chosen"), filepath.Join(root, "profile", "Agent_b")}
+			for _, path := range paths {
+				if err := os.MkdirAll(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ok, purge, err := confirmUninstall("LocalAppData\\Agent_b", "LocalAppData\\Agent_b-workspace", func(hwnd uintptr) {
+				check, _, _ := user32.NewProc("GetDlgItem").Call(hwnd, 3)
+				if state, _, _ := procSendMessage.Call(check, 0xf0, 0, 0); check == 0 || state != 0 {
+					t.Fatal("expected unchecked")
+				}
+				if tc.checked {
+					procSendMessage.Call(check, 0xf1, 1, 0)
+				}
+				procSendMessage.Call(hwnd, wmCommand, tc.command, 0)
+			})
+			if err != nil || ok != (tc.command == 1) || purge != (ok && tc.checked) {
+				t.Fatalf("confirm=%t purge=%t err=%v", ok, purge, err)
+			}
+			if ok {
+				if err := uninstallPerUserNative(plan, purge, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i, path := range paths {
+				_, err := os.Stat(path)
+				if gone := ok && (i == 0 || purge && i < 3); gone != os.IsNotExist(err) {
+					t.Fatalf("%s: %v", path, err)
+				}
 			}
 		})
 	}

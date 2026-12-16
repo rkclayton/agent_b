@@ -1023,12 +1023,13 @@ $null = New-Item -Path $UninstallRegistryPath -Force
 $properties = [ordered]@{
 	DisplayName = 'Agent_b'
     DisplayVersion = $displayVersion
-    Publisher = 'someone'
+    Publisher = $( $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $applicationRoot 'Agent_b.exe')
+        if ($signature.Status -eq 'Valid') { $signature.SignerCertificate.GetNameInfo('SimpleName', $false) } else { 'Agent_b' } )
     DisplayIcon = $iconPath
     InstallLocation = $applicationRoot
     UninstallString = $uninstallCommand
     QuietUninstallString = "$uninstallCommand -Quiet"
-    URLInfoAbout = 'https://github.com/someone/agent_b'
+    URLInfoAbout = 'https://agentb.app'
     InstallDate = (Get-Date -Format 'yyyyMMdd')
     OperatorSid = $OperatorSid
     DataLocation = $dataRoot

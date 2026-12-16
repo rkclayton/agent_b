@@ -28,7 +28,7 @@ type authenticodeEvidence struct {
 
 // Signature is Windows' Authenticode decision and the certificate that signed the file.
 type Signature struct {
-	Status, Subject, Thumbprint string
+	Status, Subject, Thumbprint, CommonName string
 }
 
 // inspection is what a child process produced. The decision is taken from the

@@ -96,6 +96,7 @@ func InspectSignature(path string) (Signature, error) {
 		return result, err
 	}
 	result.Subject = parsed.Subject.String()
+ result.CommonName = parsed.Subject.CommonName
 	result.Thumbprint = fmt.Sprintf("%X", sha1.Sum(encoded))
 	return result, nil
 }

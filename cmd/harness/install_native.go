@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"harness/internal/updater"
 )
 
 type nativeInstallPlan struct {
@@ -149,8 +151,12 @@ func installPerUserNative(plan nativeInstallPlan, platform nativeInstallPlatform
 		return err
 	}
 	if platform.register != nil {
+		publisher := "Agent_b"
+		if sig, err := updater.InspectSignature(executable); err == nil && sig.Status == "Valid" && sig.CommonName != "" {
+			publisher = sig.CommonName
+		}
 		uninstall := quoteWindowsArgument(executable) + " --uninstall --app-root " + quoteWindowsArgument(application) + " --data-root " + quoteWindowsArgument(data) + " --start-menu-root " + quoteWindowsArgument(plan.StartMenu) + " --send-to-root " + quoteWindowsArgument(plan.SendTo) + " --uninstall-registry-path " + quoteWindowsArgument(plan.Registry)
-		values := map[string]any{"DisplayName": "Agent_b", "DisplayVersion": plan.Version, "Publisher": "someone", "DisplayIcon": filepath.Join(application, "web", "assets", "Agent_b.ico"), "InstallLocation": application, "UninstallString": uninstall, "QuietUninstallString": uninstall + " --quiet", "URLInfoAbout": "https://github.com/someone/agent_b", "OperatorSid": plan.OperatorSID, "DataLocation": data, "WorkspaceLocation": plan.Workspace, "EstimatedSize": uint32((size + 1023) / 1024), "NoModify": uint32(1), "NoRepair": uint32(1)}
+		values := map[string]any{"DisplayName": "Agent_b", "DisplayVersion": plan.Version, "Publisher": publisher, "DisplayIcon": filepath.Join(application, "web", "assets", "Agent_b.ico"), "InstallLocation": application, "UninstallString": uninstall, "QuietUninstallString": uninstall + " --quiet", "URLInfoAbout": "https://agentb.app", "OperatorSid": plan.OperatorSID, "DataLocation": data, "WorkspaceLocation": plan.Workspace, "EstimatedSize": uint32((size + 1023) / 1024), "NoModify": uint32(1), "NoRepair": uint32(1)}
 		if err := platform.register(values); err != nil {
 			return fmt.Errorf("Installed apps registration: %w", err)
 		}
@@ -170,13 +176,19 @@ func uninstallPerUserNative(plan nativeInstallPlan, purgeData bool, unregister f
 	if err := whileHeld(func() error { return os.RemoveAll(plan.Application) }); err != nil {
 		return err
 	}
+	if purgeData {
+		for _, root := range []string{plan.Data, plan.Workspace} {
+			if root != "" {
+				if err := os.RemoveAll(root); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	if unregister != nil {
 		if err := unregister(); err != nil {
 			return err
 		}
-	}
-	if purgeData {
-		return os.RemoveAll(plan.Data)
 	}
 	return nil
 }

@@ -1328,7 +1328,8 @@ Write-MatrixProof 'PROOF the check catches it: a shortcut aimed straight at Agen
     }
 
     $registration = Get-ItemProperty -LiteralPath $testRegistry
-    if ($registration.DisplayName -ne 'Agent_b' -or
+    if ($registration.URLInfoAbout -cne 'https://agentb.app' -or $registration.Publisher -eq 'someone' -or
+        $registration.DisplayName -ne 'Agent_b' -or
         -not ([string]$registration.DisplayIcon).Equals($expectedIcon, [StringComparison]::OrdinalIgnoreCase) -or
         -not ([string]$registration.InstallLocation).Equals($testApplication, [StringComparison]::OrdinalIgnoreCase) -or
         -not ([string]$registration.DataLocation).Equals($testData, [StringComparison]::OrdinalIgnoreCase) -or

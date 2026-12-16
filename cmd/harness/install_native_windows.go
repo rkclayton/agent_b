@@ -368,6 +368,62 @@ func describeNativeInstallFailure(err error) error {
 	return fmt.Errorf("%w; owner %s; caller %s", err, owner, caller)
 }
 
+// Validate again in the detached worker before removing anything.
+func recordedUninstallRoots(plan *nativeInstallPlan) error {
+	const standard = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Agent_b"
+	fixture := strings.HasPrefix(strings.ToLower(plan.Registry), "hkcu:\\software\\agent_b-installer-test-")
+	if !fixture && !strings.EqualFold(plan.Registry, standard) {
+		return fmt.Errorf("unknown uninstall registration")
+	}
+	key, err := registry.OpenKey(registry.CURRENT_USER, plan.Registry[len("HKCU:\\"):], registry.QUERY_VALUE)
+	if err != nil {
+		return err
+	}
+	defer key.Close()
+	local, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
+	if err != nil {
+		return err
+	}
+	for _, root := range []struct {
+		field, expected string
+		target          *string
+	}{
+		{"InstallLocation", filepath.Join(local, "Programs", "Agent_b"), &plan.Application},
+		{"DataLocation", filepath.Join(local, "Agent_b"), &plan.Data},
+		{"WorkspaceLocation", filepath.Join(local, "Agent_b-workspace"), &plan.Workspace},
+	} {
+		value, _, err := key.GetStringValue(root.field)
+		if err != nil || !filepath.IsAbs(value) || value != filepath.Clean(value) ||
+			(*root.target != "" && !strings.EqualFold(*root.target, value)) ||
+			(!fixture && !strings.EqualFold(value, root.expected)) ||
+			(fixture && !pathWithin(value, os.TempDir())) {
+			return fmt.Errorf("uninstall refused for %s: %s", root.field, value)
+		}
+		// Do not follow a redirected intermediate folder into another tree.
+		boundary := local
+		if fixture {
+			boundary = filepath.Clean(os.TempDir())
+		}
+		for p := value; !strings.EqualFold(p, boundary); p = filepath.Dir(p) {
+			if filepath.Dir(p) == p {
+				return fmt.Errorf("unexpected uninstall root %s", p)
+			}
+			info, err := os.Lstat(p)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if !info.IsDir() || info.Sys().(*syscall.Win32FileAttributeData).FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+				return fmt.Errorf("unsafe uninstall folder %s", p)
+			}
+		}
+		*root.target = value
+	}
+	return nil
+}
+
 // Item 2x0: an uninstall run from Installed apps says once what it kept, and a
 // failure says why; both were silent, so a kept data folder was a surprise later.
 func runNativeUninstall(application, data, startMenu, sendTo, uninstallRegistry string, purge, quiet, worker bool, parent int) (err error) {
@@ -375,6 +431,8 @@ func runNativeUninstall(application, data, startMenu, sendTo, uninstallRegistry 
 		switch {
 		case err != nil && !quiet:
 			showInstallFailure("Agent_b uninstall failed", err.Error())
+		case err == nil && worker && purge && !quiet:
+			showInstallNotice("Agent_b removed", "Agent_b and all its data were removed.")
 		case err == nil && worker && !purge:
 			notice := "Agent_b was removed. Your chats and settings were kept in " + data + "; installing again finds them."
 			log := openInstallLog(data, true)
@@ -402,7 +460,17 @@ func runNativeUninstall(application, data, startMenu, sendTo, uninstallRegistry 
 		uninstallRegistry = `HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Agent_b`
 	}
 	plan := nativeInstallPlan{Application: application, Data: data, StartMenu: startMenu, SendTo: sendTo, Registry: uninstallRegistry}
+	if err = recordedUninstallRoots(&plan); err != nil {
+		return err
+	}
 	if !worker {
+		if !quiet {
+			var confirmed bool
+			confirmed, purge, err = confirmUninstall(data, plan.Workspace, nil)
+			if err != nil || !confirmed {
+				return err
+			}
+		}
 		log := openInstallLog(data, true)
 		defer log.close()
 		if _, err := stopNativeInstalledProcess(application, data, log); err != nil {

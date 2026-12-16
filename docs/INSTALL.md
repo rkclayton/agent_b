@@ -3,12 +3,13 @@
 The one page for how Agent_b gets onto a Windows machine, replaces itself, and leaves.
 Item 2x0 wrote it after an upgrade on a second machine ended in a window that showed nothing.
 
-## The two folders
+## Installed folders
 
 | Folder | Holds | An uninstall |
 |---|---|---|
 | Program: `%LOCALAPPDATA%\Programs\Agent_b` | `Agent_b.exe`, `agentb.exe`, `web`, `prompts`, `scripts`, `docs` | removes it |
-| Data: `%LOCALAPPDATA%\Agent_b` | `harness.json`, `profiles\` (chats, memory), `logs\`, credentials | keeps it, and says so once |
+| Data: `%LOCALAPPDATA%\Agent_b` | `harness.json`, `profiles\` (chats, memory), `logs\`, credentials | keeps it by default |
+| Workspace `%LOCALAPPDATA%\Agent_b-workspace` | App workspace | keeps it by default |
 
 ## Install and upgrade — `Agent_b-setup.exe`
 
@@ -62,9 +63,10 @@ To see the window, run this; it stops before reading any folder of yours:
 
 ## Uninstall
 
-Installed apps runs the registered command, `Agent_b.exe --uninstall …`. It stops the app, removes the
-program folder, the shortcuts and the registration, keeps the data folder, and ends with one notice
-naming it. Installing again finds the chats and settings there.
+Installed apps runs the registered command, `Agent_b.exe --uninstall …`. Cancel leaves everything in place.
+Uninstall removes the program, shortcuts and registration. Check **Also delete all my data**
+to remove the data and workspace shown. Folders picked for chats stay in place.
+Quiet uninstall keeps data unless you add `--purge-data`.
 
 ## The gate
 

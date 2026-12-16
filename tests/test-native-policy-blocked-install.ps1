@@ -67,7 +67,7 @@ try {
 
     $savedPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    try { & $installed --uninstall --purge-data --app-root $application --data-root $data --start-menu-root $startMenu --send-to-root $sendTo --uninstall-registry-path $registryPS } finally { $ErrorActionPreference = $savedPreference }
+    try { & $installed --uninstall --quiet --purge-data --app-root $application --data-root $data --start-menu-root $startMenu --send-to-root $sendTo --uninstall-registry-path $registryPS } finally { $ErrorActionPreference = $savedPreference }
     if ($LASTEXITCODE -ne 0) { throw "Native uninstall launcher exited $LASTEXITCODE." }
     $deadline = (Get-Date).AddSeconds(60)
     while ((Get-Date) -lt $deadline -and ((Test-Path -LiteralPath $application) -or (Test-Path -LiteralPath $registryPS))) { Start-Sleep -Milliseconds 250 }
@@ -83,7 +83,7 @@ try {
     if (Test-Path -LiteralPath $installed -PathType Leaf) {
         $savedPreference = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
-        try { & $installed --uninstall --purge-data --app-root $application --data-root $data --start-menu-root $startMenu --send-to-root $sendTo --uninstall-registry-path $registryPS 2>$null } finally { $ErrorActionPreference = $savedPreference }
+        try { & $installed --uninstall --quiet --purge-data --app-root $application --data-root $data --start-menu-root $startMenu --send-to-root $sendTo --uninstall-registry-path $registryPS 2>$null } finally { $ErrorActionPreference = $savedPreference }
         $deadline = (Get-Date).AddSeconds(40)
         while ((Get-Date) -lt $deadline -and (Test-Path -LiteralPath $application)) { Start-Sleep -Milliseconds 250 }
     }

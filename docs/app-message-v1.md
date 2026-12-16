@@ -227,6 +227,7 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `chat.mirror` | append one owner's journal event to its mirror | `MirrorAppend` — added 2026-09-30 |
 | `chat.mirror.since` | ask a mirror for its durable per-chat cursor | `{chat_id}` — added 2026-09-30 |
 | `chat.mirror.take` | transfer ownership to the requesting peer | `{chat_id,after_seq}` — added 2026-09-30 |
+| `chat.retry` | `POST /api/message/retry` | `{session_id,run_id,preview}` — on hold use true for `{files,heading,warning}`, with the warning in amber. On tap use false to undo and retry the latest idle answer. HTTP 202 returns the new run ID, 409 leaves a conflict under the row. Fold the replaced run read-only on `run.replaced` using `undone` and the original end time. |
 | `chat.rename` | `POST /api/sessions/{session_id}` | `{session_id,label}` — added 2026-10-05 |
 | `chat.delete` | `DELETE /api/sessions/{session_id}` | `{session_id}` — added 2026-10-05 |
 | `chat.close` | POST /api/sessions/{session_id}/close | `{session_id}` — 200 {session_id}, added 2026-11-30 |

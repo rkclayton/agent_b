@@ -13,6 +13,79 @@ import (
 	"harness/internal/events"
 )
 
+func (s *Server) retryAnswer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		method(w)
+		return
+	}
+	var b struct {
+		ID      string `json:"session_id"`
+		Run     string `json:"run_id"`
+		Preview *bool  `json:"preview"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	if b.Preview == nil {
+		writeError(w, 400, "Specify whether to preview Retry.", "preview")
+		return
+	}
+	if s.projector == nil || s.scheduler == nil {
+		writeError(w, 503, "Retry unavailable.", "run_id")
+		return
+	}
+	user, calls := s.projector.RetryRecord(b.ID, b.Run)
+	if user == "" || s.fileUndo == nil {
+		writeError(w, 409, "Retry is only available for the latest completed answer.", "run_id")
+		return
+	}
+	if *b.Preview {
+		files, _, err := s.fileUndo.Files(b.ID, b.Run)
+		if err != nil {
+			writeError(w, 409, "Could not check file changes.", "run_id")
+			return
+		}
+		n := len(files)
+		heading := "Runs this message again"
+		if n > 0 {
+			heading = fmt.Sprintf("Undoes %d file change%s, then runs again", n, pluralRetry(n))
+		}
+		var lines []string
+		for _, kind := range [][2]string{{"call_service", "service call"}, {"shell", "command"}, {"run_script", "script"}, {"process", "process action"}, {"remember", "memory write"}, {"cronjob", "schedule action"}, {"image", "image request"}, {"fetch_url", "web request"}, {"web_search", "web search"}, {"ask_photo", "photo request"}, {"schedule_state", "schedule state action"}, {"todo", "task action"}, {"code", "language server action"}} {
+			if k := calls[kind[0]]; k > 0 {
+				suffix := pluralRetry(k)
+				if kind[0] == "web_search" && k > 1 {
+					suffix = "es"
+				}
+				lines = append(lines, fmt.Sprintf("%d %s%s", k, kind[1], suffix))
+			}
+		}
+		warning := ""
+		if len(lines) > 0 {
+			warning = strings.Join(lines, " and ") + " will run again and cannot be undone."
+		}
+		writeJSON(w, 200, map[string]any{"files": n, "heading": heading, "warning": warning})
+		return
+	}
+	ctx := r.Context()
+	if pairing, _ := ctx.Value(pairedDeviceContextKey{}).(string); pairing != "" {
+		ctx = agent.WithPhoneOutput(ctx, pairing)
+	}
+	result, err := s.scheduler.Retry(ctx, b.ID, b.Run, user, s.fileUndo)
+	if err != nil {
+		writeError(w, 409, err.Error(), "run_id")
+		return
+	}
+	writeJSON(w, 202, result)
+}
+
+func pluralRetry(count int) string {
+	if count == 1 {
+		return ""
+	}
+	return "s"
+}
+
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		method(w)

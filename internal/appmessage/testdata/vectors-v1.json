@@ -22,6 +22,7 @@
     "chat.mirror",
     "chat.mirror.since",
     "chat.mirror.take",
+    "chat.retry",
     "chat.rename",
     "chat.delete",
     "chat.open",
@@ -116,6 +117,57 @@
       "bytes": "{\"data\":{\"cursor\":{\"generation\":\"s1-1577836800000000000\",\"offset\":4352},\"operations\":[{\"op\":\"append\",\"path\":\"/chat\",\"value\":{\"content\":\"ok\",\"id\":\"m2\",\"role\":\"assistant\"}}],\"previous_cursor\":{\"generation\":\"s1-1577836800000000000\",\"offset\":4096},\"schema_version\":1,\"session_id\":\"s1\"},\"kind\":\"patch\",\"v\":1}",
       "byte_length": 303,
       "sha256": "6aec0909c454341dc1d95080312ae46bd5c508d8973f4b87902ce68e575665fc"
+    },
+    {
+      "name": "retry-preview",
+      "decoded": {
+        "body": {
+          "preview": true,
+          "run_id": "r1",
+          "session_id": "s1"
+        },
+        "id": "11111111111111111111111111111111",
+        "kind": "request",
+        "route": "chat.retry",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"preview\":true,\"run_id\":\"r1\",\"session_id\":\"s1\"},\"id\":\"11111111111111111111111111111111\",\"kind\":\"request\",\"route\":\"chat.retry\",\"v\":1}",
+      "byte_length": 141,
+      "sha256": "eb93610515ec7eab6a81b1ca26a39788c520bc31b94797238136026eecd9605c"
+    },
+    {
+      "name": "retry-submit",
+      "decoded": {
+        "body": {
+          "preview": false,
+          "run_id": "r1",
+          "session_id": "s1"
+        },
+        "id": "22222222222222222222222222222222",
+        "kind": "request",
+        "route": "chat.retry",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"preview\":false,\"run_id\":\"r1\",\"session_id\":\"s1\"},\"id\":\"22222222222222222222222222222222\",\"kind\":\"request\",\"route\":\"chat.retry\",\"v\":1}",
+      "byte_length": 142,
+      "sha256": "fb92d1ba15831a41d9d13ccae6653bc4ea2f7df0c713d407ce6528a9f7648bb8"
+    },
+    {
+      "name": "retry-hover",
+      "decoded": {
+        "body": {
+          "files": 1,
+          "heading": "Undoes 1 file change, then runs again",
+          "warning": "1 service call and 1 command will run again and cannot be undone."
+        },
+        "id": "11111111111111111111111111111111",
+        "kind": "response",
+        "status": 200,
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"files\":1,\"heading\":\"Undoes 1 file change, then runs again\",\"warning\":\"1 service call and 1 command will run again and cannot be undone.\"},\"id\":\"11111111111111111111111111111111\",\"kind\":\"response\",\"status\":200,\"v\":1}",
+      "byte_length": 225,
+      "sha256": "63c1485f3912276c63211d7e935a28adfec823c8a39030e2ae221c13c634e29f"
     },
     {
       "name": "request",

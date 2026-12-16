@@ -917,7 +917,9 @@ A phone join receives `chat.list.snapshot {folders}` as a global event before it
 and chat move each produce one constant-size `chat.list.patch` global event with respectively `{operation:"add",path}`, `{operation:"rename",path,value}`,
 `{operation:"delete",path}`, or `{operation:"move",session_id,folder}`;
 `{operation:"activity",session_id,last_activity}` advances the sort key when a chat gets a newer projected entry.
-App-message adds only `chat.rename {session_id,label}` and `chat.delete {session_id}`; both dispatch to the same session handler as the local PC.
+The `chat.retry` request uses the same latest-run check, undo preflight and replacement record as POST /api/message/retry. A preview returns the file count and repeat warning without starting a run. The `run.replaced` record keeps the earlier attempt visible and removes its messages from model input.
+
+App-message adds `chat.rename {session_id,label}` and `chat.delete {session_id}`; both dispatch to the same session handler as the local PC.
 All other lifecycle actions remain refused.
 
 Item 2st adds `activity.state_started_at`: it changes whenever the projected queued, model-stage, tool, approval, stopping, or resumed state changes.

@@ -56,6 +56,7 @@ var appMessageRoutes = map[string]struct {
 	path   string
 }{
 	"message":                {http.MethodPost, "/api/message"},
+	"chat.retry":             {http.MethodPost, "/api/message/retry"},
 	"stop":                   {http.MethodPost, "/api/stop"},
 	"approve":                {http.MethodPost, "/api/approve"},
 	"tool":                   {http.MethodPost, "/api/tools/"},

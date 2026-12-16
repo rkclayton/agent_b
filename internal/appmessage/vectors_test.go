@@ -373,7 +373,7 @@ func TestOnlyPublishedChatRoutesWereAddedAndTheRestStayRefused2my(t *testing.T) 
 	file, document := load(t)
 
 	// The closed set, exactly.
-	want := []string{"message", "stop", "approve", "tool", "state", "resync", "chat.create", "chat.history", "chat.mirror", "chat.mirror.since", "chat.mirror.take", "chat.rename", "chat.delete", "chat.open", "chat.list.page", "skill.author", "model.start", "model.stop", "chat.close", "chat.reopen", "chat.archive", "chat.unarchive", "chat.archived", "chat.delete.all", "chat.search", "notification.target", "chat.file", "chat.attachment.upload", "capture.list", "capture.send", "capture.remove"}
+	want := []string{"message", "stop", "approve", "tool", "state", "resync", "chat.create", "chat.history", "chat.mirror", "chat.mirror.since", "chat.mirror.take", "chat.retry", "chat.rename", "chat.delete", "chat.open", "chat.list.page", "skill.author", "model.start", "model.stop", "chat.close", "chat.reopen", "chat.archive", "chat.unarchive", "chat.archived", "chat.delete.all", "chat.search", "notification.target", "chat.file", "chat.attachment.upload", "capture.list", "capture.send", "capture.remove"}
 	want = append(want, "phone.access", "phone.setting.set", "phone.folder.list", "phone.file.pull", "phone.file.send")
 	want = append(want, "capture.routes", "capture.batch.deliver", "capture.batch.status")
 	if len(file.Routes) != len(want) {

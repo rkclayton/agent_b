@@ -2417,3 +2417,60 @@ func TestDistinctQueuedPhoneSubmits2yo(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+func TestPhoneRetry38w(t *testing.T) {
+	var calls atomic.Int64
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls.Add(1); writeModelDone(w) }))
+	defer model.Close()
+	f := newAgentConnectionFixture(t, model.URL, model.URL)
+	f.server.SetFileUndoStore(tools.NewFileUndoStore(t.TempDir()))
+	f.server.SetProjection(projection.NewStore(), f.writers)
+	f.server.bus.SetSink(nil)
+	f.server.bus.SetDurableSink(f.writers.WriteRecord, f.server.projector.Apply, f.server.projector.MarkStale)
+	send := func(id, route, body string) []byte {
+		return f.server.DispatchAppMessage("pairing", []byte(fmt.Sprintf(`{"v":1,"kind":"request","id":%q,"route":%q,"body":{"session_id":%q,%s}}`, id, route, f.session.ID, body)))
+	}
+	wait := func(want int64) {
+		deadline := time.Now().Add(10 * time.Second)
+		for calls.Load() < want || f.scheduler.Active(f.session.ID) {
+			if time.Now().After(deadline) {
+				t.Fatal("run timed out")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	send("one", "message", `"text":"fixture"`)
+	wait(1)
+	run := f.session.Snapshot().Run.LastRunID
+	body := fmt.Sprintf(`"run_id":%q,"preview":`, run)
+	if _, err := f.server.projector.Snapshot(f.writers.SessionCursors()); err != nil {
+		t.Fatal(err)
+	}
+	if got := send("two", "chat.retry", body+"true"); !bytes.Contains(got, []byte(`"files":0`)) {
+		t.Fatalf("preview %s", got)
+	}
+	got := send("three", "chat.retry", body+"false")
+	if !bytes.Contains(got, []byte(`"status":202`)) {
+		t.Fatalf("retry %s", got)
+	}
+	wait(2)
+	if !bytes.Equal(got, send("three", "chat.retry", body+"false")) || calls.Load() != 2 {
+		t.Fatal("repeat")
+	}
+	if got := send("four", "chat.retry", body+"false"); !bytes.Contains(got, []byte(`"status":409`)) {
+		t.Fatal("stale run accepted")
+	}
+	state, err := projection.ProjectFileState(filepath.Join(f.server.roots.Data, "chats", f.session.ID+".jsonl"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replies := 0
+	for _, m := range state.Messages {
+		if m.Role == "assistant" {
+			replies++
+		}
+	}
+	if replies != 1 {
+		t.Fatalf("replay retained %d replies in model history", replies)
+	}
+}

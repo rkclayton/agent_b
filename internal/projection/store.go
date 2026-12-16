@@ -262,6 +262,34 @@ func (s *Store) ToolResult(sessionID, key string) (ChatEntry, bool) {
 	return FindToolResult(s.states[sessionID].Chat, key)
 }
 
+// Read just the last attempt. Do not copy the transcript on a hover.
+func (s *Store) RetryRecord(id, run string) (string, map[string]int) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	state := s.states[id]
+	if run == "" || state.Run.LastRunID != run || state.Run.Status != "idle" || state.Run.LastStopReason != "done" {
+		return "", nil
+	}
+	calls := map[string]int{}
+	for i := len(state.Timeline) - 1; i >= 0; i-- {
+		e := state.Timeline[i]
+		if e.RunID != run {
+			continue
+		}
+		switch e.Type {
+		case events.RunStopped:
+			if boolValue(eventMap(e.Data)["notification_suppressed"]) {
+				return "", nil
+			}
+		case events.ToolCallEvent:
+			calls[stringValue(eventMap(e.Data)["name"])]++
+		case events.RunStarted:
+			return stringValue(eventMap(e.Data)["user_message_id"]), calls
+		}
+	}
+	return "", nil
+}
+
 func (s *Store) FeedbackAnswer(sessionID, key string, index int) (string, string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

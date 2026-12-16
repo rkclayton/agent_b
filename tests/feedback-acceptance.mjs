@@ -4,7 +4,7 @@
 // AGENTB_FEEDBACK_OUT=<folder> writes the panel's capture there.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
@@ -13,7 +13,7 @@ import { sleep, start } from "./ui-harness.mjs";
 const app = resolve(process.env.AGENTB_APP || ".");
 const out = process.env.AGENTB_FEEDBACK_OUT ? resolve(process.env.AGENTB_FEEDBACK_OUT) : "";
 const deliveries = [];
-let harness, page, receiver;
+let harness, page, receiver, serviceHits=0;
 
 const panel = () => page.locator(".feedback-dialog");
 const lastThumb = (value) => page.locator(`.chat-response-actions .chat-response-action.${value}`).last();
@@ -27,6 +27,7 @@ async function answer(text) {
 
 before(async () => {
   receiver = createServer(async (request, response) => {
+    if(request.url==="/items"){serviceHits++;response.writeHead(200,{"Content-Type":"application/json"});response.end("{}");return;}
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const bytes=Buffer.concat(chunks),type=request.headers["content-type"];
@@ -43,7 +44,9 @@ before(async () => {
   await new Promise((done) => receiver.listen(0, "127.0.0.1", done));
   process.env.AGENTB_FEEDBACK_FIXTURE_URL = `http://127.0.0.1:${receiver.address().port}`;
   const temp = await mkdtemp(join(tmpdir(), "agentb-38d-"));
-  harness = await start({ exe: join(app, "Agent_b.exe"), appRoot: resolve("."), data: join(temp, "data"), viewport: { width: 1280, height: 860 } });
+  harness = await start({ exe: join(app, "Agent_b.exe"), appRoot: resolve("."), configure(config){
+    config.services={notes:{kind:"http",base_url:process.env.AGENTB_FEEDBACK_FIXTURE_URL,auth:"none",allowed_methods:["GET"],timeout_s:5,max_body_kb:64}};
+  }, data: join(temp, "data"), viewport: { width: 1280, height: 860 } });
   page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`, { waitUntil: "domcontentloaded" });
   await page.locator("#chat-composer").waitFor({ state: "attached" });
@@ -180,8 +183,8 @@ test("a finished turn ends with one line, shown on hover and focus, moving nothi
   assert.equal(hidden.opacity, "0", "hidden while the pointer is elsewhere");
   assert.match(hidden.text, /^Done · \d+s · \d{1,2}:\d{2}( [AP]M)?$/, hidden.text);
   assert.ok(hidden.title.length > hidden.text.split(" · ").at(-1).length, "the full date and time on hover");
-  assert.equal(hidden.buttons.length, 4, "copy, read aloud and both ratings");
-  assert.deepEqual([hidden.buttons[0], ...hidden.buttons.slice(2)], ["Copy response", "Rate response thumbs up", "Rate response thumbs down"]);
+  assert.equal(hidden.buttons.length, 5, "copy, read aloud, Retry and both ratings");
+  assert.deepEqual([hidden.buttons[0], ...hidden.buttons.slice(2)], ["Copy response", "Retry", "Rate response thumbs up", "Rate response thumbs down"]);
   assert.equal(await lastTurn().locator(".chat-finished-answer .chat-response-actions").count(), 0, "nothing to the right of the answer");
   assert.doesNotMatch(await lastTurn().innerText(), /Worked \d/, "no Worked <n> s");
   await lastTurn().hover();
@@ -241,4 +244,81 @@ test("undo is the last row of the opened files list, with its confirmation and r
   await page.locator(".confirm-popover").getByRole("button", { name: "Undo", exact: true }).click();
   await turn.locator(".chat-work-undo-result").waitFor({ state: "visible" });
   assert.match(await turn.locator(".chat-work-undo-result").textContent(), /restored undo-alpha-one\.txt/);
+});
+const retryButton = () => page.getByRole("button",{name:"Retry",exact:true});
+const undoPath = name=>join(harness.initial.sessions[new URL(page.url()).searchParams.get("session")].workspace_dir,"undo-"+name+".txt");
+async function retryCapture(label, locator) {
+ if(!out)return;
+ for(const [width,height] of [[304,254],[1920,1080],[1280,860]]){
+   await page.setViewportSize({width,height});
+   await page.mouse.move(width-1,1);
+   await page.evaluate(width=>{
+     document.body.classList.toggle("chat-list-visible",width>304);
+     document.body.classList.toggle("chat-list-hidden",width===304);
+     document.querySelector(".chat-list-panel").hidden=width===304;
+   },width);
+   await locator.hover({timeout:3000});
+   if(label!=="fold")await page.locator(".retry-tip").filter({hasText:/Retry ·/}).waitFor({timeout:3000});
+   await sleep(160);
+   if(label!=="fold"){
+     const tip=await page.locator(".retry-tip").boundingBox(), button=await locator.boundingBox();
+     assert.ok(tip.y>=0 && tip.y+tip.height<=height && (tip.y>=button.y+button.height || tip.y+tip.height<=button.y));
+   }
+   await page.screenshot({path:join(out,label+"-"+width+".png")});
+   assert.ok(await page.locator("#chat-log").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ }
+}
+test("38w Retry checks every file before undo",async()=>{
+ await sendAndEnd("acceptance: undo-files conflict");
+ await writeFile(undoPath("conflict-two"),"outside change");
+ const n=harness.modelRequests.length;
+ await retryButton().click({timeout:5000});
+ await page.locator(".chat-response-feedback.alarm").waitFor({timeout:4000});
+ assert.match(await lastTurn().innerText(),/undo-conflict-two.txt/);
+ assert.equal(await readFile(undoPath("conflict-one"),"utf8"),"conflict-one-changed\n");
+ assert.equal(harness.modelRequests.length,n);
+});
+test("38w Retry restores bytes, preserves prefix, hides while working and folds attempts",async()=>{
+ const original="original\r\n";
+ await writeFile(undoPath("retry-one"),original);
+ const prompt="acceptance: undo-files retry";
+ await sendAndEnd(prompt);
+ assert.equal(await retryButton().count(),1);
+ await retryButton().hover();
+ await page.locator(".retry-tip").filter({hasText:/2 file changes/}).waitFor({timeout:4000});
+ await retryCapture("retry",retryButton());
+ const requests=()=>harness.modelRequests.filter(r=>r.stream&&r.messages.at(-1)?.content===prompt);
+ const first=JSON.stringify(requests()[0].messages);
+ for(let count=1;count<=2;count++){
+   await retryButton().click();
+   await page.locator(".earlier-attempt").nth(count-1).waitFor({timeout:5000});
+   assert.equal(await retryButton().count(),0);
+   await retryButton().waitFor({timeout:8000});
+   assert.equal(await page.locator(".earlier-attempt").count(),count);
+   assert.equal(JSON.stringify(requests()[count].messages),first);
+ }
+ const fold=page.locator(".earlier-attempt").first();
+ assert.equal(await readFile(undoPath("retry-one"),"utf8"),original);
+ await assert.rejects(readFile(undoPath("retry-two")),{code:"ENOENT"});
+ await retryCapture("fold",fold);
+ assert.match(await fold.innerText(),/2 file changes undone/);
+ await fold.locator("summary").click();
+ assert.match(await fold.innerText(),/UNDO FILES retry DONE/);
+ assert.equal(await fold.locator("button").count(),0);
+ await page.reload();
+ await page.locator(".earlier-attempt").nth(1).waitFor({timeout:5000});
+});
+test("38w command and service warning reflects both repeated calls", async()=>{
+ await sendAndEnd("retry effects fixture");
+ assert.equal(serviceHits,1);
+ await retryCapture("warning",retryButton());
+ assert.match(await page.locator(".retry-tip span").innerText({timeout:3000}),/1 service call and 1 command/);
+ const before=await page.locator(".earlier-attempt").count();
+ await retryButton().click();
+ await page.waitForFunction(n=>document.querySelectorAll(".earlier-attempt").length>n,before,{timeout:6000});
+ await page.waitForFunction(()=>document.querySelector(".chat-response:last-of-type .retry"),null,{timeout:12000});
+ assert.equal(serviceHits,2);
+ const results=harness.modelRequests.filter(r=>r.stream&&r.messages.some(m=>m.content==="retry effects fixture")&&r.messages.at(-1)?.role==="tool");
+ assert.equal(results.length,2);
+ for(const r of results) assert.ok(r.messages.some(m=>m.role==="tool"&&m.content.includes("fixture")));
 });

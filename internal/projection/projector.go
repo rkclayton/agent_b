@@ -69,14 +69,14 @@ type Activity struct {
 	Delegate         *DelegateActivity `json:"delegate,omitempty"`
 	// item 357: every helper running now, each with its own start and speed; one that ends
 	// leaves the list. Bounded at helperActivityLimit.
-	Helpers []DelegateActivity `json:"helpers,omitempty"`
-	StartedAt        int64             `json:"started_at,omitempty"`
-	WorkedMS         int64             `json:"worked_ms,omitempty"`
-	WaitedMS         int64             `json:"waited_ms,omitempty"`
-	StateStartedAt   int64             `json:"state_started_at,omitempty"`
-	ToolStartedAt    int64             `json:"tool_started_at,omitempty"`
-	ToolTarget       string            `json:"tool_target,omitempty"`
-	ToolLastLine     string            `json:"tool_last_line,omitempty"`
+	Helpers        []DelegateActivity `json:"helpers,omitempty"`
+	StartedAt      int64              `json:"started_at,omitempty"`
+	WorkedMS       int64              `json:"worked_ms,omitempty"`
+	WaitedMS       int64              `json:"waited_ms,omitempty"`
+	StateStartedAt int64              `json:"state_started_at,omitempty"`
+	ToolStartedAt  int64              `json:"tool_started_at,omitempty"`
+	ToolTarget     string             `json:"tool_target,omitempty"`
+	ToolLastLine   string             `json:"tool_last_line,omitempty"`
 }
 
 type DelegateActivity struct {
@@ -443,6 +443,15 @@ func nextState(previous Snapshot, record Record, live bool) (Snapshot, error) {
 		next = projectRunStopping(next, record)
 	case events.RunStopped:
 		next = projectRunStopped(next, record, data)
+	case events.RunReplaced:
+		for i := len(next.Messages) - 1; i >= 0; i-- {
+			if next.Messages[i].ID == stringValue(data["user_message_id"]) {
+				next.Messages = next.Messages[: i+1 : i+1]
+				break
+			}
+		}
+		next.Run = Run{Status: "idle"}
+		next.Activity.Stream = nil
 	case events.RunLabeled:
 		next = projectRunLabeled(next, record, data)
 	case events.ModelUnreachable:
@@ -1067,7 +1076,7 @@ func toolCalls(value any) []events.ToolCall {
 }
 func chatNotice(value string) bool {
 	switch value {
-	case events.CredentialNeeded, events.CommandChecked, events.ImagesGenerated:
+	case events.RunReplaced, events.CredentialNeeded, events.CommandChecked, events.ImagesGenerated:
 		return true
 	case events.RunStopping, events.RunStopped, events.RunAborted, events.RunQueued, events.MessageQueued, events.ModelRetry, events.Compaction, events.WorkspaceConflict, events.ApprovalRequired, events.MemoryCleared, events.ProjectInstructions, events.OperatorContext, events.SigningApplied, events.FilesDelivered, events.ShellGrant, events.ShellGrantLapsed, events.FileGrant, events.FileGrantLapsed, events.ServiceIdentityUnavailable:
 		return true

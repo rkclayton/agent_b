@@ -549,6 +549,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/shell-credential", s.replayGuard(s.shellCredential))
 	mux.HandleFunc("/api/service-account", s.replayGuard(s.serviceAccount))
 	mux.HandleFunc("/api/hardening", s.replayGuard(s.hostHardening))
+	mux.HandleFunc("/api/message/retry", s.replayGuard(s.retryAnswer))
 	mux.HandleFunc("/api/message", s.replayGuard(s.message))
 	// one read a voice assistant can speak, for a run it just started.
 	mux.HandleFunc("/api/runs/", s.replayGuard(s.runBrief))

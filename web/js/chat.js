@@ -709,6 +709,16 @@ function groupResponses(entries, activeID) {
       response = null;
       continue;
     }
+    if (entry.event?.type === "run.replaced") {
+      const run = byRun.get(entry.run_id);
+      if (run) {
+        run.type = "earlier";
+        run.undone = entry.event.data.undone;
+        run.key = entry.key;
+      }
+      response = null;
+      continue;
+    }
     if (entry.event?.type === "images.generated") continue;
     const role = entryRole(entry);
     if (entry.event?.type === "run.stopped" && entry.run_id) {
@@ -870,6 +880,18 @@ function renderEntry(session, entry) {
     reconcileChildren(content, nodes);
     view.text = entry.text;
   }
+  else if (entry.type === "earlier") {
+    if (!view.fold) {
+      view.fold=document.createElement("details");
+      view.fold.className="earlier-attempt";
+      const summary=document.createElement("summary"), body=document.createElement("pre");
+      const time=new Date(entry.endedAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+      summary.textContent="Earlier attempt · "+time+" · its "+entry.undone+" file change"+(entry.undone===1?"":"s")+" undone";
+      body.textContent=entry.items.map(item=>item.type==="tool" ? [item.name,item.result?.preview,item.result?.visualization?.text].filter(Boolean).join(" · ") : item.text).filter(Boolean).join("\n\n");
+      view.fold.append(summary,body);
+      content.append(view.fold);
+    }
+  }
   else if (entry.type === "summary") {
     if (view.text !== entry.text) content.textContent = entry.text || "";
     view.text = entry.text || "";
@@ -1017,7 +1039,7 @@ function renderResponse(session, entry) {
   if (!active && remainingFiles.size) {
     nodes.push(renderDeliveredFiles(session, view, Array.from(remainingFiles)));
   }
-  if (!active && entry.outcome) nodes.push(turnEndLine(view, entry, responseSummary(workSteps).duration, rated && responseActionsRow(session, view, rated, rated === media ? null : finalBlock)));
+  if (!active && entry.outcome) nodes.push(turnEndLine(view, entry, responseSummary(workSteps).duration, rated && responseActionsRow(session, view, rated, rated === media ? null : finalBlock, entry)));
   reconcileChildren(view.rows, nodes);
   for (const key of view.blocks.keys()) if (!usedBlocks.has(key)) view.blocks.delete(key);
   for (const key of view.visualizations.keys()) if (!visibleVisuals.has(key)) view.visualizations.delete(key);
@@ -1059,9 +1081,11 @@ function turnEndLine(view, entry, stepsMS, actions) {
   return line;
 }
 
-function responseActionsRow(session, view, item, block) {
+function responseActionsRow(session, view, item, block, turn) {
+  const retryable = !store.replay && !session.read_only_history && !isRunning(session) && turn.run_id &&
+    turn.run_id === session.run?.last_run_id && turn.outcome?.reason === "done" && !turn.outcome.notification_suppressed;
   const previous = view.actions?.item;
-  if (previous?.key !== item.key || previous?.text !== item.text || previous?.responded_at !== item.responded_at) {
+  if (view.actions?.retryable !== retryable || previous?.key !== item.key || previous?.text !== item.text || previous?.responded_at !== item.responded_at) {
     view.actions?.node.dispose();
     const spoken = () => {
       const answer = view.blocks.get(block.key)?.answer;
@@ -1082,7 +1106,8 @@ function responseActionsRow(session, view, item, block) {
       const target = { session_id: session.id, entry_key: entry.key, index: Number(current.history_start || 0) + index };
       openFeedback({ target, label: chatName(current) }, trigger, value);
     };
-    view.actions = { item, node: createResponseActions(document, { id: item.key, markdown: block ? item.text : "", spoken, rate }) };
+    const retry = retryable ? preview=>api("/api/message/retry",{session_id:session.id,run_id:turn.run_id,preview}) : null;
+    view.actions = { item, retryable, node: createResponseActions(document, { id: item.key, retry, markdown: block ? item.text : "", spoken, rate }) };
   }
   view.actions.item = item;
   return view.actions.node;

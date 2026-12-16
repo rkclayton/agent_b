@@ -176,6 +176,7 @@ func (s *FileUndoStore) Prepare(sessionID, runID, path, display string) error {
 		if readErr != nil {
 			return readErr
 		}
+		record.Digest = digestBytes(data)
 		record.Existed, record.Mode, record.Bytes = true, uint32(info.Mode().Perm()), int64(len(data))
 		sum := sha256.Sum256([]byte(path))
 		record.Blob = hex.EncodeToString(sum[:]) + ".before"
@@ -225,8 +226,21 @@ func (s *FileUndoStore) Commit(sessionID, runID, path string) error {
 }
 
 func (s *FileUndoStore) Undo(sessionID, runID string) (FileUndoResult, error) {
+	return s.undo(sessionID, runID, false)
+}
+
+func (s *FileUndoStore) UndoForRetry(sessionID, runID string) (FileUndoResult, error) {
+	return s.undo(sessionID, runID, true)
+}
+
+func (s *FileUndoStore) undo(sessionID, runID string, strict bool) (FileUndoResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if strict {
+		if _, err := os.Stat(filepath.Join(s.runDir(sessionID, runID), "changes.jsonl")); os.IsNotExist(err) {
+			return FileUndoResult{}, nil
+		}
+	}
 	run, err := s.loadLocked(sessionID, runID)
 	if err != nil {
 		return FileUndoResult{}, err
@@ -239,10 +253,27 @@ func (s *FileUndoStore) Undo(sessionID, runID string) (FileUndoResult, error) {
 	}
 	sort.Strings(paths)
 	result := FileUndoResult{}
+	if strict {
+		for _, path := range paths {
+			entry := run.entries[path]
+			if !s.matchesAfterLocked(path, entry) {
+				return result, fmt.Errorf("%s changed since this answer. Retry cancelled.", entry.Before.Display)
+			}
+			if entry.Before.Existed {
+				data, err := s.readFile(filepath.Join(s.runDir(sessionID, runID), entry.Before.Blob))
+				if err != nil || int64(len(data)) != entry.Before.Bytes || entry.Before.Digest != "" && digestBytes(data) != entry.Before.Digest {
+					return result, fmt.Errorf("Cannot restore %s.", entry.Before.Display)
+				}
+			}
+		}
+	}
 	for _, path := range paths {
 		entry := run.entries[path]
 		matches := s.matchesAfterLocked(path, entry)
 		if !matches {
+			if strict {
+				return result, fmt.Errorf("Cannot restore %s.", entry.Before.Display)
+			}
 			result.Skipped = append(result.Skipped, entry.Before.Display)
 			continue
 		}

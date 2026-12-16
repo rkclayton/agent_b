@@ -71,6 +71,7 @@ const (
 	RunStarted                 = "run.started"
 	RunStopping                = "run.stopping"
 	RunStopped                 = "run.stopped"
+	RunReplaced                = "run.replaced"
 	RunLabeled                 = "run.labeled"
 	RunAborted                 = "run.aborted"
 	Stage                      = "stage"

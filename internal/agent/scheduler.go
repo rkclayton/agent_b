@@ -287,6 +287,54 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 	s.bus.Publish(events.New(events.RunQueued, sessionID, runID, s.queuedDataLocked(item, runID, position)))
 	return SubmitResult{RunID: runID, Queued: true, Position: position, ScheduledText: scheduledText}, nil
 }
+
+// Retry reuses the original user message, including its attachments and timestamp.
+// Serialize the latest-run check with admission so a stale second click cannot undo a new run.
+func (s *Scheduler) Retry(ctx context.Context, id, old, user string, files *tools.FileUndoStore) (SubmitResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, err := s.registry.BeginSubmission(id, false)
+	if err != nil {
+		return SubmitResult{}, err
+	}
+	defer item.EndSubmission()
+	snap := item.Snapshot()
+	if old == "" || snap.Run.LastRunID != old || item.IsRunning() || s.active[id] != nil || len(s.pending[id]) > 0 || !snap.Runnable {
+		return SubmitResult{}, errors.New("Retry is only available for the latest completed answer.")
+	}
+	at := slices.IndexFunc(snap.Messages, func(m events.Message) bool { return m.ID == user && m.Role == "user" })
+	if at < 0 {
+		return SubmitResult{}, errors.New("The original message is no longer available.")
+	}
+	runID, err := s.registry.AllocateRunID(s.ids.Load())
+	if err != nil {
+		return SubmitResult{}, err
+	}
+	restored, err := files.UndoForRetry(id, old)
+	if err != nil {
+		return SubmitResult{}, err
+	}
+	if _, err = s.bus.PublishWithError(events.New(events.RunReplaced, id, old, map[string]any{"user_message_id": user, "undone": len(restored.Restored), "replacement": runID})); err != nil {
+		return SubmitResult{}, err
+	}
+	item.ReplaceMessages(snap.Messages[:at+1])
+	item.SetRun(session.RunState{Status: "idle"})
+	pairing, _ := ctx.Value(phoneOutputKey{}).(string)
+	entry := queuedRun{s: item, runID: runID, userMessageID: user, phonePairing: pairing}
+	if pairing != "" {
+		entry.source = "phone"
+	}
+	if s.admitLocked(item) {
+		s.startLocked(entry)
+		return SubmitResult{RunID: runID}, nil
+	}
+	s.queue = append(s.queue, entry)
+	position := len(s.queue)
+	item.SetRun(session.RunState{Status: "queued", RunID: runID, QueuePosition: position})
+	s.bus.Publish(events.New(events.RunQueued, id, runID, s.queuedDataLocked(item, runID, position)))
+	return SubmitResult{RunID: runID, Queued: true, Position: position}, nil
+}
+
 func (s *Scheduler) startLocked(entry queuedRun) {
 	if entry.userMessage.ID != "" {
 		s.runner.AppendUser(entry.s, entry.userMessage)

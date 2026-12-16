@@ -2,6 +2,7 @@ const icons = {
   copy: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="8" height="9" rx="1"/><path d="M3 11V3a1 1 0 0 1 1-1h6"/></svg>',
   speak: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6h2l3-3v10L5 10H3z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6 6 0 0 1 0 9"/></svg>',
   stop: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1"/></svg>',
+  retry: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3v4h4M2 7a6 6 0 1 1 1 5"/></svg>',
   positive: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 7l3-4a1 1 0 0 1 2 1v3h3a1 1 0 0 1 1 1.2l-1 4a1 1 0 0 1-1 .8H5M2 7h3v6H2z"/></svg>',
   negative: '<svg viewBox="0 0 16 16" aria-hidden="true"><path transform="rotate(180 8 8)" d="M5 7l3-4a1 1 0 0 1 2 1v3h3a1 1 0 0 1 1 1.2l-1 4a1 1 0 0 1-1 .8H5M2 7h3v6H2z"/></svg>',
 };
@@ -81,7 +82,7 @@ export function copyText(markdown) {
   return String(markdown ?? "");
 }
 
-export function createResponseActions(document, { id, markdown, spoken, respondedAt, rate, controller = speech, clipboard = globalThis.navigator?.clipboard }) {
+export function createResponseActions(document, { id, markdown, spoken, respondedAt, rate, retry, controller = speech, clipboard = globalThis.navigator?.clipboard }) {
   const row = document.createElement("div");
   row.className = "chat-response-actions";
   row.dispose = () => {};
@@ -137,6 +138,41 @@ export function createResponseActions(document, { id, markdown, spoken, responde
     };
     show(controller.speakingID?.() ?? null);
     row.append(copy, voice);
+  }
+  if (retry) {
+    const control = button("retry", "Retry"), tip = document.createElement("span");
+    control.removeAttribute("title");
+    tip.className = "retry-tip";
+    tip.setAttribute("role","tooltip");
+    tip.hidden = true;
+    const show = async () => {
+      if (!tip.hidden) return;
+      tip.hidden = false;
+      tip.textContent = "Retry";
+      try {
+        const info = await retry(true);
+        tip.textContent = "Retry · " + info.heading;
+        if (info.warning) {
+          const warning = document.createElement("span");
+          warning.textContent = info.warning;
+          tip.append(warning);
+        }
+      } catch (error) { tip.textContent = error.message; }
+      const box = control.getBoundingClientRect();
+      tip.style.left = Math.max(4, Math.min(box.left, innerWidth - tip.offsetWidth - 4)) + "px";
+      const above = box.top - tip.offsetHeight - 4;
+      tip.style.top = Math.max(4, above >= 4 ? above : Math.min(box.bottom + 4, innerHeight - tip.offsetHeight - 4)) + "px";
+    };
+    control.onmouseenter = control.onfocus = show;
+    control.onmouseleave = control.onblur = () => { tip.hidden = true; };
+    control.onclick = async () => {
+      tip.hidden = true;
+      control.disabled = true;
+      status.textContent = "";
+      try { await retry(false); }
+      catch(error) { status.textContent = error.message; status.classList.add("alarm"); control.disabled = false; }
+    };
+    row.append(control,tip);
   }
   if (rate) {
     for (const [value, label] of [["positive", "Rate response thumbs up"], ["negative", "Rate response thumbs down"]]) {

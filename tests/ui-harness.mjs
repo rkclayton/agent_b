@@ -402,7 +402,17 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 			response.writeHead(200, { "Content-Type": "text/event-stream" });
 			return void response.end("data: " + JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n");
 		}
+    if(modelRequest.stream && user==="retry effects fixture" && !messages.slice(userAt+1).some(m=>m.role==="tool")){
+      const tool_calls=["shell","call_service"].map((name,index)=>({index,id:"effects-"+modelRequests.length+"-"+index,type:"function",function:{name,arguments:JSON.stringify(index?{service:"notes",method:"GET",path:"items"}:{command:"Write-Output fixture"})}}));
+      response.writeHead(200,{"Content-Type":"text/event-stream"});
+      return void response.end("data: "+JSON.stringify({choices:[{delta:{tool_calls},finish_reason:"tool_calls"}]})+"\n\ndata: [DONE]\n\n");
+    }
 		const undoCase = /acceptance: undo-files ([a-z]+)/.exec(user)?.[1];
+    if (modelRequest.stream && undoCase==="retry" && modelRequests.filter(r=>r.stream && r.messages?.at(-1)?.content===user).length>1) {
+      await sleep(400);
+      response.writeHead(200, {"Content-Type":"text/event-stream"});
+      return void response.end('data: '+JSON.stringify({choices:[{delta:{content:"Replacement answer"},finish_reason:"stop"}]})+'\n\ndata: [DONE]\n\n');
+    }
 		if (modelRequest.stream && undoCase) {
 			const results = messages.slice(userAt + 1).filter((message) => message.role === "tool").length;
 			if (!results) {

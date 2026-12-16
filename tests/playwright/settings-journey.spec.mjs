@@ -2685,3 +2685,56 @@ test("39a Kokoro install, preview, removal and Windows fallback", async () => {
     await page.close();
   }
 });
+
+test("39e Advanced Settings stays in the window and scrolls through resize", async () => {
+  const page = await harness.context.newPage();
+  const panel = page.locator("#settings-page");
+  const content = panel.locator(".settings-content");
+  try {
+    await page.setViewportSize({ width: 950, height: 580 });
+    await page.goto(harness.base + "/chat?setup=skip#settings/advanced");
+    await expect(panel.getByRole("heading", { name: "Advanced", exact: true })).toBeVisible();
+    await expect(panel.getByRole("combobox", { name: "Settings section" })).toBeVisible();
+    const measure = async (width, height) => {
+      const box = await panel.boundingBox();
+      const close = await panel.getByRole("button", { name: "Close", exact: true }).boundingBox();
+      const scroll = await content.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(height + 1);
+      expect(close.x + close.width).toBeLessThanOrEqual(box.x + box.width);
+      expect(scroll.y + scroll.height).toBeLessThanOrEqual(box.y + box.height);
+      expect(await content.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+      if (process.env.PROOF) await page.screenshot({ path: join(process.env.PROOF, "fit-" + width + ".png") });
+    };
+    await measure(950, 580);
+    await content.evaluate(node => { node.scrollTop = 50; });
+    for (const [width, height] of [[304,254],[1280,860],[1920,1080]]) {
+      await page.setViewportSize({ width, height });
+      await measure(width, height);
+      expect(await content.evaluate(node => node.scrollTop)).toBe(50);
+    }
+    const wide = await panel.boundingBox();
+    expect([wide.width, wide.height]).toEqual([1280, 900]);
+    await page.setViewportSize({ width: 304, height: 254 });
+    const ceiling = content.locator(".setting-row").filter({ has: page.getByText("ceiling", { exact: true }) });
+    await ceiling.scrollIntoViewIfNeeded();
+    const stack = await ceiling.evaluate(row => {
+      const label = row.querySelector("label").getBoundingClientRect();
+      const field = row.querySelector("output").getBoundingClientRect();
+      const note = row.querySelector(".control-note");
+      note.textContent = "Component".repeat(50);
+      const notes = note.getBoundingClientRect();
+      return field.top >= label.bottom && notes.top >= field.bottom && note.scrollWidth <= note.clientWidth;
+    });
+    expect(stack).toBe(true);
+    await content.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    expect(await content.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+  } finally {
+    await page.close();
+  }
+});

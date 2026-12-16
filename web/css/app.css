@@ -1115,11 +1115,10 @@
 .settings-page {
   position: fixed;
   z-index: 28;
-  top: calc((100dvh + var(--app-header-height)) / 2);
-  left: 50%;
-  width: min(1280px, calc(100vw - 64px));
-  height: min(900px, calc(100dvh - var(--app-header-height) - 48px));
-  transform: translate(-50%, -50%);
+  inset: calc(var(--app-header-height) + 24px) 32px 24px;
+  max-inline-size: 1280px;
+  max-block-size: 900px;
+  margin: auto;
   display: grid;
   grid-template-rows: 48px minmax(0, 1fr);
   font: 400 13px/18px var(--sans);
@@ -1215,6 +1214,7 @@
   min-height: 0;
   display: grid;
   grid-template-columns: 144px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 .settings-nav {
   padding: var(--s4) var(--s2);
@@ -1258,6 +1258,8 @@
   /* the confirmation popover is positioned inside this scroller, so it
  stays with the control that raised it however far the sheet is scrolled. */
   position: relative;
+  min-inline-size: 0;
+  min-block-size: 0;
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
@@ -1333,7 +1335,7 @@
 }
 [data-general-advanced] .setting-row, .connection-context { align-items: start; }
 [data-general-advanced] .setting-row > label, .connection-context > label { padding-top: 4px; }
-[data-general-advanced] input.number { width: calc(10ch + 24px); }
+[data-general-advanced] input.number { width: min(100%, calc(12ch + 24px)); }
 @media (max-width: 600px) {
   [data-general-advanced] .setting-row > div { flex-wrap: wrap; }
   [data-general-advanced] .control-note { flex-basis: 100%; }
@@ -1982,9 +1984,9 @@
 @media (max-width: 800px), (max-height: 680px) {
   .settings-page {
     inset: var(--app-header-height) 0 0;
-    width: auto;
-    height: auto;
-    transform: none;
+    max-inline-size: none;
+    max-block-size: none;
+    margin: 0;
     grid-template-rows: 44px minmax(0, 1fr);
   }
   .settings-layout {
@@ -2085,14 +2087,20 @@
 
 @media (max-width: 639px) {
   .settings-page {
-    inset: var(--app-header-height) 0 0;
-    width: auto;
-    height: auto;
-    transform: none;
     border-right: 0;
     border-bottom: 0;
     border-left: 0;
   }
+}
+
+.settings-content .control-note { min-inline-size: 0; overflow-wrap: anywhere; }
+@container (max-width: 520px) {
+  .settings-content .setting-row:has(> div > .control-note) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s1);
+  }
+  .settings-content .setting-row > div:has(> .control-note) { flex-wrap: wrap; }
+  .settings-content .setting-row > div > .control-note { flex-basis: 100%; }
 }
 
 @media (max-width: 360px) {

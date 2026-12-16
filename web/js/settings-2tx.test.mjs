@@ -10,7 +10,7 @@ const subhead = (label, hint = "") => `<div class="settings-subhead" title="${hi
 
 test("Settings uses a wide content pane, a compact navigator, and values beside labels", () => {
   const css = fs.readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
-  assert.match(css, /\.settings-page\s*\{[^}]*width:\s*min\(1280px, calc\(100vw - 64px\)\);/s);
+  assert.match(css, /\.settings-page\s*\{[^}]*inset:\s*calc\(var\(--app-header-height\) \+ 24px\) 32px 24px;[^}]*max-inline-size:\s*1280px;[^}]*max-block-size:\s*900px;[^}]*margin:\s*auto;/s);
   assert.match(css, /\.setting-row\s*>\s*div\s*\{[^}]*justify-content:\s*flex-start;/s);
   assert.match(css, /@media \(max-width:\s*800px\), \(max-height:\s*680px\)[\s\S]*?\.settings-page\s*\{[^}]*inset:/);
   assert.match(css, /\.settings-compact-nav\s*\{\s*display: block/);

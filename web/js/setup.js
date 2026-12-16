@@ -9,6 +9,7 @@ const fullTools = ["read_file", "list_dir", "write_file", "edit_file", "search",
 const suggestedContext = 8192;
 let snapshot, detection, catalog, installState, remoteSetup = false;
 let installError = "";
+let automaticSetup = false;
 let dependencyConfirm = "";
 let screen = 1, connectionID = "";
 let serverSource = "", returnAgent = "", saving = false;
@@ -53,6 +54,20 @@ async function load() {
         connectionID = current.id;
         draft = { label: current.label || "My model", base_url: current.base_url || draft.base_url, api_key: "", model: current.model || "", context: Number(current.context?.n_ctx || 0) };
       }
+      const incoming = await request("/api/config/install-model", {}).catch(() => null);
+      if (incoming?.base_url) {
+        connectionID = "";
+        draft = { label: "My model", base_url: withScheme(incoming.base_url), api_key: incoming.api_key || "", model: "", context: 0 };
+        more = !!draft.api_key;
+        automaticSetup = true;
+        try {
+          await startChecks(true);
+          if (!failure && checkRows[3].state === "ok" && await finish()) return;
+        } finally {
+          automaticSetup = false;
+        }
+        screen = 1;
+      }
     }
     render();
     void readInstallChoice();
@@ -60,7 +75,7 @@ async function load() {
 }
 
 function render() {
-  if (!snapshot) return;
+  if (!snapshot || automaticSetup) return;
   root.innerHTML = `<section class="setup-wizard raised"><div class="setup-head"><span class="setup-step">${screen} OF 3</span><button type="button" class="setup-x" data-action="close" title="Close setup" aria-label="Close setup">×</button></div>${screen === 1 ? chooseScreen() : screen === 2 ? checkingScreen() : readyScreen()}</section>`;
   if (!remoteSetup && screen === 2 && failure?.index === 3 && /HTTP \d{3}/.test(failure.detail)) root.querySelector("details").open = true;
 }
@@ -371,9 +386,10 @@ async function finish() {
       const agentID = agentKey(agent);
       const created = await request("/api/sessions", { label: "main", agent_id: agentID });
       location.href = `/chat?session=${encodeURIComponent(created.id || created.session?.id || "main")}`;
-      return;
+      return true;
     }
     location.href = "/chat";
+    return true;
   } catch (error) { showHeaderError(error); }
   finally { saving = false; render(); }
 }

@@ -23,6 +23,7 @@ type launchFlags struct {
 	uninstallParent                                                            *int
 	uninstallRegistry, startMenuRoot, sendToRoot                               *string
 	serviceHelper, serviceResult                                               *string
+	installModel, installKey                                                   *string
 	passthrough                                                                []string
 }
 
@@ -45,6 +46,8 @@ func parseLaunchFlags() launchFlags {
 	// PowerShell installer's parameters stay its own and cannot drift from a
 	// second copy of them here.
 	f.install = flag.Bool("install", false, "install Agent_b from this folder; everything after it is passed to the installer")
+	f.installModel = flag.String("model", "", "with --install: set up this model server")
+	f.installKey = flag.String("key", "", "with --install: optional model server key")
 	f.installQuiet = flag.Bool("quiet", false, "with --install: print the installer's output to this console (the suite's path)")
 	f.installSource = flag.String("install-source", "", "with --install: the candidate folder to install from (default: this executable's folder)")
 	f.installData = flag.String("install-data", "", "with --install: the user data root that carries the marker and progress")
@@ -96,6 +99,8 @@ func runOneShotMode(f launchFlags) bool {
 	if *f.install || setupExecutable(os.Args[0]) {
 		os.Exit(runInstall(installOptions{
 			quiet:         *f.installQuiet,
+			modelURL:      *f.installModel,
+			modelKey:      *f.installKey,
 			sourceDir:     *f.installSource,
 			dataRoot:      *f.installData,
 			noStart:       *f.noStart,

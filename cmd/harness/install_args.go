@@ -17,6 +17,8 @@ import (
 // installModeFlags are the only flags this process interprets.
 var installModeFlags = map[string]bool{
 	"install":           true,
+	"model":             true,
+	"key":               true,
 	"quiet":             true,
 	"install-source":    true,
 	"install-data":      true,
@@ -42,7 +44,7 @@ var installModeFlags = map[string]bool{
 }
 
 var setupArguments = map[string]bool{
-	"install": false, "quiet": false, "install-source": true, "install-data": true,
+	"install": false, "model": true, "key": true, "quiet": false, "install-source": true, "install-data": true,
 	"all-users": false, "reopen-session": true, "NoStart": false,
 	"reopen-window":   false,
 	"SourceDirectory": true, "ApplicationDirectory": true, "DataDirectory": true,
@@ -137,7 +139,7 @@ func installedFlagArgs(arguments []string) ([]string, error) {
 // takesValue is true for this mode's flags that are followed by a value.
 func takesValue(name string) bool {
 	switch name {
-	case "install-source", "install-data", "reopen-session", "inspect-installer", "config", "app-root", "data-root", "replay", "startup-log", "uninstall-parent", "uninstall-registry-path", "start-menu-root", "send-to-root", "service-helper", "service-result":
+	case "model", "key", "install-source", "install-data", "reopen-session", "inspect-installer", "config", "app-root", "data-root", "replay", "startup-log", "uninstall-parent", "uninstall-registry-path", "start-menu-root", "send-to-root", "service-helper", "service-result":
 		return true
 	}
 	return false

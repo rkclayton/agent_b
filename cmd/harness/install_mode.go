@@ -19,17 +19,19 @@ import (
 	"harness/internal/buildinfo"
 	"harness/internal/quietproc"
 	"harness/internal/updater"
+	"harness/internal/web"
 )
 
 type installOptions struct {
-	quiet         bool
-	sourceDir     string
-	dataRoot      string
-	noStart       bool
-	allUsers      bool
-	reopenSession string
-	reopenWindow  bool
-	passThough    []string
+	modelURL, modelKey string
+	quiet              bool
+	sourceDir          string
+	dataRoot           string
+	noStart            bool
+	allUsers           bool
+	reopenSession      string
+	reopenWindow       bool
+	passThough         []string
 }
 
 func installOperatorSID(tokenUser func() (string, error), _ func() (string, error)) (string, error) {
@@ -172,6 +174,10 @@ func outerSignatureDecision(status, subject string) (string, error) {
 }
 
 func runInstall(options installOptions, args []string) (result int) {
+	if (options.modelKey != "" && strings.TrimSpace(options.modelURL) == "") || len(options.modelURL) > 2048 || len(options.modelKey) > 8192 {
+		fmt.Fprintln(os.Stderr, "Setup requires --model with --key, and the model address or key must fit the setup fields.")
+		return 2
+	}
 	started := time.Now()
 	dataRoot := installDataRoot(options.dataRoot, args)
 	application := installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers))
@@ -364,6 +370,11 @@ func runInstall(options installOptions, args []string) (result int) {
 		}
 		applicationRoot := installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers))
 		operatorDataRoot := installerArgument(args, "DataDirectory", filepath.Join(os.Getenv("LOCALAPPDATA"), "Agent_b"))
+		if !whatIf && strings.TrimSpace(options.modelURL) != "" {
+			if err := web.StageInstallModel(operatorDataRoot, strings.TrimSpace(options.modelURL), options.modelKey); err != nil {
+				log.printf("install: could not prepare model setup in the Windows credential store")
+			}
+		}
 		if options.noStart || whatIf {
 			appendProgress(dataRoot, finish)
 			if whatIf {

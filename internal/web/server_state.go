@@ -697,6 +697,48 @@ func (s *Server) dismissSetup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, true)
 }
 
+type installModelDraft struct {
+	BaseURL string `json:"base_url"`
+	APIKey  string `json:"api_key,omitempty"`
+}
+
+func installModelStore(root string) *credential.Store {
+	store, _ := credential.NewNamed(filepath.Join(root, "setup"), "model-draft")
+	return store
+}
+
+// StageInstallModel keeps the one-time setup draft encrypted under the installing user.
+func StageInstallModel(root, baseURL, key string) error {
+	draft, _ := json.Marshal(installModelDraft{BaseURL: baseURL, APIKey: key})
+	return installModelStore(root).Write(draft)
+}
+
+func (s *Server) takeInstallModel(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		method(w)
+		return
+	}
+	s.installModelMu.Lock()
+	defer s.installModelMu.Unlock()
+	store := installModelStore(s.roots.Data)
+	raw, err := store.Read()
+	var draft installModelDraft
+	w.Header().Set("Cache-Control", "no-store")
+	if errors.Is(err, credential.ErrNotStored) {
+		writeJSON(w, 200, draft)
+		return
+	}
+	if store.Clear() != nil {
+		writeError(w, 500, "Could not claim the model setup draft.", "setup")
+		return
+	}
+	if err != nil || json.Unmarshal(raw, &draft) != nil {
+		writeError(w, 500, "Could not read the model setup draft.", "setup")
+		return
+	}
+	writeJSON(w, 200, draft)
+}
+
 func (s *Server) pageContent(w http.ResponseWriter, r *http.Request) {
 	name := "index.html"
 	if r.URL.Path == "/setup" {
@@ -712,6 +754,10 @@ func (s *Server) pageContent(w http.ResponseWriter, r *http.Request) {
 		s.mu.RLock()
 		firstRun := len(s.cfg.Connections) == 0
 		s.mu.RUnlock()
+		if installModelStore(s.roots.Data).Status().Stored {
+			http.Redirect(w, r, "/setup", http.StatusTemporaryRedirect)
+			return
+		}
 		if firstRun {
 			if _, err := os.Stat(filepath.Join(s.profileRoot(), ".setup-dismissed")); os.IsNotExist(err) {
 				http.Redirect(w, r, "/setup", http.StatusTemporaryRedirect)

@@ -3,6 +3,10 @@
 The one page for how Agent_b gets onto a Windows machine, replaces itself, and leaves.
 Item 2x0 wrote it after an upgrade on a second machine ended in a window that showed nothing.
 
+## Setup arguments
+
+Run `Agent_b-setup.exe --model <url> [--key <key>]` to set up a model server during the first launch. Setup uses the guided checks and opens a chat if the server offers one usable model. If the server cannot be reached or offers several models, the guide opens with the address and optional key filled in. The installed executable accepts the same arguments with `Agent_b.exe --install`. With `-NoStart`, the draft is used when Agent_b next opens.
+
 ## Installed folders
 
 | Folder | Holds | An uninstall |

@@ -90,6 +90,7 @@ type Server struct {
 	submissions        *idempotentSubmissions
 	operatorState      operatorState
 	browserSession     string
+	installModelMu     sync.Mutex
 	browserData        func(bool) (int64, error)
 	openFolder         func(string) error
 	openFile           func(string) error
@@ -571,6 +572,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/speech/kokoro", s.kokoroHandler)
 	mux.HandleFunc("/api/speech/kokoro/speak", s.kokoroSpeak)
 	mux.HandleFunc("/api/config/dismiss-setup", s.replayGuard(s.dismissSetup))
+	mux.HandleFunc("/api/config/install-model", s.replayGuard(s.takeInstallModel))
 	mux.HandleFunc("/api/model-install", s.replayGuard(s.modelInstall))
 	mux.HandleFunc("/api/model/start", s.replayGuard(s.modelControl))
 	mux.HandleFunc("/api/model/stop", s.replayGuard(s.modelControl))

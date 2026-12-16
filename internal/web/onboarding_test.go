@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -52,5 +53,34 @@ func TestLocalDetectionEndpointReturnsDetectorReport(t *testing.T) {
 	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/local-detection", nil))
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"supported":true`) {
 		t.Fatalf("response=%d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestInstallModelDraftProtectedAndClaimedOnce(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows DPAPI")
+	}
+	dir := t.TempDir()
+	const key = "fixture-model-key"
+	if err := StageInstallModel(dir, "http://127.0.0.1:8080", key); err != nil {
+		t.Fatal(err)
+	}
+	encrypted, err := os.ReadFile(installModelStore(dir).Path())
+	if err != nil || strings.Contains(string(encrypted), key) {
+		t.Fatal("setup draft key was not encrypted")
+	}
+	cfg := config.Defaults(dir)
+	server := newTestServer(t, &cfg, filepath.Join(dir, "harness.json"), t.TempDir(), RuntimeRoots{Data: dir}, events.NewBus())
+	get := httptest.NewRecorder()
+	server.Handler().ServeHTTP(get, httptest.NewRequest(http.MethodPost, "/api/config/install-model", nil))
+	if get.Code != http.StatusUnauthorized {
+		t.Fatal("uncredentialed browser could claim the draft")
+	}
+	for _, want := range []bool{true, false} {
+		result := httptest.NewRecorder()
+		server.takeInstallModel(result, httptest.NewRequest(http.MethodPost, "/api/config/install-model", nil))
+		if result.Code != http.StatusOK || strings.Contains(result.Body.String(), key) != want || result.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("setup draft not claimed once, status %d", result.Code)
+		}
 	}
 }

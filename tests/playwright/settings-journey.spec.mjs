@@ -2738,3 +2738,34 @@ test("39e Advanced Settings stays in the window and scrolls through resize", asy
     await page.close();
   }
 });
+
+
+test("39f install model draft finishes one model and opens the prefilled guide otherwise", async () => {
+  for (const modelIDs of [["fixture-model"], ["fixture-model", "second-model"], []]) {
+    const fresh = await start({
+      exe: join(root, "Agent_b.exe"), appRoot: repo, data: await mkdtemp(join(tmpdir(), "agentb-model-setup-")),
+      freshSetup: true, reachable: modelIDs.length > 0, modelIDs,
+    });
+    try {
+      const page = await fresh.context.newPage();
+      const address = "http://127.0.0.1:" + fresh.modelPort;
+      await page.route("**/api/config/install-model", route => route.fulfill({ json: { base_url: address, api_key: "fixture-model-key" } }));
+      await page.goto(fresh.base + "/setup");
+      if (modelIDs.length === 1) {
+        await expect(page).toHaveURL(/\/chat\?session=/);
+        await expect(page.locator(".setup-wizard")).toHaveCount(0);
+        const config = (await fresh.getState()).config;
+        expect(config.connections[0]).toMatchObject({ base_url: address, model: "fixture-model" });
+        expect(config.agents[0].model_assignment.connection_id).toBe(config.connections[0].id);
+        expect(await readFile(join(fresh.dataRoot, "harness.json"), "utf8")).not.toContain("fixture-model-key");
+      } else {
+        await expect(page.getByRole("heading", { name: "Set up a model" })).toBeVisible();
+        await expect(page.getByLabel("Address")).toHaveValue(address);
+        await expect(page.getByLabel("API key")).toHaveValue("fixture-model-key");
+        expect((await fresh.getState()).config.connections).toHaveLength(0);
+      }
+    } finally {
+      await fresh.stop();
+    }
+  }
+});

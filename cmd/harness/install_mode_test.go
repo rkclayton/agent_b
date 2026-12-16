@@ -320,6 +320,19 @@ func TestSetupArgumentsRefuseUnknownOptions(t *testing.T) {
 	}
 }
 
+func TestSetupModelFlagsStayInTheNativeInstaller(t *testing.T) {
+	args := []string{"--model", "http://127.0.0.1:8080", "--key=fixture-key", "-NativeTestMode"}
+	if err := validateSetupArguments(args); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(installFlagArgs(args), " "); got != "--model http://127.0.0.1:8080 --key=fixture-key" {
+		t.Fatalf("native setup flags: %s", got)
+	}
+	if got := strings.Join(installPassthrough(args), " "); got != "-NativeTestMode" {
+		t.Fatalf("setup flags escaped to a subprocess: %s", got)
+	}
+}
+
 func TestInstallerQuestionUsesTheRealInstallersSignatureWords2t5(t *testing.T) {
 	good, err := installerSignatureAnswerWith(`setup.exe`, `payload.exe`, func(string, string, bool) (string, string, error) {
 		return `outer: Valid CN=release`, `CN=release`, nil

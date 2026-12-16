@@ -154,6 +154,69 @@ if ($Artifact) {
     if ($SignForTest -or $SigningThumbprint) { throw 'The Artifact Signing pass uses only the configured profile.' }
     $ldflags += " -X main.agentBReleaseProfile=$((Get-ArtifactProfile).EKU)"
 }
+function Build-WindowsBinaries {
+    Push-Location $sourceRoot
+    $resourceDirectory = $null
+    $objects = @()
+    try {
+        $arch = (& $go env GOARCH).Trim()
+        if ($LASTEXITCODE -ne 0 -or $arch -notmatch '^(386|amd64|arm64)$') { throw 'Unsupported Windows resource architecture.' }
+        $company = ''
+        if ($Artifact) {
+            $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $sourceRoot 'scripts\launch-hidden.vbs')
+            if ($signature.Status -ne 'Valid' -or (Get-ArtifactProfile).EKU -notin $signature.SignerCertificate.EnhancedKeyUsageList.ObjectId) {
+                throw 'The signed launcher must verify before stamping the product publisher.'
+            }
+            $company = $signature.SignerCertificate.GetNameInfo('SimpleName', $false)
+        } elseif ($SignForTest) {
+            $company = 'Agent_b Disposable Test Signing'
+        } elseif ($SigningThumbprint) {
+            $certificate = Get-Item -LiteralPath "Cert:\CurrentUser\My\$SigningThumbprint"
+            $company = $certificate.GetNameInfo('SimpleName', $false)
+        }
+        if (($Artifact -or $SigningThumbprint) -and !$company) { throw 'Signing certificate has no publisher name.' }
+
+        $resourceDirectory = Join-Path ([IO.Path]::GetTempPath()) ('Agent_b-resource-' + [Guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $resourceDirectory
+        Copy-Item -LiteralPath (Join-Path $sourceRoot 'cmd\harness\Agent_b.ico') -Destination (Join-Path $resourceDirectory 'Agent_b.ico')
+        $version = $sourceTag.TrimStart('v')
+        $details = @{ProductName='Agent_b'; FileDescription='Agent_b'; FileVersion=$version; ProductVersion=$version}
+        if ($company) { $details.CompanyName = $company; $details.LegalCopyright = "Copyright (c) $company" }
+        $resource = @{
+            RT_GROUP_ICON = @{'#1' = @{'0000' = 'Agent_b.ico'}}
+            RT_VERSION = @{'#1' = @{'0000' = @{fixed = @{file_version=$version; product_version=$version}; info = @{'0409' = $details}}}}
+        }
+        $jsonPath = Join-Path $resourceDirectory 'resource.json'
+        [IO.File]::WriteAllText($jsonPath, ($resource | ConvertTo-Json -Depth 8))
+        $resourceObject = Join-Path $resourceDirectory 'resource.syso'
+        & $go run github.com/tc-hib/go-winres@v0.3.3 make --in $jsonPath --arch $arch --out $resourceObject --no-suffix
+        if ($LASTEXITCODE -ne 0) { throw 'Windows resource generation failed.' }
+        foreach ($package in @('harness', 'agentb')) {
+            $path = Join-Path $sourceRoot "cmd\$package\rsrc_candidate_windows_$arch.syso"
+            [IO.File]::Copy($resourceObject, $path, $false)
+            $objects += $path
+        }
+
+        & $go build -trimpath -ldflags $ldflags -o $binary ./cmd/harness
+        if ($LASTEXITCODE -ne 0) { throw "go build of cmd/harness exited $LASTEXITCODE." }
+        $cliLdflags = "-X harness/internal/buildinfo.Tag=$sourceTag -X harness/internal/buildinfo.Commit=$Commit -X harness/internal/buildinfo.Dirty=$Dirty -X harness/internal/buildinfo.ReleaseIdentity=$identityMarker"
+        & $go build -trimpath -ldflags $cliLdflags -o $cliBinary ./cmd/agentb
+        if ($LASTEXITCODE -ne 0) { throw "go build of cmd/agentb exited $LASTEXITCODE." }
+        foreach ($program in @($binary, $cliBinary)) {
+            $info = (Get-Item -LiteralPath $program).VersionInfo
+            if ($info.ProductName -ne 'Agent_b' -or $info.FileDescription -ne 'Agent_b' -or $info.FileVersion -ne $version -or $info.ProductVersion -ne $version -or [string]$info.CompanyName -ne $company) {
+                throw "Windows file details did not match the build for $([IO.Path]::GetFileName($program))."
+            }
+        }
+    } finally {
+        foreach ($path in $objects) { [IO.File]::Delete($path) }
+        if ($resourceDirectory -and (Test-Path -LiteralPath $resourceDirectory)) {
+            foreach ($name in @('Agent_b.ico', 'resource.json', 'resource.syso')) { [IO.File]::Delete((Join-Path $resourceDirectory $name)) }
+            [IO.Directory]::Delete($resourceDirectory)
+        }
+        Pop-Location
+    }
+}
 if ($UseExistingSignedBinary) {
     if (-not $SignForTest) { throw '-UseExistingSignedBinary requires -SignForTest.' }
     if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw "Existing signed test candidate not found: $binary" }
@@ -167,32 +230,15 @@ if ($UseExistingSignedBinary) {
         throw 'EXISTING TEST CANDIDATE REFUSED: a valid disposable-test signature with the requested timestamp policy is required.'
     }
 } else {
-    # `go build -o` may leave an existing, newer output in place when the
-    # package cache says no rebuild is needed. That would append a second
-    # bundle (and possibly append it after an old Authenticode certificate),
-    # producing an invalid setup. The binary is generated output owned by this
-    # script, so always begin the build path without it.
-    if (Test-Path -LiteralPath $binary -PathType Leaf) {
-        Remove-Item -LiteralPath $binary -Force
+    # Start without prior outputs so the bundle and Authenticode signature are never appended twice.
+    foreach ($previous in @($binary, $cliBinary)) {
+        if (Test-Path -LiteralPath $previous -PathType Leaf) { Remove-Item -LiteralPath $previous -Force }
     }
-    Push-Location $sourceRoot
-    try { & $go build -trimpath -ldflags $ldflags -o $binary ./cmd/harness } finally { Pop-Location }
-    if ($LASTEXITCODE -ne 0) { throw "go build exited $LASTEXITCODE." }
+    Build-WindowsBinaries
     $bytes = [IO.File]::ReadAllBytes($binary)
     $pe = [BitConverter]::ToInt32($bytes, 0x3c)
     $subsystem = [BitConverter]::ToUInt16($bytes, $pe + 24 + 68)
     if ($subsystem -ne 2) { throw "Agent_b.exe PE subsystem is $subsystem, expected 2 (WINDOWS_GUI)." }
-    # Item 2lt: agentb.exe is built here, from the same source and the same
-    # ldflags, so it reports the same tag and commit as the app it ships beside.
-    # Removed first for the same reason the app binary is: a stale output would
-    # be signed and shipped as though it were this build.
-    if (Test-Path -LiteralPath $cliBinary -PathType Leaf) {
-        Remove-Item -LiteralPath $cliBinary -Force
-    }
-    Push-Location $sourceRoot
-    $cliLdflags = "-X harness/internal/buildinfo.Tag=$sourceTag -X harness/internal/buildinfo.Commit=$Commit -X harness/internal/buildinfo.Dirty=$Dirty -X harness/internal/buildinfo.ReleaseIdentity=$identityMarker"
-    try { & $go build -trimpath -ldflags $cliLdflags -o $cliBinary ./cmd/agentb } finally { Pop-Location }
-    if ($LASTEXITCODE -ne 0) { throw "go build of cmd/agentb exited $LASTEXITCODE." }
     & node (Join-Path $sourceRoot 'tools\privacy-gate.mjs') @($privacyScope) --binary $binary $cliBinary
     if ($LASTEXITCODE -ne 0) { throw "Privacy scan of unsigned executable bytes exited $LASTEXITCODE." }
     # Item 2lt: agentb.exe is signed HERE, between its build and the bundle

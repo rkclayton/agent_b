@@ -39,7 +39,7 @@ export function createSpeech(platform = globalThis) {
     localRun = controller;
     speaking = id;
     notify();
-    void (async () => {
+    async function playKokoro() {
       try {
         await audio.resume();
         const chunks = text.match(/.{1,240}(?:\s+|$)|.{1,240}/gsu) || [];
@@ -73,7 +73,8 @@ export function createSpeech(platform = globalThis) {
           if (speaking !== null) { speaking = null; notify(); }
         }
       }
-    })();
+    }
+    void playKokoro();
     return true;
   };
   const speak = (id, text, name = selected) => {

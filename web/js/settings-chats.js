@@ -19,7 +19,7 @@ export const TEXT_COLORS = [
   ["purple", "Purple", "#C792EA"], ["pink", "Pink", "#FF85C2"],
 ];
 
-const safeFace = (value) => String(value).replace(/["';]/g, "");
+const safeFace = (value) => String(value).replace(/[\x22\x27;]/g, "");
 
 export const kokoroVoices = [["af_heart", "Heart"], ["af_bella", "Bella"], ["am_adam", "Adam"]];
 

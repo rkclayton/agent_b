@@ -122,12 +122,14 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 		{"/api/sessions/old-history/messages/drop-last", nil},
 		{"/api/sessions/old-history/result-label", nil},
 		{"/api/sessions/old-history/rebind", nil},
-		{"/api/file-undo", map[string]any{"session_id": "old-history", "run_id": "r1", "confirm": true}},
 	} {
 		result := call(http.MethodPost, request.path, request.body)
 		if result.Code != http.StatusConflict || !bytes.Contains(result.Body.Bytes(), []byte("read-only history")) {
 			t.Errorf("%s: %d %s", request.path, result.Code, result.Body.String())
 		}
+	}
+	if result := call(http.MethodPost, "/api/file-undo", map[string]any{"session_id": "old-history", "run_id": "r1", "confirm": true}); result.Code != http.StatusMethodNotAllowed {
+		t.Errorf("file changes POST: %d", result.Code)
 	}
 	listed := call(http.MethodGet, "/api/workspaces", nil)
 	var known []workspaceinfo.Entry

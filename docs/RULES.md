@@ -74,7 +74,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | New file outside the folder | A model file tool attempts to create a file outside the chat’s folder. | `a write outside the folder is refused` | the chat’s folder | not asked for; found 2026-11-29 |
 | Binary file | A text read or edit targets a binary file. | `binary file refused` | read_file, edit_file | not asked for; found 2026-11-29 |
 | Unsafe archive member | A read targets a zip member that cannot be safely addressed. | `zip member refused` | read_file | not asked for; found 2026-11-29 |
-| Undo needs a regular file | Taking an undo snapshot targets something other than a regular file. | `undo snapshot refused non-file` | file undo | not asked for; found 2026-11-29 |
+| Undo needs a regular file | Taking an undo snapshot targets something other than a regular file. | `undo snapshot refused non-file` | file snapshots for diffs and Retry (38x) | not asked for; found 2026-11-29 |
 | Stale write | The file changed since the model read it. | `changed since you read it`, `re-read before editing.` | always | not asked for; found 2026-11-29 |
 | **Commands** |  |  |  |  |
 | Deny list | A command, script or tool server names a denied command. | `blocked by deny list` | shell → deny | not asked for; found 2026-11-29 |

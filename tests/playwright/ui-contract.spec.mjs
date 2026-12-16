@@ -99,24 +99,24 @@ test("377 edit changes share the step and only the requested file gets a card", 
     await expect(cards).toContainText("report.txt");
     const files = page.getByRole("button", { name: /files? changed/ });
     await files.locator(".disclosure-caret").click();
-    await expect(page.getByRole("button", { name: "Undo this file" })).toBeVisible();
+    await expect(page.locator(".chat-file-open").first()).toBeVisible();
     await files.press("Space");
     await expect(files).toHaveAttribute("aria-expanded", "false");
     await files.press("Enter");
-    await expect(page.getByRole("button", { name: "Undo this file" })).toBeVisible();
+    await expect(page.locator(".chat-file-open").first()).toBeVisible();
     expect(calls).toEqual(["GET", "GET"]);
-    const undo = page.getByRole("button", { name: /Undo these changes/ });
-    await expect(undo).toHaveClass(/chat-file-undo-all/);
+    await expect(page.getByRole("button", {name:/Undo/})).toHaveCount(0);
+    const chip = page.locator(".chat-file-open").first();
     for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
       await page.setViewportSize({width, height});
       if (width === 304) await page.evaluate(() => {
         document.body.classList.replace("chat-list-visible", "chat-list-hidden");
         document.querySelector(".chat-list-panel").hidden = true;
       });
-      await undo.scrollIntoViewIfNeeded();
-      expect(await undo.evaluate(node => { const r = node.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1 && r.width >= 24 && r.height >= 24; })).toBe(true);
+      await chip.scrollIntoViewIfNeeded();
+      expect(await chip.evaluate(node => { const r = node.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1 && r.width >= 24 && r.height >= 24; })).toBe(true);
       expect(await files.evaluate(node => node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1)).toBe(true);
-      await page.screenshot({ path: testInfo.outputPath(`edit-and-undo-${width}.png`) });
+      await page.screenshot({ path: testInfo.outputPath(`edit-and-diff-${width}.png`) });
     }
     await page.reload();
     await fixture.emit(rows, true);
@@ -2254,16 +2254,33 @@ test("fresh context leaves every transcript entry visible and says how much and 
 test("2ql finished and live s56-shaped replays stay compact and keep every entry reachable", async ({ browser }) => {
   test.setTimeout(60_000);
   const auditDisclosures = async (page) => page.evaluate(async () => {
-    const failures = [];
+    const failures = [], seen = new Set();
+    // A disclosure may rebuild its children on each toggle. Track their positions across renders.
+    const key = node => {
+      const path = [];
+      for (;node && node.id !== "chat-log";node=node.parentElement)
+        path.push(Array.prototype.indexOf.call(node.parentElement.children,node));
+      return path.join("/");
+    };
     for (;;) {
-      const button = [...document.querySelectorAll(".chat-response button[aria-expanded]:not([data-audited])")].find((node) => !node.hidden && node.getClientRects().length);
+      const button = [...document.querySelectorAll(".chat-response button[aria-expanded]")].find(node => !node.hidden && node.getClientRects().length && !seen.has(key(node)));
       if (!button) break;
-      button.dataset.audited = "1";
-      const before = button.getAttribute("aria-expanded");
-      button.click(); await new Promise(requestAnimationFrame);
-      if (button.getAttribute("aria-expanded") === before) failures.push(button.className || button.textContent);
-      button.click(); await new Promise(requestAnimationFrame);
-      if (before === "false") { button.click(); await new Promise(requestAnimationFrame); }
+      const position = key(button);
+      seen.add(position);
+      const current = () => [...document.querySelectorAll(".chat-response button[aria-expanded]")].find(node=>key(node)===position);
+      const toggle = async () => {
+        const control = current(), before = control.getAttribute("aria-expanded");
+        control.click();
+        for(let tries=0;tries<30;tries++){
+          await new Promise(requestAnimationFrame);
+          if (current() && current().getAttribute("aria-expanded") !== before) return true;
+        }
+        failures.push(control.className || control.textContent);
+        return false;
+      };
+      const closed = button.getAttribute("aria-expanded") === "false";
+      const file = button.classList.contains("chat-file-open");
+      if (await toggle() && await toggle() && closed !== file) await toggle();
     }
     return failures;
   });
@@ -2315,7 +2332,6 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
         const long = "a long synthetic line ".repeat(24);
         return route.fulfill({ contentType:"application/json", body:JSON.stringify({ file, lines:[{kind:"context",old_line:1,new_line:1,text:"one"},{kind:"context",old_line:2,new_line:2,text:"two"},{kind:"context",old_line:3,new_line:3,text:"three"},{kind:"removed",old_line:4,text:"four"},{kind:"added",new_line:4,text:long},{kind:"context",old_line:5,new_line:5,text:"five"},{kind:"context",old_line:6,new_line:6,text:"six"},{kind:"context",old_line:7,new_line:7,text:"seven"}] }) });
       }
-      if (url.pathname === "/api/file-undo" && route.request().method() === "POST") { const body = route.request().postDataJSON(); const changed = body.file_id === "removed"; if (body.file_id && !changed) heldFiles = heldFiles.filter((item) => item.id !== body.file_id); return route.fulfill({ contentType:"application/json", body:JSON.stringify(changed ? { restored:[], skipped:["third.txt"] } : { restored:["first.txt"], skipped:[] }) }); }
       if (url.pathname.startsWith("/api/")) return route.fulfill({ contentType: "application/json", body: "{}" });
       return route.fulfill({ path: webRoot + url.pathname.replace(/^\/static\//, "") });
     });
@@ -2342,7 +2358,7 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   await expect(finished.page.getByText("The synthetic release proof is complete.")).toBeVisible();
   await expect(finished.page.getByText("Checked the build inputs.")).toBeVisible();
   await expect(finished.page.locator("#chat-status-line")).toHaveCount(0);
-  await expect(worked.last()).toContainText("3 files · file tools only");
+  await expect(worked.last()).toContainText("3 files changed");
   await expect(finished.page.getByRole("button", { name: /Undo/ })).toHaveCount(0);
   const restingSummary = await worked.last().textContent();
   expect(restingSummary).toMatch(/^Ran .*read a file.*3 files/);
@@ -2354,7 +2370,7 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   await finished.page.getByRole("button", { name: "3 files changed" }).click();
   await expect(finished.page.locator(".chat-file-item .file-chip-name")).toHaveText(["first.txt", "second.txt", "third.txt"]);
   await expect(finished.page.locator(".chat-file-open")).toHaveText(["Changes", "Created file", "Changes"]);
-  expect(await worked.last().textContent()).toBe(restingSummary);
+  expect(await worked.last().textContent()).toBe(restingSummary.replace("▸","▾"));
   await finished.page.locator(".chat-file-open").first().click();
   await expect(finished.page.locator(".chat-file-diff-line")).toHaveCount(8);
   await expect(finished.page.locator(".chat-file-diff-line.removed")).toContainText("four");
@@ -2362,22 +2378,17 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   for (const width of [1280, 304]) { await finished.page.setViewportSize({ width, height:860 }); await finished.page.evaluate((show) => { const panel=document.querySelector(".chat-list-panel"), handle=document.querySelector(".chat-list-handle"); document.body.classList.toggle("chat-list-visible",show); document.body.classList.toggle("chat-list-hidden",!show); panel.hidden=!show; handle.hidden=show; }, width > 360); await finished.page.screenshot({ path:`logs/evidence/rel-1.62.58/captures/file-diff-${width}.png`, fullPage:true }); }
   await finished.page.setViewportSize({ width:1000, height:760 });
   await finished.page.evaluate(() => { const panel=document.querySelector(".chat-list-panel"), handle=document.querySelector(".chat-list-handle"); document.body.classList.add("chat-list-visible"); document.body.classList.remove("chat-list-hidden"); panel.hidden=false; handle.hidden=true; });
-  await finished.page.locator(".chat-file-undo").first().click();
-  await finished.page.locator(".confirm-popover").getByRole("button", { name:"Undo", exact:true }).click();
-  await expect(finished.page.getByRole("button", { name: "2 files changed" })).toBeVisible();
-  await expect(finished.page.locator(".chat-file-open")).toHaveCount(2);
+  await expect(finished.page.getByRole("button", {name:/Undo/})).toHaveCount(0);
+  await finished.page.locator(".chat-file-open").first().click();
   const drawMS = await finished.page.evaluate(async () => { const start=performance.now(); [...document.querySelectorAll(".chat-file-item")].find((node)=>node.textContent.includes("second.txt")).querySelector(".chat-file-open").click(); for (let index=0; index<120 && document.querySelectorAll(".chat-file-diff-line").length!==2000; index++) await new Promise(requestAnimationFrame); return performance.now()-start; });
   console.log("2sk 512KiB 2000-line draw", `${drawMS.toFixed(3)}ms`);
   expect(drawMS).toBeLessThan(300);
   await expect(finished.page.locator(".chat-file-diff-more")).toHaveText("3,000 more");
   await finished.page.locator(".chat-file-item").filter({ hasText:"second.txt" }).locator(".chat-file-open").click();
   await finished.page.locator(".chat-file-item").filter({ hasText:"third.txt" }).locator(".chat-file-open").click();
-  await expect(finished.page.locator(".chat-file-changed")).toHaveText("Changed again since this run; Undo this file will leave it unchanged.");
-  await finished.page.locator(".chat-file-item").filter({ hasText:"third.txt" }).locator(".chat-file-undo").click();
-  await finished.page.locator(".confirm-popover").getByRole("button", { name:"Undo", exact:true }).click();
-  await expect(finished.page.locator(".chat-work-undo-result")).toContainText("left changed third.txt");
-  await expect(finished.page.getByRole("button", { name: "2 files changed" })).toBeVisible();
-  await finished.page.getByRole("button", { name: "2 files changed" }).click();
+  await expect(finished.page.locator(".chat-file-changed")).toHaveText("Changed again since this run.");
+  await expect(finished.page.locator(".chat-file-open")).toHaveCount(3);
+  await finished.page.getByRole("button", { name: "3 files changed" }).click();
   await expect(finished.page.locator(".chat-file-list")).toHaveCount(0);
   await finished.page.setViewportSize({ width:1000, height:760 });
   for (const toggle of await finished.page.locator(".chat-work-summary-toggle").all()) await toggle.click();
@@ -2394,8 +2405,13 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   await expect(finished.page.locator(".chat-response-answer")).toHaveText(["Checked the build inputs.", "Verified the rebuilt output.", "The synthetic release proof is complete."]);
   await expect(finished.page.locator(".chat-work-rows .chat-step-summary")).toHaveCount(0);
   await expect(finished.page.locator(".chat-step-fold.alarm")).toHaveCount(0);
-  await expect(finished.page.locator(".thinking-line .chat-work-phrase")).toHaveText(["Thought", "Thought"]);
-  await expect(finished.page.locator(".thinking-body").filter({ hasText: "7 tokens" })).toHaveCount(1);
+  const thoughts = finished.page.locator(".tool-tick .chat-work-thought-time");
+  await expect(thoughts).toHaveText(["· thought 40 ms", "· thought 55 ms"]);
+  for (const [index, text] of ["Compared the recorded inputs.", "Read the synthetic verification result."].entries()) {
+    await thoughts.nth(index).click();
+    await expect(finished.page.locator(".tool-thought")).toHaveText(text);
+    await thoughts.nth(index).click();
+  }
   await expect(finished.page.locator(".tool-tick .chat-work-phrase").first()).toHaveText("Failed · Ran git stash pop");
   // item 363: the tooltip is the start of the step's contents, its error line first, not the row's words
   await expect(finished.page.locator(".tool-tick").first()).toHaveAttribute("title", "synthetic conflict\ngit stash pop --index synthetic-extra");
@@ -2486,6 +2502,9 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   }
   for (const zoom of [1, 1.5]) { await live.page.evaluate((value) => { document.body.style.zoom = value; document.documentElement.style.setProperty("--ct", "12px"); }, zoom); await live.page.screenshot({ path: `test-results/2so-focus-${zoom}.png`, fullPage: true }); }
   await live.page.evaluate(() => { document.body.style.zoom = 1; });
+  const liveToggle = liveHead.locator(".chat-work-summary-toggle");
+  if (await liveToggle.getAttribute("aria-expanded") === "false") await liveToggle.click();
+  await expect(live.page.locator(".chat-response-answer").last()).toBeVisible();
   const listEdge = await live.page.locator(".chat-list-resize").boundingBox();
   await live.page.mouse.move(listEdge.x + 2, 80); await live.page.mouse.down(); await live.page.mouse.move(0, 80); await live.page.mouse.up();
   for (const width of [304, 1280, 1920]) {
@@ -2553,7 +2572,7 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
     expect(Math.max(...samples.map((sample) => Math.abs(sample.row_gap - finished.row_gap))), "new narration preserves the gap above the same head").toBeLessThanOrEqual(1);
     expect(Math.max(...liveSamples.map((sample) => sample.tool_x)) - Math.min(...liveSamples.map((sample) => sample.tool_x))).toBeLessThanOrEqual(1);
     expect(Math.max(...liveSamples.map((sample) => sample.tool_y)) - Math.min(...liveSamples.map((sample) => sample.tool_y))).toBeLessThanOrEqual(1);
-    await expect(sampled.page.locator(".chat-work-status")).toHaveText(/^Worked/);
+    await expect(sampled.page.locator(".chat-work-status")).toHaveText(/^Ran 2 commands, .*created 2 files, listed tasks, thought 2 times$/);
     for (const toggle of await sampled.page.locator(".chat-work-summary-toggle").all()) await toggle.evaluate(node => node.click());
     await expect(sampled.page.locator(".chat-work-rows .chat-step-summary")).toHaveCount(0);
     await expect(sampled.page.locator(".chat-response-answer")).toHaveText(["Checked the build inputs.", "Verified the rebuilt output.", "The synthetic release proof is complete."]);

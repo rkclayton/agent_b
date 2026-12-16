@@ -231,24 +231,33 @@ test("stopped by him and ended by the server each say so; reopened, every line i
   }
 });
 
-test("undo is the last row of the opened files list, with its confirmation and result (388 check 4)", async () => {
+test("38x changed files open both diffs without undo controls", async () => {
+  for (const suffix of ["one","two"]) await writeFile(undoPath("alpha-"+suffix),"before\n");
+  await page.evaluate(() => {
+    window.undoSeen = false;
+    window.undoWatch = new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes)
+        if (node.matches?.(".chat-file-undo,.chat-file-undo-all") || node.querySelector?.(".chat-file-undo,.chat-file-undo-all")) window.undoSeen = true;
+    });
+    window.undoWatch.observe(document.querySelector("#chat-log"),{subtree:true,childList:true});
+  });
   await sendAndEnd("acceptance: undo-files alpha");
   const turn = lastTurn();
-  assert.equal(await turn.getByRole("button", { name: "Undo file changes" }).count(), 0, "not on the turn head");
-  await turn.getByRole("button", { name: /files? changed/ }).click();
-  const last = turn.locator(".chat-file-list > :last-child");
-  await last.waitFor();
-  assert.equal(await last.textContent(), "↶ Undo these changes");
-  if (out) await turn.screenshot({ path: join(out, "388-undo-row.png") });
-  await last.click();
-  await page.locator(".confirm-popover").getByRole("button", { name: "Undo", exact: true }).click();
-  await turn.locator(".chat-work-undo-result").waitFor({ state: "visible" });
-  assert.match(await turn.locator(".chat-work-undo-result").textContent(), /restored undo-alpha-one\.txt/);
+  await turn.getByRole("button",{name:"2 files changed"}).click();
+  await turn.locator(".chat-file-open").nth(1).waitFor();
+  for (const file of await turn.locator(".chat-file-open").all()) await file.click();
+  await turn.locator(".chat-file-diff").nth(1).waitFor();
+  assert.deepEqual(await turn.locator(".chat-file-diff-line.added").allTextContents().then(lines=>lines.map(line=>line.match(/alpha-\w+-changed/)?.[0])),["alpha-one-changed","alpha-two-changed"]);
+  assert.equal(await turn.locator(".chat-file-list > *").count(),2);
+  assert.equal(await page.getByRole("button",{name:/^Undo/}).count(),0);
+  assert.equal(await page.evaluate(()=>{window.undoWatch.disconnect();return window.undoSeen}),false);
+  await retryCapture("diff",turn.locator(".chat-file-open").last());
 });
+
 const retryButton = () => page.getByRole("button",{name:"Retry",exact:true});
 const undoPath = name=>join(harness.initial.sessions[new URL(page.url()).searchParams.get("session")].workspace_dir,"undo-"+name+".txt");
 async function retryCapture(label, locator) {
- if(!out)return;
+ if(!out) return locator.hover();
  for(const [width,height] of [[304,254],[1920,1080],[1280,860]]){
    await page.setViewportSize({width,height});
    await page.mouse.move(width-1,1);
@@ -257,10 +266,13 @@ async function retryCapture(label, locator) {
      document.body.classList.toggle("chat-list-hidden",width===304);
      document.querySelector(".chat-list-panel").hidden=width===304;
    },width);
-   await locator.hover({timeout:3000});
-   if(label!=="fold")await page.locator(".retry-tip").filter({hasText:/Retry ·/}).waitFor({timeout:3000});
+   if(label==="diff"){
+     await locator.evaluate(el=>el.closest(".chat-file-item").scrollIntoView({block:"center"}));
+     assert.ok(await page.locator(".chat-file-row").evaluateAll(rows=>rows.every(row=>row.scrollWidth<=row.clientWidth+1 && row.lastElementChild.scrollWidth<=row.lastElementChild.clientWidth+1)));
+   } else await locator.hover({timeout:3000});
+   if(label!=="fold" && label!=="diff")await page.locator(".retry-tip").filter({hasText:/Retry ·/}).waitFor({timeout:3000});
    await sleep(160);
-   if(label!=="fold"){
+   if(label!=="fold" && label!=="diff"){
      const tip=await page.locator(".retry-tip").boundingBox(), button=await locator.boundingBox();
      assert.ok(tip.y>=0 && tip.y+tip.height<=height && (tip.y>=button.y+button.height || tip.y+tip.height<=button.y));
    }

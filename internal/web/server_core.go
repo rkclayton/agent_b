@@ -555,7 +555,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/runs/", s.replayGuard(s.runBrief))
 	mux.HandleFunc("/api/stop", s.replayGuard(s.stop))
 	mux.HandleFunc("/api/message/withdraw", s.replayGuard(s.withdrawQueuedMessage))
-	mux.HandleFunc("/api/file-undo", s.replayGuard(s.undoFileChanges))
+	mux.HandleFunc("/api/file-undo", s.fileUndoRead)
 	mux.HandleFunc("/api/host-window", s.replayGuard(s.hostWindow))
 	mux.HandleFunc("/api/sign-in-start", s.replayGuard(s.signInStart))
 	// the composer microphone asks the host what it can do.

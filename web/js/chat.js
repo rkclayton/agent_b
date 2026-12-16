@@ -24,7 +24,6 @@ import { toolTooltip, tooltipText, unlessRepeated } from "./step-tooltip.js";
 import { commandOutcomeLabel, commandRowLabel, commandRowLive, commandRowTime, itemFailed, newestRows, workRows } from "./chat-response-groups.js";
 import { classifyResponseBlocks, concreteToolLabel, finishedWorkSentence, hasVisibleChatContent, lastActivityLabel, repeatedWorkRows, responseBlocks, responseStepOutcome, responseSummary, responseSummarySentence, shortToolTarget } from "./chat-response-groups.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
-import { requestConfirmation } from "./menu-behavior.js";
 import { artifactAction } from "./artifact-action.js";
 import { mountFolderChoices } from "./repositories.js";
 import { firstResponseElapsed, formatClock, liveActivityLook, liveActivityText, showsStreamCaret, settledTokens, streamingAnswerText } from "./chat-activity.js";
@@ -1269,7 +1268,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   reconcileChildren(work.head, [work.summaryToggle, countNode].filter(Boolean));
   if (work.result) { if (!work.outcome) { work.outcome = document.createElement("span"); work.outcome.className = "chat-work-undo-result"; work.controls.append(work.outcome); } setText(work.outcome, work.result); }
   const children = [work.controls, work.rows];
-  if (work.filesOpen && work.runID) children.push(renderFileUndoList(session, work));
+  if (work.filesOpen && work.runID) children.push(renderChangedFiles(session, work));
   else if (work.fileRows) { work.fileRows.clear(); work.fileList = null; }
   // item 36k: a change is drawn under its own step, inside the caret (renderFlatWorkRows);
   // here each turn, in order, only decides where item 36c's comparison line goes
@@ -1403,15 +1402,14 @@ function renderGroupedWork(blockView, row, renderUnit, active, session) {
   return group.root;
 }
 
-function renderFileUndoList(session, work) {
+function renderChangedFiles(session, work) {
   const list = work.fileList ||= document.createElement("div");
   list.className = "chat-file-list";
   const views = work.fileRows ||= new Map(), nodes = [], used = new Set();
-  const canUndo = !session.read_only_history && !work.active;
   for (const file of work.files || []) {
     const diff = work.diffs?.[file.id], prior = views.get(file.id);
     used.add(file.id);
-    if (prior?.file === file && prior.diff === diff && prior.canUndo === canUndo) { nodes.push(prior.item); continue; }
+    if (prior?.file === file && prior.diff === diff) { nodes.push(prior.item); continue; }
     const item = document.createElement("div"); item.className = "chat-file-item";
     const row = document.createElement("div"); row.className = "chat-file-row";
     const chips = document.createElement("div"); chips.className = "file-chips";
@@ -1423,24 +1421,10 @@ function renderFileUndoList(session, work) {
       try { work.diffs ||= {}; work.diffs[file.id] = await api(`/api/file-undo${query}`, undefined, "GET"); } catch (error) { work.result = error.message; }
       render();
     };
-    const undo = document.createElement("button"); undo.type = "button"; undo.className = "chat-file-undo";
-    artifactAction(undo, "Undo this file", "↶");
-    undo.onclick = async () => {
-      if (!await requestConfirmation("Undo file changes from this run? File tools only.", { confirmLabel: "Undo" })) return;
-      undo.disabled = true;
-      try {
-        const result = await api("/api/file-undo", { session_id:session.id, run_id:work.runID, file_id:file.id, confirm:true });
-        work.result = [...(result.restored || []).map((name) => `restored ${name}`), ...(result.skipped || []).map((name) => `left changed ${name}`)].join(" · ") || "nothing to restore";
-        if ((result.restored || []).length) { work.files = work.files.filter((entry) => entry.id !== file.id); work.remaining = work.files.length; delete work.diffs[file.id]; }
-      } catch (error) { work.result = error.message; }
-      undo.disabled = false;
-      render();
-    };
     row.append(chips, open);
-    if (canUndo) row.append(undo);
     item.append(row);
     if (diff) {
-      if (diff.file?.changed_since) { const warning = document.createElement("div"); warning.className = "chat-file-changed"; warning.textContent = "Changed again since this run; Undo this file will leave it unchanged."; item.append(warning); }
+      if (diff.file?.changed_since) { const warning = document.createElement("div"); warning.className = "chat-file-changed"; warning.textContent = "Changed again since this run."; item.append(warning); }
       if (diff.message) { const message = document.createElement("div"); message.className = "chat-file-diff-message"; message.textContent = diff.message; item.append(message); }
       else {
         const body = document.createElement("div"); body.className = "chat-file-diff";
@@ -1457,18 +1441,10 @@ function renderFileUndoList(session, work) {
         item.append(body);
       }
     }
-    views.set(file.id, { file, diff, item, canUndo });
+    views.set(file.id, { file, diff, item });
     nodes.push(item);
   }
   for (const id of views.keys()) if (!used.has(id)) views.delete(id);
-  // item 388: undoing the run's changes is the last row of the list it undoes
-  if (canUndo && work.files?.length) {
-    if (!work.undo) {
-      const undo = work.undo = document.createElement("button"); undo.type = "button"; undo.className = "chat-file-undo-all"; undo.textContent = "↶ Undo these changes";
-      undo.onclick = async () => { if (!await requestConfirmation("Undo file changes from this run? File tools only.", { confirmLabel: "Undo" })) return; undo.disabled = true; try { const result = await api("/api/file-undo", { session_id:session.id, run_id:work.runID, confirm:true }); work.result = [...(result.restored || []).map((name) => `restored ${name}`), ...(result.skipped || []).map((name) => `left changed ${name}`)].join(" · ") || "nothing to restore"; } catch (error) { work.result = error.message; undo.disabled = false; } render(); };
-    }
-    nodes.push(work.undo);
-  }
   reconcileChildren(list, nodes);
   return list;
 }

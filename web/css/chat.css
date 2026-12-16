@@ -701,7 +701,6 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
 .chat-file-row { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2); min-width:0; }
 .chat-file-row > .file-chips { margin:0; }
 .chat-file-open { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink); background:transparent; text-align:left; }
-.chat-file-undo { flex:none; }
 .chat-file-changed { color:var(--alarm); }
 .chat-file-diff-message,.chat-file-diff-more { color:var(--mute); }
 .chat-file-diff { min-width:0; max-width:100%; font:var(--ct)/var(--lead) var(--mono); }
@@ -723,6 +722,7 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
   color: var(--mute);
   font: var(--ct)/var(--lead) var(--chat-face, var(--sans));
 }
+.chat-work-fold:not(.finished) .chat-work-summary-toggle { align-self:flex-start; }
 .chat-work-summary-toggle { min-width:0; min-height:0; padding:0; overflow:hidden; color:inherit; background:transparent; font:inherit; text-overflow:ellipsis; white-space:nowrap; }
 .chat-work-summary-toggle > .chat-live-robot { vertical-align: middle; margin-inline-end: calc(var(--ct) / 2); }
 .chat-work-summary-toggle > .chat-live-robot[hidden] { display: none; }
@@ -1471,8 +1471,6 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-turn-end-state.failed { color: var(--alarm); overflow-wrap: anywhere; }
 .chat-turn-end-dot { opacity: .6; }
 .chat-response-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); min-width: 0; }
-.chat-file-undo-all { justify-self: start; min-height: 0; padding: var(--s1) 0; border: 0; box-shadow: none; background: transparent; color: var(--mute); }
-.chat-file-undo-all:hover, .chat-file-undo-all:focus-visible { color: var(--ink); }
 .chat-response-actions .chat-response-action { display: inline-grid; place-items: center; width: 26px; height: 26px; min-height: 26px; margin: 0; padding: 0; border: 0; box-shadow: none; background: transparent; color: var(--ink); }
 .chat-response-action:hover, .chat-response-action:focus-visible, .chat-response-action[aria-pressed="true"] { background: var(--well); color: var(--signal); }
 .chat-response-action:focus-visible { outline: 1px solid var(--signal); outline-offset: 1px; }

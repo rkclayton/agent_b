@@ -348,8 +348,11 @@ func (c *Client) endDirect() {
 // attemptRecord is the direct.attempt fields: fixed words and numbers only.
 func attemptRecord(result direct.Result, client string) map[string]any {
 	fellBack := result.Class != direct.ClassNone
-	// one STUN server cannot tell NAT behaviour apart; the class stays unknown
-	nat := "unknown"
+	nat := direct.NATUnknown
+	switch result.NAT {
+	case direct.NATNone, direct.NATEndpointIndependent, direct.NATAddressDependent:
+		nat = result.NAT
+	}
 	return map[string]any{"stage": result.Stage, "class": result.Class, "nat": nat,
 		"cand_host": min(result.Counts["host"], direct.MaxCandidates), "cand_srflx": min(result.Counts["srflx"], direct.MaxCandidates),
 		"family": "unknown", "net": "unknown", "ms": min(result.Took.Milliseconds(), 600000), "fell_back": fellBack, "client": client}

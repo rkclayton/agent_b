@@ -122,6 +122,7 @@ type End struct {
 	Type  string `json:"type"`
 	Stage string `json:"stage"`
 	Class string `json:"class"`
+	NAT   string `json:"nat,omitempty"`
 }
 
 // Canonical is the contract's canonical JSON: the struct's key order, no

@@ -59,6 +59,7 @@ type Endpoint struct {
 	sctp       *webrtc.SCTPTransport
 	api        *webrtc.API
 	candidates func(string)
+	cancelNAT  context.CancelFunc
 
 	mu        sync.Mutex
 	gathered  int
@@ -85,6 +86,8 @@ type Options struct {
 	// Candidate is called with each local candidate as an RFC 8839 attribute
 	// value without "a=", and with "" when gathering has ended.
 	Candidate func(string)
+	// ObserveNAT receives a known two-destination class when the probe completes.
+	ObserveNAT func(string)
 	// Receive is called with each session-channel message, in order.
 	Receive func([]byte)
 	// Loopback admits loopback addresses as host candidates (tests only).
@@ -130,7 +133,20 @@ func NewEndpoint(role Role, options Options) (*Endpoint, error) {
 	gatherer.OnLocalCandidate(func(candidate *webrtc.ICECandidate) {
 		end.localCandidate(candidate)
 	})
+	if options.STUN != "" && options.ObserveNAT != nil {
+		probeContext, stopProbe := context.WithCancel(context.Background())
+		end.cancelNAT = stopProbe
+		go func() {
+			defer stopProbe()
+			if class := probeNAT(probeContext, options.STUN); knownNAT(class) {
+				options.ObserveNAT(class)
+			}
+		}()
+	}
 	if err := gatherer.Gather(); err != nil {
+		if end.cancelNAT != nil {
+			end.cancelNAT()
+		}
 		return nil, err
 	}
 	return end, nil
@@ -385,6 +401,9 @@ func (e *Endpoint) Close() error {
 	e.closed = true
 	session, keepalive := e.session, e.keepalive
 	e.mu.Unlock()
+	if e.cancelNAT != nil {
+		e.cancelNAT()
+	}
 	var errs []error
 	for _, channel := range []*webrtc.DataChannel{session, keepalive} {
 		if channel != nil {

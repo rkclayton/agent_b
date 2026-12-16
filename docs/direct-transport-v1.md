@@ -1,5 +1,7 @@
 # Direct paired transport — `agentb-direct-v1`
 
+Version 1, revision 7 (item 35l, 2026-12-16) defines the two-destination NAT observation in § 5 and adds its optional class to the sealed gathering and end messages.
+
 Version 1, revision 6 (item 35q, 2026-12-08): § 8 says that a pinned route also ends when the broker reports the other end gone or connected again, and that neither that nor a lost route closes the broker connection. Revision 5 (item 35s, 2026-12-08): each end states in its `caps` the largest session-channel message it accepts, `max-message-<bytes>` (§ 3), and a sender never puts a larger message on the route (§ 11); an end that states nothing is taken as accepting 262,144 bytes. Nothing else changes, and a revision-4 end interoperates. Revision 4 (item 352, 2026-12-07): decisions D9 and D10 are DECIDED by the operator on 2026-12-06 — the relay kind list, the error word, the route words, the failure owners and the user sentences stand as written, the PROPOSAL marks are gone from § 7.1 and § 9, and § 7.1 gives the error's status and says a waiting unit starts by itself. Revision 3 (item 34d check 7, 2026-12-06): the vectors' refusal expectations name the broker frame `DIRECT_REFUSED` and its `reason` (they read "ERROR direct_stale" and "ERROR direct_replay", which no table row names; the server followed the table). Revision 2 (item 34t, 2026-12-06): the five signaling frames are renumbered `0x50`–`0x54` because the first text gave them `0x30`–`0x34`, and `0x30`/`0x31` are protocol v1's live `REVOKE`/`REVOKED`; § 7.1 says where the route a user sees comes from; § 9.1 gives the telemetry `client` form; § 5 names the STUN service as new public host work. Nothing was built against revision 1. Status: the contract the PC, the broker and both phone clients build against for item
 34d. The vectors are [`direct-transport-v1-vectors.json`](direct-transport-v1-vectors.json). Where
 this document and an order differ, this document wins. The decisions it makes that item 34d left
@@ -78,7 +80,7 @@ Five new broker frame types, all JSON payloads under protocol v1's frame header 
 | `50` | `DIRECT_OFFER` | agent | offer |
 | `51` | `DIRECT_ANSWER` | device | answer |
 | `52` | `DIRECT_CANDIDATE` | either | one ICE candidate |
-| `53` | `DIRECT_END` | either | why this end stopped the attempt |
+| `53` | `DIRECT_END` | either | a gathering observation or why this end stopped the attempt |
 | `54` | `DIRECT_REFUSED` | broker | none; carries `pairing_id`, `attempt_id`, `reason` in clear |
 
 Every frame from an endpoint is exactly:
@@ -137,7 +139,7 @@ open is discarded and ends the attempt with `proof_rejected`.
 | --- | --- |
 | offer, answer | `type` (`offer` or `answer`), `version`, `caps`, `ice_ufrag`, `ice_pwd`, `dtls_fingerprint`, `signature` |
 | candidate | `type` (`candidate`), `candidate` (one RFC 8839 `candidate` attribute value, without `a=`) |
-| end | `type` (`end`), `stage`, `class` (section 9 words) |
+| end | `type` (`end`), `stage`, `class` (section 9 words), optional `nat` (section 5 words) |
 
 ### 4.4 Proofs that bind a setup to one pairing and one attempt
 
@@ -161,11 +163,29 @@ signed one.
 
 ## 5 Candidate exchange
 
-Each end gathers UDP host candidates and server-reflexive candidates. Reflexive candidates come from
-the STUN service the broker host runs at the broker's public name, UDP port 3478. That service is new public host work for the server repository: a STUN listener on UDP 3478 and the firewall rules that admit it. There are no relay
-(TURN) candidates: the relay of last resort is the broker's ciphertext path. An end sends each
-candidate in its own `DIRECT_CANDIDATE` as soon as it has it (trickle), at most 16 per attempt, and
-sends an `end` body with `stage` `gathering` when it has none to send.
+Each end gathers UDP host and server-reflexive candidates. Server-reflexive candidates come from
+the broker's public name on UDP 3478. The broker's ciphertext path supplies the relay. An end
+trickles each candidate in its own `DIRECT_CANDIDATE`, up to 16 per attempt.
+
+During gathering, an independent diagnostic sends one STUN Binding request to each of UDP ports
+3478 and 3479 at the same public name, using one local UDP socket for both requests. The diagnostic
+accepts replies only from the queried endpoints with the corresponding transaction IDs. Both replies
+serve only this observation. Gathering keeps its existing deadline and proceeds without waiting for
+the diagnostic. The fixed reporting vocabulary describes the mapping observed across those two
+destinations. A complete RFC 5780 address-versus-port classification also uses a different destination
+IP. [RFC 5780](https://datatracker.ietf.org/doc/html/rfc5780#section-4.3).
+
+| `nat` | Observation |
+| --- | --- |
+| `none` | Both replies give the socket's own local IP and port. |
+| `endpoint_independent` | Both replies give the same other mapping. |
+| `address_dependent` | Both reply and give different mappings. |
+| `unknown` | A usable reply from either destination is missing. |
+
+An end may include its known class in a nonterminal `end` body with `stage` `gathering` and `class`
+`none`. It sends this once when gathering is complete and the observation is available. Terminal
+end bodies may include the same field. Omission and unrecognized values mean `unknown`. Revision 6
+receivers already ignore nonterminal gathering messages and optional fields in end bodies.
 
 Candidates and addresses never enter telemetry, a log line or a report. A log may record the count
 of each candidate type.
@@ -275,7 +295,7 @@ that could be either is ours until telemetry shows otherwise.
 | --- | --- | --- | --- |
 | `no_candidates` | the end that gathered none, while it has no network interface up | user | This device has no network connection. |
 | `udp_blocked` | the end whose STUN requests got no answer while its broker connection works | ours | — |
-| `nat_both_dependent` | the agent, when both ends report `address_dependent` | ours | — |
+| `nat_both_dependent` | the agent, when the route fails to form and both ends report `address_dependent` | ours | — |
 | `peer_timeout` | the agent, when no answer arrives before `expires_at` | ours | — |
 | `signaling_lost` | either end, when its broker connection closes mid-setup | ours | — |
 | `proof_rejected` | the end whose open or verification failed | ours | — |

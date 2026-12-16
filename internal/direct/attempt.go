@@ -38,6 +38,7 @@ const (
 	ClassNone          = "none"
 	ClassNoCandidates  = "no_candidates"
 	ClassUDPBlocked    = "udp_blocked"
+	ClassNATBoth       = "nat_both_dependent"
 	ClassPeerTimeout   = "peer_timeout"
 	ClassSignalingLost = "signaling_lost"
 	ClassProof         = "proof_rejected"
@@ -103,6 +104,7 @@ func (c Config) caps() []string {
 type Result struct {
 	Stage  string
 	Class  string
+	NAT    string
 	Counts map[string]int
 	Took   time.Duration
 }
@@ -126,6 +128,10 @@ type Attempt struct {
 	pending   []string
 	described bool
 	finished  bool
+	localNAT  string
+	peerNAT   string
+	gathered  bool
+	natSent   bool
 }
 
 // Offer starts an attempt as the agent: it gathers, sends DIRECT_OFFER and
@@ -218,7 +224,7 @@ func newAttempt(config Config, header Header, now time.Time) (*Attempt, error) {
 	}
 	attempt := &Attempt{config: config, header: header, key: key, sendDir: sendDir, openDir: openDir, started: now,
 		remote: make(chan Local, 1), done: make(chan struct{}), stage: StageEligible, class: ClassNone}
-	endpoint, err := NewEndpoint(config.Role, Options{STUN: config.STUN, Loopback: config.Loopback, Receive: config.Receive, Candidate: attempt.localCandidate, AcceptMax: config.acceptMax()})
+	endpoint, err := NewEndpoint(config.Role, Options{STUN: config.STUN, Loopback: config.Loopback, Receive: config.Receive, Candidate: attempt.localCandidate, ObserveNAT: attempt.observeNAT, AcceptMax: config.acceptMax()})
 	if err != nil {
 		return nil, err
 	}
@@ -252,14 +258,43 @@ func (a *Attempt) flushCandidates() {
 
 func (a *Attempt) sendCandidate(raw string) {
 	if raw == "" {
-		// § 5: an end with nothing to send says so with an end body at stage gathering
 		if counts := a.endpoint.Counts(); counts["host"]+counts["srflx"] == 0 {
 			a.fail(StageGathering, ClassNoCandidates)
+			return
 		}
+		a.mu.Lock()
+		a.gathered = true
+		a.mu.Unlock()
+		a.announceNAT()
 		return
 	}
 	body, _ := Canonical(Candidate{Type: "candidate", Candidate: raw})
 	_ = a.send(FrameCandidate, body)
+}
+
+func (a *Attempt) observeNAT(class string) {
+	a.mu.Lock()
+	if !a.finished {
+		a.localNAT = class
+	}
+	a.mu.Unlock()
+	a.announceNAT()
+}
+
+func (a *Attempt) announceNAT() {
+	a.mu.Lock()
+	if a.finished || !a.gathered || a.natSent || !knownNAT(a.localNAT) {
+		a.mu.Unlock()
+		return
+	}
+	a.natSent = true
+	nat := a.localNAT
+	a.mu.Unlock()
+	// Gathering does not wait for a broker write to publish its observation.
+	go func() {
+		body, _ := Canonical(End{Type: "end", Stage: StageGathering, Class: ClassNone, NAT: nat})
+		_ = a.send(FrameEnd, body)
+	}()
 }
 
 func (a *Attempt) sendDescription(description Description) error {
@@ -354,8 +389,21 @@ func (a *Attempt) Handle(frameType byte, frame Frame) {
 			return
 		}
 		var end End
-		if json.Unmarshal(plain, &end) == nil && end.Type == "end" && end.Stage == StageGathering && end.Class == ClassNone {
+		if json.Unmarshal(plain, &end) != nil || end.Type != "end" {
+			return
+		}
+		if knownNAT(end.NAT) {
+			a.mu.Lock()
+			a.peerNAT = end.NAT
+			a.mu.Unlock()
+		}
+		if end.Stage == StageGathering && end.Class == ClassNone {
 			return // the peer has no more candidates
+		}
+		switch end.Class {
+		case ClassNoCandidates, ClassUDPBlocked, ClassPeerTimeout, ClassSignalingLost, ClassProof, ClassVersion, ClassRevoked, ClassRouteLost:
+		default:
+			end.Class = ClassUnknown
 		}
 		a.finish(a.Stage(), end.Class, false)
 	}
@@ -442,11 +490,16 @@ func (a *Attempt) finish(stage, class string, tell bool) {
 		a.mu.Unlock()
 		return
 	}
+	if a.config.Role == Agent && (stage == StageChecking || stage == StageConnect) &&
+		(class == ClassUnknown || class == ClassUDPBlocked) && a.localNAT == NATAddressDependent && a.peerNAT == NATAddressDependent {
+		class = ClassNATBoth
+	}
 	a.finished = true
 	a.stage, a.class = stage, class
+	nat := a.localNAT
 	a.mu.Unlock()
 	if tell {
-		body, _ := Canonical(End{Type: "end", Stage: stage, Class: class})
+		body, _ := Canonical(End{Type: "end", Stage: stage, Class: class, NAT: nat})
 		_ = a.send(FrameEnd, body)
 	}
 	if a.endpoint != nil {
@@ -480,5 +533,9 @@ func (a *Attempt) result() Result {
 	if a.endpoint != nil {
 		counts = a.endpoint.Counts()
 	}
-	return Result{Stage: a.stage, Class: a.class, Counts: counts, Took: a.config.now().Sub(a.started)}
+	nat := a.localNAT
+	if !knownNAT(nat) {
+		nat = NATUnknown
+	}
+	return Result{Stage: a.stage, Class: a.class, NAT: nat, Counts: counts, Took: a.config.now().Sub(a.started)}
 }

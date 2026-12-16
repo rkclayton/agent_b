@@ -2,6 +2,12 @@
   "schema": "agentb-direct-transport-v1-vectors",
   "version": 1,
   "note": "Test-only keys from fixed seeds. Every byte string is lower-case hex unless named base64url. Times are Unix milliseconds on the test clock.",
+  "nat_classification": [
+    {"local":"local","primary":"local","secondary":"local","nat":"none"},
+    {"local":"local","primary":"mapping_a","secondary":"mapping_a","nat":"endpoint_independent"},
+    {"local":"local","primary":"mapping_a","secondary":"mapping_b","nat":"address_dependent"},
+    {"local":"local","primary":"mapping_a","secondary":"unanswered","nat":"unknown"}
+  ],
   "identities": {
     "agent": {
       "ed25519_seed": "1111111111111111111111111111111111111111111111111111111111111111",

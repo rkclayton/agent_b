@@ -54,7 +54,7 @@ test("close is available throughout and cancels an active local install 2xz", ()
 });
 
 test("model and agent routing save only after reviewing the test results", () => {
-  assert.match(script, /action === "next" && checksReady\(\)\) \{ screen = 3; return render\(\); \}/);
+  assert.match(script, /action === "next" && checksReady\(\)\) \{[\s\S]*screen = 3; return render\(\);/);
   assert.equal((script.match(/await saveCheckedConnection\(\)/g) || []).length, 1);
   assert.match(script, /async function finish\(\) \{[^]*?await saveCheckedConnection\(\);[^]*?returnAgent.*\/connection/);
   assert.match(script, /model_assignment: \{ connection_id: id \}/);
@@ -105,5 +105,6 @@ test("the install choice is the largest catalog model that fits", () => {
   const fits = (available) => models.filter((item) => !available || available >= item.min_gib);
   for (const [available, id] of [[8, "4b"], [12, "9b"], [24, "27b"], [3, "0.8b"]]) assert.equal(largestFitting(fits(available), available)?.id, id);
   assert.equal(largestFitting(fits(0), 0), undefined);
-  assert.match(script, /largestFitting\(catalog\.models\.filter/);
+  assert.match(script, /largestFitting\(catalog\.models, available\)/);
+  assert.match(script, /if \(!available\) return catalog\.models\.reduce/);
 });

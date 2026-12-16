@@ -2018,7 +2018,7 @@
  QR the whole pane rather than the control column. A camera needs the modules big
  enough to resolve, and 145 px of a 45-module code is about two and a half pixels
  each — measured, when the decoder could read the full-width shot and not that one. */
-  .setting-row:has(.pairing-offer) {
+  .setting-row:has(.pairing-offer), .setting-row:has([data-action="broker-confirm"]) {
     grid-template-columns: minmax(0, 1fr);
   }
   /* The QR's own size rule lives with the rest of it, below: a copy here was overridden

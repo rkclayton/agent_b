@@ -578,6 +578,7 @@ test("a broker refusal shows its code and detail with the pairing log link", () 
   context.brokerStatus = { state: "not paired", last_error: "refused by the broker — malformed: pairing_id", log_path: "C:\\Data\\logs\\pairing.log" };
   const page = securityPages(context);
   assert.match(page, /refused by the broker — malformed: pairing_id/);
+  assert.match(page, /<details class="account-status pairing-log"><summary>Pairing log<\/summary>/);
   assert.match(page, /<a[^>]+href="file:\/\/\/C:\/Data\/logs\/pairing\.log"[^>]*>open pairing log<\/a>/i);
 });
 

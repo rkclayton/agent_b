@@ -239,6 +239,84 @@ test.beforeAll(async () => {
   harness = await start({ exe, appRoot: repo, data: join(root, "data"), modelIDs: ["journey-model", "second-model"], streamDelayMs: 800 });
 });
 
+async function inspect38n(page, label, selector, focus = selector) {
+  for (const [width,height] of [[304,254],[1280,860],[1920,1080]]) {
+    await page.setViewportSize({width,height});
+    await page.locator(focus).first().evaluate(el=>el.scrollIntoView({block:"nearest"}));
+    await page.evaluate(()=>document.fonts.ready);
+    if (process.env.PROOF) await page.screenshot({path:join(process.env.PROOF,label+"-"+width+".png"),fullPage:true});
+    expect.soft(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,selector)),label+" "+width).toEqual([]);
+  }
+}
+
+test("38n install offer while reading, detected, unknown and failed",async()=>{
+  const page=await harness.context.newPage();
+  const models=[1,6].map(n=>({id:String(n),label:"Local "+n,min_gib:n,artifact:{bytes:n*2**30}}));
+  await page.route("**/api/model-install",r=>r.fulfill({json:{catalog:{models},state:{}}}));
+  for(const mode of ["done","failed","unknown"]){
+    let resolve;
+    const hold=new Promise(done=>resolve=done);
+    await page.route("**/api/local-detection",async r=>{await hold;await r.fulfill({status:mode==="failed"?500:200,json:{system_memory_bytes:mode==="done"?8*2**30:0}})});
+    await page.goto(harness.base+"/setup");
+    const offer=page.locator(".setup-option").first();
+    await expect(offer).toContainText("Checking this computer");
+    if(mode==="done") await inspect38n(page,"reading",".setup-main");
+    resolve();
+    await expect(offer).toContainText(mode==="done"?"Local 6 · 6.0 GiB":"Local 1 · 1.0 GiB · Memory unknown");
+    await expect(offer.getByRole("button")).toBeEnabled();
+    await inspect38n(page,mode,".setup-main");
+    await page.unroute("**/api/local-detection");
+  }
+  await page.close();
+});
+
+for(const scenario of ["refused","manual","address"]) test("38n remote setup finishes "+scenario,async()=>{
+  const fresh=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"remote-"+scenario),freshSetup:true,modelIDs:["refusal-fixture"]});
+  try{
+    const page=await fresh.context.newPage();
+    await page.route("**/api/local-detection",r=>r.fulfill({json:{}}));
+    if(scenario!=="refused") await page.route("**/api/connections/*/models",r=>r.fulfill({status:404,json:{error:"List unavailable"}}));
+    await page.goto(fresh.base+"/chat");
+    const address="http://127.0.0.1:"+fresh.modelPort;
+    await page.getByLabel("Address").fill(address);
+    await page.getByRole("button",{name:"Connect",exact:true}).click();
+    if(scenario==="refused") await expect(page.locator(".setup-failure-line")).toContainText("top_p must be greater than zero");
+    if(scenario==="manual") await page.getByLabel("Model",{exact:true}).fill("typed-model");
+    await inspect38n(page,scenario,".setup-main");
+    await page.getByRole("button",{name:"Next"}).click();
+    await page.getByRole("button",{name:"Finish"}).click();
+    await expect(page.locator("#chat-task")).toBeVisible();
+    const saved=(await fresh.getState()).config.connections[0];
+    expect(saved.base_url).toBe(address);
+    expect(saved.model||"").toBe(scenario==="manual"?"typed-model":scenario==="refused"?"refusal-fixture":"");
+  }finally{await fresh.stop()}
+});
+
+test("38n no agent and phone links, pairing app name",async()=>{
+  const fresh=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"pairing-app"),freshSetup:true});
+  try{
+    const page=await fresh.context.newPage();
+    const status={state:"not paired",log_path:"C:\\Data\\logs\\pairing.log"};
+    await page.route("**/api/broker/status",r=>r.fulfill({json:status}));
+    await page.route("**/api/broker",r=>{status.offer={code:"fixture-code",fingerprint:"fixture fingerprint",qr:"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Crect width='220' height='220' fill='white'/%3E%3C/svg%3E"};return r.fulfill({json:status})});
+    await page.goto(fresh.base+"/chat?setup=skip");
+    await page.getByLabel("Collapse chats").press("Enter");
+    await inspect38n(page,"no-agent",".chat-empty",".chat-empty a");
+    await page.locator(".chat-empty a").click();
+    await page.locator('.settings-nav [data-id="phone"]').click();
+    const log=page.locator(".pairing-log");
+    await expect(log.locator("a")).toBeHidden();
+    await inspect38n(page,"phone",".settings-content",".pairing-log");
+    await log.locator("summary").click();
+    await expect(log.locator("a")).toBeVisible();
+    await inspect38n(page,"log",".settings-content",".pairing-log a");
+    await page.locator('[data-action="broker-pair"]').click();
+    await expect(page.locator(".pairing-offer")).toContainText("AgentB for Android or iPhone");
+    await expect(page.locator(".pairing-offer a")).toHaveAttribute("href","https://play.google.com/apps/testing/app.agentb.android");
+    await inspect38n(page,"pair",".settings-content",".pairing-offer");
+  }finally{await fresh.stop()}
+});
+
 test("390 close setup survives restart at every step and shows HTTP details", async () => {
   test.setTimeout(180000);
   for (const step of [1,2,3]) {
@@ -253,7 +331,8 @@ test("390 close setup survives restart at every step and shows HTTP details", as
         await page.getByRole("button",{name:"Connect",exact:true}).click();
         if(step===3) await page.getByRole("button",{name:"Next",exact:true}).click();
         else {
-          await expect(page.locator("details span")).toHaveText("chat HTTP 400: top_p must be greater than zero");
+          await expect(page.locator(".setup-failure-line")).toHaveText("chat HTTP 400: top_p must be greater than zero");
+          await expect(page.getByRole("button",{name:"Next"})).toBeEnabled();
           for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
             await page.setViewportSize({width,height});
             expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".setup-main"))).toEqual([]);

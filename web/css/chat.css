@@ -423,7 +423,7 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .chat-response-answer li > p + p { margin-block-start: var(--s1); }
 .chat-response-answer :is(ul, ol) { padding-inline-end: var(--s1); }
 .chat-response-answer li + li { margin-block-start: 2px; }
-.chat-response-answer a { color: var(--trace); text-decoration: underline; }
+.chat-empty a, .pairing-offer a, .pairing-log a, .chat-response-answer a { color: var(--trace); text-decoration: underline; }
 /* item 36e: a table is as wide as its content in a recessed well, its copy and expand glyphs at
    the well's upper right. The well takes the app's named edge, corner and sunk top shadow; a
    table wider or taller than it scrolls inside it and the chat never does. */

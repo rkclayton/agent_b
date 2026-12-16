@@ -542,7 +542,7 @@ function renderLog(session) {
     const line = document.createElement("span");
     if (noAgent) {
       line.append("No agent connected — add one in ");
-      const settings = document.createElement("a"); settings.textContent = "Settings"; settings.href = "/#settings/models";
+      const settings = document.createElement("a"); settings.textContent = "Settings"; settings.href = "/chat?setup=skip&from=setup#settings/models";
       line.append(settings);
     }
     empty.append(face, line);

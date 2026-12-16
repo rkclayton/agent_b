@@ -7,7 +7,7 @@ const root = document.getElementById("setup");
 const connectionStatus = document.getElementById("connection");
 const fullTools = ["read_file", "list_dir", "write_file", "edit_file", "search", "shell", "remember", "recall", "fetch_url", "web_search", "run_script", "call_service", "delegate"];
 const suggestedContext = 8192;
-let snapshot, detection, catalog, installState;
+let snapshot, detection, catalog, installState, remoteSetup = false;
 let installError = "";
 let dependencyConfirm = "";
 let screen = 1, connectionID = "";
@@ -55,13 +55,13 @@ async function load() {
 function render() {
   if (!snapshot) return;
   root.innerHTML = `<section class="setup-wizard raised"><div class="setup-head"><span class="setup-step">${screen} OF 3</span><button type="button" class="setup-x" data-action="close" title="Close setup" aria-label="Close setup">×</button></div>${screen === 1 ? chooseScreen() : screen === 2 ? checkingScreen() : readyScreen()}</section>`;
-  if (screen === 2 && failure?.index === 3 && /HTTP \d{3}/.test(failure.detail)) root.querySelector("details").open = true;
+  if (!remoteSetup && screen === 2 && failure?.index === 3 && /HTTP \d{3}/.test(failure.detail)) root.querySelector("details").open = true;
 }
 
 function chooseScreen() {
   const chosen = recommendedModel();
   const size = chosen?.artifact?.bytes ? bytes(chosen.artifact.bytes) : chosen?.min_gib ? `${chosen.min_gib} GiB` : "";
-  const installFact = chosen ? `${html(chosen.label)}${size ? ` · ${html(size)}` : ""}` : "";
+  const installFact = chosen ? `${html(chosen.label)}${size ? ` · ${html(size)}` : ""}` + (!localRecommendationBytes(detection) ? " · Memory unknown, offering the smallest model." : "") : detection ? "No install model available." : "Checking this computer…";
   const dependency = installState?.phase === "dependency_missing" && installError;
   const dependencyRunning = installing && installState?.phase === "dependency_install";
   const progress = dependencyRunning ? "" : dependency
@@ -84,7 +84,7 @@ function chooseScreen() {
 }
 
 function checkingScreen() {
-  return `<h1>Checking your model</h1><div class="setup-checks">${checkRows.map((row, index) => checkRow(row, index)).join("")}</div><div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back">Back</button>${failure ? `<button type="button" data-action="retry">Try again</button>` : ""}${!checking && !failure && checkRows[3].state === "ok" ? `<button type="button" class="setup-primary" data-action="next" ${checksReady() ? "" : "disabled"}>Next</button>` : ""}</div>`;
+  return `<h1>Checking your model</h1><div class="setup-checks">${checkRows.map((row, index) => checkRow(row, index)).join("")}</div><div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back">Back</button>${failure ? `<button type="button" data-action="retry">Try again</button>` : ""}${!checking && (remoteSetup || !failure && checkRows[3].state === "ok") ? `<button type="button" class="setup-primary" data-action="next" ${checksReady() ? "" : "disabled"}>Next</button>` : ""}</div>`;
 }
 
 function checkRow(row, index) {
@@ -92,13 +92,14 @@ function checkRow(row, index) {
   let value = html(row.value);
   if (index === 1 && row.state === "pick") value = `<select data-field="model-pick" aria-label="Model"><option value=""></option>${models.map((model) => `<option value="${attr(model)}">${html(model)}</option>`).join("")}</select>`;
   if (index === 2 && contextNeedsInput) value = `<span class="setup-line"><input data-field="context-pick" aria-label="Context size" type="number" value="${draft.context || suggestedContext}"><span class="setup-fact">suggested</span></span>`;
-  if (row.state === "bad") value = `<span class="setup-failure-line">${html(row.value)}</span>${failure?.detail ? `<details><summary>details</summary><span>${html(failure.detail)}</span></details>` : ""}`;
+  if (row.state === "bad") value = `<span class="setup-failure-line">${html(row.value)}</span>${failure?.detail && failure.detail !== row.value ? `<details><summary>details</summary><span>${html(failure.detail)}</span></details>` : ""}`;
+  if (remoteSetup && failure?.index < 2 && index === 1) value += `<input data-field="manual-model" aria-label="Model" placeholder="Model name" value="${attr(draft.model)}">`;
   return `<div class="setup-check ${row.state}"><span class="setup-mark">${mark}</span><span>${html(row.label)}</span><span class="setup-check-value">${value}</span></div>`;
 }
 
 function readyScreen() {
   const diagnostics = addingFromSettings ? "" : `<button type="button" class="setup-switch ${telemetryChoice ? "on" : ""}" role="switch" aria-checked="${telemetryChoice}" data-action="telemetry"></button><span>Send anonymous diagnostics</span>`;
-  return `<h1>${addingFromSettings ? "Save model" : "Agent_b is ready"}</h1><div class="setup-check ok"><span class="setup-mark">✓</span><span>Model</span><span class="setup-check-value">${html(draft.model)} · ${Number(draft.context).toLocaleString()} context</span></div>${diagnostics ? `<div class="setup-line">${diagnostics}</div>` : ""}<div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back" ${saving ? "disabled" : ""}>Back</button><button type="button" class="setup-primary" data-action="finish" ${saving ? "disabled" : ""}>${addingFromSettings ? "Save" : "Finish"}</button></div>`;
+  return `<h1>${addingFromSettings ? "Save model" : "Agent_b is ready"}</h1><div class="setup-check ok"><span class="setup-mark">✓</span><span>${draft.model ? "Model" : "Server"}</span><span class="setup-check-value">${html(draft.model || draft.base_url)} · ${Number(draft.context).toLocaleString()} context</span></div>${diagnostics ? `<div class="setup-line">${diagnostics}</div>` : ""}<div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back" ${saving ? "disabled" : ""}>Back</button><button type="button" class="setup-primary" data-action="finish" ${saving ? "disabled" : ""}>${addingFromSettings ? "Save" : "Finish"}</button></div>`;
 }
 
 async function click(event) {
@@ -106,7 +107,7 @@ async function click(event) {
   if (!action) return;
   if (action === "close") return closeSetup();
   if (action === "more") { captureDraft(); more = !more; return render(); }
-  if (action === "connect") { captureDraft(); return startChecks(); }
+  if (action === "connect") { captureDraft(); if (draft.base_url) return startChecks(true); return root.querySelector('[data-field="address"]')?.focus(); }
   if (action === "install") return installModel();
   if (action.startsWith("dependency-") && !event.isTrusted) return;
   if (action === "dependency-confirm") { try { dependencyConfirm = (await request("/api/model-install", { action })).confirmation; render(); } catch (error) { showHeaderError(error); } return; }
@@ -115,7 +116,10 @@ async function click(event) {
   if (action === "cancel-install") return cancelInstall();
   if (action === "back") { screen = Math.max(1, screen - 1); failure = null; return render(); }
   if (action === "retry") return runChecks(failure?.index || 0);
-  if (action === "next" && checksReady()) { screen = 3; return render(); }
+  if (action === "next" && checksReady()) {
+    if (!(draft.context > 0)) draft.context = suggestedContext;
+    screen = 3; return render();
+  }
   if (action === "telemetry") { telemetryChoice = !telemetryChoice; return render(); }
   if (action === "finish") return finish();
 }
@@ -128,7 +132,7 @@ function change(event) {
   }
   if (event.target.matches('[data-field="model-pick"]')) {
     draft.model = event.target.value;
-    if (draft.model) void continueAfterModel();
+    if (draft.model) { checking = true; void continueAfterModel().finally(() => { checking = false; render(); }); }
   }
 }
 
@@ -140,6 +144,7 @@ function selectServer(id) {
 }
 
 function input(event) {
+  if (event.target.matches('[data-field="manual-model"]')) draft.model = event.target.value.trim();
   if (!event.target.matches('[data-field="context-pick"]')) return;
   draft.context = Number(event.target.value || 0);
   checkRows[2] = { label: "Context size", state: draft.context > 0 ? "ok" : "wait", value: draft.context > 0 ? draft.context.toLocaleString() : "" };
@@ -148,17 +153,17 @@ function input(event) {
 }
 
 function captureDraft() {
-  draft.base_url = withScheme(field("address")) || draft.base_url;
+  if (!serverSource) draft.base_url = withScheme(field("address"));
   draft.label = field("name") || draft.label;
-  draft.api_key = field("api-key") || draft.api_key;
-  draft.model = field("model") || draft.model;
+  if (more && !serverSource) draft.api_key = field("api-key");
+  if (more) draft.model = field("model");
   const context = Number(field("context") || draft.context || 0);
   if (context > 0) draft.context = context;
 }
 
 async function readInstallChoice() {
   try {
-    const [local, install] = await Promise.all([request("/api/local-detection", undefined, "GET"), request("/api/model-install", undefined, "GET")]);
+    const [local, install] = await Promise.all([request("/api/local-detection", undefined, "GET").catch(() => ({})), request("/api/model-install", undefined, "GET")]);
     detection = local; catalog = install.catalog; installState = install.state;
   } catch { detection = {}; catalog = { models: [] }; }
   if (screen === 1) {
@@ -170,7 +175,8 @@ async function readInstallChoice() {
 function recommendedModel() {
   if (!catalog?.models?.length) return null;
   const available = Math.floor(Number(localRecommendationBytes(detection)) / 2 ** 30);
-  return largestFitting(catalog.models.filter((item) => !available || available >= item.min_gib), available);
+  if (!available) return catalog.models.reduce((a,b) => (a.artifact?.bytes || a.min_gib) <= (b.artifact?.bytes || b.min_gib) ? a : b);
+  return largestFitting(catalog.models, available);
 }
 
 async function installModel(confirmation = "") {
@@ -219,7 +225,8 @@ function settingsReturn() {
   return `/chat?setup=skip#settings/${returnAgent ? `agents?agent=${encodeURIComponent(returnAgent)}` : "models"}`;
 }
 
-async function startChecks() {
+async function startChecks(connect = false) {
+  remoteSetup = connect && !addingFromSettings;
   screen = 2; checking = true; failure = null; checkRows = emptyRows(); models = []; modelDefaults = {}; contextNeedsInput = false; render();
   await runChecks(0);
 }
@@ -250,7 +257,7 @@ async function runChecks(from) {
   } catch (error) {
     const detail = error.message || String(error);
     if (error.status === 401 || error.status === 403 || /refused (?:the )?(?:api )?key|(?:401|403)/i.test(detail)) return keyFailure(detail);
-    return failRow(0, "Nothing answered at that address.", detail);
+    return failRow(0, remoteSetup && error.status ? "Could not list models." : "Nothing answered at that address.", detail);
   } finally { checking = false; render(); }
 }
 
@@ -272,6 +279,7 @@ async function runTestMessage() {
     render();
   } catch (error) {
     const detail = error.message || String(error);
+    if (remoteSetup) return failRow(3, detail.split(/\r?\n/)[0], detail);
     if (error.status === 401 || error.status === 403 || /refused (?:the )?(?:api )?key|(?:401|403)/i.test(detail)) return keyFailure(detail);
     if (/no models|model.*not.*served|choose a listed model/i.test(detail)) return failRow(1, "No model is loaded on that server.", detail);
     return failRow(3, "The model did not answer.", detail);
@@ -313,7 +321,7 @@ function failRow(index, line, detail) {
   failure = { index, detail }; checking = false; render();
 }
 
-function checksReady() { return !checking && !failure && draft.context > 0 && checkRows.every((row) => row.state === "ok"); }
+function checksReady() { if (remoteSetup) return !checking && !!draft.base_url; return !checking && !failure && draft.context > 0 && checkRows.every((row) => row.state === "ok"); }
 
 async function finish() {
   if (saving || !checksReady()) return;
@@ -329,6 +337,7 @@ async function finish() {
     const patch = { agents: savedConnectionAgents(connectionID), telemetry: { ...(snapshot.config?.telemetry || {}), enabled: telemetryChoice } };
     snapshot.config = await request("/api/config", patch);
     snapshot = await request("/api/state", undefined, "GET");
+    if (remoteSetup && !draft.model) return await closeSetup();
     const agent = snapshot.config?.agents?.[0];
     if (!Object.keys(snapshot.sessions || {}).length && agent) {
       const agentID = agentKey(agent);

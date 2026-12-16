@@ -45,10 +45,12 @@ func orderFixture(t *testing.T, calls []map[string]any, run tools.DelegateRunner
 			return
 		}
 		mu.Lock()
-		for _, message := range request.Messages {
-			if message.Role == "tool" {
-				text, _ := message.Content.(string)
-				toolResults = append(toolResults, text)
+		if len(toolResults) == 0 {
+			for _, message := range request.Messages {
+				if message.Role == "tool" {
+					text, _ := message.Content.(string)
+					toolResults = append(toolResults, text)
+				}
 			}
 		}
 		mu.Unlock()

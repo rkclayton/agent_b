@@ -85,9 +85,18 @@ func HumanNoticeFor(eventType string, data map[string]any) HumanNotice {
 		if reason == "workspace not runnable" {
 			return HumanNotice{Happened: "The run did not start because this chat's folder cannot be used.", HarnessAction: "The harness sent nothing to the model; the stop line names the folder."}
 		}
+		action := "The harness kept completed work and did not start another action."
+		if kept, ok := data["helpers_kept"].(int); ok {
+			cancelled, _ := data["helpers_cancelled"].(int)
+			if kept == 0 {
+				action = fmt.Sprintf("No helper finished. The harness cancelled %d.", cancelled)
+			} else {
+				action = fmt.Sprintf("The harness kept %d completed helper results and cancelled %d.", kept, cancelled)
+			}
+		}
 		return HumanNotice{
 			Happened:      fmt.Sprintf("The run stopped because of %s.", reason),
-			HarnessAction: "The harness kept completed work and did not start another action.",
+			HarnessAction: action,
 			Question:      "What should happen next?",
 			Actions:       []string{"Continue", "Stop"},
 		}

@@ -136,6 +136,9 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 					updater.RecordSetup(s.roots.Data, "first_chat_sent", "unknown", "none", "")
 				}
 			}
+			if event.Type == events.ToolResult && data["delegate_status"] == "pending" && data["helper_ref"] != nil {
+				continue
+			}
 			if event.Type == events.ModelRetry {
 				if event.RetryIdleMS != nil {
 					sender.Observe(event.Type, event.TS, map[string]any{"cause": data["cause"], "wait_ms": data["waited_ms"], "reused": data["reused_connection"], "idle_ms": *event.RetryIdleMS})

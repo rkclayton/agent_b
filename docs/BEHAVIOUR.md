@@ -104,6 +104,7 @@ timer cmd/harness/install_mode.go 1
 timer cmd/harness/lifetime_windows.go 1
 timer cmd/harness/startup_failure.go 1
 timer internal/agent/capacity.go 1
+timer internal/agent/delegate_delivery.go 1
 timer internal/agent/photo.go 1
 timer internal/agent/run.go 1
 timer internal/agent/run_phases.go 2

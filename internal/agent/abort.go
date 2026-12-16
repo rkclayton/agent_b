@@ -184,7 +184,7 @@ func (r *Runner) abortReason(sessionID, runID string) string {
 	return "aborted_mid_run"
 }
 
-func (r *Runner) recordAbort(s *session.Session, runID, reason, detail string) string {
+func (r *Runner) recordAbort(s *session.Session, runID, reason, detail string, helpers ...stoppingPoints) string {
 	key := flightKey(s.ID, runID)
 	r.flights.mu.Lock()
 	if r.flights.recorded[key] {
@@ -212,6 +212,10 @@ func (r *Runner) recordAbort(s *session.Session, runID, reason, detail string) s
 		"tool_in_flight":         map[string]any{"name": state.ToolName, "arguments": state.ToolArguments},
 		"partial_output":         map[string]any{"reasoning": state.PartialReasoning, "content": state.PartialContent, "tool_calls": partialCalls, "tool_result": state.PartialToolOutput},
 		"possibly_written_paths": state.PossiblePaths, "paths_complete": state.PathsComplete, "unverified": len(state.PossiblePaths) > 0,
+	}
+	if len(helpers) != 0 && helpers[0].HelpersKept+helpers[0].HelpersCancelled != 0 {
+		data["helpers_kept"] = helpers[0].HelpersKept
+		data["helpers_cancelled"] = helpers[0].HelpersCancelled
 	}
 	r.bus.Publish(events.New(events.RunAborted, s.ID, runID, data))
 	encoded, _ := json.MarshalIndent(data, "", "  ")
@@ -254,12 +258,12 @@ func abortRequestSummary(message events.Message) events.Message {
 	return message
 }
 
-func (r *Runner) stopped(s *session.Session, runID string, turn int, detail string) (string, string, int) {
+func (r *Runner) stopped(s *session.Session, runID string, turn int, detail string, helpers stoppingPoints) (string, string, int) {
 	reason := r.abortReason(s.ID, runID)
 	if strings.TrimSpace(detail) == "" {
 		detail = "cancellation requested"
 	}
-	return reason, r.recordAbort(s, runID, reason, detail), turn
+	return reason, r.recordAbort(s, runID, reason, detail, helpers), turn
 }
 
 func abortDetail(boundExceeded bool) string {

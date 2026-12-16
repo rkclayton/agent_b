@@ -42,7 +42,7 @@ func (x *runState) helperDelta(text string, now time.Time) {
 	if rate <= 0 {
 		return
 	}
-	x.r.bus.PublishTransient(events.New(events.DelegatedUsage, x.s.ParentSessionID, x.runID, map[string]any{"child_id": x.s.ID, "status": "running", "stage": "call_model", "turn": x.turn, "live": true, "rate": rate}))
+	x.r.bus.PublishTransient(events.New(events.DelegatedUsage, x.s.ParentSessionID, x.runID, map[string]any{"child_id": x.s.ID, "ref": helperReference(x.s), "status": "running", "stage": "call_model", "turn": x.turn, "live": true, "rate": rate}))
 }
 
 // helperTotals is a finished helper's total output tokens and its average speed over the time

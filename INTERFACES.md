@@ -315,6 +315,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
 ## Events
 
 - `tool.result.ms` is the time the call ran; a wait for the person to answer its approval is not in it and is carried as `approval_wait_ms` when there was one (item 363). Chat shows a step's time only once it has a result.
+- A running helper may return `delegate_status:pending` with `helper_ref` as the call's one model tool result. Its eventual `tool.result` with `delegate_update:true` replaces the same projected row without incrementing tool calls. The corresponding check-ins and final answer are separately appended as `role:developer,category:delegated` messages carrying bounded helper evidence without user authority. They are replayed in place after the original tool-call group. Every `delegate.usage` record carries the journal-only `ref`. This reference and the delivery records add no shared telemetry fields.
 - `tool.result` may carry `harness_note` (item 2eo): what the harness did around the call — an operator-identity override that succeeded, was denied, failed,
   or was canceled. It is never part of the result content the model reads (which is exactly what the tool returned);
   Chat draws it as its own `harness · <note>` line above the tool row. The byte-window, line-window and context-clamp headers remain in the content.

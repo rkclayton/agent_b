@@ -753,14 +753,16 @@ func projectToolResult(next Snapshot, record Record, data map[string]any, live b
 			next.OutsideSource = source
 		}
 	}
-	next.Activity.StateStartedAt = eventMillis(record.Event)
-	next.Activity.ActiveTool = ""
-	next.Activity.ToolStartedAt, next.Activity.ToolTarget, next.Activity.ToolLastLine = 0, "", ""
-	next.Tools = cloneTools(next.Tools)
-	for index := range next.Tools {
-		if next.Tools[index].Name == stringValue(data["name"]) {
-			next.Tools[index].Calls++
-			break
+	if !boolValue(data["delegate_update"]) {
+		next.Activity.StateStartedAt = eventMillis(record.Event)
+		next.Activity.ActiveTool = ""
+		next.Activity.ToolStartedAt, next.Activity.ToolTarget, next.Activity.ToolLastLine = 0, "", ""
+		next.Tools = cloneTools(next.Tools)
+		for index := range next.Tools {
+			if next.Tools[index].Name == stringValue(data["name"]) {
+				next.Tools[index].Calls++
+				break
+			}
 		}
 	}
 	// Store owns its live snapshot. A tool result changes one already-indexable

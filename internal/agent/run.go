@@ -399,6 +399,10 @@ func (r *Runner) SetDelegateFileCoordinator(value *tools.FileCoordinator) { r.de
 
 func (r *Runner) id(prefix string) string { return fmt.Sprintf("%s-%d", prefix, r.ids.Add(1)) }
 
+func helperReference(child *session.Session) string {
+	return "helper-" + strings.TrimPrefix(child.ID, child.ParentSessionID+"-delegate-e-")
+}
+
 func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, request tools.DelegateRequest) (tools.DelegateResult, error) {
 	if readOnlyRequest.MatchString(request.Task) || reviewRequest.MatchString(request.Task) && !editRequest.MatchString(request.Task) {
 		ctx = context.WithValue(ctx, worktreeScopeKey{}, worktreeReview)
@@ -436,8 +440,17 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 		workspace = copy.Root
 	}
 	parentRoom := max(0, parentState.Budget.NCtx-guardedPromptTokens(parentState.Budget))
+	childID := parent.ID + "-delegate-" + r.id("e")
+	if helper := helperDeliveryFrom(ctx); helper != nil {
+		childID = parent.ID + "-delegate-e-" + strings.TrimPrefix(helper.ref, "helper-")
+		helper.mu.Lock()
+		helper.started = time.Now()
+		helper.lastAt = helper.started
+		helper.mu.Unlock()
+		wakeHelper(helper.wake)
+	}
 	child := &session.Session{
-		ID: parent.ID + "-delegate-" + r.id("e"), Label: "delegate", Role: "e", AgentID: parentState.AgentID, OwnerID: parentState.OwnerID,
+		ID: childID, Label: "delegate", Role: "e", AgentID: parentState.AgentID, OwnerID: parentState.OwnerID,
 		ParentSessionID: parent.ID,
 		ConnectionID:    connectionID, Workspace: workspace,
 		SkillsRoot: parent.SkillsRoot, SkillStateRoot: parent.SkillStateRoot,
@@ -456,7 +469,7 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 	if parent.ExternalContentSeen() {
 		child.MarkOutsideContent(parent.OutsideSource())
 	}
-	ref := "helper-" + strings.TrimPrefix(child.ID, parent.ID+"-delegate-e-")
+	ref := helperReference(child)
 	task := request.Task
 	if len(request.Evidence) > 0 {
 		earlier, err := r.helperEvidence(parent.ID, request.Evidence)
@@ -479,10 +492,7 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 		result.Transcript = child.MessagesCopy()
 		result.Checks, result.MoreChecks = tools.DelegateChecks(result.Transcript)
 		result.DurationMS = time.Since(started).Milliseconds()
-		result.ToolCalls = 0
-		for _, tool := range child.Snapshot().Tools {
-			result.ToolCalls += tool.Calls
-		}
+		result.ToolCalls = r.helperCallCount(child.ID)
 		result.Untrusted = child.ExternalContentSeen()
 		result.Steps, result.StepsDropped = r.helperStepsOf(child.ID)
 		result.Tokens, result.Rate = helperTotals(result.Steps)
@@ -519,10 +529,10 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 			result.Summary = realPaths(lastAssistantSummary(child.MessagesCopy()), copy.Root, aside)
 		}
 	}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && (reason != "done" || copy != nil) {
 		keepUnfinished()
-		settle(tools.DelegateCancelled, "stopped before it finished")
 		result.Partial = true
+		settle(tools.DelegateCancelled, "stopped before it finished")
 		return result, ctx.Err()
 	}
 	if reason != "done" {
@@ -538,7 +548,7 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 		summary = "No summary was produced before the child stopped."
 		result.Partial = true
 	}
-	if tokens, _ := r.count(ctx, connection, summary); !result.Partial && parentRoom > 0 && tokens > parentRoom {
+	if tokens, _ := r.count(ctx, connection, summary); ctx.Err() == nil && !result.Partial && parentRoom > 0 && tokens > parentRoom {
 		message, _ := r.makeMessage(ctx, connection, "user", fmt.Sprintf("Tool access is now withdrawn. Rewrite your final answer within %d tokens and end on a complete sentence; do not request or call another tool.", parentRoom), "history", 0)
 		child.Append(message)
 		child.DisableTools()
@@ -1012,7 +1022,7 @@ func (r *Runner) withToolProgress(ctx context.Context, s *session.Session, runID
 		lastPublished = time.Now()
 		r.bus.PublishTransient(events.New(events.ToolProgress, s.ID, runID, map[string]any{"name": name, "line": line}))
 		if s.ParentSessionID != "" {
-			r.bus.PublishTransient(events.New(events.DelegatedUsage, s.ParentSessionID, runID, map[string]any{"child_id": s.ID, "status": "running", "tool": name, "target": shortActivityTarget(args()), "turn": s.Snapshot().Run.Turn, "live": true}))
+			r.bus.PublishTransient(events.New(events.DelegatedUsage, s.ParentSessionID, runID, map[string]any{"child_id": s.ID, "ref": helperReference(s), "status": "running", "tool": name, "target": shortActivityTarget(args()), "turn": s.Snapshot().Run.Turn, "live": true}))
 		}
 	})
 }
@@ -1440,7 +1450,7 @@ func (r *Runner) stage(s *session.Session, runID string, turn int, name string, 
 	r.setFlightStage(s.ID, runID, turn, name)
 	r.bus.Publish(events.New(events.Stage, s.ID, runID, map[string]any{"stage": name, "state": "enter", "turn": turn, "ms": 0}))
 	if s.ParentSessionID != "" {
-		r.bus.PublishTransient(events.New(events.DelegatedUsage, s.ParentSessionID, runID, map[string]any{"child_id": s.ID, "status": "running", "stage": name, "turn": turn, "live": true}))
+		r.bus.PublishTransient(events.New(events.DelegatedUsage, s.ParentSessionID, runID, map[string]any{"child_id": s.ID, "ref": helperReference(s), "status": "running", "stage": name, "turn": turn, "live": true}))
 	}
 	fn()
 	r.bus.Publish(events.New(events.Stage, s.ID, runID, map[string]any{"stage": name, "state": "exit", "turn": turn, "ms": time.Since(start).Milliseconds()}))

@@ -88,6 +88,9 @@ type runState struct {
 	toolArgumentMS                                  map[string]int
 	assistant                                       events.Message
 	results                                         []runToolResult
+	helpers                                         []*helperDelivery
+	helperWake                                      chan struct{}
+	helperNotes                                     []string
 	hooks                                           []config.Hook
 	toolNames                                       []string
 	capabilities                                    effectiveRequestCapabilities
@@ -148,6 +151,11 @@ func (r *Runner) runInPhases(ctx context.Context, s *session.Session, runID stri
 	}()
 	defer x.cleanupFileGrant()
 	defer x.cleanupFinalBudget()
+	defer func() {
+		if len(x.helpers) > 0 {
+			x.deliverHelpers(true)
+		}
+	}()
 	if outcome := x.start(); outcome.stop {
 		return outcome.reason, outcome.detail, outcome.turns
 	}
@@ -286,7 +294,8 @@ func (x *runState) start() runOutcome {
 		if x.wallExceeded.Load() {
 			return "wall_clock", fmt.Sprintf("guessed wall-clock backstop reached after %d seconds", x.runCfg.MaxWallClockSeconds), turn
 		}
-		return r.stopped(x.s, x.runID, turn, fallback)
+		x.deliverHelpers(true)
+		return r.stopped(x.s, x.runID, turn, fallback, x.points)
 	}
 	x.produced = map[string]delivery.Source{}
 	x.deliveryReady = true
@@ -337,6 +346,16 @@ func (x *runState) turnBoundary() runOutcome {
 	var windowErr error
 	if x.ctx.Err() != nil {
 		return x.stop(x.contextStop(x.turn, "cancellation requested"))
+	}
+	x.deliverHelpers(false)
+	if helper := helperDeliveryFrom(x.ctx); x.s.Role == "e" && helper != nil {
+		select {
+		case instruction := <-helper.instruction:
+			message, _ := r.makeMessage(x.ctx, x.connection, "user", "Updated task from the parent:\n"+instruction, "history", x.turn)
+			x.s.Append(message)
+			r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, map[string]any{"message": message}))
+		default:
+		}
 	}
 	if r.takeQueued != nil {
 		r.takeQueued(x.s, x.runID)
@@ -981,7 +1000,17 @@ func (x *runState) readAnswer() runOutcome {
 	r.bus.Publish(responseEvent)
 	if x.s.Role == "e" && x.s.ParentSessionID != "" {
 		r.recordHelperAnswer(x.s.ID, x.turn, x.answerStarted, x.firstOutput, x.answerEnded, x.response.Usage)
-		r.bus.Publish(events.New(events.DelegatedUsage, x.s.ParentSessionID, x.runID, map[string]any{"connection_id": x.connection.ID, "usage": responseData["usage"], "tool_calls": x.durableToolCalls}))
+		if helper := helperDeliveryFrom(x.ctx); helper != nil {
+			helper.mu.Lock()
+			helper.answers++
+			if text := strings.TrimSpace(x.response.Content); text != "" {
+				runes := []rune(text)
+				helper.findings = string(runes[:min(len(runes), 4000)])
+			}
+			helper.work = "Reading the model's answer"
+			helper.mu.Unlock()
+		}
+		r.bus.Publish(events.New(events.DelegatedUsage, x.s.ParentSessionID, x.runID, map[string]any{"child_id": x.s.ID, "ref": helperReference(x.s), "connection_id": x.connection.ID, "usage": responseData["usage"], "tool_calls": x.durableToolCalls}))
 	}
 	r.stage(x.s, x.runID, x.turn, "parse", func() {})
 	if silent {
@@ -1045,6 +1074,15 @@ func (x *runState) readAnswer() runOutcome {
 		if stopReason != "done" {
 			return x.stop(stopReason, stopDetail, x.turn)
 		}
+		for len(x.helpers) > 0 || len(x.helperNotes) > 0 {
+			if x.ctx.Err() != nil {
+				return x.stop(x.contextStop(x.turn, "waiting for helpers canceled"))
+			}
+			if x.deliverHelpers(false) {
+				return runAgainOutcome
+			}
+			x.waitForHelper(x.helpers)
+		}
 		x.deliveryAnswer = finalContent
 		if r.skills != nil && !r.skillsDisabled(x.ctx, x.s) {
 			if detail, err := r.skills.Proposal(x.ctx, x.s, x.runID); err != nil {
@@ -1073,6 +1111,9 @@ func (x *runState) runRawTool(item *runToolResult) {
 	r := x.r
 	start := time.Now()
 	ctx, hooks := x.ctx, x.hooks
+	if item.call.Name == "delegate" && item.args["action"] != nil {
+		ctx = tools.WithDelegateControl(ctx, x.controlHelper)
+	}
 	if toolWorktreeScope(ctx, x.s, item.args) == worktreeReview {
 		ctx = context.WithValue(ctx, worktreeScopeKey{}, worktreeReview)
 		hooks = nil
@@ -1096,7 +1137,10 @@ func (x *runState) runRawTool(item *runToolResult) {
 		item.content = before.refusal
 		item.failureClass = ClassDenied
 	} else {
-		r.setFlightTool(x.s.ID, x.runID, x.turn, item.durableCall, item.args)
+		background := item.call.Name == "delegate" && helperDeliveryFrom(ctx) != nil
+		if !background {
+			r.setFlightTool(x.s.ID, x.runID, x.turn, item.durableCall, item.args)
+		}
 		if item.call.Name == "call_service" && item.args["credential_lookup"] != nil || item.call.Name == "shell" && item.args["ssh_login"] != nil {
 			ctx = tools.WithCredentialRequest(ctx, x.credentialRequest)
 		}
@@ -1127,7 +1171,7 @@ func (x *runState) runRawTool(item *runToolResult) {
 				item.content = "Visualization result_id: " + item.call.ID + "\n" + item.content
 			}
 		}
-		if item.args["visualization_only"] != true && !compactStructuredResult(item) {
+		if !background && item.args["visualization_only"] != true && !compactStructuredResult(item) {
 			r.setFlightToolOutput(x.s.ID, x.runID, item.content)
 		}
 		if compactStructuredResult(item) {
@@ -1195,15 +1239,25 @@ func (x *runState) runRawTool(item *runToolResult) {
 
 func (x *runState) runRawTools() {
 	r := x.r
+	lastWritingHelper := -1
+	for index, item := range x.results {
+		if item.call.Name == "delegate" && item.args["write"] == true {
+			lastWritingHelper = index
+		}
+	}
 	for start := 0; start < len(x.results); {
 		end := start + 1
+		delegating := x.results[start].call.Name == "delegate"
 		if r.tools.Reads(x.results[start].call.Name, x.results[start].args) {
-			for end < len(x.results) && r.tools.Reads(x.results[end].call.Name, x.results[end].args) {
+			for end < len(x.results) && (x.results[end].call.Name == "delegate") == delegating && r.tools.Reads(x.results[end].call.Name, x.results[end].args) {
 				end++
 			}
 		}
 		for base := start; base < end; base += 4 {
 			limit := min(end, base+4)
+			if delegating && (base > lastWritingHelper || len(x.results) == 1) && x.startIndependentHelpers(x.results[base:limit]) {
+				continue
+			}
 			var wait sync.WaitGroup
 			for index := base; index < limit; index++ {
 				item := &x.results[index]
@@ -1217,7 +1271,17 @@ func (x *runState) runRawTools() {
 				}
 				r.bus.Publish(events.New(events.ToolCallEvent, x.s.ID, x.runID, data))
 				if x.s.ParentSessionID != "" {
-					r.bus.PublishTransient(events.New(events.DelegatedUsage, x.s.ParentSessionID, x.runID, map[string]any{"child_id": x.s.ID, "status": "running", "tool": item.call.Name, "target": shortActivityTarget(item.args), "turn": x.turn, "live": true}))
+					r.countHelperCall(x.s.ID)
+					if helper := helperDeliveryFrom(x.ctx); helper != nil {
+						helper.mu.Lock()
+						helper.calls++
+						helper.work = "Running " + item.call.Name
+						if helper.calls-helper.lastCalls >= tools.DelegateCheckInCalls {
+							wakeHelper(helper.wake)
+						}
+						helper.mu.Unlock()
+					}
+					r.bus.PublishTransient(events.New(events.DelegatedUsage, x.s.ParentSessionID, x.runID, map[string]any{"child_id": x.s.ID, "ref": helperReference(x.s), "status": "running", "tool": item.call.Name, "target": shortActivityTarget(item.args), "turn": x.turn, "live": true}))
 				}
 				wait.Add(1)
 				go func(item *runToolResult) { defer wait.Done(); x.runRawTool(item) }(item)
@@ -1293,9 +1357,11 @@ func unappliedWrite(item *runToolResult) string {
 
 func (x *runState) finishOrRunToolsStep() runOutcome {
 	r := x.r
+	keepStoppedBatch := false
 	x.results = []runToolResult{}
 	r.stage(x.s, x.runID, x.turn, "dispatch", func() {
 		for index, call := range x.toolCalls {
+			keepStoppedBatch = keepStoppedBatch || call.Name == "delegate"
 			var args map[string]any
 			decoded, err := tools.DecodeArgs(call.Arguments)
 			if err == nil {
@@ -1316,6 +1382,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 		x.runRawTools()
 		for index := range x.results {
 			item := &x.results[index]
+			x.countHelperResult(*item)
 			if item.argErr == nil {
 				if item.ok {
 					fileMetadata := producedFileMetadata(x.s, item.call.Name, item.args)
@@ -1325,7 +1392,14 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 					x.recordToolOutput(item)
 				}
 			}
-			if x.ctx.Err() != nil {
+			stopped := x.ctx.Err() != nil
+			if stopped && keepStoppedBatch {
+				markHelperStopped(item)
+				if item.content == "" {
+					item.content = "Cancelled before a result was available."
+				}
+			}
+			if stopped && !keepStoppedBatch {
 				if item.call.Name == "search" && item.metadata["search_status"] != nil || item.metadata["file_changes"] != nil {
 					data := toolResultEventData(x.turn, item.call.ID, item.call.Name, item.content, item.failureClass, item.ok, item.operatorContext, item.untrusted, item.ms, 0, item.metadata)
 					r.bus.Publish(events.New(events.ToolResult, x.s.ID, x.runID, data))
@@ -1340,9 +1414,11 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 				allowance /= len(x.results) - index
 			}
 			allowance = resultAllowance(x.budget, allowance)
-			item.content, item.ok, item.metadata, resultTokens = r.fitWindowResult(
-				x.ctx, x.s, x.connection, item.call.Name, item.args, item.content, item.ok, item.metadata, resultTokens, allowance, item.operatorContext,
-			)
+			if !stopped {
+				item.content, item.ok, item.metadata, resultTokens = r.fitWindowResult(
+					x.ctx, x.s, x.connection, item.call.Name, item.args, item.content, item.ok, item.metadata, resultTokens, allowance, item.operatorContext,
+				)
+			}
 			if remainingResultTokens >= 0 {
 				remainingResultTokens = max(0, remainingResultTokens-resultTokens)
 			}
@@ -1356,7 +1432,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 			x.publishGeneratedImages(item)
 		}
 	})
-	if x.ctx.Err() != nil {
+	if x.ctx.Err() != nil && !keepStoppedBatch {
 		return x.stop(x.contextStop(x.turn, "tool execution canceled"))
 	}
 	r.stage(x.s, x.runID, x.turn, "append", func() {
@@ -1418,6 +1494,9 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 		}
 		x.guardLines = nil
 	})
+	if x.ctx.Err() != nil {
+		return x.stop(x.contextStop(x.turn, "tool execution canceled"))
+	}
 	for _, item := range x.results {
 		eventArgs := sanitizedToolArguments(item.call.Name, item.args)
 		var reason, detail, prior string

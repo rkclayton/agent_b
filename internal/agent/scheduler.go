@@ -970,6 +970,10 @@ func (s *Scheduler) publishRunStoppedLocked(sessionID, runID, reason, detail str
 		if points, ok := s.runner.stopping.take(sessionID, runID); ok {
 			data["stopping_points"] = points.record()
 			data["tools_called"] = points.toolsCalledRecord() // item 36s (e)
+			if strings.HasPrefix(reason, "aborted_") && points.HelpersKept+points.HelpersCancelled > 0 {
+				data["helpers_kept"] = points.HelpersKept
+				data["helpers_cancelled"] = points.HelpersCancelled
+			}
 		}
 	}
 	payload := events.WithHuman(events.RunStopped, data)

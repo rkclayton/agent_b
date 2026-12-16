@@ -19,10 +19,28 @@ const (
 type helperStepLog struct {
 	steps   []tools.DelegateStep
 	dropped int
+	calls   int
 	// results are the helper's own service results by call id, for aggregate and
 	// ids_from; the oldest go first past the bound, and all go when the helper ends
 	results      []helperKeptResult
 	resultsBytes int
+}
+
+func (r *Runner) countHelperCall(childID string) {
+	r.delegateMu.Lock()
+	defer r.delegateMu.Unlock()
+	if log := r.helperSteps[childID]; log != nil {
+		log.calls++
+	}
+}
+
+func (r *Runner) helperCallCount(childID string) int {
+	r.delegateMu.Lock()
+	defer r.delegateMu.Unlock()
+	if log := r.helperSteps[childID]; log != nil {
+		return log.calls
+	}
+	return 0
 }
 
 type helperKeptResult struct{ id, content string }

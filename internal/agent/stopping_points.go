@@ -15,6 +15,8 @@ type stoppingPoints struct {
 	TodoDone               int   `json:"todo_done"`
 	CommandOKAfterEdit     int   `json:"command_ok_after_edit"` // a command that succeeded directly after an edit
 	SharesPct              []int `json:"shares_pct"`            // the context's share of the usable window at each
+	HelpersKept            int   `json:"-"`
+	HelpersCancelled       int   `json:"-"`
 	lastWasEdit            bool
 	todoDone               int
 	// item 36s (e): each tool offered in the run and whether it was called at least once; tool

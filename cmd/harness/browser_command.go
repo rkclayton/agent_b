@@ -790,7 +790,7 @@ func browserWatchOwner(statePath string, owner int, created int64) {
 }
 
 func browserLaunchArgs(port int, profile string) []string {
-	return []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + strconv.Itoa(port), "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile, "--window-size=1280,800", "--disk-cache-size=67108864", "--media-cache-size=16777216", "about:blank"}
+	return []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--remote-debugging-port=" + strconv.Itoa(port), "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile, "--window-size=1280,800", "--disk-cache-size=67108864", "--media-cache-size=16777216", "about:blank"}
 }
 
 func removeLegacyBrowserProfiles(dataRoot, legacyRoot string) error {

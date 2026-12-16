@@ -408,7 +408,25 @@ function createShell(options = {}) {
     // Item 346: categories are organization only. A picker offers every other
     // category and New category…; creating and assigning are one action, and
     // Escape or a click away changes nothing.
-    const toggleGroup = (key, open) => { const values = new Set(panel.closedGroups || []); if (open) values.delete(key); else values.add(key); panel.closedGroups = [...values]; savePanel(); };
+    const bindGroupToggle = (details, heading, tile) => {
+      const update = () => {
+        setAttr(heading, "aria-expanded", String(details.open));
+        if (!tile) return;
+        const kind = details.open ? "folder-open" : "folder";
+        if (!tile.firstElementChild?.classList.contains("icon-" + kind)) tile.replaceChildren(shapeIcon(kind));
+      };
+      update();
+      details.addEventListener("toggle", () => {
+        if (!details.isConnected) return;
+        update();
+        const values = new Set(panel.closedGroups);
+        const key = details.dataset.group;
+        if (values.has(key) === !details.open) return;
+        if (details.open) values.delete(key); else values.add(key);
+        panel.closedGroups = [...values];
+        savePanel();
+      });
+    };
     const picker = (menu, exclude, apply) => {
       let choices = menu.querySelector(".chat-list-move-choices");
       if (choices) return void choices.remove();
@@ -447,8 +465,11 @@ function createShell(options = {}) {
       if (place !== "recent") details.dataset.category = place;
       const heading = document.createElement("summary"); heading.className = "chat-list-group-name";
       const label = node("span", "chat-list-folder-name"); label.textContent = name;
-      heading.append(shapeIcon(icon), folderEditState?.mode === "rename" && folderEditState.id === place ? folderEditor() : label, ...extra.filter((item) => !item.classList.contains("shell-menu")));
-      details.addEventListener("toggle", () => { toggleGroup(key, details.open); heading.firstElementChild?.replaceWith(shapeIcon(details.open ? "folder-open" : "folder")); });
+      const glyph = shapeIcon(icon);
+      const tile = place === "recent" ? node("span", "chat-list-icon-tile") : null;
+      if (tile) tile.append(glyph);
+      heading.append(tile || glyph, folderEditState?.mode === "rename" && folderEditState.id === place ? folderEditor() : label, ...extra.filter((item) => !item.classList.contains("shell-menu")));
+      bindGroupToggle(details, heading);
       details.append(heading, ...extra.filter((item) => item.classList.contains("shell-menu"))); chatList.append(details); return details;
     };
     const folderRow = (item, place, parent) => {
@@ -456,10 +477,10 @@ function createShell(options = {}) {
       const details = document.createElement("details"); details.className = "chat-list-folder"; details.dataset.folder = item.key; details.dataset.group = key; details.open = !closedGroups.has(key);
       const heading = document.createElement("summary"); heading.title = item.path;
       const label = node("span", "chat-list-folder-name"); label.textContent = item.label;
-      const icon = shapeIcon(details.open ? "folder-open" : "folder");
+      const tile = node("span", "chat-list-icon-tile");
+      bindGroupToggle(details, heading, tile);
       if (item.base) {
-        heading.append(icon, label);
-        details.addEventListener("toggle", () => { toggleGroup(key, details.open); heading.firstElementChild?.replaceWith(shapeIcon(details.open ? "folder-open" : "folder")); });
+        heading.append(tile, label);
         details.append(heading);
         parent.append(details);
         return details;
@@ -471,8 +492,7 @@ function createShell(options = {}) {
         const removal = button("Remove from category", "Remove this folder from the category", "chat-list-menu-action"); removal.onclick = () => { menuControllers.get(menu)?.close(); void assign(subject, place)({}); };
         menu.append(move, removal);
       });
-      heading.append(icon, label, more);
-      details.addEventListener("toggle", () => { toggleGroup(key, details.open); icon.replaceWith(shapeIcon(details.open ? "folder-open" : "folder")); });
+      heading.append(tile, label, more);
       details.append(heading, menu); parent.append(details); return details;
     };
     const renderRow = (session, parent, place, standalone = false) => {

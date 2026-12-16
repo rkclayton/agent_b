@@ -877,3 +877,92 @@ test("the chat list marks the open chat and cues work in the name 32h", async ({
     await context.close();
   }
 });
+
+test("39d sidebar tiles and native folder disclosures persist", async ({ browser }, testInfo) => {
+  const origin = "http://localhost:59999";
+  const row = { role: "b", agent_id: "agent_b", complete: true, runnable: true, chat: [], run: { status: "idle" }, last_activity: "2026-10-06T06:00:00Z" };
+  const snapshot = { sessions: {
+    one: { ...row, id: "one", label: "Invoice notes", workspace: "C:\\work\\acme\\Invoices" },
+    two: { ...row, id: "two", label: "Garden notes", workspace: "C:\\work\\acme\\Garden" },
+  }, config: { agents: [{ name: "agent_b" }] }, profiles: { names: [] }, build: {} };
+  const tree = { chats: [{ id: "one" }, { id: "two" }], categories: [] };
+  let writes = 0;
+  const open = async (storageState) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, storageState });
+    await context.addInitScript(data => {
+      globalThis.EventSource = class {
+        constructor() { this.listeners = new Map(); setTimeout(() => {
+          this.onopen?.();
+          const event = { data: JSON.stringify({ type: "snapshot", data }) };
+          for (const listener of this.listeners.get("snapshot") || []) listener(event);
+        }); }
+        addEventListener(type, listener) { this.listeners.set(type, [...(this.listeners.get(type) || []), listener]); }
+        close() {}
+      };
+    }, snapshot);
+    const page = await context.newPage();
+    await page.route("**/*", route => {
+      const request = route.request(), path = new URL(request.url()).pathname;
+      if (path === "/chat") return route.fulfill({ contentType: "text/html", body: indexHTML });
+      if (path === "/api/state") return route.fulfill({ json: snapshot });
+      if (path === "/api/repositories") return route.fulfill({ json: Object.values(snapshot.sessions).map(chat => ({ repo: chat.workspace })) });
+      if (path === "/api/chats/tree") {
+        if (request.method() === "POST") writes++;
+        return route.fulfill({ json: tree });
+      }
+      if (path.startsWith("/api/")) return route.fulfill({ json: {} });
+      return route.fulfill({ path: webRoot + path.replace(/^\/static\//, "") });
+    });
+    await page.goto(origin + "/chat?setup=skip");
+    return { context, page };
+  };
+  let { context, page } = await open();
+  const heading = (name) => page.locator(".chat-list-folder > summary").filter({ hasText: name });
+  try {
+    const invoices = heading("Invoices");
+    const garden = heading("Garden");
+    const recent = page.locator(".chat-list-group.recent > summary");
+    await expect(recent.locator(".chat-list-icon-tile > .icon-clock")).toBeVisible();
+    await expect(invoices).toHaveAttribute("aria-expanded", "true");
+    await invoices.locator(".chat-list-folder-name").click();
+    await expect(invoices).toHaveAttribute("aria-expanded", "false");
+    await expect(invoices.locator(".icon-folder")).toBeVisible();
+    await invoices.locator(".chat-list-icon-tile").click();
+    await expect(invoices).toHaveAttribute("aria-expanded", "true");
+    await expect(invoices.locator(".icon-folder-open")).toBeVisible();
+    await garden.press("Space");
+    await expect(garden).toHaveAttribute("aria-expanded", "false");
+    await garden.press("Enter");
+    await expect(garden).toHaveAttribute("aria-expanded", "true");
+    await garden.press("Enter");
+    await expect(garden).toHaveAttribute("aria-expanded", "false");
+    await invoices.hover();
+    await invoices.getByRole("button", { name: "Invoices folder menu" }).click();
+    await expect(page.getByRole("button", { name: "Add to category…" })).toBeVisible();
+    await expect(invoices).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await invoices.dispatchEvent("drop");
+    await expect(invoices).toHaveAttribute("aria-expanded", "true");
+    expect(writes).toBe(0);
+    const storageState = await context.storageState();
+    await context.close();
+    ({ context, page } = await open(storageState));
+    await expect(heading("Garden")).toHaveAttribute("aria-expanded", "false");
+    await expect(heading("Invoices")).toHaveAttribute("aria-expanded", "true");
+    for (const [width, height] of [[304,254],[1280,860],[1920,1080]]) {
+      await page.setViewportSize({ width, height });
+      const tile = heading("Invoices").locator(".chat-list-icon-tile");
+      await expect(tile).toHaveCSS("border-radius", "6px");
+      await expect(tile).toHaveCSS("width", "22px");
+      await expect(tile).toHaveCSS("height", "22px");
+      await expect(tile).toHaveCSS("color", "rgb(60, 240, 138)");
+      await expect(heading("Garden").locator(".chat-list-icon-tile")).toHaveCSS("color", "rgb(112, 125, 139)");
+      const issues = await page.evaluate(collectLayoutSnapshot, ".chat-list");
+      expect(auditLayoutSnapshot(issues)).toEqual([]);
+      const path = process.env.PROOF ? join(process.env.PROOF, "folder-tiles-" + width + ".png") : testInfo.outputPath("folder-tiles-" + width + ".png");
+      await page.screenshot({ path });
+    }
+  } finally {
+    await context.close();
+  }
+});

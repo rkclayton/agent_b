@@ -262,6 +262,22 @@ func (s *Store) ToolResult(sessionID, key string) (ChatEntry, bool) {
 	return FindToolResult(s.states[sessionID].Chat, key)
 }
 
+func (s *Store) FeedbackAnswer(sessionID, key string, index int) (string, string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	chat := s.states[sessionID].Chat
+	if index < 0 || index >= len(chat) || chat[index].Key != key {
+		return "", ""
+	}
+	item := chat[index]
+	if item.Type == "tool" {
+		v, _ := item.Result["visualization"].(map[string]any)
+		text, _ := v["text"].(string)
+		return item.RunID, text
+	}
+	return item.RunID, item.Text
+}
+
 // FeedbackEntry checks the visible history position supplied by the client.
 // A stale position is refused without loading or searching another page.
 func (s *Store) FeedbackEntry(sessionID, key string, index int) bool {

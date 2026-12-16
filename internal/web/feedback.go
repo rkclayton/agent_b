@@ -43,13 +43,15 @@ type feedbackRating struct {
 }
 
 type feedbackContent struct {
-	Version   int    `json:"version"`
-	Token     string `json:"request_token"`
-	Consent   bool   `json:"consent"`
-	Reviewed  bool   `json:"preview_confirmed"`
-	Comment   string `json:"comment,omitempty"`
-	Excerpt   string `json:"excerpt,omitempty"`
-	ExcerptOK bool   `json:"excerpt_opt_in,omitempty"`
+	Diagnostics bool   `json:"diagnostics_opt_in,omitempty"`
+	Rating      string `json:"rating,omitempty"`
+	Version     int    `json:"version"`
+	Token       string `json:"request_token"`
+	Consent     bool   `json:"consent"`
+	Reviewed    bool   `json:"preview_confirmed"`
+	Comment     string `json:"comment,omitempty"`
+	Excerpt     string `json:"excerpt,omitempty"`
+	ExcerptOK   bool   `json:"excerpt_opt_in,omitempty"`
 }
 
 type feedbackAck struct {
@@ -128,6 +130,28 @@ func (s *Server) feedbackContent(w http.ResponseWriter, r *http.Request) {
 		writeFeedbackError(w, http.StatusUnprocessableEntity, "preview_required")
 		return
 	}
+	if body.Diagnostics {
+		if request.Target.Index == nil || (body.Rating != "positive" && body.Rating != "negative") || body.ExcerptOK || s.writers == nil {
+			writeFeedbackError(w, 400, "invalid_payload")
+			return
+		}
+		run, answer := s.projector.FeedbackAnswer(request.Target.SessionID, request.Target.EntryKey, *request.Target.Index)
+		if run == "" {
+			writeFeedbackError(w, 404, "target_unavailable")
+			return
+		}
+		archive, err := s.feedbackArchive(request.Target.SessionID, run, answer)
+		if err != nil {
+			writeFeedbackError(w, 503, "unavailable")
+			return
+		}
+		postFeedback(w, r, "/v1/feedback/content", body, true, archive)
+		return
+	}
+	if body.Rating != "" {
+		writeFeedbackError(w, 400, "invalid_payload")
+		return
+	}
 	postFeedback(w, r, "/v1/feedback/content", body, true)
 }
 
@@ -179,7 +203,7 @@ func decodeFeedback(w http.ResponseWriter, r *http.Request, target any) bool {
 	return true
 }
 
-func postFeedback(w http.ResponseWriter, r *http.Request, path string, body any, content bool) {
+func postFeedback(w http.ResponseWriter, r *http.Request, path string, body any, content bool, archive ...[]byte) {
 	endpoint, synthetic := feedbackEndpoint(path)
 	if endpoint == "" {
 		writeFeedbackError(w, http.StatusNotFound, "endpoint_unavailable")
@@ -194,12 +218,20 @@ func postFeedback(w http.ResponseWriter, r *http.Request, path string, body any,
 		writeFeedbackError(w, http.StatusRequestEntityTooLarge, "too_large")
 		return
 	}
+	media := "application/json"
+	if len(archive) > 0 {
+		blob, media, err = diagnosticForm(body.(feedbackContent), archive[0])
+		if err != nil {
+			writeFeedbackError(w, 503, "unavailable")
+			return
+		}
+	}
 	request, err := http.NewRequestWithContext(r.Context(), http.MethodPost, endpoint, bytes.NewReader(blob))
 	if err != nil {
 		writeFeedbackError(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
-	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Content-Type", media)
 	if synthetic {
 		request.Header.Set("X-Agentb-Synthetic", "1")
 	}

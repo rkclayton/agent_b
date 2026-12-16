@@ -161,6 +161,12 @@ func (w *Writers) ProjectionCacheDir() string {
 	w.mu.Unlock()
 	return filepath.Join(filepath.Dir(dir), "cache", "projection")
 }
+func (w *Writers) FeedbackPaths(id string) (journal, chat, app string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return filepath.Join(w.chatDir, id+".jsonl"), w.paths[id], w.global.Name()
+}
+
 func (w *Writers) ChatDir() string { w.mu.Lock(); defer w.mu.Unlock(); return w.chatDir }
 
 // SetRetainedResults connects profile writers to one installation quota before

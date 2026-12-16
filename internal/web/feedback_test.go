@@ -1,10 +1,14 @@
 package web
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -114,7 +118,7 @@ func TestFeedbackTransport(t *testing.T) {
 		}
 	}
 
-	content := feedbackContent{Version: 1, Token: strings.Repeat("c", 32), Consent: true, Comment: "FixtureAccount at 192.0.2.1 and ::1", Excerpt: "Visible prose", ExcerptOK: true}
+	content := feedbackContent{Version: 1, Token: strings.Repeat("c", 32), Consent: true, Comment: "FixtureAccount at 192.168.1.10 and ::1", Excerpt: "Visible prose", ExcerptOK: true}
 	post("content", target, content, http.StatusUnprocessableEntity)
 	content.Reviewed = true
 	post("content", target, content, http.StatusUnprocessableEntity)
@@ -152,4 +156,72 @@ func TestFeedbackTransport(t *testing.T) {
 	post("rating", chatTarget, rating, http.StatusServiceUnavailable)
 	t.Setenv("AGENTB_FEEDBACK_FIXTURE_URL", "https://example.test")
 	post("rating", chatTarget, rating, http.StatusNotFound)
+}
+
+func TestFeedbackDiagnosticTailAndScrubbing38v(t *testing.T) {
+	dir := t.TempDir()
+	writers, err := events.NewWriters(filepath.Join(dir, "logs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writers.Close()
+	s := Server{writers: writers}
+	secret := "sk-" + strings.Repeat("standin", 5)
+	answer := "Summary\n" + secret + "\npassword=fixturePass\ntoken: fixtureToken\nhttps://example.org\n192.168.1.10\nsomeone@example.org\nDone"
+	journal, _, _ := writers.FeedbackPaths("s1")
+	file, err := os.Create(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := json.NewEncoder(file)
+	for i := 0; i < 12000; i++ {
+		if err := enc.Encode(map[string]any{"seq": i, "session_id": "s1", "run_id": "r1", "type": "model.request", "data": map[string]any{"turn": i, "model_file": "fixture.gguf", "connection_kind": "fixture", "params": map[string]any{"temperature": 0.4}, "prompt_prefix": secret}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := s.feedbackArchive("s1", "r1", answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reader.File) != 5 || len(raw) > 1<<20 {
+		t.Fatal("archive size")
+	}
+	t.Log("12000 events compressed bytes", len(raw))
+	for _, f := range reader.File {
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(r)
+		r.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, marker := range []string{secret, "fixturePass", "fixtureToken", "example.org", "192.168.1.10"} {
+			if bytes.Contains(data, []byte(marker)) {
+				t.Fatal("private value in", f.Name)
+			}
+		}
+		switch f.Name {
+		case "answer.txt":
+			if !strings.Contains(string(data), "Summary\n[redacted]") || !strings.HasSuffix(string(data), "Done") {
+				t.Fatal("answer")
+			}
+		case "run.jsonl":
+			if len(data) > 512<<10 || !bytes.Contains(data, []byte(`"seq":11999`)) || bytes.Contains(data, []byte(`"seq":0,`)) {
+				t.Fatal("tail")
+			}
+		case "app.json":
+			if !bytes.Contains(data, []byte(`"tail_only":true`)) || !bytes.Contains(data, []byte(`"temperature":0.4`)) {
+				t.Fatal("snapshot")
+			}
+		}
+	}
 }

@@ -4,7 +4,7 @@ import { renderMarkdown } from "./markdown.js";
 import { changeDetail, changedFiles, partialComparison, partialNoteMemory, renderFileChanges } from "./file-changes.js";
 import { createSourceCards, recordCitationSource } from "./chat-citations.js";
 import { createResponseActions, speech } from "./response-actions.js";
-import { openFeedback, visibleFeedbackText } from "./feedback.js";
+import { openFeedback } from "./feedback.js";
 import { createVisualization } from "./visualization.js";
 import { setWaitProgress, waitElement } from "./wait.js";
 import { operatorLogEntry } from "./operator-log.js";
@@ -1080,8 +1080,7 @@ function responseActionsRow(session, view, item, block) {
         if (index < 0 || current.chat.findLastIndex(candidate => candidate.key === entry.key) !== index) return;
       }
       const target = { session_id: session.id, entry_key: entry.key, index: Number(current.history_start || 0) + index };
-      const answer = block && view.blocks.get(block.key)?.answer;
-      openFeedback({ target, label: chatName(current), excerpt: answer ? () => visibleFeedbackText(answer) : null }, trigger, value);
+      openFeedback({ target, label: chatName(current) }, trigger, value);
     };
     view.actions = { item, node: createResponseActions(document, { id: item.key, markdown: block ? item.text : "", spoken, rate }) };
   }

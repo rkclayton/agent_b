@@ -29,7 +29,14 @@ before(async () => {
   receiver = createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
-    deliveries.push({ path: request.url, body: JSON.parse(Buffer.concat(chunks).toString()) });
+    const bytes=Buffer.concat(chunks),type=request.headers["content-type"];
+    if(type.startsWith("multipart/")){
+      const form=await new Response(bytes,{headers:{"content-type":type}}).formData();
+      assert.deepEqual([...form.keys()],["feedback","diagnostics"]);
+      assert.equal(form.get("diagnostics").type,"application/zip");
+      const zip=Buffer.from(await form.get("diagnostics").arrayBuffer());
+      deliveries.push({path:request.url,body:JSON.parse(form.get("feedback")),zip});
+    } else deliveries.push({ path: request.url, body: JSON.parse(bytes.toString()) });
     response.writeHead(201, { "Content-Type": "application/json" });
     response.end(JSON.stringify({ accepted: true, ...(request.url.endsWith("/content") && { receipt: "fixture_receipt_0123456789abcdefghij", expires_at: "2030-01-01T00:00:00Z" }) }));
   });
@@ -47,11 +54,26 @@ after(async () => {
   receiver?.close();
 });
 
+async function capture(thumb,question){
+  assert.equal(await panel().locator(".feedback-thumb."+thumb).count(),1);
+  assert.equal(await panel().locator("textarea").count(),1);
+  assert.equal(await panel().locator("button").count(),2);
+  assert.equal(await panel().locator(".feedback-include em").innerText(),"(may contain chat data)");
+  assert.ok(await panel().getByLabel(question).isVisible());
+  for(const [width,height] of [[304,254],[1920,1080],[1280,860]]){
+    await page.setViewportSize({width,height});
+    const box=await panel().boundingBox();
+    assert.ok(box.x>=0 && box.y>=0 && box.x+box.width<=width && box.y+box.height<=height);
+    assert.ok(await panel().evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    if(out)await page.screenshot({path:join(out,thumb+"-"+width+".png")});
+  }
+}
+
 test("a thumb alone and Send delivers the rating, and the thumb stays lit 38d", async () => {
   await answer("first answer to rate");
   await lastThumb("positive").click();
   await panel().waitFor();
-  assert.equal(await panel().getByRole("button", { name: "Good" }).getAttribute("aria-pressed"), "true", "the clicked thumb is chosen");
+  await capture("positive","What would you like to tell us?");
   assert.equal(await panel().locator("input[type=checkbox]").isChecked(), false, "the answer is not included unless ticked");
   if (out) {
     await mkdir(out, { recursive: true });
@@ -66,22 +88,26 @@ test("a thumb alone and Send delivers the rating, and the thumb stays lit 38d", 
   assert.equal(await lastThumb("positive").getAttribute("aria-pressed"), "true", "the thumb on the end line stays lit");
 });
 
-test("a thumb, both boxes and the answer go in one Send 38d", async () => {
+test("one thumb, optional text and diagnostics in one Send 38v", async () => {
   await answer("second answer to rate");
   await lastThumb("negative").click();
   await panel().waitFor();
-  await panel().getByLabel("What worked?").fill("it found the file");
-  await panel().getByLabel("What didn't?").fill("it took too long");
-  await panel().getByLabel("Include this answer").check();
+  await capture("negative","What can we improve?");
+  await panel().getByLabel("What can we improve?").fill("it took too long");
+  await panel().getByLabel(/Send additional diagnostics/).check();
   const sent = deliveries.length;
   await panel().getByRole("button", { name: "Send" }).click();
   await panel().waitFor({ state: "detached" });
   const fresh = deliveries.slice(sent);
-  assert.deepEqual(fresh.map((delivery) => delivery.path), ["/v1/feedback/rating", "/v1/feedback/content"]);
-  assert.equal(fresh[0].body.rating, "negative");
-  assert.match(fresh[1].body.comment, /What worked: it found the file/);
-  assert.match(fresh[1].body.comment, /What didn't: it took too long/);
-  assert.ok(fresh[1].body.excerpt_opt_in && fresh[1].body.excerpt.length > 0, "the answer as shown is attached");
+  assert.deepEqual(fresh.map(d=>d.path),["/v1/feedback/content"]);
+  const {body,zip}=fresh[0];
+  assert.equal(body.rating,"negative");
+  assert.equal(body.comment,"it took too long");
+  assert.equal(body.diagnostics_opt_in,true);
+  assert.equal(body.client,"windows");
+  assert.equal(zip.subarray(0,2).toString(),"PK");
+  for(const name of ["answer.txt","run.jsonl","chat.jsonl","errors.jsonl","app.json"]) assert.ok(zip.includes(name));
+  console.log("diagnostic bytes",zip.length);
 });
 
 test("text holding a key is refused on one line, kept, and nothing is sent until it is fixed 38d", async () => {
@@ -89,7 +115,7 @@ test("text holding a key is refused on one line, kept, and nothing is sent until
   await lastThumb("negative").click();
   await panel().waitFor();
   const key = "sk-" + "standin".repeat(4);
-  const box = panel().getByLabel("What didn't?");
+  const box = panel().getByLabel("What can we improve?");
   await box.fill(`it pasted my key ${key}`);
   const sent = deliveries.length;
   await panel().getByRole("button", { name: "Send" }).click();
@@ -110,12 +136,12 @@ test("closing the panel or leaving the chat sends nothing 38d", async () => {
   const sent = deliveries.length;
   await lastThumb("positive").click();
   await panel().waitFor();
-  await panel().getByLabel("What worked?").fill("written, then closed");
+  await panel().getByLabel("What would you like to tell us?").fill("written, then closed");
   await panel().getByRole("button", { name: "Close" }).click();
   await panel().waitFor({ state: "detached" });
   await lastThumb("positive").click();
   await panel().waitFor();
-  await panel().getByLabel("What worked?").fill("written, then the chat was left");
+  await panel().getByLabel("What would you like to tell us?").fill("written, then the chat was left");
   await page.goto(`${harness.base}/chat`, { waitUntil: "domcontentloaded" }); // he leaves the chat
   await page.locator("#chat-composer").waitFor({ state: "attached" });
   assert.equal(await panel().count(), 0);

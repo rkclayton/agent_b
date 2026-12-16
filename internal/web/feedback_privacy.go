@@ -30,7 +30,7 @@ func reviewFeedbackContent(w http.ResponseWriter, body feedbackContent) (comment
 		writeFeedbackError(w, http.StatusUnprocessableEntity, "consent_required")
 		return "", "", false
 	}
-	if body.ExcerptOK && strings.TrimSpace(body.Excerpt) == "" || strings.TrimSpace(body.Comment) == "" && strings.TrimSpace(body.Excerpt) == "" {
+	if body.ExcerptOK && strings.TrimSpace(body.Excerpt) == "" || !body.Diagnostics && strings.TrimSpace(body.Comment) == "" && strings.TrimSpace(body.Excerpt) == "" {
 		writeFeedbackError(w, http.StatusBadRequest, "invalid_payload")
 		return "", "", false
 	}

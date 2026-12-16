@@ -27,33 +27,15 @@ function requestToken() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
 }
 
-export function visibleFeedbackText(node) {
-  if (!node?.isConnected || node.hidden) return "";
-  const copy = node.cloneNode(true);
-  for (const part of copy.querySelectorAll("[hidden],[aria-hidden=true],a,button,details,figure,img,svg,pre,code,.file-chip,.chat-citation-marker")) part.remove();
-  for (const paragraph of copy.querySelectorAll("p,li,h1,h2,h3,h4,blockquote")) paragraph.append("\n");
-  return copy.textContent.trim();
-}
-
 export function openChatFeedback(sessionID, label, trigger) {
-  const candidate = store.selection.session_id === sessionID
-    ? document.querySelector("#chat-log .chat-response:nth-last-child(1 of .chat-response:has(.chat-finished-answer)) .chat-finished-answer .chat-response-answer") : null;
-  let excerpt;
-  if (candidate?.checkVisibility()) {
-    const answer = candidate.getBoundingClientRect();
-    const log = candidate.closest("#chat-log").getBoundingClientRect();
-    if (answer.bottom > log.top && answer.top < log.bottom) excerpt = () => visibleFeedbackText(candidate);
-  }
-  openFeedback({ target: { session_id: sessionID }, label, excerpt }, trigger);
+  openFeedback({ target: { session_id: sessionID }, label }, trigger);
 }
 
 function canRetry(error) {
   return !error.status || [404, 429, 503].includes(error.status) && error.message !== "target_unavailable";
 }
 
-// item 38d: one small panel — the thumb he clicked already chosen, two optional boxes, the answer
-// only when he ticks it, and one Send that sends the rating and any text together
-export function openFeedback({ target, label, excerpt }, trigger, initial = "") {
+export function openFeedback({ target, label }, trigger, initial = "") {
   activeDialog?.close();
   const scope = target.entry_key ? "response" : "chat";
   const selection = store.selection.session_id;
@@ -65,56 +47,42 @@ export function openFeedback({ target, label, excerpt }, trigger, initial = "") 
   close.setAttribute("aria-label", "Close");
   close.onclick = () => dialog.close();
   const title = element("div", "", "feedback-title");
-  title.append(element("span", "Feedback"), close);
-  let rating = initial, busy = false, ratingSent = false, ratingAttempt, contentAttempt;
-  const thumbRow = element("div", "", "feedback-thumbs");
-  thumbRow.setAttribute("role", "group");
-  thumbRow.setAttribute("aria-label", "Rating");
-  const thumbButtons = thumbs.map(([value, text, path]) => {
-    const node = element("button", "", "feedback-thumb");
-    node.type = "button";
-    node.innerHTML = `<svg viewBox="0 0 14 14" aria-hidden="true"><path d="${path}"/></svg>`;
-    node.append(text);
-    node.onclick = () => { rating = value; draw(); };
-    thumbRow.append(node);
-    return [value, node];
-  });
-  const box = (text) => {
-    const field = element("label", text, "feedback-field");
-    const area = element("textarea");
-    area.rows = 2;
-    area.maxLength = 1000;
-    area.placeholder = "optional";
-    area.oninput = draw;
-    field.append(area);
-    return [field, area];
-  };
-  const [workedField, worked] = box("What worked?");
-  const [didntField, didnt] = box("What didn't?");
+  const rating = initial;
+  let busy = false, ratingSent = false, ratingAttempt, contentAttempt;
+  const question = rating === "negative" ? "What can we improve?" : "What would you like to tell us?";
+  if (rating) {
+    const mark = element("span", "", "feedback-thumb " + rating);
+    mark.innerHTML = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="' + thumbs.find(([value])=>value===rating)[2] + '"/></svg>';
+    title.append(mark);
+  }
+  title.append(element("span", question), close);
+  const area = element("textarea", "", "feedback-field");
+  area.setAttribute("aria-label", question);
+  area.rows = 7;
+  area.maxLength = 1000;
+  area.placeholder = "Anything to add? (optional)";
+  area.oninput = draw;
   const include = document.createElement("input");
   include.type = "checkbox";
   include.onchange = draw;
   const includeField = element("label", "", "feedback-include");
-  includeField.append(include, "Include this answer");
-  const hint = element("small", "Sends the text of the answer you're rating along with your feedback.", "feedback-hint");
-  includeField.hidden = hint.hidden = !excerpt;
+  const words = element("span", "Send additional diagnostics ");
+  words.append(element("em", "(may contain chat data)"));
+  includeField.append(include, words);
+  const consent = element("div", "", "feedback-consent");
+  consent.hidden = !rating;
+  consent.append(includeField, element("small", "We never share this outside of troubleshooting purposes.", "feedback-hint"));
   const status = element("output", "", "feedback-status");
   status.setAttribute("aria-live", "polite");
   const send = element("button", "Send", "feedback-send");
   send.type = "button";
   send.onclick = submit;
   const foot = element("div", "", "feedback-foot");
-  foot.append(send);
-
-  const comment = () => [["What worked", worked.value.trim()], ["What didn't", didnt.value.trim()]]
-    .filter(([, text]) => text).map(([name, text]) => `${name}: ${text}`).join("\n\n");
+  foot.append(consent, send);
+  const comment = () => area.value.trim();
 
   function draw() {
-    for (const [value, node] of thumbButtons) {
-      node.setAttribute("aria-pressed", String(value === rating));
-      node.disabled = busy || ratingSent;
-    }
-    worked.disabled = didnt.disabled = include.disabled = busy;
+    area.disabled = include.disabled = busy;
     send.disabled = busy || !rating && !comment() && !include.checked;
     send.textContent = busy ? "Sending…" : "Send";
   }
@@ -122,24 +90,24 @@ export function openFeedback({ target, label, excerpt }, trigger, initial = "") 
   // the preview is the server's own secret check and redaction; it runs inside Send, and what it
   // returns is what is sent, under one request token until it is accepted or the text changes
   async function submit() {
-    const text = comment(), answer = include.checked && excerpt ? excerpt() : "";
-    if (busy || !rating && !text && !answer) return;
+    const text = comment(), diagnostics = include.checked && rating;
+    if (busy || !rating && !text && !diagnostics) return;
     busy = true;
     status.textContent = "";
     draw();
     try {
       let content;
-      if (text || answer) {
-        const draft = { comment: text, ...(answer && { excerpt: answer, excerpt_opt_in: true }) };
+      if (text || diagnostics) {
+        const draft = { comment: text, ...(diagnostics && { diagnostics_opt_in: true, rating }) };
         const key = JSON.stringify(draft);
         if (contentAttempt?.key !== key || Date.now() - contentAttempt.started >= retryWindow) {
           const preview = await api("/api/feedback/preview", { target, body: draft }, "POST", { signal: signal.signal });
           contentAttempt = { key, started: Date.now(), body: { version: 1, request_token: requestToken(), consent: true, preview_confirmed: true,
-            comment: preview.comment, ...(answer && { excerpt: preview.excerpt, excerpt_opt_in: true }) } };
+            comment: preview.comment, ...(diagnostics && { diagnostics_opt_in: true, rating }) } };
         }
         content = contentAttempt.body;
       }
-      if (rating && !ratingSent) {
+      if (rating && !diagnostics && !ratingSent) {
         if (ratingAttempt?.rating !== rating || Date.now() - ratingAttempt.started >= retryWindow) {
           ratingAttempt = { rating, started: Date.now(), body: { version: 1, request_token: requestToken(), consent: true, scope, rating } };
         }
@@ -159,7 +127,7 @@ export function openFeedback({ target, label, excerpt }, trigger, initial = "") 
     }
   }
 
-  dialog.append(title, thumbRow, workedField, didntField, includeField, hint, status, foot);
+  dialog.append(title, area, status, foot);
   const unsubscribe = subscribe(state => { if (state.selection.session_id !== selection && dialog.open) dialog.close(); });
   dialog.addEventListener("close", () => {
     signal.abort();
@@ -172,5 +140,5 @@ export function openFeedback({ target, label, excerpt }, trigger, initial = "") 
   document.body.append(dialog);
   draw();
   dialog.showModal();
-  (rating ? worked : thumbButtons[0][1]).focus({ preventScroll: true });
+  area.focus({ preventScroll: true });
 }

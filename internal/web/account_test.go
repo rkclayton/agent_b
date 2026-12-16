@@ -185,3 +185,119 @@ func TestAccountRemovalStopsItsPairingWithBrokerOffline399(t *testing.T) {
 		t.Fatal("the account link stayed active after explicit removal")
 	}
 }
+
+type accountOfferTransport struct {
+	outbound chan broker.Frame
+	inbound  chan []byte
+}
+
+func (t accountOfferTransport) Send(raw []byte) error {
+	frame, err := broker.Decode(raw)
+	if err == nil {
+		t.outbound <- frame
+	}
+	return err
+}
+
+func (t accountOfferTransport) Receive(ctx context.Context) ([]byte, error) {
+	select {
+	case raw := <-t.inbound:
+		return raw, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (t accountOfferTransport) Close(int, string) error { return nil }
+
+func TestAccountOfferConnectsApprovedPhoneWithoutQR399(t *testing.T) {
+	pc := broker.Identity{SigningSeed: bytes.Repeat([]byte{1}, 32), Agreement: bytes.Repeat([]byte{2}, 32)}
+	phone := broker.Identity{SigningSeed: bytes.Repeat([]byte{3}, 32), Agreement: bytes.Repeat([]byte{4}, 32)}
+	sender, recipient := hex.EncodeToString(pc.KeyID()), hex.EncodeToString(phone.KeyID())
+	posted := make(chan map[string]string, 1)
+	dismissed := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			dismissed <- struct{}{}
+			w.WriteHeader(200)
+			return
+		}
+		var offer map[string]string
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/account/offers" || json.NewDecoder(r.Body).Decode(&offer) != nil {
+			t.Error("invalid fixture offer")
+			w.WriteHeader(400)
+			return
+		}
+		posted <- offer
+		w.WriteHeader(201)
+	}))
+	defer server.Close()
+	transport := accountOfferTransport{outbound: make(chan broker.Frame, 4), inbound: make(chan []byte, 4)}
+	client := &BrokerClient{identity: pc, account: accountClient{base: server.URL, session: accountSession{Token: "synthetic-offer-session"}}, dial: func(context.Context) (broker.Transport, error) { return transport, nil }}
+	device := accountDevice{Identity: accountIdentity{recipient, base64.RawURLEncoding.EncodeToString(phone.SigningPublic()), base64.RawURLEncoding.EncodeToString(phone.AgreementPublic())}, Kind: "android", Approved: "now"}
+	client.account.Lock()
+	err := client.offerAccountPairing(t.Context(), device)
+	client.account.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer := <-posted
+	if offer["recipient"] != recipient {
+		t.Fatal("offer did not target the approved phone")
+	}
+	if _, show := client.PairingOffer(); show {
+		t.Fatal("account pairing exposed a QR offer")
+	}
+	id, _ := hex.DecodeString(offer["id"])
+	raw, _ := base64.RawURLEncoding.DecodeString(offer["envelope"])
+	pair := ecdh.X25519()
+	receiver, _ := pair.NewPrivateKey(phone.Agreement)
+	peer, _ := pair.NewPublicKey(pc.AgreementPublic())
+	secret, _ := receiver.ECDH(peer)
+	key, _ := hkdf.Key(sha256.New, secret, id, "agentb/account-offer/v1", 32)
+	block, _ := aes.NewCipher(key)
+	aead, _ := cipher.NewGCM(block)
+	code, err := aead.Open(nil, raw[:12], raw[12:], []byte(sender+"\x00"+recipient))
+	if err != nil || len(code) != 20 {
+		t.Fatal("phone could not use the account offer", err)
+	}
+	next := func(want byte) broker.Frame {
+		t.Helper()
+		select {
+		case frame := <-transport.outbound:
+			if frame.Type != want {
+				t.Fatalf("pairing frame %d, want %d", frame.Type, want)
+			}
+			return frame
+		case <-time.After(3 * time.Second):
+			t.Fatal("pairing frame did not arrive")
+		}
+		return broker.Frame{}
+	}
+	begin := next(broker.FramePairBegin)
+	if !bytes.Contains(begin.Payload, []byte(hex.EncodeToString(broker.CodeHash(code)))) {
+		t.Fatal("account envelope and pairing code hash differ")
+	}
+	pairingID := strings.Repeat("a", 32)
+	inbox := func(kind byte, value any) {
+		t.Helper()
+		frame, err := broker.Encode(kind, value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		transport.inbound <- frame
+	}
+	inbox(broker.FramePairPeer, broker.PairPeerPayload{PairingID: pairingID, PeerKeyID: recipient, Ed25519: device.Identity.Signing, X25519: device.Identity.Agreement})
+	next(broker.FramePairConfirm)
+	inbox(broker.FramePairComplete, map[string]string{"pairing_id": pairingID})
+	select {
+	case <-dismissed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("completed offer remained on the account")
+	}
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	if client.pairing == nil || !client.pairing.AccountLinked || !bytes.Equal(client.pairing.DeviceKeyID, phone.KeyID()) {
+		t.Fatal("the account phone did not become the ordinary paired phone")
+	}
+}

@@ -586,7 +586,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   Deleting rebinds its chats to `agent_b` at their next idle boundary and removes its private memory and stats.
 - `GET /setup` serves Add model for first run, Models, and the agent model picker. It can use an existing server, a new endpoint, or a managed local model.
   Endpoint and model checks precede Save. A save launched from an agent returns to that agent and assigns the new model. Cancel preserves the prior assignment.
-  With no configured connections, `/` and `/chat` temporarily redirect to setup until `POST /api/setup/dismiss` records the profile’s choice. `?setup=skip` skips the redirect for the current request.
+  With no configured connections, `/` and `/chat` temporarily redirect to setup until `POST /api/config/dismiss-setup` records the profile’s choice. `?setup=skip` skips the redirect for the current request.
   First-run setup also offers the initial telemetry choice.
   `GET /api/local-detection` runs the installed read-only Windows detector and reports system/recommendation memory, GPUs, CUDA/Vulkan availability,
   known running local connections, and interpreter executable ACL reachability for the configured service account.

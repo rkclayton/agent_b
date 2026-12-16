@@ -510,6 +510,9 @@ func (c *Client) newRequest(ctx context.Context, method, path string, body io.Re
 	base := strings.TrimRight(c.connection.BaseURL, "/")
 	// A discovered OpenAI endpoint may be shown and saved with its /v1 prefix.
 	// Avoid duplicating that prefix when the typed operation already carries it.
+	if strings.HasSuffix(strings.ToLower(base), "/v1") && (path == "/props" || path == "/api/show") {
+		base = base[:len(base)-3]
+	}
 	if strings.HasSuffix(strings.ToLower(base), "/v1") && strings.HasPrefix(path, "/v1/") {
 		path = strings.TrimPrefix(path, "/v1")
 	}

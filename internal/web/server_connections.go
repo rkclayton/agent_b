@@ -318,7 +318,7 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSuffix(tail, "/probe")
 	connection, ok := s.Connection(id)
 	if !ok {
-		connection = &config.Connection{Sampling: config.DefaultSampling(), ID: id, Label: "My model", RequestTimeoutS: 30}
+		connection = &config.Connection{ID: id, Label: "My model", RequestTimeoutS: 30}
 	}
 	var body struct {
 		BaseURL string `json:"base_url"`
@@ -341,6 +341,9 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 	tested := *connection
 	if strings.TrimSpace(body.BaseURL) != "" {
 		tested.BaseURL = strings.TrimSpace(body.BaseURL)
+	}
+	if body.Setup && (tested.BaseURL != connection.BaseURL || body.Model != "" && body.Model != connection.Model) {
+		tested.Sampling = config.SamplingPair{}
 	}
 	if body.Setup && tested.BaseURL != connection.BaseURL {
 		tested.APIKey = ""
@@ -567,12 +570,13 @@ func writeConnectionTestFailure(w http.ResponseWriter, id, step, message, apiKey
 func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, id string) {
 	connection, ok := s.Connection(id)
 	if !ok {
-		connection = &config.Connection{Sampling: config.DefaultSampling(), ID: id, RequestTimeoutS: 30}
+		connection = &config.Connection{ID: id, RequestTimeoutS: 30}
 	}
 	var body struct {
 		BaseURL     string `json:"base_url"`
 		APIKey      string `json:"api_key"`
 		CheckWindow bool   `json:"check_window"`
+		Selected    string `json:"selected_model"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -612,21 +616,31 @@ func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, i
 	}
 	models := make([]string, 0, len(catalog))
 	defaults := map[string]config.ConnectionModel{}
+	lookup := false
 	window := 0
+	var params map[string]any
 	if body.CheckWindow && len(catalog) > 0 {
 		if props, err := client.Props(ctx); err == nil {
 			window = availableSlotWindow(props)
+			if len(catalog) == 1 {
+				params = props.DefaultGenerationSettings.Params
+			}
 		}
 	}
 	for _, entry := range catalog {
 		models = append(models, entry.ID)
+		lookup = lookup || entry.OwnedBy == "library" || strings.EqualFold(entry.OwnedBy, "ollama")
 		size := entry.ContextLength
 		if window > 0 && (size <= 0 || window < size) {
 			size = window
 		}
-		defaults[entry.ID] = config.NewConnectionModel(entry.ID, size)
+		model := config.NewConnectionModel(entry.ID, size)
+		if body.CheckWindow && (len(catalog) == 1 || entry.ID == body.Selected) {
+			model.Sampling = probe.PublishedSampling(ctx, client, params, entry)
+		}
+		defaults[entry.ID] = model
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"models": models, "model_defaults": defaults, "protocol": tested.Protocol, "url": queried, "key_sent": tested.APIKey != "", "message": fmt.Sprintf("%d model(s) from %s (%s)", len(models), queried, keyState)})
+	writeJSON(w, http.StatusOK, map[string]any{"models": models, "model_defaults": defaults, "sampling_lookup": lookup && len(catalog) > 1, "protocol": tested.Protocol, "url": queried, "key_sent": tested.APIKey != "", "message": fmt.Sprintf("%d model(s) from %s (%s)", len(models), queried, keyState)})
 }
 
 // recommendConnection returns draft values and their evidence. It performs only

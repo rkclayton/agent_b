@@ -63,3 +63,29 @@ func TestPickingASecondModelKeepsEachModelsOwnSettings2s5(t *testing.T) {
 		t.Fatalf("second lost: context=%+v measurement=%+v", connection.Context, connection.Measurement)
 	}
 }
+func TestSavedSamplingSurvivesNewRemoteDefaults398(t *testing.T) {
+	c := Connection{ID: "saved", Model: "fixture", Sampling: DefaultSampling()}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loaded Connection
+	if err := json.Unmarshal(raw, &loaded); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := json.Marshal(c.Sampling)
+	after, _ := json.Marshal(loaded.Sampling)
+	if string(before) != string(after) {
+		t.Fatalf("sampling changed: %s", after)
+	}
+	if err := json.Unmarshal([]byte(`{"thinking":{"temperature":null}}`), &loaded.Sampling); err != nil {
+		t.Fatal(err)
+	}
+	if s := loaded.Sampling.Thinking; s.Temperature != nil || s.TopK == nil || *s.TopK != 20 {
+		t.Fatal("clearing temperature changed other fields")
+	}
+	loaded.SelectModel("new", 0)
+	if loaded.Sampling.Thinking.Temperature != nil || loaded.Sampling.Nonthinking.TopP != nil {
+		t.Fatal("preset leaked into new remote model")
+	}
+}

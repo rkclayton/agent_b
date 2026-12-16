@@ -687,7 +687,7 @@ test("connection editor keeps server controls and leaves thinking to agent profi
     "auto", "native", "extract", "runs at once", "timeout", "probe mode", "full", "minimal", "off", "Reasoning &amp; context",
     "control", "chat_template_kwargs", "top_level", "server_flag", "none", "preserve", "reasoning cap", "Compact at (%)", "Compact when a run ends, from (%)", "reserve",
     "Sampling", "Thinking", "Non-thinking", "temperature", "top-p", "top-k", "min-p", "presence penalty",
-    "repeat penalty", "Not sent to this server: top-k, min-p, repeat penalty.", "System prompt", "system prompt override", "Capabilities", "not probed",
+    "repeat penalty", "from server", "set by you", "System prompt", "system prompt override", "Capabilities", "not probed",
     "no findings", "Save", "Cancel", "Duplicate", "+ Add model", "images", "chat's connection", "server default", "Connectors", "No connectors configured.",
   ]);
   assert.deepEqual(textNodes.filter((node) => !allowed.has(node)), [], `non-label/value/state/error text: ${textNodes.join(" | ")}`);

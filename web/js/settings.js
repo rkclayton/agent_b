@@ -244,16 +244,17 @@ export function initSettings(entry = {}) {
     const key=event.target.dataset.newField;
     if(!newModel||!key)return;
     if(key==="source") chooseNewServer(newModel,event.target.value);
-    if(key==="base_url"||key==="api_key") void suggestModels(newModel);
+    if(key==="base_url"||key==="api_key") newModel.pending=suggestModels(newModel);
   });
   sheet.addEventListener("input", (event) => {
     const key=event.target.dataset.newField;
     if(newModel && key && key!=="source"){
       newModel[key]=event.target.value;
+      if(key==="model" || key in samplingLimits) updateNewSampling(newModel);
       newModel.test++;
       if(key==="model") newModel.error=newModel.listError||"";
       newModelStatus(newModel,"");
-      if(key==="base_url"||key==="api_key"){newModel.defaults=null;newModel.revision++;newModel.listError=newModel.error=""}
+      if(key==="base_url"||key==="api_key"){newModel.defaults=null;updateNewSampling(newModel);newModel.pending=null;newModel.revision++;newModel.listError=newModel.error=""}
       return;
     }
     if (event.target.id && event.target.matches('input:not([type="password"]):not(.setting-input[data-path]), textarea:not(.setting-input[data-path]), select[id^="connector-"], select[id^="phone-route-"]')) {
@@ -265,6 +266,7 @@ export function initSettings(entry = {}) {
       if (model && event.target.value === "__type__") return;
       if (model) switchContextDraft(model[1], event.target.value);
       drafts.set(path, event.target.value);
+      if(event.target.dataset.kind==="sampling"){const source=event.target.closest(".sampling-value")?.querySelector("small");if(source)source.textContent=event.target.value?"set by you":"";}
       draftKinds.set(path, event.target.dataset.kind || "text");
       appliedSettings.delete(path);
       proposedFields.delete(path);
@@ -1009,6 +1011,12 @@ function fillFromPickedModel(id, model) {
   const discovered = probeMessages.get(id) || {};
   const known = (connection.models || []).some((item) => item.model === model);
   const modelDefaults = discovered.modelDefaults?.[model];
+  if (!known && modelDefaults && discovered.samplingLookup) {
+    modelDefaults.pending=selectedSampling(id,current(prefix+"base_url",connection.base_url),current(prefix+"api_key",""),model).then(pair=>{
+      if(pair) modelDefaults.sampling=pair;
+      if(open && drafts.get(prefix+"model")===model) render();
+    });
+  }
   if (!known && modelDefaults && !drafts.has(prefix + "context.n_ctx")) {
     drafts.set(prefix + "context.n_ctx", String(modelDefaults.context.n_ctx));
     draftKinds.set(prefix + "context.n_ctx", "number");
@@ -1140,8 +1148,8 @@ async function listConnectionModels(id) {
   const base_url = String(current(`${prefix}base_url`, connection?.base_url || "")).trim();
   if (!base_url) return;
   try {
-    const listed = await api(`/api/connections/${encodeURIComponent(id)}/models`, { base_url, api_key: current(`${prefix}api_key`, "") });
-    probeMessages.set(id, { ...(probeMessages.get(id) || {}), models: listed.models || [], modelDefaults: listed.model_defaults || {}, modelListError: "" });
+    const listed = await api(`/api/connections/${encodeURIComponent(id)}/models`, { base_url, api_key: current(`${prefix}api_key`, ""), check_window:true });
+    probeMessages.set(id, { ...(probeMessages.get(id) || {}), models: listed.models || [], modelDefaults: listed.model_defaults || {}, samplingLookup:listed.sampling_lookup, modelListError: "" });
     if (open) render();
   } catch (error) {
 	probeMessages.set(id, { ...(probeMessages.get(id) || {}), models: [], modelListError: String(error.message || error) });
@@ -1178,6 +1186,18 @@ function newModelStatus(d,text) {
   if (node && newModel===d) node.textContent=text;
 }
 
+function updateNewSampling(d) {
+  if(newModel!==d) return;
+  const values=d.defaults?.[d.model]?.sampling?.thinking;
+  for(const key of Object.keys(samplingLimits)){
+    const input=sheet.querySelector(`[data-new-field="${key}"]`);
+    if(!input) continue;
+    if(!Object.hasOwn(d,key))input.value=values?.[key]??"";
+    const origin=input.nextElementSibling || input.parentElement.appendChild(document.createElement("small"));
+    origin.textContent=input.value ? Object.hasOwn(d,key) ? "set by you" : "from server" : "";
+  }
+}
+
 async function suggestModels(d) {
   const revision=++d.revision;
   d.options="";
@@ -1191,7 +1211,9 @@ async function suggestModels(d) {
     d.options=(reply.models||[]).slice(0,500).map(name=>`<option value="${attr(name)}"></option>`).join("");
     const current=sheet.querySelector("#suggested-models");
     if(newModel===d && current) current.innerHTML=d.options;
-    d.defaults=Object.fromEntries((reply.models||[]).slice(0,500).map(name=>[name,reply.model_defaults?.[name]?.context?.n_ctx]));
+    d.defaults=Object.fromEntries((reply.models||[]).slice(0,500).map(name=>[name,reply.model_defaults?.[name]]));
+    d.samplingLookup=reply.sampling_lookup;
+    updateNewSampling(d);
   } catch(error) {
     if(revision!==d.revision) return;
     d.listError=d.error=error.message;
@@ -1204,7 +1226,7 @@ function chooseNewServer(d,source) {
   const saved=connectionList().find(c=>c.id===source);
   Object.assign(d,{source,base_url:saved?.base_url||"",api_key:"",defaults:null,status:"",options:""});
   render();
-  void suggestModels(d);
+  d.pending=suggestModels(d);
 }
 
 async function submitNewModel(d,test) {
@@ -1214,25 +1236,31 @@ async function submitNewModel(d,test) {
   if(d.context && (!Number.isSafeInteger(context)||context<1)) return newModelStatus(d,"Enter a positive whole context size.");
   const values={};
   for(const [key,[min,max]] of Object.entries(samplingLimits)){
-    if(!d[key]) continue;
+    if(!d[key]) {if(Object.hasOwn(d,key))values[key]=null; continue;}
     const value=Number(d[key]);
     if(!Number.isFinite(value)||value<min||value>max||(key==="top_p"&&value===0)||(key==="top_k"&&!Number.isInteger(value))) return newModelStatus(d,"Check "+key.replaceAll("_"," ")+".");
     values[key]=value;
   }
-  const sampling=Object.keys(values).length ? {thinking:values,nonthinking:values}:undefined;
-  const id=d.id, label=d.label?.trim()||model;
-  const data={base_url,model,api_key:d.api_key||undefined,sampling};
-  const path="/api/connections/"+encodeURIComponent(d.source||id);
   const version=++d.test;
+  if(!test) d.saving=true;
   try {
+    if(d.pending) await Promise.race([d.pending,new Promise(resolve=>setTimeout(resolve,1200))]);
+    if(version!==d.test || newModel!==d) return;
+    const defaults=Object.hasOwn(d.defaults||{},model)?d.defaults[model]:null;
+    let published=defaults?.sampling;
+    if(d.samplingLookup && defaults) published=await selectedSampling(d.source||d.id,base_url,d.api_key,model);
+    if(version!==d.test || newModel!==d) return;
+    const sampling=mergeSampling(published,values);
+    const id=d.id, label=d.label?.trim()||model;
+    const data={base_url,model,api_key:d.api_key||undefined,sampling};
+    const path="/api/connections/"+encodeURIComponent(d.source||id);
     if(test) {
       newModelStatus(d,"Testing…");
       const result=await api(path+"/probe",{...data,setup:true});
       if(version===d.test){d.error=result.status==="passed"?"":result.message;newModelStatus(d,result.message)}
       return;
     }
-    d.saving=true;
-    const size=context||(Object.hasOwn(d.defaults||{},model)?d.defaults[model]:0)||0;
+    const size=context||defaults?.context?.n_ctx||0;
     const config=d.source ? await api(path+"/duplicate",{id,label,model,context_size:size,sampling})
       : await api("/api/config",{connections:[{id,label,...data,context:size?{n_ctx:size}:undefined}]});
     d.saved=true;
@@ -2797,6 +2825,23 @@ function draftValue(raw, kind = "text") {
   return raw;
 }
 
+async function selectedSampling(id,base_url,api_key,model) {
+  try {
+    const reply=await api(`/api/connections/${encodeURIComponent(id)}/models`,{base_url,api_key,check_window:true,selected_model:model});
+    return reply.model_defaults?.[model]?.sampling;
+  } catch { return undefined; }
+}
+
+function mergeSampling(published,values) {
+  const pair={};
+  for(const mode of ["thinking","nonthinking"]){
+    const from={...published?.[mode]?.from};
+    for(const key of Object.keys(values)) from[key]="user";
+    pair[mode]={...published?.[mode],...values,from};
+  }
+  return pair;
+}
+
 function combinedPatch(entries) {
   const result = {};
   const connections = new Map();
@@ -2805,7 +2850,13 @@ function combinedPatch(entries) {
     const value = draftValue(raw, draftKinds.get(path));
     if (parts[0] === "connections") {
       const item = connections.get(parts[1]) || { id: parts[1] };
+      if(parts[2]==="model"){
+        const connection=connectionList().find(c=>c.id===item.id);
+        const published=probeMessages.get(item.id)?.modelDefaults?.[value]?.sampling;
+        if(connection && connection.model!==value && !connection.models?.some(m=>m.model===value) && published) item.sampling=structuredClone(published);
+      }
       assign(item, parts.slice(2), value);
+      if(parts[2]==="sampling") assign(item,["sampling",parts[3],"from",parts[4]],value==null?"":"user");
       connections.set(parts[1], item);
     } else assign(result, parts, value);
   }
@@ -2830,6 +2881,7 @@ async function saveSettings(pathPrefix, keepDrafts = false) {
   settingsSaveAlarm = false;
   refreshSaveStatus();
   try {
+    for(const [path,value] of entries) if(path.endsWith(".model")) await probeMessages.get(path.split(".")[1])?.modelDefaults?.[value]?.pending;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
     let result;

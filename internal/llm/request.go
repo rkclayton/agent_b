@@ -36,18 +36,18 @@ func buildRequest(connection *config.Connection, request Request, stream bool) m
 	if stream {
 		body["stream_options"] = map[string]any{"include_usage": true}
 	}
-	if connection.Capabilities.Server == "llama.cpp" || contains(connection.Capabilities.Findings, "sampling top_k/min_p: accepted") {
-		if sampling.TopK != nil {
-			body["top_k"] = *sampling.TopK
-		}
-		if sampling.MinP != nil {
-			body["min_p"] = *sampling.MinP
-		}
+	llama := connection.Capabilities.Server == "llama.cpp"
+	extra := llama || contains(connection.Capabilities.Findings, "sampling top_k/min_p: accepted")
+	if sampling.TopK != nil && (extra || sampling.From["top_k"] != "") {
+		body["top_k"] = *sampling.TopK
 	}
-	if connection.Capabilities.Server == "llama.cpp" {
-		if sampling.RepeatPenalty != nil {
-			body["repeat_penalty"] = *sampling.RepeatPenalty
-		}
+	if sampling.MinP != nil && (extra || sampling.From["min_p"] != "") {
+		body["min_p"] = *sampling.MinP
+	}
+	if sampling.RepeatPenalty != nil && (llama || sampling.From["repeat_penalty"] != "") {
+		body["repeat_penalty"] = *sampling.RepeatPenalty
+	}
+	if llama {
 		body["cache_prompt"] = true
 		body["return_progress"] = true
 	}

@@ -356,8 +356,8 @@ test("390 close setup survives restart at every step and shows HTTP details", as
   }
 });
 
-test("390 zero top-p in harness.json shows server default",async()=>{
-  const fresh=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"zero"),configure:cfg=>{cfg.connections[0].sampling.thinking.top_p=0}});
+test("398 sampling labels and clearing a field, 390 zero top-p in harness.json shows server default",async()=>{
+  const fresh=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"zero"),configure:cfg=>{cfg.connections[0].sampling.thinking.top_p=0;cfg.connections[0].sampling.thinking.from={temperature:'server'}}});
   try{
     const page=await fresh.context.newPage();
     await page.goto(fresh.base+"/chat#settings/models");
@@ -366,14 +366,26 @@ test("390 zero top-p in harness.json shows server default",async()=>{
     await field.evaluate(el=>{for(let p=el.parentElement;p;p=p.parentElement)if(p.tagName==="DETAILS")p.open=true});
     await expect(field).toHaveValue("");
     await expect(field).toHaveAttribute("placeholder","server default");
+    const grid=page.locator(".sampling-grid").first();
+    await expect(grid).toContainText("from server");
+    await expect(grid).toContainText("set by you");
     for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
       await page.setViewportSize({width,height});
       await field.scrollIntoViewIfNeeded();
       await page.evaluate(()=>document.fonts.ready);
       const space=await field.evaluate(el=>{const ctx=document.createElement("canvas").getContext("2d");ctx.font=getComputedStyle(el,"::placeholder").font;return el.clientWidth-10-ctx.measureText(el.placeholder).width});
       expect(space, "placeholder space at "+width).toBeGreaterThanOrEqual(0);
-      if(process.env.PROOF) await page.locator(".sampling-grid").first().screenshot({path:join(process.env.PROOF,"sampling-"+width+".png")});
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".sampling-grid"))).toEqual([]);
+      if(process.env.PROOF) await grid.screenshot({path:join(process.env.PROOF,"sampling-"+width+".png")});
     }
+    const temperature=grid.locator('[data-path$=".sampling.thinking.temperature"]');
+    await temperature.fill("0.42");
+    await expect(temperature.locator("..")).toContainText("set by you");
+    await temperature.fill("");
+    await expect(temperature).toHaveAttribute("placeholder","server default");
+    await page.locator('[data-action="edit-connection-save"]').first().click();
+    await expect.poll(async()=> (await fresh.getState()).config.connections[0].sampling.thinking.temperature).toBeNull();
+    expect((await fresh.getState()).config.connections[0].sampling.thinking.top_k).toBe(20);
   }finally{await fresh.stop()}
 });
 

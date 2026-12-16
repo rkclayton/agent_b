@@ -12,6 +12,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
@@ -185,6 +186,42 @@ func probe(ctx context.Context, connection *config.Connection, evaluateCeiling b
 	probeReasoning(ctx, client, connection, &caps, &findings)
 	probeOverflow(ctx, client, connection, &caps, &findings, evaluateCeiling)
 	return finish(caps, findings)
+}
+
+// PublishedSampling reads metadata, never generating a completion. Only the
+// selected Ollama model needs a show request, even for a large catalog.
+func PublishedSampling(ctx context.Context, client *llm.Client, params map[string]any, entry llm.ModelEntry) config.SamplingPair {
+	if entry.OwnedBy == "library" || strings.EqualFold(entry.OwnedBy, "ollama") {
+		raw, status, err := client.DoJSON(ctx, http.MethodPost, "/api/show", map[string]string{"model": entry.ID})
+		var show struct{ Parameters string }
+		if err == nil && status == 200 && json.Unmarshal(raw, &show) == nil {
+			params = map[string]any{}
+			for _, line := range strings.Split(show.Parameters, "\n") {
+				if f := strings.Fields(line); len(f) == 2 {
+					if n, e := strconv.ParseFloat(f[1], 64); e == nil {
+						params[f[0]] = n
+					}
+				}
+			}
+		}
+	}
+	fields := map[string]any{}
+	from := map[string]string{}
+	for _, k := range []string{"temperature", "top_p", "top_k", "min_p", "presence_penalty", "repeat_penalty"} {
+		n, ok := params[k].(float64)
+		if !ok || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 && k != "presence_penalty" || k == "top_p" && (n == 0 || n > 1) || k == "min_p" && n > 1 || k == "top_k" && (n != math.Trunc(n) || n > math.MaxInt32) {
+			continue
+		}
+		fields[k] = n
+		from[k] = "server"
+	}
+	var s config.Sampling
+	data, _ := json.Marshal(fields)
+	if json.Unmarshal(data, &s) != nil {
+		return config.SamplingPair{}
+	}
+	s.From = from
+	return config.SamplingPair{Thinking: s, Nonthinking: s}
 }
 
 func applyPropsCapabilities(caps *config.Capabilities, props llm.Props) {

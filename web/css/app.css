@@ -1697,6 +1697,9 @@
   align-items: center;
   gap: 5px;
 }
+.sampling-grid .sampling-value { flex-direction:column; align-items:flex-start; gap:0; }
+.add-model-editor [data-new-sampling] small, .sampling-value small { color:var(--mute); font:11px/16px var(--sans); }
+.add-model-editor [data-new-sampling] small:empty, .sampling-value small:empty { display:none; }
 .sampling-grid .sampling-note { grid-column: 1 / -1; margin: var(--s1) 0 0; }
 .sampling-grid input.number:placeholder-shown { width: 20ch; max-width: 100%; }
 .sampling-grid input.number:placeholder-shown::-webkit-inner-spin-button { display: none; }

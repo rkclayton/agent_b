@@ -413,7 +413,6 @@ func defaultConnection() Connection {
 		RequestTimeoutS:    900,
 		ProbeMode:          "full",
 		AttachmentHandling: "auto",
-		Sampling:           DefaultSampling(),
 		Reasoning:          Reasoning{Control: "auto", Enabled: true, Effort: "medium", ValidEfforts: []string{}},
 		Context:            Context{ReserveOutput: DefaultReserveOutput},
 		Capabilities:       Capabilities{ValidEfforts: []string{}, Findings: []string{}},

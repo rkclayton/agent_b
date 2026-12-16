@@ -2,9 +2,12 @@ package web
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"harness/internal/config"
@@ -143,5 +146,92 @@ func TestAServerThatListsNoModelsSaysSo2l1(t *testing.T) {
 		if !strings.Contains(chosen, want) {
 			t.Fatalf("the choose-one refusal does not say %q: %s", want, chosen)
 		}
+	}
+}
+func TestDiscoverySavesOnlyPublishedSampling398(t *testing.T) {
+	for _, mode := range []string{"llama", "ollama", "silent"} {
+		t.Run(mode, func(t *testing.T) {
+			server, _ := reasoningServer36j(t)
+			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/models":
+					fmt.Fprintf(w, `{"data":[{"id":"fixture","owned_by":%q}]}`, mode)
+				case "/props":
+					if mode == "llama" {
+						fmt.Fprint(w, `{"default_generation_settings":{"params":{"temperature":0.7,"top_p":0.9}}}`)
+					} else {
+						http.NotFound(w, r)
+					}
+				case "/api/show":
+					fmt.Fprint(w, `{"parameters":"temperature 0.7\ntop_p 0.9\nstop fixture"}`)
+				default:
+					t.Errorf("unexpected %s", r.URL.Path)
+				}
+			}))
+			defer endpoint.Close()
+			w := httptest.NewRecorder()
+			server.queryConnectionModels(w, httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"base_url":%q,"check_window":true}`, endpoint.URL+"/v1"))), "new")
+			var result struct {
+				Defaults map[string]config.ConnectionModel `json:"model_defaults"`
+			}
+			if json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Defaults["fixture"].Model != "fixture" {
+				t.Fatal(w.Body.String())
+			}
+			data, _ := json.Marshal(result.Defaults["fixture"].Sampling)
+			resp := postConfigPatch(t, server, fmt.Sprintf(`{"connections":[{"id":"new","label":"fixture","base_url":%q,"model":"fixture","sampling":%s}]}`, endpoint.URL, data))
+			if resp.Code != 200 {
+				t.Fatal(resp.Body.String())
+			}
+			c, _ := server.Connection("new")
+			for _, thinking := range []bool{true, false} {
+				b := llm.BuildRequest(c, llm.Request{Thinking: thinking}, true)
+				for _, key := range []string{"temperature", "top_p", "top_k", "min_p", "repeat_penalty", "presence_penalty"} {
+					expected := map[string]any{"temperature": .7, "top_p": .9}[key]
+					if mode == "silent" {
+						expected = nil
+					}
+					if b[key] != expected || expected != nil && c.Sampling.Thinking.From[key] != "server" {
+						t.Fatalf("%s: %+v / %s", key, b, data)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestSetupAndChatReturnSamplingRefusalOnce398(t *testing.T) {
+	server, _ := reasoningServer36j(t)
+	var calls atomic.Int32
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		if body["top_p"] != nil {
+			http.Error(w, `{"error":{"message":"top_p rejected"}}`, 400)
+			return
+		}
+		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}`)
+	}))
+	defer endpoint.Close()
+	save := func(value string) *config.Connection {
+		resp := postConfigPatch(t, server, fmt.Sprintf(`{"connections":[{"id":"new","label":"fixture","base_url":%q,"model":"demo","sampling":{"nonthinking":{"temperature":0.2,"top_p":%s}}}]}`, endpoint.URL, value))
+		if resp.Code != 200 {
+			t.Fatal(resp.Body.String())
+		}
+		c, _ := server.Connection("new")
+		return c
+	}
+	c := save("0.4")
+	w := httptest.NewRecorder()
+	server.setupConnectionMessage(w, httptest.NewRequest("POST", "/", nil), "new", *c)
+	if !strings.Contains(w.Body.String(), "top_p rejected") || calls.Load() != 1 {
+		t.Fatal(w.Body.String(), calls.Load())
+	}
+	req := llm.Request{Messages: []llm.Message{{Role: "user", Content: "test"}}}
+	if _, err := llm.New(c).ChatStream(context.Background(), req, func(llm.Delta) {}); err == nil || !strings.Contains(err.Error(), "top_p rejected") || calls.Load() != 2 {
+		t.Fatal(err, calls.Load())
+	}
+	if _, err := llm.New(save("null")).Chat(context.Background(), req); err != nil || calls.Load() != 3 {
+		t.Fatal(err, calls.Load())
 	}
 }

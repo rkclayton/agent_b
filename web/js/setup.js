@@ -14,6 +14,7 @@ let screen = 1, connectionID = "";
 let serverSource = "", returnAgent = "", saving = false;
 let addingFromSettings = false, more = false, installing = false, checking = false, contextNeedsInput = false;
 let draft = { label: "My model", base_url: "http://127.0.0.1:8080", api_key: "", model: "", context: 0 };
+let lookupSampling = false;
 let checkRows = emptyRows(), models = [], modelDefaults = {}, failure = null, telemetryChoice = true;
 const mutationToken = await acquireBrowserSessionToken();
 
@@ -227,7 +228,7 @@ function settingsReturn() {
 
 async function startChecks(connect = false) {
   remoteSetup = connect && !addingFromSettings;
-  screen = 2; checking = true; failure = null; checkRows = emptyRows(); models = []; modelDefaults = {}; contextNeedsInput = false; render();
+  screen = 2; checking = true; failure = null; checkRows = emptyRows(); models = []; modelDefaults = {}; lookupSampling = false; contextNeedsInput = false; render();
   await runChecks(0);
 }
 
@@ -241,6 +242,7 @@ async function runChecks(from) {
       checkRows[0] = { label: "Server", state: "ok", value: "answered" };
       models = result.models || [];
       modelDefaults = result.model_defaults || {};
+      lookupSampling = result.sampling_lookup;
       draft.protocol = result.protocol;
       if (!models.length) return failRow(1, "No model is loaded on that server.", result.message || "The server listed no models.");
       if (!draft.model && models.length > 1) { checkRows[1] = { label: "Model", state: "pick", value: "" }; checking = false; return render(); }
@@ -271,9 +273,21 @@ async function continueAfterModel() {
   await runTestMessage();
 }
 
+function setupSampling() {
+  if (!remoteSetup) return undefined;
+  const saved = snapshot.connections?.find(c => c.id===connectionID && c.base_url===draft.base_url && c.model===draft.model);
+  return saved?.sampling || modelDefaults[draft.model]?.sampling;
+}
+
 async function runTestMessage() {
+  if (lookupSampling) {
+    try {
+      const selected = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/models`, { base_url:draft.base_url, api_key:draft.api_key, check_window:true, selected_model:draft.model });
+      modelDefaults = selected.model_defaults || modelDefaults;
+    } catch { /* Metadata is optional. */ }
+  }
   try {
-    const answer = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/probe`, { base_url: draft.base_url, model: draft.model, api_key: draft.api_key, request_timeout_s: 30, setup: true });
+    const answer = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/probe`, { base_url: draft.base_url, model: draft.model, api_key: draft.api_key, request_timeout_s: 30, setup: true, sampling: setupSampling() });
     if (answer.status !== "passed") throw new Error(answer.message || "The model returned no text.");
     checkRows[3] = { label: "Test message", state: "ok", value: "answered" };
     render();
@@ -300,6 +314,7 @@ async function saveCheckedConnection() {
   }
   const current = snapshot.config?.connections?.find((item) => item.id === connectionID) || {};
   const next = { ...current, id: connectionID, label: draft.label || "My model", base_url: draft.base_url, model: draft.model, context: { ...(current.context || {}), n_ctx: draft.context } };
+  if (setupSampling()) next.sampling = setupSampling();
   if (draft.protocol) next.protocol = draft.protocol;
   if (String(next.api_key || "").includes("••••")) delete next.api_key;
   if (draft.api_key) next.api_key = draft.api_key;

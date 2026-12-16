@@ -155,8 +155,11 @@ func (s *Server) installedModelReady(_ context.Context, state modelinstall.State
 	s.mu.Lock()
 	next := *s.cfg
 	next.Connections = append([]config.Connection(nil), s.cfg.Connections...)
-	connection := config.Connection{Sampling: config.DefaultSampling(), ID: state.ConnectionID, Label: "local", BaseURL: state.BaseURL, Model: state.Model, ProbeMode: "full", AttachmentHandling: "auto"}
+	connection := config.Connection{ID: state.ConnectionID, Label: "local", BaseURL: state.BaseURL, Model: state.Model, ProbeMode: "full", AttachmentHandling: "auto"}
 	idle := 60
+	if strings.Contains(strings.ToLower(state.Model), "qwen") {
+		connection.Sampling = config.DefaultSampling()
+	}
 	connection.StopWhenIdleMinutes = &idle
 	if state.Context != nil {
 		connection.Context.NCtx = state.Context.NCtx

@@ -294,7 +294,7 @@ function connectionFields(connection, reason, discovery) {
   const shownModel = draftModel ?? (connection.model || "").trim();
   const modelSettings = (connection.models || []).find((item) => item.model === shownModel) || discovery?.modelDefaults?.[shownModel];
   const shown = modelSettings ? { ...connection, ...modelSettings, model: shownModel }
-    : shownModel === connection.model ? connection : { ...connection, context: { ...connection.context, n_ctx: 0 }, model: shownModel };
+    : shownModel === connection.model ? connection : { ...connection, sampling:{}, context: { ...connection.context, n_ctx: 0 }, model: shownModel };
   const caps = shown.capabilities || {};
   const health = store.connection_health?.[id];
   const savedSlots = caps.findings?.some(value => value === "parallel capacity: measured" || value === "parallel capacity: default") ? 0 : caps.parallel_capacity;
@@ -327,8 +327,14 @@ function connectionFields(connection, reason, discovery) {
     ["presence_penalty", "presence penalty", "0.1", nativeSampling],
     ["repeat_penalty", "repeat penalty", "0.1", nativeSampling || !llama],
   ];
-  const samplingRows = samplingFields.map(([name, label, step, disabled]) => `<div class="sampling-label">${html(label)}</div>${["thinking", "nonthinking"].map((mode) => `<div>${numberControl(`${p}.sampling.${mode}.${name}`, shown.sampling[mode][name], step, disabled)}</div>`).join("")}`).join("");
-  const unsentSampling = samplingFields.filter(([, , , disabled]) => disabled).map(([, label]) => label);
+  const samplingRows = samplingFields.map(([name,label,step]) => `<div class="sampling-label">${html(label)}</div>` + ["thinking","nonthinking"].map(mode=>{
+    const path=`${p}.sampling.${mode}.${name}`;
+    const sample=shown.sampling?.[mode] || {};
+    const value=drafts.get(path) ?? sample[name];
+    const origin=value==null || value==="" ? "" : !drafts.has(path) && sample.from?.[name]==="server" ? "from server" : "set by you";
+    return `<div class="sampling-value">${numberControl(path,sample[name],step,nativeSampling)}<small>${origin}</small></div>`;
+  }).join("")).join("");
+  const unsentSampling = samplingFields.filter(([, , , disabled]) => disabled && nativeSampling).map(([, label]) => label);
 	const discoveredModels = discovery?.models || [];
 	const modelName = (model) => String(model).split(/[\\/]/).pop();
 	// THE MODEL IS A DROPDOWN, ALWAYS. It used to be a text box until

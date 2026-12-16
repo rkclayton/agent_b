@@ -206,9 +206,6 @@ func applyDefaults(c *Config) {
 			if p.Context.ReserveOutput == 0 {
 				p.Context.ReserveOutput = pd.Context.ReserveOutput
 			}
-			if p.Sampling == (SamplingPair{}) {
-				p.Sampling = pd.Sampling
-			}
 			if p.Reasoning.Control == "" {
 				p.Reasoning = pd.Reasoning
 			}

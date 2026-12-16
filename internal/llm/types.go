@@ -59,7 +59,8 @@ type Props struct {
 	BuildInfo                 string `json:"build_info"`
 	TotalSlots                int    `json:"total_slots"`
 	DefaultGenerationSettings struct {
-		NCtx int `json:"n_ctx"`
+		Params map[string]any `json:"params"`
+		NCtx   int            `json:"n_ctx"`
 	} `json:"default_generation_settings"`
 	NCtx int `json:"n_ctx"`
 }

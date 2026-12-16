@@ -140,6 +140,7 @@ timer internal/updater/manager.go 2
 timer internal/web/appmessage_dispatch.go 1
 timer internal/web/broker_host.go 3
 timer internal/web/broker_session.go 1
+timer internal/web/capture_watch.go 1
 timer internal/web/kokoro.go 1
 timer internal/web/operator_context.go 1
 timer internal/web/phone_access.go 1
@@ -233,6 +234,7 @@ write internal/web/broker_host.go 4
 write internal/web/capture_batches.go 3
 write internal/web/capture_index.go 2
 write internal/web/capture_job.go 2
+write internal/web/capture_watch.go 9
 write internal/web/captures.go 6
 write internal/web/chat_mirror.go 2
 write internal/web/folder_windows.go 2

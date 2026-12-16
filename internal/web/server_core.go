@@ -99,6 +99,7 @@ type Server struct {
 	phoneDownload      phoneTransfer
 	phoneAccess        phoneAccessState
 	captureJobs        captureJobs
+	stopCaptureWatch   func()
 	captureBatchMu     sync.Mutex
 	phonePhotos        phonePhotoState
 	detectLocal        func(context.Context, string) (any, error)
@@ -191,6 +192,9 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 // A test's cleanup calls it before its folder is removed (item 2wr).
 func (s *Server) Close() {
 	s.kokoro.close()
+	if s.stopCaptureWatch != nil {
+		s.stopCaptureWatch()
+	}
 	s.captureJobs.close()
 	s.phoneUpload.close()
 	s.phoneDownload.close()

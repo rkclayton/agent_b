@@ -29,6 +29,13 @@ Use the row's switch to turn an included skill off. That choice survives restart
 In **Settings → Agents → Skills & Tools**, choose the agent profile, import a folder or rescan folders placed on disk, review its contents and warnings, then enable it. Imported and dropped-in skills start disabled. Each row gives a `skill:/` path that `read_file` opens directly from that profile. Scripts keep the ordinary command approval policy.
 <!-- /agent-help -->
 
+Ask for a capture flow and say what it should do with the captures. For a PC
+folder watch, include the absolute folder. The skill's frontmatter holds
+`capture_flow`, optional `capture_kinds`, and `capture_folder` for a folder
+watch. Approve the Add skill card, then use **Pause** on the Skills & Tools row
+to stop taking new files. Resuming also picks up files dropped during the pause.
+The included **Ledger** flow accepts receipt images and PDFs from a paired phone.
+
 <!-- agent-help: Scheduled jobs -->
 Ask in chat to schedule something and give the task and timing. `cronjob` accepts schedules such as `in 30m`, `every 6h`, or `weekdays at 9am`. It can list, update, pause, resume, run or remove a job by name or ID. Name the skills a scheduled run needs. A job runs in a fresh chat and can deliver its result through the chosen notification channel.
 <!-- /agent-help -->

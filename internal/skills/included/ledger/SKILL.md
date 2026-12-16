@@ -2,8 +2,12 @@
 name: ledger
 description: File purchases and bills from pasted text or Gmail, answer price and spending questions, and give one daily notice for expiring or untouched food. Use for receipts, orders, purchases, inventory, bills, or meal ideas.
 state: true
+capture_flow: Ledger
+capture_kinds: [image, pdf]
 ---
 # Ledger
+
+For a receipt capture, read the attached image or PDF and use the receipt intake below. Finish with one result line.
 
 Keep all files in this skill's STATE FOLDER. Dates are the PC's local `YYYY-MM-DD`; never store times.
 

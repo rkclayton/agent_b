@@ -26,7 +26,7 @@ const toolLabels = {
   visualization: ["Visualize", "Turn results into a chart"],
 };
 
-function capabilityRow(context, { kind, name, purpose, detail, enabled, locked, selected, actions = "", status = "" }) {
+function capabilityRow(context, { kind, name, purpose, detail, enabled, locked, selected, actions = "", status = "", flow = "" }) {
   const id = `${kind}:${name}`;
   const open = expanded.has(id);
   const writeKey = `${selected}:${id}`;
@@ -36,7 +36,7 @@ function capabilityRow(context, { kind, name, purpose, detail, enabled, locked, 
   const title = detail ? `<button type="button" class="capability-name" data-action="${kind}-row-toggle" data-id="${attr(name)}" aria-expanded="${open}"><span aria-hidden="true">${open ? "▾" : "▸"}</span>${html(label)}</button>` : `<strong>${html(label)}</strong>`;
   return `<div class="agent-capability-row" data-capability-id="${attr(id)}"><div class="capability-main"><div class="capability-title">${title}${status}</div><span class="capability-purpose">${html(purpose)}</span>${locked ? `<span class="capability-restriction">${html(locked)}</span>` : ""}</div>
     <button type="button" role="switch" class="switch ${enabled ? "on" : ""}" aria-label="${attr(label)}" aria-checked="${Boolean(enabled)}" data-action="${kind}-toggle" data-id="${attr(name)}" data-agent-id="${attr(selected)}" data-value="${!enabled}" ${locked || busy ? "disabled" : ""} ${locked ? `title="${attr(locked)}"` : ""}></button>
-    ${open && detail ? `<div class="capability-detail">${detail}${actions}</div>` : ""}${error ? context.errorMarkup(error, writeKey) : ""}</div>`;
+    ${flow}${open && detail ? `<div class="capability-detail">${detail}${actions}</div>` : ""}${error ? context.errorMarkup(error, writeKey) : ""}</div>`;
 }
 
 export function renderSkillsPage(context) {
@@ -55,9 +55,14 @@ export function renderSkillsPage(context) {
     const purpose = description.length > 120 ? `${prefix}…` : description;
     const metadata = [`${skill.source || "unknown"} · ${skill.index_tokens || 0} tokens`, `last read ${skill.last_read || "never"}`, ...(skill.warnings || [])].join(" · ");
     const detail = `${description !== purpose ? `<p>${html(description)}</p>` : ""}${html(metadata)}`;
+    const paused = Boolean(settings[skill.name]?.capture_paused);
+    const pauseKey = `${selected}:capture-pause:${skill.name}`;
+    const folder = skill.capture_folder;
+    const pause = folder ? ` <label>Pause <button type="button" role="switch" class="switch ${paused ? "on" : ""}" aria-label="Pause ${attr(skill.name)} folder watch" aria-checked="${paused}" data-action="capture-pause" data-id="${attr(skill.name)}" data-agent-id="${attr(selected)}" data-value="${!paused}" ${store.replay || context.capabilityWrites?.has(pauseKey) ? "disabled" : ""}></button></label>` : "";
+    const flow = skill.capture ? `<div class="capability-detail capture-flow-setting">Capture flow · ${html(folder || "phone only")}${pause}${skill.capture_error ? `<p role="status">${html(skill.capture_error)}</p>` : ""}${context.errors?.has(pauseKey) ? context.errorMarkup(context.errors.get(pauseKey), pauseKey) : ""}</div>` : "";
     return capabilityRow(context, {
       kind: "skill", name: skill.name, selected, purpose,
-      detail, enabled: skill.valid && (settings[skill.name]?.enabled ?? skill.enabled),
+      detail, flow, enabled: skill.valid && (settings[skill.name]?.enabled ?? skill.enabled),
       locked: !skill.valid ? "Unavailable" : store.replay ? "Read-only" : !enabled ? "Skills off" : "",
       actions: skill.included || store.replay ? "" : `<button type="button" data-action="skill-remove" data-id="${attr(skill.name)}" data-agent-id="${attr(selected)}" data-confirm="skill ${attr(skill.name)}">Remove</button>`,
     });
@@ -113,7 +118,7 @@ function renderLanguageSetup(context) {
 import { actionTable } from "./settings-action-table.js";
 
 export const skillActions = actionTable([
-  "skills-master", "skill-toggle", "skill-row-toggle", "skill-add-pick", "skill-add-confirm", "skill-add-cancel",
+  "skills-master", "skill-toggle", "capture-pause", "skill-row-toggle", "skill-add-pick", "skill-add-confirm", "skill-add-cancel",
   "skill-remove", "skill-import", "skill-rescan", "tool-toggle", "tool-row-toggle",
   "code-install", "code-verify", "code-override", "code-server-save",
   "images-save", "image-test", "image-timeout-save", "image-timeout-learn", "image-use-automatic",

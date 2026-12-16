@@ -95,6 +95,7 @@ type captureJob struct {
 	Flow    string         `json:"flow"`
 	Chat    string         `json:"chat,omitempty"`
 	Run     string         `json:"run,omitempty"`
+	Source  string         `json:"source,omitempty"`
 }
 
 type captureJobNotice struct {
@@ -249,6 +250,10 @@ func (s *Server) startCaptureJob(device string, req appRequestUnit, root string,
 	if !os.IsNotExist(err) {
 		return s.appProblem(req.ID, 500, "capture status unavailable")
 	}
+	offer := s.captureOffer(route.Flow)
+	if device == "" && (offer == nil || offer.CapturePaused) {
+		return s.appProblem(req.ID, 409, "folder watch paused or unavailable")
+	}
 	if s.scheduler == nil || s.registry == nil {
 		return s.appProblem(req.ID, 503, "chat runtime unavailable")
 	}
@@ -263,11 +268,13 @@ func (s *Server) startCaptureJob(device string, req appRequestUnit, root string,
 		}
 	}()
 	job := captureJob{View: captureJobView{ID: record.ID, Status: "received"}, Pairing: device, Flow: route.Flow}
+	if device == "" {
+		job.Source = "folder"
+	}
 	if err := writeCaptureJob(folder, job); err != nil {
 		return s.appProblem(req.ID, 500, "capture status unavailable")
 	}
 	s.emitCaptureJob(job)
-	offer := s.captureOffer(route.Flow)
 	if offer == nil || !captureMatches(*offer.Capture, record) {
 		s.setCaptureJob(folder, &job, "failed", "Capture flow unavailable.", nil)
 		return s.appResponse(req.ID, 200, map[string]any{"outcome": "stored", "job": job.View})
@@ -424,7 +431,7 @@ func (s *Server) setCaptureJob(folder string, job *captureJob, status, result st
 	next := *job
 	next.View.Status, next.View.Result, next.View.File = status, result, file
 	if err := writeCaptureJob(folder, next); err != nil {
-		log.Print("capture job status could not be saved")
+		log.Printf("capture job: step=write_status class=filesystem status=%s", status)
 		return
 	}
 	*job = next

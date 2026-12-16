@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -34,6 +35,18 @@ type cachedSkillIndex struct {
 
 func (s *Server) skillState() []skills.Skill {
 	list, _ := s.skillCatalog(s.ConfigSnapshot().DefaultAgentID())
+	for index := range list {
+		if flow := list[index].Capture; flow != nil && flow.Folder != "" {
+			folder, err := os.Open(flow.Folder)
+			if err == nil {
+				_, err = folder.Readdirnames(1)
+				_ = folder.Close()
+			}
+			if err != nil && !errors.Is(err, io.EOF) {
+				list[index].CaptureError = "Folder unavailable. Check the path and permissions."
+			}
+		}
+	}
 	return list
 }
 
@@ -140,6 +153,17 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 	var response any
 	persist, publish := true, true
 	switch request.Action {
+	case "capture-pause":
+		if !skills.ValidName(request.Name) {
+			err = errors.New("invalid skill name")
+			break
+		}
+		value, configured := settings[request.Name]
+		if !configured {
+			value.Enabled = true
+		}
+		value.CapturePaused = request.Enabled
+		settings[request.Name] = value
 	case "enable":
 		if s.cfg.AgentSkillsDisabled(request.AgentID) {
 			err = errors.New(config.SkillsDisabledMessage)
@@ -185,7 +209,7 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 		var value config.SkillSetting
 		value, err = replaceSkill(filepath.Join(s.profileRoot(), "skills"), normalizeSkillImportPath(request.Path), request.Name, s.cfg.Tools.Attachments.MaxBytes)
 		if err == nil {
-			value.Enabled, value.Source = was.Enabled, was.Source
+			value.Enabled, value.Source, value.CapturePaused = was.Enabled, was.Source, was.CapturePaused
 			settings[request.Name] = value
 		}
 	case "remove":

@@ -2769,3 +2769,36 @@ test("39f install model draft finishes one model and opens the prefilled guide o
     }
   }
 });
+
+test("395 capture flow Skills row reports a missing folder and keeps Pause", async () => {
+  const dir = join(root, "capture-flow-395");
+  const source = join(dir, "import", "fixture-capture");
+  const folder = join(dir, "missing-scans");
+  await mkdir(source, { recursive: true });
+  await writeFile(join(source, "SKILL.md"), `---\nname: fixture-capture\ndescription: A fixture capture.\ncapture_flow: Fixture receipts\ncapture_kinds: [image]\ncapture_folder: ${folder}\n---\nFile the fixture.\n`);
+  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: dir });
+  const page = await f.context.newPage();
+  try {
+    await page.route("**/api/folder-picker", route => route.fulfill({ json: { path: source } }));
+    await page.goto(f.base + "/chat?setup=skip#settings/skills");
+    await page.locator('[data-action="skill-add-pick"]').click();
+    await page.locator('[data-action="skill-add-confirm"]').click();
+    const row = page.locator('[data-capability-id="skill:fixture-capture"]');
+    const pause = row.getByRole("switch", { name: "Pause fixture-capture folder watch" });
+    await expect(row).toContainText("Capture flow ·");
+    await expect(row).toContainText("Folder unavailable. Check the path and permissions.");
+    await expect(page.locator('[data-capability-id="skill:ledger"]')).toContainText("Capture flow · phone only");
+    await pause.click();
+    await expect(pause).toHaveAttribute("aria-checked", "true");
+    await page.goto(f.base + "/chat?setup=skip#settings/skills");
+    await expect(pause).toHaveAttribute("aria-checked", "true");
+    await pause.click();
+    await expect(pause).toHaveAttribute("aria-checked", "false");
+    for (const [width, height] of [[304, 560], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({width, height});
+      await row.scrollIntoViewIfNeeded();
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, '[data-capability-id="skill:fixture-capture"]'))).toEqual([]);
+      if (process.env.PROOF) await row.screenshot({path: join(process.env.PROOF, `capture-flow-${width}.png`)});
+    }
+  } finally { await f.stop(); }
+});

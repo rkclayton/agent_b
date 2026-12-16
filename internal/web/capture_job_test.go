@@ -109,7 +109,7 @@ func TestCaptureFlowSingleRunAndPrivateStatus(t *testing.T) {
 				return response
 			}
 			flows := send(owner, "capture.flows", map[string]any{}, 200)
-			if string(flows.Body) != `{"flows":[{"name":"Receipt tracker","kinds":["text"]}]}` {
+			if string(flows.Body) != `{"flows":[{"name":"Receipt tracker","kinds":["text"]},{"name":"Ledger","kinds":["image","pdf"]}]}` {
 				t.Fatalf("wrong or private flow catalog fields: %s", flows.Body)
 			}
 			const receiptName = "Fixture invoice"
@@ -240,5 +240,141 @@ func TestCaptureJobBounds(t *testing.T) {
 	want := strings.Repeat("界", 120)
 	if got := captureResultLine("\n" + strings.Repeat("界", 160) + "\nSecond line"); got != want {
 		t.Fatal("the capture result exceeded its one-line Unicode bound")
+	}
+}
+
+func TestFolderCaptureWaitsForChangesAndArchivesOnce395(t *testing.T) {
+	var calls atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Stream bool `json:"stream"`
+		}
+		if json.NewDecoder(r.Body).Decode(&request) != nil {
+			t.Error("bad fixture request")
+		}
+		if !request.Stream {
+			fmt.Fprint(w, `{"choices":[{"message":{"content":"Fixture capture"},"finish_reason":"stop"}]}`)
+			return
+		}
+		calls.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Filed fixture receipt.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer model.Close()
+	f := newAgentConnectionFixture(t, model.URL, model.URL)
+	server := f.server
+	folder := t.TempDir()
+	configure := func(name, title, path string) {
+		t.Helper()
+		skill := filepath.Join(server.profileRoot(), "skills", name)
+		if err := os.MkdirAll(skill, 0700); err != nil {
+			t.Fatal(err)
+		}
+		body := fmt.Sprintf("---\nname: %s\ndescription: A fixture flow.\ncapture_flow: %s\ncapture_kinds: [image]\ncapture_folder: %s\n---\nRead the fixture.", name, title, path)
+		if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	configure("fixture-missing", "Missing fixture", filepath.Join(folder, "missing"))
+	configure("fixture-watch", "Watching fixture", folder)
+	for _, skill := range server.skillState() {
+		if skill.Name == "fixture-missing" && skill.CaptureError == "" {
+			t.Fatal("missing folder has no Settings error")
+		}
+	}
+	response := server.captureJobRequest("fixture-device", appRequestUnit{ID: "fixture", Route: "capture.flows", Body: json.RawMessage(`{}`)})
+	if !bytes.Contains(response, []byte(`"name":"Ledger"`)) || bytes.Contains(response, []byte(`"folder"`)) {
+		t.Fatalf("paired flow shape: %s", response)
+	}
+	now := time.Now().Add(10 * time.Second)
+	cursors := map[string]*captureFolderCursor{}
+	defer func() {
+		for _, cursor := range cursors {
+			cursor.Close()
+		}
+	}()
+	advance := func() { now = now.Add(captureSettle); server.scanCaptureFolders(t.Context(), now, cursors) }
+	pause := func(value bool) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		request := fmt.Sprintf(`{"action":"capture-pause","name":"fixture-watch","enabled":%t}`, value)
+		server.skillsEndpoint(w, httptest.NewRequest(http.MethodPost, "/api/skills", strings.NewReader(request)))
+		if w.Code != 200 {
+			t.Fatalf("set pause: %d %s", w.Code, w.Body.String())
+		}
+	}
+	image := filepath.Join(folder, "receipt.png")
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCEsAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(folder, "ignore.txt"), []byte("Wrong kind"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pause(true)
+	if err = os.WriteFile(image, png[:24], 0600); err != nil {
+		t.Fatal(err)
+	}
+	advance()
+	advance()
+	if _, err = os.Stat(image); err != nil || calls.Load() != 0 {
+		t.Fatal("paused watch took a file")
+	}
+	pause(false)
+	advance()
+	if err = os.WriteFile(image, png, 0600); err != nil {
+		t.Fatal(err)
+	}
+	advance()
+	if _, err = os.Stat(image); err != nil || calls.Load() != 0 {
+		t.Fatal("changing file started a job")
+	}
+	target := filepath.Join(folder, "done", "receipt.png")
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		advance()
+		if _, err = os.Stat(target); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil || !bytes.Equal(got, png) || calls.Load() != 1 {
+		t.Fatalf("receipt was not archived exactly once: calls=%d err=%v", calls.Load(), err)
+	}
+	if _, err = os.Stat(filepath.Join(folder, "ignore.txt")); err != nil {
+		t.Fatal("wrong kind was taken")
+	}
+	dirs, err := os.ReadDir(server.captureRoot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var captured string
+	for _, dir := range dirs {
+		if capture.ValidID(dir.Name()) {
+			captured = dir.Name()
+		}
+	}
+	job, err := readCaptureJob(filepath.Join(server.captureRoot(), captured))
+	if err != nil || job.Source != "folder" || job.View.Status != "done" || job.View.Result != "Filed fixture receipt." || job.Chat == "" {
+		t.Fatalf("folder job = %+v, %v", job, err)
+	}
+	stageDirs, _ := filepath.Glob(filepath.Join(folder, ".agentb-capture-*"))
+	if len(stageDirs) != 1 {
+		t.Fatalf("staging roots: %d", len(stageDirs))
+	}
+	claim := filepath.Join(stageDirs[0], captured)
+	if err = os.Mkdir(claim, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(target, filepath.Join(claim, "receipt.png")); err != nil {
+		t.Fatal(err)
+	}
+	for _, cursor := range cursors {
+		cursor.Close()
+	}
+	clear(cursors)
+	advance()
+	if _, err = os.Stat(target); err != nil || calls.Load() != 1 {
+		t.Fatalf("restart replayed a settled claim: calls=%d err=%v", calls.Load(), err)
 	}
 }

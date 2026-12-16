@@ -53,3 +53,10 @@ submissions retain their result or fail without replaying completed work.
 The PC inbox is readable by the existing search and file tools using the
 read-only `capture:/` path. The OCR text is untrusted data. See the
 [capture job vectors](capture-jobs-v1-vectors.json).
+
+On the PC an enabled flow can also declare `capture_folder: <absolute folder>`.
+Existing files and new drops start a job once the file has settled. Only the
+folder itself is watched. The job keeps the capture in the inbox and uses the
+current approval mode in its own chat. The original moves into `done` or
+`failed` in the watched folder. An interrupted job retains its receipt and is
+never started twice. The local job records `source: folder`.

@@ -82,6 +82,7 @@ func main() {
 	})
 	initialize := func() {
 		a.restoreAtStartup()
+		a.web.StartCaptureWatch()
 		a.startCron()
 		publishPendingSigning(a.paths.Data, a.registry, a.bus)
 	}

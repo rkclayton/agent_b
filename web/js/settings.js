@@ -1757,17 +1757,17 @@ async function runAction(event, button, action, id) {
     catch (error) { errors.set("profiles", error.message); }
     return render();
   }
-	if (action === "skills-master" || action === "skill-toggle" || action === "tool-toggle") {
+	if (action === "skills-master" || action === "skill-toggle" || action === "tool-toggle" || action === "capture-pause") {
     const skill = action !== "tool-toggle";
     const master = action === "skills-master";
     const agent_id = button.dataset.agentId || settingsAgentID();
-    const key = master ? `${agent_id}:skills-master` : `${agent_id}:${skill ? "skill" : "tool"}:${id}`;
+    const key = master ? `${agent_id}:skills-master` : `${agent_id}:${action === "capture-pause" ? action : skill ? "skill" : "tool"}:${id}`;
     if (button.disabled || capabilityWrites.has(key)) return;
     capabilityWrites.add(key);
     errors.delete(key);
     const enabled = button.dataset.value === "true";
     try {
-      const result = skill ? await api("/api/skills", { action: master ? "master" : "enable", name: id, agent_id, enabled })
+      const result = skill ? await api("/api/skills", { action: master ? "master" : action === "capture-pause" ? action : "enable", name: id, agent_id, enabled })
         : await api(`/api/tools/${encodeURIComponent(id)}`, { agent_id, enabled });
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
       if (result.deferred_chats) { settingsSaveMessage = "Saved for new chats. Existing chats keep their tools."; settingsSaveAlarm = false; }

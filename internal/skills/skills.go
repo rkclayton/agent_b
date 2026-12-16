@@ -20,21 +20,24 @@ import (
 
 type Setting = config.SkillSetting
 type Skill struct {
-	Name        string       `json:"name"`
-	Description string       `json:"description"`
-	Exclusion   string       `json:"exclusion,omitempty"`
-	Path        string       `json:"path"`
-	Source      string       `json:"source"`
-	LastRead    string       `json:"last_read"`
-	Reason      string       `json:"reason,omitempty"`
-	Enabled     bool         `json:"enabled"`
-	Valid       bool         `json:"valid"`
-	IndexTokens int          `json:"index_tokens"`
-	Warnings    []string     `json:"warnings,omitempty"`
-	Included    bool         `json:"included,omitempty"`
-	State       bool         `json:"state,omitempty"`
-	StatePath   string       `json:"state_path,omitempty"`
-	Capture     *CaptureFlow `json:"-"`
+	Name          string       `json:"name"`
+	Description   string       `json:"description"`
+	Exclusion     string       `json:"exclusion,omitempty"`
+	Path          string       `json:"path"`
+	Source        string       `json:"source"`
+	LastRead      string       `json:"last_read"`
+	Reason        string       `json:"reason,omitempty"`
+	Enabled       bool         `json:"enabled"`
+	Valid         bool         `json:"valid"`
+	IndexTokens   int          `json:"index_tokens"`
+	Warnings      []string     `json:"warnings,omitempty"`
+	Included      bool         `json:"included,omitempty"`
+	State         bool         `json:"state,omitempty"`
+	StatePath     string       `json:"state_path,omitempty"`
+	Capture       *CaptureFlow `json:"capture,omitempty"`
+	CaptureFolder string       `json:"capture_folder,omitempty"`
+	CaptureError  string       `json:"capture_error,omitempty"`
+	CapturePaused bool         `json:"-"`
 }
 
 //go:embed included
@@ -209,6 +212,9 @@ func Scan(root, stateRoot string, settings map[string]Setting) ([]Skill, string)
 			skill.Valid = skill.Reason == ""
 			if skill.Valid {
 				skill.Capture = captureFlow(string(data))
+				if skill.Capture != nil {
+					skill.CaptureFolder = skill.Capture.Folder
+				}
 			}
 			skill.Warnings = warnings(filepath.Dir(path), string(data))
 			if skill.State {
@@ -221,6 +227,7 @@ func Scan(root, stateRoot string, settings map[string]Setting) ([]Skill, string)
 		}
 		setting, configured := settings[key]
 		skill.Enabled, skill.LastRead = (!configured || setting.Enabled) && skill.Valid, setting.LastRead
+		skill.CapturePaused = setting.CapturePaused
 		if setting.Source != "" && !isIncluded {
 			skill.Source = setting.Source
 		}

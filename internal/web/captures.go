@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -261,6 +262,17 @@ func (s *Server) sendCaptureFrom(device string, req appRequestUnit, r capture.Re
 	files, err := chatCaptureCopies(workspace, folder, r, owner)
 	if err != nil {
 		return s.appProblem(req.ID, 500, "capture files could not be attached"), false
+	}
+	if device == "" {
+		files, err = s.validateMessageAttachments(chat, files)
+		if err != nil {
+			return s.appProblem(req.ID, 400, "invalid capture attachments"), false
+		}
+		result, err := s.scheduler.SubmitAttachmentsFromReopening(context.Background(), chat, instruction, files, "folder", key)
+		if err != nil {
+			return s.appProblem(req.ID, 409, "capture could not be submitted"), false
+		}
+		return s.appResponse(req.ID, 202, result), true
 	}
 	body, err := json.Marshal(map[string]any{"session_id": chat, "text": instruction, "attachments": files})
 	if err != nil {

@@ -2,6 +2,7 @@ package skills
 
 import (
 	"bufio"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -9,8 +10,9 @@ import (
 )
 
 type CaptureFlow struct {
-	Name  string   `json:"name"`
-	Kinds []string `json:"kinds,omitempty"`
+	Name   string   `json:"name"`
+	Kinds  []string `json:"kinds,omitempty"`
+	Folder string   `json:"-"`
 }
 
 func ValidCaptureFlowName(name string) bool {
@@ -25,7 +27,7 @@ func captureFlow(source string) *CaptureFlow {
 		return nil
 	}
 	var flow CaptureFlow
-	var nameSeen, kindsSeen bool
+	var nameSeen, kindsSeen, folderSeen bool
 	scanner := bufio.NewScanner(strings.NewReader(source))
 	scanner.Scan()
 	for scanner.Scan() {
@@ -61,6 +63,13 @@ func captureFlow(source string) *CaptureFlow {
 				}
 				flow.Kinds = append(flow.Kinds, kind)
 			}
+		case "capture_folder":
+			folder := strings.Trim(value, "\"'")
+			if folderSeen || !filepath.IsAbs(folder) || len(folder) > 1024 {
+				return nil
+			}
+			folderSeen = true
+			flow.Folder = filepath.Clean(folder)
 		}
 	}
 	if scanner.Err() != nil || !ValidCaptureFlowName(flow.Name) {

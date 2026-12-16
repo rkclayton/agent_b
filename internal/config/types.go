@@ -95,10 +95,11 @@ type ComfyUI struct {
 }
 
 type SkillSetting struct {
-	Name     string `json:"-"`
-	Enabled  bool   `json:"enabled"`
-	Source   string `json:"source,omitempty"`
-	LastRead string `json:"last_read,omitempty"`
+	Name          string `json:"-"`
+	Enabled       bool   `json:"enabled"`
+	Source        string `json:"source,omitempty"`
+	LastRead      string `json:"last_read,omitempty"`
+	CapturePaused bool   `json:"capture_paused,omitempty"`
 }
 
 // ProfileCatalog selects the operator-owned namespace. Connections and host

@@ -202,6 +202,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
   let terms = [];
   try { terms = generalOnly ? [] : loadTerms(resolveOutsideList()); }
   catch { process.stderr.write("PRIVACY REFUSED: outside list missing\n"); process.exit(2); }
+  if (args.includes("--version-resource-company")) {
+    const company = fs.readFileSync(0, "utf8").trim();
+    if (scanTextEntries([{ name: "version-resource-company", text: company }], terms).length) {
+      console.log("VERSION RESOURCE: publisher omitted by privacy policy");
+      process.exit(3);
+    }
+    process.exit(0);
+  }
   if (args.includes("--binary")) {
     const at = args.indexOf("--binary");
     process.exit(reportFindings(scanBinary(args.slice(at + 1), terms)));

@@ -175,6 +175,21 @@ function Build-WindowsBinaries {
             $company = $certificate.GetNameInfo('SimpleName', $false)
         }
         if (($Artifact -or $SigningThumbprint) -and !$company) { throw 'Signing certificate has no publisher name.' }
+        if ($company) {
+            $oldEncoding = $OutputEncoding
+            try {
+                $OutputEncoding = [Text.UTF8Encoding]::new($false)
+                $company | & node (Join-Path $sourceRoot 'tools\privacy-gate.mjs') @($privacyScope) --version-resource-company
+                $publisherCheck = $LASTEXITCODE
+            } finally {
+                $OutputEncoding = $oldEncoding
+            }
+            if ($publisherCheck -eq 3) {
+                $company = ''
+            } elseif ($publisherCheck -ne 0) {
+                throw "Version resource privacy check exited $publisherCheck."
+            }
+        }
 
         $resourceDirectory = Join-Path ([IO.Path]::GetTempPath()) ('Agent_b-resource-' + [Guid]::NewGuid().ToString('N'))
         $null = New-Item -ItemType Directory -Path $resourceDirectory

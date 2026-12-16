@@ -290,10 +290,10 @@ func (r *Registry) Call(ctx context.Context, s *session.Session, name string, ar
 func (r *Registry) CallDetailed(ctx context.Context, s *session.Session, name string, args map[string]any) CallOutcome {
 	// search_text and find_files are `search` now. A model
 	// that learned the old names, or a saved plan that uses one, still works
-	// for this release and is told the name is going away.
+	// for this release and sees the current invocation.
 	aliasNotice := ""
 	if target, ok := searchAliases[name]; ok && r.byName[name] == nil && r.byName["search"] != nil {
-		aliasNotice = fmt.Sprintf(searchAliasNotice, name, target)
+		aliasNotice = fmt.Sprintf(searchAliasNotice, target)
 		if args == nil {
 			args = map[string]any{}
 		}

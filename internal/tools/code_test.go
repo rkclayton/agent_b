@@ -79,7 +79,7 @@ func TestCodeMissingTimeoutBoundaryAndEntryBound(t *testing.T) {
 	missing := NewLanguageDiagnostics(NewShell(config.Defaults(root).Shell), map[string][]string{".go": {"not-installed-code-server"}})
 	t.Cleanup(missing.Close)
 	got, err := NewCode(missing).Call(context.Background(), s, map[string]any{"action": "symbols", "name": "x", "path": "x.go"})
-	if err != nil || got != "code: no language server installed for .go; use search_text" {
+	if err != nil || !strings.Contains(got, "no language server installed for .go. Use search.") || !strings.Contains(got, "select Install") {
 		t.Fatalf("missing=%q err=%v", got, err)
 	}
 	exe, _ := os.Executable()
@@ -103,6 +103,28 @@ func TestCodeMissingTimeoutBoundaryAndEntryBound(t *testing.T) {
 	got, err = tool.Call(context.Background(), testSession(fixtureRoot, "outside", "outside"), map[string]any{"action": "references", "name": "Outside"})
 	if err != nil || strings.Contains(got, "outside.go") {
 		t.Fatalf("outside reference leaked: %q err=%v", got, err)
+	}
+}
+
+func TestCodeReportsSearchAndAvailableInstallRecipe35i(t *testing.T) {
+	root := t.TempDir()
+	chat := testSession(root, "code", "code")
+	manager := NewLanguageDiagnostics(NewShell(config.Defaults(root).Shell), map[string][]string{})
+	t.Cleanup(manager.Close)
+	tool := NewCode(manager)
+	for _, tc := range []struct {
+		path, answer string
+	}{
+		{"sample.py", "code: no language server installed for .py. Use search. In Settings, open the agent's Skills & Tools, expand code, and select Install."},
+		{"sample.txt", "code: no language server installed for .txt. Use search. No language server install recipe is available for this file type."},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			writeFixture(t, root, tc.path, []byte("fixture\n"))
+			result, err := tool.Call(context.Background(), chat, map[string]any{"action": "outline", "path": tc.path})
+			if err != nil || result != tc.answer {
+				t.Fatalf("outline returned %q, %v, want %q", result, err, tc.answer)
+			}
+		})
 	}
 }
 func TestCodeSchemaPromptCost(t *testing.T) {

@@ -60,7 +60,7 @@ func walkGlobDir(ctx context.Context, root string, visit fs.WalkDirFunc) error {
 }
 func (*Glob) Name() string { return "find_files" }
 func (*Glob) Description() string {
-	return "Find local files under path whose names or relative paths match pattern. Unlike search_text, it does not inspect file contents."
+	return "Find local files under path whose names or relative paths match pattern."
 }
 func (*Glob) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{"pattern": map[string]any{"type": "string"}, "path": map[string]any{"type": "string", "default": "."}}, "required": []string{"pattern"}}

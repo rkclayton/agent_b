@@ -174,7 +174,7 @@ type WriteFile struct{ coordinator *FileCoordinator }
 func NewWriteFile(c *FileCoordinator) *WriteFile { return &WriteFile{coordinator: c} }
 func (*WriteFile) Name() string                  { return "write_file" }
 func (*WriteFile) Description() string {
-	return "Create or fully replace the file at path with content, creating parent directories. Reports syntax for JSON, Go and, when interpreters are available, Python, JavaScript and PowerShell. A path ending .xlsx turns each Markdown table into a sheet named by its preceding heading or a default, reports each sheet's row count, and refuses the whole write if a table cannot be kept."
+	return "Create or fully replace the file at path with content, creating parent directories. Reports syntax for JSON, Go and, when interpreters are available, Python, JavaScript and PowerShell. For .xlsx, each Markdown table becomes a sheet named by its heading or a default, each sheet's row count is reported, and any table that cannot be kept cancels the write with its name in the error."
 }
 func (*WriteFile) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
@@ -205,7 +205,7 @@ func (w *WriteFile) Call(ctx context.Context, s *session.Session, args map[strin
 	if strings.EqualFold(filepath.Ext(resolved), ".xlsx") {
 		sheets, parseErr := markdownWorkbook(content)
 		if parseErr != nil {
-			return "", parseErr
+			return "", fmt.Errorf("workbook write refused: %w", parseErr)
 		}
 		workbook, buildErr := buildWorkbook(sheets)
 		if buildErr != nil {

@@ -170,11 +170,11 @@ func (s *Search) pick(args map[string]any) Tool {
 
 // searchAliases are the two names this tool replaced. They are accepted for one
 // release so a model that learned them, or a saved plan that names them, is not
-// broken by the merge; the result says the name is going away. The registry
+// broken by the merge; the result gives the current invocation. The registry
 // itself counts twelve after web_search - an alias is not a tool.
 var searchAliases = map[string]string{
 	"search_text": "content",
 	"find_files":  "name",
 }
 
-const searchAliasNotice = "note: %s is now `search` with target=%s and will be removed after this release.\n"
+const searchAliasNotice = "note: use `search` with target=%s.\n"

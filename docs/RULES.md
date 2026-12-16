@@ -76,6 +76,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Unsafe archive member | A read targets a zip member that cannot be safely addressed. | `zip member refused` | read_file | not asked for; found 2026-11-29 |
 | Undo needs a regular file | Taking an undo snapshot targets something other than a regular file. | `undo snapshot refused non-file` | file snapshots for diffs and Retry (38x) | not asked for; found 2026-11-29 |
 | Stale write | The file changed since the model read it. | `changed since you read it`, `re-read before editing.` | always | not asked for; found 2026-11-29 |
+| Incomplete workbook | A Markdown table cannot be written whole. The workbook write ends before changing the file and identifies the table in the error. | `workbook write refused` | Excel writes | item 35f, block 467 |
 | **Commands** |  |  |  |  |
 | Deny list | A command, script or tool server names a denied command. | `blocked by deny list` | shell → deny | not asked for; found 2026-11-29 |
 | Interpreter | python or node runs only as you; an interpreter that is missing or a Store stub is not started. | `runs only as you; needs Run as you`, `is not installed on this host, or is not on PATH`, `a Microsoft Store alias stub cannot be used` | Security, Run as you | not asked for; found 2026-11-29 |

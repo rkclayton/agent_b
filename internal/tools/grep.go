@@ -54,7 +54,7 @@ func NewGrep(cfg config.GrepTool, list config.ListDirTool) *Grep {
 }
 func (*Grep) Name() string { return "search_text" }
 func (*Grep) Description() string {
-	return "Search local file contents under path for pattern, optionally filtering filenames with glob. Unlike find_files, it returns matching text lines."
+	return "Search local file contents under path for pattern and return matching text lines, optionally filtering filenames with glob."
 }
 func (*Grep) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{"pattern": map[string]any{"type": "string"}, "path": map[string]any{"type": "string", "default": "."}, "glob": map[string]any{"type": "string"}}, "required": []string{"pattern"}}

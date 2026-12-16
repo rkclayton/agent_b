@@ -47,7 +47,7 @@ func (c *Code) Call(ctx context.Context, s *session.Session, args map[string]any
 		}
 		paths, _ := c.sourceFiles(ctx, file, 1)
 		if len(paths) == 0 {
-			return "code: no configured source files found in the bounded folder scan; use search_text", nil
+			return "code: no configured source files found in the bounded folder scan. Use search.", nil
 		}
 		file = paths[0]
 	}
@@ -326,7 +326,15 @@ func codeHeading(root, heading string, entries []codeEntry, result lspResult) st
 func codeFailure(root, file, method string, result lspResult) string {
 	switch result.status {
 	case lspQueryMissing:
-		return fmt.Sprintf("code: no language server installed for %s; use search_text", strings.ToLower(filepath.Ext(file)))
+		extension := strings.ToLower(filepath.Ext(file))
+		if extension == "" {
+			extension = "this file type"
+		}
+		message := "code: no language server installed for " + extension + ". Use search."
+		if _, available := codeServerRecipes[codeLanguage(extension)]; available {
+			return message + " In Settings, open the agent's Skills & Tools, expand code, and select Install."
+		}
+		return message + " No language server install recipe is available for this file type."
 	case lspQueryTimeout:
 		if result.indexing {
 			return "code: language server is indexing; recheck shortly"

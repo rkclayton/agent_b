@@ -444,16 +444,16 @@ func runNativeUninstall(application, data, startMenu, sendTo, uninstallRegistry 
 	defer func() {
 		switch {
 		case err != nil && !quiet:
-			showInstallFailure("Agent_b uninstall failed", err.Error())
+			uninstallNotice("Agent_b could not be uninstalled", "Windows could not finish uninstalling Agent_b.", err.Error())
 		case err == nil && worker && purge && !quiet:
-			showInstallNotice("Agent_b removed", "Agent_b and all its data were removed.")
+			uninstallNotice(uninstallComplete, uninstallDeleted, "")
 		case err == nil && worker && !purge:
-			notice := "Agent_b was removed. Your chats and settings were kept in " + data + "; installing again finds them."
+			notice := uninstallComplete + ". " + uninstallKept + " Data folder: " + data
 			log := openInstallLog(data, true)
 			log.printf("UNINSTALL COMPLETE: %s", notice)
 			log.close()
 			if !quiet {
-				showInstallNotice("Agent_b removed", notice)
+				uninstallNotice(uninstallComplete, uninstallKept, data)
 			}
 		}
 	}()

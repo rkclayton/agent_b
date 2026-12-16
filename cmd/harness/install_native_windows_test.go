@@ -177,7 +177,7 @@ func TestUninstallChoices396(t *testing.T) {
 		command uintptr
 		checked bool
 	}{
-		{"Cancel", 2, true}, {"Keep", 1, false}, {"Delete", 1, true},
+		{"Cancel", taskCancel, true}, {"Close", 0, true}, {"Keep", taskUninstall, false}, {"Delete", taskUninstall, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -188,17 +188,18 @@ func TestUninstallChoices396(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			defer privateDialogDesktop(t, "agentb-uninstall-proof")()
 			ok, purge, err := confirmUninstall("LocalAppData\\Agent_b", "LocalAppData\\Agent_b-workspace", func(hwnd uintptr) {
-				check, _, _ := user32.NewProc("GetDlgItem").Call(hwnd, 3)
-				if state, _, _ := procSendMessage.Call(check, 0xf0, 0, 0); check == 0 || state != 0 {
-					t.Fatal("expected unchecked")
-				}
 				if tc.checked {
-					procSendMessage.Call(check, 0xf1, 1, 0)
+					procSendMessage.Call(hwnd, taskClickVerification, 1, 0)
 				}
-				procSendMessage.Call(hwnd, wmCommand, tc.command, 0)
+				if tc.command == 0 {
+					procSendMessage.Call(hwnd, 0x10, 0, 0) // WM_CLOSE
+				} else {
+					procSendMessage.Call(hwnd, taskClickButton, tc.command, 0)
+				}
 			})
-			if err != nil || ok != (tc.command == 1) || purge != (ok && tc.checked) {
+			if err != nil || ok != (tc.command == taskUninstall) || purge != (ok && tc.checked) {
 				t.Fatalf("confirm=%t purge=%t err=%v", ok, purge, err)
 			}
 			if ok {

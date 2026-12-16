@@ -190,7 +190,7 @@ try {
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
     while ((Test-Path -LiteralPath $application) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
     Assert-Step 'uninstall removed the program folder and its registration' ((-not (Test-Path -LiteralPath $application)) -and (-not (Test-Path -LiteralPath $registry)))
-    $said = @(Select-String -LiteralPath $env:AGENT_B_INSTALL_LOG -Pattern 'UNINSTALL COMPLETE: Agent_b was removed\. Your chats and settings were kept')
+    $said = @(Select-String -LiteralPath $env:AGENT_B_INSTALL_LOG -Pattern 'UNINSTALL COMPLETE: Agent_b has been uninstalled\. Your chats and settings are still on this PC\.')
     Assert-Step 'uninstall says once that the data was kept' ($said.Count -eq 1)
     Assert-Step 'uninstall kept the data folder and its chats' ((Test-Path -LiteralPath (Join-Path $data 'harness.json')) -and (Test-Path -LiteralPath $chat))
 

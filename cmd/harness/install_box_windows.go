@@ -3,8 +3,14 @@
 package main
 
 import (
+	"encoding/binary"
+	"fmt"
+	"os"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -139,79 +145,181 @@ func showInstallStatus(initial string) (func(string), func()) {
 	return set, stop
 }
 
-// The dialog is created hidden, so the same controls can be exercised off screen.
-func confirmUninstall(data, workspace string, exercise func(uintptr)) (confirmed, purge bool, err error) {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	// Empty DLGTEMPLATE, WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTER.
-	template := [12]uint16{0x800, 0x80c8, 0, 0, 0, 0, 0, 290, 86}
-	instance, _, _ := procGetModuleHandle.Call(0)
-	hwnd, _, createErr := user32.NewProc("CreateDialogIndirectParamW").Call(instance, uintptr(unsafe.Pointer(&template)), 0, uninstallDialogProc, 0)
-	if hwnd == 0 {
-		return false, false, createErr
+const (
+	taskUninstall         = 100
+	taskCancel            = 2
+	taskOK                = 1
+	taskClickButton       = 0x400 + 102
+	taskClickVerification = 0x400 + 113
+	uninstallComplete     = "Agent_b has been uninstalled"
+	uninstallKept         = "Your chats and settings are still on this PC. They'll be there if you install Agent_b again."
+	uninstallDeleted      = "Your chats, memory, settings and logs have been deleted from this PC."
+)
+
+func confirmUninstall(data, workspace string, exercise func(uintptr)) (bool, bool, error) {
+	folders := data
+	if workspace != "" {
+		folders += "\r\n" + workspace
 	}
-	defer procDestroyWindow.Call(hwnd)
-	title, _ := syscall.UTF16PtrFromString("Uninstall Agent_b")
-	procSetWindowText.Call(hwnd, uintptr(unsafe.Pointer(title)))
-	font, _, _ := procGetStockObject.Call(defaultGUIFont)
-	var rect struct{ left, top, right, bottom int32 }
-	procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rect)))
-	w, h := uintptr(rect.right), uintptr(rect.bottom)
-	child := func(kind, label string, id, style, x, y, width, height uintptr) (uintptr, error) {
-		class, _ := syscall.UTF16PtrFromString(kind)
-		text, _ := syscall.UTF16PtrFromString(label)
-		control, _, err := procCreateWindowEx.Call(0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(text)), wsChild|wsVisible|style, x, y, width, height, hwnd, id, instance, 0)
-		if control == 0 {
-			return 0, err
-		}
-		procSendMessage.Call(control, wmSetFont, font, 0)
-		return control, nil
-	}
-	check, err := child("BUTTON", "Also delete all my data: chats, memory, settings and logs", 3, 0x10003, 16, 10, w-32, 24)
-	if err != nil {
-		return false, false, err
-	}
-	if _, err = child("STATIC", data+"  ·  "+workspace, 4, 0x80, 16, 40, w-32, h-89); err != nil {
-		return false, false, err
-	}
-	if _, err = child("BUTTON", "Uninstall", 1, 0x10000, w-206, h-40, 90, 28); err != nil {
-		return false, false, err
-	}
-	if _, err = child("BUTTON", "Cancel", 2, 0x10001, w-106, h-40, 90, 28); err != nil {
-		return false, false, err
-	}
-	if exercise != nil {
-		exercise(hwnd)
-	} else {
-		procShowWindow.Call(hwnd, 5)
-	}
-	getChoice := user32.NewProc("GetWindowLongW")
-	dialog := user32.NewProc("IsDialogMessageW")
-	for {
-		choice, _, _ := getChoice.Call(hwnd, 2*unsafe.Sizeof(hwnd)) // DWLP_USER
-		if choice == 1 || choice == 2 {
-			state, _, _ := procSendMessage.Call(check, 0xf0, 0, 0)
-			return choice == 1, choice == 1 && state == 1, nil
-		}
-		var message windowMessage
-		p := uintptr(unsafe.Pointer(&message))
-		if n, _, _ := procGetMessage.Call(p, 0, 0, 0); int32(n) <= 0 {
-			return false, false, nil
-		}
-		if handled, _, _ := dialog.Call(hwnd, p); handled == 0 {
-			procTranslateMessage.Call(p)
-			procDispatchMessage.Call(p)
-		}
+	button, checked, err := uninstallTaskDialog("Uninstall Agent_b?", "Agent_b will be removed from this PC. Your chats, memory and settings are kept unless you choose to delete them. Folders you picked for chats are never touched.", folders, true, exercise)
+	return button == taskUninstall, button == taskUninstall && checked, err
+}
+
+func uninstallNotice(instruction, content, detail string) {
+	if _, _, err := uninstallTaskDialog(instruction, content, detail, false, nil); err != nil {
+		showInstallBox("Uninstall Agent_b", strings.TrimSpace(instruction+"\n\n"+content+"\n\n"+detail), 0x40)
 	}
 }
 
-var uninstallDialogProc = syscall.NewCallback(func(hwnd, msg, w, l uintptr) uintptr {
-	if msg == 0x10 {
-		msg, w = wmCommand, 2
-	} // WM_CLOSE
-	if msg == wmCommand && (w == 1 || w == 2) {
-		user32.NewProc("SetWindowLongW").Call(hwnd, 2*unsafe.Sizeof(hwnd), w)
-		return 1
+// The activation context applies only to the thread calling the uninstall dialog.
+func activateTaskControls() (func(), error) {
+	const manifest = `<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency></assembly>`
+	file, err := os.CreateTemp("", "agentb-controls-*.manifest")
+	if err != nil {
+		return nil, err
 	}
-	return 0
-})
+	defer os.Remove(file.Name())
+	_, writeErr := file.WriteString(manifest)
+	closeErr := file.Close()
+	if writeErr != nil {
+		return nil, writeErr
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	path, _ := syscall.UTF16PtrFromString(file.Name())
+	config := struct {
+		Size, Flags                      uint32
+		Source                           *uint16
+		Architecture, Language           uint16
+		Directory, Resource, Application *uint16
+		Module                           uintptr
+	}{Source: path}
+	config.Size = uint32(unsafe.Sizeof(config))
+	kernel := syscall.NewLazyDLL("kernel32.dll")
+	handle, _, err := kernel.NewProc("CreateActCtxW").Call(uintptr(unsafe.Pointer(&config)))
+	if handle == ^uintptr(0) {
+		return nil, err
+	}
+	release := kernel.NewProc("ReleaseActCtx")
+	var cookie uintptr
+	if ok, _, err := kernel.NewProc("ActivateActCtx").Call(handle, uintptr(unsafe.Pointer(&cookie))); ok == 0 {
+		release.Call(handle)
+		return nil, err
+	}
+	return func() {
+		kernel.NewProc("DeactivateActCtx").Call(0, cookie)
+		release.Call(handle)
+	}, nil
+}
+
+func uninstallTaskDialog(instruction, content, detail string, confirm bool, exercise func(uintptr)) (int32, bool, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	deactivate, err := activateTaskControls()
+	if err != nil {
+		return 0, false, err
+	}
+	defer deactivate()
+	controls, err := syscall.LoadDLL("comctl32.dll")
+	if err != nil {
+		return 0, false, err
+	}
+	defer controls.Release()
+	dialog, err := controls.FindProc("TaskDialogIndirect")
+	if err != nil {
+		return 0, false, err
+	}
+	icon := iconForSize(48, 48)
+	if icon != 0 {
+		defer user32.NewProc("DestroyIcon").Call(uintptr(icon))
+	}
+
+	var pinned runtime.Pinner
+	defer pinned.Unpin()
+	ptr := func(text string) uintptr {
+		if text == "" {
+			return 0
+		}
+		value, err := syscall.UTF16PtrFromString(text)
+		if err != nil {
+			return 0
+		}
+		pinned.Pin(value)
+		return uintptr(unsafe.Pointer(value))
+	}
+	appendPtr := func(buf []byte, value uintptr) []byte {
+		if strconv.IntSize == 32 {
+			return binary.LittleEndian.AppendUint32(buf, uint32(value))
+		}
+		return binary.LittleEndian.AppendUint64(buf, uint64(value))
+	}
+	var buttons []byte
+	var buttonsPtr uintptr
+	var verification uintptr
+	var common, count, defaultButton uint32 = 1, 0, taskOK
+	if confirm {
+		buttons = appendPtr(binary.LittleEndian.AppendUint32(nil, taskUninstall), ptr("Uninstall"))
+		pinned.Pin(&buttons[0])
+		buttonsPtr = uintptr(unsafe.Pointer(&buttons[0]))
+		common, count, defaultButton = 8, 1, taskCancel
+		verification = ptr("Also delete my chats, memory, settings and logs")
+	}
+	var callback, callbackData uintptr
+	flags := uint32(0x2 | 0x8) // TDF_USE_HICON_MAIN | TDF_ALLOW_DIALOG_CANCELLATION
+	if exercise != nil {
+		flags |= 0x800 // TDF_CALLBACK_TIMER
+		callback = uninstallExercise
+		callbackData = uninstallExerciseID.Add(1)
+		uninstallExercises.Store(callbackData, exercise)
+		defer uninstallExercises.Delete(callbackData)
+	}
+	var config []byte
+	dword := func(v uint32) { config = binary.LittleEndian.AppendUint32(config, v) }
+	pointer := func(v uintptr) { config = appendPtr(config, v) }
+	// TASKDIALOGCONFIG and TASKDIALOG_BUTTON are packed to one-byte alignment.
+	dword(0)
+	pointer(0)
+	pointer(0)
+	dword(flags)
+	dword(common)
+	pointer(ptr("Uninstall Agent_b"))
+	pointer(uintptr(icon))
+	pointer(ptr(instruction))
+	pointer(ptr(content))
+	dword(count)
+	pointer(buttonsPtr)
+	dword(defaultButton)
+	dword(0)
+	pointer(0)
+	dword(0)
+	pointer(verification)
+	pointer(ptr(detail))
+	pointer(ptr("Hide details"))
+	pointer(ptr("Show details"))
+	pointer(0)
+	pointer(0)
+	pointer(callback)
+	pointer(callbackData)
+	dword(0)
+	binary.LittleEndian.PutUint32(config, uint32(len(config)))
+	var button, checked int32
+	hr, _, _ := dialog.Call(uintptr(unsafe.Pointer(&config[0])), uintptr(unsafe.Pointer(&button)), 0, uintptr(unsafe.Pointer(&checked)))
+	if int32(hr) < 0 {
+		return 0, false, fmt.Errorf("uninstall dialog failed (0x%08x)", uint32(hr))
+	}
+	return button, checked != 0, nil
+}
+
+var (
+	uninstallExercises  sync.Map
+	uninstallExerciseID atomic.Uintptr
+	uninstallExercise   = syscall.NewCallback(func(hwnd, notification, _, _, data uintptr) uintptr {
+		if notification == 4 { // TDN_TIMER fires after the dialog is displayed.
+			if exercise, ok := uninstallExercises.LoadAndDelete(data); ok {
+				exercise.(func(uintptr))(hwnd)
+			}
+		}
+		return 0
+	})
+)

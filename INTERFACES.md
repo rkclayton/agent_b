@@ -685,6 +685,10 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   then emits it to the harness log. A relayed UI error updates client evidence state without notifying rendering subscribers.
   The retention value uses `/api/config`.
 
+### Local Kokoro speech
+
+The desktop browser uses GET /api/speech/kokoro for pack status, POST to start a download, and DELETE with action=cancel to cancel a download, or DELETE to remove the installed pack. Status provides supported, size, total, downloaded, active and failure, with sizes in bytes. POST /api/speech/kokoro/speak accepts text and a named voice ID and returns an audio/wav clip. It returns 410 when the pack is missing. The browser can then use the local Windows default. These endpoints use the desktop browser session and the normal mutation token for writes.
+
 ## Replay and keyboard
 
 `go run ./cmd/harness -config harness.json -replay <a.jsonl>[,<b.jsonl>…]` projects every JSONL record with the same pure projector used live,

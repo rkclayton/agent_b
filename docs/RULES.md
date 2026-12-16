@@ -163,6 +163,8 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 
 ## RELEASE SIGNING
 
+Read-aloud uses a local Windows voice by default. You can download and select Kokoro in Settings → Appearance. Its files must match their pinned size and hash before use. Removing the pack returns read-aloud to the Windows default. You requested this on 2026-12-16 (39a).
+
 The project owner authorized Artifact Signing on 2026-12-15 (38z). Deployment requires the pinned Azure sign-in, the release profile and a valid timestamp for every shipped executable and script, including catalog coverage for the batch launcher. A missing signature or timestamp refuses deployment and identifies the file. The installer verifies the embedded CLI by durable profile EKU. Expired subscriptions prevent new signing. Previously timestamped releases remain valid unless revoked.
 
 ## WHAT IS NOT A RULE

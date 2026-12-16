@@ -105,6 +105,7 @@ export function reduce(event) {
     store.selection.session_id = mine && chosen.closed ? selected : store.active;
     persistSelection();
     operatorReconciler.observed();
+    speech.configureKokoro((body, signal) => api("/api/speech/kokoro/speak", body, "POST", { signal, audio: true }));
     speech.selectVoice(store.config.chat?.read_aloud_voice);
     applyBackground(store.config.background_color);
     notify(event);
@@ -486,13 +487,20 @@ export function ignoreStatus(...statuses) {
 }
 export async function api(path, body, method = "POST", requestOptions = {}) {
 	if (method === "GET" && path === "/api/state" && store.selection.session_id) path += `?session=${encodeURIComponent(store.selection.session_id)}`;
-  const options = { ...requestOptions, method, headers: { ...(requestOptions.headers || {}) } };
+  const { audio, ...fetchOptions } = requestOptions;
+  const options = { ...fetchOptions, method, headers: { ...(requestOptions.headers || {}) } };
   if ((method !== "GET" && method !== "HEAD") || ["/api/credentials", "/api/browser-data", "/api/phone-access"].includes(path)) options.headers["X-AgentB-Mutation-Token"] = store.mutation_token;
   if (body !== undefined) { options.headers["Content-Type"] = "application/json"; options.body = JSON.stringify(body); }
   const sample = navigationStateFetchStarted(path);
   let response;
   try { response = await fetch(path, options); }
   finally { navigationStateFetchEnded(sample); }
+  if (audio && response.ok) return response.arrayBuffer();
+  if (audio) {
+    const error = new Error((await response.text()).trim());
+    error.status = response.status;
+    throw error;
+  }
   const data = await response.json().catch(() => ({}));
   // item 35e: a failed request names its path family and status, so a page error says which request failed
   if (!response.ok) { const error = new Error(data.error || `HTTP ${response.status}`); error.field = data.field || ""; error.status = response.status; error.family = requestFamily(path); error.data = data; throw error; }

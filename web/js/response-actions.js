@@ -14,6 +14,8 @@ export function createSpeech(platform = globalThis) {
   let token = 0;
   let speaking = null;
   let startTimer;
+  let localRun;
+  let synthesize;
   const listeners = new Set();
   const notify = (failedID, reason) => { for (const listener of listeners) listener(speaking, failedID, reason); };
   const stop = () => {
@@ -21,15 +23,64 @@ export function createSpeech(platform = globalThis) {
     clearTimeout(startTimer);
     const was = speaking;
     speaking = null;
-    if (available && was !== null) synth.cancel();
+    if (localRun) localRun.abort();
+    else if (available && was !== null) synth.cancel();
+    localRun = null;
     if (was !== null) notify();
   };
   let selected = "";
   const selectVoice = name => { selected = name || ""; };
   const localVoices = () => (synth?.getVoices?.() || []).filter(voice => voice.localService);
+  const speakKokoro = (id, text, voice) => {
+    if (!synthesize || !platform.AudioContext) return false;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const audio = new platform.AudioContext();
+    localRun = controller;
+    speaking = id;
+    notify();
+    void (async () => {
+      try {
+        await audio.resume();
+        const chunks = text.match(/.{1,240}(?:\s+|$)|.{1,240}/gsu) || [];
+        for (const chunk of chunks) {
+          if (signal.aborted) return;
+          if (!chunk.trim()) continue;
+          const wav = await synthesize({ text: chunk, voice }, signal);
+          const buffer = await audio.decodeAudioData(wav);
+          if (signal.aborted) return;
+          const source = audio.createBufferSource();
+          source.buffer = buffer;
+          source.connect(audio.destination);
+          await new Promise(resolve => {
+            const onAbort = () => { source.stop(); resolve(); };
+            source.onended = () => { signal.removeEventListener("abort", onAbort); resolve(); };
+            signal.addEventListener("abort", onAbort, { once: true });
+            source.start();
+          });
+        }
+      } catch (error) {
+        if (!signal.aborted && error.status === 410) {
+          speak(id, text, "");
+        } else if (!signal.aborted) {
+          speaking = null;
+          notify(id, error.message || "Kokoro playback failed.");
+        }
+      } finally {
+        void audio.close();
+        if (localRun === controller) {
+          localRun = null;
+          if (speaking !== null) { speaking = null; notify(); }
+        }
+      }
+    })();
+    return true;
+  };
   const speak = (id, text, name = selected) => {
     stop();
-    if (!available || !String(text || "").trim()) return false;
+    if (!String(text || "").trim()) return false;
+    if (name?.startsWith("kokoro:")) return speakKokoro(id, String(text), name.slice(7));
+    if (!available) return false;
     const voices = localVoices();
     const local = (name && voices.find(voice => voice.name === name)) ||
       voices.find(voice => voice.default) || voices[0];
@@ -66,7 +117,7 @@ export function createSpeech(platform = globalThis) {
     }
     return true;
   };
-  return { available, selectVoice, localVoices, speak, stop, speakingID: () => speaking, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
+  return { available, configureKokoro: fn => { synthesize = fn; }, selectVoice, localVoices, speak, stop, speakingID: () => speaking, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
 }
 
 export const speech = createSpeech();

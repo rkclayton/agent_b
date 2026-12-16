@@ -106,6 +106,7 @@ type Server struct {
 	speech             speechProbe
 	speechCommand      func(context.Context, string, ...string) *exec.Cmd
 	modelInstaller     *modelinstall.Manager
+	kokoro             kokoroPack
 	models             *modelinstall.Controller
 	pageMeasurements   pageMeasurementState
 	statsState         *stats.Manager
@@ -188,6 +189,7 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 // runs, waiting for each, so nothing writes into the data root after it returns.
 // A test's cleanup calls it before its folder is removed (item 2wr).
 func (s *Server) Close() {
+	s.kokoro.close()
 	s.captureJobs.close()
 	s.phoneUpload.close()
 	s.phoneDownload.close()
@@ -566,6 +568,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/speech", s.speechHandler)
 	mux.HandleFunc("/api/speech/stream", s.speechStreamHandler)
 	mux.HandleFunc("/api/speech/stop", s.replayGuard(s.speechStopHandler))
+	mux.HandleFunc("/api/speech/kokoro", s.kokoroHandler)
+	mux.HandleFunc("/api/speech/kokoro/speak", s.kokoroSpeak)
 	mux.HandleFunc("/api/config/dismiss-setup", s.replayGuard(s.dismissSetup))
 	mux.HandleFunc("/api/model-install", s.replayGuard(s.modelInstall))
 	mux.HandleFunc("/api/model/start", s.replayGuard(s.modelControl))
@@ -680,7 +684,7 @@ func (s *Server) browserSessionGuard(next http.Handler) http.Handler {
 		// the credential listing joins the protected reads. It carries no
 		// value, but it names what is stored and where it may go, and only the operator's
 		// own page may see that.
-		protectedRead := r.Method == http.MethodGet && (r.URL.Path == "/api/state" || r.URL.Path == "/api/events" || r.URL.Path == "/api/credentials" || r.URL.Path == "/api/browser-data" || r.URL.Path == "/api/storage-usage" || r.URL.Path == "/api/phone-access" || r.URL.Path == "/api/prompt-inspection")
+		protectedRead := r.Method == http.MethodGet && (r.URL.Path == "/api/state" || r.URL.Path == "/api/events" || r.URL.Path == "/api/credentials" || r.URL.Path == "/api/browser-data" || r.URL.Path == "/api/storage-usage" || r.URL.Path == "/api/phone-access" || r.URL.Path == "/api/prompt-inspection" || r.URL.Path == "/api/speech/kokoro")
 		protectedRead = protectedRead || (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 			(r.URL.Path == "/api/delivered-svg" || r.URL.Path == "/api/visualization-frame")
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions

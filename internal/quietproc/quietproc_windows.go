@@ -15,6 +15,9 @@ package quietproc
 import (
 	"os/exec"
 	"syscall"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 // createNoWindow is CREATE_NO_WINDOW. A console process started with it gets no
@@ -33,4 +36,29 @@ func Quiet(command *exec.Cmd) *exec.Cmd {
 	command.SysProcAttr.HideWindow = true
 	command.SysProcAttr.CreationFlags |= createNoWindow
 	return command
+}
+
+// BindLifetime kills the child if the parent exits before normal cleanup.
+func BindLifetime(command *exec.Cmd) (func(), error) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	closeJob := func() { _ = windows.CloseHandle(job) }
+	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	_, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)))
+	if err == nil {
+		var process windows.Handle
+		process, err = windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(command.Process.Pid))
+		if err == nil {
+			defer windows.CloseHandle(process)
+			err = windows.AssignProcessToJobObject(job, process)
+		}
+	}
+	if err != nil {
+		closeJob()
+		return nil, err
+	}
+	return closeJob, nil
 }

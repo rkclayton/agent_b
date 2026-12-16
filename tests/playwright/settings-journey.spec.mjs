@@ -2596,6 +2596,7 @@ test("Models and agent-scoped Skills & Tools preserve assignments, requests and 
 test("38q local voice list, sample, persisted choice and missing voice",async()=>{
   const page=await harness.context.newPage();
   try {
+    await page.route("**/api/speech/kokoro", route => route.fulfill({ json: { supported: false } }));
     await page.addInitScript(()=>{
       window.samples=[];
       const synth=new EventTarget();
@@ -2641,4 +2642,46 @@ test("38q local voice list, sample, persisted choice and missing voice",async()=
     await menu.getByText("Windows default").click();
     await expect(trigger).toHaveText("Windows default");
   } finally {await page.close()}
+});
+
+test("39a Kokoro install, preview, removal and Windows fallback", async () => {
+  const page = await harness.context.newPage();
+  let size = 0, installing = false;
+  const spoken = [];
+  try {
+    await page.route("**/api/speech/kokoro", route => {
+      const method = route.request().method();
+      if (method === "POST") installing = true;
+      if (method === "GET" && installing) { size = 181000000; installing = false; }
+      if (method === "DELETE") { size = 0; installing = false; }
+      return route.fulfill({ json: { supported: true, size, active: installing, total: 177651574, downloaded: 5000000 } });
+    });
+    await page.route("**/api/speech/kokoro/speak", route => {
+      spoken.push(route.request().postDataJSON());
+      return route.fulfill({ contentType: "audio/wav", body: Buffer.from(
+        "524946462600000057415645666d74201000000001000100c05d000080bb00000200100064617461020000000000", "hex") });
+    });
+    await page.goto(harness.base + "/chat?setup=skip#settings/appearance");
+    const trigger = page.locator(".voice-menu > button");
+    const menu = page.locator(".voice-menu .setting-menu");
+    await expect(menu.getByText("Kokoro (natural, runs on this PC)")).toBeAttached();
+    await expect(trigger).toHaveText("Windows default");
+    await trigger.click();
+    await menu.getByText("Kokoro (natural, runs on this PC)").click();
+    await expect(page.locator("[data-kokoro-line]")).toHaveText("170 MiB");
+    await page.getByRole("button", { name: "Download", exact: true }).click();
+    await expect(page.locator("[data-kokoro-line]")).toContainText("Downloading");
+    const remove = page.locator("[data-action=kokoro-remove]");
+    await expect(remove).toBeVisible();
+    await trigger.click();
+    await menu.getByText("Kokoro \u00b7 Bella", { exact: true }).click();
+    await expect.poll(() => spoken[0]?.voice).toBe("af_bella");
+    await expect(trigger).toHaveText("Kokoro \u00b7 Bella");
+    await inspect38n(page, "kokoro", ".settings-content", ".setting-row:has([data-kokoro-line])");
+    await remove.click();
+    await expect(trigger).toHaveText("Windows default");
+    await expect(page.getByRole("button", { name: "Download", exact: true })).toBeVisible();
+  } finally {
+    await page.close();
+  }
 });

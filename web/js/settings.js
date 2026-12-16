@@ -22,6 +22,43 @@ import { listRegisteredFolders } from "./repositories.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
 
 const sheet = document.getElementById("settings-page");
+let kokoro, kokoroRequested = false, kokoroTimer, kokoroLoading = false;
+
+async function syncKokoro(method = "GET", cancel = false) {
+  if (kokoroLoading) {
+    if (method !== "GET") setTimeout(() => syncKokoro(method, cancel), 100);
+    return;
+  }
+  clearTimeout(kokoroTimer);
+  kokoroTimer = undefined;
+  kokoroLoading = true;
+  try {
+    const previous = kokoro;
+    kokoro = await api("/api/speech/kokoro" + (cancel ? "?action=cancel" : ""), undefined, method);
+    if (method === "DELETE" && !cancel && previous?.size && store.config.chat?.read_aloud_voice?.startsWith("kokoro:")) {
+      speech.stop();
+      drafts.set("chat.read_aloud_voice", "");
+      draftKinds.set("chat.read_aloud_voice", "text");
+      await applySetting("chat.read_aloud_voice");
+    }
+    if (open && activeSection === "appearance") {
+      if (!previous || method !== "GET" || previous.active !== kokoro.active || previous.size !== kokoro.size || previous.failure !== kokoro.failure) render();
+      else if (kokoro.active) {
+        const line = sheet.querySelector("[data-kokoro-line]");
+        if (line) line.textContent = "Downloading " + Math.ceil(kokoro.downloaded / 1048576) + " MiB / " + Math.ceil(kokoro.total / 1048576) + " MiB";
+      }
+    }
+  } catch (error) {
+    if (kokoro && method !== "GET") {
+      kokoro = { ...kokoro, failure: error.message };
+      render();
+    }
+    if (!kokoro) kokoro = { supported: false };
+  } finally {
+    kokoroLoading = false;
+    if (kokoro?.active && open && activeSection === "appearance") kokoroTimer = setTimeout(syncKokoro, 700);
+  }
+}
 const backdrop = document.getElementById("settings-backdrop");
 const expanded = new Set();
 const advancedConnections = new Set();
@@ -565,7 +602,7 @@ function render(force = false) {
     memory: () => renderGeneralPage("memory", active, settingsPageContext(active)),
     permissions: () => renderRunPage(settingsPageContext(active)) + renderSecurityPage("permissions", active, settingsPageContext(active)),
     credentials: () => renderSecurityPage("credentials", active, settingsPageContext(active)),
-    appearance: () => renderChatsPage(settingsPageContext(active)),
+    appearance: () => renderChatsPage({ ...settingsPageContext(active), kokoro, kokoroRequested }),
     notifications: () => renderNotificationsPage(settingsPageContext(active)),
     phone: () => renderSecurityPage("phone", active, settingsPageContext(active)),
     storage: () => renderWorkspacePage(settingsPageContext(active)),
@@ -627,6 +664,7 @@ function render(force = false) {
     const aligned = menu.classList.contains("model-action-menu") || menu.parentElement.classList.contains("voice-menu");
     settingMenus.set(anchor, registerMenu(menu, { anchor, align: aligned ? "end" : null, escapeFocus: () => anchor, onClose: () => anchor.setAttribute("aria-expanded", "false") }));
   }
+  if (activeSection === "appearance" && (!kokoro || kokoro.active && !kokoroLoading && !kokoroTimer)) void syncKokoro();
   if (activeSection === "appearance" && !fontsLoaded) void refreshFonts(false);
   syncLanguageSetup();
   // THE BAR, NOT THE WORD. Test showed the bare text "testing" on the
@@ -673,7 +711,7 @@ globalThis.speechSynthesis?.addEventListener?.("voiceschanged", () => {
   const control = sheet.querySelector(".voice-menu");
   if (!control) return;
   const template = document.createElement("template");
-  template.innerHTML = voiceSetting({store, menuSetting});
+  template.innerHTML = voiceSetting({store, menuSetting, kokoro});
   const updated = template.content.querySelector(".voice-menu");
   control.firstElementChild.firstElementChild.textContent = updated.firstElementChild.textContent;
   control.lastElementChild.replaceChildren(...updated.lastElementChild.children);
@@ -1419,6 +1457,8 @@ async function click(event) {
   if (deferredSettingsRender) requestAnimationFrame(() => { if (open && deferredSettingsRender) render(); });
   const action = button.dataset.action;
   const id = button.dataset.id;
+  if (action === "kokoro-download") return syncKokoro("POST");
+  if (action === "kokoro-cancel" || action === "kokoro-remove") return syncKokoro("DELETE", action === "kokoro-cancel");
   if (action === "confirm-cancel") return void cancelConfirmation();
   if (action === "confirm-proceed") return void proceedWithConfirmation();
   if (confirmPending) {
@@ -1924,6 +1964,11 @@ async function runAction(event, button, action, id) {
   if (action === "config-toggle" || action === "config-choice") {
     const path = button.dataset.path;
     const value = action === "config-toggle" ? button.dataset.value === "true" : button.dataset.value;
+    if (path === "chat.read_aloud_voice" && value === "kokoro:download") {
+      kokoroRequested = true;
+      render();
+      return;
+    }
     if (path === "chat.read_aloud_voice") speech.speak("voice-preview", "This is how I will read your answers.", value);
     proposedFields.delete(path);
     drafts.set(path, value);

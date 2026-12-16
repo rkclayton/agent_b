@@ -467,7 +467,7 @@ func (m *Manager) run(ctx context.Context, model Model, request Request, runtime
 			return
 		}
 		advance("runtime_unpack")
-		if err := extractZip(archive, runtimeRoot, 2<<30); err != nil {
+		if err := ExtractZip(archive, runtimeRoot, 2<<30); err != nil {
 			fail(coded("unpack", fmt.Errorf("extract verified runtime: %w", err)))
 			return
 		}
@@ -595,6 +595,16 @@ func (m *Manager) run(ctx context.Context, model Model, request Request, runtime
 }
 
 func (m *Manager) download(ctx context.Context, phase string, artifact Artifact, target string) error {
+	return DownloadArtifact(ctx, m.client, m.requireHTTPS, artifact, target, func(n int64) {
+		m.set(func(s *State) { s.Phase = phase; s.Text = "Downloading " + artifact.Name; s.Downloaded += n })
+	})
+}
+
+// ArtifactFailure reports a bounded failure reason for a verified download.
+func ArtifactFailure(err error) string { return strings.ReplaceAll(failureCode(err), "_", " ") }
+
+// DownloadArtifact stages, hashes and renames a single pinned file.
+func DownloadArtifact(ctx context.Context, client *http.Client, requireHTTPS bool, artifact Artifact, target string, progress func(int64)) error {
 	if len(artifact.SHA256) != 64 || artifact.Bytes <= 0 || artifact.URL == "" {
 		return errors.New("catalog artifact is missing its pinned identity")
 	}
@@ -602,10 +612,10 @@ func (m *Manager) download(ctx context.Context, phase string, artifact Artifact,
 	if err != nil {
 		return err
 	}
-	if m.requireHTTPS && request.URL.Scheme != "https" {
+	if requireHTTPS && request.URL.Scheme != "https" {
 		return fmt.Errorf("download %s: HTTPS is required", artifact.Name)
 	}
-	response, err := m.client.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return err
 	}
@@ -629,9 +639,7 @@ func (m *Manager) download(ctx context.Context, phase string, artifact Artifact,
 		}
 	}()
 	hash := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(file, hash, progressWriter{add: func(n int64) {
-		m.set(func(s *State) { s.Phase = phase; s.Text = "Downloading " + artifact.Name; s.Downloaded += n })
-	}}), io.LimitReader(response.Body, artifact.Bytes+1))
+	written, copyErr := io.Copy(io.MultiWriter(file, hash, progressWriter{add: progress}), io.LimitReader(response.Body, artifact.Bytes+1))
 	closeErr := file.Close()
 	if copyErr != nil {
 		return copyErr
@@ -833,7 +841,8 @@ func (m *Manager) logStep(step, status string, started time.Time, err error) {
 
 func (w progressWriter) Write(p []byte) (int, error) { w.add(int64(len(p))); return len(p), nil }
 
-func extractZip(archive, destination string, limit int64) error {
+// ExtractZip extracts an archive into a staging directory with a byte ceiling.
+func ExtractZip(archive, destination string, limit int64) error {
 	reader, err := zip.OpenReader(archive)
 	if err != nil {
 		return err

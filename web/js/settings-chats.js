@@ -21,13 +21,38 @@ export const TEXT_COLORS = [
 
 const safeFace = (value) => String(value).replace(/["';]/g, "");
 
+export const kokoroVoices = [["af_heart", "Heart"], ["af_bella", "Bella"], ["am_adam", "Adam"]];
+
 export function voiceSetting(context) {
   const selected = context.store.config.chat?.read_aloud_voice || "";
   const names = new Set(speech.localVoices().map(voice => voice.name).filter(Boolean));
   const options = [{value: "", label: "Windows default"}];
   for (const name of names) options.push({value: name, label: name});
+  if (context.kokoro?.supported) {
+    if (context.kokoro.size) {
+      for (const [id, label] of kokoroVoices) {
+        const value = "kokoro:" + id;
+        names.add(value);
+        options.push({value, label: "Kokoro · " + label});
+      }
+    } else {
+      options.push({value: "kokoro:download", label: "Kokoro (natural, runs on this PC)"});
+    }
+  }
   if (selected && !names.has(selected)) options.push({value: selected, label: selected, missing: true});
   return context.menuSetting("chat.read_aloud_voice", "Read-aloud voice", options, selected, "voice-menu");
+}
+
+export function kokoroControls({ kokoro, kokoroRequested, html, row }) {
+  if (!kokoro?.supported || !(kokoroRequested || kokoro.size || kokoro.active)) return "";
+  const mib = bytes => Math.ceil(bytes / 1048576) + " MiB";
+  const action = kokoro.active ? "cancel" : kokoro.size ? "remove" : "download";
+  const label = { cancel: "Cancel", remove: "Remove", download: "Download" }[action];
+  const line = kokoro.active ? "Downloading " + mib(kokoro.downloaded) + " / " + mib(kokoro.total)
+    : kokoro.failure || mib(kokoro.size || kokoro.total);
+  return row("Kokoro", '<span role="status" data-kokoro-line>'
+    + html(line) + '</span> <button type="button" class="setting-button" data-action="kokoro-' + action + '">'
+    + label + '</button>');
 }
 
 export function renderChatsPage(context) {
@@ -42,6 +67,7 @@ export function renderChatsPage(context) {
     ${context.field("chat.text_size", "text size", `<input class="setting-input number" type="number" min="9" max="32" step="1" data-path="chat.text_size" data-kind="number" value="${context.attr(size)}">`)}
     ${context.menuSetting("chat.typeface", "typeface", faces, chosen, "font-menu")}
     ${voiceSetting(context)}
+    ${kokoroControls(context)}
     ${context.menuSetting("chat.text_color", "text colour", colors, chat.text_color || "default", "colour-menu")}
     ${context.subhead("Window")}
     ${context.menuSetting("background_color", "background colour", BACKGROUND_COLORS.map(([value,label])=>({value,label})), context.store.config.background_color || "graphite", "colour-menu")}`;

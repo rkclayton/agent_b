@@ -251,3 +251,10 @@ SDK, which permit distributing the loader with an application that uses it.
 
 Agent_b does not embed this DLL in its executable and never maps it into memory itself; it is loaded
 by Windows from the application directory. See `SECURITY.md` for why.
+
+
+## Optional Kokoro voice pack
+
+- Kokoro-82M model and voice embeddings by Hexgrad, Apache-2.0. The Windows pack uses the Soniqo ONNX conversion.
+- Speech Core v0.0.14 by Soniqo, Apache-2.0, with Misaki English pronunciation dictionaries by Hexgrad, Apache-2.0.
+- ONNX Runtime by Microsoft, MIT, and the Microsoft Visual C++ runtime as supplied in the Speech Core Windows archive. The archive's license texts and notices stay beside the runtime.

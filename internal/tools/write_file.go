@@ -18,6 +18,7 @@ type FileCoordinator struct {
 	bus         *events.Bus
 	undo        *FileUndoStore
 	diagnostics *languageDiagnostics
+	syntaxShell *Shell
 }
 
 type FileBatchChange struct {
@@ -96,6 +97,7 @@ func NewFileCoordinator(workspaces *session.WorkspaceRegistry, label func(string
 }
 func (c *FileCoordinator) SetUndoStore(store *FileUndoStore)         { c.undo = store }
 func (c *FileCoordinator) SetDiagnostics(value *languageDiagnostics) { c.diagnostics = value }
+func (c *FileCoordinator) SetSyntaxShell(shell *Shell)               { c.syntaxShell = shell }
 func (c *FileCoordinator) prepareUndo(s *session.Session, resolved string) error {
 	if c == nil || c.undo == nil {
 		return nil
@@ -172,7 +174,7 @@ type WriteFile struct{ coordinator *FileCoordinator }
 func NewWriteFile(c *FileCoordinator) *WriteFile { return &WriteFile{coordinator: c} }
 func (*WriteFile) Name() string                  { return "write_file" }
 func (*WriteFile) Description() string {
-	return "Create or fully replace the file at path with content, creating parent directories. A path ending .xlsx turns each Markdown table into a sheet named by its preceding heading or a default, reports each sheet's row count, and refuses the whole write if a table cannot be kept."
+	return "Create or fully replace the file at path with content, creating parent directories. Reports syntax for JSON, Go and, when interpreters are available, Python, JavaScript and PowerShell. A path ending .xlsx turns each Markdown table into a sheet named by its preceding heading or a default, reports each sheet's row count, and refuses the whole write if a table cannot be kept."
 }
 func (*WriteFile) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
@@ -284,9 +286,10 @@ func (w *WriteFile) Call(ctx context.Context, s *session.Session, args map[strin
 		}
 	}
 	if sheetSummary != "" {
-		return prefix + fmt.Sprintf("ok: wrote %s with sheets %s", cleanRel(path), sheetSummary), nil
+		return prefix + fmt.Sprintf("ok: wrote %s with sheets %s\n\nsyntax check: none for .xlsx", cleanRel(path), sheetSummary), nil
 	}
-	result := prefix + fmt.Sprintf("ok: wrote %s (%d lines)", cleanRel(path), lines)
+	result := prefix + fmt.Sprintf("ok: wrote %s (%d lines)", cleanRel(path), lines) + "\n\n" +
+		syntaxCheck(ctx, w.coordinator.syntaxShell, resolved, path, []byte(content))
 	if w.coordinator != nil && w.coordinator.diagnostics != nil {
 		if check, ok := w.coordinator.diagnostics.Check(ctx, root, resolved); ok && check != "" {
 			result += "\n\n" + check

@@ -28,7 +28,7 @@ type ReadFile struct {
 func NewReadFile(cfg config.ReadFileTool) *ReadFile { return &ReadFile{cfg: cfg, maxZIP: 8 << 20} }
 func (*ReadFile) Name() string                      { return "read_file" }
 func (*ReadFile) Description() string {
-	return "Read numbered local UTF-8 text or list a .zip and read its members in memory. When more is true, pass returned next_offset as offset to advance or continue at next_line. For a saved tool result, pass its ID as path and use the receipt's next cursor."
+	return "Read numbered local UTF-8 text or list a .zip and read a member with <archive>.zip/<member>, as shown on the listing's last line when a member is available. When more is true, pass returned next_offset as offset to advance or continue at next_line. For a saved tool result, pass its ID as path and use the receipt's next cursor."
 }
 func (r *ReadFile) Schema() map[string]any {
 	return r.SchemaForWindow(0)
@@ -113,12 +113,15 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	var data []byte
 	if zipped {
-		files, listing, zipErr := attachment.ReadZIP(resolved, r.zipLimit())
+		files, listing, firstMember, zipErr := attachment.ReadZIP(resolved, r.zipLimit())
 		if zipErr != nil {
 			return "", declareCause(zipErr, FailureInvalidArgs)
 		}
 		if member == "" {
 			s.Touch(resolved)
+			if firstMember != "" {
+				listing += "\n" + filepath.ToSlash(archivePath) + "/" + firstMember
+			}
 			return listing, nil
 		}
 		file, present := files[filepath.ToSlash(member)]

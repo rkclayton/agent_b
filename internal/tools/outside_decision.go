@@ -280,7 +280,7 @@ func outsideCommandDecision(source string, s *session.Session, trusted []config.
 func missingPathHint(missing string) string {
 	for folder := filepath.Dir(missing); folder != filepath.Dir(folder); folder = filepath.Dir(folder) {
 		candidate := folder + ".zip"
-		archive, _, err := attachment.ReadZIP(candidate, 8<<20)
+		archive, _, _, err := attachment.ReadZIP(candidate, 8<<20)
 		if err != nil {
 			continue
 		}

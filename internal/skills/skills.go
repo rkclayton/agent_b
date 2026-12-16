@@ -145,7 +145,7 @@ func InspectSource(source string, max int64) (Skill, string, []string, error) {
 }
 
 func inspectZIP(source string, max int64) (Skill, string, []string, map[string]attachment.ZIPFile, string, error) {
-	entries, _, err := attachment.ReadZIP(source, max)
+	entries, _, _, err := attachment.ReadZIP(source, max)
 	if err != nil {
 		return Skill{}, "", nil, nil, "", err
 	}

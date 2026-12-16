@@ -49,7 +49,8 @@ func TestReadZipSafetyHintsAndSkillImport(t *testing.T) {
 	read := NewReadFile(config.Defaults(root).Tools.ReadFile)
 	chat := &session.Session{Workspace: root, LastSeen: map[string]time.Time{}}
 	listing, err := read.Call(context.Background(), chat, map[string]any{"path": archive})
-	require(err == nil && strings.Count(listing, "report-kit/") == 4, "listing=%q err=%v", listing, err)
+	listingLines := strings.Split(listing, "\n")
+	require(err == nil && strings.Count(strings.Join(listingLines[:len(listingLines)-1], "\n"), "report-kit/") == 4, "listing=%q err=%v", listing, err)
 	body, err := read.Call(context.Background(), chat, map[string]any{"path": archive + "/report-kit/SKILL.md"})
 	require(err == nil && strings.Contains(body, "Builds invented fixture reports"), "body=%q err=%v", body, err)
 	makeZip(filepath.Join(root, "evil.zip"), map[string]string{"../../evil.txt": "no", "/absolute.txt": "no"})
@@ -71,4 +72,44 @@ func TestReadZipSafetyHintsAndSkillImport(t *testing.T) {
 	require(err == nil && !setting.Enabled, "import=%+v err=%v", setting, err)
 	data, err := os.ReadFile(filepath.Join(root, "skills", "report-kit", "SKILL.md"))
 	require(err == nil && string(data) == skill, "imported=%q err=%v", data, err)
+}
+
+func TestZIPListingMemberPathRoundTrips35g(t *testing.T) {
+	root := t.TempDir()
+	file, err := os.Create(filepath.Join(root, "report kit.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := zip.NewWriter(file)
+	for _, name := range []string{"notes/", "notes/section one.txt", "notes/second.txt"} {
+		member, err := archive.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(name, "/") {
+			if _, err := member.Write([]byte("Read this member: " + name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	read := NewReadFile(config.Defaults(root).Tools.ReadFile)
+	chat := testSession(root, "a", "A")
+	listing, err := read.Call(context.Background(), chat, map[string]any{"path": "report kit.zip"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberPath := listing[strings.LastIndex(listing, "\n")+1:]
+	if memberPath != "report kit.zip/notes/section one.txt" {
+		t.Fatalf("unexpected member path %q in %q", memberPath, listing)
+	}
+	body, err := read.Call(context.Background(), chat, map[string]any{"path": memberPath})
+	if err != nil || !strings.Contains(body, "Read this member: notes/section one.txt") {
+		t.Fatalf("member read returned %q, %v", body, err)
+	}
 }

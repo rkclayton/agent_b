@@ -240,6 +240,7 @@ func buildTools(cfg config.Config, bus *events.Bus, registry *session.Registry, 
 	coordinator := tools.NewFileCoordinator(workspaces, registry.Label, bus)
 	fileIdentity := tools.NewFileIdentity(credentials)
 	shellTool := tools.NewShell(cfg.Shell)
+	coordinator.SetSyntaxShell(shellTool)
 	// the memory layers are READ-ONLY unless --memory is given. A
 	// one-shot task in somebody's repository should not quietly change what the
 	// agent remembers everywhere else -- so without the flag the remember tool is

@@ -3,10 +3,7 @@ package tools
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"math"
 	"os"
 	"path/filepath"
@@ -20,7 +17,7 @@ type EditFile struct{ coordinator *FileCoordinator }
 func NewEditFile(c *FileCoordinator) *EditFile { return &EditFile{coordinator: c} }
 func (*EditFile) Name() string                 { return "edit_file" }
 func (*EditFile) Description() string {
-	return "Replace one unique old_string in path with new_string using ordered exact, whitespace-normalized, then block-anchor matching. Preserves line endings, returns a unified diff, and runs an available syntax checker. Pass read_sha256 with the [file sha256=...] value from the read this edit is based on: if the file has changed since that read, the edit is refused and names who wrote it, instead of overwriting work you have not seen."
+	return "Replace one unique old_string in path with new_string using ordered exact, whitespace-normalized, then block-anchor matching. Preserves line endings and reports the unified diff and syntax check. Checks JSON and Go, plus Python, JavaScript and PowerShell when their interpreters are available. Pass read_sha256 with the [file sha256=...] value from the read this edit is based on: if the file has changed since that read, the edit is refused and names who wrote it, instead of overwriting work you have not seen."
 }
 func (*EditFile) Schema() map[string]any {
 	// read_sha256 is OPTIONAL in the schema and load-bearing when it is
@@ -194,9 +191,7 @@ func (e *EditFile) Call(ctx context.Context, s *session.Session, args map[string
 		result += "; " + note
 	}
 	result += "\n\n" + unifiedDiff(displayPath, text, updated)
-	if check := syntaxCheck(resolved, displayPath); check != "" {
-		result += "\n\n" + check
-	}
+	result += "\n\n" + syntaxCheck(ctx, e.coordinator.syntaxShell, resolved, displayPath, data)
 	if e.coordinator != nil && e.coordinator.diagnostics != nil {
 		if check, ok := e.coordinator.diagnostics.Check(ctx, root, resolved); ok && check != "" {
 			result += "\n\n" + check
@@ -451,33 +446,6 @@ func unifiedDiff(path, before, after string) string {
 		b.WriteByte('\n')
 	}
 	return strings.TrimSuffix(b.String(), "\n")
-}
-
-func syntaxCheck(resolved, display string) string {
-	ext := strings.ToLower(filepath.Ext(resolved))
-	data, err := os.ReadFile(resolved)
-	if err != nil {
-		return "syntax check: failed: unable to read the edited file"
-	}
-	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
-	switch ext {
-	case ".json":
-		if json.Valid(data) {
-			return "syntax check: passed (json)"
-		}
-		var value any
-		if err := json.Unmarshal(data, &value); err != nil {
-			return "syntax check: failed (json): " + boundedDiagnostic(err.Error(), resolved, display)
-		}
-	case ".go":
-		if _, err := parser.ParseFile(token.NewFileSet(), display, data, parser.AllErrors); err != nil {
-			return "syntax check: failed (go): " + boundedDiagnostic(err.Error(), resolved, display)
-		}
-		return "syntax check: passed (go)"
-	default:
-		return ""
-	}
-	return ""
 }
 
 func boundedDiagnostic(value, resolved, display string) string {

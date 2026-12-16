@@ -39,6 +39,7 @@ func (a *harnessApp) wireTools() {
 	fileIdentity := tools.NewFileIdentity(credentialStore)
 	fileIdentity.Configure(*a.cfg)
 	shellTool := tools.NewShell(a.cfg.Shell)
+	coordinator.SetSyntaxShell(shellTool)
 	shellTool.SetFileCoordinator(coordinator)
 	shellTool.Configure(*a.cfg)
 	shellTool.SetCredentialStore(credentialStore)

@@ -378,3 +378,22 @@ func TestFolderCaptureWaitsForChangesAndArchivesOnce395(t *testing.T) {
 		t.Fatalf("restart replayed a settled claim: calls=%d err=%v", calls.Load(), err)
 	}
 }
+
+func TestCaptureRecoveryKeepsTerminalStatus395(t *testing.T) {
+	id := capture.NewID()
+	folder := filepath.Join(t.TempDir(), id)
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	done := captureJob{View: captureJobView{ID: id, Status: "done", Result: "Fixture kept"}}
+	if err := writeCaptureJob(folder, done); err != nil {
+		t.Fatal(err)
+	}
+	stale := done
+	stale.View.Status = "running"
+	server := &Server{}
+	server.recoverCaptureJob(folder, &stale)
+	if stale.View.Status != "done" || stale.View.Result != done.View.Result {
+		t.Fatal("recovery overwrote a completed job")
+	}
+}

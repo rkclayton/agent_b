@@ -23,6 +23,10 @@ import (
 const captureJobEvent = "capture.job"
 const captureJobsLimit = 32
 
+// A Windows reader holds the old file open without share-delete. Serialize
+// these short reads with replacement so a watcher cannot block a job's write.
+var captureJobMetadataMu sync.Mutex
+
 type captureJobs struct {
 	mu     sync.Mutex
 	active map[string]struct{}
@@ -108,6 +112,8 @@ func (job captureJob) terminal() bool {
 }
 
 func readCaptureJob(folder string) (captureJob, error) {
+	captureJobMetadataMu.Lock()
+	defer captureJobMetadataMu.Unlock()
 	var job captureJob
 	file, err := os.Open(filepath.Join(folder, "job.json"))
 	if err != nil {
@@ -138,6 +144,8 @@ func writeCaptureMetadata(path string, data []byte) error {
 }
 
 func writeCaptureJob(folder string, job captureJob) error {
+	captureJobMetadataMu.Lock()
+	defer captureJobMetadataMu.Unlock()
 	encoded, err := json.Marshal(job)
 	if err != nil {
 		return err
@@ -403,6 +411,18 @@ func (s *Server) captureInterrupted(folder string, job *captureJob) {
 }
 
 func (s *Server) recoverCaptureJob(folder string, job *captureJob) {
+	if _, ok := s.captureJobs.claim(folder); !ok {
+		return
+	}
+	defer s.captureJobs.release(folder)
+	current, err := readCaptureJob(folder)
+	if err != nil {
+		return
+	}
+	*job = current
+	if job.terminal() {
+		return
+	}
 	if job.Run != "" && s.projector != nil {
 		if row, found := s.projector.CurrentChat(job.Chat, false); found && row.Run.LastRunID == job.Run && row.Run.LastStopReason == "done" {
 			result := "Capture finished."

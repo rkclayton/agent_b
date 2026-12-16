@@ -558,7 +558,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   `AGENTB_UPDATE_SOURCE_URL` may name an organisation's HTTPS endpoint with the same latest-release and asset shape; it changes location only.
   The updater still verifies manifest identity, exact size and SHA-256, and clean executable identity.
   It reports the outer Authenticode result and refuses only `HashMismatch`;
-  the installer separately requires an intact embedded payload signature from the pinned Agent_b release certificate.
+  the installer separately requires a valid embedded payload signature carrying the pinned Artifact Signing profile EKU. The profile identity survives certificate rotation. An additional compatibility signature on the embedded CLI lets earlier updaters inspect this release.
 - `GET /api/workspaces` lists observed scratch and retained legacy directories, memory counts, and approved policy metadata;
   the mutation-token routes `/api/workspaces/memory-clear`, `/policy-approve`, `/policy-once`, `/policy-deny`,
   and `/policy-revoke` manage only that install state. `POST /api/agent-memory/remove {agent_id,note,confirm:true}` removes only the exact named durable agent

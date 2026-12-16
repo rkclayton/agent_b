@@ -99,3 +99,66 @@ func InspectSignature(path string) (Signature, error) {
 	result.Thumbprint = fmt.Sprintf("%X", sha1.Sum(encoded))
 	return result, nil
 }
+
+// ReleaseSigner binds the durable profile to the leaf of the signature Windows
+// actually verified. The secondary signature permits older apps to read the
+// original publisher signature first during the transition.
+func ReleaseSigner(path, profile string) (string, error) {
+	wide, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return "", err
+	}
+	if profile != "" {
+		for _, index := range []uint32{1, 0} {
+			if subject := profileSigner(wide, index, profile); subject != "" {
+				return subject, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("payload signer is not the pinned AgentB release key")
+}
+
+func profileSigner(path *uint16, index uint32, profile string) string {
+	info := windows.WinTrustFileInfo{Size: uint32(unsafe.Sizeof(windows.WinTrustFileInfo{})), FilePath: path}
+	settings := windows.WinTrustSignatureSettings{Size: uint32(unsafe.Sizeof(windows.WinTrustSignatureSettings{})), Index: index, Flags: 1} // WSS_VERIFY_SPECIFIC
+	trust := windows.WinTrustData{Size: uint32(unsafe.Sizeof(windows.WinTrustData{})), UIChoice: windows.WTD_UI_NONE, UnionChoice: windows.WTD_CHOICE_FILE, StateAction: windows.WTD_STATEACTION_VERIFY, FileOrCatalogOrBlobOrSgnrOrCert: unsafe.Pointer(&info), SignatureSettings: &settings}
+	defer func() {
+		trust.StateAction = windows.WTD_STATEACTION_CLOSE
+		_ = windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, &trust)
+	}()
+	if windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, &trust) != nil || settings.VerifiedSigIndex != index {
+		return ""
+	}
+	dll := windows.NewLazySystemDLL("wintrust.dll")
+	provider, _, _ := dll.NewProc("WTHelperProvDataFromStateData").Call(uintptr(trust.StateData))
+	if provider == 0 {
+		return ""
+	}
+	signer, _, _ := dll.NewProc("WTHelperGetProvSignerFromChain").Call(provider, 0, 0, 0)
+	if signer == 0 {
+		return ""
+	}
+	leaf, _, _ := dll.NewProc("WTHelperGetProvCertFromChain").Call(signer, 0)
+	if leaf == 0 {
+		return ""
+	}
+	// CRYPT_PROVIDER_CERT begins with cbStruct and pCert, owned by the trust state.
+	type providerCert struct {
+		size uint32
+		cert *windows.CertContext
+	}
+	entry := *(**providerCert)(unsafe.Pointer(&leaf))
+	if uintptr(entry.size) < unsafe.Sizeof(*entry) || entry.cert == nil || entry.cert.Length > 64<<10 {
+		return ""
+	}
+	parsed, err := x509.ParseCertificate(unsafe.Slice(entry.cert.EncodedCert, entry.cert.Length))
+	if err != nil {
+		return ""
+	}
+	for _, usage := range parsed.UnknownExtKeyUsage {
+		if usage.String() == profile {
+			return parsed.Subject.String()
+		}
+	}
+	return ""
+}

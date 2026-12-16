@@ -55,9 +55,10 @@ if ($LASTEXITCODE -ne 0) { throw "DEPLOY REFUSED: the privacy scan did not pass 
 Complete-ReleaseStep 'privacy-scan'
 if ($ResumeStagedCandidate) {
     Assert-RetainedStagedCandidate -Candidate $candidate -ExpectedTag $Tag -ExpectedCommit $commit
+    & $windowsPowerShell -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File (Join-Path $repository 'tools\sign-release.ps1') -Path $candidate -VerifyArtifact
+    if ($LASTEXITCODE) { throw 'DEPLOY REFUSED: retained candidate signature verification failed.' }
     Write-Host "RESUMED CANDIDATE: retained signed $Tag at $commit; staging, signing, and completed gates were not repeated"
 } else {
-if ($SigningThumbprint -notmatch '^[0-9A-Fa-f ]+$') { throw 'DEPLOY REFUSED: a signing thumbprint is required for a new candidate.' }
 $headOutput = @(& git -C $repository rev-parse HEAD 2>&1)
 $headExit = $LASTEXITCODE
 $head = [string]($headOutput | Select-Object -First 1)
@@ -80,25 +81,25 @@ if ($LASTEXITCODE -ne 0) { throw "DEPLOY REFUSED: candidate staging exited $LAST
 
 $signingScript = Join-Path $repository 'tools\sign-release.ps1'
 $payloadSigningReport = Join-Path $candidate 'payload-signing-report.json'
-& $windowsPowerShell -NoLogo -NoProfile -ExecutionPolicy Bypass -File $signingScript -Path $candidate -Thumbprint $SigningThumbprint -ReportPath $payloadSigningReport -PayloadOnly
+& $windowsPowerShell -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File $signingScript -Path $candidate -Artifact -ReportPath $payloadSigningReport -PayloadOnly
 $payloadSigningExit = $LASTEXITCODE
-if ($payloadSigningExit -ne 0) { throw "DEPLOY REFUSED: payload signing is not available to this ordinary console; run the recorded one-time key grant first." }
+if ($payloadSigningExit -ne 0) { throw "DEPLOY REFUSED: payload signing failed. Check the Artifact Signing error above." }
 
 # 2ki: capture signed payload first; sign the new executables last.
-& node (Join-Path $repository 'tools\stage-candidate.mjs') --build $Tag --thumbprint $SigningThumbprint
+& node (Join-Path $repository 'tools\stage-candidate.mjs') --build $Tag --artifact
 if ($LASTEXITCODE -ne 0) { throw "DEPLOY REFUSED: candidate build exited $LASTEXITCODE." }
 
 $signingReport = Join-Path $candidate 'signing-report.json'
-& $windowsPowerShell -NoLogo -NoProfile -ExecutionPolicy Bypass -File $signingScript -Path $candidate -Thumbprint $SigningThumbprint -ReportPath $signingReport -BinaryOnly
+& $windowsPowerShell -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File $signingScript -Path $candidate -Artifact -ReportPath $signingReport -BinaryOnly
 $signingExit = $LASTEXITCODE
 if (Test-Path -LiteralPath $signingReport -PathType Leaf) {
     $signingResult = Get-Content -Raw -LiteralPath $signingReport | ConvertFrom-Json
     Write-Host "SIGNING CHILD: identity=$($signingResult.identity) elevated=$($signingResult.elevated) outcome=$($signingResult.outcome) signed=$($signingResult.signed)/$($signingResult.signable)"
     if ($signingResult.reason) { Write-Host "SIGNING CHILD REASON: $($signingResult.reason)" }
 }
-if ($signingExit -ne 0) { throw "DEPLOY REFUSED: release signing is not available to this ordinary console; run the recorded one-time key grant first." }
+if ($signingExit -ne 0) { throw "DEPLOY REFUSED: release signing failed. Check the Artifact Signing error above." }
 
-& $windowsPowerShell -NoLogo -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repository 'tools\verify-deploy-candidate.ps1') -CandidateDirectory $candidate -ExpectedTag $Tag -ExpectedCommit $commit
+& $windowsPowerShell -NoLogo -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repository 'tools\verify-deploy-candidate.ps1') -Artifact -CandidateDirectory $candidate -ExpectedTag $Tag -ExpectedCommit $commit
 if ($LASTEXITCODE -ne 0) { throw "DEPLOY REFUSED: candidate verification exited $LASTEXITCODE." }
 Complete-ReleaseStep 'build-sign-release-key'
 }

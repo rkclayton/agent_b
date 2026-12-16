@@ -108,30 +108,29 @@ func windowsPowerShell() string {
 	return filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 }
 
-const agentBReleaseThumbprint = "8C7AB22A989F6B99B867868A52920119C3EDFFEB"
+// Set at release build time from the public profile's durable EKU.
+var agentBReleaseProfile string
 
 func installSignatureSubjects(outer, payload string, testMode bool) (string, string, error) {
 	outerSignature, err := updater.InspectSignature(outer)
 	if err != nil {
 		return "", "", fmt.Errorf("outer signature inspection failed: %w", err)
 	}
-	payloadSignature, err := updater.InspectSignature(payload)
+	outerLine, err := outerSignatureDecision(outerSignature.Status, outerSignature.Subject)
 	if err != nil {
-		return "", "", fmt.Errorf("payload signature inspection failed: %w", err)
+		return "", "", err
 	}
-	result := struct{ OuterStatus, Outer, PayloadStatus, Payload, PayloadThumbprint string }{
-		outerSignature.Status, outerSignature.Subject, payloadSignature.Status, payloadSignature.Subject, payloadSignature.Thumbprint,
+	if testMode {
+		sig, err := updater.InspectSignature(payload)
+		if err == nil && sig.Status == "Valid" && sig.Subject == "CN=Agent_b Disposable Test Signing" {
+			return outerLine, sig.Subject, nil
+		}
 	}
-	outerLine, outerErr := outerSignatureDecision(result.OuterStatus, result.Outer)
-	if outerErr != nil {
-		return "", "", outerErr
+	subject, err := updater.ReleaseSigner(payload, agentBReleaseProfile)
+	if err != nil {
+		return "", "", err
 	}
-	badStatus := result.PayloadStatus == "HashMismatch" || result.PayloadStatus == "NotSigned"
-	testSigner := testMode && result.PayloadStatus == "Valid" && result.Payload == "CN=Agent_b Disposable Test Signing"
-	if badStatus || (!testSigner && !strings.EqualFold(result.PayloadThumbprint, agentBReleaseThumbprint)) {
-		return "", "", fmt.Errorf("payload signer %q (%s, %s) is not the pinned AgentB release key", result.Payload, result.PayloadThumbprint, result.PayloadStatus)
-	}
-	return outerLine, result.Payload, nil
+	return outerLine, subject, nil
 }
 
 func installerSignatureAnswerWith(outer, payload string, inspect func(string, string, bool) (string, string, error)) (string, error) {

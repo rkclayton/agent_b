@@ -7,6 +7,8 @@ param(
     [string]$PfxPasswordEnvironment = 'AGENTB_ORG_PFX_PASSWORD',
     [string]$TimestampUrl = 'http://timestamp.digicert.com',
     [string]$ReportPath,
+    [switch]$Artifact,
+    [switch]$VerifyArtifact,
     [switch]$Organization,
     [switch]$PayloadOnly,
     # Item 2lt: agentb.exe alone. The release path signs the payload BEFORE the
@@ -122,7 +124,7 @@ $root = [IO.Path]::GetFullPath($Path)
 if (-not (Test-Path -LiteralPath $root -PathType Container)) { throw "staged candidate root not found: $root" }
 if ($Organization -and -not $ReportPath) { $ReportPath = Join-Path $root 'org-signing-manifest.json' }
 
-if ([string]::IsNullOrWhiteSpace($Thumbprint) -and [string]::IsNullOrWhiteSpace($PfxPath)) {
+if (!$Artifact -and !$VerifyArtifact -and [string]::IsNullOrWhiteSpace($Thumbprint) -and [string]::IsNullOrWhiteSpace($PfxPath)) {
     $configPath = Join-Path $root 'harness.json'
     if (Test-Path -LiteralPath $configPath -PathType Leaf) {
         $config = Get-Content -Raw -LiteralPath $configPath | ConvertFrom-Json
@@ -139,6 +141,22 @@ $untrusted = @()
 $before = @{}
 foreach ($file in $targets) { $before[$file] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash }
 
+if ($Artifact -or $VerifyArtifact) {
+    if ($Organization -or $Thumbprint -or $PfxPath) { throw 'Artifact Signing cannot accept a local certificate.' }
+    if ($PSVersionTable.PSVersion.Major -lt 7) {
+        $forward = @('-Path',$root)
+        foreach ($key in @('Artifact','VerifyArtifact','PayloadOnly','BinaryOnly','CliOnly')) {
+            if ($PSBoundParameters[$key]) { $forward += "-$key" }
+        }
+        if ($ReportPath) { $forward += @('-ReportPath',$ReportPath) }
+        & pwsh.exe -NoLogo -NonInteractive -WindowStyle Hidden -NoProfile -File $PSCommandPath @forward
+        exit $LASTEXITCODE
+    }
+    . (Join-Path $PSScriptRoot 'artifact-signing.ps1')
+    $count = Invoke-ArtifactSigning -Root $root -PayloadOnly:$PayloadOnly -BinaryOnly:$BinaryOnly -CliOnly:$CliOnly -VerifyOnly:$VerifyArtifact
+    if ($VerifyArtifact) { exit 0 }
+    $report = [ordered]@{identity='Artifact Signing'; elevated=$elevated; signable=$count; signed=$count; outcome='signed'; reason=''}
+} else {
 $resolved = Get-ReleaseCertificate -Value $Thumbprint
 $certificate = $resolved.Certificate
 if ($certificate.NotAfter -le [DateTime]::Now.AddDays(30)) {
@@ -206,6 +224,8 @@ foreach ($file in $targets) {
     }
 }
 
+}
+
 # A signature changes Agent_b.exe's bytes but not the tag and commit in its build
 # information, so the candidate manifest's SHA-256 follows the signed file.
 $candidateManifest = Join-Path $root 'candidate-final.json'
@@ -231,6 +251,6 @@ if ($untrusted.Count) {
 }
 
 $report.outcome = 'signed'
-Write-Host "SIGNED: $($report.signed) file(s) with $($certificate.Thumbprint) from $($resolved.Store), timestamped and chain valid"
+Write-Host "SIGNED: $($report.signed) file(s), timestamped and chain valid"
 if ($ReportPath) { [IO.File]::WriteAllText($ReportPath, ($report | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false)) }
 exit 0

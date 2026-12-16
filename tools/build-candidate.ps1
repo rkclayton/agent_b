@@ -10,6 +10,7 @@ param(
     [ValidateSet('', 'true', 'false')]
     [string]$Dirty = '',
     # Acceptance tests opt in. Release builds keep their existing signing path.
+    [switch]$Artifact,
     [switch]$SignForTest,
     [switch]$TestSignatureWithoutTimestamp,
     # Defender recovery only: admit an existing, already-signed test executable
@@ -70,6 +71,7 @@ function Add-EmbeddedInstallBundle {
                 if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Runtime script is missing: $relative" }
                 $files += Get-Item -LiteralPath $file
             }
+            if ($Artifact) { $files += Get-Item -LiteralPath (Join-Path $Root 'scripts\launch-installed.cat') }
             # Item 2lt: agentb.exe rides the bundle like the loader does.
             foreach ($name in @('WebView2Loader.dll', 'agentb.exe', 'harness.example.json', 'SECURITY.md', 'LICENSE', 'NOTICE', 'runtime-scripts.txt')) {
                 $files += Get-Item -LiteralPath (Join-Path $Root $name)
@@ -140,14 +142,19 @@ $go = Find-Go $sourceRoot
 if (Test-Path -LiteralPath $manifestPath) { Remove-Item -LiteralPath $manifestPath -Force }
 $identityMarker = "agentb-release-identity:$sourceTag`:$Commit"
 $ldflags = "-H=windowsgui -X harness/internal/buildinfo.Tag=$sourceTag -X harness/internal/buildinfo.Commit=$Commit -X harness/internal/buildinfo.Dirty=$Dirty -X harness/internal/buildinfo.ReleaseIdentity=$identityMarker"
+. (Join-Path $PSScriptRoot 'artifact-signing.ps1')
+if ($Artifact) {
+    if ($SignForTest -or $SigningThumbprint) { throw 'The Artifact Signing pass uses only the configured profile.' }
+    $ldflags += " -X main.agentBReleaseProfile=$((Get-ArtifactProfile).EKU)"
+}
 if ($UseExistingSignedBinary) {
     if (-not $SignForTest) { throw '-UseExistingSignedBinary requires -SignForTest.' }
     if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw "Existing signed test candidate not found: $binary" }
     $existingSignature = Get-AuthenticodeSignature -LiteralPath $binary
-    # Item 2wj/2wk: a retained release candidate is signed with the pinned release key, which the
-    # installer itself pins (cmd\harness\install_mode.go); it is admitted beside the disposable key.
-    $pinnedRelease = [regex]::Match((Get-Content -Raw -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'cmd\harness\install_mode.go')), 'agentBReleaseThumbprint = "([0-9A-F]{40})"').Groups[1].Value
-    $releaseSigned = $pinnedRelease -and $existingSignature.SignerCertificate.Thumbprint -eq $pinnedRelease
+    $releaseSigned = $false
+    if ($existingSignature.SignerCertificate.Subject -ne 'CN=Agent_b Disposable Test Signing') {
+        $releaseSigned = (Get-ArtifactProfile).EKU -in $existingSignature.SignerCertificate.EnhancedKeyUsageList.ObjectId
+    }
     if ($existingSignature.Status -ne 'Valid' -or ((-not $TestSignatureWithoutTimestamp) -and -not $existingSignature.TimeStamperCertificate) -or
         ($existingSignature.SignerCertificate.Subject -ne 'CN=Agent_b Disposable Test Signing' -and -not $releaseSigned)) {
         throw 'EXISTING TEST CANDIDATE REFUSED: a valid disposable-test signature with the requested timestamp policy is required.'
@@ -189,7 +196,10 @@ if ($UseExistingSignedBinary) {
     #
     # The test path does not come through here: it signs its own disposable
     # payload copy a few lines below, with its own certificate.
-    if (-not $SignForTest -and -not [string]::IsNullOrWhiteSpace($SigningThumbprint)) {
+    if ($Artifact) {
+        & (Join-Path $sourceRoot 'tools\sign-release.ps1') -Path $sourceRoot -Artifact -CliOnly
+        if ($LASTEXITCODE -ne 0) { throw 'Artifact Signing failed for agentb.exe.' }
+    } elseif (-not $SignForTest -and -not [string]::IsNullOrWhiteSpace($SigningThumbprint)) {
         & (Join-Path $sourceRoot 'tools\sign-release.ps1') -Path $sourceRoot -Thumbprint $SigningThumbprint -CliOnly
         if ($LASTEXITCODE -ne 0) { throw "Signing agentb.exe exited $LASTEXITCODE." }
     } elseif (-not $SignForTest) {

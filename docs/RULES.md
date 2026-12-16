@@ -161,6 +161,10 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | **Schedules** |  |  |  |  |
 | Later try when the model never answered | A scheduled run ends before any model answer because its model server refused or dropped the connection on each of the run's own tries. It is not the job's run for its period: the job is tried again 5, 15 and 30 minutes later while the period lasts, and only the last failure is counted and notified, once. A run you stop, or one that reached the model, is counted as before. | `The model server did not answer` | always | you 2026-12-07, item 355 |
 
+## RELEASE SIGNING
+
+The operator authorized Artifact Signing on 2026-12-15 (38z). Deployment requires the pinned Azure sign-in, the release profile and a valid timestamp for every shipped executable and script, including catalog coverage for the batch launcher. A missing signature or timestamp refuses deployment and identifies the file. The installer verifies the embedded CLI by durable profile EKU. Expired subscriptions prevent new signing. Previously timestamped releases remain valid unless revoked.
+
 ## WHAT IS NOT A RULE
 
 The per-result window pointer tells the model where the saved remainder is; it adds no stop or refusal.

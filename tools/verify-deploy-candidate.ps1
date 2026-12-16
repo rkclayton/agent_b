@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory = $true)][string]$CandidateDirectory,
     [Parameter(Mandatory = $true)][string]$ExpectedTag,
     [Parameter(Mandatory = $true)][string]$ExpectedCommit,
+    [switch]$Artifact,
     [switch]$TestUnsignedInstalledFile
 )
 
@@ -80,6 +81,17 @@ try {
     foreach ($installed in $installedSignables) {
         $installedSignature = Get-AuthenticodeSignature -LiteralPath $installed
         if ($installedSignature.Status -ne 'Valid' -or -not $installedSignature.TimeStamperCertificate) { throw "DEPLOY REFUSED: installed signable $installed is $($installedSignature.Status) or lacks a timestamp." }
+    }
+    if ($Artifact) {
+        . (Join-Path $PSScriptRoot 'artifact-signing.ps1')
+        $pin = Get-ArtifactProfile
+        $catalog = Join-Path $application 'scripts\launch-installed.cat'
+        foreach ($file in @($installedSignables) + @($setup, $catalog, (Join-Path $application 'scripts\launch-hidden.vbs'))) {
+            Confirm-ArtifactFile $file $pin
+        }
+        foreach ($relative in @('scripts\launch-installed.cmd','Agent_b.cmd')) {
+            Confirm-ArtifactFile (Join-Path $application $relative) $pin $catalog
+        }
     }
     Write-Host "INSTALLED SIGNATURES: $($installedSignables.Count)/$($installedSignables.Count) Valid and timestamped"
     $verificationPassed = $true

@@ -3,6 +3,7 @@ package tools
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -27,7 +28,11 @@ func TestWebSearchAdapterFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			hits, err := adapters[name].Parse(body, "https://example.test/search", 5)
+			requestURL := "https://example.test/search"
+			if name == "bing" {
+				requestURL, _ = adapters[name].URL("workbook guide", webSearchWeb, 5)
+			}
+			hits, err := adapters[name].Parse(body, requestURL, 5)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -40,8 +45,34 @@ func TestWebSearchAdapterFixtures(t *testing.T) {
 			if hits[0].Engine != name || hits[0].Rank != 1 {
 				t.Fatalf("identity/rank: %+v", hits[0])
 			}
+			if name == "bing" && hits[0].URL != "https://example.com/guides/workbook" {
+				t.Fatalf("Bing web redirect resolved to %q", hits[0].URL)
+			}
 		})
 	}
+}
+
+func TestBingNewsReadsCurrentResultCards35j(t *testing.T) {
+	for _, adapter := range defaultWebSearchAdapters() {
+		if adapter.Name() != "bing" {
+			continue
+		}
+		body, err := os.ReadFile(filepath.Join("testdata", "websearch", "bing_news.html"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		requestURL, _ := adapter.URL("grid storage", webSearchNews, 2)
+		hits, err := adapter.Parse(body, requestURL, 2)
+		want := []webSearchHit{
+			{Title: "Grid storage expands", URL: "https://example.com/news/grid-storage", Snippet: "The new battery can power the district overnight.", Engine: "bing", Rank: 1},
+			{Title: "New power lines connect towns", URL: "https://example.com/news/power-lines", Snippet: "Work on the second route begins next month.", Engine: "bing", Rank: 2},
+		}
+		if err != nil || !reflect.DeepEqual(hits, want) {
+			t.Fatalf("news results=%+v, %v, want %+v", hits, err, want)
+		}
+		return
+	}
+	t.Fatal("Bing adapter was not registered")
 }
 
 func TestWebSearchAdapterRouting(t *testing.T) {

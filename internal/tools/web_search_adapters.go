@@ -43,6 +43,7 @@ type htmlSearchAdapter struct {
 	containerClass string
 	anchorClass    string
 	snippetClass   string
+	exactClasses   bool
 }
 
 func (a htmlSearchAdapter) Name() string { return a.name }
@@ -58,14 +59,20 @@ func (a htmlSearchAdapter) Parse(body []byte, requestURL string, limit int) ([]w
 		return nil, fmt.Errorf("parse HTML: %w", err)
 	}
 	base, _ := url.Parse(requestURL)
+	classMatches := hasHTMLClass
+	if a.exactClasses {
+		classMatches = func(node *xhtml.Node, class string) bool {
+			return class == "" || hasExactHTMLClass(node, class)
+		}
+	}
 	containers := findHTMLNodes(root, func(node *xhtml.Node) bool {
-		return (a.containerTag == "" || node.Data == a.containerTag) && hasHTMLClass(node, a.containerClass)
+		return (a.containerTag == "" || node.Data == a.containerTag) && classMatches(node, a.containerClass)
 	})
 	hits := make([]webSearchHit, 0, min(limit, len(containers)))
 	seen := map[string]bool{}
 	for _, container := range containers {
 		anchor := firstHTMLNode(container, func(node *xhtml.Node) bool {
-			return node.Data == "a" && (a.anchorClass == "" || hasHTMLClass(node, a.anchorClass)) && htmlAttr(node, "href") != ""
+			return node.Data == "a" && classMatches(node, a.anchorClass) && htmlAttr(node, "href") != ""
 		})
 		if anchor == nil {
 			continue
@@ -81,7 +88,7 @@ func (a htmlSearchAdapter) Parse(body []byte, requestURL string, limit int) ([]w
 		}
 		snippet := ""
 		if a.snippetClass != "" {
-			if node := firstHTMLNode(container, func(node *xhtml.Node) bool { return hasHTMLClass(node, a.snippetClass) }); node != nil {
+			if node := firstHTMLNode(container, func(node *xhtml.Node) bool { return classMatches(node, a.snippetClass) }); node != nil {
 				snippet = htmlNodeText(node)
 			}
 		}
@@ -100,6 +107,19 @@ func (a htmlSearchAdapter) Parse(body []byte, requestURL string, limit int) ([]w
 		}
 	}
 	return hits, nil
+}
+
+type bingSearchAdapter struct{ htmlSearchAdapter }
+
+func (a bingSearchAdapter) Parse(body []byte, requestURL string, limit int) ([]webSearchHit, error) {
+	if endpoint, err := url.Parse(requestURL); err == nil && strings.HasPrefix(endpoint.Path, "/news/") {
+		a.containerTag = "div"
+		a.containerClass = "news-card"
+		a.anchorClass = "title"
+		a.snippetClass = "snippet"
+		a.exactClasses = true
+	}
+	return a.htmlSearchAdapter.Parse(body, requestURL, limit)
 }
 
 type structuredSearchAdapter struct {
@@ -147,13 +167,13 @@ func defaultWebSearchAdapters() []webSearchAdapter {
 	return []webSearchAdapter{
 		htmlSearchAdapter{name: "duckduckgo_html", webURL: func(q string, _ int) string { return query("https://html.duckduckgo.com/html/", "q", q) }, containerClass: "result", anchorClass: "result__a", snippetClass: "result__snippet"},
 		htmlSearchAdapter{name: "duckduckgo_lite", webURL: func(q string, _ int) string { return query("https://lite.duckduckgo.com/lite/", "q", q) }, containerTag: "tr", snippetClass: "result-snippet"},
-		htmlSearchAdapter{name: "bing", webURL: func(q string, n int) string {
+		bingSearchAdapter{htmlSearchAdapter{name: "bing", webURL: func(q string, n int) string {
 			values := url.Values{"q": {q}, "count": {fmt.Sprint(n)}}
 			return "https://www.bing.com/search?" + values.Encode()
 		}, newsURL: func(q string, n int) (string, bool) {
 			values := url.Values{"q": {q}, "count": {fmt.Sprint(n)}}
 			return "https://www.bing.com/news/search?" + values.Encode(), true
-		}, containerTag: "li", containerClass: "b_algo", snippetClass: "b_caption"},
+		}, containerTag: "li", containerClass: "b_algo", snippetClass: "b_caption"}},
 		htmlSearchAdapter{name: "brave", webURL: func(q string, _ int) string {
 			values := url.Values{"q": {q}, "source": {"web"}}
 			return "https://search.brave.com/search?" + values.Encode()

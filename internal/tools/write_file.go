@@ -172,7 +172,7 @@ type WriteFile struct{ coordinator *FileCoordinator }
 func NewWriteFile(c *FileCoordinator) *WriteFile { return &WriteFile{coordinator: c} }
 func (*WriteFile) Name() string                  { return "write_file" }
 func (*WriteFile) Description() string {
-	return "Create or fully replace the file at path with content, creating parent directories. Unlike edit_file, it writes the whole file. A path ending .xlsx takes Markdown tables, one per ## sheet-name heading, and writes an Excel workbook."
+	return "Create or fully replace the file at path with content, creating parent directories. A path ending .xlsx turns each Markdown table into a sheet named by its preceding heading or a default, reports each sheet's row count, and refuses the whole write if a table cannot be kept."
 }
 func (*WriteFile) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
@@ -209,11 +209,11 @@ func (w *WriteFile) Call(ctx context.Context, s *session.Session, args map[strin
 		if buildErr != nil {
 			return "", buildErr
 		}
-		rows := 0
+		details := make([]string, 0, len(sheets))
 		for _, sheet := range sheets {
-			rows += len(sheet.rows)
+			details = append(details, fmt.Sprintf("%s (%d rows)", sheet.name, len(sheet.rows)))
 		}
-		sheetSummary = fmt.Sprintf("%d %s, %d rows", len(sheets), map[bool]string{true: "sheet", false: "sheets"}[len(sheets) == 1], rows)
+		sheetSummary = strings.Join(details, ", ")
 		content = string(workbook)
 	}
 	if existing, readErr := os.ReadFile(resolved); readErr == nil && string(existing) == content {
@@ -284,7 +284,7 @@ func (w *WriteFile) Call(ctx context.Context, s *session.Session, args map[strin
 		}
 	}
 	if sheetSummary != "" {
-		return prefix + fmt.Sprintf("ok: wrote %s (%s)", cleanRel(path), sheetSummary), nil
+		return prefix + fmt.Sprintf("ok: wrote %s with sheets %s", cleanRel(path), sheetSummary), nil
 	}
 	result := prefix + fmt.Sprintf("ok: wrote %s (%d lines)", cleanRel(path), lines)
 	if w.coordinator != nil && w.coordinator.diagnostics != nil {

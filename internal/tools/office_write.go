@@ -7,13 +7,12 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // write_file turns Markdown into a real workbook when the path ends
-// .xlsx. Each `## heading` names a sheet and the first Markdown table under it
-// becomes that sheet; Markdown with no heading makes one sheet. Standard
-// library only. Every cell is written as an inline string or a number, never a
-// formula, so text a model wrote that starts with `=` stays text in Excel.
+// .xlsx. Each table becomes a sheet. Inline strings keep formula-looking text
+// inert in Excel.
 
 var numericCell = regexp.MustCompile(`^-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$`)
 
@@ -24,55 +23,124 @@ type workbookSheet struct {
 	chart   *workbookChart
 }
 
-// markdownWorkbook parses Markdown into sheets. A section with no table is an
-// error naming it, so a model learns why nothing was written.
 func markdownWorkbook(markdown string) ([]workbookSheet, error) {
-	sheets := []workbookSheet{}
-	current := workbookSheet{}
-	inTable := false
-	flush := func() {
-		if current.name != "" || len(current.rows) > 0 {
-			sheets = append(sheets, current)
-		}
-		current = workbookSheet{}
-		inTable = false
+	var sheets []workbookSheet
+	var heading, lastHeading string
+	lines := strings.Split(markdown, "\n")
+	for index := range lines {
+		lines[index] = strings.TrimSpace(lines[index])
 	}
-	for _, raw := range strings.Split(strings.ReplaceAll(markdown, "\r\n", "\n"), "\n") {
-		line := strings.TrimSpace(raw)
-		if strings.HasPrefix(line, "## ") {
-			flush()
-			current.name = strings.TrimSpace(strings.TrimPrefix(line, "## "))
+	for index := 0; index < len(lines); {
+		line := lines[index]
+		if name, ok := markdownSheetHeading(line); ok {
+			heading = name
+			lastHeading = heading
+			index++
 			continue
 		}
-		if !strings.HasPrefix(line, "|") {
-			if inTable {
-				inTable = false
+		delimited := markdownTableHeader(lines, index)
+		if !delimited && !strings.HasPrefix(line, "|") {
+			if line != "" {
+				heading = ""
 			}
+			index++
 			continue
 		}
-		if len(current.rows) > 0 && !inTable {
-			continue // only the first table of a section becomes the sheet
+		label := fmt.Sprintf("table %d at line %d", len(sheets)+1, index+1)
+		if heading != "" {
+			label += fmt.Sprintf(" (%q)", heading)
 		}
-		cells := splitMarkdownRow(line)
-		if isSeparatorRow(cells) {
-			inTable = true
-			continue
+		header := splitMarkdownRow(line)
+		if isSeparatorRow(header) {
+			return nil, fmt.Errorf("%s has a separator without a header row", label)
 		}
-		inTable = true
-		current.rows = append(current.rows, cells)
+		sheet := workbookSheet{name: heading, rows: [][]string{header}}
+		heading = ""
+		index++
+		if delimited {
+			if len(splitMarkdownRow(lines[index])) != len(header) {
+				return nil, fmt.Errorf("%s has different header and separator column counts", label)
+			}
+			index++
+		}
+		for index < len(lines) && !markdownTableHeader(lines, index) {
+			line = lines[index]
+			if _, headingLine := markdownSheetHeading(line); headingLine {
+				break
+			}
+			if !strings.HasPrefix(line, "|") && !(delimited && strings.Contains(line, "|")) {
+				break
+			}
+			sheet.rows = append(sheet.rows, splitMarkdownRow(line))
+			index++
+		}
+		if err := validateWorkbookTable(label, sheet.rows); err != nil {
+			return nil, err
+		}
+		sheets = append(sheets, sheet)
 	}
-	flush()
 	if len(sheets) == 0 {
-		return nil, fmt.Errorf("xlsx content needs at least one Markdown table (one per ## sheet heading)")
+		if lastHeading != "" {
+			return nil, fmt.Errorf("sheet %q has no Markdown table", lastHeading)
+		}
+		return nil, fmt.Errorf("xlsx content needs at least one Markdown table")
 	}
 	used := map[string]bool{}
 	for index := range sheets {
-		if len(sheets[index].rows) == 0 {
-			return nil, fmt.Errorf("sheet %q has no Markdown table", sheets[index].name)
+		if sheets[index].name != "" {
+			sheets[index].name = uniqueSheetName(sheets[index].name, index+1, used)
 		}
-		sheets[index].name = uniqueSheetName(sheets[index].name, index+1, used)
+	}
+	next := 1
+	for index := range sheets {
+		if sheets[index].name == "" {
+			for used[fmt.Sprintf("sheet%d", next)] {
+				next++
+			}
+			sheets[index].name = uniqueSheetName("", next, used)
+			next++
+		}
 	}
 	return sheets, nil
+}
+
+func markdownSheetHeading(line string) (string, bool) {
+	level := len(line) - len(strings.TrimLeft(line, "#"))
+	if level >= 1 && level <= 6 && level < len(line) && (line[level] == ' ' || line[level] == '\t') {
+		return strings.TrimSpace(line[level:]), true
+	}
+	return "", false
+}
+
+func markdownTableHeader(lines []string, index int) bool {
+	return index+1 < len(lines) && strings.Contains(lines[index], "|") &&
+		strings.Contains(lines[index+1], "|") && isSeparatorRow(splitMarkdownRow(lines[index+1]))
+}
+
+func validateWorkbookTable(label string, rows [][]string) error {
+	if len(rows) > 1_048_576 {
+		return fmt.Errorf("%s exceeds Excel's 1048576-row limit", label)
+	}
+	for row, cells := range rows {
+		if len(cells) > 16_384 {
+			return fmt.Errorf("%s row %d exceeds Excel's 16384-column limit", label, row+1)
+		}
+		for column, cell := range cells {
+			units := 0
+			valid := utf8.ValidString(cell)
+			for _, character := range cell {
+				valid = valid && (character >= 0x20 || character == '\t') && character != 0xfffe && character != 0xffff
+				units++
+				if character > 0xffff {
+					units++
+				}
+			}
+			if !valid || units > 32_767 {
+				return fmt.Errorf("%s row %d column %d cannot be stored as an Excel cell", label, row+1, column+1)
+			}
+		}
+	}
+	return nil
 }
 
 func splitMarkdownRow(line string) []string {

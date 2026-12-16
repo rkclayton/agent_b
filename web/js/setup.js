@@ -27,6 +27,11 @@ document.querySelector(".shell-window-controls")?.addEventListener("click", (eve
 });
 void load();
 
+function setupStep(step, failure = "none") {
+  if (addingFromSettings || !telemetryChoice) return Promise.resolve();
+  return request("/api/setup-step", { step, kind: draft.kind || draft.protocol || "unknown", failure }).catch(() => {});
+}
+
 function emptyRows() {
   return ["Server", "Model", "Context size", "Test message"].map((label) => ({ label, state: "wait", value: "" }));
 }
@@ -40,6 +45,7 @@ async function load() {
     returnAgent = addingFromSettings ? query.get("agent") || "" : "";
     if (addingFromSettings) selectServer(query.get("server") || "");
     telemetryChoice = snapshot.config?.telemetry?.enabled !== false;
+    void setupStep("opened");
     if (!addingFromSettings) {
       const agent = snapshot.config?.agents?.[0];
       const current = snapshot.connections?.find((item) => item.id === (agent?.model_assignment?.connection_id || agent?.b)) || snapshot.connections?.[0];
@@ -238,16 +244,21 @@ async function runChecks(from) {
   render();
   try {
     if (from <= 1) {
-      const result = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/models`, { base_url: draft.base_url, api_key: draft.api_key, check_window: true });
+      void setupStep("address_entered");
+      const result = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/models`, { base_url: draft.base_url, api_key: draft.api_key, check_window: true, setup: !addingFromSettings && telemetryChoice });
       checkRows[0] = { label: "Server", state: "ok", value: "answered" };
       models = result.models || [];
       modelDefaults = result.model_defaults || {};
       lookupSampling = result.sampling_lookup;
       draft.protocol = result.protocol;
+      draft.kind = result.server_kind;
       if (!models.length) return failRow(1, "No model is loaded on that server.", result.message || "The server listed no models.");
       if (!draft.model && models.length > 1) { checkRows[1] = { label: "Model", state: "pick", value: "" }; checking = false; return render(); }
       if (!draft.model) draft.model = models[0];
-      if (!models.includes(draft.model)) return failRow(1, "No model is loaded on that server.", `The server did not list ${draft.model}.`);
+      if (!models.includes(draft.model)) {
+        void setupStep("model_chosen", "model_missing");
+        return failRow(1, "No model is loaded on that server.", `The server did not list ${draft.model}.`);
+      }
       checkRows[1] = { label: "Model", state: "ok", value: draft.model };
       const published = Number(modelDefaults?.[draft.model]?.context?.n_ctx || 0);
       if (draft.context <= 0) draft.context = published || suggestedContext;
@@ -280,6 +291,7 @@ function setupSampling() {
 }
 
 async function runTestMessage() {
+  void setupStep("model_chosen");
   if (lookupSampling) {
     try {
       const selected = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/models`, { base_url:draft.base_url, api_key:draft.api_key, check_window:true, selected_model:draft.model });
@@ -287,7 +299,7 @@ async function runTestMessage() {
     } catch { /* Metadata is optional. */ }
   }
   try {
-    const answer = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/probe`, { base_url: draft.base_url, model: draft.model, api_key: draft.api_key, request_timeout_s: 30, setup: true, sampling: setupSampling() });
+    const answer = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/probe`, { base_url: draft.base_url, model: draft.model, api_key: draft.api_key, request_timeout_s: 30, setup: true, setup_kind: draft.kind, sampling: setupSampling() });
     if (answer.status !== "passed") throw new Error(answer.message || "The model returned no text.");
     checkRows[3] = { label: "Test message", state: "ok", value: "answered" };
     render();
@@ -343,7 +355,7 @@ async function finish() {
   saving = true;
   render();
   try {
-    await saveCheckedConnection();
+    try { await saveCheckedConnection(); } catch (error) { void setupStep("connection_saved", "other"); throw error; }
     if (addingFromSettings) {
       if (returnAgent) await request(`/api/agents/${encodeURIComponent(returnAgent)}/connection`, { action: "set", role: "b", connection_id: connectionID });
       location.href = settingsReturn();
@@ -351,6 +363,7 @@ async function finish() {
     }
     const patch = { agents: savedConnectionAgents(connectionID), telemetry: { ...(snapshot.config?.telemetry || {}), enabled: telemetryChoice } };
     snapshot.config = await request("/api/config", patch);
+    await setupStep("connection_saved");
     snapshot = await request("/api/state", undefined, "GET");
     if (remoteSetup && !draft.model) return await closeSetup();
     const agent = snapshot.config?.agents?.[0];

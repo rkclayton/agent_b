@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -394,6 +395,28 @@ func TestInstalledPathsDoNotFallBackAcrossRoots2yx(t *testing.T) {
 	for _, config := range []string{"", filepath.Join(data, "harness.json")} {
 		if _, err := resolveInstalledPaths(config, application, ""); err == nil {
 			t.Fatal("noncanonical installed launch accepted an implicit data root")
+		}
+	}
+}
+
+func TestInstallStartReason397(t *testing.T) {
+	root := t.TempDir()
+	config := filepath.Join(root, "harness.json")
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	for input, want := range map[string]string{
+		"{\ninvalid": "not valid JSON at line 2",
+		"{\"listen\":\"" + listener.Addr().String() + "\"}": "port " + port,
+	} {
+		if err := os.WriteFile(config, []byte(input), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := launchNativeInstalled(root, root, config, "", false, false); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("want %s: %v", want, err)
 		}
 	}
 }

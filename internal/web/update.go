@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"harness/internal/updater"
 	"log"
 	"net/http"
 	"time"
@@ -46,6 +47,8 @@ func (s *Server) updateEndpoint(w http.ResponseWriter, r *http.Request) {
 			if body.EndRuns {
 				s.EndRunsForAppClose()
 			} else if !s.AppCloseRequested("update") {
+				state := s.updater.State()
+				updater.RecordStall(s.roots.Data, state.CurrentVersion, state.Version, "run_in_progress")
 				writeError(w, http.StatusConflict, "the update waits for the run to end", "run")
 				return
 			}
@@ -56,6 +59,8 @@ func (s *Server) updateEndpoint(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				if session.IsRunning() {
+					state := s.updater.State()
+					updater.RecordStall(s.roots.Data, state.CurrentVersion, state.Version, "run_in_progress")
 					writeError(w, http.StatusConflict, "finish or stop the run first", "session_id")
 					return
 				}

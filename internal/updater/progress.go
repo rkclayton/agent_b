@@ -24,18 +24,20 @@ import (
 // the outcome the restarted instance can state. It is the installer's own voice
 // either way — no new channel, nothing inferred that the installer did not write.
 type progressPhase struct {
-	From  string `json:"from,omitempty"`
-	At    string `json:"at"`
-	Phase string `json:"phase"`
-	Text  string `json:"text"`
-	Done  bool   `json:"done"`
-	OK    bool   `json:"ok"`
+	Retained bool   `json:"retained,omitempty"`
+	From     string `json:"from,omitempty"`
+	At       string `json:"at"`
+	Phase    string `json:"phase"`
+	Text     string `json:"text"`
+	Done     bool   `json:"done"`
+	OK       bool   `json:"ok"`
 }
 
 // Outcome is what the instance that came back after a restart can say about the
 // update that replaced it. A success names the version and the time; a failure
 // names the phase it stopped in, the installer's own sentence, and the transcript.
 type Outcome struct {
+	Retained   bool     `json:"retained,omitempty"`
 	From       string   `json:"from,omitempty"`
 	Reported   bool     `json:"reported,omitempty"`
 	Version    string   `json:"version,omitempty"`
@@ -136,6 +138,11 @@ func outcomeFor(dataRoot, currentVersion string) (outcome *Outcome) {
 	defer func() {
 		if outcome != nil {
 			outcome.From = phases[0].From
+			for _, p := range phases {
+				if p.At == outcome.At && p.Retained {
+					outcome.Retained = true
+				}
+			}
 			for _, p := range phases {
 				if p.Phase == "telemetry" && p.Text == outcome.At {
 					outcome.Reported = true
@@ -263,6 +270,6 @@ func (m *Manager) failureOutcome(phase, reason string) *Outcome {
 		return existing
 	}
 	at := time.Now().UTC().Format(time.RFC3339Nano)
-	appendOutcomePhase(m.dataRoot, progressPhase{At: at, Phase: phase, Text: reason, Done: true})
-	return &Outcome{At: at, Version: m.state.Version, From: m.state.CurrentVersion, Phase: phase, Error: reason}
+	appendOutcomePhase(m.dataRoot, progressPhase{At: at, Phase: phase, Text: reason, Done: true, Retained: true})
+	return &Outcome{At: at, Retained: true, Version: m.state.Version, From: m.state.CurrentVersion, Phase: phase, Error: reason}
 }

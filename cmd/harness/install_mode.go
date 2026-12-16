@@ -37,12 +37,13 @@ func installOperatorSID(tokenUser func() (string, error), _ func() (string, erro
 }
 
 type installProgress struct {
-	From  string `json:"from,omitempty"`
-	At    string `json:"at"`
-	Phase string `json:"phase"`
-	Text  string `json:"text"`
-	Done  bool   `json:"done,omitempty"`
-	OK    bool   `json:"ok,omitempty"`
+	Retained bool   `json:"retained,omitempty"`
+	From     string `json:"from,omitempty"`
+	At       string `json:"at"`
+	Phase    string `json:"phase"`
+	Text     string `json:"text"`
+	Done     bool   `json:"done,omitempty"`
+	OK       bool   `json:"ok,omitempty"`
 }
 
 const installProgressName = "install-progress.jsonl"
@@ -56,6 +57,7 @@ func installProgressPath(dataRoot string) string {
 }
 
 func appendProgress(dataRoot string, entry installProgress) {
+	entry.Retained = entry.Done
 	entry.At = time.Now().UTC().Format(time.RFC3339Nano)
 	encoded, err := json.Marshal(entry)
 	if err != nil {
@@ -170,6 +172,7 @@ func outerSignatureDecision(status, subject string) (string, error) {
 }
 
 func runInstall(options installOptions, args []string) (result int) {
+	started := time.Now()
 	dataRoot := installDataRoot(options.dataRoot, args)
 	application := installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers))
 	whatIf := installerFlagPresent(args, "WhatIf")
@@ -205,7 +208,27 @@ func runInstall(options installOptions, args []string) (result int) {
 		defer stopStatus()
 	}
 	_ = os.Remove(installProgressPath(dataRoot))
-	appendProgress(dataRoot, installProgress{Phase: "preflight", Text: "Installing Agent_b " + buildinfo.Current().Tag, From: currentDisplayVersion(installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers)))})
+	from := currentDisplayVersion(application)
+	appendProgress(dataRoot, installProgress{Phase: "preflight", Text: "Installing Agent_b " + buildinfo.Current().Tag, From: from})
+	if !whatIf {
+		defer func() {
+			action, phase, outcome := "install", "verify", "ok"
+			if options.reopenWindow {
+				action = "update"
+			}
+			if result != 0 {
+				outcome = "failed"
+			}
+			if entries, _ := readInstallProgress(dataRoot); len(entries) > 0 {
+				for _, p := range entries {
+					if p.Phase != "warning" && p.Phase != "telemetry" && p.Phase != "finished" {
+						phase = p.Phase
+					}
+				}
+			}
+			updater.RecordAttempt(dataRoot, action, phase, from, buildinfo.Current().Tag, outcome, log.failure, started)
+		}()
+	}
 	defer func() {
 		if result != 0 {
 			entries, _ := readInstallProgress(dataRoot)
@@ -382,6 +405,10 @@ func runInstall(options installOptions, args []string) (result int) {
 	failureText := fmt.Sprintf("The install stopped during %s (exit %d). It is safe to run again.", lastPhase, code)
 	if reason := installerFailureReason(log.location()); reason != "" {
 		failureText = reason + " It is safe to run again."
+	}
+	log.failure = failureText
+	if waitErr != nil {
+		log.failure += " " + waitErr.Error()
 	}
 	failureText += " Transcript: " + log.location()
 	appendProgress(dataRoot, installProgress{Phase: lastPhase, Text: failureText, Done: true})
@@ -586,6 +613,10 @@ func launchNativeInstalled(application, data, configuration, sessionID string, w
 		Listen string `json:"listen"`
 	}
 	if err := json.Unmarshal(encoded, &cfg); err != nil {
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) {
+			return fmt.Errorf("settings file is not valid JSON at line %d", 1+bytes.Count(encoded[:min(int64(len(encoded)), syntax.Offset)], []byte("\n")))
+		}
 		return fmt.Errorf("Configuration error: %w", err)
 	}
 	if _, _, err := net.SplitHostPort(cfg.Listen); err != nil {
@@ -594,7 +625,7 @@ func launchNativeInstalled(application, data, configuration, sessionID string, w
 	// An occupied port is never treated as this application's readiness.
 	probe, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
-		return fmt.Errorf("listen port is already in use: %w", err)
+		return fmt.Errorf("listen port is already in use or unavailable (port %s): %w", installedPort(configuration), err)
 	}
 	_ = probe.Close()
 	var marker runMarker
@@ -606,7 +637,9 @@ func launchNativeInstalled(application, data, configuration, sessionID string, w
 	}
 	args := installedLaunchArguments(application, data, sessionID, window)
 	args[1] = configuration
-	args = append(args, "-startup-log", filepath.Join(data, "logs", launcherLogName))
+	startupPath := filepath.Join(data, "logs", launcherLogName)
+	_, previousSize := lastNonemptyLine(startupPath, 1)
+	args = append(args, "-startup-log", startupPath)
 	pid, err := startBrowserDetached(filepath.Join(application, "Agent_b.exe"), args, data)
 	if err != nil {
 		return fmt.Errorf("startup process error: %w", err)
@@ -623,8 +656,11 @@ func launchNativeInstalled(application, data, configuration, sessionID string, w
 			return nil
 		}
 		if !processRunning(pid, created) {
-			line, _ := lastNonemptyLine(filepath.Join(data, "logs", launcherLogName), 16<<10)
-			return fmt.Errorf("startup process %d exited: %s", pid, line)
+			line, size := lastNonemptyLine(startupPath, 16<<10)
+			if size <= previousSize || line == "" {
+				line = "the app closed before reporting a reason"
+			}
+			return fmt.Errorf("%s\nStartup process %d exited. Log: %s", line, pid, startupPath)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

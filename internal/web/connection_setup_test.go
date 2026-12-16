@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -222,11 +224,23 @@ func TestSetupAndChatReturnSamplingRefusalOnce398(t *testing.T) {
 		return c
 	}
 	c := save("0.4")
+	server.telemetry.transport = func([]byte) error { return nil }
+	cfg := server.ConfigSnapshot()
+	cfg.Telemetry.Enabled = true
+	cfg.Telemetry.Endpoint = "https://receiver.invalid/ingest"
+	server.applyTelemetry(cfg)
+	defer func() { server.telemetry.mu.Lock(); server.stopTelemetryLocked(); server.telemetry.mu.Unlock() }()
 	w := httptest.NewRecorder()
 	server.setupConnectionMessage(w, httptest.NewRequest("POST", "/", nil), "new", *c)
 	if !strings.Contains(w.Body.String(), "top_p rejected") || calls.Load() != 1 {
 		t.Fatal(w.Body.String(), calls.Load())
 	}
+	raw, err := os.ReadFile(filepath.Join(server.roots.Data, "diagnostics", "pending", "01.json"))
+	var record map[string]any
+	if err != nil || json.Unmarshal(raw, &record) != nil || record["failure_class"] != "refused_params" || record["field"] != "top_p" || strings.Contains(string(raw), endpoint.URL) {
+		t.Fatalf("%s %v", raw, err)
+	}
+	t.Log(string(raw))
 	req := llm.Request{Messages: []llm.Message{{Role: "user", Content: "test"}}}
 	if _, err := llm.New(c).ChatStream(context.Background(), req, func(llm.Delta) {}); err == nil || !strings.Contains(err.Error(), "top_p rejected") || calls.Load() != 2 {
 		t.Fatal(err, calls.Load())

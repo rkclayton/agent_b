@@ -279,13 +279,20 @@ func (a *App) Observe(event events.Event) {
 		}
 	case events.UpdateChanged:
 		outcome := asMap(data["outcome"])
-		if at := text(outcome["at"]); at != "" && at != a.installed && len(a.installs) < maxInstalls {
+		if at := text(outcome["at"]); outcome["retained"] != true && outcome["reported"] != true && at != "" && at != a.installed && len(a.installs) < maxInstalls {
 			a.installed = at
 			class := "ok"
 			if outcome["ok"] != true {
 				class = "failed"
 			}
-			a.installs = append(a.installs, map[string]any{"step": word(outcome["phase"]), "class": class, "from": word(data["current_version"]), "to": word(outcome["version"])})
+			step := word(outcome["phase"])
+			if step == "" {
+				step = "finish"
+				if class == "failed" {
+					step = updatePhase(text(outcome["phase"]))
+				}
+			}
+			a.installs = append(a.installs, map[string]any{"step": step, "class": class, "from": word(data["current_version"]), "to": word(outcome["version"])})
 		}
 	case events.SessionCreated:
 		if text(data["created_by"]) == "operator" {

@@ -718,3 +718,14 @@ func TestTheCommandConfirmationsWaitCarriesItsAdditions34z(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallFinish397(t *testing.T) {
+	a := NewApp(time.Now())
+	a.Observe(events.New(events.UpdateChanged, "", "", map[string]any{"outcome": map[string]any{"at": "now", "ok": true}}))
+	for _, e := range a.Flush() {
+		if e.kind == events.Install && e.data["step"] == "finish" {
+			return
+		}
+	}
+	t.Fatal("missing finish")
+}

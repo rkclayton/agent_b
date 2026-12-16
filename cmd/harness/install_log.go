@@ -22,8 +22,9 @@ import (
 // that there is no Setup page to show it puts up a message box naming the log.
 
 type installLog struct {
-	path string
-	file *os.File
+	path    string
+	failure string
+	file    *os.File
 	// quiet is the suite's path. A message box is MODAL: shown from a test or
 	// from the installer suite it would block that run until somebody clicked
 	// it, on the operator's own desktop. The box is for the operator who
@@ -84,6 +85,7 @@ func (l *installLog) printf(format string, args ...any) {
 // "it just closed" cannot happen again.
 func (l *installLog) fail(format string, args ...any) int {
 	reason := fmt.Sprintf(format, args...)
+	l.failure = reason
 	l.printf("install FAILED: %s. Log: %s", strings.TrimSuffix(reason, "."), l.location())
 	if !l.quiet {
 		if l.beforeFailure != nil {

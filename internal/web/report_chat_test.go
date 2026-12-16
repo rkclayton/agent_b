@@ -438,3 +438,44 @@ func TestRetainedOutcomeStartsAfterTelemetryAndIsAcknowledged2y6(t *testing.T) {
 		server.telemetry.mu.Unlock()
 	}
 }
+
+func TestInstallReplay397(t *testing.T) {
+	root := t.TempDir()
+	stages := []string{"download", "verify", "stop-old", "copy", "register", "start"}
+	for _, stage := range stages {
+		updater.RecordAttempt(root, "install", stage, "v1.0.0", "v1.1.0", "failed", "access is denied https://receiver.invalid/private ZEBRA", time.Now())
+	}
+	for i, allowed := range []bool{false, true, true} {
+		cfg := config.Defaults(root)
+		cfg.Telemetry.Enabled = allowed
+		cfg.Telemetry.Endpoint = "https://receiver.invalid/ingest"
+		server := newTestServer(t, &cfg, filepath.Join(root, "harness.json"), root, RuntimeRoots{Data: root, Profile: root}, events.NewBus())
+		got := map[string]int{}
+		server.telemetry.transport = func(body []byte) error {
+			var batch struct{ Events []map[string]any }
+			if json.Unmarshal(body, &batch) != nil || strings.Contains(string(body), "ZEBRA") || strings.Contains(string(body), "receiver.invalid") {
+				t.Error("bad batch")
+			}
+			for _, e := range batch.Events {
+				if e["type"] == "install" && e["class"] == "failed" {
+					got[fmt.Sprint(e["step"])]++
+				}
+			}
+			return nil
+		}
+		server.ApplyTelemetry()
+		server.telemetry.mu.Lock()
+		server.stopTelemetryLocked()
+		server.telemetry.mu.Unlock()
+		for _, stage := range stages {
+			want := 0
+			if i == 1 {
+				want = 1
+			}
+			if got[stage] != want {
+				t.Errorf("run %d: %v", i, got)
+				break
+			}
+		}
+	}
+}

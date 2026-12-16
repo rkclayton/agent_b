@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -112,7 +113,7 @@ func TestAFailureBeforeTheFirstProgressLineIsPublishedWithinFiveSeconds2t6(t *te
 	published := make(chan State, 1)
 	manager := &Manager{earlyFailure: early, changed: func(state State) { published <- state }}
 	manager.state = State{Available: true, Version: "v1.25.0", Installing: false}
-	go manager.watchEarlyInstallFailure()
+	go manager.watchEarlyInstallFailure(time.Now())
 	reason := "install FAILED: fixture stopped before progress"
 	early <- reason
 	select {
@@ -303,7 +304,7 @@ func TestEarlyFailureHasRetainedOutcome2y6(t *testing.T) {
 	m := New(Options{DataRoot: root, CurrentVersion: "v1.2.0", EarlyInstallFailure: early, Launch: func(string, string) error { return nil }, Changed: func(s State) { done <- s }})
 	m.state.Version = "v1.2.1"
 	early <- "signature verification failed"
-	m.watchEarlyInstallFailure()
+	m.watchEarlyInstallFailure(time.Now())
 	got := <-done
 	if got.Outcome == nil || got.Outcome.OK || got.Outcome.Phase != "verify" {
 		t.Fatalf("failure=%+v", got)
@@ -335,4 +336,35 @@ func TestStartedCopyReadsInstallerLateFinish2y6(t *testing.T) {
 			t.Fatal("the restarted copy missed the installer's final record")
 		}
 	}
+}
+
+func TestPrivateStepsAndBound397(t *testing.T) {
+	root := t.TempDir()
+	for message, want := range map[string]string{"dial tcp 127.0.0.1:1 connection refused": "unreachable", "context deadline exceeded": "timeout", "no model loaded": "model_missing", "HTTP 400 top_p rejected 0.987": "refused_params"} {
+		class, field := SetupFailure(message)
+		if class != want {
+			t.Fatal(class)
+		}
+		raw, _ := json.Marshal(SetupStep("test_answered", "ZEBRA", class, field))
+		for _, secret := range []string{"ZEBRA", "127.0.0.1", "0.987", "/private", "http://"} {
+			if strings.Contains(string(raw), secret) {
+				t.Fatal("leak")
+			}
+		}
+		t.Log(string(raw))
+	}
+	start := time.Now()
+	for i := 0; i < 2*pendingSlots; i++ {
+		RecordAttempt(root, "update", "start", "ZEBRA", "v1.0.0", "failed", "ZEBRA", start)
+	}
+	entries, _ := os.ReadDir(filepath.Join(root, "diagnostics", "pending"))
+	var size int64
+	for _, e := range entries {
+		info, _ := e.Info()
+		size += info.Size()
+	}
+	if len(entries) != pendingSlots+1 {
+		t.Fatal(len(entries))
+	}
+	t.Logf("128 writes, 64 slots, %d bytes in %s", size, time.Since(start))
 }

@@ -17,8 +17,10 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+	"harness/internal/buildinfo"
 	"harness/internal/nativepolicy"
 	"harness/internal/quietproc"
+	"harness/internal/updater"
 )
 
 func runNativePerUserInstall(source string, arguments []string, dataRoot string, log *installLog) (_ bool, resultErr error) {
@@ -76,7 +78,10 @@ func runNativePerUserInstall(source string, arguments []string, dataRoot string,
 	if nativeTestMode && !strings.HasPrefix(strings.ToLower(plan.Registry), `hkcu:\software\agent_b-installer-test-`) {
 		return false, fmt.Errorf("NativeTestMode registry must be beneath HKCU:\\Software\\Agent_b-Installer-Test-*")
 	}
-	platform := nativeInstallPlatform{shortcut: writeShellLink, register: func(values map[string]any) error { return writeUninstallRegistration(plan.Registry, values) }, secure: secureInstallDirectory, refreshIcons: func() {
+	platform := nativeInstallPlatform{shortcut: writeShellLink, register: func(values map[string]any) error {
+		appendProgress(data, installProgress{Phase: "registering the application", Text: "Registering the application"})
+		return writeUninstallRegistration(plan.Registry, values)
+	}, secure: secureInstallDirectory, refreshIcons: func() {
 		refreshShellIcons()
 		log.printf("Windows icon cache notified once.")
 	}}
@@ -463,11 +468,28 @@ func runNativeUninstall(application, data, startMenu, sendTo, uninstallRegistry 
 	if err = recordedUninstallRoots(&plan); err != nil {
 		return err
 	}
+	started := time.Now()
+	outcome, stage := "ok", "stop-old"
+	defer func() {
+		if !worker && err == nil && outcome == "ok" {
+			return
+		}
+		if worker && purge && err == nil {
+			return
+		} // never recreate purged data
+		detail := ""
+		if err != nil {
+			outcome = "failed"
+			detail = err.Error()
+		}
+		updater.RecordAttempt(data, "uninstall", stage, buildinfo.Current().Tag, "unknown", outcome, detail, started)
+	}()
 	if !worker {
 		if !quiet {
 			var confirmed bool
 			confirmed, purge, err = confirmUninstall(data, plan.Workspace, nil)
 			if err != nil || !confirmed {
+				outcome = "cancelled"
 				return err
 			}
 		}
@@ -503,7 +525,9 @@ func runNativeUninstall(application, data, startMenu, sendTo, uninstallRegistry 
 			windows.CloseHandle(handle)
 		}
 	}
+	stage = "copy"
 	return uninstallPerUserNative(plan, purge, func() error {
+		stage = "register"
 		path := strings.TrimPrefix(strings.TrimPrefix(uninstallRegistry, `HKCU:\`), `HKEY_CURRENT_USER\`)
 		err := registry.DeleteKey(registry.CURRENT_USER, path)
 		if err == registry.ErrNotExist {

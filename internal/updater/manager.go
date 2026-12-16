@@ -100,6 +100,7 @@ type availableRelease struct {
 type Manager struct {
 	mu              sync.RWMutex
 	state           State
+	pendingOffer    string
 	applicationRoot string
 	release         availableRelease
 	client          *http.Client
@@ -275,6 +276,13 @@ func (m *Manager) Start(parent context.Context) {
 
 func (m *Manager) Close() {
 	m.mu.Lock()
+	offer, from := m.pendingOffer, m.state.CurrentVersion
+	m.pendingOffer = ""
+	defer func() {
+		if offer != "" {
+			RecordStall(m.dataRoot, from, offer, "other")
+		}
+	}()
 	if m.cancel != nil {
 		m.cancel()
 		m.cancel = nil
@@ -378,6 +386,7 @@ func (m *Manager) finishCheck(ctx context.Context) error {
 		m.publish(state)
 		return nil
 	}
+	priorOffer := ""
 	m.state.Checking = false
 	m.state.CheckedAt = m.now().UTC().Format(time.RFC3339)
 	if err != nil {
@@ -389,6 +398,11 @@ func (m *Manager) finishCheck(ctx context.Context) error {
 		m.state.Error = ""
 		m.state.Version = release.Version
 		m.state.Notes = release.Notes
+		priorOffer = m.pendingOffer
+		m.pendingOffer = ""
+		if release.Available {
+			m.pendingOffer = release.Version
+		}
 		m.state.Available = release.Available
 		m.state.ReleasesBehind = release.Behind
 		m.release = release.availableRelease
@@ -396,6 +410,9 @@ func (m *Manager) finishCheck(ctx context.Context) error {
 	state := m.state
 	m.mu.Unlock()
 	m.publish(state)
+	if priorOffer != "" {
+		RecordStall(m.dataRoot, state.CurrentVersion, priorOffer, "other")
+	}
 	return err
 }
 
@@ -538,6 +555,8 @@ func (m *Manager) Install(ctx context.Context, sessionID string) (string, error)
 		m.mu.Unlock()
 		return "", errors.New("no verified update is available")
 	}
+	started := time.Now()
+	m.pendingOffer = ""
 	m.state.Installing, m.state.Error, m.state.Outcome = true, "", nil
 	state := m.state
 	m.mu.Unlock()
@@ -564,6 +583,13 @@ func (m *Manager) Install(ctx context.Context, sessionID string) (string, error)
 	m.mu.Unlock()
 	m.publish(state)
 	if err != nil {
+		stage := state.Outcome.Phase
+		if stage == "downloading" && !strings.Contains(err.Error(), "mismatch") {
+			RecordStall(m.dataRoot, state.CurrentVersion, release.Version, "download_failed")
+		} else {
+			stage = "verify"
+		}
+		RecordAttempt(m.dataRoot, "update", stage, state.CurrentVersion, release.Version, "failed", err.Error(), started)
 		return "", err
 	}
 	// the setup LAUNCHING is not the setup SUCCEEDING. An installer
@@ -573,12 +599,12 @@ func (m *Manager) Install(ctx context.Context, sessionID string) (string, error)
 	// install replaces this process long before the watch ends.
 	go m.watchInstallOutcome(m.now())
 	if m.earlyFailure != nil {
-		go m.watchEarlyInstallFailure()
+		go m.watchEarlyInstallFailure(started)
 	}
 	return path, nil
 }
 
-func (m *Manager) watchEarlyInstallFailure() {
+func (m *Manager) watchEarlyInstallFailure(started time.Time) {
 	select {
 	case reason := <-m.earlyFailure:
 		m.mu.Lock()
@@ -587,6 +613,7 @@ func (m *Manager) watchEarlyInstallFailure() {
 		m.state.Step, m.state.Line = "", ""
 		state := m.state
 		m.mu.Unlock()
+		RecordAttempt(m.dataRoot, "update", "verify", state.CurrentVersion, state.Version, "failed", reason, started)
 		m.publish(state)
 	case <-time.After(5 * time.Second):
 	}

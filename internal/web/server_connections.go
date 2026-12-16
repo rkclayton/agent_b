@@ -21,6 +21,7 @@ import (
 	"harness/internal/probe"
 	"harness/internal/telemetry"
 	"harness/internal/tools"
+	"harness/internal/updater"
 )
 
 func (s *Server) shellCredential(w http.ResponseWriter, r *http.Request) {
@@ -329,6 +330,7 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		APIKey          string               `json:"api_key"`
 		RequestTimeoutS int                  `json:"request_timeout_s"`
 		Setup           bool                 `json:"setup"`
+		SetupKind       string               `json:"setup_kind"`
 		Sampling        *config.SamplingPair `json:"sampling"`
 	}
 	if r.Body != nil && r.ContentLength != 0 && !decode(w, r, &body) {
@@ -369,7 +371,7 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		if body.Sampling != nil {
 			tested.Sampling = *body.Sampling
 		}
-		s.setupConnectionMessage(w, r, id, tested)
+		s.setupConnectionMessage(w, r, id, tested, body.SetupKind)
 		return
 	}
 	if ok {
@@ -498,13 +500,20 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 
 // setupConnectionMessage is the wizard's fourth row: exactly one short request
 // to the already-listed model. It does not run the broader Test probe or save.
-func (s *Server) setupConnectionMessage(w http.ResponseWriter, r *http.Request, id string, tested config.Connection) {
+func (s *Server) setupConnectionMessage(w http.ResponseWriter, r *http.Request, id string, tested config.Connection, kindHint ...string) {
+	kind := tested.Protocol
+	if len(kindHint) > 0 && kindHint[0] != "" {
+		kind = kindHint[0]
+	}
+	s.noteSetup("test_sent", kind, "none", "")
 	timeoutSeconds := max(5, min(tested.RequestTimeoutS, 30))
 	check, stop := context.WithTimeout(r.Context(), time.Duration(timeoutSeconds)*time.Second)
 	defer stop()
 	answer, err := llm.New(&tested).Chat(check, llm.Request{Messages: []llm.Message{{Role: "user", Content: "Reply OK."}}, MaxTokens: 64})
 	if err != nil {
 		detail := err.Error()
+		failure, field := updater.SetupFailure(detail)
+		s.noteSetup("test_answered", kind, failure, field)
 		if tested.APIKey != "" {
 			detail = strings.ReplaceAll(detail, tested.APIKey, "<api-key>")
 		}
@@ -519,9 +528,11 @@ func (s *Server) setupConnectionMessage(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if strings.TrimSpace(answer.Content) == "" && strings.TrimSpace(answer.Reasoning) == "" && len(answer.ToolCalls) == 0 {
+		s.noteSetup("test_answered", kind, "other", "")
 		writeJSON(w, http.StatusOK, map[string]any{"status": "failed", "connection_id": id, "message": "the model answered with nothing"})
 		return
 	}
+	s.noteSetup("test_answered", kind, "none", "")
 	writeJSON(w, http.StatusOK, map[string]any{"status": "passed", "connection_id": id, "message": "answered"})
 }
 
@@ -576,6 +587,7 @@ func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, i
 		BaseURL     string `json:"base_url"`
 		APIKey      string `json:"api_key"`
 		CheckWindow bool   `json:"check_window"`
+		Setup       bool   `json:"setup"`
 		Selected    string `json:"selected_model"`
 	}
 	if !decode(w, r, &body) {
@@ -600,6 +612,11 @@ func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, i
 	defer cancel()
 	client := llm.New(&tested)
 	catalog, err := client.ModelCatalog(ctx)
+	kind := tested.Protocol
+	if body.Setup && err != nil {
+		failure, field := updater.SetupFailure(err.Error())
+		s.noteSetup("models_listed", kind, failure, field)
+	}
 	queried := strings.TrimRight(tested.BaseURL, "/")
 	if strings.HasSuffix(strings.ToLower(queried), "/v1") {
 		queried += "/models"
@@ -621,6 +638,7 @@ func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, i
 	var params map[string]any
 	if body.CheckWindow && len(catalog) > 0 {
 		if props, err := client.Props(ctx); err == nil {
+			kind = "llama.cpp"
 			window = availableSlotWindow(props)
 			if len(catalog) == 1 {
 				params = props.DefaultGenerationSettings.Params
@@ -640,7 +658,19 @@ func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, i
 		}
 		defaults[entry.ID] = model
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"models": models, "model_defaults": defaults, "sampling_lookup": lookup && len(catalog) > 1, "protocol": tested.Protocol, "url": queried, "key_sent": tested.APIKey != "", "message": fmt.Sprintf("%d model(s) from %s (%s)", len(models), queried, keyState)})
+	if lookup {
+		kind = "Ollama"
+	} else if len(catalog) > 0 && strings.EqualFold(catalog[0].OwnedBy, "vllm") {
+		kind = "vLLM"
+	}
+	if body.Setup && err == nil {
+		failure := "none"
+		if len(models) == 0 {
+			failure = "model_missing"
+		}
+		s.noteSetup("models_listed", kind, failure, "")
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"models": models, "model_defaults": defaults, "server_kind": kind, "sampling_lookup": lookup && len(catalog) > 1, "protocol": tested.Protocol, "url": queried, "key_sent": tested.APIKey != "", "message": fmt.Sprintf("%d model(s) from %s (%s)", len(models), queried, keyState)})
 }
 
 // recommendConnection returns draft values and their evidence. It performs only

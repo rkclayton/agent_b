@@ -20,6 +20,7 @@ import (
 	"harness/internal/events"
 	"harness/internal/recorder"
 	"harness/internal/telemetry"
+	"harness/internal/updater"
 )
 
 // off means off, and this file is where that is true or not.
@@ -64,12 +65,13 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 	if endpoint == "" {
 		endpoint = telemetry.DefaultEndpoint
 	}
+	var receipts sync.Map
 	options := telemetry.Options{
 		Endpoint:     endpoint,
 		InstallID:    cfg.Telemetry.InstallID,
 		AgentVersion: buildinfo.Current().Tag,
 		DataRoot:     s.profileRoot(),
-		Delivered:    s.updateTelemetryDelivered,
+		Delivered:    func(body []byte) { s.updateTelemetryDelivered(body, &receipts) },
 	}
 	if os.Getenv("AGENTB_FIXTURE_TELEMETRY") == "1" {
 		options.Client = &http.Client{
@@ -93,6 +95,12 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 	outcomes := newOutcomeTracker()
 	go func() {
 		defer close(done)
+		if updater.ReplayAttempts(s.roots.Data, func(at string, data map[string]any, ack func()) bool {
+			receipts.Store(at, ack)
+			return sender.Observe(events.Install, at, data)
+		}) {
+			sender.Flush()
+		}
 		for {
 			var event events.Event
 			select {
@@ -114,6 +122,18 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 				}
 				if err := json.Unmarshal(encoded, &data); err != nil {
 					continue
+				}
+			}
+			if event.Type == events.MessageAppended && s.setupFirstChat.Load() {
+				role := ""
+				switch msg := data["message"].(type) {
+				case events.Message:
+					role = msg.Role
+				case map[string]any:
+					role, _ = msg["role"].(string)
+				}
+				if role == "user" && s.setupFirstChat.Swap(false) {
+					updater.RecordSetup(s.roots.Data, "first_chat_sent", "unknown", "none", "")
 				}
 			}
 			if !telemetry.RecorderTypes[event.Type] {
@@ -234,6 +254,34 @@ func (s *Server) queueRunTelemetry(eventType string, data map[string]any) {
 }
 
 var headerReasonCodes = map[string]bool{"none": true, "missing_reason": true, "no_connection": true, "missing_connection": true, "missing_workspace": true, "workspace_unavailable": true, "missing_endpoint": true, "missing_model": true, "other": true}
+
+func (s *Server) noteSetup(step, kind, failure, field string) {
+	if !s.TelemetryRunning() {
+		return
+	}
+	updater.RecordSetup(s.roots.Data, step, kind, failure, field)
+	if step == "connection_saved" && failure == "none" {
+		s.setupFirstChat.Store(true)
+	}
+}
+
+func (s *Server) setupStep(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		method(w)
+		return
+	}
+	var b struct{ Step, Kind, Failure string }
+	if !decode(w, r, &b) {
+		return
+	}
+	switch b.Step {
+	case "opened", "address_entered", "model_chosen", "connection_saved":
+		s.noteSetup(b.Step, b.Kind, b.Failure, "")
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		writeError(w, http.StatusBadRequest, "invalid setup step", "step")
+	}
+}
 
 func (s *Server) headerState(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -356,10 +404,7 @@ var _ = events.RunStopped
 // App is the app-health aggregator, for start-up's notes.
 func (s *Server) App() *recorder.App { return s.app }
 
-func (s *Server) updateTelemetryDelivered(body []byte) {
-	if s.updater == nil {
-		return
-	}
+func (s *Server) updateTelemetryDelivered(body []byte, receipts *sync.Map) {
 	var batch struct {
 		Events []struct{ Type, At, Install string }
 	}
@@ -367,7 +412,12 @@ func (s *Server) updateTelemetryDelivered(body []byte) {
 		return
 	}
 	for _, event := range batch.Events {
-		if event.Type == events.UpdateResult && event.Install != "" {
+		if event.Type == events.Install {
+			if ack, ok := receipts.LoadAndDelete(event.At); ok {
+				ack.(func())()
+			}
+		}
+		if s.updater != nil && event.Type == events.UpdateResult && event.Install != "" {
 			s.updater.MarkOutcomeReported(event.At)
 		}
 	}

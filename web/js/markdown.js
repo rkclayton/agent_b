@@ -107,7 +107,9 @@ function tableBlock(document, lines, start, context) {
     if (!cells) break;
     const row = document.createElement("tr");
     for (let column = 0; column < headings.length; column++) {
-      row.append(tableCell(document, "td", cells[column] || "", alignments[column], context));
+      const cell = tableCell(document, "td", cells[column] || "", alignments[column], context);
+      cell.setAttribute("data-heading", headingRow.children[column].textContent);
+      row.append(cell);
     }
     tbody.append(row);
     index++;
@@ -182,11 +184,11 @@ function tableControls(document, scroll, table) {
         if (!target.isConnected) { tableSizeObserver.unobserve(target); continue; }
         const well = target.querySelector(".chat-markdown-table-scroll"), table = well?.querySelector("table");
         if (!table) continue;
-        // rule 1: the first column wraps only when the table would otherwise overflow
-        table.classList.remove("chat-table-first-wraps");
-        if (well.scrollWidth > well.clientWidth + 1) table.classList.add("chat-table-first-wraps");
+        const columns = table.rows[0].cells.length;
+        const room = target.clientWidth - 28;
+        table.classList.toggle("stacked", columns * 48 > room);
         target.querySelector(".chat-table-controls button:nth-child(2)").hidden =
-          !(well.scrollWidth > well.clientWidth + 1 || well.scrollHeight > well.clientHeight + 1);
+          target.clientWidth <= target.parentElement.clientWidth && well.clientHeight <= view.innerHeight * .6 && !table.classList.contains("stacked");
       }
     });
     tableSizeObserver.observe(root);

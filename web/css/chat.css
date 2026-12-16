@@ -442,6 +442,21 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   scrollbar-width: thin;
   scrollbar-color: var(--mute) var(--well);
 }
+/* In the transcript the chat owns scrolling. The expanded dialog keeps its own well. */
+#chat-log .chat-finished-answer:has(.chat-markdown-table-wrap) { max-inline-size:none; }
+#chat-log .chat-markdown-table-wrap { width:max-content; min-width:100%; max-width:100cqi; justify-self:unsafe center; }
+#chat-log .chat-markdown-table-scroll { overflow:visible; max-block-size:none; overscroll-behavior:auto; }
+#chat-log .chat-markdown-table { max-inline-size:100%; }
+#chat-log .chat-markdown-table :is(th,td) { white-space:normal; overflow-wrap:anywhere; }
+#chat-log .chat-markdown-table.stacked { display:block; width:100%; }
+#chat-log .chat-markdown-table.stacked :is(tbody,tr) { display:block; }
+#chat-log .chat-markdown-table.stacked thead { position:absolute; clip-path:inset(50%); width:1px; overflow:hidden; }
+#chat-log .chat-markdown-table.stacked td { display:grid; grid-template-columns: minmax(0,2fr) minmax(0,3fr); gap:var(--s2); max-inline-size:none; }
+#chat-log .chat-markdown-table.stacked td::before { content:attr(data-heading); color:var(--mute); text-align:left; }
+#chat-log .chat-markdown-table.stacked td:first-child { background:var(--raised-fill-deep); }
+#chat-log .artifact-sheet-scroll { overflow:visible; }
+#chat-log .artifact-sheet-scroll table { width:100%; table-layout:fixed; }
+#chat-log .artifact-sheet-scroll :is(th,td) { padding-inline:1px; }
 .chat-table-controls { display:flex; flex-direction:column; gap:var(--s1); flex:none; }
 .chat-table-controls .chat-table-button { display:grid; place-items:center; width:22px; height:20px; min-height:20px; padding:0; color:var(--mute); background:var(--raised-fill); border:1px solid var(--raised-edge); border-radius:var(--raised-radius-tight); font:var(--ct)/1 var(--sans); }
 .chat-table-controls .chat-table-button:hover,.chat-table-controls .chat-table-button:focus-visible { color:var(--ink); }

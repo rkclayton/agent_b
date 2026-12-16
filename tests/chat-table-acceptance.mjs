@@ -1,6 +1,6 @@
 // Item 36e: a table in the chat is drawn as the approved page — as wide as its content in a
 // recessed well, a header that reads as one, hairlines between rows, numbers set right, a corner
-// copy button, sideways scrolling inside the well only. The real app with the stand-in model.
+// copy button, the chat owns scrolling. The real app with the stand-in model.
 //   AGENTB_APP=<folder with Agent_b.exe> node --test tests/chat-table-acceptance.mjs
 // AGENTB_TABLE_OUT=<folder> keeps the captures and measurements there.
 import assert from "node:assert/strict";
@@ -76,7 +76,7 @@ const measure = (wrap) => wrap.evaluate((root) => {
   return { well: box(well), table: box(table), column: box(column), wrap: box(root), ch46, lineHeight, cells,
     buttons: Array.from(root.querySelectorAll(".chat-table-controls button"), (button) => ({ title: button.title, hidden: button.hidden, text: button.textContent, ...box(button) })),
     scroll: { width: well.scrollWidth, client: well.clientWidth, height: well.scrollHeight, clientHeight: well.clientHeight },
-    log: { width: document.getElementById("chat-log").scrollWidth, client: document.getElementById("chat-log").clientWidth, page: document.scrollingElement.scrollWidth, view: document.scrollingElement.clientWidth } };
+    log: { left:document.getElementById("chat-log").getBoundingClientRect().left, width: document.getElementById("chat-log").scrollWidth, client: document.getElementById("chat-log").clientWidth, page: document.scrollingElement.scrollWidth, view: document.scrollingElement.clientWidth } };
 });
 
 const shoot = (name) => out ? page.screenshot({ path: join(out, `36e-${name}.png`) }) : null;
@@ -117,7 +117,11 @@ test("the header differs from a body row by the named values and stays in view a
   });
   const well = wrap.locator(".chat-markdown-table-scroll");
   const sizes = await well.evaluate((node) => ({ height: node.scrollHeight, client: node.clientHeight }));
-  await well.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await well.evaluate(node=>node.scrollIntoView({block:"start"}));
+  const log=page.locator("#chat-log"), start=await log.evaluate(node=>node.scrollTop);
+  await well.locator("td").first().hover();
+  await page.mouse.wheel(0,200);
+  await page.waitForFunction(start=>document.querySelector("#chat-log").scrollTop>start,start);
   await page.waitForTimeout(100);
   const held = await wrap.evaluate((root) => {
     const well = root.querySelector(".chat-markdown-table-scroll").getBoundingClientRect(), th = root.querySelector("th").getBoundingClientRect();
@@ -140,8 +144,8 @@ test("the header differs from a body row by the named values and stays in view a
   assert.equal(td.top, `1px solid ${named.hairline}`);
   assert.match(firstTd.top, /^0px/);
   assert.equal(styles.vertical, "0px");
-  assert.ok(sizes.height > sizes.client + 100, `the tall table scrolls in its well: ${JSON.stringify(sizes)}`);
-  assert.ok(held.thTop >= held.wellTop && held.thTop - held.wellTop <= 2, `the header is held at the well's top: ${JSON.stringify(held)}`);
+  assert.ok(sizes.height <= sizes.client + 1, `the tall table fits its well: ${JSON.stringify(sizes)}`);
+  assert.ok(held.thTop > held.wellTop + 10, `the header is held at the chat's top: ${JSON.stringify(held)}`);
   assert.ok(held.lastBottom <= held.wellBottom + 1, `the last row is reached: ${JSON.stringify(held)}`);
 });
 
@@ -190,10 +194,10 @@ test("no element reads Copy table; the corner button copies the same text; Expan
   assert.equal(inDialog.words, false);
 });
 
-test("a 14-column table scrolls sideways in its well and the page's width does not change at 1280, 900 and 640 36e", async () => {
+test("a 14-column table wraps within the chat and the page's width does not change at 1280, 900 and 640 36e", async () => {
   const wrap = await ask("wide");
   evidence.wide = {};
-  for (const width of [1280, 900, 640]) {
+  for (const width of [1920, 1280, 900, 640]) {
     await page.setViewportSize({ width, height: 860 });
     await page.waitForTimeout(250);
     await wrap.scrollIntoViewIfNeeded();
@@ -203,11 +207,11 @@ test("a 14-column table scrolls sideways in its well and the page's width does n
     evidence.wide[width] = { well: seen.well, column: seen.column, scroll: seen.scroll, log: seen.log, moved, expand: seen.buttons[1].hidden === false };
     await shoot(`wide-${width}x860`);
     await wrap.locator(".chat-markdown-table-scroll").evaluate((node) => { node.scrollLeft = 0; });
-    assert.ok(seen.scroll.width > seen.scroll.client + 100, `at ${width} the table is wider than its well`);
-    assert.ok(moved > 0, `at ${width} the well scrolls sideways`);
+    assert.ok(seen.scroll.width <= seen.scroll.client + 1, `at ${width} the table is wider than its well`);
+    assert.ok(moved === 0, `at ${width} the well scrolls sideways`);
     assert.ok(seen.log.width <= seen.log.client + 1 && seen.log.page <= seen.log.view, `at ${width} the chat scrolls sideways: ${JSON.stringify(seen.log)}`);
-    assert.ok(seen.wrap.right <= seen.column.right + 0.5, `at ${width} the table row leaves its column`);
-    assert.ok(evidence.wide[width].expand, `at ${width} a cut-off table offers Expand`);
+    assert.ok(seen.wrap.left >= seen.log.left && seen.wrap.right <= width && seen.wrap.width <= seen.log.client + 1 && (width !== 1920 || seen.wrap.width > seen.column.width), `at ${width} the table row leaves its column`);
+    assert.ok(evidence.wide[width].expand, `at ${width} a wide table offers Expand`);
   }
   await page.setViewportSize({ width: 1280, height: 860 });
 });

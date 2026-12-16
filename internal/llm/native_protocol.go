@@ -99,8 +99,12 @@ func anthropicRequest(connection *config.Connection, request Request) map[string
 	var system []any
 	for _, message := range request.Messages {
 		visibleReasoning, state := splitNativeState(message.ReasoningContent)
-		if message.Role == "system" {
-			system = append(system, map[string]any{"type": "text", "text": fmt.Sprint(message.Content), "cache_control": map[string]any{"type": "ephemeral"}})
+		if message.Role == "system" || message.Role == RoleDeveloper {
+			block := map[string]any{"type": "text", "text": fmt.Sprint(message.Content)}
+			if message.Role == RoleSystem {
+				block["cache_control"] = map[string]any{"type": "ephemeral"}
+			}
+			system = append(system, block)
 			continue
 		}
 		if message.Role == "tool" {

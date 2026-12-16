@@ -293,7 +293,7 @@ func TestAnnouncedActionContinuesOnceAndAWorkingTurnResetsIt2vt(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, message := range request.Messages {
-					if message.Role == "user" && message.Content == "[harness note]\nContinue from the recorded context." {
+					if message.Role == "developer" && message.Content == "[harness note]\nContinue from the recorded context." {
 						continued++
 					}
 				}

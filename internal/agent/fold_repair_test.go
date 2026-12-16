@@ -342,7 +342,7 @@ func TestFreshRequestEndsInVerbatimTask2sz(t *testing.T) {
 			t.Fatal(err)
 		}
 		last, prior := request[len(request)-1], request[len(request)-2]
-		if last["role"] != "user" || last["content"] != "CURRENT TASK VERBATIM" || prior["role"] != "assistant" || !strings.Contains(fmt.Sprint(prior["content"]), "Fresh-context hand-off:") {
+		if last["role"] != "user" || last["content"] != "CURRENT TASK VERBATIM" || prior["role"] != "developer" || !strings.Contains(fmt.Sprint(prior["content"]), "Fresh-context hand-off:") {
 			t.Fatalf("mid=%t request=%v", mid, request)
 		}
 	}

@@ -16,6 +16,7 @@ import (
 
 type recallResult struct {
 	Entries []struct {
+		Author    string
 		Source    string          `json:"source"`
 		Layer     string          `json:"layer"`
 		Note      string          `json:"note"`
@@ -86,6 +87,18 @@ func TestRecallFindsChatRecordAndNotesLabelledBySource2wd(t *testing.T) {
 	}
 	if note := result.Entries[2]; note.Source != "note" || note.Layer != "agent" || !strings.Contains(note.Note, "fixture port lives in settings") {
 		t.Fatalf("note entry=%+v", note)
+	}
+}
+
+func TestRecallAgentNote38s(t *testing.T) {
+	_, recall, item := recallWithRecord(t)
+	message := events.Message{ID: "m-10332", Role: "assistant", Content: "[harness note]\nRecorded run recovery. fixture"}
+	if err := recall.record().(*events.Writers).Write(events.New(events.MessageAppended, item.ID, "run", map[string]any{"message": message})); err != nil {
+		t.Fatal(err)
+	}
+	result := callRecall(t, recall, item, map[string]any{"query": message.ID})
+	if len(result.Entries) != 1 || result.Entries[0].Author != "agent" || result.Entries[0].Message.Content != message.Content {
+		t.Fatalf("%+v", result)
 	}
 }
 

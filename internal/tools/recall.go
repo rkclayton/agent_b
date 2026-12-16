@@ -54,7 +54,21 @@ func (*Recall) Schema() map[string]any {
 	}
 }
 
+func messageAuthor(role string) string {
+	switch role {
+	case "assistant":
+		return "agent"
+	case "user":
+		return "user"
+	case "tool":
+		return "tool"
+	default:
+		return "harness"
+	}
+}
+
 type recallEntry struct {
+	Author     string                  `json:"author,omitempty"`
 	ChatID     string                  `json:"chat_id,omitempty"`
 	Created    string                  `json:"created,omitempty"`
 	Untrusted  bool                    `json:"untrusted,omitempty"`
@@ -144,7 +158,7 @@ func (r *Recall) Call(ctx context.Context, s *session.Session, args map[string]a
 		for index := len(read.Entries) - 1; index >= 0; index-- {
 			message := read.Entries[index]
 			message.Content = r.RetainedContent(ctx, s, message)
-			entries = append(entries, recallEntry{Source: "chat", Title: title, Date: date, Message: &message})
+			entries = append(entries, recallEntry{Source: "chat", Author: messageAuthor(message.Role), Title: title, Date: date, Message: &message})
 		}
 	}
 	for index := max(0, offset-chat); index < len(notes) && len(entries) < limit; index++ {

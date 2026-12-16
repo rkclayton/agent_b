@@ -98,7 +98,7 @@ func pastChatSearch(ctx context.Context, w *events.Writers, registry *session.Re
 			continue
 		}
 		if page.total >= offset && len(page.entries) < limit {
-			page.entries = append(page.entries, recallEntry{Source: "past_chat", ChatID: meta.ID, Created: meta.Created.Format(time.RFC3339Nano), Title: latest.Label, Date: date, Untrusted: true, Historical: &quote})
+			page.entries = append(page.entries, recallEntry{Source: "past_chat", Author: messageAuthor(quote.Role), ChatID: meta.ID, Created: meta.Created.Format(time.RFC3339Nano), Title: latest.Label, Date: date, Untrusted: true, Historical: &quote})
 		}
 		page.total++
 	}

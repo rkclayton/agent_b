@@ -173,9 +173,9 @@ func TestPromptDateAndPrefixFollowTheCurrentRequest334(t *testing.T) {
 		strings.Contains(second[0].Content.(string), "2026-01-01") {
 		t.Fatalf("system instructions did not follow the current local date: %q -> %q", first[0].Content, second[0].Content)
 	}
-	if second[2].ToolCalls[0].Function.Arguments != old ||
+	if second[1].Role != "developer" || second[3].ToolCalls[0].Function.Arguments != old ||
 		!strings.Contains(second[1].Content.(string), "Recorded local date: 2026-01-01.") ||
-		strings.Contains(second[5].Content.(string), "2026-01-02") {
+		strings.Contains(second[6].Content.(string), "2026-01-02") {
 		t.Fatalf("history did not retain its original task and date without repeating today's date: %#v", second)
 	}
 	if status := request.Data.(map[string]any)["prompt_prefix"]; status != "System text changed" {

@@ -1,8 +1,11 @@
 package llm
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
+
+	"harness/internal/events"
 )
 
 const (
@@ -11,9 +14,27 @@ const (
 	RoleAssistant = "assistant"
 	RoleTool      = "tool"
 	RoleHarness   = "harness"
+	RoleDeveloper = "developer"
 )
 
 const harnessNotePrefix = "[harness note]\n"
+const ContinueNote = harnessNotePrefix + "Continue from the recorded context."
+
+// Old journals contain copies of user text in the checkpoint. Only the
+// request view changes, and only for records authored by the harness.
+func requestNote(text string) string {
+	if strings.HasPrefix(text, events.RecoveryNoteHeader) && (strings.Contains(text, `"objective"`) || strings.Contains(text, `"steering`)) {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal([]byte(text[len(events.RecoveryNoteHeader):]), &fields) == nil && fields != nil {
+			delete(fields, "objective")
+			delete(fields, "steering")
+			delete(fields, "steering_evidence")
+			raw, _ := json.Marshal(fields)
+			return events.RecoveryNoteHeader + "\n" + string(raw)
+		}
+	}
+	return plainPriorRunNote(text)
+}
 
 // BuildMessageList is the single normalization and validation boundary for a
 // model-facing conversation. Durable journals may retain legacy system notes
@@ -51,13 +72,13 @@ func PrepareHistory(history []Message) ([]Message, []int) {
 	originalLen := len(history)
 	hasUser := false
 	for _, m := range history {
-		if m.Role == RoleUser {
+		if m.Role == RoleUser || m.Role == RoleDeveloper && m.Content == ContinueNote {
 			hasUser = true
 			break
 		}
 	}
 	if !hasUser {
-		history = append(append([]Message(nil), history...), Message{Role: RoleUser, Content: harnessNotePrefix + "Continue from the recorded context."})
+		history = append(append([]Message(nil), history...), Message{Role: RoleDeveloper, Content: ContinueNote})
 	}
 	note := func(m Message) bool { return m.Role == RoleHarness || m.Role == RoleSystem }
 	movable := func(m Message) bool {
@@ -65,8 +86,8 @@ func PrepareHistory(history []Message) ([]Message, []int) {
 		return note(m) && !strings.HasPrefix(text, AbortRecordPrefix)
 	}
 	render := func(m Message) Message {
-		m.Role = RoleAssistant
-		m.Content = harnessNotePrefix + plainPriorRunNote(fmt.Sprint(m.Content))
+		m.Role = RoleDeveloper
+		m.Content = harnessNotePrefix + requestNote(fmt.Sprint(m.Content))
 		return m
 	}
 	out := make([]Message, 0, len(history)+1)
@@ -107,8 +128,8 @@ func PrepareHistory(history []Message) ([]Message, []int) {
 			emit(m, i)
 		}
 	}
-	if last := len(out) - 1; last >= 0 && out[last].Role == RoleAssistant && strings.HasPrefix(fmt.Sprint(out[last].Content), harnessNotePrefix) {
-		emit(Message{Role: RoleUser, Content: harnessNotePrefix + "Continue from the recorded context."}, originalLen)
+	if last := len(out) - 1; last >= 0 && out[last].Role == RoleDeveloper && out[last].Content != ContinueNote {
+		emit(Message{Role: RoleDeveloper, Content: ContinueNote}, originalLen)
 	}
 	return out, order
 }
@@ -134,6 +155,8 @@ func ValidateMessageList(messages []Message) error {
 			if index != 0 {
 				return fmt.Errorf("message-list rule system-first failed at message index %d", index)
 			}
+		case RoleDeveloper:
+			seenUser = seenUser || message.Content == ContinueNote
 		case RoleUser:
 			seenUser = true
 		case RoleAssistant:

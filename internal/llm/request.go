@@ -114,7 +114,7 @@ func setReasoningBudget(body map[string]any, key string, budget int) {
 // normalizeSystemRoles keeps the request contract accepted by strict chat
 // connections: zero or one system message, and when present it is message zero.
 // Durable history is not rewritten; historical harness notes are represented
-// as explicit assistant context only in the outbound request.
+// as developer context only in the outbound request.
 func normalizeSystemRoles(messages []Message) []Message {
 	start := 0
 	if len(messages) > 0 && messages[0].Role == RoleSystem {

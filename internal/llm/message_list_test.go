@@ -32,7 +32,7 @@ func TestHistoricalMessageListFixtures(t *testing.T) {
 				t.Fatalf("first role=%q", messages[0].Role)
 			}
 			for index, message := range messages[1:] {
-				if message.Role == RoleSystem || message.Role == RoleHarness {
+				if message.Role == RoleSystem || message.Role == RoleHarness || message.Role != RoleDeveloper && strings.HasPrefix(fmt.Sprint(message.Content), harnessNotePrefix) {
 					t.Fatalf("fixture leaked role at %d: %+v", index+1, message)
 				}
 			}
@@ -188,7 +188,7 @@ func TestNotePlacementDoesNotChangeWhenTheChatGrows35b(t *testing.T) {
 		before, _ := PrepareHistory(journal[:cut])
 		after, _ := PrepareHistory(journal)
 		// the request-only continuation message is the one thing allowed to go
-		if last := before[len(before)-1]; last.Role == RoleUser && last.Content == harnessNotePrefix+"Continue from the recorded context." {
+		if last := before[len(before)-1]; last.Role == RoleDeveloper && last.Content == harnessNotePrefix+"Continue from the recorded context." {
 			before = before[:len(before)-1]
 		}
 		// a message whose notes are not journaled yet is the one that changes; it has

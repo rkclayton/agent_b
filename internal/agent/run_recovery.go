@@ -20,16 +20,14 @@ const recoveryRecordBytes = 16384
 const recoveryItems = 6
 
 type runRecovery struct {
-	Version          int                       `json:"version"`
-	Task             string                    `json:"task,omitempty"`
-	Objective        string                    `json:"objective,omitempty"`
-	Steering         string                    `json:"steering,omitempty"`
-	SteeringEvidence string                    `json:"steering_evidence,omitempty"`
-	Results          []recoveryResult          `json:"results,omitempty"`
-	Checks           []recoveryCheck           `json:"checks,omitempty"`
-	Failures         []recoveryFailure         `json:"failures,omitempty"`
-	Commands         []recoveryCommand         `json:"commands,omitempty"`
-	Compact          *events.CompactionFailure `json:"compaction_failure,omitempty"`
+	Version  int    `json:"version"`
+	Task     string `json:"task,omitempty"`
+	resume   bool
+	Results  []recoveryResult          `json:"results,omitempty"`
+	Checks   []recoveryCheck           `json:"checks,omitempty"`
+	Failures []recoveryFailure         `json:"failures,omitempty"`
+	Commands []recoveryCommand         `json:"commands,omitempty"`
+	Compact  *events.CompactionFailure `json:"compaction_failure,omitempty"`
 }
 
 type recoveryCommand struct {
@@ -111,7 +109,7 @@ func (h runRecovery) active() bool {
 }
 
 func (h runRecovery) needsRecovery() bool {
-	if len(h.Results) > 0 || h.Compact != nil {
+	if h.Compact != nil {
 		return true
 	}
 	for _, failure := range h.Failures {
@@ -127,8 +125,7 @@ func (h runRecovery) needsRecovery() bool {
 	return false
 }
 
-func (h runRecovery) continuation() bool {
-	words := strings.ToLower(strings.TrimSpace(h.Steering))
+func recoveryContinuation(words string) bool {
 	for _, verb := range []string{"go", "continue", "resume", "retry"} {
 		if words == verb || strings.HasPrefix(words, verb+" ") {
 			return true
@@ -138,24 +135,17 @@ func (h runRecovery) continuation() bool {
 }
 
 func (h *runRecovery) begin(pin, runID string, messages []events.Message) {
-	for _, message := range messages {
-		if message.ID == pin {
-			words := strings.ToLower(strings.TrimSpace(message.Content))
-			if words == "new task" || strings.HasPrefix(words, "new task:") || strings.HasPrefix(words, "new task.") {
-				*h = runRecovery{Version: 1}
-			}
-			if h.Task == "" {
-				h.Task, h.Objective = pin, recoveryUserText(message.Content)
-			}
-		} else if message.ID == h.Task && h.Objective == "" {
-			h.Objective = recoveryUserText(message.Content)
-		}
-	}
-	for index := len(messages) - 1; index >= 0; index-- {
-		if messages[index].Role == "user" {
-			h.Steering, h.SteeringEvidence = recoveryUserText(messages[index].Content), messages[index].ID
+	var words string
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].ID == pin && messages[i].Role == "user" {
+			words = strings.ToLower(strings.TrimSpace(messages[i].Content))
 			break
 		}
+	}
+	h.resume = recoveryContinuation(words)
+	fresh := words == "new task" || strings.HasPrefix(words, "new task:") || strings.HasPrefix(words, "new task.")
+	if h.Task == "" || fresh || pin != h.Task && !h.needsRecovery() && !h.resume {
+		*h = runRecovery{Version: 1, Task: pin}
 	}
 	for index := range h.Commands {
 		command := &h.Commands[index]
@@ -175,18 +165,6 @@ func (h *runRecovery) begin(pin, runID string, messages []events.Message) {
 			failure.Output = "unavailable"
 		}
 	}
-	if pin != h.Task && !h.needsRecovery() && !h.continuation() {
-		steering, evidence := h.Steering, h.SteeringEvidence
-		*h = runRecovery{Version: 1, Task: pin, Objective: steering, Steering: steering, SteeringEvidence: evidence}
-	}
-}
-
-func recoveryUserText(value string) string {
-	value = strings.TrimSpace(value)
-	if len(value) > 512 {
-		value = strings.ToValidUTF8(value[:512], "") + "…"
-	}
-	return value
 }
 
 // journalRecovery writes the run's recovery record into the chat once, at the run's
@@ -258,9 +236,6 @@ func recoveryFailureNoticeKey(failure recoveryFailure) string {
 }
 
 func (x *runState) saveRecovery() {
-	if !x.recovery.active() {
-		return
-	}
 	if err := x.recovery.save(x.s); err != nil {
 		x.r.bus.Publish(events.New(events.Error, x.s.ID, x.runID, map[string]any{"where": "run_recovery", "message": "Could not save the chat recovery record."}))
 	}

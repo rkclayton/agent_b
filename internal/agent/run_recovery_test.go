@@ -20,6 +20,43 @@ import (
 	"harness/internal/tools"
 )
 
+func TestThirtyTurnsAfterPartialRead38s(t *testing.T) {
+	rig := newCacheRig(t, 65536)
+	h := runRecovery{Version: 1, Task: "earlier", Results: []recoveryResult{{ID: "receipt", Unit: "bytes", Next: 101}}}
+	if err := h.save(rig.item); err != nil {
+		t.Fatal(err)
+	}
+	if !openRecovery(rig.item).active() {
+		t.Fatal("missing fixture")
+	}
+	for i := range 30 {
+		rig.run(fmt.Sprintf("Question %d", i), fmt.Sprintf("turn-%d", i), false)
+	}
+	count := 0
+	for _, m := range rig.item.RunMessages() {
+		if m.Role == "harness" && strings.HasPrefix(m.Content, events.RecoveryNoteHeader) {
+			count++
+		}
+	}
+	if count > 1 || openRecovery(rig.item).active() {
+		t.Fatalf("%d records, old task survived=%t", count, openRecovery(rig.item).active())
+	}
+}
+
+func TestReplayThroughUserTurn38s(t *testing.T) {
+	const words = "fixture question"
+	old := events.RecoveryNoteHeader + "\n" + `{"version":1,"objective":"fixture question","steering":"fixture question","steering_evidence":"m-1","task":"prior"}`
+	history := []llm.Message{{Role: "user", Content: words}, {Role: "harness", Content: old}, {Role: "assistant", Content: "answer"}, {Role: "system", Content: "legacy"}, {Role: "user", Content: "next"}}
+	messages, err := llm.BuildMessageList("system", history)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(messages)
+	if strings.Count(string(data), words) != 1 || strings.Contains(string(data), "steering") || messages[1].Role != "developer" || messages[4].Role != "developer" || !strings.Contains(string(data), "prior") {
+		t.Fatal(string(data))
+	}
+}
+
 func TestProcessRecoveryKeepsTheOpenVerificationAcrossRestart37a(t *testing.T) {
 	root := t.TempDir()
 	s := &session.Session{ID: "fixture", Workspace: root}
@@ -41,7 +78,7 @@ func TestProcessRecoveryKeepsTheOpenVerificationAcrossRestart37a(t *testing.T) {
 	resumed := openRecovery(s)
 	steer := events.Message{ID: "resume", Role: "user", Content: "go"}
 	resumed.begin(steer.ID, "after", []events.Message{task, steer})
-	if resumed.Task != task.ID || resumed.Objective != task.Content || resumed.SteeringEvidence != steer.ID ||
+	if resumed.Task != task.ID || strings.Contains(resumed.note(), task.Content) || strings.Contains(resumed.note(), "steering") ||
 		len(resumed.Checks) != 1 || resumed.Checks[0].Evidence != "picker-output" ||
 		len(resumed.Failures) != 2 || resumed.Failures[0].Count != 1 || resumed.Failures[0].Cause != "nonzero_exit" {
 		t.Fatalf("reopened recovery: %+v", resumed)

@@ -255,9 +255,13 @@ func (x *runState) start() runOutcome {
 	// elided or superseded away.
 	x.s.SetRunPin(session.RunPinFromTail(messages))
 	x.recovery = openRecovery(x.s)
+	wasActive := x.recovery.active()
 	x.recovery.begin(x.s.RunPin(), x.runID, messages)
+	if wasActive && !x.recovery.active() {
+		x.saveRecovery()
+	}
 	x.recovery.compactionResults(x.s)
-	x.showRecovery = x.recovery.needsRecovery() || x.recovery.active() && x.recovery.continuation()
+	x.showRecovery = x.recovery.needsRecovery() || x.recovery.resume && x.recovery.active()
 	x.pinReady = true
 	r.beginFlight(x.s.ID, x.runID)
 	x.flightReady = true
@@ -320,6 +324,11 @@ func (x *runState) start() runOutcome {
 	x.guards = newRunGuards(x.runCfg.CycleWindow).withLoopKey(x.r.tools.LoopKey)
 	x.currentReasoning = map[string]bool{}
 	x.journalRecovery()
+	// After handing off unfinished work, keep this run's evidence separately.
+	if x.showRecovery && !x.recovery.resume && x.recovery.Task != x.s.RunPin() {
+		x.recovery = runRecovery{Version: 1, Task: x.s.RunPin()}
+		x.saveRecovery()
+	}
 	return runGoOnOutcome
 }
 func (x *runState) turnBoundary() runOutcome {
@@ -430,6 +439,12 @@ func (x *runState) buildRequest() runOutcome {
 				strings.HasPrefix(message.PromptCalendar, "Current date: "+currentDate) {
 				message.PromptCalendar = ""
 			}
+			if message.PromptCalendar != "" {
+				calendar := strings.Replace(message.PromptCalendar, "Current date:", "Recorded local date:", 1)
+				messages = append(messages, llm.Message{Role: llm.RoleHarness, Content: calendar})
+				requestRecords = append(requestRecords, events.Message{Role: llm.RoleHarness, Category: "history", Content: calendar})
+				message.PromptCalendar = ""
+			}
 			if isHarnessAbortRecord(message) {
 				message = abortRequestSummary(message)
 			}
@@ -442,12 +457,16 @@ func (x *runState) buildRequest() runOutcome {
 			requestRecords = append(requestRecords, message)
 		}
 		if x.autoContinue {
-			messages = append(messages, llm.Message{Role: llm.RoleUser, Content: "[harness note]\nContinue from the recorded context."})
+			messages = append(messages, llm.Message{Role: llm.RoleDeveloper, Content: llm.ContinueNote})
 			requestRecords = append(requestRecords, events.Message{Role: llm.RoleHarness, Category: "history", Content: "Continue from the recorded context."})
 			x.autoContinue = false
 		}
 		// Normalize request-only notes and their accounting records together.
 		conversation, repairedRecords, _ := prepareRequestHistory(messages, requestRecords)
+		if x.connection.Capabilities.ApplyTemplate {
+			// Local templates can require all instruction roles before the conversation.
+			conversation, repairedRecords = templateHistory(conversation, repairedRecords)
+		}
 		messages, x.budgetErr = llm.BuildMessageList(x.system, conversation)
 		requestRecords = repairedRecords
 		if x.budgetErr != nil {

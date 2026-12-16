@@ -480,7 +480,7 @@ func testStopBlockedModelResumesWithAbortRecord(t *testing.T, rejectMidSystem, r
 			break
 		}
 	}
-	if rejected.Load() != 0 || len(messages) == 0 || messages[0].Role != "system" || sentAbort.Role != llm.RoleAssistant || !strings.Contains(messageText(sentAbort.Content), "Stopped at call_model (aborted_mid_model)") || abortRecord.Role != llm.RoleHarness || !strings.Contains(abortRecord.Content, "partial model output") || strings.Contains(joined, "partial model output") || !strings.Contains(joined, "user:resume") {
+	if rejected.Load() != 0 || len(messages) == 0 || messages[0].Role != "system" || sentAbort.Role != llm.RoleDeveloper || !strings.Contains(messageText(sentAbort.Content), "Stopped at call_model (aborted_mid_model)") || abortRecord.Role != llm.RoleHarness || !strings.Contains(abortRecord.Content, "partial model output") || strings.Contains(joined, "partial model output") || !strings.Contains(joined, "user:resume") {
 		t.Fatalf("resuming messages:\n%s", joined)
 	}
 	if reasoningOnly {

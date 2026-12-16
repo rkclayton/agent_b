@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -40,9 +41,6 @@ func renderedUserTextAt(connection *config.Connection, s *session.Session, messa
 	// item 37y: a schedule runs in its owner chat (37g), so the swap is by message, not by the
 	// chat's origin; only the scheduled message itself is replaced by its full instructions
 	content := s.ScheduledPrompt(message)
-	if message.PromptCalendar != "" {
-		lines = append(lines, "[harness note] "+strings.Replace(message.PromptCalendar, "Current date:", "Recorded local date:", 1))
-	}
 	if content != "" {
 		lines = append(lines, content)
 	}
@@ -471,6 +469,23 @@ func runningTurnIDs(records []events.Message, pin string) map[string]bool {
 		}
 	}
 	return ids
+}
+
+func templateHistory(messages []llm.Message, records []events.Message) ([]llm.Message, []events.Message) {
+	if !slices.ContainsFunc(messages, func(m llm.Message) bool { return m.Role == llm.RoleDeveloper }) {
+		return messages, records
+	}
+	out := make([]llm.Message, 0, len(messages))
+	ordered := make([]events.Message, 0, len(records))
+	for _, first := range []bool{true, false} {
+		for i, m := range messages {
+			if (m.Role == llm.RoleDeveloper) == first {
+				out = append(out, m)
+				ordered = append(ordered, records[i])
+			}
+		}
+	}
+	return out, ordered
 }
 
 func prepareRequestHistory(messages []llm.Message, records []events.Message) ([]llm.Message, []events.Message, int) {

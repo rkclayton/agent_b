@@ -2600,3 +2600,53 @@ test("Models and agent-scoped Skills & Tools preserve assignments, requests and 
     expect(compare?.messages?.find(message => message.role === "system")?.content).not.toContain("assignment-fixture");
   } finally { await f.stop(); }
 });
+
+test("38q local voice list, sample, persisted choice and missing voice",async()=>{
+  const page=await harness.context.newPage();
+  try {
+    await page.addInitScript(()=>{
+      window.samples=[];
+      const synth=new EventTarget();
+      Object.defineProperty(window,"speechSynthesis",{value:Object.assign(synth,{
+        voices:[],getVoices(){return this.voices},cancel(){},
+        speak(u){samples.push(u.voice.name);u.onstart();u.onend()}
+      })});
+      window.SpeechSynthesisUtterance=class{};
+    });
+    await page.goto(harness.base+"/chat?setup=skip#settings/appearance");
+    const trigger=page.locator(".voice-menu > button"), menu=page.locator(".voice-menu .setting-menu");
+    await expect(trigger).toHaveText("Windows default");
+    const name="Microsoft Zira - English (United States)";
+    await page.evaluate(name=>{
+      speechSynthesis.voices=[{name:"Online",localService:false},{name,localService:true}];
+      speechSynthesis.dispatchEvent(new Event("voiceschanged"));
+    },name);
+    await expect(menu.locator("strong")).toHaveText(["Windows default",name]);
+    await trigger.click();
+    await menu.getByText(name).click();
+    await expect(trigger).toHaveText(name);
+    expect(await page.evaluate(()=>samples)).toEqual([name]);
+    await expect.poll(async()=>(await harness.getState()).config.chat.read_aloud_voice).toBe(name);
+    await page.goto(harness.base+"/chat?setup=skip&reload=1#settings/appearance");
+    await expect(trigger).toHaveText(name+" · missing");
+    await page.evaluate(name=>{
+      speechSynthesis.voices=[{name,localService:true}];
+      speechSynthesis.dispatchEvent(new Event("voiceschanged"));
+    },name);
+    await expect(trigger).toHaveText(name);
+    await inspect38n(page,"voice",".settings-content",".voice-menu > button");
+    for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
+      await page.setViewportSize({width,height});
+      await trigger.click();
+      await expect(menu).toBeVisible();
+      const box=await menu.boundingBox();
+      expect(box.x>=0 && box.y>=0 && box.x+box.width<=width && box.y+box.height<=height).toBe(true);
+      if(process.env.PROOF) await page.screenshot({path:join(process.env.PROOF,"choices-"+width+".png")});
+      expect.soft(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".voice-menu .setting-menu"))).toEqual([]);
+      await page.keyboard.press("Escape");
+    }
+    await trigger.click();
+    await menu.getByText("Windows default").click();
+    await expect(trigger).toHaveText("Windows default");
+  } finally {await page.close()}
+});

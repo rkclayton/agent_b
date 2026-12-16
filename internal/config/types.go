@@ -193,8 +193,9 @@ type Chat struct {
 	// Typeface is either a shipped family or an installed Windows family. A
 	// stored family may later disappear; the UI marks it missing and renders the
 	// shipped default until the reader chooses another.
-	Typeface  string `json:"typeface,omitempty"`
-	TextColor string `json:"text_color,omitempty"`
+	Typeface       string `json:"typeface,omitempty"`
+	TextColor      string `json:"text_color,omitempty"`
+	ReadAloudVoice string `json:"read_aloud_voice,omitempty"`
 }
 
 var ChatTextColors = []string{"default", "white", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"}

@@ -1,3 +1,5 @@
+import { speech } from "./response-actions.js";
+
 const SHIPPED_FACES = ["IBM Plex Sans", "Atkinson Hyperlegible", "OpenDyslexic"];
 const NAMED_PIXELS = { small: 11, normal: 12, large: 14, larger: 16, largest: 18 };
 export const BACKGROUND_COLORS = [["graphite","Graphite","#0D1014"],["black","Black","#060709"],["midnight","Midnight","#0B1020"],["deep-sea","Deep sea","#08161A"],["forest","Forest","#0B1510"],["wine","Wine","#170D12"],["umber","Umber","#17120B"]];
@@ -19,6 +21,15 @@ export const TEXT_COLORS = [
 
 const safeFace = (value) => String(value).replace(/["';]/g, "");
 
+export function voiceSetting(context) {
+  const selected = context.store.config.chat?.read_aloud_voice || "";
+  const names = new Set(speech.localVoices().map(voice => voice.name).filter(Boolean));
+  const options = [{value: "", label: "Windows default"}];
+  for (const name of names) options.push({value: name, label: name});
+  if (selected && !names.has(selected)) options.push({value: selected, label: selected, missing: true});
+  return context.menuSetting("chat.read_aloud_voice", "Read-aloud voice", options, selected, "voice-menu");
+}
+
 export function renderChatsPage(context) {
   const chat = context.store.config.chat || {};
   const size = Number.isInteger(chat.text_size) ? chat.text_size : (NAMED_PIXELS[chat.text_size] || 12);
@@ -30,6 +41,7 @@ export function renderChatsPage(context) {
   return `${context.subhead("Chat text")}
     ${context.field("chat.text_size", "text size", `<input class="setting-input number" type="number" min="9" max="32" step="1" data-path="chat.text_size" data-kind="number" value="${context.attr(size)}">`)}
     ${context.menuSetting("chat.typeface", "typeface", faces, chosen, "font-menu")}
+    ${voiceSetting(context)}
     ${context.menuSetting("chat.text_color", "text colour", colors, chat.text_color || "default", "colour-menu")}
     ${context.subhead("Window")}
     ${context.menuSetting("background_color", "background colour", BACKGROUND_COLORS.map(([value,label])=>({value,label})), context.store.config.background_color || "graphite", "colour-menu")}`;

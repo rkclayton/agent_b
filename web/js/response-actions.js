@@ -23,11 +23,15 @@ export function createSpeech(platform = globalThis) {
     if (available && was !== null) synth.cancel();
     if (was !== null) notify();
   };
-  const speak = (id, text) => {
+  let selected = "";
+  const selectVoice = name => { selected = name || ""; };
+  const localVoices = () => (synth?.getVoices?.() || []).filter(voice => voice.localService);
+  const speak = (id, text, name = selected) => {
     stop();
     if (!available || !String(text || "").trim()) return false;
-    const voices = typeof synth.getVoices === "function" ? synth.getVoices() : [];
-    const local = voices.find((voice) => voice.localService && voice.default) || voices.find((voice) => voice.localService);
+    const voices = localVoices();
+    const local = (name && voices.find(voice => voice.name === name)) ||
+      voices.find(voice => voice.default) || voices[0];
     if (!local) {
       notify(id, "No local Windows voice. Install a voice in Windows Settings, then retry.");
       return false;
@@ -61,7 +65,7 @@ export function createSpeech(platform = globalThis) {
     }
     return true;
   };
-  return { available, speak, stop, speakingID: () => speaking, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
+  return { available, selectVoice, localVoices, speak, stop, speakingID: () => speaking, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
 }
 
 export const speech = createSpeech();

@@ -88,3 +88,16 @@ test("a denied copy offers retry and writes the complete answer on success", asy
   assert.equal(copied, markdown);
   assert.equal(row.children.at(-1).textContent, "Copied");
 });
+test("38q local preview, saved Speak choice and fallback when removed",()=>{
+  const voices=[{name:"Remote",default:true},{name:"A",localService:true},{name:"B",default:true,localService:true}];
+  const fake=fakeSpeechPlatform({voices}), speech=createSpeech(fake.platform);
+  assert.deepEqual(speech.localVoices(),voices.slice(1));
+  speech.speak("preview","sample","A");
+  speech.speak("first","answer");
+  speech.selectVoice("A");
+  speech.speak("second","answer");
+  voices.splice(1,1);
+  speech.speak("third","answer");
+  speech.stop();
+  assert.deepEqual(fake.spoken.map(u=>u.voice.name),["A","B","A","B"]);
+});

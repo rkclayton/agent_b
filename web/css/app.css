@@ -1785,6 +1785,8 @@
 .setting-menu > button > strong,.setting-menu > button > span { display:block; }
 .setting-menu > button > span { color:var(--mute); font-size:11px; }
 .setting-menu > button[aria-selected="true"] > strong { color:var(--trace); }
+.voice-menu .setting-menu { width:min(42ch,calc(100vw - 16px)); color:inherit; }
+.voice-menu button,.voice-menu strong { white-space:normal; overflow-wrap:anywhere; }
 .font-menu .setting-menu > button,.font-menu > button { font-size:14px; }
 .colour-menu .setting-menu > button,.colour-menu > button { font-weight:500; }
 .settings-profile-row { margin-bottom:8px; }

@@ -4,7 +4,8 @@ import { navigationSurfaceReady, recordViewMount } from "./navigation-telemetry.
 import { notePage } from "./page-health.js";
 import { connectionActions, connectionFailureSentence, renderConnectionsPage, updateManagedModelRow, setImageReadiness, setImageTestLine, setImageTiming, setImageTimeoutDraft, setImageTesting } from "./settings-connections.js";
 import { aboutActions, renderAboutPage } from "./settings-about.js";
-import { chatActions, renderChatsPage } from "./settings-chats.js";
+import { speech } from "./response-actions.js";
+import { chatActions, renderChatsPage, voiceSetting } from "./settings-chats.js";
 import { generalActions, renderGeneralPage } from "./settings-general.js";
 import { renderContextPage } from "./settings-context.js";
 import { effectivePromptActions, openEffectivePrompt, renderEffectivePromptEntry } from "./settings-effective-prompt.js";
@@ -623,7 +624,7 @@ function render(force = false) {
   }
   for (const menu of sheet.querySelectorAll(".setting-menu")) {
     const anchor = menu.previousElementSibling;
-    const aligned = menu.classList.contains("model-action-menu");
+    const aligned = menu.classList.contains("model-action-menu") || menu.parentElement.classList.contains("voice-menu");
     settingMenus.set(anchor, registerMenu(menu, { anchor, align: aligned ? "end" : null, escapeFocus: () => anchor, onClose: () => anchor.setAttribute("aria-expanded", "false") }));
   }
   if (activeSection === "appearance" && !fontsLoaded) void refreshFonts(false);
@@ -665,6 +666,19 @@ function render(force = false) {
   placeConfirmPopover();
   navigationSurfaceReady("settings", store);
 }
+
+// WebView can populate its voices after the sheet opens. Keep the menu and its anchor mounted.
+globalThis.speechSynthesis?.addEventListener?.("voiceschanged", () => {
+  if (!open || activeSection !== "appearance") return;
+  const control = sheet.querySelector(".voice-menu");
+  if (!control) return;
+  const template = document.createElement("template");
+  template.innerHTML = voiceSetting({store, menuSetting});
+  const updated = template.content.querySelector(".voice-menu");
+  control.firstElementChild.firstElementChild.textContent = updated.firstElementChild.textContent;
+  control.lastElementChild.replaceChildren(...updated.lastElementChild.children);
+  settingMenus.get(control.firstElementChild)?.reposition();
+});
 
 async function refreshFonts(refresh) {
   const reopen = refresh && sheet.querySelector('[data-menu-path="chat.typeface"]')?.getAttribute("aria-expanded") === "true";
@@ -1354,7 +1368,7 @@ function menuSetting(path, label, options, selected, extra = "") {
   const current = options.find((option) => option.value === selected) || { value: selected, label: selected };
   const appearance = (option) => `${option.face ? ` data-setting-face="${attr(option.face)}"` : ""}${option.color ? ` data-setting-colour="${attr(option.color)}"` : ""}`;
   const rows = options.map((option) => `<button type="button" role="option" aria-selected="${option.value === selected}" data-action="config-choice" data-path="${attr(path)}" data-value="${attr(option.value)}"><strong${appearance(option)}>${html(option.label)}</strong>${option.detail ? `<span>${html(option.detail)}</span>` : ""}</button>`).join("");
-  return field(path, label, `<span class="setting-menu-control ${extra}"><button type="button" data-action="setting-menu-toggle" data-menu-path="${attr(path)}" ${path === "chat.typeface" ? "data-refresh-fonts" : ""}${appearance(current)}>${html(current.label || selected)}${current.missing ? " · missing" : ""}</button><div class="setting-menu" role="listbox" hidden>${rows}</div></span>`);
+  return field(path, label, `<span class="setting-menu-control ${extra}"><button type="button" data-action="setting-menu-toggle" data-menu-path="${attr(path)}" ${path === "chat.typeface" ? "data-refresh-fonts" : ""}${appearance(current)}><span>${html(current.label || selected)}${current.missing ? " · missing" : ""}</span></button><div class="setting-menu" role="listbox" hidden>${rows}</div></span>`);
 }
 
 function selectSetting(path, label, options, selected) {
@@ -1910,6 +1924,7 @@ async function runAction(event, button, action, id) {
   if (action === "config-toggle" || action === "config-choice") {
     const path = button.dataset.path;
     const value = action === "config-toggle" ? button.dataset.value === "true" : button.dataset.value;
+    if (path === "chat.read_aloud_voice") speech.speak("voice-preview", "This is how I will read your answers.", value);
     proposedFields.delete(path);
     drafts.set(path, value);
     draftKinds.set(path, action === "config-toggle" ? "boolean" : "text");

@@ -1639,7 +1639,7 @@ if (realModel) {
   const toggleMenu = page.locator('.chat-list-row.selected .chat-list-row-menu');
   await toggleMenu.waitFor({ state: "visible" });
   // Item 346: a Recent row is added to a category; Archive stays for a closed chat.
-  assert.deepEqual(await toggleMenu.locator(":scope > button").allInnerTexts(), ["Add to category…", "Rename", "Archive", "Delete"]);
+  assert.deepEqual(await toggleMenu.locator(":scope > button").allInnerTexts(), ["Add to category…", "Rename", "Open file location", "Give feedback", "Archive", "Delete"]);
   const menuPalette = await toggleMenu.evaluate((menu) => {
     const rgb = (value) => value.match(/[\d.]+/g).slice(0, 3).map(Number);
     const luminance = (value) => rgb(value).map((part) => part / 255).map((part) => part <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4).reduce((sum, part, index) => sum + part * [.2126, .7152, .0722][index], 0);
@@ -1802,7 +1802,7 @@ if (realModel) {
   await page.locator(`.chat-list-row[data-session="${sessionID}"]`).hover();
   await page.locator(`.chat-list-row[data-session="${sessionID}"] .chat-list-more`).click();
   await page.locator(`.chat-list-row[data-session="${sessionID}"] .chat-list-row-menu`).waitFor({ state: "visible" });
-  assert.deepEqual(await page.locator('.chat-list-group.recent .chat-list-row.selected .chat-list-row-menu > button').allInnerTexts(), ["Add to category…", "Rename", "Archive", "Delete"]);
+  assert.deepEqual(await page.locator('.chat-list-group.recent .chat-list-row.selected .chat-list-row-menu > button').allInnerTexts(), ["Add to category…", "Rename", "Open file location", "Give feedback", "Archive", "Delete"]);
   await captureWithMasks(page, join(baselineDirectory, "tab-menu-open.png"));
   await openPanel("activity", sessionID);
   const finished = (await state()).sessions[sessionID].run;

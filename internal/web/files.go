@@ -213,6 +213,38 @@ func resultContainsFile(entry projection.ChatEntry, path string) bool {
 	return false
 }
 
+func (s *Server) openChatFolder(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		method(w)
+		return
+	}
+	var request struct {
+		ID string `json:"session_id"`
+	}
+	if !decode(w, r, &request) {
+		return
+	}
+	if request.ID == "" || s.registry == nil {
+		writeError(w, 400, "Choose a chat.", "session_id")
+		return
+	}
+	item, ok := s.registry.Get(request.ID)
+	if !ok {
+		writeError(w, 404, "Chat not found.", "session_id")
+		return
+	}
+	path, _ := item.WorkspaceLocation()
+	if info, err := os.Stat(path); err != nil || !info.IsDir() || !filepath.IsAbs(path) {
+		writeError(w, 404, "Folder not found: "+path, "session_id")
+		return
+	}
+	if err := s.openFile(path); err != nil {
+		writeError(w, 500, "Could not open folder: "+path, "session_id")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) openFileFolder(w http.ResponseWriter, r *http.Request) {
 	s.openDelivered(w, r, false)
 }

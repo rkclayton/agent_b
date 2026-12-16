@@ -53,11 +53,27 @@ export function arrangeChats(sessions = {}, tree = {}) {
 // A row's menu: from Recent a chat is added to a category; inside one it is
 // moved or removed. Rename, Archive and Delete stay.
 export const menuLabels = (inCategory) => inCategory
-  ? ["Move to category…", "Remove from category", "Rename", "Archive", "Delete"]
-  : ["Add to category…", "Rename", "Archive", "Delete"];
+  ? ["Move to category…", "Remove from category", "Rename", "Open file location", "Give feedback", "Archive", "Delete"]
+  : ["Add to category…", "Rename", "Open file location", "Give feedback", "Archive", "Delete"];
 
 export function panelDrag(state, delta, available) {
   if (state.hidden) return delta > 0 ? { width: Math.min(delta, Math.max(0, available - 128)), hidden: false } : state;
   const next = Math.max(0, Math.min(state.width + delta, Math.max(0, available - 128)));
   return { width: next <= 4 ? 0 : next, hidden: next <= 4 };
+}
+
+export function locationAction(id, openFolder, close) {
+  const button = document.createElement("button");
+  button.type = "button"; button.className = "chat-list-menu-action chat-location";
+  button.dataset.menuReveal = "";
+  button.textContent = "Open file location";
+  button.onclick = async () => {
+    button.disabled = true;
+    try { await openFolder(id); if (button.isConnected) close(); }
+    catch (error) {
+      button.textContent = button.title = error.message;
+      button.classList.add("alarm");
+    } finally { button.disabled = false; }
+  };
+  return button;
 }

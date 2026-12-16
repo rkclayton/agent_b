@@ -822,7 +822,7 @@ and Models shows which agents use the connection.
 
 `GET` or `HEAD /api/files/<workspace-relative-path>?session=<id>` serves one regular file from the named session workspace with `Content-Disposition:
 attachment`. It calls the same `tools.Resolve` jail entry point as built-in file tools; jail failures, absent files, and directories are all 404,
-and there is no directory listing. `POST /api/open-folder` accepts `{session_id,path,scope:workspace|exchange}` under the launch mutation guard,
+and there is no directory listing. Desktop-only `POST /api/open-folder/chat` accepts only `{session_id}`. It opens the chat’s working directory, or returns 404 if the directory has gone. `POST /api/open-folder` accepts `{session_id,path,scope:workspace|exchange}` under the launch mutation guard,
 jail-resolves the selection against that root, and asks the operator desktop to reveal the file.
 `POST /api/open-file` takes the same body and asks the operator desktop to open the file with its default application (item 2ep: an `.xlsx` opens in Excel);
 it opens only document types (`.xlsx .docx .pptx .pdf .txt .md .json .log .png .jpg .jpeg .gif .webp`) and answers 415 for anything whose default action runs

@@ -377,7 +377,7 @@ test("chat list rows, actions, independent state, resize persistence and capture
 
   await page.locator('.chat-list-row[data-session="root"]').hover(); await page.locator('.chat-list-row[data-session="root"] .chat-list-more').click();
   const menu = page.locator('.chat-list-row[data-session="root"] .chat-list-row-menu');
-  await expect(menu.locator(":scope > button")).toHaveText(["Pin", "Rename", "Move to folder", "Archive", "Delete"]);
+  await expect(menu.locator(":scope > button")).toHaveText(["Add to category…", "Rename", "Open file location", "Give feedback", "Archive", "Delete"]);
   await page.screenshot({ path: join(evidence, "2qz-row-menu.png") });
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();

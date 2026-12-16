@@ -89,6 +89,7 @@ html[data-chat-list-wrap="true"] .chat-list-row .chat-list-more { height:100%; }
 .chat-list-menu-action { display: block; width: 100%; min-height: 28px; text-align: left; }
 .chat-list-main-menu a.chat-list-menu-action { padding:4px 12px; color:var(--ink); text-decoration:none; }
 .chat-list-main-menu a.chat-list-menu-action:hover { background:rgba(232,238,244,.12); }
+.chat-location { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:min(100%, 85vw); }
 .chat-list-menu-action.alarm { color: var(--alarm); }
 .chats-window .chat-list-menu-action:not(.alarm) { color: var(--ink); }
 .chat-citation-source { display: block; width: fit-content; }

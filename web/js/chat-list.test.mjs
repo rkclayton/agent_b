@@ -62,8 +62,8 @@ test("Recent keeps twenty newest plus an older active chat 2xs", () => {
 });
 
 test("row menu: Add to category from Recent; Move or Remove inside one 346", () => {
-  assert.deepEqual(menuLabels(false), ["Add to category…", "Rename", "Archive", "Delete"]);
-  assert.deepEqual(menuLabels(true), ["Move to category…", "Remove from category", "Rename", "Archive", "Delete"]);
+  assert.deepEqual(menuLabels(false), ["Add to category…", "Rename", "Open file location", "Give feedback", "Archive", "Delete"]);
+  assert.deepEqual(menuLabels(true), ["Move to category…", "Remove from category", "Rename", "Open file location", "Give feedback", "Archive", "Delete"]);
 });
 
 test("panel drag resizes, hides at the edge, and reopens 2qz", () => {

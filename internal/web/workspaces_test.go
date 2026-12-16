@@ -109,6 +109,29 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 	if repositoryResponse.Session.Scratch || !session.SamePath(repositoryResponse.Session.WorkspaceDir, bound) || len(repositoryResponse.Session.ProjectFiles) != 1 {
 		t.Fatalf("repository session: %+v", repositoryResponse.Session)
 	}
+
+	t.Run("OpenChatLocation394", func(t *testing.T) {
+		const route = "/api/open-folder/chat"
+		opened := ""
+		server.openFile = func(p string) error { opened = p; return nil }
+		for _, chat := range []session.Snapshot{response.Session, repositoryResponse.Session} {
+			if got := call(http.MethodPost, route, map[string]string{"session_id": chat.ID}); got.Code != 204 || !session.SamePath(opened, chat.WorkspaceDir) {
+				t.Fatalf("open %q: %d %s", opened, got.Code, got.Body)
+			}
+		}
+		opened = ""
+		if got := call(http.MethodPost, route, map[string]string{"session_id": response.Session.ID, "path": bound}); got.Code != 400 || opened != "" {
+			t.Fatal("path accepted")
+		}
+		moved := bound + "-moved"
+		if err := os.Rename(bound, moved); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Rename(moved, bound)
+		if got := call(http.MethodPost, route, map[string]string{"session_id": repositoryResponse.Session.ID}); got.Code != 404 || !strings.Contains(got.Body.String(), "Folder not found:") || opened != "" {
+			t.Fatalf("missing: %d %s", got.Code, got.Body)
+		}
+	})
 	history := repositoryResponse.Session
 	history.ID, history.Role = "old-history", "c"
 	if _, err := registry.Restore(history); err != nil {

@@ -6,7 +6,7 @@ import { requestNavigation } from "./navigation-guard.js";
 import { surfaceForPage } from "./surfaces.js";
 import { connectionHealth } from "./settings-connections.js";
 import { beginNavigation } from "./navigation-telemetry.js";
-import { arrangeChats, menuLabels, panelDrag } from "./chat-list.js";
+import { arrangeChats, locationAction, menuLabels, panelDrag } from "./chat-list.js";
 import { openChatFeedback } from "./feedback.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
 import { createAppMenus } from "./app-menus.js";
@@ -83,7 +83,9 @@ function createShell(options = {}) {
   let listTop = null;
   const optimisticNames = new Map();
   const displayedName = (session) => optimisticNames.get(session.id) || chatName(session);
+  const openChatFolder = session_id => api("/api/open-folder/chat", {session_id});
   const chatsWindow = createChatsWindow({
+    openChatFolder,
     getTree: () => chatTree,
     getSession: (id) => store.sessions[id],
     onTreeAction: async (body) => { chatTree = await api("/api/chats/tree", body); chatTreeReady = true; renderChatPanel(); return chatTree; },
@@ -542,7 +544,7 @@ function createShell(options = {}) {
         feedback.onclick = () => { menuControllers.get(menu)?.close(); openChatFeedback(session.id, displayedName(session), more); };
         const archive = button("Archive", "Archive", "chat-list-menu-action"); archive.onclick = () => { menuControllers.get(menu)?.close(); void act({ action:"archive", id:session.id }, false, { kind:"chat", id:session.id }); };
         const remove = button("Delete", "Delete", "chat-list-menu-action alarm"); remove.onclick = async () => { menuControllers.get(menu)?.close(); if (await requestConfirmation(scheduleDeleteMessage(session.id, DELETE_CHAT_QUESTION.message), { ...DELETE_CHAT_QUESTION, anchor: more })) void deleteChat(session); };
-        menu.append(...actions, rename, feedback); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); revealMenu(menu, more);
+        menu.append(...actions, rename, locationAction(session.id, openChatFolder, () => menuControllers.get(menu)?.close()), feedback); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); revealMenu(menu, more);
       };
       if (renaming) {
         row.append(renameEditor(session));

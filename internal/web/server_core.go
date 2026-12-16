@@ -502,6 +502,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/delivered-svg", s.deliveredSVG)
 	mux.HandleFunc("/api/visualization-frame", s.visualizationFrame)
 	mux.HandleFunc("/api/open-folder", s.openFileFolder)
+	mux.HandleFunc("/api/open-folder/chat", s.openChatFolder)
 	mux.HandleFunc("/api/open-file", s.openDeliveredFile)
 	mux.HandleFunc("/api/release-history", s.releaseHistory)
 	mux.HandleFunc("/api/attachments", s.replayGuard(s.attachments))

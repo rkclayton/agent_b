@@ -1,4 +1,4 @@
-import { chatFolder, OWN_FOLDER, recentFirst } from "./chat-list.js";
+import { locationAction, chatFolder, OWN_FOLDER, recentFirst } from "./chat-list.js";
 import { chatName } from "./chat-lifecycle.js";
 import { registerMenu, requestConfirmation, requestText } from "./menu-behavior.js";
 import { legacySchedulesButton, patchScheduleRobot, scheduleDeleteCount, scheduleDeleteMessage, watchSchedules } from "./chat-schedules.js";
@@ -30,7 +30,7 @@ function activityLabel(value) {
   return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function createChatsWindow({ getTree, getSession, onTreeAction, onDelete, onRename, onOpen, onSearch, onFeedback }) {
+export function createChatsWindow({ openChatFolder, getTree, getSession, onTreeAction, onDelete, onRename, onOpen, onSearch, onFeedback }) {
   const backdrop = element("div", "chats-window-backdrop"); backdrop.hidden = true;
   const sheet = element("section", "chats-window"); sheet.hidden = true; sheet.setAttribute("aria-label", "Chats"); sheet.setAttribute("aria-hidden", "true");
   const head = element("header", "chats-window-head"); const title = element("strong", "", "Chats"); const close = element("button", "chats-window-close", "×"); close.type = "button"; close.title = "Dismiss Chats"; close.setAttribute("aria-label","Close Chats"); head.append(title, close);
@@ -133,7 +133,8 @@ export function createChatsWindow({ getTree, getSession, onTreeAction, onDelete,
       anchor.setAttribute("aria-expanded", "true");
       activeRowMenu = { id: row.id, menu, controller };
     };
-    if (row.archived) { const restore=element("button","chat-list-menu-action","Restore"), del=element("button","chat-list-menu-action alarm","Delete"); restore.type=del.type="button"; restore.onclick=()=>void runTree({action:"restore",id:row.id}); del.onclick=async()=>{if(await requestConfirmation(scheduleDeleteMessage(row.id, DELETE_CHAT_QUESTION.message),{...DELETE_CHAT_QUESTION,anchor}))try{await onDelete(row.id);refresh();}catch(error){errors.set(row.id,error.message);refresh();}}; menu.append(restore,del); openMenu(); return; }
+    const location = locationAction(row.id, openChatFolder, () => { if (activeRowMenu?.menu === menu) activeRowMenu.controller.close(); });
+    if (row.archived) { const restore=element("button","chat-list-menu-action","Restore"), del=element("button","chat-list-menu-action alarm","Delete"); restore.type=del.type="button"; restore.onclick=()=>void runTree({action:"restore",id:row.id}); del.onclick=async()=>{if(await requestConfirmation(scheduleDeleteMessage(row.id, DELETE_CHAT_QUESTION.message),{...DELETE_CHAT_QUESTION,anchor}))try{await onDelete(row.id);refresh();}catch(error){errors.set(row.id,error.message);refresh();}}; menu.append(restore,location,del); openMenu(); return; }
     const [renameLabel, moveLabel, archiveLabel, deleteLabel] = ["Rename", "Add to category…", "Archive", "Delete"];
     const names = new Map((getTree()?.categories || []).map((category) => [category.id, category.name]));
     const removals = (meta.categories || []).filter((id) => names.has(id)).map((id) => { const out = element("button", "chat-list-menu-action", `Remove from ${names.get(id)}`); out.onclick = () => void runTree({ action: "category-assign", id: row.id, from: id }); return out; });
@@ -142,7 +143,7 @@ export function createChatsWindow({ getTree, getSession, onTreeAction, onDelete,
     const archiveOne=element("button","chat-list-menu-action",archiveLabel); archiveOne.onclick=()=>void runTree({action:"archive",id:row.id});
     const del = element("button", "chat-list-menu-action alarm", deleteLabel); del.onclick = async () => { if (!await requestConfirmation(scheduleDeleteMessage(row.id, DELETE_CHAT_QUESTION.message), { ...DELETE_CHAT_QUESTION, anchor })) return; try { await onDelete(row.id); refresh(); } catch (error) { errors.set(row.id, error.message); refresh(); } };
     for (const button of [rename, moveOne, archiveOne, del, ...removals]) button.type = "button";
-    menu.append(moveOne, ...removals, rename);
+    menu.append(moveOne, ...removals, rename, location);
     if (onFeedback) {
       const feedback = element("button", "chat-list-menu-action", "Give feedback");
       feedback.type = "button";

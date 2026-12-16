@@ -213,3 +213,46 @@ test("an empty chat shows the mark and its saying above the message box, kept ac
   assert.equal(await page.locator(".chat-welcome").count(), 0, "gone once the chat starts");
   await page.close();
 });
+
+test("394 chat file location by id in both menus", async () => {
+  const page=await harness.context.newPage();
+  page.setDefaultTimeout(4500);
+  let posted;
+  await page.route("**/api/open-folder/chat",route=>{
+    posted=route.request().postDataJSON();
+    return route.fulfill({status:404,json:{error:"Folder not found: Sample"}});
+  });
+  await page.goto(harness.base+"/chat?setup=skip");
+  for(const {width,height} of SIZES.slice(0,3)){
+    await page.setViewportSize({width,height});
+    for(const window of [false,true]){
+      if(window) await page.locator(".chat-list-view-all").click();
+      const row=page.locator(window?".chats-window-row":".chat-list-row").first();
+      await row.hover();
+      await row.locator(window?".chats-window-more":".chat-list-more").click();
+      const menu=row.locator(".chat-list-row-menu");
+      const labels=await menu.locator(":scope > button").allTextContents();
+      assert.equal(labels[labels.indexOf("Rename")+1],"Open file location");
+      const box=await menu.boundingBox();
+      assert.ok(box.x>=0 && box.y>=0 && box.x+box.width<=width+1 && box.y+box.height<=height+1,JSON.stringify(box));
+      if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,(window?"chats":"row")+"-"+width+".png")});
+      await menu.getByText("Open file location").click();
+      await menu.getByText("Folder not found: Sample").waitFor();
+      assert.deepEqual(posted,{session_id:await row.getAttribute("data-session")});
+      await page.keyboard.press("Escape");
+      if(window)await page.getByLabel("Close Chats").click();
+    }
+  }
+  const row=page.locator(".chat-list-row").first();
+  await row.hover();
+  await row.locator(".chat-list-more").click();
+  await row.getByRole("button",{name:"Archive",exact:true}).click();
+  await row.waitFor({state:"hidden"});
+  await page.locator(".chat-list-view-all").click();
+  await page.getByRole("button",{name:"Archived 1"}).click();
+  const archived=page.locator(".chats-window-row").first();
+  await archived.hover();
+  await archived.locator(".chats-window-more").click();
+  assert.deepEqual(await archived.locator(".chat-list-row-menu button").allTextContents(),["Restore","Open file location","Delete"]);
+  await page.close();
+});

@@ -81,7 +81,14 @@ function Add-EmbeddedInstallBundle {
                 $entry = $zip.CreateEntry($relative, [IO.Compression.CompressionLevel]::Optimal)
                 $input = [IO.File]::OpenRead($file.FullName)
                 $output = $entry.Open()
-                try { $input.CopyTo($output) } finally { $output.Dispose(); $input.Dispose() }
+                try {
+                    $input.CopyTo($output)
+                    # Generated release files belong in the embedded ship list too.
+                    if ($Artifact -and $relative -eq 'runtime-scripts.txt') {
+                        $extra = [Text.Encoding]::ASCII.GetBytes("`r`nscripts/launch-installed.cat`r`n")
+                        $output.Write($extra, 0, $extra.Length)
+                    }
+                } finally { $output.Dispose(); $input.Dispose() }
             }
         } finally { $zip.Dispose() }
         $bundle = [IO.File]::ReadAllBytes($zipPath)

@@ -126,7 +126,7 @@ func (r *Runner) nameAfterReply(item *session.Session, runID, connectionID, user
 	response, err := llm.New(connection).Chat(ctx, llm.Request{Messages: []llm.Message{
 		{Role: llm.RoleSystem, Content: chatNameInstruction},
 		{Role: llm.RoleUser, Content: "Message:\n" + user + "\n\nReply:\n" + reply},
-	}, MaxTokens: 24})
+	}, MaxTokens: 96})
 	if err != nil {
 		reason := "request_failed"
 		if ctx.Err() == context.DeadlineExceeded {

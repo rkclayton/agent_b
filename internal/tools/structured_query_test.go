@@ -157,6 +157,13 @@ func TestStructuredFetchUsesPaginatedRecords39h(t *testing.T) {
 	if err != nil || !strings.Contains(preview, `"rows_path":"body.data[]"`) || !strings.Contains(preview, `"row_count":5`) || !strings.Contains(preview, `{"fact":"Five"}`) {
 		t.Fatalf("paginated fetch preview = %q, %v", preview, err)
 	}
+	visual := NewVisualization(func(*session.Session, string) (string, bool) { return raw, true })
+	for _, path := range []string{"", "data"} {
+		table, err := visual.rows(&session.Session{}, "fixture", path)
+		if err != nil || len(table.Rows) != 5 {
+			t.Fatalf("rows at %q: %d, %v", path, len(table.Rows), err)
+		}
+	}
 	raw = `{"status":200,"body":{"one":[{"id":1}],"two":[{"id":2}]}}`
 	preview, err = StructuredSourcePreview(raw, "fixture", true)
 	if err != nil || !strings.Contains(preview, "aggregate.rows") || !strings.Contains(preview, `"row_count":null`) {

@@ -326,7 +326,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   Closed sessions remain in projected state and in the desktop chat list; selecting one reopens it before showing it.
   New reset generations identify the exact complete-record boundary of their predecessor.
   Historical reset generations without this field remain honestly incomplete and do not receive invented lineage.
-- `chat.named` `{outcome:named|failed|skipped,reason,name,duration_ms?}` records the one model naming attempt after an ordinary chat's first completed reply. It uses that chat's connection and its existing model slot, the first message and first reply, a 24-token output limit, and a ten-second deadline. If it fails or produces no usable name, the local first-message name stays. User names take precedence.
+- `chat.named` `{outcome:named|failed|skipped,reason,name,duration_ms?}` records model naming after an ordinary chat's first completed reply and after a later reply if naming failed. It uses that chat's connection and its existing model slot, the latest message and reply, a 96-token output limit, and a ten-second deadline. The local first-message name stays until a model name is saved. User names take precedence.
   The request uses that chat's connection, first user/reply pair, five-word instruction, and ten-second timeout;
   a failure retains the mechanical name and is never retried. Worker sessions do not make it.
 - `server.probed` [3] `{connection_id,capabilities,findings}`; `config.changed` [3] `{config,notice?}` (masked;

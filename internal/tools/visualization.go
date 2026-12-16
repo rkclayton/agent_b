@@ -141,10 +141,14 @@ func (v *Visualization) rows(s *session.Session, id, path string) (frame.Table, 
 			}
 		}
 		sort.Strings(arrays)
-		if len(arrays) != 1 {
+		switch {
+		case len(arrays) == 1:
+			value = object[arrays[0]]
+		case len(arrays) == 2 && paginatedRecords(object) != nil:
+			value = object["data"]
+		default:
 			return frame.Table{}, fmt.Errorf("%s holds %d lists · name one with path: %s", id, len(arrays), strings.Join(arrays[:min(len(arrays), 6)], ", "))
 		}
-		value = object[arrays[0]]
 	}
 	list, ok := value.([]any)
 	if !ok {

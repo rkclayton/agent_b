@@ -104,7 +104,7 @@ func TestFirstCompletedReplyNamesItsChatOnce336(t *testing.T) {
 				if attempt > 1 {
 					wantMessage = "Open the next fixture."
 				}
-				if body.MaxTokens != 24 || len(body.Messages) != 2 ||
+				if body.MaxTokens != 96 || len(body.Messages) != 2 ||
 					body.Messages[0].Content != "Name this chat in five words or fewer. Return plain text only." ||
 					body.Messages[1].Content != "Message:\n"+wantMessage+"\n\nReply:\nFixture first answer." {
 					t.Errorf("unexpected naming request: %+v", body)

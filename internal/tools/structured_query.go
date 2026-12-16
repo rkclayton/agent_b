@@ -364,8 +364,7 @@ func StructuredSourcePreview(raw, id string, includeSmallFetch bool) (string, er
 	case len(paths) == 1:
 		result.Rows = paths[0]
 	case len(paths) == 2 && hasStructuredPath(paths, "body.data[]") && hasStructuredPath(paths, "body.links[]"):
-		// In a Laravel page envelope, links carry pagination controls.
-		if page, ok := source["body"].(map[string]any); ok && page["current_page"] != nil && page["last_page"] != nil {
+		if page, ok := source["body"].(map[string]any); ok && paginatedRecords(page) != nil {
 			result.Rows = "body.data[]"
 		}
 	}
@@ -390,6 +389,15 @@ func StructuredSourcePreview(raw, id string, includeSmallFetch bool) (string, er
 		limit = result.Count
 	}
 	return result.preview(1, limit, id, "")
+}
+
+// A Laravel page's links are pagination controls, separate from data records.
+func paginatedRecords(page map[string]any) []any {
+	rows, _ := page["data"].([]any)
+	if _, ok := page["links"].([]any); ok && page["current_page"] != nil && page["last_page"] != nil {
+		return rows
+	}
+	return nil
 }
 
 func (result structuredResult) preview(offset, limit int, id, recordID string) (string, error) {

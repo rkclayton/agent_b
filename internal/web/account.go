@@ -1,0 +1,629 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/ecdh"
+	"crypto/ed25519"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"harness/internal/broker"
+	"harness/internal/credential"
+)
+
+const accountPath = "/v1/account"
+
+var accountHTTP = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+type accountIdentity struct {
+	ID        string `json:"key_id"`
+	Signing   string `json:"ed25519_public"`
+	Agreement string `json:"x25519_public"`
+}
+type accountDevice struct {
+	Identity accountIdentity `json:"identity"`
+	Name     string          `json:"name"`
+	Kind     string          `json:"kind"`
+	Approved string          `json:"approved_at"`
+	LastSeen string          `json:"last_seen"`
+}
+type accountRelay struct {
+	MonthBytes uint64 `json:"month_bytes"`
+	DayBytes   uint64 `json:"day_bytes"`
+	DayLimit   uint64 `json:"day_limit"`
+	ResetAt    string `json:"reset_at"`
+}
+type accountView struct {
+	DeviceState string          `json:"device_state,omitempty"`
+	Email       string          `json:"email,omitempty"`
+	Relay       accountRelay    `json:"relay"`
+	Devices     []accountDevice `json:"devices,omitempty"`
+	Challenge   bool            `json:"challenge,omitempty"`
+	PC          string          `json:"pc"`
+	Paired      bool            `json:"paired"`
+}
+type accountSession struct {
+	Token    string `json:"token"`
+	Expires  string `json:"expires_at"`
+	Sequence uint64 `json:"sequence"`
+	Origin   string `json:"origin"`
+}
+type accountClient struct {
+	sync.Mutex
+	base        string
+	store       *credential.Store
+	session     accountSession
+	challenge   string
+	expires     time.Time
+	attempted   string
+	stopPolling context.CancelFunc
+	pollDone    chan struct{}
+}
+
+func (c *BrokerClient) startAccountPollingLocked() {
+	a := &c.account
+	if a.stopPolling != nil || a.session.Token == "" {
+		return
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	a.stopPolling, a.pollDone = stop, done
+	go func() {
+		defer close(done)
+		clock := time.NewTicker(15 * time.Second)
+		defer clock.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-clock.C:
+				a.Lock()
+				if ctx.Err() == nil && a.session.Token != "" {
+					_, _ = c.accountState(ctx, true)
+				}
+				a.Unlock()
+			}
+		}
+	}()
+}
+
+func (a *accountClient) stopPollingLocked() <-chan struct{} {
+	if a.stopPolling != nil {
+		a.stopPolling()
+	}
+	done := a.pollDone
+	a.stopPolling, a.pollDone = nil, nil
+	return done
+}
+
+func accountBase(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" || u.User != nil {
+		return ""
+	}
+	switch u.Scheme {
+	case "wss", "https":
+		return "https://" + u.Host
+	case "ws", "http":
+		ip := net.ParseIP(u.Hostname())
+		if ip != nil && ip.IsLoopback() {
+			return "http://" + u.Host
+		}
+	}
+	return ""
+}
+
+func accountDigest(parts ...string) []byte {
+	digest := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return digest[:]
+}
+
+func (c *BrokerClient) accountSignature(parts ...string) string {
+	return base64.RawURLEncoding.EncodeToString(ed25519.Sign(ed25519.NewKeyFromSeed(c.identity.SigningSeed), accountDigest(parts...)))
+}
+
+func (a *accountClient) save() error {
+	if a.store == nil {
+		return nil
+	}
+	if a.session.Token == "" {
+		return a.store.Clear()
+	}
+	raw, err := json.Marshal(a.session)
+	if err != nil {
+		return err
+	}
+	return a.store.Write(raw)
+}
+
+type accountProblem struct {
+	Code string `json:"error"`
+}
+
+func (e accountProblem) Error() string { return e.Code }
+
+func (c *BrokerClient) accountRequest(ctx context.Context, method, path string, body any, result any, signed bool) error {
+	started := time.Now()
+	a := &c.account
+	if a.base == "" {
+		return errors.New("Account service unavailable.")
+	}
+	var raw []byte
+	if body != nil {
+		var err error
+		raw, err = json.Marshal(body)
+		if err != nil {
+			return err
+		}
+	}
+	request, err := http.NewRequestWithContext(ctx, method, a.base+path, bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	if signed {
+		a.session.Sequence++
+		if err := a.save(); err != nil {
+			return errors.New("Account session could not be saved.")
+		}
+		sequence := strconv.FormatUint(a.session.Sequence, 10)
+		sum := sha256.Sum256(raw)
+		request.Header.Set("Authorization", "Bearer "+a.session.Token)
+		request.Header.Set("X-Agentb-Sequence", sequence)
+		request.Header.Set("X-Agentb-Signature", c.accountSignature("agentb/account-request/v1", a.session.Token, sequence, method, request.URL.EscapedPath(), hex.EncodeToString(sum[:])))
+	}
+	response, err := accountHTTP.Do(request)
+	if err != nil {
+		log.Printf("account broker request: step=transport class=connection duration_ms=%d", time.Since(started).Milliseconds())
+		return errors.New("Account service unavailable.")
+	}
+	defer response.Body.Close()
+	reader := json.NewDecoder(io.LimitReader(response.Body, 64<<10))
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		log.Printf("account broker request: step=response class=http status=%d duration_ms=%d", response.StatusCode, time.Since(started).Milliseconds())
+		var problem accountProblem
+		if reader.Decode(&problem) == nil {
+			switch problem.Code {
+			case "invalid_session":
+				if signed {
+					a.session = accountSession{}
+					a.stopPollingLocked()
+					_ = a.save()
+				}
+				return problem
+			case "invalid_payload", "invalid_code", "device_pending", "device_missing", "pending_device_missing", "device_already_linked", "device_capacity", "offer_conflict", "rate_limited", "email_unavailable":
+				return problem
+			}
+		}
+		return errors.New("Account service unavailable.")
+	}
+	if result != nil && reader.Decode(result) != nil {
+		return errors.New("Account service sent an invalid answer.")
+	}
+	return nil
+}
+
+func accountError(err error) string {
+	var refused accountProblem
+	if !errors.As(err, &refused) {
+		return err.Error()
+	}
+	switch refused.Code {
+	case "email_unavailable":
+		return "Sign-in email is temporarily unavailable."
+	case "invalid_code":
+		return "Check the code or request a new one."
+	case "invalid_session":
+		return "Your session ended. Sign in again."
+	case "rate_limited":
+		return "Wait a minute, then try again."
+	case "invalid_payload":
+		return "Check the email address and code."
+	case "device_pending":
+		return "Approve this PC on a device already on the account."
+	case "device_already_linked":
+		return "This PC is already linked to another account."
+	default:
+		return "The account change could not be applied. Refresh and try again."
+	}
+}
+
+func (s *Server) accountEndpoint(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	c, ok := s.brokerHost().(*BrokerClient)
+	if !ok {
+		writeError(w, 503, "Account service unavailable.", "account")
+		return
+	}
+	a := &c.account
+	a.Lock()
+	defer a.Unlock()
+	ctx := r.Context()
+	if r.Method == http.MethodGet {
+		view, err := c.accountState(ctx, true)
+		if err != nil {
+			writeError(w, 502, accountError(err), "account")
+			return
+		}
+		writeJSON(w, 200, view)
+		return
+	}
+	if r.Method != http.MethodPost {
+		method(w)
+		return
+	}
+	var input struct {
+		Action  string `json:"action"`
+		Email   string `json:"email"`
+		Code    string `json:"code"`
+		Device  string `json:"device"`
+		Approve bool   `json:"approve"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	pc := hex.EncodeToString(c.identity.KeyID())
+	send := func(method, path string, body any) error { return c.accountRequest(ctx, method, path, body, nil, true) }
+	var err error
+	switch input.Action {
+	case "cancel-code":
+		a.challenge = ""
+	case "sign-in":
+		var challenge struct {
+			ID      string `json:"challenge_id"`
+			Seconds int    `json:"expires_in_s"`
+		}
+		identity := accountIdentity{pc, base64.RawURLEncoding.EncodeToString(c.identity.SigningPublic()), base64.RawURLEncoding.EncodeToString(c.identity.AgreementPublic())}
+		err = c.accountRequest(ctx, http.MethodPost, accountPath+"/sign-in", map[string]any{"email": strings.TrimSpace(input.Email), "name": "Agent_b PC", "kind": "windows", "identity": identity}, &challenge, false)
+		if err == nil {
+			a.challenge = challenge.ID
+			a.expires = time.Now().Add(time.Duration(min(challenge.Seconds, 600)) * time.Second)
+		}
+	case "verify":
+		code := strings.TrimSpace(input.Code)
+		if time.Now().After(a.expires) || len(code) != 6 || strings.ContainsFunc(code, func(ch rune) bool { return ch < '0' || ch > '9' }) {
+			err = accountProblem{"invalid_code"}
+			break
+		}
+		var loggedIn accountSession
+		err = c.accountRequest(ctx, http.MethodPost, accountPath+"/verify", map[string]string{"challenge_id": a.challenge, "code": code, "signature": c.accountSignature("agentb/account-verify/v1", a.challenge, code, pc)}, &loggedIn, false)
+		if err == nil {
+			if loggedIn.Token == "" {
+				err = errors.New("Account service sent an invalid answer.")
+				break
+			}
+			a.session = loggedIn
+			a.session.Origin = a.base
+			a.challenge = ""
+			a.attempted = ""
+			if a.save() != nil {
+				a.session = accountSession{}
+				err = errors.New("Account session could not be saved.")
+			} else {
+				c.mu.Lock()
+				attached := c.server != nil
+				c.mu.Unlock()
+				if attached {
+					c.startAccountPollingLocked()
+				}
+			}
+		}
+	case "sign-out", "delete", "remove", "decision", "pair":
+		if a.session.Token == "" {
+			err = accountProblem{"invalid_session"}
+			break
+		}
+		err = c.accountChange(ctx, input.Action, input.Device, input.Approve, send)
+	default:
+		err = errors.New("Unknown account action.")
+	}
+	if err != nil {
+		writeError(w, 400, accountError(err), "account")
+		return
+	}
+	view, err := c.accountState(ctx, true)
+	if err != nil {
+		writeError(w, 502, accountError(err), "account")
+		return
+	}
+	writeJSON(w, 200, view)
+}
+
+func (c *BrokerClient) accountChange(ctx context.Context, action, device string, approve bool, send func(string, string, any) error) error {
+	a := &c.account
+	if action == "sign-out" || action == "delete" {
+		path := accountPath
+		if action == "sign-out" {
+			path += "/session"
+		}
+		if err := send(http.MethodDelete, path, nil); err != nil {
+			return err
+		}
+		a.session = accountSession{}
+		a.stopPollingLocked()
+		c.cancelAccountJoin("")
+		a.attempted = ""
+		if action == "delete" {
+			c.revokeAccountPairing(ctx, "")
+		}
+		return a.save()
+	}
+	key, err := hex.DecodeString(device)
+	if err != nil || len(key) != 16 || strings.ToLower(device) != device {
+		return accountProblem{"device_missing"}
+	}
+	path := accountPath + "/devices/" + device
+	switch action {
+	case "remove":
+		if err := send(http.MethodDelete, path, nil); err != nil {
+			return err
+		}
+		c.revokeAccountPairing(ctx, device)
+		c.cancelAccountJoin(device)
+	case "decision":
+		return send(http.MethodPost, path+"/decision", map[string]bool{"approve": approve})
+	case "pair":
+		view, err := c.accountState(ctx, false)
+		if err != nil {
+			return err
+		}
+		for _, peer := range view.Devices {
+			if peer.Identity.ID == device && peer.Approved != "" && mobileAccountDevice(peer) {
+				return c.offerAccountPairing(ctx, peer)
+			}
+		}
+		return accountProblem{"device_missing"}
+	}
+	return nil
+}
+
+func mobileAccountDevice(device accountDevice) bool {
+	return device.Kind == "ios" || device.Kind == "android"
+}
+
+func (c *BrokerClient) accountState(ctx context.Context, autoLink bool) (accountView, error) {
+	a := &c.account
+	view := accountView{PC: hex.EncodeToString(c.identity.KeyID()), Challenge: a.challenge != "" && time.Now().Before(a.expires)}
+	c.mu.Lock()
+	view.Paired = c.pairing != nil || c.cancel != nil
+	c.mu.Unlock()
+	if a.session.Token == "" {
+		return view, nil
+	}
+	if err := c.accountRequest(ctx, http.MethodGet, accountPath, nil, &view, true); err != nil {
+		if a.session.Token == "" {
+			return view, nil
+		}
+		return view, err
+	}
+	if view.DeviceState != "approved" {
+		return view, nil
+	}
+	var roster struct {
+		Devices []accountDevice `json:"devices"`
+	}
+	if err := c.accountRequest(ctx, http.MethodGet, accountPath+"/devices", nil, &roster, true); err != nil {
+		return view, err
+	}
+	view.Devices = roster.Devices
+	c.mu.Lock()
+	paired := c.pairing
+	c.mu.Unlock()
+	if paired != nil && paired.AccountLinked {
+		id := hex.EncodeToString(paired.DeviceKeyID)
+		present := false
+		for _, peer := range view.Devices {
+			present = present || (peer.Approved != "" && peer.Identity.ID == id)
+		}
+		if !present {
+			c.revokeAccountPairing(ctx, id)
+			view.Paired = false
+		}
+	}
+	if autoLink && !view.Paired {
+		for _, peer := range view.Devices {
+			if peer.Approved != "" && mobileAccountDevice(peer) && a.attempted != peer.Identity.ID {
+				a.attempted = peer.Identity.ID
+				if c.offerAccountPairing(ctx, peer) == nil {
+					view.Paired = true
+				}
+				break
+			}
+		}
+	}
+	return view, nil
+}
+
+func (c *BrokerClient) offerAccountPairing(ctx context.Context, peer accountDevice) error {
+	signing, e1 := base64.RawURLEncoding.DecodeString(peer.Identity.Signing)
+	agreement, e2 := base64.RawURLEncoding.DecodeString(peer.Identity.Agreement)
+	if e1 != nil || e2 != nil || len(signing) != 32 || len(agreement) != 32 || hex.EncodeToString(broker.KeyIDFor(signing, agreement)) != peer.Identity.ID {
+		return errors.New("Could not verify the account device keys.")
+	}
+	raw := make([]byte, 20)
+	if _, e := rand.Read(raw); e != nil {
+		return e
+	}
+	id := make([]byte, 16)
+	if _, e := rand.Read(id); e != nil {
+		return e
+	}
+	sender := hex.EncodeToString(c.identity.KeyID())
+	envelope, e := accountEnvelope(c.identity.Agreement, agreement, id, raw, sender, peer.Identity.ID)
+	if e != nil {
+		return e
+	}
+	c.mu.Lock()
+	if c.pairing != nil || c.cancel != nil {
+		c.mu.Unlock()
+		return errors.New("A phone is already paired or pairing.")
+	}
+	cancel := make(chan struct{})
+	c.cancel, c.accountJoin = cancel, cancel
+	c.mu.Unlock()
+	offerID := hex.EncodeToString(id)
+	if err := c.accountRequest(ctx, http.MethodPost, accountPath+"/offers", map[string]string{"id": offerID, "recipient": peer.Identity.ID, "envelope": envelope}, nil, true); err != nil {
+		c.mu.Lock()
+		if c.cancel == cancel {
+			c.cancel, c.accountJoin = nil, nil
+		}
+		c.mu.Unlock()
+		return err
+	}
+	c.account.attempted = peer.Identity.ID
+	go c.joinAccountPhone(raw, broker.KeyIDFor(signing, agreement), offerID, c.account.session.Token, cancel)
+	return nil
+}
+
+func accountEnvelope(private, public, id, code []byte, sender, recipient string) (string, error) {
+	curve := ecdh.X25519()
+	own, err := curve.NewPrivateKey(private)
+	if err != nil {
+		return "", err
+	}
+	peer, err := curve.NewPublicKey(public)
+	if err != nil {
+		return "", err
+	}
+	shared, err := own.ECDH(peer)
+	if err != nil {
+		return "", err
+	}
+	key, err := hkdf.Key(sha256.New, shared, id, "agentb/account-offer/v1", 32)
+	if err != nil {
+		return "", err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, aead.NonceSize())
+	if _, err = rand.Read(nonce); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(aead.Seal(nonce, nonce, code, []byte(sender+"\x00"+recipient))), nil
+}
+
+func (c *BrokerClient) joinAccountPhone(code, peer []byte, offerID, token string, cancel chan struct{}) {
+	ctx, stop := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer stop()
+	go func() {
+		select {
+		case <-cancel:
+			stop()
+		case <-ctx.Done():
+		}
+	}()
+	defer func() {
+		c.mu.Lock()
+		if c.cancel == cancel {
+			c.cancel, c.accountJoin = nil, nil
+		}
+		c.mu.Unlock()
+		c.account.Lock()
+		defer c.account.Unlock()
+		if c.account.session.Token == token {
+			cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
+			defer done()
+			_ = c.accountRequest(cleanup, http.MethodDelete, accountPath+"/offers/"+offerID, nil, nil, true)
+		}
+	}()
+	transport, err := c.dial(ctx)
+	if err != nil {
+		return
+	}
+	defer transport.Close(1000, "account pairing ended")
+	receive := func() (broker.Frame, error) {
+		raw, err := transport.Receive(ctx)
+		if err != nil {
+			return broker.Frame{}, err
+		}
+		return broker.Decode(raw)
+	}
+	pairing, err := broker.BeginPairingForDevice(transport, c.identity, code, peer, receive)
+	if err != nil {
+		return
+	}
+	pairing.AccountLinked = true
+	c.mu.Lock()
+	if c.cancel != cancel || c.pairing != nil || ctx.Err() != nil {
+		c.mu.Unlock()
+		return
+	}
+	if c.savePairing(pairing) != nil {
+		c.mu.Unlock()
+		return
+	}
+	c.pairing = &pairing
+	c.device = "phone"
+	c.status = broker.Status{State: "broker unreachable"}
+	c.cancel, c.accountJoin = nil, nil
+	c.mu.Unlock()
+	c.startSession(pairing)
+}
+
+func (c *BrokerClient) cancelAccountJoin(peer string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.accountJoin != nil && c.cancel == c.accountJoin && (peer == "" || peer == c.account.attempted) {
+		close(c.accountJoin)
+		c.cancel, c.accountJoin = nil, nil
+	}
+}
+
+func (c *BrokerClient) revokeAccountPairing(ctx context.Context, peer string) {
+	c.mu.Lock()
+	pairing := c.pairing
+	if pairing == nil || !pairing.AccountLinked || peer != "" && hex.EncodeToString(pairing.DeviceKeyID) != peer {
+		c.mu.Unlock()
+		return
+	}
+	c.stopSessionLocked()
+	c.pairing = nil
+	c.device = ""
+	c.status = broker.Status{State: "not paired"}
+	if c.pairingStore != nil {
+		_ = c.pairingStore.Clear()
+	}
+	c.mu.Unlock()
+	transport, err := c.dial(ctx)
+	if err != nil {
+		return
+	}
+	defer transport.Close(1000, "account pairing revoked")
+	_ = broker.Revoke(transport, c.identity, pairing.PairingID)
+}
+
+func (c *BrokerClient) relayAllowance() string {
+	c.mu.Lock()
+	until := c.accountRelayUntil
+	c.mu.Unlock()
+	if !time.Now().Before(until) {
+		return ""
+	}
+	return fmt.Sprintf("Relay allowance used. Resets %s UTC. Direct link available.", until.UTC().Format("Jan 2, 15:04"))
+}

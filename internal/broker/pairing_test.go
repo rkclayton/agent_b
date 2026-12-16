@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -228,4 +229,36 @@ func mustEncodePayload(t *testing.T, value any) []byte {
 		t.Fatal(err)
 	}
 	return raw[6:]
+}
+
+func TestAccountPairingChecksApprovedDeviceBeforeConfirm399(t *testing.T) {
+	agent, device, _ := testPair(t)
+	code := bytes.Repeat([]byte{20}, 20)
+	pairingID := bytes.Repeat([]byte{12}, 16)
+	for _, mismatch := range []bool{false, true} {
+		transport := newScriptedBroker(t, agent, device, Pairing{PairingID: pairingID})
+		expected := device.KeyID()
+		if mismatch {
+			expected = bytes.Repeat([]byte{31}, 16)
+		}
+		frames := []Frame{
+			{Type: FramePairPeer, Payload: mustEncodePayload(t, PairPeerPayload{PairingID: hex.EncodeToString(pairingID), PeerKeyID: hex.EncodeToString(device.KeyID()), Ed25519: base64.RawURLEncoding.EncodeToString(device.SigningPublic()), X25519: base64.RawURLEncoding.EncodeToString(device.AgreementPublic())})},
+			{Type: FramePairComplete, Payload: mustEncodePayload(t, pairCompletePayload{PairingID: hex.EncodeToString(pairingID)})},
+		}
+		answer, err := BeginPairingForDevice(transport, agent, code, expected, func() (Frame, error) { next := frames[0]; frames = frames[1:]; return next, nil })
+		var begin pairBeginPayload
+		sent := transport.next(t)
+		if sent.Type != FramePairBegin || DecodeInto(sent.Payload, &begin) != nil || begin.CodeHash != hex.EncodeToString(CodeHash(code)) {
+			t.Fatal("the account code was not hashed on the existing PAIR_BEGIN")
+		}
+		if mismatch {
+			if err == nil || len(frames) != 1 {
+				t.Fatal("an unapproved device reached confirmation")
+			}
+			continue
+		}
+		if err != nil || !bytes.Equal(answer.DeviceKeyID, device.KeyID()) || transport.next(t).Type != FramePairConfirm {
+			t.Fatal("the approved device did not complete the existing pairing", err)
+		}
+	}
 }

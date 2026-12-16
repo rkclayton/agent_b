@@ -70,6 +70,7 @@ type generational interface {
 // keys. It is what the client needs to establish a session, and it is stored by the
 // caller, never by this package.
 type Pairing struct {
+	AccountLinked   bool
 	PairingID       []byte
 	DeviceKeyID     []byte
 	DeviceSigning   []byte
@@ -1263,6 +1264,9 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 				Fatal *bool `json:"fatal"`
 			}
 			if problem.Code == "rate_limited" && json.Unmarshal(frame.Payload, &flags) == nil && flags.Fatal != nil {
+				if problem.Detail == "account_over_allowance" && c.refused != nil {
+					c.refused(problem.Code, problem.Detail)
+				}
 				c.recordEvent("ERROR code=rate_limited detail=" + c.rateCounts.add(problem.Detail))
 				c.retryRateLimited(transport)
 				continue

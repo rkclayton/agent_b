@@ -15,6 +15,7 @@ import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { createChatsWindow, DELETE_CHAT_QUESTION } from "./chats-window.js";
 import { connectSchedules, patchScheduleRobot, scheduleDeleteMessage, scheduleSummary, watchSchedules } from "./chat-schedules.js";
 import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
+import { mountAccountJoin } from "./settings-account.js";
 
 const activeRunStates = new Set(["running", "queued", "stopping"]);
 // a chat had two sides and the shell remembered which one
@@ -111,7 +112,7 @@ function createShell(options = {}) {
   panelHandle.setAttribute("role", "separator");
   panelHandle.setAttribute("aria-label", "Show chats");
   chatPanel.append(chatList, panelEdge);
-  if (page === "chat") { root.after(chatPanel); document.body.append(panelHandle); }
+  if (page === "chat") { root.after(chatPanel); document.body.append(panelHandle); mountAccountJoin(chatPanel); }
 
   const panelKey = "agentb.chat-list";
   let panel = { width: 240, hidden: false, closedGroups: [] };

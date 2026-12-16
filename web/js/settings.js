@@ -4,6 +4,7 @@ import { navigationSurfaceReady, recordViewMount } from "./navigation-telemetry.
 import { notePage } from "./page-health.js";
 import { connectionActions, connectionFailureSentence, renderConnectionsPage, updateManagedModelRow, setImageReadiness, setImageTestLine, setImageTiming, setImageTimeoutDraft, setImageTesting } from "./settings-connections.js";
 import { aboutActions, renderAboutPage } from "./settings-about.js";
+import { accountActions, refreshAccount, renderAccountPage, runAccountAction } from "./settings-account.js";
 import { speech } from "./response-actions.js";
 import { chatActions, renderChatsPage, voiceSetting } from "./settings-chats.js";
 import { generalActions, renderGeneralPage } from "./settings-general.js";
@@ -165,7 +166,7 @@ const connectionList = () => Array.isArray(store.connections) ? store.connection
 const sectionLabels = [
   ["models", "Models", "Agent"], ["agents", "Agents"],
   ["permissions", "Permissions", "Safety"], ["credentials", "Credentials"],
-  ["appearance", "Appearance", "App"], ["notifications", "Notifications"], ["phone", "Phone"], ["storage", "Storage"],
+  ["appearance", "Appearance", "App"], ["notifications", "Notifications"], ["phone", "Phone"], ["account", "Account"], ["storage", "Storage"],
   ["activity", "Activity", "System"], ["advanced", "Advanced"], ["about", "About"]
 ];
 
@@ -497,6 +498,7 @@ export function openSettings(section = "") {
   void refreshCredentials().then(() => { if (open) render(); });
   if (activeSection === "storage") void refreshStorage();
   if (activeSection === "about") refreshAbout();
+  if (activeSection === "account") void refreshAccount(renderActiveAccount);
   if (imageSkillsVisible()) void refreshImageReadiness();
   if (imageTimingVisible()) void refreshImageTiming();
   requestAnimationFrame(() => {
@@ -605,6 +607,7 @@ function render(force = false) {
     appearance: () => renderChatsPage({ ...settingsPageContext(active), kokoro, kokoroRequested }),
     notifications: () => renderNotificationsPage(settingsPageContext(active)),
     phone: () => renderSecurityPage("phone", active, settingsPageContext(active)),
+    account: () => renderAccountPage(settingsPageContext(active)),
     storage: () => renderWorkspacePage(settingsPageContext(active)),
     advanced: () => renderContextPage(active, settingsPageContext(active), renderEffectivePromptEntry()) + renderGeneralPage("limits", active, settingsPageContext(active)) + renderSecurityPage("advanced", active, settingsPageContext(active)),
     about: () => renderAboutPage(settingsPageContext(active)),
@@ -971,11 +974,16 @@ function showSettingsDestination(action, id, agentID, modelID) {
   if (activeSection === "permissions") void refreshPermissionLists();
   if (agentMemoryVisible()) void refreshAgentMemory();
   if (activeSection === "about") refreshAbout();
+  if (activeSection === "account") void refreshAccount(renderActiveAccount);
   if (imageSkillsVisible()) void refreshImageReadiness();
   if (imageTimingVisible()) void refreshImageTiming();
   notePage(activeSection);
   writeSettingsAddress();
   render(true);
+}
+
+function renderActiveAccount() {
+  if (open && activeSection === "account") render();
 }
 
 function visibleAgentTab() {
@@ -1523,6 +1531,7 @@ async function dispatchAction(event, button, action, id) {
 }
 
 const settingsActions = {
+	...accountActions,
 	...generalActions,
 	...connectionActions,
 	...profileActions,
@@ -1537,6 +1546,7 @@ const settingsActions = {
 
 // The section tables select the original action body without changing it.
 async function runAction(event, button, action, id) {
+	if (Object.hasOwn(accountActions, action)) return runAccountAction(action, button, sheet, renderActiveAccount);
 	if (action === "add-child-folder" || action === "cancel-child-folder" || action === "create-child-folder") {
 		const id = store.selection?.session_id || "";
 		const url = "/api/workspaces/child-folder?session=" + encodeURIComponent(id);

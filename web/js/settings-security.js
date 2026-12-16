@@ -314,7 +314,7 @@ function brokerRows() {
 	// item 352: the linked phone's route as this PC pinned it — `direct` or `relay`, nothing else
 	const route = status.state === "phone connected" && (status.route === "direct" || status.route === "relay") ? status.route : "";
 	const connectionEvidence = [
-		status.last_error ? html(status.last_error) : "",
+		status.relay_allowance ? html(status.relay_allowance) : status.last_error ? html(status.last_error) : "",
 		status.next_attempt_at ? `next try ${html(status.next_attempt_at)}` : "",
 		status.last_message_at ? `last phone message ${html(status.last_message_at)}` : "",
 		status.ended_reason ? `ended: ${html(status.ended_reason)}` : "",

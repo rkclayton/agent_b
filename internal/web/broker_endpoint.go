@@ -55,7 +55,8 @@ func (s *Server) brokerHost() BrokerHost {
 // is never sent, so the status says what the connection is doing and nothing about where.
 type brokerStatusResponse struct {
 	broker.Status
-	Offer *broker.PairingOffer `json:"offer,omitempty"`
+	Offer          *broker.PairingOffer `json:"offer,omitempty"`
+	RelayAllowance string               `json:"relay_allowance,omitempty"`
 }
 
 func (s *Server) brokerStatus(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +69,9 @@ func (s *Server) brokerStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.Status = host.Status()
+	if client, ok := host.(*BrokerClient); ok {
+		response.RelayAllowance = client.relayAllowance()
+	}
 	if offer, ok := host.PairingOffer(); ok {
 		// while a code is LIVE the page gets the link as a QR code. It is
 		// built here, for this response, and kept nowhere: (c) says the link is never

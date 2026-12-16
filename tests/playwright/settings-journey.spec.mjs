@@ -2802,3 +2802,56 @@ test("395 capture flow Skills row reports a missing folder and keeps Pause", asy
     }
   } finally { await f.stop(); }
 });
+
+test("399 Account sign-in, pending join and deletion keep the chat", async () => {
+  const page = await harness.context.newPage();
+  let state = {};
+  const account = { device_state:"approved", email:"someone@example.org", pc:"fixture-pc", relay:{month_bytes:1200,day_bytes:70,day_limit:100}, devices:[{identity:{key_id:"fixture-pc"},name:"Fixture PC",kind:"windows",approved_at:"now"},{identity:{key_id:"fixture-phone"},name:"Fixture phone",kind:"android"}] };
+  const actions = [];
+  await page.route("**/api/broker/account", async route => {
+    if (route.request().method() === "POST") {
+      const body=route.request().postDataJSON(); actions.push(body.action);
+      if (body.action === "sign-in") state = {challenge:true};
+      if (body.action === "verify") state = account;
+      if (body.action === "decision") account.devices[1].approved_at = "now";
+      if (body.action === "remove") account.devices.pop();
+      if (body.action === "delete") state = {};
+    }
+    await route.fulfill({json:state});
+  });
+  const capture = async (name, selector) => {
+    for (const [width,height] of [[304,580],[1280,860],[1920,1080]]) {
+      await page.setViewportSize({width,height});
+      const target = page.locator(selector).first();
+      await target.scrollIntoViewIfNeeded();
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,selector))).toEqual([]);
+      if (process.env.PROOF) await page.screenshot({path:join(process.env.PROOF,`${name}-${width}.png`)});
+    }
+  };
+  try {
+    await page.goto(harness.base + "/chat?setup=skip#settings/account");
+    await expect(page.getByRole("textbox",{name:"Email"})).toBeVisible();
+    await capture("account-signed-out", "#settings-page .settings-content");
+    await page.getByRole("textbox",{name:"Email"}).fill("someone@example.org");
+    await page.getByRole("button",{name:"Send code"}).click();
+    await page.getByRole("textbox",{name:"Code"}).fill("024680");
+    await page.getByRole("button",{name:"Sign in",exact:true}).click();
+    await expect(page.locator("#settings-page")).toContainText("1,200 bytes");
+    await capture("account-signed-in", "#settings-page .settings-content");
+    await toggleSettings(page);
+    const joinCard = page.locator(".account-join");
+    await expect(joinCard).toContainText("Fixture phone (android) wants to join your account");
+    await capture("account-join", ".account-join");
+    await joinCard.getByRole("button",{name:"Allow"}).click();
+    await expect(joinCard).toBeHidden();
+    await page.goto(harness.base + "/chat?setup=skip#settings/account");
+    await page.getByRole("button",{name:"Remove",exact:true}).click();
+    await expect(page.locator("#settings-page")).not.toContainText("Fixture phone");
+    await page.getByRole("button",{name:"Delete account",exact:true}).click();
+    const confirmation=page.getByRole("dialog",{name:"Confirm"});
+    await expect(confirmation).toContainText("Chats and files stay on each device");
+    await confirmation.getByRole("button",{name:"Delete account",exact:true}).click();
+    await expect(page.getByRole("textbox",{name:"Email"})).toBeVisible();
+    expect(actions).toEqual(["sign-in","verify","decision","remove","delete"]);
+  } finally { await page.close(); }
+});

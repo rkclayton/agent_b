@@ -163,6 +163,17 @@ func BeginPairing(transport Transport, identity Identity, code string, receive f
 	if err != nil {
 		return Pairing{}, err
 	}
+	return beginPairing(transport, identity, code, raw, nil, receive, confirm)
+}
+
+func BeginPairingForDevice(transport Transport, identity Identity, code, peer []byte, receive func() (Frame, error)) (Pairing, error) {
+	if len(code) != 20 || len(peer) != 16 {
+		return Pairing{}, errors.New("invalid account pairing offer")
+	}
+	return beginPairing(transport, identity, "", code, peer, receive, nil)
+}
+
+func beginPairing(transport Transport, identity Identity, code string, raw, expectedPeer []byte, receive func() (Frame, error), confirm func(PairingOffer) bool) (Pairing, error) {
 	begin, err := Encode(FramePairBegin, pairBeginPayload{
 		Role:     "agent",
 		Ed25519:  base64.RawURLEncoding.EncodeToString(identity.SigningPublic()),
@@ -218,6 +229,9 @@ func BeginPairing(transport Transport, identity Identity, code string, receive f
 			derived := KeyIDFor(deviceSigning, deviceAgreement)
 			if hexID(derived) != hexID(peerKeyID) {
 				return Pairing{}, errors.New("pairing: the peer key id does not match the peer keys")
+			}
+			if len(expectedPeer) != 0 && hexID(expectedPeer) != hexID(derived) {
+				return Pairing{}, errors.New("pairing: unexpected account device")
 			}
 			pairing = Pairing{PairingID: pairingID, DeviceKeyID: derived, DeviceSigning: deviceSigning, DeviceAgreement: deviceAgreement}
 			offer.PairingID = peer.PairingID

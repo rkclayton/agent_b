@@ -192,6 +192,15 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 // A test's cleanup calls it before its folder is removed (item 2wr).
 func (s *Server) Close() {
 	s.kokoro.close()
+	if client, ok := s.brokerHost().(*BrokerClient); ok {
+		client.account.Lock()
+		done := client.account.stopPollingLocked()
+		client.cancelAccountJoin("")
+		client.account.Unlock()
+		if done != nil {
+			<-done
+		}
+	}
 	if s.stopCaptureWatch != nil {
 		s.stopCaptureWatch()
 	}
@@ -504,6 +513,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/credentials", s.credentialsEndpoint)
 	mux.HandleFunc("/api/browser-data", s.replayGuard(s.browserDataEndpoint))
 	mux.HandleFunc("/api/broker", s.replayGuard(s.brokerAction))
+	mux.HandleFunc("/api/broker/account", s.replayGuard(s.accountEndpoint))
 	mux.HandleFunc("/api/phone-access", s.replayGuard(s.localPhoneAccess))
 	mux.HandleFunc("/api/local-detection", s.localDetection)
 	mux.HandleFunc("/api/files/", s.file)
@@ -692,7 +702,7 @@ func (s *Server) browserSessionGuard(next http.Handler) http.Handler {
 		// own page may see that.
 		protectedRead := r.Method == http.MethodGet && (r.URL.Path == "/api/state" || r.URL.Path == "/api/events" || r.URL.Path == "/api/credentials" || r.URL.Path == "/api/browser-data" || r.URL.Path == "/api/storage-usage" || r.URL.Path == "/api/phone-access" || r.URL.Path == "/api/prompt-inspection" || r.URL.Path == "/api/speech/kokoro")
 		protectedRead = protectedRead || (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
-			(r.URL.Path == "/api/delivered-svg" || r.URL.Path == "/api/visualization-frame")
+			(r.URL.Path == "/api/delivered-svg" || r.URL.Path == "/api/visualization-frame" || r.URL.Path == "/api/broker/account")
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
 		if (protectedRead || mutation) && r.URL.Path != "/api/browser-session" {
 			cookie, err := r.Cookie(browserSessionCookie)

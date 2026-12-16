@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/hex"
@@ -46,6 +47,9 @@ func (c *BrokerClient) attach(server *Server) {
 		pairing = &copy
 	}
 	c.mu.Unlock()
+	c.account.Lock()
+	c.startAccountPollingLocked()
+	c.account.Unlock()
 	if pairing != nil {
 		c.startSession(*pairing)
 	}
@@ -62,7 +66,6 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 	c.stopSessionLocked()
 	c.mu.Unlock()
 	device := "broker:" + hex.EncodeToString(pairing.PairingID) + ":" + hex.EncodeToString(pairing.DeviceKeyID)
-	server.phoneAccess.setPeer(device)
 	ctx, stop := context.WithCancel(context.Background())
 	var client *broker.Client
 	live := newPhoneStreamState()
@@ -103,9 +106,18 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		c.recordPairing("session outcome " + outcome)
 		c.mu.Lock()
 		c.lastRefusal = outcome
+		if code == "rate_limited" && detail == "account_over_allowance" {
+			c.accountRelayUntil = time.Now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
+		}
 		c.mu.Unlock()
 	})
 	c.mu.Lock()
+	if pairing.AccountLinked && (c.pairing == nil || !bytes.Equal(c.pairing.PairingID, pairing.PairingID)) {
+		c.mu.Unlock()
+		stop()
+		return
+	}
+	server.phoneAccess.setPeer(device)
 	c.client, c.stopSession, c.openChat = client, stop, live
 	c.mu.Unlock()
 	go func() {

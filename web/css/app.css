@@ -1529,6 +1529,10 @@
 .code-server-command input { width: min(28ch, 100%); min-width: 0; padding: var(--s1); border: 1px solid var(--line); background: var(--well); color: var(--ink); font-family: var(--mono); }
 .capability-detail > button { margin-inline-start: var(--s2); }
 .capability-detail .choice-row { flex-wrap: wrap; }
+.account-controls { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2); min-width:0; overflow-wrap:anywhere; }
+.account-controls input { width:min(24ch,100%); }
+.account-controls #account-code { width:min(9ch,100%); }
+.account-controls button { flex:none; white-space:nowrap; }
 .capture-flow-setting { padding-block:0; }
 .capture-flow-setting label { display:inline-flex; gap:var(--s1); align-items:center; margin-inline-start:var(--s2); }
 .capture-flow-setting > p { margin:var(--s1) 0 0; color:var(--alarm); }

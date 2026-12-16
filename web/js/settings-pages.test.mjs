@@ -140,11 +140,11 @@ test("all rendered Settings rows have one direct label and one control cell", ()
   }
 });
 
-test("Settings navigation is eleven pages in four groups in the design's order 30v", () => {
+test("Settings navigation follows the design's order 30v", () => {
   const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
   const block = /const sectionLabels = \[([\s\S]*?)\];/.exec(controller)[1];
   const entries = [...block.matchAll(/\["([a-z]+)", "([^"]+)"(?:, "([^"]+)")?\]/g)].map(([, , name, group]) => group ? `${group}: ${name}` : name);
-  assert.deepEqual(entries, ["Agent: Models", "Agents", "Safety: Permissions", "Credentials", "App: Appearance", "Notifications", "Phone", "Storage", "System: Activity", "Advanced", "About"]);
+  assert.deepEqual(entries, ["Agent: Models", "Agents", "Safety: Permissions", "Credentials", "App: Appearance", "Notifications", "Phone", "Account", "Storage", "System: Activity", "Advanced", "About"]);
 });
 
 test("Delivery has no Settings page while file configuration remains supported", () => {

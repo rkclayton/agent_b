@@ -37,6 +37,7 @@ type storedBrokerIdentity struct {
 }
 
 type storedBrokerPairing struct {
+	AccountLinked   bool   `json:"account_linked,omitempty"`
 	Version         int    `json:"version"`
 	PairingID       []byte `json:"pairing_id"`
 	DeviceKeyID     []byte `json:"device_key_id"`
@@ -46,15 +47,18 @@ type storedBrokerPairing struct {
 
 // BrokerClient is the live host Settings talks to.
 type BrokerClient struct {
-	openChat      *phoneStreamState
-	identity      broker.Identity
-	dial          broker.Dialer
-	stun          string // item 34d: the broker host's STUN service, host:3478
-	client        *broker.Client
-	identityStore *credential.Store
-	pairingStore  *credential.Store
-	pairingLog    string
-	logMu         sync.Mutex
+	account              accountClient
+	accountJoin          chan struct{}
+	accountRelayUntil    time.Time
+	openChat             *phoneStreamState
+	identity             broker.Identity
+	dial                 broker.Dialer
+	stun                 string // item 34d: the broker host's STUN service, host:3478
+	client               *broker.Client
+	identityStore        *credential.Store
+	pairingStore         *credential.Store
+	pairingLog           string
+	logMu                sync.Mutex
 
 	mu             sync.Mutex
 	offer          *broker.PairingOffer
@@ -143,6 +147,7 @@ func (c *BrokerClient) deliverMirrorResponse(unit []byte) bool {
 // optional data root is omitted only by isolated tests that need an ephemeral identity.
 func NewBrokerClient(address string, dataRoot ...string) (*BrokerClient, error) {
 	client := &BrokerClient{dial: broker.Dial(address), stun: stunAddress(address), status: broker.Status{State: "not paired"}}
+	client.account.base = accountBase(address)
 	if len(dataRoot) > 1 {
 		return nil, errors.New("one broker data root is allowed")
 	}
@@ -162,6 +167,17 @@ func NewBrokerClient(address string, dataRoot ...string) (*BrokerClient, error) 
 			return nil, err
 		}
 		client.identity = identity
+		if store, err := credential.NewNamed(dataRoot[0], "broker-account"); err == nil {
+			client.account.store = store
+			if raw, err := store.Read(); err == nil {
+				var session accountSession
+				if json.Unmarshal(raw, &session) == nil && session.Origin == client.account.base {
+					if expires, err := time.Parse(time.RFC3339, session.Expires); err == nil && time.Now().Before(expires) {
+						client.account.session = session
+					}
+				}
+			}
+		}
 		pairing, err := loadBrokerPairing(pairingStore)
 		if err != nil && !errors.Is(err, credential.ErrNotStored) {
 			return nil, err
@@ -230,14 +246,14 @@ func loadBrokerPairing(store *credential.Store) (broker.Pairing, error) {
 	if json.Unmarshal(raw, &record) != nil || record.Version != brokerBlobVersion || len(record.PairingID) != 16 || len(record.DeviceKeyID) != 16 || len(record.DeviceSigning) != 32 || len(record.DeviceAgreement) != 32 {
 		return broker.Pairing{}, errors.New("the stored broker pairing is invalid")
 	}
-	return broker.Pairing{PairingID: record.PairingID, DeviceKeyID: record.DeviceKeyID, DeviceSigning: record.DeviceSigning, DeviceAgreement: record.DeviceAgreement}, nil
+	return broker.Pairing{PairingID: record.PairingID, DeviceKeyID: record.DeviceKeyID, DeviceSigning: record.DeviceSigning, DeviceAgreement: record.DeviceAgreement, AccountLinked: record.AccountLinked}, nil
 }
 
 func (c *BrokerClient) savePairing(pairing broker.Pairing) error {
 	if c.pairingStore == nil {
 		return nil
 	}
-	record := storedBrokerPairing{Version: brokerBlobVersion, PairingID: pairing.PairingID, DeviceKeyID: pairing.DeviceKeyID, DeviceSigning: pairing.DeviceSigning, DeviceAgreement: pairing.DeviceAgreement}
+	record := storedBrokerPairing{Version: brokerBlobVersion, PairingID: pairing.PairingID, DeviceKeyID: pairing.DeviceKeyID, DeviceSigning: pairing.DeviceSigning, DeviceAgreement: pairing.DeviceAgreement, AccountLinked: pairing.AccountLinked}
 	encoded, err := json.Marshal(record)
 	if err != nil {
 		return err
@@ -602,6 +618,7 @@ func (c *BrokerClient) CancelPairing() error {
 	}
 	c.offer = nil
 	c.cancel = nil
+	c.accountJoin = nil
 	if c.pairing == nil {
 		c.status = broker.Status{State: "not paired"}
 	}

@@ -1035,7 +1035,29 @@ if (journeyName === "scheduled-work") {
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].owner, owner);
   const ownerRow = page.locator(`.chat-list-row[data-session="${owner}"]`);
-  await ownerRow.getByRole("button", { name: /^1 schedule,/ }).click();
+  const robot = ownerRow.getByRole("button", {name:/^1 schedule,/}), more=ownerRow.locator(".chat-list-more");
+  const previous=page.viewportSize();
+  for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
+    await page.setViewportSize({width,height});
+    await page.mouse.move(width-2,height-2);
+    await robot.scrollIntoViewIfNeeded();
+    const rest=await robot.boundingBox();
+    console.log("38t",width,rest);
+    for(const state of ["rest","hover","menu"]){
+      if(state==="hover") await robot.hover();
+      if(state==="menu"){await more.click();await ownerRow.locator(".chat-list-row-menu").waitFor();}
+      assert.deepEqual(await robot.boundingBox(),rest);
+      assert.equal(await robot.evaluate(el=>getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
+      if(state!=="rest") assert.ok(rest.x+rest.width<=(await more.boundingBox()).x);
+      await page.screenshot({path:join(args.evidence,state+"-"+width+".png")});
+    }
+    await page.keyboard.press("Escape");
+    await page.mouse.move(width-2,height-2);
+    assert.deepEqual(await robot.boundingBox(),rest);
+  }
+  await page.setViewportSize(previous);
+  await robot.hover();
+  await robot.click();
   assert.equal(await page.locator(".chat-list-row .chat-schedule-robot").count(), 1);
   const drawer = page.getByRole("dialog", { name: "Schedules", exact: true });
   await drawer.getByText(ownedScheduleName, { exact: true }).waitFor({ state: "visible" });

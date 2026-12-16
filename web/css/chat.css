@@ -46,7 +46,10 @@
 .chat-list-row.selected { background:rgba(232,238,244,.10); }
 .chat-list-title { display:flex;align-items:center; min-width:0; }
 .chat-list-title .chat-list-name,.chat-list-title .chats-window-name { min-width:0; }
-.chat-schedule-robot { width:24px; height:24px; padding:2px; display:grid; place-items:center; flex:none; border:0; background:transparent; color:var(--ink); }
+.chat-list-row:has(.chat-schedule-robot) { padding-inline-end:24px; }
+.chat-list-row:has(.chat-schedule-robot) .chat-list-title { align-self:start; }
+.chat-list-row:has(.chat-schedule-robot) .chat-list-needs { padding-inline-end:8px; }
+.chat-page .chat-list-title button.chat-schedule-robot { min-height:24px; width:24px; height:24px; padding:2px; display:grid; place-items:center; flex:none; border:0; background:transparent; color:var(--ink); }
 .chat-schedule-robot.paused { color:var(--mute); opacity:.65; }
 .chat-schedule-robot > span { width:16px; height:16px; }
 .chat-schedule-menu { width: min(40ch, 92vw); padding:var(--s2); color:var(--ink); overflow-wrap:anywhere; }
@@ -59,11 +62,11 @@
 .chat-schedule-state { white-space:pre-wrap; overflow-wrap:anywhere; margin:var(--s2) 0 0; }
 .chat-list-row .chat-list-name.offline { color:var(--alarm); }
 .chat-list-needs { color:var(--trace);font-size:calc(var(--ct) * 5 / 6);padding-inline:4px 8px;white-space:nowrap; }
-.chat-list-row:has(.chat-list-needs):is(:hover,:focus-within,.menu-open) .chat-list-needs { padding-inline-end:28px; }
+.chat-list-row:has(.chat-list-needs):not(:has(.chat-schedule-robot)):is(:hover,:focus-within,.menu-open) .chat-list-needs { padding-inline-end:28px; }
 .chat-list-row .chat-list-name,.chat-list-row .chat-list-more { min-width: 0; min-height:calc(var(--lead-tight) + 4px); padding:2px 4px; overflow: hidden; background: transparent; font:400 var(--ct)/var(--lead-tight) var(--sans); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .chat-list-row .chat-list-name { padding-inline-start:8px; }
 /* item 36g: the name ends where the row's menu begins, so the two never lie over each other */
-.chat-list-row:not(:has(.chat-list-needs)):is(:hover,:focus-within,.menu-open) .chat-list-name { margin-inline-end:24px; padding-inline-end:4px; }
+.chat-list-row:not(:has(.chat-list-needs,.chat-schedule-robot)):is(:hover,:focus-within,.menu-open) .chat-list-name { margin-inline-end:24px; padding-inline-end:4px; }
 html[data-chat-list-wrap="true"] .chat-list-row,
 html[data-chat-list-wrap="true"] .chat-list-group-name,
 html[data-chat-list-wrap="true"] .chat-list-folder > summary { height:calc(var(--lead-tight) * 2 + 4px); }

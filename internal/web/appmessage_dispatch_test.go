@@ -2474,3 +2474,22 @@ func TestPhoneRetry38w(t *testing.T) {
 		t.Fatalf("replay retained %d replies in model history", replies)
 	}
 }
+
+func TestPhoneExport38y(t *testing.T) {
+	f := newAgentConnectionFixture(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
+	f.server.SetProjection(projection.NewStore(), f.writers)
+	f.server.bus.SetSink(nil)
+	f.server.bus.SetDurableSink(f.writers.WriteRecord, f.server.projector.Apply, f.server.projector.MarkStale)
+	id := f.session.ID
+	args := map[string]any{"html": "<ab-chart title=\"Counts\">A: 1250</ab-chart>"}
+	result := tools.NewVisualization(nil).CallDetailed(context.Background(), f.session, args)
+	f.server.bus.Publish(events.New(events.ToolCallEvent, id, "run", map[string]any{"name": "visualization", "args": args, "call_id": "sample"}))
+	f.server.bus.Publish(events.New(events.ToolResult, id, "run", map[string]any{"name": "visualization", "ok": true, "call_id": "sample", "visualization": result.Metadata["visualization"]}))
+	if _, err := f.server.projector.Snapshot(f.writers.SessionCursors()); err != nil {
+		t.Fatal(err)
+	}
+	got := f.server.DispatchAppMessage("pairing", []byte(fmt.Sprintf(`{"v":1,"kind":"request","id":"export","route":"chat.export","body":{"session_id":%q,"entry_key":"tool:sample"}}`, id)))
+	if !bytes.Contains(got, []byte(`["A","1250"]`)) {
+		t.Fatalf("export: %s", got)
+	}
+}

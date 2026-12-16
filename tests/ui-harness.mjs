@@ -91,7 +91,7 @@ function configFor({ appPort, modelPort, data, workspace, agents = [], connectio
 // start brings up the harness. `reachable: false` leaves the model port unbound,
 // which is what the operator had. `routeFailures` is a set of API path prefixes
 // the browser context fails, so a scenario can break `/api/plan` alone.
-export async function start({ exe, appRoot, data, reachable = true, viewport = { width: 1250, height: 975 }, readyTimeout = 15000, agents = [], modelIDs = ["ui-harness"], connectionModel = "ui-harness", brokerURL = "", streamDelayMs = 0, memoryEnabled = false, reuseConfig = false, validEfforts = [], contextSize = 32768, reportedContext = 32768, runtimeWindow, freshSetup = false, browserSite = "", isolatedBrowser = false, configure, tokenCounts = false, browserArgs = [] }) {
+export async function start({ exe, appRoot, data, reachable = true, viewport = { width: 1250, height: 975 }, readyTimeout = 15000, agents = [], modelIDs = ["ui-harness"], connectionModel = "ui-harness", brokerURL = "", streamDelayMs = 0, memoryEnabled = false, reuseConfig = false, validEfforts = [], contextSize = 32768, reportedContext = 32768, runtimeWindow, freshSetup = false, browserSite = "", isolatedBrowser = false, modelHandler, configure, tokenCounts = false, browserArgs = [] }) {
   const dataRoot = resolve(data);
   const workspace = join(dataRoot, "workspace");
   await mkdir(workspace, { recursive: true });
@@ -123,6 +123,7 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 		if (request.url !== "/v1/chat/completions") { response.statusCode = 404; return void response.end(); }
 		const modelRequest = JSON.parse(requestBody || "{}");
 		modelRequests.push(modelRequest);
+        if (modelHandler && await modelHandler(request,response,modelRequest)) return;
         if (freshSetup && (modelRequest.top_p <= 0 || modelRequest.model === "refusal-fixture")) {
           response.statusCode = 400;
           return void response.end(JSON.stringify({ error: { message: "top_p must be greater than zero" } }));

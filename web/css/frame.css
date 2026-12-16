@@ -58,3 +58,10 @@ tr:last-child td{border-bottom:0}
 .ab-dv{display:none}
 @media (max-width:420px){.ab-dh{display:none}.ab-dv{display:block}}
 .ab-err{border:1px dashed rgba(228,98,79,.5);border-radius:8px;padding:10px 12px;margin:6px 0;font:12px var(--mono);color:#F0A497;background:rgba(228,98,79,.06)}
+
+@media print {
+  html,body,body * { color:#111!important; background:white!important; text-shadow:none!important; box-shadow:none!important; color-scheme:light; }
+  body svg text { fill:#111!important; }
+  body :is(figure,tr,svg) { break-inside:avoid; }
+  body { --bezel:white; --ink:#111; --soft:#333; --signal:#10704a; --trace:#975000; --blue:#215987; }
+}

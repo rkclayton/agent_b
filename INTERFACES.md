@@ -917,6 +917,8 @@ A phone join receives `chat.list.snapshot {folders}` as a global event before it
 and chat move each produce one constant-size `chat.list.patch` global event with respectively `{operation:"add",path}`, `{operation:"rename",path,value}`,
 `{operation:"delete",path}`, or `{operation:"move",session_id,folder}`;
 `{operation:"activity",session_id,last_activity}` advances the sort key when a chat gets a newer projected entry.
+The `chat.export` request reads only the datasets named in the stored visualization of that chat. No file path or HTML is accepted from the caller. PDF printing is local. WebView2 accepts a fixed print request from the loopback top page and returns the PDF to that same document. Only a user gesture in the host page can choose a save destination.
+
 The `chat.retry` request uses the same latest-run check, undo preflight and replacement record as POST /api/message/retry. A preview returns the file count and repeat warning without starting a run. The `run.replaced` record keeps the earlier attempt visible and removes its messages from model input.
 
 App-message adds `chat.rename {session_id,label}` and `chat.delete {session_id}`; both dispatch to the same session handler as the local PC.

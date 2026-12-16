@@ -177,6 +177,9 @@ func (w *writer) chart(attrs map[string]string, body string) {
 			w.fail("chart", why)
 			return
 		}
+		if w.src.Export != nil {
+			w.src.Export(attrs["title"], from, attrs["path"], table)
+		}
 		if typed {
 			if checked(points, table, x, series[0]) {
 				mark = "checked"
@@ -202,6 +205,7 @@ func (w *writer) chart(attrs map[string]string, body string) {
 		w.fail("chart", "it has no rows and no \"label: number\" lines")
 		return
 	}
+	all := points
 	shownOf := 0
 	if len(points) > rowLimit {
 		shownOf = len(points)
@@ -228,6 +232,23 @@ func (w *writer) chart(attrs map[string]string, body string) {
 		}
 	}
 	title := strings.TrimSpace(attrs["title"])
+	if from == "" && w.src.Export != nil {
+		table := Table{Fields: []string{cmpOr(x, "label")}}
+		for i, s := range series[:width] {
+			table.Fields = append(table.Fields, cmpOr(s, fmt.Sprintf("value %d", i+1)))
+		}
+		for _, p := range all {
+			if len(p.values) != width {
+				return
+			}
+			row := map[string]any{table.Fields[0]: p.label}
+			for i, value := range p.values {
+				row[table.Fields[i+1]] = value
+			}
+			table.Rows = append(table.Rows, row)
+		}
+		w.src.Export(title, "", "", table)
+	}
 	w.write(`<figure class="ab-chart ab-` + kind + `">`)
 	if title != "" {
 		w.write(`<figcaption class="ab-title">` + esc(title) + `</figcaption>`)
@@ -356,6 +377,9 @@ func (w *writer) table(attrs map[string]string) {
 	if why := missing(id, table, cols...); why != "" {
 		w.fail("table", why)
 		return
+	}
+	if w.src.Export != nil {
+		w.src.Export(attrs["title"], id, attrs["path"], table)
 	}
 	WriteTable(&w.out, cols, table.Rows, strings.TrimSpace(attrs["title"]))
 	total := max(table.Total, len(table.Rows))

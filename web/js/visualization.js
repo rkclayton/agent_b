@@ -34,6 +34,12 @@ function listen(view) {
     if (!message || message.abFrame !== 1) return;
     const frame = [...view.document.querySelectorAll("iframe.visualization-frame")].find((node) => node.contentWindow === event.source);
     if (!frame) return;
+    if (typeof message.csv==="boolean") {
+      frame.dataset.csv=String(message.csv);
+      frame.dataset.filled=String(message.filled===true);
+      frame.dataset.title=typeof message.title==="string" ? message.title.slice(0,100) : "";
+      frame.dispatchEvent(new Event("export-ready"));
+    }
     if (Number.isFinite(message.height) && message.height > 0) {
       const height = `${Math.min(Math.ceil(message.height), heightLimit)}px`;
       if (frame.style.height !== height) frame.style.height = height;

@@ -12,10 +12,43 @@ import (
 	"strings"
 	"sync"
 
+	"harness/internal/frame"
 	"harness/internal/projection"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
+
+func (s *Server) exportAnswer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		method(w)
+		return
+	}
+	var b struct {
+		Session string `json:"session_id"`
+		Key     string `json:"entry_key"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	item, ok := s.registry.Get(b.Session)
+	if !ok || !strings.HasPrefix(b.Key, "tool:") || len(b.Key) > 256 {
+		http.NotFound(w, r)
+		return
+	}
+	entry, ok := s.retainedToolResult(b.Session, b.Key)
+	if !ok || entry.Name != "visualization" || entry.Result["ok"] != true || entry.Args == nil {
+		http.NotFound(w, r)
+		return
+	}
+	html, _ := (*entry.Args)["html"].(string)
+	tables, err := frame.Export(html, tools.NewVisualization(s.VisualizationSource).ExportSource(item))
+	if err != nil {
+		writeError(w, 410, "Full source rows unavailable", "entry_key")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]any{"tables": tables})
+}
 
 // visualizationFrame serves one finished frame (item 38k) as its own sealed document. The
 // agent's scripts run (operator 2026-12-15 13:15); the frame has no origin of its own, so it
@@ -74,7 +107,9 @@ const frameSeal = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe
 // a real click on a link into a request the page answers by opening that link.
 const frameHelper = `(()=>{const say=m=>parent.postMessage(Object.assign({abFrame:1},m),"*");` +
 	`const size=()=>say({height:Math.ceil(document.body.getBoundingClientRect().height)});` +
-	`addEventListener("DOMContentLoaded",()=>{new ResizeObserver(size).observe(document.body);size()});` +
+	`const describe=()=>{const filled=!!document.querySelector(".ab-table,.ab-chart");say({csv:filled||!!document.querySelector("table"),filled,title:document.querySelector("h1,h2,h3,caption,figcaption")?.textContent.slice(0,100)})};` +
+	`addEventListener("DOMContentLoaded",()=>{new ResizeObserver(size).observe(document.body);size();describe()});addEventListener("load",describe);` +
+	`addEventListener("message",e=>{if(e.source!==parent||e.data!=="answer.tables")return;let left=4<<20;try{const tables=Array.from(document.querySelectorAll("table:not(.ab-table)"),t=>({name:(t.caption?.textContent||t.rows[0]?.cells[0]?.textContent||"").slice(0,128),rows:Array.from(t.rows,r=>Array.from(r.cells,c=>{const s=c.textContent;if((left-=s.length+8)<0)throw Error();return s}))}));parent.postMessage({abTables:1,tables},"*")}catch{parent.postMessage({abTables:1},"*")}});` +
 	`addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a)return;e.preventDefault();if(e.isTrusted)say({open:a.href})},true)})()`
 
 var frameStyleOnce struct {

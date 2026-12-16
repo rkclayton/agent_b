@@ -29,6 +29,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -221,8 +222,10 @@ type hostWindow struct {
 	controller unsafe.Pointer
 	webview    unsafe.Pointer
 
-	environmentHandler *comHandler
-	controllerHandler  *comHandler
+	environmentHandler      *comHandler
+	controllerHandler       *comHandler
+	printRequest, printDone *comHandler
+	printing                string
 
 	url         string
 	userDataDir string
@@ -903,6 +906,7 @@ func (w *hostWindow) attach() error {
 		return fmt.Errorf("get_CoreWebView2 failed (0x%X)", uint32(result))
 	}
 	w.webview = webview
+	w.installAnswerPrinter()
 
 	// Non-client region support is what makes `app-region: drag` in
 	// web/css/tokens.css mean something. It is a browser setting, not a channel
@@ -966,4 +970,56 @@ func (w *hostWindow) dispose() {
 		procUnregisterClass.Call(w.classAtom, instance)
 		w.classAtom = 0
 	}
+}
+
+// The top document can request only this fixed operation, never supply a protocol
+// command, script or path. The picker and writable handle stay in the page.
+func (w *hostWindow) installAnswerPrinter() {
+	origin, err := url.Parse(w.url)
+	if err != nil || origin.Host == "" {
+		return
+	}
+	read := func(obj unsafe.Pointer, index int) string {
+		var ptr *uint16
+		if comCall(obj, index, uintptr(unsafe.Pointer(&ptr))) != 0 || ptr == nil {
+			return ""
+		}
+		defer coTaskMemFree(uintptr(unsafe.Pointer(ptr)))
+		return utf16PtrToString(ptr)
+	}
+	failure, _ := syscall.UTF16PtrFromString("{\"printFailed\":true}")
+	finish := func(code uintptr, result unsafe.Pointer) uintptr {
+		target := w.printing
+		w.printing = ""
+		if target == "" || read(w.webview, 4) != target {
+			return 0
+		}
+		if int32(code) < 0 || result == nil {
+			result = unsafe.Pointer(failure)
+		}
+		comCall(w.webview, 32, uintptr(result)) // PostWebMessageAsJson
+		return 0
+	}
+	w.printDone = newCOMHandler(finish)
+	w.printRequest = newCOMHandler(func(_ uintptr, args unsafe.Pointer) uintptr {
+		if w.printing != "" || read(args, 5) != "answer.print" {
+			return 0
+		}
+		source := read(args, 3)
+		page, err := url.Parse(source)
+		if err != nil || page.Scheme != origin.Scheme || page.Host != origin.Host || page.User != nil || (page.Path != "/chat" && page.Path != "/") || source != read(w.webview, 4) {
+			return 0
+		}
+		w.printing = source
+		method, _ := syscall.UTF16PtrFromString("Page.printToPDF")
+		options, _ := syscall.UTF16PtrFromString("{\"printBackground\":true,\"preferCSSPageSize\":true}")
+		if hr := comCall(w.webview, 36, uintptr(unsafe.Pointer(method)), uintptr(unsafe.Pointer(options)), w.printDone.pointer()); int32(hr) < 0 {
+			finish(hr, nil)
+		}
+		runtime.KeepAlive(method)
+		runtime.KeepAlive(options)
+		return 0
+	})
+	var token int64
+	comCall(w.webview, 34, w.printRequest.pointer(), uintptr(unsafe.Pointer(&token))) // add_WebMessageReceived
 }

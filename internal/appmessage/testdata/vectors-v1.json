@@ -22,6 +22,7 @@
     "chat.mirror",
     "chat.mirror.since",
     "chat.mirror.take",
+    "chat.export",
     "chat.retry",
     "chat.rename",
     "chat.delete",
@@ -117,6 +118,51 @@
       "bytes": "{\"data\":{\"cursor\":{\"generation\":\"s1-1577836800000000000\",\"offset\":4352},\"operations\":[{\"op\":\"append\",\"path\":\"/chat\",\"value\":{\"content\":\"ok\",\"id\":\"m2\",\"role\":\"assistant\"}}],\"previous_cursor\":{\"generation\":\"s1-1577836800000000000\",\"offset\":4096},\"schema_version\":1,\"session_id\":\"s1\"},\"kind\":\"patch\",\"v\":1}",
       "byte_length": 303,
       "sha256": "6aec0909c454341dc1d95080312ae46bd5c508d8973f4b87902ce68e575665fc"
+    },
+    {
+      "name": "export-request",
+      "decoded": {
+        "body": {
+          "entry_key": "tool:sample",
+          "session_id": "s1"
+        },
+        "id": "33333333333333333333333333333333",
+        "kind": "request",
+        "route": "chat.export",
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"entry_key\":\"tool:sample\",\"session_id\":\"s1\"},\"id\":\"33333333333333333333333333333333\",\"kind\":\"request\",\"route\":\"chat.export\",\"v\":1}",
+      "byte_length": 139,
+      "sha256": "7548b1cc7343abc52565dd1abcb5927ea7e8cc6568ab33d5939297a494ad5a72"
+    },
+    {
+      "name": "export-response",
+      "decoded": {
+        "body": {
+          "tables": [
+            {
+              "name": "Counts",
+              "rows": [
+                [
+                  "Group",
+                  "Count"
+                ],
+                [
+                  "A",
+                  "1250"
+                ]
+              ]
+            }
+          ]
+        },
+        "id": "33333333333333333333333333333333",
+        "kind": "response",
+        "status": 200,
+        "v": 1
+      },
+      "bytes": "{\"body\":{\"tables\":[{\"name\":\"Counts\",\"rows\":[[\"Group\",\"Count\"],[\"A\",\"1250\"]]}]},\"id\":\"33333333333333333333333333333333\",\"kind\":\"response\",\"status\":200,\"v\":1}",
+      "byte_length": 156,
+      "sha256": "7cccc6070a154e328eddc2542de6a2b98afcd136d5a6c07190531bfd3cd08fda"
     },
     {
       "name": "retry-preview",

@@ -9,8 +9,9 @@ import (
 // Source answers the elements' questions about the chat: the rows of an earlier
 // result, and the chat's task list. Either may be nil.
 type Source struct {
-	Rows  func(id, path string) (Table, error)
-	Tasks func() []Task
+	Rows   func(id, path string) (Table, error)
+	Export func(name, id, path string, table Table)
+	Tasks  func() []Task
 }
 
 // Table is the rows of one result, in the result's own order; Fields in first-seen order.
@@ -44,6 +45,60 @@ func (f Frame) Record() map[string]any {
 		out["errors"] = errs
 	}
 	return out
+}
+
+type ExportTable struct {
+	Name string     `json:"name"`
+	Rows [][]string `json:"rows"`
+}
+
+// Export reuses the frame parser, before drawing limits. Only the saved call selects sources.
+func Export(html string, source Source) ([]ExportTable, error) {
+	var inline []ExportTable
+	tables := []ExportTable{}
+	seen := map[[2]string]bool{}
+	remaining := 1 << 18
+	var unavailable bool
+	read := source.Rows
+	source.Rows = func(id, path string) (Table, error) {
+		table, err := read(id, path)
+		if err != nil {
+			unavailable = true
+		}
+		return table, err
+	}
+	source.Export = func(name, id, path string, t Table) {
+		key := [2]string{id, strings.TrimSpace(path)}
+		if id != "" && seen[key] {
+			return
+		}
+		seen[key] = true
+		remaining -= (len(t.Rows) + 1) * len(t.Fields)
+		if remaining < 0 || t.Total > len(t.Rows) || t.Partial {
+			unavailable = true
+			return
+		}
+		out := ExportTable{Name: strings.TrimSpace(name), Rows: [][]string{t.Fields}}
+		for _, row := range t.Rows {
+			values := make([]string, len(t.Fields))
+			for i, k := range t.Fields {
+				values[i], _ = cell(row[k])
+			}
+			out.Rows = append(out.Rows, values)
+		}
+		if id == "" {
+			inline = append(inline, out)
+		} else {
+			tables = append(tables, out)
+		}
+	}
+	if _, err := Build(html, source); err != nil || unavailable {
+		return nil, fmt.Errorf("full source rows unavailable")
+	}
+	if len(tables) == 0 && len(inline) > 0 {
+		return inline, nil
+	}
+	return tables, nil
 }
 
 type writer struct {

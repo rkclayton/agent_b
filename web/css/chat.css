@@ -1595,3 +1595,33 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-approval.command-card .command-actions button { min-height: 28px; padding: 0 12px; border-radius: 3px; color: var(--ink); background: transparent; box-shadow: inset 0 0 0 1px var(--mute); }
 .chat-approval.command-card .command-actions button.go { color: var(--well); background: var(--signal); box-shadow: none; }
 .chat-approval.command-card .command-actions button.no { margin-left: auto !important; color: var(--alarm); box-shadow: none; }
+
+.chat-finished-answer, .chat-visualization { position:relative; }
+.chat-finished-answer:not(:has(table,pre)) > .answer-downloads { position:absolute; top:0; right:0; z-index:1; }
+.chat-finished-answer:not(:has(table,pre)) .chat-response-answer > :first-child::before { content:""; float:right; width:64px; height:24px; }
+.chat-visualization > .answer-downloads { position:absolute; inset:var(--s1) var(--s1) auto auto; z-index:1; }
+.chat-visualization:has(.answer-downloads) { padding-top:28px; }
+.answer-downloads { display:flex; justify-content:flex-end; gap:var(--s1); align-items:center; opacity:0; transition:opacity .12s; pointer-events:none; }
+:is(.chat-finished-answer,.chat-visualization):hover > .answer-downloads, .answer-downloads:is(:focus-within,:has(:popover-open),:has(.export-error:not(:empty))) { opacity:1; pointer-events:auto; }
+.answer-downloads button { display:inline-flex; gap:var(--s1); align-items:center; padding:var(--s1); font:var(--ct) var(--sans); min-height:24px; }
+.answer-downloads [hidden] { display:none; }
+.export-menu { background:var(--well); color:var(--ink); padding:var(--s1); max-width:min(320px,90vw); max-height:50vh; }
+.export-menu button { display:block; text-align:left; width:100%; overflow-wrap:anywhere; }
+.export-error { color:var(--alarm); font:var(--ct) var(--sans); }
+@media (hover:none) { .answer-downloads { opacity:1; pointer-events:auto; } }
+@media print {
+  @page { size:A4; margin:12mm; }
+  body:has(.printing-answer) :is(.answer-downloads,.chat-table-controls,.chat-source-cards,button),
+  body:has(.printing-answer) *:has(.printing-answer) > :not(.printing-answer):not(:has(.printing-answer)),
+  body:has(.printing-answer) > :not(:has(.printing-answer)) { display:none!important; }
+  html:has(.printing-answer), body:has(.printing-answer), body :has(.printing-answer), .printing-answer, .printing-answer :is(.chat-markdown-table-wrap,.chat-markdown-table-scroll) {
+    display:block!important; position:static!important; margin:0!important; padding:0!important; border:0!important; box-shadow:none!important;
+    height:auto!important; width:100%!important; max-width:none!important; max-height:none!important; overflow:visible!important; contain:none!important; transform:none!important;
+  }
+  html:has(.printing-answer), body:has(.printing-answer), body:has(.printing-answer) * { background:white!important; color:black!important; color-scheme:light; }
+  body:has(.printing-answer)::before, body:has(.printing-answer)::after { display:none!important; }
+  .printing-answer .chat-response-answer > :first-child::before { display:none; }
+  .printing-answer iframe { max-height:none!important; width:100%!important; }
+  .printing-answer table { width:100%!important; table-layout:fixed; }
+  .printing-answer :is(th,td,pre) { white-space:pre-wrap!important; overflow-wrap:anywhere!important; }
+}

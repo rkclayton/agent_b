@@ -168,6 +168,11 @@ test("no element reads Copy table; the corner button copies the same text; Expan
   await small.scrollIntoViewIfNeeded();
   assert.equal(await page.getByText("Copy table", { exact: true }).count(), 0);
   assert.equal(await page.getByText("Expand", { exact: true }).count(), 0);
+  assert.ok(await small.evaluate(node=>{
+    const answer=node.closest(".chat-finished-answer"), bar=answer.querySelector(".answer-downloads");
+    const download=bar.getBoundingClientRect(), corner=node.querySelector(".chat-table-controls").getBoundingClientRect();
+    return !bar.querySelector('[aria-label="CSV"]').hidden && download.bottom<=corner.top+1;
+  }), "PDF and CSV leave the table controls clear");
   const seen = await measure(small);
   const [copy, expand] = seen.buttons;
   assert.equal(copy.title, "Copy table");

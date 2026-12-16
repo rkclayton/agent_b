@@ -114,6 +114,10 @@ func (v *Visualization) read(s *session.Session, id string) (visualizationSource
 	return source, nil
 }
 
+func (v *Visualization) ExportSource(s *session.Session) frame.Source {
+	return frame.Source{Rows: func(id, path string) (frame.Table, error) { return v.rows(s, id, path) }}
+}
+
 // rows finds the row array of one result: at path, or the body itself, or the body's
 // only array.
 func (v *Visualization) rows(s *session.Session, id, path string) (frame.Table, error) {

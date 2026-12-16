@@ -5,6 +5,7 @@ import { changeDetail, changedFiles, partialComparison, partialNoteMemory, rende
 import { createSourceCards, recordCitationSource } from "./chat-citations.js";
 import { createResponseActions, speech } from "./response-actions.js";
 import { openFeedback } from "./feedback.js";
+import { answerDownloads } from "./answer-downloads.js";
 import { createVisualization } from "./visualization.js";
 import { setWaitProgress, waitElement } from "./wait.js";
 import { operatorLogEntry } from "./operator-log.js";
@@ -1000,6 +1001,11 @@ function renderResponse(session, entry) {
           }, { sessionID: session.id, entryKey: item.key }) };
           view.visualizations.set(key, card);
         }
+        if (!active && !card.downloads) {
+          card.downloads = answerDownloads(card.node,api,{ sessionID:session.id,entryKey:item.key });
+          card.node.prepend(card.downloads);
+          card.downloads.refresh();
+        }
         nodes.push(card.node);
       }
       if (orderedDelivery && !active) {
@@ -1027,7 +1033,9 @@ function renderResponse(session, entry) {
       view.finished.className = "chat-finished-answer";
     }
     const cards = responseSourceCards(view, finalBlock, session.id, entry.sources);
-    reconcileChildren(view.finished, [answer, cards].filter(Boolean));
+    view.downloads ||= answerDownloads(view.finished,api);
+    reconcileChildren(view.finished, [view.downloads,answer, cards].filter(Boolean));
+    view.downloads.refresh();
     nodes.push(view.finished);
   }
   const rated = finalBlock?.prose.text ? finalBlock.prose : media;

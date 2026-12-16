@@ -140,7 +140,10 @@ func TestUncoveredModelAnswerReturnsPinWholeRequestsAndEvents2uf(t *testing.T) {
 					delta["tool_calls"] = []any{map[string]any{"index": 0, "id": answer.tool, "type": "function", "function": map[string]any{"name": answer.name, "arguments": `{}`}}}
 				}
 				writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": delta, "finish_reason": answer.finish}}, "usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 1}})
-			}, func(cfg *config.Config) {})
+			}, func(cfg *config.Config) {
+				// The pinned requests use an existing connection with its saved preset.
+				cfg.Connections[0].Sampling = config.DefaultSampling()
+			})
 			defer closeServer()
 			runner.tools = toolpkg.New(runPinTool("write_file"), runPinTool("read_file"))
 			item.ToolsEnabled["read_file"] = true

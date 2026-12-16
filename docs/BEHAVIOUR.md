@@ -7,6 +7,7 @@
 | A visible chat lamp becomes stale after 60 seconds, or the connection selector opens | The displayed connection lists models. A real request refreshes its state. An explicit window check also reads server metadata. | Connection status and reported slots. No interval setting. |
 | A run needs a context size or a managed model starts | The model server's reported context size or readiness. | A saved context size takes precedence. Managed model settings control startup. |
 | A request needs exact token accounting | The request messages and tool definitions go to the model server's template renderer. It may also receive the rendered text or individual text for token counts and a short calibration sample. | Accounting mode controls whether estimates can be used. Chat shows the count and its source. |
+| Add a model | Discovery reads published generation values from the server. Ollama supplies these through /api/show for the selected model. | Settings shows each source. Save waits up to 1.2 seconds for a pending model list. |
 | Compaction needs a summary | Selected earlier messages and a hand-off instruction go to the run's model server. The summary uses the connection’s non-thinking sampling settings. | Chat shows the compaction. The context threshold controls when it begins. |
 | You choose Test, Eval or connect in Setup | The server receives model-list and metadata checks and short synthetic test messages. Eval can send sample tools, documents or images to check support. Its measurement uses sample task briefs. | Test, Eval and Setup. Probe mode controls Eval coverage. |
 | You choose Check again in Models | The app reads the configured server's model list and slot metadata. Its observed window updates the live budget while the requested size stays saved. | Models shows the last verified window, when it was checked, and the resulting input and output budgets. |
@@ -90,7 +91,7 @@ model internal/llm/client.go 10
 model internal/llm/comfyui.go 4
 model internal/llm/native_protocol.go 1
 model internal/probe/discover.go 1
-model internal/probe/probe.go 16
+model internal/probe/probe.go 17
 model internal/tools/image_timing.go 1
 model internal/web/connection_health.go 3
 model internal/web/measure.go 2
@@ -152,7 +153,7 @@ timer web/js/chats-window.js 1
 timer web/js/navigation-guard.js 1
 timer web/js/page-health.js 1
 timer web/js/response-actions.js 1
-timer web/js/settings.js 8
+timer web/js/settings.js 9
 timer web/js/setup.js 1
 timer web/js/shell.js 2
 timer web/js/ui-error-relay.js 1

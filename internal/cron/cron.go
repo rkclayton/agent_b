@@ -580,6 +580,35 @@ func (m *Manager) Apply(ctx context.Context, a Args) (Reply, error) {
 	}
 }
 
+const missingOwner = "Missed run. Attach the schedule to its retained chat or recreate it."
+const interruptedRun = "Run interrupted. The schedule will retry."
+
+// Claim this notice on disk before dispatch, without consuming the slot.
+func (m *Manager) missedLocked(indices []int, reason string) (func(), error) {
+	jobs := make([]Job, 0, len(indices))
+	for _, i := range indices {
+		jobs = append(jobs, m.jobs[i])
+		m.jobs[i].LastFailure = reason
+	}
+	if err := m.saveLocked(); err != nil {
+		for n, i := range indices {
+			m.jobs[i] = jobs[n]
+		}
+		return nil, err
+	}
+	notice, finish := m.notice, m.finish
+	return func() {
+		for _, job := range jobs {
+			if notice != nil {
+				notice(job.Name)
+			}
+			if finish != nil {
+				finish(job, Result{Failed: true, Failure: reason, Notify: true}, true)
+			}
+		}
+	}, nil
+}
+
 func (m *Manager) Tick(ctx context.Context) error {
 	now := m.now()
 	m.mu.Lock()
@@ -588,7 +617,11 @@ func (m *Manager) Tick(ctx context.Context) error {
 		return err
 	}
 	due := []Job{}
-	for _, j := range m.jobs {
+	var missed []int
+	for i, j := range m.jobs {
+		if m.owned && j.Owner == nil && !j.Paused && !j.Next.After(now) && j.LastFailure != missingOwner {
+			missed = append(missed, i)
+		}
 		prepared := j.Occurrence != ""
 		resuming := prepared && (j.RetryCount == 0 || j.Paused)
 		if (!m.owned || j.Owner != nil) && (resuming || !j.Paused && !j.Next.After(now)) {
@@ -596,7 +629,19 @@ func (m *Manager) Tick(ctx context.Context) error {
 		}
 	}
 	sort.SliceStable(due, func(i, j int) bool { return due[i].Next.Before(due[j].Next) })
+	var send func()
+	if len(missed) > 0 {
+		var err error
+		send, err = m.missedLocked(missed, missingOwner)
+		if err != nil {
+			m.mu.Unlock()
+			return err
+		}
+	}
 	m.mu.Unlock()
+	if send != nil {
+		send()
+	}
 	for _, j := range due {
 		if err := m.runOne(ctx, j, false); err != nil {
 			return err
@@ -631,6 +676,8 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 	var staged *Occurrence
 	var saved jobState
 	var replayed bool
+	var interrupted func()
+	resuming := j.Occurrence != "" && j.RetryCount == 0
 	if m.owned && j.Owner != nil {
 		if j.Occurrence == "" {
 			j.Occurrence = id()
@@ -653,6 +700,13 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 			m.mu.Unlock()
 			return nil
 		}
+		if resuming && !replayed && j.LastFailure != interruptedRun {
+			interrupted, err = m.missedLocked([]int{i}, interruptedRun)
+			if err != nil {
+				m.mu.Unlock()
+				return err
+			}
+		}
 		staged = &Occurrence{owner: *j.Owner, id: j.Occurrence, report: cloneState(saved.Values), checkpoint: cloneState(saved.Values)}
 		defer staged.close()
 	}
@@ -672,6 +726,9 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 		defer m.endOwnedRun(j.ID)
 	}
 	m.mu.Unlock()
+	if interrupted != nil {
+		interrupted()
+	}
 	if runner == nil && !replayed {
 		return errors.New("scheduled runner is unavailable")
 	}
@@ -723,6 +780,16 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 	}
 	if result.Interrupted || staged != nil && ctx.Err() != nil {
 		current.Next = m.now()
+		current.LastOutcome = "failed"
+		if staged != nil && current.LastFailure != interruptedRun {
+			m.jobs[i] = current
+			send, err := m.missedLocked([]int{i}, interruptedRun)
+			m.mu.Unlock()
+			if err == nil {
+				send()
+			}
+			return err
+		}
 		m.jobs[i] = current
 		err := m.saveLocked()
 		m.mu.Unlock()

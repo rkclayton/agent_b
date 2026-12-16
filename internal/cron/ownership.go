@@ -129,6 +129,9 @@ func (m *Manager) AttachLegacy(id string, owner ChatRef) (Job, error) {
 	owner = m.profileOwner(owner)
 	next := old
 	next.Owner, next.Paused = &owner, true
+	if next.LastFailure == missingOwner {
+		next.LastFailure = ""
+	}
 	m.jobs[i] = next
 	if err := m.saveLocked(); err != nil {
 		m.jobs[i] = old

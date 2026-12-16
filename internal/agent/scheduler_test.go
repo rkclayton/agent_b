@@ -1544,3 +1544,22 @@ func TestStoppedWaitingChatDropsItsUnsentMessage2z9(t *testing.T) {
 		t.Fatalf("stopped state: %+v", state)
 	}
 }
+func TestOwnedScheduleTimesOut38p(t *testing.T) {
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.Copy(io.Discard, r.Body); <-r.Context().Done() }))
+	defer model.Close()
+	cfg, _, item, s := schedulerFixture(t, model.URL)
+	item.AgentID = config.AgentID(cfg.Agents[0].Name)
+	item.OwnerID = cfg.Agents[0].OwnerID
+	done, err := s.SubmitOwnedSchedule(t.Context(), item.ID, OwnedSchedule{Name: "fixture", Shown: "fixture", CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339Nano), MaxTime: 150 * time.Millisecond, Prepare: func(context.Context, *session.Session) (string, error) { return "fixture", nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case result := <-done:
+		if result.Reason != "cron_timeout" || result.Detail != "Scheduled run reached its time limit." {
+			t.Fatal(result)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("unbounded run")
+	}
+}

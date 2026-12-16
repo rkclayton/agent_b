@@ -155,7 +155,8 @@ func TestOwnedStateCountsFailureSilentAndSeparateOccurrences37j(t *testing.T) {
 			t.Fatalf("attempt %d applied the wrong staging view: %+v", i+1, state)
 		}
 	}
-	if len(reports) != 2 || reports[0] == reports[1] || notices != 3 {
+	// Interruption and failure each notify, as do both completed reports.
+	if len(reports) != 2 || reports[0] == reports[1] || notices != 4 {
 		t.Fatalf("separate reports were deduplicated: %v, %d notices", reports, notices)
 	}
 	if state, err := m.InspectState(created.Job.ID, true); err != nil || len(state.Values) != 0 || len(state.History) != 0 {

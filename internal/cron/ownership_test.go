@@ -53,3 +53,71 @@ func TestLegacyScheduleWaitsForExplicitAttachment(t *testing.T) {
 		t.Fatal("manual start accepted an unowned job")
 	}
 }
+func TestOverdueUnownedJobWarnsOnceWithoutRunning38p(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	m := New(root, func() time.Time { return now }, nil)
+	if _, err := m.Apply(t.Context(), Args{Action: "create", Schedule: "in 1m", Prompt: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	sent := 0
+	for range 2 {
+		m = New(root, func() time.Time { return now }, nil)
+		m.RequireOwners(nil)
+		m.SetHooks(nil, func(_ Job, r Result, _ bool) {
+			if r.Notify && r.Failed {
+				sent++
+			}
+		})
+		if err := m.Tick(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if j := m.Jobs()[0]; j.LastFailure != missingOwner || j.Runs != 0 || sent != 1 {
+			t.Fatal(j, sent)
+		}
+	}
+}
+
+func TestFailedTimedOutAndAbandonedScheduleNotices38p(t *testing.T) {
+	for _, reason := range []string{"failed", "Scheduled run reached its time limit.", interruptedRun} {
+		root := t.TempDir()
+		now := time.Now()
+		clock := func() time.Time { return now }
+		owner := ChatRef{ID: "fixture", CreatedAt: now.Format(time.RFC3339Nano)}
+		calls, sent := 0, 0
+		run := func(context.Context, Job) Result {
+			calls++
+			return Result{Failed: true, Failure: reason, Interrupted: reason == interruptedRun}
+		}
+		m := New(root, clock, run)
+		m.RequireOwners(nil)
+		if _, err := m.Apply(t.Context(), Args{Action: "create", Schedule: "every 1h", Prompt: "fixture", Owner: &owner}); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(5 * time.Hour)
+		for range 2 {
+			m = New(root, clock, run)
+			m.RequireOwners(nil)
+			m.SetHooks(nil, func(_ Job, r Result, _ bool) {
+				if r.Notify && r.Failed && r.Failure == reason {
+					sent++
+				}
+			})
+			if err := m.Tick(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			want := reason
+			if calls == 2 && reason == interruptedRun {
+				want = ""
+			}
+			if m.Jobs()[0].LastFailure != want || sent != 1 {
+				t.Fatal(reason, sent, m.Jobs())
+			}
+			run = func(context.Context, Job) Result { calls++; return Result{Answer: "[SILENT]"} }
+		}
+		if calls != map[bool]int{true: 2, false: 1}[reason == interruptedRun] || m.Jobs()[0].Runs != 1 {
+			t.Fatal(reason, calls, m.Jobs())
+		}
+	}
+}

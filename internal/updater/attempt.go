@@ -19,6 +19,7 @@ import (
 const pendingSlots = 64
 
 var pendingMu sync.Mutex
+var lastAttempt time.Time
 var numericVersion = regexp.MustCompile("^v?[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}$")
 
 func resultVersion(s string) string {
@@ -53,7 +54,13 @@ func savePending(root string, event map[string]any) {
 	if index < 0 || index >= pendingSlots {
 		index = 0
 	}
-	event["at"] = time.Now().UTC().Format(time.RFC3339Nano)
+	// Receipt keys must stay distinct even on a coarse system clock.
+	now := time.Now().UTC()
+	if !now.After(lastAttempt) {
+		now = lastAttempt.Add(time.Nanosecond)
+	}
+	lastAttempt = now
+	event["at"] = now.Format(time.RFC3339Nano)
 	data, _ := json.Marshal(event)
 	if os.WriteFile(pendingFile(dir, index), data, 0600) == nil {
 		_ = os.WriteFile(cursor, []byte(strconv.Itoa((index+1)%pendingSlots)), 0600)
@@ -194,7 +201,10 @@ func ReplayAttempts(root string, offer func(string, map[string]any, func()) bool
 			err = json.NewDecoder(io.LimitReader(f, 1024)).Decode(&current)
 			f.Close()
 			if err == nil && current.At == row.At {
-				_ = os.Remove(path)
+				// A scanner may still hold a read handle without delete sharing.
+				if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+					_ = os.Truncate(path, 0)
+				}
 			}
 		}) {
 			queued = true

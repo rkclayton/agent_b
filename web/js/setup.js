@@ -29,7 +29,7 @@ void load();
 
 function setupStep(step, failure = "none") {
   if (addingFromSettings || !telemetryChoice) return Promise.resolve();
-  return request("/api/setup-step", { step, kind: draft.kind || draft.protocol || "unknown", failure }).catch(() => {});
+  return request("/api/diagnostics/setup-step", { step, kind: draft.kind || draft.protocol || "unknown", failure }).catch(() => {});
 }
 
 function emptyRows() {

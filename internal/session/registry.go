@@ -452,6 +452,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		untrustedConfirmOff: saved.UntrustedConfirmOff,
 		modelOverride:       saved.ModelOverride,
 		pendingModel:        saved.PendingModel,
+		initialAgentPending: saved.InitialAgentPending && !saved.started(),
 		LogPath:             logPath, Runnable: runnable, NotRunnableReason: notRunnableReason,
 		toolResultDirectory: r.writers.ToolResultDirectory(saved.ID),
 		captureIndex:        r.captureIndexPath(),
@@ -984,6 +985,9 @@ func (r *Registry) ApplyMirrored(event events.Event) error {
 	_ = json.Unmarshal(raw, &data)
 	switch event.Type {
 	case events.MessageAppended:
+		if data.Message.Role == "user" {
+			item.initialAgentPending = false
+		}
 		if attached := data.Message.Attachments; len(attached) > 0 {
 			item.externalContentSeen = true
 			item.outsideSource = events.AttachedFileSource(attached[len(attached)-1].Path)
@@ -1319,6 +1323,8 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string, selectAg
 	}
 	connectionID = connection.ID
 	agentID = config.AgentID(agent.Name)
+	agentChanged := snapshot.AgentID != agentID
+	initialChoice := agentChanged && !snapshot.started()
 	runnable, reason := runnable(connection, r.config().Context.Accounting)
 	if !runnable {
 		return fmt.Errorf("agent_id: %s", reason)
@@ -1364,11 +1370,14 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string, selectAg
 		}
 	}
 	s.mu.Lock()
-	if s.Closed || s.Run.Status != "idle" || s.Workspace != workspace || s.ConnectionID != snapshot.ConnectionID {
+	if s.Closed || s.Run.Status != "idle" || s.Workspace != workspace || s.ConnectionID != snapshot.ConnectionID || s.AgentID != snapshot.AgentID || initialChoice && s.submitting > 0 {
 		s.mu.Unlock()
 		return fmt.Errorf("chat changed while selecting its agent or connection. Try again.")
 	}
 	s.AgentID, s.OwnerID, s.ConnectionID, s.AgentName, s.BConnection = agentID, ownerID, connectionID, agent.Name, connection.Label
+	if initialChoice {
+		s.initialAgentPending = true
+	}
 	s.loadFolderMemory = r.folderLoader(connectionID)
 	s.projectPending = bound
 	s.PromptAddendum, s.ToolsEnabled = agent.Prompt, enabled
@@ -1377,8 +1386,9 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string, selectAg
 	s.MemoryBlock, s.MemoryPath, s.AgentMemoryBlock, s.AgentMemoryPath, s.Budget = memoryBlock, memoryPath, agentMemoryBlock, agentMemoryPath, initialBudget(connection)
 	s.mu.Unlock()
 	data := map[string]any{"session_id": id, "agent_id": agentID, "owner_id": ownerID, "connection_id": connectionID, "agent_name": agent.Name, "b_connection": connection.Label, "runnable": true, "not_runnable_reason": "", "memory_path": memoryPath, "memory_content": memoryBlock, "agent_memory_path": agentMemoryPath, "agent_memory_content": agentMemoryBlock}
-	// item 38e: before the first message a chat just starts with what is picked
-	if snapshot.AgentID != agentID && snapshot.started() {
+	if initialChoice {
+		data["initial_agent_pending"] = true
+	} else if agentChanged {
 		data["notice"] = "Agent changed from " + snapshot.AgentName + " to " + agent.Name + "."
 	}
 	r.bus.Publish(events.New(events.SessionUpdated, id, "", data))
@@ -1509,6 +1519,7 @@ func (r *Registry) Reset(id string) (string, error) {
 	}
 	s.mu.Lock()
 	s.Messages = nil
+	s.initialAgentPending = false
 	s.tasks = nil
 	s.externalContentSeen, s.untrustedInTurn = false, false
 	s.outsideSource, s.untrustedConfirmOff = "", false

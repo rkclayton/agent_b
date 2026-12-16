@@ -508,6 +508,9 @@ func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Sn
 	if notice := stringValue(data["notice"]); notice != "" {
 		next.Chat = appendChat(next.Chat, ChatEntry{Type: "notice", Key: "event:" + strconv.FormatInt(record.Event.Seq, 10), Text: notice})
 	}
+	if boolValue(data["initial_agent_pending"]) {
+		next.InitialAgentPending = true
+	}
 	return next
 }
 
@@ -547,6 +550,7 @@ func projectWorkspaceBound(next Snapshot, data map[string]any) Snapshot {
 
 func projectSessionReset(next Snapshot, data map[string]any) Snapshot {
 	next.ExternalContentSeen = false
+	next.InitialAgentPending = false
 	next.OutsideSource, next.UntrustedConfirmOff = "", false
 	next.Messages = []events.Message{}
 	next.Tools = cloneTools(next.Tools)
@@ -825,6 +829,9 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	if err := decode(record.Event.Data, &wrapper); err != nil {
 		return previous, err
 	}
+	if wrapper.Message.Role == "user" {
+		next.InitialAgentPending = false
+	}
 	if attached := wrapper.Message.Attachments; len(attached) > 0 {
 		next.ExternalContentSeen = true
 		next.OutsideSource = events.AttachedFileSource(attached[len(attached)-1].Path)
@@ -855,6 +862,9 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	if wrapper.Message.Category == "summary" && !strings.HasPrefix(wrapper.Message.Content, "Fresh-context hand-off:\n") && !strings.HasPrefix(wrapper.Message.Content, contextmgr.PrunedPrefix) {
 		next.Chat = append(next.Chat, ChatEntry{Type: "summary", Key: "message:" + wrapper.Message.ID, Text: summaryTranscript(wrapper.Message.Content)})
 	} else if wrapper.Message.Role == "user" {
+		if wrapper.StartNotice != "" {
+			next.Chat = append(next.Chat, ChatEntry{Type: "notice", Key: "event:" + strconv.FormatInt(record.Event.Seq, 10), Text: wrapper.StartNotice})
+		}
 		sentText, _ := record.Event.Body.(string)
 		next.Chat = append(next.Chat, ChatEntry{Type: "user", RequestID: wrapper.Message.RequestID, Key: "message:" + wrapper.Message.ID, Text: wrapper.Message.Content, Attachments: append([]events.Attachment(nil), wrapper.Message.Attachments...), ScheduledTextAvailable: wrapper.Reply != nil && sentText != ""})
 		next.rememberLastSaid(next.Chat[len(next.Chat)-1])

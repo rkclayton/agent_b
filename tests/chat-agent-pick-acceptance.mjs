@@ -1,6 +1,5 @@
-// Item 38e: before a chat's first message, picking its agent or folder is just a choice — nothing
-// is written into the chat and the first run uses what was picked. After it, an agent change keeps
-// its notice. The real app and the stand-in model.
+// Items 38e and 35t: a pick stays quiet until the first message. The first run uses the
+// selected agent and folder. Agent changes after that run still get a notice.
 //   AGENTB_APP=<folder with Agent_b.exe> node --test tests/chat-agent-pick-acceptance.mjs
 // AGENTB_PICK_TABLE=<file> writes the W0 table of what each path leaves in the chat and journal.
 import assert from "node:assert/strict";
@@ -20,7 +19,7 @@ const post = async (path, data) => {
   return { status: response.status(), body: await response.json().catch(() => ({})) };
 };
 const session = async (id) => { const response = await harness.context.request.get(`${harness.base}/api/state?session=${encodeURIComponent(id)}`); return (await response.json()).sessions[id]; };
-const notices = (chat) => chat.filter((entry) => entry.type === "notice" && entry.text).map((entry) => entry.text);
+const notices = (chat) => (chat || []).filter((entry) => entry.type === "notice" && entry.text).map((entry) => entry.text);
 async function idle(id) {
   for (const deadline = Date.now() + 20000; Date.now() < deadline; await sleep(50)) {
     const current = await session(id);
@@ -28,9 +27,10 @@ async function idle(id) {
   }
   throw new Error("the run did not finish");
 }
-async function firstRun(id, text) {
+async function firstRun(id, text, page) {
   const before = harness.modelRequests.length;
-  assert.equal((await post("/api/message", { session_id: id, text })).status < 300, true);
+  if (page) await page.locator("#chat-send").click();
+  else assert.ok((await post("/api/message", { session_id: id, text })).status < 300);
   const current = await idle(id);
   const system = harness.modelRequests.slice(before).find((request) => request.messages?.some((message) => message.role === "user" && String(message.content).includes(text)));
   const prompt = JSON.stringify(system?.messages?.filter((message) => message.role === "system") || []);
@@ -53,22 +53,37 @@ after(async () => {
   await harness?.stop();
 });
 
-test("an unstarted chat switched twice in agent and once in folder starts clean with the last picks 38e", async () => {
+test("a chat with two early agent picks keeps its draft and shows the last pick once 35t", async () => {
   const id = (await post("/api/sessions", { label: "Unstarted" })).body.session.id;
+  const page = await harness.context.newPage();
+  await page.goto(`${harness.base}/chat?setup=skip&session=${encodeURIComponent(id)}`);
+  const draft = page.locator("#chat-task");
+  const text = "first message after picking";
+  await draft.fill(text);
   for (const agent of ["research", "review"]) assert.ok((await post(`/api/sessions/${id}`, { agent_id: agent })).status < 300);
+  assert.deepEqual(notices((await session(id)).chat), [], "agent picks are quiet before posting");
+  assert.equal(await draft.inputValue(), text, "agent picks preserve the draft");
   const moved = await post(`/api/sessions/${id}/folder`, { path: folder });
   assert.equal(moved.status, 200, "the folder applies now, not as a next run");
   assert.equal(moved.body.next_path, undefined);
-  const { current, agent } = await firstRun(id, "first message after picking");
-  assert.deepEqual(notices(current.chat), [], "no notice or status row in the chat");
+  const { current, agent } = await firstRun(id, text, page);
+  assert.deepEqual(notices(current.chat), ["Chat started with Review."]);
+  const userIndex = current.chat.findIndex((entry) => entry.type === "user" && entry.text === text);
+  assert.equal(current.chat[userIndex - 1]?.text, "Chat started with Review.");
+  const log = page.locator("#chat-log");
+  await log.getByText("Chat started with Review.", { exact: true }).waitFor();
+  const transcript = await log.innerText();
+  assert.ok(transcript.indexOf("Chat started with Review.") < transcript.indexOf(text));
+  await page.close();
   assert.equal(agent, "review", "the run used the last agent picked");
   assert.equal(current.workspace_dir.toLowerCase(), folder.toLowerCase(), "the run used the folder picked");
-  table.push(`(b) unstarted chat | journal: session.updated without notice; workspace.bound | chat: ${notices(current.chat).length} notice rows | runs with: ${agent}, picked folder | error: none`);
+  table.push(`early agent picks | chat: ${JSON.stringify(notices(current.chat))} | runs with: ${agent}, picked folder`);
 });
 
 test("a started chat still says the agent changed 38e", async () => {
   const id = (await post("/api/sessions", { label: "Started" })).body.session.id;
-  await firstRun(id, "first message before a change");
+  const first = await firstRun(id, "first message before a change");
+  assert.deepEqual(notices(first.current.chat), [], "the default agent gets no starting notice");
   assert.ok((await post(`/api/sessions/${id}`, { agent_id: "research" })).status < 300);
   let shown = [];
   for (const deadline = Date.now() + 5000; Date.now() < deadline && !shown.length; await sleep(50)) shown = notices((await session(id)).chat);

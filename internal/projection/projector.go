@@ -244,6 +244,8 @@ type Snapshot struct {
 	Owner                string             `json:"owner,omitempty"`
 	Stale                bool               `json:"projection_stale,omitempty"`
 	StaleReason          string             `json:"projection_stale_reason,omitempty"`
+
+	InitialAgentPending bool `json:"initial_agent_pending,omitempty"`
 }
 
 type ModelAvailability struct {

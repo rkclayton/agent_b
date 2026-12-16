@@ -254,8 +254,9 @@ type Message struct {
 }
 
 type MessageAppendData struct {
-	Message Message  `json:"message"`
-	Reply   *Message `json:"reply,omitempty"`
+	Message     Message  `json:"message"`
+	Reply       *Message `json:"reply,omitempty"`
+	StartNotice string   `json:"start_notice,omitempty"`
 }
 type Budget struct {
 	NCtx                int            `json:"n_ctx"`

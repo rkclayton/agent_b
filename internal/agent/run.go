@@ -641,11 +641,15 @@ func (r *Runner) QueueUserAttachments(ctx context.Context, s *session.Session, t
 	return message, nil
 }
 func (r *Runner) AppendUser(s *session.Session, message events.Message) {
-	s.Append(message)
+	startNotice := s.AppendUser(message)
 	// the chat takes its name from this message if it has none yet.
 	// Once, from the user's own words, and never again by the harness.
 	r.nameFromFirstMessage(s, message.Content)
-	r.bus.Publish(events.New(events.MessageAppended, s.ID, "", map[string]any{"message": message}))
+	data := map[string]any{"message": message}
+	if startNotice != "" {
+		data["start_notice"] = startNotice
+	}
+	r.bus.Publish(events.New(events.MessageAppended, s.ID, "", data))
 }
 
 func serviceIdentityUnavailableData(reason string) map[string]any {

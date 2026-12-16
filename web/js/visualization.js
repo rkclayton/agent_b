@@ -38,7 +38,7 @@ function listen(view) {
       frame.dataset.csv=String(message.csv);
       frame.dataset.filled=String(message.filled===true);
       frame.dataset.title=typeof message.title==="string" ? message.title.slice(0,100) : "";
-      frame.dispatchEvent(new Event("export-ready"));
+      frame.dispatchEvent(new CustomEvent("export-ready"));
     }
     if (Number.isFinite(message.height) && message.height > 0) {
       const height = `${Math.min(Math.ceil(message.height), heightLimit)}px`;

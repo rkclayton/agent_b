@@ -177,6 +177,7 @@ export function createSpeech(platform = globalThis) {
         const reserve = rate >= 1 ? 1 : 5 + Number(rate < .25);
         while (queue.length < Math.min(reserve, chunks.length)) enqueue();
         if (reserve > 1) await queue.at(-1);
+        let previous, playAt = 0;
         while (queue.length) {
           const item = await queue.shift();
           if (signal.aborted) return;
@@ -186,13 +187,20 @@ export function createSpeech(platform = globalThis) {
           const source = audio.createBufferSource();
           source.buffer = buffer;
           source.connect(audio.destination);
-          await new Promise(resolve => {
+          const startAt = Math.max(playAt, audio.currentTime + .015);
+          playAt = startAt + buffer.duration;
+          const played = new Promise(resolve => {
             const onAbort = () => { source.stop(); resolve(); };
             source.onended = () => { signal.removeEventListener("abort", onAbort); resolve(); };
             signal.addEventListener("abort", onAbort, { once: true });
-            source.start();
+            source.start(startAt);
           });
+          // Schedule the next piece before waiting for the preceding one.
+          // The audio clock keeps the seam even when the page's callback is late.
+          if (previous) await previous;
+          previous = played;
         }
+        if (previous) await previous;
       } catch (error) {
         if (!signal.aborted && error.status === 410) {
           speak(id, text, "");

@@ -27,11 +27,12 @@ test("Kokoro prepares one piece ahead and stops playback with the request", asyn
   const playback = [];
   const requests = [];
   class AudioContext {
+    currentTime = 0;
     resume() { return Promise.resolve(); }
     close() { return Promise.resolve(); }
     decodeAudioData(data) { return Promise.resolve({ duration: 1, text: data }); }
     createBufferSource() {
-      return { connect() {}, start() { playback.push(this); }, stop() { this.onended(); } };
+      return { connect() {}, start(at) { playback.push(at); }, stop() { this.onended(); } };
     }
   }
   const voice = createSpeech({...fakeSpeechPlatform().platform, AudioContext});
@@ -41,7 +42,7 @@ test("Kokoro prepares one piece ahead and stops playback with the request", asyn
   });
   voice.speak("one", "Start here. Now a second sentence. This is a third clause.", "kokoro:af_heart");
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(playback.length, 1);
+  assert.deepEqual(playback, [.015, 1.015]);
   assert.deepEqual(requests.map(request => request.text), ["Start here.", "Now a second sentence. This is a third clause."]);
   voice.stop();
   assert.ok(requests.every(request => request.signal.aborted));

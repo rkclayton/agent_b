@@ -186,6 +186,9 @@ func (s *Sender) Observe(eventType, at string, data map[string]any) bool {
 			picked = nil
 		}
 	case "run.stopped":
+		if picked["reason"] == "tasks_stuck" {
+			picked["reason"] = "cycle"
+		}
 		// Journal timings are grouped under time. Only the documented buckets go on the wire.
 		if timing, ok := data["time"].(map[string]any); ok && picked != nil {
 			for _, key := range []string{"total_ms", "model_ms", "tool_ms", "waiting_ms", "compaction_ms", "prompt_ms", "generation_ms", "retry_wait_ms"} {

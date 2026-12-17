@@ -192,6 +192,20 @@ func TestARunStoppedArrivesAsCountsAndNothingElse2jg(t *testing.T) {
 	}
 }
 
+func TestTaskListStopUsesSupportedWireReason(t *testing.T) {
+	sink := &capture{}
+	sender, _ := newSender(t, sink)
+	data := map[string]any{"reason": "tasks_stuck", "turns": 2, "model_class": "local"}
+	sender.Observe("run.stopped", "2026-09-26T17:00:00Z", data)
+	sender.Flush()
+	if sink.count() != 1 || !strings.Contains(string(sink.bodies[0]), `"reason":"cycle"`) {
+		t.Fatal("task stop must use the supported wire reason")
+	}
+	if data["reason"] != "tasks_stuck" {
+		t.Fatal("wire conversion changed the journal reason")
+	}
+}
+
 // Offline then online: the queue drains in order, and a batch older than the
 // backlog window is dropped rather than sent stale.
 func TestTheQueueDrainsInOrderAndExpires2jg(t *testing.T) {

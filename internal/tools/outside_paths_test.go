@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"harness/internal/config"
+	"harness/internal/hostplatform"
 	"harness/internal/session"
 )
 
@@ -164,7 +165,11 @@ func TestOutsidePathCardIsNotRaisedWithTheServiceIdentityOn(t *testing.T) {
 		started = true
 		return completedShellProcess{}, nil
 	}
-	detail := NewRunScript(shell).CallDetailed(context.Background(), &session.Session{ID: "svc", Workspace: root}, map[string]any{"language": "powershell", "source": `[System.IO.File]::ReadAllLines("C:\Windows\win.ini")`})
+	source := `[System.IO.File]::ReadAllLines("C:\Windows\win.ini")`
+	if !hostplatform.Desktop {
+		source = "cat /etc/hosts"
+	}
+	detail := NewRunScript(shell).CallDetailed(context.Background(), &session.Session{ID: "svc", Workspace: root}, map[string]any{"language": hostplatform.ScriptLanguage, "source": source})
 	if detail.OperatorOverrideReason != "" || !started {
 		t.Fatalf("with the service identity on the script runs under that identity: %+v started=%t", detail, started)
 	}

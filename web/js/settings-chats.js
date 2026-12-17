@@ -26,7 +26,7 @@ export const kokoroVoices = [["af_heart", "Heart"], ["af_bella", "Bella"], ["am_
 export function voiceSetting(context) {
   const selected = context.store.config.chat?.read_aloud_voice || "";
   const names = new Set(speech.localVoices().map(voice => voice.name).filter(Boolean));
-  const options = [{value: "", label: "Windows default"}];
+  const options = [{value: "", label: context.store.headless ? "Browser default" : "Windows default"}];
   for (const name of names) options.push({value: name, label: name});
   if (context.kokoro?.supported) {
     if (context.kokoro.size) {
@@ -67,7 +67,7 @@ export function renderChatsPage(context) {
     ${context.field("chat.text_size", "text size", `<input class="setting-input number" type="number" min="9" max="32" step="1" data-path="chat.text_size" data-kind="number" value="${context.attr(size)}">`)}
     ${context.menuSetting("chat.typeface", "typeface", faces, chosen, "font-menu")}
     ${voiceSetting(context)}
-    ${kokoroControls(context)}
+    ${context.store.headless ? context.row("Kokoro", "The bundled runtime is available on Windows.") : kokoroControls(context)}
     ${context.menuSetting("chat.text_color", "text colour", colors, chat.text_color || "default", "colour-menu")}
     ${context.subhead("Window")}
     ${context.menuSetting("background_color", "background colour", BACKGROUND_COLORS.map(([value,label])=>({value,label})), context.store.config.background_color || "graphite", "colour-menu")}`;

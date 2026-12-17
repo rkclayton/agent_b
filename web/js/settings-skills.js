@@ -73,7 +73,8 @@ export function renderSkillsPage(context) {
     const label = tool.name;
     const locked = store.replay ? "Read-only" : selected === "agent_b" && label !== "image" ? "Built-in agent" : fixed ? "Always enabled" : "";
     const imageState = enabledTools.has(label) ? imageReadiness : { state: "off" };
-    const status = label === "image" ? `<span class="image-readiness" data-state="${attr(imageState?.state || "")}" role="status"><span aria-hidden="true">${imageState?.state === "ready" ? "●" : imageState?.state === "unavailable" ? "!" : "○"}</span> ${html(imageReadinessText(imageState))}</span>` : "";
+    const imageLabel = store.headless && imageState?.state === "illustration" ? "Raster edits only · SVG renderer unavailable on Linux" : imageReadinessText(imageState);
+    const status = label === "image" ? `<span class="image-readiness" data-state="${attr(imageState?.state || "")}" role="status"><span aria-hidden="true">${imageState?.state === "ready" ? "●" : imageState?.state === "unavailable" ? "!" : "○"}</span> ${html(imageLabel)}</span>` : "";
     const controls = label === "image" && expanded.has("tool:image") ? renderImageRouting(context) : label === "code" && expanded.has("tool:code") ? renderLanguageSetup(context) : "";
     return capabilityRow(context, {
       kind: "tool", name: label, selected, purpose: toolLabels[label]?.[1] || "", locked, status,

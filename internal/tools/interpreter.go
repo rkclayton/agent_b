@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"harness/internal/hostplatform"
 )
 
 // an interpreter is resolved to a real executable, never launched by
@@ -26,13 +28,19 @@ const appExecutionAliasFolder = "windowsapps"
 // refused BEFORE launch rather than attempted.
 func usableInterpreter(name string) (string, string) {
 	candidates := interpreterCandidates(name)
+	if name == "python" && !hostplatform.Desktop {
+		candidates = append(interpreterCandidates("python3"), candidates...)
+	}
 	for _, candidate := range candidates {
 		if reason := unusableInterpreter(candidate); reason == "" {
 			return candidate, ""
 		}
 	}
 	if len(candidates) == 0 {
-		return "", fmt.Sprintf("%s is not installed on this host, or is not on PATH. Install it and restart Agent_b, or use powershell.", name)
+		return "", fmt.Sprintf("%s is not installed on this host, or is not on PATH. Install it and restart Agent_b, or use %s.", name, hostplatform.ScriptLanguage)
+	}
+	if !hostplatform.Desktop {
+		return "", fmt.Sprintf("no usable %s interpreter: %s. Install %s and add it to PATH.", name, unusableInterpreter(candidates[0]), name)
 	}
 	return "", fmt.Sprintf("no usable %s interpreter: %s. Install %s properly (a Microsoft Store alias stub cannot be used, because it opens a dialog on the desktop) and restart Agent_b.", name, unusableInterpreter(candidates[0]), name)
 }

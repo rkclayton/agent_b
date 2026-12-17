@@ -47,18 +47,18 @@ type storedBrokerPairing struct {
 
 // BrokerClient is the live host Settings talks to.
 type BrokerClient struct {
-	account              accountClient
-	accountJoin          chan struct{}
-	accountRelayUntil    time.Time
-	openChat             *phoneStreamState
-	identity             broker.Identity
-	dial                 broker.Dialer
-	stun                 string // item 34d: the broker host's STUN service, host:3478
-	client               *broker.Client
-	identityStore        *credential.Store
-	pairingStore         *credential.Store
-	pairingLog           string
-	logMu                sync.Mutex
+	account           accountClient
+	accountJoin       chan struct{}
+	accountRelayUntil time.Time
+	openChat          *phoneStreamState
+	identity          broker.Identity
+	dial              broker.Dialer
+	stun              string // item 34d: the broker host's STUN service, host:3478
+	client            *broker.Client
+	identityStore     *credential.Store
+	pairingStore      *credential.Store
+	pairingLog        string
+	logMu             sync.Mutex
 
 	mu             sync.Mutex
 	offer          *broker.PairingOffer
@@ -153,11 +153,11 @@ func NewBrokerClient(address string, dataRoot ...string) (*BrokerClient, error) 
 	}
 	if len(dataRoot) == 1 {
 		client.pairingLog = filepath.Join(dataRoot[0], "logs", "pairing.log")
-		identityStore, err := credential.NewNamed(dataRoot[0], "broker-identity")
+		identityStore, err := credential.NewPairingStore(dataRoot[0], "broker-identity")
 		if err != nil {
 			return nil, err
 		}
-		pairingStore, err := credential.NewNamed(dataRoot[0], "broker-pairing")
+		pairingStore, err := credential.NewPairingStore(dataRoot[0], "broker-pairing")
 		if err != nil {
 			return nil, err
 		}

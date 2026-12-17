@@ -64,6 +64,7 @@ type Store struct {
 	machinePath string
 	account     string
 	tempPrefix  string
+	localKey    bool
 }
 
 func New(dataRoot string) *Store {
@@ -90,6 +91,14 @@ func NewNamed(dataRoot, name string) (*Store, error) {
 		legacyPath: filepath.Join(dataRoot, legacyPrefix+name+".dpapi"),
 		tempPrefix: connectionFilePrefix + name + "-*",
 	}, nil
+}
+
+// NewPairingStore keeps the broker keys in the platform's private storage.
+func NewPairingStore(dataRoot, name string) (*Store, error) {
+	if name != "broker-identity" && name != "broker-pairing" {
+		return nil, errors.New("unknown pairing key")
+	}
+	return pairingStore(dataRoot, name)
 }
 
 func (s *Store) Path() string { return s.path }
@@ -121,6 +130,9 @@ func (s *Store) Status() Status {
 }
 
 func (s *Store) Read() ([]byte, error) {
+	if s.localKey {
+		return readPairingKey(s.path)
+	}
 	path := s.readPath()
 	// (b), read side: the access list is checked BEFORE the file is opened, so a
 	// blob whose protection has been widened is never decrypted at all.
@@ -146,6 +158,12 @@ func (s *Store) Read() ([]byte, error) {
 func (s *Store) Write(password []byte) error {
 	if len(password) == 0 {
 		return errors.New("password is required")
+	}
+	if s.localKey {
+		if err := tightenPairingMode(filepath.Dir(s.path), 0700, true); err != nil {
+			return err
+		}
+		return s.writeProtected(s.path, password, nil)
 	}
 	protected, err := protect(password)
 	if err != nil {

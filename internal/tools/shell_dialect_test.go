@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"harness/internal/config"
+	"harness/internal/hostplatform"
 	"harness/internal/session"
 )
 
@@ -91,6 +92,12 @@ func TestTheShellToolDescriptionNamesTheDialect(t *testing.T) {
 	shell := NewShell(cfg.Shell)
 	shell.Configure(cfg)
 	description := shell.Description()
+	if !hostplatform.Desktop {
+		if !strings.Contains(description, "Use sh syntax.") || !strings.Contains(NewRunScript(shell).Description(), "POSIX sh") {
+			t.Fatalf("Linux did not describe its native shell: %q", description)
+		}
+		return
+	}
 	if !strings.Contains(description, "PowerShell 7") && !strings.Contains(description, "PowerShell 5.1") {
 		t.Fatalf("the description names no dialect: %q", description)
 	}
@@ -111,6 +118,9 @@ func TestTheShellToolDescriptionNamesTheDialect(t *testing.T) {
 // themselves then do (a missing path, a failing test) is the shell's own
 // ordinary result, which the model reads.
 func TestTheSeventeenChainTapesNoLongerDieOnTheOperator(t *testing.T) {
+	if !hostplatform.Desktop {
+		t.Skip("requires the actual Windows PowerShell interpreter")
+	}
 	if testing.Short() {
 		t.Skip("short mode runs no interpreter")
 	}
@@ -161,6 +171,12 @@ func TestTheHostFindingNamesTheShellBehindTheTool(t *testing.T) {
 	finding := ShellHostFinding(cfg.Shell)
 	if !strings.HasPrefix(finding, "shell: ") {
 		t.Fatalf("finding %q", finding)
+	}
+	if !hostplatform.Desktop {
+		if finding != "shell: sh (/bin/sh)" {
+			t.Fatalf("Linux host finding %q", finding)
+		}
+		return
 	}
 	if powerShell7() != "" {
 		if !strings.Contains(finding, "PowerShell 7") || !strings.Contains(finding, "natively") {

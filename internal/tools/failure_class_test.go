@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"harness/internal/config"
+	"harness/internal/hostplatform"
 )
 
 func TestFailureClassAtToolBoundary(t *testing.T) {
@@ -101,7 +102,7 @@ func TestCommandProcessFailureClass(t *testing.T) {
 		args map[string]any
 	}{
 		{"shell", map[string]any{"command": "echo example"}},
-		{"run_script", map[string]any{"language": "powershell", "source": "echo example"}},
+		{"run_script", map[string]any{"language": hostplatform.ScriptLanguage, "source": "echo example"}},
 	} {
 		out := registry.CallDetailed(t.Context(), chat, tc.name, tc.args)
 		if out.OK || out.FailureClass != FailureExitNonzero || !strings.Contains(out.Content, "exit=7") {

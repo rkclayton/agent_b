@@ -22,6 +22,7 @@ import (
 
 	"harness/internal/attachment"
 	"harness/internal/config"
+	"harness/internal/hostplatform"
 	"harness/internal/llm"
 	"harness/internal/session"
 )
@@ -42,6 +43,9 @@ func (i *Image) SetRasterizer(render func(context.Context, string, int, int) ([]
 func NewImage() *Image      { return &Image{} }
 func (*Image) Name() string { return "image" }
 func (*Image) Description() string {
+	if !hostplatform.Desktop {
+		return "Make or change pictures. Generate through a configured provider or apply edits to a raster image already in the chat. Use symbols:true to list diagram symbols for visualization."
+	}
 	return `Make or change pictures. In Automatic without an image provider, draw your own SVG and save it as SVG and PNG. Use symbols:true to list diagram icons. Example:
 <svg viewBox='0 0 120 80'>
 <ab-icon name='server' x='48' y='24'/>
@@ -75,6 +79,9 @@ func ImageEffect(decision config.ImageDecision, args map[string]any) string {
 
 func ImageSchemaFor(decision config.ImageDecision, schema map[string]any) {
 	properties, _ := schema["properties"].(map[string]any)
+	if !hostplatform.Desktop {
+		delete(properties, "svg")
+	}
 	field := func(name, description string) {
 		if spec, ok := properties[name].(map[string]any); ok {
 			spec["description"] = description

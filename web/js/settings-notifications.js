@@ -8,12 +8,13 @@ export function renderNotificationsPage(pageContext) {
 	const phone = notificationStatus?.phone || "not paired";
 	const config = store.config?.notifications || {};
 	const switchFor = (path, on) => `<button type="button" class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on ? "true" : "false"}" data-action="config-toggle" data-path="${path}" data-value="${!on}"><span></span></button>`;
-	return `${subhead("This PC")}
+	const desktop = store.headless ? row("desktop notifications", "Unavailable on a headless Linux host.") : `
 		${row("on", switchFor("notifications.desktop", config.desktop ?? !!notificationStatus?.desktop))}
 		${row("needs you", switchFor("notifications.desktop_needs_you", config.desktop_needs_you !== false))}
 		${row("finished", switchFor("notifications.desktop_finished", config.desktop_finished !== false))}
 		${row("scheduled results", switchFor("notifications.desktop_scheduled", config.desktop_scheduled !== false))}
-		${row("test", `<button type="button" data-action="test-notification" data-id="desktop" ${notificationBusy ? "disabled" : ""}>Send test</button>`)}
+		${row("test", `<button type="button" data-action="test-notification" data-id="desktop" ${notificationBusy ? "disabled" : ""}>Send test</button>`)}`;
+	return `${subhead("This PC")}${desktop}
 		${subhead("Phone")}
 		${row("state", `<span>${html(phone === "ready" ? "on · ready" : `off · ${phone}`)}</span>`)}
 		${row("test", `<button type="button" data-action="test-notification" data-id="phone" ${notificationBusy ? "disabled" : ""}>Send test</button>`)}

@@ -1044,7 +1044,8 @@ func (x *runState) readAnswer() runOutcome {
 		}
 		stopReason, stopDetail := "done", ""
 		continueAnnouncedAction := false
-		if strings.TrimSpace(finalContent) == "" {
+		emptyReply := strings.TrimSpace(finalContent) == ""
+		if emptyReply && len(open) == 0 {
 			if reasoning := strings.TrimSpace(visibleReasoning); reasoning != "" {
 				finalContent = reasoning + "\n\n[answer taken from the model's reasoning]"
 				stopReason, stopDetail = "reply_empty_reasoning_shown", "reply empty — reasoning shown"
@@ -1060,6 +1061,9 @@ func (x *runState) readAnswer() runOutcome {
 			}
 		}
 		r.stage(x.s, x.runID, x.turn, "append", func() {
+			if emptyReply && len(open) > 0 {
+				return
+			}
 			if x.occurrence != nil && !continueAnnouncedAction && (len(open) == 0 || stopReason != "done") {
 				if stopReason == "done" {
 					x.occurrence.KeepAnswer(finalContent, x.turn)

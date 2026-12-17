@@ -38,12 +38,30 @@ func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
 		{"unchanged", "tasks_stuck", "two reminders", 2, 2},
 		{"changed without calls", "tasks_stuck", "three reminders", 3, 3},
 		{"empty", "done", "", 1, 0},
+		{"open tasks after empty reply", "tasks_stuck", "two reminders", 2, 2},
+		{"open tasks after reasoning only", "tasks_stuck", "two reminders", 2, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			emptyFirst := strings.HasPrefix(tc.name, "open tasks after")
 			var chat *session.Session
 			var requests atomic.Int32
 			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				turn := requests.Add(1)
+				if emptyFirst && turn == 1 {
+					delta := map[string]any{}
+					if tc.name == "open tasks after reasoning only" {
+						delta["reasoning_content"] = "I will continue the work."
+					}
+					w.Header().Set("Content-Type", "text/event-stream")
+					writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": delta, "finish_reason": "stop"}}})
+					return
+				}
+				if emptyFirst && turn == 2 {
+					body, _ := io.ReadAll(r.Body)
+					if !bytes.Contains(body, []byte("2 tasks still open")) || bytes.Contains(body, []byte("answer taken from the model")) {
+						t.Error("the next request must have the reminder without a promoted answer")
+					}
+				}
 				if tc.name == "cleared by tool" && turn == 2 {
 					body, _ := io.ReadAll(r.Body)
 					if !bytes.Contains(body, []byte("tasks still open")) || !bytes.Contains(body, []byte("[harness note]")) {
@@ -67,7 +85,9 @@ func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
 			cfg.Approval.Mode = config.ApprovalModeOff
 			runner.tools = tools.New(tools.NewTodo())
 			chat.ToolsEnabled["todo"] = true
-			if tc.name != "empty" {
+			if emptyFirst {
+				chat.SetTaskItems([]events.TaskItem{{Text: "First task", Status: "pending"}, {Text: "Second task", Status: "pending"}})
+			} else if tc.name != "empty" {
 				chat.SetTaskItems([]events.TaskItem{{Text: "First task", Status: "done"}, {Text: "Second task", Status: "pending"}})
 			}
 			chat.Append(events.Message{ID: "start", Role: "user", Content: "go", Category: "history"})
@@ -78,7 +98,7 @@ func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
 			for _, message := range chat.MessagesCopy() {
 				if message.Category == "task_nudge" {
 					nudges++
-					if message.Role != "harness" || strings.Contains(message.Content, "First task") {
+					if message.Role != "harness" || strings.Contains(message.Content, "First task") != emptyFirst {
 						t.Fatalf("unexpected reminder: %+v", message)
 					}
 				}

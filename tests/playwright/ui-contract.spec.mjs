@@ -867,11 +867,24 @@ test("323 holds the pause timer and shows only worked time", async ({ browser },
           reason: "done", time: { total_ms: 80000, waiting_ms: 60000, model_ms: 18000, tool_ms: 2000 } } } }],
         true, { pending_approval: null, run: { status: "idle", last_run_id: "run" } });
       if (width === 304) await showChat();
-      await expect(page.locator(".chat-turn-end")).toContainText(/Done\s*·\s*20s/);
+      await expect(page.locator(".chat-turn-end")).toContainText(/Done\s*·\s*<1 min/);
       await page.locator(".chat-work-summary-toggle").scrollIntoViewIfNeeded();
       const failures = await page.evaluate(collectLayoutSnapshot, "body").then(auditLayoutSnapshot);
       expect(failures.filter(({ element }) => element.includes("chat-turn-end") || element.includes("chat-work-summary"))).toEqual([]);
       await page.screenshot({ path: testInfo.outputPath("finished-" + width + ".png") });
+      const endedAt = new Date(new Date().setHours(14, 49, 0, 0)).toISOString();
+      await fixture.emit([tool, { type: "notice", key: "empty-stop", run_id: "run", event: {
+        type: "run.stopped", ts: endedAt, data: { reason: "reply_empty_reasoning_shown", time: { total_ms: 1_439_300 } },
+      } }], true, { pending_approval: null, run: { status: "idle", last_run_id: "run" } });
+      if (width === 304) await showChat();
+      const ended = /Ended: the model sent an empty reply\s*·\s*24 min\s*·\s*2:49\s*PM/i;
+      await expect(page.locator(".chat-turn-end")).toContainText(ended);
+      await expect(page.locator(".chat-notice-row").last()).toContainText(ended);
+      await expect(page.locator(".chat-notice-row").last()).not.toContainText(/failed|1439/i);
+      await expect(page.locator(".chat-notice-row").last()).not.toHaveClass(/\balarm\b/);
+      const endedLayout = await page.evaluate(collectLayoutSnapshot, "body").then(auditLayoutSnapshot);
+      expect(endedLayout.filter(({ element }) => /chat-turn-end|chat-notice-row/.test(element))).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath("ended-635-" + width + ".png") });
     }
   } finally {
     await fixture.context.close();

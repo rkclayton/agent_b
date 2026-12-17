@@ -14,7 +14,7 @@ type Todo struct{}
 func NewTodo() *Todo       { return &Todo{} }
 func (*Todo) Name() string { return "todo" }
 func (*Todo) Description() string {
-	return "Read this chat's tasks with action=read, or replace them with items. An empty items array clears the list."
+	return "For jobs with more than a couple of steps, write a task list before starting. Mark items done as they finish and read the list before replying. Use action=read to view it, or replace it with items. An empty items array clears the list."
 }
 func (*Todo) Schema() map[string]any {
 	task := map[string]any{"type": "object", "properties": map[string]any{

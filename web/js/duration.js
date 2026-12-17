@@ -7,6 +7,15 @@ export function formatRunTime(milliseconds) {
   return `${Math.floor(seconds / 3600)}h ${pad(Math.floor(seconds / 60) % 60)}m`;
 }
 
+export function formatEndedRunTime(milliseconds) {
+  const value = Number(milliseconds);
+  if (!Number.isFinite(value) || value < 60_000) return "<1 min";
+  const minutes = Math.round(value / 60_000);
+  if (minutes < 60) return `${minutes} min`;
+  const remainder = minutes % 60;
+  return `${Math.floor(minutes / 60)} hr${remainder ? ` ${remainder} min` : ""}`;
+}
+
 export function formatDuration(milliseconds) {
   if (milliseconds === undefined || milliseconds === null || !Number.isFinite(Number(milliseconds))) return "";
   const value = Math.max(0, Number(milliseconds));

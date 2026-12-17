@@ -12,7 +12,7 @@ import { setWaitProgress, waitElement } from "./wait.js";
 import { operatorLogEntry } from "./operator-log.js";
 import { operatorExpiryText } from "./operator-status.js";
 import { createThinkingRenderer } from "./reasoning.js";
-import { formatDuration, formatRunTime } from "./duration.js";
+import { formatDuration, formatEndedRunTime } from "./duration.js";
 import { compactionFilesSummary } from "./compaction-row.js";
 import { createAttachmentBubble, createDeliveredFile, createFileChip, deliveredSVGURL, fileURL, filesFromResponse, probeFile } from "./deliverables.js";
 import { createApprovalCard } from "./approval.js";
@@ -1120,20 +1120,24 @@ function modelWaitHover(session) {
 
 // item 388: under each finished turn, one line: how it ended, the run's time, when, and the answer's controls
 const stoppedByYou = new Set(["aborted_mid_run", "aborted_mid_tool", "aborted_mid_model", "user_stop", "cancellation_requested"]);
+const emptyReplyStops = new Set(["reply_empty", "reply_empty_reasoning_shown"]);
 const endedWords = { model_unreachable: "the model server stopped answering", model_error: "the model server returned an error", model_stream_exhausted: "the model's answer was cut off", length: "the answer reached its length limit", context_exhausted: "the conversation filled the model's window", wall_clock: "the time backstop was reached", cycle: "it repeated itself", malformed_turn: "the model's tool call was cut off", connection_not_runnable: "the connection cannot run", workspace_not_runnable: "the working folder cannot be used", reply_empty: "the model sent an empty reply", reply_empty_reasoning_shown: "the model sent an empty reply" };
+function runEndClock(ended) {
+  const clock = { hour: "numeric", minute: "2-digit" };
+  return ended.toDateString() === new Date().toDateString() ? ended.toLocaleTimeString([], clock) : ended.toLocaleString([], { month: "short", day: "numeric", ...clock });
+}
 function turnEndLine(view, entry, stepsMS, actions) {
   const line = view.endLine ||= Object.assign(document.createElement("div"), { className: "chat-turn-end" });
   const parts = view.endParts ||= { state: document.createElement("span"), time: document.createElement("span"), at: document.createElement("time"), dots: [0, 1].map(() => Object.assign(document.createElement("span"), { className: "chat-turn-end-dot", textContent: "·" })) };
   const outcome = entry.outcome || {}, reason = outcome.reason || "done";
-  const state = reason === "done" ? "" : stoppedByYou.has(reason) ? "stopped" : "failed";
+  const state = reason === "done" ? "" : stoppedByYou.has(reason) ? "stopped" : "ended";
   setText(parts.state, !state ? "Done" : state === "stopped" ? "Stopped by you" : `Ended: ${endedWords[reason] || reason.replaceAll("_", " ")}`);
-  parts.state.className = `chat-turn-end-state ${state}`.trim();
-  setText(parts.time, formatRunTime(outcome.time ? activeRunMS(outcome.time) : stepsMS));
+  parts.state.className = `chat-turn-end-state ${emptyReplyStops.has(reason) ? "" : state}`.trim();
+  setText(parts.time, formatEndedRunTime(outcome.time ? activeRunMS(outcome.time) : stepsMS));
   const ended = new Date(entry.endedAt || entry.items.findLast((item) => item?.responded_at)?.responded_at || "");
   const known = Number.isFinite(ended.getTime());
   if (known) {
-    const today = ended.toDateString() === new Date().toDateString();
-    setText(parts.at, today ? ended.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ended.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
+    setText(parts.at, runEndClock(ended));
     setAttribute(parts.at, "datetime", ended.toISOString());
     setAttribute(parts.at, "title", ended.toLocaleString([], { dateStyle: "full", timeStyle: "medium" }));
   }
@@ -1890,7 +1894,8 @@ function noticeDisclosure(content, entry) {
   }
   if (content.hidden || !content.textContent || type === "approval.required") return content;
   const alarm = content.classList.contains("alarm") || content.classList.contains("operator-mode-enabled");
-  const failed = alarm && type !== "operator.context" && type !== "memory.noted" && !String(data.reason || "").startsWith("aborted_");
+  const runStopped = type === "run.stopped";
+  const failed = alarm && !runStopped && type !== "operator.context" && type !== "memory.noted" && !String(data.reason || "").startsWith("aborted_");
   const short = {
     "compaction": "Compacted context",
     "memory.noted": "Noted for next session",
@@ -1906,7 +1911,9 @@ function noticeDisclosure(content, entry) {
   const phrase = short || content.firstChild?.textContent?.trim() || content.textContent.trim();
   const view = createWorkDisclosure();
   const duration = type === "compaction" ? [data.duration_ms, data.ms].find(value => Number.isFinite(value) && value > 0) : data.ms || data.duration_ms || activeRunMS(data.time);
-  updateWorkDisclosure(view, `${phrase}${failed && !/\bfailed\b/i.test(phrase) ? " · failed" : ""}`, duration || type !== "compaction" ? formatDuration(duration) : "", alarm, content.textContent);
+  const time = runStopped ? (data.time && !emptyReplyStops.has(data.reason) ? formatEndedRunTime(duration) : "") :
+    (duration || type !== "compaction" ? formatDuration(duration) : "");
+  updateWorkDisclosure(view, `${phrase}${failed && !/\bfailed\b/i.test(phrase) ? " · failed" : ""}`, time, alarm, content.textContent);
   view.detail.append(content);
   return view.root;
 }
@@ -2014,10 +2021,14 @@ function noticeContent(session, entry, actionable) {
 		} else if (sizeRefusalNotice(event)) {
 			content.classList.add("chat-size-refusal");
 			content.textContent = data.detail;
-		} else if (data.reason === "reply_empty_reasoning_shown" || data.reason === "reply_empty" || data.reason === "tasks_stuck") {
+		} else if (emptyReplyStops.has(data.reason)) {
+			const ended = new Date(event.ts || "");
+			content.textContent = [`Ended: ${endedWords[data.reason]}`, data.time && formatEndedRunTime(activeRunMS(data.time)),
+				Number.isFinite(ended.getTime()) && runEndClock(ended)].filter(Boolean).join(" · ");
+		} else if (data.reason === "tasks_stuck") {
 			content.textContent = data.detail || reason;
     } else if (data.reason !== "done") content.textContent = `stopped: ${reason}${data.detail ? ` · ${data.detail}` : ""}`;
-    if (data.reason !== "done") content.classList.add("alarm");
+    if (data.reason !== "done" && !emptyReplyStops.has(data.reason)) content.classList.add("alarm");
   } else if (event.type === "run.queued") content.textContent = data.behind ? `waiting for model · behind ${data.behind}` : `waiting for a slot (position ${data.position})`;
   else if (event.type === "run.aborted") {
     const pathCount = Array.isArray(data.possibly_written_paths) ? data.possibly_written_paths.length : 0;

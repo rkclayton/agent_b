@@ -1499,7 +1499,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .earlier-attempt summary { color:var(--mute); cursor:pointer; }
 .chat-turn-end-state { color: var(--ink); }
 .chat-turn-end-state.stopped { color: var(--trace); }
-.chat-turn-end-state.failed { color: var(--alarm); overflow-wrap: anywhere; }
+.chat-turn-end-state.ended { color: var(--alarm); overflow-wrap: anywhere; }
 .chat-turn-end-dot { opacity: .6; }
 .chat-response-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); min-width: 0; }
 .chat-response-actions .chat-response-action { display: inline-grid; place-items: center; width: 26px; height: 26px; min-height: 26px; margin: 0; padding: 0; border: 0; box-shadow: none; background: transparent; color: var(--ink); }

@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1353,6 +1354,11 @@ func (p *connectedPhone) waitIdle(t *testing.T, sessionID string, want int) int 
 // livePair pairs two fresh identities through the broker and closes the pairing links.
 func livePair(t *testing.T, ctx context.Context, address string) (agent, device Identity, pairingID []byte, pairingHex string) {
 	t.Helper()
+	return livePairWithTeardown(t, ctx, address, true)
+}
+
+func livePairWithTeardown(t *testing.T, ctx context.Context, address string, tracked bool) (agent, device Identity, pairingID []byte, pairingHex string) {
+	t.Helper()
 	agent, device = newLiveIdentity(t), newLiveIdentity(t)
 	pairAgent, pairDevice := dialLive(t, ctx, address, "agent", agent), dialLive(t, ctx, address, "device", device)
 	code, raw, err := NewPairingCode()
@@ -1370,8 +1376,10 @@ func livePair(t *testing.T, ctx context.Context, address string) (agent, device 
 	}
 	pairDevice.waitFor(t, FramePairPeer, 20*time.Second)
 	pairingID = mustDecodeHex(t, peer.PairingID)
-	teardown := trackLivePairing(t, address, "agent", agent, pairingID)
-	t.Cleanup(teardown.cleanup)
+	if tracked {
+		teardown := trackLivePairing(t, address, "agent", agent, pairingID)
+		t.Cleanup(teardown.cleanup)
+	}
 	transcript := TranscriptHash(pairingID, agent.SigningPublic(), agent.AgreementPublic(), device.SigningPublic(), device.AgreementPublic())
 	for _, side := range []struct {
 		endpoint *liveEndpoint
@@ -1385,6 +1393,100 @@ func livePair(t *testing.T, ctx context.Context, address string) (agent, device 
 	_ = pairAgent.transport.Close(1000, "paired")
 	_ = pairDevice.transport.Close(1000, "paired")
 	return agent, device, pairingID, peer.PairingID
+}
+
+func TestLoopbackPhonePCRemoval3ah(t *testing.T) {
+	address, state := os.Getenv("AGENTB_PC_REMOVAL_LOOPBACK"), os.Getenv("AGENTB_PC_REMOVAL_STATE")
+	if address == "" || state == "" {
+		t.Skip("requires a disposable loopback broker and its state file")
+	}
+	endpoint, err := url.Parse(address)
+	if err != nil || !net.ParseIP(endpoint.Hostname()).IsLoopback() {
+		t.Fatal("PC removal test requires a loopback address")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	for _, fromPhone := range []bool{false, true} {
+		pc, phone, pairingID, pair := livePairWithTeardown(t, ctx, address, false)
+		desktop := dialLive(t, ctx, address, "agent", pc)
+		desktop.authenticate(t)
+		_ = desktop.transport.Close(1000, "offline PC")
+		device := NewDeviceClient(phone, Pairing{PairingID: pairingID, DeviceKeyID: pc.KeyID(), DeviceSigning: pc.SigningPublic(), DeviceAgreement: pc.AgreementPublic()})
+		defer device.Close()
+		readPending := func() (string, error) {
+			var saved struct {
+				RemovedLinks map[string]struct {
+					Phone string `json:"notify_key_id"`
+				} `json:"removed_links"`
+			}
+			persisted, err := os.ReadFile(state)
+			if err != nil {
+				return "", err
+			}
+			if err := json.Unmarshal(persisted, &saved); err != nil {
+				return "", err
+			}
+			link, ok := saved.RemovedLinks[pair]
+			if !ok {
+				return "", fmt.Errorf("removed pairing is absent from broker state")
+			}
+			return link.Phone, nil
+		}
+		seen := make(chan string, 1)
+		applied := make(chan string, 1)
+		device.OnPCRemoval(func(keyID string) error {
+			pending, err := readPending()
+			if err != nil || pending != hexID(phone.KeyID()) {
+				return fmt.Errorf("notice must still await acknowledgement while the app applies it: %v", err)
+			}
+			applied <- keyID
+			return nil
+		})
+		if err := device.Connect(ctx, Dial(address), func([]byte) {}, func(event string) {
+			if lastSeen := device.PeerLastSeen(); event == "peer gone" && lastSeen != "" {
+				select {
+				case seen <- lastSeen:
+				default:
+				}
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case stamp := <-seen:
+			if _, err := time.Parse(time.RFC3339, stamp); err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal("offline PEER did not report last_seen")
+		}
+		if fromPhone {
+			err = device.TombstonePC(ctx)
+		} else {
+			err = Tombstone(ctx, Dial(address), pc, pairingID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case key := <-applied:
+			if key != hexID(pc.KeyID()) {
+				t.Fatal("removal arrived for a different PC")
+			}
+		case <-ctx.Done():
+			t.Fatal("device did not apply PC_REMOVED")
+		}
+		for {
+			pending, err := readPending()
+			if err == nil && pending == "" {
+				break
+			}
+			if ctx.Err() != nil {
+				t.Fatal("broker did not commit PC_REMOVED_ACK")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 }
 
 // Item 309: the phone goes and comes back five times while the PC streams a run. The

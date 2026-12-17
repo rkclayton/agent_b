@@ -670,6 +670,7 @@ type peerQueryPayload struct {
 type peerPayload struct {
 	PairingID string `json:"pairing_id"`
 	Connected bool   `json:"connected"`
+	LastSeen  string `json:"last_seen,omitempty"`
 }
 
 type ErrorPayload struct {

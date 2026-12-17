@@ -78,6 +78,9 @@ type DeviceClient struct {
 	telemetry func(string, map[string]any)
 	closed    func(error)
 	stats     *deviceSessionStats
+	removal   *deviceRemovalLink
+	onRemoved func(string) error
+	lastSeen  string
 
 	// item 34d: the direct route (device_direct.go)
 	directOn     bool
@@ -121,6 +124,12 @@ type devicePairing struct {
 	link   Transport
 	peerID string
 	agent  Pairing
+}
+
+type deviceRemovalLink struct {
+	connectionID string
+	receipt      chan tombstoneReceipt
+	waiting      bool // guarded by DeviceClient.mu
 }
 
 // NewDeviceClient builds one from a device identity and, when it is already paired, the
@@ -231,6 +240,7 @@ func (d *DeviceClient) ConfirmPair(ctx context.Context) error {
 	}
 	d.mu.Lock()
 	d.agent = a
+	d.lastSeen = ""
 	d.mu.Unlock()
 	return nil
 }
@@ -254,17 +264,76 @@ func (d *DeviceClient) OnClosed(closed func(error)) {
 	d.mu.Unlock()
 }
 
+// OnPCRemoval opts in to PC_REMOVED notices. Apply the removal durably before
+// returning nil. The callback runs on the receive loop, which sends the ACK
+// after it returns. If applying fails, the broker can replay the notice.
+func (d *DeviceClient) OnPCRemoval(apply func(keyID string) error) {
+	d.mu.Lock()
+	d.onRemoved = apply
+	d.mu.Unlock()
+}
+
+// PeerLastSeen returns the latest timestamp the broker supplied for this pairing.
+func (d *DeviceClient) PeerLastSeen() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.lastSeen
+}
+
+// TombstonePC removes this pairing on the current broker link and waits for
+// its receipt. The PC itself may be offline.
+func (d *DeviceClient) TombstonePC(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	t, removal, pair := d.link, d.removal, d.agent
+	if t == nil || removal == nil || len(pair.PairingID) != 16 || removal.waiting {
+		d.mu.Unlock()
+		return errors.New("broker: PC removal needs a paired link with no removal in progress")
+	}
+	removal.waiting = true
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		removal.waiting = false
+		d.mu.Unlock()
+	}()
+	pairID := hexID(pair.PairingID)
+	if err := sendPCTombstone(t, d.identity, "device", "phone", pairID, removal.connectionID); err != nil {
+		return err
+	}
+	select {
+	case receipt, ok := <-removal.receipt:
+		if !ok {
+			return errors.New("broker: link closed before PC removal was confirmed")
+		}
+		if receipt.KeyID != hexID(pair.DeviceKeyID) || receipt.PairingID != pairID {
+			return errors.New("broker confirmed a different PC removal")
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Connect authenticates as the device and serves the link on its own goroutine until
 // Close or the context ends. received is given each opened message, in order, on a
 // goroutine of its own, so it may call Send (item 2wp); event gets one line per session
 // change, "peer connected" or "peer gone" as the PC comes and goes (item 2wq), and
 // "closed: <why>" when the link ends on its own.
 func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([]byte), event func(string)) error {
-	if len(d.Pairing().PairingID) != 16 {
+	d.mu.Lock()
+	pairID, canReceiveRemoval := d.agent.PairingID, d.onRemoved != nil
+	d.mu.Unlock()
+	if len(pairID) != 16 && (len(pairID) != 0 || !canReceiveRemoval) {
 		return errors.New("broker: not paired")
 	}
 	ctx, stop := context.WithCancelCause(ctx)
 	t, err := d.dialDevice(ctx, dial)
+	var connectionID string
 	d.mu.Lock()
 	directOn := d.directOn
 	d.mu.Unlock()
@@ -273,13 +342,13 @@ func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([
 	}
 	if err == nil {
 		started := d.now()
-		err = d.authenticate(ctx, t)
+		connectionID, err = d.authenticate(ctx, t)
 		if err != nil {
 			d.reportHandshake("hello", started, err)
 		}
-		if err == nil {
+		if err == nil && len(pairID) == 16 {
 			peerStarted := d.now()
-			err = deviceSend(t, FramePeerQuery, peerQueryPayload{PairingID: hexID(d.Pairing().PairingID)})
+			err = deviceSend(t, FramePeerQuery, peerQueryPayload{PairingID: hexID(pairID)})
 			if err != nil {
 				d.reportHandshake("peer", peerStarted, err)
 			}
@@ -292,8 +361,9 @@ func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([
 		stop(nil)
 		return err
 	}
+	removal := &deviceRemovalLink{connectionID: connectionID, receipt: make(chan tombstoneReceipt, 1)}
 	d.mu.Lock()
-	d.link, d.stop = t, stop
+	d.link, d.stop, d.removal = t, stop, removal
 	d.mu.Unlock()
 	event("ready")
 	inbox := make(chan []byte, maxDeviceInbox)
@@ -304,6 +374,7 @@ func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([
 	}()
 	go func() {
 		err := d.serve(ctx, t, inbox, event)
+		close(removal.receipt)
 		d.endDirect()
 		close(inbox)
 		_ = t.Close(1000, "done")
@@ -312,7 +383,7 @@ func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([
 		var record map[string]any
 		if d.link == t { // a Connect that came after this link ended keeps its own
 			record = d.sessionRecordLocked(linkCloseReason(err, ctx))
-			d.link, d.session = nil, nil
+			d.link, d.session, d.removal = nil, nil, nil
 		}
 		d.mu.Unlock()
 		if record != nil {
@@ -328,18 +399,19 @@ func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([
 	return nil
 }
 
-func (d *DeviceClient) authenticate(ctx context.Context, t Transport) error {
+func (d *DeviceClient) authenticate(ctx context.Context, t Transport) (string, error) {
 	b64, id := base64.RawURLEncoding, d.identity
 	connectionID := make([]byte, 16)
 	if _, err := rand.Read(connectionID); err != nil {
-		return err
+		return "", err
 	}
 	var challenge challengePayload
 	var ready readyPayload
 	d.mu.Lock()
-	client := d.client
+	client, pcRemoval := d.client, d.onRemoved != nil
 	d.mu.Unlock()
-	err := deviceSend(t, FrameHello, helloPayload{Role: "device", Client: client, ConnectionID: hexID(connectionID), KeyID: hexID(id.KeyID()), Ed25519: b64.EncodeToString(id.SigningPublic()), X25519: b64.EncodeToString(id.AgreementPublic())})
+	conn := hexID(connectionID)
+	err := deviceSend(t, FrameHello, helloPayload{Role: "device", Client: client, ConnectionID: conn, KeyID: hexID(id.KeyID()), Ed25519: b64.EncodeToString(id.SigningPublic()), X25519: b64.EncodeToString(id.AgreementPublic()), PCRemoval: pcRemoval})
 	if err == nil {
 		err = deviceRead(ctx, t, FrameChallenge, &challenge)
 	}
@@ -350,7 +422,7 @@ func (d *DeviceClient) authenticate(ctx context.Context, t Transport) error {
 	if err == nil {
 		err = deviceRead(ctx, t, FrameReady, &ready)
 	}
-	return err
+	return conn, err
 }
 
 func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []byte, event func(string)) (serveErr error) {
@@ -528,7 +600,32 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 			if err := DecodeInto(frame.Payload, &peer); err != nil {
 				return err
 			}
+			d.mu.Lock()
+			if d.link == t && peer.LastSeen != "" && peer.PairingID == hexID(d.agent.PairingID) {
+				d.lastSeen = peer.LastSeen
+			}
+			d.mu.Unlock()
 			event(map[bool]string{true: "peer connected", false: "peer gone"}[peer.Connected])
+		case FramePCRemoved:
+			if err := d.applyPCRemoval(t, frame.Payload); err != nil {
+				return err
+			}
+		case FramePCTombstoned:
+			var receipt tombstoneReceipt
+			if err := DecodeInto(frame.Payload, &receipt); err != nil {
+				return err
+			}
+			d.mu.Lock()
+			removal := d.removal
+			waiting := d.link == t && removal != nil && removal.waiting
+			d.mu.Unlock()
+			if !waiting {
+				continue
+			}
+			select {
+			case removal.receipt <- receipt:
+			default:
+			}
 		case FramePing:
 			var ping struct {
 				Token string `json:"token"`
@@ -581,6 +678,29 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 			return fmt.Errorf("broker: unexpected frame 0x%02x", frame.Type)
 		}
 	}
+}
+
+func (d *DeviceClient) applyPCRemoval(t Transport, payload []byte) error {
+	var notice struct {
+		KeyID string `json:"key_id"`
+	}
+	if err := DecodeInto(payload, &notice); err != nil {
+		return err
+	}
+	key, err := hex.DecodeString(notice.KeyID)
+	if err != nil || len(key) != 16 || hexID(key) != notice.KeyID {
+		return errors.New("broker: invalid PC removal key ID")
+	}
+	d.mu.Lock()
+	apply := d.onRemoved
+	d.mu.Unlock()
+	if apply == nil {
+		return nil
+	}
+	if err := apply(notice.KeyID); err != nil {
+		return fmt.Errorf("broker: apply PC removal: %w", err)
+	}
+	return deviceSend(t, FramePCRemovedAck, notice)
 }
 
 func (d *DeviceClient) readySession(t Transport, route *routeTransport, ready SessionFrame, session *Session, ctx context.Context, recovering bool) error {

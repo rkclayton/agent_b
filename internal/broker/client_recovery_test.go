@@ -485,7 +485,7 @@ func TestTheDeviceClientPairsInTwoSteps2wq(t *testing.T) {
 		transport := newScriptedBroker(t, agentID, deviceID, agentSide)
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
-		go func() { done <- device.authenticate(ctx, transport) }()
+		go func() { _, err := device.authenticate(ctx, transport); done <- err }()
 		frame := transport.next(t)
 		var hello helloPayload
 		if frame.Type != FrameHello || DecodeInto(frame.Payload, &hello) != nil || hello.Client != "android/1.2.3" {

@@ -505,7 +505,7 @@ func TestDeviceHelloClient2y7(t *testing.T) {
 		b := newScriptedBroker(t, Identity{}, Identity{}, Pairing{})
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
-		go func() { done <- d.authenticate(ctx, b) }()
+		go func() { _, err := d.authenticate(ctx, b); done <- err }()
 		f := b.next(t)
 		var fields map[string]any
 		if f.Type != FrameHello || DecodeInto(f.Payload, &fields) != nil {

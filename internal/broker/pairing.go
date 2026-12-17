@@ -333,17 +333,7 @@ func Tombstone(ctx context.Context, dial Dialer, identity Identity, pairingID []
 		source = "pc_settings"
 	}
 	key := hexID(identity.KeyID())
-	digest := sha256.Sum256([]byte(strings.Join([]string{"agentb-pc-tombstone-v1", "agent", key, source, pair, client.authConnectionID}, "\n")))
-	signature := ed25519.Sign(ed25519.NewKeyFromSeed(identity.SigningSeed), digest[:])
-	frame, err := Encode(FramePCTombstone, struct {
-		Source    string `json:"source"`
-		PairingID string `json:"pairing_id,omitempty"`
-		Signature string `json:"signature"`
-	}{source, pair, base64.RawURLEncoding.EncodeToString(signature)})
-	if err != nil {
-		return err
-	}
-	if err := transport.Send(frame); err != nil {
+	if err := sendPCTombstone(transport, identity, "agent", source, pair, client.authConnectionID); err != nil {
 		return err
 	}
 	receipt, err := client.read(ctx, transport)
@@ -361,6 +351,16 @@ func Tombstone(ctx context.Context, dial Dialer, identity Identity, pairingID []
 		return errors.New("broker confirmed a different PC removal")
 	}
 	return nil
+}
+
+func sendPCTombstone(t Transport, identity Identity, role, source, pair, connectionID string) error {
+	digest := sha256.Sum256([]byte(strings.Join([]string{"agentb-pc-tombstone-v1", role, hexID(identity.KeyID()), source, pair, connectionID}, "\n")))
+	signature := ed25519.Sign(ed25519.NewKeyFromSeed(identity.SigningSeed), digest[:])
+	return deviceSend(t, FramePCTombstone, struct {
+		Source    string `json:"source"`
+		PairingID string `json:"pairing_id,omitempty"`
+		Signature string `json:"signature"`
+	}{source, pair, base64.RawURLEncoding.EncodeToString(signature)})
 }
 
 // THE PAIRING LINK, defined by docs/pairing-link-v1.md and built in one

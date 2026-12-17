@@ -18,7 +18,7 @@ function Get-ArtifactCliDirectory {
 }
 
 function Get-ArtifactLoginCommand($Pin) {
-    '& { $previous = $env:AZURE_CONFIG_DIR; try { $env:AZURE_CONFIG_DIR = Join-Path $env:LOCALAPPDATA ''Agent_b-release-signing\azure''; az config set core.login_experience_v2=off; az login --tenant ' + $Pin.Tenant + ' --use-device-code --output none; if ($LASTEXITCODE -eq 0) { az account set --subscription ' + $Pin.Subscription + ' } } finally { $env:AZURE_CONFIG_DIR = $previous } }'
+    '& { $previous = $env:AZURE_CONFIG_DIR; try { $env:AZURE_CONFIG_DIR = Join-Path $env:LOCALAPPDATA ''Agent_b-release-signing\azure''; az config set core.login_experience_v2=off core.enable_broker_on_windows=false; az login --tenant ' + $Pin.Tenant + ' --output none; if ($LASTEXITCODE -eq 0) { az account set --subscription ' + $Pin.Subscription + ' } } finally { $env:AZURE_CONFIG_DIR = $previous } }'
 }
 
 function Assert-ArtifactCliLogin($Pin) {

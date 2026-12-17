@@ -51,7 +51,7 @@ The installer preserves existing settings, retained chats, state, workspace cont
 
 ### Windows release signatures
 
-Release signing uses an Azure CLI session in its own profile under local app data. The account, tenant and subscription must match the private profile, and the signer checks token access before signing. Run the device sign-in command printed by the release to set up or renew the session. The signing client excludes the other credential sources. No tokens or keys belong in the tree.
+Release signing uses an Azure CLI session in its own profile under local app data. The account, tenant and subscription must match the private profile, and the signer checks token access before signing. Run the browser sign-in command printed by the release to set up or renew the session. The signing client excludes the other credential sources. No tokens or keys belong in the tree.
 
 Under the operator home (AGENTB_HOME, default ~/.agentb), artifact-signing/profile.json holds Account, Tenant, Subscription, SigningAccount, Profile, EKU and Legacy. EKU is the profile-specific durable identity from the public certificate. Legacy selects the existing noninteractive key only to supply the first signature on the bundled CLI for older updaters. The current installer verifies the trusted profile signature independently. Keep the profile when certificates rotate. Recreating it changes the EKU.
 

@@ -25,7 +25,8 @@ function Test-DedicatedCliLogin {
         catch {
             $message = $_.Exception.Message
             if ($message -notlike 'SIGNING REFUSED: run *' -or $message -match '[\r\n]' -or
-                $message -notmatch '--tenant personal --use-device-code' -or $message -notmatch '--subscription expected') { throw }
+                $message -notmatch 'az login --tenant personal --output none' -or $message -match '--use-device-code' -or
+                $message -notmatch 'core.enable_broker_on_windows=false' -or $message -notmatch '--subscription expected') { throw }
         }
     }
     try {

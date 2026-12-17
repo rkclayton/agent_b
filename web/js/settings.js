@@ -103,6 +103,7 @@ let phoneAccessError = "";
 // the credential listing. It carries names, origins and dates and never a
 // value, because the endpoint that answers it has none to give.
 let credentialList = [];
+let sshHosts = [];
 let credentialQuery = "";
 let browserDataBytes = null;
 let storageUsage = null;
@@ -808,7 +809,7 @@ function settingsPageContext(active) {
     active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, manageServers, modelEdits, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillPreview, shareableNotes, languageSetup,
     memoryFacts: memorySelectionKey === agentMemorySelection().key ? memoryFacts : null, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
     brokerStatus, brokerMessage, brokerAlarm, phoneAccess, phoneAccessOpen, phoneAccessError,
-    credentialList, credentialQuery, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
+    credentialList, sshHosts, credentialQuery, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
     serviceAccountMessage, serviceAccountAlarm, hardeningStatus, hardeningBusy, hardeningMessage,
     hardeningAlarm, connectionList,
     notificationStatus, notificationBusy, notificationEditing, notificationMessage, notificationAlarm, signInStart,
@@ -2466,8 +2467,16 @@ function showCredentialInputError(error) {
 }
 
 async function refreshCredentials() {
-	try { credentialList = (await api("/api/credentials", undefined, "GET")).credentials || []; }
-	catch (error) { credentialList = []; credentialMessage = error.message; credentialAlarm = true; }
+	try {
+		const listing = await api("/api/credentials", undefined, "GET");
+		credentialList = listing.credentials || [];
+		sshHosts = listing.ssh_hosts || [];
+	} catch (error) {
+		credentialList = [];
+		sshHosts = [];
+		credentialMessage = error.message;
+		credentialAlarm = true;
+	}
 }
 
 async function refreshStorage() {

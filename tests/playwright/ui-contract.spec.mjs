@@ -97,24 +97,20 @@ test("377 edit changes share the step and only the requested file gets a card", 
     await fixture.emit(rows, true);
     await expect(cards).toHaveCount(1);
     await expect(cards).toContainText("report.txt");
-    const files = page.getByRole("button", { name: /files? changed/ });
-    await files.locator(".disclosure-caret").click();
-    await expect(page.locator(".chat-file-open").first()).toBeVisible();
-    await files.press("Space");
-    await expect(files).toHaveAttribute("aria-expanded", "false");
-    await files.press("Enter");
-    await expect(page.locator(".chat-file-open").first()).toBeVisible();
-    expect(calls).toEqual(["GET", "GET"]);
+    const files = page.locator(".chat-work-file-count");
+    await expect(files).toHaveText("· 3 files changed");
+    await expect(page.getByRole("button", { name: /files? changed/ })).toHaveCount(0);
+    await expect(editRow(1).locator(".chat-file-change")).toBeVisible();
+    expect(calls).toEqual([]);
     await expect(page.getByRole("button", {name:/Undo/})).toHaveCount(0);
-    const chip = page.locator(".chat-file-open").first();
     for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
       await page.setViewportSize({width, height});
       if (width === 304) await page.evaluate(() => {
         document.body.classList.replace("chat-list-visible", "chat-list-hidden");
         document.querySelector(".chat-list-panel").hidden = true;
       });
-      await chip.scrollIntoViewIfNeeded();
-      expect(await chip.evaluate(node => { const r = node.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1 && r.width >= 24 && r.height >= 24; })).toBe(true);
+      await files.scrollIntoViewIfNeeded();
+      expect(await files.evaluate(node => { const r = node.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1; })).toBe(true);
       expect(await files.evaluate(node => node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`edit-and-diff-${width}.png`) });
     }
@@ -2279,8 +2275,7 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
         return false;
       };
       const closed = button.getAttribute("aria-expanded") === "false";
-      const file = button.classList.contains("chat-file-open");
-      if (await toggle() && await toggle() && closed !== file) await toggle();
+      if (await toggle() && await toggle() && closed) await toggle();
     }
     return failures;
   });
@@ -2367,30 +2362,9 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   await finished.page.screenshot({ path:"logs/evidence/rel-1.62.36/captures/undo-file-changes-1280x860.png", fullPage:true });
   await finished.page.screenshot({ path:"logs/evidence/rel-1.62.58/captures/resting-summary-1280x860.png", fullPage:true });
   await finished.page.setViewportSize({ width:1000, height:760 });
-  await finished.page.getByRole("button", { name: "3 files changed" }).click();
-  await expect(finished.page.locator(".chat-file-item .file-chip-name")).toHaveText(["first.txt", "second.txt", "third.txt"]);
-  await expect(finished.page.locator(".chat-file-open")).toHaveText(["Changes", "Created file", "Changes"]);
-  expect(await worked.last().textContent()).toBe(restingSummary.replace("▸","▾"));
-  await finished.page.locator(".chat-file-open").first().click();
-  await expect(finished.page.locator(".chat-file-diff-line")).toHaveCount(8);
-  await expect(finished.page.locator(".chat-file-diff-line.removed")).toContainText("four");
-  await expect(finished.page.locator(".chat-file-diff-line.added")).toContainText("a long synthetic line");
-  for (const width of [1280, 304]) { await finished.page.setViewportSize({ width, height:860 }); await finished.page.evaluate((show) => { const panel=document.querySelector(".chat-list-panel"), handle=document.querySelector(".chat-list-handle"); document.body.classList.toggle("chat-list-visible",show); document.body.classList.toggle("chat-list-hidden",!show); panel.hidden=!show; handle.hidden=show; }, width > 360); await finished.page.screenshot({ path:`logs/evidence/rel-1.62.58/captures/file-diff-${width}.png`, fullPage:true }); }
-  await finished.page.setViewportSize({ width:1000, height:760 });
-  await finished.page.evaluate(() => { const panel=document.querySelector(".chat-list-panel"), handle=document.querySelector(".chat-list-handle"); document.body.classList.add("chat-list-visible"); document.body.classList.remove("chat-list-hidden"); panel.hidden=false; handle.hidden=true; });
-  await expect(finished.page.getByRole("button", {name:/Undo/})).toHaveCount(0);
-  await finished.page.locator(".chat-file-open").first().click();
-  const drawMS = await finished.page.evaluate(async () => { const start=performance.now(); [...document.querySelectorAll(".chat-file-item")].find((node)=>node.textContent.includes("second.txt")).querySelector(".chat-file-open").click(); for (let index=0; index<120 && document.querySelectorAll(".chat-file-diff-line").length!==2000; index++) await new Promise(requestAnimationFrame); return performance.now()-start; });
-  console.log("2sk 512KiB 2000-line draw", `${drawMS.toFixed(3)}ms`);
-  expect(drawMS).toBeLessThan(300);
-  await expect(finished.page.locator(".chat-file-diff-more")).toHaveText("3,000 more");
-  await finished.page.locator(".chat-file-item").filter({ hasText:"second.txt" }).locator(".chat-file-open").click();
-  await finished.page.locator(".chat-file-item").filter({ hasText:"third.txt" }).locator(".chat-file-open").click();
-  await expect(finished.page.locator(".chat-file-changed")).toHaveText("Changed again since this run.");
-  await expect(finished.page.locator(".chat-file-open")).toHaveCount(3);
-  await finished.page.getByRole("button", { name: "3 files changed" }).click();
-  await expect(finished.page.locator(".chat-file-list")).toHaveCount(0);
-  await finished.page.setViewportSize({ width:1000, height:760 });
+  await expect(worked.locator(".chat-work-file-count")).toHaveText("· 3 files changed");
+  await expect(worked.getByRole("button")).toHaveCount(1);
+  await expect(worked).toHaveText(restingSummary);
   for (const toggle of await finished.page.locator(".chat-work-summary-toggle").all()) await toggle.click();
   await expect(finished.page.locator(".chat-todo")).toHaveCount(1);
   const todo = finished.page.locator(".chat-todo");
@@ -3166,17 +3140,17 @@ test("jump background and live work disclosure 33h", async ({ browser }, testInf
       await expect(button).toHaveAttribute("aria-expanded", "true");
       await expect(rows.locator('[data-entry-key="write"]')).toBeVisible();
       await fixture.emit([...history, write, { ...running, result: { ok: true, ms: 9200 } }], true);
-      await expect(button).toContainText("Worked");
+      await expect(button).toContainText("Created a file, ran a script");
       await expect(button).toHaveAttribute("aria-expanded", "true");
       await glyph.click();
       await expect(button).toHaveAttribute("aria-expanded", "false");
-      const files = summary.getByRole("button", { name: "1 files changed" });
-      await files.click();
-      await expect(files).toHaveAttribute("aria-expanded", "true");
+      const files = summary.locator(".chat-work-file-count");
+      await expect(files).toHaveText("· 1 file changed");
+      await expect(summary.getByRole("button")).toHaveCount(1);
       await expect(button).toHaveAttribute("aria-expanded", "false");
       await glyph.click();
       await expect(button).toHaveAttribute("aria-expanded", "true");
-      await expect(files).toHaveAttribute("aria-expanded", "true");
+      await expect(files).toBeVisible();
       await capture("finished-controls");
       expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#chat-log"))).toEqual([]);
     } finally {

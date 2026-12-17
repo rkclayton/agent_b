@@ -2831,6 +2831,8 @@
 .credential-approval-fields dt { color:var(--mute); }
 .credential-approval-fields dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .setting-row:has([data-path^="credentials."]) { grid-template-columns:max-content minmax(0,1fr); }
+.ssh-host-details { display:flex; flex-wrap:wrap; gap:0 var(--s2); min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.ssh-host-details > * { min-width:0; max-width:100%; }
 .settings-content .setting-row [data-path="credentials.idle_hours"] { width:64px; flex:0 0 64px; }
 .setting-row:has([data-path="credentials.idle_hours"]) > div { flex-wrap:wrap; }
 

@@ -59,8 +59,8 @@ func selectedPasswordLogin(ctx context.Context, vault *credential.Vault, command
 	selection, _ := raw.(map[string]any)
 	system, _ := selection["system"].(string)
 	name, _ := selection["name"].(string)
-	if !DirectSSHCommand(command) || name == "" || !credentialSystemMentioned(ctx, strings.TrimSpace(system)) || !credentialSystemMentioned(ctx, "SSH") {
-		return "", &CallDetail{Err: errors.New("select a saved password login only for a direct SSH connection to a system named in the current desktop request")}
+	if !DirectSSHCommand(command) || name == "" {
+		return "", &CallDetail{Err: errors.New("select a saved password login for a direct SSH connection")}
 	}
 	if _, approvedPath := ctx.Value(credentialApprovalKey{}).(func(context.Context, credential.Entry, string) error); !approvedPath || vault == nil {
 		return "", &CallDetail{Err: errors.New("the credential approval path is unavailable")}
@@ -104,8 +104,9 @@ func (c *CallService) lookupCredential(ctx context.Context, item *session.Sessio
 		return CallDetail{Err: errors.New("could not read saved credential metadata")}
 	}
 	result := struct {
-		Matches []json.RawMessage `json:"matches"`
-		More    bool              `json:"more"`
+		Matches  []json.RawMessage `json:"matches"`
+		More     bool              `json:"more"`
+		SSHHosts []string          `json:"ssh_hosts,omitempty"`
 	}{Matches: []json.RawMessage{}, More: more}
 	const metadataLimit = 4096
 	used := 0
@@ -133,6 +134,14 @@ func (c *CallService) lookupCredential(ctx context.Context, item *session.Sessio
 		}
 		result.Matches = append(result.Matches, row)
 		used += len(row) + 1
+	}
+	for _, host := range credential.SSHHosts(system) {
+		if len(result.SSHHosts) == 8 || used+len(host.Name)+4 > metadataLimit {
+			result.More = true
+			break
+		}
+		result.SSHHosts = append(result.SSHHosts, host.Name)
+		used += len(host.Name) + 4
 	}
 	body, _ := json.Marshal(result)
 	return CallDetail{Content: string(body), Untrusted: true}

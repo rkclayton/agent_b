@@ -116,8 +116,6 @@ const thinkingRenderer = createThinkingRenderer({
 const entryViews = new Map();
 const fileStates = new Map();
 const fileViews = new Map();
-const diffLineTemplate = document.createElement("template");
-diffLineTemplate.innerHTML = '<div class="chat-file-diff-line"><span></span><span></span><code></code></div>';
 const toolViews = new Map();
 // item 36c: each chat's memory of where its incomplete-comparison line was drawn; 64 chats at most
 const partialNotes = new Map();
@@ -1170,6 +1168,8 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
     caret.className = "disclosure-caret";
     caret.setAttribute("aria-hidden", "true");
     const fileLabel = document.createElement("span");
+    fileLabel.className = "chat-work-file-count";
+    head.append(summaryToggle, fileLabel);
     const rows = document.createElement("div");
     rows.className = "chat-work-rows";
     const controls = document.createElement("div"); controls.className = "chat-work-controls"; controls.append(head);
@@ -1204,7 +1204,6 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const summary = responseSummary(items);
   setAttribute(work.summaryToggle, "aria-expanded", String(open));
   const changed = files?.size || 0;
-  const remaining = Number.isInteger(work.remaining) ? work.remaining : changed;
   const now = Date.now(), activity = session.activity || {};
   const stageElapsed = session.run?.status === "running" ? firstResponseElapsed(activity, now) : null;
   const elapsed = session.run?.status === "paused" ? activity.worked_ms :
@@ -1232,52 +1231,8 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   work.summaryText.classList.toggle("helper-lines", prefix.includes("\n")); // item 357
   setText(work.liveTotals, active ? liveTotals : tokens);
   setAttribute(work.summaryToggle, "title", title);
-  let countNode;
-  if (changed) {
-    if (work.runID && !work.fileToggle) {
-      const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "chat-work-files-toggle";
-      const fileCaret = document.createElement("span");
-      fileCaret.className = "disclosure-caret";
-      fileCaret.setAttribute("aria-hidden", "true");
-      const fileCount = document.createElement("span");
-      toggle.append(fileCaret, fileCount);
-      toggle.onclick = async () => {
-        holdReadingPosition(toggle);
-        work.filesOpen = !work.filesOpen;
-        if (!work.filesOpen) { work.fileLoad = work.files = null; work.diffs = {}; render(); return; }
-        const query = `?session_id=${encodeURIComponent(session.id)}&run_id=${encodeURIComponent(work.runID)}`;
-        const loading = api(`/api/file-undo${query}`, undefined, "GET");
-        work.fileLoad = loading;
-        render();
-        try {
-          const result = await loading;
-          if (work.fileLoad !== loading) return;
-          work.files = result.files || []; work.remaining = work.files.length; work.diffs = {};
-        } catch (error) {
-          if (work.fileLoad !== loading) return;
-          work.filesOpen = false;
-          if (error.status === 410) work.available = false;
-          else work.result = error.message;
-        }
-        if (work.fileLoad === loading) work.fileLoad = null;
-        render();
-      };
-      work.fileToggle = toggle; work.fileCaret = fileCaret; work.fileCount = fileCount; work.available = true;
-    }
-    const fileText = `${remaining} file${remaining === 1 ? "" : "s"} changed`;
-    if (work.fileToggle) {
-      setText(work.fileCount, fileText);
-      setText(work.fileCaret, work.filesOpen ? "▾" : "▸");
-      setAttribute(work.fileToggle, "aria-expanded", String(!!work.filesOpen));
-    }
-    setText(work.fileLabel, fileText);
-    countNode = work.runID && work.available !== false ? work.fileToggle : work.fileLabel;
-  }
-  reconcileChildren(work.head, [work.summaryToggle, countNode].filter(Boolean));
-  if (work.result) { if (!work.outcome) { work.outcome = document.createElement("span"); work.outcome.className = "chat-work-undo-result"; work.controls.append(work.outcome); } setText(work.outcome, work.result); }
-  const children = [work.controls, work.rows];
-  if (work.filesOpen && work.runID) children.push(renderChangedFiles(session, work));
-  else if (work.fileRows) { work.fileRows.clear(); work.fileList = null; }
+  setText(work.fileLabel, changed ? ` · ${changed} file${changed === 1 ? "" : "s"} changed` : "");
+  setProperty(work.fileLabel, "hidden", !changed);
   // item 36k: a change is drawn under its own step, inside the caret (renderFlatWorkRows);
   // here each turn, in order, only decides where item 36c's comparison line goes
   const visibleChanges = new Set();
@@ -1295,7 +1250,6 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   }
   for (const key of work.changes.keys()) if (!visibleChanges.has(key)) work.changes.delete(key);
   for (const key of work.partialLines.keys()) if (!visibleChanges.has(key)) work.partialLines.delete(key);
-  reconcileChildren(work.root, children);
   reconcileChildren(work.rows, open ? renderFlatWorkRows(session, view, blocks, active) : []);
   return work.root;
 }
@@ -1408,53 +1362,6 @@ function renderGroupedWork(blockView, row, renderUnit, active, session) {
   updateWorkDisclosure(group, label, formatDuration(elapsed + (liveTime || 0)) + (thought ? ` · thought ${thoughtMS ? formatDuration(thoughtMS) : "a moment"}` : ""), itemFailed(units.at(-1).item), toolTooltip(first));
   reconcileChildren(group.detail, group.root.open ? units.flatMap(renderUnit) : []);
   return group.root;
-}
-
-function renderChangedFiles(session, work) {
-  const list = work.fileList ||= document.createElement("div");
-  list.className = "chat-file-list";
-  const views = work.fileRows ||= new Map(), nodes = [], used = new Set();
-  for (const file of work.files || []) {
-    const diff = work.diffs?.[file.id], prior = views.get(file.id);
-    used.add(file.id);
-    if (prior?.file === file && prior.diff === diff) { nodes.push(prior.item); continue; }
-    const item = document.createElement("div"); item.className = "chat-file-item";
-    const row = document.createElement("div"); row.className = "chat-file-row";
-    const chips = document.createElement("div"); chips.className = "file-chips";
-    chips.append(renderFileChip(session, { path: file.path, callID: file.id, openPath: file.path, openScope: "workspace" }));
-    const open = document.createElement("button"); open.type = "button"; open.className = "chat-file-open"; open.textContent = file.kind === "created" ? "Created file" : "Changes"; open.setAttribute("aria-expanded", String(!!work.diffs?.[file.id]));
-    open.onclick = async () => {
-      if (work.diffs?.[file.id]) { delete work.diffs[file.id]; render(); return; }
-      const query = `?session_id=${encodeURIComponent(session.id)}&run_id=${encodeURIComponent(work.runID)}&file_id=${encodeURIComponent(file.id)}`;
-      try { work.diffs ||= {}; work.diffs[file.id] = await api(`/api/file-undo${query}`, undefined, "GET"); } catch (error) { work.result = error.message; }
-      render();
-    };
-    row.append(chips, open);
-    item.append(row);
-    if (diff) {
-      if (diff.file?.changed_since) { const warning = document.createElement("div"); warning.className = "chat-file-changed"; warning.textContent = "Changed again since this run."; item.append(warning); }
-      if (diff.message) { const message = document.createElement("div"); message.className = "chat-file-diff-message"; message.textContent = diff.message; item.append(message); }
-      else {
-        const body = document.createElement("div"); body.className = "chat-file-diff";
-        for (const line of diff.lines || []) {
-          const node = diffLineTemplate.content.firstElementChild.cloneNode(true);
-          node.className = `chat-file-diff-line ${line.kind}`;
-          const [old, current, text] = node.children;
-          old.textContent = line.old_line || "";
-          current.textContent = line.new_line || "";
-          text.textContent = line.text;
-          body.append(node);
-        }
-        if (diff.more) { const more = document.createElement("div"); more.className = "chat-file-diff-more"; more.textContent = `${diff.more.toLocaleString()} more`; body.append(more); }
-        item.append(body);
-      }
-    }
-    views.set(file.id, { file, diff, item });
-    nodes.push(item);
-  }
-  for (const id of views.keys()) if (!used.has(id)) views.delete(id);
-  reconcileChildren(list, nodes);
-  return list;
 }
 
 function renderResponseBlock(view, block, final, sessionID, sources) {

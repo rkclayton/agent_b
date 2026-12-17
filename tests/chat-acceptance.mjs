@@ -1013,9 +1013,11 @@ if (args.journey && !["scheduled-work", "skills", "chat-management"].includes(ar
     await setTask("acceptance: scratch file");
     await waitProjectedChatText(sessionID, "SCRATCH FILE COMPLETE", name);
     const response = page.locator(".chat-response").filter({ hasText: "SCRATCH FILE COMPLETE" });
-    await response.getByRole("button", { name: /files? changed/ }).click();
-    await response.locator(".chat-file-open").first().click();
-    await response.locator(".chat-file-diff").first().waitFor();
+    assert.match(await response.locator(".chat-work-file-count").textContent(), /· 1 file changed/);
+    await response.locator(".chat-work-summary-toggle").click();
+    for (const group of await response.locator(".chat-work-repeat > summary").all()) await group.click();
+    for (const step of await response.locator("button.tool-tick").all()) await step.click();
+    await response.locator(".chat-file-change").first().waitFor();
     assert.equal(await response.getByRole("button", { name: /Undo/ }).count(), 0);
   } else {
     throw new Error(`unknown acceptance journey: ${name}`);

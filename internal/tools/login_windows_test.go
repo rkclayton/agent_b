@@ -47,7 +47,7 @@ func init() {
 }
 
 func TestShellStoredLogin2yd(t *testing.T) {
-	for _, scenario := range []string{"match", "missing-2zl", "user", "host", "port", "refused", "host-key", "key-passphrase", "key", "forged", "phone", "resolved-host", "alias", "jump", "reflected", "scp", "sftp", "consent-once", "consent-deny", "consent-hangup"} {
+	for _, scenario := range []string{"match", "keyboard-39n", "missing-2zl", "user", "host", "port", "refused", "host-key", "key-passphrase", "key", "forged", "phone", "resolved-host", "alias", "jump", "reflected", "scp", "sftp", "consent-once", "consent-deny", "consent-hangup"} {
 		t.Run(scenario, func(t *testing.T) {
 			root := t.TempDir()
 			password := "planted-login-secret-2yd"
@@ -63,6 +63,17 @@ func TestShellStoredLogin2yd(t *testing.T) {
 				}
 				return nil, fmt.Errorf("refused")
 			}}
+			if scenario == "keyboard-39n" {
+				cfg.PasswordCallback = nil
+				cfg.KeyboardInteractiveCallback = func(c ssh.ConnMetadata, challenge ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+					answer, err := challenge(c.User(), "", []string{"Password:"}, []bool{false})
+					if err == nil && len(answer) == 1 && answer[0] == password {
+						attempts.Add(1)
+						return nil, nil
+					}
+					return nil, errors.New("fixture keyboard password refused")
+				}
+			}
 			cfg.AddHostKey(signer)
 			cfg.PublicKeyCallback = func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, nil }
 			address := "127.0.0.1:0"
@@ -170,7 +181,7 @@ func TestShellStoredLogin2yd(t *testing.T) {
 			shell.SetLoginVault(vault)
 			exe := filepath.Join(os.Getenv("WINDIR"), "System32", "OpenSSH", "ssh.exe")
 			command := fmt.Sprintf("& '%s' -F '%s' -o 'UserKnownHostsFile=%s' -o 'GlobalKnownHostsFile=%s' -o IdentityAgent=none -o IdentityFile=none -o PubkeyAuthentication=no -o StrictHostKeyChecking=ask -p %d someone@127.0.0.1 echo ok", exe, configPath, known, known, port)
-			if scenario == "match" {
+			if scenario == "match" || scenario == "keyboard-39n" {
 				command = strings.Replace(command, " -F ", " -v -F ", 1)
 			}
 			if scenario == "resolved-host" {
@@ -339,8 +350,8 @@ func TestShellStoredLogin2yd(t *testing.T) {
 			}
 			registry := tools.New(shell)
 			args := map[string]any{"command": command, "timeout_s": 15}
-			if scenario == "match" {
-				ctx = tools.WithCredentialRequest(ctx, "Connect to example over SSH.")
+			if scenario == "match" || scenario == "keyboard-39n" {
+				ctx = tools.WithCredentialRequest(ctx, "Try again.")
 				ctx = tools.WithCredentialApproval(ctx, func(_ context.Context, entry credential.Entry, destination string) error {
 					if entry.Name != "example-login" || destination != fmt.Sprintf("someone@127.0.0.1:%d", port) || vault.SecretReads() != 0 {
 						t.Errorf("SSH approval received the wrong binding or followed a secret read")
@@ -450,13 +461,13 @@ func TestShellStoredLogin2yd(t *testing.T) {
 				t.Fatal("secret escaped")
 			}
 			want := int32(0)
-			if scenario == "phone" || scenario == "alias" || scenario == "jump" || scenario == "match" || scenario == "missing-2zl" || scenario == "refused" || scenario == "reflected" || scenario == "scp" || scenario == "sftp" || scenario == "consent-once" || scenario == "consent-hangup" {
+			if scenario == "phone" || scenario == "alias" || scenario == "jump" || scenario == "match" || scenario == "keyboard-39n" || scenario == "missing-2zl" || scenario == "refused" || scenario == "reflected" || scenario == "scp" || scenario == "sftp" || scenario == "consent-once" || scenario == "consent-hangup" {
 				want = 1
 			}
 			if attempts.Load() != want {
 				t.Fatalf("attempts=%d want=%d result=%s", attempts.Load(), want, text)
 			}
-			if (scenario == "phone" || scenario == "alias" || scenario == "jump" || scenario == "match" || scenario == "missing-2zl") && (result.Err != nil || !strings.Contains(text, "ok") || !strings.Contains(text, "login: example-login")) {
+			if (scenario == "phone" || scenario == "alias" || scenario == "jump" || scenario == "match" || scenario == "keyboard-39n" || scenario == "missing-2zl") && (result.Err != nil || !strings.Contains(text, "ok") || !strings.Contains(text, "login: example-login")) {
 				t.Fatal(text)
 			}
 			if scenario == "resolved-host" && !strings.Contains(text, "no stored login for someone@127.0.0.2") {
@@ -475,9 +486,9 @@ func TestShellStoredLogin2yd(t *testing.T) {
 				t.Fatal(text)
 			}
 			switch scenario {
-			case "match", "refused", "host-key", "key":
+			case "match", "keyboard-39n", "refused", "host-key", "key":
 				want := map[string]string{
-					"match": `{"state":"applied_accepted"}`, "refused": `{"state":"applied_rejected"}`,
+					"match": `{"state":"applied_accepted"}`, "keyboard-39n": `{"state":"applied_accepted"}`, "refused": `{"state":"applied_rejected"}`,
 					"host-key": `{"state":"never_requested","reason":"host_key"}`, "key": `{"state":"never_requested"}`,
 				}[scenario]
 				if got, _ := json.Marshal(outcome.Metadata["ssh_authentication"]); string(got) != want {

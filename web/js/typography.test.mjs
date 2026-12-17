@@ -17,10 +17,10 @@ const tokens = read("../css/tokens.css");
 const chatCSS = read("../css/chat.css");
 const chatJS = read("./chat.js");
 
-test("the background texture is the approved stronger default 2z5", () => {
+test("the window etching strength is 15 percent lighter 39r", () => {
   const match = /--etch-fade:\s*([0-9.]+)/.exec(tokens);
   assert.ok(match, "the etch dial is gone");
-  assert.equal(Number(match[1]), 0.12);
+  assert.equal(Number(match[1]), 0.102);
 });
 
 test("no bold is synthesized: every weight asked for is one the product ships", () => {

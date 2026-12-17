@@ -243,15 +243,15 @@ test("38x changed files open both diffs without undo controls", async () => {
   });
   await sendAndEnd("acceptance: undo-files alpha");
   const turn = lastTurn();
-  await turn.getByRole("button",{name:"2 files changed"}).click();
-  await turn.locator(".chat-file-open").nth(1).waitFor();
-  for (const file of await turn.locator(".chat-file-open").all()) await file.click();
-  await turn.locator(".chat-file-diff").nth(1).waitFor();
-  assert.deepEqual(await turn.locator(".chat-file-diff-line.added").allTextContents().then(lines=>lines.map(line=>line.match(/alpha-\w+-changed/)?.[0])),["alpha-one-changed","alpha-two-changed"]);
-  assert.equal(await turn.locator(".chat-file-list > *").count(),2);
+  assert.equal((await turn.locator(".chat-work-file-count").textContent()).trim(),"· 2 files changed");
+  await turn.locator(".chat-work-summary-toggle").click();
+  for (const step of await turn.locator(".chat-work-repeat > summary").all()) await step.click();
+  for (const step of await turn.locator("button.tool-tick").all()) await step.click();
+  await turn.locator(".chat-file-change").nth(1).waitFor();
+  assert.deepEqual(await turn.locator(".file-diff-added").allTextContents().then(lines=>lines.map(line=>line.match(/alpha-\w+-changed/)?.[0])),["alpha-one-changed","alpha-two-changed"]);
   assert.equal(await page.getByRole("button",{name:/^Undo/}).count(),0);
   assert.equal(await page.evaluate(()=>{window.undoWatch.disconnect();return window.undoSeen}),false);
-  await retryCapture("diff",turn.locator(".chat-file-open").last());
+  await retryCapture("diff",turn.locator(".chat-file-change").last());
 });
 
 const retryButton = () => page.getByRole("button",{name:"Retry",exact:true});
@@ -267,8 +267,8 @@ async function retryCapture(label, locator) {
      document.querySelector(".chat-list-panel").hidden=width===304;
    },width);
    if(label==="diff"){
-     await locator.evaluate(el=>el.closest(".chat-file-item").scrollIntoView({block:"center"}));
-     assert.ok(await page.locator(".chat-file-row").evaluateAll(rows=>rows.every(row=>row.scrollWidth<=row.clientWidth+1 && row.lastElementChild.scrollWidth<=row.lastElementChild.clientWidth+1)));
+     await locator.evaluate(el=>el.scrollIntoView({block:"center"}));
+     assert.ok(await page.locator(".chat-file-change").evaluateAll(rows=>rows.every(row=>row.scrollWidth<=row.clientWidth+1)));
    } else await locator.hover({timeout:3000});
    if(label!=="fold" && label!=="diff")await page.locator(".retry-tip").filter({hasText:/Retry ·/}).waitFor({timeout:3000});
    await sleep(160);

@@ -253,7 +253,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   PowerShell file writers keep their encoding and append semantics. For a new file in Windows PowerShell 5.1, set the writer's `-Encoding UTF8` when Unicode text needs that encoding.
 - `call_service {service,method,path?,query?,body?,headers?,offset?,limit?}` or, for a connector that has imported an OpenAPI document,
   `call_service {service,operation,params?}` accepts either a registered service name or an absolute HTTP(S) URL.
-  A separate `call_service {credential_lookup}` accepts a system name present in the current desktop submission. It returns up to eight matching saved entries with name, use, scheme and authorized destinations, within a 4 KiB metadata budget. It reads no secrets, opens no connection and grants no authority to use a credential. Tool declarations carry no saved credential inventory.
+  A separate `call_service {credential_lookup}` accepts a system name present in the current desktop submission. It returns up to eight matching saved entries with name, use, scheme and authorized destinations, and up to eight SSH aliases in `ssh_hosts`, within a shared 4 KiB metadata budget. `GET /api/credentials` also supplies the local Settings page with SSH names, addresses, users, ports and key filenames from the current OpenSSH configuration and its includes. The parser skips executable `Match` directives and reads no private key material.
   An unregistered absolute URL uses a 60-second timeout and a 64 KiB response window cap. An HTTPS URL can use a saved credential matched to its origin after the applicable approval. An optional relative path is joined below that URL on the same origin and preserves both queries. An absolute path argument or an escape from the base path is refused. A registered name uses its configured method,
   timeout and window cap; its path may be relative to `base_url` or an absolute URL on the same host.
   A registered request or redirect to another host is refused with a credential-host mismatch before its credential is acquired or sent.
@@ -472,7 +472,6 @@ IDs, and the recovery action. This detail can be expanded in the timeline.
 
 Literal command retries match the target, explicit inputs, working directory, execution context, intent, failure step and diagnostic.
 
-The protected worktree review checks precede shell, script, process and helper dispatch. An exact file replacement can publish an approval named `worktree.change` with `worktree_mutation:true`, the displayed command and folder, and the effect. The available choices are one execution or denial. This approval never persists a grant.
 The repeat decision cites the first evidence and the next check. A wait that times out while its child continues, an inspection, and repeated reads
 of the same terminal process do not accumulate command failures.
 
@@ -784,7 +783,7 @@ scope or token. Keys may also include `scheme` (bearer, header, or basic). The S
 The operator-only `POST /api/credentials` adds/removes a key, adds an Entra definition, or explicitly starts browser/device sign-in and sign-out.
 The listing requires the page session and mutation token. `add_login` accepts `name,user,host,port,secret` (blank port means 22), stores kind `login`, and lists its `origin` as `user@host:port`; there is no password-read endpoint. The shell's verified Windows SSH child may receive one exact-match password through the private askpass pipe. A phone-origin run cannot use a login. Only a password prompt is answered; a refused password is not repeated. Result text identifies `login: <name>`, a missing binding, or a refusal without its secret. Direct SSH tool results also carry `ssh_authentication` with state `never_requested`, `withheld`, `applied_unverified`, `applied_rejected` or `applied_accepted`, and a fixed reason for cancellation, a host key error or an unreachable host when known. Acceptance requires diagnostic evidence. Configuration redirection options remain SSH's behavior. Keys and account providers retain their existing bindings.
 
-`shell` accepts optional `ssh_login:{system,name}` for a direct SSH connection requested in the active desktop submission. It uses the named password only after the existing credential approval and exact destination checks. An explicit inline password-disabling option returns `local_conflict` before starting the command.
+`shell` accepts optional `ssh_login:{system,name}` for a direct SSH connection. The existing credential approval and destination checks apply to both ordinary password and keyboard-interactive password prompts. An inline option that disables password authentication returns `local_conflict` before starting the command.
 Both require the operator page's session cookie and mutation token, and both refuse a phone-authenticated request. Services default to an empty object.
 `broker.url` defaults to the address built into the build and is not a setting: it is absent from `/api/broker/status` and from Settings,
 so the page neither shows nor edits it; a `broker.url` written into the file still wins, for tests and for anyone running their own broker.

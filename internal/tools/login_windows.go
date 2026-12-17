@@ -200,7 +200,8 @@ func (c *sshLoginCall) authenticationReceipt(d CallDetail) sshAuthenticationRece
 			switch {
 			case attempt.refused, sshPasswordRejected(d.Err):
 				receipt.State = "applied_rejected"
-			case d.Err == nil && strings.Contains(diagnostic, `using "password".`) && strings.Contains(diagnostic, "\nauthenticated to "):
+			case d.Err == nil && strings.Contains(diagnostic, "\nauthenticated to ") &&
+				(strings.Contains(diagnostic, `using "password".`) || strings.Contains(diagnostic, `using "keyboard-interactive".`)):
 				receipt.State = "applied_accepted"
 			}
 		}
@@ -338,7 +339,7 @@ func (c *sshLoginCall) answer(pipe windows.Handle, readComplete func()) {
 	}
 	readComplete()
 	prompt := strings.TrimSpace(request.Prompt)
-	if !strings.HasSuffix(prompt, "'s password:") {
+	if !matchesSSHPasswordPrompt(prompt, request.User, request.Host) {
 		if strings.Contains(prompt, "Are you sure you want to continue connecting") {
 			c.hostKeyAsked = true
 		}
@@ -461,6 +462,21 @@ func (c *sshLoginCall) answer(pipe windows.Handle, readComplete func()) {
 	answered = true
 	file.Write(append(secret, '\n'))
 	windows.FlushFileBuffers(pipe)
+}
+
+func matchesSSHPasswordPrompt(prompt, user, host string) bool {
+	lower := strings.ToLower(prompt)
+	var target string
+	switch {
+	case strings.HasSuffix(lower, "'s password:"):
+		target = prompt[:len(prompt)-len("'s password:")]
+	case strings.HasPrefix(prompt, "(") && strings.HasSuffix(lower, ") password:"):
+		target = prompt[1 : len(prompt)-len(") password:")]
+	default:
+		return false
+	}
+	separator := strings.LastIndexByte(target, '@')
+	return separator > 0 && target[:separator] == user && strings.EqualFold(strings.Trim(target[separator+1:], "[]"), strings.Trim(host, "[]"))
 }
 func windowsSSH() string { return filepath.Join(os.Getenv("WINDIR"), "System32", "OpenSSH", "ssh.exe") }
 func sameLoginImage(a, b string) bool {

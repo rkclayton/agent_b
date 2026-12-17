@@ -199,12 +199,6 @@ func (x *runState) stop(reason, detail string, turns int) runOutcome {
 func (x *runState) start() runOutcome {
 	r := x.r
 	messages := x.s.RunMessages()
-	if scope := runWorktreeScope(x.ctx, x.s, messages); scope != "" {
-		x.ctx = context.WithValue(x.ctx, worktreeScopeKey{}, scope)
-		if scope == worktreeReview {
-			x.hooks = nil
-		}
-	}
 	x.ownedSchedule = x.s.OwnedSchedule()
 	if x.ownedSchedule {
 		x.occurrence = cron.CurrentOccurrence(x.ctx)
@@ -1114,10 +1108,6 @@ func (x *runState) runRawTool(item *runToolResult) {
 	if item.call.Name == "delegate" && item.args["action"] != nil {
 		ctx = tools.WithDelegateControl(ctx, x.controlHelper)
 	}
-	if toolWorktreeScope(ctx, x.s, item.args) == worktreeReview {
-		ctx = context.WithValue(ctx, worktreeScopeKey{}, worktreeReview)
-		hooks = nil
-	}
 	referenceOnly := x.schemaReferences[item.call.Name] != nil && item.args["reference_only"] == true
 	if item.held != "" {
 		item.content = item.held
@@ -1141,7 +1131,7 @@ func (x *runState) runRawTool(item *runToolResult) {
 		if !background {
 			r.setFlightTool(x.s.ID, x.runID, x.turn, item.durableCall, item.args)
 		}
-		if item.call.Name == "call_service" && item.args["credential_lookup"] != nil || item.call.Name == "shell" && item.args["ssh_login"] != nil {
+		if item.call.Name == "call_service" && item.args["credential_lookup"] != nil {
 			ctx = tools.WithCredentialRequest(ctx, x.credentialRequest)
 		}
 		outcome := r.executeTool(ctx, x.s, x.runID, item.call.ID, item.call.Name, item.args)

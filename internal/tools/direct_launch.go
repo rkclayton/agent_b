@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -326,6 +326,9 @@ func (l *directLaunch) prepare(ctx context.Context, s *session.Session, cfg conf
 	return operator, outsideDecision{}, nil
 }
 
+var gitReadOptions = []string{"--no-pager", "--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false",
+	"-c", "core.hooksPath=/dev/null", "-c", "core.splitIndex=false"}
+
 func directProgramPolicy(executable string, arguments, entries []string) error {
 	name := strings.TrimSuffix(strings.TrimSuffix(shellCommandName(executable), ".exe"), ".com")
 	switch name {
@@ -333,8 +336,8 @@ func directProgramPolicy(executable string, arguments, entries []string) error {
 		return failuref(FailureInvalidArgs, "use command for a shell interpreter, or executable for the program it would launch")
 	}
 	forms := [][]string{arguments}
-	if name == "git" && len(arguments) > len(reviewGitOptions) && slices.Equal(arguments[:len(reviewGitOptions)], reviewGitOptions) {
-		forms = append(forms, arguments[len(reviewGitOptions):])
+	if name == "git" && len(arguments) > len(gitReadOptions) && slices.Equal(arguments[:len(gitReadOptions)], gitReadOptions) {
+		forms = append(forms, arguments[len(gitReadOptions):])
 	}
 	for _, entry := range entries {
 		prefix := strings.Fields(entry)

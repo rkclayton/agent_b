@@ -1701,10 +1701,11 @@ test("finished turns show their own real file changes before and after restart 2
 	};
 	await run("alpha");
 	const alpha = page.locator(".chat-response").filter({ hasText: "UNDO FILES alpha DONE" });
-	await alpha.getByRole("button", { name: "2 files changed" }).click();
-	await expect(alpha.locator(".chat-file-open")).toHaveCount(2);
-	for (const file of await alpha.locator(".chat-file-open").all()) await file.click();
-	await expect(alpha.locator(".chat-file-diff")).toHaveCount(2);
+	await expect(alpha.locator(".chat-work-file-count")).toHaveText("· 2 files changed");
+	await alpha.locator(".chat-work-summary-toggle").click();
+	for (const step of await alpha.locator(".chat-work-repeat > summary").all()) await step.click();
+	for (const step of await alpha.locator("button.tool-tick").all()) await step.click();
+	await expect(alpha.locator(".chat-file-change")).toHaveCount(2);
 	await expect(page.getByRole("button", {name:/Undo/})).toHaveCount(0);
 	for (const suffix of ["one", "two"]) expect(await readFile(join(workspace, `undo-alpha-${suffix}.txt`), "utf8")).toBe(`alpha-${suffix}-changed\n`);
 
@@ -1722,19 +1723,21 @@ test("finished turns show their own real file changes before and after restart 2
 	expect(runIDs.beta).not.toBe(runIDs.gamma);
 	const beta = page.locator(".chat-response").filter({ hasText: "UNDO FILES beta DONE" });
 	const gamma = page.locator(".chat-response").filter({ hasText: "UNDO FILES gamma DONE" });
-	await beta.getByRole("button", { name: "2 files changed" }).click();
-	await expect(beta.locator(".chat-file-open")).toHaveCount(2);
-	for (const file of await beta.locator(".chat-file-open").all()) await file.click();
-	await expect(beta.locator(".chat-file-diff")).toHaveCount(2);
+	await expect(beta.locator(".chat-work-file-count")).toHaveText("· 2 files changed");
+	await beta.locator(".chat-work-summary-toggle").click();
+	for (const step of await beta.locator(".chat-work-repeat > summary").all()) await step.click();
+	for (const step of await beta.locator("button.tool-tick").all()) await step.click();
+	await expect(beta.locator(".chat-file-change")).toHaveCount(2);
 	await expect(page.getByRole("button", {name:/Undo/})).toHaveCount(0);
 	for (const suffix of ["one", "two"]) {
 		expect(await readFile(join(workspace, `undo-beta-${suffix}.txt`), "utf8")).toBe(`beta-${suffix}-changed\n`);
 		expect(await readFile(join(workspace, `undo-gamma-${suffix}.txt`), "utf8")).toBe(`gamma-${suffix}-changed\n`);
 	}
-	await gamma.getByRole("button", { name: "2 files changed" }).click();
-	await expect(gamma.locator(".chat-file-open")).toHaveCount(2);
-	for (const file of await gamma.locator(".chat-file-open").all()) await file.click();
-	await expect(gamma.locator(".chat-file-diff")).toHaveCount(2);
+	await expect(gamma.locator(".chat-work-file-count")).toHaveText("· 2 files changed");
+	await gamma.locator(".chat-work-summary-toggle").click();
+	for (const step of await gamma.locator(".chat-work-repeat > summary").all()) await step.click();
+	for (const step of await gamma.locator("button.tool-tick").all()) await step.click();
+	await expect(gamma.locator(".chat-file-change")).toHaveCount(2);
 	await expect(page.getByRole("button", {name:/Undo/})).toHaveCount(0);
 	for (const suffix of ["one", "two"]) expect(await readFile(join(workspace, `undo-gamma-${suffix}.txt`), "utf8")).toBe(`gamma-${suffix}-changed\n`);
 	await page.close();

@@ -81,7 +81,7 @@ func (s *Shell) Schema() map[string]any {
 	properties := map[string]any{
 		"command":   map[string]any{"description": "Command text to execute in the working folder.", "type": "string"},
 		"timeout_s": map[string]any{"description": "Execution time limit in seconds; omit for the configured command timeout.", "type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS},
-		"ssh_login": map[string]any{"type": "object", "description": "Saved password login for an SSH connection the user explicitly requested. The approved destination must match.",
+		"ssh_login": map[string]any{"type": "object", "description": "Saved password login for a direct SSH connection. Its approved destination must match.",
 			"properties": map[string]any{"system": map[string]string{"type": "string", "description": "System the user named"}, "name": map[string]string{"type": "string", "description": "Saved password credential name from lookup"}}, "required": []string{"system", "name"}},
 		"deliverables": deliverablesSchema(), "purpose": purposeSchema(), "intent": commandIntentSchema()}
 	addDirectLaunchSchema(properties)
@@ -287,19 +287,7 @@ func (s *Shell) callDirect(ctx context.Context, item *session.Session, args map[
 	command := DirectCommandText(args)
 	output := newLockedBuffer(ctx)
 	output.childEnv = launch.environment
-	restore, restoring := ctx.Value(reviewRestoreKey{}).(reviewRestore)
-	if restoring {
-		if !reviewRestoreHasNoFilters(ctx, launch) {
-			return CallDetail{Err: failuref(FailureDenied, "protected worktree change was not approved for this call: Git filters could run another program")}
-		}
-		output.childEnv = map[string]string{"GIT_INDEX_FILE": restore.index, "GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
-	}
 	changes := beginCommandChanges(ctx, launch.directory, command, args)
-	if restoring {
-		if ctx.Err() != nil || !restore.current() {
-			return CallDetail{Err: failuref(FailureDenied, "protected worktree change was not approved for this call: the file or index changed")}
-		}
-	}
 	var process runningShellProcess
 	var usedService bool
 	if operator {

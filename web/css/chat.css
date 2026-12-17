@@ -698,22 +698,7 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
   .chat-delivered-image > .chat-delivered-actions { position:static; justify-content:start; padding:0 var(--s2) var(--s1); max-width:100%; opacity:1; pointer-events:auto; }
 }
 .chat-work-controls { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2); min-width:0; }
-.chat-work-undo-result { min-width:0; color:var(--mute); overflow-wrap:anywhere; }
-.chat-work-files-toggle { display:inline-flex; align-items:center; flex:none; gap:var(--s1); padding-inline:var(--s1); color:inherit; background:transparent; white-space:nowrap; text-align:left; }
-.chat-work-files-toggle[aria-expanded="true"] { color:var(--trace); }
-.chat-file-list { display:grid; gap:var(--s2); margin:0 0 var(--s2) clamp(4px,1.5vw,12px); min-width:0; }
-.chat-file-item { display:grid; gap:2px; min-width:0; }
-.chat-file-row { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2); min-width:0; }
-.chat-file-row > .file-chips { margin:0; }
-.chat-file-open { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink); background:transparent; text-align:left; }
-.chat-file-changed { color:var(--alarm); }
-.chat-file-diff-message,.chat-file-diff-more { color:var(--mute); }
-.chat-file-diff { min-width:0; max-width:100%; font:var(--ct)/var(--lead) var(--mono); }
-.chat-file-diff-line { display:grid; grid-template-columns:4ch 4ch minmax(0,1fr); min-width:0; content-visibility:auto; contain-intrinsic-block-size:auto var(--lead); }
-.chat-file-diff-line > span { color:var(--mute); text-align:right; padding-right:1ch; user-select:none; }
-.chat-file-diff-line > code { min-width:0; overflow-wrap:anywhere; white-space:pre-wrap; }
-.chat-file-diff-line.added,.chat-file-diff-line.added > code { color:var(--signal); }
-.chat-file-diff-line.removed,.chat-file-diff-line.removed > code { color:var(--alarm); }
+.chat-work-file-count { color:var(--mute); white-space:nowrap; }
 .chat-work-summary {
   display: flex;
   flex-wrap: wrap;
@@ -759,7 +744,6 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
 @media (max-width: 600px) {
   .chat-work-controls { flex-wrap: wrap; }
   .chat-work-summary { flex: 1 1 100%; width: 100%; min-width: 0; }
-  .chat-work-summary-toggle { flex: 1 1 100%; }
   .chat-narration-line { display:grid; }
   .chat-narration-line .chat-step-summary { width:100%;max-width:100%; }
 }

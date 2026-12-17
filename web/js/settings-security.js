@@ -163,7 +163,7 @@ function shell(page, context) {
 	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}
 	${standingGrantRows()}`,
 	phone: () => brokerRows() + phoneAccessRows(context),
-	credentials: () => credentialRows(context.credentialQuery || "") + connectors(context),
+	credentials: () => credentialRows(context.credentialQuery || "") + sshHostRows(context.sshHosts || []) + connectors(context),
 	advanced: () => `${subhead("Experimental")}
 	${row("quick check", `<button type="button" role="switch" aria-checked="${quickCheck}" aria-label="Quick check before confirmations" aria-describedby="quick-check-tip" class="switch ${quickCheck ? "on" : ""}" data-action="config-toggle" data-path="shell.quick_check_untrusted" data-value="${!quickCheck}"><span></span></button><span class="setting-tip" tabindex="0" role="note" id="quick-check-tip" aria-label="${attr(quickCheckTip)}" data-tip="${attr(quickCheckTip)}">ⓘ</span>`)}
 	${row("service identity", `<button type="button" role="switch" aria-checked="${identityOn}" aria-label="Service identity" class="switch ${identityOn ? "on" : ""}" data-action="service-identity-toggle" ${serviceAccountBusy ? "disabled" : ""}></button><span class="account-status">${serviceAccountBusy ? "Turning on — Windows will ask once" : identityOn ? "on" : "off"}</span>`)}
@@ -215,6 +215,11 @@ function credentialRows(query) {
   ${credentialKind ? credentialForm() : '<button type="button" data-action="credential-open-add">Add credential</button>'}
   ${credentialErrorField ? "" : feedback(credentialMessage, credentialAlarm)}
   </section>`;
+}
+
+function sshHostRows(hosts) {
+  const rows = hosts.map(host => row(host.name, `<span class="ssh-host-details"><span>${html(host.port === 22 ? host.address : `${host.address}:${host.port}`)}</span>${host.user ? `<span>${html(host.user)}</span>` : ""}${host.key_file ? `<code>${html(host.key_file)}</code>` : ""}</span>`));
+  return `${subhead("SSH hosts (from your SSH config)")}${rows.join("") || '<p class="settings-chip-empty">No SSH hosts configured</p>'}`;
 }
 
 function connectors({ connectorEditor, connectorBusy, actionDrafts }) {

@@ -897,6 +897,7 @@ The scoped phone access routes publish the current PC grants for one pairing. Lo
 The listener remains on `127.0.0.1`, and Agent_b provides no remote reachability path. A phone connects only by pairing through the broker.
 It speaks the separately versioned application message specified in `docs/app-message-v1.md`,
 with normative vectors at `internal/appmessage/testdata/vectors-v1.json`; that document defines framing, the 8 MiB split rule and the closed route set.
+Uninstall and Devices settings use the authenticated PC removal operation defined by the broker's wire v2 PC removal contract. A removal confirmed for the current pairing or a tombstoned response clears that pairing on Windows.
 The older browser enrolment, bearer session, `/phone` page and Web Push endpoints are absent and answer not-found. On first start after update,
 only their two persisted artifacts — `phone-push.json` and the `web-push-vapid` user credential — are removed from each profile as it becomes active.
 

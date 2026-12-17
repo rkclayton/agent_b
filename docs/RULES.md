@@ -129,6 +129,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Service identity selected endpoint | Host protections require a model endpoint reachable by the local service identity under its outbound network policy. | The selected connection is outside the service identity's permitted network range. | About → Experimental → Set up service identity | not asked for; found 2026-12-17 |
 | Approval interrupted | The approval wait ends before a choice can be applied. | Call canceled. | Pending approval card | not asked for; found 2026-12-17 |
 | **Paired chat requests** |  |  |  |  |
+| PC removal | Uninstall gives the installed client a short window to retire its broker identity before cleanup. Devices settings removes the selected pairing. A broker tombstone for a saved pairing clears its local copy and ends the link. | `PC removal:` | Uninstall and Devices | planner, item 3a5 |
 | Chat action fields | A paired chat action contains an unexpected field, a path, invalid encoding or lacks its required confirmation or identifiers. | 400 | app-message v1 | not asked for; found 2026-12-17 |
 | Delivered item unavailable | The item lacks a matching PC-origin delivery record or the exchange copy is missing or changed. | 404 | app-message v1 | not asked for; found 2026-12-17 |
 | Capture ID reused for different bytes | A paired upload repeats a capture ID with different contents. | 409 capture id already holds different content | always | planner, item 354 |
@@ -189,13 +190,13 @@ Existing program outcomes have a structural inventory. A new deliberate refusal 
 
 <!-- inventory
 cmd/agentb 67 4b360826d3da59e185bfe1fad26afb2612e839aaf863c0a00b4e5aa7a2fc04c4
-cmd/harness 1616 244d55811602941b71291d57cadb36bf5b47c3f6007f9d87cbd4ad05bc3a2d74
+cmd/harness 1625 a92afef4911cf7892e7824e4f36c0134e87bef4517b3cc02eed30be54c021d97
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
 internal/agent 1795 8f651f1ede6b042d5be8b1a621e080b3e2c4c0cd0a06e46f2211e63aa9449e89
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
-internal/broker 1070 e2165853d933de8153d7703e8f9ef5646b347abcb5628ba254776eb6675f2159
+internal/broker 1092 4792d757b2ed339f98d18d3d5e17978f51763f951f97186a154b1b24d9bfead7
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/chatstore 331 22681e6449cd1fce5ebbddfa9b338b73b2e2f16849e2ba43c42a07408fdb38df
@@ -235,6 +236,6 @@ internal/telemetry 86 c210384013d51ceb8b6f8663e5070108f27c20023c125c590845aaab7e
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 4441 17f1d9b7b17d31ec8bb166cd95d2f4e19dad57225282723632854a0674d93c80
 internal/updater 275 e80a09873667eddfe1039029817acce66b96f67eaa7b9c5bbeb845cced214452
-internal/web 4641 7f310c8ba124d00115655af5458ca9c14a7bf967ae682bca1cf5b21ca4444ea7
+internal/web 4661 71785260d23982350df656bd3029c619b7d4f61aa005dca93cb71ae583e8d308
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

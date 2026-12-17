@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"os"
@@ -174,19 +175,42 @@ func TestRevokeDeletesOnlyTheStoredPairingAndNextStartDialsNothing2ob(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	sent := make(chan []byte, 1)
-	client.dial = func(context.Context) (broker.Transport, error) { return &persistenceTransport{sent: sent}, nil }
+	transport := &pairingLogTransport{incoming: make(chan []byte, 1)}
+	var removed bool
+	var connectionID string
+	transport.onSend = func(frame broker.Frame) {
+		var payload map[string]string
+		// HELLO also carries the pc_removal boolean.
+		if frame.Type == broker.FrameHello {
+			var hello struct {
+				ConnectionID string `json:"connection_id"`
+			}
+			if err := json.Unmarshal(frame.Payload, &hello); err != nil {
+				t.Fatal(err)
+			}
+			connectionID = hello.ConnectionID
+			transport.incoming <- encodedFrame(t, broker.FrameChallenge, map[string]string{"connection_id": connectionID, "challenge": base64.RawURLEncoding.EncodeToString(make([]byte, 32))})
+			return
+		}
+		if err := json.Unmarshal(frame.Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		switch frame.Type {
+		case broker.FrameAuth:
+			transport.incoming <- encodedFrame(t, broker.FrameReady, map[string]string{"connection_id": connectionID})
+		case broker.FramePCTombstone:
+			removed = payload["source"] == "pc_settings" && payload["pairing_id"] == hex.EncodeToString(persistedTestPairing().PairingID)
+			transport.incoming <- encodedFrame(t, broker.FramePCTombstoned, map[string]string{"key_id": hex.EncodeToString(client.identity.KeyID()), "pairing_id": payload["pairing_id"]})
+		default:
+			t.Fatalf("unexpected removal frame 0x%02x", frame.Type)
+		}
+	}
+	client.dial = func(context.Context) (broker.Transport, error) { return transport, nil }
 	if err := client.RevokePairing(); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case frame := <-sent:
-		decoded, err := broker.Decode(frame)
-		if err != nil || decoded.Type != broker.FrameRevoke {
-			t.Fatalf("revoke frame = %#v, %v", decoded, err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("revoke sent no broker frame")
+	if !removed {
+		t.Fatal("revoke did not send a tombstone for just the paired phone")
 	}
 
 	pairingStore, _ := credential.NewNamed(root, "broker-pairing")
@@ -214,6 +238,37 @@ func TestRevokeDeletesOnlyTheStoredPairingAndNextStartDialsNothing2ob(t *testing
 		t.Fatal("a restart dialed after the pairing was revoked")
 	case <-time.After(150 * time.Millisecond):
 	}
+}
+
+func TestTombstonedRestoredPairingIsCleared3a5(t *testing.T) {
+	root := t.TempDir()
+	client, err := NewBrokerClient(broker.DefaultURL, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.savePairing(persistedTestPairing()); err != nil {
+		t.Fatal(err)
+	}
+	client, err = NewBrokerClient(broker.DefaultURL, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := &pairingLogTransport{incoming: make(chan []byte, 1)}
+	transport.onSend = func(frame broker.Frame) {
+		if frame.Type == broker.FrameHello {
+			transport.incoming <- encodedFrame(t, broker.FrameError, broker.ErrorPayload{Code: "tombstoned", Detail: "identity unavailable", Fatal: true})
+		}
+	}
+	client.dial = func(context.Context) (broker.Transport, error) { return transport, nil }
+	server, _, writers, _, _, _ := consoleServer(t)
+	defer writers.Close()
+	server.SetBrokerHost(client)
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if _, err := client.pairingStore.Read(); errors.Is(err, credential.ErrNotStored) && client.Status().State == "not paired" {
+			return
+		}
+	}
+	t.Fatal("the restored pairing survived a tombstoned response")
 }
 
 func TestPairingRefusalIsShownAndLoggedWithoutSecrets2op(t *testing.T) {

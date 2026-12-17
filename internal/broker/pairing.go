@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -304,6 +305,62 @@ func Revoke(transport Transport, identity Identity, pairingID []byte) error {
 		return err
 	}
 	return transport.Send(frame)
+}
+
+type tombstoneReceipt struct {
+	KeyID     string `json:"key_id"`
+	PairingID string `json:"pairing_id,omitempty"`
+}
+
+// Tombstone confirms a PC removal on an authenticated broker connection.
+// rules: PC removal
+func Tombstone(ctx context.Context, dial Dialer, identity Identity, pairingID []byte) error {
+	transport, err := dial(ctx)
+	if err != nil {
+		return err
+	}
+	defer transport.Close(1000, "PC removal finished")
+	client := &Client{identity: identity}
+	if err := client.authenticate(ctx, transport); err != nil {
+		var problem *Problem
+		if errors.As(err, &problem) && problem.Code == "tombstoned" {
+			return nil
+		}
+		return err
+	}
+	source, pair := "uninstall", hexID(pairingID)
+	if pair != "" {
+		source = "pc_settings"
+	}
+	key := hexID(identity.KeyID())
+	digest := sha256.Sum256([]byte(strings.Join([]string{"agentb-pc-tombstone-v1", "agent", key, source, pair, client.authConnectionID}, "\n")))
+	signature := ed25519.Sign(ed25519.NewKeyFromSeed(identity.SigningSeed), digest[:])
+	frame, err := Encode(FramePCTombstone, struct {
+		Source    string `json:"source"`
+		PairingID string `json:"pairing_id,omitempty"`
+		Signature string `json:"signature"`
+	}{source, pair, base64.RawURLEncoding.EncodeToString(signature)})
+	if err != nil {
+		return err
+	}
+	if err := transport.Send(frame); err != nil {
+		return err
+	}
+	receipt, err := client.read(ctx, transport)
+	if err != nil {
+		return err
+	}
+	if err := client.expect(receipt, FramePCTombstoned, "PC_TOMBSTONED"); err != nil {
+		return err
+	}
+	var confirmed tombstoneReceipt
+	if err := DecodeInto(receipt.Payload, &confirmed); err != nil {
+		return err
+	}
+	if confirmed.KeyID != key || confirmed.PairingID != pair {
+		return errors.New("broker confirmed a different PC removal")
+	}
+	return nil
 }
 
 // THE PAIRING LINK, defined by docs/pairing-link-v1.md and built in one

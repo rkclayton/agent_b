@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -236,6 +238,22 @@ func (b *scriptedBroker) next(t *testing.T) Frame {
 
 func (b *scriptedBroker) authenticate(t *testing.T) {
 	t.Helper()
+	b.authenticateHello(t)
+	query := b.next(t)
+	if query.Type != FramePeerQuery {
+		t.Fatalf("frame after READY is 0x%02x, want PEER_QUERY", query.Type)
+	}
+	var presence peerQueryPayload
+	if err := DecodeInto(query.Payload, &presence); err != nil {
+		t.Fatal(err)
+	}
+	if presence.PairingID != hexID(b.pairing.PairingID) {
+		t.Fatalf("PEER_QUERY pairing = %q", presence.PairingID)
+	}
+}
+
+func (b *scriptedBroker) authenticateHello(t *testing.T) helloPayload {
+	t.Helper()
 	hello := b.next(t)
 	if hello.Type != FrameHello {
 		t.Fatalf("first frame is 0x%02x, want HELLO", hello.Type)
@@ -280,16 +298,68 @@ func (b *scriptedBroker) authenticate(t *testing.T) {
 		t.Fatal("the client's AUTH signature does not verify")
 	}
 	b.push(FrameReady, readyPayload{ConnectionID: greeting.ConnectionID, ServerTime: time.Now().UTC().Format(time.RFC3339), Build: "scripted"})
-	query := b.next(t)
-	if query.Type != FramePeerQuery {
-		t.Fatalf("frame after READY is 0x%02x, want PEER_QUERY", query.Type)
+	return greeting
+}
+
+func TestPCRetirementWireScopes3a5(t *testing.T) {
+	for _, source := range []string{"uninstall", "pc_settings"} {
+		t.Run(source, func(t *testing.T) {
+			agent, device, pairing := testPair(t)
+			standIn := newScriptedBroker(t, agent, device, pairing)
+			var pair []byte
+			if source == "pc_settings" {
+				pair = pairing.PairingID
+			}
+			done := make(chan error, 1)
+			go func() {
+				done <- Tombstone(t.Context(), func(context.Context) (Transport, error) { return standIn, nil }, agent, pair)
+			}()
+			hello := standIn.authenticateHello(t)
+			if !hello.PCRemoval {
+				t.Fatal("HELLO omitted pc_removal")
+			}
+			frame := standIn.next(t)
+			var request struct {
+				Source    string `json:"source"`
+				PairingID string `json:"pairing_id"`
+				Signature string `json:"signature"`
+			}
+			if err := DecodeInto(frame.Payload, &request); frame.Type != FramePCTombstone || err != nil || request.Source != source || request.PairingID != hexID(pair) {
+				t.Fatalf("wrong removal scope: frame=%x source=%q err=%v", frame.Type, request.Source, err)
+			}
+			digest := sha256.Sum256([]byte(strings.Join([]string{"agentb-pc-tombstone-v1", "agent", hello.KeyID, request.Source, request.PairingID, hello.ConnectionID}, "\n")))
+			signature, err := base64.RawURLEncoding.DecodeString(request.Signature)
+			if err != nil || !ed25519.Verify(agent.SigningPublic(), digest[:], signature) {
+				t.Fatal("the tombstone signature did not verify")
+			}
+			standIn.push(FramePCTombstoned, tombstoneReceipt{KeyID: hello.KeyID, PairingID: request.PairingID})
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
-	var presence peerQueryPayload
-	if err := DecodeInto(query.Payload, &presence); err != nil {
-		t.Fatal(err)
-	}
-	if presence.PairingID != hexID(b.pairing.PairingID) {
-		t.Fatalf("PEER_QUERY pairing = %q", presence.PairingID)
+}
+
+func TestTombstonedPairingStopsOnStartupAndLive3a5(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		agent, device, pairing := testPair(t)
+		standIn := newScriptedBroker(t, agent, device, pairing)
+		client := NewClient(agent, pairing, func(context.Context) (Transport, error) { return standIn, nil }, nil)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		done := make(chan error, 1)
+		go func() { done <- client.Run(ctx) }()
+		if live {
+			standIn.authenticate(t)
+			standIn.push(FramePCTombstoned, tombstoneReceipt{KeyID: hexID(agent.KeyID()), PairingID: hexID(pairing.PairingID)})
+		} else {
+			standIn.next(t)
+			standIn.push(FrameError, ErrorPayload{Code: "tombstoned", Fatal: true})
+		}
+		err := <-done
+		cancel()
+		if err != nil || client.Status().State != "not paired" {
+			t.Fatalf("live=%t state=%s error=%v", live, client.Status().State, err)
+		}
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"harness/internal/broker"
 	"harness/internal/chatstore"
 	"harness/internal/config"
 	contextmgr "harness/internal/context"
@@ -29,6 +30,7 @@ import (
 	"harness/internal/session"
 	"harness/internal/tools"
 	"harness/internal/updater"
+	webserver "harness/internal/web"
 )
 
 func main() {
@@ -40,6 +42,9 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "browser" {
 		os.Exit(runBrowserCommand(os.Args[2:]))
+	}
+	if len(os.Args) == 3 && os.Args[1] == "broker-uninstall" {
+		os.Exit(runBrokerUninstall(os.Args[2]))
 	}
 	if setupExecutable(os.Args[0]) {
 		if err := validateSetupArguments(os.Args[1:]); err != nil {
@@ -88,6 +93,32 @@ func main() {
 	}
 	if err := serve(a.cfg, a.web.Handler(), newLifetime(a.paths.Data, time.Now), a.paths.Application, a.web.BrowserBootstrapToken(), initialize); err != nil {
 		startupFatal(err)
+	}
+}
+
+// rules: PC removal
+func runBrokerUninstall(dataRoot string) int {
+	var settings struct{ Broker config.Broker }
+	settings.Broker.URL = broker.DefaultURL
+	raw, err := os.ReadFile(filepath.Join(dataRoot, "harness.json"))
+	if err != nil || json.Unmarshal(raw, &settings) != nil || strings.TrimSpace(settings.Broker.URL) == "" {
+		return 4
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	err = webserver.RetireBrokerInstallation(ctx, settings.Broker.URL, dataRoot)
+	var refusal *broker.Problem
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, credential.ErrNotStored):
+		return 3
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return 5
+	case errors.As(err, &refusal):
+		return 6
+	default:
+		return 4
 	}
 }
 

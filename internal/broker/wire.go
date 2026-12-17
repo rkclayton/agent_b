@@ -40,6 +40,8 @@ const (
 	FrameResendDeclined = 0x28
 	FrameRevoke         = 0x30
 	FrameRevoked        = 0x31
+	FramePCTombstone    = 0x32
+	FramePCTombstoned   = 0x34
 	FramePing           = 0x40
 	FramePong           = 0x41
 	FrameError          = 0x7f

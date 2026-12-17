@@ -129,19 +129,20 @@ type Client struct {
 	now      func() time.Time
 	wait     func(time.Duration) <-chan time.Time // the reconnect backoff's timer
 
-	mu           sync.Mutex
-	status       Status
-	session      *Session
-	generation   uint64   // the transport generation this session's frames are queued under
-	dropped      []string // retained deliveries whose frames DropData discarded, oldest first
-	transport    Transport
-	sendCount    uint64
-	epoch        uint32
-	pending      map[string]*Delivery
-	pendingOrder []string
-	pendingBytes int
-	room         *sync.Cond // signalled when pending shrinks or the session changes
-	heldPeer     *peerPayload
+	mu               sync.Mutex
+	status           Status
+	authConnectionID string
+	session          *Session
+	generation       uint64   // the transport generation this session's frames are queued under
+	dropped          []string // retained deliveries whose frames DropData discarded, oldest first
+	transport        Transport
+	sendCount        uint64
+	epoch            uint32
+	pending          map[string]*Delivery
+	pendingOrder     []string
+	pendingBytes     int
+	room             *sync.Cond // signalled when pending shrinks or the session changes
+	heldPeer         *peerPayload
 	// item 35q: a broker handshake waiting for SESSION_RESPONSE may be replaced at once by
 	// a PEER connected=true (the phone connected again), once it has waited peerRestartAge
 	peerRestarts  bool
@@ -477,6 +478,11 @@ type Problem struct {
 
 func (e *Problem) Error() string { return formatEndedReason(e.Code, e.Detail) }
 
+func pairingEnded(problem *Problem) bool {
+	return problem != nil && (problem.Code == "tombstoned" ||
+		problem.Fatal && (problem.Code == "revoked" || problem.Code == "not_paired"))
+}
+
 // OnRefused observes structured broker refusals without exposing any frame payload.
 func (c *Client) OnRefused(fn func(code, detail string)) { c.refused = fn }
 
@@ -514,7 +520,7 @@ func (c *Client) Run(ctx context.Context) error {
 			c.recordEvent("disconnected reason=" + c.safeReason(err))
 		}
 		// no retry follows a replaced connection or a revoked pairing: its wait is 0
-		final := problem != nil && (problem.Code == "connection_replaced" || problem.Fatal && (problem.Code == "revoked" || problem.Code == "not_paired"))
+		final := problem != nil && (problem.Code == "connection_replaced" || pairingEnded(problem))
 		wait := backoff
 		if final {
 			wait = 0
@@ -534,7 +540,7 @@ func (c *Client) Run(ctx context.Context) error {
 			c.mu.Unlock()
 			return nil
 		}
-		if errors.As(err, &problem) && problem.Fatal && (problem.Code == "revoked" || problem.Code == "not_paired") {
+		if pairingEnded(problem) {
 			c.mu.Lock()
 			c.status.State = "not paired"
 			c.status.LastError = err.Error()
@@ -638,6 +644,7 @@ type helloPayload struct {
 	KeyID        string `json:"key_id"`
 	Ed25519      string `json:"ed25519_public"`
 	X25519       string `json:"x25519_public"`
+	PCRemoval    bool   `json:"pc_removal,omitempty"`
 }
 
 type challengePayload struct {
@@ -683,6 +690,7 @@ func (c *Client) authenticate(ctx context.Context, transport Transport) error {
 		KeyID:        hexID(c.identity.KeyID()),
 		Ed25519:      base64.RawURLEncoding.EncodeToString(c.identity.SigningPublic()),
 		X25519:       base64.RawURLEncoding.EncodeToString(c.identity.AgreementPublic()),
+		PCRemoval:    true,
 	})
 	if err != nil {
 		return err
@@ -728,6 +736,7 @@ func (c *Client) authenticate(ctx context.Context, transport Transport) error {
 	}
 	c.mu.Lock()
 	c.status.BrokerBuild = ready.Build
+	c.authConnectionID = hexID(connectionID)
 	c.mu.Unlock()
 	return nil
 }
@@ -1273,7 +1282,7 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 			if err := DecodeInto(frame.Payload, &problem); err != nil {
 				return err
 			}
-			if problem.Fatal {
+			if problem.Fatal || problem.Code == "tombstoned" {
 				c.recordEvent("ERROR code=" + problem.Code + " detail=" + problem.Detail)
 				return &Problem{Code: problem.Code, Detail: problem.Detail, Fatal: true}
 			}
@@ -1307,6 +1316,14 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 				return err
 			}
 			return &Problem{Code: "revoked", Detail: "pairing revoked", Fatal: true}
+		case FramePCTombstoned:
+			var notice tombstoneReceipt
+			if err := DecodeInto(frame.Payload, &notice); err != nil {
+				return err
+			}
+			if notice.KeyID == hexID(c.identity.KeyID()) && notice.PairingID == hexID(c.pairing.PairingID) {
+				return &Problem{Code: "tombstoned", Detail: "pairing unavailable", Fatal: true}
+			}
 		default:
 			return fmt.Errorf("broker: unexpected frame 0x%02x", frame.Type)
 		}

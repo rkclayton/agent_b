@@ -606,16 +606,14 @@ func (c *BrokerClient) revokeAccountPairing(ctx context.Context, peer string) {
 	c.pairing = nil
 	c.device = ""
 	c.status = broker.Status{State: "not paired"}
+	if c.server != nil {
+		c.server.phoneAccess.setPeer("")
+	}
 	if c.pairingStore != nil {
 		_ = c.pairingStore.Clear()
 	}
 	c.mu.Unlock()
-	transport, err := c.dial(ctx)
-	if err != nil {
-		return
-	}
-	defer transport.Close(1000, "account pairing revoked")
-	_ = broker.Revoke(transport, c.identity, pairing.PairingID)
+	_ = c.removePhone(ctx, *pairing)
 }
 
 func (c *BrokerClient) relayAllowance() string {

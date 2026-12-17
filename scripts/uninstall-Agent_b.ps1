@@ -210,6 +210,36 @@ if ($WhatIfPreference) {
     exit 0
 }
 
+$pcRemoval = 'not sent (unavailable)'
+if (Test-Path -LiteralPath $installedBinary -PathType Leaf) {
+    try {
+        $start = [Diagnostics.ProcessStartInfo]::new($installedBinary, ('broker-uninstall ' + (Quote-ProcessArgument $dataRoot)))
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $child = [Diagnostics.Process]::Start($start)
+        try {
+            if ($child.WaitForExit(3500)) {
+                $pcRemoval = switch ($child.ExitCode) {
+                    0 { 'sent' }
+                    3 { 'not sent (unpaired)' }
+                    5 { 'not sent (timeout)' }
+                    6 { 'not sent (refused)' }
+                    default { 'not sent (unavailable)' }
+                }
+            } else {
+                $pcRemoval = 'not sent (timeout)'
+                if (-not $child.HasExited) { $child.Kill(); $null = $child.WaitForExit(250) }
+            }
+        } finally { $child.Dispose() }
+    } catch { }
+}
+$pcRemovalLine = "Broker PC removal: $pcRemoval"
+Write-Host $pcRemovalLine
+$uninstallLogDir = Join-Path $dataRoot 'logs'
+if (Test-Path -LiteralPath $uninstallLogDir -PathType Container) {
+    Add-Content -LiteralPath (Join-Path $uninstallLogDir 'uninstall.log') -Value $pcRemovalLine -ErrorAction SilentlyContinue
+}
+
 if (Test-Path -LiteralPath $shortcutPath) {
     $removalPath = Assert-RemovalWithinAllowedRoots -Path $shortcutPath -AllowedRoots @($startMenuRoot) -Purpose 'Start Menu shortcut cleanup'
     Remove-Item -LiteralPath $removalPath -Force

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -47,18 +48,18 @@ type storedBrokerPairing struct {
 
 // BrokerClient is the live host Settings talks to.
 type BrokerClient struct {
-	account              accountClient
-	accountJoin          chan struct{}
-	accountRelayUntil    time.Time
-	openChat             *phoneStreamState
-	identity             broker.Identity
-	dial                 broker.Dialer
-	stun                 string // item 34d: the broker host's STUN service, host:3478
-	client               *broker.Client
-	identityStore        *credential.Store
-	pairingStore         *credential.Store
-	pairingLog           string
-	logMu                sync.Mutex
+	account           accountClient
+	accountJoin       chan struct{}
+	accountRelayUntil time.Time
+	openChat          *phoneStreamState
+	identity          broker.Identity
+	dial              broker.Dialer
+	stun              string // item 34d: the broker host's STUN service, host:3478
+	client            *broker.Client
+	identityStore     *credential.Store
+	pairingStore      *credential.Store
+	pairingLog        string
+	logMu             sync.Mutex
 
 	mu             sync.Mutex
 	offer          *broker.PairingOffer
@@ -230,11 +231,46 @@ func loadBrokerIdentity(store *credential.Store) (broker.Identity, error) {
 	if err != nil {
 		return broker.Identity{}, fmt.Errorf("read broker identity: %w", err)
 	}
+	return decodeBrokerIdentity(raw)
+}
+
+func decodeBrokerIdentity(raw []byte) (broker.Identity, error) {
 	var record storedBrokerIdentity
 	if json.Unmarshal(raw, &record) != nil || record.Version != brokerBlobVersion || len(record.SigningSeed) != 32 || len(record.Agreement) != 32 {
 		return broker.Identity{}, errors.New("the stored broker identity is invalid")
 	}
 	return broker.Identity{SigningSeed: record.SigningSeed, Agreement: record.Agreement}, nil
+}
+
+// RetireBrokerInstallation uses only existing credentials. An unpaired install
+// leaves no new identity behind when its files are removed.
+func RetireBrokerInstallation(ctx context.Context, address, dataRoot string) error {
+	pairing, err := credential.NewNamed(dataRoot, "broker-pairing")
+	if err != nil {
+		return err
+	}
+	if _, err := loadBrokerPairing(pairing); err != nil {
+		return err
+	}
+	identity, err := credential.NewNamed(dataRoot, "broker-identity")
+	if err != nil {
+		return err
+	}
+	raw, err := identity.Read()
+	if err != nil {
+		return err
+	}
+	keys, err := decodeBrokerIdentity(raw)
+	if err != nil {
+		return err
+	}
+	if err := broker.Tombstone(ctx, broker.Dial(address), keys, nil); err != nil {
+		return err
+	}
+	if err := errors.Join(pairing.Clear(), identity.Clear()); err != nil {
+		log.Print("PC removal: broker confirmed; local credentials could not be cleared")
+	}
+	return nil
 }
 
 func loadBrokerPairing(store *credential.Store) (broker.Pairing, error) {
@@ -650,26 +686,52 @@ func (c *BrokerClient) RevokePairing() error {
 	if pairing == nil {
 		return errors.New("nothing is paired")
 	}
-	transport, err := c.dial(context.Background())
-	if err != nil {
+	if err := c.removePhone(context.Background(), *pairing); err != nil {
 		return err
 	}
-	defer func() { _ = transport.Close(1000, "revoked") }()
-	if err := broker.Revoke(transport, c.identity, pairing.PairingID); err != nil {
-		return err
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pairing != pairing {
+		return nil
 	}
 	if c.pairingStore != nil {
 		if err := c.pairingStore.Clear(); err != nil {
 			return err
 		}
 	}
-	c.mu.Lock()
 	c.stopSessionLocked()
 	c.pairing = nil
 	c.device = ""
 	c.status = broker.Status{State: "not paired"}
-	c.mu.Unlock()
+	if c.server != nil {
+		c.server.phoneAccess.setPeer("")
+	}
 	return nil
+}
+
+func (c *BrokerClient) removePhone(ctx context.Context, pairing broker.Pairing) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	err := broker.Tombstone(ctx, c.dial, c.identity, pairing.PairingID)
+	c.recordPairing("PC removal: " + pcRemovalOutcome(err))
+	return err
+}
+
+func pcRemovalOutcome(err error) string {
+	switch {
+	case err == nil:
+		return "confirmed"
+	case errors.Is(err, credential.ErrNotStored):
+		return "unpaired"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	default:
+		var refusal *broker.Problem
+		if errors.As(err, &refusal) {
+			return "refused"
+		}
+		return "unavailable"
+	}
 }
 
 // stunAddress is the STUN service on the broker's host, UDP 3478

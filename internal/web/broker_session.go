@@ -106,6 +106,16 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		c.recordPairing("session outcome " + outcome)
 		c.mu.Lock()
 		c.lastRefusal = outcome
+		if code == "tombstoned" && c.client == client && c.pairing != nil && bytes.Equal(c.pairing.PairingID, pairing.PairingID) {
+			c.stopSessionLocked()
+			c.pairing, c.device = nil, ""
+			c.status = broker.Status{State: "not paired"}
+			server.phoneAccess.setPeer("")
+			if c.pairingStore != nil && c.pairingStore.Clear() != nil {
+				c.recordPairing("PC removal: saved pairing could not be cleared")
+			}
+			c.recordPairing("PC removal: saved pairing tombstoned")
+		}
 		if code == "rate_limited" && detail == "account_over_allowance" {
 			c.accountRelayUntil = time.Now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
 		}

@@ -40,8 +40,13 @@ func TestHeadlessLinuxBrowserSessionAndShell361(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		w.Header().Set("Content-Type", "text/event-stream")
 		body := string(request)
+		if !strings.Contains(body, `"stream":true`) || !strings.Contains(body, "Copy the fixture file and tell me when done.") {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"choices":[{"message":{"content":"Linux fixture"}}]}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
 		switch {
 		case !strings.Contains(body, `"role":"tool"`):
 			if !strings.Contains(body, "Use cd to change folders") || !strings.Contains(body, "Use sh syntax") {

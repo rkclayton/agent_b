@@ -41,7 +41,7 @@ export function compactionFigures(session = {}) {
 const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
-export function activitySummary(counters = {}) {
+export function activitySummary(counters = {}, tools = []) {
   const runs = Number(counters.runs || 0);
   if (!runs) return null;
   const { calls, failures } = Object.values(counters.tools || {}).reduce((counts, tool) => {
@@ -51,25 +51,41 @@ export function activitySummary(counters = {}) {
   }, { calls: 0, failures: 0 });
   const turns = Number(counters.turns || 0);
   const input = Number(counters.prompt_tokens || 0), output = Number(counters.completion_tokens || 0);
+  const cached = Math.min(input, Number(counters.cached_tokens || 0)), fresh = input - cached;
   const wall = Number(counters.wall_ms || 0);
   // item 34x: tokens per second only over the time the model was generating,
   // and only over the runs that recorded it, with their count beside it.
   const generationRuns = Number(counters.generation_runs || 0), generationMS = Number(counters.generation_ms || 0);
   const speed = generationRuns && generationMS > 0
-    ? [["tokens / s", `${(Number(counters.generation_tokens || 0) / (generationMS / 1000)).toFixed(1)} · ${whole.format(generationRuns)} ${generationRuns === 1 ? "run" : "runs"}`]] : [];
+    ? [["speed", `${(Number(counters.generation_tokens || 0) / (generationMS / 1000)).toFixed(1)} tok/s (${whole.format(generationRuns)} of ${whole.format(runs)} runs measured)`]] : [];
+  const reliability = counters.worker_reliability || {};
+  const silent = reliability.silent || 0, finished = Math.max(0, (reliability.completed || 0) - silent);
+  const endings = [["finished · " + ratio(finished, runs), finished], ["stopped by you", null],
+    ["model failure", reliability.model_failures || 0, true], ["harness failure", reliability.harness_failures || 0, true]];
+  if (silent) endings.push(["silent", silent]);
+  const time = [["model", Number(counters.run_model_ms || 0)], ["tools", Number(counters.run_tool_ms || 0)],
+    ["waiting on you", Number(counters.run_waiting_ms || 0)]];
+  const timed = time.reduce((sum, [, ms]) => sum + ms, 0);
+  const names = new Set([...tools.map((tool) => tool.name), ...Object.keys(counters.tools || {}).filter(Boolean)]);
+  const toolRows = toolUseRows([...names].map((name) => ({ name })), counters.tools);
   const first = String(counters.first_use || "").slice(0, 10), last = String(counters.last_use || "").slice(0, 10);
   const today = new Date().toISOString().slice(0, 10);
   return {
     average: [
       ["time", duration(wall / runs)], ["turns", (turns / runs).toFixed(1)],
-      ["tokens", whole.format((input + output) / runs)], ...speed, ["tool calls", (calls / runs).toFixed(1)],
-      ["tool calls that failed", ratio(failures, calls)], ["runs that finished", ratio(counters.worker_reliability?.completed || 0, runs)],
+      ["new tokens in", whole.format(fresh / runs)], ["reused from cache", whole.format(cached / runs)],
+      ["tokens out", whole.format(output / runs)], ...speed, ["tool calls", (calls / runs).toFixed(1)],
     ],
     overall: [
       ["chats", whole.format(counters.chats || 0)], ["runs", whole.format(runs)], ["turns", whole.format(turns)],
-      ["tokens in / out", `${compact.format(input)} / ${compact.format(output)}`],
-      ["tool calls", whole.format(calls)], ["time working", workingTime(wall)],
+      ["tokens in · new / cached", `${compact.format(fresh)} / ${compact.format(cached)}`],
+      ["tokens out", compact.format(output)],
+      ["tool calls", whole.format(calls) + (failures ? ` · ${whole.format(failures)} failed` : "")], ["time working", workingTime(wall)],
     ],
+    endings,
+    time: timed ? time.map(([label, ms]) => [label, 100 * ms / timed]) : [],
+    used: toolRows.filter((tool) => tool.calls > 0),
+    unused: toolRows.filter((tool) => !tool.calls).map((tool) => tool.name),
     since: [first && `since ${first}`, last && `last used ${last === today ? "today" : last}`].filter(Boolean).join(" · "),
   };
 }

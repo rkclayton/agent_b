@@ -156,7 +156,7 @@ async function refreshLedger(render = true) {
   try {
     const ledger = await api(`/api/stats/${encodeURIComponent(askedFor)}`, undefined, "GET");
     if (sequence !== ledgerRequest || askedFor !== selectedAgent) return;
-    activity = activitySummary(ledger.agent);
+    activity = activitySummary(ledger.agent, store.tools);
     activityError = "";
     ledgerAsked = true;
     void refreshUsage();
@@ -478,9 +478,10 @@ async function cancelAgentConnectionChange() {
   } catch (error) { showError(error.message); }
 }
 
-let drawnActivity;
+let drawnActivity, usageRequest = 0;
 // Every agent's existing counters, read from the same local route the cards use.
 async function refreshUsage() {
+  const sequence = ++usageRequest;
   const agents = store.config.agents || [];
   const connections = store.config.connections || [];
   const entries = await Promise.all(agents.map(async (agent) => {
@@ -489,6 +490,7 @@ async function refreshUsage() {
       return { name: agent.name, model: modelChoice(assignedConnection(agent, connections)).name, counters: ledger.agent || {} };
     } catch { return null; }
   }));
+  if (sequence !== usageRequest) return;
   usage = topAgents(entries.filter(Boolean));
   scheduleRender();
 }
@@ -497,7 +499,7 @@ function renderUsage() {
   const root = document.getElementById("activity-top");
   if (!root || drawnUsage === usage) return;
   drawnUsage = usage;
-  root.hidden = !usage?.rows.length;
+  root.hidden = (usage?.rows.length || 0) < 2;
   document.getElementById("activity-top-rows").replaceChildren(...(usage?.rows || []).map((row) => {
     const line = node("div", "activity-top-row");
     line.setAttribute("role", "listitem");
@@ -520,6 +522,54 @@ function renderUsage() {
   }));
 }
 
+const activityDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+function renderActivityDetails(current) {
+  const endings = document.getElementById("activity-ends");
+  endings.replaceChildren(...(current?.endings || []).map(([label, count, alarm]) => {
+    const item = node("div"), term = node("dt"), value = node("dd", alarm && count ? "alarm" : "");
+    term.textContent = label;
+    value.textContent = count?.toLocaleString() ?? "—";
+    if (count === null) value.title = "The activity ledger does not record a separate count for this outcome.";
+    item.append(term, value);
+    return item;
+  }));
+  const time = current?.time || [];
+  document.getElementById("activity-time").hidden = !time.length;
+  document.getElementById("activity-time-bar").replaceChildren(...time.map(([, percent]) => {
+    const segment = node("span");
+    segment.style.flexBasis = percent + "%";
+    return segment;
+  }));
+  document.getElementById("activity-time-labels").replaceChildren(...time.map(([label, percent]) => {
+    const item = node("div"), term = node("dt"), value = node("dd");
+    term.textContent = label;
+    value.textContent = Number(percent.toFixed(1)) + "%";
+    item.append(term, value);
+    return item;
+  }));
+  const used = current?.used || [];
+  document.getElementById("activity-tools").replaceChildren(...used.map((tool) => {
+    const row = node("tr"), name = node("th"), calls = node("td"), failed = node("td"), bar = node("td"), last = node("td");
+    name.scope = "row";
+    name.textContent = tool.name;
+    calls.textContent = tool.calls.toLocaleString();
+    failed.textContent = tool.failures ? tool.failures.toLocaleString() + " · " + Math.round(100 * tool.failures / tool.calls) + "%" : "0";
+    failed.classList.toggle("alarm", tool.failures > 0);
+    const fill = node("span");
+    fill.style.width = 100 * tool.calls / used[0].calls + "%";
+    bar.append(fill);
+    const date = new Date(tool.lastUsed);
+    last.textContent = Number.isFinite(date.valueOf()) ? activityDate.format(date) : "—";
+    if (Number.isFinite(date.valueOf())) last.title = tool.lastUsed;
+    row.append(name, calls, failed, bar, last);
+    return row;
+  }));
+  const unused = document.getElementById("activity-unused");
+  unused.hidden = !current?.unused.length;
+  unused.firstElementChild.textContent = current?.unused.join(" · ") || "";
+}
+
 function renderLifetime() {
   renderUsage();
   const root = document.getElementById("panel-stats");
@@ -533,11 +583,17 @@ function renderLifetime() {
         const row = node("tr"), name = node("th"), result = node("td");
         name.scope = "row";
         name.textContent = label;
-        result.textContent = value;
+        if (label === "speed") {
+          const separator = value.indexOf(" (");
+          const measured = node("small");
+          measured.textContent = value.slice(separator + 1);
+          result.append(value.slice(0, separator + 1), measured);
+        } else result.textContent = value;
         row.append(name, result);
         return row;
       }));
     }
+    renderActivityDetails(current);
     document.getElementById("activity-since").textContent = current?.since || "";
     drawnActivity = current;
   }
@@ -557,10 +613,11 @@ async function clearStats() {
     const ledger = await api(`/api/stats/${encodeURIComponent(agent)}/clear`, { confirm: true });
     if (agent === selectedAgent) {
       ledgerRequest++;
-      activity = activitySummary(ledger.agent);
+      activity = activitySummary(ledger.agent, store.tools);
       ledgerAsked = true;
       activityError = "";
       activityConfirmation = "";
+      void refreshUsage();
     }
   } catch (error) {
     if (agent === selectedAgent) activityError = error.message;

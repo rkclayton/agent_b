@@ -67,6 +67,20 @@
         <section aria-labelledby="activity-overall-title"><h3 id="activity-overall-title">Overall</h3><table aria-labelledby="activity-overall-title"><tbody id="activity-overall"></tbody></table></section>
       </div>
       <section id="activity-top" class="activity-top" aria-labelledby="activity-top-title" hidden><h3 id="activity-top-title">Most used</h3><div class="activity-top-head" aria-hidden="true"><span></span><span>chats</span><span>runs</span><span>time working</span></div><div id="activity-top-rows" role="list"></div></section>
+      <section class="activity-detail" aria-labelledby="activity-ends-title">
+        <h3 id="activity-ends-title">How runs ended</h3><dl id="activity-ends"></dl>
+      </section>
+      <section id="activity-time" class="activity-detail" aria-labelledby="activity-time-title" hidden>
+        <h3 id="activity-time-title">Where the time went</h3><div id="activity-time-bar" aria-hidden="true"></div><dl id="activity-time-labels"></dl>
+      </section>
+      <section class="activity-detail" aria-labelledby="activity-tools-title">
+        <h3 id="activity-tools-title">Tools</h3>
+        <table class="activity-tools" aria-labelledby="activity-tools-title">
+          <thead><tr><th scope="col">tool</th><th scope="col">calls</th><th scope="col">failed</th><th scope="col" aria-label="Relative calls"></th><th scope="col">last used</th></tr></thead>
+          <tbody id="activity-tools"></tbody>
+        </table>
+        <div id="activity-unused" hidden>Never used <span></span></div>
+      </section>
       <div class="activity-footer">
         <span id="activity-since"></span>
         <div class="activity-clear">

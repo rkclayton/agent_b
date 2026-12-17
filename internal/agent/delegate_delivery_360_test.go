@@ -228,8 +228,10 @@ func TestDelegateControlIsScopedToOneHelper360(t *testing.T) {
 func TestDelegateStopKeepsFinishedAnswer360(t *testing.T) {
 	requests := make(chan llm.Request, 4)
 	finished := make(chan struct{})
+	slowStarted := make(chan struct{})
 	runner, item, _ := delegateDeliveryFixture(t, requests, func(ctx context.Context, _ *session.Session, task tools.DelegateRequest) (tools.DelegateResult, error) {
 		if task.Task == "slow" {
+			close(slowStarted)
 			<-ctx.Done()
 			return tools.DelegateResult{Outcome: tools.DelegateCancelled, ToolCalls: 3}, ctx.Err()
 		}
@@ -241,6 +243,7 @@ func TestDelegateStopKeepsFinishedAnswer360(t *testing.T) {
 	done := make(chan struct{})
 	go func() { runner.Run(ctx, item, "r1"); close(done) }()
 	<-finished
+	<-slowStarted
 	cancel()
 	<-done
 	var found string

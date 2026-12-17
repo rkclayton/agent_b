@@ -872,7 +872,11 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		if name == "" && sentText != "" {
 			name, _, _ = strings.Cut(wrapper.Message.Content, "\n\n")
 		}
-		next.Chat = append(next.Chat, ChatEntry{Type: "user", RequestID: wrapper.Message.RequestID, Key: "message:" + wrapper.Message.ID, Text: wrapper.Message.Content, Attachments: append([]events.Attachment(nil), wrapper.Message.Attachments...), ScheduledTextAvailable: sentText != "", ScheduleName: name, RespondedAt: record.Event.TS})
+		entry := ChatEntry{Type: "user", RequestID: wrapper.Message.RequestID, Key: "message:" + wrapper.Message.ID, Text: wrapper.Message.Content, Attachments: append([]events.Attachment(nil), wrapper.Message.Attachments...), ScheduledTextAvailable: sentText != "", ScheduleName: name}
+		if name != "" {
+			entry.RespondedAt = record.Event.TS
+		}
+		next.Chat = append(next.Chat, entry)
 		next.rememberLastSaid(next.Chat[len(next.Chat)-1])
 	}
 	if wrapper.Message.Role == "assistant" {

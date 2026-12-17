@@ -8,6 +8,7 @@ import (
 
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/hostplatform"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
@@ -482,7 +483,11 @@ func TestConfiguredOperatorCommandNeverUsesServiceIdentity(t *testing.T) {
 	if outcome := <-done; !outcome.OK || !outcome.OperatorContext {
 		t.Fatalf("first=%+v", outcome)
 	}
-	if got := tool.operatorArgs["command"]; got != `git status; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }` {
+	wantCommand := `git status; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }`
+	if !hostplatform.Desktop {
+		wantCommand = "git status"
+	}
+	if got := tool.operatorArgs["command"]; got != wantCommand {
 		t.Fatalf("Run as you command=%q", got)
 	}
 	// item 34w (audit row 2): "for this chat" on the configured command covers

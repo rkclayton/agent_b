@@ -11,6 +11,7 @@ import (
 	"harness/internal/chatstore"
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/hostplatform"
 	workspaceinfo "harness/internal/workspace"
 )
 
@@ -122,7 +123,11 @@ func TestMediaCapabilitiesFollowConnectionAndToolset(t *testing.T) {
 		}
 	}
 	automatic := MediaCapabilities(config.Config{}, &config.Connection{}, map[string]bool{"image": true})
-	if !strings.Contains(automatic, "offline SVG illustrations") || strings.Contains(automatic, "System.Drawing") {
+	want := "offline SVG illustrations"
+	if !hostplatform.Desktop {
+		want = "mark up raster images"
+	}
+	if !strings.Contains(automatic, want) || strings.Contains(automatic, "System.Drawing") {
 		t.Fatalf("automatic image capabilities: %q", automatic)
 	}
 }

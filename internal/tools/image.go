@@ -69,6 +69,9 @@ func ImageEffect(decision config.ImageDecision, args map[string]any) string {
 	}
 	pictures, _ := args["pictures"].([]any)
 	if decision.Illustration && (!decision.HasProvider || isIllustrationEdit(pictures, args["svg"] != nil)) {
+		if !hostplatform.Desktop {
+			return "Edits an existing raster image locally and saves a PNG."
+		}
 		return "Renders an SVG illustration locally and saves the output."
 	}
 	if decision.HasProvider {
@@ -92,8 +95,13 @@ func ImageSchemaFor(decision config.ImageDecision, schema map[string]any) {
 		if count, ok := properties["count"].(map[string]any); ok {
 			count["maximum"] = 1
 		}
-		field("pictures", "Workspace or attached images. Supply edits for raster images, or replacement svg for SVG.")
-		field("size", "PNG width x height when drawing SVG. Defaults to 960x640.")
+		if hostplatform.Desktop {
+			field("pictures", "Workspace or attached images. Supply edits for raster images, or replacement svg for SVG.")
+			field("size", "PNG width x height when drawing SVG. Defaults to 960x640.")
+		} else {
+			field("pictures", "Workspace or attached raster images. Use edits to crop, resize or mark up an image.")
+			delete(properties, "size")
+		}
 	} else if decision.HasProvider {
 		field("count", "One to four images per provider call, eight per run. Local SVG uses one.")
 		if !decision.Provider.Edit {

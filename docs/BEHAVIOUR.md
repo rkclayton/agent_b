@@ -163,6 +163,7 @@ timer web/js/settings.js 11
 timer web/js/setup.js 1
 timer web/js/shell.js 2
 timer web/js/ui-error-relay.js 1
+write cmd/harness/assets_linux.go 1
 write cmd/harness/browser_command.go 17
 write cmd/harness/chat_list_cache.go 3
 write cmd/harness/crash_record.go 4
@@ -192,6 +193,7 @@ write internal/chatstore/watch.go 1
 write internal/config/load_save.go 3
 write internal/config/settings_file.go 4
 write internal/credential/named.go 3
+write internal/credential/pairing_linux.go 2
 write internal/credential/replace_other.go 1
 write internal/credential/store.go 7
 write internal/cron/settlement.go 2

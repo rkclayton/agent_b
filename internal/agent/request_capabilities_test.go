@@ -8,6 +8,7 @@ import (
 
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/hostplatform"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
@@ -21,8 +22,12 @@ func TestEffectiveRequestCapabilityMatrix37u(t *testing.T) {
 		"image": true, "call_service": true, "visualization": true, "cronjob": true,
 	}}
 	ordinary := runner.effectiveRequestCapabilities(t.Context(), chat, &connection, cfg, false, false, false, false)
+	media := "offline SVG"
+	if !hostplatform.Desktop {
+		media = "mark up raster images"
+	}
 	if ordinary.Identity != promptIdentityUser || !slices.Contains(ordinary.names, "cronjob") || slices.Contains(ordinary.names, "schedule_state") ||
-		ordinary.references["visualization"] == nil || !strings.Contains(ordinary.guidance, "reference_only") || !strings.Contains(ordinary.Media, "offline SVG") {
+		ordinary.references["visualization"] == nil || !strings.Contains(ordinary.guidance, "reference_only") || !strings.Contains(ordinary.Media, media) {
 		t.Fatalf("desktop facts disagree with the effective tools: %+v", ordinary.EffectiveRequestFacts)
 	}
 	offline, _ := json.Marshal(ordinary.references["image"])

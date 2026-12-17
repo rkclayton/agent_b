@@ -23,6 +23,7 @@ import (
 	"harness/internal/config"
 	"harness/internal/credential"
 	"harness/internal/events"
+	"harness/internal/hostplatform"
 	"harness/internal/identity"
 )
 
@@ -286,8 +287,14 @@ func TestSnapshotToolInventoryUsesPublicNames(t *testing.T) {
 		// Item 2gb (v1.0.1): the description names the dialect the command runs
 		// in — PowerShell 7 where the host has it, else 5.1 with the two chain
 		// operators rewritten.
-		if item["name"] == "shell" && !strings.Contains(item["description"], "PowerShell 7: `&&` and `||` work.") && !strings.Contains(item["description"], "Windows PowerShell 5.1: `&&` and `||` are rewritten") {
-			t.Errorf("shell description = %q", item["description"])
+		if item["name"] == "shell" {
+			dialect := strings.Contains(item["description"], "Use sh syntax.")
+			if hostplatform.Desktop {
+				dialect = strings.Contains(item["description"], "PowerShell 7: `&&` and `||` work.") || strings.Contains(item["description"], "Windows PowerShell 5.1: `&&` and `||` are rewritten")
+			}
+			if !dialect {
+				t.Errorf("shell description = %q", item["description"])
+			}
 		}
 	}
 	want := config.FullToolset()

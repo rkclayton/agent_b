@@ -153,7 +153,13 @@ if ($Artifact -or $VerifyArtifact) {
         exit $LASTEXITCODE
     }
     . (Join-Path $PSScriptRoot 'artifact-signing.ps1')
-    $count = Invoke-ArtifactSigning -Root $root -PayloadOnly:$PayloadOnly -BinaryOnly:$BinaryOnly -CliOnly:$CliOnly -VerifyOnly:$VerifyArtifact
+    try {
+        $count = Invoke-ArtifactSigning -Root $root -PayloadOnly:$PayloadOnly -BinaryOnly:$BinaryOnly -CliOnly:$CliOnly -VerifyOnly:$VerifyArtifact
+    } catch {
+        if ($_.Exception.Message -notlike 'SIGNING REFUSED: run *') { throw }
+        Write-Host $_.Exception.Message
+        exit 4
+    }
     if ($VerifyArtifact) { exit 0 }
     $report = [ordered]@{identity='Artifact Signing'; elevated=$elevated; signable=$count; signed=$count; outcome='signed'; reason=''}
 } else {

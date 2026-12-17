@@ -7,30 +7,33 @@ function Get-ArtifactRoot {
 
 function Get-ArtifactProfile {
     $pin = Get-Content -LiteralPath (Join-Path (Get-ArtifactRoot) 'profile.json') -Raw | ConvertFrom-Json
-    if (!$pin.Account -or !$pin.Tenant -or !$pin.Subscription -or $pin.EKU -notmatch '^1\.3\.6\.1\.4\.1\.311\.97\.\d+\.\d+\.\d+\.\d+$') {
+    if (!$pin.Account -or $pin.Tenant -notmatch '^[0-9a-f-]{36}$' -or $pin.Subscription -notmatch '^[0-9a-f-]{36}$' -or $pin.EKU -notmatch '^1\.3\.6\.1\.4\.1\.311\.97\.\d+\.\d+\.\d+\.\d+$') {
         throw 'Missing Artifact Signing profile pin.'
     }
     $pin
 }
 
-function Assert-ArtifactContext($Pin,$Account,$Tenant,$Subscription) {
-    if (!$Account -or $Account -ne $Pin.Account -or $Tenant -ne $Pin.Tenant -or $Subscription -ne $Pin.Subscription) {
-        throw "Active account $Account. Run Connect-AzAccount -UseDeviceAuthentication -Subscription $($Pin.Subscription)"
-    }
+function Get-ArtifactCliDirectory {
+    Join-Path $env:LOCALAPPDATA 'Agent_b-release-signing\azure'
 }
 
-function Get-ArtifactCredential($Pin) {
-    $context = if (Get-Command Get-AzContext -ErrorAction SilentlyContinue) { Get-AzContext -ErrorAction Stop -WarningAction SilentlyContinue }
-    if ($context) {
-        Assert-ArtifactContext $Pin $context.Account.Id $context.Tenant.Id $context.Subscription.Id
-        return 'AzurePowerShellCredential'
+function Get-ArtifactLoginCommand($Pin) {
+    '& { $previous = $env:AZURE_CONFIG_DIR; try { $env:AZURE_CONFIG_DIR = Join-Path $env:LOCALAPPDATA ''Agent_b-release-signing\azure''; az config set core.login_experience_v2=off; az login --tenant ' + $Pin.Tenant + ' --use-device-code --output none; if ($LASTEXITCODE -eq 0) { az account set --subscription ' + $Pin.Subscription + ' } } finally { $env:AZURE_CONFIG_DIR = $previous } }'
+}
+
+function Assert-ArtifactCliLogin($Pin) {
+    try {
+        $profile = Get-Content -LiteralPath (Join-Path $env:AZURE_CONFIG_DIR 'azureProfile.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+        $active = @($profile.subscriptions | Where-Object isDefault)
+        if ($active.Count -eq 1 -and $active[0].user.type -eq 'user' -and $active[0].user.name -eq $Pin.Account -and
+            $active[0].tenantId -eq $Pin.Tenant -and $active[0].id -eq $Pin.Subscription) {
+            & az account get-access-token --tenant $Pin.Tenant --subscription $Pin.Subscription --scope 'https://codesigning.azure.net/.default' --output none --only-show-errors *> $null
+            if ($LASTEXITCODE -eq 0) { return }
+        }
+    } catch {
+        # A missing profile, unavailable CLI or failed token request uses the same recovery command.
     }
-    # Inspect only the default CLI sign-in from disk. Never enumerate cloud resources.
-    $dir = if ($env:AZURE_CONFIG_DIR) { $env:AZURE_CONFIG_DIR } else { Join-Path $HOME '.azure' }
-    $active = @((Get-Content -LiteralPath (Join-Path $dir 'azureProfile.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json).subscriptions | Where-Object isDefault)
-    if ($active.Count -ne 1) { Assert-ArtifactContext $Pin 'none' '' '' }
-    Assert-ArtifactContext $Pin $active[0].user.name $active[0].tenantId $active[0].id
-    return 'AzureCliCredential'
+    throw "SIGNING REFUSED: run $(Get-ArtifactLoginCommand $Pin)"
 }
 
 function Confirm-ArtifactFile($File,$Pin,[string]$Catalog='') {
@@ -70,13 +73,17 @@ function Invoke-ArtifactSigning {
     if ($BinaryOnly -or $VerifyOnly) { $files += Join-Path $Root 'Agent_b.exe'; $files += Join-Path $Root 'Agent_b-setup.exe' }
     if (!$files.Count) { throw 'Select a signing pass.' }
     if (!$VerifyOnly) {
-        $credential = Get-ArtifactCredential $pin
-        $exclude = @('EnvironmentCredential','WorkloadIdentityCredential','ManagedIdentityCredential','SharedTokenCacheCredential','VisualStudioCredential','VisualStudioCodeCredential','AzureCliCredential','AzurePowerShellCredential','AzureDeveloperCliCredential','InteractiveBrowserCredential') | Where-Object { $_ -ne $credential }
+        $exclude = @('EnvironmentCredential','WorkloadIdentityCredential','ManagedIdentityCredential','SharedTokenCacheCredential','VisualStudioCredential','VisualStudioCodeCredential','AzurePowerShellCredential','AzureDeveloperCliCredential','InteractiveBrowserCredential')
         $env:AZURE_TOKEN_CREDENTIALS = 'dev'
         $env:AZURE_TENANT_ID = $pin.Tenant
         $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT = Join-Path $dir 'runtime'
         $metadata = [IO.Path]::GetTempFileName()
+        $previousCliDirectory = $env:AZURE_CONFIG_DIR
+        $previousCliBroker = $env:AZURE_CORE_ENABLE_BROKER_ON_WINDOWS
         try {
+            $env:AZURE_CONFIG_DIR = Get-ArtifactCliDirectory
+            $env:AZURE_CORE_ENABLE_BROKER_ON_WINDOWS = 'false'
+            Assert-ArtifactCliLogin $pin
             @{Endpoint='https://ncus.codesigning.azure.net/'; CodeSigningAccountName=$pin.SigningAccount; CertificateProfileName=$pin.Profile; ExcludeCredentials=$exclude} | ConvertTo-Json | Set-Content -LiteralPath $metadata -Encoding ascii
             if ($PayloadOnly) { $null = New-FileCatalog -Path $batch -CatalogFilePath $catalog -CatalogVersion 2.0 }
             $options = @('/fd','SHA256','/tr','http://timestamp.acs.microsoft.com','/td','SHA256')
@@ -93,10 +100,14 @@ function Invoke-ArtifactSigning {
             $detail = & $tool sign @options /dlib $plugin /dmdf $metadata @files 2>&1
             if ($LASTEXITCODE) {
                 $affected = @($files | Where-Object { ($detail -join ' ') -like "*$([IO.Path]::GetFileName($_))*" } | ForEach-Object { [IO.Path]::GetFileName($_) })
-                if (($detail -join ' ') -match 'AADSTS|AuthenticationFailed|CredentialUnavailable|expired') { Assert-ArtifactContext $pin $pin.Account '' '' }
+                if (($detail -join ' ') -match 'AADSTS|AuthenticationFailed|CredentialUnavailable|expired') { throw "SIGNING REFUSED: run $(Get-ArtifactLoginCommand $pin)" }
                 throw "Artifact Signing failed for $($affected -join ', ') (exit $LASTEXITCODE)."
             }
-        } finally { Remove-Item -LiteralPath $metadata -Force }
+        } finally {
+            $env:AZURE_CONFIG_DIR = $previousCliDirectory
+            $env:AZURE_CORE_ENABLE_BROKER_ON_WINDOWS = $previousCliBroker
+            Remove-Item -LiteralPath $metadata -Force
+        }
     }
     foreach ($file in $files) { Confirm-ArtifactFile $file $pin }
     if ($PayloadOnly -or $VerifyOnly) { Confirm-ArtifactFile $batch $pin $catalog }

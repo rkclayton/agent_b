@@ -4,22 +4,54 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\tools\artifact-signing.ps1"
 . "$PSScriptRoot\..\tools\deploy-candidate-state.ps1"
 
-function Test-OtherTenantBeforeSigning {
+function Test-DedicatedCliLogin {
     $pin = @{Account='personal-fixture'; Tenant='personal'; Subscription='expected'}
-    function Get-AzContext { @{Account=@{Id='other-fixture'}; Tenant=@{Id='work'}; Subscription=@{Id='other'}} }
+    $dedicated = Join-Path ([IO.Path]::GetTempPath()) ('artifact-login-' + [guid]::NewGuid())
+    $null = New-Item -ItemType Directory -Path $dedicated
+    $profilePath = Join-Path $dedicated 'azureProfile.json'
+    $previous = $env:AZURE_CONFIG_DIR
+    $fake = @{Calls=0; Exit=0}
     function Get-ArtifactProfile { $pin }
-    function Get-AzAccessToken { throw 'unexpected network request' }
+    function Get-ArtifactCliDirectory { $dedicated }
+    function Get-AzContext { throw 'The PowerShell context was consulted' }
+    function az {
+        if ($env:AZURE_CONFIG_DIR -ne $dedicated -or $args -notcontains 'get-access-token' -or $args -notcontains $pin.Tenant -or
+            $args -notcontains $pin.Subscription -or $args -notcontains 'none') { throw 'Unexpected CLI invocation' }
+        $fake.Calls++
+        $global:LASTEXITCODE = $fake.Exit
+    }
+    function Assert-LoginRefused([scriptblock]$Action) {
+        try { & $Action; throw 'Login unexpectedly accepted' }
+        catch {
+            $message = $_.Exception.Message
+            if ($message -notlike 'SIGNING REFUSED: run *' -or $message -match '[\r\n]' -or
+                $message -notmatch '--tenant personal --use-device-code' -or $message -notmatch '--subscription expected') { throw }
+        }
+    }
     try {
-        Invoke-ArtifactSigning -Root $PSScriptRoot -BinaryOnly
-        throw 'Wrong account passed'
-    } catch {
-        if ($_.Exception.Message -ne 'Active account other-fixture. Run Connect-AzAccount -UseDeviceAuthentication -Subscription expected') { throw }
+        $env:AZURE_CONFIG_DIR = Join-Path $dedicated 'other-tenant'
+        Assert-LoginRefused { Invoke-ArtifactSigning -Root $PSScriptRoot -BinaryOnly }
+        if ($env:AZURE_CONFIG_DIR -ne (Join-Path $dedicated 'other-tenant') -or $fake.Calls) { throw 'Missing profile did not fail before authentication' }
+        $env:AZURE_CONFIG_DIR = $dedicated
+        $profile = @{isDefault=$true; id=$pin.Subscription; tenantId=$pin.Tenant; user=@{type='user'; name=$pin.Account}}
+        foreach ($field in 'id','tenantId','user') {
+            $wrong = $profile.Clone()
+            $wrong[$field] = 'wrong'
+            @{subscriptions=@($wrong)} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $profilePath
+            Assert-LoginRefused { Assert-ArtifactCliLogin $pin }
+        }
+        if ($fake.Calls) { throw 'A mismatched profile reached the token request' }
+        @{subscriptions=@($profile)} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $profilePath
+        Assert-ArtifactCliLogin $pin
+        $fake.Exit = 1
+        Assert-LoginRefused { Assert-ArtifactCliLogin $pin }
+        if ($fake.Calls -ne 2) { throw 'Expected a token check for each matching profile' }
+    } finally {
+        $env:AZURE_CONFIG_DIR = $previous
+        if (Test-Path -LiteralPath $profilePath) { Remove-Item -LiteralPath $profilePath }
+        Remove-Item -LiteralPath $dedicated
     }
-    foreach ($wrong in @(@('wrong','personal','expected'),@($pin.Account,'wrong','expected'),@($pin.Account,'personal','wrong'))) {
-        try { Assert-ArtifactContext $pin @wrong; throw 'Wrong context passed' }
-        catch { if ($_.Exception.Message -notmatch 'Connect-AzAccount') { throw } }
-    }
-    Write-Output 'Test-OtherTenantBeforeSigning PASS'
+    Write-Output 'Test-DedicatedCliLogin PASS'
 }
 
 function Test-MissingTimestamp([string]$Path) {
@@ -55,6 +87,6 @@ function Test-UpdateSigners([string]$Old,[string]$New) {
     Write-Output 'Test-UpdateSigners PASS'
 }
 
-Test-OtherTenantBeforeSigning
+Test-DedicatedCliLogin
 if ($TimestampedProbe) { Test-MissingTimestamp $TimestampedProbe }
 if ($Previous -and $Candidate) { Test-UpdateSigners $Previous $Candidate }

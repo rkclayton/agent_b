@@ -1088,9 +1088,7 @@ function renderResponse(session, entry) {
       view.finished.className = "chat-finished-answer";
     }
     const cards = responseSourceCards(view, finalBlock, session.id, entry.sources);
-    view.downloads ||= answerDownloads(view.finished,api);
-    reconcileChildren(view.finished, [view.downloads,answer, cards].filter(Boolean));
-    view.downloads.refresh();
+    reconcileChildren(view.finished, [answer, cards].filter(Boolean));
     nodes.push(view.finished);
   }
   const rated = finalBlock?.prose.text ? finalBlock.prose : media;

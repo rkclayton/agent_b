@@ -5,8 +5,9 @@ import {join,resolve} from "node:path";
 import {tmpdir} from "node:os";
 import {start} from "./ui-harness.mjs";
 import {removeTreeWithinAllowedRoots} from "../tools/removal-guard.mjs";
+import {auditLayoutSnapshot,collectLayoutSnapshot} from "./layout-gate.mjs";
 
-test("38y sealed answer prints, exports every source row, single markdown CSV and text-only PDF",async t=>{
+test("visualizations keep their PDF and CSV exports and plain answers have no download bar",async t=>{
   const temp=await mkdtemp(join(tmpdir(),"export-"));
   const out=process.env.PROOF||temp;
   const app=process.env.AGENTB_APP||process.env.PROOF||".";
@@ -50,7 +51,7 @@ test("38y sealed answer prints, exports every source row, single markdown CSV an
   await bar.waitFor({timeout:15000});
   const saved=async i=>{await page.waitForFunction(i=>saved.length>i,i);return page.evaluate(i=>saved[i],i)};
   await page.locator("#chat-log").dispatchEvent("wheel",{deltaY:-120});
-  for(const [width,height] of [[304,600],[1920,1080],[1280,860]]){
+  for(const [width,height] of [[304,254],[1920,1080],[1280,860]]){
     await page.setViewportSize({width,height});
     await page.waitForTimeout(150);
     await bar.evaluate(el=>el.scrollIntoView({block:"start"}));
@@ -77,13 +78,18 @@ test("38y sealed answer prints, exports every source row, single markdown CSV an
     assert.ok(text===want,"all source fields and rows match");
     console.log("source",i,rows.length,"rows match");
   }
-  const plain=page.locator(".chat-finished-answer .answer-downloads").last();
-  assert.ok(await plain.getByText("CSV").isHidden());
-  assert.ok(await plain.getByText("PDF").isVisible());
+  const plain=page.locator(".chat-finished-answer");
+  await plain.getByText("Complete.",{exact:true}).waitFor();
+  assert.equal(await plain.locator(".answer-downloads").count(),0);
   await send("Make a table");
-  await page.locator(".chat-finished-answer .chat-markdown-table").waitFor();
-  await plain.evaluate(el=>el.scrollIntoView({block:"center"}));
-  await plain.hover({force:true});
-  await plain.getByText("CSV").click();
-  assert.equal((await saved(data.length+1))[1],'"Group","Count"\r\n"A","1234"\r\n"B","29"\r\n');
+  const table=plain.locator(".chat-markdown-table");
+  await table.waitFor();
+  assert.equal(await plain.locator(".answer-downloads").count(),0);
+  for(const [width,height] of [[304,254],[1920,1080],[1280,860]]){
+    await page.setViewportSize({width,height});
+    await table.scrollIntoViewIfNeeded();
+    const snapshot=await page.evaluate(collectLayoutSnapshot,".chat-finished-answer:has(.chat-markdown-table)");
+    assert.deepEqual(auditLayoutSnapshot(snapshot),[],`plain answer at ${width} × ${height}`);
+    await page.screenshot({path:join(out,"plain-"+width+".png")});
+  }
 });

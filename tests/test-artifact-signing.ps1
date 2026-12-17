@@ -15,7 +15,7 @@ function Test-DedicatedCliLogin {
     function Get-ArtifactCliDirectory { $dedicated }
     function Get-AzContext { throw 'The PowerShell context was consulted' }
     function az {
-        if ($env:AZURE_CONFIG_DIR -ne $dedicated -or $args -notcontains 'get-access-token' -or $args -notcontains $pin.Tenant -or
+        if ($env:AZURE_CONFIG_DIR -ne $dedicated -or $args -notcontains 'get-access-token' -or $args -contains '--tenant' -or
             $args -notcontains $pin.Subscription -or $args -notcontains 'none') { throw 'Unexpected CLI invocation' }
         $fake.Calls++
         $global:LASTEXITCODE = $fake.Exit

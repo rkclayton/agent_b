@@ -27,7 +27,7 @@ function Assert-ArtifactCliLogin($Pin) {
         $active = @($profile.subscriptions | Where-Object isDefault)
         if ($active.Count -eq 1 -and $active[0].user.type -eq 'user' -and $active[0].user.name -eq $Pin.Account -and
             $active[0].tenantId -eq $Pin.Tenant -and $active[0].id -eq $Pin.Subscription) {
-            & az account get-access-token --tenant $Pin.Tenant --subscription $Pin.Subscription --scope 'https://codesigning.azure.net/.default' --output none --only-show-errors *> $null
+            & az account get-access-token --subscription $Pin.Subscription --scope 'https://codesigning.azure.net/.default' --output none --only-show-errors *> $null
             if ($LASTEXITCODE -eq 0) { return }
         }
     } catch {

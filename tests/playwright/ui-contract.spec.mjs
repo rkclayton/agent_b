@@ -48,6 +48,25 @@ async function thinkingFixture(browser, width = 1280, apiResponse = null, scale 
 }
 const fixtureThought = { type: "agent", key: "reason", run_id: "run", reasoning: "Checking the fixture.", reasoningTokens: 616, thinkingMS: 18000, done: false };
 
+test("a deleted agent's chat notice stays readable", async ({ browser }, testInfo) => {
+  const notice = "This chat's agent was deleted; the chat keeps its settings.";
+  for (const width of [304, 1280, 1920]) {
+    const fixture = await thinkingFixture(browser, width);
+    try {
+      await fixture.emit([{ type: "notice", key: "agent-deleted:12", text: notice },
+        { type: "agent", key: "answer", run_id: "run", text: "The chat can continue.", done: true }], true);
+      await expect(fixture.page.locator(".chat-plain-notice")).toHaveText(notice);
+      await expect(fixture.page.locator(".chat-plain-notice")).toHaveCSS("white-space", "normal");
+      await fixture.page.locator(".chat-plain-notice").scrollIntoViewIfNeeded();
+      const snapshot = await fixture.page.evaluate(collectLayoutSnapshot, "#chat-log");
+      expect(auditLayoutSnapshot(snapshot).filter(({ element }) => element.includes("notice"))).toEqual([]);
+      await fixture.page.screenshot({ path: testInfo.outputPath(`deleted-agent-${width}.png`) });
+    } finally {
+      await fixture.context.close();
+    }
+  }
+});
+
 test("377 edit changes share the step and only the requested file gets a card", async ({ browser }, testInfo) => {
   test.setTimeout(60000);
   const calls = [];

@@ -83,6 +83,7 @@ type Snapshot struct {
 	MemoryOverBudget      bool     `json:"memory_over_budget"`
 	AgentMemoryOverBudget bool     `json:"agent_memory_over_budget"`
 	PromptAddendum        string   `json:"-"`
+	DeletedAgentNoticed   bool     `json:"-"`
 	NetworkBoundary       string   `json:"network_boundary"`
 	NetworkBoundarySet    bool     `json:"network_boundary_set,omitempty"`
 	MediaCapabilities     string   `json:"media_capabilities"`
@@ -155,6 +156,7 @@ type Session struct {
 	modelOverride       bool
 	pendingModel        string
 	initialAgentPending bool
+	deletedAgentNoticed bool
 	generatedImages     int
 	ToolCalls           map[string]int
 	LastSeen            map[string]time.Time
@@ -238,6 +240,11 @@ func (s *Session) Snapshot() Snapshot {
 
 // SnapshotUnlocked is for registry mutations that already hold the session lock.
 func (s *Session) SnapshotUnlocked() Snapshot {
+	tools := s.toolStateLocked()
+	return Snapshot{ExternalContentSeen: s.externalContentSeen, OutsideSource: s.outsideSource, UntrustedConfirmOff: s.untrustedConfirmOff, ModelOverride: s.modelOverride, PendingModel: s.pendingModel, InitialAgentPending: s.initialAgentPending, Tasks: append([]events.TaskItem(nil), s.tasks...), ID: s.ID, Label: s.Label, AgentID: s.AgentID, OwnerID: s.OwnerID, ConnectionID: s.ConnectionID, AgentName: s.AgentName, BConnection: s.BConnection, Role: s.Role, ReadOnlyHistory: s.ReadOnlyHistory, CreatedAt: s.CreatedAt.Format(time.RFC3339Nano), Closed: s.Closed, NamePinned: s.NamePinned, TitleRetry: s.TitleRetry, Origin: s.Origin, Owner: s.Owner, Workspace: s.Workspace, WorkspaceDir: s.Workspace, WorkspaceMissing: s.WorkspaceMissing, Scratch: s.Scratch, ProjectContent: s.ProjectBlock, ProjectFiles: append([]string(nil), s.ProjectFiles...), ProjectNotes: append([]string(nil), s.ProjectNotes...), ProjectRoots: append([]string(nil), s.ProjectRoots...), Run: s.Run, Tools: tools, Messages: append([]events.Message{}, s.Messages...), Budget: s.Budget, QueuedMessages: s.queuedMessages, QueuedMessageIDs: append([]string(nil), s.queuedMessageIDs...), Runnable: s.Runnable, NotRunnableReason: s.NotRunnableReason, DegradedNotes: append([]string(nil), s.DegradedNotes...), MemoryPath: s.MemoryPath, MemoryContent: s.MemoryBlock, AgentMemoryPath: s.AgentMemoryPath, AgentMemoryContent: s.AgentMemoryBlock, MemoryTokens: estimateMemoryTokens(s.MemoryBlock), AgentMemoryTokens: estimateMemoryTokens(s.AgentMemoryBlock), MemoryMaxTokens: s.MemoryMaxTokens, MemoryOverBudget: overBudget(s.MemoryBlock, s.MemoryMaxTokens), AgentMemoryOverBudget: overBudget(s.AgentMemoryBlock, s.MemoryMaxTokens), PromptAddendum: s.PromptAddendum, NetworkBoundary: s.NetworkBoundary, NetworkBoundarySet: s.NetworkBoundarySet, MediaCapabilities: s.MediaCapabilities, MediaCapabilitiesSet: s.MediaCapabilitiesSet, LogPath: s.LogPath, ModelTurns: s.modelTurns, CompactionCount: s.compactionCount, CompactionTokenDelta: s.compactionTokenDelta, CompactionModelCalls: s.compactionModelCalls, CompactionPrompt: s.compactionPrompt, CompactionCompletion: s.compactionCompletion}
+}
+
+func (s *Session) toolStateLocked() []ToolState {
 	tools := make([]ToolState, 0, len(s.ToolsEnabled))
 	for _, name := range config.FullToolset() {
 		enabled, ok := s.ToolsEnabled[name]
@@ -245,7 +252,7 @@ func (s *Session) SnapshotUnlocked() Snapshot {
 			tools = append(tools, ToolState{Name: name, Enabled: enabled, Calls: s.ToolCalls[name], SchemaTokens: s.SchemaTokens[name], MarginalTokens: s.MarginalTokens[name]})
 		}
 	}
-	return Snapshot{ExternalContentSeen: s.externalContentSeen, OutsideSource: s.outsideSource, UntrustedConfirmOff: s.untrustedConfirmOff, ModelOverride: s.modelOverride, PendingModel: s.pendingModel, InitialAgentPending: s.initialAgentPending, Tasks: append([]events.TaskItem(nil), s.tasks...), ID: s.ID, Label: s.Label, AgentID: s.AgentID, OwnerID: s.OwnerID, ConnectionID: s.ConnectionID, AgentName: s.AgentName, BConnection: s.BConnection, Role: s.Role, ReadOnlyHistory: s.ReadOnlyHistory, CreatedAt: s.CreatedAt.Format(time.RFC3339Nano), Closed: s.Closed, NamePinned: s.NamePinned, TitleRetry: s.TitleRetry, Origin: s.Origin, Owner: s.Owner, Workspace: s.Workspace, WorkspaceDir: s.Workspace, WorkspaceMissing: s.WorkspaceMissing, Scratch: s.Scratch, ProjectContent: s.ProjectBlock, ProjectFiles: append([]string(nil), s.ProjectFiles...), ProjectNotes: append([]string(nil), s.ProjectNotes...), ProjectRoots: append([]string(nil), s.ProjectRoots...), Run: s.Run, Tools: tools, Messages: append([]events.Message{}, s.Messages...), Budget: s.Budget, QueuedMessages: s.queuedMessages, QueuedMessageIDs: append([]string(nil), s.queuedMessageIDs...), Runnable: s.Runnable, NotRunnableReason: s.NotRunnableReason, DegradedNotes: append([]string(nil), s.DegradedNotes...), MemoryPath: s.MemoryPath, MemoryContent: s.MemoryBlock, AgentMemoryPath: s.AgentMemoryPath, AgentMemoryContent: s.AgentMemoryBlock, MemoryTokens: estimateMemoryTokens(s.MemoryBlock), AgentMemoryTokens: estimateMemoryTokens(s.AgentMemoryBlock), MemoryMaxTokens: s.MemoryMaxTokens, MemoryOverBudget: overBudget(s.MemoryBlock, s.MemoryMaxTokens), AgentMemoryOverBudget: overBudget(s.AgentMemoryBlock, s.MemoryMaxTokens), PromptAddendum: s.PromptAddendum, NetworkBoundary: s.NetworkBoundary, NetworkBoundarySet: s.NetworkBoundarySet, MediaCapabilities: s.MediaCapabilities, MediaCapabilitiesSet: s.MediaCapabilitiesSet, LogPath: s.LogPath, ModelTurns: s.modelTurns, CompactionCount: s.compactionCount, CompactionTokenDelta: s.compactionTokenDelta, CompactionModelCalls: s.compactionModelCalls, CompactionPrompt: s.compactionPrompt, CompactionCompletion: s.compactionCompletion}
+	return tools
 }
 
 const staleNetworkBoundaryNote = "network boundary text is stale until reopened"
@@ -819,12 +826,16 @@ func (s *Session) ApplyAgentConfig(agentID string, agent config.Agent, connectio
 	return s.applyAgentConfigLocked(agentID, agent, connection)
 }
 
-func (s *Session) ApplyFallbackAgentConfig(agentID string, agent config.Agent, connection config.Connection) {
+const DeletedAgentNotice = "This chat's agent was deleted; the chat keeps its settings."
+
+func (s *Session) KeepDeletedAgent(connection config.Connection) (notice, rebound bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.OwnerID = agent.OwnerID
-	s.AgentMemoryBlock, s.AgentMemoryPath = "", ""
-	s.applyAgentConfigLocked(agentID, agent, connection)
+	notice = !s.deletedAgentNoticed
+	s.deletedAgentNoticed = true
+	rebound = s.ConnectionID != connection.ID || s.BConnection != connection.Label
+	s.ConnectionID, s.BConnection = connection.ID, connection.Label
+	return notice, rebound
 }
 
 func (s *Session) applyAgentConfigLocked(agentID string, agent config.Agent, connection config.Connection) bool {

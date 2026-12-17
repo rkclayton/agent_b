@@ -440,6 +440,12 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 }
 
 func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Snapshot {
+	if value, ok := data["tools"]; ok {
+		var tools []Tool
+		if decode(value, &tools) == nil {
+			next.Tools = tools
+		}
+	}
 	if created, ok := data["created_at"].(string); ok && created != "" {
 		next.CreatedAt = created
 		if scratch, ok := data["scratch"].(bool); ok {
@@ -512,7 +518,11 @@ func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Sn
 		next.Owner = value
 	}
 	if notice := stringValue(data["notice"]); notice != "" {
-		next.Chat = appendChat(next.Chat, ChatEntry{Type: "notice", Key: "event:" + strconv.FormatInt(record.Event.Seq, 10), Text: notice})
+		key := "event:"
+		if stringValue(data["notice_kind"]) == "agent_deleted" {
+			key = "agent-deleted:"
+		}
+		next.Chat = appendChat(next.Chat, ChatEntry{Type: "notice", Key: key + strconv.FormatInt(record.Event.Seq, 10), Text: notice})
 	}
 	if boolValue(data["initial_agent_pending"]) {
 		next.InitialAgentPending = true

@@ -356,7 +356,8 @@ func (x *runState) turnBoundary() runOutcome {
 		r.takeQueued(x.s, x.runID)
 	}
 	x.turn++
-	connectionID := x.s.Snapshot().ConnectionID
+	binding := x.s.Snapshot()
+	connectionID := binding.ConnectionID
 	if x.fallbackActive {
 		connectionID = x.fallbackID
 	}
@@ -371,7 +372,11 @@ func (x *runState) turnBoundary() runOutcome {
 	}
 	localConnection := *x.connection
 	settings := r.cfg()
-	if profile, found := settings.Agent(x.s.Snapshot().AgentID); found {
+	profile, found := settings.AgentByOwnerID(binding.OwnerID)
+	if !config.ValidAgentOwnerID(binding.OwnerID) {
+		profile, found = settings.Agent(binding.AgentID)
+	}
+	if found {
 		localConnection = connectionWithProfileThinking(localConnection, *profile)
 	}
 	x.connection = &localConnection

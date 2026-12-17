@@ -17,8 +17,14 @@ type Event struct {
 	Raw       any    `json:"raw,omitempty"`
 	// Live producer measurements are available to the recorder without changing
 	// the journal or client response shape.
-	ModelTiming *ModelOutputTiming `json:"-"`
-	RetryIdleMS *int64             `json:"-"`
+	ModelTiming   *ModelOutputTiming `json:"-"`
+	RetryIdleMS   *int64             `json:"-"`
+	SessionPrompt *string            `json:"-"`
+}
+
+func (event Event) WithSessionPrompt(text string) Event {
+	event.SessionPrompt = &text
+	return event
 }
 
 // A negative duration means that the attempt had no sample for that metric.

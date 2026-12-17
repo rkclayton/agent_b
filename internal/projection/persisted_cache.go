@@ -52,6 +52,7 @@ type cacheEntry struct {
 	Journal        string         `json:"journal"`
 	Offset         int64          `json:"offset"`
 	Snapshot       Snapshot       `json:"snapshot"`
+	SessionPrompt  string         `json:"session_prompt,omitempty"`
 	ToolWorkspaces map[int]string `json:"tool_workspaces,omitempty"`
 	LastSaid       *string        `json:"last_said,omitempty"`
 	LastSaidKey    string         `json:"last_said_key,omitempty"`
@@ -139,6 +140,7 @@ func LoadCachedSnapshot(dir, journal string) (Snapshot, bool) {
 		return Snapshot{}, false
 	}
 	state := entry.Snapshot
+	state.SessionPrompt = entry.SessionPrompt
 	applyToolWorkspaces(state.Chat, entry.ToolWorkspaces)
 	if entry.LastSaid == nil {
 		state.recoverLastSaid()
@@ -234,6 +236,7 @@ func StoreCachedSnapshot(dir, journal string, snapshot Snapshot, offset int64) e
 		Journal:        filepath.Base(journal),
 		Offset:         offset,
 		Snapshot:       snapshot,
+		SessionPrompt:  snapshot.SessionPrompt,
 		ToolWorkspaces: collectToolWorkspaces(snapshot.Chat),
 		LastSaid:       &snapshot.LastSaid,
 		LastSaidKey:    snapshot.lastSaidKey,

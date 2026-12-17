@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -373,7 +374,14 @@ func waitEventType(t *testing.T, stream <-chan events.Event, eventType, message 
 // the tests above this one still prove it.
 
 func TestAgentCRUDProtectsBuiltInAndRebindsOneChat2s6(t *testing.T) {
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeModelDone(w) }))
+	requests := make(chan string, 12)
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			body, _ := io.ReadAll(r.Body)
+			requests <- string(body)
+		}
+		writeModelDone(w)
+	}))
 	defer model.Close()
 	fixture := newAgentConnectionFixture(t, model.URL, model.URL)
 	fixture.server.mu.Lock()
@@ -450,9 +458,20 @@ func TestAgentCRUDProtectsBuiltInAndRebindsOneChat2s6(t *testing.T) {
 	if fixture.session.ToolEnabled("powershell_session") || fixture.session.ToolEnabled("powershell_session:full") {
 		t.Fatal("a persistent PowerShell tool is offered")
 	}
+	if result := post(`{"action":"update","id":"research","prompt":"Use the original instructions.","tools":["todo"]}`); result.Code != http.StatusOK {
+		t.Fatalf("update=%d %s", result.Code, result.Body)
+	}
+	fixture.server.registry.SetAgentMemoryLoader(func(context.Context, string, string) (string, string, error) {
+		return "- Retained memory fixture", "", nil
+	})
 	if err := fixture.server.registry.SetAgent(fixture.session.ID, "research"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := fixture.scheduler.Submit(context.Background(), fixture.session.ID, "before deletion"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return !fixture.scheduler.Active(fixture.session.ID) }, "pre-delete run did not finish")
+	before := fixture.session.Snapshot()
 	if result := post(`{"action":"delete","id":"agent_b"}`); result.Code != http.StatusBadRequest {
 		t.Fatalf("delete built-in=%d", result.Code)
 	}
@@ -471,21 +490,39 @@ func TestAgentCRUDProtectsBuiltInAndRebindsOneChat2s6(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return !fixture.scheduler.Active(fixture.session.ID) }, "post-delete run did not finish")
-	if got := fixture.session.Snapshot().AgentID; got != "agent_b" {
-		t.Fatalf("chat agent=%q", got)
+	after := fixture.session.Snapshot()
+	if after.AgentID != "research" || after.OwnerID != before.OwnerID || after.ConnectionID != before.ConnectionID ||
+		after.PromptAddendum != before.PromptAddendum || after.AgentMemoryContent != before.AgentMemoryContent || !fixture.session.ToolEnabled("todo") || fixture.session.ToolEnabled("shell") {
+		t.Fatal("the chat did not retain its deleted agent's settings")
 	}
-	foundNotice := false
+	if _, err := fixture.scheduler.Submit(context.Background(), fixture.session.ID, "another message"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return !fixture.scheduler.Active(fixture.session.ID) }, "second post-delete run did not finish")
+	for turn := 0; turn < 3; turn++ {
+		select {
+		case request := <-requests:
+			if !strings.Contains(request, "Use the original instructions.") || !strings.Contains(request, "Retained memory fixture") {
+				t.Fatal("the request lost the chat's original prompt or memory")
+			}
+		default:
+			t.Fatal("the model did not receive all three requests")
+		}
+	}
+	notices := 0
 	for draining := true; draining; {
 		select {
 		case event := <-eventStream:
 			encoded, _ := json.Marshal(event.Data)
-			foundNotice = foundNotice || strings.Contains(string(encoded), "Agent profile deleted; using agent_b.")
+			if strings.Contains(string(encoded), session.DeletedAgentNotice) {
+				notices++
+			}
 		default:
 			draining = false
 		}
 	}
-	if !foundNotice {
-		t.Fatal("next message did not say that the deleted profile fell back to agent_b")
+	if notices != 1 {
+		t.Fatalf("got %d deleted-agent notices, want one", notices)
 	}
 	reloaded, _, _, err := config.Load(fixture.server.configPath)
 	if err != nil {

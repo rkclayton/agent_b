@@ -117,9 +117,9 @@ func TestRefreshIgnoresReusedAgentName367(t *testing.T) {
 	cfg.Agents = append(cfg.Agents[:1], cfg.Agents[2:]...)
 	item.AgentMemoryBlock = "Previous private notes"
 	if _, ok := runner.refreshAgent(item); !ok {
-		t.Fatal("missing fallback")
+		t.Fatal("missing retained connection")
 	}
-	if got := item.Snapshot(); got.AgentMemoryContent != "" || got.PromptAddendum == "Different prompt" || got.OwnerID != cfg.Agents[0].OwnerID {
-		t.Fatal("inherited deleted profile")
+	if got := item.Snapshot(); got.AgentMemoryContent != "Previous private notes" || got.PromptAddendum != agent.Prompt || got.OwnerID != agent.OwnerID {
+		t.Fatal("replaced deleted profile settings")
 	}
 }

@@ -1889,6 +1889,7 @@ function noticeDisclosure(content, entry) {
   if (!type) {
     content.classList.add("chat-plain-notice");
     if (entry.key?.startsWith("task-nudge:")) content.classList.add("chat-task-nudge");
+    if (entry.key?.startsWith("agent-deleted:")) content.classList.add("chat-agent-deleted");
     titleWhenCut(content);
     return content;
   }

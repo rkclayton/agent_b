@@ -130,6 +130,22 @@ func TestPlanBindingUpdateDoesNotEraseUnmentionedSessionState(t *testing.T) {
 	}
 }
 
+func TestChatPromptSurvivesLocalProjectionWithoutEnteringClientJSON(t *testing.T) {
+	const prompt = "A private chat instruction."
+	event := events.New(events.SessionUpdated, "main", "", map[string]any{}).WithSessionPrompt(prompt)
+	retained := NewRetainedReducer().Prepare(event)
+	next, patch, err := Next(seeded(t), Record{Cursor: Cursor{Generation: "main.events", Offset: 9}, Event: retained})
+	if err != nil || next.SessionPrompt != prompt {
+		t.Fatal("the local journal lost the session prompt", err)
+	}
+	for _, value := range []any{event, next, patch} {
+		wire, err := json.Marshal(value)
+		if err != nil || strings.Contains(string(wire), prompt) {
+			t.Fatal("the session prompt entered client JSON", err)
+		}
+	}
+}
+
 func TestLegacyConnectionAliasesReplayThroughOneTable(t *testing.T) {
 	legacyID := "ser" + "ver_id"
 	legacyLabel := "b_" + "pro" + "file"

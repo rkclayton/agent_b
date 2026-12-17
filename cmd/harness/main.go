@@ -509,6 +509,13 @@ func restoreProjectedChat(registry *session.Registry, bus *events.Bus, snapshot 
 	// that way on every later start. A chat that claims to be thinking
 	// forever is worse than one that says it was cut.
 	saved.RestoreConfiguredTools = snapshot.LegacyFolderTools
+	saved.PromptAddendum = snapshot.SessionPrompt
+	for _, entry := range snapshot.Chat {
+		if entry.Type == "notice" && entry.Text == session.DeletedAgentNotice {
+			saved.DeletedAgentNoticed = true
+			break
+		}
+	}
 	saved.Tasks = projection.LastTaskItems(snapshot.Chat)
 	saved.ExternalContentSeen = snapshot.ExternalContentSeen
 	saved.OutsideSource, saved.UntrustedConfirmOff = snapshot.OutsideSource, snapshot.UntrustedConfirmOff

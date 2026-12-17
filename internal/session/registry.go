@@ -357,11 +357,12 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 	if !ok && saved.OwnerID == "" {
 		return nil, fmt.Errorf("restore session %s: unknown agent %s", saved.ID, agentID)
 	}
+	deletedAgent := !ok && config.ValidAgentOwnerID(saved.OwnerID)
 	if !ok {
-		agent = &config.Agent{Name: firstNonempty(saved.AgentName, agentID)}
-		saved.ReadOnlyHistory = true
+		agent = &config.Agent{Name: firstNonempty(saved.AgentName, agentID), Prompt: saved.PromptAddendum, ToolsetCustomized: true}
+		saved.ReadOnlyHistory = saved.ReadOnlyHistory || !deletedAgent
 	}
-	if saved.OwnerID == "" || saved.OwnerID != agent.OwnerID {
+	if !deletedAgent && (saved.OwnerID == "" || saved.OwnerID != agent.OwnerID) {
 		saved.AgentMemoryContent, saved.AgentMemoryPath = "", ""
 	}
 	createdAt, err := time.Parse(time.RFC3339Nano, saved.CreatedAt)
@@ -383,7 +384,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		tools[tool.Name], calls[tool.Name] = tool.Enabled, tool.Calls
 		schemaTokens[tool.Name], marginalTokens[tool.Name] = tool.SchemaTokens, tool.MarginalTokens
 	}
-	if saved.RestoreConfiguredTools {
+	if saved.RestoreConfiguredTools && !deletedAgent {
 		tools = agentToolset(*agent)
 	} else if !agent.ToolsetCustomized {
 		upgradeSavedToolset(tools, agentToolset(*agent))
@@ -401,6 +402,12 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		}
 	} else {
 		connection, connectionFound = r.connections(connectionID)
+	}
+	if deletedAgent && !connectionFound {
+		if fallback, ok := r.agentConnection(r.config().DefaultAgentID(), role); ok {
+			connection, connectionFound, connectionID = fallback, true, fallback.ID
+			saved.Runnable, saved.NotRunnableReason = runnable(fallback, r.config().Context.Accounting)
+		}
 	}
 	connectionRunnable, connectionReason := restoredConnectionRunnable(connectionID, connectionFound, saved.Runnable, saved.NotRunnableReason)
 	workspace := firstNonempty(saved.WorkspaceDir, saved.Workspace)
@@ -453,6 +460,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		modelOverride:       saved.ModelOverride,
 		pendingModel:        saved.PendingModel,
 		initialAgentPending: saved.InitialAgentPending && !saved.started(),
+		deletedAgentNoticed: saved.DeletedAgentNoticed,
 		LogPath:             logPath, Runnable: runnable, NotRunnableReason: notRunnableReason,
 		toolResultDirectory: r.writers.ToolResultDirectory(saved.ID),
 		captureIndex:        r.captureIndexPath(),
@@ -485,7 +493,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 	if len(fileWorkspaces) > 0 && len(fileWorkspaces[0]) > 0 {
 		data["tool_workspaces"] = fileWorkspaces[0]
 	}
-	r.bus.Publish(events.New(events.SessionCreated, s.ID, "", data))
+	r.bus.Publish(events.New(events.SessionCreated, s.ID, "", data).WithSessionPrompt(agent.Prompt))
 	return s, nil
 }
 
@@ -632,7 +640,7 @@ func (r *Registry) createInChatFolderLocked(label, agentID, workspace string, en
 	session.Messages = []events.Message{}
 	session.Budget = initialBudget(connection)
 	r.sessions[id] = session
-	r.bus.Publish(events.New(events.SessionCreated, id, "", map[string]any{"workspace_dir": abs, "session": session.Snapshot(), "created_by": createdBy}))
+	r.bus.Publish(events.New(events.SessionCreated, id, "", map[string]any{"workspace_dir": abs, "session": session.Snapshot(), "created_by": createdBy}).WithSessionPrompt(agent.Prompt))
 	if len(setup.Instructions.Files) > 0 {
 		r.bus.Publish(events.New(events.ProjectInstructions, id, "", map[string]any{"block": setup.Instructions.Block, "files": setup.Instructions.Files, "tokens": setup.Instructions.Tokens, "notes": setup.Instructions.Notes, "lazy": false}))
 	}
@@ -1384,14 +1392,16 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string, selectAg
 	s.MediaCapabilities, s.MediaCapabilitiesSet = MediaCapabilities(r.config(), connection, enabled), true
 	s.Runnable, s.NotRunnableReason = true, ""
 	s.MemoryBlock, s.MemoryPath, s.AgentMemoryBlock, s.AgentMemoryPath, s.Budget = memoryBlock, memoryPath, agentMemoryBlock, agentMemoryPath, initialBudget(connection)
+	toolsState := s.toolStateLocked()
 	s.mu.Unlock()
 	data := map[string]any{"session_id": id, "agent_id": agentID, "owner_id": ownerID, "connection_id": connectionID, "agent_name": agent.Name, "b_connection": connection.Label, "runnable": true, "not_runnable_reason": "", "memory_path": memoryPath, "memory_content": memoryBlock, "agent_memory_path": agentMemoryPath, "agent_memory_content": agentMemoryBlock}
+	data["tools"] = toolsState
 	if initialChoice {
 		data["initial_agent_pending"] = true
 	} else if agentChanged {
 		data["notice"] = "Agent changed from " + snapshot.AgentName + " to " + agent.Name + "."
 	}
-	r.bus.Publish(events.New(events.SessionUpdated, id, "", data))
+	r.bus.Publish(events.New(events.SessionUpdated, id, "", data).WithSessionPrompt(agent.Prompt))
 	return nil
 }
 
@@ -1460,13 +1470,14 @@ func (r *Registry) applyAgentProfile(agentID string, keepConnection bool) error 
 		item.MemoryBlock, item.MemoryPath = memoryBlock, memoryPath
 		item.AgentMemoryBlock, item.AgentMemoryPath = agentMemoryBlock, agentMemoryPath
 		item.Budget = initialBudget(connection)
+		toolsState := item.toolStateLocked()
 		item.mu.Unlock()
 		r.bus.Publish(events.New(events.SessionUpdated, item.ID, "", map[string]any{
 			"session_id": item.ID, "agent_id": agentID, "owner_id": agent.OwnerID, "connection_id": connectionID,
 			"agent_name": agent.Name, "b_connection": connection.Label, "runnable": true,
 			"not_runnable_reason": "", "memory_path": memoryPath, "memory_content": memoryBlock,
-			"agent_memory_path": agentMemoryPath, "agent_memory_content": agentMemoryBlock,
-		}))
+			"agent_memory_path": agentMemoryPath, "agent_memory_content": agentMemoryBlock, "tools": toolsState,
+		}).WithSessionPrompt(agent.Prompt))
 	}
 	return nil
 }

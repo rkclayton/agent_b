@@ -163,6 +163,7 @@ type ScheduleSummary struct {
 }
 
 type Snapshot struct {
+	SessionPrompt string           `json:"-"`
 	Schedule      *ScheduleSummary `json:"schedule,omitempty"`
 	ListIDFloor   int64            `json:"-"`
 	ListActivity  string           `json:"-"`
@@ -317,6 +318,11 @@ func (r RetainedReducer) Prepare(event events.Event) events.Event {
 		state = Empty(event.SessionID)
 	}
 	retained := stripDiagnostic(event)
+	if prompt, ok := sessionPrompt(event); ok {
+		data := cloneMap(eventMap(retained.Data))
+		data["_session_prompt"] = prompt
+		retained.Data = data
+	}
 	if (event.Type == events.MessageAppended || event.Type == events.MessageUpdated) && event.RunID != "" {
 		if text, ok := event.Body.(string); ok {
 			retained.Body = text // Scheduled text can be read locally from the journal on demand.
@@ -539,6 +545,9 @@ func nextState(previous Snapshot, record Record, live bool) (Snapshot, error) {
 		next = projectMemoryNoted(next, data)
 	}
 	next = projectActivityWait(next, record.Event, data)
+	if prompt, ok := sessionPrompt(record.Event); ok {
+		next.SessionPrompt = prompt
+	}
 	next = finishProjection(next, record, data, live)
 	next.ListIDFloor = max(previous.ListIDFloor, numericIDSuffix(record.Event.RunID), numericIDSuffix(next.Run.LastRunID))
 	if record.Event.Type == events.SessionCreated {
@@ -881,12 +890,22 @@ func pointer(value string) string {
 func stripDiagnostic(event events.Event) events.Event {
 	event.Body = nil
 	event.Raw = nil
-	if data := eventMap(event.Data); data["_retained"] != nil {
+	event.SessionPrompt = nil
+	if data := eventMap(event.Data); data["_retained"] != nil || data["_session_prompt"] != nil {
 		clean := cloneMap(data)
 		delete(clean, "_retained")
+		delete(clean, "_session_prompt")
 		event.Data = clean
 	}
 	return event
+}
+
+func sessionPrompt(event events.Event) (string, bool) {
+	if event.SessionPrompt != nil {
+		return *event.SessionPrompt, true
+	}
+	prompt, ok := eventMap(event.Data)["_session_prompt"].(string)
+	return prompt, ok
 }
 
 func discardStream(values []events.Event, runID string, turn int) []events.Event {

@@ -303,23 +303,41 @@ func (r *Runner) refreshAgent(s *session.Session) (*config.Connection, bool) {
 	cfg := r.cfg()
 	agentID := snapshot.AgentID
 	agent, ok := cfg.AgentByOwnerID(snapshot.OwnerID)
+	role := snapshot.Role
+	if role == "" {
+		role = "b"
+	}
+	if !ok && config.ValidAgentOwnerID(snapshot.OwnerID) {
+		connection, found := r.connection(snapshot.ConnectionID)
+		if !found {
+			connection, found = cfg.AgentConnection(cfg.DefaultAgentID(), role)
+		}
+		if !found {
+			return nil, false
+		}
+		notice, rebound := s.KeepDeletedAgent(*connection)
+		if notice || rebound {
+			data := map[string]any{"session_id": snapshot.ID, "connection_id": connection.ID, "b_connection": connection.Label}
+			if notice {
+				data["notice"] = session.DeletedAgentNotice
+				data["notice_kind"] = "agent_deleted"
+			}
+			r.bus.Publish(events.New(events.SessionUpdated, snapshot.ID, "", data).WithSessionPrompt(snapshot.PromptAddendum))
+		}
+		return connection, true
+	}
 	changedProfile := false
-	deletedOwner := !ok && config.ValidAgentOwnerID(snapshot.OwnerID)
 	if ok {
 		agentID = config.AgentID(agent.Name)
 	} else {
 		s.ClearInheritedAgentMemory()
 		agentID = cfg.DefaultAgentID()
 		agent, ok = cfg.Agent(agentID)
-		changedProfile = ok && (deletedOwner || agentID != snapshot.AgentID)
+		changedProfile = ok && agentID != snapshot.AgentID
 		if !ok {
 			// Direct runner fixtures can provide a connection without a complete Config.
 			return r.connection(snapshot.ConnectionID)
 		}
-	}
-	role := snapshot.Role
-	if role == "" {
-		role = "b"
 	}
 	connection, ok := cfg.AgentConnection(agentID, role)
 	if snapshot.ConnectionID != "" && (!ok || connection.ID != snapshot.ConnectionID) {
@@ -328,17 +346,11 @@ func (r *Runner) refreshAgent(s *session.Session) (*config.Connection, bool) {
 	if !ok {
 		return nil, false
 	}
-	ownerID := ""
-	notice := "Agent binding unavailable; using agent_b."
-	if deletedOwner {
-		s.ApplyFallbackAgentConfig(agentID, *agent, *connection)
-		ownerID = agent.OwnerID
-		notice = "Agent profile deleted; using agent_b."
-	} else {
-		s.ApplyAgentConfig(agentID, *agent, *connection)
-	}
+	s.ApplyAgentConfig(agentID, *agent, *connection)
 	if changedProfile {
-		r.bus.Publish(events.New(events.SessionUpdated, snapshot.ID, "", map[string]any{"session_id": snapshot.ID, "agent_id": agentID, "owner_id": ownerID, "agent_memory_content": "", "agent_memory_path": "", "connection_id": connection.ID, "notice": notice}))
+		r.bus.Publish(events.New(events.SessionUpdated, snapshot.ID, "", map[string]any{"session_id": snapshot.ID, "agent_id": agentID, "owner_id": "", "agent_memory_content": "", "agent_memory_path": "", "connection_id": connection.ID, "notice": "Agent binding unavailable; using agent_b."}).WithSessionPrompt(agent.Prompt))
+	} else if snapshot.PromptAddendum != agent.Prompt {
+		r.bus.Publish(events.New(events.SessionUpdated, snapshot.ID, "", map[string]any{"session_id": snapshot.ID}).WithSessionPrompt(agent.Prompt))
 	}
 	return connection, true
 }

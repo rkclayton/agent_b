@@ -426,6 +426,27 @@ func TestRestoreUnknownConnectionIsNeverRunnable(t *testing.T) {
 	}
 }
 
+func TestRestoreDeletedAgentsUnstartedChatKeepsItsSettings(t *testing.T) {
+	writers, err := events.NewWriters(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writers.Close()
+	connection := config.Connection{ID: "fallback", Label: "Fallback", Model: "small", Context: config.Context{NCtx: 32768}, Capabilities: config.Capabilities{Streaming: true}}
+	cfg := config.Config{Context: config.GlobalContext{Accounting: "estimated"}, Agents: []config.Agent{{Name: "agent_b", B: connection.ID}}, Connections: []config.Connection{connection}}
+	registry := NewRegistry(events.NewBus(), writers, cfg.Connection, 0, func() config.Config { return cfg })
+	saved := Snapshot{ID: "frozen", AgentID: "retired", OwnerID: config.NewAgentOwnerID(), ConnectionID: "gone", Role: "b", CreatedAt: time.Now().Format(time.RFC3339Nano), Workspace: t.TempDir(), Runnable: true, Run: RunState{Status: "idle"}, PromptAddendum: "Original instructions.", AgentMemoryContent: "- Original memory", Tools: []ToolState{{Name: "todo", Enabled: true}}}
+	restored, err := registry.Restore(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := restored.Snapshot()
+	if got.ReadOnlyHistory || got.ConnectionID != connection.ID || got.AgentID != saved.AgentID || got.OwnerID != saved.OwnerID ||
+		got.PromptAddendum != saved.PromptAddendum || got.AgentMemoryContent != saved.AgentMemoryContent || len(got.Tools) != 1 || !restored.ToolEnabled("todo") {
+		t.Fatal("restoring the chat replaced its retained agent settings")
+	}
+}
+
 func TestSkillFolderResolvesForReadsAndApprovedWrites2vh(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "skills")
 	path := filepath.Join(root, "demo", "SKILL.md")

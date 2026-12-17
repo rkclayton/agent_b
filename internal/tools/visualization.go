@@ -42,7 +42,7 @@ Use earlier JSON result IDs and path="a.b" for nested rows. Use HTML <table> for
 Ragdoll: 18</ab-chart>
 Use short chart labels and tables for long labels.
 <ab-steps from="todo"></ab-steps> or write lines "done: …", "now: …", "next: …".
-<ab-diagram>A -> B : label</ab-diagram> takes one arrow per line.`
+<ab-diagram>A -> B : label</ab-diagram> takes one arrow per line. <ab-icon name="server"/> draws a bundled diagram symbol. The image tool's symbols option lists the names.`
 }
 
 func (*Visualization) Schema() map[string]any {

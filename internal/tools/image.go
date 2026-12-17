@@ -3,7 +3,6 @@ package tools
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -28,17 +27,25 @@ import (
 )
 
 type Image struct {
-	mu       sync.RWMutex
-	cfg      config.Config
-	snapshot func() config.Config
-	record   ImageCalibration
-	health   *ImageHealth
+	mu        sync.RWMutex
+	cfg       config.Config
+	snapshot  func() config.Config
+	record    ImageCalibration
+	health    *ImageHealth
+	rasterize func(context.Context, string, int, int) ([]byte, error)
+}
+
+func (i *Image) SetRasterizer(render func(context.Context, string, int, int) ([]byte, error)) {
+	i.rasterize = render
 }
 
 func NewImage() *Image      { return &Image{} }
 func (*Image) Name() string { return "image" }
 func (*Image) Description() string {
-	return "Make or change pictures through the effective provider, or create an editable offline illustration using a scene in Automatic. Files are saved in the chat folder."
+	return `Make or change pictures. In Automatic without an image provider, draw your own SVG and save it as SVG and PNG. Use symbols:true to list diagram icons. Example:
+<svg viewBox='0 0 120 80'>
+<ab-icon name='server' x='48' y='24'/>
+</svg>`
 }
 func (*Image) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
@@ -46,7 +53,9 @@ func (*Image) Schema() map[string]any {
 		"pictures":    map[string]any{"description": "Image file paths to edit; omit to generate from text.", "type": "array", "items": map[string]any{"type": "string"}, "maxItems": 16},
 		"size":        map[string]any{"description": "Requested pixel dimensions for the image server, e.g. 1024x1024; omit for its default.", "type": "string"},
 		"count":       map[string]any{"description": "Number of images to make (1–4); defaults to one.", "type": "integer", "minimum": 1, "maximum": 4, "default": 1},
-		"scene":       illustrationSchema(),
+		"svg":         map[string]any{"type": "string", "description": "A complete SVG you draw. Replacement SVG may accompany the path of an existing SVG."},
+		"symbols":     map[string]any{"type": "boolean", "description": "List bundled diagram symbol names."},
+		"edits":       illustrationSchema(),
 	}, "required": []string{"description"}}
 }
 
@@ -55,7 +64,7 @@ func ImageEffect(decision config.ImageDecision, args map[string]any) string {
 		return "Reads the offered tool definition without executing it."
 	}
 	pictures, _ := args["pictures"].([]any)
-	if decision.Illustration && (!decision.HasProvider || isIllustrationEdit(pictures)) {
+	if decision.Illustration && (!decision.HasProvider || isIllustrationEdit(pictures, args["svg"] != nil)) {
 		return "Renders an SVG illustration locally and saves the output."
 	}
 	if decision.HasProvider {
@@ -72,14 +81,14 @@ func ImageSchemaFor(decision config.ImageDecision, schema map[string]any) {
 		}
 	}
 	if decision.Illustration && !decision.HasProvider {
-		field("count", "One offline scene per call.")
+		field("count", "One local picture per call.")
 		if count, ok := properties["count"].(map[string]any); ok {
 			count["maximum"] = 1
 		}
-		field("pictures", "A single SVG illustration previously created by this tool can be edited.")
-		field("size", "Provider dimensions. An offline illustration uses the dimensions in its scene.")
+		field("pictures", "Workspace or attached images. Supply edits for raster images, or replacement svg for SVG.")
+		field("size", "PNG width x height when drawing SVG. Defaults to 960x640.")
 	} else if decision.HasProvider {
-		field("count", "One to four images per provider call, eight per run. Offline illustrations use one.")
+		field("count", "One to four images per provider call, eight per run. Local SVG uses one.")
 		if !decision.Provider.Edit {
 			field("pictures", "The selected workflow generates from text. A workflow with an image input supports edits.")
 		}
@@ -148,7 +157,7 @@ func (i *Image) call(ctx context.Context, item *session.Session, args map[string
 	if args["pictures"] != nil && !validPictures {
 		return "", errors.New("pictures must be a list of files")
 	}
-	if decision.Illustration && (!decision.HasProvider || isIllustrationEdit(pictures)) {
+	if decision.Illustration && (!decision.HasProvider || isIllustrationEdit(pictures, args["svg"] != nil)) {
 		return i.illustrate(ctx, item, args, count, pictures, result)
 	}
 	if !decision.HasProvider {
@@ -220,82 +229,6 @@ func (i *Image) call(ctx context.Context, item *session.Session, args map[string
 	return "saved pictures: " + strings.Join(paths, ", "), nil
 }
 
-func isIllustrationEdit(pictures []any) bool {
-	if len(pictures) != 1 {
-		return false
-	}
-	name, _ := pictures[0].(string)
-	return strings.HasPrefix(filepath.Base(name), "illustration-") && strings.EqualFold(filepath.Ext(name), ".svg")
-}
-
-func (i *Image) illustrate(ctx context.Context, item *session.Session, args map[string]any, count int, pictures []any, result *imageRun) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	if count != 1 {
-		return "", errors.New("offline illustration draws one scene per call")
-	}
-	var prior illustrationScene
-	if len(pictures) != 0 {
-		if !isIllustrationEdit(pictures) {
-			return "", errors.New("offline editing supports an SVG illustration created by this tool")
-		}
-		source := pictures[0].(string)
-		root, err := item.ReadRoot(source)
-		if err != nil {
-			return "", err
-		}
-		path, err := resolveForSessionTool(ctx, item, root, source)
-		if err != nil {
-			return "", err
-		}
-		prior, err = readIllustration(path)
-		if err != nil {
-			return "", err
-		}
-	}
-	scene, err := parseIllustration(args["scene"], prior)
-	if err != nil {
-		return "", err
-	}
-	if !item.ReserveGeneratedImages(1) {
-		return "", errors.New("picture limit is eight per run")
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			item.ReleaseGeneratedImages(1)
-		}
-	}()
-	var id [6]byte
-	if _, err := rand.Read(id[:]); err != nil {
-		return "", err
-	}
-	name := fmt.Sprintf("illustration-%x.svg", id)
-	root, err := item.WriteRoot(name)
-	if err != nil {
-		return "", err
-	}
-	path, err := Resolve(root, name)
-	if err != nil {
-		return "", err
-	}
-	body := renderIllustration(scene)
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(path, body, 0o600); err != nil {
-		return "", err
-	}
-	committed = true
-	result.illustrationPath = name
-	record := imageOutput(name, "image/svg+xml", body)
-	record["kind"], record["editable"] = "illustration", true
-	record["width"], record["height"] = 960, 640
-	result.files = append(result.files, record)
-	return "saved pictures: " + name, nil
-}
-
 func imageOutput(name, mime string, data []byte) map[string]any {
 	return map[string]any{
 		"path": name, "mime": mime, "bytes": int64(len(data)), "sha256": fmt.Sprintf("%x", sha256.Sum256(data)),
@@ -315,7 +248,7 @@ func (i *Image) CallDetailed(ctx context.Context, item *session.Session, args ma
 	}
 	metadata["files"] = result.files
 	if result.illustrationPath != "" {
-		content += "\nOffline illustration · editable SVG. PNG export is available in the desktop chat."
+		content += "\nLocal illustration · editable SVG and rendered PNG."
 		if result.providerReason != "" {
 			content += "\nProvider outcome: " + result.providerReason
 		}

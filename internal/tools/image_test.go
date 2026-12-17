@@ -217,7 +217,7 @@ func TestImageErrorsAreOneLineAndLeaveNoFile2s3(t *testing.T) {
 	cfg := tool.config()
 	cfg.Connections[0].Capabilities.Images = false
 	tool.Configure(cfg)
-	if _, err := tool.Call(context.Background(), item, map[string]any{"description": "x"}); err == nil || !strings.HasPrefix(err.Error(), "offline illustration needs a scene") || strings.Contains(err.Error(), "\n") {
+	if _, err := tool.Call(context.Background(), item, map[string]any{"description": "x"}); err == nil || !strings.HasPrefix(err.Error(), "send SVG to draw") || strings.Contains(err.Error(), "\n") {
 		t.Fatalf("unsupported err=%v", err)
 	}
 }

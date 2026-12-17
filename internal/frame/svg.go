@@ -1,11 +1,182 @@
 package frame
 
 import (
+	"cmp"
+	_ "embed"
+	"encoding/xml"
 	"fmt"
+	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
+
+//go:embed diagram-icons.svg
+var diagramSymbols string
+
+//go:embed diagram-icons.LICENSE
+var diagramLicense string
+
+var diagramIcons = func() map[string]string {
+	var sheet struct {
+		Symbols []struct {
+			ID   string `xml:"id,attr"`
+			Body string `xml:",innerxml"`
+		} `xml:"symbol"`
+	}
+	if err := xml.Unmarshal([]byte(diagramSymbols), &sheet); err != nil {
+		panic(err)
+	}
+	out := make(map[string]string, len(sheet.Symbols))
+	for _, symbol := range sheet.Symbols {
+		out[symbol.ID] = symbol.Body
+	}
+	return out
+}()
+
+func DiagramIconNames() []string {
+	names := make([]string, 0, len(diagramIcons))
+	for name := range diagramIcons {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func diagramIcon(attrs map[string]string) (string, error) {
+	name := attrs["name"]
+	shape, ok := diagramIcons[name]
+	if !ok {
+		names := DiagramIconNames()
+		shortName := short(name, 48)
+		slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(iconDistance(shortName, a), iconDistance(shortName, b)) })
+		return "", fmt.Errorf("unknown diagram symbol %q. Try %s", shortName, strings.Join(names[:min(3, len(names))], ", "))
+	}
+	var dimensions strings.Builder
+	for _, key := range []string{"x", "y", "width", "height"} {
+		value := attrs[key]
+		if _, err := strconv.Atoi(value); err != nil {
+			if key == "x" || key == "y" {
+				continue
+			}
+			value = "24"
+		}
+		fmt.Fprintf(&dimensions, ` %s="%s"`, key, esc(value))
+	}
+	notice := strings.ReplaceAll(diagramLicense, "--", "- -")
+	return `<svg` + dimensions.String() + ` viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><!--` + notice + `-->` + shape + `</svg>`, nil
+}
+
+func iconDistance(a, b string) int {
+	row := make([]int, len(b)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i := range len(a) {
+		diagonal := row[0]
+		row[0] = i + 1
+		for j := range len(b) {
+			cost := 0
+			if a[i] != b[j] {
+				cost = 1
+			}
+			old := row[j+1]
+			row[j+1] = min(old+1, row[j]+1, diagonal+cost)
+			diagonal = old
+		}
+	}
+	return row[len(b)]
+}
+
+var pictureElements = set("svg g path rect circle ellipse line polyline polygon text tspan defs marker lineargradient radialgradient stop title desc use clippath pattern symbol")
+
+// CleanPictureSVG reuses the frame's attribute policy, but admits only inert SVG.
+// Standalone pictures must stay safe when downloaded and opened outside a frame.
+func CleanPictureSVG(source string, width, height int) (string, error) {
+	if len(source) > 64<<10 {
+		return "", fmt.Errorf("use at most 64 KiB of SVG")
+	}
+	decoder := xml.NewDecoder(strings.NewReader(source))
+	var out strings.Builder
+	depth := 0
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", fmt.Errorf("send a well-formed SVG")
+		}
+		switch t := token.(type) {
+		case xml.StartElement:
+			name := strings.ToLower(t.Name.Local)
+			if depth == 0 && (name != "svg" || out.Len() != 0) {
+				return "", fmt.Errorf("send one SVG document")
+			}
+			attrs := map[string]string{}
+			if name == "ab-icon" {
+				for _, attr := range t.Attr {
+					attrs[attr.Name.Local] = attr.Value
+				}
+				icon, err := diagramIcon(attrs)
+				if err != nil {
+					return "", err
+				}
+				out.WriteString(icon)
+				if err := decoder.Skip(); err != nil {
+					return "", fmt.Errorf("send a well-formed SVG")
+				}
+				continue
+			}
+			if !pictureElements[name] {
+				if err := decoder.Skip(); err != nil {
+					return "", fmt.Errorf("send a well-formed SVG")
+				}
+				continue
+			}
+			out.WriteString("<" + pictureElementName(name))
+			if depth == 0 {
+				fmt.Fprintf(&out, ` xmlns="http://www.w3.org/2000/svg" width="%d" height="%d"`, width, height)
+			}
+			for _, attr := range t.Attr {
+				key := strings.ToLower(attr.Name.Local)
+				if depth == 0 && (key == "width" || key == "height") {
+					continue
+				}
+				if key == "xmlns" || attr.Name.Space == "xmlns" || key == "style" || handler.MatchString(key) || strings.Contains(attr.Value, `\`) {
+					continue
+				}
+				if key, value, ok := cleanAttr(name, key, attr.Value, true); ok {
+					fmt.Fprintf(&out, ` %s="%s"`, key, esc(value))
+				}
+			}
+			out.WriteByte('>')
+			depth++
+		case xml.EndElement:
+			out.WriteString("</" + pictureElementName(strings.ToLower(t.Name.Local)) + ">")
+			depth--
+		case xml.CharData:
+			if depth > 0 {
+				out.WriteString(esc(string(t)))
+			}
+		}
+		if depth > depthLimit || out.Len() > outputLimit {
+			return "", fmt.Errorf("the picture is too complex; simplify the SVG")
+		}
+	}
+	if depth != 0 || out.Len() == 0 {
+		return "", fmt.Errorf("send one SVG document")
+	}
+	return out.String(), nil
+}
+
+func pictureElementName(name string) string {
+	if cased := svgCase[name]; cased != "" {
+		return cased
+	}
+	return name
+}
 
 // Logical coordinates only. The rendered width follows the containing section.
 const chartWidth, chartHeight = 520.0, 180.0

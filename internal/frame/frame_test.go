@@ -7,6 +7,21 @@ import (
 	"testing"
 )
 
+func TestDiagramSymbolNamesInPicturesAndFrames39k(t *testing.T) {
+	const icon = `<ab-icon name="server" x="10" width="24"/>`
+	picture, err := CleanPictureSVG(`<svg viewBox="0 0 50 50">`+icon+`</svg>`, 50, 50)
+	if err != nil || !strings.Contains(picture, `stroke="currentColor"`) || strings.Contains(picture, "<ab-icon") {
+		t.Fatalf("picture icon: %v %s", err, picture)
+	}
+	view, err := Build(`<p>Icon</p>`+icon, Source{})
+	if err != nil || len(view.Errors) != 0 || !strings.Contains(view.HTML, `stroke="currentColor"`) {
+		t.Fatalf("frame icon: %v %+v", err, view)
+	}
+	if _, err := CleanPictureSVG(`<svg><ab-icon name="servr"/></svg>`, 50, 50); err == nil || !strings.Contains(err.Error(), "Try server") {
+		t.Fatalf("nearest icons: %v", err)
+	}
+}
+
 var fleet = Table{Fields: []string{"devices_down", "since", "site"}, Rows: []map[string]any{
 	{"site": "Hilltop", "devices_down": json.Number("12"), "since": "06:10"},
 	{"site": "Hudson", "devices_down": json.Number("9"), "since": "06:10"},

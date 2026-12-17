@@ -163,7 +163,7 @@ timer web/js/settings.js 11
 timer web/js/setup.js 1
 timer web/js/shell.js 2
 timer web/js/ui-error-relay.js 1
-write cmd/harness/browser_command.go 16
+write cmd/harness/browser_command.go 17
 write cmd/harness/chat_list_cache.go 3
 write cmd/harness/crash_record.go 4
 write cmd/harness/crash_stderr_windows.go 1
@@ -224,7 +224,8 @@ write internal/tools/call_service.go 2
 write internal/tools/edit_file.go 2
 write internal/tools/fetch.go 2
 write internal/tools/file_undo.go 5
-write internal/tools/image.go 2
+write internal/tools/illustration.go 2
+write internal/tools/image.go 1
 write internal/tools/language_setup.go 3
 write internal/tools/write_file.go 9
 write internal/updater/attempt.go 4

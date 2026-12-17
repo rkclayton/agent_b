@@ -1201,6 +1201,31 @@ func (s *Session) MessagesCopy() []events.Message {
 	return append([]events.Message(nil), s.Messages...)
 }
 
+// RecentImagePaths finds the current user's raster attachments for a local edit.
+func (s *Session) RecentImagePaths() []any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	start := max(s.scheduledMessageFloor, len(s.Messages)-64)
+	for index := len(s.Messages) - 1; index >= start; index-- {
+		message := s.Messages[index]
+		if message.Role != "user" || s.scheduleDeferred[message.ID] {
+			continue
+		}
+		var paths []any
+		for _, attached := range message.Attachments {
+			switch strings.ToLower(filepath.Ext(attached.Path)) {
+			case ".png", ".jpg", ".jpeg", ".gif", ".webp":
+				paths = append(paths, attached.Path)
+			}
+			if len(paths) > 4 {
+				break
+			}
+		}
+		return paths
+	}
+	return nil
+}
+
 // RunMessages retains only the new turn's model input during an owned schedule.
 func (s *Session) RunMessages() []events.Message {
 	s.mu.Lock()

@@ -131,15 +131,15 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
 		const messages = modelRequest.messages || [];
 		const userAt = messages.findLastIndex((message) => message.role === "user");
 		const user = String(messages[userAt]?.content || "");
-		const imageFixture = /^acceptance: illustration (sky|fish|axolotl|network)$/.exec(user);
+		const imageFixture = /^acceptance: illustration (sky|cat|network)$/.exec(user);
 		const illustrationEdit = /^Edit the illustration "(illustration-[a-f0-9]+\.svg)": Use sunset colors\.?$/.exec(user);
 		if (modelRequest.stream && (imageFixture || illustrationEdit) && modelRequest.tools?.some(tool => tool.function?.name === "image") &&
 			!messages.slice(userAt + 1).some(message => message.role === "tool")) {
 			const subject = imageFixture?.[1];
-			const args = illustrationEdit ? { description: "Use sunset colors", pictures: [illustrationEdit[1]], scene: { palette: "sunset" } }
-				: { description: "Draw a " + subject, scene: subject === "network" ? { kind: "network", labels: ["Router", "Laptop", "Printer"], caption: "Office network" }
-					: subject === "sky" ? { kind: "sky", caption: "Cloudy sky" }
-						: { kind: "animal", subject, palette: "lagoon", caption: subject === "fish" ? "Reef fish" : "Axolotl" } };
+			const content = subject === "network" ? '<ab-icon name="router" x="200" y="200" width="100" height="100"/><ab-icon name="monitor" x="600" y="200" width="100" height="100"/><path d="M320 250H580" stroke="white"/>' : '<circle cx="470" cy="300" r="140" fill="#edaf63"/><path d="M0 548Q240 384 487 520T960 530V640H0Z" fill="#504265"/>';
+			const svg = '<svg viewBox="0 0 960 640" color="white"><rect width="960" height="640" fill="' + (illustrationEdit?"#9a5d61":"#28274b") + '"/>' + content + '</svg>';
+			const args = illustrationEdit ? { description: "Use sunset colors", pictures: [illustrationEdit[1]], svg }
+				: { description: "Draw a " + subject, svg };
 			const call = { index: 0, id: "offline-illustration-" + modelRequests.length, type: "function", function: { name: "image", arguments: JSON.stringify(args) } };
 			response.writeHead(200, { "Content-Type": "text/event-stream" });
 			return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);

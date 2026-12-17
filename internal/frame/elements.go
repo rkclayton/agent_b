@@ -17,6 +17,13 @@ const (
 func (w *writer) element(name string, attrs map[string]string, body string) {
 	what := strings.TrimPrefix(name, "ab-")
 	switch name {
+	case "ab-icon":
+		icon, err := diagramIcon(attrs)
+		if err != nil {
+			w.fail("icon", err.Error())
+			return
+		}
+		w.write(icon)
 	case "ab-chart":
 		w.chart(attrs, body)
 	case "ab-table":
@@ -26,7 +33,7 @@ func (w *writer) element(name string, attrs map[string]string, body string) {
 	case "ab-diagram":
 		w.diagram(body)
 	default:
-		w.fail(what, "the elements are ab-chart, ab-table, ab-steps and ab-diagram")
+		w.fail(what, "use ab-chart, ab-table, ab-steps, ab-diagram or ab-icon")
 	}
 }
 

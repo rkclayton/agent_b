@@ -408,6 +408,49 @@ func browserEval(ctx context.Context, socket *browserSocket, expression string) 
 	return remote["value"], nil
 }
 
+func renderPicturePNG(ctx context.Context, svg string, width, height int) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	root, err := os.MkdirTemp("", "agentb-picture-")
+	if err != nil {
+		return nil, err
+	}
+	if filepath.Dir(root) != filepath.Clean(os.TempDir()) {
+		return nil, errors.New("picture cache is outside the temporary directory")
+	}
+	defer os.RemoveAll(root)
+	statePath, profile := filepath.Join(root, "state.json"), filepath.Join(root, "profile")
+	if err := startBrowser(statePath, profile, root); err != nil {
+		return nil, err
+	}
+	state, err := readBrowserState(statePath)
+	if err != nil {
+		return nil, err
+	}
+	defer stopBrowser(statePath, profile, state)
+	socket, err := connectBrowser(ctx, state.Port)
+	if err != nil {
+		return nil, err
+	}
+	defer socket.Close()
+	if _, err = socket.call(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{"width": width, "height": height, "deviceScaleFactor": 1, "mobile": false}); err != nil {
+		return nil, err
+	}
+	if _, err = socket.call(ctx, "Emulation.setDefaultBackgroundColorOverride", map[string]any{"color": map[string]int{"r": 0, "g": 0, "b": 0, "a": 0}}); err != nil {
+		return nil, err
+	}
+	html := `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;overflow:hidden}body>svg{display:block;width:100vw;height:100vh}</style>` + svg
+	js, _ := json.Marshal(html)
+	if _, err = browserEval(ctx, socket, `document.open();document.write(`+string(js)+`);document.close();document.fonts.ready.then(()=>true)`); err != nil {
+		return nil, err
+	}
+	result, err := socket.call(ctx, "Page.captureScreenshot", map[string]any{"format": "png", "captureBeyondViewport": false})
+	if err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(fmt.Sprint(result["data"]))
+}
+
 func pageFacts(ctx context.Context, socket *browserSocket) (string, error) {
 	value, err := browserEval(ctx, socket, `({title:document.title,address:location.href})`)
 	if err != nil {
@@ -790,7 +833,7 @@ func browserWatchOwner(statePath string, owner int, created int64) {
 }
 
 func browserLaunchArgs(port int, profile string) []string {
-	return []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + strconv.Itoa(port), "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile, "--window-size=1280,800", "--disk-cache-size=67108864", "--media-cache-size=16777216", "about:blank"}
+	return []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-component-update", "--remote-debugging-port=" + strconv.Itoa(port), "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile, "--window-size=1280,800", "--disk-cache-size=67108864", "--media-cache-size=16777216", "about:blank"}
 }
 
 func removeLegacyBrowserProfiles(dataRoot, legacyRoot string) error {

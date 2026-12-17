@@ -66,7 +66,7 @@ func (d ImageDecision) Description() string {
 		return "The image tool is off."
 	}
 	if !d.HasProvider && d.Illustration {
-		return "The image tool creates and edits offline SVG illustrations from a scene: cloudy skies, supported animals and labeled network diagrams. Photorealism needs an image model."
+		return "For offline SVG illustrations, draw the picture yourself and pass its SVG to image. The tool saves SVG and PNG. Use ab-icon for diagram symbols and edits for raster images already in the chat."
 	}
 	if !d.HasProvider {
 		return "The image tool is enabled. Its selected provider is unavailable; choose Automatic for offline illustration."

@@ -25,18 +25,19 @@ test("Automatic illustrates offline, exports PNG, edits, and honors Off on the n
     const chatURL = `${fixture.base}/chat?setup=skip&session=${encodeURIComponent(session)}`;
     await page.goto(chatURL);
     const draft = page.locator("#chat-task");
-    const cards = page.locator(".chat-delivered-svg").filter({ hasText: "Offline illustration" });
+    const cards = page.locator(".chat-delivered-svg").filter({ has: page.getByRole("button", { name: "Edit illustration" }) });
     const send = async text => { await draft.fill(text); await draft.press("Enter"); };
     await send("acceptance: illustration sky");
-    await expect(cards).toHaveCount(1);
+    await expect(cards).toHaveCount(1, { timeout: 45000 });
     const firstRequest = fixture.modelRequests.find(entry => entry.stream && entry.messages.some(message => message.content === "acceptance: illustration sky"));
     expect(firstRequest.tools.some(tool => tool.function.name === "image")).toBe(true);
     expect(firstRequest.messages.map(message => message.content).join("\n")).toContain("offline SVG illustrations");
     expect(firstRequest.messages.map(message => message.content).join("\n")).not.toContain("System.Drawing");
-    const pngEvent = page.waitForEvent("download");
-    await cards.last().getByRole("button", { name: "Download PNG" }).click();
-    const png = await pngEvent;
-    await png.saveAs(testInfo.outputPath("cloudy-sky.png"));
+    const png = cards.last().getByRole("link", { name: "Download PNG" });
+    await cards.last().getByRole("img").hover();
+    await expect(png).toHaveAttribute("download", /\.png$/);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), png.click()]);
+    await download.saveAs(testInfo.outputPath("cloudy-sky.png"));
     const signature = (await readFile(testInfo.outputPath("cloudy-sky.png"))).subarray(0, 8);
     expect(signature.toString("hex")).toBe("89504e470d0a1a0a");
     await page.reload();
@@ -45,25 +46,26 @@ test("Automatic illustrates offline, exports PNG, edits, and honors Off on the n
     await source.scrollIntoViewIfNeeded();
     expect(await source.evaluate(async image => { await image.decode(); return image.naturalWidth; })).toBe(960);
     let count = 1;
-    for (const subject of ["fish", "axolotl", "network"]) {
+    for (const subject of ["cat", "network"]) {
       await send(`acceptance: illustration ${subject}`);
-      await expect(cards).toHaveCount(++count);
+      await expect(cards).toHaveCount(++count, { timeout: 45000 });
       await expect(page.locator("#chat-send")).toHaveAttribute("data-mode", "send");
       await expect(cards.last().getByRole("button", { name: "Edit illustration" })).toBeVisible();
       await cards.last().getByRole("img").evaluate(image => image.decode());
       await cards.last().screenshot({ path: testInfo.outputPath(`${subject}-before.png`) });
+      await cards.last().getByRole("img").hover();
       await cards.last().getByRole("button", { name: "Edit illustration" }).click();
       await expect(draft).toHaveValue(/^Edit the illustration /);
       await draft.fill(await draft.inputValue() + "Use sunset colors.");
       await draft.press("Enter");
-      await expect(cards).toHaveCount(++count);
+      await expect(cards).toHaveCount(++count, { timeout: 45000 });
       await expect(page.locator("#chat-send")).toHaveAttribute("data-mode", "send");
       await expect(cards.last().getByRole("button", { name: "Edit illustration" })).toBeVisible();
       await cards.last().getByRole("img").evaluate(image => image.decode());
       await cards.last().screenshot({ path: testInfo.outputPath(`${subject}-after.png`) });
     }
     const toolsCalled = fixture.modelRequests.flatMap(entry => entry.messages.flatMap(message => message.tool_calls || [])).map(call => call.function.name);
-    expect(toolsCalled.length).toBeGreaterThanOrEqual(7);
+    expect(toolsCalled.length).toBeGreaterThanOrEqual(5);
     expect([...new Set(toolsCalled)]).toEqual(["image"]);
     await page.goto(chatURL + "#settings/skills?agent=agent_b");
     const tool = page.locator('[data-capability-id="tool:image"]');

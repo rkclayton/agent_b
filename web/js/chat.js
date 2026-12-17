@@ -1642,7 +1642,7 @@ function renderFileChip(session, file, delivered = false) {
       schedule();
     });
   }
-  const fingerprint = `${state.state}|${state.bytes}|${file.bytes}|${file.path}|${file.callID}|${file.openPath}|${file.openScope}|${!!file.illustration}|${file.exchangePath || ""}`;
+  const fingerprint = `${state.state}|${state.bytes}|${file.bytes}|${file.path}|${file.callID}|${file.openPath}|${file.openScope}|${!!file.illustration}|${file.exchangePath || ""}|${file.pngPath || ""}`;
   let view = fileViews.get(key);
   if (view?.fingerprint === fingerprint) return view.node;
   view?.node.disposePreview?.();
@@ -1660,6 +1660,7 @@ function renderFileChip(session, file, delivered = false) {
     }
   };
   const actions = { openFolder: () => open("/api/open-folder"), openFile: () => open("/api/open-file"), repaint: schedule };
+  if (file.pngPath) actions.pngURL = fileURL(session.id, file.pngPath, file.callID);
   if (file.illustration && !store.replay && !session.read_only_history) {
     actions.editIllustration = () => {
       const instruction = "Edit the illustration " + JSON.stringify(file.path) + ": ";

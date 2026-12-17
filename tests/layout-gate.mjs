@@ -147,9 +147,9 @@ async function capture(exe, evidence, only = "") {
       };
       assert.equal(await page.locator('.settings-nav [data-id="repos"], #settings-section-picker option[value="repos"]').count(), 0, "the retired Repos tab is absent");
       assert.equal((await page.request.get(`${harness.base}/plan`)).status(), 404, "the retired Plan route is absent");
-      for (const [id, label] of [["activity","Activity"], ["agents","Agents"], ["notifications","Notifications"], ["permissions","Permissions"], ["phone","Phone"], ["about","About"]]) {
+      for (const [id, label] of [["activity","Activity"], ["agents","Agents"], ["credentials","Credentials"], ["appearance","Look & voice"], ["notifications","Notifications"], ["permissions","Permissions"], ["devices","Devices"], ["storage","Storage"], ["about","About"]]) {
         await nav(id);
-        await captureState(page, label, "rest", size);
+        await captureState(page, label, "rest", size, true);
       }
       await nav("agents");
       // With more than one agent the page opens on the roster (item 34m); the
@@ -189,11 +189,8 @@ async function capture(exe, evidence, only = "") {
       await captureState(page, "Connections", "rest", size);
       await page.locator('[data-action="connection-toggle"]').first().click();
       await captureState(page, "Connections", "open-profile-field", size);
-      // A model's connection fields open from its detail's Edit settings (item 34m).
-      await page.locator('[data-action="edit-model"]').first().click();
-      await captureState(page, "Connections", "edit-settings", size);
-      await page.locator(".connection-defaults summary").click();
-      await captureState(page, "Connections", "defaults-open", size);
+      await page.locator(".model-editor .connection-sampling summary").first().click();
+      await captureState(page, "Connections", "sampling-open", size);
       await page.route("**/api/connections/*/probe", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "fixture refusal", field: "connections.ui.base_url" }) }));
       await page.locator('[data-action="probe"]').click();
       await page.locator(".connection-test-failure").waitFor();

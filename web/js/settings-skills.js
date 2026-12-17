@@ -75,8 +75,9 @@ export function renderSkillsPage(context) {
     const imageState = enabledTools.has(label) ? imageReadiness : { state: "off" };
     const status = label === "image" ? `<span class="image-readiness" data-state="${attr(imageState?.state || "")}" role="status"><span aria-hidden="true">${imageState?.state === "ready" ? "●" : imageState?.state === "unavailable" ? "!" : "○"}</span> ${html(imageReadinessText(imageState))}</span>` : "";
     const controls = label === "image" && expanded.has("tool:image") ? renderImageRouting(context) : label === "code" && expanded.has("tool:code") ? renderLanguageSetup(context) : "";
+    const limits = context.limits?.(label) || "";
     return capabilityRow(context, {
-      kind: "tool", name: label, selected, purpose: toolLabels[label]?.[1] || "", locked, status,
+      kind: "tool", name: label, selected, purpose: toolLabels[label]?.[1] || "", locked, status, flow: limits,
       enabled: fixed || enabledTools.has(label), detail: `<p><code>${html(label)}</code> ${html(tool.description || "")}</p>${controls}`,
     });
   }).join("");
@@ -85,7 +86,7 @@ export function renderSkillsPage(context) {
   const previewRows = previewItems.map((item) => `<tr class="${item.valid ? "" : "invalid"}"><td>${item.valid ? `<input type="checkbox" data-skill-preview-id="${attr(item.id)}" ${item.included !== false ? "checked" : ""} ${item.shipped ? "disabled" : ""}>` : "—"}</td><td><span class="skill-badge">${html(item.name)}</span></td><td>${html(item.description || item.reason || "invalid")}${item.files ? ` · ${item.files} files` : ""}${item.shipped ? " · included; cannot replace" : item.existing ? " · Replace" : ""}</td></tr>`).join("");
   const eligible = previewItems.filter((item) => item.valid && !item.shipped);
   const previewBlock = preview ? `<table class="skill-add-preview"><tbody>${previewRows}</tbody></table>${eligible.length ? `<button type="button" data-action="skill-add-confirm">Save</button>` : ""}<button type="button" data-action="skill-add-cancel">Cancel</button>` : "";
-  return `<section class="agent-capabilities" aria-label="Skills"><div class="settings-table-title">${context.subhead("Skills")}${master}<div class="settings-actions"><button type="button" data-action="skill-add-pick" ${store.replay ? "disabled" : ""}>Add skill folder</button></div></div>${masterError ? context.errorMarkup(masterError, masterKey) : ""}${rows}${previewBlock}</section><section class="agent-capabilities" aria-label="Tools">${context.subhead("Tools")}${tools}</section>`;
+  return `<section class="agent-capabilities" aria-label="Skills"><div class="settings-table-title">${context.subhead("Skills")}${master}<div class="settings-actions"><button type="button" data-action="skill-add-pick" ${store.replay ? "disabled" : ""}>Add skill folder</button></div></div>${masterError ? context.errorMarkup(masterError, masterKey) : ""}${rows}${previewBlock}</section><section class="agent-capabilities" aria-label="Tools">${context.subhead("Tools")}${tools}${context.limits?.("attachments") || ""}</section>`;
 }
 
 function renderLanguageSetup(context) {

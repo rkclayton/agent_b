@@ -92,7 +92,7 @@ test("the page, its route and its tab-menu entry are gone", async () => {
   for (const id of ["panel-roles", "panel-agent-memory"]) {
     assert.match(html, new RegExp(`id="${id}"[\\s\\S]*id="activity-panel"`), id);
   }
-  assert.match(settings, /renderSkillsPage\(context\)/);
+  assert.match(settings, /renderSkillsPage\(\{ \.\.\.context, limits \}\)/);
   for (const id of ["activity-average", "activity-overall", "clear-stats", "panel-live", "panel-run-label", "rail", "flow", "rack", "state-list", "timeline-list", "flush-memory"]) {
     assert.match(html, new RegExp(`id="activity-panel"[\\s\\S]*id="${id}"`), id);
   }

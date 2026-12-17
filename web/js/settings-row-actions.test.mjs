@@ -13,13 +13,13 @@ const all = Object.values(sources).join("\n");
 // (no icon, small caps lettering button robotic) delete (trash can) duplicate (two
 // robot heads layered on each other) but all these icons in the line on the right
 // side of [the connection]".
-test("each model row has a labeled overflow with duplicate and delete", () => {
+test("each model row exposes duplicate and remove", () => {
   const source = sources["settings-connections.js"];
   const start = source.indexOf('<div class="connection-actions" role="cell"><button');
   assert.ok(start >= 0, "the model row has no actions cell");
   const row = source.slice(start, source.indexOf("\n", start));
-	assert.match(row, /aria-label="Actions for .*?" aria-haspopup="true" aria-expanded="false"/);
-	assert.match(row, /class="setting-menu model-action-menu raised" hidden/);
+	assert.doesNotMatch(row, /setting-menu-toggle/);
+	assert.match(row, /data-confirm=/);
 	for (const action of ["duplicate-connection", "remove-connection"]) {
     assert.match(row, new RegExp(`data-action="${action}"`), `${action} is not on the connection's own line`);
   }
@@ -30,7 +30,7 @@ test("each model row has a labeled overflow with duplicate and delete", () => {
     assert.ok(row.includes(icon), `${icon} is not used in the row`);
   }
   assert.match(row, /connectionIcons\.duplicate\} Duplicate/);
-  assert.match(row, /connectionIcons\.trash\} Delete/);
+  assert.match(row, /connectionIcons\.trash\} Remove/);
   // Item 2px CHECK 1: the header holds no input element.
   const headerStart = source.indexOf('<div class="${rowClass}"');
   const header = source.slice(headerStart, source.indexOf("</div>${opened ? modelDetail", headerStart));
@@ -38,26 +38,23 @@ test("each model row has a labeled overflow with duplicate and delete", () => {
   assert.doesNotMatch(header, /<input|<select|<textarea/, "the header holds an input");
 });
 
-test("the editor has no Save, Duplicate or Remove controls", () => {
+test("the model detail owns Save and keeps Duplicate and Remove on the row", () => {
   const source = sources["settings-connections.js"];
-  const editor = source.slice(source.indexOf("function connectionFields("), source.indexOf("function models("));
-	assert.doesNotMatch(editor, /data-action="save-connection"/, "Save survived in the editor");
+  const editor = source.slice(source.indexOf("function connectionFields("), source.indexOf("function modelRow("));
+	assert.match(editor, /connectionFormActions\("connection", id\)/);
 	assert.doesNotMatch(editor, /data-action="duplicate-connection"/, "Duplicate survived in the editor");
 	assert.doesNotMatch(editor, /data-action="remove-connection"/, "Remove moved into the editor");
 	assert.match(editor, /data-action="measure-connection"/, "Eval lost its home in the editor");
 });
 
-test("Test stays primary and Eval and Recommended remain adjacent under Advanced 2yg", () => {
+test("Test, Eval and Recommended are on the model without opening Sampling", () => {
   const source = sources["settings-connections.js"];
-  const start = source.indexOf('<div class="connection-primary-actions settings-actions">');
-  const actions = source.slice(start, source.indexOf("</div>", start));
-  assert.ok(start >= 0, "the primary action line is missing");
-  assert.match(actions, /"Test"/);
-  assert.equal((actions.match(/<button/g) || []).length, 1);
-  const advanced = source.slice(source.indexOf("const advancedActions"), source.indexOf("return `<div class=\"connection-fieldset connection-primary\""));
-  assert.match(advanced, /"Eval"[^]*>Recommended</);
-  assert.equal((advanced.match(/<button/g) || []).length, 2);
-  assert.match(source, /<details class="connection-defaults"[^]*\$\{advancedActions\}/);
+  const primary = source.match(/const primaryAction = .*$/m)?.[0];
+  const evaluation = source.match(/const evaluationActions = .*$/m)?.[0];
+  assert.match(primary, /data-action="probe"[^]*"Test"/);
+  assert.match(evaluation, /"Eval"[^]*>Recommended</);
+  assert.equal((evaluation.match(/<button/g) || []).length, 2);
+  assert.match(source, /class="settings-actions model-settings-actions"[^]*\$\{evaluationActions\}[^]*<details class="connection-sampling"/);
 });
 
 test("server and model editors commit only on their form Save", () => {

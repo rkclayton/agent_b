@@ -63,13 +63,13 @@ export function renderChatsPage(context) {
   const faces = installed.map((family) => ({ value: family, label: family, face: safeFace(family) }));
   if (!installed.includes(chosen)) faces.unshift({ value: chosen, label: chosen, missing: true, face: "IBM Plex Sans" });
   const colors = TEXT_COLORS.map(([value, label, color]) => ({ value, label, color }));
-  return `${context.subhead("Chat text")}
+  return `${context.subhead("Chat text")}<div class="settings-field-grid">
     ${context.field("chat.text_size", "text size", `<input class="setting-input number" type="number" min="9" max="32" step="1" data-path="chat.text_size" data-kind="number" value="${context.attr(size)}">`)}
     ${context.menuSetting("chat.typeface", "typeface", faces, chosen, "font-menu")}
     ${voiceSetting(context)}
     ${kokoroControls(context)}
     ${context.menuSetting("chat.text_color", "text colour", colors, chat.text_color || "default", "colour-menu")}
-    ${context.subhead("Window")}
+    </div>${context.subhead("Window")}
     ${context.menuSetting("background_color", "background colour", BACKGROUND_COLORS.map(([value,label])=>({value,label})), context.store.config.background_color || "graphite", "colour-menu")}`;
 }
 import { actionTable } from "./settings-action-table.js";

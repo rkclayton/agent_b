@@ -49,28 +49,17 @@ async function addServerFixture(page, { address = "", model = "", name = "" } = 
   }, { address, model, name });
 }
 
-async function openServerFixture(page, id) {
-  const models = page.getByRole("button", { name: "Manage servers", exact: true });
-  if (await models.isVisible()) await models.click();
-  const group = await page.evaluate(async (id) => {
-    const config = await (await fetch("/api/config")).json();
-    return config.connections.find((item) => item.id === id).server_group;
-  }, id);
-  const server = page.locator(`[data-action="server-toggle"][data-id="${group}"]`);
-  if (await server.getAttribute("aria-expanded") !== "true") await server.click();
+function openServerFixture(page, id) {
+  return page.locator(".server-editor").filter({ has: page.locator(`[data-server-ids~="${id}"], [data-server-ids^="${id},"], [data-server-ids$=",${id}"], [data-server-ids*=",${id},"]`) });
 }
 
 async function openModelFixture(page, id) {
-  const back = page.getByRole("button", { name: "Back to Models", exact: true });
-  if (await back.isVisible()) await back.click();
   const model = page.locator(`[data-action="connection-toggle"][data-id="${id}"]`);
   if (await model.getAttribute("aria-expanded") !== "true") await model.click();
-  const edit = page.locator(`[data-action="edit-model"][data-id="${id}"]`);
-  if (await edit.isVisible()) await edit.click();
 }
 
 async function enterSetupServer(page, { address, model, name }) {
-  await page.getByRole("button", { name: "Add model", exact: true }).click();
+  await page.getByRole("button", { name: "Add server", exact: true }).click();
   await page.getByLabel("Address").fill(address);
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("Model", { exact: true }).fill(model);
@@ -82,7 +71,7 @@ async function checkSetupServer(page) {
 }
 
 async function saveSetupServer(page) {
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator('.add-model-editor [data-action="new-model-save"]').click();
   await expect(page.locator(".add-model-editor")).toHaveCount(0);
   await expect(page).toHaveURL(/#settings\/models$/);
 }
@@ -318,7 +307,7 @@ test("38n no agent and phone links, pairing app name",async()=>{
     await page.getByLabel("Collapse chats").press("Enter");
     await inspect38n(page,"no-agent",".chat-empty",".chat-empty a");
     await page.locator(".chat-empty a").click();
-    await page.locator('.settings-nav [data-id="phone"]').click();
+    await page.locator('.settings-nav [data-id="devices"]').click();
     const log=page.locator(".pairing-log");
     await expect(log.locator("a")).toBeHidden();
     await inspect38n(page,"phone",".settings-content",".pairing-log");
@@ -672,7 +661,7 @@ test.describe("setup wizard 2xz", () => {
 		const model = await standIn({ window: 32768 }); const page = await wizardHarness.context.newPage();
 		try {
 			await openSetup(page); await expect(page.locator("body")).not.toContainText(/Skip|Later|Open Chat|Evaluation Harness|separate Windows account/); await connect(page, model.url); await page.getByRole("button", { name: "Next" }).click(); await expect(page.getByRole("heading", { name: "Save model" })).toBeVisible(); await expect(page.locator(".setup-main button.setup-primary")).toHaveText("Save");
-			await page.goto(`${wizardHarness.base}/chat#settings/models`); await openModelFixture(page, "ui"); await page.locator('.connection-defaults > summary').click(); await expect(page.getByRole("button", { name: "Eval", exact: true }).first()).toBeVisible(); await page.locator('.settings-nav [data-id="advanced"]').click(); await expect(page.locator(".settings-content")).toContainText("Experimental");
+			await page.goto(`${wizardHarness.base}/chat#settings/models`); await openModelFixture(page, "ui"); await expect(page.getByRole("button", { name: "Eval", exact: true }).first()).toBeVisible(); await page.locator('.settings-nav [data-id="about"]').click(); await expect(page.locator(".settings-content")).toContainText("Experimental");
 		} finally { await page.close(); await model.close(); }
 	});
 
@@ -900,7 +889,6 @@ test("39j Detect lists models and Test selects a model when blank", async () => 
   const page = await harness.context.newPage();
   try {
     await page.goto(harness.base + "/chat#settings/models");
-    await page.getByText("Manage servers", {exact:true}).click();
     await page.getByRole("button", {name:"Add server",exact:true}).click();
     const form = page.locator(".add-model-editor");
     await form.getByLabel("Address").fill("http://127.0.0.1:"+harness.modelPort);
@@ -925,7 +913,6 @@ test("391 save a typed model without Test, a listed model, and an offline server
     const page=await f.context.newPage(), visits=[];
     page.on("request",r=>{if(/\/setup\?|\/setup$|\/probe$/.test(r.url())) visits.push(r.url())});
     await page.goto(f.base+"/chat#settings/models");
-    await page.getByText("Manage servers",{exact:true}).click();
     await page.getByText("Add server",{exact:true}).click();
     const form=page.locator(".add-model-editor");
     await form.getByLabel("Address").fill("http://127.0.0.1:"+f.modelPort);
@@ -943,7 +930,6 @@ test("391 save a typed model without Test, a listed model, and an offline server
     const saved=(await f.getState()).config.connections.find(c=>c.model==="not-listed");
     expect(saved.sampling.thinking.top_p).toBe(0.9);
     expect(visits).toEqual([]);
-    await page.getByText("Manage servers",{exact:true}).click();
     await page.locator('[data-server-id="'+saved.id+'"]').click();
     await expect(page.locator('#suggested-models option[value="listed-model"]')).toHaveCount(1);
     await form.getByLabel("Model",{exact:true}).fill("listed-model");
@@ -1024,7 +1010,7 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   await expect(reopened).toHaveAttribute("placeholder", "stored");
 
   // 7. This tested connection stays unused until an agent selects it.
-  await page.getByRole("button", { name: "Back to Models", exact: true }).click();
+  await expect(page.locator(".server-card").first()).toBeVisible();
   await expect(page.locator(`.model-row[data-id="${id}"]`).getByText("Unused", { exact: true })).toBeVisible();
   await toggleSettings(page);
   await expect(page.locator("#settings-page")).toBeHidden();
@@ -1157,7 +1143,7 @@ test("Phone shows all four wire states and follows presence without a reload", a
 	await mkdir(evidence, { recursive: true });
 	await page.goto(`${harness.base}/chat`);
 	await toggleSettings(page);
-	await page.locator('.settings-nav [data-id="phone"]').click();
+	await page.locator('.settings-nav [data-id="devices"]').click();
 
 	const cases = [[{ state: "not paired" }, "NOT PAIRED", "not-paired.png"], [{ state: "broker unreachable", paired_device: "phone", next_attempt_at: "2026-09-29T22:30:00Z", ended_reason: "network: dial refused" }, "PAIRED — BROKER UNREACHABLE", "broker-unreachable.png"], [{ state: "holding", paired_device: "phone" }, "PAIRED — HOLDING, PHONE NOT CONNECTED", "holding.png"], [{ state: "phone connected", paired_device: "phone", last_message_at: "2026-09-29T22:31:00Z" }, "PAIRED — PHONE CONNECTED", "phone-connected.png"]];
 	for (const [next, label, file] of cases) {
@@ -1229,7 +1215,7 @@ test("service identity remains under Settings Experimental at three widths 2tf",
 			await page.screenshot({ path: join(evidence, `service-identity-settings-${size.width}.png`), fullPage: true });
 		}
 	};
-	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat`); await toggleSettings(page); await page.locator('.settings-nav [data-id="advanced"]').click(); await expect(page.locator(".settings-content")).toContainText("Experimental"); await expect(page.getByRole("switch", { name: "Service identity" })).toBeVisible(); await capture(page); await page.close();
+	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat`); await toggleSettings(page); await page.locator('.settings-nav [data-id="about"]').click(); await expect(page.locator(".settings-content")).toContainText("Experimental"); await expect(page.getByRole("switch", { name: "Service identity" })).toBeVisible(); await capture(page); await page.close();
 });
 
 // Item 2nc (c), carried into the journey: the confirmation belongs to its control, and
@@ -1378,16 +1364,15 @@ test("the saved vision verdict stays dated and Test sends one message 32t", asyn
   await toggleSettings(page);
   await page.locator('.settings-nav [data-id="models"]').click();
   await openModelFixture(page, "ui");
-  await page.locator('.connection-defaults > summary').click();
   await expect(page.locator(".connection-capabilities li").filter({ hasText: "probe: rejected" })).toHaveText(/^probe: rejected · \d{4}-\d{2}-\d{2}$/);
   await page.screenshot({ path: join(repo, "test-results", "2wb-verdict.png") });
   await page.locator('[data-action="connection-toggle"][data-id="ui"]').click();
-  await expect(page.locator(".connection-editor")).toHaveCount(0);
+  await expect(page.locator(".model-editor")).toHaveCount(0);
   const id = await addServerFixture(page, { address: `http://127.0.0.1:${harness.modelPort}` });
   await openModelFixture(page, id);
   const editor = page.locator(".model-editor");
   const modelsListed = page.waitForResponse((response) => response.url().endsWith(`/api/connections/${id}/models`));
-  await editor.locator(`[data-path="connections.${id}.model"]`).click();
+  await editor.locator('[data-action="detect-connection-models"]').click();
   await modelsListed;
   let model = page.locator(`[data-path="connections.${id}.model"]`);
   if (await model.evaluate((node) => node.tagName === "SELECT")) {
@@ -1408,26 +1393,19 @@ test("the saved vision verdict stays dated and Test sends one message 32t", asyn
   await page.close();
 });
 
-test("the model sheet keeps required fields above Test and derived controls under Advanced 2yg", async () => {
-  test.setTimeout(120000);
+test("model controls open in place with one Sampling fold", async () => {
   const page = await harness.context.newPage();
-  await page.goto(`${harness.base}/chat`);
-  await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="models"]').click();
+  await page.goto(`${harness.base}/chat#settings/models`);
   const id = await addServerFixture(page);
   await openModelFixture(page, id);
   const editor = page.locator(".model-editor");
-
-	const labels = async () => (await editor.locator(":scope > .connection-fields > .connection-primary > .setting-row > label").allTextContents()).filter(Boolean);
-	expect(await labels()).toEqual(["name", "Used by", "model", "context size"]);
-  await expect(page.locator(".connection-defaults")).not.toHaveAttribute("open", /.*/);
-  await expect(page.locator(".connection-defaults > summary")).toHaveText("Advanced");
-  await expect(editor.locator(".connection-primary-actions button")).toHaveText(["Test"]);
-
-	// Unknown context stays required; Eval is available one fold deeper.
-  await page.locator(".connection-defaults > summary").click();
-	await expect(page.locator(`.connection-editor [data-action="measure-connection"][data-id="${id}"]`)).toBeVisible();
-	expect(await labels()).toEqual(["name", "Used by", "model", "context size"]);
+  for (const field of ["context.n_ctx", "reasoning.max_tokens", "attachment_handling"]) {
+    await expect(editor.locator(`[data-path="connections.${id}.${field}"]`).first()).toBeVisible();
+  }
+  await expect(editor.locator("details > summary")).toHaveText(["Sampling"]);
+  await expect(editor.locator('[data-action="probe"]')).toHaveText(["Test"]);
+  await expect(editor.locator('[data-action="measure-connection"]')).toBeVisible();
+  await expect(editor.locator('[data-action="settings-section"]')).toHaveCount(0);
   await page.close();
 });
 
@@ -1455,11 +1433,10 @@ test("servers group their models and add one without repeating server fields 2y4
   const editor = page.locator(".model-editor");
   await expect(editor.locator('[data-path$=".base_url"], [data-path$=".api_key"], [data-path$=".protocol"], [data-path$=".request_timeout_s"]')).toHaveCount(0);
   for (const [name, width, height] of [["narrow", 304, 700], ["medium", 1280, 800], ["wide", 1920, 1080]]) { await page.setViewportSize({ width, height }); expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]); await page.screenshot({ path: join(evidence, `2y4-model-open-${name}.png`) }); }
-  await openServerFixture(page, "ui-second");
-  await expect(page.locator(".server-row")).toHaveCount(2);
-  await expect(page.locator(".server-row").filter({ hasText: "2 models" })).toHaveCount(1);
-  const server = page.locator(".server-editor");
-  expect(await server.locator("[data-server-field]").evaluateAll(fields => fields.map(field => field.dataset.serverField))).toEqual(["base_url", "credential", "api_key", "protocol", "request_timeout_s", "start_command", "stop_command"]);
+  const server = openServerFixture(page, "ui-second");
+  await expect(page.locator(".server-card")).toHaveCount(2);
+  await expect(page.locator(".server-card").filter({ has: page.locator('.model-row[data-id="ui-second"]') }).locator(".model-row")).toHaveCount(2);
+  expect(await server.locator("[data-server-field]").evaluateAll(fields => fields.map(field => field.dataset.serverField))).toEqual(["base_url", "max_concurrent", "credential", "api_key", "protocol", "request_timeout_s", "fallback", "start_command", "stop_command"]);
   for (const [name, width, height] of [["narrow", 304, 700], ["medium", 1280, 800], ["wide", 1920, 1080]]) { await page.setViewportSize({ width, height }); expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]); await page.screenshot({ path: join(evidence, `2y4-server-open-${name}.png`) }); }
   const address = server.locator('[data-server-field="base_url"]');
   const original = await address.inputValue();
@@ -1474,7 +1451,7 @@ test("servers group their models and add one without repeating server fields 2y4
   await page.locator('.connection-add-model[data-server-id="ui"]').click();
   await expect(page.getByLabel("Server", { exact: true })).toHaveValue("ui");
   expect((await harness.getState()).config.connections).toHaveLength(3);
-  await expect(page.getByLabel("Address",{exact:true})).toHaveCount(0);
+  await expect(page.locator(".add-model-editor").getByLabel("Address",{exact:true})).toHaveCount(0);
   await page.getByLabel("Name", { exact: true }).fill("Fixture model");
   await page.getByLabel("Model", { exact: true }).fill("journey-model");
   await checkSetupServer(page);
@@ -1510,7 +1487,7 @@ test("the model he picks is the one the field shows, through Test and through Sa
   await openModelFixture(page, id);
   const editor = page.locator(".model-editor");
 	const modelsListed = page.waitForResponse((response) => response.url().endsWith(`/api/connections/${id}/models`));
-	await editor.locator(`[data-path="connections.${id}.model"]`).click();
+	await editor.locator('[data-action="detect-connection-models"]').click();
 	await modelsListed;
 
 	let model = page.locator(`[data-path="connections.${id}.model"]`);
@@ -1566,7 +1543,7 @@ test("context size stays with its model and compaction settings survive restart"
     await expect(page.locator(contextField)).toHaveValue("52000");
     await page.locator('[data-action="edit-connection-save"][data-id="ui"]').click();
     await expect.poll(async () => (await fixture.getState()).config.connections[0].models.map(model => model.context.n_ctx)).toEqual([52000, 48000]);
-    await page.locator('.settings-nav [data-id="advanced"]').click();
+    await page.locator('.settings-nav [data-id="about"]').click();
     const summary = page.locator(summaryField);
     await summary.fill("83.5");
     await summary.press("Tab");
@@ -1816,7 +1793,7 @@ test("30v Settings places each control once and saves from its owning page", asy
   };
   try {
     await page.goto(`${f.base}/chat?setup=skip`); await toggleSettings(page);
-    expect(await page.locator(".settings-nav > *").evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()))).toEqual(["Agent", "Models", "Agents", "Safety", "Permissions", "Credentials", "App", "Appearance", "Notifications", "Phone", "Storage", "System", "Activity", "Advanced", "About"]);
+    expect(await page.locator(".settings-nav > *").evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()))).toEqual(["Agent", "Models", "Agents", "Safety", "Permissions", "Credentials", "App", "Look & voice", "Notifications", "Devices", "Storage", "System", "Activity", "About"]);
     await go("permissions");
     const control = page.locator('[data-action="operator-context"]');
     const caption = control.locator("xpath=following-sibling::*[1]");
@@ -2112,7 +2089,7 @@ test("30w a skill preview saves only on confirmation", async () => {
   } finally { await f.stop(); }
 });
 
-test("30z Storage measures on entry and Advanced restores automatic limits on clear", async () => {
+test("30z Storage measures on entry and Agents restores automatic limits on clear", async () => {
   const dir = join(root, "storage-30z");
   const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: dir });
   const page = await f.context.newPage();
@@ -2135,7 +2112,10 @@ test("30z Storage measures on entry and Advanced restores automatic limits on cl
     await writeFile(join(chatRoot, "fixture-storage.txt"), "chat proof");
     await page.goto(`${f.base}/chat?setup=skip`);
     await toggleSettings(page);
-    await section("advanced");
+    await section("agents");
+    const agent = page.locator(".agent-roster-row").first();
+    if (await agent.isVisible()) await agent.click();
+    await page.locator('.agent-navigation [data-id="skills"]').click();
     expect(usage).toEqual([]);
     const field = page.locator('[data-path="tools.grep.max_line_chars"]');
     const fieldRow = field.locator("xpath=ancestor::div[contains(@class,'setting-row')]");
@@ -2181,10 +2161,13 @@ test("33e Command limits save in minutes and govern the next command", async () 
         await page.screenshot({ path: join(evidence, `${name}-${width}.png`) });
       }
     };
-    await page.locator('.settings-nav [data-id="advanced"]').click();
+    await page.locator('.settings-nav [data-id="agents"]').click();
+    const agent = page.locator(".agent-roster-row").first();
+    if (await agent.isVisible()) await agent.click();
+    await page.locator('.agent-navigation [data-id="skills"]').click();
     await expect(limit).toHaveCount(0);
     await expect(maximum).toHaveCount(0);
-    await capture("advanced-tool-limits", settings.getByText("Tool limits", { exact: true }));
+    await capture("agent-shell-limits", settings.locator('[data-path="shell.max_output_lines_head"]'));
     await page.locator('.settings-nav [data-id="permissions"]').click();
     await expect(settings.getByText("Command time limit", { exact: true })).toBeVisible();
     await expect(settings.getByText("Longest a command may ask for", { exact: true })).toBeVisible();
@@ -2358,7 +2341,7 @@ test("Models verifies the served window again and uses it without overwriting th
     await detail.getByRole("button", { name: "Check again" }).click();
     await expect(facts).toContainText("100,000 tokens");
     expect((await f.getState()).config.connections[0].context.n_ctx).toBe(90000);
-    await page.getByRole("button", { name: "Add model", exact: true }).click();
+    await page.getByRole("button", { name: "Add server", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Add model" })).toBeVisible();
     await page.getByRole("combobox", { name: "Server" }).selectOption("ui");
     await expect(page.locator('#suggested-models option[value="second-model"]')).toHaveCount(1);
@@ -2718,7 +2701,7 @@ test("39e Advanced Settings stays in the window and scrolls through resize", asy
   try {
     await page.setViewportSize({ width: 950, height: 580 });
     await page.goto(harness.base + "/chat?setup=skip#settings/advanced");
-    await expect(panel.getByRole("heading", { name: "Advanced", exact: true })).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "About", exact: true })).toBeVisible();
     await expect(panel.getByRole("combobox", { name: "Settings section" })).toBeVisible();
     const measure = async (width, height) => {
       const box = await panel.boundingBox();

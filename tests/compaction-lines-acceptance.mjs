@@ -28,10 +28,6 @@ async function openModelAdvanced() {
   const row = page.locator('.model-row[data-id="ui"]');
   await row.waitFor();
   if (await row.getAttribute("aria-expanded") !== "true") await row.click();
-  const edit = page.locator('[data-action="edit-model"][data-id="ui"]');
-  if (await edit.isVisible()) await edit.click();
-  const advanced = page.locator(".connection-defaults").first();
-  if (await advanced.getAttribute("open") === null) await advanced.locator("summary").click();
 }
 
 const hard = () => page.locator('[data-path="connections.ui.context.compact_at_pct"]');

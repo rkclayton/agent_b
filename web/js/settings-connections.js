@@ -1,4 +1,4 @@
-import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
+import { assignedConnection, modelChoice } from "./panel-lifetime.js";
 
 // drawn to the sheet's weight and metrics — 13px, currentColor, no
 // new colour and no new stroke width. Three of the four are icon-only, so every one
@@ -44,11 +44,10 @@ export function connectionHealth(state, id) {
 }
 export function managedModelText(model) { return `${model.model} · ${(Number(model.bytes || 0) / 1024 ** 3).toFixed(1)} GB · ${model.state === "failed" ? "did not start" : model.state}`; }
 export function updateManagedModelRow(row, model) {
-  if (row.classList.contains("server-row")) {
-    row.querySelector(".connection-state").textContent = model.state === "failed" ? "did not start" : model.state;
-  } else {
-  row.querySelector(".connection-url").textContent = managedModelText(model);
-  }
+  const state = model.state === "failed" ? "did not start" : model.state;
+  row.querySelector("[data-managed-status]").textContent = managedModelText(model);
+  const status = row.querySelector(`.model-row[data-id="${CSS.escape(model.connection_id)}"] .connection-state`);
+  if (status) status.textContent = state;
   row.querySelector(".lamp").className = `lamp ${model.state === "running" ? "ready" : model.state === "loading" ? "amber" : model.state === "failed" ? "alarm" : ""}`;
   const stop = model.state === "loading" || model.state === "running", button = row.querySelector('[data-action="model-start"],[data-action="model-stop"]');
   button.dataset.action = stop ? "model-stop" : "model-start"; button.textContent = stop ? "Stop" : "Start";
@@ -63,72 +62,102 @@ function connectionFormActions(kind, id) {
   return `<div class="settings-actions"><button type="button" data-action="edit-${kind}-save" data-id="${attr(id)}">Save</button><button type="button" data-action="edit-${kind}-cancel" data-id="${attr(id)}">Cancel</button></div>`;
 }
 
+function serverCapacity(connection) {
+  const caps = connection.capabilities || {};
+  const health = store.connection_health?.[connection.id];
+  const saved = caps.findings?.some(value => value === "parallel capacity: measured" || value === "parallel capacity: default") ? 0 : caps.parallel_capacity;
+  const reported = health?.slots_checked ? health.reported_slots : saved;
+  const measured = Number(connection.measurement?.runs_at_once || 0);
+  const used = connection.max_concurrent || measured || reported || 1;
+  const source = connection.max_concurrent > 0 ? "typed" : measured > 0 ? "measured" : reported > 0 ? "reported" : "default";
+  return `${used} · ${source}${connection.max_concurrent > 0 && measured > 0 && measured !== connection.max_concurrent ? ` · recommended ${measured}` : ""}`;
+}
+
 function servers(context) {
-  const connections = connectionList();
-  const groups = [];
-  for (const connection of connections) {
+  const groups = new Map();
+  for (const connection of connectionList()) {
     const key = connection.server_group || `${String(connection.base_url || "").trim()}\u0000${connection.credential || connection.api_key || ""}`;
-    let group = groups.find((candidate) => candidate.key === key);
-    if (!group) { group = { key, connections: [] }; groups.push(group); }
-    group.connections.push(connection);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(connection);
   }
-  const editorLabel = () => `<span class="connection-edit-label" aria-hidden="true">Edit</span>`;
-  const value = (text, className = "") => `<span role="cell" class="${className}">${html(text)}</span>`;
-  const rows = groups.map((group) => {
-    const serverOpen = expanded.has(`server:${group.key}`);
-    const first = group.connections[0];
-    const managed = first.id === "installed-local" || first.start_command_set ? store.model_states?.[first.id] : null;
-    if (managed && first.id === "installed-local") {
-      const path = `connections.${first.id}.stop_when_idle_minutes`;
-      const idle = drafts.has(path) ? drafts.get(path) : first.stop_when_idle_minutes ?? 60;
-      const stop = managed.state === "running" || managed.state === "loading";
-      const size = `${(Number(managed.bytes || 0) / 1024 ** 3).toFixed(1)} GB`;
-      const failure = errors.get(`connections.${first.id}`) || errors.get(path);
-      return `<section class="managed-model" data-managed-model="${attr(first.id)}"><div class="managed-model-line"><span class="lamp ${managed.state === "running" ? "ready" : managed.state === "loading" ? "amber" : managed.state === "failed" ? "alarm" : ""}"></span><strong>This computer</strong><span class="connection-url">${html(managedModelText(managed))}</span><span class="managed-model-actions"><button type="button" data-action="model-${stop ? "stop" : "start"}" data-id="${attr(first.id)}">${stop ? "Stop" : "Start"}</button><button type="button" data-action="install-local-model">Change</button><button type="button" data-action="model-remove" data-id="${attr(first.id)}" data-confirm="the downloaded model and free ${size} GB">Remove</button></span></div><div class="setting-row managed-model-idle"><label for="model-idle-${attr(first.id)}">stop when idle</label><input id="model-idle-${attr(first.id)}" class="setting-input number" type="number" step="1" min="0" data-path="${attr(path)}" data-kind="number" value="${attr(idle)}"><span>minutes · 0 = never</span></div>${failure ? errorMarkup(failure,`connection:${first.id}:refusal`,"connection-refusal alarm") : ""}</section>`;
-    }
-    const states = group.connections.map((connection) => connectionHealth(store, connection.id));
-    const health = states.find((state) => state.word !== "ready") || states[0] || { lamp: "", word: "checking" };
-    const serverRefusal = errors.get(`servers.${group.key}`) || "";
-    const address = String(first.base_url || "").replace(/^https?:\/\//, "").replace(/\/$/, "") || "new server";
-    const ids = group.connections.map((connection) => connection.id).join(",");
-    const serverValue = (field) => {
-      for (const connection of group.connections) {
-        const path = `connections.${connection.id}.${field}`;
-        if (drafts.has(path)) return drafts.get(path);
-      }
-      return first[field] ?? "";
-    };
-    const serverProtocol = String(serverValue("protocol"));
-    const selectedCredential = String(serverValue("credential"));
-    const credentials = new Set((context.credentialList || []).filter(entry => entry.kind === "key").map(entry => entry.name));
-    if (selectedCredential) credentials.add(selectedCredential);
-    const credentialOptions = ["", ...credentials].map(name => `<option value="${attr(name)}" ${name === selectedCredential ? "selected" : ""}>${html(name || "None")}</option>`).join("");
-    const fieldErrors = group.connections.flatMap((connection) => ["base_url", "credential", "api_key", "protocol", "request_timeout_s", "start_command", "stop_command", "stop_when_idle_minutes"].map((field) => errors.get(`connections.${connection.id}.${field}`))).filter(Boolean);
-    const serverError = errors.get(`servers.${group.key}`) || fieldErrors[0];
-    const commandFields = first.local_server ? ["start_command", "stop_command"].map(field => {
-      const label = field === "start_command" ? "start command" : "stop command";
-      const hint = first[`${field}_set`] ? "stored" : field === "stop_command" ? "optional" : "";
-      return `<div class="setting-row"><label>${label}</label><input aria-label="${label}" class="setting-input" type="password" autocomplete="off" data-server-key="${attr(group.key)}" data-server-ids="${attr(ids)}" data-server-field="${field}" data-kind="text" value="" placeholder="${hint}"></div>`;
-    }).join("") + (first.start_command_set ? `<div class="setting-row"><label>stop when idle</label><input aria-label="Stop when idle" class="setting-input number" type="number" min="0" step="1" data-server-key="${attr(group.key)}" data-server-ids="${attr(ids)}" data-server-field="stop_when_idle_minutes" data-kind="number" value="${attr(serverValue("stop_when_idle_minutes") === "" ? 60 : serverValue("stop_when_idle_minutes"))}"><span>minutes · 0 = never</span></div>` : "") : "";
-    const serverEditor = serverOpen ? `<section class="connection-editor server-editor" aria-label="${attr(address)} server settings"><div class="connection-fields connection-server-fields">
-      <div class="setting-row"><label>address</label><input aria-label="Address" class="setting-input" data-server-key="${attr(group.key)}" data-server-ids="${attr(ids)}" data-server-field="base_url" data-kind="text" value="${attr(serverValue("base_url"))}"></div>
-      <div class="setting-row"><label>credential</label><select class="setting-input" aria-label="Stored credential" data-server-key="${attr(group.key)}" data-server-ids="${attr(ids)}" data-server-field="credential" data-kind="text">${credentialOptions}</select></div>
-      <div class="setting-row"><label>key</label>${secret(first, group.key, ids)}</div>
-      <div class="setting-row"><label>protocol</label><select aria-label="Protocol" class="setting-input" data-server-key="${attr(group.key)}" data-server-ids="${attr(ids)}" data-server-field="protocol" data-kind="text">${["chat-completions", "anthropic-messages", "openai-responses"].map((value) => `<option value="${value}" ${serverProtocol === value ? "selected" : ""}>${value}</option>`).join("")}</select></div>
-      <details class="server-defaults" data-connection-advanced="${attr(`server:${group.key}`)}" ${advancedConnections.has(`server:${group.key}`) ? "open" : ""}><summary>Advanced</summary>
-      <div class="setting-row"><label>timeout</label><input aria-label="Timeout" class="setting-input number" type="number" step="1" data-server-key="${attr(group.key)}" data-server-ids="${attr(ids)}" data-server-field="request_timeout_s" data-kind="number" value="${attr(serverValue("request_timeout_s"))}"></div>
-      ${commandFields}</details>
-      ${serverError ? errorMarkup(serverError, `server:${group.key}:save`) : ""}
-      ${connectionFormActions("server", group.key)}
-    </div></section>` : "";
-    const managedAction = managed ? `<button type="button" data-action="model-${["running","loading"].includes(managed.state) ? "stop" : "start"}" data-id="${attr(first.id)}">${["running","loading"].includes(managed.state) ? "Stop" : "Start"}</button>` : "";
-    const name = first.label || address;
-    return `<div class="connection-row server-row ${serverOpen ? "selected" : ""} ${serverRefusal ? "refused" : ""}" ${managed ? `data-managed-model="${attr(first.id)}"` : ""} data-action="server-toggle" data-id="${attr(group.key)}" role="row" tabindex="0" aria-expanded="${serverOpen}"><span class="connection-summary" role="presentation"><span role="cell" class="connection-name"><span class="lamp ${managed ? managed.state === "running" ? "ready" : managed.state === "loading" ? "amber" : managed.state === "failed" ? "alarm" : "" : health.lamp}"></span><strong>${html(name)}</strong></span><span role="cell" class="connection-url" title="${attr(first.base_url)}">${html(address)}</span>${value(managed ? managed.state === "failed" ? "did not start" : managed.state : health.word, "connection-state")}<span role="cell">${group.connections.length} model${group.connections.length === 1 ? "" : "s"} · ${editorLabel()}</span></span>${managedAction}${serverRefusal ? errorMarkup(serverRefusal, `server:${group.key}:refusal`, "connection-refusal alarm") : ""}</div>${serverEditor}<button type="button" class="connection-add-model" data-action="open-setup" data-server-id="${attr(first.id)}">Add model</button>`;
-  }).join("");
-  return `<div class="settings-table-title"><div class="settings-actions settings-connections-actions"><button type="button" data-action="model-list">Back to Models</button><button type="button" data-action="open-setup">Add server</button></div></div>
-    <div class="connection-list models-table flat-model-list" role="table" aria-label="Servers">
-      ${rows || '<p class="settings-note inline">No servers configured.</p>'}
-    </div>`;
+  const cards = [...groups].map(([key, connections]) => serverCard(key, connections, context)).join("");
+  return `<div class="settings-actions settings-connections-actions"><button type="button" data-action="open-setup" data-server-only="1">Add server</button></div>
+    ${cards || '<p class="settings-note inline">No models configured.</p><button type="button" data-action="run-first-setup">Run setup again</button>'}`;
+}
+
+function serverCard(key, connections, context) {
+  const [first] = connections;
+  const ids = connections.map(connection => connection.id).join(",");
+  const fieldData = field => `data-server-key="${attr(key)}" data-server-ids="${attr(ids)}" data-server-field="${field}"`;
+  const fieldValue = (connection, field) => drafts.get(`connections.${connection.id}.${field}`) ?? connection[field] ?? (field === "stop_when_idle_minutes" ? 60 : "");
+  const values = field => connections.map(connection => fieldValue(connection, field));
+  const varied = field => new Set(values(field)).size > 1;
+  const serverValue = field => varied(field) ? "" : fieldValue(first, field);
+  const option = (value, label, selected) => `<option value="${attr(value)}" ${selected === value ? "selected" : ""}>${html(label)}</option>`;
+  const select = (field, label, choices) => {
+    const mixed = varied(field) ? '<option value="__varies__" selected disabled>Varies by model</option>' : "";
+    return `<div class="setting-row"><label>${html(label)}</label><select aria-label="${html(label)}" class="setting-input" ${fieldData(field)} data-kind="text">${mixed}${choices.map(([value, word]) => option(value, word, mixed ? null : serverValue(field))).join("")}</select></div>`;
+  };
+  const input = (field, label, kind, placeholder = "", note = "", minimum = "") => {
+    const stored = serverValue(field);
+    const sensitive = field === "start_command" || field === "stop_command";
+    const displayed = (field === "max_concurrent" || field === "request_timeout_s") && stored === 0 ? "" : stored;
+    return `<div class="setting-row"><label>${html(label)}</label><div><input aria-label="${html(label)}" class="setting-input ${kind === "number" ? "number" : ""}" type="${sensitive ? "password" : kind}" autocomplete="off" ${fieldData(field)} data-kind="${kind}" ${minimum} value="${sensitive ? "" : attr(displayed)}" placeholder="${attr(varied(field) ? "Varies by model" : placeholder)}">${note ? `<span class="control-note">${html(note)}</span>` : ""}</div></div>`;
+  };
+  const credentials = new Set((context.credentialList || []).filter(entry => entry.kind === "key").map(entry => entry.name));
+  for (const value of values("credential")) if (value) credentials.add(value);
+  const memberIDs = new Set(connections.map(connection => connection.id));
+  const existingFallbacks = new Set(values("fallback"));
+  const targetOptions = connectionList()
+    .filter(connection => !memberIDs.has(connection.id))
+    .map(connection => [connection.id, connection.label || connection.model]);
+  // Keep an old route between siblings visible. Applying a new shared value
+  // must not create a self-fallback for any member.
+  const legacyFallback = connections.find(connection => existingFallbacks.has(connection.id));
+  if (legacyFallback && !varied("fallback")) targetOptions.push([legacyFallback.id, legacyFallback.label || legacyFallback.model]);
+  const managed = store.model_states?.[first.id];
+  const installed = first.id === "installed-local";
+  const running = ["running", "loading"].includes(managed?.state);
+  const health = connectionHealth(store, first.id);
+  const name = installed ? "This computer" : first.label || first.base_url || "New server";
+  const local = first.local_server || installed;
+  const idlePath = `connections.${first.id}.stop_when_idle_minutes`;
+  const idleValue = drafts.get(idlePath) ?? first.stop_when_idle_minutes ?? 60;
+  const managedControls = managed ? `<button type="button" data-action="model-${running ? "stop" : "start"}" data-id="${attr(first.id)}">${running ? "Stop" : "Start"}</button>` : "";
+  const installControls = installed ? `<button type="button" data-action="install-local-model">Change</button>
+    <button type="button" data-action="model-remove" data-id="${attr(first.id)}" data-confirm="the downloaded model">Remove</button>` : "";
+  const idle = installed ? `<div class="setting-row"><label for="model-idle-${attr(first.id)}">Stop when idle</label><div><input id="model-idle-${attr(first.id)}" class="setting-input number" type="number" step="1" min="0" data-path="${attr(idlePath)}" data-kind="number" value="${attr(idleValue)}"><span class="control-note">minutes · 0 = never</span></div></div>`
+    : first.start_command_set ? input("stop_when_idle_minutes", "Stop when idle", "number", "60", "minutes · 0 = never", 'min="0" step="1"') : "";
+  const commands = local && !installed ? input("start_command", "Start command", "text", first.start_command_set ? "stored" : "") +
+    input("stop_command", "Stop command", "text", first.stop_command_set ? "stored" : "optional") : "";
+  const fieldErrors = connections.flatMap(connection => ["base_url", "credential", "api_key", "protocol", "request_timeout_s", "max_concurrent", "fallback", "start_command", "stop_command", "stop_when_idle_minutes"].map(field => errors.get(`connections.${connection.id}.${field}`))).filter(Boolean);
+  const failure = errors.get(`servers.${key}`) || fieldErrors[0];
+  const capacities = [...new Set(connections.map(serverCapacity))];
+  const timings = capacities.length > 1 ? connections.map(connection => `${connection.model || connection.id}: ${serverCapacity(connection)}`).join(" · ") : capacities[0];
+  const rows = connections.map(connection => modelRow(connection, context)).join("");
+  return `<section class="server-card"${managed ? ` data-managed-model="${attr(first.id)}"` : ""}>
+    <header class="settings-table-title"><h3><span class="lamp ${attr(health.lamp)}"></span> ${html(name)}</h3><span class="settings-note" data-managed-status>${html(managed ? managedModelText(managed) : health.word)}</span>
+      <div class="settings-actions">${managedControls}${installControls}<button type="button" class="connection-add-model" data-action="open-setup" data-server-id="${attr(first.id)}">Add model</button></div>
+    </header>
+    <section class="connection-editor server-editor" aria-label="${attr(name)} server settings">
+      <div class="settings-field-grid connection-server-fields">
+        ${input("base_url", "Address", "text")}
+        ${input("max_concurrent", "Runs at once", "number", "", timings, 'min="0" step="1"')}
+        ${select("credential", "Stored credential", [["", "None"], ...[...credentials].map(name => [name, name])])}
+        <div class="setting-row"><label>Key</label>${secret(first, key, ids)}</div>
+        ${select("protocol", "Protocol", [["chat-completions", "Chat completions"], ["anthropic-messages", "Messages"], ["openai-responses", "Responses"]])}
+        ${input("request_timeout_s", "Timeout (s)", "number", "900", "", 'min="0" step="1"')}
+        ${select("fallback", "Fallback", [["", "None"], ...targetOptions])}
+        ${commands}${idle}
+      </div>
+      ${failure ? errorMarkup(failure, `server:${key}:save`) : ""}
+      ${connectionFormActions("server", key)}
+    </section>
+    <div class="connection-list models-table flat-model-list" role="table" aria-label="${attr(name)} models">
+      <div class="connection-table-head" role="row">${["Model", "Status", "Used by"].map(label => `<span role="columnheader">${label}</span>`).join("")}</div>
+      ${rows}
+    </div>
+  </section>`;
 }
 
 // item 345: where pictures are made — automatic (the chat's image model, else a
@@ -278,32 +307,18 @@ function memoryFinding() {
 function usedBy(connectionID) {
   const connections = connectionList();
   const agents = (store.config?.agents || []).filter((agent) => assignedConnection(agent, connections)?.id === connectionID);
-  return agents.map((agent) => `<button type="button" class="model-agent-link" data-action="settings-section" data-id="agents" data-agent-id="${attr(agentKey(agent))}">${html(agent.name)}</button>`).join("") || "Unused";
+  return agents.map(agent => html(agent.name)).join(", ") || "Unused";
 }
 
 function connectionFields(connection, reason, discovery) {
   const id = connection.id;
   const p = `connections.${id}`;
-	const fallbackPath = `${p}.fallback`;
-	const selectedFallback = String(drafts.has(fallbackPath) ? drafts.get(fallbackPath) : connection.fallback || "");
-	const fallbackOptions = [`<option value="" ${selectedFallback ? "" : "selected"}>none</option>`]
-	  .concat(connectionList().filter((item) => item.id !== id).map((item) => `<option value="${attr(item.id)}" ${selectedFallback === item.id ? "selected" : ""}>${html(item.label)}</option>`));
-	const fallbackControl = row("fallback", `<select class="setting-input" data-path="${attr(`connections.${id}.fallback`)}" data-kind="text">${fallbackOptions.join("")}</select>`, "", false);
-	const usage = row("Used by", `<span class="connection-agent-view">${usedBy(id)}</span>`, "", false);
   const draftModel = drafts.has(`${p}.model`) ? String(drafts.get(`${p}.model`)).trim() : null;
   const shownModel = draftModel ?? (connection.model || "").trim();
   const modelSettings = (connection.models || []).find((item) => item.model === shownModel) || discovery?.modelDefaults?.[shownModel];
   const shown = modelSettings ? { ...connection, ...modelSettings, model: shownModel }
     : shownModel === connection.model ? connection : { ...connection, sampling:{}, context: { ...connection.context, n_ctx: 0 }, model: shownModel };
   const caps = shown.capabilities || {};
-  const health = store.connection_health?.[id];
-  const savedSlots = caps.findings?.some(value => value === "parallel capacity: measured" || value === "parallel capacity: default") ? 0 : caps.parallel_capacity;
-  const reportedSlots = health?.slots_checked ? health.reported_slots : savedSlots;
-  // item 356: Evaluate's measured number is used when none is typed, and recommended beside a typed one
-  const measuredSlots = Number(connection.measurement?.runs_at_once || 0);
-  const capacityOrigin = connection.max_concurrent > 0 ? "typed" : measuredSlots > 0 ? "measured" : reportedSlots > 0 ? "reported" : "default";
-  const capacityInUse = connection.max_concurrent || measuredSlots || reportedSlots || 1;
-  const capacityNote = `${capacityInUse} · ${capacityOrigin}${connection.max_concurrent > 0 && measuredSlots > 0 && measuredSlots !== connection.max_concurrent ? ` · recommended ${measuredSlots}` : ""}`;
   const llama = caps.server === "llama.cpp";
   const nativeSampling = ["anthropic-messages", "openai-responses"].includes(connection.protocol);
   const separateReasoningCap = connection.protocol === "anthropic-messages" ||
@@ -379,7 +394,6 @@ function connectionFields(connection, reason, discovery) {
 	// twice — once under base_url and once beside the Evaluation Harness button — and
 	// the operator saw three copies of one sentence. It belongs under the field it is
 	// about, and the row header carries the state word only.
-	const feedback = "";
 	const measurement = shown.measurement;
 	const measurementResult = measurement ? renderMeasurement(measurement) : "";
 	// The one note: the result of the last Test, or what discovery found.
@@ -411,33 +425,27 @@ function connectionFields(connection, reason, discovery) {
 	const contextValue = drafts.get(contextPath) ?? (shown.context.n_ctx || "");
 	const contextControl = row("context size", `<input class="setting-input number" type="number" step="1" data-path="${attr(contextPath)}" data-kind="number" value="${attr(contextValue)}">${contextNote}`, "connection-context", false);
 	const probing = !!discovery?.walking;
-	const primaryActions = `<div class="connection-primary-actions settings-actions"><button type="button" class="connection-test ${probing ? "has-wait" : ""}" data-action="probe" data-id="${attr(id)}" ${probing ? "disabled" : ""}>${probing ? `<span class="probe-wait" data-probe-wait="${attr(id)}"></span>` : "Test"}</button></div>`;
-	const advancedActions = `<div class="settings-actions"><button type="button" class="${discovery?.measureRunning ? "has-wait" : ""}" data-action="measure-connection" data-id="${attr(id)}">${discovery?.measureRunning ? `Stop<span class="probe-wait" data-harness-wait="${attr(id)}"></span>` : "Eval"}</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button></div>`;
-	return `<div class="connection-fieldset connection-primary">${text(`${p}.label`, "name", connection.label, "text", false)}
-    ${usage}
-	${modelControl}${serverWindow > 0 ? "" : contextControl}
-	${row("", primaryActions, "connection-primary-row", false)}${discoveryNote}</div>
-	${feedback}${measurementResult}
-	    <details class="connection-defaults" data-connection-advanced="${attr(id)}" ${advancedConnections.has(id) ? "open" : ""}><summary>Advanced</summary>
-	    <div class="connection-fieldset connection-identity"><h4>Connection</h4>
-	${serverWindow > 0 ? contextControl : ""}${imageControl}${advancedActions}
-	${text(`${p}.extract_url`, "extract_url", connection.extract_url || "", "text", false)}
-	${choices(`${p}.attachment_handling`, "attachment handling", ["auto", "native", "extract"], shown.attachment_handling || "auto", false)}
-	${number(`${p}.max_concurrent`, "runs at once", connection.max_concurrent || "", "1", false, capacityNote, false, "number", false)}
-    ${choices(`${p}.probe_mode`, "probe mode", ["full", "minimal", "off"], connection.probe_mode, false)}
-	${fallbackControl}</div>
-	    <div class="connection-fieldset connection-reasoning"><h4>Reasoning &amp; context</h4>
-	    ${choices(`${p}.reasoning.control`, "control", ["auto", "chat_template_kwargs", "top_level", "server_flag", "none"], shown.reasoning.control, false)}
-	    ${preserveControl(`${p}.reasoning.preserve`, shown.reasoning.preserve, caps, shown.measurement)}
-	    ${number(`${p}.reasoning.max_tokens`, "reasoning cap", reasoningCap, "1", false, separateReasoningCap ? (reasoningCap ? "" : "1,024") : "Separate cap unavailable", false, "automatic:0", false)}
-	    ${compactionControls(p, id, shown)}
-	    </div>
-    <div class="connection-fieldset connection-sampling"><h4>Sampling</h4><div class="sampling-grid"><div></div><div class="sampling-column">Thinking</div><div class="sampling-column">Non-thinking</div>${samplingRows}${unsentSampling.length ? `<p class="control-note sampling-note">Not sent to this server: ${unsentSampling.join(", ")}.</p>` : ""}</div></div>
-    ${shown.system_prompt_override ? `<details class="connection-fieldset legacy-model-prompt"><summary>Legacy base template</summary><pre>${html(shown.system_prompt_override)}</pre></details>` : ""}
-    <div class="connection-fieldset connection-capabilities"><h4>Capabilities</h4>
-    <div class="findings"><span class="settings-note">${html(caps.probed_at || "not probed")}</span><ul>${findings || "<li>no findings</li>"}</ul></div>
-	    ${reason && !contextProblem ? `<p class="field-error">${html(reason)}</p>` : ""}
-	    </div></details>`;
+	const primaryAction = `<button type="button" class="connection-test ${probing ? "has-wait" : ""}" data-action="probe" data-id="${attr(id)}" ${probing ? "disabled" : ""}>${probing ? `<span class="probe-wait" data-probe-wait="${attr(id)}"></span>` : "Test"}</button>`;
+	const evaluationActions = `<button type="button" class="${discovery?.measureRunning ? "has-wait" : ""}" data-action="measure-connection" data-id="${attr(id)}">${discovery?.measureRunning ? `Stop<span class="probe-wait" data-harness-wait="${attr(id)}"></span>` : "Eval"}</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button>`;
+  return `<div class="settings-field-grid connection-fields">
+    ${text(`${p}.label`, "Name", connection.label, "text", false)}
+    ${modelControl}${contextControl}${imageControl}
+    ${text(`${p}.extract_url`, "Extraction URL", connection.extract_url || "", "text", false)}
+    ${choices(`${p}.attachment_handling`, "Attachment handling", ["auto", "native", "extract"], shown.attachment_handling || "auto", false)}
+    ${choices(`${p}.probe_mode`, "Probe mode", ["full", "minimal", "off"], connection.probe_mode, false)}
+    ${choices(`${p}.reasoning.control`, "Reasoning control", ["auto", "chat_template_kwargs", "top_level", "server_flag", "none"], shown.reasoning.control, false)}
+    ${preserveControl(`${p}.reasoning.preserve`, shown.reasoning.preserve, caps, shown.measurement)}
+    ${number(`${p}.reasoning.max_tokens`, "Reasoning cap", reasoningCap, "1", false, separateReasoningCap ? (reasoningCap ? "" : "1,024") : "Separate cap unavailable", false, "automatic:0", false)}
+    ${compactionControls(p, id, shown)}
+  </div>
+  <div class="settings-actions model-settings-actions">${primaryAction}<button type="button" data-action="detect-connection-models" data-id="${attr(id)}">Detect</button>${evaluationActions}</div>
+  ${discoveryNote}${measurementResult}
+  <details class="connection-sampling" data-connection-advanced="${attr(id)}" ${advancedConnections.has(id) ? "open" : ""}><summary>Sampling</summary>
+    <div class="sampling-grid"><div></div><div class="sampling-column">Thinking</div><div class="sampling-column">Non-thinking</div>${samplingRows}${unsentSampling.length ? `<p class="control-note sampling-note">Not sent to this server: ${unsentSampling.join(", ")}.</p>` : ""}</div>
+  </details>
+  ${shown.system_prompt_override ? `<div class="legacy-model-prompt"><h4>Legacy base template</h4><pre>${html(shown.system_prompt_override)}</pre></div>` : ""}
+  ${findings ? `<div class="connection-capabilities"><h4>Capabilities</h4><div class="findings"><span class="settings-note">${html(caps.probed_at || "not probed")}</span><ul>${findings}</ul></div></div>` : ""}
+  ${reason && !contextProblem ? `<p class="field-error">${html(reason)}</p>` : ""}`;
 }
 
 
@@ -479,8 +487,6 @@ function modelDetail(connection, choice, context) {
   const defaultReserve = effective > 0 ? Math.max(10240, Math.min(32768, Math.floor(effective / 8))) : 0;
   const reserve = effective === health?.effective_window ? Number(health.output_reserve || 0)
     : measured ? Math.min(Math.max(1, Math.floor(effective / 2)), defaultReserve) : defaultReserve;
-  const compaction = Number(connection.context?.compact_at_pct) > 0 ? Number(connection.context.compact_at_pct) : Number(store.config?.context?.summary_pct || .9);
-  const editing = context.modelEdits.has(id);
   return `<section class="connection-editor model-editor" aria-label="${attr(choice.name)} model detail">
     <dl class="model-context-facts model-context-primary">
       <dt>Usable input</dt><dd>${effective ? `${count(Math.max(0, effective - reserve))} tokens` : "Unknown"}</dd>
@@ -490,51 +496,34 @@ function modelDetail(connection, choice, context) {
     <dl class="model-context-facts">
       <dt>Available context</dt><dd>${html(available)}${verified ? ` · <time datetime="${attr(verified)}">${html(new Date(verified).toLocaleString())}</time>` : ""}</dd>
       ${requested ? `<dt>Requested</dt><dd>${count(requested)} tokens</dd>` : ""}
-      <dt>Compaction</dt><dd>${count(compaction * 100)}% <button type="button" data-action="settings-section" data-id="advanced">Advanced</button></dd>
+      <dt>Model ID</dt><dd>${html(choice.fullName)}</dd>
     </dl>
-    <details class="settings-advanced"><summary>Model and server details</summary><dl class="model-context-facts"><dt>Model ID</dt><dd>${html(choice.fullName)}</dd><dt>Server address</dt><dd>${html(connection.base_url)}</dd></dl></details>
-    <div class="settings-actions model-context-actions"><button type="button" data-action="check-model-window" data-id="${attr(id)}" ${context.checkingWindows.has(id) ? "disabled" : ""}>${context.checkingWindows.has(id) ? "Checking…" : "Check again"}</button>${editing ? "" : `<button type="button" data-action="edit-model" data-id="${attr(id)}">Edit settings</button>`}</div>
+    ${connectionFields(connection, connectionReason(connection), probeMessages.get(id))}
+    <div class="settings-actions model-context-actions"><button type="button" data-action="check-model-window" data-id="${attr(id)}" ${context.checkingWindows.has(id) ? "disabled" : ""}>${context.checkingWindows.has(id) ? "Checking…" : "Check again"}</button>${connectionFormActions("connection", id)}</div>
     ${context.windowErrors.has(id) ? errorMarkup(context.windowErrors.get(id), `connection:${id}:window`) : ""}
-    ${editing ? `<div class="connection-fields">${connectionFields(connection, connectionReason(connection), probeMessages.get(id))}${connectionFormActions("connection", id)}</div>` : ""}
   </section>`;
 }
 
-function models(context) {
-  const choices = connectionList().map(connection => ({ connection, choice: modelChoice(connection) }));
-  const counts = new Map();
-  for (const { choice } of choices) {
-    const key = `${choice.name}\u0000${choice.server}`;
-    counts.set(key, (counts.get(key) || 0) + 1);
-  }
-  const rows = choices.map(({ connection, choice }) => {
-    const { id } = connection;
-    if (!choice.name || choice.name === "model") return "";
-    if (counts.get(`${choice.name}\u0000${choice.server}`) > 1) choice.server = `${choice.server} · ${id}`;
-    const opened = expanded.has(id);
-    const health = connectionHealth(store, id);
-    const managed = store.model_states?.[id];
-    const refusal = errors.get(`connections.${id}`) || "";
-    const rowClass = `connection-row model-row${opened ? " selected" : ""}${refusal ? " refused" : ""}`;
-    const label = attr(choice.fullName);
-    const target = attr([choice.name, choice.server].filter(Boolean).join(" · "));
-    const status = managed?.state === "failed" ? "did not start" : managed?.state || health.word;
-    const serverName = connection.id === "installed-local" ? "This computer" : connection.label || choice.server;
-    return `<div class="${rowClass}" data-action="connection-toggle" data-id="${attr(id)}" role="row" tabindex="0" aria-expanded="${opened}">
-      <span class="connection-summary" role="presentation"><strong role="cell" class="connection-name" title="${label}">${html(choice.name)}</strong><span role="cell" class="connection-state">${html(status)}</span><span role="cell" class="connection-url" title="${attr(choice.server)}">${html(serverName)}</span><span role="cell" class="connection-agent-view">${usedBy(id)}</span></span>
-      <div class="connection-actions" role="cell"><button type="button" class="row-action" data-action="setting-menu-toggle" data-id="${attr(id)}" aria-label="Actions for ${target}" aria-haspopup="true" aria-expanded="false">⋯</button><div class="setting-menu model-action-menu raised" hidden><button type="button" data-action="duplicate-connection" data-id="${attr(id)}">${connectionIcons.duplicate} Duplicate</button><button type="button" data-action="remove-connection" data-id="${attr(id)}" data-confirm="${target}">${connectionIcons.trash} Delete</button></div></div>
-      ${refusal ? errorMarkup(refusal, `connection:${id}:refusal`, "connection-refusal alarm") : ""}${!opened ? failedTestLine(probeMessages.get(id), id) : ""}
-    </div>${opened ? modelDetail(connection, choice, context) : ""}`;
-  }).join("");
-  return `<div class="settings-table-title"><div class="settings-actions settings-connections-actions"><button type="button" data-action="open-setup">Add model</button><button type="button" data-action="manage-servers">Manage servers</button></div></div>
-    <div class="connection-list models-table flat-model-list" role="table" aria-label="Assignable models">
-      <div class="connection-table-head" role="row">${["Model", "Status", "Server", "Used by"].map(label => `<span role="columnheader">${label}</span>`).join("")}</div>
-      ${rows || '<p class="settings-note inline">No models configured.</p><button type="button" data-action="run-first-setup">Run setup again</button>'}
-    </div>`;
+function modelRow(connection, context) {
+  const { id } = connection;
+  const choice = modelChoice(connection);
+  const opened = expanded.has(id);
+  const health = connectionHealth(store, id);
+  const managed = store.model_states?.[id];
+  const refusal = errors.get(`connections.${id}`) || "";
+  const rowClass = `connection-row model-row${opened ? " selected" : ""}${refusal ? " refused" : ""}`;
+  const target = attr([choice.name, choice.server].filter(Boolean).join(" · "));
+  const status = managed?.state === "failed" ? "did not start" : managed?.state || health.word;
+  return `<div class="${rowClass}" data-action="connection-toggle" data-id="${attr(id)}" role="row" tabindex="0" aria-expanded="${opened}">
+    <span class="connection-summary" role="presentation"><strong role="cell" class="connection-name" title="${attr(choice.fullName)}">${html(choice.name || "Choose model")}</strong><span role="cell" class="connection-state">${html(status)}</span><span role="cell" class="connection-agent-view">${usedBy(id)}</span></span>
+    <div class="connection-actions" role="cell"><button type="button" data-action="duplicate-connection" data-id="${attr(id)}">${connectionIcons.duplicate} Duplicate</button><button type="button" data-action="remove-connection" data-id="${attr(id)}" data-confirm="${target}">${connectionIcons.trash} Remove</button></div>
+    ${refusal ? errorMarkup(refusal, `connection:${id}:refusal`, "connection-refusal alarm") : ""}${!opened ? failedTestLine(probeMessages.get(id), id) : ""}
+  </div>${opened ? modelDetail(connection, choice, context) : ""}`;
 }
 
 export function renderConnectionsPage(context) {
   useSettingsContext(context);
-  return context.manageServers ? servers(context) : models(context);
+  return servers(context);
 }
 
 // the Evaluation Harness screen renders the per-arm table and the
@@ -579,8 +568,8 @@ export function renderMeasurement(measurement) {
 import { actionTable } from "./settings-action-table.js";
 
 export const connectionActions = actionTable([
-  "run-first-setup", "install-local-model", "new-model-save", "new-model-test", "new-model-detect", "new-model-cancel", "manage-servers", "model-list", "edit-model", "check-model-window",
-  "connection-toggle", "server-toggle", "edit-connection-save", "edit-connection-cancel", "edit-server-save", "edit-server-cancel", "show-key", "probe", "measure-connection",
+  "run-first-setup", "install-local-model", "new-model-save", "new-model-test", "new-model-detect", "new-model-cancel", "detect-connection-models", "check-model-window",
+  "connection-toggle", "edit-connection-save", "edit-connection-cancel", "edit-server-save", "edit-server-cancel", "show-key", "probe", "measure-connection",
   "recommended-connection", "duplicate-connection",
   "remove-connection",
   "model-start", "model-stop", "model-remove",

@@ -27,16 +27,14 @@ test.afterAll(async () => {
   if (root) removeTreeWithinAllowedRoots(root, [tmpdir()], "evaluate Playwright cleanup");
 });
 
-const words = (page) => page.locator(".connection-editor").evaluate((node) => node.innerText.split(/\s+/).filter(Boolean));
+const words = (page) => page.locator(".model-editor").evaluate((node) => node.innerText.split(/\s+/).filter(Boolean));
 
 async function openEditor(page) {
   await page.goto(`${harness.base}/chat#settings/models`);
   const row = page.locator('.model-row[data-id="ui"]');
   await expect(row).toBeVisible();
   if (await row.getAttribute("aria-expanded") !== "true") await row.click();
-  await page.locator('[data-action="edit-model"][data-id="ui"]').click();
-  await page.locator(".connection-defaults > summary").click();
-  await expect(page.locator('[data-path$="max_concurrent"]')).toBeVisible();
+  await expect(page.locator('[data-server-field="max_concurrent"]')).toBeVisible();
 }
 
 // the words after that were not there before, counted as a multiset
@@ -60,7 +58,6 @@ test("Evaluate running and finished, words before and after 356", async () => {
       await probe.click();
       await expect(probe).toHaveText("Test", { timeout: 60_000 });
       await page.waitForTimeout(500);
-      if (!(await page.locator('[data-path$="max_concurrent"]').isVisible())) await page.locator(".connection-defaults > summary").click();
     }
     const before = await words(page);
     await page.screenshot({ path: join(out, `356-${tag}-idle-${width}x${height}.png`), fullPage: true });

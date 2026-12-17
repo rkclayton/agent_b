@@ -54,12 +54,12 @@ test("Settings navigation remains install-global while agent controls live on Ag
   // Item 2iq (a): the state reads lowercase beside its own picker now, in the row
   // for the role it belongs to, rather than as one page-level readout.
   assert.match(script, /data\.field|dataset\.field/);
-  assert.match(settings, /renderSkillsPage\(context\)/);
+  assert.match(settings, /renderSkillsPage\(\{ \.\.\.context, limits \}\)/);
   assert.doesNotMatch(index, /id="panel-tools"/);
   assert.match(index, /id="flush-memory"/);
 });
 
-test("thinking is an agent-profile switch under Advanced", () => {
+test("thinking is an agent-profile switch under Reasoning", () => {
   assert.match(script, /field\("Thinking", thinkingControl/);
   assert.match(script, /advanced\.append\(summary, field\("Thinking"/);
   assert.match(script, /setAttribute\("role", "switch"\)/);

@@ -27,7 +27,7 @@ function pageContext() {
       config: { workspace: "C:\\workspace", context: { soft_pct: 0.75, summary_pct: 0.85, accounting: "auto" }, chat: {}, run: {}, approval: {}, deliver: {}, memory: {}, tools: {}, shell: { service_account: {} }, signing: {} },
       shell_credential: {}, shell_identity: {}, serving_facts: {}, signature: { files: [{ status: "Valid", timestamped: true }] },
     },
-    expanded, modelEdits: expanded, checkingWindows: new Set(), windowErrors: new Map(), armed: new Set(), drafts: new Map(), errors: new Map(), probeMessages: new Map(), typedModels: new Set(), advancedConnections: new Set(),
+    expanded, checkingWindows: new Set(), windowErrors: new Map(), armed: new Set(), drafts: new Map(), errors: new Map(), probeMessages: new Map(), typedModels: new Set(), advancedConnections: new Set(),
     workspaceState: [], operatorFileState: { attachment_files: 0, attachment_bytes: 0, instruction_found: [] },
     shellCredentialMessage: "", shellCredentialAlarm: false,
     serviceAccountStatus: { loaded: false, supported: true, exists: false, administrator: false },
@@ -71,7 +71,7 @@ test("Connections offers the saved runs-at-once override and learned default 2v4
   context.expanded.add("local");
   context.number = (path, label, value, _step, _disabled, note) => `${path}|${label}|${value}|${note}`;
   const page = renderConnectionsPage(context);
-  assert.match(page, /connections\.local\.max_concurrent\|runs at once\|2\|2 · typed/);
+  assert.match(page, /data-server-ids="local" data-server-field="max_concurrent"[^>]*value="2"[^>]*>[^<]*<span class="control-note">2 · typed/);
 });
 
 test("button-owned text survives a Settings redraw", () => {
@@ -86,7 +86,7 @@ test("Attachment ingest shows the editable disk limit with no sentence on it 30v
   const context = pageContext();
   context.store.config.tools = { attachments: { max_bytes: 268435456 } };
   context.number = (path, label, value, _min, _allowEmpty, _suffix, _disabled, _kind, hint) => `${path}|${label}|${value}|${hint}`;
-  assert.match(renderGeneralPage("tools", null, context), /tools\.attachments\.max_bytes\|max upload bytes\|\|undefined/);
+  assert.match(renderGeneralPage("limits", null, context, "attachments"), /tools\.attachments\.max_bytes\|Max upload bytes\|\|undefined/);
 });
 
 test("Profiles lists agent-layer memory with a named remove action", () => {
@@ -144,7 +144,7 @@ test("Settings navigation follows the design's order 30v", () => {
   const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
   const block = /const sectionLabels = \[([\s\S]*?)\];/.exec(controller)[1];
   const entries = [...block.matchAll(/\["([a-z]+)", "([^"]+)"(?:, "([^"]+)")?\]/g)].map(([, , name, group]) => group ? `${group}: ${name}` : name);
-  assert.deepEqual(entries, ["Agent: Models", "Agents", "Safety: Permissions", "Credentials", "App: Appearance", "Notifications", "Phone", "Account", "Storage", "System: Activity", "Advanced", "About"]);
+  assert.deepEqual(entries, ["Agent: Models", "Agents", "Safety: Permissions", "Credentials", "App: Look & voice", "Notifications", "Devices", "Storage", "System: Activity", "About"]);
 });
 
 test("Delivery has no Settings page while file configuration remains supported", () => {
@@ -345,11 +345,20 @@ test("stored connection keys reveal briefly and Duplicate stays on the row", () 
 	assert.doesNotMatch(connections, /This server runs one model/);
 });
 
-test("Advanced offers one fallback row with none and only other connections 2ro", () => {
-	const source = fs.readFileSync(new URL("settings-connections.js", import.meta.url), "utf8");
-	assert.match(source, /row\("fallback"[\s\S]*<select[^>]*data-path="\$\{attr\(`connections\.\$\{id\}\.fallback`\)\}"/);
-	assert.match(source, /<option value=""[^>]*>none<\/option>/);
-	assert.match(source, /item\.id !== id/);
+test("server fallback offers only other routes", () => {
+  const context = pageContext();
+  const connections = [
+    { id: "first", server_group: "one", label: "First", model: "alpha" },
+    { id: "sibling", server_group: "one", label: "Sibling", model: "beta" },
+    { id: "spare", server_group: "two", label: "Spare", model: "gamma" },
+  ];
+  context.connectionList = () => connections;
+  const rendered = renderConnectionsPage(context);
+  const list = rendered.match(/data-server-ids="first,sibling" data-server-field="fallback"[^>]*>(.*?)<\/select>/)?.[1];
+  assert.ok(list);
+  assert.match(list, /value="" selected>None/);
+  assert.match(list, /value="spare" >Spare/);
+  assert.doesNotMatch(list, /value="(?:first|sibling)"/);
 });
 
 // And the server refuses a masked value outright rather than silently dropping it.
@@ -610,14 +619,14 @@ test("the connection form is whole before a Test and its models come from the se
   context.expanded.add(`server:${connection.base_url}\u0000`);
   context.store.connection_health = { acme: { lamp: "amber", word: "no model chosen" } };
   const typed = renderConnectionsPage(context);
-  for (const label of ["name", "model", "context size", "reads images", "Eval", "Recommended", "Advanced", "reserve"]) {
+  for (const label of ["Name", "model", "context size", "reads images", "Eval", "Recommended", "Sampling", "Output reserve"]) {
     assert.ok(typed.includes(label), `${label} is not on the form before a Test`);
   }
 	assert.doesNotMatch(typed, /credential ref/);
   assert.doesNotMatch(typed, /Test to list models/);
-  assert.doesNotMatch(typed, /data-server-field=|class="lamp amber"/);
+  assert.match(typed, /class="lamp amber"/);
   assert.match(typed, /class="connection-state">no model chosen/);
-  const server = renderConnectionsPage({ ...context, manageServers: true });
+  const server = typed;
   for (const field of ["base_url", "api_key", "protocol"]) assert.ok(server.includes(`data-server-field="${field}"`));
   context.probeMessages.set("acme", { models: ["alpha", "beta", "gamma"] });
   const listed = renderConnectionsPage(context);
@@ -647,7 +656,7 @@ test("Context reports the server value without replacing the saved value and hid
 
 test("Context exposes the one live compaction line 2tv", () => {
   const rendered = renderContextPage(null, pageContext());
-  assert.match(rendered, /summarise at \(%\)/);
+  assert.match(rendered, /Default compact at \(%\)/);
   assert.doesNotMatch(rendered, /soft threshold/);
 });
 
@@ -656,8 +665,8 @@ test("a grouped server refusal is shown on its server row 2y4", () => {
   const connection = { id: "acme", label: "acme", base_url: "http://acme:8080/", model: "alpha", api_key: "", context: { n_ctx: 0, reserve_output: 8192 }, reasoning: { control: "auto", preserve: false }, sampling: { thinking: {}, nonthinking: {} }, capabilities: {} };
   context.connectionList = () => [connection];
   context.errors.set(`servers.${connection.base_url}\u0000`, "fixture server refusal");
-  const rendered = renderConnectionsPage({ ...context, manageServers: true });
-  assert.match(rendered, /server-row[^]*fixture server refusal/);
+  const rendered = renderConnectionsPage(context);
+  assert.match(rendered, /server-card[^]*fixture server refusal/);
   assert.doesNotMatch(rendered.match(/model-row[^]*$/)?.[0] || "", /fixture server refusal/);
 });
 
@@ -669,28 +678,18 @@ test("connection editor keeps server controls and leaves thinking to agent profi
   context.connectionReason = () => "context unknown — enter the size";
   const rendered = renderConnectionsPage(context);
   const editor = rendered.slice(rendered.indexOf('<section class="connection-editor model-editor"'));
-  const defaults = editor.match(/<details class="connection-defaults"[^>]*><summary>([^<]+)<\/summary>/);
-  assert.equal(defaults?.[1], "Advanced");
-  assert.doesNotMatch(defaults?.[0] || "", /\sopen(?:\s|>)/);
-  const visible = editor.slice(editor.indexOf('<div class="connection-fields">'), editor.indexOf('<details class="connection-defaults"'));
-  const labels = [...visible.matchAll(/<label[^>]*>([^<]*)<\/label>/g)].map((match) => match[1]).filter(Boolean);
-	assert.deepEqual(labels, ["name", "Used by", "model", "context size"]);
-  assert.match(visible, /context unknown — enter the size/);
-  for (const sentence of ["Model endpoints and their current probe state.", "This server runs one model", "The name this connection", "How much the model thinks"]) {
-    assert.doesNotMatch(editor, new RegExp(sentence.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  const sampling = editor.match(/<details class="connection-sampling"[^>]*><summary>([^<]+)<\/summary>/);
+  assert.equal(sampling?.[1], "Sampling");
+  assert.doesNotMatch(sampling?.[0] || "", /\sopen(?:\s|>)/);
+  const visible = editor.slice(0, editor.indexOf('<details class="connection-sampling"'));
+  for (const word of ["Name", "model", "context size", "reads images", "Probe mode", "Reasoning control", "Reasoning cap", "Compact at (%)"]) {
+    assert.ok(visible.includes(word), word);
   }
-  const textNodes = [...editor.slice(editor.indexOf('<div class="connection-fields">')).matchAll(/>([^<>]+)</g)].map((match) => match[1].trim()).filter(Boolean);
-  const allowed = new Set([
-    "acme", "http://acme:8080/", "name", "address", "Used by", "Unused", "key", "show", "model", "alpha", "type a name…",
-    "context size", "context unknown — enter the size", "reads images",
-    "Test", "Eval", "Recommended", "Advanced", "Connection", "extract_url", "protocol", "attachment handling", "fallback",
-    "auto", "native", "extract", "runs at once", "timeout", "probe mode", "full", "minimal", "off", "Reasoning &amp; context",
-    "control", "chat_template_kwargs", "top_level", "server_flag", "none", "preserve", "reasoning cap", "Compact at (%)", "Compact when a run ends, from (%)", "reserve",
-    "Sampling", "Thinking", "Non-thinking", "temperature", "top-p", "top-k", "min-p", "presence penalty",
-    "repeat penalty", "from server", "set by you", "System prompt", "system prompt override", "Capabilities", "not probed",
-    "no findings", "Save", "Cancel", "Duplicate", "+ Add model", "images", "chat's connection", "server default", "Connectors", "No connectors configured.",
-  ]);
-  assert.deepEqual(textNodes.filter((node) => !allowed.has(node)), [], `non-label/value/state/error text: ${textNodes.join(" | ")}`);
+  assert.match(visible, /context unknown — enter the size/);
+  assert.doesNotMatch(editor, /Advanced|data-server-field=|data-action="settings-section"|data-path="[^"]*reasoning.enabled"/);
+  for (const sentence of ["Model endpoints and their current probe state.", "This server runs one model", "The name this connection", "How much the model thinks"]) {
+    assert.ok(!editor.includes(sentence));
+  }
 });
 
 // Item 30x: Permissions lists every standing grant of the current profile with Revoke, and Revoke all.

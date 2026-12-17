@@ -8,16 +8,16 @@ export function renderNotificationsPage(pageContext) {
 	const phone = notificationStatus?.phone || "not paired";
 	const config = store.config?.notifications || {};
 	const switchFor = (path, on) => `<button type="button" class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on ? "true" : "false"}" data-action="config-toggle" data-path="${path}" data-value="${!on}"><span></span></button>`;
-	return `${subhead("This PC")}
+	return `${subhead("This PC")}<div class="settings-field-grid">
 		${row("on", switchFor("notifications.desktop", config.desktop ?? !!notificationStatus?.desktop))}
 		${row("needs you", switchFor("notifications.desktop_needs_you", config.desktop_needs_you !== false))}
 		${row("finished", switchFor("notifications.desktop_finished", config.desktop_finished !== false))}
 		${row("scheduled results", switchFor("notifications.desktop_scheduled", config.desktop_scheduled !== false))}
 		${row("test", `<button type="button" data-action="test-notification" data-id="desktop" ${notificationBusy ? "disabled" : ""}>Send test</button>`)}
-		${subhead("Phone")}
+		</div>${subhead("Phone")}<div class="settings-field-grid">
 		${row("state", `<span>${html(phone === "ready" ? "on · ready" : `off · ${phone}`)}</span>`)}
 		${row("test", `<button type="button" data-action="test-notification" data-id="phone" ${notificationBusy ? "disabled" : ""}>Send test</button>`)}
-		${subhead("Discord")}
+		</div>${subhead("Discord")}
 		${row("webhook", `<div class="settings-actions notification-actions">
 			${webhook}
 			${configured ? `<button type="button" data-action="change-notification" aria-expanded="${!!notificationEditing}" ${notificationBusy ? "disabled" : ""}>Change</button>` : ""}

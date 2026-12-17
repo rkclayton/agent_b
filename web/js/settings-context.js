@@ -18,15 +18,15 @@ function context(active) {
   }
   const facts = store.serving_facts || {};
   const blocked = ["yes", "partial"].includes(facts.tokenize_blocks_on_slot);
-  return `${subhead("Context")}<div data-context-advanced>${number("context.summary_pct", "summarise at (%)", automatic ? "" : summary, "any", false, automatic ? "90%" : "", false, "automatic-summary")}</div>
-    ${choices("context.accounting", "accounting", ["auto", "exact", "estimated"], choice, `<span class="control-note">${html(actual)}</span>`)}
+  return `${subhead("Default model context")}<div class="settings-field-grid" data-context-defaults>${number("context.summary_pct", "Default compact at (%)", automatic ? "" : summary, "any", false, automatic ? "90%" : "", false, "automatic-summary")}
+    ${choices("context.accounting", "Count tokens", ["auto", "exact", "estimated"], choice, `<span class="control-note">${html(actual)}</span>`)}
     ${blocked ? `<p class="settings-note">/tokenize measured ${html(facts.tokenize_busy_ms || "?")} ms busy and may occupy the generation slot</p>` : ""}
     ${row("reserve", `<output>${active?.budget?.reserve ?? 0}</output>`)}
-    ${row("ceiling", `<output>${active?.budget?.ceiling ?? 0}</output><span class="control-note">from connection ${html(connection?.label || "none")}</span>`)}`;
+    ${row("ceiling", `<output>${active?.budget?.ceiling ?? 0}</output><span class="control-note">from connection ${html(connection?.label || "none")}</span>`)}</div>`;
 }
 
 
-export function renderContextPage(active, pageContext, effectivePromptEntry = "") {
+export function renderContextPage(active, pageContext) {
   useSettingsContext(pageContext);
-  return effectivePromptEntry + context(active);
+  return context(active);
 }

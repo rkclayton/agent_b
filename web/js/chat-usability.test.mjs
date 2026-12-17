@@ -438,7 +438,7 @@ test("both shipped faces are declared against files that exist", async () => {
   }
 });
 
-test("Chats split into Appearance, Permissions, Advanced and Storage in the design's order 2sb 30v", () => {
+test("Chat preferences, permissions, model context and storage have their own pages", () => {
   const settingsMain = settings.slice(settings.indexOf("function group("));
   assert.match(settingsMain, /data-profile-select/);
   assert.match(settingsMain, /api\("\/api\/profiles", \{ action: "switch", name: event\.target\.value \}\)/);
@@ -447,7 +447,7 @@ test("Chats split into Appearance, Permissions, Advanced and Storage in the desi
   assert.ok(chatsPage.indexOf('subhead("Chat text")') >= 0 && chatsPage.indexOf('subhead("Window")') > chatsPage.indexOf('subhead("Chat text")'));
   assert.doesNotMatch(chatsPage, /renderRunPage|renderContextPage|data-action="delete-all-chats"/);
   assert.match(settings, /permissions: \(\) => renderRunPage\(/);
-  assert.match(settings, /advanced: \(\) => renderContextPage\(/);
+  assert.match(settings, /models: \(\) => \{[^]*?renderContextPage\(active, context\)/);
   assert.match(settings, /storage: \(\) => renderWorkspacePage\(settingsPageContext\(active\)\)/);
   assert.match(settings, /menuSetting\("approval\.mode", "approval mode"/);
   assert.match(settings, /<strong\$\{appearance\(option\)\}>\$\{html\(option\.label\)\}<\/strong>\$\{option\.detail/);

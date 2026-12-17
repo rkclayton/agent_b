@@ -73,30 +73,32 @@ function memory(active) {
     <pre class="memory-content">${html(value || "No notes for this folder.")}</pre>`;
 }
 
-function limits(active) {
+function limits(active, tool) {
  const connection=connectionList().find(c=>c.id===active?.connection_id);
  const window=Number(active?.budget?.n_ctx || connection?.context?.n_ctx || connection?.capabilities?.n_ctx || 0);
  const fields=[
- ["tools.read_file.default_limit","default bytes",16384,true],
- ["tools.read_file.max_limit","max bytes per call",65536,true],
- ["tools.list_dir.max_entries","max entries",300,true],
- ["tools.grep.max_matches","max matches",50,true],
- ["shell.max_output_lines_head","head lines",60,true],
- ["shell.max_output_lines_tail","tail lines",40,true],
- ["tools.attachments.max_bytes","max upload bytes",268435456,false],
- ["tools.grep.max_line_chars","max line chars",200,false],
- ["memory.max_tokens","max tokens",16384,false]
+ ["read_file","tools.read_file.default_limit","Default bytes",16384,true],
+ ["read_file","tools.read_file.max_limit","Max bytes per call",65536,true],
+ ["list_dir","tools.list_dir.max_entries","Max entries",300,true],
+ ["search","tools.grep.max_matches","Max matches",50,true],
+ ["shell","shell.max_output_lines_head","Head lines",60,true],
+ ["shell","shell.max_output_lines_tail","Tail lines",40,true],
+ ["attachments","tools.attachments.max_bytes","Max upload bytes",268435456,false],
+ ["search","tools.grep.max_line_chars","Max line chars",200,false],
+ ["memory","memory.max_tokens","Max tokens",16384,false]
  ];
- return `${subhead("Tool limits")}<div data-general-advanced>`+fields.map(([path,label,base,dynamic])=>{
+ const displayed = fields.filter(([owner]) => !tool || tool === owner);
+ if (!displayed.length) return "";
+ return '<div class="settings-field-grid tool-limits" data-tool-limits>'+displayed.map(([,path,label,base,dynamic])=>{
  const saved=path.split('.').reduce((value,key)=>value?.[key],store.config),automatic = saved == null || Number(saved) === base;
  const computed = dynamic ? Math.floor(base * Math.max(1, window / 32768)) : base;
  return number(path,label,automatic?'':saved??base,'1',false,automatic ? computed.toLocaleString("en-US") : "", false, "automatic:"+base);
  }).join('')+'</div>';
 }
 
-export function renderGeneralPage(page, active, pageContext) {
+export function renderGeneralPage(page, active, pageContext, tool) {
   useSettingsContext(pageContext);
-  return ({ sessions, tools, memory, limits })[page]?.(active) || "";
+  return ({ sessions, tools, memory, limits })[page]?.(active, tool) || "";
 }
 import { actionTable } from "./settings-action-table.js";
 

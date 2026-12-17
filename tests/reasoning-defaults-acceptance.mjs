@@ -37,10 +37,6 @@ async function openModelAdvanced() {
   const row = page.locator('.model-row[data-id="ui"]');
   await row.waitFor();
   if (await row.getAttribute("aria-expanded") !== "true") await row.click();
-  const edit = page.locator('[data-action="edit-model"][data-id="ui"]');
-  if (await edit.isVisible()) await edit.click();
-  const advanced = page.locator(".connection-defaults").first();
-  if (await advanced.getAttribute("open") === null) await advanced.locator("summary").click();
 }
 
 test("an existing connection and agent with reasoning off are unchanged by a start and a second start 36j", async () => {

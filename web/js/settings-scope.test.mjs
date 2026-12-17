@@ -59,7 +59,7 @@ function navSections() {
 // Which modules a section's page pulls in, one import level deep -- enough to
 // reach the Run and Context pages that the Chats page composes into itself.
 function sourcesForSection(section) {
-  const line = new RegExp(`^\\s*${section}: \\(\\) =>(.*)$`, "m").exec(settingsSource)?.[1] ?? "";
+  const line = new RegExp(`^    ${section}: \\(\\) =>([\\s\\S]*?)(?=^    (?:\\w+: \\(\\) =>|},)|^  };)`, "m").exec(settingsSource)?.[1] ?? "";
   const imports = new Map(
     [...settingsSource.matchAll(/import \{([^}]*)\} from "\.\/([^"]+)"/g)].flatMap(([, names, file]) =>
       names.split(",").map((name) => [name.trim(), file]),

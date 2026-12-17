@@ -19,12 +19,12 @@ const settingsActions = [
   "credential-remove", "credential-sign-in", "credential-sign-out", "delete-all-chats",
   "disable-service-account", "duplicate-connection", "empty-operator-attachments",
   "error-details", "export-diagnostics", "install-update",
-  "local-network-toggle", "measure-connection", "manage-servers", "model-list", "edit-model", "check-model-window",
+  "local-network-toggle", "measure-connection", "detect-connection-models", "check-model-window",
   "new-session", "open-setup", "operator-context", "probe",
   "profile-memory-note-toggle", "agent-tab", "recommended-connection",
   "refresh-hardening", "refresh-service-account", "remove-agent-memory",
   "remove-connection", "remove-hardening", "rename-profile", "reset-session",
-  "revoke-all-standing-grants", "revoke-standing-grant", "revoke-workspace-policy", "save-notification",
+  "revoke-all-standing-grants", "revoke-standing-grant", "save-notification",
   "service-identity-toggle", "session-tool-toggle",
   "setting-menu-toggle", "settings-section", "setup-service-account", "show-key",
   "sign-in-start", "skill-add-confirm", "skill-add-pick", "skill-import",
@@ -39,6 +39,7 @@ test("Settings keeps every button action wired before its handlers move", () => 
     expect(settings, `${action} has a dispatch branch`).toContain(`action === "${action}"`);
   }
   expect(settings + settingsViews).toContain("data-action=");
+  expect(settings + settingsViews).not.toContain('data-action="revoke-workspace-policy"');
 });
 
 test("the shell keeps the controls whose wiring is split into named parts", () => {

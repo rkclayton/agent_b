@@ -24,7 +24,7 @@ export function renderProfilesPage(context) {
   const heading = `<div class="agent-profile-heading"><button type="button" data-action="agent-tab" data-id="roster">All agents</button><h3 id="panel-agent-name">${html(agent.name)}</h3>${health?.word ? `<span class="agent-availability" role="status">${html(health.word)}</span>` : ""}</div>`;
   const nav = `<nav class="agent-navigation" aria-label="Agent sections">${[["detail", "Details"], ["skills", "Skills &amp; Tools"], ["memory", "Memory"]].map(([id, label]) => `<button type="button" data-action="agent-tab" data-id="${id}" aria-current="${tab === id ? "page" : "false"}">${label}</button>`).join("")}</nav>`;
   const panel = `<div data-adopt="agents-panel"></div>`;
-  const content = tab === "skills" ? context.renderSkills() : tab === "memory" ? panel + renderAgentMemory(context) : panel;
+  const content = tab === "skills" ? context.renderSkills() : tab === "memory" ? panel + (context.renderMemoryLimit?.() || "") + renderAgentMemory(context) : panel;
   return heading + nav + content;
 }
 

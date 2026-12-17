@@ -108,8 +108,8 @@ let credentialQuery = "";
 let browserDataBytes = null;
 let storageUsage = null;
 let storageDeleteResult = "";
-let manageServers = false, newModel = null;
-const modelEdits = new Set(), checkingWindows = new Set(), windowErrors = new Map();
+let newModel = null;
+const checkingWindows = new Set(), windowErrors = new Map();
 const capabilityWrites = new Set();
 let trustedFolderEditor = null;
 let connectorEditor = null, connectorBusy = false;
@@ -167,18 +167,17 @@ const connectionList = () => Array.isArray(store.connections) ? store.connection
 const sectionLabels = [
   ["models", "Models", "Agent"], ["agents", "Agents"],
   ["permissions", "Permissions", "Safety"], ["credentials", "Credentials"],
-  ["appearance", "Appearance", "App"], ["notifications", "Notifications"], ["phone", "Phone"], ["account", "Account"], ["storage", "Storage"],
-  ["activity", "Activity", "System"], ["advanced", "Advanced"], ["about", "About"]
+  ["appearance", "Look & voice", "App"], ["notifications", "Notifications"], ["devices", "Devices"], ["storage", "Storage"],
+  ["activity", "Activity", "System"], ["about", "About"]
 ];
 
 // The one line a page carries under its title, where the design gives one.
 const sectionLines = {
   permissions: "What the agent may do without asking.",
   credentials: "The agent uses these by name and never sees the secret.",
-  advanced: "Leave blank and the app works it out. The value in grey is what it is using now.",
 };
 // Addresses and callers that still name a page by its earlier id.
-const sectionAliases = { connections: "models", profiles: "agents", users: "agents", chats: "appearance", shell: "permissions", security: "permissions", repos: "storage" };
+const sectionAliases = { connections: "models", profiles: "agents", users: "agents", chats: "appearance", shell: "permissions", security: "permissions", repos: "storage", phone: "devices", account: "devices", advanced: "about" };
 
 // `entry` is what the address asked for, read once by
 // workspace.js before the shell rewrote it. `entry.from` is the view another
@@ -222,7 +221,7 @@ export function initSettings(entry = {}) {
 			event.target.blur();
 			return;
 		}
-		if (open && (event.key === "Enter" || event.key === " ") && event.target.matches('.connection-row[data-action="connection-toggle"],.connection-row[data-action="server-toggle"]')) {
+		if (open && (event.key === "Enter" || event.key === " ") && event.target.matches('.connection-row[data-action="connection-toggle"]')) {
 			event.preventDefault();
 			event.target.click();
 			return;
@@ -504,7 +503,7 @@ export function openSettings(section = "") {
   void refreshCredentials().then(() => { if (open) render(); });
   if (activeSection === "storage") void refreshStorage();
   if (activeSection === "about") refreshAbout();
-  if (activeSection === "account") void refreshAccount(renderActiveAccount);
+  if (activeSection === "devices") void refreshAccount(renderActiveAccount);
   if (imageSkillsVisible()) void refreshImageReadiness();
   if (imageTimingVisible()) void refreshImageTiming();
   requestAnimationFrame(() => {
@@ -525,7 +524,6 @@ export function closeSettings(surface = "chat") {
   settingsScroll.clear();
   cancelConfirmation(false);
   pressedControl = null;
-  modelEdits.clear();
   windowErrors.clear();
   for (const timer of revealTimers.values()) clearTimeout(timer);
   revealTimers.clear();
@@ -583,7 +581,7 @@ function render(force = false) {
   if (priorView) settingsScroll.set(priorView, sheet.querySelector(".settings-content")?.scrollTop || 0);
   renderedSettingsView = activeSection === "agents"
     ? `agents/${visibleAgentTab()}/${visibleAgentTab() === "roster" ? "" : settingsAgentID()}`
-    : activeSection === "models" && manageServers ? "models/servers" : activeSection;
+    : activeSection;
   const focusedInput = document.activeElement?.matches("input.setting-input, textarea.setting-input") ? document.activeElement : null;
   const focusKey = controlKey(document.activeElement);
   const secretValues = new Map(
@@ -600,10 +598,18 @@ function render(force = false) {
     // there and this body is only what is shown when it cannot. The availability rule
     // that used to decide whether the tab existed decides that and nothing else: the
     // entry is always here.
-    models: () => newModel ? addModelForm(newModel) : renderConnectionsPage(settingsPageContext(active)),
+    models: () => {
+      const context = settingsPageContext(active);
+      return (newModel ? addModelForm(newModel) : "") +
+        renderContextPage(active, context) + renderConnectionsPage(context);
+    },
     agents: () => {
       const context = settingsPageContext(active);
-      return renderProfilesPage({ ...context, agentTab: visibleAgentTab(), renderSkills: () => renderSkillsPage(context) });
+      const limits = (tool) => renderGeneralPage("limits", active, context, tool);
+      return (newModel ? addModelForm(newModel) : "") + renderProfilesPage({
+        ...context, agentTab: visibleAgentTab(), renderSkills: () => renderSkillsPage({ ...context, limits }),
+        renderMemoryLimit: () => limits("memory"),
+      });
     },
     sessions: () => renderGeneralPage("sessions", active, settingsPageContext(active)),
     tools: () => renderGeneralPage("tools", active, settingsPageContext(active)),
@@ -612,14 +618,18 @@ function render(force = false) {
     credentials: () => renderSecurityPage("credentials", active, settingsPageContext(active)),
     appearance: () => renderChatsPage({ ...settingsPageContext(active), kokoro, kokoroRequested }),
     notifications: () => renderNotificationsPage(settingsPageContext(active)),
-    phone: () => renderSecurityPage("phone", active, settingsPageContext(active)),
-    account: () => renderAccountPage(settingsPageContext(active)),
+    devices: () => {
+      const context = settingsPageContext(active);
+      return renderSecurityPage("phone", active, context) + subhead("Account") + renderAccountPage(context);
+    },
     storage: () => renderWorkspacePage(settingsPageContext(active)),
-    advanced: () => renderContextPage(active, settingsPageContext(active), renderEffectivePromptEntry()) + renderGeneralPage("limits", active, settingsPageContext(active)) + renderSecurityPage("advanced", active, settingsPageContext(active)),
-    about: () => renderAboutPage(settingsPageContext(active)),
+    about: () => {
+      const context = settingsPageContext(active);
+      return renderAboutPage(context) + renderEffectivePromptEntry() + renderSecurityPage("advanced", active, context);
+    },
     session: () => renderSecurityPage("session", active, settingsPageContext(active)),
   };
-  const label = activeSection === "models" && manageServers ? "Servers" : sectionLabels.find(([id]) => id === activeSection)?.[1] || "Settings";
+  const label = sectionLabels.find(([id]) => id === activeSection)?.[1] || "Settings";
   // an adopted panel is put back in its source holder before the
   // sheet is rewritten. Assigning innerHTML destroys whatever is inside, and
   // the panels are the only nodes here that cannot be rebuilt from a string.
@@ -806,7 +816,7 @@ function settingsPageContext(active) {
   const currentProfile = (store.profiles || store.config.profiles)?.active || "";
   const currentPermissions = permissionProfile === currentProfile;
   return {
-    active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, manageServers, modelEdits, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillPreview, shareableNotes, languageSetup,
+    active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillPreview, shareableNotes, languageSetup,
     memoryFacts: memorySelectionKey === agentMemorySelection().key ? memoryFacts : null, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
     brokerStatus, brokerMessage, brokerAlarm, phoneAccess, phoneAccessOpen, phoneAccessError,
     credentialList, sshHosts, credentialQuery, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
@@ -887,7 +897,7 @@ function controlKey(node) {
 // in sectionLabels and so cannot be the active section at all -- and left Agents
 // and Notifications, which an operator reaches from the nav, saying nothing. The
 // test was written second and found it.
-export const perProfileSections = new Set(["models", "agents", "appearance", "notifications", "advanced"]);
+export const perProfileSections = new Set(["models", "agents", "appearance", "notifications"]);
 
 // separate d connection is configured at all. It decides what the section SHOWS.
 // probePhaseLine turns one discovery attempt into the phase the operator is waiting
@@ -953,7 +963,6 @@ function selectSettingsSection(section, agentID = "") {
   const target = requested === "skills" ? "agents" : sectionAliases[requested] || requested;
   if (!sectionLabels.some(([id]) => id === target)) return;
   activeSection = target;
-  if (target === "models") manageServers = tab === "servers";
   if (target === "agents") {
     const chosen = agentID || new URLSearchParams(query).get("agent");
     chooseSettingsAgent(chosen);
@@ -962,13 +971,12 @@ function selectSettingsSection(section, agentID = "") {
   }
 }
 
-function showSettingsDestination(action, id, agentID, modelID) {
+function showSettingsDestination(action, id, agentID) {
   cancelConfirmation(false);
   if (action === "agent-tab") agentTab = id;
   else {
     const previousAgent = settingsAgentID();
     selectSettingsSection(id, agentID);
-    if (id === "models" && modelID) expanded.add(modelID);
     if (previousAgent !== settingsAgentID()) {
       skillPreview = null;
       skillPreviewPath = "";
@@ -980,7 +988,7 @@ function showSettingsDestination(action, id, agentID, modelID) {
   if (activeSection === "permissions") void refreshPermissionLists();
   if (agentMemoryVisible()) void refreshAgentMemory();
   if (activeSection === "about") refreshAbout();
-  if (activeSection === "account") void refreshAccount(renderActiveAccount);
+  if (activeSection === "devices") void refreshAccount(renderActiveAccount);
   if (imageSkillsVisible()) void refreshImageReadiness();
   if (imageTimingVisible()) void refreshImageTiming();
   notePage(activeSection);
@@ -989,7 +997,7 @@ function showSettingsDestination(action, id, agentID, modelID) {
 }
 
 function renderActiveAccount() {
-  if (open && activeSection === "account") render();
+  if (open && activeSection === "devices") render();
 }
 
 function visibleAgentTab() {
@@ -998,7 +1006,7 @@ function visibleAgentTab() {
 }
 
 function writeSettingsAddress() {
-  const suffix = activeSection === "agents" && ["skills", "memory"].includes(agentTab) ? `/${agentTab}` : activeSection === "models" && manageServers ? "/servers" : "";
+  const suffix = activeSection === "agents" && ["skills", "memory"].includes(agentTab) ? `/${agentTab}` : "";
   const agent = activeSection === "agents" && visibleAgentTab() !== "roster" && settingsAgentID();
   history.replaceState(null, "", `#settings/${activeSection}${suffix}${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`);
 }
@@ -1205,9 +1213,8 @@ function errorMarkup(message, key, className = "field-error") {
   return `<p class="${attr(className)}">${html(firstSentence(full))} <button type="button" class="error-details-link" data-action="error-details" data-detail-key="${attr(key)}">details</button></p>`;
 }
 
-// opening Edit or adding a connection lists the server's models in the
-// background from the address as typed; the picker fills when they arrive. A server
-// that cannot list leaves the typed-name field, with no failure shown.
+// Detection fills the model picker from the address as typed. If the server
+// cannot list, the operator can still type a model identifier.
 async function listConnectionModels(id) {
   const prefix = `connections.${id}.`;
   const connection = connectionList().find((item) => item.id === id);
@@ -1232,8 +1239,8 @@ function addModelForm(d) {
   const field = (label,key,type="text",extra="") => row(label,`<input class="setting-input" aria-label="${label}" data-new-field="${key}" type="${type}" value="${type==="password"?"":attr(d[key] || "")}" ${extra}>`);
   const servers = connectionList().map(c=>`<option value="${attr(c.id)}" ${d.source===c.id?"selected":""}>${html(c.label || c.base_url)}</option>`).join("");
   return `<section class="connection-editor add-model-editor">
-    <h3>${manageServers && !d.source ? "Add server" : "Add model"}</h3>
-    ${!manageServers || d.source ? row("Server",`<select aria-label="Server" data-new-field="source" class="setting-input"><option value="">New server</option>${servers}</select>`):""}
+    <h3>${d.serverOnly ? "Add server" : "Add model"}</h3>
+    ${!d.serverOnly || d.source ? row("Server",`<select aria-label="Server" data-new-field="source" class="setting-input"><option value="">New server</option>${servers}</select>`):""}
     ${field("Name","label")}
     ${d.source?"":field("Address","base_url")+field("API key","api_key","password",'autocomplete="off"')}
     ${row("Model",`<span class="new-model-line"><span class="new-model-choice" data-new-model-choice>${newModelControl(d)}</span>${d.source ? "" : '<button type="button" data-action="new-model-detect">Detect</button>'}</span>`)}
@@ -1358,7 +1365,6 @@ async function submitNewModel(d,test) {
     reduce({type:"config.changed",data:{config}});
     if(newModel===d){
       newModel=null;
-      manageServers=false;
       if(d.error) errors.set("connections."+id,d.error);
       writeSettingsAddress();
       render();
@@ -1670,7 +1676,7 @@ async function runAction(event, button, action, id) {
   }
   if (action === "agent-add") return editAgent("add");
   if (action === "settings-section" || action === "agent-tab") {
-    return showSettingsDestination(action, id, button.dataset.agentId || button.dataset.skillProfile, button.dataset.modelId);
+    return showSettingsDestination(action, id, button.dataset.agentId || button.dataset.skillProfile);
   }
   if (action === "edit-connection-save" || action === "edit-connection-cancel") {
     const editor = button.closest(".connection-editor");
@@ -1680,7 +1686,6 @@ async function runAction(event, button, action, id) {
     if (action === "edit-connection-save" && !await saveSettings(paths, true)) return;
     if (action === "edit-connection-cancel") discardConnectionDrafts(paths);
     for (const key of contextDrafts.keys()) if (JSON.parse(key)[0] === id) contextDrafts.delete(key);
-    modelEdits.delete(id);
     return render();
   }
   if (action === "edit-server-save" || action === "edit-server-cancel") {
@@ -1690,7 +1695,8 @@ async function runAction(event, button, action, id) {
       input.dataset.serverIds.split(",").map((connectionID) => `connections.${connectionID}.${input.dataset.serverField}`));
     if (action === "edit-server-save") {
       const idle = editor.querySelector('[data-server-field="stop_when_idle_minutes"]');
-      if (idle && (!idle.value.trim() || !Number.isInteger(Number(idle.value)) || Number(idle.value) < 0)) {
+      const idleEdited = idle && idle.dataset.serverIds.split(",").some(connectionID => drafts.has(`connections.${connectionID}.stop_when_idle_minutes`));
+      if (idleEdited && (!idle.value.trim() || !Number.isInteger(Number(idle.value)) || Number(idle.value) < 0)) {
         errors.set(`servers.${id}`, "Enter a whole number of minutes, 0 or more");
         return render();
       }
@@ -1698,30 +1704,13 @@ async function runAction(event, button, action, id) {
     }
     errors.delete(`servers.${id}`);
     if (action === "edit-server-cancel") discardConnectionDrafts(paths);
-    expanded.delete(`server:${id}`);
     return render();
   }
   if (action === "connection-toggle") {
-    const wasOpen = expanded.has(id);
-    // A model editor is exclusive with the other model editors, but it must not
-    // fold the server editor the operator deliberately opened above it.
-    for (const key of [...expanded]) if (!String(key).startsWith("server:")) expanded.delete(key);
-    if (!wasOpen) {
-      expanded.add(id);
-    }
+    if (!expanded.delete(id)) expanded.add(id);
     return render();
   }
-  if (action === "manage-servers" || action === "model-list") {
-    manageServers = action === "manage-servers";
-    writeSettingsAddress();
-    render();
-    return;
-  }
-  if (action === "edit-model") {
-    modelEdits.add(id);
-    void listConnectionModels(id);
-    return render();
-  }
+  if (action === "detect-connection-models") return void listConnectionModels(id);
   if (action === "check-model-window") {
     if (checkingWindows.has(id)) return;
     checkingWindows.add(id);
@@ -1732,11 +1721,6 @@ async function runAction(event, button, action, id) {
       reduce({ type: "connection.health", data: { connection_id: id, health } });
     } catch (error) { windowErrors.set(id, error.message); }
     finally { checkingWindows.delete(id); }
-    return render();
-  }
-  if (action === "server-toggle") {
-    const key = `server:${id}`;
-    if (expanded.has(key)) expanded.delete(key); else expanded.add(key);
     return render();
   }
   if (action === "move-agent-memory") {
@@ -1979,9 +1963,9 @@ async function runAction(event, button, action, id) {
 	}
   if(action==="run-first-setup"){location.href="/setup";return}
   if(action==="install-local-model"){ location.href="/setup?from=settings";return }
-  if(action==="open-setup"){
-    if(activeSection!=="models") selectSettingsSection("models");
-    newModel={id:uniqueID("new-model"),agent:button.dataset.agentId,revision:0,test:0};
+  if (action === "open-setup") {
+    if(activeSection!=="models" && activeSection!=="agents") selectSettingsSection("models");
+    newModel={id:uniqueID("new-model"),agent:button.dataset.agentId,serverOnly:button.dataset.serverOnly === "1",revision:0,test:0};
     chooseNewServer(newModel,button.dataset.serverId||"");
     writeSettingsAddress();
     sheet.querySelector(".settings-content")?.scrollTo(0,0);
@@ -2455,7 +2439,7 @@ function watchBrokerPairing() {
 	if (brokerWatch) return;
 	brokerWatch = setInterval(async () => {
 		await refreshBrokerStatus();
-		if (open && activeSection === "phone") render();
+		if (open && activeSection === "devices") render();
 	}, 1500);
 }
 
@@ -3059,7 +3043,6 @@ async function duplicateConnection(id) {
 		const result = await api(`/api/connections/${encodeURIComponent(id)}/duplicate`, { id: copyID, label: `${source.label} copy` });
 		for (const key of expanded) if (!String(key).startsWith("server:")) expanded.delete(key);
 		expanded.add(copyID);
-		modelEdits.add(copyID);
 		reduce({ type: "config.changed", data: { config: result } });
 		void listConnectionModels(copyID);
 	} catch (error) {
@@ -3080,7 +3063,6 @@ async function removeConnection(id) {
     await api(`/api/connections/${encodeURIComponent(id)}`, undefined, "DELETE");
     expanded.delete(id);
     advancedConnections.delete(id);
-    modelEdits.delete(id);
     windowErrors.delete(id);
     errors.delete(`connections.${id}`);
     discardConnectionDrafts([...drafts.keys()].filter((path) => path.startsWith(`connections.${id}.`)));

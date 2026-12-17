@@ -72,17 +72,15 @@ An operator-requested connector add, edit, or remove uses that same card shape. 
 
 | Destination | Owns |
 | --- | --- |
-| Models | Assignable models, model identity, requested and verified context, effective input budget, output reserve, compaction, model defaults, tuning and diagnostics. Agent usage links open the relevant agent. |
-| Models → Manage servers | Shared endpoint, credential selection, protocol and local server lifecycle. Add model and first-run setup reuse the same flow. Credentials retains secret management. |
+| Models | One card per server owns the address, credential selection, protocol, concurrency, timeout, fallback and local server lifecycle. Model rows open in place for model identity, context, compaction, reasoning, attachments, capability facts and tuning. Sampling is the model's only settings fold. Agent usage is a readout. Installation-wide context defaults sit above the cards. |
 | Credentials | Search, add and edit saved web API keys, SSH logins and provider accounts. Provider consent and sign-out stay with each account. The list leads with the saved name, use, destination and current state. |
-| Account | Optional email sign-in, account devices, and relay usage. A pending device can be approved on its single chat-list prompt. Existing pairing remains on Phone. |
-| Phone → Phone access | PC approval and revocation for the paired phone's settings and folders. Each grant shows its read or write level. |
-| Agents → agent detail | Agent identity, its single assignment to a model, and its opening instructions. Agent Advanced owns per-agent reasoning overrides. The model picker may open setup and return to the same agent. Legacy model prompt templates are preserved through the documented upgrade compatibility path. New custom instructions belong to agents. |
-| Agent → Skills & Tools | Per-agent enablement. The master Skills switch defaults on and preserves the individual selections while off. A change applies when the next run starts. Skills and tools have separate sections with a common switch column beside each row's name and purpose. Permissions owns grants. The Image details show installation-wide routing and keep it accessible for built-in agents. |
-| Agent → Memory | Memory visible to the selected agent, with ownership shown for shared, folder and agent-specific facts. The private-write control applies to where this agent writes; shared facts remain readable. |
-| Advanced → View effective prompt | Local, read-only inspection of the selected chat's effective instructions and offered tools. Choosing another agent leaves the chat and its defaults unchanged. Distinguish the regenerated preview from the redacted last assembled request. |
+| Devices | Phone pairing, access grants with read or write levels, capture routes, optional email sign-in, account devices and relay usage. A pending device can be approved on its single chat-list prompt. |
+| Agents → Details | Agent identity, model assignment, opening instructions and agent reasoning preferences. Connect a model opens setup inline. Legacy model prompt templates use the documented upgrade compatibility path. |
+| Agents → Skills & Tools | Per-agent enablement and tool settings beside the affected tools. The master Skills switch retains individual selections while off. Skills and tools share a switch column beside the row's name and purpose. The Image details own installation-wide image routing. |
+| Agents → Memory | Scoped memory facts, the insertion token limit and the private-write control. Shared facts remain readable. |
+| About | Version, updates, diagnostics, experimental controls and View effective prompt. The prompt view distinguishes the regenerated preview from the redacted last assembled request. |
 
-A link from another page opens the owning editor with the relevant agent or model selected. The active chat and retained chat bindings keep their existing scope. The roster, agent detail and its destinations replace the old mandatory Overview tab and repeated agent picker.
+The Settings rail is the page navigator. In-page controls keep the current page and the current agent or model context. Related fields can use three columns in a wide pane and stack in a narrow pane.
 
 The selected agent's name and its return to the roster stay above Details, Skills & Tools, and Memory. Add agent sits in the roster header. Settings uses one content scroller and changes the section rail to a labeled picker before it crowds the page. The two B marks place the midpoint of the green underscore at the B's left edge, with the right half drawn over the lower stroke.
 

@@ -330,14 +330,7 @@ function renderAgentConnection(agent) {
     roleTable.querySelector(showingPicker ? "[aria-expanded]" : "select:not(:disabled), [data-action=open-setup]")?.focus();
   };
   const currentLabel = model.selectedOptions[0]?.textContent || "";
-  const current = hasModel ? button(currentLabel, "Model details") : text("No model assigned");
-  if (hasModel) {
-    current.classList.add("agent-current-model");
-    current.replaceChildren(text(currentLabel));
-    current.dataset.action = "settings-section";
-    current.dataset.id = "models";
-    current.dataset.modelId = assigned.id;
-  }
+  const current = text(hasModel ? currentLabel : "No model assigned", "agent-current-model");
   modelControl.append(current, choose);
   if (showingPicker) {
     const connect = button("Connect a model", "Connect a model");
@@ -376,7 +369,7 @@ function renderAgentConnection(agent) {
   const advanced = document.createElement("details");
   advanced.open = roleTable.querySelector(".agent-advanced")?.open === true;
   advanced.className = "agent-advanced";
-  const summary = document.createElement("summary"); summary.textContent = "Advanced";
+  const summary = document.createElement("summary"); summary.textContent = "Reasoning";
   advanced.append(summary, field("Thinking", thinkingControl, "thinking"));
   rows.push(advanced);
   if (!builtIn) {

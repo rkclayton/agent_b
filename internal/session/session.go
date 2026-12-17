@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"harness/internal/memory"
+	"harness/internal/skills"
 	"os"
 	"path/filepath"
 	"strings"
@@ -115,6 +116,7 @@ type Session struct {
 	deleting                                             bool
 	ID, Label, AgentID, OwnerID, ConnectionID, Workspace string
 	Role, SkillsRoot, SkillStateRoot                     string
+	AgentSkillsBase                                      string `json:"-"`
 	ReadOnlyHistory                                      bool
 	OperatorRoot                                         string
 	captureIndex                                         string
@@ -310,6 +312,9 @@ func (s *Session) ReadRoot(path string) (string, error) {
 	if filepath.IsAbs(candidate) && s.SkillsRoot != "" && pathWithin(s.SkillsRoot, candidate) {
 		return s.SkillsRoot, nil
 	}
+	if root := skills.OwnerRoot(s.AgentSkillsBase, s.OwnerID); root != "" && filepath.IsAbs(candidate) && pathWithin(root, candidate) {
+		return root, nil
+	}
 	return s.Workspace, nil
 }
 
@@ -317,7 +322,8 @@ func (s *Session) IsSkillPath(path string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	candidate := filepath.FromSlash(path)
-	return filepath.IsAbs(candidate) && s.SkillsRoot != "" && pathWithin(s.SkillsRoot, candidate)
+	root := skills.OwnerRoot(s.AgentSkillsBase, s.OwnerID)
+	return filepath.IsAbs(candidate) && (s.SkillsRoot != "" && pathWithin(s.SkillsRoot, candidate) || root != "" && pathWithin(root, candidate))
 }
 
 func (s *Session) WriteRoot(path string) (string, error) {

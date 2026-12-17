@@ -49,6 +49,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Elevated application start | Agent_b starts with an elevated Administrator token. | SECURITY: Agent_b refuses to run with an elevated Administrator token; local administrators can launch it normally by double-clicking start-Agent_b.cmd in File Explorer (do not use Run as administrator) | always | not asked for; found 2026-12-17 |
 | User override unavailable | A tool has no implementation for running as the signed-in user. | `error: tool %s has no user-identity override` | always | not asked for; found 2026-12-17 |
 | You decline | You answer No on a call approval card. No is never remembered: the next call asks again. | `error: call denied by user` | each card | not asked for; found 2026-11-29 |
+| Agent instructions proposal | An agent proposes new instructions for itself. The card shows the old and proposed text. Apply saves that agent's instructions. Dismiss leaves them as they were. A proposal expires if the original instructions change before it is applied. | Apply · Dismiss | each instruction proposal, including in boundary-only mode | planner, item 3aj |
 | Choice the card does not offer | An answer names a choice the card does not show; it is refused and the card stays open. What each choice grants: Just once — this one call. Yes, for this chat — on a tool's card, later calls of that tool in this chat; on a service call, that service and method (or operation, or connector tool) only; on a Run as you card, later calls of the same kind of tool (file tools, or commands) run as you in this chat and no other kind; on a configured Run as you command, that command only; on a credential, that credential. Always allow this exact scope — that tool on that path, host, repository or connector, in every chat, for that kind of card only (a tool's card or a Run as you card), until you revoke it in Security; one saved before 2026-12-06 keeps covering every tool on its target. Always (outside the folder) — that folder and everything under it until you remove it. Chat answers end when the chat closes, when you press Revoke, or at restart. | `this card does not offer` | each card; Security → remembered approvals | planner, item 34w |
 | Helper connection declined | A helper would use another connection and you answer No. Only Yes, for this chat is remembered, until the chat closes, you press Revoke, or restart; Just once covers one helper and No is not remembered. | `was not approved` | the card, per chat | planner, item 34w |
 | Run as you declined | You deny a command that matches a Run as you rule. Yes, for this chat on it runs that command as you in this chat and nothing else. | `Run as you command rule` | Security → Run as you | not asked for; found 2026-11-29 |
@@ -194,18 +195,18 @@ Existing program outcomes have a structural inventory. A new deliberate refusal 
 
 <!-- inventory
 cmd/agentb 67 4b360826d3da59e185bfe1fad26afb2612e839aaf863c0a00b4e5aa7a2fc04c4
-cmd/harness 1626 f150e8506c10061c3b36a2bdfed354fc1edd6116520392ea2bc33e77f93bd153
+cmd/harness 1626 75bfe149613c67df6477e596c763b1cefadcdce9884d96846959c3b568711288
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1809 ea4f1e11a6802fc3a3e5ba52a5f3c13c52f7de78b4352f6129148e94612477d9
+internal/agent 1812 e278f2b7dd5b2a21b99e672286f92a1b2a201ba9354177254e937efa8794dbe8
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1115 9bdc3be27749d2511bb4848162be6a053d40016f14efe69fda0707bad840c1f8
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/chatstore 332 dc240d06e81447724e098d9b0bcd916dd609be185142eebcc1b7d0c9ccd57c32
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
-internal/config 518 2f186392e23c49cef93ff8ea3be4c06137c0f81f72de67500df864670c086ea8
+internal/config 519 b92f67890e93236ae31f8078aa88da84bbd315f647870f65c99df834650687ee
 internal/context 102 c93f8a8e5d88a0d7373100ecb701fa9e77b8e8ef81f25d60bbd890a290f96c9b
 internal/credential 457 000e0c096159a61715858048015119a04332b99f7420d727016e13366c6ba2a5
 internal/cron 304 216f34b96ca0c75161f10d879819aa9736947bb2cc48ea395e67ac4f0bcf2367
@@ -232,14 +233,14 @@ internal/projectorpins 147 2bcb3de2c55df558ec4c2fb752681b66f96f269db19d0c01d00ef
 internal/quietproc 11 c2346112392b5bec3dcaec831af3b8a2d19ceb3a41b3760dbbbedb6a7483de6f
 internal/recorder 111 5e7502633399f3ab70bd48786b51bfe6e60e2c38a766e37a04ca9e3dbfea6e3e
 internal/serviceaccount 24 729b54ebfd96a519d195397cbc8be0ba9f1e82ea666b02d271d4c31e67e90701
-internal/session 714 a5c183fb914d0ac946f22083a6ebbae743833dbeaffe0e074242412379e8ffee
+internal/session 715 5b64c8872805cb2db0ded71010776bc7982d5d6a8ab96ae6790c5ed089219e83
 internal/signing 36 7fa2c46c790ae7c3a1503f57f19595ae386dd078b6ad9cba66eb25c59c1764f7
-internal/skills 84 1d138d7aa1347bfc7d9c9bef7fbd2a6e46323128b61403028e2630de6d0e6d75
+internal/skills 158 f5210c067c4be8ab4c43c4c1ef321ce5b9a0ffc49d26e0b0da5e0643284c93fc
 internal/stats 93 0a8bc5a89d9850c7db69c150fe864abcacd9b7cf6da0d0e0ec8be22f4a5478ca
 internal/telemetry 86 c210384013d51ceb8b6f8663e5070108f27c20023c125c590845aaab7e5a7953
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 4441 0e71bb9689d6597a52fe43a0209611ad55bd5ae0dcb25c240d69e480d3f167fb
+internal/tools 4449 33346babb3d5d74383e912a0dd03f29adb8573a3206819d98945ec6d238a69c5
 internal/updater 275 e80a09873667eddfe1039029817acce66b96f67eaa7b9c5bbeb845cced214452
-internal/web 4661 dd5870d408677fa7fd10822fcbcbc043a5dfdda9b3674e2f659188c204bdf31e
+internal/web 4703 264ea3ca922cd39196eeebc4e7cf2a57e463d3350c0f34c4e75ca2019f6c6cff
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

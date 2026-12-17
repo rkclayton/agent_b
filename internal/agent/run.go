@@ -461,6 +461,7 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 		ParentSessionID: parent.ID,
 		ConnectionID:    connectionID, Workspace: workspace,
 		SkillsRoot: parent.SkillsRoot, SkillStateRoot: parent.SkillStateRoot,
+		AgentSkillsBase: parent.AgentSkillsBase,
 		NetworkBoundary: parentState.NetworkBoundary, NetworkBoundarySet: true,
 		MediaCapabilities: parentState.MediaCapabilities, MediaCapabilitiesSet: true, Runnable: true,
 		Run: session.RunState{Status: "idle"}, Unattended: parent.Unattended, ToolsEnabled: map[string]bool{},

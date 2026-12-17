@@ -2977,3 +2977,4 @@
   .server-card .model-row .connection-actions { justify-content: flex-start; }
   .server-card .model-context-facts { grid-template-columns: auto minmax(0, 1fr); }
 }
+.agent-owned-skill { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px); }

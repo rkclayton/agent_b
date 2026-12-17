@@ -8,6 +8,7 @@ export function shellGrantApproval(data = {}) {
 }
 
 export function approvalChoices(data = {}) {
+	if (data.args?.instruction_edit) return [["once", "Apply"], ["deny", "Dismiss"]];
 	if (data.name === "worktree.change" && data.args?.worktree_mutation) return [["once", "Run once"], ["deny", "No"]];
 	if (data.args?.untrusted_operator_confirmation) return [["once", "Run once"], ["session", "Don't ask again in this chat"], ["deny", "No"]];
 	if (data.kind === "credential") return [["session", "Yes, for this chat"], ["once", "Just once"], ["deny", "No"]];
@@ -73,6 +74,7 @@ function skillProposalDetail(args = {}) {
 }
 
 export function approvalText(data = {}) {
+	if (data.args?.instruction_edit) return { title: "Agent instructions", request: "Apply these instructions?", reason: "", detail: `Before\n${data.args.before || "—"}\n\nAfter\n${data.args.after}` };
 	if (data.kind === "credential") return { title: "", request: "Use a stored credential?", reason: "", detail: "" };
 	if (data.name === "worktree.change" && data.args?.worktree_mutation) {
 		return { title: "Worktree change", request: "Replace this file from the index?", reason: data.args.reason,
@@ -440,8 +442,9 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 	}
 	const technical = document.createElement("details");
 	if (data.args?.untrusted_operator_confirmation) technical.className = "approval-command-review";
+	if (data.args?.instruction_edit) technical.open = true;
 	const summary = document.createElement("summary");
-	summary.textContent = data.args?.untrusted_operator_confirmation ? "Command and working folder" : "Approval required";
+	summary.textContent = data.args?.instruction_edit ? "Before and after" : data.args?.untrusted_operator_confirmation ? "Command and working folder" : "Approval required";
 	const pre = document.createElement("pre");
 	pre.textContent = wording.detail;
 	technical.append(summary, pre);

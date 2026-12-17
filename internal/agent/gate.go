@@ -37,6 +37,9 @@ type approvalWait struct {
 // cardChoices are the decision words a policy or Run-as-you card offers, the
 // same set web/js/approval.js approvalChoices draws for it.
 func cardChoices(args map[string]any, grant StandingGrant) map[string]bool {
+	if args["instruction_edit"] == true {
+		return map[string]bool{"once": true, "deny": true}
+	}
 	folders := 0
 	if list, ok := args["outside_folders"].([]string); ok {
 		folders = len(list)

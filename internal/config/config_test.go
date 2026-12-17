@@ -1032,9 +1032,9 @@ func TestAttachmentConfigIsAdditiveCurrentSchema(t *testing.T) {
 // Items 2s3, 2rj, and 2sj: each new tool follows every established configurable tool. Item 30d
 // removed the last one, powershell_session; every other tool keeps its position.
 func TestFullToolsetContractKeepsExistingOrderThenAskPhoto(t *testing.T) {
-	want := "read_file,list_dir,write_file,edit_file,search,shell,remember,recall,fetch_url,web_search,run_script,call_service,delegate,cronjob,image,todo,ask,process,code,visualization,ask_photo"
+	want := "read_file,list_dir,write_file,edit_file,search,shell,remember,recall,fetch_url,web_search,run_script,call_service,delegate,cronjob,image,todo,ask,process,code,visualization,ask_photo,agent_skill"
 	got := FullToolset()
-	if len(got) != 21 || strings.Join(got, ",") != want {
+	if len(got) != 22 || strings.Join(got, ",") != want {
 		t.Fatalf("full toolset=%v", got)
 	}
 }

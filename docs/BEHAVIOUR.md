@@ -61,6 +61,7 @@
 | A delivered PDF preview loads | Writes bounded temporary render files and removes them when the preview request finishes. | Chat file preview. |
 | The model saves a folder note or a tool result exceeds its window | Notes and saved large results live in app data for chosen folders. First access can copy older repository notes, leaving their original files intact. | Memory and the saved-result reference in Chat. |
 | A run reads a saved result or needs to recover from a tool failure | A bounded chat record keeps the cursor and evidence references. A later request in the same chat can continue from the first unseen unit. | Tool receipts, the retained chat journal, and the compaction timeline detail. |
+| The model writes or deletes an owned skill, or you apply an instruction proposal | Updates the agent's private skills or saved instructions. The active chat reports the result. | Agents: Skills and Overview. |
 | The model adds or corrects a grouped fact | Writes the current value and its bounded revisions together before replacing the existing memory file. | Agents → Memory. |
 | Working data reaches its retention limit | Removes eligible logs, expired exports and temporary files. The local chat folder watcher updates the index after changes. | Storage and log retention. |
 | Window placement or layout changes | Stores the dimensions of the native window and the browser's local chat layout preferences. | The displayed layout. |
@@ -214,6 +215,7 @@ write internal/serviceaccount/manager_windows.go 3
 write internal/session/registry.go 4
 write internal/session/repositories.go 3
 write internal/session/session.go 1
+write internal/skills/owned.go 2
 write internal/skills/skills.go 4
 write internal/stats/ledger.go 4
 write internal/telemetry/sender.go 5

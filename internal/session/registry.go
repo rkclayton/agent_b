@@ -51,6 +51,7 @@ type Registry struct {
 	machineMemory     func(context.Context, string) (string, string, error)
 	workspaces        *workspaceinfo.Manager
 	skillsRoot        string
+	agentSkillsBase   string
 	skillStateRoot    string
 	operatorRoot      string
 	scratchRoot       string
@@ -262,9 +263,10 @@ func (r *Registry) setProfileRootLocked(root string) {
 	r.scratchRoot = filepath.Join(r.profileRoot, "scratch")
 	r.chatRoot = filepath.Join(r.profileRoot, "chats")
 }
-func (r *Registry) SetSkillsRoot(root string)     { r.skillsRoot = filepath.Clean(root) }
-func (r *Registry) SetSkillStateRoot(root string) { r.skillStateRoot = filepath.Clean(root) }
-func (r *Registry) SetOperatorRoot(root string)   { r.operatorRoot = filepath.Clean(root) }
+func (r *Registry) SetSkillsRoot(root string)      { r.skillsRoot = filepath.Clean(root) }
+func (r *Registry) SetAgentSkillsBase(root string) { r.agentSkillsBase = root }
+func (r *Registry) SetSkillStateRoot(root string)  { r.skillStateRoot = filepath.Clean(root) }
+func (r *Registry) SetOperatorRoot(root string)    { r.operatorRoot = filepath.Clean(root) }
 
 func (r *Registry) captureIndexPath() string {
 	if r.profileRoot == "" {
@@ -454,6 +456,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		Run: run, ToolsEnabled: tools, ToolCalls: calls, LastSeen: map[string]time.Time{}, CreatedAt: createdAt,
 		Closed: saved.Closed, ReadOnlyHistory: readOnlyHistory, NamePinned: saved.NamePinned, TitleRetry: saved.TitleRetry, Origin: saved.Origin, Owner: saved.Owner, Messages: append([]events.Message(nil), saved.Messages...), Budget: saved.Budget,
 		tasks:               append([]events.TaskItem(nil), saved.Tasks...),
+		AgentSkillsBase:     r.agentSkillsBase,
 		externalContentSeen: saved.ExternalContentSeen,
 		outsideSource:       saved.OutsideSource,
 		untrustedConfirmOff: saved.UntrustedConfirmOff,
@@ -623,6 +626,7 @@ func (r *Registry) createInChatFolderLocked(label, agentID, workspace string, en
 	settings := r.config()
 	session := &Session{loadFolderMemory: r.folderLoader(connectionID), ID: id, Label: label, OwnerID: agent.OwnerID, AgentID: agentID, ConnectionID: connectionID, AgentName: agent.Name, BConnection: connection.Label, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: NetworkBoundary(settings), NetworkBoundarySet: true, MediaCapabilities: MediaCapabilities(settings, connection, tools), MediaCapabilitiesSet: true, Workspace: abs, WorkspaceMissing: setup.Missing, Scratch: scratch, ProjectBlock: setup.Instructions.Block, ProjectFiles: setup.Instructions.Files, ProjectNotes: setup.Instructions.Notes, Run: RunState{Status: "idle"}, ToolsEnabled: tools, ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, CreatedAt: createdAt, LogPath: logPath, Runnable: runnable, NotRunnableReason: reason, DegradedNotes: degradedFeatures(connection, settings.Context.Accounting), MemoryBlock: memoryBlock, MemoryPath: memoryPath, AgentMemoryBlock: agentMemoryBlock, AgentMemoryPath: agentMemoryPath, MachineMemoryBlock: machineMemoryBlock, MachineMemoryPath: machineMemoryPath, MemoryMaxTokens: settings.Memory.MaxTokens, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}, toolResultDirectory: r.writers.ToolResultDirectory(id)}
 	session.retainedResults = r.writers.RetainedResults()
+	session.AgentSkillsBase = r.agentSkillsBase
 	session.captureIndex = r.captureIndexPath()
 	if r.workspaces != nil {
 		if setup.Missing {
@@ -1493,10 +1497,9 @@ func (r *Registry) ApplyAgentToolset(agentID string, enabled map[string]bool) {
 
 func upgradeSavedToolset(enabled, configured map[string]bool) {
 	current := config.FullToolset()
-	// The first 19 tools preceded visualization. The next complete set
-	// included it and preceded ask_photo.
+	// Upgrade the last complete sets, preserving customized selections.
 	previous := len(enabled)
-	if previous != 19 && previous != 20 {
+	if previous < 19 || previous >= len(current) {
 		return
 	}
 	for _, name := range current[:previous] {
@@ -1504,7 +1507,7 @@ func upgradeSavedToolset(enabled, configured map[string]bool) {
 			return
 		}
 	}
-	for _, name := range current[previous:21] {
+	for _, name := range current[previous:] {
 		if configured[name] {
 			enabled[name] = true
 		}

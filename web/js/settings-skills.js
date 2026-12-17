@@ -4,6 +4,7 @@ import { imageReadiness, imageReadinessText, renderImageRouting } from "./settin
 let html, attr, store, expanded;
 
 const toolLabels = {
+  agent_skill: ["Manage own skills", "Write and remove this agent's skills or propose instructions"],
   read_file: ["Read files", "Read text and file contents"],
   list_dir: ["List folders", "See files and folders"],
   write_file: ["Write files", "Save new content to a file"],
@@ -86,7 +87,9 @@ export function renderSkillsPage(context) {
   const previewRows = previewItems.map((item) => `<tr class="${item.valid ? "" : "invalid"}"><td>${item.valid ? `<input type="checkbox" data-skill-preview-id="${attr(item.id)}" ${item.included !== false ? "checked" : ""} ${item.shipped ? "disabled" : ""}>` : "—"}</td><td><span class="skill-badge">${html(item.name)}</span></td><td>${html(item.description || item.reason || "invalid")}${item.files ? ` · ${item.files} files` : ""}${item.shipped ? " · included; cannot replace" : item.existing ? " · Replace" : ""}</td></tr>`).join("");
   const eligible = previewItems.filter((item) => item.valid && !item.shipped);
   const previewBlock = preview ? `<table class="skill-add-preview"><tbody>${previewRows}</tbody></table>${eligible.length ? `<button type="button" data-action="skill-add-confirm">Save</button>` : ""}<button type="button" data-action="skill-add-cancel">Cancel</button>` : "";
-  return `<section class="agent-capabilities" aria-label="Skills"><div class="settings-table-title">${context.subhead("Skills")}${master}<div class="settings-actions"><button type="button" data-action="skill-add-pick" ${store.replay ? "disabled" : ""}>Add skill folder</button></div></div>${masterError ? context.errorMarkup(masterError, masterKey) : ""}${rows}${previewBlock}</section><section class="agent-capabilities" aria-label="Tools">${context.subhead("Tools")}${tools}${context.limits?.("attachments") || ""}</section>`;
+	const owned = (context.ownedSkills || []).map(skill => `<div class="agent-owned-skill"><span>${html(skill.name)}</span><button type="button" data-action="owned-share" data-id="${attr(skill.name)}">Move to shared</button><button type="button" data-action="owned-delete" data-id="${attr(skill.name)}" data-confirm="skill ${attr(skill.name)}">Delete</button></div>`).join("");
+	const ownedError = context.errors?.get("owned-skills");
+	return `<section class="agent-capabilities" aria-label="Skills"><div class="settings-table-title">${context.subhead("Skills")}${master}<div class="settings-actions"><button type="button" data-action="skill-add-pick" ${store.replay ? "disabled" : ""}>Add skill folder</button></div></div>${masterError ? context.errorMarkup(masterError, masterKey) : ""}${rows}${previewBlock}${owned ? context.subhead("Own skills") + owned : ""}${ownedError ? context.errorMarkup(ownedError, "owned-skills") : ""}</section><section class="agent-capabilities" aria-label="Tools">${context.subhead("Tools")}${tools}${context.limits?.("attachments") || ""}</section>`;
 }
 
 function renderLanguageSetup(context) {
@@ -120,7 +123,7 @@ import { actionTable } from "./settings-action-table.js";
 
 export const skillActions = actionTable([
   "skills-master", "skill-toggle", "capture-pause", "skill-row-toggle", "skill-add-pick", "skill-add-confirm", "skill-add-cancel",
-  "skill-remove", "skill-import", "skill-rescan", "tool-toggle", "tool-row-toggle",
+  "skill-remove", "skill-import", "skill-rescan", "owned-delete", "owned-share", "tool-toggle", "tool-row-toggle",
   "code-install", "code-verify", "code-override", "code-server-save",
   "images-save", "image-test", "image-timeout-save", "image-timeout-learn", "image-use-automatic",
 ]);

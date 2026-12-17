@@ -20,6 +20,39 @@ test("credential approval uses the shared card with complete call text 2ye",asyn
  await page.getByRole('button',{name:'Just once',exact:true}).click();await expect(page.locator('body')).toHaveAttribute('data-decision','once');
 });
 
+test("agent learning lists owned skills and offers Apply and Dismiss", async ({ page }, testInfo) => {
+  const body = `<style>${tokensCSS}${appCSS}${chatCSS}body{padding:8px;overflow:auto;background:var(--well);color:var(--ink)}</style><main id="fixture"></main><script type="module">
+    import {createApprovalCard} from '/js/approval.js';
+    import {renderSkillsPage} from '/js/settings-skills.js';
+    const context = {html: String, attr: String, subhead: text => '<h3>'+text+'</h3>', store: {config: {agents: [{name:'agent_b'}]}}, ownedSkills: [{name:'fixture-skill'}]};
+    const content = document.getElementById('fixture');
+    content.innerHTML = renderSkillsPage(context);
+    content.append(createApprovalCard(document,{data:{name:'Edit agent instructions',call_id:'proposal',args:{instruction_edit:true,before:'Read the old sheet.',after:'Read the current sheet.'}}},{decide:(_,choice)=>{content.dataset.choice=choice;}}));
+  </script>`;
+  await page.route("http://learning.test/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    return path === "/" ? route.fulfill({ contentType: "text/html", body }) : route.fulfill({ path: webRoot + path.slice(1) });
+  });
+  await page.goto("http://learning.test/");
+  await expect(page.locator(".agent-owned-skill")).toContainText("fixture-skill");
+  await expect(page.getByRole("button", { name: "Move to shared" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete" })).toBeVisible();
+  await expect(page.locator(".approval-card pre")).toContainText("Read the old sheet.");
+  await expect(page.locator(".approval-card pre")).toContainText("Read the current sheet.");
+  await expect(page.locator(".approval-actions button")).toHaveText(["Apply", "Dismiss"]);
+  for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await page.screenshot({ path: testInfo.outputPath(`learning-${width}.png`) });
+    const failures = await page.evaluate(collectLayoutSnapshot, "#fixture").then(auditLayoutSnapshot);
+    expect(failures.filter(({ element }) => /approval|agent-owned-skill/.test(element))).toEqual([]);
+  }
+  await page.setViewportSize({ width: 304, height: 254 });
+  await page.locator(".approval-card").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("approval-304.png") });
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.locator("#fixture")).toHaveAttribute("data-choice", "once");
+});
+
 async function thinkingFixture(browser, width = 1280, apiResponse = null, scale = 1) {
   const height = width === 304 ? 254 : width === 1920 ? 1080 : 860;
   const context = await browser.newContext({

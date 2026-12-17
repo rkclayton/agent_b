@@ -56,6 +56,12 @@ func (s *Server) skillCatalog(agentID string) ([]skills.Skill, string) {
 	settings := s.agentSkillSettingsCopyLocked(agentID)
 	s.mu.Unlock()
 	list, block := skills.Scan(filepath.Join(root, "skills"), filepath.Join(root, "skill-state"), settings)
+	if agent, ok := s.ConfigSnapshot().Agent(agentID); ok {
+		_, ownedBlock := skills.OwnedCatalog(skills.OwnerRoot(s.agentSkillsBase(), agent.OwnerID))
+		if ownedBlock != "" {
+			block = strings.TrimSpace(block + "\n\n" + ownedBlock)
+		}
+	}
 	s.mu.Lock()
 	slot := s.nextSkillIndex
 	for index, cached := range s.skillIndexes {
@@ -88,6 +94,97 @@ func (s *Server) CachedSkillIndex(agentID string) string {
 }
 
 func (s *Server) Index(agentID string) string { _, block := s.skillCatalog(agentID); return block }
+
+func (s *Server) agentSkillsBase() string {
+	if s.memoryState == nil {
+		return ""
+	}
+	return filepath.Join(s.memoryState.Dir(), "owners")
+}
+
+// ChangeAgentSkill operates on the chat owner's files, independent of the
+// agent's current display name or the folder open in the chat.
+func (s *Server) ChangeAgentSkill(ctx context.Context, chat *session.Session, action, name, text string) (string, string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
+	owner := chat.OwnerIDCopy()
+	profile, ok := s.ConfigSnapshot().AgentByOwnerID(owner)
+	if !ok {
+		return "", "", errors.New("this chat has no active agent")
+	}
+	if action == "propose_instructions" {
+		result, err := s.proposeAgentInstructions(ctx, chat, *profile, text)
+		return result, "", err
+	}
+	root := skills.OwnerRoot(s.agentSkillsBase(), owner)
+	s.mu.Lock()
+	if _, ok := s.cfg.AgentByOwnerID(owner); !ok {
+		s.mu.Unlock()
+		return "", "", errors.New("this chat's agent was deleted")
+	}
+	var result, path string
+	var err error
+	switch action {
+	case "write":
+		var change string
+		change, err = skills.WriteOwned(root, name, text)
+		result, path = change+" skill "+name, filepath.Join(root, name, "SKILL.md")
+	case "delete":
+		err = skills.RemoveOwned(root, name)
+		result = "Deleted skill " + name
+	default:
+		err = errors.New("expected write, delete, or propose_instructions")
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return "", "", err
+	}
+	s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": s.ConfigSnapshot().Masked()}))
+	return result, path, nil
+}
+
+// rules: Agent instructions proposal
+func (s *Server) proposeAgentInstructions(ctx context.Context, chat *session.Session, shown config.Agent, text string) (string, error) {
+	if s.runner == nil || len(text) > 64*1024 || strings.TrimSpace(text) == "" || text == shown.Prompt {
+		return "", errors.New("provide different instructions up to 64 KiB")
+	}
+	run := chat.Snapshot().Run.RunID
+	if run == "" {
+		return "", errors.New("instruction edits need an active chat run")
+	}
+	args := map[string]any{"instruction_edit": true, "before": shown.Prompt, "after": text}
+	approved, err := s.runner.Gate().WaitPolicyRequired(ctx, chat, run, "instruction-edit-"+run, "Edit agent instructions", args)
+	if err != nil || !approved {
+		return "Instruction change dismissed", err
+	}
+	if chat.OwnerIDCopy() != shown.OwnerID {
+		return "", errors.New("this chat changed agents while the proposal was open")
+	}
+	s.mu.Lock()
+	for index := range s.cfg.Agents {
+		agent := &s.cfg.Agents[index]
+		if agent.OwnerID != shown.OwnerID || agent.Prompt != shown.Prompt {
+			continue
+		}
+		agent.Prompt = text
+		if err := s.saveProfileConfig(*s.cfg); err != nil {
+			agent.Prompt = shown.Prompt
+			s.mu.Unlock()
+			return "", err
+		}
+		updated, masked := *agent, s.cfg.Masked()
+		s.mu.Unlock()
+		if connection, ok := s.Connection(chat.Snapshot().ConnectionID); ok {
+			chat.ApplyAgentConfig(config.AgentID(updated.Name), updated, *connection)
+			s.bus.Publish(events.New(events.SessionUpdated, chat.ID, run, map[string]any{"session_id": chat.ID}).WithSessionPrompt(text))
+		}
+		s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked}))
+		return "Applied agent instructions", nil
+	}
+	s.mu.Unlock()
+	return "", errors.New("agent instructions changed while the proposal was open")
+}
 
 // agentSkillSettingsCopyLocked reads what agentSkillSettingsLocked would
 // return without writing the configuration: a catalog read must not change
@@ -140,6 +237,10 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request.Action = strings.ToLower(strings.TrimSpace(request.Action))
+	if strings.HasPrefix(request.Action, "owned-") {
+		s.ownedSkillSettings(w, request)
+		return
+	}
 	if request.Action == "master" {
 		s.setAgentSkillsMaster(w, request.AgentID, request.Enabled)
 		return
@@ -281,6 +382,36 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 		s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked, "skills": state}))
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "skills": state, "preview": response})
+}
+
+func (s *Server) ownedSkillSettings(w http.ResponseWriter, request skillRequest) {
+	base := s.agentSkillsBase()
+	s.mu.Lock()
+	agent, ok := s.cfg.Agent(request.AgentID)
+	if !ok {
+		s.mu.Unlock()
+		writeError(w, 404, "agent not found", "skills")
+		return
+	}
+	root := skills.OwnerRoot(base, agent.OwnerID)
+	var err error
+	switch request.Action {
+	case "owned-list":
+	case "owned-delete":
+		err = skills.RemoveOwned(root, request.Name)
+	case "owned-share":
+		shared := filepath.Join(s.profileRoot(), "skills")
+		err = skills.ShareOwned(root, shared, request.Name)
+	default:
+		err = errors.New("unknown owned skill action")
+	}
+	s.mu.Unlock()
+	if err != nil {
+		writeError(w, 400, err.Error(), "skills")
+		return
+	}
+	list, _ := skills.OwnedCatalog(root)
+	writeJSON(w, 200, map[string]any{"owned_skills": list})
 }
 
 func (s *Server) setAgentSkillsMaster(w http.ResponseWriter, id string, enabled bool) {

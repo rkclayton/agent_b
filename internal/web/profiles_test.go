@@ -16,12 +16,127 @@ import (
 	"harness/internal/agent"
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/memory"
 	"harness/internal/profiles"
 	"harness/internal/quietproc"
 	"harness/internal/session"
 	"harness/internal/skills"
 	"harness/internal/tools"
 )
+
+func TestAgentOwnedSkillsAndInstructionApproval3aj(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	cfg.Agents[0].Prompt = "Original instructions"
+	cfg.Agents = append(cfg.Agents, config.Agent{Name: "Reviewer", OwnerID: config.NewAgentOwnerID(), Toolset: config.FullToolset()})
+	path := filepath.Join(root, "harness.json")
+	if err := cfg.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	bus := events.NewBus()
+	server := newTestServer(t, &cfg, path, root, RuntimeRoots{Data: root, Profile: root}, bus)
+	memories := memory.New(root, server.ConfigSnapshot, nil)
+	server.SetWorkspaceState(nil, memories)
+	runner := agent.NewRunner(bus, tools.New(), nil, cfg.Connection, server.ConfigSnapshot)
+	server.SetRuntime(nil, runner, nil)
+	chat := &session.Session{ID: "chat", AgentID: "agent_b", OwnerID: cfg.Agents[0].OwnerID, Workspace: root, Run: session.RunState{RunID: "run", Status: "running"}, AgentSkillsBase: server.agentSkillsBase()}
+	other := &session.Session{ID: "other", AgentID: "reviewer", OwnerID: cfg.Agents[1].OwnerID, Workspace: t.TempDir(), AgentSkillsBase: server.agentSkillsBase()}
+	tool := tools.AgentSkill{Change: server.ChangeAgentSkill}
+	const content = "---\nname: fixture-skill\ndescription: Check a fixture.\n---\nRead the fixture.\n"
+	result := tool.CallDetailed(t.Context(), chat, map[string]any{"action": "write", "name": "fixture-skill", "text": content})
+	if result.Err != nil || result.Metadata["agent_skill_name"] != "fixture-skill" {
+		t.Fatal(result.Err)
+	}
+	skillRoot := skills.OwnerRoot(server.agentSkillsBase(), chat.OwnerID)
+	skillPath := filepath.Join(skillRoot, "fixture-skill", "SKILL.md")
+	for _, item := range []struct {
+		name string
+		want bool
+	}{{"agent_b", true}, {"reviewer", false}} {
+		if strings.Contains(server.Index(item.name), "fixture-skill") != item.want {
+			t.Fatal("wrong owner for skill index", item.name)
+		}
+	}
+	for _, item := range []*session.Session{chat, {AgentID: chat.AgentID, OwnerID: chat.OwnerID, AgentSkillsBase: chat.AgentSkillsBase}, {Role: "e", AgentID: chat.AgentID, OwnerID: chat.OwnerID, AgentSkillsBase: chat.AgentSkillsBase}} {
+		readRoot, err := item.ReadRoot(skillPath)
+		if err != nil || readRoot != skillRoot {
+			t.Fatal("owner or its helper could not open its skill", err)
+		}
+	}
+	readRoot, err := other.ReadRoot(skillPath)
+	if err != nil || readRoot == skillRoot {
+		t.Fatal("another agent got the owner's skill scope", err)
+	}
+	changes, unsubscribe := bus.Subscribe()
+	defer unsubscribe()
+	const next = "Check the retained sheet first."
+	propose := func(decision string) {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() {
+			_, _, err := server.ChangeAgentSkill(t.Context(), chat, "propose_instructions", "", next)
+			done <- err
+		}()
+		for event := range changes {
+			if event.Type != events.ApprovalRequired {
+				continue
+			}
+			data := event.Data.(map[string]any)
+			args := data["args"].(map[string]any)
+			before, _ := server.ConfigSnapshot().AgentByOwnerID(chat.OwnerID)
+			if args["before"] != "Original instructions" || args["after"] != next || before.Prompt == next {
+				t.Fatal("proposal did not show both versions before saving")
+			}
+			if runner.Gate().Decide(chat.ID, "instruction-edit-run", "session") == nil {
+				t.Fatal("a one-proposal approval accepted a chat grant")
+			}
+			if err := runner.Gate().Decide(chat.ID, "instruction-edit-run", decision); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	propose("deny")
+	if agent, _ := server.ConfigSnapshot().AgentByOwnerID(chat.OwnerID); agent.Prompt != "Original instructions" {
+		t.Fatal("dismiss changed instructions")
+	}
+	propose("once")
+	if agent, _ := server.ConfigSnapshot().AgentByOwnerID(chat.OwnerID); agent.Prompt != next {
+		t.Fatal("Apply did not save the instructions")
+	}
+	if agent, _ := server.ConfigSnapshot().AgentByOwnerID(other.OwnerID); agent.Prompt != "" {
+		t.Fatal("Apply changed another agent")
+	}
+	response := httptest.NewRecorder()
+	server.skillsEndpoint(response, httptest.NewRequest(http.MethodPost, "/api/skills", strings.NewReader(`{"action":"owned-share","agent_id":"agent_b","name":"fixture-skill"}`)))
+	if response.Code != http.StatusOK || !strings.Contains(server.Index("reviewer"), "skill:/fixture-skill/SKILL.md") {
+		t.Fatalf("skill did not move to shared: %s", response.Body)
+	}
+	if _, err := os.Stat(skillPath); !os.IsNotExist(err) {
+		t.Fatal("shared move left an owned copy", err)
+	}
+}
+
+func TestAgentSkillsAtTheirFullBound3aj(t *testing.T) {
+	root := skills.OwnerRoot(filepath.Join(t.TempDir(), "owners"), config.NewAgentOwnerID())
+	for index := 0; index < 64; index++ {
+		name := "skill-" + strconv.Itoa(index)
+		intro := "---\nname: " + name + "\ndescription: Check the fixture.\n---\n"
+		if _, err := skills.WriteOwned(root, name, intro+strings.Repeat("x", 64*1024-len(intro))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, _ := skills.OwnedCatalog(root)
+	if len(list) != 64 {
+		t.Fatalf("owned catalog got %d skills at the bound", len(list))
+	}
+	if _, err := skills.WriteOwned(root, "overflow", "---\nname: overflow\ndescription: Extra.\n---\n"); err == nil {
+		t.Fatal("the owned catalog exceeded its count bound")
+	}
+}
 
 func TestProfilesEndpointCreatesRenamesAndSwitches(t *testing.T) {
 	root := t.TempDir()

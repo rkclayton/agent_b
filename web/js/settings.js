@@ -72,6 +72,7 @@ let shareableNotes = [];
 let memoryFacts = null;
 let memoryRequest = 0;
 let memorySelectionKey = "";
+let ownedSkillsView;
 let languageSetup = { key: "", rows: [], error: "" }, languageRequest = 0, languageTimer;
 const detailTexts = new Map();
 let errorPanel = "";
@@ -582,6 +583,8 @@ function render(force = false) {
   renderedSettingsView = activeSection === "agents"
     ? `agents/${visibleAgentTab()}/${visibleAgentTab() === "roster" ? "" : settingsAgentID()}`
     : activeSection;
+  if (activeSection === "agents" && visibleAgentTab() === "skills") loadOwnedSkills();
+  else ownedSkillsView = null;
   const focusedInput = document.activeElement?.matches("input.setting-input, textarea.setting-input") ? document.activeElement : null;
   const focusKey = controlKey(document.activeElement);
   const secretValues = new Map(
@@ -606,6 +609,7 @@ function render(force = false) {
     agents: () => {
       const context = settingsPageContext(active);
       const limits = (tool) => renderGeneralPage("limits", active, context, tool);
+      context.ownedSkills = ownedSkillsView?.rows || [];
       return (newModel ? addModelForm(newModel) : "") + renderProfilesPage({
         ...context, agentTab: visibleAgentTab(), renderSkills: () => renderSkillsPage({ ...context, limits }),
         renderMemoryLimit: () => limits("memory"),
@@ -1003,6 +1007,22 @@ function renderActiveAccount() {
 function visibleAgentTab() {
   if (agentTab !== "auto") return agentTab;
   return store.config.agents?.length === 1 ? "detail" : "roster";
+}
+
+function loadOwnedSkills() {
+  const agentID = settingsAgentID();
+  if (!agentID || store.replay || (ownedSkillsView?.agentID === agentID && ownedSkillsView.config === store.config)) return;
+  const request = { agentID, config: store.config, rows: [] };
+  ownedSkillsView = request;
+  api("/api/skills", { action: "owned-list", agent_id: agentID }).then(result => {
+    if (ownedSkillsView !== request) return;
+    request.rows = result.owned_skills || [];
+    render();
+  }).catch(error => {
+    if (ownedSkillsView !== request) return;
+    errors.set("owned-skills", error.message);
+    render();
+  });
 }
 
 function writeSettingsAddress() {
@@ -1853,6 +1873,15 @@ async function runAction(event, button, action, id) {
 	if (action === "skill-remove") {
 		try { await api("/api/skills",{action:"remove",name:id,agent_id:button.dataset.agentId || settingsAgentID()}); reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); }
 		catch(error){errors.set("skills",error.message)} return render();
+	}
+	if (action === "owned-delete" || action === "owned-share") {
+		try {
+			await api("/api/skills", { action, name: id, agent_id: settingsAgentID() });
+			errors.delete("owned-skills");
+			ownedSkillsView = null;
+			if (action === "owned-share") reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
+		} catch (error) { errors.set("owned-skills", error.message); }
+		return render();
 	}
 	if (action === "skill-import" || action === "skill-rescan") {
 		try { await api("/api/skills", action === "skill-import" ? {action:"import", path:sheet.querySelector("#skill-import-path")?.value || ""} : {action:"rescan"}); if(action==="skill-import")actionDrafts.delete("skill-import-path"); reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); }

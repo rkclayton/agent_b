@@ -20,6 +20,7 @@ import (
 	"harness/internal/projection"
 	"harness/internal/quietproc"
 	"harness/internal/session"
+	"harness/internal/skills"
 	"harness/internal/tools"
 	"harness/internal/updater"
 )
@@ -316,6 +317,20 @@ func (s *Server) openDelivered(w http.ResponseWriter, r *http.Request, file bool
 			writeError(w, http.StatusBadRequest, err.Error(), "deliver.exchange_folder")
 			return
 		}
+	} else if body.Scope == "agent_skill" && !pairedDeviceAuthenticated(r) && s.registry != nil {
+		chat, ok := s.registry.Get(body.SessionID)
+		if !ok {
+			writeError(w, http.StatusNotFound, "session not found", "session_id")
+			return
+		}
+		root := skills.OwnerRoot(s.agentSkillsBase(), chat.OwnerIDCopy())
+		verified, err := skills.OpenOwned(root, body.Path)
+		if err != nil {
+			writeError(w, http.StatusNotFound, "skill not found", "path")
+			return
+		}
+		verified.Close()
+		resolved = filepath.Join(root, body.Path, "SKILL.md")
 	} else if body.Scope == "recorded" && !pairedDeviceAuthenticated(r) {
 		verified, _ := s.openRecordedArtifact(body.SessionID, body.CallID, body.Path)
 		if verified == nil {

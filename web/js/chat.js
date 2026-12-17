@@ -1044,6 +1044,28 @@ function renderResponse(session, entry) {
     }
     for (const item of block.steps) {
       if (item?.type !== "tool") continue;
+      if (item.name === "agent_skill" && item.result?.ok && item.result.agent_skill_text) {
+        view.skillChanges ||= new Map();
+        let row = view.skillChanges.get(item.key);
+        if (!row) {
+          row = document.createElement("div");
+          row.className = "chat-plain-notice chat-agent-skill";
+          row.textContent = item.result.agent_skill_text;
+          const name = item.result.agent_skill_name;
+          if (name) {
+            const open = document.createElement("button");
+            open.type = "button";
+            open.textContent = "Open";
+            open.onclick = async () => {
+              try { await api("/api/open-file", { session_id: session.id, scope: "agent_skill", path: name }); }
+              catch (error) { localNotice = error.message; localAlarm = true; renderComposer(session); }
+            };
+            row.append(open);
+          }
+          view.skillChanges.set(item.key, row);
+        }
+        nodes.push(row);
+      }
       const data = item.result?.visualization;
       if (item.name === "visualization" && data) {
         const key = item.callID || item.key;

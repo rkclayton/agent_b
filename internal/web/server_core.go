@@ -255,6 +255,7 @@ func (s *Server) SetRegistry(registry *session.Registry) {
 	registry.SetProfileRoot(s.profileRoot())
 	registry.SetSkillsRoot(filepath.Join(s.profileRoot(), "skills"))
 	registry.SetSkillStateRoot(filepath.Join(s.profileRoot(), "skill-state"))
+	registry.SetAgentSkillsBase(s.agentSkillsBase())
 	if err := skills.EnsureIncluded(filepath.Join(s.profileRoot(), "skills")); err != nil {
 		log.Printf("included skills are unavailable: %v", err)
 	}
@@ -275,6 +276,9 @@ func (s *Server) profileRoot() string {
 func (s *Server) ProfileRoot() string { return s.profileRoot() }
 func (s *Server) SetWorkspaceState(manager *workspaceinfo.Manager, memories *memory.Manager) {
 	s.workspaceState, s.memoryState = manager, memories
+	if s.registry != nil {
+		s.registry.SetAgentSkillsBase(s.agentSkillsBase())
+	}
 }
 func (s *Server) SetStats(manager *stats.Manager)                 { s.statsState = manager }
 func (s *Server) SetOperatorFiles(manager *operatorfiles.Manager) { s.operatorFiles = manager }

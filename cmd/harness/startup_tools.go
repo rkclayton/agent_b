@@ -137,6 +137,7 @@ func (a *harnessApp) wireTools() {
 		shell: shellTool, fetch: fetchTool, remember: rememberTool, recall: recallTool, delegate: delegateTool,
 		service: callServiceTool, image: imageTool, process: processTool, cron: a.cronManager, code: tools.NewCode(diagnostics), source: a.web.VisualizationSource,
 		repositories: a.registry.LookupRepository,
+		agentSkill:   a.web.ChangeAgentSkill,
 	})
 	// the threshold under which a PDF is sent inline rather
 	// than read from its extracted text.
@@ -187,6 +188,7 @@ type catalogBindings struct {
 	code         *tools.Code
 	source       func(*session.Session, string) (string, bool)
 	repositories tools.RepositoryLookup
+	agentSkill   func(context.Context, *session.Session, string, string, string) (string, string, error)
 }
 
 // registeredToolCatalog fixes the order and wrappers used in every model request.
@@ -217,5 +219,6 @@ func registeredToolCatalog(cfg *config.Config, fileIdentity *tools.FileIdentity,
 		tools.NewVisualization(bound.source),
 		tools.NewAskPhoto(),
 		tools.ScheduleState{},
+		tools.AgentSkill{Change: bound.agentSkill},
 	)
 }

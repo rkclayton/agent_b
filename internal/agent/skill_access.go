@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/session"
 )
@@ -33,6 +34,12 @@ func (r *Runner) skillsDisabled(ctx context.Context, chat *session.Session) bool
 
 func (r *Runner) skillIndex(chat *session.Session, disabled bool) string {
 	if disabled || r.skills == nil {
+		return ""
+	}
+	if owner := chat.OwnerIDCopy(); config.ValidAgentOwnerID(owner) {
+		if agent, ok := r.cfg().AgentByOwnerID(owner); ok {
+			return r.skills.Index(config.AgentID(agent.Name))
+		}
 		return ""
 	}
 	return r.skills.Index(chat.AgentIDCopy())

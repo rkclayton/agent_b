@@ -166,7 +166,9 @@ Reapply and verify Host protections on an existing hardened installation before 
 The registry sends enabled tools in this stable order (registered in `cmd/harness/startup_tools.go`, dispatched by the registry in `internal/tools/tool.go`): `read_file`,
 `list_dir`, `write_file`, `edit_file`, `search`, `shell`, `remember`, `recall`, `fetch_url`, `web_search`, `run_script`, `call_service`, `delegate`,
 `cronjob`, `image`, `todo`, `ask`, `process`, `code`, `visualization`. The internal-service caller remains position 12; `delegate` remains at 13;
-`cronjob` follows at 14, `image` at 15, `todo` and `ask` at 16 and 17, `process` at 18, `code` at 19, `visualization` at 20 and `ask_photo` at 21, while every older tool retains its relative position. A persistent PowerShell tool (`powershell_session`) that once sat at 20 was removed.
+`cronjob` follows at 14, `image` at 15, `todo` and `ask` at 16 and 17, `process` at 18, `code` at 19, `visualization` at 20, `ask_photo` at 21 and `agent_skill` at 22. A persistent PowerShell tool (`powershell_session`) that once sat at 20 was removed.
+
+`agent_skill` writes or deletes a named `SKILL.md` in the chat owner's skill folder. The owner and its helpers receive those skill entries alongside the enabled shared skills. `propose_instructions` offers a complete replacement prompt for the owner and requires a new Apply decision for each proposal.
 Tool errors normally enter model context with an `error:` prefix and always produce `tool.result.ok:false`;
 a stale-view or routing refusal may instead start with `note:` while remaining an unsuccessful, unexecuted outcome.
 Documented empty/no-match results are successful outcomes.

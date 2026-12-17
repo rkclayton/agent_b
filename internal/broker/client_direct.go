@@ -18,11 +18,12 @@ import (
 // directState is the agent's direct route for one transport session
 // (docs/direct-transport-v1.md, item 34d).
 type directState struct {
-	attempt *direct.Attempt
-	route   *routeTransport
-	decided chan struct{} // closed when the route is selected
-	started time.Time
-	session *Session // the relay session it was offered on
+	attempt       *direct.Attempt
+	route         *routeTransport
+	decided       chan struct{} // closed when the route is selected
+	started       time.Time
+	session       *Session // the relay session it was offered on
+	relayFallback bool
 }
 
 // EnableDirect lets the agent offer a direct route when the device says it can
@@ -160,7 +161,7 @@ func (c *Client) offerDirect(ctx context.Context, transport Transport, hello hel
 		c.mu.Unlock()
 		return
 	}
-	state := &directState{route: route, decided: make(chan struct{}), started: c.now(), session: session}
+	state := &directState{route: route, decided: make(chan struct{}), started: c.now(), session: session, relayFallback: contains(hello.Caps, relayFallbackCap)}
 	c.directNow = state
 	c.mu.Unlock()
 	sessionID, err := hex.DecodeString(session.SessionID())
@@ -320,6 +321,59 @@ func (c *Client) leaveDirect(transport Transport, why string) {
 	if pinned {
 		c.recordEvent(fmt.Sprintf("direct route ended: %s; pinned %d s; keepalives sent %d heard %d; the broker connection stays", why, int(age/time.Second), sent, heard))
 	}
+}
+
+func (c *Client) recoverDirect(route *routeTransport) bool {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	c.mu.Lock()
+	enabled := c.directNow != nil && c.directNow.relayFallback
+	c.mu.Unlock()
+	if !enabled || route == nil {
+		return false
+	}
+	silent, ok := route.beginRecovery()
+	if !ok {
+		return false
+	}
+	c.mu.Lock()
+	c.rateRefusals, c.rateTries, c.rateSince = 0, 0, time.Time{}
+	if c.retryTimer != nil {
+		c.retryTimer.Stop()
+		c.retryTimer = nil
+	}
+	c.mu.Unlock()
+	c.endDirect()
+	c.recordEvent(fmt.Sprintf("direct route lost fell_back=relay silent_s=%.3f", silent.Seconds()))
+	c.observe(events.DirectAttempt, routeLossRecord(silent, "windows-"+strings.TrimPrefix(buildinfo.Current().Tag, "v")))
+	return true
+}
+
+func routeLossRecord(silent time.Duration, client string) map[string]any {
+	return attemptRecord(direct.Result{Stage: direct.StagePinned, Class: direct.ClassRouteLost, Took: silent}, client)
+}
+
+// sendMu spans the relay handshake and replay so new sends cannot overtake the
+// retained frames or consume the new session's counters first.
+func (c *Client) replayOnRelay(route *routeTransport, transport Transport) error {
+	route.finishRecovery()
+	c.mu.Lock()
+	ids := append([]string(nil), c.pendingOrder...)
+	c.dropped = nil
+	c.mu.Unlock()
+	for _, id := range ids {
+		c.mu.Lock()
+		delivery := c.pending[id]
+		c.mu.Unlock()
+		if delivery == nil {
+			continue
+		}
+		err := c.sendLocked(delivery.MessageID, delivery.Plaintext, transport, deliverySend{hold: delivery.hold, reply: delivery.reply, replay: delivery})
+		if err := c.relayRefusedResend(id, delivery, err); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // endDirect forgets the transport session's attempt; the next transport

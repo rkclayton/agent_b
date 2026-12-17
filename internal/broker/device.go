@@ -27,6 +27,27 @@ import (
 // intent bound, and Send waits for room (item 2wq).
 const maxDeviceInbox = 256
 
+// Keep more receipts than the sender can have outstanding. They survive a Noise
+// session change on this link, including an ACK lost with the direct route.
+const maxDeliveryReceipts = 1024
+
+type deliveryReceipts struct {
+	ids  map[string]bool
+	keys [maxDeliveryReceipts]string
+	next int
+}
+
+func (r *deliveryReceipts) contains(id string) bool { return r.ids[id] }
+
+func (r *deliveryReceipts) add(id string) {
+	if r.ids == nil {
+		r.ids = make(map[string]bool, maxDeliveryReceipts)
+	}
+	delete(r.ids, r.keys[r.next])
+	r.keys[r.next], r.ids[id] = id, true
+	r.next = (r.next + 1) % len(r.keys)
+}
+
 // deliveryLifetime is the broker's: an intent or relayed message unacknowledged this long
 // is dropped (agent_b_server internal/broker/server.go:47). A retained message older than
 // this frees its slot even if the broker never says DELIVERY_EXPIRED (item 2wq).
@@ -50,6 +71,7 @@ type DeviceClient struct {
 	session   *Session
 	counter   uint64
 	pending   map[string]devicePending
+	order     uint64
 	counts    Counters
 	pairing   *devicePairing // between BeginPair and ConfirmPair
 	client    string
@@ -84,6 +106,7 @@ type DeviceClient struct {
 }
 
 type devicePending struct {
+	order     uint64
 	plaintext []byte
 	sent      time.Time
 	session   string // the one it was last sealed under
@@ -332,6 +355,8 @@ func (d *DeviceClient) authenticate(ctx context.Context, t Transport) error {
 
 func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []byte, event func(string)) (serveErr error) {
 	b64, p, me := base64.RawURLEncoding, d.Pairing(), d.identity.KeyID()
+	route := asRoute(t)
+	var accepted deliveryReceipts
 	var opening *Session
 	var openedAt time.Time
 	defer func() {
@@ -342,6 +367,9 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 	for {
 		raw, err := t.Receive(ctx)
 		if err != nil {
+			if route != nil && errors.Is(err, errRouteLost) && ctx.Err() == nil && (route.endpointMode() == routeRecovering || d.recoverDirect(route, event)) {
+				continue
+			}
 			return err
 		}
 		frame, err := Decode(raw)
@@ -376,6 +404,9 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 				if err != nil {
 					return err
 				}
+				if route != nil && route.fromRelay && route.Pinned() {
+					d.recoverDirect(route, event)
+				}
 				out.Noise, out.Signature = b64.EncodeToString(m2), b64.EncodeToString(opening.ConfirmSignature())
 			} else {
 				if opening == nil {
@@ -392,19 +423,10 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 				// SESSION_READY is queued before the session is published, so no Send can
 				// put a CIPHERTEXT ahead of it (item 2wp).
 				out.SessionID, out.Confirmation = opening.SessionID(), b64.EncodeToString(sealed)
-				if err := deviceSend(t, FrameSessionReady, out); err != nil {
+				recovering := route != nil && route.endpointMode() == routeRecovering
+				if err := d.readySession(t, route, out, opening, ctx, recovering); err != nil {
 					return err
 				}
-				d.mu.Lock()
-				record := d.sessionRecordLocked("replaced")
-				d.session, d.counter = opening, 1 // the sealed ready was counter 0
-				d.rateHold = false                // what was kept is sealed again under this session
-				d.stats = &deviceSessionStats{ctx: ctx, started: d.now(), sentAt: make(map[string]time.Time)}
-				d.mu.Unlock()
-				if record != nil {
-					d.observe("link.session", record)
-				}
-				go d.resendStale(ctx, t, opening)
 				// item 34d: a handshake that came on the direct channel pins the route;
 				// one on the relay is where the device offers to go direct
 				if route := asRoute(t); route != nil && route.endpointMode() == routePinning {
@@ -414,7 +436,9 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 				}
 				opening = nil
 				openedAt = time.Time{}
-				event("session " + out.SessionID[:8])
+				if !recovering {
+					event("session " + out.SessionID[:8])
+				}
 				continue
 			}
 			if err := deviceSend(t, kind, out); err != nil {
@@ -446,10 +470,13 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 			d.mu.Unlock()
 			// full is not acknowledged, so the broker keeps it in flight, and the link
 			// ends saying so.
-			select {
-			case inbox <- plaintext:
-			default:
-				return fmt.Errorf("broker: %d received messages not yet handled", maxDeviceInbox)
+			if !accepted.contains(in.MessageID) {
+				select {
+				case inbox <- plaintext:
+					accepted.add(in.MessageID)
+				default:
+					return fmt.Errorf("broker: %d received messages not yet handled", maxDeviceInbox)
+				}
 			}
 			if err := deviceSend(t, FrameAck, IDOnlyFrame{PairingID: in.PairingID, SessionID: in.SessionID, MessageID: in.MessageID}); err != nil {
 				return err
@@ -554,6 +581,39 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 			return fmt.Errorf("broker: unexpected frame 0x%02x", frame.Type)
 		}
 	}
+}
+
+func (d *DeviceClient) readySession(t Transport, route *routeTransport, ready SessionFrame, session *Session, ctx context.Context, recovering bool) error {
+	if recovering {
+		d.sendMu.Lock()
+		defer d.sendMu.Unlock()
+	}
+	if err := deviceSend(t, FrameSessionReady, ready); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	var record map[string]any
+	if !recovering {
+		record = d.sessionRecordLocked("replaced")
+		d.stats = &deviceSessionStats{ctx: ctx, started: d.now(), sentAt: make(map[string]time.Time)}
+	} else {
+		d.seenAttempts = nil
+		d.rateRefusals, d.rateTries, d.rateSince = 0, 0, time.Time{}
+		if d.rateTimer != nil {
+			d.rateTimer.Stop()
+			d.rateTimer = nil
+		}
+	}
+	d.session, d.counter, d.rateHold = session, 1, false // SESSION_READY spent counter zero
+	d.mu.Unlock()
+	if record != nil {
+		d.observe("link.session", record)
+	}
+	if recovering {
+		return d.replayOnRelay(route, t)
+	}
+	go d.resendStale(ctx, t, session)
+	return nil
 }
 
 // RegisterPush registers this device's own push token with the broker (item 2ww), on
@@ -713,11 +773,15 @@ func (d *DeviceClient) sendHandle(ctx context.Context, plaintext []byte, given *
 }
 
 func (d *DeviceClient) seal(t Transport, messageID, plaintext []byte, resend bool, handles ...*DeviceDelivery) error {
+	d.sendMu.Lock()
+	defer d.sendMu.Unlock()
+	return d.sealLocked(t, messageID, plaintext, resend, handles...)
+}
+
+func (d *DeviceClient) sealLocked(t Transport, messageID, plaintext []byte, resend bool, handles ...*DeviceDelivery) error {
 	if WaitsForDirect(plaintext) && d.Route() != RouteDirect {
 		return ErrDirectRouteRequired // item 352: never sealed for the relay
 	}
-	d.sendMu.Lock()
-	defer d.sendMu.Unlock()
 	d.mu.Lock()
 	if resend {
 		if _, held := d.pending[hexID(messageID)]; !held {
@@ -759,7 +823,8 @@ func (d *DeviceClient) seal(t Transport, messageID, plaintext []byte, resend boo
 		if len(handles) > 0 {
 			h = handles[0]
 		}
-		d.pending[frame.MessageID] = devicePending{plaintext: plaintext, sent: d.now(), session: frame.SessionID, delivery: h, wire: wire, counter: counter, deferred: d.rateHold && !resend}
+		d.order++
+		d.pending[frame.MessageID] = devicePending{order: d.order, plaintext: plaintext, sent: d.now(), session: frame.SessionID, delivery: h, wire: wire, counter: counter, deferred: d.rateHold && !resend}
 	}
 	if d.rateHold && !resend {
 		// item 35k: sent behind the refused frames, by releaseDeferred
@@ -924,6 +989,8 @@ func (d *DeviceClient) resendStale(ctx context.Context, t Transport, s *Session)
 	case <-ctx.Done():
 		return
 	}
+	d.sendMu.Lock()
+	defer d.sendMu.Unlock()
 	type stale struct {
 		id        string
 		plaintext []byte
@@ -942,7 +1009,7 @@ func (d *DeviceClient) resendStale(ctx context.Context, t Transport, s *Session)
 	slices.SortFunc(resend, func(a, b stale) int { return a.sent.Compare(b.sent) })
 	for _, message := range resend {
 		messageID, _ := hex.DecodeString(message.id)
-		err := d.seal(t, messageID, message.plaintext, true)
+		err := d.sealLocked(t, messageID, message.plaintext, true)
 		if errors.Is(err, ErrDirectRouteRequired) {
 			d.holdAgain(message.id)
 			continue

@@ -1,9 +1,12 @@
 package broker
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,7 +25,9 @@ type deviceDirect struct {
 
 // DirectHello is the app unit the device sends upstream on a new relay session
 // to say it can take a direct route (§ 3).
-var DirectHello = []byte(`{"v":1,"kind":"direct.hello","version":1,"caps":["dc-v1","keepalive-15"]}`)
+const relayFallbackCap = "relay-fallback"
+
+var DirectHello = []byte(`{"v":1,"kind":"direct.hello","version":1,"caps":["dc-v1","keepalive-15","` + relayFallbackCap + `"]}`)
 
 // EnableDirect lets the device answer the agent's offers (§ 3); stun is the
 // broker host's STUN address, "host:3478". The device then sends DirectHello
@@ -289,4 +294,51 @@ func (d *DeviceClient) endDirect() {
 			d.directDone(state, direct.Result{Stage: direct.StageEligible, Class: direct.ClassSignalingLost})
 		}
 	}
+}
+
+func (d *DeviceClient) recoverDirect(route *routeTransport, event func(string)) bool {
+	d.sendMu.Lock()
+	silent, ok := route.beginRecovery()
+	if !ok {
+		d.sendMu.Unlock()
+		return false
+	}
+	d.endDirect()
+	d.mu.Lock()
+	changed, client := d.routeChanged, d.client
+	d.mu.Unlock()
+	d.sendMu.Unlock()
+	if changed != nil {
+		changed(RouteRelay)
+	}
+	event(fmt.Sprintf("direct route lost fell_back=relay silent_s=%.3f", silent.Seconds()))
+	d.observe(events.DirectAttempt, routeLossRecord(silent, strings.ReplaceAll(client, "/", "-")))
+	return true
+}
+
+func (d *DeviceClient) replayOnRelay(route *routeTransport, transport Transport) error {
+	route.finishRecovery()
+	type retained struct {
+		id string
+		devicePending
+	}
+	d.mu.Lock()
+	units := make([]retained, 0, len(d.pending))
+	for id, pending := range d.pending {
+		units = append(units, retained{id, pending})
+	}
+	d.mu.Unlock()
+	slices.SortFunc(units, func(a, b retained) int { return cmp.Compare(a.order, b.order) })
+	for _, unit := range units {
+		messageID, _ := hex.DecodeString(unit.id)
+		err := d.sealLocked(transport, messageID, unit.plaintext, true)
+		if err == ErrDirectRouteRequired {
+			d.holdAgain(unit.id)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

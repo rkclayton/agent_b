@@ -12,9 +12,10 @@ import (
 
 // Route modes of a transport session (docs/direct-transport-v1.md § 6).
 const (
-	routeRelay   = iota // every frame through the broker
-	routePinning        // the Noise handshake on the direct channel, the rest through the broker
-	routePinned         // the session's frames on the direct channel; control through the broker
+	routeRelay      = iota // every frame through the broker
+	routePinning           // the Noise handshake on the direct channel, the rest through the broker
+	routePinned            // the session's frames on the direct channel; control through the broker
+	routeRecovering        // relay handshake underway; the old ciphertext is held by the sender
 )
 
 // frameDirectOpen is never on the wire: the route transport hands it to the
@@ -39,6 +40,8 @@ type routeTransport struct {
 	readOnce sync.Once
 
 	brokerFrames chan brokerRead
+	brokerBroken bool // protected by mu
+	fromRelay    bool // the last frame returned to the single reader
 }
 
 func newRouteTransport(broker Transport) Transport {
@@ -53,7 +56,7 @@ func newRouteTransport(broker Transport) Transport {
 func sessionFrame(kind byte, mode int) bool {
 	switch kind {
 	case FrameSessionInit, FrameSessionResp, FrameSessionFinish, FrameSessionReady:
-		return mode != routeRelay
+		return mode == routePinned || mode == routePinning
 	case FrameCiphertext, FrameAck:
 		return mode == routePinned
 	}
@@ -74,9 +77,26 @@ func (r *routeTransport) direct(frame []byte) (*direct.Endpoint, bool) {
 
 func (r *routeTransport) Send(frame []byte) error {
 	if endpoint, ok := r.direct(frame); ok {
-		return endpoint.Send(frame)
+		return r.sendDirect(endpoint, frame)
+	}
+	if r.holdsData(frame) {
+		return nil
 	}
 	return r.currentBroker().Send(frame)
+}
+
+func (r *routeTransport) sendDirect(endpoint *direct.Endpoint, frame []byte) error {
+	err := endpoint.Send(frame)
+	if errors.Is(err, direct.ErrRouteClosed) && (frame[1] == FrameCiphertext || frame[1] == FrameAck) && r.endpointMode() != routePinning {
+		// Only the ordered reader can change routes. A missed ACK leaves the
+		// original unit retained for recovery, just as a missed ciphertext does.
+		return nil
+	}
+	return err
+}
+
+func (r *routeTransport) holdsData(frame []byte) bool {
+	return len(frame) > 1 && (frame[1] == FrameCiphertext || frame[1] == FrameAck) && r.endpointMode() == routeRecovering
 }
 
 func (r *routeTransport) currentBroker() Transport {
@@ -100,6 +120,7 @@ func (r *routeTransport) replaceBroker(broker Transport) {
 	r.mu.Lock()
 	old := r.broker
 	r.broker = broker
+	r.brokerBroken = false
 	r.mu.Unlock()
 	if old != nil && old != broker {
 		_ = old.Close(1000, "replaced")
@@ -151,6 +172,7 @@ func (r *routeTransport) fail(err error) {
 // broker read is ever cancelled (a cancelled WebSocket read closes the socket).
 func (r *routeTransport) Receive(ctx context.Context) ([]byte, error) {
 	r.readOnce.Do(func() { go r.readBroker() })
+	r.fromRelay = false
 	select {
 	case frame := <-r.inbox:
 		return frame, nil
@@ -162,6 +184,7 @@ func (r *routeTransport) Receive(ctx context.Context) ([]byte, error) {
 	case frame := <-r.inbox:
 		return frame, nil
 	case read := <-r.brokerFrames:
+		r.fromRelay = true
 		if read.err != nil && r.Pinned() {
 			return nil, &brokerLost{err: read.err}
 		}
@@ -188,6 +211,13 @@ func (r *routeTransport) readFrom(broker Transport) {
 	}()
 	for {
 		frame, err := broker.Receive(ctx)
+		if err != nil {
+			r.mu.Lock()
+			if r.broker == broker {
+				r.brokerBroken = true
+			}
+			r.mu.Unlock()
+		}
 		select {
 		case r.brokerFrames <- brokerRead{frame: frame, err: err}:
 		case <-r.stopped:
@@ -201,6 +231,9 @@ func (r *routeTransport) readFrom(broker Transport) {
 
 // fromDirect is the channel's receive callback.
 func (r *routeTransport) fromDirect(frame []byte) {
+	if r.endpointMode() == routeRecovering {
+		return
+	}
 	select {
 	case r.inbox <- frame:
 	case <-r.stopped:
@@ -225,6 +258,33 @@ func (r *routeTransport) attach(endpoint *direct.Endpoint) {
 func (r *routeTransport) pin() {
 	r.mu.Lock()
 	r.mode, r.pinnedAt = routePinned, time.Now()
+	r.mu.Unlock()
+}
+
+func (r *routeTransport) beginRecovery() (time.Duration, bool) {
+	r.mu.Lock()
+	endpoint := r.endpoint
+	if r.brokerBroken || r.mode != routePinned || endpoint == nil {
+		r.mu.Unlock()
+		return 0, false
+	}
+	r.endpoint, r.mode = nil, routeRecovering
+	r.mu.Unlock()
+	silent := endpoint.Silent(time.Now())
+	_ = endpoint.Close()
+	for len(r.inbox) != 0 {
+		<-r.inbox
+	}
+	select {
+	case <-r.failed:
+	default:
+	}
+	return silent, true
+}
+
+func (r *routeTransport) finishRecovery() {
+	r.mu.Lock()
+	r.mode = routeRelay
 	r.mu.Unlock()
 }
 
@@ -363,7 +423,10 @@ func (g *generationalRoute) Generation() uint64 { return g.currentQueue().Genera
 func (g *generationalRoute) DropData() [][]byte { return g.currentQueue().DropData() }
 func (g *generationalRoute) SendFor(generation uint64, frame []byte) error {
 	if endpoint, ok := g.direct(frame); ok {
-		return endpoint.Send(frame)
+		return g.sendDirect(endpoint, frame)
+	}
+	if g.holdsData(frame) {
+		return nil
 	}
 	return g.currentQueue().SendFor(generation, frame)
 }

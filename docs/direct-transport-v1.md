@@ -2,6 +2,8 @@
 
 Version 1, revision 7 (item 35l, 2026-12-16) defines the two-destination NAT observation in § 5 and adds its optional class to the sealed gathering and end messages.
 
+Version 1, revision 8 (item 362) preserves application delivery over the held relay after a direct route is lost (§ 8).
+
 Version 1, revision 6 (item 35q, 2026-12-08): § 8 says that a pinned route also ends when the broker reports the other end gone or connected again, and that neither that nor a lost route closes the broker connection. Revision 5 (item 35s, 2026-12-08): each end states in its `caps` the largest session-channel message it accepts, `max-message-<bytes>` (§ 3), and a sender never puts a larger message on the route (§ 11); an end that states nothing is taken as accepting 262,144 bytes. Nothing else changes, and a revision-4 end interoperates. Revision 4 (item 352, 2026-12-07): decisions D9 and D10 are DECIDED by the operator on 2026-12-06 — the relay kind list, the error word, the route words, the failure owners and the user sentences stand as written, the PROPOSAL marks are gone from § 7.1 and § 9, and § 7.1 gives the error's status and says a waiting unit starts by itself. Revision 3 (item 34d check 7, 2026-12-06): the vectors' refusal expectations name the broker frame `DIRECT_REFUSED` and its `reason` (they read "ERROR direct_stale" and "ERROR direct_replay", which no table row names; the server followed the table). Revision 2 (item 34t, 2026-12-06): the five signaling frames are renumbered `0x50`–`0x54` because the first text gave them `0x30`–`0x34`, and `0x30`/`0x31` are protocol v1's live `REVOKE`/`REVOKED`; § 7.1 says where the route a user sees comes from; § 9.1 gives the telemetry `client` form; § 5 names the STUN service as new public host work. Nothing was built against revision 1. Status: the contract the PC, the broker and both phone clients build against for item
 34d. The vectors are [`direct-transport-v1-vectors.json`](direct-transport-v1-vectors.json). Where
 this document and an order differ, this document wins. The decisions it makes that item 34d left
@@ -52,6 +54,7 @@ array of fixed words:
 | --- | --- |
 | `dc-v1` | direct route as this document defines it |
 | `keepalive-15` | sends a direct keepalive every 15 seconds (section 8) |
+| `relay-fallback` | accepts a fresh relay Noise handshake after direct loss and moves retained units across it (§ 8). The device advertises this in `direct.hello`. |
 | `max-message-<n>` | `<n>`, in decimal ASCII digits, is the largest session-channel message this end accepts (section 11; revision 5) |
 
 `max-message-<n>` travels in `caps` because an end that does not know a word keeps it as it is:
@@ -259,10 +262,9 @@ not chat activity. 15 seconds is below the shortest common carrier UDP mapping t
 seconds), so the route's NAT mapping stays open on cellular.
 
 The route is LOST when nothing — keepalive or frame — has arrived on it for 45 seconds, three
-intervals. Then the end closes the channel and starts a fresh setup through the broker (a new
-transport session, section 2) and resumes with `chat.open` `have` its cursor and the request ids it
-already used; the response window and `message_id` deduplication make a resend safe. If the setup
-does not reach `route_pinned`, the relay carries the session.
+intervals. When the relay is healthy, the client carries on with the current application session
+using the relay handshake and replay below. A full relay reconnection still resumes with
+`chat.open`, its `have` cursor and the request IDs already used.
 
 A pinned route also ends when the broker's `PEER` reports the other end gone or connected again:
 the route belonged to the connection that went. The agent closes the channel, and its next
@@ -276,8 +278,10 @@ need it. The two keepalives are separate: the direct one never passes through th
 | Direct route | Broker connection | What the end does |
 | --- | --- | --- |
 | healthy | lost | keep the direct route; reconnect to the broker with the existing backoff; if it has not re-authenticated with an active pairing within 120 seconds, close the direct route (section 10) |
-| lost | healthy | fresh setup through the broker, then relay if it fails |
+| lost | healthy | close the direct channel only. Keep both authenticated relay connections and the application delivery session. Run a fresh Noise handshake on the relay and replay unacknowledged relay-sized units in their send order with their original message IDs. A receiver acknowledges a repeated ID once more and delivers it to the application at most once. Then offer a new direct route through the existing signaling path. |
 | lost | lost | reconnect to the broker; then section 2 |
+
+The agent initiates the relay handshake. A device can switch after its own loss timer or after verifying the agent's `SESSION_INIT` received through the held relay. The broker validates the relay session ID and counter, so direct-channel ciphertext is always resealed with the new relay keys. Until the relay keys are installed, retain sends locally. Replay precedes new sends. Units reserved for direct remain held. A peer that omits `relay-fallback` uses the previous recovery path. The local route-loss record names `fell_back=relay` and seconds silent. Shared `direct.attempt` carries the existing `route_lost` class and the silence duration in `ms`.
 
 ## 9 Stages and failure classes
 

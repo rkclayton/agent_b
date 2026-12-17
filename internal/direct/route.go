@@ -318,15 +318,22 @@ func (e *Endpoint) PeerMax() int {
 	return e.peerMax
 }
 
+// ErrRouteClosed means the data channel is unavailable.
+var ErrRouteClosed = errors.New("direct: the route is closed")
+
 // Send writes one message on the session channel (stream 0).
 func (e *Endpoint) Send(data []byte) error {
 	e.mu.Lock()
 	session, closed := e.session, e.closed
 	e.mu.Unlock()
 	if closed || session == nil {
-		return errors.New("direct: the route is closed")
+		return ErrRouteClosed
 	}
-	return session.Send(data)
+	err := session.Send(data)
+	if err != nil && (errors.Is(err, webrtc.ErrDataChannelNotOpen) || session.ReadyState() != webrtc.DataChannelStateOpen) {
+		return ErrRouteClosed
+	}
+	return err
 }
 
 // WaitBuffered returns once fewer than limit bytes wait in the session channel to be

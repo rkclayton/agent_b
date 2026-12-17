@@ -876,7 +876,9 @@ func (c *Client) establish(ctx context.Context, transport Transport) error {
 	}
 	c.sendCount = 1 // the sealed finish was counter 0
 	c.epoch = 0
-	c.link = &linkSessionStats{started: c.now(), sentAt: map[string]time.Time{}}
+	if route := asRoute(transport); route == nil || route.endpointMode() != routeRecovering {
+		c.link = &linkSessionStats{started: c.now(), sentAt: map[string]time.Time{}}
+	}
 	c.status.SessionID = session.SessionID()
 	c.mu.Unlock()
 	return nil
@@ -1041,6 +1043,12 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 	var retryAt time.Time
 	openSession := func() error {
 		retryAt = time.Time{}
+		route := asRoute(transport)
+		recovering := route != nil && route.endpointMode() == routeRecovering
+		if recovering {
+			c.sendMu.Lock()
+			defer c.sendMu.Unlock()
+		}
 		peerStarted := c.now()
 		c.peerRestarts = true
 		err := c.establish(ctx, transport)
@@ -1092,6 +1100,9 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 				c.recordEvent("PEER connected=false ignored: it came before this handshake's SESSION_READY")
 			}
 		}
+		if recovering {
+			return c.replayOnRelay(route, transport)
+		}
 		if err := c.resendDropped(transport); err != nil {
 			return err
 		}
@@ -1118,6 +1129,12 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 			}
 		}
 		if errors.Is(err, errRouteLost) && ctx.Err() == nil {
+			if c.recoverDirect(asRoute(transport)) {
+				if err := openSession(); err != nil {
+					return err
+				}
+				continue
+			}
 			// item 35q: a silent direct route ends alone; the broker connection stays and
 			// the next handshake starts on it
 			if stopSession != nil {
@@ -1399,12 +1416,16 @@ func (c *Client) Send(messageID, plaintext []byte, transport Transport) error {
 }
 
 func (c *Client) send(messageID, plaintext []byte, transport Transport, options deliverySend) error {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	return c.sendLocked(messageID, plaintext, transport, options)
+}
+
+func (c *Client) sendLocked(messageID, plaintext []byte, transport Transport, options deliverySend) error {
 	// item 352: a unit of a waiting kind is never sealed for the relay (§ 7.1)
 	if WaitsForDirect(plaintext) && c.Route() != RouteDirect {
 		return ErrDirectRouteRequired
 	}
-	c.sendMu.Lock()
-	defer c.sendMu.Unlock()
 	id := hexID(messageID)
 	c.mu.Lock()
 	session := c.session

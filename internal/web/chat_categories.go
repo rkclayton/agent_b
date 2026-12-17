@@ -29,15 +29,16 @@ func (s *Server) chatCategories(store *chatstore.Store, entries []chatstore.Entr
 	for _, entry := range entries {
 		existing[entry.Metadata.ID] = true
 	}
-	_ = categories.Prune(existing)
 	keys := map[string]string{}
 	for _, item := range s.registry.ListEntries() {
+		existing[item.ID] = true
 		if item.Scratch {
 			keys[item.ID] = ""
 		} else {
 			keys[item.ID] = chatstore.WorkspaceKey(item.Workspace)
 		}
 	}
+	_ = categories.Prune(existing)
 	view, err := categories.View(keys)
 	if err != nil {
 		view = chatstore.CategoryView{}

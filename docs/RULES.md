@@ -168,8 +168,9 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Cursor-paged reads | A page with no records repeats the cursor just used. The read ends as partial. | `empty page repeated its cursor` | service batch reads | planner, item 36w |
 | Command output | A script or command exits while a background process holds its output open. The call returns with the captured output. | `A background process kept the output pipe open.` | shell, run_script, process | planner, item 36z |
 | **Evaluate** |  |  |  |  |
-| Evaluate's requests | Only when you press Eval (and in setup, where it already runs): the capability checks, ten one-call briefs with reasoning off, then short requests sent one, two, four and eight at once, stopping at the first level a request is refused or dropped or the total tokens per second is not a tenth above the level below. Never at start and never on a run. What each did is kept in the evaluation's log file in AgentB's data, not on the screen. | `runs at once: measured` | Models → model → Eval | planner, item 356 |
+| Evaluate's requests | Pressing Eval runs capability checks, ten one-call briefs with reasoning off, then short requests sent one, two, four and eight at once. The measurement stops at the first refused or dropped request or when total tokens per second rises by at most a tenth. The evaluation log keeps the details. | `runs at once: measured` | Models → model → Eval | planner, item 356 |
 | Values Evaluate sets | When Eval ends it shows one grade: A, all ten briefs answered with a well-formed call; B, eight or nine; C, five to seven; F, fewer, or the test could not run. Runs at once you have not typed uses the measured number; a number you typed is kept and the measured one is shown beside it as recommended, which Recommended applies. The context window the server reports is recommended beside the context size; when it reports none, none is recommended. | `grade ` | Models → model → Eval, Recommended | planner, item 356 |
+| Initial server capacity | After a new server's first completed chat answer, short background requests measure one through eight at once, up to a twelve-second deadline. A typed value or manual evaluation takes precedence. If the baseline fails, the server keeps its prior capacity behavior. | `automatic model capacity:` | Models → server → Runs at once | planner, item 3aa |
 | **Schedules** |  |  |  |  |
 | Later try when the model never answered | A scheduled run ends before any model answer because its model server refused or dropped the connection on each of the run's own tries. It is not the job's run for its period: the job is tried again 5, 15 and 30 minutes later while the period lasts, and only the last failure is counted and notified, once. A run you stop, or one that reached the model, is counted as before. | `The model server did not answer` | always | planner, item 355 |
 
@@ -192,7 +193,7 @@ cmd/harness 1616 244d55811602941b71291d57cadb36bf5b47c3f6007f9d87cbd4ad05bc3a2d7
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1794 7c0b282eb2a7955221b4e0f801db94c9ce6543b14cc84762ffc2804bfc16c34d
+internal/agent 1795 8f651f1ede6b042d5be8b1a621e080b3e2c4c0cd0a06e46f2211e63aa9449e89
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1070 e2165853d933de8153d7703e8f9ef5646b347abcb5628ba254776eb6675f2159
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -219,14 +220,14 @@ internal/nativepolicy 282 9d7197f6eadc466e943660ea8748faec3f9d58c95f14d2dbd077ad
 internal/notifications 82 f1f30bf5ca259737a2e96c95890f9b05cc1289b15805d7110625e92666cc9386
 internal/ocr 101 99fe6e125fc5bd866ddd80611514fdffe579246f67f6ba302aef6bae4870b7de
 internal/operatorfiles 89 7abfd7dbe07ef102ace2268c8e444941ebe16418181543df72a84e1e80dfadcd
-internal/probe 165 e58a5bc4d0221c838cb396ddf4251e421a3c47892d538c240c7dcf22edc10d24
+internal/probe 167 d975cea86555908220cceef0a37611658ec0395011ee5a0fdedbe54d0932a105
 internal/profiles 140 e1fcd9138f8d87a85917ee2a855e742502d46c9940cbe2c822ba744c8874226e
 internal/projection 563 d3bfeeb08bcb2f88df7f7ea1fa12e8cd0a18dc8e9d1ef8e201cebc3ab9d79b1c
 internal/projectorpins 147 2bcb3de2c55df558ec4c2fb752681b66f96f269db19d0c01d00effb3e02ac822
 internal/quietproc 11 c2346112392b5bec3dcaec831af3b8a2d19ceb3a41b3760dbbbedb6a7483de6f
 internal/recorder 111 5e7502633399f3ab70bd48786b51bfe6e60e2c38a766e37a04ca9e3dbfea6e3e
 internal/serviceaccount 24 729b54ebfd96a519d195397cbc8be0ba9f1e82ea666b02d271d4c31e67e90701
-internal/session 712 9db222a490f90cebe95afee4758652a02157602c45326e34ca247b5a23521b7d
+internal/session 712 3f4bbd42f12098d2205775fc13f820cf2359099e76914e420ef4104e4916849d
 internal/signing 36 7fa2c46c790ae7c3a1503f57f19595ae386dd078b6ad9cba66eb25c59c1764f7
 internal/skills 84 1d138d7aa1347bfc7d9c9bef7fbd2a6e46323128b61403028e2630de6d0e6d75
 internal/stats 92 f8ddc244fb556e0580f6890fdc3f1c332ab6890137312d35bbd842f761f3a2a9
@@ -234,6 +235,6 @@ internal/telemetry 86 c210384013d51ceb8b6f8663e5070108f27c20023c125c590845aaab7e
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 4441 17f1d9b7b17d31ec8bb166cd95d2f4e19dad57225282723632854a0674d93c80
 internal/updater 275 e80a09873667eddfe1039029817acce66b96f67eaa7b9c5bbeb845cced214452
-internal/web 4632 f66d1534629cb53f04c2ab74675c7581720033a1b64597649870f92e8e485b43
+internal/web 4641 7f310c8ba124d00115655af5458ca9c14a7bf967ae682bca1cf5b21ca4444ea7
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

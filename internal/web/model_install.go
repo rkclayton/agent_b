@@ -176,6 +176,7 @@ func (s *Server) installedModelReady(_ context.Context, state modelinstall.State
 	if !replaced {
 		next.Connections = append(next.Connections, connection)
 	}
+	markNewServerCapacity(s.cfg.Connections, next.Connections)
 	if len(next.Agents) == 0 {
 		next.Agents = config.Defaults(next.Workspace).Agents
 	}

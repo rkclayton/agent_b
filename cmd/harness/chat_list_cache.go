@@ -142,7 +142,7 @@ func registerDeferredChat(writers *events.Writers, registry *session.Registry, b
 		return value, err
 	})
 	registry.DeferChat(session.ListEntry{Created: created, Scratch: view.Scratch,
-		ID: view.ID, Label: view.Label, AgentID: view.AgentID, Workspace: view.WorkspaceDir,
+		ID: view.ID, Label: view.Label, AgentID: view.AgentID, Workspace: view.WorkspaceDir, Role: view.Role,
 		Status: view.Run.Status, Closed: view.Closed,
 	}, func() {
 		snapshot, err := load()

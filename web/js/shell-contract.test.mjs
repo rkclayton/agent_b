@@ -23,7 +23,7 @@ test("browser code has no native prompt, confirm or alert dialogs 2xr", () => {
 
 test("File owns New category and the sidebar keeps New chat and Search", () => {
   assert.match(shell, /newCategory: \(\) =>/);
-  assert.match(shell, /listActions\.append\(newChatButton, searchChatsButton\)/);
+  assert.match(shell, /listActions\.append\(newChatButton, newFolderButton, searchChatsButton, scheduledChats, archivedChats\)/);
   assert.doesNotMatch(shell, /chat-list-menu-button|chat-list-new-folder/);
   assert.match(shell, /listTop\.prepend\(listActions\)/);
 });

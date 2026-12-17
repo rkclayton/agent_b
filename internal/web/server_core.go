@@ -87,47 +87,50 @@ type Server struct {
 	mutationToken      string
 	// submissions already answered, so a phone's retry does not start a
 	// second run.
-	submissions        *idempotentSubmissions
-	operatorState      operatorState
-	browserSession     string
-	installModelMu     sync.Mutex
-	browserData        func(bool) (int64, error)
-	openFolder         func(string) error
-	openFile           func(string) error
-	attachmentState    attachmentState
-	phoneUpload        phoneTransfer
-	phoneDownload      phoneTransfer
-	phoneAccess        phoneAccessState
-	captureJobs        captureJobs
-	stopCaptureWatch   func()
-	captureBatchMu     sync.Mutex
-	phonePhotos        phonePhotoState
-	detectLocal        func(context.Context, string) (any, error)
-	workspaceState     *workspaceinfo.Manager
-	memoryState        *memory.Manager
-	speech             speechProbe
-	speechCommand      func(context.Context, string, ...string) *exec.Cmd
-	modelInstaller     *modelinstall.Manager
-	kokoro             kokoroPack
-	models             *modelinstall.Controller
-	pageMeasurements   pageMeasurementState
-	statsState         *stats.Manager
-	operatorFiles      *operatorfiles.Manager
-	profiles           *profiles.Manager
-	profileChanged     func(string) error
-	fontState          fontState
-	connectionChecks   connectionCheckState
-	imageHealth        tools.ImageHealth
-	pendingConnections pendingAgentConnectionState
-	tryAgentIdle       func(string) bool
-	hostWindowAction   func(string, string) bool
-	appQuit            func()
-	startedAt          string
-	chatState          chatState
-	agentChangeMu      sync.Mutex
-	chatDeleteMu       sync.Mutex
-	fileUndo           *tools.FileUndoStore
-	languageSetup      *tools.LanguageSetup
+	submissions         *idempotentSubmissions
+	operatorState       operatorState
+	browserSession      string
+	installModelMu      sync.Mutex
+	browserData         func(bool) (int64, error)
+	openFolder          func(string) error
+	openFile            func(string) error
+	attachmentState     attachmentState
+	phoneUpload         phoneTransfer
+	phoneDownload       phoneTransfer
+	phoneAccess         phoneAccessState
+	captureJobs         captureJobs
+	stopCaptureWatch    func()
+	captureBatchMu      sync.Mutex
+	phonePhotos         phonePhotoState
+	detectLocal         func(context.Context, string) (any, error)
+	workspaceState      *workspaceinfo.Manager
+	memoryState         *memory.Manager
+	speech              speechProbe
+	speechCommand       func(context.Context, string, ...string) *exec.Cmd
+	modelInstaller      *modelinstall.Manager
+	kokoro              kokoroPack
+	models              *modelinstall.Controller
+	pageMeasurements    pageMeasurementState
+	autoCapacityContext context.Context
+	autoCapacityActive  map[[32]byte]bool
+	autoCapacityWorkers sync.WaitGroup
+	statsState          *stats.Manager
+	operatorFiles       *operatorfiles.Manager
+	profiles            *profiles.Manager
+	profileChanged      func(string) error
+	fontState           fontState
+	connectionChecks    connectionCheckState
+	imageHealth         tools.ImageHealth
+	pendingConnections  pendingAgentConnectionState
+	tryAgentIdle        func(string) bool
+	hostWindowAction    func(string, string) bool
+	appQuit             func()
+	startedAt           string
+	chatState           chatState
+	agentChangeMu       sync.Mutex
+	chatDeleteMu        sync.Mutex
+	fileUndo            *tools.FileUndoStore
+	languageSetup       *tools.LanguageSetup
 	// session-less events a device was not sent, by type (item 2wt).
 	deviceDroppedMu sync.Mutex
 	deviceDropped   map[string]int64
@@ -178,8 +181,16 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 	server.app.SetSink(server.queueRunTelemetry)
 	server.app.Resources = server.resourceProbe
 	appContext, stopApp := context.WithCancel(context.Background())
+	server.autoCapacityContext = appContext
+	server.autoCapacityActive = make(map[[32]byte]bool)
 	appDone := make(chan struct{})
-	server.stopApp = func() { stopApp(); <-appDone }
+	server.stopApp = func() {
+		stopApp()
+		server.mu.Lock()
+		server.mu.Unlock()
+		server.autoCapacityWorkers.Wait()
+		<-appDone
+	}
 	go func() { defer close(appDone); server.app.Run(appContext) }()
 	if bus != nil {
 		bus.SetObserver(func(event events.Event) { server.recorder.Observe(event); server.app.Observe(event) })
@@ -297,6 +308,7 @@ func (s *Server) SetRuntime(scheduler *agent.Scheduler, runner *agent.Runner, pr
 	s.runner = runner
 	s.prompt = prompt
 	if scheduler != nil {
+		scheduler.SetRunAnsweredCallback(s.measureInitialCapacity)
 		scheduler.SetAgentIdleCallback(func(agentID string) {
 			s.applyPendingAgentConnection(agentID)
 			s.applyPendingSessionAgents()

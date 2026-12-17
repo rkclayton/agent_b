@@ -30,9 +30,17 @@ type ConcurrencySend func(context.Context) (tokens int, err error)
 
 // MeasureConcurrency returns the measured number of runs at once and each level's step.
 func MeasureConcurrency(ctx context.Context, send ConcurrencySend) (int, []ConcurrencyStep) {
+	return measureConcurrency(ctx, send, ConcurrencyLevels)
+}
+
+func MeasureInitialConcurrency(ctx context.Context, send ConcurrencySend) (int, []ConcurrencyStep) {
+	return measureConcurrency(ctx, send, []int{1, 2, 3, 4, 5, 6, 7, 8})
+}
+
+func measureConcurrency(ctx context.Context, send ConcurrencySend, levels []int) (int, []ConcurrencyStep) {
 	measured, previous := 1, 0.0
 	var steps []ConcurrencyStep
-	for _, level := range ConcurrencyLevels {
+	for _, level := range levels {
 		if ctx.Err() != nil {
 			steps = append(steps, ConcurrencyStep{Level: level, Failure: "stopped"})
 			break

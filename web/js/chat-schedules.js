@@ -1,8 +1,16 @@
-import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
 
 let byChat = new Map(), legacy = [], refreshPending, refreshAgain;
 let api;
+export function createTimerIcon() {
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(icon.namespaceURI, "path");
+  path.setAttribute("d", "M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM12 7.5V12l3 2");
+  icon.append(path);
+  return icon;
+}
 const listeners = new Set();
 const local = (date) => date ? new Date(date).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : "";
 const node = (tag, text, className) => {
@@ -172,7 +180,7 @@ export function patchScheduleRobot(host, id, openRun) {
     button.type = "button";
     button.setAttribute("aria-haspopup", "dialog");
     button.setAttribute("aria-expanded", "false");
-    button.append(createAgentRobot(document));
+    button.append(createTimerIcon());
     host.append(button);
     const open = (event) => { event.preventDefault(); event.stopPropagation(); openSchedules(button, byChat.get(id) || [], {openRun}); };
     button.addEventListener("click", open);
@@ -182,8 +190,7 @@ export function patchScheduleRobot(host, id, openRun) {
   const label = [`${summary.count} ${summary.count === 1 ? "schedule" : "schedules"}`, summary.status, summary.next ? `next ${local(summary.next)}` : ""].filter(Boolean).join(", ");
   button.title = label;
   button.setAttribute("aria-label", label);
-  const robot = button.firstElementChild;
-  updateAgentRobot(robot, { state: summary.status === "running" ? "running" : "idle" });
+  button.classList.toggle("working", summary.status === "running");
   button.classList.toggle("paused", summary.status === "paused");
 }
 

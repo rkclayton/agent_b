@@ -1,6 +1,7 @@
 import { installComposerResize } from "./composer-resize.js";
 import { api, ignoreStatus, historyWindowEntries, loadHistoryEntry, loadSessionHistory, reduce, setSelection, store, subscribe, subscribeBeforePatch } from "./bus.js";
 import { renderMarkdown } from "./markdown.js";
+import { createTimerIcon } from "./chat-schedules.js";
 import { changeDetail, changedFiles, partialComparison, partialNoteMemory, renderFileChanges } from "./file-changes.js";
 import { createSourceCards, recordCitationSource } from "./chat-citations.js";
 import { createResponseActions, speech, spokenAnswer } from "./response-actions.js";
@@ -608,7 +609,10 @@ function finishLogRender(nodes, hasHistory = false) {
   placeWelcome();
   jumpButton.toggleAttribute("data-no-history", !hasHistory);
   const session = store.sessions[selectedID()];
-  if (statusLine && (!statusLine.hidden || isRunning(session) && !activeWorkRendered)) nodes.push(statusLine);
+  if (statusLine && (!statusLine.hidden || isRunning(session) && !activeWorkRendered)) {
+    const firstQueued = nodes.findIndex(node => node.classList.contains("chat-user-queued"));
+    nodes.splice(firstQueued < 0 ? nodes.length : firstQueued, 0, statusLine);
+  }
   reconcileChildren(log, nodes);
   thinkingRenderer.end();
   for (const [key, view] of entryViews) if (!usedEntryViews.has(key)) {
@@ -642,11 +646,19 @@ function buildEntries(session) {
   const chat = Array.isArray(session?.chat) ? session.chat : [];
   const activeID = isRunning(session) && showsLatest(session) ? session.run.run_id : "";
   const pending = session?.pending_approval?.key;
-  return groupResponses(chat.filter((entry) =>
+  const queue = showsLatest(session) ? session.queued_message_ids || [] : [];
+  const queued = new Map(queue.map(id => [`message:${id}`, null]));
+  const entries = groupResponses(chat.filter((entry) =>
     (!pending || entry?.key !== pending) &&
     !entry?.result?.task_list_replaced &&
     !["operator.context", "message.queued", "run.queued"].includes(entry?.event?.type) &&
-    hasVisibleChatContent(entry)), activeID);
+    hasVisibleChatContent(entry)).filter(entry => {
+      if (entry.type !== "user" || !queued.has(entry.key)) return true;
+      queued.set(entry.key, entry);
+      return false;
+    }), activeID);
+  for (const entry of queued.values()) if (entry) entries.push(entry);
+  return entries;
 }
 
 function changeBound(value) {
@@ -839,9 +851,20 @@ function renderEntry(session, entry) {
   setAttribute(view.row, "class", `chat-entry ${entry.type === "user" ? "chat-user" : entry.type === "summary" ? "chat-summary" : entry.type === "tool" ? "tool-entry" : "chat-agent"}`);
   const content = view.content;
   if (entry.type === "user") {
-    setAttribute(content, "class", "chat-content chat-bubble");
+    const scheduled = Boolean(entry.schedule_name);
+    if (scheduled) {
+      setAttribute(view.row, "class", "chat-entry chat-scheduled");
+      setAttribute(view.row, "aria-label", "Scheduled");
+    }
+    setAttribute(content, "class", scheduled ? "chat-content" : "chat-content chat-bubble");
     const nodes = [];
-    if (entry.text) {
+    if (scheduled) {
+      if (!view.schedule || view.scheduleText !== entry.text) {
+        view.schedule = scheduledMessage(entry);
+        view.scheduleText = entry.text;
+      }
+      nodes.push(view.schedule);
+    } else if (entry.text) {
       if (!view.userText) { view.userText = document.createElement("div"); view.userText.className = "chat-user-text"; }
       if (view.text !== entry.text) view.userText.textContent = entry.text;
       nodes.push(view.userText);
@@ -855,10 +878,14 @@ function renderEntry(session, entry) {
 		  nodes.push(view.sentText);
 		}
 		const queued = (session.queued_message_ids || []).includes(messageID);
+    view.row.classList.toggle("chat-user-queued", queued);
 		if (queued) {
 			if (!view.queued) {
 				view.queued = document.createElement("span");
 				view.queued.className = "chat-queued-state";
+        view.queued.setAttribute("role", "img");
+        view.queued.setAttribute("aria-label", "queued");
+        view.queued.innerHTML = '<i></i><i></i><i></i>';
 				view.queueActions = document.createElement("div");
 				view.queueActions.className = "chat-queue-actions";
 				view.removeQueued = document.createElement("button");
@@ -870,7 +897,6 @@ function renderEntry(session, entry) {
 			}
 			view.queueSession = session.id;
 			view.queueMessage = messageID;
-			view.queued.textContent = session.model_unreachable ? "queued · waiting for model" : "queued";
 			setProperty(view.removeQueued, "hidden", store.replay || session.read_only_history || session.origin === "phone" && session.owner === "phone");
 			setProperty(view.removeQueued, "disabled", withdrawing.has(`${session.id}:${messageID}`));
 			nodes.push(view.queueActions);
@@ -899,6 +925,31 @@ function renderEntry(session, entry) {
     ? `you: ${entry.text || ""}`
     : `— summary —\n${entry.text || ""}`);
   return view.row;
+}
+
+function scheduledMessage(entry) {
+  const message = document.createElement("div"), header = document.createElement("header"), text = document.createElement("div");
+  const time = entry.responded_at && new Date(entry.responded_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  header.append(createTimerIcon(), ["Scheduled", entry.schedule_name, time].filter(Boolean).join(" · "));
+  const prefix = `${entry.schedule_name}\n\n`;
+  const markdown = entry.text.startsWith(prefix) ? entry.text.slice(prefix.length) : entry.text;
+  text.className = "chat-scheduled-markdown";
+  renderMarkdown(text, markdown);
+  message.append(header, text);
+  if (markdown.length > 300 || markdown.split("\n", 6).length > 5) {
+    const button = document.createElement("button");
+    button.type = "button";
+    text.classList.add("folded");
+    button.setAttribute("aria-expanded", "false");
+    button.textContent = "Show more";
+    button.onclick = () => {
+      const folded = text.classList.toggle("folded");
+      button.setAttribute("aria-expanded", String(!folded));
+      button.textContent = folded ? "Show more" : "Show less";
+    };
+    message.append(button);
+  }
+  return message;
 }
 
 function scheduledTextDisclosure(sessionID, messageID) {
@@ -1219,7 +1270,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const liveTotals = active ? ` · ${items.length} ${items.length === 1 ? "step" : "steps"} · ${formatClock(elapsed)}` : "";
   const lastAction = active && !session.pending_approval && liveActivityLook(session) === "thinking" ? lastActivityLabel(items, session.workspace_dir) : "";
   const prefix = active
-    ? [activeCommand ? `Running ${commandTarget}` : liveActivityText(session, now, blocker?.label, false), lastAction].filter(Boolean).join(" · ")
+    ? [activeCommand ? `Running ${commandTarget}` : liveActivityText(session, now, blocker?.role === "b" ? chatName(blocker) : "", false), lastAction].filter(Boolean).join(" · ")
     : actions ? actions[0].toUpperCase() + actions.slice(1) : "Worked";
   const tokenDetail = usage ? `${usage.sent.toLocaleString()} sent · ${usage.cached.toLocaleString()} cached · ${usage.written.toLocaleString()} written${usage.cache_unknown ? ` · cache not reported for ${usage.cache_unknown} ${usage.cache_unknown === 1 ? "call" : "calls"}` : ""}` : "";
   // item 363: while working, the head's tooltip is one line that holds still; it repeated the live
@@ -1288,13 +1339,32 @@ function renderFlatWorkRows(session, view, blocks, active = false) {
     }
   }
   let { earlier, rows } = newestRows(entries, !!view.earlierOpen);
-  // item 38j: while he is not following, the list does not slide: the first row shown stays, so
-  // a row he is reading is never taken away under him; following slides it again
-  const first = view.firstShown && (!follow || readingDetail) ? entries.findIndex(({ row }) => row.key === view.firstShown) : -1;
-  if (first >= 0 && first < earlier) ({ earlier, rows } = { earlier: first, rows: entries.slice(first) });
+  let newer = 0;
+  // Keep both edges of the visible range in place while someone reads a row.
+  if (view.firstShown && (!follow || readingDetail)) {
+    const first = view.earlierOpen ? 0 : entries.findIndex(({ row }) => row.key === view.firstShown);
+    const last = view.showNewer ? entries.length - 1 : entries.findIndex(({ row }) => row.key === view.lastShown);
+    if (first >= 0 && last >= first) {
+      earlier = first;
+      rows = entries.slice(first, last + 1);
+      newer = entries.length - last - 1;
+    }
+  }
+  view.showNewer = false;
   view.firstShown = rows[0]?.row.key || "";
+  view.lastShown = rows.at(-1)?.row.key || "";
   const nodes = earlier ? [earlierStepsRow(view, earlier)] : [];
   for (const { context, row } of rows) nodes.push(...renderWorkRow(session, context, row, active));
+  if (newer) {
+    if (!view.newerRow) {
+      const row = view.newerRow = document.createElement("button");
+      row.type = "button";
+      row.className = "chat-work-row chat-work-earlier";
+      row.onclick = () => { view.showNewer = true; if (row.previousElementSibling) holdReadingPosition(row.previousElementSibling); render(); };
+    }
+    view.newerRow.textContent = `${newer.toLocaleString()} newer step${newer === 1 ? "" : "s"}`;
+    nodes.push(view.newerRow);
+  }
   for (const { blockView, usedItems, usedGroups } of contexts) {
     for (const itemKey of blockView.items.keys()) if (!usedItems.has(itemKey)) blockView.items.delete(itemKey);
     for (const groupKey of blockView.repeats.keys()) if (!usedGroups.has(groupKey)) blockView.repeats.delete(groupKey);
@@ -2175,7 +2245,6 @@ function renderComposer(session) {
   send.disabled = input.disabled;
   if (start) input.placeholder = `Message ${session?.agent_name || "Agent_b"}`;
   else input.removeAttribute("placeholder");
-  const queued = session?.queued_messages || 0;
   // a run queued behind its model connection says whose run it waits on.
   const queuedBehind = session?.run?.status === "queued" && session.run.waiting_behind ? `waiting for model · behind ${session.run.waiting_behind}` : "";
   const photoPending = session?.pending_approval?.event?.data?.kind === "photo";
@@ -2184,15 +2253,14 @@ function renderComposer(session) {
   const busy = session?.model_busy;
   const expiry = operatorExpiryText(store.shell_identity);
   const operatorUntil = store.shell_identity?.operator_context ? ["Run as you", expiry].filter(Boolean).join(" · ") : "";
-  const queueText = queued ? `queued (${queued})${unreachable ? " · waiting for model" : ""}` : "";
   const blocker = store.sessions[session?.run?.waiting_behind_session_id];
-  const activity = liveActivityText(session, Date.now(), blocker?.label);
+  const activity = liveActivityText(session, Date.now(), blocker?.role === "b" ? chatName(blocker) : "");
   // A reachable open request says what it is doing and how much it has done;
   // the old sticky "model busy" condition is never the whole status line.
   const modelLine = unreachable ? "model unreachable" : "";
   const busyLine = activeWorkRendered ? "" : activity || (busy ? "waiting for model" : "");
   const primary = modelLine || busyLine || (session && !session.runnable ? session.not_runnable_reason : activeWorkRendered ? "" : state);
-  const message = localNotice || micNotice || (phoneOwned ? "from phone · read-only while the phone owns this chat" : modelLine && session?.runnable !== false ? modelLine : [primary, queueText, operatorUntil].filter(Boolean).join(" · "));
+  const message = localNotice || micNotice || (phoneOwned ? "from phone · read-only while the phone owns this chat" : modelLine && session?.runnable !== false ? modelLine : [primary, operatorUntil].filter(Boolean).join(" · "));
   // Live state, not decoration: the robot runs beside the live line for exactly
   // as long as the run is live, and is absent otherwise. Its eyes take the same
   // state colour the tab robot uses.
@@ -2254,7 +2322,10 @@ function renderComposer(session) {
   toggleClass(statusLine, "active", running && !unreachable && !localAlarm && !micNotice);
   const showStatus = !!session && (!restoreWithdrawn.hidden || !!message && message !== "idle");
   setProperty(statusLine, "hidden", !showStatus);
-  if (showStatus && (statusLine.parentElement !== log || log.lastElementChild !== statusLine)) log.append(statusLine);
+  if (showStatus) {
+    const queued = log.querySelector(":scope > .chat-user-queued");
+    if (statusLine.parentElement !== log || statusLine.nextElementSibling !== queued) log.insertBefore(statusLine, queued);
+  }
   else if (!showStatus && statusLine.isConnected) statusLine.remove();
   const fileNodes = queuedAttachments.map((file) => {
     const key = `${file.path}|${file.bytes}|${file.reused}|${file.sidecar}|${file.tier}`;

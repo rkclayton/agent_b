@@ -972,6 +972,7 @@ func (s *Server) saveSettingsRequest(w http.ResponseWriter, r *http.Request, sco
 			return
 		}
 		previous := *s.cfg
+		markNewServerCapacity(previous.Connections, next.Connections)
 		for index := range next.Connections {
 			clearLegacyLearnedLimits(&next.Connections[index].Capabilities)
 			for model := range next.Connections[index].Models {

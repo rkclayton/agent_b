@@ -40,7 +40,7 @@ export function liveActivityText(session, now = Date.now(), waitingFor = "", sho
     return withElapsed(`${why} — ${pendingWords(event.data || {})}`);
   }
   if (!new Set(["running", "queued", "paused", "stopping"]).has(status)) return "";
-  if (status === "queued" && waitingFor) return withElapsed(`waiting for ${waitingFor}`);
+  if (status === "queued" && waitingFor) return withElapsed(`waiting for chat: "${waitingFor}"`);
   if (status === "queued") return withElapsed(session.run.waiting_behind ? `queued — behind ${session.run.waiting_behind}` : "queued — waiting for a model slot");
   if (status === "stopping") return withElapsed("stopping the run");
   if (status === "paused") return withElapsed(why);

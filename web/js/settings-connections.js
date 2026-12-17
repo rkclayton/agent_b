@@ -563,6 +563,7 @@ export function evaluationGrade(measurement) {
 }
 
 export function renderMeasurement(measurement) {
+  if (measurement.provenance?.startsWith("first-reply-capacity")) return "";
   return `<p class="settings-note evaluation-grade" title="${attr(measurement.measured_at || "")}">grade ${html(evaluationGrade(measurement))}</p>`;
 }
 import { actionTable } from "./settings-action-table.js";

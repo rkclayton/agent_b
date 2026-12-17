@@ -148,6 +148,7 @@ type ChatEntry struct {
 	DecisionNote             string              `json:"decision_note,omitempty"` // item 36d: why "Always" could not keep the folder
 	Attachments              []events.Attachment `json:"attachments,omitempty"`
 	ScheduledTextAvailable   bool                `json:"scheduled_text_available,omitempty"`
+	ScheduleName             string              `json:"schedule_name,omitempty"`
 	AgentRole                string              `json:"agent_role,omitempty"`
 }
 

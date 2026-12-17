@@ -868,7 +868,11 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 			next.Chat = append(next.Chat, ChatEntry{Type: "notice", Key: "event:" + strconv.FormatInt(record.Event.Seq, 10), Text: wrapper.StartNotice})
 		}
 		sentText, _ := record.Event.Body.(string)
-		next.Chat = append(next.Chat, ChatEntry{Type: "user", RequestID: wrapper.Message.RequestID, Key: "message:" + wrapper.Message.ID, Text: wrapper.Message.Content, Attachments: append([]events.Attachment(nil), wrapper.Message.Attachments...), ScheduledTextAvailable: wrapper.Reply != nil && sentText != ""})
+		name := wrapper.Message.ScheduleName
+		if name == "" && sentText != "" {
+			name, _, _ = strings.Cut(wrapper.Message.Content, "\n\n")
+		}
+		next.Chat = append(next.Chat, ChatEntry{Type: "user", RequestID: wrapper.Message.RequestID, Key: "message:" + wrapper.Message.ID, Text: wrapper.Message.Content, Attachments: append([]events.Attachment(nil), wrapper.Message.Attachments...), ScheduledTextAvailable: sentText != "", ScheduleName: name, RespondedAt: record.Event.TS})
 		next.rememberLastSaid(next.Chat[len(next.Chat)-1])
 	}
 	if wrapper.Message.Role == "assistant" {
@@ -907,6 +911,7 @@ func projectMessageUpdated(next Snapshot, data map[string]any, body any) Snapsho
 			if entry.Type == "user" && entry.Key == key {
 				next.Chat = cloneChat(next.Chat)
 				next.Chat[index].ScheduledTextAvailable = true
+				next.Chat[index].ScheduleName, _, _ = strings.Cut(entry.Text, "\n\n")
 				return next
 			}
 		}

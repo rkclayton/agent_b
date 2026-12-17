@@ -52,6 +52,7 @@ button:hover{background:rgba(232,238,244,.12)}button:active{background:rgba(232,
 .shell-app-robot.idle .shell-idle-mark{display:inline;transform:translate(-.25px,-.5px)}
 /* item 382: the mark is centred over New chat + (24px from the window's edge, the bar pads 4px); what follows keeps its place */
 .shell-left{margin-left:-2px}.shell-app-robot{margin-right:2px}
+.shell-app-robot{display:grid;place-items:center;align-self:center}
 .well-robot{--line:var(--mute)}
 .well-robot{width:48px;height:48px;color:var(--signal)}
 .well-robot .agent-robot-line,.well-robot .agent-robot-shell,.well-robot .agent-robot-mouth{stroke:var(--line)}

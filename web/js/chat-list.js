@@ -52,9 +52,11 @@ export function arrangeChats(sessions = {}, tree = {}) {
 
 // A row's menu: from Recent a chat is added to a category; inside one it is
 // moved or removed. Rename, Archive and Delete stay.
-export const menuLabels = (inCategory) => inCategory
-  ? ["Move to category…", "Remove from category", "Rename", "Open file location", "Give feedback", "Archive", "Delete"]
-  : ["Add to category…", "Rename", "Open file location", "Give feedback", "Archive", "Delete"];
+export const menuLabels = (inCategory, pinned = false) => [
+  "Rename", pinned ? "Unpin" : "Pin",
+  ...(inCategory ? ["Move to category…", "Remove from category"] : ["Add to category…"]),
+  "Open file location", "Archive", "Delete",
+];
 
 export function panelDrag(state, delta, available) {
   if (state.hidden) return delta > 0 ? { width: Math.min(delta, Math.max(0, available - 128)), hidden: false } : state;

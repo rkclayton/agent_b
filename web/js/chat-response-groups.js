@@ -357,7 +357,7 @@ function repeatKey(item) {
     case "edit_file":
     case "write_file": target = args.path || args.file || args.filename; break;
     case "fetch_url": target = args.url || args.uri; break;
-    case "shell": target = typeof args.command === "string" && literalPowerShellScript(args.command.trim()); break;
+    case "shell": target = args.command; break;
     }
     if (typeof target !== "string" || !target.trim()) return null;
     return { key: JSON.stringify([item.run_id, item.name, toolActionKind(item), item.result.file?.existed, target]), id: item.key };
@@ -404,7 +404,7 @@ export function workRows(steps = []) {
 }
 
 // (d) a long list shows its newest rows and one row for the rest
-export const newestStepRows = 30;
+export const newestStepRows = 5;
 export function newestRows(rows, open = false, limit = newestStepRows) {
   if (open || rows.length <= limit) return { earlier: 0, rows };
   return { earlier: rows.length - limit, rows: rows.slice(-limit) };

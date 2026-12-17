@@ -19,6 +19,7 @@ const KEY = "stand-in-key";
 const MODEL = "stand-in/vllm-model";
 const WINDOW = 131072;
 const seen = new Map();
+let probeRequests = 0, probing = 0, fixtureChats = 0, concurrentChats = 0;
 
 const standIn = createServer(async (request, response) => {
   const path = request.url.split("?")[0];
@@ -35,6 +36,20 @@ const standIn = createServer(async (request, response) => {
   if (body.model !== MODEL) { response.statusCode = 404; return void response.end(JSON.stringify({ error: { message: `The model \`${body.model}\` does not exist.` } })); }
   const tool = body.tool_choice === "required" && (body.tools || [])[0]?.function?.name;
   if (tool) return void response.end(JSON.stringify({ choices: [{ message: { content: "", tool_calls: [{ id: "stand-in-call", type: "function", function: { name: tool, arguments: tool === "read_file" ? "{\"path\":\"main.go\"}" : "{}" } }] }, finish_reason: "tool_calls" }], usage: { prompt_tokens: 10, completion_tokens: 3 } }));
+  const user = body.messages?.findLast(message => message.role === "user")?.content || "";
+  if (user === "Count from one to twenty in words.") {
+    probeRequests++;
+    const current = ++probing;
+    await sleep(150);
+    probing--;
+    if (current > 3) response.statusCode = 503;
+    return void response.end(JSON.stringify({ choices: [{ message: { content: "one two three" }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 3 } }));
+  }
+  if (typeof user === "string" && /^(parallel|serial) fixture [ab]$/.test(user)) {
+    concurrentChats = Math.max(concurrentChats, ++fixtureChats);
+    await sleep(user.startsWith("serial") ? 2500 : 800);
+    fixtureChats--;
+  }
   if (body.stream) {
     response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
     return void response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "stand-in vllm answer" }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`);
@@ -138,6 +153,7 @@ try {
   await capture("ready", (await page.locator(".setup-check").first().innerText()).replace(/\s+/g, " "));
   await page.getByRole("button", { name: "Finish" }).click();
   await page.waitForURL(/\/chat\?session=/);
+  assert.equal(probeRequests, 0, "setup does not run the capacity measurement");
   await page.locator("#chat-task").fill("hello");
   await page.locator("#chat-send").click();
   await page.waitForFunction(() => document.querySelector("#chat-log")?.innerText.includes("stand-in vllm answer"), undefined, { timeout: 30000 });
@@ -147,6 +163,46 @@ try {
   const saved = state.config.connections?.[0];
   assert.equal(saved?.model, MODEL);
   assert.equal(saved?.context?.n_ctx, WINDOW);
+  let measured;
+  for (const deadline = Date.now() + 12000; Date.now() < deadline && !measured; await sleep(100)) {
+    const measurement = (await (await page.request.get(`${baseURL}/api/state`)).json()).config.connections[0].measurement;
+    if (measurement?.provenance === "first-reply-capacity") measured = measurement;
+  }
+  assert.equal(measured?.runs_at_once, 3);
+  assert.equal(probeRequests, 10, "the probe visits 1, 2, 3, 4 once");
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "connections" } })));
+  await page.getByText("3 · measured", { exact: true }).waitFor();
+  await capture("first-reply-capacity", `3 measured in ${measured.duration_ms} ms over 4 levels`);
+  for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await page.getByText("3 · measured", { exact: true }).scrollIntoViewIfNeeded();
+    assert.deepEqual(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".server-card")), []);
+    if (args.evidence) await page.screenshot({ path: join(args.evidence, `capacity-${width}.png`) });
+  }
+  const parallel = await page.evaluate(async () => {
+    const { api } = await import(new URL("bus.js", document.querySelector("script[src*='/js/build-check.js']").src).href);
+    const second = await api("/api/sessions", { agent_id: "agent_b" });
+    const firstID = new URL(location.href).searchParams.get("session");
+    return await Promise.all([firstID, second.session.id].map((session_id, i) => api("/api/message", { session_id, text: `parallel fixture ${i === 0 ? "a" : "b"}` })));
+  });
+  assert.equal(parallel.length, 2);
+  for (const deadline = Date.now() + 5000; Date.now() < deadline && concurrentChats < 2; await sleep(100)) {}
+  assert.equal(concurrentChats, 2);
+  for (const deadline = Date.now() + 5000; Date.now() < deadline && fixtureChats > 0; await sleep(100)) {}
+  assert.equal(fixtureChats, 0);
+  const [blocker, follower] = await page.evaluate(async (connectionID) => {
+    const { api } = await import(new URL("bus.js", document.querySelector("script[src*='/js/build-check.js']").src).href);
+    await api("/api/config", { connections: [{ id: connectionID, max_concurrent: 1 }] });
+    const chat = async label => (await api("/api/sessions", { agent_id: "agent_b", label })).session.id;
+    const first = await chat("Fixture blocking chat"), second = await chat("Fixture waiting chat");
+    await api("/api/message", { session_id: first, text: "serial fixture a" });
+    await api("/api/message", { session_id: second, text: "serial fixture b" });
+    return [first, second];
+  }, saved.id);
+  await page.goto(`${baseURL}/chat?session=${follower}`);
+  await page.getByText('waiting for chat: "Fixture blocking chat"', { exact: false }).first().waitFor();
+  await capture("waiting-for-chat", `${follower} waited for ${blocker} using a typed limit of one`);
+  assert.equal(probeRequests, 10);
   assert.deepEqual(pageErrors, []);
   process.stdout.write(`PASS: API path to a vLLM-shaped server answered a first chat (${[...seen].map(([path, count]) => `${path} ${count}`).join(", ")})\n`);
 } catch (error) {

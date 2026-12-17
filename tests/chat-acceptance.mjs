@@ -8,6 +8,7 @@ import { captureWithMasks } from "./screenshot-masks.mjs";
 import { decodePNG } from "./png.mjs";
 import { compareMasked } from "./screenshot-gate.mjs";
 import { rebuildRequests } from "./jsonl-extract.mjs";
+import { auditLayoutSnapshot, collectLayoutSnapshot } from "./layout-gate.mjs";
 
 const args = Object.fromEntries(Array.from({ length: Math.floor(process.argv.slice(2).length / 2) }, (_, index) => {
   const offset = index * 2 + 2;
@@ -219,7 +220,7 @@ const fakeHandler = async (request, response) => {
 	}
 	if (user === "acceptance: create owned schedule") {
 		if (hasToolAfterLatestUser(body)) return stream(response, { content: "FIXTURE SCHEDULE CREATED" });
-		return stream(response, { tool_calls: [{ index: 0, id: "fixture-schedule-create", type: "function", function: { name: "cronjob", arguments: JSON.stringify({ action: "create", schedule: "in 1h", name: ownedScheduleName, prompt: "acceptance: run owned schedule" }) } }] }, "tool_calls");
+		return stream(response, { tool_calls: [{ index: 0, id: "fixture-schedule-create", type: "function", function: { name: "cronjob", arguments: JSON.stringify({ action: "create", schedule: "in 1h", name: ownedScheduleName, prompt: "acceptance: run owned schedule\n\n- Read the report\n- Check the totals\n\n`report.txt`" }) } }] }, "tool_calls");
 	}
 	if (user.includes("acceptance: run owned schedule")) {
 		if (hasToolAfterLatestUser(body)) return stream(response, { content: ownedScheduleReport });
@@ -1038,6 +1039,7 @@ if (journeyName === "scheduled-work") {
   assert.equal(jobs[0].owner, owner);
   const ownerRow = page.locator(`.chat-list-row[data-session="${owner}"]`);
   const robot = ownerRow.getByRole("button", {name:/^1 schedule,/}), more=ownerRow.locator(".chat-list-more");
+  assert.equal(await robot.locator("svg path").getAttribute("d"), await page.getByRole("button", { name: "Scheduled chats" }).locator("svg path").getAttribute("d"));
   const previous=page.viewportSize();
   for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
     await page.setViewportSize({width,height});
@@ -1057,6 +1059,29 @@ if (journeyName === "scheduled-work") {
     await page.mouse.move(width-2,height-2);
     assert.deepEqual(await robot.boundingBox(),rest);
   }
+  const scheduledFilter = page.getByRole("button", { name: "Scheduled chats" });
+  const archiveFilter = page.getByRole("button", { name: "Archived chats" });
+  await scheduledFilter.click();
+  assert.equal(await scheduledFilter.getAttribute("aria-pressed"), "true");
+  assert.deepEqual(await page.locator(".chat-list .chat-list-row").evaluateAll(rows => rows.map(row => row.dataset.session)), [owner]);
+  await page.screenshot({ path: join(args.evidence, "scheduled-filter.png") });
+  await page.getByRole("button", { name: "Search chats" }).click();
+  await page.locator(".chats-window").getByRole("button", { name: "Scheduled 1" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  assert.equal(await scheduledFilter.getAttribute("aria-pressed"), "false");
+  await treeAction({action:"archive",id:owner});
+  await archiveFilter.click();
+  assert.equal(await archiveFilter.getAttribute("aria-pressed"), "true");
+  assert.deepEqual(await page.locator(".chat-list .chat-list-row").evaluateAll(rows => rows.map(row => row.dataset.session)), [owner]);
+  await ownerRow.hover();
+  await ownerRow.locator(".chat-list-more").click();
+  await ownerRow.getByRole("button", { name: "Unarchive", exact: true }).waitFor();
+  await page.screenshot({ path: join(args.evidence, "archive-filter-menu.png") });
+  await ownerRow.getByRole("button", { name: "Unarchive", exact: true }).click();
+  await ownerRow.waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
+  await ownerRow.waitFor();
   await page.setViewportSize(previous);
   await robot.hover();
   await robot.click();
@@ -1076,6 +1101,23 @@ if (journeyName === "scheduled-work") {
   await page.locator("#chat-log").getByText(ownedScheduleReport, { exact: true }).waitFor({ state: "visible" });
   assert.equal(await page.locator("#chat-log").getByText(ownedScheduleReport, { exact: true }).count(), 1);
   assert.equal(await page.locator("#chat-log").getByText(ownedScheduleDraft, { exact: true }).count(), 0);
+  const scheduled = page.locator(".chat-scheduled");
+  await scheduled.getByText(new RegExp(`^Scheduled · ${ownedScheduleName} · `)).waitFor();
+  assert.equal(await scheduled.locator(".chat-scheduled-markdown li").count(), 2);
+  await scheduled.getByRole("button", { name: "Show more" }).click();
+  assert.equal(await scheduled.locator(".chat-scheduled-markdown.folded").count(), 0);
+  await scheduled.getByRole("button", { name: "Show less" }).click();
+  const own = page.locator(".chat-user .chat-bubble").getByText("acceptance: create owned schedule");
+  await own.waitFor();
+  for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    if (width === 304) await page.getByRole("separator", { name: "Collapse chats" }).press("Enter");
+    await scheduled.evaluate(element => element.scrollIntoView({ block: "start" }));
+    assert.deepEqual(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".chat-scheduled")), []);
+    await page.screenshot({ path: join(args.evidence, `scheduled-message-${width}.png`) });
+    if (width === 304) await page.getByRole("separator", { name: "Show chats" }).press("Enter");
+  }
+  await page.setViewportSize(previous);
   record("schedule-run-leaves-one-durable-final-report");
   record("journey-scheduled-work");
   await finishJourney("scheduled-work", owner);
@@ -1641,7 +1683,7 @@ if (realModel) {
   const toggleMenu = page.locator('.chat-list-row.selected .chat-list-row-menu');
   await toggleMenu.waitFor({ state: "visible" });
   // Item 346: a Recent row is added to a category; Archive stays for a closed chat.
-  assert.deepEqual(await toggleMenu.locator(":scope > button").allInnerTexts(), ["Add to category…", "Rename", "Open file location", "Give feedback", "Archive", "Delete"]);
+  assert.deepEqual(await toggleMenu.locator(":scope > button").allInnerTexts(), ["Rename", "Pin", "Add to category…", "Open file location", "Archive", "Delete"]);
   const menuPalette = await toggleMenu.evaluate((menu) => {
     const rgb = (value) => value.match(/[\d.]+/g).slice(0, 3).map(Number);
     const luminance = (value) => rgb(value).map((part) => part / 255).map((part) => part <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4).reduce((sum, part, index) => sum + part * [.2126, .7152, .0722][index], 0);
@@ -1804,7 +1846,7 @@ if (realModel) {
   await page.locator(`.chat-list-row[data-session="${sessionID}"]`).hover();
   await page.locator(`.chat-list-row[data-session="${sessionID}"] .chat-list-more`).click();
   await page.locator(`.chat-list-row[data-session="${sessionID}"] .chat-list-row-menu`).waitFor({ state: "visible" });
-  assert.deepEqual(await page.locator('.chat-list-group.recent .chat-list-row.selected .chat-list-row-menu > button').allInnerTexts(), ["Add to category…", "Rename", "Open file location", "Give feedback", "Archive", "Delete"]);
+  assert.deepEqual(await page.locator('.chat-list-group.recent .chat-list-row.selected .chat-list-row-menu > button').allInnerTexts(), ["Rename", "Pin", "Add to category…", "Open file location", "Archive", "Delete"]);
   await captureWithMasks(page, join(baselineDirectory, "tab-menu-open.png"));
   await openPanel("activity", sessionID);
   const finished = (await state()).sessions[sessionID].run;

@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -20,6 +22,7 @@ import (
 )
 
 const measurementProvenance = "setup-wizard-ten-briefs-n1"
+const initialCapacityPending = "first-reply-capacity-pending"
 
 // the state carries the COUNT as numbers, not only inside a
 // sentence. The screen shows the determinate bar while the harness runs,
@@ -339,6 +342,97 @@ func concurrencySend(connection config.Connection) probe.ConcurrencySend {
 		}
 		return max(1, len(strings.Fields(response.Content))), nil
 	}
+}
+
+func capacityServer(connection config.Connection) [32]byte {
+	key := connection.Credential
+	if key != "" {
+		key = "credential:" + key
+	} else {
+		key = "inline:" + connection.APIKey
+	}
+	return sha256.Sum256([]byte(strings.TrimRight(strings.TrimSpace(connection.BaseURL), "/") + "\x00" + key))
+}
+
+func markNewServerCapacity(previous, next []config.Connection) {
+	known := make(map[[32]byte]bool, len(previous))
+	for _, connection := range previous {
+		known[capacityServer(connection)] = true
+	}
+	for i := range next {
+		connection := &next[i]
+		if connection.MaxConcurrent == 0 && connection.Measurement == nil && !known[capacityServer(*connection)] {
+			connection.Measurement = &config.Measurement{Provenance: initialCapacityPending}
+		}
+	}
+}
+
+// rules: Initial server capacity
+func (s *Server) measureInitialCapacity(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	connection, found := s.cfg.Connection(id)
+	if !found || connection.Measurement == nil || connection.Measurement.Provenance != initialCapacityPending || s.autoCapacityContext.Err() != nil {
+		return
+	}
+	key := capacityServer(*connection)
+	if s.autoCapacityActive[key] || !s.canMeasureInitialCapacity(key) {
+		return
+	}
+	s.autoCapacityActive[key] = true
+	s.autoCapacityWorkers.Add(1)
+	go s.runInitialCapacity(*connection, key)
+}
+
+// Called with s.mu held. An explicit setting or evaluation takes precedence.
+func (s *Server) canMeasureInitialCapacity(key [32]byte) bool {
+	for _, connection := range s.cfg.Connections {
+		if capacityServer(connection) != key {
+			continue
+		}
+		state, _ := s.pageMeasurements.measurement(connection.ID)
+		if connection.MaxConcurrent > 0 || connection.Measurement != nil && connection.Measurement.Provenance != initialCapacityPending || state.Running {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) runInitialCapacity(connection config.Connection, key [32]byte) {
+	defer s.autoCapacityWorkers.Done()
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(s.autoCapacityContext, 12*time.Second)
+	defer cancel()
+	value, steps := probe.MeasureInitialConcurrency(ctx, concurrencySend(connection))
+	outcome := "measured"
+	if len(steps) == 0 || steps[0].Failure != "" {
+		value, outcome = 0, "baseline_failed"
+	}
+	s.mu.Lock()
+	delete(s.autoCapacityActive, key)
+	saved := false
+	if s.autoCapacityContext.Err() == nil && s.canMeasureInitialCapacity(key) {
+		next := *s.cfg
+		next.Connections = slices.Clone(next.Connections)
+		for i := range next.Connections {
+			if capacityServer(next.Connections[i]) == key {
+				next.Connections[i].Measurement = &config.Measurement{Provenance: "first-reply-capacity", MeasuredAt: start.UTC().Format(time.RFC3339), RunsAtOnce: value, DurationMS: time.Since(start).Milliseconds()}
+				saved = true
+			}
+		}
+		if saved {
+			if err := s.saveMachineConfig(next); err != nil {
+				saved, outcome = false, "save_failed"
+			} else {
+				*s.cfg = next
+			}
+		}
+	}
+	s.mu.Unlock()
+	if saved {
+		s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": s.ConfigSnapshot().Masked()}))
+	}
+	log.Printf("automatic model capacity: result=%s value=%d steps=%d duration_ms=%d", outcome, value, len(steps), time.Since(start).Milliseconds())
 }
 
 // writeEvaluationLog keeps the last evaluation's detail for a connection in AgentB's data; the

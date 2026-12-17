@@ -107,7 +107,7 @@ func (s *Scheduler) prepareOwnedSchedule(ctx context.Context, entry queuedRun) O
 		result.Reason, result.Detail = "workspace_not_runnable", err.Error()
 		return result
 	}
-	message := events.Message{ID: entry.userMessageID, Role: "user", Category: "history", Content: entry.owned.Shown, Estimated: true, Tokens: estimatedTokenCount(prompt)}
+	message := events.Message{ID: entry.userMessageID, Role: "user", Category: "history", Content: entry.owned.Shown, ScheduleName: entry.owned.Name, Estimated: true, Tokens: estimatedTokenCount(prompt)}
 	entry.s.BeginOwnedSchedule(message, prompt, entry.owned.NeedsSkills, entry.owned.Unattended)
 	record := events.New(events.MessageAppended, entry.s.ID, entry.runID, map[string]any{"message": message})
 	record.Body = renderedUserText(nil, entry.s, message)

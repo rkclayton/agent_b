@@ -72,10 +72,11 @@ type Scheduler struct {
 	// a run paused on a card holds no model slot. paused marks it;
 	// resuming lists answered runs waiting to take a slot back, served before
 	// the queue.
-	paused    map[string]bool
-	resuming  []resumeWaiter
-	ids       atomic.Int64
-	agentIdle func(string)
+	paused      map[string]bool
+	resuming    []resumeWaiter
+	ids         atomic.Int64
+	agentIdle   func(string)
+	runAnswered func(string)
 }
 
 // ReserveIDs moves the run-id counter past floor.
@@ -96,6 +97,11 @@ func NewScheduler(runner *Runner, registry *session.Registry, bus *events.Bus, c
 func (s *Scheduler) SetAgentIdleCallback(callback func(string)) {
 	s.mu.Lock()
 	s.agentIdle = callback
+	s.mu.Unlock()
+}
+func (s *Scheduler) SetRunAnsweredCallback(callback func(string)) {
+	s.mu.Lock()
+	s.runAnswered = callback
 	s.mu.Unlock()
 }
 func (s *Scheduler) TryAgentIdle(agentID string) bool {
@@ -220,6 +226,7 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 			scheduledText = renderedUserText(nil, item, message)
 			item.KeepScheduledPrompt(message.ID, message.Content)
 			message.Content = shown
+			message.ScheduleName, _, _ = strings.Cut(shown, "\n\n")
 		}
 		if active := s.active[sessionID]; active != nil && active.owned {
 			item.ExcludeFromOwnedSchedule(message.ID)
@@ -494,6 +501,12 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 	if reason == "done" && connection != "" && !s.namingChats[entry.s.ID] {
 		titleUser, titleReply = entry.s.TitleExchange()
 	}
+	answered, answeredConnection := s.runAnswered, ""
+	if answered != nil && reason == "done" && turns > 0 && entry.userMessageID != "" && entry.source != "scheduled" {
+		if _, reply := entry.s.TitleExchange(); reply != "" {
+			answeredConnection = entry.s.Snapshot().ConnectionID
+		}
+	}
 	if waiting := s.pending[entry.s.ID]; len(waiting) > 0 && !s.unreachable[entry.s.ID] && active.stopReason == "" && folderErr == nil {
 		runID, err := s.registry.AllocateRunID(s.ids.Load())
 		if err != nil {
@@ -526,6 +539,9 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 	s.drainLocked()
 	s.repositionLocked()
 	s.mu.Unlock()
+	if answeredConnection != "" {
+		answered(answeredConnection)
+	}
 }
 
 func (s *Scheduler) connectionLimit(connectionID string) int {

@@ -107,11 +107,11 @@ test("a nonzero wait is one failed verification after repeated reads and ancilla
   assert.deepEqual(responseStepOutcome([start, wait, read, again], { movedPast: true }), { alarm: false, retried: 1 });
 });
 
-test("sixty rows show the newest thirty and 30 earlier steps; opened, all sixty 36q", () => {
+test("sixty rows show the newest five and 55 earlier steps; opened, all sixty", () => {
   const rows = Array.from({ length: 60 }, (_, n) => ({ key: n }));
   const closed = newestRows(rows);
-  assert.equal(closed.earlier, 30);
-  assert.deepEqual(closed.rows.map((row) => row.key), Array.from({ length: 30 }, (_, n) => n + 30));
+  assert.equal(closed.earlier, 55);
+  assert.deepEqual(closed.rows.map((row) => row.key), [55, 56, 57, 58, 59]);
   assert.equal(newestRows(rows, true).rows.length, 60);
-  assert.equal(newestRows(rows.slice(0, 30)).earlier, 0);
+  assert.equal(newestRows(rows.slice(0, 5)).earlier, 0);
 });

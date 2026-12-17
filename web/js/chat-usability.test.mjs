@@ -127,7 +127,7 @@ test("A native attachment context refusal is visible in its bubble", () => {
 
 test("one named bubble rule dresses messages and every attachment 2u1", () => {
   assert.match(tokens, /\.chat-bubble[^}]*\{[^}]*border:1px solid var\(--raised-edge\)[^}]*border-radius:var\(--raised-radius\)[^}]*box-shadow:var\(--raised-shadow\)/);
-  assert.match(chat, /setAttribute\(content, "class", "chat-content chat-bubble"\)/);
+  assert.match(chat, /setAttribute\(content, "class", scheduled \? "chat-content" : "chat-content chat-bubble"\)/);
   assert.match(chat, /createAttachmentBubble\(document, file/);
   assert.match(deliverables, /root\.className = "attachment-bubble chat-bubble"/);
 });
@@ -140,14 +140,14 @@ test("one raised definition dresses every raised surface 2u4", () => {
   assert.match(tokens, /background:var\(--raised-fill\)!important;border:1px solid var\(--raised-edge\)!important;border-radius:var\(--raised-radius\)!important;box-shadow:var\(--raised-shadow\)!important/);
 });
 
-test("the message box folds its buttons and status remains the newest visible entry 2u2", () => {
+test("the message box folds its buttons and status precedes queued messages", () => {
   assert.match(html, /class="chat-input-wrap">\s*<div id="chat-attachments"[\s\S]*?<textarea id="chat-task"/);
   assert.match(css, /\.chat-input-wrap\s*\{[^}]*display:grid[^}]*height:112px/s);
   assert.match(css, /data-composer-layout="row"[^}]*\.chat-input-actions\s*\{[^}]*flex-direction:row/s);
   assert.match(css, /data-composer-layout="shut"[^}]*\.chat-input-actions\s*\{[^}]*display:none/s);
   assert.match(css, /\.chat-live-status\s*\{[^}]*display:flex[^}]*width:max-content/s);
   assert.doesNotMatch(css, /\.chat-live-status\s*\{[^}]*position:/s);
-  assert.match(chat, /if \(showStatus && \(statusLine\.parentElement !== log \|\| log\.lastElementChild !== statusLine\)\) log\.append\(statusLine\)/);
+  assert.match(chat, /if \(statusLine\.parentElement !== log \|\| statusLine\.nextElementSibling !== queued\) log\.insertBefore\(statusLine, queued\)/);
 });
 
 test("every chat chip derives its box and glyph measures from the chat text size 2u3", () => {
@@ -202,21 +202,21 @@ test("Pending approval is pinned above the composer with zero idle space", () =>
 	assert.match(css, /\.chat-list-needs\s*\{\s*color:var\(--trace\)/);
 });
 
-test("Composer sends during an active run and reports projected queue count", () => {
+test("Composer sends during an active run and displays the projected queue", () => {
 	assert.doesNotMatch(chat, /Run in progress|queue_depth/);
 	// Item 2ge: the one control routes by the state it is IN. Typing stays
 	// enabled while a run is live and a message sent then still queues behind
 	// the stop — 2fg's hold rules are untouched.
 	assert.match(chat, /if \(send\.dataset\.mode === "stop"\) return void stopRun\(\);/);
 	assert.match(chat, /void submit\(\);/);
-	assert.match(chat, /const queueText = queued \? `queued \(\$\{queued\}\)/);
+	assert.match(chat, /const queue = showsLatest\(session\) \? session\.queued_message_ids/);
 });
 
 test("Degraded accounting is labeled estimated in the Chat occupancy bar", () => {
   assert.match(chat, /value\.estimated \? "estimated · " : ""/);
 });
 
-test("the transcript-tail status owns queue operator pending and unreachable state", async () => {
+test("the transcript status precedes queued messages and owns pending and unreachable state", async () => {
   assert.match(html, /id="chat-log"[\s\S]*id="chat-status-line"[\s\S]*id="chat-notice"[\s\S]*id="chat-retry-model"/);
   assert.doesNotMatch(html + chat, /chat-run-as-you/);
   assert.match(chat, /const busyLine = activeWorkRendered \? "" : activity \|\| \(busy \? "waiting for model" : ""\)/);
@@ -224,10 +224,10 @@ test("the transcript-tail status owns queue operator pending and unreachable sta
   assert.doesNotMatch(chat, /0 tokens processing/);
 	assert.doesNotMatch(chat, /model busy · \$\{busy\.host/);
 	assert.match(chat, /session\.connection_id \|\| session\.b_connection/);
-  assert.match(chat, /queued \(\$\{queued\}\).*waiting for model/);
+  assert.doesNotMatch(chat, /queued \(\$\{queued\}\)/);
   assert.match(chat, /\["Run as you", expiry\]\.filter\(Boolean\)\.join\(" · "\)/);
   assert.match(chat, /!\["operator\.context", "message\.queued", "run\.queued"\]\.includes\(/);
-  assert.match(chat, /log\.lastElementChild !== statusLine/);
+  assert.match(chat, /log\.insertBefore\(statusLine, queued\)/);
   assert.match(css, /\.chat-live-status \{[^}]*max-width:calc\(100% - 8px\)[^}]*min-width:0/);
   assert.match(css, /\.chat-resize-handle \{ height:4px; min-height:4px; cursor:row-resize/);
 });
@@ -312,7 +312,7 @@ test("Chat rows use the full width and preserve spoken authors", () => {
 });
 
 test("Model-unreachable transcript notices are flat and stay outside response counts", () => {
-	assert.match(chat, /hasVisibleChatContent\(entry\)\), activeID\)/);
+	assert.match(chat, /hasVisibleChatContent\(entry\)\)\.filter\(entry =>/);
 	assert.match(chat, /entry\.event\?\.type === "run\.stopped" && entry\.run_id[\s\S]{0,480}grouped\.push\(entry\);\s*response = null/);
 	assert.match(chat, /entry\.text \|\| session\.model_unreachable\?\.host/);
 	assert.doesNotMatch(chat, /data\.reason === "model_unreachable"[\s\S]{0,500}createElement\("details"\)/);
@@ -469,7 +469,8 @@ test("user messages are right-side composer-matched bubbles without changing oth
 test("queued user turns are visible and Stop returns their words and files 2tl", () => {
 	assert.match(chat, /queuedDrafts = new Map\(\)/);
 	assert.match(chat, /session\.queued_message_ids/);
-	assert.match(chat, /"queued · waiting for model" : "queued"/);
+	assert.match(chat, /view\.queued\.setAttribute\("aria-label", "queued"\)/);
+	assert.match(chat, /view\.queued\.innerHTML = '<i><\/i><i><\/i><i><\/i>'/);
 	assert.match(chat, /\[returned, input\.value\]\.filter\(Boolean\)\.join\("\\n"\)/);
 	assert.match(chat, /queuedAttachments = \[\.\.\.attachments, \.\.\.queuedAttachments\.filter/);
 	assert.match(chat, /api\("\/api\/stop", \{ session_id: session\.id \}\)/);

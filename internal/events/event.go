@@ -249,6 +249,7 @@ type Message struct {
 	Turn            int          `json:"turn"`
 	OK              *bool        `json:"ok,omitempty"`
 	Attachments     []Attachment `json:"attachments,omitempty"`
+	ScheduleName    string       `json:"schedule_name,omitempty"`
 	ScheduledDraft  bool         `json:"scheduled_draft,omitempty"`
 	ScheduledReport string       `json:"scheduled_report,omitempty"`
 }

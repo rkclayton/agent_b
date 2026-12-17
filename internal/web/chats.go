@@ -491,7 +491,8 @@ func (s *Server) writeChatTree(w http.ResponseWriter) {
 	folders, _ := s.chatFolders()
 	chats := make([]map[string]any, 0, len(entries))
 	live := make(map[string]bool)
-	for _, item := range s.registry.ListEntries() {
+	sessions := s.registry.ListEntries()
+	for _, item := range sessions {
 		live[item.ID] = true
 	}
 	for _, entry := range entries {
@@ -522,11 +523,24 @@ func (s *Server) writeChatTree(w http.ResponseWriter) {
 		}
 	}
 	categories, keys := s.chatCategories(store, entries)
+	listed := make(map[string]bool, len(chats))
 	for _, chat := range chats {
 		id, _ := chat["id"].(string)
+		listed[id] = true
 		chat["workspace_key"] = keys[id]
 		chat["categories"] = categories.Memberships[id]
 		chat["pinned"] = slices.Contains(categories.Memberships[id], chatstore.PinnedCategory)
+	}
+	for _, item := range sessions {
+		if item.Role != "b" || item.Scratch || listed[item.ID] {
+			continue
+		}
+		memberships := categories.Memberships[item.ID]
+		chats = append(chats, map[string]any{
+			"id": item.ID, "name": item.Label, "folder": "", "archived": false, "archivable": false,
+			"last_activity": item.Created.UTC().Format(time.RFC3339Nano),
+			"workspace_key": keys[item.ID], "categories": memberships, "pinned": slices.Contains(memberships, chatstore.PinnedCategory),
+		})
 	}
 	writeJSON(w, 200, map[string]any{"root": root, "folders": folders, "chats": chats, "categories": categories.Categories, "workspaces": categories.Workspaces, "exceptions": categories.Exceptions})
 }

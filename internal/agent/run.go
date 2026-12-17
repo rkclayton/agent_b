@@ -1120,6 +1120,7 @@ func (r *Runner) approveTool(ctx context.Context, s *session.Session, runID, cal
 		decision, gateErr = r.gate.WaitDecision(ctx, s, runID, callID, name, eventArgs)
 	}
 	if gateErr != nil {
+		// rules: Approval interrupted
 		return &tools.CallOutcome{FailureClass: ClassDenied, Content: "error: call canceled"}
 	}
 	if !approvalGranted(decision) {

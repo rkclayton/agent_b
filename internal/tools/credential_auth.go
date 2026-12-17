@@ -60,9 +60,11 @@ func selectedPasswordLogin(ctx context.Context, vault *credential.Vault, command
 	system, _ := selection["system"].(string)
 	name, _ := selection["name"].(string)
 	if !DirectSSHCommand(command) || name == "" {
+		// rules: Explicit password login selection
 		return "", &CallDetail{Err: errors.New("select a saved password login for a direct SSH connection")}
 	}
 	if _, approvedPath := ctx.Value(credentialApprovalKey{}).(func(context.Context, credential.Entry, string) error); !approvedPath || vault == nil {
+		// rules: Password login approval unavailable
 		return "", &CallDetail{Err: errors.New("the credential approval path is unavailable")}
 	}
 	entries, _, err := vault.FindBySystem(system)
@@ -72,6 +74,7 @@ func selectedPasswordLogin(ctx context.Context, vault *credential.Vault, command
 	for _, entry := range entries {
 		if entry.Kind == "login" && entry.Name == name {
 			if passwordIncompatibleSSHOption.MatchString(command) {
+				// rules: SSH password options conflict
 				return "", &CallDetail{
 					Err:      errors.New("SSH options disable password login. Allow password authentication or use an authorized key."),
 					Metadata: map[string]any{"ssh_authentication": map[string]string{"state": "local_conflict", "reason": "password_disabled"}},
@@ -80,19 +83,23 @@ func selectedPasswordLogin(ctx context.Context, vault *credential.Vault, command
 			return name, nil
 		}
 	}
+	// rules: Explicit password login selection
 	return "", &CallDetail{Err: errors.New("the selected password login is unavailable for the requested system")}
 }
 
 func (c *CallService) lookupCredential(ctx context.Context, item *session.Session, args map[string]any) CallDetail {
 	if len(args) != 1 {
+		// rules: Credential lookup scope
 		return CallDetail{Err: errors.New("use credential_lookup by itself")}
 	}
 	system, _ := args["credential_lookup"].(string)
 	system = strings.TrimSpace(system)
 	if len(system) > 512 || credential.ValidateVaultName(system) != nil {
+		// rules: Credential lookup scope
 		return CallDetail{Err: errors.New("enter a single system name")}
 	}
 	if item == nil || item.Role != "b" || item.ReadGrant != "" || !credentialSystemMentioned(ctx, system) {
+		// rules: Credential lookup scope
 		return CallDetail{Err: errors.New("credential lookup requires a system named in the current desktop request"), Metadata: map[string]any{"class": "denied"}}
 	}
 	vault := c.currentVault()

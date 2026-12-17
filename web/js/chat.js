@@ -747,6 +747,12 @@ function groupResponses(entries, activeID) {
     // A server-authored notice may carry only its words. At a response boundary
     // it is a transcript notice in its own right; between response steps it
     // stays with those steps and uses the same renderer there.
+    if (entry.type === "notice" && !entry.event && entry.key?.startsWith("task-nudge:")) {
+      grouped.push(entry);
+      response = null;
+      boundary = entry.key;
+      continue;
+    }
     if (entry.type === "notice" && (!entry.event || typeof entry.event !== "object") && (!response || !entry.text)) {
       if (response) response.items.push({ type: "work-boundary" });
       grouped.push(entry);
@@ -1880,6 +1886,7 @@ function noticeDisclosure(content, entry) {
   if (content.querySelector(".chat-unrun-call") || (type === "run.stopped" && (data.reason === "done" || data.reason === "model_stream_exhausted" || malformedReplyStop(data))) || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
   if (!type) {
     content.classList.add("chat-plain-notice");
+    if (entry.key?.startsWith("task-nudge:")) content.classList.add("chat-task-nudge");
     titleWhenCut(content);
     return content;
   }
@@ -1956,7 +1963,7 @@ function renderNotice(session, entry) {
     setProperty(view.continueStream, "hidden", !available);
   }
   setTranscriptCopyRecord(view.row, entry.event?.type === "run.stopped"
-    ? malformedReplyStop(entry.event.data) || reason === "model_stream_exhausted" ? view.content.textContent : `stopped: ${String(reason || "").replaceAll("_", " ")}`
+    ? malformedReplyStop(entry.event.data) || reason === "model_stream_exhausted" || reason === "tasks_stuck" ? view.content.textContent : `stopped: ${String(reason || "").replaceAll("_", " ")}`
     : `— harness —\n${view.content.innerText || view.content.textContent || entry.text || ""}`);
   return view.row;
 }
@@ -2009,7 +2016,7 @@ function noticeContent(session, entry, actionable) {
 		} else if (sizeRefusalNotice(event)) {
 			content.classList.add("chat-size-refusal");
 			content.textContent = data.detail;
-		} else if (data.reason === "reply_empty_reasoning_shown" || data.reason === "reply_empty") {
+		} else if (data.reason === "reply_empty_reasoning_shown" || data.reason === "reply_empty" || data.reason === "tasks_stuck") {
 			content.textContent = data.detail || reason;
     } else if (data.reason !== "done") content.textContent = `stopped: ${reason}${data.detail ? ` · ${data.detail}` : ""}`;
     if (data.reason !== "done") content.classList.add("alarm");

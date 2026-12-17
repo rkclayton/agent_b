@@ -8,6 +8,8 @@ import (
 	"log"
 	"math"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,6 +44,8 @@ type runState struct {
 	turn                                      int
 	answeredThisRun                           bool
 	announcedActionContinued, autoContinue    bool
+	taskNudges                                int
+	lastNudgedTasks                           []events.TaskItem
 	attachmentsAsTextTurn                     int
 	accountingRepairTried, templateRetryTried bool
 	fallbackActive                            bool
@@ -187,7 +191,7 @@ var runAgainOutcome = runOutcome{again: true}
 // test reads them here and refuses an x.stop("…") whose reason is not in the table. Reasons
 // that arrive computed — wall_clock and the aborted_mid_ ones from contextStop, the reply_empty
 // ones, announced_action_and_stopped — the test reads from their own returns.
-var runStopReasons = []string{"workspace_not_runnable", "connection_not_runnable", "skills_disabled", "done", "model_unreachable", "model_error", "model_stream_exhausted", "context_exhausted", "length", "malformed_turn", "cycle"}
+var runStopReasons = []string{"workspace_not_runnable", "connection_not_runnable", "skills_disabled", "done", "model_unreachable", "model_error", "model_stream_exhausted", "context_exhausted", "length", "malformed_turn", "cycle", "tasks_stuck"}
 
 func (x *runState) stop(reason, detail string, turns int) runOutcome {
 	return runOutcome{stop: true, reason: reason, detail: detail, turns: turns}
@@ -951,6 +955,7 @@ func (x *runState) readAnswer() runOutcome {
 	rawToolCalls := append([]events.ToolCall(nil), x.toolCalls...)
 	if len(rawToolCalls) > 0 {
 		x.announcedActionContinued = false
+		x.taskNudges, x.lastNudgedTasks = 0, nil
 	}
 	x.s.RecordModelTurn()
 	x.answeredThisRun = true
@@ -1030,6 +1035,13 @@ func (x *runState) readAnswer() runOutcome {
 			return x.stop("length", detail, x.turn)
 		}
 		finalContent := x.response.Content
+		tasks := x.s.TaskItems()
+		open := make([]string, 0, len(tasks))
+		for _, task := range tasks {
+			if task.Status != "done" {
+				open = append(open, strconv.QuoteToGraphic(task.Text))
+			}
+		}
 		stopReason, stopDetail := "done", ""
 		continueAnnouncedAction := false
 		if strings.TrimSpace(finalContent) == "" {
@@ -1040,7 +1052,7 @@ func (x *runState) readAnswer() runOutcome {
 				finalContent = "[model returned an empty reply]"
 				stopReason, stopDetail = "reply_empty", "reply empty — no reasoning available"
 			}
-		} else if x.response.FinishReason == "stop" && announcedActionOnly(finalContent) {
+		} else if len(open) == 0 && x.response.FinishReason == "stop" && announcedActionOnly(finalContent) {
 			if x.announcedActionContinued {
 				stopReason, stopDetail = "announced_action_and_stopped", "announced an action and stopped twice in a row"
 			} else {
@@ -1048,7 +1060,7 @@ func (x *runState) readAnswer() runOutcome {
 			}
 		}
 		r.stage(x.s, x.runID, x.turn, "append", func() {
-			if x.occurrence != nil && !continueAnnouncedAction {
+			if x.occurrence != nil && !continueAnnouncedAction && (len(open) == 0 || stopReason != "done") {
 				if stopReason == "done" {
 					x.occurrence.KeepAnswer(finalContent, x.turn)
 				}
@@ -1082,6 +1094,28 @@ func (x *runState) readAnswer() runOutcome {
 					return x.stop(x.contextStop(x.turn, "waiting for helpers canceled"))
 				}
 			}
+			return runAgainOutcome
+		}
+		if len(open) > 0 {
+			if x.ctx.Err() != nil {
+				return x.stop(x.contextStop(x.turn, "cancellation requested"))
+			}
+			x.taskNudges++
+			line := fmt.Sprintf("%d tasks still open: %s. Carry on, or mark them done; use ask if you need an answer.", len(open), strings.Join(open, ", "))
+			message, _ := r.makeMessage(x.ctx, x.connection, llm.RoleHarness, line, "task_nudge", x.turn)
+			if x.ctx.Err() != nil {
+				return x.stop(x.contextStop(x.turn, "cancellation requested"))
+			}
+			x.s.Append(message)
+			r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, map[string]any{"message": message}))
+			switch {
+			case slices.Equal(x.lastNudgedTasks, tasks):
+				return x.stop("tasks_stuck", "The task list stayed the same through two reminders.", x.turn)
+			case x.taskNudges >= 3:
+				return x.stop("tasks_stuck", "The model made no tool call through three reminders.", x.turn)
+			}
+			x.lastNudgedTasks = tasks
+			x.points.RepliesWithoutToolCall++
 			return runAgainOutcome
 		}
 		x.deliveryAnswer = finalContent

@@ -1081,7 +1081,7 @@ func canonicalTerminalReason(reason string) string {
 	// that is not there.
 	case "cron_shutdown", "app_closed", "app_ended":
 		return "application-closed"
-	case "cycle":
+	case "cycle", "tasks_stuck":
 		return "cycle"
 	case "reply_empty":
 		return "reply-empty"

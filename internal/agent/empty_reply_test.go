@@ -29,6 +29,67 @@ func TestProviderOverloadIsRetried2rr(t *testing.T) {
 	}
 }
 
+func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason, detail string
+		requests, reminders  int
+	}{
+		{"cleared by tool", "done", "", 3, 1},
+		{"unchanged", "tasks_stuck", "two reminders", 2, 2},
+		{"changed without calls", "tasks_stuck", "three reminders", 3, 3},
+		{"empty", "done", "", 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var chat *session.Session
+			var requests atomic.Int32
+			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				turn := requests.Add(1)
+				if tc.name == "cleared by tool" && turn == 2 {
+					body, _ := io.ReadAll(r.Body)
+					if !bytes.Contains(body, []byte("tasks still open")) || !bytes.Contains(body, []byte("[harness note]")) {
+						t.Error("the next request did not include the framed reminder")
+					}
+					call := map[string]any{"index": 0, "id": "clear", "type": "function",
+						"function": map[string]any{"name": "todo", "arguments": `{"action":"write","items":[]}`}}
+					writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{
+						"delta": map[string]any{"tool_calls": []any{call}}, "finish_reason": "tool_calls",
+					}}})
+					return
+				}
+				if tc.name == "changed without calls" {
+					chat.SetTaskItems([]events.TaskItem{{Text: fmt.Sprint("task ", turn), Status: "pending"}})
+				}
+				streamReply(t, w, "Work report.")
+			}))
+			defer model.Close()
+			runner, item, _, cfg := fallbackConnectionFixture(t, model.URL, "", "", 32768)
+			chat = item
+			cfg.Approval.Mode = config.ApprovalModeOff
+			runner.tools = tools.New(tools.NewTodo())
+			chat.ToolsEnabled["todo"] = true
+			if tc.name != "empty" {
+				chat.SetTaskItems([]events.TaskItem{{Text: "First task", Status: "done"}, {Text: "Second task", Status: "pending"}})
+			}
+			chat.Append(events.Message{ID: "start", Role: "user", Content: "go", Category: "history"})
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			reason, detail, _ := runner.Run(ctx, chat, "run")
+			nudges := 0
+			for _, message := range chat.MessagesCopy() {
+				if message.Category == "task_nudge" {
+					nudges++
+					if message.Role != "harness" || strings.Contains(message.Content, "First task") {
+						t.Fatalf("unexpected reminder: %+v", message)
+					}
+				}
+			}
+			if reason != tc.reason || !strings.Contains(detail, tc.detail) || int(requests.Load()) != tc.requests || nudges != tc.reminders {
+				t.Fatalf("stop=%s detail=%q requests=%d reminders=%d", reason, detail, requests.Load(), nudges)
+			}
+		})
+	}
+}
+
 func fallbackConnectionFixture(t *testing.T, mainURL, fallbackURL, fallbackID string, fallbackWindow int) (*Runner, *session.Session, *capturedBus, *config.Config) {
 	t.Helper()
 	root := t.TempDir()

@@ -22,6 +22,7 @@ Reviewed on 2026-12-17.
 | Finished normally | The model completes the task. | `done` | always | not asked for; found 2026-12-17 |
 | Length reached | The model response reaches its output length, or one answer passes its answer ceiling. If the limit cuts a tool call off, the run ends at that reply. | `length` · The model's tool call was cut off | connection context | not asked for; found 2026-12-17 |
 | Announced, no call | The model twice in a row announces an action and makes no call. | `announced_action_and_stopped` | always | not asked for; found 2026-12-17 |
+| Work until done | A normal reply leaves tasks open. The run continues with a reminder. It stops after two consecutive reminders with the same list, or after three without a tool call. | `tasks_stuck` · The stop names the limit reached | always | you 2026-12-17 “of course i want him to work until done”, item 3af |
 | Malformed turn | The model declares a tool call but sends none, or returns calls with no offered name. The run ends at that reply. | `malformed_turn` · The model started a tool call and sent none / The model named a tool that is not offered | always | not asked for; found 2026-12-17 |
 | Model error | The model server returns an ordinary model error. | `model_error` | connection | not asked for; found 2026-12-17 |
 | Stream recovery exhausted | The model stream is empty or interrupted and the inference reaches its attempt or time limit. Continue uses the retained chat and completed tool results. | `model_stream_exhausted` | connection timeout | planner, item 37q |
@@ -197,7 +198,7 @@ cmd/harness 1625 b59acb128a8dbebfcf8c8ef0549a863d40f3df33c7c7d15db6522acd716f2bc
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1798 fe442d3eba631a21c0c8ca66a7dd7c82cee51fa646c31c7b3b6e1f17bfcfa3da
+internal/agent 1804 a15a198b2f5c7efe29374c91b0f803f041fbf871953aeba39235e6a600608015
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1092 4792d757b2ed339f98d18d3d5e17978f51763f951f97186a154b1b24d9bfead7
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866

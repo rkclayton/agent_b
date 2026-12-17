@@ -867,7 +867,10 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		return next, nil
 	}
 	next.Chat = cloneChat(next.Chat)
-	if wrapper.Message.Category == "summary" && !strings.HasPrefix(wrapper.Message.Content, "Fresh-context hand-off:\n") && !strings.HasPrefix(wrapper.Message.Content, contextmgr.PrunedPrefix) {
+	if wrapper.Message.Role == "harness" && wrapper.Message.Category == "task_nudge" {
+		next.Chat = append(next.Chat, ChatEntry{Type: "notice", Key: "task-nudge:" + wrapper.Message.ID, RunID: record.Event.RunID,
+			Turn: wrapper.Message.Turn, Text: wrapper.Message.Content})
+	} else if wrapper.Message.Category == "summary" && !strings.HasPrefix(wrapper.Message.Content, "Fresh-context hand-off:\n") && !strings.HasPrefix(wrapper.Message.Content, contextmgr.PrunedPrefix) {
 		next.Chat = append(next.Chat, ChatEntry{Type: "summary", Key: "message:" + wrapper.Message.ID, Text: summaryTranscript(wrapper.Message.Content)})
 	} else if wrapper.Message.Role == "user" {
 		if wrapper.StartNotice != "" {

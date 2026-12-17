@@ -3,12 +3,32 @@
 package session
 
 import (
+	"path/filepath"
 	"strings"
 	"syscall"
 	"unsafe"
 )
 
 var procGetFinalPathNameByHandle = syscall.NewLazyDLL("kernel32.dll").NewProc("GetFinalPathNameByHandleW")
+var procGetDriveType = syscall.NewLazyDLL("kernel32.dll").NewProc("GetDriveTypeW")
+
+// ExpandWindowsShortPath resolves legacy DOS aliases on a fixed drive for comparisons.
+func ExpandWindowsShortPath(path string) string {
+	volume := filepath.VolumeName(path)
+	if len(volume) == 2 && strings.Contains(path, "~") {
+		root, err := syscall.UTF16PtrFromString(volume + `\`)
+		if err == nil {
+			const driveFixed = 3
+			kind, _, _ := procGetDriveType.Call(uintptr(unsafe.Pointer(root)))
+			if kind == driveFixed {
+				if resolved, err := RealPath(path); err == nil {
+					return resolved
+				}
+			}
+		}
+	}
+	return path
+}
 
 // finalPath is the folder a path actually names, with junctions and links
 // resolved by the file system itself; filepath.EvalSymlinks does not follow

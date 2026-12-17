@@ -75,6 +75,17 @@ func TestAllowedDirectorySaveWidensAndKeepsTheNetworkIdentity39v(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		return
 	}
+	short := filepath.Join(filepath.VolumeName(parent)+`\`, "PROGRA~1")
+	if long := session.ExpandWindowsShortPath(short); !strings.EqualFold(long, short) {
+		legacy := config.TrustedFolder{Path: short, Source: "settings"}
+		legacyServer, legacyPath := trustServer(t, legacy)
+		if err := legacyServer.TrustFolders([]string{long}); err != nil {
+			t.Fatal(err)
+		}
+		if entries := trustedAfterRestart(t, legacyPath); len(entries) != 1 || entries[0].Path != short {
+			t.Fatalf("the local short path was duplicated or rewritten: %+v", entries)
+		}
+	}
 	const share, drive = `\\example.test\fixtures`, `X:\`
 	if !session.PathWithin(share, filepath.Join(share, "child")) || session.LexicalPathWithin(share, share+"-other", true) {
 		t.Fatal("share containment must compare complete components")

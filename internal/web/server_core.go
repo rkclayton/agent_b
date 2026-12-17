@@ -351,6 +351,7 @@ func normalizeTrustedFolders(cfg *config.Config, source string, saved []config.T
 	}
 	type folder struct {
 		entry           config.TrustedFolder
+		compare         string
 		absolute, saved bool
 	}
 	kept := make(map[string]config.TrustedFolder, len(saved))
@@ -361,6 +362,7 @@ func normalizeTrustedFolders(cfg *config.Config, source string, saved []config.T
 		keptCount[path]++
 	}
 	var mapped []config.TrustedFolder
+	hasNew := false
 	now, items := time.Now().UTC().Format(time.RFC3339), make([]folder, 0, len(cfg.Shell.TrustedFolders))
 	for _, entry := range cfg.Shell.TrustedFolders {
 		entry.Path = strings.TrimSpace(entry.Path)
@@ -376,6 +378,7 @@ func normalizeTrustedFolders(cfg *config.Config, source string, saved []config.T
 		// resolved again, so a share that takes seconds to refuse delays neither the start nor
 		// a new entry (one took 21 s before the page answered).
 		if absolute && !wasSaved {
+			hasNew = true
 			real, err := resolveTrustedFolder(entry.Path)
 			if err != nil {
 				return nil, config.NewTrustFailure("resolve", err, "")
@@ -392,7 +395,12 @@ func normalizeTrustedFolders(cfg *config.Config, source string, saved []config.T
 		if entry.AddedAt == "" {
 			entry.AddedAt = now
 		}
-		items = append(items, folder{entry, absolute, wasSaved})
+		items = append(items, folder{entry: entry, compare: entry.Path, absolute: absolute, saved: wasSaved})
+	}
+	if hasNew {
+		for i := range items {
+			items[i].compare = session.ExpandWindowsShortPath(items[i].compare)
+		}
 	}
 	covered, out := map[string]string{}, make([]config.TrustedFolder, 0, len(items))
 	for i, item := range items {
@@ -402,7 +410,7 @@ func normalizeTrustedFolders(cfg *config.Config, source string, saved []config.T
 				if i == j || !other.absolute {
 					continue
 				}
-				if session.LexicalPathWithin(other.entry.Path, item.entry.Path, j < i) {
+				if session.LexicalPathWithin(other.compare, item.compare, j < i) {
 					parent = other.entry.Path
 					break
 				}

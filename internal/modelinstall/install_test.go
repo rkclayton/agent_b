@@ -19,12 +19,64 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 )
 
 func digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
+
+func TestOllamaInventoryAndQwen4Install39i(t *testing.T) {
+	var current, pulled, tuned atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tags":
+			fmt.Fprint(w, `{"models":[{"name":"already-here:latest","size":9120000000}]}`)
+		case "/api/version":
+			version := "0.40.20"
+			if current.Load() {
+				version = "0.40.21"
+			}
+			json.NewEncoder(w).Encode(map[string]string{"version": version})
+		case "/api/pull", "/api/create":
+			var body struct {
+				Model, From string
+				Parameters  map[string]int
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || r.Method != http.MethodPost {
+				t.Errorf("bad Ollama install request: %v", err)
+			}
+			if r.URL.Path == "/api/pull" {
+				pulled.Store(body.Model == Qwen4OllamaModel)
+			}
+			if r.URL.Path == "/api/create" {
+				tuned.Store(body.From == Qwen4OllamaModel && body.Parameters["num_ctx"] == 8192 && body.Parameters["draft_num_predict"] == 0 && body.Model != body.From)
+			}
+			fmt.Fprintln(w, `{"status":"success"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	models := discoverLocalModels(t.Context(), []string{server.URL})
+	if len(models) != 1 || models[0].Name != "already-here:latest" || models[0].URL != server.URL+"/v1" {
+		t.Fatalf("installed models: %+v", models)
+	}
+	m := New(t.TempDir(), "", nil, Runtime{}, nil, nil)
+	m.state.Running = true
+	request := Request{Backend: "cuda", ModelID: Qwen4OllamaModel}
+	m.runOllama(t.Context(), request, server.URL, Qwen4OllamaModel)
+	if pulled.Load() || tuned.Load() || m.Snapshot().Phase != "ollama_update" {
+		t.Fatalf("old version attempted install: %+v", m.Snapshot())
+	}
+	current.Store(true)
+	m.state.Running = true
+	m.runOllama(t.Context(), request, server.URL, Qwen4OllamaModel)
+	if state := m.Snapshot(); !pulled.Load() || !tuned.Load() || state.Phase != "ready" || state.Context == nil || state.Context.NCtx != 8192 {
+		t.Fatalf("Ollama results pulled=%v tuned=%v state=%+v", pulled.Load(), tuned.Load(), state)
+	}
+}
 
 // Archive fixtures below contain text, not executables. Native loader and
 // prerequisite behavior are exercised separately; their download checks remain real.

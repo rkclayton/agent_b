@@ -4,6 +4,7 @@ package modelinstall
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -19,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,6 +44,7 @@ type Model struct {
 	MaxGiB   int      `json:"max_gib,omitempty"`
 	Source   string   `json:"source"`
 	Artifact Artifact `json:"artifact"`
+	Ollama   bool     `json:"ollama,omitempty"`
 }
 
 type Runtime struct {
@@ -162,6 +165,22 @@ func (m *Manager) Start(ctx context.Context, request Request) error {
 		return errors.New("a model install is already running")
 	}
 	model, ok := m.model(request.ModelID)
+	if ok && model.Ollama {
+		if request.AvailableBytes < uint64(model.MinGiB)<<30 {
+			m.mu.Unlock()
+			return m.Reject(request, coded("memory", errors.New("available memory is below the model's recommendation")))
+		}
+		runContext, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		m.cancel, m.done = cancel, done
+		m.state = State{Running: true, Phase: "queued", Text: "Checking Ollama", Total: model.Artifact.Bytes}
+		m.mu.Unlock()
+		go func() {
+			defer func() { m.mu.Lock(); close(done); m.done = nil; m.mu.Unlock() }()
+			m.runOllama(runContext, request, OllamaURL, model.ID)
+		}()
+		return nil
+	}
 	assets, backendOK := m.runtime.Backend[request.Backend]
 	if !ok || !backendOK || len(assets) == 0 {
 		m.mu.Unlock()
@@ -199,6 +218,165 @@ func (m *Manager) Start(ctx context.Context, request Request) error {
 		m.run(runContext, model, request, assets)
 	}()
 	return nil
+}
+
+const OllamaURL = "http://127.0.0.1:11434"
+const Qwen4OllamaModel = "qwen4:35b-a3b"
+
+// Ollama is the fixed, local service. Never forward its requests through a proxy or redirect.
+var ollamaClient = &http.Client{Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+func (m *Manager) runOllama(ctx context.Context, request Request, base, model string) {
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
+	defer cancel()
+	var version struct{ Version string }
+	probeCtx, stop := context.WithTimeout(ctx, 2*time.Second)
+	err := ollamaRequest(probeCtx, base+"/api/version", nil, func(body io.Reader) error { return json.NewDecoder(body).Decode(&version) })
+	stop()
+	if err != nil || model == Qwen4OllamaModel && !ollamaSupportsQwen4(version.Version) {
+		m.finish(request, "preflight", "failed", started, coded("runtime_not_loadable", errors.New("ollama_version")))
+		m.set(func(s *State) {
+			if ctx.Err() == nil {
+				s.Running, s.Phase, s.Error = false, "ollama_update", "Open Ollama 0.40.21 or newer, then retry."
+			}
+		})
+		return
+	}
+	m.set(func(s *State) { s.Phase, s.Text = "model_download", "Downloading "+model })
+	err = ollamaRequest(ctx, base+"/api/pull", map[string]any{"model": model, "stream": true}, func(body io.Reader) error {
+		return m.ollamaProgress(body)
+	})
+	var sizing *ContextSizing
+	if err == nil && model == Qwen4OllamaModel {
+		model = "agentb-qwen4-35b-a3b-8k"
+		params := map[string]int{"num_ctx": 8192, "draft_num_predict": 0}
+		err = ollamaRequest(ctx, base+"/api/create", map[string]any{"model": model, "from": Qwen4OllamaModel, "parameters": params, "stream": true}, m.ollamaProgress)
+		sizing = &ContextSizing{NCtx: 8192}
+	}
+	if ctx.Err() != nil {
+		m.finish(request, "model_download", "canceled", started, nil)
+		m.set(func(s *State) {
+			if s.Running {
+				s.Running, s.Phase, s.Error = false, "failed", "The Ollama install timed out."
+			}
+		})
+		return
+	}
+	if err != nil {
+		m.finish(request, "model_download", "failed", started, coded("http_status", err))
+		m.set(func(s *State) {
+			s.Running, s.Phase, s.Error = false, "failed", "Ollama did not finish installing the model. Retry after checking Ollama."
+		})
+		return
+	}
+	m.finish(request, "model_download", "ok", started, nil)
+	m.set(func(s *State) {
+		if s.Running {
+			*s = State{Phase: "ready", BaseURL: base + "/v1", Model: model, Context: sizing}
+		}
+	})
+}
+
+func ollamaSupportsQwen4(version string) bool {
+	var major, minor, patch int
+	n, _ := fmt.Sscanf(strings.TrimPrefix(version, "v"), "%d.%d.%d", &major, &minor, &patch)
+	return n == 3 && (major > 0 || minor > 40 || minor == 40 && patch >= 21)
+}
+
+func ollamaRequest(ctx context.Context, address string, payload map[string]any, read func(io.Reader) error) error {
+	method, raw := http.MethodGet, []byte(nil)
+	if payload != nil {
+		method = http.MethodPost
+		raw, _ = json.Marshal(payload)
+	}
+	request, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := ollamaClient.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("Ollama HTTP %d", response.StatusCode)
+	}
+	return read(io.LimitReader(response.Body, 32<<20))
+}
+
+func (m *Manager) ollamaProgress(body io.Reader) error {
+	decoder := json.NewDecoder(body)
+	for {
+		var progress struct {
+			Status, Error    string
+			Total, Completed int64
+		}
+		if err := decoder.Decode(&progress); err != nil {
+			return err
+		}
+		if progress.Error != "" {
+			return errors.New("Ollama reported an install failure")
+		}
+		if progress.Status == "success" {
+			return nil
+		}
+		if progress.Total > 0 {
+			m.set(func(s *State) { s.Downloaded = max(s.Downloaded, min(progress.Completed, s.Total)) })
+		}
+	}
+}
+
+type LocalModel struct {
+	Name string `json:"name"`
+	URL  string `json:"base_url"`
+	Size int64  `json:"size,omitempty"`
+}
+
+func LocalModels(ctx context.Context) []LocalModel {
+	return discoverLocalModels(ctx, []string{OllamaURL, "http://127.0.0.1:1234", "http://127.0.0.1:8080"})
+}
+
+func discoverLocalModels(ctx context.Context, endpoints []string) []LocalModel {
+	ctx, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
+	defer cancel()
+	results := make(chan []LocalModel, len(endpoints))
+	for index, base := range endpoints {
+		go func() {
+			path := "/v1/models"
+			if index == 0 {
+				path = "/api/tags"
+			}
+			var body struct {
+				Data   []struct{ ID string }
+				Models []struct {
+					Name string
+					Size int64
+				}
+			}
+			var found []LocalModel
+			if ollamaRequest(ctx, base+path, nil, func(r io.Reader) error { return json.NewDecoder(io.LimitReader(r, 1<<20)).Decode(&body) }) == nil {
+				for _, model := range body.Models[:min(len(body.Models), 32)] {
+					if model.Name != "" {
+						found = append(found, LocalModel{model.Name, base + "/v1", model.Size})
+					}
+				}
+				for _, model := range body.Data[:min(len(body.Data), 32)] {
+					if model.ID != "" {
+						found = append(found, LocalModel{Name: model.ID, URL: base + "/v1"})
+					}
+				}
+			}
+			results <- found
+		}()
+	}
+	var models []LocalModel
+	for range endpoints {
+		models = append(models, <-results...)
+	}
+	slices.SortFunc(models, func(a, b LocalModel) int { return strings.Compare(a.URL+"\x00"+a.Name, b.URL+"\x00"+b.Name) })
+	return models
 }
 
 // Cancel stops the active install at its next context-aware boundary. Downloads

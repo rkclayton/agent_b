@@ -1,5 +1,5 @@
 import { acquireBrowserSessionToken } from "./browser-session.js";
-import { largestFitting } from "./local-recommendations.js";
+import { largestFitting, localModelIndex } from "./local-recommendations.js";
 import { applyBackground } from "./settings-chats.js";
 import { agentKey, modelChoice } from "./panel-lifetime.js";
 
@@ -9,6 +9,7 @@ const fullTools = ["read_file", "list_dir", "write_file", "edit_file", "search",
 const suggestedContext = 8192;
 let snapshot, detection, catalog, installState, remoteSetup = false;
 let installError = "";
+let installedIndex = "";
 let automaticSetup = false;
 let dependencyConfirm = "";
 let screen = 1, connectionID = "";
@@ -82,7 +83,7 @@ function render() {
 
 function chooseScreen() {
   const chosen = recommendedModel();
-  const size = chosen?.artifact?.bytes ? bytes(chosen.artifact.bytes) : chosen?.min_gib ? `${chosen.min_gib} GiB` : "";
+  const size = chosen?.ollama ? `${chosen.artifact.bytes / 1e9} GB` : chosen?.artifact?.bytes ? bytes(chosen.artifact.bytes) : chosen?.min_gib ? `${chosen.min_gib} GiB` : "";
   const installFact = chosen ? `${html(chosen.label)}${size ? ` · ${html(size)}` : ""}` + (!localRecommendationBytes(detection) ? " · Memory unknown, offering the smallest model." : "") : detection ? "No install model available." : "Checking this computer…";
   const dependency = installState?.phase === "dependency_missing" && installError;
   const dependencyRunning = installing && installState?.phase === "dependency_install";
@@ -92,6 +93,11 @@ function chooseScreen() {
     ? `<div class="setup-progress"><progress max="${Number(installState?.total_bytes || 1)}" value="${Number(installState?.downloaded_bytes || 0)}"></progress><span class="setup-fact">${html(progressText())}</span><button type="button" data-action="cancel-install">Cancel</button></div>`
     : `<button type="button" class="setup-primary" data-action="install" ${chosen ? "" : "disabled"}>${installState?.phase?.startsWith("dependency_") && installError ? "Retry" : "Install"}</button>`;
   const dependencyStatus = dependencyRunning ? installState.text : installError;
+  const found = detection?.installed_models || [];
+  const best = localModelIndex(found, chosen?.id, localRecommendationBytes(detection));
+  const selected = installedIndex === "" ? best : Number(installedIndex);
+  const existing = found.length ? `<div class="setup-option"><strong>Use an installed model</strong><div class="setup-line"><select data-field="installed-model" aria-label="Installed model">${found.map((model, index) => `<option value="${index}" ${index === selected ? "selected" : ""}>${html(model.name)}</option>`).join("")}</select><button type="button" class="setup-primary" data-action="use-installed" ${installing ? "disabled" : ""}>Use</button></div></div>` : "";
+  const updateOllama = installState?.phase === "ollama_update" ? ` <a href="https://ollama.com/download/windows" target="_blank" rel="noopener noreferrer">Get Ollama</a>` : "";
   const servers = new Map();
   for (const connection of snapshot.connections || []) {
     const key = connection.server_group || connection.id;
@@ -102,7 +108,7 @@ function chooseScreen() {
   const address = serverSource ? "" : `<input data-field="address" aria-label="Address" value="${attr(draft.base_url)}">`;
   const key = serverSource ? "" : `<label>API key</label><input data-field="api-key" aria-label="API key" type="password" autocomplete="off" value="${attr(draft.api_key)}">`;
   const fields = `<div class="setup-grid"><label>Name</label><input data-field="name" aria-label="Name" value="${attr(draft.label)}">${key}<label>Model</label><input data-field="model" aria-label="Model" value="${attr(draft.model)}"><label>Context size</label><input data-field="context" aria-label="Context size" type="number" value="${draft.context > 0 ? draft.context : ""}"></div>`;
-  return `<h1>${addingFromSettings ? "Add model" : "Set up a model"}</h1><div class="setup-option"><strong>Install on this computer</strong><span class="setup-fact">${installFact}</span>${progress}${dependencyStatus ? `<div class="setup-install-error" role="${dependencyRunning ? "status" : "alert"}">${html(dependencyStatus)}</div>` : ""}</div><div class="setup-option"><strong>Connect to a server</strong>${serverPicker}<div class="setup-line">${address}<button type="button" data-action="connect">Connect</button></div><button type="button" class="setup-more" data-action="more">More options ${more ? "⌄" : "›"}</button>${more ? fields : ""}</div>`;
+  return `<h1>${addingFromSettings ? "Add model" : "Set up a model"}</h1>${existing}<div class="setup-option"><strong>Install on this computer</strong><span class="setup-fact">${installFact}</span>${progress}${dependencyStatus ? `<div class="setup-install-error" role="${dependencyRunning ? "status" : "alert"}">${html(dependencyStatus)}${updateOllama}</div>` : ""}</div><div class="setup-option"><strong>Connect to a server</strong>${serverPicker}<div class="setup-line">${address}<button type="button" data-action="connect">Connect</button></div><button type="button" class="setup-more" data-action="more">More options ${more ? "⌄" : "›"}</button>${more ? fields : ""}</div>`;
 }
 
 function checkingScreen() {
@@ -131,6 +137,13 @@ async function click(event) {
   if (action === "more") { captureDraft(); more = !more; return render(); }
   if (action === "connect") { captureDraft(); if (draft.base_url) return startChecks(true); return root.querySelector('[data-field="address"]')?.focus(); }
   if (action === "install") return installModel();
+  if (action === "use-installed") {
+    const picked = detection?.installed_models?.[Number(field("installed-model"))];
+    if (!picked) return;
+    serverSource = ""; connectionID = "";
+    draft = { label: picked.name, model: picked.name, base_url: picked.base_url, api_key: "", context: 0 };
+    return startChecks();
+  }
   if (action.startsWith("dependency-") && !event.isTrusted) return;
   if (action === "dependency-confirm") { try { dependencyConfirm = (await request("/api/model-install", { action })).confirmation; render(); } catch (error) { showHeaderError(error); } return; }
   if (action === "dependency-cancel") { dependencyConfirm = ""; await request("/api/model-install", undefined, "DELETE"); return render(); }
@@ -147,6 +160,7 @@ async function click(event) {
 }
 
 function change(event) {
+  if (event.target.matches('[data-field="installed-model"]')) installedIndex = event.target.value;
   if (event.target.matches('[data-field="server"]')) {
     selectServer(event.target.value);
     render();
@@ -185,7 +199,7 @@ function captureDraft() {
 
 async function readInstallChoice() {
   try {
-    const [local, install] = await Promise.all([request("/api/local-detection", undefined, "GET").catch(() => ({})), request("/api/model-install", undefined, "GET")]);
+    const [local, install] = await Promise.all([request("/api/local-detection?models=1", undefined, "GET").catch(() => ({})), request("/api/model-install", undefined, "GET")]);
     detection = local; catalog = install.catalog; installState = install.state;
   } catch { detection = {}; catalog = { models: [] }; }
   if (screen === 1) {

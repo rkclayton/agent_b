@@ -19,6 +19,7 @@ import (
 	"harness/internal/buildinfo"
 	"harness/internal/credential"
 	"harness/internal/events"
+	"harness/internal/modelinstall"
 	"harness/internal/projection"
 	"harness/internal/tools"
 )
@@ -805,6 +806,14 @@ func (s *Server) localDetection(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "detection")
 		return
+	}
+	if r.URL.Query().Get("models") == "1" {
+		encoded, _ := json.Marshal(report)
+		fields := map[string]any{}
+		if json.Unmarshal(encoded, &fields) == nil && fields != nil {
+			fields["installed_models"] = modelinstall.LocalModels(ctx)
+			report = fields
+		}
 	}
 	writeJSON(w, http.StatusOK, report)
 }

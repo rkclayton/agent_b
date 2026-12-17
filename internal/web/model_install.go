@@ -38,8 +38,8 @@ var pinnedModels = []modelinstall.Model{
 	{ID: "qwen3.5-2b-q4km", Label: "Qwen3.5 2B Q4_K_M", MinGiB: 4, MaxGiB: 5, Source: "https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF", Artifact: modelArtifact("bartowski/Qwen_Qwen3.5-2B-GGUF", "Qwen_Qwen3.5-2B-Q4_K_M.gguf", "57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8", 1396198496)},
 	{ID: "qwen3.5-4b-q4km", Label: "Qwen3.5 4B Q4_K_M", MinGiB: 6, MaxGiB: 11, Source: "https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF", Artifact: modelArtifact("bartowski/Qwen_Qwen3.5-4B-GGUF", "Qwen_Qwen3.5-4B-Q4_K_M.gguf", "13c16f426047e2de38cd075bdade4a7bcbc8c774384876f677740cda65f8a983", 3013027808)},
 	{ID: "qwen3.5-9b-q4km", Label: "Qwen3.5 9B Q4_K_M", MinGiB: 12, MaxGiB: 19, Source: "https://huggingface.co/bartowski/Qwen_Qwen3.5-9B-GGUF", Artifact: modelArtifact("bartowski/Qwen_Qwen3.5-9B-GGUF", "Qwen_Qwen3.5-9B-Q4_K_M.gguf", "d784ce9eda1a5a7b51e8f705a9e6310844bf4f173654d115823c775fdea56d43", 6169341984)},
-	{ID: "qwen3.5-27b-q4km", Label: "Qwen3.5 27B Q4_K_M", MinGiB: 20, MaxGiB: 47, Source: "https://huggingface.co/bartowski/Qwen_Qwen3.5-27B-GGUF", Artifact: modelArtifact("bartowski/Qwen_Qwen3.5-27B-GGUF", "Qwen_Qwen3.5-27B-Q4_K_M.gguf", "81657841d62f1821c748d0fea6c260b7d3508844fe4e9250253ef81c4e4d9edf", 17984872928)},
-	{ID: "qwen3.5-35b-a3b-q4km", Label: "Qwen3.5 35B-A3B Q4_K_M", MinGiB: 48, Source: "https://huggingface.co/bartowski/Qwen_Qwen3.5-35B-A3B-GGUF", Artifact: modelArtifact("bartowski/Qwen_Qwen3.5-35B-A3B-GGUF", "Qwen_Qwen3.5-35B-A3B-Q4_K_M.gguf", "2f2df1e8b2e92b642c1850ea1734b341cc8ca5098c42cc0a8b8c436a8d4751ab", 22285080384)},
+	{ID: "qwen3.8:27b", Label: "Qwen3.8 27B", MinGiB: 20, MaxGiB: 23, Ollama: true, Source: "https://ollama.com/library/qwen3.8:27b", Artifact: modelinstall.Artifact{Bytes: 18000000000}},
+	{ID: modelinstall.Qwen4OllamaModel, Label: "Qwen4 35B-A3B", MinGiB: 24, Ollama: true, Source: "https://ollama.com/library/qwen4:35b-a3b", Artifact: modelinstall.Artifact{Bytes: 37000000000}},
 }
 
 func (s *Server) initModelInstaller() {

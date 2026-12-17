@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
-import { largestFitting, recommendationForBytes, recommendationTable, recommendationTableVersion } from "./local-recommendations.js";
+import { largestFitting, localModelIndex, recommendationForBytes, recommendationTable, recommendationTableVersion } from "./local-recommendations.js";
 
 const html = fs.readFileSync(new URL("../setup.html", import.meta.url), "utf8");
 const script = fs.readFileSync(new URL("setup.js", import.meta.url), "utf8");
@@ -80,11 +80,13 @@ test("local install chooses an accelerator and sends only a catalog id", () => {
 });
 
 test("versioned recommendation table stays small and memory-class keyed", () => {
-  assert.equal(recommendationTableVersion, "2026-09-07");
+  assert.equal(recommendationTableVersion, "2026-12-16");
   assert.ok(recommendationTable.length <= 20);
   assert.equal(recommendationForBytes(8 * 1024 ** 3).model, "qwen3.5:4b");
-  assert.equal(recommendationForBytes(32 * 1024 ** 3).model, "qwen3.5:27b");
-  assert.equal(recommendationForBytes(128 * 1024 ** 3).model, "qwen3.5:122b");
+  for (const [gib, tag] of [[16,"qwen3.5:9b"],[22,"qwen3.8:27b"],[24,"qwen4:35b-a3b"],[128,"qwen4:35b-a3b"]]) {
+    assert.equal(recommendationForBytes(gib * 1024 ** 3).model, tag);
+  }
+  assert.equal(localModelIndex([{name:"oversize",size:37e9},{name:"installed",size:6e9}], "qwen4:35b-a3b", 24 * 1024 ** 3), 1);
 });
 
 test("local detection stays read-only and covers supported local runtimes", () => {

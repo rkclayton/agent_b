@@ -352,6 +352,12 @@ func recordRun(c *Counters, d map[string]any, r *run, at string) {
 }
 
 func (m *Manager) record(event events.Event) {
+	if event.Type == events.ToolResult {
+		data := eventData(event.Data)
+		if data["delegate_status"] == "pending" && data["helper_ref"] != nil {
+			return // count the helper's settled result once
+		}
+	}
 	agentID, connection, ok := m.identity(event.SessionID)
 	if !ok {
 		return

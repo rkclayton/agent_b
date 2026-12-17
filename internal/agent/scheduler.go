@@ -57,18 +57,20 @@ type SubmitResult struct {
 }
 
 type Scheduler struct {
-	mu          sync.Mutex
-	runner      *Runner
-	registry    *session.Registry
-	bus         *events.Bus
-	cfg         func() config.Config
-	active      map[string]*activeRun
-	queue       []queuedRun
-	pending     map[string][]queuedRun
-	unreachable map[string]bool
-	stoppedRuns map[string]bool
-	naming      map[string]int
-	namingChats map[string]bool
+	mu             sync.Mutex
+	runner         *Runner
+	registry       *session.Registry
+	bus            *events.Bus
+	cfg            func() config.Config
+	active         map[string]*activeRun
+	queue          []queuedRun
+	pending        map[string][]queuedRun
+	unreachable    map[string]bool
+	stoppedRuns    map[string]bool
+	naming         map[string]int
+	namingChats    map[string]bool
+	helperSlots    map[helperSlot]int
+	helperCapacity chan struct{}
 	// a run paused on a card holds no model slot. paused marks it;
 	// resuming lists answered runs waiting to take a slot back, served before
 	// the queue.
@@ -85,6 +87,9 @@ func (s *Scheduler) ReserveIDs(floor int64) { reserveCounter(&s.ids, floor) }
 func NewScheduler(runner *Runner, registry *session.Registry, bus *events.Bus, cfg func() config.Config) *Scheduler {
 	s := &Scheduler{runner: runner, registry: registry, bus: bus, cfg: cfg, active: map[string]*activeRun{}, pending: map[string][]queuedRun{}, unreachable: map[string]bool{}, stoppedRuns: map[string]bool{}, paused: map[string]bool{}, naming: map[string]int{}, namingChats: map[string]bool{}}
 	if runner != nil {
+		s.helperSlots = make(map[helperSlot]int)
+		s.helperCapacity = make(chan struct{})
+		runner.scheduler = s
 		runner.SetQueuedBoundary(s.takeQueuedAtBoundary)
 		runner.SetMessageReturn(s.returnActiveMessage)
 		runner.SetConnectionWaiter(s.waitConnectionFree) // item 345
@@ -574,6 +579,14 @@ func (s *Scheduler) connectionRunsLocked(connectionID string) (int, string, stri
 			}
 		}
 	}
+	for slot, occupied := range s.helperSlots {
+		if slot.connection == connectionID {
+			count += occupied
+			if holder == "" {
+				role, holder = "e", slot.chat
+			}
+		}
+	}
 	return count, role, holder
 }
 
@@ -585,6 +598,10 @@ func (s *Scheduler) admitLocked(item *session.Session) bool {
 // drainLocked starts every queued run that can be admitted, in queue order; a
 // run waiting on a busy connection does not hold back one for a free connection.
 func (s *Scheduler) drainLocked() {
+	if s.helperCapacity != nil {
+		close(s.helperCapacity)
+		s.helperCapacity = make(chan struct{})
+	}
 	// An answered run is mid-run: it takes a free slot before any queued run.
 	for index := 0; index < len(s.resuming); {
 		waiter := s.resuming[index]

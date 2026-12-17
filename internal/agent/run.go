@@ -111,6 +111,7 @@ func cutHookText(value string, limit int) (string, bool) {
 }
 
 type Runner struct {
+	scheduler          *Scheduler
 	photoPairing       func() string
 	recordDirectory    func(string, string) (string, error)
 	stopping           stoppingStore // item 36n (i): a finished run's stopping-point counts
@@ -474,7 +475,9 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 	}
 	// 2rt check 13: the status that ends the activity is the settled outcome,
 	// never an unconditional "completed".
-	r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "ref": ref, "status": "running"}))
+	if helperDeliveryFrom(ctx) == nil {
+		r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "ref": ref, "status": "running"}))
+	}
 	result := tools.DelegateResult{Ref: ref, Tools: plan.Tools, Grant: plan.GrantLabel}
 	r.openHelperSteps(child.ID)
 	defer r.closeHelperSteps(child.ID)
@@ -494,7 +497,9 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 			result.Summary = lastAssistantSummary(result.Transcript)
 		}
 		r.keepHelperResult(parent.ID, result)
-		r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "ref": ref, "status": outcome, "tool_calls": result.ToolCalls, "checks": len(result.Checks), "tokens": result.Tokens, "rate": result.Rate}))
+		if helperDeliveryFrom(ctx) == nil {
+			r.bus.Publish(events.New(events.DelegatedUsage, parent.ID, "", map[string]any{"child_id": child.ID, "ref": ref, "status": outcome, "tool_calls": result.ToolCalls, "checks": len(result.Checks), "tokens": result.Tokens, "rate": result.Rate}))
+		}
 	}
 	connection, ok := r.currentConnection(child)
 	if !ok {

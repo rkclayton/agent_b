@@ -58,66 +58,52 @@ func helperDeliveryFrom(ctx context.Context) *helperDelivery {
 	return h
 }
 
-// A writing helper is a barrier for the original reply. Independent delegate calls
-// can release the parent as soon as one result or check-in is ready.
-func (x *runState) startIndependentHelpers(items []runToolResult) bool {
-	const limit = 4
-	if len(items) == 0 || len(items)+len(x.helpers) > limit {
+func (x *runState) startHelper(item *runToolResult) bool {
+	task, _ := item.args["task"].(string)
+	action, _ := item.args["action"].(string)
+	if item.call.Name != "delegate" || item.argErr != nil || action != "" || item.args["reference_only"] == true || strings.TrimSpace(task) == "" {
 		return false
 	}
-	for _, item := range items {
-		if item.call.Name != "delegate" || item.argErr != nil || item.args["action"] != nil || item.args["reference_only"] == true || item.held != "" {
-			return false
-		}
+	if len(x.helpers) >= 4 {
+		item.content = "Four helpers are already running. Wait for a helper before starting another."
+		item.failureClass = ClassInvalidArgs
+		return true
 	}
 	if x.helperWake == nil {
 		x.helperWake = make(chan struct{}, 1)
 	}
-	x.r.setFlightTool(x.s.ID, x.runID, x.turn, items[0].durableCall, items[0].args)
-	wake := x.helperWake
-	batch := make([]*helperDelivery, len(items))
-	for i, item := range items {
-		ctx, cancel := context.WithCancel(x.ctx)
-		h := &helperDelivery{ref: x.r.id("helper"), cancel: cancel, result: make(chan runToolResult, 1), instruction: make(chan string, 1), wake: wake, turn: x.turn}
-		batch[i] = h
-		x.r.bus.Publish(events.New(events.ToolCallEvent, x.s.ID, x.runID, map[string]any{"turn": x.turn, "call_id": item.call.ID, "name": item.call.Name, "args": sanitizedToolArguments(item.call.Name, item.args), "effect": x.r.tools.Effect(item.call.Name, item.args)}))
-		worker := &runState{r: x.r, ctx: context.WithValue(ctx, helperDeliveryKey{}, h), s: x.s, runID: x.runID, turn: x.turn, hooks: x.hooks, schemaReferences: x.schemaReferences, enabled: x.enabled, connection: x.connection}
-		go func() {
-			worker.runRawTool(&item)
-			if ctx.Err() != nil && item.metadata["delegate"] == nil {
-				cancelled := tools.DelegateResult{Ref: h.ref, Outcome: tools.DelegateCancelled, Reason: "stopped before the helper started"}
-				item.ok, item.content = false, cancelled.Evidence()
-				item.metadata = map[string]any{"delegate": cancelled, "delegate_status": tools.DelegateCancelled, "delegate_tool_calls": 0}
-			}
-			h.result <- item
-			wakeHelper(wake)
-		}()
-	}
-	for !helperBatchReady(batch) && x.ctx.Err() == nil {
-		x.waitForHelper(batch)
-		if x.collectHelperCheckIns(batch) {
-			break
+	ctx, cancel := context.WithCancel(x.ctx)
+	h := &helperDelivery{ref: x.r.id("helper"), cancel: cancel, result: make(chan runToolResult, 1), instruction: make(chan string, 1), wake: x.helperWake, turn: x.turn}
+	x.helpers = append(x.helpers, h)
+	id := x.s.ID + "-delegate-e-" + strings.TrimPrefix(h.ref, "helper-")
+	preview := []rune(strings.Join(strings.Fields(task), " "))
+	task = string(preview[:min(len(preview), 160)])
+	x.r.bus.Publish(events.New(events.DelegatedUsage, x.s.ID, x.runID, map[string]any{
+		"child_id": id, "ref": h.ref, "status": "running", "task": task,
+	}))
+	worker := &runState{r: x.r, ctx: context.WithValue(ctx, helperDeliveryKey{}, h), s: x.s, runID: x.runID, turn: x.turn, hooks: x.hooks, schemaReferences: x.schemaReferences, enabled: x.enabled, connection: x.connection}
+	go func(result runToolResult) {
+		worker.runRawTool(&result)
+		if ctx.Err() != nil && result.metadata["delegate"] == nil {
+			cancelled := tools.DelegateResult{Ref: h.ref, Outcome: tools.DelegateCancelled, Reason: "stopped before the helper started"}
+			result.ok, result.content = false, cancelled.Evidence()
+			result.metadata = map[string]any{"delegate": cancelled, "delegate_status": tools.DelegateCancelled, "delegate_tool_calls": 0}
 		}
-	}
-	for i, h := range batch {
-		var item runToolResult
-		if x.ctx.Err() != nil {
-			item = <-h.result
-		} else {
-			select {
-			case item = <-h.result:
-			default:
-				x.helpers = append(x.helpers, h)
-				item = items[i]
-				item.content, item.ok = fmt.Sprintf("Helper %s is running. Its answer will follow.", h.ref), true
-				item.metadata = map[string]any{"delegate_status": "pending", "helper_ref": h.ref}
-				items[i] = item
-				continue
+		outcome, _ := result.metadata["delegate"].(tools.DelegateResult)
+		if outcome.Outcome == "" {
+			outcome.Outcome = tools.DelegateFailed
+			if result.ok {
+				outcome.Outcome = tools.DelegateDone
 			}
 		}
-		h.cancel()
-		items[i] = item
-	}
+		worker.r.bus.Publish(events.New(events.DelegatedUsage, worker.s.ID, worker.runID, map[string]any{
+			"child_id": id, "ref": h.ref, "status": outcome.Outcome, "tool_calls": outcome.ToolCalls, "checks": len(outcome.Checks), "tokens": outcome.Tokens, "rate": outcome.Rate,
+		}))
+		h.result <- result
+		wakeHelper(h.wake)
+	}(*item)
+	item.content, item.ok = h.ref+" started: "+task, true
+	item.metadata = map[string]any{"delegate_status": "pending", "helper_ref": h.ref}
 	return true
 }
 
@@ -126,15 +112,6 @@ func wakeHelper(wake chan struct{}) {
 	case wake <- struct{}{}:
 	default:
 	}
-}
-
-func helperBatchReady(batch []*helperDelivery) bool {
-	for _, helper := range batch {
-		if len(helper.result) != 0 {
-			return true
-		}
-	}
-	return false
 }
 
 func (x *runState) waitForHelper(helpers []*helperDelivery) {
@@ -163,6 +140,20 @@ func (x *runState) waitForHelper(helpers []*helperDelivery) {
 	}
 }
 
+func (x *runState) yieldToHelpers(wait func()) error {
+	if s := x.r.scheduler; s != nil {
+		s.releaseForCard(x.s.ID, x.runID)
+	}
+	wait()
+	if err := x.ctx.Err(); err != nil {
+		return err
+	}
+	if s := x.r.scheduler; s != nil {
+		return s.reacquireAfterCard(x.ctx, x.s.ID, x.runID)
+	}
+	return nil
+}
+
 func (x *runState) collectHelperCheckIns(helpers []*helperDelivery) bool {
 	added := false
 	for _, helper := range helpers {
@@ -178,7 +169,11 @@ func (x *runState) collectHelperCheckIns(helpers []*helperDelivery) bool {
 }
 
 func (x *runState) deliverHelpers(stopped bool) bool {
-	if !stopped {
+	if stopped {
+		for _, helper := range x.helpers {
+			helper.cancel()
+		}
+	} else {
 		x.collectHelperCheckIns(x.helpers)
 	}
 	delivered := len(x.helperNotes) != 0
@@ -186,7 +181,6 @@ func (x *runState) deliverHelpers(stopped bool) bool {
 	for _, helper := range x.helpers {
 		var item runToolResult
 		if stopped {
-			helper.cancel()
 			item = <-helper.result
 			markHelperStopped(&item)
 		} else {
@@ -234,6 +228,28 @@ func (x *runState) countHelperResult(item runToolResult) {
 }
 
 func (x *runState) controlHelper(action, ref, task string) (string, error) {
+	if action == "wait" {
+		matches := make([]*helperDelivery, 0, len(x.helpers))
+		for _, helper := range x.helpers {
+			if helper.ref == ref || ref == "all" {
+				matches = append(matches, helper)
+			}
+		}
+		if len(matches) == 0 {
+			return "", fmt.Errorf("no running helper matches %q", ref)
+		}
+		err := x.yieldToHelpers(func() {
+			for _, helper := range matches {
+				for len(helper.result) == 0 && x.ctx.Err() == nil {
+					select {
+					case <-x.helperWake:
+					case <-x.ctx.Done():
+					}
+				}
+			}
+		})
+		return "The requested helper results follow.", err
+	}
 	for _, helper := range x.helpers {
 		if helper.ref != ref || len(helper.result) != 0 {
 			continue

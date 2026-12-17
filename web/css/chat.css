@@ -1615,7 +1615,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .workspace-child-form { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); }
 .workspace-child-form .path { overflow-wrap: anywhere; }
 /* item 357: one line per running helper, stacked */
-.chat-work-status.helper-lines, .chat-notice-text.helper-lines { display:inline-block; white-space:pre; vertical-align:top; }
+.chat-work-status.helper-lines, .chat-notice-text.helper-lines { display:inline-block; white-space:pre-wrap; overflow-wrap:anywhere; vertical-align:top; }
 
 /* item 35a: the card that asks before a command runs, as the design page draws it */
 .approval-card.command-card { display: grid; gap: 8px; color: var(--ink); }

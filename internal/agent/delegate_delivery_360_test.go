@@ -19,14 +19,16 @@ import (
 
 func TestDelegatesDeliverInCompletionOrder360(t *testing.T) {
 	requests := make(chan llm.Request, 4)
-	unblock := make(chan struct{})
+	fast, slow := make(chan struct{}), make(chan struct{})
 	runner, item, bus := delegateDeliveryFixture(t, requests, func(ctx context.Context, _ *session.Session, task tools.DelegateRequest) (tools.DelegateResult, error) {
+		ready := fast
 		if task.Task == "slow" {
-			select {
-			case <-unblock:
-			case <-ctx.Done():
-				return tools.DelegateResult{Outcome: tools.DelegateCancelled}, ctx.Err()
-			}
+			ready = slow
+		}
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			return tools.DelegateResult{Outcome: tools.DelegateCancelled}, ctx.Err()
 		}
 		return tools.DelegateResult{Outcome: tools.DelegateDone, Summary: task.Task + " answer"}, nil
 	})
@@ -52,10 +54,14 @@ func TestDelegatesDeliverInCompletionOrder360(t *testing.T) {
 			return ""
 		}
 	}
-	if got := read(); !strings.Contains(got, "fast answer") || !strings.Contains(got, "running") || strings.Contains(got, "slow answer") {
+	if got := read(); !strings.Contains(got, "started: fast") || !strings.Contains(got, "started: slow") || strings.Contains(got, "fast answer") || strings.Contains(got, "slow answer") {
 		t.Fatalf("first delivery: %s", got)
 	}
-	close(unblock)
+	close(fast)
+	if got := read(); !strings.Contains(got, "fast answer") || strings.Contains(got, "slow answer") {
+		t.Fatalf("fast delivery: %s", got)
+	}
+	close(slow)
 	if got := read(); !strings.Contains(got, "slow answer") {
 		t.Fatalf("late delivery: %s", got)
 	}
@@ -159,6 +165,44 @@ func TestDelegateCheckInCountsAndClock360(t *testing.T) {
 		if note := h.checkIn(check.when.Add(time.Second)); note != "" {
 			t.Fatal("the check-in did not reset both thresholds", note)
 		}
+	}
+}
+
+func TestWaitingParentYieldsItsOnlyModelSlotToAHelper3ae(t *testing.T) {
+	_, connection, parent, scheduler := schedulerFixture(t, "http://127.0.0.1:1")
+	scheduler.active[parent.ID] = &activeRun{runID: "parent-run"}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	queued, done := make(chan string, 1), make(chan error, 1)
+	go func() {
+		release, err := scheduler.reserveHelperSlot(ctx, helperSlot{connection: connection.ID, chat: parent.ID}, func(label string) {
+			queued <- label
+		})
+		if err == nil {
+			if busy, _ := scheduler.ConnectionBusy(connection.ID); !busy {
+				t.Error("the helper did not occupy the shared model slot")
+			}
+			release()
+		}
+		done <- err
+	}()
+	select {
+	case label := <-queued:
+		if !strings.HasPrefix(label, "waiting for chat: ") {
+			t.Fatalf("queued helper: %s", label)
+		}
+	case err := <-done:
+		t.Fatalf("helper bypassed the parent's slot: %v", err)
+	case <-ctx.Done():
+		t.Fatal("helper did not queue")
+	}
+	x := runState{r: scheduler.runner, s: parent, ctx: ctx, runID: "parent-run"}
+	var helperErr error
+	if err := x.yieldToHelpers(func() { helperErr = <-done }); err != nil || helperErr != nil {
+		t.Fatalf("parent wait: %v, helper: %v", err, helperErr)
+	}
+	if busy, _ := scheduler.ConnectionBusy(connection.ID); !busy {
+		t.Fatal("the parent did not take back its slot")
 	}
 }
 

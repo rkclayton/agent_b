@@ -3,11 +3,61 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"harness/internal/events"
 	"harness/internal/llm"
 )
+
+type helperSlot struct {
+	connection, chat string
+}
+
+func (s *Scheduler) reserveHelperSlot(ctx context.Context, slot helperSlot, waiting func(string)) (func(), error) {
+	last := ""
+	for ctx.Err() == nil {
+		s.mu.Lock()
+		count, _, holder := s.connectionRunsLocked(slot.connection)
+		if count < s.connectionLimit(slot.connection) {
+			s.helperSlots[slot]++
+			s.mu.Unlock()
+			return func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if s.helperSlots[slot]--; s.helperSlots[slot] == 0 {
+					delete(s.helperSlots, slot)
+				}
+				s.drainLocked()
+				s.repositionLocked()
+			}, nil
+		}
+		label := "waiting for a model slot"
+		if chat, ok := s.registry.Get(holder); ok && chat.Snapshot().Label != "" {
+			label = fmt.Sprintf("waiting for chat: %q", chat.Snapshot().Label)
+		}
+		wake := s.helperCapacity
+		s.mu.Unlock()
+		if label != last {
+			waiting(label)
+			last = label
+		}
+		select {
+		case <-ctx.Done():
+		case <-wake:
+		}
+	}
+	return nil, ctx.Err()
+}
+
+func (x *runState) reserveHelperModel() (func(), error) {
+	return x.r.scheduler.reserveHelperSlot(x.ctx, helperSlot{connection: x.connection.ID, chat: x.s.ParentSessionID}, func(label string) {
+		x.r.bus.PublishTransient(events.New(events.DelegatedUsage, x.s.ParentSessionID, x.runID, map[string]any{
+			"child_id": x.s.ID, "ref": helperReference(x.s), "status": "running", "stage": label, "live": true,
+		}))
+	})
+}
 
 // Model failure classes (item 345 check 3): an explicit capacity refusal of a
 // request the server had not accepted, a model still loading, a quota or rate

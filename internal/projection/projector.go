@@ -81,6 +81,8 @@ type Activity struct {
 
 type DelegateActivity struct {
 	ID        string `json:"id"`
+	Ref       string `json:"ref,omitempty"`
+	Task      string `json:"task,omitempty"`
 	Status    string `json:"status"`
 	ToolCalls int    `json:"tool_calls"`
 	Stage     string `json:"stage,omitempty"`

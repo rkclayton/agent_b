@@ -399,7 +399,7 @@ func (r *Runner) acquireDelegate(ctx context.Context, chatID, runID, connectionI
 		if connection, ok := r.cfg().Connection(connectionID); ok {
 			limit = r.connectionLimit(connection)
 		}
-		if r.delegateActive[chatKey] < 4 && r.delegateActive[connectionKey] < limit {
+		if r.delegateActive[chatKey] < 4 && (r.scheduler != nil || r.delegateActive[connectionKey] < limit) {
 			r.delegateActive[chatKey]++
 			r.delegateActive[connectionKey]++
 			r.delegateMu.Unlock()
@@ -407,6 +407,12 @@ func (r *Runner) acquireDelegate(ctx context.Context, chatID, runID, connectionI
 				r.delegateMu.Lock()
 				r.delegateActive[chatKey]--
 				r.delegateActive[connectionKey]--
+				if r.delegateActive[chatKey] == 0 {
+					delete(r.delegateActive, chatKey)
+				}
+				if r.delegateActive[connectionKey] == 0 {
+					delete(r.delegateActive, connectionKey)
+				}
 				close(r.delegateWake)
 				r.delegateWake = make(chan struct{})
 				r.delegateMu.Unlock()

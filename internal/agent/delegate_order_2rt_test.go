@@ -77,54 +77,59 @@ func orderFixture(t *testing.T, calls []map[string]any, run tools.DelegateRunner
 	return item, append([]string(nil), toolResults...)
 }
 
-// 2rt check 11: a delayed write helper is a barrier — the reader after it in
-// the same reply reads the new file; a write helper that collides leaves the
-// dependent reader undispatched and says why; two independent readers overlap.
-func TestWriteHelpersOrderTheirBatch2rt11(t *testing.T) {
-	t.Run("delayed writer then reader", func(t *testing.T) {
-		var item *session.Session
-		var read string
+func TestWriteHelpersRunAlongsideTheirBatch3ae(t *testing.T) {
+	t.Run("reader runs while writer is pending", func(t *testing.T) {
+		read := make(chan struct{})
 		item, results := orderFixture(t, []map[string]any{{"task": "write it", "write": true}, {"task": "read it"}}, func(ctx context.Context, parent *session.Session, request tools.DelegateRequest) (tools.DelegateResult, error) {
 			path := filepath.Join(parent.Snapshot().Workspace, "out.txt")
 			if request.Write {
-				time.Sleep(300 * time.Millisecond)
+				select {
+				case <-read:
+				case <-time.After(2 * time.Second):
+					return tools.DelegateResult{}, errors.New("reader was blocked by writer")
+				}
 				if err := os.WriteFile(path, []byte("new"), 0o600); err != nil {
 					return tools.DelegateResult{}, err
 				}
 				return tools.DelegateResult{Summary: "wrote", Applied: []string{"out.txt"}}, nil
 			}
-			data, err := os.ReadFile(path)
-			read = string(data)
-			return tools.DelegateResult{Summary: "read " + read}, err
+			_, err := os.Stat(path)
+			close(read)
+			if !os.IsNotExist(err) {
+				return tools.DelegateResult{}, errors.New("reader ran after writer")
+			}
+			return tools.DelegateResult{Summary: "read before writer"}, nil
 		})
-		_ = item
-		if read != "new" || len(results) != 2 || !strings.Contains(results[1], "read new") {
-			t.Fatalf("the reader ran before the writer applied: read=%q results=%q", read, results)
+		evidence, _ := json.Marshal(item.MessagesCopy())
+		if len(results) != 2 || !strings.Contains(results[1], "started: read it") || !strings.Contains(string(evidence), "read before writer") || !strings.Contains(string(evidence), "applied whole: out.txt") {
+			t.Fatalf("results=%q evidence=%s", results, evidence)
 		}
 	})
-	t.Run("collision holds the dependent reader", func(t *testing.T) {
+	t.Run("a collision reports the file while other helpers continue", func(t *testing.T) {
 		var readerRan atomic.Bool
-		_, results := orderFixture(t, []map[string]any{{"task": "write it", "write": true}, {"task": "read it"}}, func(ctx context.Context, parent *session.Session, request tools.DelegateRequest) (tools.DelegateResult, error) {
+		item, results := orderFixture(t, []map[string]any{{"task": "write it", "write": true}, {"task": "read it"}}, func(ctx context.Context, parent *session.Session, request tools.DelegateRequest) (tools.DelegateResult, error) {
 			if request.Write {
 				return tools.DelegateResult{Summary: "wrote", Collided: []string{"out.txt"}, Scratch: "kept"}, nil
 			}
 			readerRan.Store(true)
 			return tools.DelegateResult{Summary: "read"}, nil
 		})
-		if readerRan.Load() || len(results) != 2 || !strings.Contains(results[0], "collided: out.txt") || !strings.Contains(results[1], "not dispatched") || !strings.Contains(results[1], "collided") {
+		evidence, _ := json.Marshal(item.MessagesCopy())
+		if !readerRan.Load() || len(results) != 2 || !strings.Contains(string(evidence), "collided: out.txt") {
 			t.Fatalf("ran=%v results=%q", readerRan.Load(), results)
 		}
 	})
-	t.Run("a failed writer holds it too", func(t *testing.T) {
+	t.Run("a failed writer delivers its failure and leaves its sibling running", func(t *testing.T) {
 		var readerRan atomic.Bool
-		_, results := orderFixture(t, []map[string]any{{"task": "write it", "write": true}, {"task": "read it"}}, func(ctx context.Context, parent *session.Session, request tools.DelegateRequest) (tools.DelegateResult, error) {
+		item, results := orderFixture(t, []map[string]any{{"task": "write it", "write": true}, {"task": "read it"}}, func(ctx context.Context, parent *session.Session, request tools.DelegateRequest) (tools.DelegateResult, error) {
 			if request.Write {
 				return tools.DelegateResult{}, errors.New("helper failed")
 			}
 			readerRan.Store(true)
 			return tools.DelegateResult{Summary: "read"}, nil
 		})
-		if readerRan.Load() || !strings.Contains(results[1], "failed") {
+		evidence, _ := json.Marshal(item.MessagesCopy())
+		if !readerRan.Load() || len(results) != 2 || !strings.Contains(string(evidence), "helper failed") {
 			t.Fatalf("ran=%v results=%q", readerRan.Load(), results)
 		}
 	})

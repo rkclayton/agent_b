@@ -376,7 +376,8 @@ func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, cal
 	// cold review: a run already cancelled keeps nothing to release, and
 	// the hooks name the run so a late wait of an ended run never touches the
 	// run that followed it in the same chat.
-	if g.released != nil && ctx.Err() == nil {
+	parentSlot := helperDeliveryFrom(ctx) == nil
+	if parentSlot && g.released != nil && ctx.Err() == nil {
 		g.released(s.ID, runID)
 	}
 	var signal approvalSignal
@@ -406,7 +407,7 @@ func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, cal
 	}
 	// Every path out of a wait takes the model slot back before the run goes
 	// on, the superseded one included (cold review).
-	if g.reacquire != nil {
+	if parentSlot && g.reacquire != nil {
 		if err := g.reacquire(ctx, s.ID, runID); err != nil && signal.decision != "superseded" {
 			return "dismissed", err
 		}

@@ -118,13 +118,13 @@ func (d *Delegate) DescriptionFor(enabled map[string]bool) string {
 }
 func (*Delegate) Name() string { return "delegate" }
 func (*Delegate) Description() string {
-	return fmt.Sprintf("Delegate a precise, self-contained task to an isolated helper. Set write true only when it must change files; the files it writes come back with its result at the paths it states. Independent helpers return answers as they finish. A running helper checks in after %d tool calls or %d minutes, whichever comes first, and keeps working. Use action cancel or instruct with that helper's ref to stop it or send a new task.", DelegateCheckInCalls, int(DelegateCheckInInterval/time.Minute))
+	return fmt.Sprintf("Start a helper for a precise side task such as a search, review, test, or separate module. It runs alongside you and its answers and check-ins arrive by themselves in your next turn. Keep work your next step depends on for yourself. Use action wait with a helper ref or all only when you cannot continue without its answer. Set write true for file changes; the answer lists the files and any collisions. A helper checks in after %d tool calls or %d minutes. Use cancel or instruct with a helper ref to stop it or send a new task.", DelegateCheckInCalls, int(DelegateCheckInInterval/time.Minute))
 }
 func (*Delegate) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
 		"task":   map[string]any{"description": "Work for a new helper, or the instruction for an existing helper when action is instruct.", "type": "string"},
-		"action": map[string]any{"description": "Omit to start a helper. Cancel or instruct a running helper by ref.", "type": "string", "enum": []string{"cancel", "instruct"}},
-		"ref":    map[string]any{"description": "Reference of the running helper to cancel or instruct.", "type": "string"},
+		"action": map[string]any{"description": "Omit to start a helper. Wait for, cancel, or instruct a running helper.", "type": "string", "enum": []string{"wait", "cancel", "instruct"}},
+		"ref":    map[string]any{"description": "Reference of the running helper, or all when action is wait.", "type": "string"},
 		"thoroughness": map[string]any{"description": "Quick for a short check (default), thorough for a deeper investigation.", "type": "string", "enum": []string{"quick", "thorough"},
 			"default": "quick"},
 		"write":        map[string]any{"description": "Enable file changes for the helper; defaults to read-only.", "type": "boolean", "default": false},
@@ -142,8 +142,8 @@ func (d *Delegate) CallDetailed(ctx context.Context, parent *session.Session, ar
 	if action, _ := args["action"].(string); action != "" {
 		ref, _ := args["ref"].(string)
 		control, _ := ctx.Value(delegateControlKey{}).(func(string, string, string) (string, error))
-		if control == nil || (action != "cancel" && action != "instruct") {
-			return CallDetail{Err: errors.New("use cancel or instruct with a running helper's reference")}
+		if control == nil || (action != "wait" && action != "cancel" && action != "instruct") {
+			return CallDetail{Err: errors.New("use wait, cancel, or instruct with a running helper's reference")}
 		}
 		content, err := control(action, strings.TrimSpace(ref), task)
 		return CallDetail{Content: content, Err: err}

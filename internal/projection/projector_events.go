@@ -265,6 +265,12 @@ func projectHelpers(next Snapshot, record Record, data map[string]any) Snapshot 
 		at = len(helpers) - 1
 	}
 	helper := &helpers[at]
+	if ref := stringValue(data["ref"]); ref != "" {
+		helper.Ref = ref
+	}
+	if task := stringValue(data["task"]); task != "" {
+		helper.Task = task
+	}
 	if stage, tool := stringValue(data["stage"]), stringValue(data["tool"]); stage != "" || tool != "" {
 		helper.Stage, helper.Tool, helper.Target = stage, tool, stringValue(data["target"])
 	}

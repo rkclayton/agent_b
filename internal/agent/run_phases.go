@@ -123,9 +123,6 @@ type runToolResult struct {
 	untrusted       bool
 	metadata        map[string]any
 	ms              int64
-	// held names why a call was left undispatched behind a write helper that
-	// did not apply (2rt check 11); the call is reported, never run.
-	held string
 }
 
 func (r *Runner) runInPhases(ctx context.Context, s *session.Session, runID string, modelRetries *atomic.Int32) (reason string, detail string, turns int) {
@@ -607,6 +604,13 @@ func (x *runState) callModel() runOutcome {
 
 func (x *runState) callModelStep() runOutcome {
 	r := x.r
+	if r.scheduler != nil && x.s.ParentSessionID != "" {
+		release, err := x.reserveHelperModel()
+		if err != nil {
+			return x.stop(x.contextStop(x.turn, "waiting for a model slot canceled"))
+		}
+		defer release()
+	}
 	x.response = llm.Response{}
 	x.callErr = nil
 	x.partial = ""
@@ -1068,14 +1072,17 @@ func (x *runState) readAnswer() runOutcome {
 		if stopReason != "done" {
 			return x.stop(stopReason, stopDetail, x.turn)
 		}
-		for len(x.helpers) > 0 || len(x.helperNotes) > 0 {
-			if x.ctx.Err() != nil {
-				return x.stop(x.contextStop(x.turn, "waiting for helpers canceled"))
+		if len(x.helpers) > 0 {
+			if !x.deliverHelpers(false) {
+				if err := x.yieldToHelpers(func() {
+					for x.ctx.Err() == nil && !x.deliverHelpers(false) {
+						x.waitForHelper(x.helpers)
+					}
+				}); err != nil {
+					return x.stop(x.contextStop(x.turn, "waiting for helpers canceled"))
+				}
 			}
-			if x.deliverHelpers(false) {
-				return runAgainOutcome
-			}
-			x.waitForHelper(x.helpers)
+			return runAgainOutcome
 		}
 		x.deliveryAnswer = finalContent
 		if r.skills != nil && !r.skillsDisabled(x.ctx, x.s) {
@@ -1109,10 +1116,7 @@ func (x *runState) runRawTool(item *runToolResult) {
 		ctx = tools.WithDelegateControl(ctx, x.controlHelper)
 	}
 	referenceOnly := x.schemaReferences[item.call.Name] != nil && item.args["reference_only"] == true
-	if item.held != "" {
-		item.content = item.held
-		item.metadata = map[string]any{"delegate_status": "pending"}
-	} else if item.argErr != nil {
+	if item.argErr != nil {
 		item.content = "error: " + item.argErr.Error()
 		item.failureClass = ClassInvalidArgs
 	} else if referenceOnly {
@@ -1229,25 +1233,15 @@ func (x *runState) runRawTool(item *runToolResult) {
 
 func (x *runState) runRawTools() {
 	r := x.r
-	lastWritingHelper := -1
-	for index, item := range x.results {
-		if item.call.Name == "delegate" && item.args["write"] == true {
-			lastWritingHelper = index
-		}
-	}
 	for start := 0; start < len(x.results); {
 		end := start + 1
-		delegating := x.results[start].call.Name == "delegate"
-		if r.tools.Reads(x.results[start].call.Name, x.results[start].args) {
-			for end < len(x.results) && (x.results[end].call.Name == "delegate") == delegating && r.tools.Reads(x.results[end].call.Name, x.results[end].args) {
+		if x.results[start].call.Name != "delegate" && r.tools.Reads(x.results[start].call.Name, x.results[start].args) {
+			for end < len(x.results) && x.results[end].call.Name != "delegate" && r.tools.Reads(x.results[end].call.Name, x.results[end].args) {
 				end++
 			}
 		}
 		for base := start; base < end; base += 4 {
 			limit := min(end, base+4)
-			if delegating && (base > lastWritingHelper || len(x.results) == 1) && x.startIndependentHelpers(x.results[base:limit]) {
-				continue
-			}
 			var wait sync.WaitGroup
 			for index := base; index < limit; index++ {
 				item := &x.results[index]
@@ -1260,6 +1254,9 @@ func (x *runState) runRawTools() {
 					data["argument_ms"] = ms
 				}
 				r.bus.Publish(events.New(events.ToolCallEvent, x.s.ID, x.runID, data))
+				if x.startHelper(item) {
+					continue
+				}
 				if x.s.ParentSessionID != "" {
 					r.countHelperCall(x.s.ID)
 					if helper := helperDeliveryFrom(x.ctx); helper != nil {
@@ -1299,18 +1296,6 @@ func (x *runState) runRawTools() {
 				}
 			}
 		}
-		// 2rt check 11: a write helper is a barrier. When its writes did not
-		// apply — a collision, a failure or a cancellation — a later helper in
-		// this batch may depend on them, so it is reported and left undispatched.
-		for index := start; index < end; index++ {
-			if why := unappliedWrite(&x.results[index]); why != "" {
-				for later := end; later < len(x.results); later++ {
-					if x.results[later].call.Name == "delegate" && x.results[later].held == "" {
-						x.results[later].held = fmt.Sprintf("not dispatched: the write helper before it in this reply %s, so a task that reads its output would read the old files; settle that first, then send this task again", why)
-					}
-				}
-			}
-		}
 		start = end
 	}
 }
@@ -1325,24 +1310,6 @@ func chatHoldsReference(s *session.Session, name string) bool {
 		}
 	}
 	return false
-}
-
-// unappliedWrite says how a write helper ended when its writes are not in the
-// workspace, or "" when it is not a write helper or they applied.
-func unappliedWrite(item *runToolResult) string {
-	if item.call.Name != "delegate" || item.args["write"] != true {
-		return ""
-	}
-	if result, ok := item.metadata["delegate"].(tools.DelegateResult); ok && len(result.Collided) > 0 {
-		return "collided with a change made meanwhile"
-	}
-	if item.ok {
-		return ""
-	}
-	if strings.Contains(item.content, context.Canceled.Error()) {
-		return "was cancelled"
-	}
-	return "failed"
 }
 
 func (x *runState) finishOrRunToolsStep() runOutcome {

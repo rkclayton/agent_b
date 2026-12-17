@@ -29,7 +29,7 @@ type ReadFile struct {
 func NewReadFile(cfg config.ReadFileTool) *ReadFile { return &ReadFile{cfg: cfg, maxZIP: 8 << 20} }
 func (*ReadFile) Name() string                      { return "read_file" }
 func (*ReadFile) Description() string {
-	return "Read a large UTF-8 file a range of numbered lines at a time, on this PC or an SSH host. Continue at next_line or next_offset. Locally, also read saved results and list or read ZIP members."
+	return "Read a large UTF-8 file a range of numbered lines at a time, on this PC or an SSH host. Continue at next_line, or pass returned next_offset as offset to advance. Locally, use a saved result ID or <archive>.zip/<member>."
 }
 func (r *ReadFile) Schema() map[string]any {
 	return r.SchemaForWindow(0)
@@ -64,7 +64,7 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	if _, remote := args["host"]; remote {
 		if err := validateReadSelection(args); err != nil {
-			return "", err
+			return "", declareCause(err, FailureInvalidArgs)
 		}
 		if windows, batch := args["windows"]; batch {
 			ctx, cancel := context.WithTimeout(ctx, contentSearchTimeout)
@@ -72,11 +72,19 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 			result, _ := renderReadWindows(windows.([]any), func(window map[string]any) (string, error) {
 				window = maps.Clone(window)
 				window["path"], window["host"] = path, args["host"]
-				return readSSHFile(ctx, window, cfg)
+				text, err := readSSHFile(ctx, window, cfg)
+				if err != nil {
+					return "", declareCause(err, FailureInternal)
+				}
+				return text, nil
 			})
 			return result, nil
 		}
-		return readSSHFile(ctx, args, cfg)
+		text, err := readSSHFile(ctx, args, cfg)
+		if err != nil {
+			return "", declareCause(err, FailureInternal)
+		}
+		return text, nil
 	}
 	if session.IsRetainedResultPath(path) {
 		detail := r.retained(ctx, s, path, args)
@@ -176,7 +184,11 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	if rawWindows, batch := args["windows"]; batch {
 		result, succeeded := renderReadWindows(rawWindows.([]any), func(window map[string]any) (string, error) {
-			return readFileWindow(string(data), window, cfg)
+			text, err := readFileWindow(string(data), window, cfg)
+			if err != nil {
+				return "", declareCause(err, FailureInvalidArgs)
+			}
+			return text, nil
 		})
 		if succeeded {
 			s.Touch(resolved)

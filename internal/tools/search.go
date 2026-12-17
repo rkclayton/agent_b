@@ -41,7 +41,7 @@ func (*Search) Name() string { return "search" }
 
 // Under 60 tokens, and it no longer has to distinguish itself from a sibling.
 func (*Search) Description() string {
-	return "Find text in one file or a folder on this PC or an SSH host, with optional lines around each match. Use search instead of shell grep or Select-String. target=name finds filenames."
+	return "Find text in one file or a folder on this PC or an SSH host, with optional lines around each match. Use search instead of shell grep or Select-String. target=name finds filenames. Search stops after 30 seconds."
 }
 
 func (*Search) Schema() map[string]any {

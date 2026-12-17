@@ -162,6 +162,9 @@ func readSSHFile(ctx context.Context, args map[string]any, cfg config.ReadFileTo
 	window.Offset, window.TotalBytes = offset, total
 	window.More = window.Bytes < total-(offset-1)
 	if window.More {
+		if window.Bytes == 0 {
+			return "", failuref(FailureInternal, "SSH file changed while reading; retry at the same offset")
+		}
 		window.NextOffset = offset + window.Bytes
 	}
 	startMid := offset > 1 && strings.TrimSpace(parts[2]) != "10"

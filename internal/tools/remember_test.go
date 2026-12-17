@@ -18,6 +18,19 @@ import (
 	"harness/internal/session"
 )
 
+func TestRememberSeparatesFactsFromWorkingHabitsInItsModelSchema(t *testing.T) {
+	registry := New(NewRemember(nil, nil))
+	schema, err := json.Marshal(registry.Schemas(map[string]bool{"remember": true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phrase := range []string{"repository and environment notes are facts any agent needs", "build tools, installed software, or paths", "work habits, preferences, and lessons in your notes or skills"} {
+		if !strings.Contains(strings.ToLower(string(schema)), phrase) {
+			t.Errorf("remember schema omits %q", phrase)
+		}
+	}
+}
+
 func memoryTools(t *testing.T) (*Remember, *Recall, *session.Session, string) {
 	t.Helper()
 	baseDir := t.TempDir()
@@ -410,7 +423,8 @@ func TestRememberToolsBlockByteDelta(t *testing.T) {
 	// Item 36s removes the description sentences its fact and reference arguments already say: 839.
 	// Item 35v describes note, project and replaces and removes repeated usage guidance.
 	// Item 37b adds the verified project evidence selector.
-	const wantDelta = 1237
+	// Item 3ak describes which facts belong in shared memory and what an agent keeps for itself.
+	const wantDelta = 1370
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("remember tools-block byte delta=%d, want %d", delta, wantDelta)
 	}

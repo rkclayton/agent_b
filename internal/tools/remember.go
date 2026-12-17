@@ -31,14 +31,14 @@ func (r *Remember) SetConfig(cfg func() config.Config) { r.cfg = cfg }
 
 func (*Remember) Name() string { return "remember" }
 func (*Remember) Description() string {
-	return "Keep a standing rule or user fact that matters on unrelated tasks in memory. Save subject-specific or unclear requests as named records. Say where you saved it."
+	return "Keep a standing rule or lasting fact in memory. Repository and environment notes are facts any agent needs, such as build tools, installed software, or paths. Keep work habits, preferences, and lessons in your notes or skills. Use named records for specific or unclear requests. Say where you saved it."
 }
 func (*Remember) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"note":              map[string]any{"description": "Text to save; an empty string with a reference removes that note.", "type": "string"},
-			"destination":       map[string]any{"type": "string", "enum": []string{"memory", "record"}, "description": "Memory for a standing rule wanted before every task; record for a subject or unclear request."},
+			"note":              map[string]any{"description": "Text to save. An empty string with a reference removes that note.", "type": "string"},
+			"destination":       map[string]any{"type": "string", "enum": []string{"memory", "record"}, "description": "Memory for a standing rule or lasting fact. Record for a subject or unclear request."},
 			"name":              map[string]any{"type": "string", "description": "Name for a stored record, used to open it in a later chat."},
 			"operation":         map[string]any{"type": "string", "enum": []string{"append", "replace"}, "description": "How to update an existing named record."},
 			"replaces":          map[string]any{"description": "Text unique to the note to replace; omit for a new note.", "type": "string"},

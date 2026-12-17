@@ -1613,7 +1613,10 @@
   background: var(--well);
   border-bottom: 1px solid rgba(112, 125, 139, 0.28);
 }
-.add-model-editor {max-width: 540px; overflow-wrap:anywhere}
+.add-model-editor {width:min(660px,100%); overflow-wrap:anywhere}
+.new-model-line {display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2)}
+.new-model-choice {display:inline-flex;min-width:0;max-width:100%}
+.new-model-choice .setting-input {min-width:0;max-width:100%}
 .add-model-editor .settings-actions {margin-top:var(--s2)}
 .add-model-editor summary {cursor:pointer}
 .connection-fields {

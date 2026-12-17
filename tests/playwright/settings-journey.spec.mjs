@@ -896,6 +896,28 @@ test("a live run keeps drawing beneath Settings 2sy", async () => {
 	await expect(page.locator("#chat-log")).toContainText("ui harness reply"); await expect.poll(async () => (await page.locator("#chat-log").innerText()).length).toBeGreaterThan(before); await expect(page.locator(".chat-list-name.working")).toHaveCount(0); await page.getByTitle("Close").click(); await page.locator(`.chat-list-row[data-session="${original}"] .chat-list-name`).click(); const streamRow = page.locator(`.chat-list-row[data-session="${streamed}"]`); await streamRow.hover(); await streamRow.locator(".chat-list-more").click(); await streamRow.locator(".chat-list-row-menu").getByRole("button", { name: "Delete", exact: true }).click(); await streamRow.locator(".chat-list-delete-confirm").getByRole("button", { name: "Delete", exact: true }).click(); await expect(streamRow).toHaveCount(0); await page.close();
 });
 
+test("39j Detect lists models and Test selects a model when blank", async () => {
+  const page = await harness.context.newPage();
+  try {
+    await page.goto(harness.base + "/chat#settings/models");
+    await page.getByText("Manage servers", {exact:true}).click();
+    await page.getByRole("button", {name:"Add server",exact:true}).click();
+    const form = page.locator(".add-model-editor");
+    await form.getByLabel("Address").fill("http://127.0.0.1:"+harness.modelPort);
+    await form.getByLabel("API key").fill("fixture-key");
+    await form.getByRole("button", {name:"Detect"}).click();
+    const dropdown = form.locator('select[data-new-field="model"]');
+    await expect(dropdown).toHaveValue("journey-model");
+    await expect(dropdown.locator('option[value="second-model"]')).toHaveCount(1);
+    await inspect38n(page, "detect-model", ".settings-content", "[data-new-model-choice]");
+    await dropdown.selectOption("");
+    await expect(form.locator('input[data-new-field="model"]')).toHaveValue("");
+    await form.getByRole("button", {name:"Test",exact:true}).click();
+    await expect(form.locator("[data-new-status]")).toHaveText("answered");
+    await expect(dropdown).toHaveValue("journey-model");
+  } finally { await page.close(); }
+});
+
 test("391 save a typed model without Test, a listed model, and an offline server",async()=>{
   test.setTimeout(90000);
   const f=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"settings-add"),modelIDs:["ui-harness","listed-model"]});

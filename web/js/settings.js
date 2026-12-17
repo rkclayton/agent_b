@@ -284,6 +284,11 @@ export function initSettings(entry = {}) {
     if(!newModel||!key)return;
     if(key==="source") chooseNewServer(newModel,event.target.value);
     if(key==="base_url"||key==="api_key") newModel.pending=suggestModels(newModel);
+    if(key==="model" && event.target.matches("select") && !event.target.value) {
+      newModel.detected=null;
+      updateNewModelControl(newModel);
+      sheet.querySelector('[data-new-field="model"]')?.focus();
+    }
   });
   sheet.addEventListener("input", (event) => {
     const key=event.target.dataset.newField;
@@ -293,7 +298,7 @@ export function initSettings(entry = {}) {
       newModel.test++;
       if(key==="model") newModel.error=newModel.listError||"";
       newModelStatus(newModel,"");
-      if(key==="base_url"||key==="api_key"){newModel.defaults=null;updateNewSampling(newModel);newModel.pending=null;newModel.revision++;newModel.listError=newModel.error=""}
+      if(key==="base_url"||key==="api_key"){newModel.defaults=null;newModel.detected=null;updateNewModelControl(newModel);updateNewSampling(newModel);newModel.pending=null;newModel.revision++;newModel.listError=newModel.error=""}
       return;
     }
     if (event.target.id && event.target.matches('input:not([type="password"]):not(.setting-input[data-path]), textarea:not(.setting-input[data-path]), select[id^="connector-"], select[id^="phone-route-"]')) {
@@ -1230,14 +1235,24 @@ function addModelForm(d) {
     ${!manageServers || d.source ? row("Server",`<select aria-label="Server" data-new-field="source" class="setting-input"><option value="">New server</option>${servers}</select>`):""}
     ${field("Name","label")}
     ${d.source?"":field("Address","base_url")+field("API key","api_key","password",'autocomplete="off"')}
-    ${field("Model","model","text",'list="suggested-models" autocomplete="off"')}
-    <datalist id="suggested-models">${d.options || ""}</datalist>
+    ${row("Model",`<span class="new-model-line"><span class="new-model-choice" data-new-model-choice>${newModelControl(d)}</span>${d.source ? "" : '<button type="button" data-action="new-model-detect">Detect</button>'}</span>`)}
     ${field("Context size","context","number",'min="1" placeholder="server default"')}
     <details data-new-sampling ${d.advanced?"open":""}><summary>Sampling</summary>
     ${Object.keys(samplingLimits).map(k=>field(k.replaceAll("_"," "),k,"number",'step="any" placeholder="server default"')).join("")}</details>
     <div class="settings-actions">${["Test","Save","Cancel"].map(label=>`<button type="button" data-action="new-model-${label.toLowerCase()}" ${d.saving?"disabled":""}>${label}</button>`).join("")}</div>
     <div role="status" class="settings-note inline" data-new-status>${html(d.status||"")}</div>
   </section>`;
+}
+
+function newModelControl(d) {
+  const field = 'class="setting-input" aria-label="Model" data-new-field="model"';
+  if (d.detected?.length) return `<select ${field}>${d.detected.map(name=>`<option value="${attr(name)}" ${d.model===name?"selected":""}>${html(name)}</option>`).join("")}<option value="">Type a model name</option></select>`;
+  return `<input ${field} value="${attr(d.model || "")}" list="suggested-models" autocomplete="off"><datalist id="suggested-models">${d.options || ""}</datalist>`;
+}
+
+function updateNewModelControl(d) {
+  const node=sheet.querySelector("[data-new-model-choice]");
+  if(newModel===d && node) node.innerHTML=newModelControl(d);
 }
 
 function newModelStatus(d,text) {
@@ -1248,6 +1263,8 @@ function newModelStatus(d,text) {
 
 function updateNewSampling(d) {
   if(newModel!==d) return;
+  const contextInput=sheet.querySelector('[data-new-field="context"]');
+  if(contextInput) contextInput.placeholder=d.defaults?.[d.model]?.context?.n_ctx || "server default";
   const values=d.defaults?.[d.model]?.sampling?.thinking;
   for(const key of Object.keys(samplingLimits)){
     const input=sheet.querySelector(`[data-new-field="${key}"]`);
@@ -1258,41 +1275,54 @@ function updateNewSampling(d) {
   }
 }
 
-async function suggestModels(d) {
+async function suggestModels(d, detect=false) {
   const revision=++d.revision;
   d.options="";
   d.listError=d.error="";
   const list=sheet.querySelector("#suggested-models");
   if(list) list.replaceChildren();
-  if(!d.base_url) return;
+  if(!d.base_url?.trim()) { if(detect) newModelStatus(d,"Enter an address."); return false; }
+  if(detect) newModelStatus(d,"Detecting…");
   try {
     const reply=await api(`/api/connections/${encodeURIComponent(d.source||d.id)}/models`,{base_url:d.base_url,api_key:d.api_key,check_window:true});
-    if(revision!==d.revision) return;
-    d.options=(reply.models||[]).slice(0,500).map(name=>`<option value="${attr(name)}"></option>`).join("");
+    if(revision!==d.revision || newModel!==d && !d.saved) return false;
+    const names=(reply.models||[]).slice(0,500);
+    d.options=names.map(name=>`<option value="${attr(name)}"></option>`).join("");
     const current=sheet.querySelector("#suggested-models");
     if(newModel===d && current) current.innerHTML=d.options;
-    d.defaults=Object.fromEntries((reply.models||[]).slice(0,500).map(name=>[name,reply.model_defaults?.[name]]));
+    d.defaults=Object.fromEntries(names.map(name=>[name,reply.model_defaults?.[name]]));
     d.samplingLookup=reply.sampling_lookup;
+    if(detect) {
+      d.detected=names;
+      if(names.length) d.model=names[0];
+      updateNewModelControl(d);
+      newModelStatus(d,names.length?"":"No models listed.");
+    }
     updateNewSampling(d);
+    return true;
   } catch(error) {
-    if(revision!==d.revision) return;
+    if(revision!==d.revision) return false;
     d.listError=d.error=error.message;
+    if(detect) { d.detected=null; updateNewModelControl(d); newModelStatus(d,d.error); }
     if(d.saved && open && connectionList().some(c=>c.id===d.id)){errors.set("connections."+d.id,d.error);render()}
+    return false;
   }
 }
 
 function chooseNewServer(d,source) {
   d.test++;
   const saved=connectionList().find(c=>c.id===source);
-  Object.assign(d,{source,base_url:saved?.base_url||"",api_key:"",defaults:null,status:"",options:""});
+  Object.assign(d,{source,base_url:saved?.base_url||"",api_key:"",defaults:null,status:"",options:"",detected:null});
   render();
   d.pending=suggestModels(d);
 }
 
 async function submitNewModel(d,test) {
   if(d.saving) return;
+  if(!d.base_url?.trim()) return newModelStatus(d,"Enter an address.");
+  if(test && !d.model?.trim() && !await suggestModels(d,true)) return;
   const model=(d.model||"").trim(), base_url=(d.base_url||"").trim(), context=Number(d.context||0);
-  if(!base_url || !model) return newModelStatus(d,"Enter an address and model.");
+  if(!model) return newModelStatus(d,"Enter a model.");
   if(d.context && (!Number.isSafeInteger(context)||context<1)) return newModelStatus(d,"Enter a positive whole context size.");
   const values={};
   for(const [key,[min,max]] of Object.entries(samplingLimits)){
@@ -1957,6 +1987,7 @@ async function runAction(event, button, action, id) {
     return;
   }
   if(action==="new-model-cancel"){newModel=null;return render()}
+  if(newModel && action==="new-model-detect") return suggestModels(newModel,true);
   if(newModel && (action==="new-model-test"||action==="new-model-save")) return submitNewModel(newModel,action==="new-model-test");
   if (action === "model-start" || action === "model-stop" || action === "model-remove") {
     try {

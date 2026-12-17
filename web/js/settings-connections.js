@@ -579,7 +579,7 @@ export function renderMeasurement(measurement) {
 import { actionTable } from "./settings-action-table.js";
 
 export const connectionActions = actionTable([
-  "run-first-setup", "install-local-model", "new-model-save", "new-model-test", "new-model-cancel", "manage-servers", "model-list", "edit-model", "check-model-window",
+  "run-first-setup", "install-local-model", "new-model-save", "new-model-test", "new-model-detect", "new-model-cancel", "manage-servers", "model-list", "edit-model", "check-model-window",
   "connection-toggle", "server-toggle", "edit-connection-save", "edit-connection-cancel", "edit-server-save", "edit-server-cancel", "show-key", "probe", "measure-connection",
   "recommended-connection", "duplicate-connection",
   "remove-connection",

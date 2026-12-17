@@ -849,6 +849,10 @@ func toolResultEventData(turn int, callID, name, content, failureClass string, o
 }
 
 func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, callID, name string, args map[string]any) (final tools.CallOutcome) {
+	if name == "process" && args["action"] != "start" && tools.ProcessAction(args) == "start" {
+		args = cloneMetadata(args)
+		args["action"] = "start"
+	}
 	switch name {
 	case "write_file", "edit_file", "shell", "run_script":
 		var observed func() []tools.FileChange
@@ -876,7 +880,8 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	if name == "shell" || name == "run_script" || name == "search" || name == "search_text" || name == "image" {
 		ctx = r.withToolProgress(ctx, s, runID, name, func() map[string]any { return args })
 	}
-	if path, ok := args["path"].(string); ok {
+	remoteFile := args["host"] != nil && (name == "read_file" || name == "search" || name == "list_dir")
+	if path, ok := args["path"].(string); ok && !remoteFile {
 		if resolved := resolveNamedPath(path); resolved != path {
 			args = cloneMetadata(args)
 			args["path"] = resolved

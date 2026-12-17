@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"harness/internal/config"
 	"harness/internal/session"
 )
 
@@ -40,16 +41,18 @@ func (*Search) Name() string { return "search" }
 
 // Under 60 tokens, and it no longer has to distinguish itself from a sibling.
 func (*Search) Description() string {
-	return "Search local files under path: target=content returns matching text lines; target=name returns matching file names. Both stop after 30 seconds with partial results."
+	return "Find text in one file or a folder on this PC or an SSH host, with optional lines around each match. Use search instead of shell grep or Select-String. target=name finds filenames."
 }
 
 func (*Search) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
-		"pattern": map[string]any{"description": "Content pattern or filename glob, according to target.", "type": "string"},
-		"path":    map[string]any{"description": "Folder to search; defaults to the current folder. Use capture:/ to find inbox captures by name, date, or text.", "type": "string", "default": "."},
-		"target":  map[string]any{"description": "Search file content (default) or match file names.", "type": "string", "enum": []string{"content", "name"}, "default": "content"},
-		"glob":    map[string]any{"type": "string", "description": "with target=content only: limit to filenames matching this glob"},
-		"cursor":  map[string]any{"type": "string", "description": "resume a partial search with the same arguments"},
+		"pattern":       map[string]any{"description": "Content pattern or filename glob, according to target.", "type": "string"},
+		"path":          map[string]any{"description": "File or folder to search; defaults to the current folder. Use capture:/ to find inbox captures.", "type": "string", "default": "."},
+		"target":        map[string]any{"description": "Search file content (default) or match file names.", "type": "string", "enum": []string{"content", "name"}, "default": "content"},
+		"glob":          map[string]any{"type": "string", "description": "with target=content only: limit to filenames matching this glob"},
+		"cursor":        map[string]any{"type": "string", "description": "resume a partial search with the same arguments"},
+		"host":          sshHostSchema(),
+		"context_lines": map[string]any{"type": "integer", "minimum": 0, "maximum": 10, "description": "Lines before and after each text match."},
 	}, "required": []string{"pattern"}}
 }
 
@@ -70,6 +73,23 @@ func (s *Search) Call(ctx context.Context, item *session.Session, args map[strin
 // CallDetailed passes through when the tool behind the target has one, so a
 // narrowly scoped operator retry is still offered exactly as it was.
 func (s *Search) CallDetailed(ctx context.Context, item *session.Session, args map[string]any) CallDetail {
+	if _, remote := args["host"]; remote {
+		limits := config.GrepTool{MaxMatches: 50, MaxLineChars: 200}
+		content := s.content
+		if identity, ok := content.(*identityFileTool); ok {
+			content = identity.tool
+		}
+		if grep, ok := content.(*Grep); ok {
+			limits, _ = grep.config()
+		}
+		limit := config.ContextToolLimit(limits.MaxMatches, 50, toolWindow(item))
+		if searchTarget(args) == "name" {
+			limit = globMaxResults
+		}
+		return s.run(ctx, item, args, func(ctx context.Context) CallDetail {
+			return searchSSHFiles(ctx, args, limit, limits.MaxLineChars)
+		})
+	}
 	result := s.run(ctx, item, args, func(ctx context.Context) CallDetail {
 		tool := s.pick(args)
 		if detailed, ok := tool.(DetailedTool); ok {

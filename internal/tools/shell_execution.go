@@ -69,7 +69,7 @@ func (s *Shell) Description() string {
 	if cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
 		description += "Shell has no public network (enforced outside the tool layer); use web_search or fetch_url for public network reads. "
 	}
-	description += "Use run_script for multiline source. Use working_directory for an executable's one-time folder override. " + syntax
+	description += "For reading, searching or listing files here or on an SSH host, use read_file, search or list_dir. Use run_script for multiline source. Use working_directory for an executable's one-time folder override. " + syntax
 	description += " Run `& $env:AGENTB_EXE browser` with no further arguments to read its page-rendering and driving verbs on demand."
 	if cfg.ServiceAccount.Enabled && !cfg.OperatorContext && len(operatorCommands) > 0 {
 		description += " Git and other configured commands need one decision per run; expect one prompt, not one per call."

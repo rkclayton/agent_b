@@ -111,7 +111,7 @@ func TestProcessStartReadWriteWaitAndKill(t *testing.T) {
 	shell := NewShell(processTestShell())
 	tool := NewProcess(shell)
 	s := &session.Session{ID: "chat", Workspace: t.TempDir(), Run: session.RunState{RunID: "run"}}
-	started, err := tool.Call(context.Background(), s, map[string]any{"action": "start", "command": processTestCommand(`$line=[Console]::In.ReadLine(); Write-Output "heard:$line"; Start-Sleep -Seconds 30`, `read line; echo "heard:$line"; sleep 30`)})
+	started, err := tool.Call(context.Background(), s, map[string]any{"command": processTestCommand(`$line=[Console]::In.ReadLine(); Write-Output "heard:$line"; Start-Sleep -Seconds 30`, `read line; echo "heard:$line"; sleep 30`)})
 	if err != nil || !strings.HasPrefix(started, "started ") {
 		t.Fatalf("start = %q, %v", started, err)
 	}

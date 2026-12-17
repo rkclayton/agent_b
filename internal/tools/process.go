@@ -50,11 +50,11 @@ func NewProcess(shell *Shell) *Process {
 }
 func (*Process) Name() string { return "process" }
 func (*Process) Description() string {
-	return "Start long-running work with a process ID for output, input and waits. Use executable with arguments for a native program, or command for shell syntax. " + commandFolderDescription
+	return "Start long-running work and use its process ID to read output or send input. wait blocks until exit or its timeout (up to 10 minutes), so it replaces sleep-and-check loops. Use executable with arguments or a shell command. " + commandFolderDescription
 }
 func (*Process) Schema() map[string]any {
 	properties := map[string]any{
-		"action":        map[string]any{"description": "Start a process, list processes, read output, write input, wait for exit, or kill it.", "type": "string", "enum": []string{"start", "list", "read", "write", "wait", "kill"}},
+		"action":        map[string]any{"description": "Start, list, read, write, wait or kill. Omit action when supplying a command to start.", "type": "string", "enum": []string{"start", "list", "read", "write", "wait", "kill"}},
 		"command":       map[string]any{"description": "Command to run for start.", "type": "string"},
 		"id":            map[string]any{"description": "Process ID returned by start; required for read, write, wait and kill.", "type": "string"},
 		"offset":        map[string]any{"description": "Byte offset in captured output; defaults to zero.", "type": "integer", "minimum": 0},
@@ -66,7 +66,7 @@ func (*Process) Schema() map[string]any {
 		"intent":        commandIntentSchema(),
 	}
 	addDirectLaunchSchema(properties)
-	return map[string]any{"type": "object", "properties": properties, "required": []string{"action"}}
+	return map[string]any{"type": "object", "properties": properties}
 }
 func (p *Process) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
 	d := p.CallDetailed(ctx, s, args)
@@ -83,14 +83,34 @@ func (p *Process) CallAsOperatorDetailed(ctx context.Context, s *session.Session
 	return p.call(ctx, s, args, true)
 }
 func (p *Process) OperatorCommandWith(args map[string]any, additional []string) (OperatorCommand, bool) {
-	if args["action"] != "start" {
+	if ProcessAction(args) != "start" {
 		return OperatorCommand{}, false
 	}
 	return p.shell.OperatorCommandWith(args, additional)
 }
 
+func ProcessAction(args map[string]any) string {
+	action, valid := args["action"].(string)
+	if !valid && args["action"] != nil {
+		return ""
+	}
+	command, _ := args["command"].(string)
+	if action == "" && strings.TrimSpace(command) != "" {
+		return "start"
+	}
+	return action
+}
+
 func (p *Process) call(ctx context.Context, s *session.Session, args map[string]any, operator bool) CallDetail {
-	action, _ := args["action"].(string)
+	action := ProcessAction(args)
+	if action == "" {
+		return CallDetail{Err: failuref(FailureInvalidArgs, "pass an action or a command to start")}
+	}
+	switch action {
+	case "start", "list", "read", "write", "wait", "kill":
+	default:
+		return CallDetail{Err: failuref(FailureInvalidArgs, "action must be start, list, read, write, wait, or kill")}
+	}
 	if action != "start" {
 		for _, key := range []string{"executable", "arguments", "working_directory", "environment"} {
 			if _, present := args[key]; present {
@@ -342,6 +362,9 @@ func (p *Process) control(ctx context.Context, s *session.Session, args map[stri
 		return CallDetail{Content: strings.Join(lines, "\n"), Metadata: map[string]any{"command_outcomes": outcomes}}
 	}
 	id, _ := args["id"].(string)
+	if id == "" {
+		return CallDetail{Err: failuref(FailureInvalidArgs, "id is required for %s", action)}
+	}
 	p.mu.Lock()
 	item := p.items[id]
 	p.mu.Unlock()
@@ -358,7 +381,10 @@ func (p *Process) control(ctx context.Context, s *session.Session, args map[stri
 		outcome.OutputState = read.state
 		return processDetail(read.limits()+"\n"+read.text, outcome)
 	case "write":
-		input, _ := args["input"].(string)
+		input, ok := args["input"].(string)
+		if !ok {
+			return CallDetail{Err: failuref(FailureInvalidArgs, "input is required for write")}
+		}
 		interactive, ok := item.process.(interactiveShellProcess)
 		if !ok {
 			return CallDetail{Err: errors.New("process input is closed")}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -69,6 +70,10 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 	re, err := regexp.Compile(pattern)
 	if err != nil {
 		return "", fmt.Errorf("invalid pattern: %v", err)
+	}
+	contextLines, err := searchContextLines(args)
+	if err != nil {
+		return "", err
 	}
 	path, _ := args["path"].(string)
 	if path == "" {
@@ -193,10 +198,13 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 		if captureIndex {
 			rel = "capture:/" + rel
 		}
-		index := 0
+		index, position := 0, 0
+		text := normalizeLF(string(data))
 		var info fs.FileInfo
-		for line := range strings.SplitSeq(normalizeLF(string(data)), "\n") {
+		for line := range strings.SplitSeq(text, "\n") {
 			index++
+			start := position
+			position += len(line) + 1
 			if index%256 == 0 && search.Err() != nil {
 				return search.Err()
 			}
@@ -210,11 +218,7 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 			if page == nil && len(matches) >= cfg.MaxMatches {
 				continue
 			}
-			runes := []rune(line)
-			if len(runes) > cfg.MaxLineChars {
-				line = string(runes[:cfg.MaxLineChars]) + "…"
-			}
-			result := fmt.Sprintf("%s:%d: %s", rel, index, line)
+			result := renderSearchMatch(rel, text, start, index, line, contextLines, cfg.MaxLineChars)
 			if page == nil {
 				matches = append(matches, result)
 				continue
@@ -252,6 +256,45 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 		result += fmt.Sprintf("\n[%d of %d matches shown]", len(matches), total)
 	}
 	return withSkippedInaccessible(result, skipped), nil
+}
+
+func searchContextLines(args map[string]any) (int, error) {
+	count := number(args["context_lines"], 0)
+	if count < 0 || count > 10 {
+		return 0, failuref(FailureInvalidArgs, "context_lines must be from 0 to 10")
+	}
+	return count, nil
+}
+
+func renderSearchMatch(path, text string, start, number int, line string, radius, limit int) string {
+	match := fmt.Sprintf("%s:%d: %s", path, number, clipSearchLine(line, limit))
+	if radius == 0 {
+		return match
+	}
+	before, after := make([]string, 0, radius), make([]string, 0, radius)
+	for distance, end := 1, start-1; distance <= radius && end >= 0; distance++ {
+		beg := strings.LastIndexByte(text[:end], '\n') + 1
+		before = append(before, fmt.Sprintf("%s:%d- %s", path, number-distance, clipSearchLine(text[beg:end], limit)))
+		end = beg - 1
+	}
+	for distance, next := 1, start+len(line)+1; distance <= radius && next < len(text); distance++ {
+		value, _, _ := strings.Cut(text[next:], "\n")
+		after = append(after, fmt.Sprintf("%s:%d- %s", path, number+distance, clipSearchLine(value, limit)))
+		next += len(value) + 1
+	}
+	slices.Reverse(before)
+	return strings.Join(append(append(before, match), after...), "\n")
+}
+
+func clipSearchLine(value string, limit int) string {
+	count := 0
+	for index := range value {
+		if count == limit {
+			return value[:index] + "…"
+		}
+		count++
+	}
+	return value
 }
 func (g *Grep) Configure(value config.Config) {
 	g.mu.Lock()

@@ -17,7 +17,7 @@ type Cronjob struct{ manager *cron.Manager }
 func NewCronjob(manager *cron.Manager) *Cronjob { return &Cronjob{manager: manager} }
 func (*Cronjob) Name() string                   { return "cronjob" }
 func (*Cronjob) Description() string {
-	return "Manage scheduled jobs. Scheduled runs cannot schedule other jobs."
+	return "Manage scheduled jobs. Create a job only when the user asks for a schedule. Scheduled runs cannot schedule other jobs."
 }
 func (*Cronjob) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{

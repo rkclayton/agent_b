@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -28,7 +29,7 @@ type ReadFile struct {
 func NewReadFile(cfg config.ReadFileTool) *ReadFile { return &ReadFile{cfg: cfg, maxZIP: 8 << 20} }
 func (*ReadFile) Name() string                      { return "read_file" }
 func (*ReadFile) Description() string {
-	return "Read numbered local UTF-8 text or list a .zip and read a member with <archive>.zip/<member>, as shown on the listing's last line when a member is available. When more is true, pass returned next_offset as offset to advance or continue at next_line. For a saved tool result, pass its ID as path and use the receipt's next cursor."
+	return "Read a large UTF-8 file a range of numbered lines at a time, on this PC or an SSH host. Continue at next_line or next_offset. Locally, also read saved results and list or read ZIP members."
 }
 func (r *ReadFile) Schema() map[string]any {
 	return r.SchemaForWindow(0)
@@ -44,7 +45,8 @@ func (r *ReadFile) SchemaForWindow(nctx int) map[string]any {
 	defaultLimit := min(cfg.DefaultLimit, cfg.MaxLimit)
 	window := map[string]any{"type": "object", "properties": map[string]any{"label": map[string]any{"type": "string", "description": "Short result label"}, "offset": map[string]any{"type": "integer", "description": "One-based byte offset", "default": 1}, "limit": map[string]any{"type": "integer", "description": "Maximum bytes", "default": defaultLimit, "maximum": cfg.MaxLimit}, "line": map[string]any{"type": "integer", "description": "One-based starting line", "minimum": 1}, "lines": map[string]any{"type": "integer", "description": "Maximum lines", "default": 200, "minimum": 1, "maximum": 2000}}}
 	return map[string]any{"type": "object", "properties": map[string]any{
-		"path":               map[string]any{"description": "Local file to read, absolute or relative to the working folder, or a capture:/ result path.", "type": "string"},
+		"path":               map[string]any{"description": "File to read, absolute or relative to the working folder, or a local capture:/ result path.", "type": "string"},
+		"host":               sshHostSchema(),
 		"offset":             map[string]any{"type": "integer", "description": "One-based byte offset; byte mode only", "default": 1},
 		"limit":              map[string]any{"type": "integer", "description": "Maximum bytes to return; byte mode only", "default": defaultLimit, "maximum": cfg.MaxLimit},
 		"line":               map[string]any{"type": "integer", "description": "One-based starting line; line mode only", "minimum": 1},
@@ -59,6 +61,22 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	path, ok := args["path"].(string)
 	if !ok || strings.TrimSpace(path) == "" {
 		return "", failuref(FailureInvalidArgs, "path is required; use {\"path\":\"file.txt\"}")
+	}
+	if _, remote := args["host"]; remote {
+		if err := validateReadSelection(args); err != nil {
+			return "", err
+		}
+		if windows, batch := args["windows"]; batch {
+			ctx, cancel := context.WithTimeout(ctx, contentSearchTimeout)
+			defer cancel()
+			result, _ := renderReadWindows(windows.([]any), func(window map[string]any) (string, error) {
+				window = maps.Clone(window)
+				window["path"], window["host"] = path, args["host"]
+				return readSSHFile(ctx, window, cfg)
+			})
+			return result, nil
+		}
+		return readSSHFile(ctx, args, cfg)
 	}
 	if session.IsRetainedResultPath(path) {
 		detail := r.retained(ctx, s, path, args)
@@ -157,40 +175,13 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 		return "", failuref(FailureInvalidArgs, "binary file refused: %s; select a UTF-8 text file", path)
 	}
 	if rawWindows, batch := args["windows"]; batch {
-		windows := rawWindows.([]any)
-		results := make([]string, 0, len(windows))
-		succeeded := false
-		for index, rawWindow := range windows {
-			windowArgs, ok := rawWindow.(map[string]any)
-			label := fmt.Sprintf("window %d", index+1)
-			if ok {
-				if value, exists := windowArgs["label"].(string); exists && strings.TrimSpace(value) != "" {
-					label = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(value, "\r", " "), "\n", " "))
-					labelRunes := []rune(label)
-					if len(labelRunes) > 80 {
-						label = string(labelRunes[:80])
-					}
-				}
-			}
-			if !ok {
-				results = append(results, fmt.Sprintf("[read_file %s error]\nwindow must be an object", label))
-				continue
-			}
-			result, windowErr := readFileWindow(string(data), windowArgs, cfg)
-			if windowErr != nil {
-				results = append(results, fmt.Sprintf("[read_file %s error]\n%s", label, windowErr))
-				continue
-			}
-			succeeded = true
-			results = append(results, fmt.Sprintf("[read_file %s]\n%s", label, result))
-		}
+		result, succeeded := renderReadWindows(rawWindows.([]any), func(window map[string]any) (string, error) {
+			return readFileWindow(string(data), window, cfg)
+		})
 		if succeeded {
-			// the seen-list is keyed by the FILE, the same key the
-			// write coordinator records against, so a read clears a conflict
-			// whichever root either session reached the file through.
 			s.Touch(resolved)
 		}
-		return ContentDigestLine(data) + strings.Join(results, "\n\n"), nil
+		return ContentDigestLine(data) + result, nil
 	}
 	result, err := readFileWindow(string(data), args, cfg)
 	if err != nil {
@@ -198,6 +189,36 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	s.Touch(resolved)
 	return ContentDigestLine(data) + result, nil
+}
+
+func renderReadWindows(windows []any, read func(map[string]any) (string, error)) (string, bool) {
+	results := make([]string, 0, len(windows))
+	succeeded := false
+	for index, rawWindow := range windows {
+		windowArgs, ok := rawWindow.(map[string]any)
+		label := fmt.Sprintf("window %d", index+1)
+		if ok {
+			if value, exists := windowArgs["label"].(string); exists && strings.TrimSpace(value) != "" {
+				label = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(value, "\r", " "), "\n", " "))
+				labelRunes := []rune(label)
+				if len(labelRunes) > 80 {
+					label = string(labelRunes[:80])
+				}
+			}
+		}
+		if !ok {
+			results = append(results, fmt.Sprintf("[read_file %s error]\nwindow must be an object", label))
+			continue
+		}
+		result, windowErr := read(windowArgs)
+		if windowErr != nil {
+			results = append(results, fmt.Sprintf("[read_file %s error]\n%s", label, windowErr))
+			continue
+		}
+		succeeded = true
+		results = append(results, fmt.Sprintf("[read_file %s]\n%s", label, result))
+	}
+	return strings.Join(results, "\n\n"), succeeded
 }
 
 // ContentDigestLine is WHAT THIS READ SAW, in a form an edit can
@@ -297,18 +318,25 @@ func numberedReadFileLines(text string, line, count int) (string, error) {
 		return "", failuref(FailureInvalidArgs, "line %d is past end of file (%d lines)", line, total)
 	}
 	end := min(total, start+count)
-	more := end < total
-	header := fmt.Sprintf("[line window: line=%d lines=%d total_lines=%d more=%t", line, end-start, total, more)
+	return formatNumberedReadLines(values[start:end], line, total)
+}
+
+func formatNumberedReadLines(values []string, line, total int) (string, error) {
+	if line-1 > total {
+		return "", failuref(FailureInvalidArgs, "line %d is past end of file (%d lines)", line, total)
+	}
+	more := line-1+len(values) < total
+	header := fmt.Sprintf("[line window: line=%d lines=%d total_lines=%d more=%t", line, len(values), total, more)
 	if more {
-		header += fmt.Sprintf(" next_line=%d", end+1)
+		header += fmt.Sprintf(" next_line=%d", line+len(values))
 	}
 	header += "]"
-	if start == end {
+	if len(values) == 0 {
 		return header, nil
 	}
-	numbered := make([]string, 0, end-start)
-	for index := start; index < end; index++ {
-		numbered = append(numbered, fmt.Sprintf("%d: %s", index+1, strings.TrimSuffix(values[index], "\r")))
+	numbered := make([]string, 0, len(values))
+	for index, value := range values {
+		numbered = append(numbered, fmt.Sprintf("%d: %s", line+index, strings.TrimSuffix(value, "\r")))
 	}
 	return header + "\n" + strings.Join(numbered, "\n"), nil
 }
@@ -320,6 +348,10 @@ func numberedReadFileWindow(text string, window byteWindow) string {
 	startLine := 1 + bytes.Count(data[:start], []byte{'\n'})
 	startMidLine := start > 0 && data[start-1] != '\n'
 	endMidLine := end < len(data) && (end == 0 || data[end-1] != '\n')
+	return formatNumberedByteWindow(window, startLine, startMidLine, endMidLine)
+}
+
+func formatNumberedByteWindow(window byteWindow, startLine int, startMidLine, endMidLine bool) string {
 	header := byteWindowHeader(window)
 	header = header[:len(header)-1] + fmt.Sprintf(" start_line=%d start_mid_line=%t end_mid_line=%t]", startLine, startMidLine, endMidLine)
 	if window.Content == "" {

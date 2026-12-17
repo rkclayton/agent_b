@@ -185,6 +185,9 @@ func (r *Registry) Names(enabled map[string]bool) []string {
 // repeat rule (item 2wg); "" means every argument, as before.
 func (r *Registry) LoopKey(name string, args map[string]any) string {
 	text := func(key string) string { value, _ := args[key].(string); return strings.TrimSpace(value) }
+	if host := text("host"); host != "" && (name == "read_file" || name == "list_dir") {
+		return host + ":" + text("path")
+	}
 	switch name {
 	case "list_dir":
 		if repository := text("repository"); repository != "" {

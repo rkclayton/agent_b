@@ -71,6 +71,24 @@ func TestSearchContinuationPreservesOrderAndScope(t *testing.T) {
 	}
 }
 
+func TestSearchSingleFileReturnsContextAroundMatches3a4(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "fixture.txt")
+	if err := os.WriteFile(file, []byte("one\ntwo\nneedle\nfour\nfive\nsix\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Defaults(root)
+	tool := NewSearch(NewGrep(cfg.Tools.Grep, cfg.Tools.ListDir), NewGlob(cfg.Tools.FindFiles))
+	detail := tool.CallDetailed(t.Context(), &session.Session{Workspace: root}, map[string]any{
+		"path": "fixture.txt", "pattern": "needle", "context_lines": 2,
+	})
+	want := strings.Join([]string{"fixture.txt:1- one", "fixture.txt:2- two", "fixture.txt:3: needle",
+		"fixture.txt:4- four", "fixture.txt:5- five"}, "\n")
+	if detail.Err != nil || !strings.HasSuffix(detail.Content, want) || detail.Metadata["matches"] != 1 {
+		t.Fatalf("single-file context: %+v", detail)
+	}
+}
+
 func TestSearchNamePaginationAtResultBound(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)

@@ -823,7 +823,6 @@ function createShell(options = {}) {
   }
 
   function render(renderPanel = true) {
-    windowControls.hidden = !!store.headless;
     const session = store.sessions[store.selection.session_id];
     const pendingAgent = pendingSessionAgents.get(session?.id);
     if (pendingAgent && session?.agent_id === pendingAgent) pendingSessionAgents.delete(session.id);

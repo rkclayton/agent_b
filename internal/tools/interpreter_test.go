@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"harness/internal/hostplatform"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,7 +66,7 @@ func TestAMissingInterpreterIsRefusedWithWhatToInstall2la(t *testing.T) {
 	if resolved != "" {
 		t.Fatalf("a missing interpreter resolved to %q", resolved)
 	}
-	for _, want := range []string{"not installed", "PATH", hostplatform.ScriptLanguage} {
+	for _, want := range []string{"not installed", "PATH", "powershell"} {
 		if !strings.Contains(reason, want) {
 			t.Fatalf("the refusal does not say %q: %s", want, reason)
 		}

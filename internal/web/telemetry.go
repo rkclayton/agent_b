@@ -58,7 +58,7 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 	s.telemetry.mu.Lock()
 	defer s.telemetry.mu.Unlock()
 	s.stopTelemetryLocked()
-	if s.headless || !cfg.Telemetry.Enabled || fixtureTelemetryBlocked(cfg.Telemetry.Endpoint) {
+	if !cfg.Telemetry.Enabled || fixtureTelemetryBlocked(cfg.Telemetry.Endpoint) {
 		return
 	}
 	endpoint := cfg.Telemetry.Endpoint
@@ -195,7 +195,7 @@ func (s *Server) stopTelemetryLocked() {
 func (s *Server) ApplyTelemetry() {
 	s.mu.Lock()
 	cfg := *s.cfg
-	if !s.headless && cfg.Telemetry.Enabled && !fixtureTelemetryBlocked(cfg.Telemetry.Endpoint) && !telemetry.ValidInstallID(cfg.Telemetry.InstallID) {
+	if cfg.Telemetry.Enabled && !fixtureTelemetryBlocked(cfg.Telemetry.Endpoint) && !telemetry.ValidInstallID(cfg.Telemetry.InstallID) {
 		cfg.Telemetry.InstallID = telemetry.NewInstallID()
 		if err := s.saveMachineConfig(cfg); err != nil {
 			cfg.Telemetry.Enabled = false

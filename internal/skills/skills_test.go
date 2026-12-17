@@ -16,7 +16,6 @@ import (
 
 	productdocs "harness"
 	"harness/internal/cron"
-	"harness/internal/hostplatform"
 	"harness/internal/quietproc"
 )
 
@@ -276,8 +275,7 @@ func TestIncludedSkillsOverrideUpdateAndIndexBudget(t *testing.T) {
 	}
 	stateful := 0
 	for _, item := range list {
-		available := hostplatform.Desktop || item.Name != "price-watch"
-		if !item.Included || item.Source != "included" || item.Enabled != available || !available && !strings.Contains(item.Reason, "PowerShell") {
+		if !item.Included || item.Source != "included" || !item.Enabled {
 			t.Fatalf("included default=%+v", item)
 		}
 		if item.State {

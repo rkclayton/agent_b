@@ -24,13 +24,6 @@ function about() {
   const build = store.build || {};
   const tag = build.tag ? (String(build.tag).startsWith("v") ? build.tag : `v${build.tag}`) : "version unknown";
   const commit = String(build.commit || "unknown").slice(0, 7);
-  if (store.headless) {
-    return `${subhead("This install")}${row("version", `<code class="settings-build-text">${html(`${tag} · ${commit} · experimental Linux`)}</code>`)}
-      ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer" data-release-history>GitHub Releases</a>')}
-      ${subhead("Updates")}${row("update", "Download a new Linux archive to update.")}
-      ${subhead("Diagnostics")}${row("anonymous diagnostics", "Unavailable on Linux until the intake supports it.")}
-      ${row("", '<button type="button" data-action="export-diagnostics">Export diagnostics</button>')}`;
-  }
   const signatureFiles = Array.isArray(store.signature?.files) ? store.signature.files : [];
   const signatureWord = !signatureFiles.length ? "signature unverified"
     : signatureFiles.every((file) => file.status === "Valid" && file.timestamped) ? "signed" : "unsigned";

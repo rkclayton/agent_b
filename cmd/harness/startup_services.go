@@ -12,7 +12,6 @@ import (
 	"harness/internal/buildinfo"
 	"harness/internal/credential"
 	"harness/internal/events"
-	"harness/internal/hostplatform"
 	"harness/internal/llm"
 	"harness/internal/memory"
 	"harness/internal/notifications"
@@ -53,25 +52,21 @@ func (a *harnessApp) openJournal() {
 	a.bus.SetTransientSink(a.projector.ApplyTransient)
 	a.web = webserver.New(a.cfg, a.paths.Config, filepath.Join(a.paths.Application, "web"), a.roots, a.bus)
 	a.web.SetProfiles(a.profileManager)
-	if !hostplatform.Desktop {
-		a.web.SetHeadless()
-	} else {
-		attachHostWindowActions(a.web)
-		updateManager := updater.New(updater.Options{
-			CurrentVersion: buildinfo.Current().Tag,
-			DataRoot:       a.paths.Data,
-			// this instance updates where it lives, not where the operator
-			// per-user install happens to be.
-			ApplicationRoot: a.paths.Application,
-			WorkspaceRoot:   a.paths.Workspace,
-			LatestURL:       updateLatestURL(),
-			Enabled:         func() bool { return a.web.ConfigSnapshot().Updates.AutoCheck },
-			Changed:         func(state updater.State) { a.bus.Publish(events.New(events.UpdateChanged, "", "", state)) },
-		})
-		a.web.SetUpdater(updateManager)
+	attachHostWindowActions(a.web)
+	updateManager := updater.New(updater.Options{
+		CurrentVersion: buildinfo.Current().Tag,
+		DataRoot:       a.paths.Data,
+		// this instance updates where it lives, not where the operator
+		// per-user install happens to be.
+		ApplicationRoot: a.paths.Application,
+		WorkspaceRoot:   a.paths.Workspace,
+		LatestURL:       updateLatestURL(),
+		Enabled:         func() bool { return a.web.ConfigSnapshot().Updates.AutoCheck },
+		Changed:         func(state updater.State) { a.bus.Publish(events.New(events.UpdateChanged, "", "", state)) },
+	})
+	a.web.SetUpdater(updateManager)
 
-		a.cleanup(updateManager.Close)
-	}
+	a.cleanup(updateManager.Close)
 	a.web.SetProjection(a.projector, a.writers)
 	for _, notice := range a.cfg.LoadNotices {
 		a.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": a.cfg.Masked(), "notice": notice}))

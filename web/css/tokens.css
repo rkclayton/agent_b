@@ -88,7 +88,6 @@ button:hover{background:rgba(232,238,244,.12)}button:active{background:rgba(232,
 .shell-connection.alarm{color:var(--alarm)}
 .shell-window-controls{align-self:stretch;display:grid;grid-template-columns:repeat(3,28px);height:var(--app-header-height);margin-right:-4px;background:var(--bezel);-webkit-app-region:no-drag;app-region:no-drag}
 .shell-window-control{position:relative;display:grid;place-items:center;width:28px;height:var(--app-header-height);color:var(--mute)}
-.shell-window-controls[hidden]{display:none}
 .shell-window-control:hover{background:rgba(232,238,244,.08);color:var(--ink)}
 .shell-window-control-glyph{position:relative;display:block;width:9px;height:9px}
 .shell-window-control.minimize .shell-window-control-glyph::after{content:"";position:absolute;right:0;bottom:1px;left:0;height:1px;background:currentColor}

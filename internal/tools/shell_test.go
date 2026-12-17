@@ -204,12 +204,12 @@ func TestShellDescriptionNamesConfiguredDialect(t *testing.T) {
 	if powerShell7() != "" {
 		want = "PowerShell 7: `&&` and `||` work."
 	}
-	if got := shell.Description(); !strings.Contains(got, want) || strings.Contains(got, "$env:AGENTB_EXE browser") != (runtime.GOOS == "windows") {
+	if got := shell.Description(); !strings.Contains(got, want) || !strings.Contains(got, "$env:AGENTB_EXE browser") {
 		t.Fatalf("PowerShell description = %q", got)
 	}
 
 	shell.Configure(config.Config{Shell: config.Shell{Command: []string{"bash", "-c"}}})
-	if got := shell.Description(); !strings.Contains(got, "Use bash syntax.") || strings.Contains(got, "$env:AGENTB_EXE browser") != (runtime.GOOS == "windows") {
+	if got := shell.Description(); !strings.Contains(got, "Use bash syntax.") || !strings.Contains(got, "$env:AGENTB_EXE browser") {
 		t.Fatalf("configured description = %q", got)
 	}
 }

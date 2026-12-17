@@ -16,7 +16,6 @@ import (
 	productdocs "harness"
 	"harness/internal/attachment"
 	"harness/internal/config"
-	"harness/internal/hostplatform"
 )
 
 type Setting = config.SkillSetting
@@ -211,12 +210,6 @@ func Scan(root, stateRoot string, settings map[string]Setting) ([]Skill, string)
 		} else {
 			skill.Name, skill.Description, skill.Exclusion, skill.State, skill.Reason = frontmatter(string(data))
 			skill.Valid = skill.Reason == ""
-			if skill.Valid {
-				if !hostplatform.Desktop && isIncluded && skill.Name == "price-watch" {
-					skill.Valid = false
-					skill.Reason = "This included skill needs Windows PowerShell."
-				}
-			}
 			if skill.Valid {
 				skill.Capture = captureFlow(string(data))
 				if skill.Capture != nil {

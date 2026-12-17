@@ -41,10 +41,6 @@ function emptyRows() {
 async function load() {
   try {
     snapshot = await request("/api/state", undefined, "GET");
-    if (snapshot.headless) {
-      const windowControls = document.querySelector(".shell-window-controls");
-      if (windowControls) windowControls.hidden = true;
-    }
     applyBackground(snapshot.config?.background_color);
     const query = new URLSearchParams(location.search);
     addingFromSettings = query.get("from") === "settings";
@@ -112,8 +108,7 @@ function chooseScreen() {
   const address = serverSource ? "" : `<input data-field="address" aria-label="Address" value="${attr(draft.base_url)}">`;
   const key = serverSource ? "" : `<label>API key</label><input data-field="api-key" aria-label="API key" type="password" autocomplete="off" value="${attr(draft.api_key)}">`;
   const fields = `<div class="setup-grid"><label>Name</label><input data-field="name" aria-label="Name" value="${attr(draft.label)}">${key}<label>Model</label><input data-field="model" aria-label="Model" value="${attr(draft.model)}"><label>Context size</label><input data-field="context" aria-label="Context size" type="number" value="${draft.context > 0 ? draft.context : ""}"></div>`;
-  const install = snapshot.headless ? '<span class="setup-fact">Install a model on the Linux host, then connect to its server.</span>' : `<span class="setup-fact">${installFact}</span>${progress}${dependencyStatus ? `<div class="setup-install-error" role="${dependencyRunning ? "status" : "alert"}">${html(dependencyStatus)}${updateOllama}</div>` : ""}`;
-  return `<h1>${addingFromSettings ? "Add model" : "Set up a model"}</h1>${existing}<div class="setup-option"><strong>Install on this computer</strong>${install}</div><div class="setup-option"><strong>Connect to a server</strong>${serverPicker}<div class="setup-line">${address}<button type="button" data-action="connect">Connect</button></div><button type="button" class="setup-more" data-action="more">More options ${more ? "⌄" : "›"}</button>${more ? fields : ""}</div>`;
+  return `<h1>${addingFromSettings ? "Add model" : "Set up a model"}</h1>${existing}<div class="setup-option"><strong>Install on this computer</strong><span class="setup-fact">${installFact}</span>${progress}${dependencyStatus ? `<div class="setup-install-error" role="${dependencyRunning ? "status" : "alert"}">${html(dependencyStatus)}${updateOllama}</div>` : ""}</div><div class="setup-option"><strong>Connect to a server</strong>${serverPicker}<div class="setup-line">${address}<button type="button" data-action="connect">Connect</button></div><button type="button" class="setup-more" data-action="more">More options ${more ? "⌄" : "›"}</button>${more ? fields : ""}</div>`;
 }
 
 function checkingScreen() {

@@ -63,7 +63,6 @@ type Server struct {
 	broker             BrokerHost
 	registry           *session.Registry
 	webDir             string
-	headless           bool
 	scheduler          *agent.Scheduler
 	schedules          *cron.Manager
 	runner             *agent.Runner
@@ -287,7 +286,6 @@ func (s *Server) SetNotifications(manager notificationManager, store *credential
 	s.notifications, s.notificationStore = manager, store
 }
 func (s *Server) SetUpdater(manager *updater.Manager)                     { s.updater = manager }
-func (s *Server) SetHeadless()                                            { s.headless = true }
 func (s *Server) SetServiceAccountManager(manager serviceaccount.Manager) { s.account = manager }
 func (s *Server) SetHardeningManager(manager hardening.Manager)           { s.setHardeningManager(manager) }
 func (s *Server) SetSigningManager(manager signing.Manager)               { s.setSigningManager(manager) }
@@ -705,9 +703,6 @@ func (s *Server) browserSessionGuard(next http.Handler) http.Handler {
 		protectedRead := r.Method == http.MethodGet && (r.URL.Path == "/api/state" || r.URL.Path == "/api/events" || r.URL.Path == "/api/credentials" || r.URL.Path == "/api/browser-data" || r.URL.Path == "/api/storage-usage" || r.URL.Path == "/api/phone-access" || r.URL.Path == "/api/prompt-inspection" || r.URL.Path == "/api/speech/kokoro")
 		protectedRead = protectedRead || (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 			(r.URL.Path == "/api/delivered-svg" || r.URL.Path == "/api/visualization-frame" || r.URL.Path == "/api/broker/account")
-		if s.headless && (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(r.URL.Path, "/api/") {
-			protectedRead = true
-		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
 		if (protectedRead || mutation) && r.URL.Path != "/api/browser-session" {
 			cookie, err := r.Cookie(browserSessionCookie)

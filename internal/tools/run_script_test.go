@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"harness/internal/config"
-	"harness/internal/hostplatform"
 	"harness/internal/session"
 )
 
@@ -79,10 +78,7 @@ func TestRunScriptCapabilitySuiteUsesStdinAndExactPowerShellContract(t *testing.
 	}
 	tool := NewRunScript(shell)
 	source := "$values = 1..3\n$values | ForEach-Object { $_ * 2 }"
-	if !hostplatform.Desktop {
-		source = "for value in 1 2 3; do\n  echo $((value * 2))\ndone\n"
-	}
-	detail := tool.CallDetailed(context.Background(), &session.Session{ID: "test", Workspace: root}, map[string]any{"language": hostplatform.ScriptLanguage, "source": source})
+	detail := tool.CallDetailed(context.Background(), &session.Session{ID: "test", Workspace: root}, map[string]any{"language": "powershell", "source": source})
 	if detail.Err != nil {
 		t.Fatal(detail.Err)
 	}
@@ -90,9 +86,6 @@ func TestRunScriptCapabilitySuiteUsesStdinAndExactPowerShellContract(t *testing.
 	// tool resolves — PowerShell 7 where the host has one — with the same
 	// stdin contract.
 	wantArgv := []string{"-NoProfile", "-NonInteractive", "-Command", powerShellUTF8Output + powerShellUTF8Stdin}
-	if !hostplatform.Desktop {
-		wantArgv = []string{"-s"}
-	}
 	if executable != shellHostFor(cfg.Shell).Executable || !reflect.DeepEqual(argv, wantArgv) || string(input) != source {
 		t.Fatalf("process=%q argv=%v input=%q", executable, argv, input)
 	}
@@ -157,15 +150,6 @@ func TestRunScriptCapabilitySuiteSelectsInterpreterStdin(t *testing.T) {
 	}
 	tool := NewRunScript(shell)
 	item := &session.Session{ID: "test", Workspace: root}
-	if !hostplatform.Desktop {
-		interpreters := t.TempDir()
-		for _, name := range []string{"python3", "node"} {
-			if err := os.WriteFile(filepath.Join(interpreters, name), []byte("#!/bin/sh\n"), 0700); err != nil {
-				t.Fatal(err)
-			}
-		}
-		t.Setenv("PATH", interpreters+string(os.PathListSeparator)+os.Getenv("PATH"))
-	}
 	for language, source := range map[string]string{"python": "print(6 * 7)", "node": "console.log(6 * 7)"} {
 		if detail := tool.CallDetailed(context.Background(), item, map[string]any{"language": language, "source": source}); detail.Err != nil {
 			t.Errorf("%s: %v", language, detail.Err)

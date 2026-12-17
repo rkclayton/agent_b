@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"harness/internal/buildinfo"
-	"harness/internal/hostplatform"
 )
 
 // launchFlags are the command line, parsed once by parseLaunchFlags.
@@ -164,29 +163,9 @@ func (a *harnessApp) prepareLaunch() bool {
 		// startup failure's diagnostic file empty when no console existed.
 		log.SetOutput(io.MultiWriter(file, startupLogTail, os.Stderr))
 	}
-	configuration, data := *a.flags.configOverride, *a.flags.dataOverride
-	if !hostplatform.Desktop {
-		if data == "" {
-			root, err := os.UserConfigDir()
-			if err != nil {
-				startupFatalf("resolve user data directory: %v", err)
-			}
-			data = filepath.Join(root, "agentb")
-		}
-		if configuration == "" && os.Getenv("AGENTB_CONFIG") == "" {
-			configuration = filepath.Join(data, "harness.json")
-		}
-	}
-	paths, err := resolveStartupPaths(configuration, *a.flags.applicationOverride, data)
+	paths, err := resolveStartupPaths(*a.flags.configOverride, *a.flags.applicationOverride, *a.flags.dataOverride)
 	if err != nil {
 		startupFatal(err)
-	}
-	if err := preparePlatformAssets(&paths, *a.flags.applicationOverride != ""); err != nil {
-		startupFatalf("prepare application files: %v", err)
-	}
-	if !hostplatform.Desktop {
-		*a.flags.window = false
-		startupFailure.window = false
 	}
 	a.paths = paths
 	hostWindowSession = *a.flags.reopenSession

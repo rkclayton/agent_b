@@ -24,7 +24,6 @@ import (
 	contextmgr "harness/internal/context"
 	"harness/internal/credential"
 	"harness/internal/events"
-	"harness/internal/hostplatform"
 	"harness/internal/projection"
 	"harness/internal/recorder"
 	"harness/internal/session"
@@ -884,12 +883,6 @@ func stopHTTPServer(server *http.Server, cancelRequests context.CancelFunc) erro
 // serve binds, then records the process lifetime (when life is non-nil) from
 // the moment the listener exists until the server stops, whatever stops it.
 func serve(cfg *config.Config, handler http.Handler, life *lifetime, applicationRoot, browserBootstrap string, initialize ...func()) error {
-	if !hostplatform.Desktop {
-		host, _, err := net.SplitHostPort(cfg.Listen)
-		if err != nil || !net.ParseIP(host).IsLoopback() {
-			return errors.New("the headless listener needs a numeric loopback address")
-		}
-	}
 	requestContext, cancelRequests := context.WithCancel(context.Background())
 	defer cancelRequests()
 	ready := make(chan struct{})
@@ -938,17 +931,10 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 		default:
 		}
 	}
-	if hostplatform.Desktop {
-		startHostWindow(cfg.Listen, applicationRoot, browserBootstrap, closeRequests)
-	} else {
-		address := listener.Addr().String()
-		fmt.Printf("Agent_b listening on http://%s. Forward this port over SSH and open this URL in your browser: http://%s/setup#agentb-bootstrap=%s\n", address, address, browserBootstrap)
-	}
+	startHostWindow(cfg.Listen, applicationRoot, browserBootstrap, closeRequests)
 	errors := make(chan error, 1)
 	go func() {
-		if hostplatform.Desktop {
-			log.Printf("Agent_b listening on http://%s", cfg.Listen)
-		}
+		log.Printf("Agent_b listening on http://%s", cfg.Listen)
 		if len(initialize) == 0 {
 			startupTimer.report()
 		}
@@ -983,7 +969,6 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 	}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(signals)
 	select {
 	case sig := <-signals:
 		log.Printf("stopping on %s", sig)

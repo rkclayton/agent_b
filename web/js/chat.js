@@ -90,7 +90,7 @@ let localAlarm = false;
 let frame = 0;
 let renderTimer = 0;
 let clockTimer = 0;
-let attachmentsBusy = false;
+let attachmentsBusy = 0;
 let activeUpload = null;
 const cancelledUploads = new Set();
 let dragDepth = 0;
@@ -2352,7 +2352,8 @@ function renderComposer(session) {
 	})));
 	reconcileChildren(pendingApproval, approvalNodes);
 	for (const key of composerApprovalViews.keys()) if (!approvalNodes.includes(composerApprovalViews.get(key).node)) composerApprovalViews.delete(key);
-  renderSendStop(send, session, store.replay);
+  const sendState = renderSendStop(send, session, store.replay);
+  if (sendState.mode === "send" && attachmentsBusy) send.disabled = true;
   renderMic(session);
   setProperty(retryModel, "hidden", !unreachable);
   setProperty(retryModel, "disabled", !session || store.replay);
@@ -2393,12 +2394,13 @@ function loadedSession() {
 let sendingInitialDraft = false;
 
 async function submit() {
+  if (attachmentsBusy) return;
   speech.stop(); // a new message stops any answer being spoken (item 343)
   if (micState.listening) stopDictation();
   const creating = shell?.pendingNewChat();
   await folderChoices.pending();
   let session = creating ? await creating : await loadedSession();
-  if (creating && !session) return;
+  if (attachmentsBusy || creating && !session) return;
   const draft = { text: input.value, attachments: queuedAttachments };
   const text = draft.text.trim();
   if (!text && !draft.attachments.length) return;
@@ -2513,7 +2515,7 @@ function restoreComposerDraft(sessionID, draft) {
 async function queueFiles(files) {
   const session = store.sessions[selectedID()];
   if (!session || store.replay || !files.length) return;
-  attachmentsBusy = true;
+  attachmentsBusy++;
   localNotice = "Uploading attachment…";
   localAlarm = false;
   renderComposer(session);
@@ -2540,7 +2542,7 @@ async function queueFiles(files) {
     localAlarm = true;
   } finally {
 	activeUpload = null;
-    attachmentsBusy = false;
+    attachmentsBusy--;
     renderComposer(session);
   }
 }

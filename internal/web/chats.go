@@ -238,8 +238,17 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 	case "category-create", "category-rename", "category-delete", "category-assign":
 		changed, err = s.chatCategoryAction(store, body.Action, body.Category, body.Name, body.ID, body.Workspace, body.From, body.To)
 	case "archive", "restore":
+		var external []chatstore.Metadata
+		if body.Action == "archive" {
+			if item, found := s.registry.Get(body.ID); found {
+				row := item.Snapshot()
+				if !row.Scratch && row.Role == "b" {
+					external = append(external, chatstore.Metadata{ID: row.ID, Label: row.Label, Created: item.CreatedAt.UTC()})
+				}
+			}
+		}
 		var path string
-		path, err = store.SetArchivedPath(body.ID, body.Action == "archive")
+		path, err = store.SetArchivedPath(body.ID, body.Action == "archive", external...)
 		affected = []string{path}
 		if err == nil {
 			changed = map[string]any{"operation": body.Action, "session_id": body.ID}
@@ -537,7 +546,7 @@ func (s *Server) writeChatTree(w http.ResponseWriter) {
 		}
 		memberships := categories.Memberships[item.ID]
 		chats = append(chats, map[string]any{
-			"id": item.ID, "name": item.Label, "folder": "", "archived": false, "archivable": false,
+			"id": item.ID, "name": item.Label, "folder": "", "archived": false,
 			"last_activity": item.Created.UTC().Format(time.RFC3339Nano),
 			"workspace_key": keys[item.ID], "categories": memberships, "pinned": slices.Contains(memberships, chatstore.PinnedCategory),
 		})

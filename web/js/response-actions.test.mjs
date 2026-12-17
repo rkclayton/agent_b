@@ -29,7 +29,7 @@ test("Kokoro prepares one piece ahead and stops playback with the request", asyn
   class AudioContext {
     resume() { return Promise.resolve(); }
     close() { return Promise.resolve(); }
-    decodeAudioData(data) { return Promise.resolve(data); }
+    decodeAudioData(data) { return Promise.resolve({ duration: 1, text: data }); }
     createBufferSource() {
       return { connect() {}, start() { playback.push(this); }, stop() { this.onended(); } };
     }

@@ -175,7 +175,7 @@ func startBrowser(statePath, profile, cwd string, owned ...bool) error {
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
-	pid, err := startBrowserDetached(edge, browserLaunchArgs(port, profile), cwd)
+	pid, err := startBrowserDetached(edge, browserLaunchArgs(port, profile, len(owned) > 0), cwd)
 	if err != nil {
 		return err
 	}
@@ -832,8 +832,13 @@ func browserWatchOwner(statePath string, owner int, created int64) {
 	}
 }
 
-func browserLaunchArgs(port int, profile string) []string {
-	return []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + strconv.Itoa(port), "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile, "--window-size=1280,800", "--disk-cache-size=67108864", "--media-cache-size=16777216", "about:blank"}
+func browserLaunchArgs(port int, profile string, kept ...bool) []string {
+	args := []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + strconv.Itoa(port), "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile, "--window-size=1280,800", "--disk-cache-size=67108864", "--media-cache-size=16777216"}
+	if len(kept) != 0 && kept[0] {
+		// The kept profile needs website cookies, with no Edge sync confirmation page.
+		args = append(args, "--disable-sync")
+	}
+	return append(args, "about:blank")
 }
 
 func removeLegacyBrowserProfiles(dataRoot, legacyRoot string) error {

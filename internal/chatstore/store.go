@@ -69,7 +69,7 @@ func (s *Store) Create(id, label string, created time.Time) (string, error) {
 	if err := os.MkdirAll(s.root, 0o700); err != nil {
 		return "", err
 	}
-	return createChatAt(s.root, id, label, created)
+	return createChatAt(s.root, Metadata{ID: id, Created: created.UTC(), Label: label})
 }
 
 func (s *Store) CreateInFolder(id, label, folder string, created time.Time) (string, error) {
@@ -77,15 +77,15 @@ func (s *Store) CreateInFolder(id, label, folder string, created time.Time) (str
 	if err != nil {
 		return "", err
 	}
-	return createChatAt(parent, id, label, created)
+	return createChatAt(parent, Metadata{ID: id, Created: created.UTC(), Label: label})
 }
 
-func createChatAt(parent, id, label string, created time.Time) (string, error) {
-	if id == "" {
+func createChatAt(parent string, metadata Metadata) (string, error) {
+	if metadata.ID == "" {
 		return "", fmt.Errorf("chat id is empty")
 	}
 	for {
-		name, err := availableChatName(parent, label)
+		name, err := availableChatName(parent, metadata.Label)
 		if err != nil {
 			return "", err
 		}
@@ -95,7 +95,7 @@ func createChatAt(parent, id, label string, created time.Time) (string, error) {
 		} else if err != nil {
 			return "", err
 		}
-		if err := WriteMetadata(path, Metadata{ID: id, Created: created.UTC(), Label: label}); err != nil {
+		if err := WriteMetadata(path, metadata); err != nil {
 			_ = os.Remove(path)
 			return "", err
 		}
@@ -399,10 +399,17 @@ func (s *Store) SetArchived(id string, archived bool) error {
 	_, err := s.SetArchivedPath(id, archived)
 	return err
 }
-func (s *Store) SetArchivedPath(id string, archived bool) (string, error) {
+
+// rules: Archive external chats
+func (s *Store) SetArchivedPath(id string, archived bool, external ...Metadata) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, found, err := s.Find(id)
+	if err == nil && !found && archived && len(external) == 1 && external[0].ID == id {
+		metadata := external[0]
+		metadata.ArchivedAt = time.Now().UTC()
+		return createChatAt(s.root, metadata)
+	}
 	if err != nil || !found {
 		return "", errors.Join(err, fmt.Errorf("chat not found"))
 	}

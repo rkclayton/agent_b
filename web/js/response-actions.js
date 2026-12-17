@@ -157,6 +157,7 @@ export function createSpeech(platform = globalThis) {
         const chunks = speechChunks(kokoroText(text));
         const queue = [];
         let index = 0;
+        const started = performance.now();
         const enqueue = () => {
           if (index >= chunks.length) return;
           const text = chunks[index++];
@@ -166,9 +167,16 @@ export function createSpeech(platform = globalThis) {
           }).catch(error => ({error})));
         };
         enqueue();
-        enqueue();
-        await queue.at(-1);
-        // Two short pieces create a starting reserve, with only one synthesis at a time.
+        if (!queue.length) return;
+        const first = await queue[0];
+        if (signal.aborted) return;
+        if (first.error) throw first.error;
+        // Slow voice hosts need a starting reserve. Faster ones can speak the
+        // first piece while the next is being synthesized.
+        const rate = first.buffer.duration * 1000 / Math.max(1, performance.now() - started);
+        const reserve = rate >= 1 ? 1 : 5 + Number(rate < .25);
+        while (queue.length < Math.min(reserve, chunks.length)) enqueue();
+        if (reserve > 1) await queue.at(-1);
         while (queue.length) {
           const item = await queue.shift();
           if (signal.aborted) return;

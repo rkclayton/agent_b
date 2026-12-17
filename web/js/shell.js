@@ -643,7 +643,7 @@ function createShell(options = {}) {
         const archiveLabel = row._meta.archived ? "Unarchive" : "Archive";
         const archive = button(archiveLabel, archiveLabel, "chat-list-menu-action"); archive.onclick = () => { menuControllers.get(menu)?.close(); void act({ action:row._meta.archived ? "restore" : "archive", id:session.id }, false, { kind:"chat", id:session.id }); };
         const remove = button("Delete", "Delete", "chat-list-menu-action alarm"); remove.onclick = async () => { menuControllers.get(menu)?.close(); if (await requestConfirmation(scheduleDeleteMessage(session.id, DELETE_CHAT_QUESTION.message), { ...DELETE_CHAT_QUESTION, anchor: more })) void deleteChat(session); };
-        menu.append(rename, pin, ...actions, locationAction(session.id, openChatFolder, () => menuControllers.get(menu)?.close()), node("hr")); if (row._meta.archivable !== false && !chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); revealMenu(menu, more);
+        menu.append(rename, pin, ...actions, locationAction(session.id, openChatFolder, () => menuControllers.get(menu)?.close()), node("hr")); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); revealMenu(menu, more);
       };
       if (renaming) {
         row.append(renameEditor(session));

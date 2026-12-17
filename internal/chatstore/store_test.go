@@ -403,6 +403,32 @@ func TestOldChatIsNeverMarkedArchived2ta(t *testing.T) {
 	}
 }
 
+func TestArchiveCreatesOnlyMetadataForAnExternalChat3ab(t *testing.T) {
+	root := t.TempDir()
+	store := New(root)
+	created := time.Now().UTC().Truncate(time.Second)
+	path, err := store.SetArchivedPath("external", true, Metadata{ID: "external", Label: "Fixture work chat", Created: created})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil || len(entries) != 1 || entries[0].Name() != MetadataFile {
+		t.Fatalf("external chat home: entries=%v err=%v", entries, err)
+	}
+	restarted := New(root)
+	entry, found, err := restarted.Find("external")
+	if err != nil || !found || !entry.Metadata.Created.Equal(created) || entry.Metadata.ArchivedAt.IsZero() {
+		t.Fatalf("retained archive: entry=%+v found=%t err=%v", entry, found, err)
+	}
+	if err := restarted.SetArchived("external", false); err != nil {
+		t.Fatal(err)
+	}
+	entry, found, err = restarted.Find("external")
+	if err != nil || !found || !entry.Metadata.ArchivedAt.IsZero() {
+		t.Fatalf("unarchive: entry=%+v found=%t err=%v", entry, found, err)
+	}
+}
+
 func mustScan(t *testing.T, store *Store) []Entry {
 	t.Helper()
 	entries, err := store.Scan()

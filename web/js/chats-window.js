@@ -162,7 +162,7 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
     const del = element("button", "chat-list-menu-action alarm", deleteLabel); del.onclick = async () => { if (!await requestConfirmation(scheduleDeleteMessage(row.id, DELETE_CHAT_QUESTION.message), { ...DELETE_CHAT_QUESTION, anchor })) return; try { await onDelete(row.id); refresh(); } catch (error) { errors.set(row.id, error.message); refresh(); } };
     for (const button of [rename, pin, moveOne, archiveOne, del, ...removals]) button.type = "button";
     menu.append(rename, pin, moveOne, ...removals, location, element("hr"));
-    if (row.archivable !== false && !["running","queued","stopping","paused"].includes(session.run?.status) && !session.pending_approval) menu.append(archiveOne);
+    if (!["running","queued","stopping","paused"].includes(session.run?.status) && !session.pending_approval) menu.append(archiveOne);
     menu.append(del);
     openMenu();
   };

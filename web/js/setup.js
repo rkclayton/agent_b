@@ -41,6 +41,10 @@ function emptyRows() {
 async function load() {
   try {
     snapshot = await request("/api/state", undefined, "GET");
+    if (snapshot.headless) {
+      const windowControls = document.querySelector(".shell-window-controls");
+      if (windowControls) windowControls.hidden = true;
+    }
     applyBackground(snapshot.config?.background_color);
     const query = new URLSearchParams(location.search);
     addingFromSettings = query.get("from") === "settings";

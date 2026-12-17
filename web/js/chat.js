@@ -3,7 +3,7 @@ import { api, ignoreStatus, historyWindowEntries, loadHistoryEntry, loadSessionH
 import { renderMarkdown } from "./markdown.js";
 import { changeDetail, changedFiles, partialComparison, partialNoteMemory, renderFileChanges } from "./file-changes.js";
 import { createSourceCards, recordCitationSource } from "./chat-citations.js";
-import { createResponseActions, speech } from "./response-actions.js";
+import { createResponseActions, speech, spokenAnswer } from "./response-actions.js";
 import { openFeedback } from "./feedback.js";
 import { answerDownloads } from "./answer-downloads.js";
 import { createVisualization } from "./visualization.js";
@@ -1094,10 +1094,10 @@ function responseActionsRow(session, view, item, block, turn) {
     view.actions?.node.dispose();
     const spoken = () => {
       const answer = view.blocks.get(block.key)?.answer;
-      if (!answer) return item.text;
-      const text = answer.cloneNode(true);
-      for (const control of text.querySelectorAll("button,[hidden],[aria-hidden='true']")) control.remove();
-      return text.textContent || item.text;
+      if (answer) return spokenAnswer(answer);
+      const detached = document.createElement("div");
+      renderMarkdown(detached, item.text);
+      return spokenAnswer(detached);
     };
     const rate = (value, trigger) => {
       const current = store.sessions[session.id];

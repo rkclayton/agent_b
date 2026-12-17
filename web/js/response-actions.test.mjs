@@ -1,7 +1,52 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { copyText, createResponseActions, createSpeech, respondedAtLabel } from "./response-actions.js";
+import { copyText, createResponseActions, createSpeech, kokoroText, respondedAtLabel, speechChunks, spokenAnswer } from "./response-actions.js";
+
+test("read aloud preserves rows, pauses and numbers while skipping executable text", () => {
+  const node = (tagName, ...childNodes) => ({tagName, childNodes});
+  const text = textContent => ({nodeType:3, textContent});
+  const row = (...cells) => ({cells:cells.map(value => node("TD", text(value)))});
+  const table = {...node("TABLE"), tHead:{rows:[row("Item","Amount","Month")]},
+    tBodies:[{rows:[row("Books","$42","May"), ...Array.from({length:8}, (_,i)=>row("Paper " + i,"$7.50","June"))]}]};
+  const spoken = spokenAnswer(node("DIV",node("H2",text("Sample answer")),
+    node("P",text("It costs $1,299.50, up 12% since 2024, at 3:45 pm.")),
+    table,node("PRE",text("do not read")),node("IMG"),node("A",text("See report"))));
+  assert.match(spoken, /^Sample answer\. It costs \$1,299.50/);
+  assert.match(spoken, /Books: Amount \$42, Month May\./);
+  assert.match(spoken, /and 1 more rows\. Code block\. Image\. See report\./);
+  assert.doesNotMatch(spoken, /do not read|Paper 7/);
+  const words = kokoroText(spoken);
+  assert.match(words, /one thousand two hundred ninety nine dollars and fifty cents, up twelve percent since two thousand twenty four, at three forty five p m\./);
+  assert.equal(kokoroText("2026-12-17 at 08:05."), "December seventeen two thousand twenty six at eight oh five.");
+  assert.deepEqual(speechChunks(words).join(" "), words);
+  assert.equal(speechChunks(words)[0], "Sample answer.");
+});
+
+test("Kokoro prepares one piece ahead and stops playback with the request", async () => {
+  const playback = [];
+  const requests = [];
+  class AudioContext {
+    resume() { return Promise.resolve(); }
+    close() { return Promise.resolve(); }
+    decodeAudioData(data) { return Promise.resolve(data); }
+    createBufferSource() {
+      return { connect() {}, start() { playback.push(this); }, stop() { this.onended(); } };
+    }
+  }
+  const voice = createSpeech({...fakeSpeechPlatform().platform, AudioContext});
+  voice.configureKokoro((body, signal) => {
+    requests.push({ ...body, signal });
+    return Promise.resolve(body.text);
+  });
+  voice.speak("one", "Start here. Now a second sentence. This is a third clause.", "kokoro:af_heart");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(playback.length, 1);
+  assert.deepEqual(requests.map(request => request.text), ["Start here.", "Now a second sentence. This is a third clause."]);
+  voice.stop();
+  assert.ok(requests.every(request => request.signal.aborted));
+  assert.equal(voice.speakingID(), null);
+});
 
 function fakeSpeechPlatform({ voices = [{ name: "Local", localService: true, default: true }] } = {}) {
   const spoken = [];

@@ -141,6 +141,13 @@ func (s *Server) kokoroHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]bool{"supported": false})
 		return
 	}
+	if r.Method == http.MethodPost && r.URL.Query().Get("action") == "warm" {
+		if strings.HasPrefix(s.ConfigSnapshot().Chat.ReadAloudVoice, "kokoro:") && kokoroSize(root) > 0 {
+			_, _ = p.start(root)
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {

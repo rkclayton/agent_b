@@ -641,7 +641,9 @@ test.describe("setup wizard 2xz", () => {
 		test.setTimeout(240_000); const fixture = await scenario.setup(); const page = await wizardHarness.context.newPage(); let repaired;
 		try {
 			await openSetup(page); await connect(page, fixture.url, { key: fixture.key }); await expect(page.getByText(scenario.line, { exact: true })).toBeVisible(); await expect(page.getByText("details", { exact: true })).toBeVisible(); repaired = await fixture.repair();
-			if (repaired.url !== fixture.url) { await page.getByRole("button", { name: "Back" }).click(); await page.getByLabel("Address").fill(repaired.url); await page.getByRole("button", { name: "Connect" }).click(); } else await page.getByRole("button", { name: "Try again" }).click();
+			if (repaired.url !== fixture.url) { await page.getByRole("button", { name: "Back" }).click(); await page.getByLabel("Address").fill(repaired.url); await page.getByRole("button", { name: "Connect" }).click(); }
+			else if (fixture.key) { await expect(page.getByLabel("API key")).toHaveValue(fixture.key); await page.getByRole("button", { name: "Continue" }).click(); }
+			else await page.getByRole("button", { name: "Try again" }).click();
 			await expect(page.getByRole("button", { name: "Next" }), "repair did not complete all checks").toBeVisible({ timeout: 90_000 });
 		} finally { await page.close(); if (repaired && repaired !== fixture.server) await repaired.close(); await fixture.server?.close(); }
 	});

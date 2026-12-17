@@ -7,6 +7,113 @@ const icons = {
   negative: '<svg viewBox="0 0 16 16" aria-hidden="true"><path transform="rotate(180 8 8)" d="M5 7l3-4a1 1 0 0 1 2 1v3h3a1 1 0 0 1 1 1.2l-1 4a1 1 0 0 1-1 .8H5M2 7h3v6H2z"/></svg>',
 };
 
+export function spokenAnswer(root) {
+  const excluded = "button,[hidden],[aria-hidden='true'],.chat-code-toolbar";
+  const inline = node => {
+    if (node.matches?.(excluded)) return "";
+    if (node.nodeType === 3) return node.textContent;
+    if (node.tagName === "IMG") return " Image. ";
+    return [...node.childNodes].map(inline).join("");
+  };
+  const sentence = value => {
+    const words = value.replace(/[*\x60#|]/g, "").replace(/\s+/g, " ").trim();
+    return words && (/[.!?]$/.test(words) ? words : words + ".");
+  };
+  function parts(node) {
+    if (node.matches?.(excluded)) return [];
+    const tag = node.tagName || "";
+    if (node.nodeType === 3 || /^(P|H[1-6]|LI|IMG)$/.test(tag)) return [sentence(inline(node))];
+    if (tag === "PRE" || node.matches?.(".code-block")) return ["Code block."];
+    if (tag === "FIGURE" || node.matches?.(".chat-visualization, [data-visualization]")) return ["Visualization."];
+    if (tag === "TABLE") {
+      const headings = [...(node.tHead?.rows[0]?.cells || [])].map(inline);
+      const rows = [...node.tBodies].flatMap(body => [...body.rows]);
+      const selected = rows.slice(0, 8).map(row => {
+        const [name, ...values] = [...row.cells].map(inline);
+        const details = values.map((value, index) => headings[index + 1] ? headings[index + 1] + " " + value : value);
+        return sentence([name, details.join(", ")].filter(Boolean).join(": "));
+      });
+      if (rows.length > 8) selected.push(sentence(`and ${rows.length - 8} more rows`));
+      return selected;
+    }
+    return [...node.childNodes].flatMap(parts);
+  }
+  return parts(root).filter(Boolean).join(" ");
+}
+
+const smallNumbers = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
+const tens = "zero ten twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
+const months = "January February March April May June July August September October November December".split(" ");
+const digitWords = digits => [...digits].map(digit => smallNumbers[Number(digit)]).join(" ");
+
+function wholeNumber(n) {
+  if (n < 20) return smallNumbers[n];
+  if (n < 100) return tens[Math.floor(n / 10)] + (n % 10 ? " " + wholeNumber(n % 10) : "");
+  for (const [scale, word] of [[1e12, "trillion"], [1e9, "billion"], [1e6, "million"], [1000, "thousand"], [100, "hundred"]]) {
+    if (n >= scale) return wholeNumber(Math.floor(n / scale)) + " " + word + (n % scale ? " " + wholeNumber(n % scale) : "");
+  }
+}
+
+function numberWords(raw) {
+  const [digits, decimals] = raw.replaceAll(",", "").split(".");
+  const value = Number(digits);
+  const words = Number.isSafeInteger(value) && !/^0\d/.test(digits) ? wholeNumber(value) : digitWords(digits);
+  return words + (decimals ? " point " + digitWords(decimals) : "");
+}
+
+export function kokoroText(text) {
+  return text.replace(/(?<![\p{L}\d])(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?!\d)|(\d{1,2}):([0-5]\d)(?:[ ]*([ap])\.?m\b\.?)?|([-−])?([$£€])?(\d+(?:,\d{3})*(?:\.\d+)?)(%?)/giu,
+    (match, year, month, day, hour, minute, half, minus, currency, number, percent) => {
+      if (year) return `${months[Number(month) - 1]} ${wholeNumber(Number(day))} ${numberWords(year)}`;
+      if (hour) {
+        const minutes = minute === "00" ? (half ? "" : " o'clock") : (minute.startsWith("0") ? " oh " : " ") + wholeNumber(Number(minute));
+        return wholeNumber(Number(hour)) + minutes + (half ? " " + half.toLowerCase() + " m" + (match.endsWith(".") ? "." : "") : "");
+      }
+      const negative = minus ? "minus " : "";
+      if (currency) {
+        const [amount, fraction = ""] = number.split(".");
+        const [major, minor] = {"$":["dollar","cent"],"£":["pound","penny"],"€":["euro","cent"]}[currency];
+        if (fraction.length > 2) return negative + numberWords(number) + " " + major + "s";
+        const cents = Number(fraction.padEnd(2,"0"));
+        const tail = cents ? " and " + wholeNumber(cents) + " " + (cents === 1 ? minor : minor === "penny" ? "pence" : minor + "s") : "";
+        return negative + numberWords(amount) + " " + major + (Number(amount.replaceAll(",","")) === 1 ? "" : "s") + tail;
+      }
+      return negative + numberWords(number) + (percent ? " percent" : "");
+    });
+}
+
+export function speechChunks(text) {
+  const sentences = new Intl.Segmenter("en", {granularity:"sentence"}).segment(text);
+  const chunks = [];
+  for (const {segment} of sentences) {
+    const words = segment.trim().split(/\s+/).filter(Boolean);
+    let phrase = "";
+    for (const word of words) {
+      const limit = chunks.length ? 115 : 70;
+      if (phrase && phrase.length + word.length + 1 > limit) {
+        const comma = phrase.lastIndexOf(", ");
+        const clause = [...phrase.matchAll(/ (?:and|but|so|while|because|when|where|with|from|to|unless) /gi)].at(-1)?.index ?? -1;
+        const boundary = comma >= limit / 2 ? comma + 1 : clause;
+        if (boundary >= limit / 2) {
+          chunks.push(phrase.slice(0, boundary));
+          phrase = phrase.slice(boundary).trim();
+        } else {
+          chunks.push(phrase);
+          phrase = "";
+        }
+      }
+      phrase = phrase ? phrase.trimEnd() + " " + word : word;
+    }
+    if (phrase) {
+      const last = chunks.at(-1);
+      if (last && chunks.length > 1 && last.length + phrase.length + 1 <= 115) {
+        chunks[chunks.length - 1] += " " + phrase;
+      } else chunks.push(phrase);
+    }
+  }
+  return chunks;
+}
+
 export function createSpeech(platform = globalThis) {
   const synth = platform.speechSynthesis;
   const Utterance = platform.SpeechSynthesisUtterance;
@@ -15,7 +122,7 @@ export function createSpeech(platform = globalThis) {
   let speaking = null;
   let startTimer;
   let localRun;
-  let synthesize;
+  let synthesize, warm;
   const listeners = new Set();
   const notify = (failedID, reason) => { for (const listener of listeners) listener(speaking, failedID, reason); };
   const stop = () => {
@@ -29,7 +136,12 @@ export function createSpeech(platform = globalThis) {
     if (was !== null) notify();
   };
   let selected = "";
-  const selectVoice = name => { selected = name || ""; };
+  const selectVoice = name => {
+    const next = name || "";
+    if (next === selected) return;
+    selected = next;
+    if (selected.startsWith("kokoro:")) warm?.();
+  };
   const localVoices = () => (synth?.getVoices?.() || []).filter(voice => voice.localService);
   const speakKokoro = (id, text, voice) => {
     if (!synthesize || !platform.AudioContext) return false;
@@ -42,13 +154,27 @@ export function createSpeech(platform = globalThis) {
     async function playKokoro() {
       try {
         await audio.resume();
-        const chunks = text.match(/.{1,240}(?:\s+|$)|.{1,240}/gsu) || [];
-        for (const chunk of chunks) {
+        const chunks = speechChunks(kokoroText(text));
+        const queue = [];
+        let index = 0;
+        const enqueue = () => {
+          if (index >= chunks.length) return;
+          const text = chunks[index++];
+          queue.push(Promise.resolve(queue.at(-1)).then(async previous => {
+            if (signal.aborted || previous?.error) return previous || {};
+            return {buffer: await audio.decodeAudioData(await synthesize({ text, voice }, signal))};
+          }).catch(error => ({error})));
+        };
+        enqueue();
+        enqueue();
+        await queue.at(-1);
+        // Two short pieces create a starting reserve, with only one synthesis at a time.
+        while (queue.length) {
+          const item = await queue.shift();
           if (signal.aborted) return;
-          if (!chunk.trim()) continue;
-          const wav = await synthesize({ text: chunk, voice }, signal);
-          const buffer = await audio.decodeAudioData(wav);
-          if (signal.aborted) return;
+          if (item.error) throw item.error;
+          const buffer = item.buffer;
+          enqueue();
           const source = audio.createBufferSource();
           source.buffer = buffer;
           source.connect(audio.destination);
@@ -118,7 +244,7 @@ export function createSpeech(platform = globalThis) {
     }
     return true;
   };
-  return { available, configureKokoro: fn => { synthesize = fn; }, selectVoice, localVoices, speak, stop, speakingID: () => speaking, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
+  return { available, configureKokoro: (fn, prewarm) => { synthesize = fn; warm = prewarm; }, selectVoice, localVoices, speak, stop, speakingID: () => speaking, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
 }
 
 export const speech = createSpeech();

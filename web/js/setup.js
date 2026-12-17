@@ -23,6 +23,13 @@ const mutationToken = await acquireBrowserSessionToken();
 root.addEventListener("click", click);
 root.addEventListener("change", change);
 root.addEventListener("input", input);
+root.addEventListener("submit", (event) => {
+  if (!event.target.matches("[data-key-retry]")) return;
+  event.preventDefault();
+  if (failure?.kind !== "key" || checking) return;
+  draft.api_key = field("api-key");
+  void runChecks(0);
+});
 document.querySelector(".shell-window-controls")?.addEventListener("click", (event) => {
   const action = event.target.closest(".shell-window-control")?.dataset.action;
   if (action) void request("/api/host-window", { action }).catch(showHeaderError);
@@ -67,7 +74,7 @@ async function load() {
         } finally {
           automaticSetup = false;
         }
-        screen = 1;
+        screen = failure?.kind === "key" ? 2 : 1;
       }
     }
     render();
@@ -78,6 +85,7 @@ async function load() {
 function render() {
   if (!snapshot || automaticSetup) return;
   root.innerHTML = `<section class="setup-wizard raised"><div class="setup-head"><span class="setup-step">${screen} OF 3</span><button type="button" class="setup-x" data-action="close" title="Close setup" aria-label="Close setup">×</button></div>${screen === 1 ? chooseScreen() : screen === 2 ? checkingScreen() : readyScreen()}</section>`;
+  if (screen === 2 && failure?.kind === "key") root.querySelector('[data-key-retry] input')?.focus();
   if (!remoteSetup && screen === 2 && failure?.index === 3 && /HTTP \d{3}/.test(failure.detail)) root.querySelector("details").open = true;
 }
 
@@ -112,7 +120,7 @@ function chooseScreen() {
 }
 
 function checkingScreen() {
-  return `<h1>Checking your model</h1><div class="setup-checks">${checkRows.map((row, index) => checkRow(row, index)).join("")}</div><div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back">Back</button>${failure ? `<button type="button" data-action="retry">Try again</button>` : ""}${!checking && (remoteSetup || !failure && checkRows[3].state === "ok") ? `<button type="button" class="setup-primary" data-action="next" ${checksReady() ? "" : "disabled"}>Next</button>` : ""}</div>`;
+  return `<h1>Checking your model</h1><div class="setup-checks">${checkRows.map((row, index) => checkRow(row, index)).join("")}</div><div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back">Back</button>${failure && failure.kind !== "key" ? `<button type="button" data-action="retry">Try again</button>` : ""}${!checking && failure?.kind !== "key" && (remoteSetup || !failure && checkRows[3].state === "ok") ? `<button type="button" class="setup-primary" data-action="next" ${checksReady() ? "" : "disabled"}>Next</button>` : ""}</div>`;
 }
 
 function checkRow(row, index) {
@@ -121,6 +129,7 @@ function checkRow(row, index) {
   if (index === 1 && row.state === "pick") value = `<select data-field="model-pick" aria-label="Model"><option value=""></option>${models.map((model) => `<option value="${attr(model)}">${html(model)}</option>`).join("")}</select>`;
   if (index === 2 && contextNeedsInput) value = `<span class="setup-line"><input data-field="context-pick" aria-label="Context size" type="number" value="${draft.context || suggestedContext}"><span class="setup-fact">suggested</span></span>`;
   if (row.state === "bad") value = `<span class="setup-failure-line">${html(row.value)}</span>${failure?.detail && failure.detail !== row.value ? `<details><summary>details</summary><span>${html(failure.detail)}</span></details>` : ""}`;
+  if (row.state === "bad" && failure?.kind === "key") value += `<form class="setup-line" data-key-retry><input data-field="api-key" aria-label="API key" type="password" autocomplete="off" value="${attr(draft.api_key)}" required><button type="submit">Continue</button></form>`;
   if (remoteSetup && failure?.index < 2 && index === 1) value += `<input data-field="manual-model" aria-label="Model" placeholder="Model name" value="${attr(draft.model)}">`;
   return `<div class="setup-check ${row.state}"><span class="setup-mark">${mark}</span><span>${html(row.label)}</span><span class="setup-check-value">${value}</span></div>`;
 }
@@ -365,16 +374,15 @@ async function saveCheckedConnection() {
   snapshot = await request("/api/state", undefined, "GET");
 }
 
-// item 38m: a server that wants a key opens the key field for Back, and says whether one was sent
 function keyFailure(detail) {
   more = true;
-  return failRow(0, draft.api_key ? "The server refused the key." : "The server asks for an API key.", detail);
+  return failRow(0, draft.api_key ? "The server refused the key." : "The server asks for an API key.", detail, "key");
 }
 
-function failRow(index, line, detail) {
+function failRow(index, line, detail, kind = "") {
   checkRows[index] = { label: checkRows[index].label, state: "bad", value: line };
   for (let next = index + 1; next < checkRows.length; next++) checkRows[next] = { ...checkRows[next], state: "wait", value: "" };
-  failure = { index, detail }; checking = false; render();
+  failure = { index, detail, kind }; checking = false; render();
 }
 
 function checksReady() { if (remoteSetup) return !checking && !!draft.base_url; return !checking && !failure && draft.context > 0 && checkRows.every((row) => row.state === "ok"); }

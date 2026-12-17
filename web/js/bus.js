@@ -105,7 +105,10 @@ export function reduce(event) {
     store.selection.session_id = mine && chosen.closed ? selected : store.active;
     persistSelection();
     operatorReconciler.observed();
-    speech.configureKokoro((body, signal) => api("/api/speech/kokoro/speak", body, "POST", { signal, audio: true }));
+    speech.configureKokoro(
+      (body, signal) => api("/api/speech/kokoro/speak", body, "POST", { signal, audio: true }),
+      () => { void api("/api/speech/kokoro?action=warm").catch(() => {}); },
+    );
     speech.selectVoice(store.config.chat?.read_aloud_voice);
     applyBackground(store.config.background_color);
     notify(event);

@@ -231,7 +231,7 @@ func rulesPageCodes(page string) (map[string]bool, map[string]bool, []string) {
 	runEnds, codes, problems := map[string]bool{}, map[string]bool{}, []string{}
 	code := regexp.MustCompile("`([^`]+)`")
 	section, previous, heading := "", "", ""
-	authority := regexp.MustCompile(`^(operator [0-9]{4}-[0-9]{2}-[0-9]{2}.*“.+”.*item .+|planner, item .+|not asked for; found [0-9]{4}-[0-9]{2}-[0-9]{2})$`)
+	authority := regexp.MustCompile(`^(you [0-9]{4}-[0-9]{2}-[0-9]{2}.*“.+”.*item .+|planner, item .+|not asked for; found [0-9]{4}-[0-9]{2}-[0-9]{2})$`)
 	for _, line := range strings.Split(strings.ReplaceAll(page, "\r\n", "\n"), "\n") {
 		if strings.HasPrefix(line, "## ") {
 			section = line

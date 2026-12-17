@@ -101,6 +101,8 @@ try {
   await page.getByRole("button", { name: "Connect" }).click();
   await page.locator(".setup-check.bad").waitFor({ timeout: 60000 });
   const firstTry = (await page.locator(".setup-check.bad .setup-failure-line").textContent()).trim();
+  assert.ok(await page.getByLabel("API key").isVisible(), "the check that needs the key shows its input");
+  assert.ok(await page.getByRole("button", { name: "Continue", exact: true }).isVisible());
   await audit("key-asked");
   await capture("first-try-no-key", firstTry);
   await page.getByRole("button", { name: "Back" }).click();
@@ -121,9 +123,9 @@ try {
   await capture("wrong-key", refusal);
   assert.equal(refusal, "The server refused the key.");
 
-  await page.getByRole("button", { name: "Back" }).click();
+  assert.equal(await page.getByLabel("API key").inputValue(), "wrong-key");
   await page.getByLabel("API key").fill(KEY);
-  await page.getByRole("button", { name: "Connect" }).click();
+  await page.getByLabel("API key").press("Enter");
   await page.getByRole("button", { name: "Next" }).waitFor({ timeout: 60000 });
   await page.waitForFunction(() => !document.querySelector('[data-action="next"]')?.disabled, undefined, { timeout: 60000 });
   const checks = await page.locator(".setup-check").allInnerTexts();

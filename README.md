@@ -6,6 +6,8 @@ Agent_b is a Windows-first coding agent for OpenAI-compatible models. It is one 
 
 ## Install and first run
 
+[Official website](https://agentb.app/) · [Windows setup guide](https://agentb.app/guide/)
+
 1. Download the signed Agent_b-setup.exe from this repository's [latest release](../../releases/latest) and double-click it. The normal per-user install needs no UAC prompt or console window.
 2. Open Agent_b from Start. Setup can connect an existing OpenAI-compatible endpoint, install a pinned local llama.cpp model, or defer model setup.
 3. To use the Windows service-account boundary, approve **Set up service identity** once in Settings → Security. Until that succeeds, executing and mutating tools remain unavailable; you may instead disable the split deliberately.

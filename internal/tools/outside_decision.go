@@ -46,8 +46,8 @@ var laterRead = regexp.MustCompile(`(?i)(^|[^a-z0-9_-])(type|cat|gc|get-content|
 // the statement or after it, so a path carried in a variable still asks.
 var laterWrite = regexp.MustCompile(`(?i)(^|[^a-z0-9_-])(set-content|sc|add-content|ac|out-file|new-item|ni|remove-item|rm|ri|del|erase|rd|rmdir|mkdir|md|move|mv|move-item|copy|cp|copy-item|cpi|rename-item|ren|rni|clear-content|clc|set-item|tee|tee-object|writeall\w*|appendall\w*|streamwriter|icacls|takeown|attrib|open)([^a-z0-9_-]|$)|>`)
 
-// discardedOutput is a redirection that writes nothing: `2>$null`, `2>&1`, `>nul`.
-var discardedOutput = regexp.MustCompile(`(?i)\d?>(&\d|\s*\$null|\s*nul\b)`)
+// Device targets and stream redirects do not write to a filesystem path.
+var discardedOutput = regexp.MustCompile(`(?i)\d?>(&\d|\s*(?:\$null|` + dosCommandDeviceNames + `:?)(?:$|[\s;|&)]))`)
 
 // ownFolders are Agent_b's own data and install folders.
 func ownFolders() []config.TrustedFolder {

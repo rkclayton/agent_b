@@ -240,8 +240,9 @@ export function responseSummarySentence(summary, explicitKinds = 4, includeRemai
   return sentence;
 }
 
-export function finishedWorkSentence(summary, { compact = false, narrow = false } = {}) {
-  const actions = summary.actions.filter((action) => action.kind !== "thought");
+export function finishedWorkSentence(summary, { compact = false, narrow = false, includeFileActions = true } = {}) {
+  const actions = summary.actions.filter(({ kind }) => kind !== "thought" &&
+    (includeFileActions || (kind !== "created_file" && kind !== "changed_file")));
   const thought = summary.actions.find((action) => action.kind === "thought");
   if (thought && (!compact || actions.length < 2)) actions.push(thought);
   return actions.map((action) => {

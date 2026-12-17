@@ -760,6 +760,8 @@ Enter to send, Shift+Enter for a newline, and Escape to clear the draft. Every i
 
 ## Configuration
 
+`shell.trusted_folders[].path` is the canonical path used for folder access. For a mapped Windows drive, the server may add `mapped_path` and `mapped_target` to the existing folder entry for display in Settings.
+
 `background_color` is a machine-scoped setting: `graphite` (default), `black`, `midnight`, `deep-sea`, `forest`, `wine`, or `umber`. It applies immediately to the window ground and derived fills, survives restart and profile changes, and an unknown stored value loads as Graphite. Text and status colours are independent.
 
 - `connections[].capabilities.vision` is `reads images`, `accepts images but does not read them`, or `rejected`;

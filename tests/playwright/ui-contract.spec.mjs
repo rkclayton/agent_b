@@ -3140,7 +3140,7 @@ test("jump background and live work disclosure 33h", async ({ browser }, testInf
       await expect(button).toHaveAttribute("aria-expanded", "true");
       await expect(rows.locator('[data-entry-key="write"]')).toBeVisible();
       await fixture.emit([...history, write, { ...running, result: { ok: true, ms: 9200 } }], true);
-      await expect(button).toContainText("Created a file, ran a script");
+      await expect(button).toHaveText("Ran a script");
       await expect(button).toHaveAttribute("aria-expanded", "true");
       await glyph.click();
       await expect(button).toHaveAttribute("aria-expanded", "false");

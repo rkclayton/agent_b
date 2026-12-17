@@ -212,6 +212,9 @@ func (l *directLaunch) checkFolders(s *session.Session, cfg config.Shell, worksp
 		if option, value, found := strings.Cut(arg, "="); found && strings.HasPrefix(option, "-") {
 			arg = value
 		}
+		if runtime.GOOS == "windows" && dosDevicePath(filepath.FromSlash(arg)) {
+			continue
+		}
 		if ambiguousDrivePath(arg) {
 			return outsideDecision{}, failuref(FailureInvalidArgs, "an argument uses a drive-relative path; supply a full path or a path relative to the working directory")
 		}

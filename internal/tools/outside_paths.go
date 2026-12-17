@@ -40,12 +40,23 @@ func literalPaths(source string) []string {
 }
 
 func windowsCouldOpenLiteral(candidate string) bool {
+	if dosDevicePath(candidate) {
+		return false
+	}
 	for index := 2; index+1 < len(candidate); index++ {
 		if candidate[index] == ':' && (candidate[index+1] == '\\' || candidate[index+1] == '/') {
 			return false
 		}
 	}
 	return true
+}
+
+const dosCommandDeviceNames = `(?:nul|con|prn|aux|com[1-9]|lpt[1-9])`
+
+var dosCommandDevice = regexp.MustCompile(`(?i)^` + dosCommandDeviceNames + `:?$`)
+
+func dosDevicePath(path string) bool {
+	return !strings.HasPrefix(path, `\\`) && dosCommandDevice.MatchString(path[strings.LastIndexAny(path, `\/`)+1:])
 }
 
 // outsideLiteralPaths lists the absolute paths a command or script names that

@@ -388,9 +388,11 @@ func (s Shell) ConfirmUntrustedOperator() bool {
 }
 
 type TrustedFolder struct {
-	Path    string `json:"path"`
-	AddedAt string `json:"added_at"`
-	Source  string `json:"source"`
+	Path         string `json:"path"`
+	AddedAt      string `json:"added_at"`
+	Source       string `json:"source"`
+	MappedPath   string `json:"mapped_path,omitempty"`
+	MappedTarget string `json:"mapped_target,omitempty"`
 }
 
 type ShellServiceAccount struct {

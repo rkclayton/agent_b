@@ -1212,8 +1212,8 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const command = items.findLast(item => item.type === "tool" && (item.name === "shell" || item.name === "run_script" || (item.name === "process" && item.args?.action === "start")));
   const commandTarget = command ? shortToolTarget(command.name, command.args, session.workspace_dir) : "";
   const activeCommand = commandTarget && !command.result && session.run?.status === "running" && !session.pending_approval && activity.active_tool === command.name;
-  const actions = summary.tools === 1 && commandTarget ? `Ran ${commandTarget}` : finishedWorkSentence(summary, { narrow: narrowWorkHead.matches });
-  const duration = outcome?.time ? activeRunMS(outcome.time) : summary.duration;
+  const actions = summary.tools === 1 && commandTarget ? `Ran ${commandTarget}` :
+    finishedWorkSentence(summary, { narrow: narrowWorkHead.matches, includeFileActions: !changed });
   const usage = outcome?.usage;
   const tokens = settledTokens(usage);
   const liveTotals = active ? ` · ${items.length} ${items.length === 1 ? "step" : "steps"} · ${formatClock(elapsed)}` : "";

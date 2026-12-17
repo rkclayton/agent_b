@@ -126,13 +126,16 @@ function shell(page, context) {
   }
   const accessRows = [...folderRows.values()].map(({ registered, trusted }, index) => {
     const path = registered?.repo || trusted.path;
+    const exactMapping = trusted?.mapped_path && trusted.mapped_target === path;
+    const label = exactMapping ? trusted.mapped_path : path;
+    const mapping = trusted?.mapped_path ? ` <span class="allowed-directory-mapping">${exactMapping ? "" : html(trusted.mapped_path) + " "}${html(trusted.mapped_target)}</span>` : "";
     const uses = [registered && (registered.missing ? "Chat picker (unavailable)" : "Chat picker"), trusted && "Folder access"].filter(Boolean).join(" · ");
     const added = trusted ? `${html((trusted.added_at || "").slice(0, 10))} · ${trusted.source === "card" ? "card" : "Settings"}` : "—";
     if (trusted && context.trustedFolderEditor === trusted.path) return folderEditor(trusted.path, uses, added);
     const valid = /^(?:[a-z]:[\\/]|\\\\|\/)/i.test(path);
     const editAccess = trusted ? `<button type="button" data-action="trusted-folder-change" data-id="${attr(trusted.path)}">Edit folder access</button><button type="button" data-action="trusted-folder-delete" data-id="${attr(trusted.path)}" data-confirm="folder access">Revoke folder access</button>` : "";
     const removeRegistration = registered ? `<button type="button" data-action="registered-folder-remove" data-id="${attr(path)}" ${store.replay ? "disabled" : ""}>Remove from chat picker</button>` : "";
-    return `<tr><td><span id="trusted-folder-${index}" class="allowed-directory-path" title="${attr(path)}">${html(path)}</span>${valid ? "" : '<span class="allowed-directory-invalid">not a path</span>'}</td><td>${uses}</td><td>${added}</td><td class="folder-access-actions">${editAccess}${removeRegistration}</td></tr>`;
+    return `<tr><td><span id="trusted-folder-${index}" class="allowed-directory-path" title="${attr(path)}">${html(label)}${mapping}</span>${valid ? "" : '<span class="allowed-directory-invalid">not a path</span>'}</td><td>${uses}</td><td>${added}</td><td class="folder-access-actions">${editAccess}${removeRegistration}</td></tr>`;
   }).join("");
   const newFolder = context.trustedFolderEditor === "" ? folderEditor("", "Folder access", "—") : "";
 	const confirmedSubnets = new Set(store.config.shell?.confirmed_local_subnets || []);

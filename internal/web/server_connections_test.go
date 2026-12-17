@@ -50,6 +50,65 @@ func TestTrustedFolderParentsSwallowChildren2vj(t *testing.T) {
 	}
 }
 
+func TestAllowedDirectorySaveWidensAndKeepsTheNetworkIdentity39v(t *testing.T) {
+	parent := t.TempDir()
+	child := filepath.Join(parent, "child")
+	server, path := trustServer(t, config.TrustedFolder{Path: child, Source: "settings"})
+	save := func(folders ...config.TrustedFolder) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"shell": map[string]any{"trusted_folders": folders}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return postConsole(t, server, "/api/config", string(body))
+	}
+	if response := save(config.TrustedFolder{Path: child}, config.TrustedFolder{Path: parent}); response.Code != http.StatusOK {
+		t.Fatalf("widening returned %d: %s", response.Code, response.Body)
+	}
+	kept := trustedAfterRestart(t, path)
+	if len(kept) != 1 || !session.SamePath(kept[0].Path, parent) {
+		t.Fatalf("expected the parent alone: %+v", kept)
+	}
+	if response := save(kept[0], config.TrustedFolder{Path: child}); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "already allowed by") {
+		t.Fatalf("adding a child returned %d: %s", response.Code, response.Body)
+	}
+	if runtime.GOOS != "windows" {
+		return
+	}
+	const share, drive = `\\example.test\fixtures`, `X:\`
+	if !session.PathWithin(share, filepath.Join(share, "child")) || session.LexicalPathWithin(share, share+"-other", true) {
+		t.Fatal("share containment must compare complete components")
+	}
+	previous := resolveTrustedFolder
+	resolveTrustedFolder = func(path string) (string, error) {
+		if strings.EqualFold(filepath.VolumeName(path), "X:") {
+			return filepath.Join(share, path[len(drive):]), nil
+		}
+		if path == share {
+			return share, nil
+		}
+		return previous(path)
+	}
+	t.Cleanup(func() { resolveTrustedFolder = previous })
+	network := config.TrustedFolder{Path: share}
+	for _, alias := range []string{drive, filepath.Join(drive, "child")} {
+		if response := save(network, config.TrustedFolder{Path: alias}); response.Code != http.StatusOK {
+			t.Fatalf("mapping returned %d: %s", response.Code, response.Body)
+		}
+		kept = trustedAfterRestart(t, path)
+		if len(kept) != 1 || kept[0].Path != share || kept[0].MappedPath != alias {
+			t.Fatalf("mapping changed the canonical grant: %+v", kept)
+		}
+	}
+	if err := server.TrustFolders([]string{drive}); err != nil {
+		t.Fatal(err)
+	}
+	kept = trustedAfterRestart(t, path)
+	if len(kept) != 1 || kept[0].Path != share || kept[0].MappedPath != drive || kept[0].MappedTarget != share {
+		t.Fatalf("mapped Always failed to keep the one canonical grant: %+v", kept)
+	}
+}
+
 func TestTrustedFolderParentsAreReducedWhenConfigLoads2vj(t *testing.T) {
 	root := t.TempDir()
 	parent := filepath.Join(root, "Projects")

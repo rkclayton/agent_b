@@ -290,6 +290,15 @@ func TestRelativePathsAndPatternsRaiseNoCard2q3(t *testing.T) {
 		`Get-Content .\logs\x.txt`,
 		`Get-ChildItem -Recurse | Where-Object FullName -notmatch '\.git\'`,
 		`Select-String -Path * -Pattern '\\bTODO\\b'`,
+		`git status > nul`,
+		`git status 2>NUL:`,
+		`git status > $null`,
+		`git status > CON`,
+		`git status > prn`,
+		`git status > aux`,
+		`git status > COM9`,
+		`git status > LPT1`,
+		`git status > D:\outside\NUL:`,
 	} {
 		if decision := outsideCommandDecision(source, item, nil); decision.card != "" || decision.missing != "" || len(decision.folders) != 0 {
 			t.Errorf("%q raised %+v", source, decision)
@@ -297,6 +306,9 @@ func TestRelativePathsAndPatternsRaiseNoCard2q3(t *testing.T) {
 	}
 	if paths := outsideLiteralPaths(`Get-Content \\fileserver\share\notes.txt`, item); len(paths) != 1 {
 		t.Fatalf("a real UNC path must still be seen: %v", paths)
+	}
+	if !writes(`git status > null.txt`) || !writes(`git status > con.txt`) || writes(`git status > NUL:`) || writes(`git status > LPT9`) {
+		t.Fatal("ordinary files and device redirects have different write behavior")
 	}
 }
 

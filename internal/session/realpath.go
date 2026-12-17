@@ -3,6 +3,7 @@ package session
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -50,11 +51,10 @@ func SamePath(left, right string) bool {
 }
 
 func PathWithin(root, candidate string) bool {
-	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(candidate))
-	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+	if LexicalPathWithin(root, candidate, true) {
 		return true
 	}
-	root, err = RealPath(root)
+	root, err := RealPath(root)
 	if err != nil {
 		return false
 	}
@@ -62,6 +62,16 @@ func PathWithin(root, candidate string) bool {
 	if err != nil {
 		return false
 	}
-	rel, err = filepath.Rel(root, candidate)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+	return LexicalPathWithin(root, candidate, true)
+}
+
+// LexicalPathWithin compares path components without resolving links or touching a share.
+func LexicalPathWithin(root, candidate string, includeRoot bool) bool {
+	separator := string(filepath.Separator)
+	root = strings.TrimRight(filepath.Clean(root), separator)
+	candidate = strings.TrimRight(filepath.Clean(candidate), separator)
+	if runtime.GOOS == "windows" {
+		root, candidate = strings.ToLower(root), strings.ToLower(candidate)
+	}
+	return includeRoot && root == candidate || strings.HasPrefix(candidate, root+separator)
 }

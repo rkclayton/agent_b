@@ -152,8 +152,10 @@ type operatorTimer interface {
 func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *events.Bus) *Server {
 	cfg.Shell.OperatorContext = false
 	cfg.Shell.OperatorContextExpiresAt = ""
-	if covered, err := normalizeTrustedFolders(cfg, "settings", cfg.Shell.TrustedFolders); err == nil && len(covered) > 0 {
-		_ = cfg.Save(path)
+	if count := len(cfg.Shell.TrustedFolders); count > 0 {
+		if _, err := normalizeTrustedFolders(cfg, "settings", cfg.Shell.TrustedFolders); err == nil && len(cfg.Shell.TrustedFolders) < count {
+			_ = cfg.Save(path)
+		}
 	}
 	server := &Server{
 		cfg: cfg, configPath: path, webDir: webDir, roots: roots, bus: bus, mutationToken: newMutationToken(), browserSession: newMutationToken(), submissions: newIdempotentSubmissions(),
@@ -348,13 +350,17 @@ func normalizeTrustedFolders(cfg *config.Config, source string, saved []config.T
 		return map[string]string{}, nil
 	}
 	type folder struct {
-		entry    config.TrustedFolder
-		absolute bool
+		entry           config.TrustedFolder
+		absolute, saved bool
 	}
-	kept := make(map[string]bool, len(saved))
+	kept := make(map[string]config.TrustedFolder, len(saved))
+	keptCount := make(map[string]int, len(saved))
 	for _, entry := range saved {
-		kept[strings.TrimSpace(entry.Path)] = true
+		path := strings.TrimSpace(entry.Path)
+		kept[path] = entry
+		keptCount[path]++
 	}
+	var mapped []config.TrustedFolder
 	now, items := time.Now().UTC().Format(time.RFC3339), make([]folder, 0, len(cfg.Shell.TrustedFolders))
 	for _, entry := range cfg.Shell.TrustedFolders {
 		entry.Path = strings.TrimSpace(entry.Path)
@@ -362,13 +368,21 @@ func normalizeTrustedFolders(cfg *config.Config, source string, saved []config.T
 			return nil, fmt.Errorf("folder is required")
 		}
 		absolute := filepath.IsAbs(entry.Path)
+		previous := kept[entry.Path]
+		wasSaved := keptCount[entry.Path] > 0
+		keptCount[entry.Path]--
+		entry.MappedPath, entry.MappedTarget = previous.MappedPath, previous.MappedTarget
 		// An entry in saved was resolved when it was added and is kept as written: it is not
 		// resolved again, so a share that takes seconds to refuse delays neither the start nor
 		// a new entry (one took 21 s before the page answered).
-		if absolute && !kept[entry.Path] {
+		if absolute && !wasSaved {
 			real, err := resolveTrustedFolder(entry.Path)
 			if err != nil {
 				return nil, config.NewTrustFailure("resolve", err, "")
+			}
+			if runtime.GOOS == "windows" && len(filepath.VolumeName(entry.Path)) == 2 && strings.HasPrefix(real, `\\`) {
+				entry.MappedPath, entry.MappedTarget = filepath.Clean(entry.Path), real
+				mapped = append(mapped, entry)
 			}
 			entry.Path = real
 		}
@@ -378,7 +392,7 @@ func normalizeTrustedFolders(cfg *config.Config, source string, saved []config.T
 		if entry.AddedAt == "" {
 			entry.AddedAt = now
 		}
-		items = append(items, folder{entry, absolute})
+		items = append(items, folder{entry, absolute, wasSaved})
 	}
 	covered, out := map[string]string{}, make([]config.TrustedFolder, 0, len(items))
 	for i, item := range items {
@@ -388,21 +402,27 @@ func normalizeTrustedFolders(cfg *config.Config, source string, saved []config.T
 				if i == j || !other.absolute {
 					continue
 				}
-				base, target := other.entry.Path, item.entry.Path
-				if runtime.GOOS == "windows" {
-					base, target = strings.ToLower(base), strings.ToLower(target)
-				}
-				rel, err := filepath.Rel(base, target)
-				if err == nil && ((rel == "." && j < i) || (rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))) {
+				if session.LexicalPathWithin(other.entry.Path, item.entry.Path, j < i) {
 					parent = other.entry.Path
 					break
 				}
 			}
 		}
-		if parent != "" {
-			covered[item.entry.Path] = parent
-		} else {
+		if parent == "" {
 			out = append(out, item.entry)
+		} else if !item.saved && item.entry.MappedPath == "" {
+			covered[item.entry.Path] = parent
+		}
+	}
+	for _, alias := range mapped {
+		for i := range out {
+			if session.LexicalPathWithin(out[i].Path, alias.MappedTarget, true) {
+				out[i].MappedPath, out[i].MappedTarget = alias.MappedPath, alias.MappedTarget
+				if session.LexicalPathWithin(alias.MappedTarget, out[i].Path, true) {
+					out[i].MappedTarget = out[i].Path
+				}
+				break
+			}
 		}
 	}
 	cfg.Shell.TrustedFolders = out

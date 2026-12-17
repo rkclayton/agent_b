@@ -416,8 +416,6 @@ try {
 	$null = New-Item -ItemType Directory -Path $singleDrop -Force
 	Copy-Item -LiteralPath (Join-Path $repositoryRoot 'Agent_b.exe') -Destination $singleSetup
 	# Item 2t5: the read-only question deliberately does not inherit TestMode.
-	# This bundle's payload carries the disposable test signer, so the exact
-	# refusal must arrive before any install root, process, or log changes.
 	$questionBefore = Get-RootFingerprint -Roots $singleTargets
 	$questionProcesses = @(Get-AgentBProcessesAtPath -Executable (Join-Path $repositoryRoot 'Agent_b.exe')).Count
 	$savedErrorAction = $ErrorActionPreference
@@ -431,7 +429,11 @@ try {
 	# Item 2wk: a retained release candidate carries the pinned key, so its question is answered
 	# "verified"; the disposable signer's refusal is the default path's and install_mode_test.go's.
 	$releaseCandidate = [string]$candidateManifest.test_signature.subject -ne 'CN=Agent_b Disposable Test Signing'
-	$expectedAnswer = if ($releaseCandidate) { 'payload signature: AgentB release key \(CN=Agent_b Operator Code Signing\) . verified$' } else { '^installer signature verification failed: payload signer "CN=Agent_b Disposable Test Signing" .+ is not the pinned AgentB release key$' }
+	$expectedAnswer = if ($releaseCandidate) {
+		'^outer: Valid .+, payload signature: AgentB release key \(.+\) \u2014 verified$'
+	} else {
+		'^installer signature verification failed: payload signer "CN=Agent_b Disposable Test Signing" .+ is not the pinned AgentB release key$'
+	}
 	if (($questionExit -eq 0) -ne $releaseCandidate -or $questionOutput -notmatch $expectedAnswer -or
 		$questionBefore -cne $questionAfter -or @(Get-AgentBProcessesAtPath -Executable (Join-Path $repositoryRoot 'Agent_b.exe')).Count -ne $questionProcesses) {
 		throw "The installer question did not answer the candidate's signer without acting: exit=$questionExit answer=$questionOutput"

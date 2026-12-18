@@ -284,17 +284,3 @@ func filesWithoutRead(messages []events.Message) ([]string, int) {
 	}
 	return names, len(gone)
 }
-
-// prunedLine is the one harness line a prune-only crossing leaves in context: what is gone,
-// and no instruction.
-func prunedLine(prune oneRulePrune, files []string, total int) string {
-	line := fmt.Sprintf("%s%d results, %d tokens removed; nothing summarized", PrunedPrefix, len(prune.ids), prune.tokens)
-	if total == 0 {
-		return line
-	}
-	line += "; no read left of: " + strings.Join(files, ", ")
-	if total > len(files) {
-		line += fmt.Sprintf(" (and %d more)", total-len(files))
-	}
-	return line
-}

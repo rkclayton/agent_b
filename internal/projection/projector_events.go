@@ -864,7 +864,7 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	next.Messages = cloneMessages(next.Messages)
 	if wrapper.Message.Category == "summary" {
 		at := min(1, len(next.Messages))
-		if strings.HasPrefix(wrapper.Message.Content, "Fresh-context hand-off:\n") || strings.HasPrefix(wrapper.Message.Content, contextmgr.PrunedPrefix) {
+		if wrapper.Message.Role == "harness" {
 			at = 0
 		}
 		next.Messages = append(next.Messages[:at], append([]events.Message{wrapper.Message}, next.Messages[at:]...)...)
@@ -880,7 +880,7 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	if wrapper.Message.Role == "harness" && wrapper.Message.Category == "task_nudge" {
 		next.Chat = append(next.Chat, ChatEntry{Type: "notice", Key: "task-nudge:" + wrapper.Message.ID, RunID: record.Event.RunID,
 			Turn: wrapper.Message.Turn, Text: wrapper.Message.Content})
-	} else if wrapper.Message.Category == "summary" && !strings.HasPrefix(wrapper.Message.Content, "Fresh-context hand-off:\n") && !strings.HasPrefix(wrapper.Message.Content, contextmgr.PrunedPrefix) {
+	} else if wrapper.Message.Category == "summary" && wrapper.Message.Role != "harness" {
 		next.Chat = append(next.Chat, ChatEntry{Type: "summary", Key: "message:" + wrapper.Message.ID, Text: summaryTranscript(wrapper.Message.Content)})
 	} else if wrapper.Message.Role == "user" {
 		if wrapper.StartNotice != "" {

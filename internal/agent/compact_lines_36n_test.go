@@ -120,6 +120,9 @@ func TestASoftLineCompactsWhenARunEndsAsDone36n(t *testing.T) {
 				body, _ := io.ReadAll(request.Body)
 				if strings.Contains(string(body), `"stream":true`) { // the turn's own request, not the hand-off
 					sizes = append(sizes, len(body))
+					if strings.Contains(string(body), "Fresh-context hand-off:") || strings.Contains(string(body), "tokens removed; nothing summarized") {
+						t.Errorf("compaction wording reached model request")
+					}
 				}
 				mu.Unlock()
 				content := "done"

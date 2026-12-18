@@ -37,7 +37,7 @@ func TestOneRuleCompactsEveryRunShape2up(t *testing.T) {
 			}
 			t.Logf("request sizes: hand-off=%d crossing=%d", result.HandOffRequestTokens, result.CrossingTokens)
 			messages := s.MessagesCopy()
-			if !hasExact(messages, "task", "CURRENT TASK WORD FOR WORD") || messages[0].Role != "harness" {
+			if !hasExact(messages, "task", "CURRENT TASK WORD FOR WORD") || messages[0].Role != "harness" || messages[0].Content != "DONE: old\nNEXT: task\nFILES CHANGED: none\nOPEN QUESTIONS: none" {
 				t.Fatalf("new context=%+v", messages)
 			}
 		})
@@ -55,7 +55,7 @@ func TestOneRuleFallbackStillCompacts2up(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			s := oneRuleChat(row.name)
 			result := New(nil).Compact(context.Background(), s, "run", OneRuleInput{Used: 950, Window: 1000, Fixed: 100, SummaryPct: .9, Pin: "task", Summarize: func([]events.Message, int) (string, error) { return row.answer, row.err }})
-			if !result.Changed || result.Stop != "" || !strings.Contains(s.MessagesCopy()[0].Content, "record can be searched with recall.") || !strings.Contains(s.MessagesCopy()[0].Content, row.name) {
+			if !result.Changed || result.Stop != "" || s.MessagesCopy()[0].Content != fallbackHandOff || !hasExact(s.MessagesCopy(), "task", "CURRENT TASK WORD FOR WORD") {
 				t.Fatalf("result=%+v messages=%+v", result, s.MessagesCopy())
 			}
 		})
@@ -118,7 +118,7 @@ func TestOneRuleNeverSilentlyDropsMessages2up(t *testing.T) {
 			before := len(s.MessagesCopy())
 			got := New(nil).Compact(context.Background(), s, "run", OneRuleInput{Used: 950, Window: 1000, Fixed: 100, SummaryPct: .9, Pin: "task", Summarize: func([]events.Message, int) (string, error) { return row.answer, row.err }})
 			after := s.MessagesCopy()
-			if len(after) >= before || !got.Changed || after[0].Role != "harness" || strings.TrimSpace(after[0].Content) == "" {
+			if len(after) >= before || !got.Changed || !hasExact(after, "task", "CURRENT TASK WORD FOR WORD") || (row.name == "summary" && after[0].Content != row.answer) || (row.name != "summary" && after[0].Content != fallbackHandOff) {
 				t.Fatalf("silent removal: result=%+v before=%d after=%+v", got, before, after)
 			}
 		})
@@ -181,7 +181,7 @@ func TestOneRulePrunesOlderResultsBeforeSummarizing2we(t *testing.T) {
 			if row.stubbed && !row.summarize && (!hasExact(after, "old-r1", want) || !hasExact(after, "result", "newest") || !hasExact(after, "task", "CURRENT TASK WORD FOR WORD") || !hasExact(after, "old-user", "old")) {
 				t.Fatalf("prune context=%+v", after)
 			}
-			if row.stubbed && !row.summarize && (after[0].Role != "harness" || after[0].Content != "Compacted: 2 results, "+itoa(row.r1+row.r2)+" tokens removed; nothing summarized") {
+			if row.stubbed && !row.summarize && (after[0].Role == "harness") {
 				t.Fatalf("prune line=%+v", after[0])
 			}
 			if row.summarize && row.stubbed && !hasExact(asked, "old-r1", want) {

@@ -685,7 +685,7 @@ try {
         throw "Launch failure did not end with its cause and log path.`nLAST: $launchFailLast`nOUTPUT: $launchFailOutput"
     }
     $launcherFailure = Get-Content -LiteralPath (Join-Path $launchFailData 'logs\launcher-errors.log') -Tail 1
-    if ($launcherFailure -notmatch 'Configuration error') { throw "Relaunch failure was not named in launcher-errors.log: $launcherFailure" }
+    if ($launcherFailure -notmatch 'settings file is not valid JSON at line 1') { throw "Relaunch failure was not named in launcher-errors.log: $launcherFailure" }
     Write-MatrixProof "PROOF failed autostart last line: $launchFailLast"
     if (Test-Path -LiteralPath ($testRegistry + '-LaunchFail')) { Remove-Item -LiteralPath ($testRegistry + '-LaunchFail') -Recurse -Force }
 

@@ -74,29 +74,15 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 		switch {
 		case freeable < minimum:
 		case in.Used-freeable <= target:
-			// the line it leaves counts too: take one more result while it would carry the prompt
-			// back over the target
-			var note events.Message
-			for need := in.Used - target; ; {
-				pruned, next, keptByTarget := pruneInOrder(messages, order, need)
-				files, total := filesWithoutRead(pruned)
-				next.keptByTarget, next.filesWithoutRead, next.files = keptByTarget, total, files
-				note = events.Message{ID: handoffID, Role: "harness", Category: "summary", Content: prunedLine(next, files, total)}
-				note.Tokens, note.Estimated = estimateTokens(note.Content), true
-				over := in.Used - next.saved + note.Tokens - target
-				if over <= 0 || keptByTarget == 0 {
-					messages, prune = pruned, next
-					break
-				}
-				need = next.saved + over
-			}
-			next := append([]events.Message{note}, messages...)
-			result.HandOffTokens, result.KeptIDs = note.Tokens, messageIDs(messages)
-			result.AfterChangeable = tokenSum(next)
-			s.ReplaceRunMessages(next)
+			messages, prune, keptByTarget := pruneInOrder(messages, order, in.Used-target)
+			prune.files, prune.filesWithoutRead = filesWithoutRead(messages)
+			prune.keptByTarget = keptByTarget
+			result.KeptIDs = messageIDs(messages)
+			result.AfterChangeable = tokenSum(messages)
+			s.ReplaceRunMessages(messages)
 			s.RecordCompaction(result.AfterChangeable - result.BeforeChangeable)
 			result.Changed, result.Retry = true, in.RefusalSentence != ""
-			c.publishOneRule(s, runID, in, result, "", prune, prune.ids, note)
+			c.publishOneRule(s, runID, in, result, "", prune, prune.ids, events.Message{}, true)
 			return result
 		default:
 			messages, prune = pruneOlder(messages, keep)
@@ -124,16 +110,13 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 		result.Stop = oneRuleTooBig(kept, in.Fixed, in.Window, result.AfterChangeable)
 	}
 	removed, _ := splitOneRule(messages, indexSet(result.KeptIDs, messages))
-	c.publishOneRule(s, runID, in, result, reason, prune, messageIDs(removed), handoff)
+	c.publishOneRule(s, runID, in, result, reason, prune, messageIDs(removed), handoff, false)
 	return result
 }
 
 // PruneShare is the share of the changeable context older results must reach
 // before they are stubbed at the line (item 2we); it is not a setting.
 const PruneShare = .5
-
-// PrunedPrefix opens the harness line a prune-only crossing leaves in context.
-const PrunedPrefix = "Compacted: "
 
 type oneRulePrune struct {
 	ids           []string
@@ -229,9 +212,11 @@ func newestOneRule(messages []events.Message, pin string) []events.Message {
 	return kept
 }
 
+const fallbackHandOff = "The record can be searched with recall."
+
 func oneRuleSummary(ctx context.Context, request []events.Message, limit int, summarize func([]events.Message, int) (string, error)) (string, string) {
 	if summarize == nil {
-		return fallbackHandOff("error"), "error"
+		return fallbackHandOff, "error"
 	}
 	text, err := summarize(request, limit)
 	if err != nil {
@@ -239,16 +224,12 @@ func oneRuleSummary(ctx context.Context, request []events.Message, limit int, su
 		if strings.Contains(strings.ToLower(err.Error()), "refus") {
 			reason = "refusal"
 		}
-		return fallbackHandOff(reason), reason
+		return fallbackHandOff, reason
 	}
 	if strings.TrimSpace(text) == "" {
-		return fallbackHandOff("empty"), "empty"
+		return fallbackHandOff, "empty"
 	}
-	return "Fresh-context hand-off:\n" + strings.TrimSpace(text), ""
-}
-
-func fallbackHandOff(reason string) string {
-	return "Earlier work was put aside without a summary because of " + reason + "; the record can be searched with recall."
+	return strings.TrimSpace(text), ""
 }
 
 func oneRuleTooBig(kept []events.Message, fixed, window, used int) string {
@@ -288,14 +269,14 @@ func indexSet(ids []string, messages []events.Message) map[int]bool {
 	return out
 }
 
-func (c *Compactor) publishOneRule(s *session.Session, runID string, in OneRuleInput, result OneRuleResult, reason string, prune oneRulePrune, affected []string, handoff events.Message) {
+func (c *Compactor) publishOneRule(s *session.Session, runID string, in OneRuleInput, result OneRuleResult, reason string, prune oneRulePrune, affected []string, handoff events.Message, pruneOnly bool) {
 	if c.bus == nil {
 		return
 	}
 	kind := "fresh"
 	if len(prune.ids) > 0 {
 		kind = "prune+fresh"
-		if strings.HasPrefix(handoff.Content, PrunedPrefix) {
+		if pruneOnly {
 			kind = "prune"
 		}
 	}
@@ -310,5 +291,7 @@ func (c *Compactor) publishOneRule(s *session.Session, runID string, in OneRuleI
 		c.bus.Publish(events.New(events.CompactionSummary, s.ID, runID, source))
 	}
 	c.bus.Publish(events.New(events.Compaction, s.ID, runID, map[string]any{"kind": kind, "pruned_results": len(prune.ids), "pruned_tokens": prune.tokens, "trigger": source.Trigger, "before": result.BeforeChangeable, "after": result.AfterChangeable, "affected_ids": affected, "summary_message_id": handoff.ID, "role": source.Role, "connection_id": source.ConnectionID, "model": source.Model, "fallback_reason": source.FallbackReason, "usage": source.Usage, "results_kept_by_target": prune.keptByTarget, "files_without_read": prune.filesWithoutRead, "files_without_read_named": prune.files}))
-	c.bus.Publish(events.New(events.MessageAppended, s.ID, runID, map[string]any{"message": handoff}))
+	if handoff.Content != "" {
+		c.bus.Publish(events.New(events.MessageAppended, s.ID, runID, map[string]any{"message": handoff}))
+	}
 }

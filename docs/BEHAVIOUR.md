@@ -160,7 +160,7 @@ timer web/js/navigation-guard.js 1
 timer web/js/page-health.js 1
 timer web/js/response-actions.js 1
 timer web/js/settings-account.js 2
-timer web/js/settings.js 11
+timer web/js/settings.js 9
 timer web/js/setup.js 1
 timer web/js/shell.js 2
 timer web/js/ui-error-relay.js 1

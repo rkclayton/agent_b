@@ -205,7 +205,7 @@ func TestNothingInsideTheProtectedAmountIsRemoved36m(t *testing.T) {
 	for index, message := range s.messages {
 		if keep[index] {
 			protected += message.Tokens
-			if after[index+1].Elided { // after[0] is the line
+			if after[index].Elided {
 				t.Fatalf("protected %s removed", message.ID)
 			}
 		}
@@ -244,7 +244,7 @@ func TestTooLittleToFreeWritesTheHandOff36m(t *testing.T) {
 	if room/10 <= 800 {
 		t.Fatal("shape wrong")
 	}
-	if !strings.HasPrefix(item.MessagesCopy()[0].Content, "Fresh-context hand-off:") {
+	if strings.Contains(item.MessagesCopy()[0].Content, "Fresh-context hand-off:") || item.MessagesCopy()[0].Category != "summary" {
 		t.Fatalf("no hand-off: %q", item.MessagesCopy()[0].Content)
 	}
 }
@@ -349,7 +349,7 @@ func TestAStubNamesTheCommand36m(t *testing.T) {
 	}
 }
 
-// Check 5: the line names the files with no read left, newest first, at most twenty.
+// Check 5: the compaction record names files with no read left, newest first, at most twenty.
 func TestTheLineNamesFilesWithNoReadLeft36m(t *testing.T) {
 	messages := []events.Message{}
 	for i := 0; i < 25; i++ {
@@ -361,10 +361,6 @@ func TestTheLineNamesFilesWithNoReadLeft36m(t *testing.T) {
 	names, total := filesWithoutRead(messages)
 	if total != 24 || len(names) != 20 || names[0] != "f23.go" || names[19] != "f04.go" {
 		t.Fatalf("total=%d names=%v", total, names)
-	}
-	line := prunedLine(oneRulePrune{ids: []string{"x"}, tokens: 9}, names, total)
-	if !strings.HasPrefix(line, "Compacted: 1 results, 9 tokens removed; nothing summarized; no read left of: f23.go, f22.go") || !strings.HasSuffix(line, "f04.go (and 4 more)") {
-		t.Fatalf("%q", line)
 	}
 }
 
@@ -386,7 +382,7 @@ func TestResultsThatCannotReachTheTargetLeaveTheHandOffAsBefore36m(t *testing.T)
 	if event["kind"] != "prune+fresh" || event["pruned_results"] != 6 {
 		t.Fatalf("event=%+v", event)
 	}
-	if !strings.HasPrefix(item.MessagesCopy()[0].Content, "Fresh-context hand-off:") {
+	if strings.Contains(item.MessagesCopy()[0].Content, "Fresh-context hand-off:") || item.MessagesCopy()[0].Category != "summary" {
 		t.Fatalf("%q", item.MessagesCopy()[0].Content)
 	}
 }

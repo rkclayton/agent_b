@@ -81,6 +81,38 @@ async function thinkingFixture(browser, width = 1280, apiResponse = null, scale 
 }
 const fixtureThought = { type: "agent", key: "reason", run_id: "run", reasoning: "Checking the fixture.", reasoningTokens: 616, thinkingMS: 18000, done: false };
 
+for (const width of [304, 1280, 1920]) test(`wheel navigation recovers the newest answer from bounded history at ${width}`, async ({ browser }, testInfo) => {
+  const rows = Array.from({ length: 397 }, (_, index) => ({ type: "user", key: `history:${index}`, text: `Previous message ${index}` }));
+  const question = { type: "user", key: "repeated", text: "Wrap up the fixture." };
+  rows.push(question, question, { type: "agent", key: "final", run_id: "run", text: "The final answer remains reachable.", done: true });
+  const fixture = await thinkingFixture(browser, width, (path, request) => {
+    if (!path.endsWith("/history")) return {};
+    const before = Number(new URL(request.url()).searchParams.get("before") || rows.length);
+    const start = Math.max(0, before - 50);
+    return { start, before, total: rows.length, chat: rows.slice(start, before) };
+  });
+  try {
+    await fixture.emit(rows.slice(51), true, { history_start: 50, history_end: 400, history_total: 400 });
+    const log = fixture.page.locator("#chat-log");
+    await expect(log.getByText(question.text, { exact: true })).toHaveCount(1);
+    await expect(log).toContainText("The final answer remains reachable.");
+    await log.hover();
+    await fixture.page.mouse.wheel(0, -100000);
+    await expect(log).toContainText("Previous message 0");
+    if (width === 304) await fixture.page.evaluate(() => { document.body.classList.add("chat-list-hidden"); document.body.classList.remove("chat-list-visible"); document.querySelector(".chat-list-panel").hidden = true; document.querySelector(".chat-list-handle").hidden = false; });
+    await log.hover();
+    await fixture.page.mouse.wheel(0, 100000);
+    await expect.poll(() => log.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop <= 24 || node.textContent.includes("The final answer remains reachable."))).toBe(true);
+    if (!await log.getByText("The final answer remains reachable.").count()) await fixture.page.mouse.wheel(0, 100000);
+    await expect(log).toContainText("The final answer remains reachable.");
+    await expect(log.getByText(question.text, { exact: true })).toHaveCount(1);
+    if (width === 304) await fixture.page.evaluate(() => { document.body.classList.add("chat-list-hidden"); document.body.classList.remove("chat-list-visible"); document.querySelector(".chat-list-panel").hidden = true; document.querySelector(".chat-list-handle").hidden = false; });
+    await log.getByText("The final answer remains reachable.").scrollIntoViewIfNeeded();
+    expect(auditLayoutSnapshot(await fixture.page.evaluate(collectLayoutSnapshot, "#chat-log"))).toEqual([]);
+    await fixture.page.screenshot({ path: testInfo.outputPath(`history-${width}.png`) });
+  } finally { await fixture.context.close(); }
+});
+
 test("a deleted agent's chat notice stays readable", async ({ browser }, testInfo) => {
   const notice = "This chat's agent was deleted; the chat keeps its settings.";
   for (const width of [304, 1280, 1920]) {

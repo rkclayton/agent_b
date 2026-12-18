@@ -420,30 +420,37 @@ export async function loadHistoryEntry(id, entryKey, signal) {
 	return (await loadSessionHistory(id, false, { entryKey, signal })) > 0;
 }
 
-export async function loadSessionHistory(id, earlier = false, { entryKey = "", signal } = {}) {
+export async function loadSessionHistory(id, earlier = false, { entryKey = "", signal, newer = false } = {}) {
 	const session = store.sessions[id];
 	if (!session) return 0;
-	const before = earlier ? Number(session.history_start || 0) : Number(session.history_total || 0);
-	if (earlier && before <= 0) return 0;
-	const query = entryKey ? `?entry_key=${encodeURIComponent(entryKey)}` : earlier ? `?before=${before}` : "";
+	const end = Number(session.history_end || 0);
+	const before = earlier ? Number(session.history_start || 0) : newer ? Math.min(end + 50, session.history_total) : Number(session.history_total || 0);
+	if (earlier && before <= 0 || newer && before <= end) return 0;
+	const query = entryKey ? `?entry_key=${encodeURIComponent(entryKey)}` : earlier || newer ? `?before=${before}` : "";
 	const key = `${id}:${query}`;
 	if (!entryKey && historyLoads.has(key)) return historyLoads.get(key);
-	const replacement = earlier ? historyReplacements.get(id) : {};
-	if (!earlier) historyReplacements.set(id, replacement);
+	const replacement = earlier || newer ? historyReplacements.get(id) : {};
+	if (!earlier && !newer) historyReplacements.set(id, replacement);
 	const pending = api(`/api/sessions/${encodeURIComponent(id)}/history${query}`, undefined, "GET", { signal }).then((page) => {
 		const target = store.sessions[id];
 		if (!target || signal?.aborted || historyReplacements.get(id) !== replacement ||
-			(earlier && Number(target.history_start || 0) !== before)) return 0;
+			(earlier && Number(target.history_start || 0) !== before) ||
+			(newer && Number(target.history_end || 0) !== end)) return 0;
 		const rows = Array.isArray(page.chat) ? page.chat : [];
 		if (entryKey && !rows.some(row => row.key === entryKey)) return 0;
-		target.chat = earlier ? [...rows, ...(target.chat || [])] : rows;
-		target.history_start = Number(page.start || 0);
+		target.chat = earlier ? [...rows, ...(target.chat || [])] : newer ? [...(target.chat || []), ...rows.slice(Math.max(0, end - Number(page.start || 0)))] : rows;
+		if (!newer) target.history_start = Number(page.start || 0);
 		target.history_total = Math.max(Number(target.history_total || 0), Number(page.total || target.chat.length));
 		target.history_end = earlier ? Number(target.history_end || target.history_total) : Number(page.before || target.history_total);
 		if (target.chat.length > historyWindowEntries) {
 			const excess = target.chat.length - historyWindowEntries;
-			target.chat.splice(target.chat.length - excess, excess);
-			target.history_end -= excess;
+			if (newer) {
+				target.chat.splice(0, excess);
+				target.history_start += excess;
+			} else {
+				target.chat.splice(target.chat.length - excess, excess);
+				target.history_end -= excess;
+			}
 		}
 		indexChat(target);
 		notify({ type: "history.loaded", session_id: id, data: { count: rows.length, start: target.history_start, earlier } });
@@ -456,7 +463,7 @@ export async function loadSessionHistory(id, earlier = false, { entryKey = "", s
 		throw error;
 	}).finally(() => {
 		if (historyLoads.get(key) === pending) historyLoads.delete(key);
-		if (!earlier && historyReplacements.get(id) === replacement) historyReplacements.delete(id);
+		if (!earlier && !newer && historyReplacements.get(id) === replacement) historyReplacements.delete(id);
 	});
 	historyLoads.set(key, pending);
 	return pending;

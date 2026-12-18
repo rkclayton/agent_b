@@ -648,12 +648,16 @@ function buildEntries(session) {
   const pending = session?.pending_approval?.key;
   const queue = showsLatest(session) ? session.queued_message_ids || [] : [];
   const queued = new Map(queue.map(id => [`message:${id}`, null]));
+  const seenUsers = new Set();
   const entries = groupResponses(chat.filter((entry) =>
     (!pending || entry?.key !== pending) &&
     !entry?.result?.task_list_replaced &&
     !["operator.context", "message.queued", "run.queued"].includes(entry?.event?.type) &&
     hasVisibleChatContent(entry)).filter(entry => {
-      if (entry.type !== "user" || !queued.has(entry.key)) return true;
+      if (entry.type !== "user") return true;
+      if (entry.key && seenUsers.has(entry.key)) return false;
+      if (entry.key) seenUsers.add(entry.key);
+      if (!queued.has(entry.key)) return true;
       queued.set(entry.key, entry);
       return false;
     }), activeID);
@@ -2769,6 +2773,7 @@ for (const type of ["wheel", "touchmove"]) log.addEventListener(type, (event) =>
     follow = false;
     setProperty(jumpButton, "hidden", false);
   }
+  if (event.deltaY > 0 || event.deltaY < 0 && log.scrollHeight <= log.clientHeight + 1) pageHistory(Math.sign(event.deltaY));
   // A downward wheel at the end can resume follow without producing a scroll event.
   if (event.deltaY > 0 && atLatestBottom()) {
     follow = true;
@@ -2798,15 +2803,20 @@ log.addEventListener("scroll", () => {
     follow = !readingDetail && atLatestBottom() && way >= 0 && (follow || way > 0);
     setProperty(jumpButton, "hidden", follow);
   }
-	const session = store.sessions[selectedID()];
-	if (manual && !messageSearch && log.scrollTop <= 24 && Number(session?.history_start || 0) > 0 && !loadingEarlier) {
-		loadingEarlier = true;
-		const height = log.scrollHeight;
-		void loadSessionHistory(session.id, true).then(count => {
-			if (count) requestAnimationFrame(() => { if (selectedID() === session.id) log.scrollTop += log.scrollHeight - height; });
-		}).finally(() => { loadingEarlier = false; });
-	}
+  if (manual) pageHistory(inputWay || Math.sign(moved));
 });
+function pageHistory(way) {
+  const session = store.sessions[selectedID()];
+  if (!session || messageSearch || loadingEarlier) return;
+  const earlier = way < 0 && log.scrollTop <= 24 && Number(session.history_start || 0) > 0;
+  const newer = way > 0 && !showsLatest(session) && log.scrollHeight - log.clientHeight - log.scrollTop <= 24;
+  if (!earlier && !newer) return;
+  loadingEarlier = true;
+  // Keep the visible row anchored across either edge of the bounded history window.
+  readingAnchor = rowInView();
+  follow = false;
+  void loadSessionHistory(session.id, earlier, { newer }).finally(() => { loadingEarlier = false; });
+}
 document.addEventListener("keydown", (event) => {
   if (!mounted) return;
   if (event.ctrlKey && event.key === ".") {

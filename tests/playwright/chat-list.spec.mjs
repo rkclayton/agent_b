@@ -949,6 +949,15 @@ test("39d sidebar tiles and native folder disclosures persist", async ({ browser
     ({ context, page } = await open(storageState));
     await expect(heading("Garden")).toHaveAttribute("aria-expanded", "false");
     await expect(heading("Invoices")).toHaveAttribute("aria-expanded", "true");
+    await heading("Garden").press("Enter");
+    const setRun = async status => {
+      snapshot.sessions.one.run = { status };
+      await page.evaluate(async data => { const { reduce } = await import("/static/js/bus.js"); reduce({ type: "snapshot", data }); }, snapshot);
+    };
+    await expect(page.locator(".chat-list-folder.working")).toHaveCount(0);
+    await setRun("running");
+    await expect(page.locator(".chat-list-folder.working")).toHaveCount(1);
+    await expect(heading("Invoices").locator(".chat-list-icon-tile")).toHaveCSS("color", "rgb(60, 240, 138)");
     for (const [width, height] of [[304,254],[1280,860],[1920,1080]]) {
       await page.setViewportSize({ width, height });
       const tile = heading("Invoices").locator(".chat-list-icon-tile");
@@ -962,6 +971,11 @@ test("39d sidebar tiles and native folder disclosures persist", async ({ browser
       const path = process.env.PROOF ? join(process.env.PROOF, "folder-tiles-" + width + ".png") : testInfo.outputPath("folder-tiles-" + width + ".png");
       await page.screenshot({ path });
     }
+    await setRun("stopping");
+    await expect(page.locator(".chat-list-folder.working")).toHaveCount(1);
+    await setRun("idle");
+    await expect(page.locator(".chat-list-folder.working")).toHaveCount(0);
+    await expect(heading("Invoices").locator(".chat-list-icon-tile")).toHaveCSS("color", "rgb(112, 125, 139)");
   } finally {
     await context.close();
   }

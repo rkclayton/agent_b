@@ -662,9 +662,22 @@ function createShell(options = {}) {
       parent.append(row); oldRows.delete(`${place}|${session.id}`); return row;
     };
     const fill = (target, groups, place) => {
+      const runningPaths = new Set();
+      const folderPath = path => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+      const running = item => item.chats?.some(chat => ["running", "stopping"].includes(chat.run?.status));
+      for (const item of groups) {
+        if (!item.path || !running(item)) continue;
+        let path = folderPath(item.path);
+        while (path) {
+          runningPaths.add(path);
+          const slash = path.lastIndexOf("/");
+          path = slash < 0 ? "" : path.slice(0, slash);
+        }
+      }
       for (const item of groups) {
         if (item.kind === "chat") { renderRow(item.chat, target, place, true); continue; }
         const folder = folderRow(item, place, target);
+        folder.classList.toggle("working", item.base ? !!running(item) : runningPaths.has(folderPath(item.path)));
         for (const chat of item.chats) renderRow(chat, folder, place);
       }
     };

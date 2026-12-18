@@ -1552,7 +1552,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
   color:var(--mute);background:var(--raised-fill);border:1px solid var(--raised-edge);box-shadow:var(--raised-shadow);
 }
 .chat-list-icon-tile > .chat-list-icon { color:inherit; }
-.chat-list-folder[open] > summary > .chat-list-icon-tile {
+.chat-list-folder.working > summary > .chat-list-icon-tile {
   color:var(--signal);background:color-mix(in srgb,var(--signal) 12%,transparent);
 }
 .chat-list-folder > summary { gap:6px;padding-inline:8px 0;color:var(--ink);font:500 var(--ct)/var(--lead-tight) var(--sans);letter-spacing:0;text-transform:none; }

@@ -93,11 +93,13 @@ test("condition 5 reads the whole message list rebuilt from the journal, not the
   const appended = (seq, id, role, content, category = "") => ({ seq, type: "message.appended", data: { message: { id, role, content, category } } });
   const journal = [appended(1, "m-0", "user", task)];
   for (let index = 1; index <= 64; index++) journal.push(appended(index + 1, `m-${index}`, index % 2 ? "assistant" : "tool", `step ${index}`));
-  journal.push(budget(70, 950), { seq: 71, type: "compaction", data: { kind: "fresh", affected_ids: ["m-1", "m-2", "m-3"], summary_message_id: "h-1" } }, appended(72, "h-1", "harness", "Fresh-context hand-off:\nwork so far", "summary"), { seq: 73, type: "message.removed", data: { id: "m-4" } });
+  journal.push(budget(70, 950), { seq: 71, type: "compaction", data: { kind: "fresh", affected_ids: ["m-1", "m-2", "m-3"], summary_message_id: "h-1" } }, appended(72, "h-1", "harness", "DONE:\nwork so far", "summary"), { seq: 73, type: "message.removed", data: { id: "m-4" } });
   const screen = journal.filter((one) => one.type === "message.appended").slice(-50).map((one) => one.data.message);
   const tail = [{ seq: 74, type: "model.request", body: { messages: screen } }, response(75, 400), budget(76, 400), stopped(77)];
   const rebuilt = assessRun("rebuilt", [...journal, ...tail], task, "0001\n", 1, 1);
   assert.equal(rebuilt.conditions[4].pass, true);
+  const legacy = journal.map(one => one.data?.message?.id === "h-1" ? { ...one, data: { message: { ...one.data.message, content: "Fresh-context hand-off:\nwork so far" } } } : one);
+  assert.match(assessRun("old notice", [...legacy, ...tail], task, "0001\n", 1, 1).conditions[4].message, /compaction notice reached model context/);
   assert.deepEqual({ role: rebuilt.taskLocations[0].role, position: rebuilt.taskLocations[0].position, count: rebuilt.taskLocations[0].ids.length }, { role: "user", position: 2, count: 62 });
   const fifty = assessRun("screen", [budget(70, 950), { seq: 71, type: "compaction", data: { kind: "fresh", affected_ids: [] } }, ...tail], task, "0001\n", 1, 1);
   assert.equal(fifty.conditions[4].pass, false);

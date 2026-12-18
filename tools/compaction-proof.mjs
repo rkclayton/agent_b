@@ -172,13 +172,13 @@ export function journalMessages(events, compact) {
   for (const event of events.filter((one) => one.seq < end)) {
     const message = event.data?.message;
     if (event.type === "message.appended" && message) {
-      const at = message.category !== "summary" ? messages.length : /^(Fresh-context hand-off:\n|Compacted: )/.test(String(message.content || "")) ? 0 : Math.min(1, messages.length);
+      const at = message.category !== "summary" ? messages.length : message.role === "harness" ? 0 : Math.min(1, messages.length);
       messages.splice(at, 0, { ...message });
     } else if (event.type === "message.updated" && event.data?.patch && "content" in event.data.patch) {
       for (const one of messages) if (one.id === event.data.id) one.content = event.data.patch.content;
     } else if (event.type === "message.removed") messages = messages.filter((one) => one.id !== event.data?.id);
     else if (event.type === "compaction" && ["summarize", "fresh", "prune+fresh"].includes(event.data?.kind)) { const affected = new Set(event.data.affected_ids || []); messages = messages.filter((one) => !affected.has(one.id)); }
-    else if (event.type === "compaction" && event.data?.kind === "prune") { const affected = new Set(event.data.affected_ids || []); for (const one of messages) if (affected.has(one.id)) one.content = `[${one.name || "tool"} result removed at compaction, ${Number(one.tokens || 0)} tokens; recall reads it]`; }
+    else if (event.type === "compaction" && event.data?.kind === "prune") { const affected = new Set(event.data.affected_ids || []); for (const one of messages) if (affected.has(one.id)) { one.content = `[${one.name || "tool"} result removed at compaction, ${Number(one.tokens || 0)} tokens; recall reads it]`; one.elided = true; } }
   }
   return messages;
 }
@@ -236,11 +236,23 @@ export function assessRun(name, events, task, notes, fileCount, minimumCompactio
   });
   const missingFile = compactions.find((compact) => {
     const names = compact.data?.files_without_read_named || [];
-    if (!names.length) return Number(compact.data?.files_without_read || 0) > 0;
+    const total = Number(compact.data?.files_without_read || 0);
+    if (names.length !== Math.min(total, 20) || new Set(names).size !== names.length) return true;
+    if (!names.length) return false;
     const messages = journalMessages(events, compact) || [];
-    const note = messages.find((message) => message.id === compact.data.summary_message_id);
-    return names.some((file) => !String(note?.content || "").includes(file));
+    const calls = new Map(messages.flatMap(message => message.tool_calls || []).filter(call => call.name === "read_file").map(call => [call.id, call]));
+    const reads = new Map();
+    for (const message of messages) {
+      const call = calls.get(message.tool_call_id);
+      if (!call) continue;
+      let path;
+      try { path = (typeof call.arguments === "string" ? JSON.parse(call.arguments) : call.arguments)?.path?.trim(); } catch { continue; }
+      if (!path) continue;
+      reads.set(path, (reads.get(path) || false) || !message.elided);
+    }
+    return names.some(file => reads.get(file) !== false);
   });
+  const noticeInContext = compactions.find(compact => (journalMessages(events, compact) || []).some(message => message.role === "harness" && message.category === "summary" && /^(Fresh-context hand-off:\n|Compacted: )/.test(String(message.content || ""))));
   const missingTask = taskLocations.find((one) => one.position < 1 || one.affected);
   const replies = compactions.map((compact) => {
     const messages = journalMessages(events, compact) ?? events.find((event) => event.seq > compact.seq && event.type === "model.request")?.body?.messages ?? [], response = events.find((event) => event.seq > compact.seq && event.type === "model.response"), handoff = messages.find((one) => one.id === compact.data?.summary_message_id);
@@ -260,7 +272,7 @@ export function assessRun(name, events, task, notes, fileCount, minimumCompactio
     driven
       ? { condition: 4, pass: !badReply && !emptyStop, turn: badReply?.turn || rows.at(-1)?.turn || 0, message: badReply ? `turn ${badReply.turn} post-compaction response ${badReply.response ?? "missing"} had neither prose nor a tool call` : emptyStop ? `run ended ${stopped.data.reason}` : "every post-compaction response answered with prose or a tool call" }
       : { condition: 4, pass: JSON.stringify(lines) === JSON.stringify(expected), turn: noteTurn, message: `turn ${noteTurn} notes.md saw ${JSON.stringify(lines[noteIndex] ?? "<missing>")}; expected ${JSON.stringify(expected[noteIndex] ?? "<end>")}` },
-    { condition: 5, pass: !missingTask && !missingFile, turn: missingTask ? around(compactions.find((one) => one.seq === missingTask.compact))?.turn || 0 : 0, message: missingFile ? `pruned file missing from the hand-off at seq ${missingFile.seq}` : missingTask ? `task ${missingTask.id ? "affected" : "absent"} after compaction seq ${missingTask.compact}; ids=${missingTask.ids.join(",")}` : "task retained after every compaction" }
+    { condition: 5, pass: !missingTask && !missingFile && !noticeInContext, turn: missingTask ? around(compactions.find((one) => one.seq === missingTask.compact))?.turn || 0 : 0, message: missingFile ? `pruned file record disagrees with retained reads at seq ${missingFile.seq}` : noticeInContext ? `compaction notice reached model context at seq ${noticeInContext.seq}` : missingTask ? `task ${missingTask.id ? "affected" : "absent"} after compaction seq ${missingTask.compact}; ids=${missingTask.ids.join(",")}` : "task retained after every compaction" }
   ];
   const answer = ask ? recallAnswer(events, ask.marker, ask.detail) : null;
   if (answer) conditions.push({ condition: 6, pass: answer.pass, turn: rows.at(-1)?.turn || 0, message: `request ${answer.request ?? "missing"} asked for the planted detail: recall=${answer.recall} reply=${answer.correct}` });

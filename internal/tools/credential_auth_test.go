@@ -29,7 +29,7 @@ import (
 
 const plantedSecret = "planted-2nv-secret-do-not-log"
 
-func TestCredentialLookupScopesMetadataToDesktopRequest(t *testing.T) {
+func TestCredentialLookupFindsMetadataWithoutRequestWords(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("DPAPI vault")
 	}
@@ -47,12 +47,7 @@ func TestCredentialLookupScopesMetadataToDesktopRequest(t *testing.T) {
 	tool.SetVault(vault)
 	chat := &session.Session{Role: "b"}
 	args := map[string]any{"credential_lookup": "example"}
-	for _, request := range []string{"", "Use other", "Use example.org"} {
-		if detail := tool.CallDetailed(WithCredentialRequest(t.Context(), request), chat, args); detail.Err == nil || detail.Content != "" {
-			t.Fatalf("out-of-scope lookup returned %+v", detail)
-		}
-	}
-	ctx := WithCredentialRequest(t.Context(), "Use Example.")
+	ctx := t.Context()
 	if detail := tool.CallDetailed(ctx, &session.Session{Role: "b", ReadGrant: "fixture"}, args); detail.Err == nil || detail.Content != "" {
 		t.Fatalf("delegated lookup returned %+v", detail)
 	}
@@ -72,6 +67,12 @@ func TestCredentialLookupScopesMetadataToDesktopRequest(t *testing.T) {
 		body, _ := json.Marshal(schema)
 		if !bytes.Contains(body, []byte("credential_lookup")) || bytes.Contains(body, []byte("Example API")) {
 			t.Fatalf("unexpected declaration: %s", body)
+		}
+	}
+	for _, query := range []string{"", "*"} {
+		all := tool.CallDetailed(ctx, chat, map[string]any{"credential_lookup": query})
+		if all.Err != nil || !strings.Contains(all.Content, "Other API") || !strings.Contains(all.Content, "Example SSH") || strings.Contains(all.Content, plantedSecret) {
+			t.Fatalf("enumeration failed: %+v", all)
 		}
 	}
 	if vault.SecretReads() != 0 || strings.Contains(detail.Content, plantedSecret) || strings.Contains(detail.Content, "Other API") {

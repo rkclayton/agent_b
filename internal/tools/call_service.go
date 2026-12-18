@@ -143,7 +143,7 @@ func (c *CallService) Schema() map[string]any {
 			"accept":            map[string]any{"type": "string", "description": "One response content type declared by the chosen imported operation"},
 			"params":            map[string]any{"type": "object", "description": "Parameters for operation, by the document's own names", "additionalProperties": true},
 			"service":           map[string]any{"type": "string", "description": "Registered service name or absolute HTTP(S) URL"},
-			"credential_lookup": map[string]any{"type": "string", "description": "Find SSH aliases and saved credential metadata for a system named in the current request. Use this argument alone. Try plain ssh with a matching alias first. Ask the user when multiple matches fit."},
+			"credential_lookup": map[string]any{"type": "string", "description": "Find SSH aliases and saved credential metadata by system name, or use an empty string or * to list saved metadata. Use this argument alone. Try plain ssh with a matching alias first. Ask the user when multiple matches fit."},
 			"list":              map[string]any{"type": "boolean", "description": "MCP services only: list the service's tools"},
 			"tool":              map[string]any{"type": "string", "description": "MCP tool name to call or inspect"},
 			"arguments":         map[string]any{"type": "object", "description": "Arguments for an MCP tool", "additionalProperties": true},
@@ -202,7 +202,7 @@ var readsSchema = map[string]any{"type": "object", "description": "Read many key
 // The valid shapes of a call, checked in CallDetailed rather than declared as a
 // top-level anyOf: a schema-to-grammar converter that reads anyOf before
 // properties can steer a constrained model to an empty object (item 343).
-const callServiceShapes = `send one of: {"service":"<registered name or https URL>","method":"GET","path":"<relative path>"}; {"service":"<name>","operation":"<operation>"}; {"service":"<MCP name>","list":true} (MCP only); {"service":"<MCP name>","tool":"<tool>","arguments":{}}; {"credential_lookup":"<system named by the user>"}; or a connector proposal`
+const callServiceShapes = `send one of: {"service":"<registered name or https URL>","method":"GET","path":"<relative path>"}; {"service":"<name>","operation":"<operation>"}; {"service":"<MCP name>","list":true} (MCP only); {"service":"<MCP name>","tool":"<tool>","arguments":{}}; {"credential_lookup":"<system name or *>"}; or a connector proposal`
 
 // missingCallFields names what an incomplete call lacked and a minimal call
 // that would work, with the registered service names (never a URL or a
@@ -1975,7 +1975,7 @@ func (c *CallService) ShortSchema() map[string]any {
 		"arguments":         "MCP tool inputs.",
 		"schema":            "Inspect MCP tool inputs.",
 		"connector":         "Propose a requested connector change for approval.",
-		"credential_lookup": "Metadata for a user-named target.",
+		"credential_lookup": "Credential metadata; * lists all.",
 	} {
 		properties[name] = shortProperty(full[name], description)
 	}

@@ -599,7 +599,7 @@ func TestStoredKeyCallUsesScopedLookup306(t *testing.T) {
 	defer model.Close()
 	_, _, item, scheduler := schedulerFixture(t, model.URL)
 	scheduler.runner.tools = tools.New(service)
-	if _, err := scheduler.Submit(context.Background(), item.ID, "Use the "+name+" and read active alerts."); err != nil {
+	if _, err := scheduler.Submit(context.Background(), item.ID, "Read active alerts."); err != nil {
 		t.Fatal(err)
 	}
 	waitSchedulerIdle(t, scheduler, item.ID)

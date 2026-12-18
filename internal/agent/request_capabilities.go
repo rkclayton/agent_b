@@ -150,7 +150,7 @@ func (r *Runner) interactiveCapabilityGuidance(chat *session.Session, capabiliti
 		lines = append(lines, "A new folder can require approval. Existing access rules determine which paths can be approved.")
 	}
 	if capabilities.enabled["call_service"] || capabilities.enabled["shell"] {
-		lines = append(lines, "Credential lookup returns safe metadata for a user-named target. A lookup does not log in. Sign-in setup is in Settings, Credentials.")
+		lines = append(lines, "Credential lookup returns saved metadata by system name; use an empty name or * to list. A lookup does not log in. Sign-in setup is in Settings, Credentials.")
 	}
 	if slices.ContainsFunc(capabilities.names, r.tools.ShortFormed) {
 		lines = append(lines, "An offered short tool accepts {\"reference_only\":true} alone to show its full arguments without execution.")

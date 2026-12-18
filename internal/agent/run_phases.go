@@ -43,7 +43,6 @@ type runState struct {
 	publishFinalBudget                        bool
 	turn                                      int
 	answeredThisRun                           bool
-	announcedActionContinued, autoContinue    bool
 	taskNudges                                int
 	lastNudgedTasks                           []events.TaskItem
 	attachmentsAsTextTurn                     int
@@ -76,7 +75,6 @@ type runState struct {
 	response                                  llm.Response
 	callErr                                   error
 	partial                                   string
-	credentialRequest                         string
 	answerBegan                               bool
 	callCtx                                   context.Context
 	answerStarted                             time.Time
@@ -207,7 +205,7 @@ func (x *runState) start() runOutcome {
 	x.scheduled = session.IsScheduledRun(x.ctx)
 	skillsDisabled := r.skillsDisabled(x.ctx, x.s)
 	x.ctx = context.WithValue(x.ctx, skillAccessKey{}, skillsDisabled)
-	if skillsDisabled && (requestedRunSkill(messages) || session.IsScheduledRun(x.ctx) && x.s.ScheduledSkillsRequired()) {
+	if skillsDisabled && x.scheduled && x.s.ScheduledSkillsRequired() {
 		return x.stop("skills_disabled", config.SkillsDisabledMessage, 0)
 	}
 
@@ -224,14 +222,6 @@ func (x *runState) start() runOutcome {
 		return x.stop("workspace_not_runnable", workspaceReason, 0)
 	}
 	x.s.ResetRunTouches()
-	desktopRequestID, _ := x.ctx.Value(desktopRequestKey{}).(string)
-	for _, message := range messages {
-		if message.Role == "user" {
-			if desktopRequestID != "" && message.ID == desktopRequestID && message.Category == "history" {
-				x.credentialRequest = message.Content
-			}
-		}
-	}
 	instructions, initialized, err := x.s.PrepareProject()
 	if err != nil {
 		return x.stop("workspace_not_runnable", "Could not load the selected folder's context: "+err.Error(), 0)
@@ -259,7 +249,7 @@ func (x *runState) start() runOutcome {
 	x.s.SetRunPin(session.RunPinFromTail(messages))
 	x.recovery = openRecovery(x.s)
 	wasActive := x.recovery.active()
-	x.recovery.begin(x.s.RunPin(), x.runID, messages)
+	x.recovery.begin(x.s.RunPin(), x.runID)
 	if wasActive && !x.recovery.active() {
 		x.saveRecovery()
 	}
@@ -322,7 +312,6 @@ func (x *runState) start() runOutcome {
 	x.budgetReady = true
 	x.turn = 0
 	x.answeredThisRun = false
-	x.announcedActionContinued, x.autoContinue = false, false
 	x.accountingRepairTried = false
 	x.templateRetryTried = false
 	x.guards = newRunGuards(x.runCfg.CycleWindow).withLoopKey(x.r.tools.LoopKey)
@@ -474,11 +463,6 @@ func (x *runState) buildRequest() runOutcome {
 			}
 			messages = append(messages, converted)
 			requestRecords = append(requestRecords, message)
-		}
-		if x.autoContinue {
-			messages = append(messages, llm.Message{Role: llm.RoleDeveloper, Content: llm.ContinueNote})
-			requestRecords = append(requestRecords, events.Message{Role: llm.RoleHarness, Category: "history", Content: "Continue from the recorded context."})
-			x.autoContinue = false
 		}
 		// Normalize request-only notes and their accounting records together.
 		conversation, repairedRecords, _ := prepareRequestHistory(messages, requestRecords)
@@ -959,7 +943,6 @@ func (x *runState) readAnswer() runOutcome {
 	x.points.afterReply(x.response.Content, len(x.toolCalls), x.shareOfUsable())
 	rawToolCalls := append([]events.ToolCall(nil), x.toolCalls...)
 	if len(rawToolCalls) > 0 {
-		x.announcedActionContinued = false
 		x.taskNudges, x.lastNudgedTasks = 0, nil
 	}
 	x.s.RecordModelTurn()
@@ -1048,7 +1031,6 @@ func (x *runState) readAnswer() runOutcome {
 			}
 		}
 		stopReason, stopDetail := "done", ""
-		continueAnnouncedAction := false
 		emptyReply := strings.TrimSpace(finalContent) == ""
 		if emptyReply && len(open) == 0 {
 			if reasoning := strings.TrimSpace(visibleReasoning); reasoning != "" {
@@ -1058,18 +1040,12 @@ func (x *runState) readAnswer() runOutcome {
 				finalContent = "[model returned an empty reply]"
 				stopReason, stopDetail = "reply_empty", "reply empty — no reasoning available"
 			}
-		} else if len(open) == 0 && x.response.FinishReason == "stop" && announcedActionOnly(finalContent) {
-			if x.announcedActionContinued {
-				stopReason, stopDetail = "announced_action_and_stopped", "announced an action and stopped twice in a row"
-			} else {
-				continueAnnouncedAction = true
-			}
 		}
 		r.stage(x.s, x.runID, x.turn, "append", func() {
 			if emptyReply && len(open) > 0 {
 				return
 			}
-			if x.occurrence != nil && !continueAnnouncedAction && (len(open) == 0 || stopReason != "done") {
+			if x.occurrence != nil && (len(open) == 0 || stopReason != "done") {
 				if stopReason == "done" {
 					x.occurrence.KeepAnswer(finalContent, x.turn)
 				}
@@ -1083,13 +1059,6 @@ func (x *runState) readAnswer() runOutcome {
 			x.s.Append(message)
 			r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, map[string]any{"message": message}))
 		})
-		if continueAnnouncedAction {
-			x.points.RepliesWithoutToolCall++ // a reply with no tool call that does not end the run
-			x.points.at(x.shareOfUsable())
-			x.announcedActionContinued, x.autoContinue = true, true
-			r.bus.Publish(events.New(events.ModelRetry, x.s.ID, x.runID, map[string]any{"turn": x.turn, "next_turn": x.turn + 1, "reason": "announced_action", "attempt": 1, "max_attempts": 1}))
-			return runAgainOutcome
-		}
 		if stopReason != "done" {
 			return x.stop(stopReason, stopDetail, x.turn)
 		}
@@ -1177,9 +1146,6 @@ func (x *runState) runRawTool(item *runToolResult) {
 		background := item.call.Name == "delegate" && helperDeliveryFrom(ctx) != nil
 		if !background {
 			r.setFlightTool(x.s.ID, x.runID, x.turn, item.durableCall, item.args)
-		}
-		if item.call.Name == "call_service" && item.args["credential_lookup"] != nil {
-			ctx = tools.WithCredentialRequest(ctx, x.credentialRequest)
 		}
 		outcome := r.executeTool(ctx, x.s, x.runID, item.call.ID, item.call.Name, item.args)
 		item.content, item.ok, item.operatorContext = outcome.Content, outcome.OK, outcome.OperatorContext

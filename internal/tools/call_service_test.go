@@ -887,7 +887,7 @@ func TestStoredCredentialBindingRequiresScopedLookup306(t *testing.T) {
 		strings.Contains(binding, secret) || vault.SecretReads() != before {
 		t.Fatalf("credential information was disclosed in the declaration, schema bytes=%d", len(schema))
 	}
-	lookup := tool.CallDetailed(WithCredentialRequest(t.Context(), "Use Fixture."), &session.Session{Role: "b"}, map[string]any{"credential_lookup": "Fixture"})
+	lookup := tool.CallDetailed(t.Context(), &session.Session{Role: "b"}, map[string]any{"credential_lookup": "Fixture"})
 	if lookup.Err != nil || !strings.Contains(lookup.Content, "Fixture key") || !strings.Contains(lookup.Content, "https://fixture.example.test") ||
 		strings.Contains(lookup.Content, secret) || vault.SecretReads() != before {
 		t.Fatalf("scoped credential lookup returned %+v", lookup)

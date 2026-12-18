@@ -15,13 +15,12 @@ Reviewed on 2026-12-17.
 | App ended | The app ended without closing: Windows shut down or signed out, or the process was ended or crashed. The next start records the run with the time of its last record. | `app_ended` | always | planner, item 36r |
 | **Your folders and files** |  |  |  |  |
 | Folder unavailable | The run ends before its first turn because the chat's folder is missing, is not a folder, or, for a scratch chat, cannot be created. | `workspace_not_runnable` | the chat's folder | not asked for; found 2026-12-17 |
-| Skills off | A queued request or scheduled job explicitly requires a skill and the selected agent has Skills switched off when the run starts. The message directs you to turn on Skills in Agents → Skills & Tools and try again. | `skills_disabled` | Agents → Skills & Tools | planner, item 37f |
+| Skills off | A scheduled job's settings require a skill and the selected agent has Skills switched off when the run starts. The message directs you to turn on Skills in Agents → Skills & Tools and try again. | `skills_disabled` | Agents → Skills & Tools | planner, item 37f |
 | **The model's context** |  |  |  |  |
 | Context exhausted | The next request cannot fit the model window, even after compaction, or the server reports that its context is exhausted. The fixed prompt (system, skills, memory and tools) must fit under the ceiling — the window less the output reserve, one eighth of the window up to 32,768 — or the run stops before any request with "fixed prompt is N tokens and does not fit the M-token window" (item 36s). | `context_exhausted` | connection context | not asked for; found 2026-12-17 |
 | Cycle detected | One tool's loop key gives the same result again: three times tells the model once; six ends the run as `cycle` in boundary-only mode, or asks you in approval mode. A different key starts a new streak. The same call with identical arguments and an identical result for the whole repeat window also ends it. | `cycle` | always; repeat window: cycle_window | not asked for; found 2026-12-17 |
 | Finished normally | The model completes the task. | `done` | always | not asked for; found 2026-12-17 |
 | Length reached | The model response reaches its output length, or one answer passes its answer ceiling. If the limit cuts a tool call off, the run ends at that reply. | `length` · The model's tool call was cut off | connection context | not asked for; found 2026-12-17 |
-| Announced, no call | The model twice in a row announces an action and makes no call. | `announced_action_and_stopped` | always | not asked for; found 2026-12-17 |
 | Work until done | A reply without a tool call leaves tasks open, including an empty reply. The run continues with a reminder. It stops after two consecutive reminders with the same list, or after three without a tool call. | `tasks_stuck` · The stop names the limit reached | always | you 2026-12-17 “of course i want him to work until done”, item 3af and item 3an |
 | Malformed turn | The model declares a tool call but sends none, or returns calls with no offered name. The run ends at that reply. | `malformed_turn` · The model started a tool call and sent none / The model named a tool that is not offered | always | not asked for; found 2026-12-17 |
 | Model error | The model server returns an ordinary model error. | `model_error` | connection | not asked for; found 2026-12-17 |
@@ -44,7 +43,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Rule | When | You see | Set where | Asked by |
 | --- | --- | --- | --- | --- |
 | Local server ownership | Stop targets a server the app did not launch and no stop command is saved. | Save a stop command for a server started outside this app | Settings → Models → server card → Stop command | planner, item 2yb |
-| Skills off | A request explicitly asks to use a skill, or a run requests an installed skill definition, with Skills switched off for this agent. | Turn on Skills in Agents → Skills & Tools and try again. | Agents → Skills & Tools | planner, item 37f |
+| Skills off | A run requests an installed skill definition with Skills switched off for this agent. | Turn on Skills in Agents → Skills & Tools and try again. | Agents → Skills & Tools | planner, item 37f |
 | **Your approval** |  |  |  |  |
 | Elevated application start | Agent_b starts with an elevated Administrator token. | SECURITY: Agent_b refuses to run with an elevated Administrator token; local administrators can launch it normally by double-clicking start-Agent_b.cmd in File Explorer (do not use Run as administrator) | always | not asked for; found 2026-12-17 |
 | User override unavailable | A tool has no implementation for running as the signed-in user. | `error: tool %s has no user-identity override` | always | not asked for; found 2026-12-17 |
@@ -105,7 +104,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Explicit password login selection | The run selects a stored password for a non-SSH command, supplies no login name, or selects a login unavailable for that system. | Select a saved password login for a direct SSH connection or select an available login. | Stored login | not asked for; found 2026-12-17 |
 | Password login approval unavailable | The run selects a stored login with no active credential approval path or no vault. | The credential approval path is unavailable. | Stored login | not asked for; found 2026-12-17 |
 | SSH password options conflict | A selected stored password cannot be used with the command's authentication options. | SSH options disable password login. Allow password authentication or use an authorized key. | Stored login | not asked for; found 2026-12-17 |
-| Credential lookup scope | Lookup must be its own call for one system named in the current desktop request. A delegated or restricted read run cannot enumerate the vault. | Credential lookup requires a system named in the current desktop request. | Tool credential lookup | not asked for; found 2026-12-17 |
+| Credential lookup scope | Lookup must be its own call in the main desktop chat. Delegated, scheduled, phone and restricted read runs cannot enumerate the vault. | credential lookup is available in the main chat | Tool credential lookup | planner, item 3aq |
 | **The model's context** |  |  |  |  |
 | Busy model server | Another chat's run holds the same model server and the server refuses this chat's request as busy (503 naming a slot or busy, or 529). The turn waits until that run ends, up to 10 minutes, at most 3 times in one call, and is sent again; Stop ends the wait. A refusal it cannot wait out ends the run with the sentence. | `The model server refused the request because it was busy.` | the connection's runs at once | planner, item 345 |
 | Quota or rate limit | The model provider refuses with 429 or 402, or names a quota or rate limit. The run ends with the sentence ahead of the provider's own words. | `The model provider refused the request: quota or rate limit.` | the provider's account | planner, item 345 |
@@ -199,7 +198,7 @@ cmd/harness 1626 75bfe149613c67df6477e596c763b1cefadcdce9884d96846959c3b56871128
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1812 e278f2b7dd5b2a21b99e672286f92a1b2a201ba9354177254e937efa8794dbe8
+internal/agent 1799 7f4ea6579a178cb34587ce32447b9af3f3e1a05f0ec6727e0fbf44cef50ec51b
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1115 9bdc3be27749d2511bb4848162be6a053d40016f14efe69fda0707bad840c1f8
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -239,7 +238,7 @@ internal/skills 158 f5210c067c4be8ab4c43c4c1ef321ce5b9a0ffc49d26e0b0da5e0643284c
 internal/stats 93 0a8bc5a89d9850c7db69c150fe864abcacd9b7cf6da0d0e0ec8be22f4a5478ca
 internal/telemetry 86 c210384013d51ceb8b6f8663e5070108f27c20023c125c590845aaab7e5a7953
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 4449 33346babb3d5d74383e912a0dd03f29adb8573a3206819d98945ec6d238a69c5
+internal/tools 4447 ec96fd4f097c45fc2de1d61040c2efbd00bc80bdd1a66947ecef24b6b2bae591
 internal/updater 275 e80a09873667eddfe1039029817acce66b96f67eaa7b9c5bbeb845cced214452
 internal/web 4703 264ea3ca922cd39196eeebc4e7cf2a57e463d3350c0f34c4e75ca2019f6c6cff
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b

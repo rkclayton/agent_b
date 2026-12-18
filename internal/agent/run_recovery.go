@@ -125,26 +125,9 @@ func (h runRecovery) needsRecovery() bool {
 	return false
 }
 
-func recoveryContinuation(words string) bool {
-	for _, verb := range []string{"go", "continue", "resume", "retry"} {
-		if words == verb || strings.HasPrefix(words, verb+" ") {
-			return true
-		}
-	}
-	return strings.HasPrefix(words, "revise:")
-}
-
-func (h *runRecovery) begin(pin, runID string, messages []events.Message) {
-	var words string
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].ID == pin && messages[i].Role == "user" {
-			words = strings.ToLower(strings.TrimSpace(messages[i].Content))
-			break
-		}
-	}
-	h.resume = recoveryContinuation(words)
-	fresh := words == "new task" || strings.HasPrefix(words, "new task:") || strings.HasPrefix(words, "new task.")
-	if h.Task == "" || fresh || pin != h.Task && !h.needsRecovery() && !h.resume {
+func (h *runRecovery) begin(pin, runID string) {
+	h.resume = pin == h.Task || h.needsRecovery()
+	if h.Task == "" || pin != h.Task && !h.needsRecovery() {
 		*h = runRecovery{Version: 1, Task: pin}
 	}
 	for index := range h.Commands {

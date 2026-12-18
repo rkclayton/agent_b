@@ -351,7 +351,6 @@ func TestShellStoredLogin2yd(t *testing.T) {
 			registry := tools.New(shell)
 			args := map[string]any{"command": command, "timeout_s": 15}
 			if scenario == "match" || scenario == "keyboard-39n" {
-				ctx = tools.WithCredentialRequest(ctx, "Try again.")
 				ctx = tools.WithCredentialApproval(ctx, func(_ context.Context, entry credential.Entry, destination string) error {
 					if entry.Name != "example-login" || destination != fmt.Sprintf("someone@127.0.0.1:%d", port) || vault.SecretReads() != 0 {
 						t.Errorf("SSH approval received the wrong binding or followed a secret read")

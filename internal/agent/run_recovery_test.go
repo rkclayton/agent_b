@@ -62,7 +62,7 @@ func TestProcessRecoveryKeepsTheOpenVerificationAcrossRestart37a(t *testing.T) {
 	s := &session.Session{ID: "fixture", Workspace: root}
 	x := &runState{s: s, runID: "before", recovery: runRecovery{Version: 1}}
 	task := events.Message{ID: "objective", Role: "user", Content: "Verify the folder picker and release after verification."}
-	x.recovery.begin(task.ID, x.runID, []events.Message{task})
+	x.recovery.begin(task.ID, x.runID)
 	one, zero := int64(1), int64(0)
 	verify := tools.CommandOutcome{ID: "picker", Run: "before", State: "exited", Purpose: "verification", Operation: "check-picker", Exit: &one, Next: 780}
 	if !x.recordProcessOutcome(verify, "picker-output") || x.recordProcessOutcome(verify, "duplicate-wait") {
@@ -77,7 +77,7 @@ func TestProcessRecoveryKeepsTheOpenVerificationAcrossRestart37a(t *testing.T) {
 	}
 	resumed := openRecovery(s)
 	steer := events.Message{ID: "resume", Role: "user", Content: "go"}
-	resumed.begin(steer.ID, "after", []events.Message{task, steer})
+	resumed.begin(steer.ID, "after")
 	if resumed.Task != task.ID || strings.Contains(resumed.note(), task.Content) || strings.Contains(resumed.note(), "steering") ||
 		len(resumed.Checks) != 1 || resumed.Checks[0].Evidence != "picker-output" ||
 		len(resumed.Failures) != 2 || resumed.Failures[0].Count != 1 || resumed.Failures[0].Cause != "nonzero_exit" {
@@ -95,9 +95,9 @@ func TestProcessRecoveryKeepsTheOpenVerificationAcrossRestart37a(t *testing.T) {
 		t.Fatalf("matching verification resolved the wrong work: %+v", x.recovery.Failures)
 	}
 	unrelated := events.Message{ID: "new", Role: "user", Content: "New task: Inspect a different fixture."}
-	x.recovery.begin(unrelated.ID, "fresh", []events.Message{task, steer, unrelated})
-	if x.recovery.active() || x.recovery.Task != unrelated.ID {
-		t.Fatalf("old task carried into a fresh task: %+v", x.recovery)
+	x.recovery.begin(unrelated.ID, "fresh")
+	if !x.recovery.needsRecovery() || x.recovery.Task != task.ID || !x.recovery.resume {
+		t.Fatalf("unfinished work was not preserved for the next run's handoff: %+v", x.recovery)
 	}
 }
 
@@ -105,7 +105,7 @@ func TestCompoundCheckKeepsMeasuredFailureAcrossRestart37t(t *testing.T) {
 	s := &session.Session{ID: "fixture", Workspace: t.TempDir()}
 	x := &runState{s: s, runID: "before", recovery: runRecovery{Version: 1}}
 	task := events.Message{ID: "objective", Role: "user", Content: "Verify the fixture."}
-	x.recovery.begin(task.ID, x.runID, []events.Message{task})
+	x.recovery.begin(task.ID, x.runID)
 	zero, one := int64(0), int32(1)
 	compound := tools.CommandOutcome{Run: x.runID, State: "exited", Purpose: "verification", Operation: "fixture", Exit: &zero,
 		Steps: &tools.CommandSteps{Status: "mixed", Observed: 1, FirstFailed: 1, FirstExit: &one}}

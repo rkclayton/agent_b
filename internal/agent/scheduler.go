@@ -29,7 +29,6 @@ type queuedRun struct {
 	owned                *ownedSubmission
 }
 
-type desktopRequestKey struct{}
 type activeRun struct {
 	cancel                context.CancelFunc
 	stopReason            string
@@ -373,9 +372,6 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 	ctx = tools.WithLoginSource(ctx, entry.source)
 	if entry.phonePairing != "" {
 		ctx = WithPhoneOutput(ctx, entry.phonePairing)
-	}
-	if entry.source == "" && entry.userMessageID != "" {
-		ctx = context.WithValue(ctx, desktopRequestKey{}, entry.userMessageID)
 	}
 	if entry.source == "scheduled" {
 		ctx = session.WithScheduledRun(ctx)

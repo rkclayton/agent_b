@@ -640,9 +640,6 @@ func (r *Runner) QueueUserAttachments(ctx context.Context, s *session.Session, t
 	if !ok {
 		return events.Message{}, fmt.Errorf("connection not found")
 	}
-	if r.skillsDisabled(ctx, s) && requestsSkill(text) {
-		return events.Message{}, errors.New(config.SkillsDisabledMessage)
-	}
 	attachments = prepareNativeAttachmentsWithBudget(connection, s.Workspace, attachments, remainingNativeAttachmentBudget(connection, s.Workspace, s.MessagesCopy()))
 	message := events.Message{ID: r.id("m"), Role: "user", Content: text, Category: "history", Attachments: append([]events.Attachment(nil), attachments...)}
 	if s.Origin != "scheduled" && !session.IsScheduledRun(ctx) {
@@ -1957,19 +1954,6 @@ func nullable(value int) any {
 		return nil
 	}
 	return value
-}
-func announcedActionOnly(content string) bool {
-	text := strings.TrimSpace(content)
-	if text == "" || len([]rune(text)) > 400 || strings.ContainsAny(text, "\r\n") {
-		return false
-	}
-	lower := strings.ToLower(text)
-	for _, prefix := range []string{"i'll ", "i’ll ", "i will ", "i am going to ", "now i'll ", "now i’ll ", "now i will ", "now i am going to ", "let me "} {
-		if strings.HasPrefix(lower, prefix) {
-			return true
-		}
-	}
-	return false
 }
 func boolPointer(value bool) *bool { return &value }
 func preview(value string) string {

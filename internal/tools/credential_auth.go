@@ -22,7 +22,6 @@ type credentialApprovalKey struct{}
 type credentialSetupKey struct{}
 type credentialSetupRetriedKey struct{}
 type credentialWatchKey struct{}
-type credentialRequestKey struct{}
 type directSSHKey struct{}
 type selectedSSHLoginKey struct{}
 
@@ -39,20 +38,6 @@ func DirectSSHCommand(command string) bool {
 	}
 	binary := strings.ToLower(filepath.Base(strings.Trim(words[0], "\"'")))
 	return binary == "ssh" || binary == "ssh.exe"
-}
-
-// WithCredentialRequest carries the typed desktop submission for this run.
-func WithCredentialRequest(ctx context.Context, text string) context.Context {
-	return context.WithValue(ctx, credentialRequestKey{}, text)
-}
-
-func credentialSystemMentioned(ctx context.Context, system string) bool {
-	if len(system) > 512 || credential.ValidateVaultName(system) != nil {
-		return false
-	}
-	request, _ := ctx.Value(credentialRequestKey{}).(string)
-	mention := regexp.MustCompile(`(?i)(^|[^\pL\pN_.-])` + regexp.QuoteMeta(system) + `($|[^\pL\pN_.-]|\.(?:\s|$))`)
-	return mention.MatchString(request)
 }
 
 func selectedPasswordLogin(ctx context.Context, vault *credential.Vault, command string, raw any) (string, *CallDetail) {
@@ -92,21 +77,30 @@ func (c *CallService) lookupCredential(ctx context.Context, item *session.Sessio
 		// rules: Credential lookup scope
 		return CallDetail{Err: errors.New("use credential_lookup by itself")}
 	}
-	system, _ := args["credential_lookup"].(string)
+	system, valid := args["credential_lookup"].(string)
 	system = strings.TrimSpace(system)
-	if len(system) > 512 || credential.ValidateVaultName(system) != nil {
+	all := system == "" || system == "*"
+	if !valid || len(system) > 512 || !all && credential.ValidateVaultName(system) != nil {
 		// rules: Credential lookup scope
 		return CallDetail{Err: errors.New("enter a single system name")}
 	}
-	if item == nil || item.Role != "b" || item.ReadGrant != "" || !credentialSystemMentioned(ctx, system) {
+	source, _ := ctx.Value(loginSourceKey{}).(string)
+	if item == nil || item.Role != "b" || item.ReadGrant != "" || source == "phone" || source == "scheduled" {
 		// rules: Credential lookup scope
-		return CallDetail{Err: errors.New("credential lookup requires a system named in the current desktop request"), Metadata: map[string]any{"class": "denied"}}
+		return CallDetail{Err: errors.New("credential lookup is available in the main chat"), Metadata: map[string]any{"class": "denied"}}
 	}
 	vault := c.currentVault()
 	if vault == nil {
 		return CallDetail{Err: errors.New("the credential store is unavailable")}
 	}
-	entries, more, err := vault.FindBySystem(system)
+	var entries []credential.Entry
+	var more bool
+	var err error
+	if all {
+		entries, err = vault.List()
+	} else {
+		entries, more, err = vault.FindBySystem(system)
+	}
 	if err != nil {
 		return CallDetail{Err: errors.New("could not read saved credential metadata")}
 	}
@@ -141,6 +135,9 @@ func (c *CallService) lookupCredential(ctx context.Context, item *session.Sessio
 		}
 		result.Matches = append(result.Matches, row)
 		used += len(row) + 1
+	}
+	if all {
+		system = ""
 	}
 	for _, host := range credential.SSHHosts(system) {
 		if len(result.SSHHosts) == 8 || used+len(host.Name)+4 > metadataLimit {

@@ -155,9 +155,10 @@ func TestSkillsMasterChangesTheNextRequestsForOnlyThatAgent(t *testing.T) {
 	if received := runner.executeTool(t.Context(), chat, "r2", "fixture-read", "read_file", map[string]any{"path": "skill:/review/SKILL.md"}); received.OK || !strings.Contains(received.Content, config.SkillsDisabledMessage) {
 		t.Fatalf("explicit tool read outcome: %+v", received)
 	}
-	if _, err := runner.QueueUser(t.Context(), chat, "Use the review skill."); err == nil || !strings.Contains(err.Error(), config.SkillsDisabledMessage) {
+	if _, err := runner.QueueUser(t.Context(), chat, "Use the review skill."); err != nil {
 		t.Fatalf("explicit skill request error=%v", err)
 	}
+	check("r2-explicit", false)
 	chat.RequireScheduledSkills()
 	if reason, detail, turns := runner.Run(session.WithScheduledRun(t.Context()), chat, "scheduled"); reason != "skills_disabled" || detail != config.SkillsDisabledMessage || turns != 0 {
 		t.Fatalf("scheduled result=%s %q turns=%d", reason, detail, turns)

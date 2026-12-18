@@ -22,14 +22,13 @@ const context = () => ({
     shell_credential: {}, shell_identity: {},
   },
   expanded: new Set(), armed: new Set(), drafts: new Map(), errors: new Map(), actionDrafts: new Map(), standingGrants: [{ id: "host:x", kind: "host", subject: "x" }],
-  row, subhead, html: String, attr: String, toggle: () => "", text: () => "", copyRow: row,
+  currentValue: (_path, saved) => saved, pendingValue: (_key, saved) => saved, renderSkills: () => "", row, subhead, html: String, attr: String, toggle: () => "", text: () => "", copyRow: row,
   connectionList: () => [], connectionReason: () => "", selectedHardeningConnectionID: () => "", operatorStatusView: () => ({ active: false, label: "off", src: "", srcset: "" }),
   serviceAccountStatus: { loaded: false }, serviceAccountSteps: [], hardeningStatus: { loaded: false, acl: {}, firewall: {} }, credentialList: [],
 });
 
-test("Agents shows scoped facts only on the Memory tab", () => {
-  const view = { ...context(), selectedAgent: "agent_b", memoryFacts: [{ date: "2026-10-12", layer: "private", text: "preference text", reference: "fixture" }] };
-  assert.doesNotMatch(renderProfilesPage({ ...view, agentTab: "detail" }), /preference text/);
+test("Agents shows scoped facts on the agent card", () => {
+  const view = { ...context(), selectedAgent: "agent_b", agentData: new Map([["agent_b", { facts: [{ date: "2026-10-12", layer: "private", text: "preference text", reference: "fixture" }] }]]) };
   const page = renderProfilesPage({ ...view, agentTab: "memory" });
   assert.match(page, /Date[\s\S]*Scope[\s\S]*Fact[\s\S]*Actions/);
   assert.match(page, /2026-10-12[\s\S]*Agent private[\s\S]*preference text/);

@@ -18,11 +18,11 @@ function context(active) {
   }
   const facts = store.serving_facts || {};
   const blocked = ["yes", "partial"].includes(facts.tokenize_blocks_on_slot);
-  return `${subhead("Default model context")}<div class="settings-field-grid" data-context-defaults>${number("context.summary_pct", "Default compact at (%)", automatic ? "" : summary, "any", false, automatic ? "90%" : "", false, "automatic-summary")}
-    ${choices("context.accounting", "Count tokens", ["auto", "exact", "estimated"], choice, `<span class="control-note">${html(actual)}</span>`)}
-    ${blocked ? `<p class="settings-note">/tokenize measured ${html(facts.tokenize_busy_ms || "?")} ms busy and may occupy the generation slot</p>` : ""}
-    ${row("reserve", `<output>${active?.budget?.reserve ?? 0}</output>`)}
-    ${row("ceiling", `<output>${active?.budget?.ceiling ?? 0}</output><span class="control-note">from connection ${html(connection?.label || "none")}</span>`)}</div>`;
+  return `${subhead("Defaults for every model")}<div class="settings-field-grid" data-context-defaults>${number("context.summary_pct", "Compact at (%)", automatic ? "" : summary, "any", false, automatic ? "90% · auto" : "", false, "automatic-summary")}
+    ${row("Usable context", `<span class="setting-readout"><output>${active?.budget?.ceiling?.toLocaleString() ?? "—"}</output><span class="control-note">${html(connection?.label || "no active model")}</span></span>`)}
+    ${row("Reply room", `<span class="setting-readout"><output>${active?.budget?.reserve?.toLocaleString() ?? "—"}</output><span class="control-note">auto</span></span>`)}
+    ${choices("context.accounting", "Count tokens", ["auto", "exact", "estimated"], choice)}</div>
+    <p class="settings-note">${html(actual)}${blocked ? ` · /tokenize measured ${html(facts.tokenize_busy_ms || "?")} ms busy and may occupy the generation slot` : ""}</p>`;
 }
 
 

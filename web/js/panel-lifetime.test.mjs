@@ -26,7 +26,7 @@ test("Agent editing, Skills & Tools and lifetime instruments remain accessible",
   // it describes, so it is no longer a fixed element in the markup.
   for (const value of ["panel-roles", "panel-agent-memory", "panel-stats", "clear-stats", "flush-memory", "panel-live", "panel-live-compactions", "panel-live-content", "panel-maintenance-title"]) assert.match(html, new RegExp(value));
   const profiles = fs.readFileSync(new URL("settings-profiles.js", import.meta.url), "utf8");
-  assert.match(profiles, /id="panel-agent-name"/);
+  assert.match(profiles, /data-agent-field="\$\{field\}"/);
   const skills = fs.readFileSync(new URL("settings-skills.js", import.meta.url), "utf8");
   assert.match(skills, /<section[^>]*aria-label="Tools">/);
   for (const field of ["name", "connection", "model", "prompt", "private"]) assert.match(script, new RegExp(`data\\.field|data-field|dataset\\.field`));

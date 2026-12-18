@@ -159,8 +159,9 @@ function ask(options) {
       keep.onclick = () => finish({ removeData: false, shared: false });
       view.proceed.before(keep);
     }
-    const controller = registerMenu(view.box, { anchor: null, escapeFocus: () => anchor, onClose: () => finish(options.input ? null : false) });
-    activeQuestion = { cancel: () => finish(options.input ? null : false) };
+    const dismissed = Object.hasOwn(options, "dismissResult") ? options.dismissResult : options.input ? null : false;
+    const controller = registerMenu(view.box, { anchor: null, escapeFocus: () => anchor, onClose: () => finish(dismissed) });
+    activeQuestion = { cancel: () => finish(dismissed) };
     view.cancel.onclick = () => finish(options.input ? null : false);
     view.proceed.onclick = () => finish(options.extraChoice ? { removeData: true, shared: !!shared?.checked } : options.input ? view.field.value.trim() || null : true);
     view.field?.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); view.proceed.click(); } });

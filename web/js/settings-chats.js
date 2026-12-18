@@ -64,7 +64,7 @@ export function renderChatsPage(context) {
   if (!installed.includes(chosen)) faces.unshift({ value: chosen, label: chosen, missing: true, face: "IBM Plex Sans" });
   const colors = TEXT_COLORS.map(([value, label, color]) => ({ value, label, color }));
   return `${context.subhead("Chat text")}<div class="settings-field-grid">
-    ${context.field("chat.text_size", "text size", `<input class="setting-input number" type="number" min="9" max="32" step="1" data-path="chat.text_size" data-kind="number" value="${context.attr(size)}">`)}
+    ${context.field("chat.text_size", "text size", `<input class="setting-input number" type="number" min="9" max="32" step="1" data-path="chat.text_size" data-kind="number" value="${context.attr(context.currentValue("chat.text_size", size))}">`)}
     ${context.menuSetting("chat.typeface", "typeface", faces, chosen, "font-menu")}
     ${voiceSetting(context)}
     ${kokoroControls(context)}

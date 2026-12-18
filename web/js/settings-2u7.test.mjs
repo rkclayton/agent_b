@@ -8,6 +8,7 @@ const helpers = {
   html: String,
   attr: String,
   subhead: (label) => `<h2>${label}</h2>`,
+  pendingValue: (_key, saved) => saved, row: (label, control) => `<div>${label}${control}</div>`, renderSkills: (id) => `<section data-skill-agent="${id}"></section>`,
   expanded: new Set(["skill:shipped", "skill:added"]),
 };
 
@@ -50,14 +51,15 @@ test("Navigate code keeps the saved tool key on its switch", () => {
     const agent = { name: "Review", toolset: enabled ? ["code"] : [] };
     const settings = { ...store, config: { agents: [agent] }, tools: [{ name: "code" }] };
     const page = renderSkillsPage({ ...helpers, store: settings, selectedAgent: "review" });
-    assert.match(page, /data-action="tool-row-toggle" data-id="code"[^>]*>[^]*?<\/span>Navigate code</);
+    assert.match(page, /Navigate code/);
     assert.ok(page.includes(`aria-label="Navigate code" aria-checked="${enabled}" data-action="tool-toggle" data-id="code"`));
   }
 });
 
-test("Agent detail links to the one place that edits skills and tools", () => {
+test("Each agent card displays its own skills and tools", () => {
   const page = renderProfilesPage({ ...helpers, store, selectedAgent: "agent_b", agentTab: "detail", errors: new Map() });
-  assert.match(page, /data-id="skills"[^>]*>Skills &amp; Tools/);
+  assert.match(page, /data-skill-agent="agent_b"/);
+  assert.match(page, /data-skill-agent="review"/);
   assert.doesNotMatch(page, /skill-toggle|skill-add-pick|Hermes/i);
 });
 
@@ -91,7 +93,7 @@ test("A replacement asks for Save and an invalid skill cannot be saved 2u7", () 
   assert.match(invalid, /data-action="skill-add-cancel">Cancel</);
 });
 
-test("Long descriptions open on demand and unavailable skills explain their disabled switch", () => {
+test("Long descriptions are visible and unavailable skills explain their disabled switch", () => {
   const description = "x".repeat(300);
   const varied = { ...store, skills: [
     ...store.skills,
@@ -99,9 +101,8 @@ test("Long descriptions open on demand and unavailable skills explain their disa
     { name: "broken", reason: "frontmatter name is missing", valid: false, included: false },
   ] };
   const closed = renderSkillsPage({ ...helpers, store: varied, selectedAgent: "agent_b" });
-  assert.doesNotMatch(closed, new RegExp(description));
+  assert.match(closed, new RegExp(description));
   assert.match(closed, /data-capability-id="skill:broken"[\s\S]*?frontmatter name is missing[\s\S]*?aria-label="broken"[^>]*disabled title="Unavailable"/);
   const opened = renderSkillsPage({ ...helpers, store: varied, selectedAgent: "agent_b", expanded: new Set(["skill:long"]) });
-  assert.match(opened, /data-id="long" aria-expanded="true"/);
   assert.match(opened, new RegExp(description));
 });

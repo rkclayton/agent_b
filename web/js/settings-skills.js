@@ -29,15 +29,15 @@ const toolLabels = {
 
 function capabilityRow(context, { kind, name, purpose, detail, enabled, locked, selected, actions = "", status = "", flow = "" }) {
   const id = `${kind}:${name}`;
-  const open = expanded.has(id);
   const writeKey = `${selected}:${id}`;
+  enabled = context.pendingValue?.(writeKey, enabled) ?? enabled;
   const busy = context.capabilityWrites?.has(writeKey);
   const label = (kind === "tool" ? toolLabels[name]?.[0] : name) || name || "Invalid skill";
   const error = context.errors?.get(writeKey);
-  const title = detail ? `<button type="button" class="capability-name" data-action="${kind}-row-toggle" data-id="${attr(name)}" aria-expanded="${open}"><span aria-hidden="true">${open ? "▾" : "▸"}</span>${html(label)}</button>` : `<strong>${html(label)}</strong>`;
+  const title = `<strong>${html(label)}</strong>`;
   return `<div class="agent-capability-row" data-capability-id="${attr(id)}"><div class="capability-main"><div class="capability-title">${title}${status}</div><span class="capability-purpose">${html(purpose)}</span>${locked ? `<span class="capability-restriction">${html(locked)}</span>` : ""}</div>
     <button type="button" role="switch" class="switch ${enabled ? "on" : ""}" aria-label="${attr(label)}" aria-checked="${Boolean(enabled)}" data-action="${kind}-toggle" data-id="${attr(name)}" data-agent-id="${attr(selected)}" data-value="${!enabled}" ${locked || busy ? "disabled" : ""} ${locked ? `title="${attr(locked)}"` : ""}></button>
-    ${flow}${open && detail ? `<div class="capability-detail">${detail}${actions}</div>` : ""}${error ? context.errorMarkup(error, writeKey) : ""}</div>`;
+    ${flow}${detail ? `<div class="capability-detail">${detail}${actions}</div>` : ""}${error ? context.errorMarkup(error, writeKey) : ""}</div>`;
 }
 
 export function renderSkillsPage(context) {
@@ -46,8 +46,8 @@ export function renderSkillsPage(context) {
   const selected = context.selectedAgent || agentKey(agents[0]);
   const agent = agents.find((item) => agentKey(item) === selected) || agents[0] || {};
   const settings = agent.skills || {};
-  const enabled = !agent.skills_disabled;
   const masterKey = `${selected}:skills-master`;
+  const enabled = context.pendingValue?.(masterKey, !agent.skills_disabled) ?? !agent.skills_disabled;
   const masterError = context.errors?.get(masterKey);
   const master = `<button type="button" role="switch" class="switch ${enabled ? "on" : ""}" aria-label="Skills" aria-checked="${enabled}" data-action="skills-master" data-id="master" data-agent-id="${attr(selected)}" data-value="${!enabled}" ${!selected || store.replay || context.capabilityWrites?.has(masterKey) ? "disabled" : ""}></button>`;
   const rows = (store.skills || []).map(skill => {
@@ -56,7 +56,7 @@ export function renderSkillsPage(context) {
     const purpose = description.length > 120 ? `${prefix}…` : description;
     const metadata = [`${skill.source || "unknown"} · ${skill.index_tokens || 0} tokens`, `last read ${skill.last_read || "never"}`, ...(skill.warnings || [])].join(" · ");
     const detail = `${description !== purpose ? `<p>${html(description)}</p>` : ""}${html(metadata)}`;
-    const paused = Boolean(settings[skill.name]?.capture_paused);
+    const paused = context.pendingValue?.(`${selected}:capture-pause:${skill.name}`, Boolean(settings[skill.name]?.capture_paused)) ?? Boolean(settings[skill.name]?.capture_paused);
     const pauseKey = `${selected}:capture-pause:${skill.name}`;
     const folder = skill.capture_folder;
     const pause = folder ? ` <label>Pause <button type="button" role="switch" class="switch ${paused ? "on" : ""}" aria-label="Pause ${attr(skill.name)} folder watch" aria-checked="${paused}" data-action="capture-pause" data-id="${attr(skill.name)}" data-agent-id="${attr(selected)}" data-value="${!paused}" ${store.replay || context.capabilityWrites?.has(pauseKey) ? "disabled" : ""}></button></label>` : "";
@@ -75,7 +75,7 @@ export function renderSkillsPage(context) {
     const locked = store.replay ? "Read-only" : selected === "agent_b" && label !== "image" ? "Built-in agent" : fixed ? "Always enabled" : "";
     const imageState = enabledTools.has(label) ? imageReadiness : { state: "off" };
     const status = label === "image" ? `<span class="image-readiness" data-state="${attr(imageState?.state || "")}" role="status"><span aria-hidden="true">${imageState?.state === "ready" ? "●" : imageState?.state === "unavailable" ? "!" : "○"}</span> ${html(imageReadinessText(imageState))}</span>` : "";
-    const controls = label === "image" && expanded.has("tool:image") ? renderImageRouting(context) : label === "code" && expanded.has("tool:code") ? renderLanguageSetup(context) : "";
+    const controls = label === "image" && context.globalControls ? renderImageRouting(context) : label === "code" && context.globalControls ? renderLanguageSetup(context) : "";
     const limits = context.limits?.(label) || "";
     return capabilityRow(context, {
       kind: "tool", name: label, selected, purpose: toolLabels[label]?.[1] || "", locked, status, flow: limits,
@@ -87,7 +87,7 @@ export function renderSkillsPage(context) {
   const previewRows = previewItems.map((item) => `<tr class="${item.valid ? "" : "invalid"}"><td>${item.valid ? `<input type="checkbox" data-skill-preview-id="${attr(item.id)}" ${item.included !== false ? "checked" : ""} ${item.shipped ? "disabled" : ""}>` : "—"}</td><td><span class="skill-badge">${html(item.name)}</span></td><td>${html(item.description || item.reason || "invalid")}${item.files ? ` · ${item.files} files` : ""}${item.shipped ? " · included; cannot replace" : item.existing ? " · Replace" : ""}</td></tr>`).join("");
   const eligible = previewItems.filter((item) => item.valid && !item.shipped);
   const previewBlock = preview ? `<table class="skill-add-preview"><tbody>${previewRows}</tbody></table>${eligible.length ? `<button type="button" data-action="skill-add-confirm">Save</button>` : ""}<button type="button" data-action="skill-add-cancel">Cancel</button>` : "";
-	const owned = (context.ownedSkills || []).map(skill => `<div class="agent-owned-skill"><span>${html(skill.name)}</span><button type="button" data-action="owned-share" data-id="${attr(skill.name)}">Move to shared</button><button type="button" data-action="owned-delete" data-id="${attr(skill.name)}" data-confirm="skill ${attr(skill.name)}">Delete</button></div>`).join("");
+	const owned = (context.ownedSkills || []).map(skill => `<div class="agent-owned-skill"><span>${html(skill.name)}</span><button type="button" data-action="owned-share" data-agent-id="${attr(selected)}" data-id="${attr(skill.name)}">Move to shared</button><button type="button" data-action="owned-delete" data-agent-id="${attr(selected)}" data-id="${attr(skill.name)}" data-confirm="skill ${attr(skill.name)}">Delete</button></div>`).join("");
 	const ownedError = context.errors?.get("owned-skills");
 	return `<section class="agent-capabilities" aria-label="Skills"><div class="settings-table-title">${context.subhead("Skills")}${master}<div class="settings-actions"><button type="button" data-action="skill-add-pick" ${store.replay ? "disabled" : ""}>Add skill folder</button></div></div>${masterError ? context.errorMarkup(masterError, masterKey) : ""}${rows}${previewBlock}${owned ? context.subhead("Own skills") + owned : ""}${ownedError ? context.errorMarkup(ownedError, "owned-skills") : ""}</section><section class="agent-capabilities" aria-label="Tools">${context.subhead("Tools")}${tools}${context.limits?.("attachments") || ""}</section>`;
 }

@@ -54,8 +54,7 @@ function openServerFixture(page, id) {
 }
 
 async function openModelFixture(page, id) {
-  const model = page.locator(`[data-action="connection-toggle"][data-id="${id}"]`);
-  if (await model.getAttribute("aria-expanded") !== "true") await model.click();
+  await expect(page.locator(`[data-path="connections.${id}.context.n_ctx"]`)).toBeVisible();
 }
 
 async function enterSetupServer(page, { address, model, name }) {
@@ -71,7 +70,7 @@ async function checkSetupServer(page) {
 }
 
 async function saveSetupServer(page) {
-  await page.locator('.add-model-editor [data-action="new-model-save"]').click();
+  await page.locator('[data-action="settings-save"]').click();
   await expect(page.locator(".add-model-editor")).toHaveCount(0);
   await expect(page).toHaveURL(/#settings\/models$/);
 }
@@ -226,6 +225,81 @@ test.beforeAll(async () => {
   const exe = join(root, "Agent_b.exe");
   await run(join(repo, ".tools", "go", "bin", "go.exe"), ["build", "-o", exe, "./cmd/harness"], { cwd: repo, windowsHide: true });
   harness = await start({ exe, appRoot: repo, data: join(root, "data"), modelIDs: ["journey-model", "second-model"], streamDelayMs: 800 });
+});
+
+test("3ar page Save persists drafts and leaving discards only changed settings", async () => {
+  test.setTimeout(120_000);
+  const options = { exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "data-3ar"), agents: ["Second fixture"] };
+  let f = await start(options);
+  const config = async () => (await f.getState()).config;
+  try {
+    let page = await f.context.newPage({ viewport: { width: 1280, height: 860 } });
+    await page.goto(`${f.base}/chat#settings/models`);
+    const go = id => page.locator(`.settings-nav [data-id="${id}"]`).click();
+    const save = page.locator('[data-action="settings-save"]');
+    const textSize = page.locator('[data-path="chat.text_size"]');
+    const initial = await config();
+    await go("appearance");
+    await expect(save).toBeDisabled();
+    const initialSize = await textSize.inputValue();
+    await textSize.fill("17"); await expect(save).toBeEnabled();
+    expect((await config()).chat.text_size).toBe(initial.chat.text_size);
+    await textSize.fill(initialSize); await expect(save).toBeDisabled();
+    await textSize.fill("17"); await go("models");
+    await expect(page.getByText("Your changes on Look & voice won't be saved.")).toBeVisible();
+    await page.getByRole("button", { name: "Leave without saving" }).click();
+    expect((await config()).chat.text_size).toBe(initial.chat.text_size);
+    await go("appearance"); await textSize.fill("17"); await save.click();
+    await expect.poll(async () => (await config()).chat.text_size).toBe(17);
+    await expect(save).toBeDisabled();
+    await go("models");
+    const modelName = page.locator('[data-path="connections.ui.label"]');
+    await modelName.fill("Fixture renamed"); await expect(save).toBeEnabled();
+    expect((await config()).connections[0].label).toBe(initial.connections[0].label);
+    await save.click(); await expect.poll(async () => (await config()).connections[0].label).toBe("Fixture renamed");
+    await go("notifications");
+    const desktop = page.locator('[data-path="notifications.desktop"]');
+    const was = (await config()).notifications.desktop;
+    await desktop.click(); await expect(save).toBeEnabled(); expect((await config()).notifications.desktop).toBe(was);
+    await save.click(); await expect.poll(async () => (await config()).notifications.desktop).toBe(!was);
+    await go("permissions");
+    const approval = (await config()).approval.mode;
+    await page.locator('[data-path="approval.mode"][data-value="all"]').click();
+    await expect(save).toBeEnabled(); expect((await config()).approval.mode).toBe(approval);
+    await save.click(); await expect.poll(async () => (await config()).approval.mode).toBe("all");
+    await go("credentials");
+    const askBefore = !!(await config()).credentials?.ask_before_use;
+    await page.locator('[data-path="credentials.ask_before_use"]').click();
+    await expect(save).toBeEnabled(); expect(!!(await config()).credentials?.ask_before_use).toBe(askBefore);
+    await save.click(); await expect.poll(async () => !!(await config()).credentials?.ask_before_use).toBe(!askBefore);
+    await go("storage");
+    const retention = (await config()).operator_files.log_retention_days;
+    await page.locator('[data-path="operator_files.log_retention_days"]').fill("31");
+    expect((await config()).operator_files.log_retention_days).toBe(retention);
+    await save.click(); await expect.poll(async () => (await config()).operator_files.log_retention_days).toBe(31);
+    await go("about");
+    const autoCheck = (await config()).updates.auto_check;
+    await page.locator('[data-path="updates.auto_check"]').click();
+    expect((await config()).updates.auto_check).toBe(autoCheck);
+    await save.click(); await expect.poll(async () => (await config()).updates.auto_check).toBe(!autoCheck);
+    await go("agents");
+    await expect(page.locator(".agent-settings-card")).toHaveCount(2);
+    const thinking = page.locator('[data-action="agent-card-toggle"][data-id="ui"][data-field="thinking"]');
+    const thought = (await config()).agents.find(agent => agent.name === "UI").thinking;
+    await thinking.click(); await expect(save).toBeEnabled();
+    expect((await config()).agents.find(agent => agent.name === "UI").thinking).toBe(thought);
+    await save.click(); await expect.poll(async () => (await config()).agents.find(agent => agent.name === "UI").thinking).toBe(!thought);
+    await f.stop(); f = await start({ ...options, reuseConfig: true });
+    const reloaded = await config();
+    expect(reloaded.chat.text_size).toBe(17);
+    expect(reloaded.connections[0].label).toBe("Fixture renamed");
+    expect(reloaded.notifications.desktop).toBe(!was);
+    expect(reloaded.approval.mode).toBe("all");
+    expect(!!reloaded.credentials?.ask_before_use).toBe(!askBefore);
+    expect(reloaded.operator_files.log_retention_days).toBe(31);
+    expect(reloaded.updates.auto_check).toBe(!autoCheck);
+    expect(reloaded.agents.find(agent => agent.name === "UI").thinking).toBe(!thought);
+  } finally { await f.stop(); }
 });
 
 async function inspect38n(page, label, selector, focus = selector) {

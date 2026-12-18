@@ -104,6 +104,6 @@ import { actionTable } from "./settings-action-table.js";
 
 export const generalActions = actionTable([
   "setting-menu-toggle", "error-details", "close-error-details", "close",
-  "settings-section", "config-toggle",
+  "settings-section", "settings-save", "config-toggle",
   "config-choice", "copy",
 ]);

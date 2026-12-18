@@ -49,7 +49,8 @@ test("About carries Windows' Start when I sign in switch beside update controls"
   assert.match(html, /data-action="sign-in-start"/);
   assert.match(html, /role="switch" aria-checked="true"/);
   assert.match(settings, /api\("\/api\/sign-in-start", undefined, "GET"\)/);
-  assert.match(settings, /api\("\/api\/sign-in-start", \{ enabled: !signInStart\.enabled \}\)/);
+  assert.match(settings, /stageAction\("sign-in-start"/);
+  assert.match(settings, /api\("\/api\/sign-in-start", \{ enabled \}\)/);
 });
 
 test("About awaits signature verification and keeps a failed update reason visible", () => {

@@ -17,7 +17,7 @@ import { renderSkillsPage, skillActions } from "./settings-skills.js";
 import { renderSecurityPage, securityActions } from "./settings-security.js";
 import { renderWorkspacePage, workspaceActions, setChildFolder } from "./settings-workspace.js";
 import { setWaitProgress, waitElement } from "./wait.js";
-import { agentKey } from "./panel-lifetime.js";
+import { agentKey, assignedConnection } from "./panel-lifetime.js";
 import { chooseSettingsAgent, editAgent, mountPanels, settingsAgentID, unmountPanels } from "./app.js";
 import { listRegisteredFolders } from "./repositories.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
@@ -40,7 +40,7 @@ async function syncKokoro(method = "GET", cancel = false) {
       speech.stop();
       drafts.set("chat.read_aloud_voice", "");
       draftKinds.set("chat.read_aloud_voice", "text");
-      await applySetting("chat.read_aloud_voice");
+      refreshSaveStatus();
     }
     if (open && activeSection === "appearance") {
       if (!previous || method !== "GET" || previous.active !== kokoro.active || previous.size !== kokoro.size || previous.failure !== kokoro.failure) render();
@@ -73,6 +73,8 @@ let memoryFacts = null;
 let memoryRequest = 0;
 let memorySelectionKey = "";
 let ownedSkillsView;
+const agentData = new Map();
+let agentDataKey = "";
 let languageSetup = { key: "", rows: [], error: "" }, languageRequest = 0, languageTimer;
 const detailTexts = new Map();
 let errorPanel = "";
@@ -86,6 +88,10 @@ const shownKeys = new Set();
 const revealedKeys = new Map();
 const revealTimers = new Map();
 let open = false;
+let webhookDraft = "";
+const fieldBaselines = new Map();
+const pendingActions = new Map();
+let pageSaving = false;
 let lastFocus = null;
 let shellCredentialMessage = "";
 let shellCredentialAlarm = false;
@@ -185,6 +191,7 @@ const sectionAliases = { connections: "models", profiles: "agents", users: "agen
 // document was on when it opened Settings, and closing returns there.
 export function initSettings(entry = {}) {
   openedFrom = entry.from || "";
+  window.addEventListener("beforeunload", event => { if (open && pageChanged()) { event.preventDefault(); event.returnValue = ""; } });
   backdrop.addEventListener("click", () => { if (open) void leaveSettingsForChat(); });
   document.addEventListener("settings.open", (event) => {
     const needed = event.detail?.credential;
@@ -292,6 +299,8 @@ export function initSettings(entry = {}) {
     }
   });
   sheet.addEventListener("input", (event) => {
+    if (event.target.dataset.agentField) { stageAgentField(event.target.dataset.agentId, event.target.dataset.agentField, event.target.value); return; }
+    if (event.target.id === "discord-webhook-url") { webhookDraft = event.target.value; refreshSaveStatus(); return; }
     const key=event.target.dataset.newField;
     if(newModel && key && key!=="source"){
       newModel[key]=event.target.value;
@@ -300,6 +309,7 @@ export function initSettings(entry = {}) {
       if(key==="model") newModel.error=newModel.listError||"";
       newModelStatus(newModel,"");
       if(key==="base_url"||key==="api_key"){newModel.defaults=null;newModel.detected=null;updateNewModelControl(newModel);updateNewSampling(newModel);newModel.pending=null;newModel.revision++;newModel.listError=newModel.error=""}
+      refreshSaveStatus();
       return;
     }
     if (event.target.id && event.target.matches('input:not([type="password"]):not(.setting-input[data-path]), textarea:not(.setting-input[data-path]), select[id^="connector-"], select[id^="phone-route-"]')) {
@@ -421,11 +431,11 @@ function refreshAbout() {
 }
 
 function imageSkillsVisible() {
-  return open && activeSection === "agents" && agentTab === "skills";
+  return open && activeSection === "agents";
 }
 
 function imageTimingVisible() {
-  return imageSkillsVisible() && expanded.has("tool:image");
+  return imageSkillsVisible();
 }
 
 function imageScopeQuery() {
@@ -472,6 +482,7 @@ sheet.addEventListener("input", (event) => {
 });
 
 export function openSettings(section = "") {
+  if (open && section && section.split("/")[0] !== activeSection) { void showSettingsDestination("settings-section", section); return; }
   const started = performance.now();
   if (!open) {
     errors.clear();
@@ -566,6 +577,7 @@ function setChatInert(value) {
 }
 
 async function leaveSettingsForChat() {
+  if (!await confirmSettingsDeparture()) return;
   if (sheet.contains(document.activeElement)) document.activeElement.blur();
   openedFrom = "";
   closeSettings("chat");
@@ -583,7 +595,7 @@ function render(force = false) {
   renderedSettingsView = activeSection === "agents"
     ? `agents/${visibleAgentTab()}/${visibleAgentTab() === "roster" ? "" : settingsAgentID()}`
     : activeSection;
-  if (activeSection === "agents" && visibleAgentTab() === "skills") loadOwnedSkills();
+  if (activeSection === "agents") loadAgentPageData();
   else ownedSkillsView = null;
   const focusedInput = document.activeElement?.matches("input.setting-input, textarea.setting-input") ? document.activeElement : null;
   const focusKey = controlKey(document.activeElement);
@@ -611,7 +623,7 @@ function render(force = false) {
       const limits = (tool) => renderGeneralPage("limits", active, context, tool);
       context.ownedSkills = ownedSkillsView?.rows || [];
       return (newModel ? addModelForm(newModel) : "") + renderProfilesPage({
-        ...context, agentTab: visibleAgentTab(), renderSkills: () => renderSkillsPage({ ...context, limits }),
+        ...context, agentData, agentTab: visibleAgentTab(), renderSkills: (id, owned) => renderSkillsPage({ ...context, selectedAgent: id, globalControls: id === agentKey(store.config.agents?.[0]), limits: id === agentKey(store.config.agents?.[0]) ? limits : undefined, ownedSkills: owned || [] }),
         renderMemoryLimit: () => limits("memory"),
       });
     },
@@ -651,10 +663,11 @@ function render(force = false) {
       <div class="settings-content" tabindex="-1">${group(label, content[activeSection](), activeSection)}${confirmPopover()}${errorPanelMarkup()}</div>
     </div>`;
   adoptPanels();
+  layOutSettings();
   const contentNode = sheet.querySelector(".settings-content");
   contentNode.scrollTop = settingsScroll.get(renderedSettingsView) || 0;
   for (const input of sheet.querySelectorAll('input[type="password"]')) {
-    const value = input.dataset.newField ? newModel?.api_key : secretValues.get(controlKey(input));
+    const value = input.id === "discord-webhook-url" ? webhookDraft : input.dataset.newField ? newModel?.api_key : secretValues.get(controlKey(input));
     if (value) input.value = value;
   }
   for (const [id, value] of actionDrafts) {
@@ -827,7 +840,7 @@ function settingsPageContext(active) {
     serviceAccountMessage, serviceAccountAlarm, hardeningStatus, hardeningBusy, hardeningMessage,
     hardeningAlarm, connectionList,
     notificationStatus, notificationBusy, notificationEditing, notificationMessage, notificationAlarm, signInStart,
-    row, subhead, field, text, number, numberControl, textarea, secret, toggle, choices, selectSetting, approvalChoices, menuSetting,
+    row, subhead, field, text, number, numberControl, textarea, secret, toggle, choices, selectSetting, approvalChoices, menuSetting, pendingValue,
     fontFamilies: () => fontFamilies,
     copyRow, currentValue, issue, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView, errorMarkup,
   };
@@ -839,13 +852,117 @@ function refreshSaveStatus() {
     status.textContent = settingsSaveMessage;
     status.classList.toggle("alarm", settingsSaveAlarm);
   }
+  const save = sheet.querySelector('[data-action="settings-save"]');
+  if (save) save.disabled = pageSaving || settingsSaving || !pageChanged();
+}
 
+function layOutSettings() {
+  const group = sheet.querySelector(".settings-group");
+  if (!group) return;
+  for (const details of group.querySelectorAll("details")) {
+    const section = document.createElement("section");
+    for (const attribute of details.attributes) if (attribute.name !== "open") section.setAttribute(attribute.name, attribute.value);
+    const summary = details.querySelector(":scope > summary");
+    if (summary) { const heading = document.createElement("h4"); heading.append(...summary.childNodes); summary.replaceWith(heading); }
+    section.append(...details.childNodes); details.replaceWith(section);
+  }
+  for (const container of [group, ...group.querySelectorAll("section")]) {
+    if (container.matches(".settings-field-grid, .connection-editor, .server-card, .agent-capabilities")) continue;
+    let grid;
+    for (const child of [...container.children]) {
+      if (!child.classList.contains("setting-row")) { grid = null; continue; }
+      if (!grid) { grid = document.createElement("div"); grid.className = "settings-field-grid"; child.before(grid); }
+      grid.append(child);
+    }
+  }
+}
+
+function dirtyPaths() {
+  return [...drafts].filter(([path, raw]) => {
+    if (errors.has(path)) return true;
+    const [root, id, ...rest] = path.split(".");
+    const parts = root === "connections" ? rest : path.split(".");
+    const saved = parts.reduce((value, key) => value?.[key], root === "connections" ? connectionList().find(c => c.id === id) : store.config);
+    const kind = draftKinds.get(path);
+    if (kind === "secret") return !!raw;
+    const baseline = fieldBaselines.has(path) ? draftValue(fieldBaselines.get(path), kind) : saved ?? draftValue("", kind);
+    return JSON.stringify(draftValue(raw, kind)) !== JSON.stringify(baseline);
+  }).map(([path]) => path);
+}
+function pendingValue(key, saved) { return pendingActions.get(key)?.value ?? saved; }
+function stageAction(key, saved, value, run) {
+  if (Object.is(saved, value)) pendingActions.delete(key);
+  else pendingActions.set(key, { value, run });
+  refreshSaveStatus();
+}
+function stageAgentField(id, field, value) {
+  const agent = (store.config.agents || []).find(item => agentKey(item) === id);
+  if (!agent) return;
+  const saved = field === "b" ? assignedConnection(agent, connectionList())?.id || "" : agent[field] ?? (typeof value === "boolean" ? false : "");
+  const run = () => field === "b" ? api(`/api/agents/${encodeURIComponent(id)}/connection`, { action: "set", role: "b", connection_id: value }) : api("/api/agents", { action: "update", id, [field]: value });
+  stageAction(`${id}:agent:${field}`, saved, value, run);
+}
+function pageChanged() { return !!(dirtyPaths().length || pendingActions.size || webhookDraft || newModel?.model || newModel?.base_url && !newModel.source); }
+async function savePage() {
+  if (pageSaving) return false;
+  pageSaving = true;
+  refreshSaveStatus();
+  try { return await savePageChanges(); }
+  finally { pageSaving = false; refreshSaveStatus(); }
+}
+async function savePageChanges() {
+  if (newModel && (newModel.model || newModel.base_url && !newModel.source)) {
+    await submitNewModel(newModel, false);
+    if (newModel) return false;
+  }
+  const paths = dirtyPaths();
+  for (const path of paths.filter(path => path.endsWith(".stop_when_idle_minutes"))) {
+    const raw = String(drafts.get(path));
+    if (!raw.trim() || !Number.isInteger(Number(raw)) || Number(raw) < 0) {
+      errors.set(path, "Enter a whole number of minutes, 0 or more");
+      render(); return false;
+    }
+  }
+  const submitted = paths.map(path => [path, drafts.get(path), draftKinds.get(path)]);
+  if (!await saveSettings(paths, true)) return false;
+  for (const [key, action] of [...pendingActions].sort(([a], [b]) => Number(a.endsWith(":agent:name")) - Number(b.endsWith(":agent:name")))) {
+    try { await action.run(); pendingActions.delete(key); errors.delete(key); }
+    catch (error) { errors.set(key, error.message); settingsSaveMessage = error.message; settingsSaveAlarm = true; render(); return false; }
+  }
+  if (webhookDraft) {
+    await notificationAction("save", "", webhookDraft);
+    if (notificationAlarm) { refreshSaveStatus(); return false; }
+    webhookDraft = "";
+  }
+  discardConnectionDrafts([...drafts.keys()]);
+  contextDrafts.clear();
+  {
+    try { reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") }); }
+    catch (error) {
+      for (const [path, value, kind] of submitted) { drafts.set(path, value); draftKinds.set(path, kind); errors.set(path, error.message); }
+      settingsSaveMessage = `Could not refresh saved settings: ${error.message}`; settingsSaveAlarm = true; render(); return false;
+    }
+  }
+  settingsSaveMessage = "Saved";
+  settingsSaveAlarm = false;
+  if (open) render();
+  return true;
+}
+async function confirmSettingsDeparture() {
+  if (!pageChanged()) { discardConnectionDrafts([...drafts.keys()]); return true; }
+  const label = sectionLabels.find(([id]) => id === activeSection)?.[1] || "Settings";
+  const save = await requestConfirmation(`Your changes on ${label} won't be saved.`, { confirmLabel: "Save", cancelLabel: "Leave without saving", dismissResult: null });
+  if (save === null) return false;
+  if (save) return savePage();
+  discardConnectionDrafts([...drafts.keys()]); contextDrafts.clear(); pendingActions.clear(); webhookDraft = "";
+  newModel = null;
+  return true;
 }
 
 function currentCodeProject() {
   const id = store.selection.session_id || store.active;
   const dir = store.sessions[id]?.workspace_dir || store.sessions[id]?.workspace || "";
-  return open && activeSection === "agents" && agentTab === "skills" && expanded.has("tool:code") && !store.replay && id && dir
+  return open && activeSection === "agents" && !store.replay && id && dir
     ? { id, key: id + "\n" + dir } : null;
 }
 
@@ -881,7 +998,7 @@ async function refreshLanguageSetup(project) {
 }
 function controlKey(node) {
   if (!node || !sheet.contains(node)) return "";
-  return node.id || node.dataset?.newField || node.dataset?.path || [node.dataset?.action, node.dataset?.id || node.dataset?.setupAction].filter(Boolean).join(":") || node.getAttribute?.("aria-label") || "";
+  return node.id || node.dataset?.newField || node.dataset?.path || (node.dataset?.agentField ? `${node.dataset.agentId}:${node.dataset.agentField}` : "") || [node.dataset?.action, node.dataset?.id || node.dataset?.setupAction].filter(Boolean).join(":") || node.getAttribute?.("aria-label") || "";
 }
 
 // the surface says WHICH SCOPE it is, once per group rather than
@@ -932,9 +1049,9 @@ function group(name, content, section = "") {
         : ["config"];
   const groupErrors = groupKeys.map((key) => errorMarkup(errors.get(key), `group:${key}`, "settings-group-error field-error")).join("");
   const line = sectionLines[section] ? `<p class="settings-page-line">${sectionLines[section]}</p>` : "";
-  const actions = section === "agents" && visibleAgentTab() === "roster"
+  const actions = section === "models" ? '<button type="button" data-action="open-setup" data-server-only="1">Add server</button>' : section === "agents"
     ? `<button type="button" data-action="agent-add" ${store.replay ? "disabled" : ""}>Add agent</button>` : "";
-  return `<section class="settings-group"><header class="settings-section-heading"><h2>${name}</h2>${actions}</header>${line}${scoped}${groupErrors}${content}</section>`;
+  return `<section class="settings-group"><header class="settings-section-heading"><h2>${name}</h2>${actions}<button type="button" data-action="settings-save" ${!pageChanged() || settingsSaving || pageSaving ? "disabled" : ""}>Save</button></header>${line}${scoped}${groupErrors}${content}</section>`;
 }
 
 async function refreshWorkspaceState() {
@@ -975,7 +1092,9 @@ function selectSettingsSection(section, agentID = "") {
   }
 }
 
-function showSettingsDestination(action, id, agentID) {
+async function showSettingsDestination(action, id, agentID) {
+  const target = sectionAliases[id.split("/")[0]] || id.split("/")[0];
+  if (action === "settings-section" && target !== activeSection && !await confirmSettingsDeparture()) { render(true); return; }
   cancelConfirmation(false);
   if (action === "agent-tab") agentTab = id;
   else {
@@ -1007,6 +1126,22 @@ function renderActiveAccount() {
 function visibleAgentTab() {
   if (agentTab !== "auto") return agentTab;
   return store.config.agents?.length === 1 ? "detail" : "roster";
+}
+
+function loadAgentPageData() {
+  const ids = (store.config.agents || []).map(agentKey);
+  const key = JSON.stringify([(store.profiles || store.config.profiles)?.active || "", ids]);
+  if (key === agentDataKey || store.replay) return;
+  agentDataKey = key;
+  agentData.clear();
+  for (const id of ids) {
+    const query = new URLSearchParams({ view: "facts", agent_id: id, session_id: store.sessions[store.active]?.agent_id === id ? store.active : "" });
+    void Promise.allSettled([api(`/api/agent-memory/shared?${query}`, undefined, "GET"), api("/api/skills", { action: "owned-list", agent_id: id })]).then(([memory, skills]) => {
+      if (agentDataKey !== key) return;
+      agentData.set(id, { facts: memory.value?.facts || [], notes: memory.value?.notes || [], owned: skills.value?.owned_skills || [] });
+      if (open && activeSection === "agents") render();
+    });
+  }
 }
 
 function loadOwnedSkills() {
@@ -1207,10 +1342,12 @@ const actionDrafts = new Map();
 // same place, little pop up is fine very minimalistic."
 let confirmPending = null;
 function current(path, fallback) {
+  fieldBaselines.set(path, fallback);
   return drafts.has(path) ? drafts.get(path) : fallback ?? "";
 }
 
 function currentValue(path, fallback) {
+  fieldBaselines.set(path, fallback);
   if (!drafts.has(path)) return fallback;
   return draftValue(drafts.get(path), draftKinds.get(path));
 }
@@ -1259,7 +1396,7 @@ function addModelForm(d) {
   const field = (label,key,type="text",extra="") => row(label,`<input class="setting-input" aria-label="${label}" data-new-field="${key}" type="${type}" value="${type==="password"?"":attr(d[key] || "")}" ${extra}>`);
   const servers = connectionList().map(c=>`<option value="${attr(c.id)}" ${d.source===c.id?"selected":""}>${html(c.label || c.base_url)}</option>`).join("");
   return `<section class="connection-editor add-model-editor">
-    <h3>${d.serverOnly ? "Add server" : "Add model"}</h3>
+    <div class="settings-table-title"><h3>${d.serverOnly ? "Add server" : "Add model"}</h3><button type="button" data-action="new-model-test" ${d.saving ? "disabled" : ""}>Test</button><button type="button" data-action="new-model-cancel">Remove draft</button></div>
     ${!d.serverOnly || d.source ? row("Server",`<select aria-label="Server" data-new-field="source" class="setting-input"><option value="">New server</option>${servers}</select>`):""}
     ${field("Name","label")}
     ${d.source?"":field("Address","base_url")+field("API key","api_key","password",'autocomplete="off"')}
@@ -1267,7 +1404,6 @@ function addModelForm(d) {
     ${field("Context size","context","number",'min="1" placeholder="server default"')}
     <details data-new-sampling ${d.advanced?"open":""}><summary>Sampling</summary>
     ${Object.keys(samplingLimits).map(k=>field(k.replaceAll("_"," "),k,"number",'step="any" placeholder="server default"')).join("")}</details>
-    <div class="settings-actions">${["Test","Save","Cancel"].map(label=>`<button type="button" data-action="new-model-${label.toLowerCase()}" ${d.saving?"disabled":""}>${label}</button>`).join("")}</div>
     <div role="status" class="settings-note inline" data-new-status>${html(d.status||"")}</div>
   </section>`;
 }
@@ -1406,16 +1542,8 @@ function discardConnectionDrafts(paths) {
   }
 }
 
-async function applySetting(path) {
-  if (!drafts.has(path)) return;
-  appliedSettings.delete(path);
-  const ok = await saveSettings([path]);
-  if (ok) {
-    appliedSettings.set(path, Date.now());
-		const match = /^connections\.([A-Za-z0-9-]+)\.(base_url|api_key)$/.exec(path);
-		if (match) void listConnectionModels(match[1]);
-  }
-  if (open) render();
+function applySetting(path) {
+  if (drafts.has(path) && open) render();
 }
 
 function field(path, label, control, alarm = false) {
@@ -1431,7 +1559,7 @@ function text(path, label, value, kind = "text") {
 }
 
 function number(path, label, value, step = "1", disabled = false, note = "", alarm = false, kind = "number") {
-  const control = `${numberControl(path, value, step, disabled, kind)}${note ? `<span class="control-note">${html(note)}</span>` : ""}`;
+  const control = note ? `<span class="setting-number-shell">${numberControl(path, value, step, disabled, kind)}<span class="control-note">${html(note)}</span></span>` : numberControl(path, value, step, disabled, kind);
   return field(path, label, control, alarm);
 }
 
@@ -1462,16 +1590,16 @@ function toggle(path, label, value, beside = "") {
 }
 
 function choices(path, label, values, selected, beside = "") {
+  if (values.length > 4) return selectSetting(path, label, values.map(value => [value, value]), selected);
   selected = currentValue(path, selected);
   return field(path, label, `<span class="choice-row">${values.map((value) => `<button type="button" class="${value === selected ? "selected" : ""}" data-action="config-choice" data-path="${attr(path)}" data-value="${attr(value)}">${html(value)}</button>`).join("")}</span>${beside || ""}`);
 }
 
 function menuSetting(path, label, options, selected, extra = "") {
   selected = currentValue(path, selected);
-  const current = options.find((option) => option.value === selected) || { value: selected, label: selected };
   const appearance = (option) => `${option.face ? ` data-setting-face="${attr(option.face)}"` : ""}${option.color ? ` data-setting-colour="${attr(option.color)}"` : ""}`;
-  const rows = options.map((option) => `<button type="button" role="option" aria-selected="${option.value === selected}" data-action="config-choice" data-path="${attr(path)}" data-value="${attr(option.value)}"><strong${appearance(option)}>${html(option.label)}</strong>${option.detail ? `<span>${html(option.detail)}</span>` : ""}</button>`).join("");
-  return field(path, label, `<span class="setting-menu-control ${extra}"><button type="button" data-action="setting-menu-toggle" data-menu-path="${attr(path)}" ${path === "chat.typeface" ? "data-refresh-fonts" : ""}${appearance(current)}><span>${html(current.label || selected)}${current.missing ? " · missing" : ""}</span></button><div class="setting-menu" role="listbox" hidden>${rows}</div></span>`);
+  if (!options.some(option => option.value === selected)) options = [...options, { value: selected, label: selected }];
+  return field(path, label, `<select aria-label="${attr(label)}" class="setting-input ${extra}" data-path="${attr(path)}" data-kind="text">${options.map(option => `<option value="${attr(option.value)}" ${option.value === selected ? "selected" : ""}${appearance(option)}>${html(option.label)}${option.missing ? " · missing" : ""}</option>`).join("")}</select>`);
 }
 
 function selectSetting(path, label, options, selected) {
@@ -1487,7 +1615,8 @@ function approvalChoices(selected) {
     ["mutating", "Confirm every file write, edit, and shell command."],
     ["all", "Confirm every tool call."],
   ];
-  return menuSetting("approval.mode", "approval mode", modes.map(([value, detail]) => ({ value, label: value, detail })), displayed, "approval-menu");
+  const labels = { "boundary-only": "Outside folder", mutating: "File changes / commands", all: "Every tool" };
+  return field("approval.mode", "Approval mode", `<span class="choice-row">${modes.map(([value]) => `<button type="button" class="${value === displayed ? "selected" : ""}" data-action="config-choice" data-path="approval.mode" data-value="${value}">${labels[value]}</button>`).join("")}</span>`);
 }
 
 function copyRow(label, value) {
@@ -1633,7 +1762,7 @@ async function runAction(event, button, action, id) {
 	if (action === "images-save") {
 		// the ComfyUI fields are saved with the provider they belong to
 		for (const [path, next] of [["images.provider", "comfyui"], ["images.connection", ""], ["images.model", ""]]) { drafts.set(path, next); draftKinds.set(path, "text"); }
-		await saveSettings("images.");
+		render();
 		return;
 	}
   if (action === "image-use-automatic") {
@@ -1641,7 +1770,7 @@ async function runAction(event, button, action, id) {
       drafts.set(path, ""); draftKinds.set(path, "text");
     }
     setImageReadiness(null); setImageTestLine("");
-    await saveSettings("images.");
+    render();
     return;
   }
   if (action === "image-timeout-save" || action === "image-timeout-learn") {
@@ -1676,6 +1805,7 @@ async function runAction(event, button, action, id) {
 	}
 	if (action === "close-error-details") { errorPanel = ""; return render(); }
 	if (action === "close") return void leaveSettingsForChat();
+  if (action === "settings-save") return void savePage();
 	if (action === "effective-prompt") return void openEffectivePrompt(button, store.selection.session_id || store.active);
 	if (action === "delete-all-chats") {
     storageDeleteResult = "";
@@ -1695,36 +1825,13 @@ async function runAction(event, button, action, id) {
     render(); return;
   }
   if (action === "agent-add") return editAgent("add");
+  if (action === "agent-card-duplicate" || action === "agent-card-delete") return editAgent(action.endsWith("duplicate") ? "duplicate" : "delete", "", id);
+  if (action === "agent-card-toggle" || action === "agent-card-choice") {
+    stageAgentField(id, button.dataset.field, action === "agent-card-toggle" ? button.dataset.value === "true" : button.dataset.value);
+    return render();
+  }
   if (action === "settings-section" || action === "agent-tab") {
     return showSettingsDestination(action, id, button.dataset.agentId || button.dataset.skillProfile);
-  }
-  if (action === "edit-connection-save" || action === "edit-connection-cancel") {
-    const editor = button.closest(".connection-editor");
-    if (!editor || settingsSaving) return;
-    const prefix = `connections.${id}.`;
-    const paths = [...drafts.keys()].filter((path) => path.startsWith(prefix) && !serverDraftPaths.has(path));
-    if (action === "edit-connection-save" && !await saveSettings(paths, true)) return;
-    if (action === "edit-connection-cancel") discardConnectionDrafts(paths);
-    for (const key of contextDrafts.keys()) if (JSON.parse(key)[0] === id) contextDrafts.delete(key);
-    return render();
-  }
-  if (action === "edit-server-save" || action === "edit-server-cancel") {
-    const editor = button.closest(".server-editor");
-    if (!editor || settingsSaving) return;
-    const paths = [...editor.querySelectorAll("[data-server-field]")].flatMap((input) =>
-      input.dataset.serverIds.split(",").map((connectionID) => `connections.${connectionID}.${input.dataset.serverField}`));
-    if (action === "edit-server-save") {
-      const idle = editor.querySelector('[data-server-field="stop_when_idle_minutes"]');
-      const idleEdited = idle && idle.dataset.serverIds.split(",").some(connectionID => drafts.has(`connections.${connectionID}.stop_when_idle_minutes`));
-      if (idleEdited && (!idle.value.trim() || !Number.isInteger(Number(idle.value)) || Number(idle.value) < 0)) {
-        errors.set(`servers.${id}`, "Enter a whole number of minutes, 0 or more");
-        return render();
-      }
-      if (!await saveSettings(paths, true)) return;
-    }
-    errors.delete(`servers.${id}`);
-    if (action === "edit-server-cancel") discardConnectionDrafts(paths);
-    return render();
   }
   if (action === "connection-toggle") {
     if (!expanded.delete(id)) expanded.add(id);
@@ -1744,9 +1851,9 @@ async function runAction(event, button, action, id) {
     return render();
   }
   if (action === "move-agent-memory") {
-    const note = shareableNotes[Number(id)];
+    const note = (agentData.get(button.dataset.agentId)?.notes || shareableNotes)[Number(id)];
     if (!note) return;
-    try { await api("/api/agent-memory/shared", note); await refreshAgentMemory(); }
+    try { await api("/api/agent-memory/shared", note); agentDataKey = ""; }
     catch (error) { errors.set("profiles", error.message); }
     return render();
   }
@@ -1808,16 +1915,11 @@ async function runAction(event, button, action, id) {
     const agent_id = button.dataset.agentId || settingsAgentID();
     const key = master ? `${agent_id}:skills-master` : `${agent_id}:${action === "capture-pause" ? action : skill ? "skill" : "tool"}:${id}`;
     if (button.disabled || capabilityWrites.has(key)) return;
-    capabilityWrites.add(key);
     errors.delete(key);
     const enabled = button.dataset.value === "true";
-    try {
-      const result = skill ? await api("/api/skills", { action: master ? "master" : action === "capture-pause" ? action : "enable", name: id, agent_id, enabled })
-        : await api(`/api/tools/${encodeURIComponent(id)}`, { agent_id, enabled });
-      reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
-      if (result.deferred_chats) { settingsSaveMessage = "Saved for new chats. Existing chats keep their tools."; settingsSaveAlarm = false; }
-    } catch (error) { errors.set(key, error.message); }
-    finally { capabilityWrites.delete(key); }
+    const agent = (store.config.agents || []).find(item => agentKey(item) === agent_id);
+    const saved = master ? !agent?.skills_disabled : action === "capture-pause" ? !!agent?.skills?.[id]?.capture_paused : skill ? !!(agent?.skills?.[id]?.enabled ?? store.skills?.find(item => item.name === id)?.enabled) : !!agent?.toolset?.includes(id);
+    stageAction(key, saved, enabled, () => skill ? api("/api/skills", { action: master ? "master" : action === "capture-pause" ? action : "enable", name: id, agent_id, enabled }) : api(`/api/tools/${encodeURIComponent(id)}`, { agent_id, enabled }));
     return render();
 	}
 	if (action === "skill-row-toggle" || action === "tool-row-toggle") {
@@ -1876,9 +1978,10 @@ async function runAction(event, button, action, id) {
 	}
 	if (action === "owned-delete" || action === "owned-share") {
 		try {
-			await api("/api/skills", { action, name: id, agent_id: settingsAgentID() });
+			await api("/api/skills", { action, name: id, agent_id: button.dataset.agentId || settingsAgentID() });
 			errors.delete("owned-skills");
 			ownedSkillsView = null;
+			agentDataKey = "";
 			if (action === "owned-share") reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
 		} catch (error) { errors.set("owned-skills", error.message); }
 		return render();
@@ -1889,9 +1992,10 @@ async function runAction(event, button, action, id) {
 		return render();
 	}
 	if (action === "remove-agent-memory") {
-		const { agentID, sessionID } = agentMemorySelection();
+		const agentID = button.dataset.agentId || settingsAgentID();
+		const sessionID = store.sessions[store.active]?.agent_id === agentID ? store.active : "";
 		const target = button.dataset.reference ? { reference: id, session_id: sessionID } : { note: id };
-		try { await api("/api/agent-memory/remove", { agent_id: agentID, ...target, confirm: true }); await refreshAgentMemory(); }
+		try { await api("/api/agent-memory/remove", { agent_id: agentID, ...target, confirm: true }); agentDataKey = ""; }
 		catch (error) { errors.set("profiles", error.message); }
 		return render();
 	}
@@ -1973,14 +2077,8 @@ async function runAction(event, button, action, id) {
     return;
   }
   if (action === "untrusted-operator-toggle") {
-    const enabled = button.getAttribute("aria-checked") !== "true";
-    const previousConfig = store.config;
-    button.disabled = true;
-    try {
-      const config = await api("/api/config", { shell: { ask_untrusted_operator: enabled } });
-      errors.delete("shell.ask_untrusted_operator");
-      if (store.config === previousConfig) reduce({ type: "config.changed", data: { config } });
-    } catch (error) { errors.set("shell.ask_untrusted_operator", error.message); }
+    drafts.set("shell.ask_untrusted_operator", button.getAttribute("aria-checked") !== "true");
+    draftKinds.set("shell.ask_untrusted_operator", "boolean");
     return render();
   }
 	if (action === "local-network-toggle") {
@@ -2135,27 +2233,21 @@ async function runAction(event, button, action, id) {
 	if (action === "test-shell-credential") return shellCredentialAction("test");
 	if (action === "clear-shell-credential") return shellCredentialAction("clear");
 	if (action === "setup-service-account") return setupServiceAccount();
-	// THE TOGGLE IS THE SETUP. It used to be a Save draft, and saving it
-	// was refused by the server — "turn on the service identity with its Security setup
-	// flow so the account and credential are tested first" — which pointed the user
-	// at a panel rather than doing the thing he had just asked for. Switching it on runs
-	// the same provision Repair runs, at once; switching it off is immediate the same
-	// way. The server guard stays where it is; the UI can no longer reach it.
 	if (action === "service-identity-toggle") {
-		const on = !!store.config.shell?.service_account?.enabled;
-		if (!on) return setupServiceAccount();
-		try {
-			const result = await api("/api/config", { shell: { service_account: { enabled: false } } });
-			reduce({ type: "config.changed", data: { config: result } });
-			serviceAccountMessage = "service identity off — tools run as you";
-			serviceAccountAlarm = false;
-		} catch (error) {
-			serviceAccountMessage = error.message;
-			serviceAccountAlarm = true;
-		}
-		await refreshServiceAccountStatus(true);
-		return render();
-	}
+    const saved = !!store.config.shell?.service_account?.enabled;
+    const enabled = !pendingValue("service-identity", saved);
+    stageAction("service-identity", saved, enabled, async () => {
+      if (enabled) {
+        await setupServiceAccount();
+        if (serviceAccountAlarm) throw new Error(serviceAccountMessage);
+      } else {
+        const result = await api("/api/config", { shell: { service_account: { enabled: false } } });
+        reduce({ type: "config.changed", data: { config: result } });
+        await refreshServiceAccountStatus(true);
+      }
+    });
+    return render();
+  }
 	if (action === "disable-service-account") {
 		try {
 			const result = await api("/api/config", {shell:{service_account:{enabled:false}}});
@@ -2406,9 +2498,8 @@ async function runAction(event, button, action, id) {
 	if (action === "install-update") return installUpdate();
 	if (action === "check-update") return checkUpdate();
 	if (action === "sign-in-start") {
-		signInStart = { ...signInStart, busy: true, error: "" }; render();
-		try { signInStart = { loaded: true, busy: false, error: "", ...await api("/api/sign-in-start", { enabled: !signInStart.enabled }) }; }
-		catch (error) { signInStart = { ...signInStart, busy: false, error: error.message }; }
+		const enabled = !pendingValue("sign-in-start", !!signInStart.enabled);
+		stageAction("sign-in-start", !!signInStart.enabled, enabled, async () => { signInStart = { loaded: true, busy: false, error: "", ...await api("/api/sign-in-start", { enabled }) }; });
 		return render();
 	}
 	// the export is a plain read, saved through the browser. No new probe,
@@ -2779,12 +2870,6 @@ async function blur(event) {
     protectedSelect = null;
     if (deferredSettingsRender) requestAnimationFrame(() => { if (open && deferredSettingsRender) render(); });
   }
-  if (input.matches("#discord-webhook-url") && input.value && !notificationBusy) {
-    const value = input.value;
-    input.value = "";
-    setTimeout(() => void notificationAction("save", "", value), 0);
-    return;
-  }
   if (input.matches(".setting-input[data-path]")) {
     const path = input.dataset.path;
     if (input.dataset.kind === "secret" && input.value === "•••• set") return;
@@ -2793,7 +2878,7 @@ async function blur(event) {
 	  errors.set(path,"Enter a whole number of minutes, 0 or more"); render(); return;
 	}
     if (input.matches("select") || input.closest(".connection-editor") || proposedFields.has(path)) return;
-    setTimeout(() => void applySetting(path), 0);
+    refreshSaveStatus();
   }
   if (input.matches("[data-session-label]")) {
     try {
@@ -2847,7 +2932,7 @@ async function change(event) {
 			draftKinds.set(path, "text");
 		}
 		if (comfy) return render(); // its fields are filled, then saved with Save
-		await saveSettings("images.");
+		render();
 		return;
 	}
 	if (event.target.matches(".image-comfy-field")) {
@@ -2858,7 +2943,7 @@ async function change(event) {
 	if (event.target.matches('.setting-input[data-path="images.model"]')) {
 		drafts.set("images.model", event.target.value);
 		draftKinds.set("images.model", "text");
-		await saveSettings("images.");
+		render();
 		return;
 	}
   if (event.target.matches("[data-profile-select]")) {
@@ -2903,11 +2988,14 @@ async function change(event) {
   }
   if (event.target.matches("select.setting-input[data-path]")) {
     const { path, kind } = event.target.dataset;
+    if (path === "chat.read_aloud_voice" && event.target.value === "kokoro:download") {
+      drafts.delete(path); draftKinds.delete(path); kokoroRequested = true; render(); return;
+    }
+    if (path === "chat.read_aloud_voice") speech.speak("voice-preview", "This is how I will read your answers.", event.target.value);
     drafts.set(path, event.target.value);
     draftKinds.set(path, kind || "text");
     proposedFields.delete(path);
-    if (event.target.closest(".connection-editor")) render();
-    else await applySetting(path);
+    render();
     return;
   }
   if (event.target.matches("select.setting-input[data-server-field]")) {
@@ -2918,6 +3006,7 @@ async function change(event) {
       draftKinds.set(path, kind || "text");
       serverDraftPaths.add(path);
     }
+    refreshSaveStatus();
     return;
   }
   const select = event.target.closest("[data-session-connection]");

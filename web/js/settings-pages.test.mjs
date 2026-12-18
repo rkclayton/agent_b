@@ -39,7 +39,7 @@ function pageContext() {
     connectionList: () => [], row, subhead: (label, hint = "") => `<div class="settings-subhead">${label}</div>${hint ? `<p class="settings-subhead-note">${hint}</p>` : ""}`, field: blank, text: inputRow, number: inputRow, numberControl: () => "<input>",
     textarea: inputRow, secret: () => '<input data-server-field="api_key" type="password">', toggle: inputRow, choices: inputRow, selectSetting: inputRow, menuSetting: inputRow, approvalChoices: () => row("approval", "<button>boundary-only</button>"), copyRow: row,
     fontFamilies: () => ["IBM Plex Sans", "Atkinson Hyperlegible", "OpenDyslexic"],
-    currentValue: (_path, fallback) => fallback, issue: blank, connectionReason: blank,
+    currentValue: (_path, fallback) => fallback, pendingValue: (_key, saved) => saved, renderSkills: () => `<section aria-label="Skills"></section>`, issue: blank, connectionReason: blank,
     html: String, attr: String, errorMarkup: (message, _key, className = "field-error") => `<p class="${className}">${message}</p>`, selectedHardeningConnectionID: blank,
     operatorStatusView: () => ({ active: false, label: "off", src: "", srcset: "" }),
   };
@@ -79,7 +79,7 @@ test("button-owned text survives a Settings redraw", () => {
   const profiles = fs.readFileSync(new URL("settings-profiles.js", import.meta.url), "utf8");
   assert.match(controller, /actionDrafts\.set\(event\.target\.id, event\.target\.value\)/);
   assert.match(controller, /for \(const \[id, value\] of actionDrafts\)/);
-  assert.match(profiles, /Skills &amp; Tools/);
+  assert.match(profiles, /context.renderSkills/);
 });
 
 test("Attachment ingest shows the editable disk limit with no sentence on it 30v", () => {
@@ -92,10 +92,10 @@ test("Attachment ingest shows the editable disk limit with no sentence on it 30v
 test("Profiles lists agent-layer memory with a named remove action", () => {
 	const context = pageContext();
 	context.store.config.agents = [{ name: "agent_b" }];
-	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", agentTab: "memory", memoryFacts: [{ layer: "private", text: "ping output", reference: "fixture" }] });
+	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", agentTab: "memory", agentData: new Map([["agent_b", { facts: [{ layer: "private", text: "ping output", reference: "fixture" }] }]]) });
 	assert.match(page, /Agent private/);
 	assert.match(page, /ping output/);
-	assert.match(page, /data-action="remove-agent-memory" data-id="fixture"/);
+	assert.match(page, /data-action="remove-agent-memory" data-agent-id="agent_b" data-id="fixture"/);
 });
 
 test("Memory moves note metadata into the headed table", () => {
@@ -103,17 +103,17 @@ test("Memory moves note metadata into the headed table", () => {
 	assert.doesNotMatch(source, /data-action=["'`]keep-agent-memory/);
 	const context = pageContext();
 	context.store.config.agents = [{ name: "agent_b" }];
-	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", agentTab: "memory", memoryFacts: [{ layer: "folder", scope: "repository", text: "repository gate fact", reference: "fixture" }] });
+	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", agentTab: "memory", agentData: new Map([["agent_b", { facts: [{ layer: "folder", scope: "repository", text: "repository gate fact", reference: "fixture" }] }]]) });
 	assert.match(page, /<th>Scope<\/th>[\s\S]*<td>Folder · repository<\/td>[\s\S]*>repository gate fact\s*</);
 	assert.match(page, /data-action="remove-agent-memory"/);
 	assert.doesNotMatch(page, /data-action=["'`]keep-agent-memory/);
 });
 
-test("Profiles leaves skill management to the Skills page", () => {
+test("Profiles includes skills on each card", () => {
 	const context = pageContext();
 	context.store.config.agents = [{ name: "agent_b" }];
 	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", agentTab: "detail" });
-	assert.match(page, /Skills &amp; Tools/);
+	assert.match(page, /aria-label="Skills"/);
 	assert.doesNotMatch(page, /Overview|Open Skills/);
 	assert.doesNotMatch(page, /skill-toggle|skill-import|Import from Hermes/);
 });
@@ -241,7 +241,7 @@ test("Connections summary row never renders decoder detail verbatim", () => {
 	// here overflowed the row, and the operator saw three copies of one of them.
 	// Item 2px (e): the word is the server's health state, "checking" until it has one.
 	assert.match(page, /class="connection-state">checking/);
-	assert.doesNotMatch(page, /Connection returned a web page/);
+	assert.doesNotMatch(page.slice(0, page.indexOf('<section class="connection-editor')), /Connection returned a web page/);
 	// And the decoder's own words never reach the page at all, which is what this test
 	// was written for.
 	assert.doesNotMatch(page, /invalid character/);
@@ -656,7 +656,7 @@ test("Context reports the server value without replacing the saved value and hid
 
 test("Context exposes the one live compaction line 2tv", () => {
   const rendered = renderContextPage(null, pageContext());
-  assert.match(rendered, /Default compact at \(%\)/);
+  assert.match(rendered, /Compact at \(%\)/);
   assert.doesNotMatch(rendered, /soft threshold/);
 });
 
@@ -678,10 +678,10 @@ test("connection editor keeps server controls and leaves thinking to agent profi
   context.connectionReason = () => "context unknown — enter the size";
   const rendered = renderConnectionsPage(context);
   const editor = rendered.slice(rendered.indexOf('<section class="connection-editor model-editor"'));
-  const sampling = editor.match(/<details class="connection-sampling"[^>]*><summary>([^<]+)<\/summary>/);
+  const sampling = editor.match(/<section class="connection-sampling"[^>]*><h4>([^<]+)<\/h4>/);
   assert.equal(sampling?.[1], "Sampling");
-  assert.doesNotMatch(sampling?.[0] || "", /\sopen(?:\s|>)/);
-  const visible = editor.slice(0, editor.indexOf('<details class="connection-sampling"'));
+  assert.match(sampling?.[0] || "", /connection-sampling/);
+  const visible = editor.slice(0, editor.indexOf('<section class="connection-sampling"'));
   for (const word of ["Name", "model", "context size", "reads images", "Probe mode", "Reasoning control", "Reasoning cap", "Compact at (%)"]) {
     assert.ok(visible.includes(word), word);
   }

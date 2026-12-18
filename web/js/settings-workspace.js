@@ -21,7 +21,12 @@ function folders() {
 }
 
 function operatorFilesFolder() {
-  const bytes = (value) => Number.isSafeInteger(value) ? `${value.toLocaleString("en-US")} bytes` : "—";
+  const bytes = value => {
+    if (!Number.isSafeInteger(value)) return "—";
+    if (value === 0) return "0 KB";
+    const unit = value >= 1073741824 ? [1073741824, "GB"] : value >= 1048576 ? [1048576, "MB"] : [1024, "KB"];
+    return `${Math.max(.1, value / unit[0]).toLocaleString("en-US", { maximumFractionDigits: 1 })} ${unit[1]}`;
+  };
   const files = Number(operatorFileState.attachment_files || 0);
   const dir = store.sessions[store.active]?.workspace || store.config.workspace || "";
   const found = operatorFileState.instruction_found || [];

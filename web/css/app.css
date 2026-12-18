@@ -1282,6 +1282,7 @@
   flex-wrap: wrap;
   gap: var(--s2);
   margin-bottom: var(--s4);
+  position: sticky; top: 0; z-index: 2; background: var(--bezel); padding-block: var(--s1);
 }
 .settings-page-line, .settings-note { max-inline-size: 66ch; }
 .setting-row {
@@ -2925,7 +2926,7 @@
 /* Related controls share the available Settings width. */
 .settings-field-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--s2) var(--s3);
   min-inline-size: 0;
 }
@@ -2941,7 +2942,29 @@
 }
 .settings-field-grid .setting-row .settings-note,
 .settings-field-grid .setting-row .field-error { margin-inline-start: 0; }
-.settings-field-grid .setting-row .control-note { flex-basis: 100%; }
+.settings-field-grid > .settings-note, .settings-field-grid > .field-error { grid-column: 1 / -1; }
+.settings-field-grid .setting-row .control-note { flex-basis: auto; }
+.settings-field-grid .setting-row input.number { width: 100%; flex: 1; min-width: 0; }
+.setting-number-shell, .setting-readout {
+  display: flex; align-items: center; width: 100%; min-width: 0; min-height: 30px;
+  background: var(--well); border: 1px solid var(--raised-edge); border-radius: 2px;
+}
+.setting-number-shell > input { border: 0 !important; background: transparent !important; }
+.setting-number-shell > .control-note, .setting-readout > .control-note {
+  color: var(--mute); padding-inline: var(--s1); font-size: 11px; line-height: 1.2;
+  min-width: 0; max-width: 55%; overflow-wrap: anywhere; margin-left: auto;
+}
+.setting-readout > output { padding-inline: var(--s2); }
+.connection-server-fields > .setting-row:has([data-server-field="base_url"]),
+.connection-server-fields > .setting-row:has([data-server-field="fallback"]),
+.connection-server-fields > .setting-row:has([data-server-field="start_command"]),
+.connection-server-fields > .setting-row:has([data-server-field="stop_command"]) { grid-column: span 2; }
+.server-key-field > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s1); }
+.settings-field-grid > .setting-row:last-child:nth-child(4n + 1) { grid-column: 1 / -1; }
+.settings-field-grid > .setting-row:nth-last-child(2):nth-child(4n + 1),
+.settings-field-grid > .setting-row:last-child:nth-child(4n + 2),
+.settings-field-grid > .setting-row:last-child:nth-child(4n + 3) { grid-column: span 2; }
+.settings-field-grid > .compaction-lines { grid-column: span 2; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--s2); }
 .settings-field-grid .setting-row select, .settings-field-grid .secret-control {
   min-inline-size: 0;
   max-inline-size: 100%;
@@ -2969,9 +2992,13 @@
 .settings-content .tool-limits { grid-column: 1 / -1; }
 @container (max-width: 820px) {
   .settings-field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-field-grid > .setting-row:nth-child(n) { grid-column: auto; }
+  .settings-field-grid > .setting-row:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @container (max-width: 560px) {
   .settings-field-grid { grid-template-columns: minmax(0, 1fr); }
+  .settings-field-grid > .setting-row:nth-child(n), .settings-field-grid > .compaction-lines { grid-column: 1 / -1; }
+  .settings-field-grid > .compaction-lines { grid-template-columns: minmax(0,1fr); }
   .server-card .models-table { --model-columns: minmax(0, 1fr); }
   .server-card .model-row { grid-template-columns: minmax(0, 1fr); }
   .server-card .model-row .connection-actions { justify-content: flex-start; }

@@ -114,7 +114,7 @@ function shell(page, context) {
 	};
 	const operatorView = operatorStatusView(operatorIdentity);
 	const operatorExpiry = operatorExpiryText(operatorIdentity);
-	const askUntrustedOperator = store.config.shell?.ask_untrusted_operator !== false;
+	const askUntrustedOperator = context.currentValue("shell.ask_untrusted_operator", store.config.shell?.ask_untrusted_operator !== false);
 	const untrustedOperatorLabel = "Ask before running as me after reading untrusted content.";
 	const lanEnabled = !!store.config.shell?.allow_local_network;
 	const trustedFolders = Array.isArray(store.config.shell?.trusted_folders) ? store.config.shell.trusted_folders : [];
@@ -147,13 +147,13 @@ function shell(page, context) {
 	// ready, which includes the identity being off by choice — so a deliberate setting
 	// looked like a fault with a repair panel hanging open under it. It opens when
 	// something is actually wrong with an identity that is on, or being turned on.
-	const identityOn = !!service.enabled;
+	const identityOn = context.pendingValue("service-identity", !!service.enabled);
 	const setupOpen = (identityOn || serviceAccountBusy) && serviceAccountStatus.state !== "ready";
 	const identityAlarm = (identityOn || serviceAccountBusy) && serviceAccountStatus.loaded && serviceAccountStatus.state !== "ready";
 	const serviceLogHref = serviceAccountLog ? encodeURI(`file:///${serviceAccountLog.replaceAll("\\", "/")}`) : "";
 	const serviceStepLines = serviceAccountSteps.map((line) => `<p class="account-status">${html(line)}</p>`).join("");
   // item 34g: experimental, off unless he turns it on
-  const quickCheck = !!store.config.shell?.quick_check_untrusted;
+  const quickCheck = context.currentValue("shell.quick_check_untrusted", !!store.config.shell?.quick_check_untrusted);
   const quickCheckTip = "Makes one extra model call before each approval prompt that follows untrusted content, to check the command against what you asked for. Fewer prompts while on; more load on the model.";
   const parts = {
 	permissions: () => `${row("run as me", `<button type="button" class="settings-operator-status" data-action="operator-context" aria-pressed="${operatorView.active}" aria-label="${attr(operatorView.label)}"><img src="${operatorView.src}" srcset="${operatorView.srcset}" width="24" height="24" alt=""><span>${operatorView.active ? "Stop running everything as me" : "Run everything as me for 20 minutes"}</span></button><div class="settings-run-as-you-caption">${operatorExpiry ? html(operatorExpiry) : "Runs the command as you, outside the service account's limits."}</div>`, "settings-run-as-you")}
@@ -313,11 +313,11 @@ function brokerRows() {
 	const status = brokerStatus || {};
 	const offer = status.offer || {};
 	const state = {
-		"not paired": "NOT PAIRED",
+		"not paired": "Not paired",
 		"broker unreachable": "PAIRED — BROKER UNREACHABLE",
 		"holding": "PAIRED — HOLDING, PHONE NOT CONNECTED",
 		"phone connected": "PAIRED — PHONE CONNECTED",
-	}[status.state] || String(status.state || "NOT PAIRED").toUpperCase();
+	}[status.state] || String(status.state || "Not paired");
 	const lamp = status.state === "phone connected" ? "live" : status.state === "broker unreachable" ? "alarm" : "";
 	// item 352: the linked phone's route as this PC pinned it — `direct` or `relay`, nothing else
 	const route = status.state === "phone connected" && (status.route === "direct" || status.route === "relay") ? status.route : "";

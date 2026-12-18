@@ -6,6 +6,7 @@ function render(status, message = "", notificationEditing = false) {
 	return renderNotificationsPage({
 		notificationStatus: status,
 		notificationBusy: false,
+    currentValue: (_path, saved) => saved,
 		notificationEditing,
 		notificationMessage: message,
 		notificationAlarm: false,

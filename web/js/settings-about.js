@@ -3,9 +3,9 @@ import { renderMarkdown } from "./markdown.js";
 const referenceSource = typeof document === "undefined" ? null : document.getElementById("reference-source");
 if (referenceSource) renderMarkdown(document.getElementById("reference-text"), referenceSource.value);
 
-let store, row, toggle, html, signInStart, subhead;
+let store, row, toggle, html, signInStart, subhead, pendingValue;
 function useSettingsContext(context) {
-  ({ store, row, toggle, html, signInStart, subhead = () => "" } = context);
+  ({ store, row, toggle, html, signInStart, pendingValue = (_key, value) => value, subhead = () => "" } = context);
 }
 function telemetry() {
   return toggle("telemetry.enabled", "anonymous diagnostics", store.config.telemetry?.enabled !== false);
@@ -92,7 +92,7 @@ function about() {
     ? `<button type="button" data-action="install-update" ${update.installing ? "disabled" : ""}>${update.installing ? "Starting…" : "Update"}</button>`
     : "";
   const checked = update.checked_at ? new Date(update.checked_at).toLocaleString() : "never";
-  const started = store.server_started_at ? new Date(store.server_started_at).toLocaleString() : "unknown", signInEnabled = !!signInStart?.enabled, signInError = signInStart?.error || "", signInSwitch = `<button type="button" role="switch" aria-checked="${signInEnabled}" aria-label="Start when I sign in" class="switch ${signInEnabled ? "on" : ""}" data-action="sign-in-start" ${signInStart?.busy || !signInStart?.loaded ? "disabled" : ""}></button>`;
+  const started = store.server_started_at ? new Date(store.server_started_at).toLocaleString() : "unknown", signInEnabled = pendingValue("sign-in-start", !!signInStart?.enabled), signInError = signInStart?.error || "", signInSwitch = `<button type="button" role="switch" aria-checked="${signInEnabled}" aria-label="Start when I sign in" class="switch ${signInEnabled ? "on" : ""}" data-action="sign-in-start" ${signInStart?.busy || !signInStart?.loaded ? "disabled" : ""}></button>`;
   return `${subhead("This install")}${row("version", `<code class="settings-build-text">${html(`${tag} · ${commit}${build.dirty ? " · dirty" : ""} · ${signatureWord}`)}</code>`)}
     ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer" data-release-history>GitHub Releases</a>')}
     ${row("server", `<span class="settings-server-value">server started <time class="settings-server-started">${html(started)}</time>, ${html(tag)}</span>`)}

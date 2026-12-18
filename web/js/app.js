@@ -398,7 +398,8 @@ function renderAgentConnection(agent) {
   if (editingPrompt && !prompt.disabled) prompt.focus({ preventScroll: true });
 }
 
-export async function editAgent(action, value = "") {
+export async function editAgent(action, value = "", agentID = "") {
+  if (agentID) selectedAgent = agentID;
   const agent = (store.config.agents || []).find((value) => agentKey(value) === selectedAgent);
   if (!agent && action !== "add") return;
   const read = (field) => roleTable.querySelector(`[data-field="${field}"]`);

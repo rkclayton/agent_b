@@ -14,27 +14,18 @@ test("the settings sheet has no sheet-wide Save and has only its close x", () =>
   assert.match(settings, /<div class="settings-head-actions"><button type="button" data-action="close" aria-label="Close" title="Close">×<\/button><\/div>/);
 });
 
-test("preferences commit on Enter, blur, toggle or selection", () => {
-  assert.doesNotMatch(settings, /explicitSavePaths|data-action="save-setting"|unsaved/i);
-  assert.match(settings, /event.key === "Enter"[\s\S]{0,400}event.target.blur\(\)/);
-  assert.match(settings, /setTimeout\(\(\) => void applySetting\(path\), 0\)/);
-  assert.match(settings, /if \(button.closest\("\.connection-editor"\)\) return render\(\);\s*return void applySetting\(path\);/);
-  assert.match(settings, /else await applySetting\(path\)/);
-  const inputListener = settings.slice(settings.indexOf('sheet.addEventListener("input"'), settings.indexOf("subscribe((_state, event)"));
-  assert.doesNotMatch(inputListener, /applySetting|saveSettings/);
-});
-
-test("a single preference commits only its own path and renders its refusal by the field", () => {
-  assert.match(settings, /const ok = await saveSettings\(\[path\]\);/);
-  assert.match(settings, /Array\.isArray\(pathPrefix\) \? pathPrefix\.includes\(path\)/);
+test("preferences are drafts until page Save", () => {
+  assert.match(settings, /data-action="settings-save"/);
+  assert.match(settings, /const paths = dirtyPaths\(\)/);
+  assert.match(settings, /await saveSettings\(paths, true\)/);
   assert.match(settings, /errors\.set\(field, error.message\)/);
-  assert.match(settings, /problem \? errorMarkup\(problem, `field:\$\{path\}`\) : note/);
+  const listeners = settings.slice(settings.indexOf('sheet.addEventListener("input"'), settings.indexOf("subscribe((_state, event)"));
+  assert.doesNotMatch(listeners, /applySetting|saveSettings/);
 });
 
-test("closing Settings commits the active preference through blur", () => {
-  const leave = settings.slice(settings.indexOf("async function leaveSettingsForChat()"), settings.indexOf("function render("));
-  assert.match(leave, /document.activeElement.blur\(\)/);
-  assert.doesNotMatch(leave, /confirm|saveSettings/);
+test("closing Settings prompts to save or discard drafts", () => {
+  assert.match(settings, /async function leaveSettingsForChat\(\) \{\s*if \(!await confirmSettingsDeparture\(\)\) return;/);
+  assert.match(settings, /cancelLabel: "Leave without saving"/);
 });
 
 test("obsolete reserve is not proposed or saved 2yf", () => {

@@ -449,8 +449,8 @@ test("Chat preferences, permissions, model context and storage have their own pa
   assert.match(settings, /permissions: \(\) => renderRunPage\(/);
   assert.match(settings, /models: \(\) => \{[^]*?renderContextPage\(active, context\)/);
   assert.match(settings, /storage: \(\) => renderWorkspacePage\(settingsPageContext\(active\)\)/);
-  assert.match(settings, /menuSetting\("approval\.mode", "approval mode"/);
-  assert.match(settings, /<strong\$\{appearance\(option\)\}>\$\{html\(option\.label\)\}<\/strong>\$\{option\.detail/);
+  assert.match(settings, /field\("approval\.mode", "Approval mode"/);
+  assert.match(settings, /data-path="approval.mode" data-value=/);
 });
 
 test("user messages are right-side composer-matched bubbles without changing other rows 2sl", () => {

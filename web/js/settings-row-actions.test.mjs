@@ -33,15 +33,16 @@ test("each model row exposes duplicate and remove", () => {
   assert.match(row, /connectionIcons\.trash\} Remove/);
   // Item 2px CHECK 1: the header holds no input element.
   const headerStart = source.indexOf('<div class="${rowClass}"');
-  const header = source.slice(headerStart, source.indexOf("</div>${opened ? modelDetail", headerStart));
+  const header = source.slice(headerStart, source.indexOf("</div>${modelDetail", headerStart));
   assert.ok(headerStart >= 0 && header.includes("connection-summary"), "model row is missing");
   assert.doesNotMatch(header, /<input|<select|<textarea/, "the header holds an input");
 });
 
-test("the model detail owns Save and keeps Duplicate and Remove on the row", () => {
+test("the page owns Save and keeps Duplicate and Remove on the row", () => {
   const source = sources["settings-connections.js"];
   const editor = source.slice(source.indexOf("function connectionFields("), source.indexOf("function modelRow("));
-	assert.match(editor, /connectionFormActions\("connection", id\)/);
+	assert.doesNotMatch(editor, /connectionFormActions/);
+  assert.match(sources["settings.js"], /data-action="settings-save"/);
 	assert.doesNotMatch(editor, /data-action="duplicate-connection"/, "Duplicate survived in the editor");
 	assert.doesNotMatch(editor, /data-action="remove-connection"/, "Remove moved into the editor");
 	assert.match(editor, /data-action="measure-connection"/, "Eval lost its home in the editor");
@@ -54,16 +55,13 @@ test("Test, Eval and Recommended are on the model without opening Sampling", () 
   assert.match(primary, /data-action="probe"[^]*"Test"/);
   assert.match(evaluation, /"Eval"[^]*>Recommended</);
   assert.equal((evaluation.match(/<button/g) || []).length, 2);
-  assert.match(source, /class="settings-actions model-settings-actions"[^]*\$\{evaluationActions\}[^]*<details class="connection-sampling"/);
+  assert.match(source, /class="settings-actions model-settings-actions"[^]*\$\{evaluationActions\}[^]*<section class="connection-sampling"/);
 });
 
-test("server and model editors commit only on their form Save", () => {
-  assert.match(all, /data-action="edit-\$\{kind\}-save"/);
-  assert.match(all, /data-action="edit-\$\{kind\}-cancel"/);
-  assert.match(sources["settings.js"], /action === "edit-connection-save" && !await saveSettings\(paths, true\)/);
-  assert.match(sources["settings.js"], /action === "edit-connection-cancel"\) discardConnectionDrafts\(paths\)/);
-  assert.match(sources["settings.js"], /fillFromPickedModel\(id, event\.target\.value\);\s*render\(\)/);
-  assert.match(sources["settings.js"], /input.closest\("\.connection-editor"\) \|\| proposedFields.has\(path\)\) return;/);
+test("server and model editors commit only on page Save", () => {
+  assert.doesNotMatch(all, /data-action="edit-\$\{kind\}-save"/);
+  assert.match(sources["settings.js"], /const paths = dirtyPaths\(\)/);
+  assert.match(sources["settings.js"], /await saveSettings\(paths, true\)/);
 });
 
 // Item 2l4 (a) and (d). Not one remove control rewrites its own label any more, and

@@ -34,6 +34,7 @@ test("Notifications separates desktop phone and Discord and exposes each desktop
   const page = renderNotificationsPage({
     notificationStatus: { configured: true, desktop: true, phone: "ready" },
     notificationBusy: false,
+    currentValue: (_path, saved) => saved,
     notificationMessage: "",
     notificationAlarm: false,
     row,

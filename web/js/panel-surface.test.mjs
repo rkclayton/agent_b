@@ -44,7 +44,7 @@ test("Console header omits build identity and Settings owns About", () => {
 test("Settings navigation remains install-global while agent controls live on Agents", () => {
   assert.doesNotMatch(settings, /\["sessions", "Sessions"\]|\["tools", "Tools"\]|\["memory", "Memory"\]|\["session", "Current session"\]/);
   const profiles = fs.readFileSync(new URL("settings-profiles.js", import.meta.url), "utf8");
-  assert.match(profiles, /id="panel-agent-name"/);
+  assert.match(profiles, /data-agent-field="\$\{field\}"/);
   assert.doesNotMatch(index, /id="panel-agent"/);
   // Item 2iq (a): the single connection row became one table, a row per role,
   // built from state rather than sitting in the markup. What the markup must
@@ -54,7 +54,7 @@ test("Settings navigation remains install-global while agent controls live on Ag
   // Item 2iq (a): the state reads lowercase beside its own picker now, in the row
   // for the role it belongs to, rather than as one page-level readout.
   assert.match(script, /data\.field|dataset\.field/);
-  assert.match(settings, /renderSkillsPage\(\{ \.\.\.context, limits \}\)/);
+  assert.match(settings, /renderSkillsPage\(\{ \.\.\.context, selectedAgent: id/);
   assert.doesNotMatch(index, /id="panel-tools"/);
   assert.match(index, /id="flush-memory"/);
 });

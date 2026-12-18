@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { start } from './ui-harness.mjs';
+import { auditLayoutSnapshot, collectLayoutSnapshot } from './layout-gate.mjs';
 
 const [exe, directory] = process.argv.slice(2);
 if (!exe || !directory) throw new Error('usage: node tests/capture-screens.mjs EXE DIRECTORY');
@@ -39,9 +40,30 @@ async function capture(page, name, route) {
 async function attempt(name, work) { try { await work(); } catch (error) { unreachable.push(`${name}: ${String(error.message).split('\n')[0]}`); } }
 async function section(page, id) { await page.evaluate(id => document.dispatchEvent(new CustomEvent('settings.open', { detail: { section: id } })), id); await page.locator('#settings-page').waitFor({ state: 'visible' }); }
 try {
-  for (const width of [1280, 304]) {
+  for (const width of process.argv.includes('--settings-only') ? [1280, 304, 1920] : [1280, 304]) {
     const page = await harness.context.newPage(); await page.setViewportSize({ width, height: width === 304 ? 254 : 860 }); page.setDefaultTimeout(4000);
+    if (process.argv.includes('--settings-only')) await page.route('**/api/credentials**', route => route.request().method() === 'GET'
+      ? route.fulfill({ json: { credentials: [], ssh_hosts: [{name:'fixture-host',address:'example.test',user:'fixture',port:22,key_file:'fixture-key'}] } }) : route.continue());
     await page.goto(`${harness.base}/chat`); await page.waitForTimeout(500);
+    if (process.argv.includes('--settings-only')) {
+      const inventory = {};
+      for (const id of ['models','agents','permissions','credentials','appearance','notifications','devices','storage','activity','about']) {
+        await attempt(`${id} ${width}`, async () => {
+          await section(page, id);
+          await page.waitForTimeout(150);
+          inventory[id] = await page.locator('.settings-content').evaluate(content => Array.from(content.querySelectorAll('input,select,textarea,button')).filter(node => node.checkVisibility()).map(node => ({
+            field: node.dataset.path || node.dataset.serverField || node.dataset.action || node.id || node.getAttribute('aria-label') || node.textContent.trim(),
+            kind: node.getAttribute('role') === 'switch' ? 'switch' : node.matches('input,textarea') ? 'box' : node.matches('select') ? 'dropdown' : node.dataset.action === 'config-choice' ? 'choice' : 'action',
+            save: node.dataset.path || node.dataset.serverField ? 'page Save' : 'action',
+          })));
+          const findings = auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, '.settings-content'));
+          if (findings.length) unreachable.push(`${id} ${width}: ${JSON.stringify(findings)}`);
+          await capture(page, id, `Settings > ${id}`);
+        });
+      }
+      await writeFile(join(root, `settings-controls-${width}.json`), JSON.stringify(inventory, null, 2));
+      await page.close(); continue;
+    }
     await page.evaluate(async () => { const { store, reduce } = await import(performance.getEntriesByType('resource').map(entry => entry.name).find(name => name.endsWith('/js/bus.js'))); globalThis.captureState = { ...store }; reduce({ type: 'snapshot', data: { ...store, incremental: false, sessions: {} } }); });
     await attempt('main empty', () => capture(page, 'main-empty', 'Open /chat without selecting a chat'));
     await page.evaluate(async () => { const { reduce } = await import(performance.getEntriesByType('resource').map(entry => entry.name).find(name => name.endsWith('/js/bus.js'))); reduce({ type: 'snapshot', data: { ...globalThis.captureState, incremental: false } }); });

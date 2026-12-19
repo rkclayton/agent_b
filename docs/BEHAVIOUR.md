@@ -208,7 +208,7 @@ write internal/nativepolicy/native_windows.go 2
 write internal/operatorfiles/manager.go 12
 write internal/profiles/manager.go 9
 write internal/projection/file.go 5
-write internal/projection/persisted_cache.go 9
+write internal/projection/persisted_cache.go 5
 write internal/projectorpins/pins.go 6
 write internal/projectorpins/sweep.go 1
 write internal/serviceaccount/manager_windows.go 3

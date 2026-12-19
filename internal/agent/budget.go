@@ -173,6 +173,9 @@ func (b *Budgeter) MeasureWithBusy(ctx context.Context, connection *config.Conne
 }
 
 func (b *Budgeter) measureOrEstimate(ctx context.Context, connection *config.Connection, s *session.Session, global config.GlobalContext, in budgetInput, markRequest bool, onBusy func(error)) (events.Budget, error) {
+	if connection.Context.Accounting != "" {
+		global.Accounting = connection.Context.Accounting
+	}
 	result, err := b.measure(ctx, connection, s, global, in, markRequest)
 	if err == nil || ctx.Err() != nil {
 		return result, err

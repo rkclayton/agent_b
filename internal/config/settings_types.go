@@ -66,9 +66,10 @@ type Reasoning struct {
 	MaxTokens    int      `json:"max_tokens,omitempty"`
 }
 type Context struct {
-	NCtx              int `json:"n_ctx"`
-	ReserveOutput     int `json:"-"` // Legacy in-memory field; never used as a setting.
-	ReplyReserveLimit int `json:"-"` // Run-local cap for a verified window.
+	Accounting        string `json:"accounting,omitempty"`
+	NCtx              int    `json:"n_ctx"`
+	ReserveOutput     int    `json:"-"` // Legacy in-memory field; never used as a setting.
+	ReplyReserveLimit int    `json:"-"` // Run-local cap for a verified window.
 	// AnswerCeilingSeconds bounds ONE answer, never a run or a chat:
 	// the operator spent 672 seconds on a single turn that was then thrown away.
 	// Zero means no ceiling, which is what every existing configuration says.

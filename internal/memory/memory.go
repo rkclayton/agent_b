@@ -165,7 +165,7 @@ func (m *Manager) FolderPath(workspace string) (string, error) {
 // Settings addresses an agent by its current name. A chat uses its persisted owner ID.
 func (m *Manager) memoryAgent(id string) (config.Agent, bool) {
 	for _, agent := range m.cfg().Agents {
-		if id != "" && config.ValidAgentOwnerID(agent.OwnerID) && (agent.OwnerID == id || config.AgentID(agent.Name) == id) {
+		if id != "" && config.ValidAgentOwnerID(agent.OwnerID) && (agent.OwnerID == id || agent.StableID() == id) {
 			return agent, true
 		}
 	}
@@ -179,7 +179,7 @@ func (m *Manager) OwnerTarget(id string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if a.Private && config.AgentID(a.Name) != "agent_b" {
+	if a.Private && a.StableID() != "agent_b" {
 		return m.ownerNotesPath(a.OwnerID), true
 	}
 	return m.SharedPath(), true
@@ -237,7 +237,7 @@ func (m *Manager) ShareableNotes() ([]ShareableNote, error) {
 		}
 	}
 	for _, agent := range m.cfg().Agents {
-		id := config.AgentID(agent.Name)
+		id := agent.StableID()
 		if agent.OwnerID == "" {
 			continue
 		}
@@ -339,7 +339,7 @@ func replaceMemoryFile(path, body string) error {
 	return os.Rename(temporary.Name(), path)
 }
 func (m *Manager) TargetPath(agentID string) string {
-	if agent, ok := m.memoryAgent(agentID); ok && agent.Private && config.AgentID(agent.Name) != "agent_b" {
+	if agent, ok := m.memoryAgent(agentID); ok && agent.Private && agent.StableID() != "agent_b" {
 		return m.AgentPath(agentID)
 	}
 	return m.SharedPath()
@@ -367,7 +367,7 @@ func (m *Manager) LoadAgent(ctx context.Context, agentID, connectionID string) (
 		shared = strings.TrimSpace(shared + "\n\n" + profile)
 	}
 	agent, private := m.memoryAgent(agentID)
-	if !private || !agent.Private || config.AgentID(agent.Name) == "agent_b" {
+	if !private || !agent.Private || agent.StableID() == "agent_b" {
 		return shared, path, nil
 	}
 	own, _, err := m.load(ctx, m.AgentPath(agentID), connectionID, "Private notes for "+agent.Name+":")
@@ -443,7 +443,7 @@ func (m *Manager) ReadForAgent(agentID string) (string, error) {
 		shared = strings.TrimSpace(shared + "\n" + profile)
 	}
 	agent, ok := m.memoryAgent(agentID)
-	if !ok || !agent.Private || config.AgentID(agent.Name) == "agent_b" {
+	if !ok || !agent.Private || agent.StableID() == "agent_b" {
 		return shared, nil
 	}
 	private, err := m.readPath(m.AgentPath(agentID))

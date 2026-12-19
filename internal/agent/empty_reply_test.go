@@ -143,7 +143,7 @@ func streamReply(t *testing.T, w http.ResponseWriter, text string) {
 	writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": text}, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 2}})
 }
 
-func TestUnreachableMainFallsBackWithNoticeAndNextMessageReturnsToMain2ro(t *testing.T) {
+func TestUnreachableChosenModelDoesNotSwitch3au(t *testing.T) {
 	var mainUp atomic.Bool
 	var mainCalls, backupCalls atomic.Int32
 	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -162,34 +162,28 @@ func TestUnreachableMainFallsBackWithNoticeAndNextMessageReturnsToMain2ro(t *tes
 	defer backup.Close()
 	runner, item, bus, _ := fallbackConnectionFixture(t, main.URL, backup.URL, "backup", 32768)
 	item.Append(events.Message{ID: "u1", Role: "user", Content: "first", Category: "history"})
-	if reason, detail, _ := runner.Run(context.Background(), item, "r1"); reason != "done" || detail != "" {
-		t.Fatalf("fallback run=(%q,%q)", reason, detail)
+	if reason, detail, _ := runner.Run(context.Background(), item, "r1"); reason == "done" || detail == "" {
+		t.Fatalf("unreachable run=(%q,%q)", reason, detail)
 	}
-	if mainCalls.Load() != 4 || backupCalls.Load() != 1 {
+	if mainCalls.Load() != 4 || backupCalls.Load() != 0 {
 		t.Fatalf("calls main=%d backup=%d", mainCalls.Load(), backupCalls.Load())
 	}
-	notice := "Main did not answer — continuing on Backup"
-	found := false
 	for _, event := range bus.Recent(item.ID) {
-		if event.Type == events.SessionUpdated {
-			data, _ := event.Data.(map[string]any)
-			found = found || data["notice"] == notice
+		if event.Type == events.SessionUpdated && strings.Contains(fmt.Sprint(event.Data), "continuing on") {
+			t.Fatalf("unexpected fallback notice: %#v", event.Data)
 		}
-	}
-	if !found {
-		t.Fatalf("notice %q was not journalled", notice)
 	}
 	mainUp.Store(true)
 	item.Append(events.Message{ID: "u2", Role: "user", Content: "second", Category: "history"})
 	if reason, detail, _ := runner.Run(context.Background(), item, "r2"); reason != "done" || detail != "" {
 		t.Fatalf("next run=(%q,%q)", reason, detail)
 	}
-	if mainCalls.Load() != 5 || backupCalls.Load() != 1 {
+	if mainCalls.Load() != 5 || backupCalls.Load() != 0 {
 		t.Fatalf("next message calls main=%d backup=%d", mainCalls.Load(), backupCalls.Load())
 	}
 }
 
-func TestFallbackThatCannotFitNamesBothConnectionsAndSizes2ro(t *testing.T) {
+func TestUnavailableModelDoesNotContactSmallerAlternate3au(t *testing.T) {
 	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "unavailable", http.StatusBadGateway) }))
 	defer main.Close()
 	var backupCalls atomic.Int32
@@ -198,7 +192,7 @@ func TestFallbackThatCannotFitNamesBothConnectionsAndSizes2ro(t *testing.T) {
 	runner, item, _, _ := fallbackConnectionFixture(t, main.URL, backup.URL, "backup", 64)
 	item.Append(events.Message{ID: "u1", Role: "user", Content: strings.Repeat("large request ", 200), Category: "history"})
 	reason, detail, _ := runner.Run(context.Background(), item, "r1")
-	if reason != "context_exhausted" || !strings.Contains(detail, "Main (32768 tokens)") || !strings.Contains(detail, "Backup (64 tokens)") || !strings.Contains(detail, "request") {
+	if reason == "done" || detail == "" {
 		t.Fatalf("run=(%q,%q)", reason, detail)
 	}
 	if backupCalls.Load() != 0 {

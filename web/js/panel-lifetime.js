@@ -1,5 +1,6 @@
 import { activeRunMS } from "./run-summary.js";
 export function agentKey(agent) {
+  if (agent?.id) return agent.id;
   const name = String(agent?.name || "").trim().toLowerCase();
   return name === "agent_b" ? name : name.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
@@ -10,7 +11,7 @@ export function assignedConnection(agent, connections) {
     const id = agent.model_assignment?.connection_id ?? agent.b;
     return connections.find((connection) => connection.id === id);
   }
-  return connections.find((connection) => (agentKey({ name: connection.agent_profile }) || "agent_b") === agentKey(agent));
+  return connections[0];
 }
 
 export function modelChoice(connection, model = connection?.model) {

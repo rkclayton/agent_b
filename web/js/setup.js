@@ -399,11 +399,11 @@ async function finish() {
   try {
     try { await saveCheckedConnection(); } catch (error) { void setupStep("connection_saved", "other"); throw error; }
     if (addingFromSettings) {
-      if (returnAgent) await request(`/api/agents/${encodeURIComponent(returnAgent)}/connection`, { action: "set", role: "b", connection_id: connectionID });
+
       location.href = settingsReturn();
       return;
     }
-    const patch = { agents: savedConnectionAgents(connectionID), telemetry: { ...(snapshot.config?.telemetry || {}), enabled: telemetryChoice } };
+    const patch = { agents: savedConnectionAgents(), telemetry: { ...(snapshot.config?.telemetry || {}), enabled: telemetryChoice } };
     snapshot.config = await request("/api/config", patch);
     await setupStep("connection_saved");
     snapshot = await request("/api/state", undefined, "GET");
@@ -411,7 +411,7 @@ async function finish() {
     const agent = snapshot.config?.agents?.[0];
     if (!Object.keys(snapshot.sessions || {}).length && agent) {
       const agentID = agentKey(agent);
-      const created = await request("/api/sessions", { label: "main", agent_id: agentID });
+      const created = await request("/api/sessions", { label: "main", agent_id: agentID, connection_id: connectionID });
       location.href = `/chat?session=${encodeURIComponent(created.id || created.session?.id || "main")}`;
       return true;
     }
@@ -421,10 +421,10 @@ async function finish() {
   finally { saving = false; render(); }
 }
 
-function savedConnectionAgents(id) {
+function savedConnectionAgents() {
   const [current, ...others] = snapshot.config?.agents || [];
   const agent = current || { name: "Agent_b", toolset: fullTools };
-  return [{ ...agent, model_assignment: { connection_id: id } }, ...others];
+  return [agent, ...others];
 }
 
 function progressText() { const done = Number(installState?.downloaded_bytes || 0), total = Number(installState?.total_bytes || 0); return total > 0 ? `${bytes(done)} of ${bytes(total)}` : ""; }

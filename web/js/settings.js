@@ -75,6 +75,9 @@ let memorySelectionKey = "";
 let ownedSkillsView;
 const agentData = new Map();
 let agentDataKey = "";
+let memoryAgent = "";
+let newAgent = null;
+let newAgentBaseline = "";
 let languageSetup = { key: "", rows: [], error: "" }, languageRequest = 0, languageTimer;
 const detailTexts = new Map();
 let errorPanel = "";
@@ -115,6 +118,10 @@ let credentialQuery = "";
 let browserDataBytes = null;
 let storageUsage = null;
 let storageDeleteResult = "";
+function attr(value) {
+  return html(value);
+}
+
 let newModel = null;
 const checkingWindows = new Set(), windowErrors = new Map();
 const capabilityWrites = new Set();
@@ -144,7 +151,7 @@ let settingsSaving = false;
 let settingsSaveDone = Promise.resolve();
 let settingsSaveMessage = "";
 let settingsSaveAlarm = false;
-let activeSection = "models";
+let activeSection = "agents";
 let imageTimingRequest = 0, imageReadinessRequest = 0, imageTestController = null, imageTestScope = "";
 let protectedSelect = null;
 let deferredSettingsRender = false;
@@ -172,7 +179,7 @@ const connectionList = () => Array.isArray(store.connections) ? store.connection
 
 // Settings sections in navigation order. Product help reads this same table.
 const sectionLabels = [
-  ["models", "Models", "Agent"], ["agents", "Agents"],
+  ["agents", "Agents & models", "Agent"],
   ["permissions", "Permissions", "Safety"], ["credentials", "Credentials"],
   ["appearance", "Look & voice", "App"], ["notifications", "Notifications"], ["devices", "Devices"], ["storage", "Storage"],
   ["activity", "Activity", "System"], ["about", "About"]
@@ -184,7 +191,7 @@ const sectionLines = {
   credentials: "The agent uses these by name and never sees the secret.",
 };
 // Addresses and callers that still name a page by its earlier id.
-const sectionAliases = { connections: "models", profiles: "agents", users: "agents", chats: "appearance", shell: "permissions", security: "permissions", repos: "storage", phone: "devices", account: "devices", advanced: "about" };
+const sectionAliases = { connections: "agents", models: "agents", profiles: "agents", users: "agents", chats: "appearance", shell: "permissions", security: "permissions", repos: "storage", phone: "devices", account: "devices", advanced: "about" };
 
 // `entry` is what the address asked for, read once by
 // workspace.js before the shell rewrote it. `entry.from` is the view another
@@ -299,11 +306,15 @@ export function initSettings(entry = {}) {
     }
   });
   sheet.addEventListener("input", (event) => {
-    if (event.target.dataset.agentField) { stageAgentField(event.target.dataset.agentId, event.target.dataset.agentField, event.target.value); return; }
+    if(newAgent && event.target.closest("[data-add-agent]") && event.target.name) {
+      newAgent[event.target.name] = event.target.multiple ? [...event.target.selectedOptions].map(option=>option.value) : ["private","skills"].includes(event.target.name) ? event.target.value==="true" : event.target.value; return;
+    }
+    if (event.target.dataset.agentField) { stageAgentField(event.target.dataset.agentId, event.target.dataset.agentField, event.target.multiple ? [...event.target.selectedOptions].map(option=>option.value) : event.target.value); return; }
     if (event.target.id === "discord-webhook-url") { webhookDraft = event.target.value; refreshSaveStatus(); return; }
     const key=event.target.dataset.newField;
     if(newModel && key && key!=="source"){
       newModel[key]=event.target.value;
+      (newModel.edits ||= new Set()).add(key);
       if(key==="model" || key in samplingLimits) updateNewSampling(newModel);
       newModel.test++;
       if(key==="model") newModel.error=newModel.listError||"";
@@ -591,6 +602,7 @@ function render(force = false) {
   deferredSettingsRender = false;
   const active = store.sessions[store.active];
   const priorView = renderedSettingsView;
+  const tableScrolls = [...sheet.querySelectorAll(".agent-model-table-wrap")].map(node=>[node.scrollLeft,node.scrollTop]);
   if (priorView) settingsScroll.set(priorView, sheet.querySelector(".settings-content")?.scrollTop || 0);
   renderedSettingsView = activeSection === "agents"
     ? `agents/${visibleAgentTab()}/${visibleAgentTab() === "roster" ? "" : settingsAgentID()}`
@@ -613,19 +625,16 @@ function render(force = false) {
     // there and this body is only what is shown when it cannot. The availability rule
     // that used to decide whether the tab existed decides that and nothing else: the
     // entry is always here.
-    models: () => {
-      const context = settingsPageContext(active);
-      return (newModel ? addModelForm(newModel) : "") +
-        renderContextPage(active, context) + renderConnectionsPage(context);
-    },
     agents: () => {
+      if (newModel) return addModelForm(newModel);
+      if (newAgent) return addAgentForm();
       const context = settingsPageContext(active);
       const limits = (tool) => renderGeneralPage("limits", active, context, tool);
       context.ownedSkills = ownedSkillsView?.rows || [];
-      return (newModel ? addModelForm(newModel) : "") + renderProfilesPage({
-        ...context, agentData, agentTab: visibleAgentTab(), renderSkills: (id, owned) => renderSkillsPage({ ...context, selectedAgent: id, globalControls: id === agentKey(store.config.agents?.[0]), limits: id === agentKey(store.config.agents?.[0]) ? limits : undefined, ownedSkills: owned || [] }),
+      return renderProfilesPage({
+        ...context, agentData, memoryAgent, agentTab: visibleAgentTab(), renderSkills: (id, owned) => renderSkillsPage({ ...context, selectedAgent: id, globalControls: id === agentKey(store.config.agents?.[0]), limits: id === agentKey(store.config.agents?.[0]) ? limits : undefined, ownedSkills: owned || [] }),
         renderMemoryLimit: () => limits("memory"),
-      });
+      }) + renderConnectionsPage(context) + renderContextPage(active, context);
     },
     sessions: () => renderGeneralPage("sessions", active, settingsPageContext(active)),
     tools: () => renderGeneralPage("tools", active, settingsPageContext(active)),
@@ -670,6 +679,7 @@ function render(force = false) {
     const value = input.id === "discord-webhook-url" ? webhookDraft : input.dataset.newField ? newModel?.api_key : secretValues.get(controlKey(input));
     if (value) input.value = value;
   }
+  [...sheet.querySelectorAll(".agent-model-table-wrap")].forEach((node,index)=>{ if(tableScrolls[index]) node.scrollTo(...tableScrolls[index]); });
   for (const [id, value] of actionDrafts) {
     const input = sheet.querySelector(`#${CSS.escape(id)}`);
     if (input) input.value = value;
@@ -691,6 +701,7 @@ function render(force = false) {
   restoringSettingsFocus = true;
   focusNode?.focus({ preventScroll: true });
   restoringSettingsFocus = false;
+  refreshSaveStatus();
   if (revealCredentialError) {
     revealCredentialError = false;
     contentNode.querySelector('.credential-form [aria-invalid="true"]')?.focus();
@@ -854,6 +865,13 @@ function refreshSaveStatus() {
   }
   const save = sheet.querySelector('[data-action="settings-save"]');
   if (save) save.disabled = pageSaving || settingsSaving || !pageChanged();
+  const discard = sheet.querySelector("[data-action=settings-discard]");
+  if(discard) discard.disabled = pageSaving || settingsSaving || !pageChanged();
+  const changed = new Set(dirtyPaths());
+  for (const cell of sheet.querySelectorAll(".agent-model-table td")) {
+    const fields = [...cell.querySelectorAll("[data-path],[data-agent-field]")];
+    cell.classList.toggle("changed",fields.some(field=>changed.has(field.dataset.path) || pendingActions.has(`${field.dataset.agentId}:agent:${field.dataset.agentField}`)));
+  }
 }
 
 function layOutSettings() {
@@ -891,18 +909,18 @@ function dirtyPaths() {
 }
 function pendingValue(key, saved) { return pendingActions.get(key)?.value ?? saved; }
 function stageAction(key, saved, value, run) {
-  if (Object.is(saved, value)) pendingActions.delete(key);
+  if (JSON.stringify(saved) === JSON.stringify(value)) pendingActions.delete(key);
   else pendingActions.set(key, { value, run });
   refreshSaveStatus();
 }
 function stageAgentField(id, field, value) {
   const agent = (store.config.agents || []).find(item => agentKey(item) === id);
   if (!agent) return;
-  const saved = field === "b" ? assignedConnection(agent, connectionList())?.id || "" : agent[field] ?? (typeof value === "boolean" ? false : "");
+  const saved = field === "tools" ? agent.toolset || [] : agent[field] ?? (typeof value === "boolean" ? false : "");
   const run = () => field === "b" ? api(`/api/agents/${encodeURIComponent(id)}/connection`, { action: "set", role: "b", connection_id: value }) : api("/api/agents", { action: "update", id, [field]: value });
   stageAction(`${id}:agent:${field}`, saved, value, run);
 }
-function pageChanged() { return !!(dirtyPaths().length || pendingActions.size || webhookDraft || newModel?.model || newModel?.base_url && !newModel.source); }
+function pageChanged() { return !!(dirtyPaths().length || pendingActions.size || webhookDraft || newAgent && JSON.stringify(newAgent)!==newAgentBaseline || newModel?.model || newModel?.base_url && !newModel.source); }
 async function savePage() {
   if (pageSaving) return false;
   pageSaving = true;
@@ -911,6 +929,11 @@ async function savePage() {
   finally { pageSaving = false; refreshSaveStatus(); }
 }
 async function savePageChanges() {
+  if (newAgent && JSON.stringify(newAgent)!==newAgentBaseline) {
+    const confirm=sheet.querySelector("[data-action=agent-add-confirm]");
+    if(confirm) await runAction(null,confirm,"agent-add-confirm","");
+    if(newAgent) return false;
+  }
   if (newModel && (newModel.model || newModel.base_url && !newModel.source)) {
     await submitNewModel(newModel, false);
     if (newModel) return false;
@@ -955,7 +978,7 @@ async function confirmSettingsDeparture() {
   if (save === null) return false;
   if (save) return savePage();
   discardConnectionDrafts([...drafts.keys()]); contextDrafts.clear(); pendingActions.clear(); webhookDraft = "";
-  newModel = null;
+  newModel = null; newAgent = null;
   return true;
 }
 
@@ -1018,7 +1041,7 @@ function controlKey(node) {
 // in sectionLabels and so cannot be the active section at all -- and left Agents
 // and Notifications, which an operator reaches from the nav, saying nothing. The
 // test was written second and found it.
-export const perProfileSections = new Set(["models", "agents", "appearance", "notifications"]);
+export const perProfileSections = new Set(["agents", "appearance", "notifications"]);
 
 // separate d connection is configured at all. It decides what the section SHOWS.
 // probePhaseLine turns one discovery attempt into the phase the operator is waiting
@@ -1049,9 +1072,8 @@ function group(name, content, section = "") {
         : ["config"];
   const groupErrors = groupKeys.map((key) => errorMarkup(errors.get(key), `group:${key}`, "settings-group-error field-error")).join("");
   const line = sectionLines[section] ? `<p class="settings-page-line">${sectionLines[section]}</p>` : "";
-  const actions = section === "models" ? '<button type="button" data-action="open-setup" data-server-only="1">Add server</button>' : section === "agents"
-    ? `<button type="button" data-action="agent-add" ${store.replay ? "disabled" : ""}>Add agent</button>` : "";
-  return `<section class="settings-group"><header class="settings-section-heading"><h2>${name}</h2>${actions}<button type="button" data-action="settings-save" ${!pageChanged() || settingsSaving || pageSaving ? "disabled" : ""}>Save</button></header>${line}${scoped}${groupErrors}${content}</section>`;
+  const actions = "";
+  return `<section class="settings-group"><header class="settings-section-heading"><h2>${name}</h2>${actions}${section==="agents" && !newModel && !newAgent ? `<button type="button" data-action="settings-discard" ${pageChanged()?"":"disabled"}>Discard</button>`:""}${section==="agents" && (newModel || newAgent) ? "" : `<button type="button" data-action="settings-save" ${!pageChanged() || settingsSaving || pageSaving ? "disabled" : ""}>Save</button>`}</header>${line}${scoped}${groupErrors}${content}</section>`;
 }
 
 async function refreshWorkspaceState() {
@@ -1078,7 +1100,7 @@ async function refreshPermissionLists() {
 }
 
 function selectSettingsSection(section, agentID = "") {
-  newModel = null;
+  newModel = null; newAgent = null;
   const [path, query] = section.split("?");
   const [requested, tab] = path.split("/");
   const target = requested === "skills" ? "agents" : sectionAliases[requested] || requested;
@@ -1391,21 +1413,29 @@ const samplingLimits = {
   temperature:[0,Infinity], top_p:[0,1], top_k:[0,Infinity], min_p:[0,1], presence_penalty:[-2,2], repeat_penalty:[0,Infinity]
 };
 
+function addAgentForm() {
+  const tools = store.config.agents?.[0]?.toolset || [];
+  return `<section class="agent-add-review" data-add-agent><header class="settings-table-title"><h3>Add agent</h3><button type="button" data-action="agent-add-cancel">Cancel</button><button type="button" data-action="agent-add-confirm">Confirm</button></header>
+    <label>Name <input name="name" class="setting-input" value="${attr(newAgent.name)}"></label>
+    <label>Effort <select name="effort" class="setting-input">${["","low","medium","high"].map(value=>`<option value="${value}" ${newAgent.effort===value?"selected":""}>${value||"Model default"}</option>`).join("")}</select></label>
+    <label>Private <select name="private" class="setting-input"><option value="false" ${!newAgent.private?"selected":""}>No</option><option value="true" ${newAgent.private?"selected":""}>Yes</option></select></label>
+    <label>Tools <select name="tools" multiple class="setting-input">${tools.map(name=>`<option ${newAgent.tools.includes(name)?"selected":""}>${html(name)}</option>`).join("")}</select></label>
+    <label>Skills <select name="skills" class="setting-input"><option value="true" ${newAgent.skills?"selected":""}>On</option><option value="false" ${!newAgent.skills?"selected":""}>Off</option></select></label>
+    <label>Instructions <textarea name="prompt" rows="4" class="setting-input">${html(newAgent.prompt)}</textarea></label></section>`;
+}
 function addModelForm(d) {
-  const row = (label, input) => `<div class="setting-row"><label>${label}</label><div>${input}</div></div>`;
-  const field = (label,key,type="text",extra="") => row(label,`<input class="setting-input" aria-label="${label}" data-new-field="${key}" type="${type}" value="${type==="password"?"":attr(d[key] || "")}" ${extra}>`);
-  const servers = connectionList().map(c=>`<option value="${attr(c.id)}" ${d.source===c.id?"selected":""}>${html(c.label || c.base_url)}</option>`).join("");
-  return `<section class="connection-editor add-model-editor">
-    <div class="settings-table-title"><h3>${d.serverOnly ? "Add server" : "Add model"}</h3><button type="button" data-action="new-model-test" ${d.saving ? "disabled" : ""}>Test</button><button type="button" data-action="new-model-cancel">Remove draft</button></div>
-    ${!d.serverOnly || d.source ? row("Server",`<select aria-label="Server" data-new-field="source" class="setting-input"><option value="">New server</option>${servers}</select>`):""}
-    ${field("Name","label")}
-    ${d.source?"":field("Address","base_url")+field("API key","api_key","password",'autocomplete="off"')}
-    ${row("Model",`<span class="new-model-line"><span class="new-model-choice" data-new-model-choice>${newModelControl(d)}</span>${d.source ? "" : '<button type="button" data-action="new-model-detect">Detect</button>'}</span>`)}
-    ${field("Context size","context","number",'min="1" placeholder="server default"')}
-    <details data-new-sampling ${d.advanced?"open":""}><summary>Sampling</summary>
-    ${Object.keys(samplingLimits).map(k=>field(k.replaceAll("_"," "),k,"number",'step="any" placeholder="server default"')).join("")}</details>
-    <div role="status" class="settings-note inline" data-new-status>${html(d.status||"")}</div>
-  </section>`;
+  const field=(label,key,defaultValue="",type="text",source="default")=>`<label>${label}<input aria-label="${label}" class="setting-input" data-new-field="${key}" type="${type}" value="${type==="password"?"":attr(d[key] ?? defaultValue)}"><small>${html(d.edits?.has(key)?"set by you":source)}</small></label>`;
+  const select=(label,key,value,options,source="default")=>`<label>${label}<select aria-label="${label}" class="setting-input" data-new-field="${key}">${options.map(option=>`<option ${String(d[key]??value)===option?"selected":""}>${attr(option)}</option>`).join("")}</select><small>${html(d.edits?.has(key)?"set by you":source)}</small></label>`;
+  const modelDefaults=d.defaults?.[d.model] || {};
+  const extra = d.review ? `<label>Model <span data-new-model-choice>${newModelControl(d)}</span><small>detected</small></label>
+    ${select("Protocol","protocol","chat-completions",["chat-completions","openai-responses","anthropic-messages"],"detected")}${field("Runs at once","max_concurrent",1,"number")}${field("Timeout (s)","request_timeout_s",900,"number")}
+    ${select("Thinking","thinking","true",["true","false"])}${select("Keep thinking","preserve","true",["true","false"])}${field("Thinking budget","max_tokens",0,"number")}${select("Reads images","reads_images",String(modelDefaults.reads_images || false),["true","false"],"detected")}${select("File handling","attachment_handling","auto",["auto","native","extract"])}
+    ${field("Usable context","context",modelDefaults.context?.n_ctx || "", "number","server")}${field("Compact at","compact_at_pct",.9,"number")}${field("Compact when done","compact_when_done_pct",.65,"number")}${field("Answer limit","answer_ceiling_seconds",0,"number")}${select("Count tokens","accounting","auto",["auto","exact","estimated"])}
+    ${Object.keys(samplingLimits).map(key=>field(key.replaceAll("_"," ")+" · thinking",key,modelDefaults.sampling?.thinking?.[key] ?? "","number","server")+field(key.replaceAll("_"," ")+" · plain","plain_"+key,modelDefaults.sampling?.nonthinking?.[key] ?? "","number","server")).join("")}
+    ${field("Model instructions","system_prompt_override")}${field("Document extractor","extract_url")}${field("Start command","start_command")}${field("Stop command","stop_command")}${field("Stop when idle","stop_when_idle_minutes",0,"number")}${select("Check","probe_mode","full",["full","minimal","off"])}` : "";
+  return `<section class="agent-add-review add-model-editor"><header class="settings-table-title"><h3>Add model — ${d.review?"review":"address"}</h3><button type="button" data-action="new-model-cancel">Cancel</button><button type="button" data-action="${d.review?"new-model-save":"new-model-detect"}">${d.review?"Confirm":"Detect"}</button></header>
+    ${field("Address","base_url")}${field("Key","api_key","","password")}${extra}
+    <div role="status" class="settings-note" data-new-status>${html(d.status||"")}</div></section>`;
 }
 
 function newModelControl(d) {
@@ -1458,6 +1488,7 @@ async function suggestModels(d, detect=false) {
     d.samplingLookup=reply.sampling_lookup;
     if(detect) {
       d.detected=names;
+      d.protocol=reply.protocol || d.protocol || "chat-completions";
       if(names.length) d.model=names[0];
       updateNewModelControl(d);
       newModelStatus(d,names.length?"":"No models listed.");
@@ -1505,8 +1536,23 @@ async function submitNewModel(d,test) {
     if(d.samplingLookup && defaults) published=await selectedSampling(d.source||d.id,base_url,d.api_key,model);
     if(version!==d.test || newModel!==d) return;
     const sampling=mergeSampling(published,values);
+    for (const [key,[min,max]] of Object.entries(samplingLimits)) {
+      const plainKey="plain_"+key;
+      if (!Object.hasOwn(d,plainKey)) continue;
+      const value=d[plainKey]===""?null:Number(d[plainKey]);
+      if (value!==null && (!Number.isFinite(value)||value<min||value>max||key==="top_p"&&value===0||key==="top_k"&&!Number.isInteger(value))) return newModelStatus(d,"Check plain "+key.replaceAll("_"," ")+".");
+      sampling.nonthinking ||= {};
+      sampling.nonthinking[key]=value;
+      if(sampling.nonthinking.from) delete sampling.nonthinking.from[key];
+    }
     const id=d.id, label=d.label?.trim()||model;
-    const data={base_url,model,api_key:d.api_key||undefined,sampling};
+    const data={base_url,model,api_key:d.api_key||undefined,sampling,
+      protocol:d.protocol || "chat-completions",max_concurrent:Number(d.max_concurrent||0),request_timeout_s:Number(d.request_timeout_s||900),
+      reasoning:{enabled:d.thinking!=="false",preserve:d.preserve!=="false",max_tokens:Number(d.max_tokens||0)},
+      reads_images:d.reads_images===undefined ? !!defaults?.reads_images : d.reads_images==="true",
+      attachment_handling:d.attachment_handling || "auto",system_prompt_override:d.system_prompt_override||"",
+      extract_url:d.extract_url||"",start_command:d.start_command||"",stop_command:d.stop_command||"",
+      stop_when_idle_minutes:Number(d.stop_when_idle_minutes||0),probe_mode:d.probe_mode||"full"};
     const path="/api/connections/"+encodeURIComponent(d.source||id);
     if(test) {
       newModelStatus(d,"Testing…");
@@ -1516,7 +1562,7 @@ async function submitNewModel(d,test) {
     }
     const size=context||defaults?.context?.n_ctx||0;
     const config=d.source ? await api(path+"/duplicate",{id,label,model,context_size:size,sampling})
-      : await api("/api/config",{connections:[{id,label,...data,context:size?{n_ctx:size}:undefined}]});
+      : await api("/api/config",{connections:[{id,label,...data,context:{n_ctx:size,compact_at_pct:Number(d.compact_at_pct||0),compact_when_done_pct:d.compact_when_done_pct==null?undefined:Number(d.compact_when_done_pct),answer_ceiling_seconds:Number(d.answer_ceiling_seconds||0),accounting:d.accounting||"auto"}}]});
     d.saved=true;
     reduce({type:"config.changed",data:{config}});
     if(newModel===d){
@@ -1806,6 +1852,10 @@ async function runAction(event, button, action, id) {
 	if (action === "close-error-details") { errorPanel = ""; return render(); }
 	if (action === "close") return void leaveSettingsForChat();
   if (action === "settings-save") return void savePage();
+  if(action==="settings-discard"){
+    discardConnectionDrafts([...drafts.keys()]);contextDrafts.clear();pendingActions.clear();webhookDraft="";
+    settingsSaveMessage="";settingsSaveAlarm=false;return render();
+  }
 	if (action === "effective-prompt") return void openEffectivePrompt(button, store.selection.session_id || store.active);
 	if (action === "delete-all-chats") {
     storageDeleteResult = "";
@@ -1824,7 +1874,29 @@ async function runAction(event, button, action, id) {
     catch (error) { errors.set("browser-data", error.message); }
     render(); return;
   }
-  if (action === "agent-add") return editAgent("add");
+  if (action === "agent-add") { newAgent = {name:"",effort:"",private:false,tools:store.config.agents?.[0]?.toolset || [],skills:true,prompt:""}; newAgentBaseline=JSON.stringify(newAgent); return render(); }
+  if (action === "agent-add-cancel") { newAgent = null; return render(); }
+  if (action === "agent-add-confirm") {
+    const form = sheet.querySelector("[data-add-agent]");
+    const name = form.querySelector("[name=name]").value.trim();
+    if (!name) return;
+    try {
+      await api("/api/agents", {action:"add", name, effort:form.querySelector("[name=effort]").value, private:form.querySelector("[name=private]").value==="true", prompt:form.querySelector("[name=prompt]").value, tools:[...form.querySelector("[name=tools]").selectedOptions].map(option=>option.value), skills_disabled:form.querySelector("[name=skills]").value!=="true"});
+      newAgent = null; agentDataKey = "";
+      reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")});
+    } catch(error) { errors.set("profiles",error.message); }
+    return render();
+  }
+  if (action === "agent-table-memory") { memoryAgent = memoryAgent === id ? "" : id; return render(); }
+  if (action === "model-table-jump") {
+    const cell = [...sheet.querySelectorAll("[data-model-group]")].find(cell=>cell.dataset.modelGroup===id);
+    if(cell) {
+      const wrapper=cell.closest(".agent-model-table-wrap");
+      const frozen=cell.parentElement.firstElementChild.getBoundingClientRect().width;
+      wrapper.scrollLeft += cell.getBoundingClientRect().left-wrapper.getBoundingClientRect().left-frozen;
+    }
+    return;
+  }
   if (action === "agent-card-duplicate" || action === "agent-card-delete") return editAgent(action.endsWith("duplicate") ? "duplicate" : "delete", "", id);
   if (action === "agent-card-toggle" || action === "agent-card-choice") {
     stageAgentField(id, button.dataset.field, action === "agent-card-toggle" ? button.dataset.value === "true" : button.dataset.value);
@@ -2099,7 +2171,7 @@ async function runAction(event, button, action, id) {
     return;
   }
   if(action==="new-model-cancel"){newModel=null;return render()}
-  if(newModel && action==="new-model-detect") return suggestModels(newModel,true);
+  if(newModel && action==="new-model-detect") { if(await suggestModels(newModel,true) && newModel.detected?.length) {newModel.review=true; render();} return; }
   if(newModel && (action==="new-model-test"||action==="new-model-save")) return submitNewModel(newModel,action==="new-model-test");
   if (action === "model-start" || action === "model-stop" || action === "model-remove") {
     try {
@@ -2541,13 +2613,13 @@ async function refreshMeasurement(id) {
       const walking = { line: state.text || "running the briefs", processed: Number(state.processed) || 0, total: Number(state.total) || 0 };
       probeMessages.set(id, { ...(probeMessages.get(id) || {}), harnessWalking: walking });
       if (seat) { seat.querySelector(".wait-line").textContent = walking.line; setWaitProgress(seat, walking); }
-      else if (open && activeSection === "models") render();
+      else if (open && activeSection === "agents") render();
       continue;
     }
     if (!state) continue;
     probeMessages.set(id, { ...(probeMessages.get(id) || {}), measureRunning: false, harnessWalking: null, message: state.error || "", alarm: !!state.error }); // item 356: the grade is shown once, by renderMeasurement
     reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
-    if (open && activeSection === "models") render();
+    if (open && activeSection === "agents") render();
     return;
   }
 }
@@ -3249,9 +3321,6 @@ function connectionReason(connection) {
 
 function html(value) {
   return String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
-}
-function attr(value) {
-  return html(value);
 }
 
 // item 34g: an info mark's tooltip is placed inside the window, at most 280px

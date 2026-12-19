@@ -215,32 +215,33 @@ func TestReusedNameCannotDeleteOldOrAmbiguousChats367(t *testing.T) {
 	}
 	original := f.session.OwnerIDCopy()
 	post(map[string]any{"action": "update", "id": "coder", "name": "Builder"})
-	if got := inventory("builder"); got.Own != 1 || got.Shared != 0 {
+	if got := inventory("coder"); got.Own != 1 || got.Shared != 0 {
 		t.Fatalf("renamed inventory: %+v", got)
 	}
-	post(map[string]any{"action": "delete", "id": "builder"})
+	post(map[string]any{"action": "delete", "id": "coder"})
 	post(map[string]any{"action": "add", "name": "Coder"})
-	replacement, ok := s.ConfigSnapshot().Agent("coder")
-	if !ok || original == "" || original == replacement.OwnerID {
+	replacement := s.ConfigSnapshot().Agents[len(s.ConfigSnapshot().Agents)-1]
+	replacementID := replacement.StableID()
+	if original == "" || original == replacement.OwnerID {
 		t.Fatal("recreated identity")
 	}
-	postAgentConnection(t, s, "coder", `{"action":"set","connection_id":"old"}`)
-	fresh, err := f.registry.Create("Fresh", "coder", f.server.roots.Data)
+
+	fresh, err := f.registry.Create("Fresh", replacementID, f.server.roots.Data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ambiguous, err := f.registry.Create("Ambiguous", "coder", f.server.roots.Data)
+	ambiguous, err := f.registry.Create("Ambiguous", replacementID, f.server.roots.Data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = f.writers.Write(events.New(events.SessionUpdated, ambiguous.ID, "", map[string]string{"agent_id": "builder"})); err != nil {
 		t.Fatal(err)
 	}
-	data := inventory("coder")
+	data := inventory(replacementID)
 	if len(data.Chats) != 1 || data.Chats[0].ID != fresh.ID {
 		t.Fatalf("replacement inventory: %+v", data)
 	}
-	post(map[string]any{"action": "delete", "id": "coder", "remove_data": true, "shared_chats": true, "preview": data.Token})
+	post(map[string]any{"action": "delete", "id": replacementID, "remove_data": true, "shared_chats": true, "preview": data.Token})
 	for _, id := range []string{f.session.ID, ambiguous.ID} {
 		if _, err := os.Stat(filepath.Join(f.writers.ChatDir(), id+".jsonl")); err != nil {
 			t.Fatal(err)

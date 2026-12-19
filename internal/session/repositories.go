@@ -197,7 +197,7 @@ func (r *Registry) removeRepositoryLocked(folder string) error {
 	return nil
 }
 
-func (r *Registry) CreateInRepository(label, agentID, path string) (*Session, error) {
+func (r *Registry) CreateInRepository(label, agentID, path string, model ...string) (*Session, error) {
 	selected, refusal := RepositoryRegistration(r.dataRoot, path)
 	if refusal != "" {
 		return nil, errors.New(refusal)
@@ -210,14 +210,14 @@ func (r *Registry) CreateInRepository(label, agentID, path string) (*Session, er
 	}
 	for _, repo := range repos {
 		if strings.EqualFold(repo.Path, selected) {
-			return r.createLocked(label, agentID, repo.Path, nil, "b", "operator")
+			return r.createInChatFolderLocked(label, agentID, repo.Path, nil, "b", "operator", "", firstModel(model))
 		}
 	}
 	return nil, fmt.Errorf("select a registered repository")
 }
 
 // CreateWithPickedFolder uses the desktop's existing folder registration policy.
-func (r *Registry) CreateWithPickedFolder(label, agentID, folder string) (*Session, error) {
+func (r *Registry) CreateWithPickedFolder(label, agentID, folder string, model ...string) (*Session, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !filepath.IsAbs(folder) {
@@ -235,7 +235,7 @@ func (r *Registry) CreateWithPickedFolder(label, agentID, folder string) (*Sessi
 	if err != nil {
 		return nil, err
 	}
-	item, err := r.createLocked(label, agentID, repo.Path, nil, "b", "operator")
+	item, err := r.createInChatFolderLocked(label, agentID, repo.Path, nil, "b", "operator", "", firstModel(model))
 	if err != nil && !registered {
 		err = errors.Join(err, r.removeRepositoryLocked(path))
 	}

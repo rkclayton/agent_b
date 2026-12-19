@@ -140,8 +140,8 @@ func TestEachChatsRunLandsOnItsOwnConnection2mi(t *testing.T) {
 	if err := registry.SetConnection(onAlpha.ID, "beta"); err != nil {
 		t.Fatal(err)
 	}
-	if got := onAlpha.Snapshot(); got.ConnectionID != "beta" || got.AgentID != "helper" || got.PromptAddendum != "beta profile" || !onAlpha.ToolEnabled("list_dir") || onAlpha.ToolEnabled("read_file") {
-		t.Fatalf("switched chat did not take the connection profile: %+v", got)
+	if got := onAlpha.Snapshot(); got.ConnectionID != "beta" || got.AgentID != "agent_b" || got.PromptAddendum != "alpha profile" || !onAlpha.ToolEnabled("read_file") || onAlpha.ToolEnabled("list_dir") {
+		t.Fatalf("switched chat did not retain its agent profile: %+v", got)
 	}
 	if got := onBeta.Snapshot(); got.ConnectionID != "beta" || got.AgentID != "helper" {
 		t.Fatalf("other chat changed: %+v", got)

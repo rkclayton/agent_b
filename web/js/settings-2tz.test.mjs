@@ -28,7 +28,7 @@ const context = () => ({
 });
 
 test("Agents shows scoped facts on the agent card", () => {
-  const view = { ...context(), selectedAgent: "agent_b", agentData: new Map([["agent_b", { facts: [{ date: "2026-10-12", layer: "private", text: "preference text", reference: "fixture" }] }]]) };
+  const view = { ...context(), selectedAgent: "agent_b", memoryAgent: "agent_b", agentData: new Map([["agent_b", { facts: [{ date: "2026-10-12", layer: "private", text: "preference text", reference: "fixture" }] }]]) };
   const page = renderProfilesPage({ ...view, agentTab: "memory" });
   assert.match(page, /Date[\s\S]*Scope[\s\S]*Fact[\s\S]*Actions/);
   assert.match(page, /2026-10-12[\s\S]*Agent private[\s\S]*preference text/);

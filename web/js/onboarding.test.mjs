@@ -56,11 +56,11 @@ test("close is available throughout and cancels an active local install 2xz", ()
 test("model and agent routing save only after reviewing the test results", () => {
   assert.match(script, /action === "next" && checksReady\(\)\) \{[\s\S]*screen = 3; return render\(\);/);
   assert.equal((script.match(/await saveCheckedConnection\(\)/g) || []).length, 1);
-  assert.match(script, /async function finish\(\) \{[^]*?await saveCheckedConnection\(\);[^]*?returnAgent.*\/connection/);
-  assert.match(script, /model_assignment: \{ connection_id: id \}/);
+  assert.match(script, /async function finish\(\) \{[^]*?await saveCheckedConnection\(\);[^]*?location.href = settingsReturn/);
+  assert.match(script, /connection_id: connectionID/);
   assert.doesNotMatch(script, /agent\.d\s*=/);
   assert.match(script, /if \(action === "finish"\) return finish\(\)/);
-  assert.match(script, /const patch = \{ agents: savedConnectionAgents\(connectionID\), telemetry:/);
+  assert.match(script, /const patch = \{ agents: savedConnectionAgents\(\), telemetry:/);
 });
 
 test("Settings setup omits diagnostics while first run offers it 2xz", () => {

@@ -65,7 +65,7 @@ func (s *Server) removalInventory(ctx context.Context, id string) (agentRemoval,
 	var data agentRemoval
 	cfg := s.ConfigSnapshot()
 	a, ok := cfg.Agent(id)
-	if !ok || id != config.AgentID(a.Name) || id == "agent_b" {
+	if !ok || id != a.StableID() || id == "agent_b" {
 		return data, errors.New("select a removable agent")
 	}
 	if !config.ValidAgentOwnerID(a.OwnerID) {

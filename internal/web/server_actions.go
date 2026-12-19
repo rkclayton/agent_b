@@ -379,7 +379,7 @@ func (s *Server) toggleTool(w http.ResponseWriter, r *http.Request) {
 	var previous config.Agent
 	var changed int
 	for i := range s.cfg.Agents {
-		if config.AgentID(s.cfg.Agents[i].Name) != body.AgentID {
+		if s.cfg.Agents[i].StableID() != body.AgentID {
 			continue
 		}
 		foundAgent = true
@@ -482,7 +482,7 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet && len(parts) == 1 {
 		ledger := s.statsState.Snapshot(a.OwnerID)
-		ledger.AgentID = config.AgentID(a.Name)
+		ledger.AgentID = a.StableID()
 		writeJSON(w, http.StatusOK, ledger)
 		return
 	}
@@ -507,7 +507,7 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 		}
 		s.bus.Publish(events.New(events.StatsCleared, "", "", map[string]any{"agent_id": agentID}))
 		ledger := s.statsState.Snapshot(a.OwnerID)
-		ledger.AgentID = config.AgentID(a.Name)
+		ledger.AgentID = a.StableID()
 		writeJSON(w, http.StatusOK, ledger)
 		return
 	}

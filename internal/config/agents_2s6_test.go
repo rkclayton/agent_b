@@ -88,17 +88,18 @@ func TestAgentsBecomeProfilesAndConnectionsKeepBehavior2t8(t *testing.T) {
 	if len(loaded.Agents) != 5 || loaded.Agents[1].Prompt != "writer prompt" || !loaded.Agents[1].Private || loaded.Agents[1].B != "" || loaded.Agents[1].Model != "" {
 		t.Fatalf("profiles changed: %+v", loaded.Agents)
 	}
-	if got, ok := loaded.AgentConnection("writer", "b"); !ok || got.ID != "beta" || got.Model != "model-b" {
-		t.Fatalf("beta = %+v, %t", got, ok)
+	for _, agent := range loaded.Agents {
+		if agent.ModelAssignment != nil || agent.B != "" || agent.Model != "" {
+			t.Fatalf("legacy assignment survived: %+v", agent)
+		}
 	}
-	if got, ok := loaded.AgentConnection("reviewer", "b"); !ok || got.ID != "alpha" || len(loaded.Connections) != 3 || got.Model != "model-a" {
-		t.Fatalf("shared connection was not preserved: %+v, %t", got, ok)
+	for _, connection := range loaded.Connections {
+		if connection.AgentProfile != "" || connection.Fallback != "" {
+			t.Fatalf("legacy connection binding survived: %+v", connection)
+		}
 	}
-	if got, ok := loaded.AgentConnection("current", "b"); !ok || got.ID != "current" {
-		t.Fatalf("connection-side assignment was lost: %+v, %t", got, ok)
-	}
-	if got, _ := loaded.Agent("missing"); got.ModelAssignment == nil || got.ModelAssignment.ConnectionID != "" {
-		t.Fatalf("unresolved assignment was lost: %+v", got)
+	if len(loaded.Connections) != 3 || loaded.Connections[1].Model != "model-b" {
+		t.Fatal("model catalog changed during migration")
 	}
 	first, err := os.ReadFile(path)
 	if err != nil {

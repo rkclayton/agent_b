@@ -36,9 +36,9 @@ func TestAgentOwnerMigrationSurvivesRenameRestartAndPartialUpgrade367(t *testing
 	if err != nil || migrated {
 		t.Fatalf("reopen: migrated=%t err=%v", migrated, err)
 	}
-	renamed, ok := again.Agent("beta")
-	replacement, exists := again.Agent("alpha")
-	if !ok || !exists || renamed.OwnerID != id || replacement.OwnerID == id {
+	renamed, ok := again.Agent("alpha")
+	replacement, exists := again.Agent(again.Agents[2].StableID())
+	if !ok || !exists || renamed.Name != "Beta" || renamed.OwnerID != id || replacement.OwnerID == id {
 		t.Fatal("name reuse or reopen changed ownership")
 	}
 }

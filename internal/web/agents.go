@@ -10,18 +10,19 @@ import (
 )
 
 type agentRequest struct {
-	RemoveData  bool      `json:"remove_data"`
-	SharedChats bool      `json:"shared_chats"`
-	Preview     string    `json:"preview"`
-	Action      string    `json:"action"`
-	ID          string    `json:"id"`
-	SourceID    string    `json:"source_id"`
-	Name        *string   `json:"name"`
-	Prompt      *string   `json:"prompt"`
-	Tools       *[]string `json:"tools"`
-	Private     *bool     `json:"private"`
-	Thinking    *bool     `json:"thinking"`
-	Effort      *string   `json:"effort"`
+	RemoveData     bool      `json:"remove_data"`
+	SharedChats    bool      `json:"shared_chats"`
+	Preview        string    `json:"preview"`
+	Action         string    `json:"action"`
+	ID             string    `json:"id"`
+	SourceID       string    `json:"source_id"`
+	Name           *string   `json:"name"`
+	Prompt         *string   `json:"prompt"`
+	Tools          *[]string `json:"tools"`
+	Private        *bool     `json:"private"`
+	Thinking       *bool     `json:"thinking"`
+	Effort         *string   `json:"effort"`
+	SkillsDisabled *bool     `json:"skills_disabled"`
 }
 
 func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +66,7 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 	connectionsBefore := append([]config.Connection(nil), s.cfg.Connections...)
 	find := func(id string) int {
 		for i := range s.cfg.Agents {
-			if config.AgentID(s.cfg.Agents[i].Name) == id {
+			if s.cfg.Agents[i].StableID() == id {
 				return i
 			}
 		}
@@ -75,6 +76,9 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 	switch body.Action {
 	case "add", "duplicate":
 		source := find("agent_b")
+		if source < 0 && len(s.cfg.Agents) > 0 {
+			source = 0
+		}
 		if body.Action == "duplicate" && body.SourceID != "" {
 			source = find(body.SourceID)
 		}
@@ -91,14 +95,30 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 		next := s.cfg.Agents[source]
 		next.Name = name
 		next.OwnerID = config.NewAgentOwnerID()
+		next.ID = "agent-" + strings.TrimPrefix(next.OwnerID, "owner_")
 		next.Skills = maps.Clone(next.Skills)
 		if body.Action == "add" {
-			next.Thinking = true
 			next.SkillsDisabled = false
+			if body.SkillsDisabled != nil {
+				next.SkillsDisabled = *body.SkillsDisabled
+			}
+			if body.Prompt != nil {
+				next.Prompt = *body.Prompt
+			}
+			if body.Tools != nil {
+				next.Toolset = append([]string{}, (*body.Tools)...)
+				next.ToolsetCustomized = true
+			}
+			if body.Private != nil {
+				next.Private = *body.Private
+			}
+			if body.Effort != nil {
+				next.Effort = *body.Effort
+			}
 		}
-		next.AssignModel("")
+		next.B, next.Model, next.ModelAssignment = "", "", nil
 		s.cfg.Agents = append(s.cfg.Agents, next)
-		changedID = config.AgentID(next.Name)
+		changedID = next.StableID()
 	case "update":
 		index := find(body.ID)
 		if index < 0 {
@@ -108,6 +128,7 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 		}
 		builtIn := body.ID == "agent_b"
 		next := s.cfg.Agents[index]
+		next.ID = next.StableID()
 		if !builtIn {
 			if body.Name != nil && name == "" {
 				s.mu.Unlock()
@@ -132,14 +153,14 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, "agent_b name, prompt and tools are read-only", "agent")
 			return
 		}
-		if body.Thinking != nil {
-			next.Thinking = *body.Thinking
+		if body.SkillsDisabled != nil {
+			next.SkillsDisabled = *body.SkillsDisabled
 		}
 		if body.Effort != nil {
 			next.Effort = strings.TrimSpace(*body.Effort)
 		}
 		s.cfg.Agents[index] = next
-		changedID = config.AgentID(next.Name)
+		changedID = next.StableID()
 		if body.ID != changedID {
 			for index := range s.cfg.Connections {
 				if config.AgentID(s.cfg.Connections[index].AgentProfile) == body.ID {

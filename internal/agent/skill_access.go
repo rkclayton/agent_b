@@ -23,7 +23,7 @@ func (r *Runner) skillIndex(chat *session.Session, disabled bool) string {
 	}
 	if owner := chat.OwnerIDCopy(); config.ValidAgentOwnerID(owner) {
 		if agent, ok := r.cfg().AgentByOwnerID(owner); ok {
-			return r.skills.Index(config.AgentID(agent.Name))
+			return r.skills.Index(agent.StableID())
 		}
 		return ""
 	}

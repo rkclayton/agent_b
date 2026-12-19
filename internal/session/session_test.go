@@ -446,7 +446,7 @@ func TestRestoreDeletedAgentsUnstartedChatKeepsItsSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := restored.Snapshot()
-	if got.ReadOnlyHistory || got.ConnectionID != connection.ID || got.AgentID != saved.AgentID || got.OwnerID != saved.OwnerID ||
+	if got.ReadOnlyHistory || got.Runnable || got.ConnectionID != saved.ConnectionID || got.AgentID != saved.AgentID || got.OwnerID != saved.OwnerID ||
 		got.PromptAddendum != saved.PromptAddendum || got.AgentMemoryContent != saved.AgentMemoryContent || len(got.Tools) != 1 || !restored.ToolEnabled("todo") {
 		t.Fatal("restoring the chat replaced its retained agent settings")
 	}

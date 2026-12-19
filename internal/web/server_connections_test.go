@@ -139,7 +139,7 @@ func TestTrustedFolderParentsAreReducedWhenConfigLoads2vj(t *testing.T) {
 // Item 2mb (b), (c) and (d): a refused delete says which role holds the
 // connection, on the row that was clicked, and a delete that is refused or not
 // found leaves the configuration exactly as it was.
-func TestARefusedDeleteNamesTheRoleAndLeavesTheSliceAlone2mb(t *testing.T) {
+func TestARefusedDeleteNamesTheChatAndLeavesTheSliceAlone3au(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
 	cfg.Connections = []config.Connection{runnableTestConnection("a"), runnableTestConnection("b"), runnableTestConnection("c")}
@@ -150,7 +150,18 @@ func TestARefusedDeleteNamesTheRoleAndLeavesTheSliceAlone2mb(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := newTestServer(t, &cfg, path, root, RuntimeRoots{Application: root, Data: root, Workspace: root}, events.NewBus())
-	server.SetRegistry(session.NewRegistry(events.NewBus(), nil, server.Connection, 1, server.ConfigSnapshot))
+	writers, err := events.NewWriters(filepath.Join(root, "logs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writers.Close()
+	registry := session.NewRegistry(events.NewBus(), writers, server.Connection, 1, server.ConfigSnapshot)
+	server.SetRegistry(registry)
+	chat, err := registry.CreateOperatorRole("Holding chat", "coder", root, "b", "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = chat
 
 	// (b): the message names the agent and the role, not "an agent role".
 	response := httptest.NewRecorder()
@@ -164,8 +175,8 @@ func TestARefusedDeleteNamesTheRoleAndLeavesTheSliceAlone2mb(t *testing.T) {
 		refusal.Error, refusal.Field = response.Body.String(), response.Body.String()
 	}
 	body := response.Body.String()
-	if !strings.Contains(body, "Coder") || !strings.Contains(body, "B role") {
-		t.Errorf("the refusal does not name the agent and its role: %s", body)
+	if !strings.Contains(body, "Holding chat") {
+		t.Errorf("the refusal does not name the chat: %s", body)
 	}
 	// (c): the field is the row, so the client can put it where the click was.
 	if !strings.Contains(body, "connections.b") {

@@ -1669,3 +1669,5 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
   .printing-answer table { width:100%!important; table-layout:fixed; }
   .printing-answer :is(th,td,pre) { white-space:pre-wrap!important; overflow-wrap:anywhere!important; }
 }
+.chat-folder-choices {grid-template-columns:minmax(0,1fr) auto fit-content(32%) fit-content(38%);}
+.chat-folder-choices #chat-model-choice {justify-self:end;}

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"harness/internal/chatstore"
-	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/memory"
 	"harness/internal/projection"
@@ -84,14 +83,7 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		explicitAgent := body.AgentID != ""
-		if !explicitAgent && body.ConnectionID != "" {
-			s.mu.RLock()
-			if profile, ok := s.cfg.ProfileForConnection(body.ConnectionID); ok {
-				body.AgentID = config.AgentID(profile.Name)
-			}
-			s.mu.RUnlock()
-		}
+
 		if body.AgentID == "" {
 			s.mu.RLock()
 			body.AgentID = s.cfg.DefaultAgentID()
@@ -101,7 +93,7 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		if role == "" {
 			role = "b"
 		}
-		if runnable, reason := s.registry.AgentRoleRunnable(body.AgentID, role); !runnable {
+		if runnable, reason := s.registry.AgentRoleRunnable(body.AgentID, role); body.ConnectionID == "" && !runnable {
 			writeError(w, 400, reason, "agent_id")
 			return
 		}
@@ -110,7 +102,7 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		if body.Folder != "" {
 			if pairedDeviceAuthenticated(r) {
 				defer s.chatState.lockForMutation()()
-				item, err = s.registry.CreateOperatorChatInFolder(body.Label, body.AgentID, body.Folder)
+				item, err = s.registry.CreateOperatorChatInFolder(body.Label, body.AgentID, body.Folder, body.ConnectionID)
 				if errors.Is(err, chatstore.ErrChatFolder) {
 					writeError(w, http.StatusBadRequest, "chat_folder_invalid", "folder")
 					return
@@ -123,25 +115,18 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "choose a local folder for this new chat", "folder")
 				return
 			} else {
-				item, err = s.registry.CreateWithPickedFolder(body.Label, body.AgentID, body.Folder)
+				item, err = s.registry.CreateWithPickedFolder(body.Label, body.AgentID, body.Folder, body.ConnectionID)
 			}
 		} else if body.Repository != "" {
-			item, err = s.registry.CreateInRepository(body.Label, body.AgentID, body.Repository)
+			item, err = s.registry.CreateInRepository(body.Label, body.AgentID, body.Repository, body.ConnectionID)
 		} else {
-			item, err = s.registry.CreateOperatorRole(body.Label, body.AgentID, "", role)
+			item, err = s.registry.CreateOperatorRole(body.Label, body.AgentID, "", role, body.ConnectionID)
 		}
 		if err != nil {
 			writeError(w, 400, err.Error(), "session")
 			return
 		}
-		// A connection-only request selects a profile by the legacy route.
-		// Naming both binds this chat to the requested connection for that agent.
-		if explicitAgent && body.ConnectionID != "" && item.ConnectionID != body.ConnectionID {
-			if err := s.registry.RebindConnection(item.ID, body.ConnectionID); err != nil {
-				writeError(w, http.StatusBadRequest, err.Error(), "connection_id")
-				return
-			}
-		}
+
 		if s.runner != nil {
 			s.runner.PublishBudget(r.Context(), item)
 		}

@@ -58,9 +58,10 @@ test("Navigate code keeps the saved tool key on its switch", () => {
 
 test("Each agent card displays its own skills and tools", () => {
   const page = renderProfilesPage({ ...helpers, store, selectedAgent: "agent_b", agentTab: "detail", errors: new Map() });
-  assert.match(page, /data-skill-agent="agent_b"/);
-  assert.match(page, /data-skill-agent="review"/);
-  assert.doesNotMatch(page, /skill-toggle|skill-add-pick|Hermes/i);
+  assert.match(page, /data-agent-card="agent_b"/);
+  assert.match(page, /data-agent-card="review"/);
+  assert.match(page, /aria-label="Tools"/);
+  assert.match(page, /aria-label="Skills"/);
 });
 
 test("Add preview names replacement and disables included replacement 2u7", () => {

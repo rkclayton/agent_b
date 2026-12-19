@@ -31,13 +31,13 @@ type agentConnectionFixture struct {
 	newID     string
 }
 
-func TestVisualizationToggleAndAgentEditKeepLegacyBinding(t *testing.T) {
+func TestVisualizationToggleAndAgentEditKeepChatModel3au(t *testing.T) {
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeModelDone(w) }))
 	defer model.Close()
 	fixture := newAgentConnectionFixture(t, model.URL, model.URL)
 	server := fixture.server
 	server.mu.Lock()
-	server.cfg.Agents[0].B, server.cfg.Agents[0].Model = fixture.oldID, "legacy-model"
+	server.cfg.Agents[0].B, server.cfg.Agents[0].Model = "", ""
 	server.cfg.Connections[0].AgentProfile, server.cfg.Connections[1].AgentProfile = "", ""
 	server.mu.Unlock()
 	post := func(path, body string, handler http.HandlerFunc) *httptest.ResponseRecorder {
@@ -47,17 +47,17 @@ func TestVisualizationToggleAndAgentEditKeepLegacyBinding(t *testing.T) {
 	}
 	verify := func(cfg config.Config) {
 		t.Helper()
-		connection, found := cfg.AgentConnection("coder", "b")
-		if !found || connection.ID != fixture.oldID || connection.Model != "legacy-model" {
-			t.Fatalf("legacy model assignment changed: %+v", connection)
+		agent, found := cfg.Agent("coder")
+		if !found || agent.ModelAssignment != nil || fixture.session.Snapshot().ConnectionID != fixture.oldID {
+			t.Fatal("agent acquired a model or the chat changed route")
 		}
 	}
 	verify(server.ConfigSnapshot())
-	if response := post("/api/agents", `{"action":"update","id":"coder","thinking":false}`, server.agentsEndpoint); response.Code != 200 {
+	if response := post("/api/agents", `{"action":"update","id":"coder","effort":"low"}`, server.agentsEndpoint); response.Code != 200 {
 		t.Fatalf("update: %d %s", response.Code, response.Body)
 	}
 	verify(server.ConfigSnapshot())
-	if response := post("/api/agents", `{"action":"update","id":"coder","name":"","thinking":true}`, server.agentsEndpoint); response.Code != 400 {
+	if response := post("/api/agents", `{"action":"update","id":"coder","name":"","effort":"high"}`, server.agentsEndpoint); response.Code != 400 {
 		t.Fatalf("invalid update: %d %s", response.Code, response.Body)
 	}
 	verify(server.ConfigSnapshot())
@@ -118,7 +118,7 @@ func TestAgentConnectionChangeWaitsForIdleThenUsesNewServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSignal(t, oldStarted, "first request did not reach original server")
-	response := postAgentConnection(t, fixture.server, "coder", `{"action":"set","role":"b","connection_id":"new"}`)
+	response := postSessionUpdate(t, fixture.server, `{"model":"new"}`)
 	if response.Code != http.StatusAccepted || !strings.Contains(response.Body.String(), `"status":"pending"`) {
 		t.Fatalf("pending status=%d body=%s", response.Code, response.Body)
 	}
@@ -170,7 +170,7 @@ func TestAgentConnectionChangeAppliesAfterStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSignal(t, oldStarted, "request did not reach original server")
-	if response := postAgentConnection(t, fixture.server, "coder", `{"action":"set","role":"b","connection_id":"new"}`); response.Code != http.StatusAccepted {
+	if response := postSessionUpdate(t, fixture.server, `{"model":"new"}`); response.Code != http.StatusAccepted {
 		t.Fatalf("pending status=%d body=%s", response.Code, response.Body)
 	}
 	eventStream, unsubscribe := fixture.server.bus.Subscribe()
@@ -212,19 +212,16 @@ func TestAgentConnectionChangeCanBeCancelled(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSignal(t, oldStarted, "request did not reach original server")
-	if response := postAgentConnection(t, fixture.server, fixture.session.AgentID, `{"action":"set","connection_id":"new"}`); response.Code != http.StatusAccepted {
+	if response := postSessionUpdate(t, fixture.server, `{"model":"new"}`); response.Code != http.StatusAccepted {
 		t.Fatalf("pending status=%d body=%s", response.Code, response.Body)
 	}
-	if response := postAgentConnection(t, fixture.server, fixture.session.AgentID, `{"action":"set","connection_id":"old"}`); response.Code != http.StatusAccepted || !strings.Contains(response.Body.String(), `"status":"pending"`) {
-		t.Fatalf("current selection must preserve pending change: status=%d body=%s", response.Code, response.Body)
-	}
-	if response := postAgentConnection(t, fixture.server, fixture.session.AgentID, `{"action":"cancel"}`); response.Code != http.StatusOK {
-		t.Fatalf("cancel status=%d body=%s", response.Code, response.Body)
+	if response := postSessionUpdate(t, fixture.server, `{"model":"old"}`); response.Code != http.StatusAccepted || !strings.Contains(response.Body.String(), `"status":"pending"`) {
+		t.Fatalf("latest selection must supersede pending change: status=%d body=%s", response.Code, response.Body)
 	}
 	close(releaseOld)
 	waitFor(t, func() bool { return !fixture.scheduler.Active(fixture.session.ID) }, "run did not finish")
-	if got := fixture.server.ConfigSnapshot().Agents[0].B; got != "" {
-		t.Fatalf("cancelled binding changed to %s", got)
+	if got := fixture.session.Snapshot().ConnectionID; got != "old" {
+		t.Fatalf("superseded model choice changed to %s", got)
 	}
 }
 
@@ -386,6 +383,7 @@ func TestAgentCRUDProtectsBuiltInAndRebindsOneChat2s6(t *testing.T) {
 	fixture := newAgentConnectionFixture(t, model.URL, model.URL)
 	fixture.server.mu.Lock()
 	fixture.server.cfg.Agents[0].Name = "agent_b"
+	fixture.server.cfg.Agents[0].ID = "agent_b"
 	for index := range fixture.server.cfg.Connections {
 		fixture.server.cfg.Connections[index].AgentProfile = ""
 	}
@@ -405,49 +403,33 @@ func TestAgentCRUDProtectsBuiltInAndRebindsOneChat2s6(t *testing.T) {
 	if result := post(`{"action":"add","name":"Research"}`); result.Code != http.StatusOK {
 		t.Fatalf("add=%d %s", result.Code, result.Body)
 	}
-	if agent, _ := fixture.server.ConfigSnapshot().Agent("research"); agent == nil || !agent.Thinking {
-		t.Fatalf("new agent thinking=%#v", agent)
-	}
+	researchID := fixture.server.ConfigSnapshot().Agents[len(fixture.server.ConfigSnapshot().Agents)-1].StableID()
 	if result := post(`{"action":"add","name":"agent_a"}`); result.Code != http.StatusBadRequest {
 		t.Fatalf("reserved name=%d", result.Code)
 	}
-	if result := post(`{"action":"duplicate","source_id":"research","name":"Copy"}`); result.Code != http.StatusOK {
+	if result := post(`{"action":"duplicate","source_id":"` + researchID + `","name":"Copy"}`); result.Code != http.StatusOK {
 		t.Fatalf("duplicate=%d %s", result.Code, result.Body)
 	}
-	if result := post(`{"action":"update","id":"copy","name":"Analyst","prompt":"begin here","tools":["read_file"],"private":true}`); result.Code != http.StatusOK {
+	copyID := fixture.server.ConfigSnapshot().Agents[len(fixture.server.ConfigSnapshot().Agents)-1].StableID()
+	if result := post(`{"action":"update","id":"` + copyID + `","name":"Analyst","prompt":"begin here","tools":["read_file"],"private":true}`); result.Code != http.StatusOK {
 		t.Fatalf("rename=%d %s", result.Code, result.Body)
 	}
-	if agent, ok := fixture.server.ConfigSnapshot().Agent("analyst"); !ok || agent.Prompt != "begin here" || !agent.Private || len(agent.Toolset) != 1 {
+	if agent, ok := fixture.server.ConfigSnapshot().Agent(copyID); !ok || agent.Prompt != "begin here" || !agent.Private || len(agent.Toolset) != 1 {
 		t.Fatalf("renamed agent=%#v, %v", agent, ok)
-	}
-	if result := post(`{"action":"update","id":"analyst","thinking":false}`); result.Code != http.StatusOK {
-		t.Fatalf("thinking-only custom update=%d %s", result.Code, result.Body)
-	}
-	if agent, ok := fixture.server.ConfigSnapshot().Agent("analyst"); !ok || agent.Thinking || agent.Name != "Analyst" || agent.Prompt != "begin here" || !agent.Private || len(agent.Toolset) != 1 || agent.Toolset[0] != "read_file" {
-		t.Fatalf("thinking-only custom update changed another field: %#v, %v", agent, ok)
 	}
 	// Item 30d: the endpoint no longer has a persistent PowerShell field; a request that
 	// still carries one is refused by name and changes nothing.
-	if result := post(`{"action":"update","id":"analyst","powershell":"full"}`); result.Code != http.StatusBadRequest || !strings.Contains(result.Body.String(), "powershell") {
+	if result := post(`{"action":"update","id":"` + copyID + `","powershell":"full"}`); result.Code != http.StatusBadRequest || !strings.Contains(result.Body.String(), "powershell") {
 		t.Fatalf("removed persistent PowerShell field=%d %s", result.Code, result.Body)
 	}
-	if agent, ok := fixture.server.ConfigSnapshot().Agent("analyst"); !ok || agent.Thinking || agent.Name != "Analyst" || agent.Prompt != "begin here" || !agent.Private || len(agent.Toolset) != 1 || agent.Toolset[0] != "read_file" {
+	if agent, ok := fixture.server.ConfigSnapshot().Agent(copyID); !ok || agent.Name != "Analyst" || agent.Prompt != "begin here" || !agent.Private || len(agent.Toolset) != 1 || agent.Toolset[0] != "read_file" {
 		t.Fatalf("stale persistent PowerShell field changed a field: %#v, %v", agent, ok)
-	}
-	if result := postAgentConnection(t, fixture.server, "research", `{"action":"set","connection_id":"old"}`); result.Code != http.StatusOK {
-		t.Fatalf("assign profile=%d %s", result.Code, result.Body)
 	}
 	if err := fixture.server.registry.SetConnection(fixture.session.ID, "old"); err != nil {
 		t.Fatal(err)
 	}
 	if result := post(`{"action":"update","id":"agent_b","name":"renamed"}`); result.Code != http.StatusBadRequest {
 		t.Fatalf("rename built-in=%d", result.Code)
-	}
-	if result := post(`{"action":"update","id":"agent_b","thinking":false}`); result.Code != http.StatusOK {
-		t.Fatalf("thinking=%d %s", result.Code, result.Body)
-	}
-	if agent, _ := fixture.server.ConfigSnapshot().Agent("agent_b"); agent == nil || agent.Thinking {
-		t.Fatalf("built-in thinking switch did not save: %#v", agent)
 	}
 	if err := fixture.server.registry.SetAgent(fixture.session.ID, "agent_b"); err != nil {
 		t.Fatal(err)
@@ -458,13 +440,13 @@ func TestAgentCRUDProtectsBuiltInAndRebindsOneChat2s6(t *testing.T) {
 	if fixture.session.ToolEnabled("powershell_session") || fixture.session.ToolEnabled("powershell_session:full") {
 		t.Fatal("a persistent PowerShell tool is offered")
 	}
-	if result := post(`{"action":"update","id":"research","prompt":"Use the original instructions.","tools":["todo"]}`); result.Code != http.StatusOK {
+	if result := post(`{"action":"update","id":"` + researchID + `","prompt":"Use the original instructions.","tools":["todo"]}`); result.Code != http.StatusOK {
 		t.Fatalf("update=%d %s", result.Code, result.Body)
 	}
 	fixture.server.registry.SetAgentMemoryLoader(func(context.Context, string, string) (string, string, error) {
 		return "- Retained memory fixture", "", nil
 	})
-	if err := fixture.server.registry.SetAgent(fixture.session.ID, "research"); err != nil {
+	if err := fixture.server.registry.SetAgent(fixture.session.ID, researchID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fixture.scheduler.Submit(context.Background(), fixture.session.ID, "before deletion"); err != nil {
@@ -478,10 +460,10 @@ func TestAgentCRUDProtectsBuiltInAndRebindsOneChat2s6(t *testing.T) {
 	if result := post(`{"action":"update","id":"agent_b","prompt":"changed","tools":["read_file"]}`); result.Code != http.StatusBadRequest {
 		t.Fatalf("edit built-in definition=%d", result.Code)
 	}
-	if result := post(`{"action":"delete","id":"research"}`); result.Code != http.StatusOK {
+	if result := post(`{"action":"delete","id":"` + researchID + `"}`); result.Code != http.StatusOK {
 		t.Fatalf("delete=%d %s", result.Code, result.Body)
 	}
-	if got := fixture.session.Snapshot().AgentID; got != "research" {
+	if got := fixture.session.Snapshot().AgentID; got != researchID {
 		t.Fatalf("profile changed before the next message: %q", got)
 	}
 	eventStream, unsubscribe := fixture.server.bus.Subscribe()
@@ -491,7 +473,7 @@ func TestAgentCRUDProtectsBuiltInAndRebindsOneChat2s6(t *testing.T) {
 	}
 	waitFor(t, func() bool { return !fixture.scheduler.Active(fixture.session.ID) }, "post-delete run did not finish")
 	after := fixture.session.Snapshot()
-	if after.AgentID != "research" || after.OwnerID != before.OwnerID || after.ConnectionID != before.ConnectionID ||
+	if after.AgentID != researchID || after.OwnerID != before.OwnerID || after.ConnectionID != before.ConnectionID ||
 		after.PromptAddendum != before.PromptAddendum || after.AgentMemoryContent != before.AgentMemoryContent || !fixture.session.ToolEnabled("todo") || fixture.session.ToolEnabled("shell") {
 		t.Fatal("the chat did not retain its deleted agent's settings")
 	}

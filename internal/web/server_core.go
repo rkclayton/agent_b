@@ -316,7 +316,6 @@ func (s *Server) SetRuntime(scheduler *agent.Scheduler, runner *agent.Runner, pr
 	if scheduler != nil {
 		scheduler.SetRunAnsweredCallback(s.measureInitialCapacity)
 		scheduler.SetAgentIdleCallback(func(agentID string) {
-			s.applyPendingAgentConnection(agentID)
 			s.applyPendingSessionAgents()
 			s.applyPendingSessionConnections()
 			s.applyPendingChatModels()

@@ -65,7 +65,7 @@ func TestFolderActionKeepsTheRetainedChatAndItsOriginalFiles(t *testing.T) {
 	}
 }
 
-func TestSessionAgentReassignment(t *testing.T) {
+func TestIndependentAgentAndModelChoices3au(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
 	cfg.Connections[0] = runnableTestConnection("first")
@@ -102,11 +102,15 @@ func TestSessionAgentReassignment(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Session.ConnectionID != "second" || !body.Session.Runnable {
+	if body.Session.ConnectionID != "first" || !body.Session.Runnable {
 		t.Fatalf("unexpected session: %+v", body.Session)
 	}
 	if got := item.Snapshot(); got.AgentID != "second" || got.PromptAddendum != "second prompt" || !item.ToolEnabled("list_dir") || item.ToolEnabled("read_file") {
 		t.Fatalf("agent did not own prompt and tools: %+v", got)
+	}
+	response = postSessionUpdate(t, server, `{"model":"second"}`)
+	if response.Code != 200 || item.Snapshot().AgentID != "second" || item.Snapshot().ConnectionID != "second" {
+		t.Fatalf("independent model: %d %s", response.Code, response.Body)
 	}
 	response = postSessionUpdate(t, server, `{"agent_id":"same-connection"}`)
 	if response.Code != http.StatusOK {
@@ -140,19 +144,14 @@ func TestSessionAgentReassignment(t *testing.T) {
 
 	item.SetRun(session.RunState{Status: "idle"})
 	server.applyPendingSessionAgents()
-	if snapshot := item.Snapshot(); snapshot.AgentID != "first" || snapshot.ConnectionID != "first" {
+	if snapshot := item.Snapshot(); snapshot.AgentID != "first" || snapshot.ConnectionID != "second" {
 		t.Fatalf("idle legacy connection update=%+v", snapshot)
 	}
-	server.mu.Lock()
-	server.cfg.Agents[0].B = "second"
-	server.mu.Unlock()
-	if err := registry.ApplyAgentBinding("first"); err != nil {
-		t.Fatal(err)
+	response = postSessionUpdate(t, server, `{"model":"first"}`)
+	if response.Code != 200 || item.Snapshot().AgentID != "first" || item.Snapshot().ConnectionID != "first" {
+		t.Fatalf("return model: %d %s", response.Code, response.Body)
 	}
-	if snapshot := item.Snapshot(); snapshot.AgentID != "first" || snapshot.ConnectionID != "second" || snapshot.PromptAddendum != "first prompt" {
-		t.Fatalf("chat did not follow its agent binding: %+v", snapshot)
-	}
-	response = postSessionUpdate(t, server, `{"agent_id":"incomplete"}`)
+	response = postSessionUpdate(t, server, `{"model":"incomplete"}`)
 	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "base_url is empty") {
 		t.Fatalf("incomplete status=%d body=%s", response.Code, response.Body)
 	}

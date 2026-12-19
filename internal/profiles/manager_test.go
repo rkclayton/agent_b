@@ -105,7 +105,6 @@ func homeDirectory(t *testing.T) string {
 func TestCreateSwitchAndRenameKeepProfileSettingsIsolated(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(t.TempDir())
-	firstConnection := cfg.Connections[0].ID
 	secondConnection := cfg.Connections[0]
 	secondConnection.ID, secondConnection.Label = "second-model", "Second model"
 	cfg.Connections = append(cfg.Connections, secondConnection)
@@ -119,7 +118,7 @@ func TestCreateSwitchAndRenameKeepProfileSettingsIsolated(t *testing.T) {
 	}
 	first := manager.Active()
 	cfg.Agents[0].Name = "First agent"
-	cfg.Agents[0].AssignModel(firstConnection)
+	cfg.Agents[0].Effort = "low"
 	if err := manager.Create("Second"); err != nil {
 		t.Fatal(err)
 	}
@@ -130,11 +129,11 @@ func TestCreateSwitchAndRenameKeepProfileSettingsIsolated(t *testing.T) {
 		t.Fatalf("active=%q exchange=%q", manager.Active(), cfg.Deliver.ExchangeFolder)
 	}
 	cfg.Agents[0].Name = "Second agent"
-	cfg.Agents[0].AssignModel(secondConnection.ID)
+	cfg.Agents[0].Effort = "high"
 	if err := manager.Switch(first); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Agents[0].Name != "First agent" || cfg.Agents[0].ConnectionFor("b") != firstConnection {
+	if cfg.Agents[0].Name != "First agent" || cfg.Agents[0].Effort != "low" {
 		t.Fatalf("first settings lost: %+v", cfg.Agents)
 	}
 	if err := manager.Rename("Second", "Renamed"); err != nil {
@@ -146,7 +145,7 @@ func TestCreateSwitchAndRenameKeepProfileSettingsIsolated(t *testing.T) {
 	if err := manager.Switch("Renamed"); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Agents[0].Name != "Second agent" || cfg.Agents[0].ConnectionFor("b") != secondConnection.ID || cfg.Deliver.ExchangeFolder != `%USERPROFILE%\Agent_b\Renamed` {
+	if cfg.Agents[0].Name != "Second agent" || cfg.Agents[0].Effort != "high" || cfg.Deliver.ExchangeFolder != `%USERPROFILE%\Agent_b\Renamed` {
 		t.Fatalf("renamed settings=%+v exchange=%q", cfg.Agents, cfg.Deliver.ExchangeFolder)
 	}
 }

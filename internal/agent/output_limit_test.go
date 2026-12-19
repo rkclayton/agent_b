@@ -235,10 +235,11 @@ func TestTheAnswerCeilingIsOptionalAndNamedWhenItFires2l9(t *testing.T) {
 	}
 }
 
-func TestProfileThinkingDecidesEachRequestForm2tp(t *testing.T) {
+func TestModelThinkingDecidesEachRequestForm3au(t *testing.T) {
 	base := config.Connection{Reasoning: config.Reasoning{Control: "chat_template_kwargs", Effort: "high", ValidEfforts: []string{"high"}, MaxTokens: 400}, Capabilities: config.Capabilities{Findings: []string{"server reasoning budget: accepted; key: reasoning_budget_tokens"}}}
 	for _, on := range []bool{false, true} {
-		connection := connectionWithProfileThinking(base, config.Agent{Thinking: on})
+		base.Reasoning.Enabled = on
+		connection := connectionWithProfileThinking(base, config.Agent{Thinking: !on})
 		body := llm.BuildRequest(&connection, llm.Request{Thinking: connection.Reasoning.Enabled, MaxTokens: 800}, false)
 		kwargs := body["chat_template_kwargs"].(map[string]any)
 		if kwargs["enable_thinking"] != on {
@@ -270,7 +271,7 @@ func TestProfileEffortOverlaysOnlyWhenTheConnectionAcceptsIt2y1(t *testing.T) {
 	if got := connectionWithProfileThinking(unsupported, config.Agent{Thinking: true, Effort: "high"}).Reasoning.Effort; got != "medium" {
 		t.Fatalf("unsupported profile effort=%q, want connection medium", got)
 	}
-	if connectionWithProfileThinking(base, config.Agent{Thinking: false, Effort: "low"}).Reasoning.Enabled {
-		t.Fatal("thinking-off profile still requested reasoning")
+	if !connectionWithProfileThinking(base, config.Agent{Thinking: false, Effort: "low"}).Reasoning.Enabled {
+		t.Fatal("agent overrode the selected model thinking setting")
 	}
 }

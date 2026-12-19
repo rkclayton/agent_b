@@ -352,7 +352,7 @@ func (c Config) Agent(id string) (*Agent, bool) {
 		id = "agent_b"
 	}
 	for i := range c.Agents {
-		if AgentID(c.Agents[i].Name) == id {
+		if c.Agents[i].StableID() == id {
 			agent := c.Agents[i]
 			agent.Toolset = append([]string(nil), agent.Toolset...)
 			return &agent, true
@@ -406,25 +406,28 @@ func (c Config) agentModelAssignment(agent Agent) AgentModelAssignment {
 			id = connection.ID
 		}
 	}
+	if id == "" && len(c.Connections) > 0 {
+		id = c.Connections[0].ID
+	}
 	if _, ok := c.Connection(id); !ok {
 		return AgentModelAssignment{}
 	}
 	return AgentModelAssignment{ConnectionID: id, Model: strings.TrimSpace(agent.Model)}
 }
 
-// NormalizeAgentModels freezes the old lookup against the current profile and
-// connection list. An empty assignment records a model that must be chosen.
+// NormalizeAgentModels removes retired bindings. Retained chats have their own routes.
 func (c *Config) NormalizeAgentModels() bool {
 	changed := false
-	for i := range c.Agents {
-		agent := &c.Agents[i]
-		if agent.ModelAssignment == nil {
-			assignment := c.agentModelAssignment(*agent)
-			agent.ModelAssignment = &assignment
+	for i := range c.Connections {
+		if c.Connections[i].Fallback != "" || c.Connections[i].AgentProfile != "" {
+			c.Connections[i].Fallback, c.Connections[i].AgentProfile = "", ""
 			changed = true
 		}
-		if agent.B != "" || agent.Model != "" {
-			agent.B, agent.Model = "", ""
+	}
+	for i := range c.Agents {
+		agent := &c.Agents[i]
+		if agent.B != "" || agent.Model != "" || agent.ModelAssignment != nil || agent.legacyThinking {
+			agent.B, agent.Model, agent.ModelAssignment, agent.legacyThinking = "", "", nil, false
 			changed = true
 		}
 	}
@@ -463,12 +466,12 @@ func (c Config) ProfileForConnection(connectionID string) (*Agent, bool) {
 	}
 	for i := range c.Agents {
 		if c.Agents[i].B == connectionID {
-			return c.Agent(AgentID(c.Agents[i].Name))
+			return c.Agent(c.Agents[i].StableID())
 		}
 	}
 	for _, agent := range c.Agents {
 		if agent.ConnectionFor("b") == connectionID {
-			return c.Agent(AgentID(agent.Name))
+			return c.Agent(agent.StableID())
 		}
 	}
 	return c.Agent("agent_b")
@@ -478,7 +481,7 @@ func (c Config) DefaultAgentID() string {
 	if len(c.Agents) == 0 {
 		return ""
 	}
-	return AgentID(c.Agents[0].Name)
+	return c.Agents[0].StableID()
 }
 
 // ContextToolLimit scales only an automatic (shipped or blank) tool limit.

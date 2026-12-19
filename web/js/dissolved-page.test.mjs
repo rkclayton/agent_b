@@ -86,7 +86,7 @@ test("the page, its route and its tab-menu entry are gone", async () => {
   assert.doesNotMatch(shell, /flip\.label|flip\.open/);
 
   // Every group it held has a home: two sections of Settings, and the chat.
-  assert.match(settings, /\["agents", "Agents"\]/);
+  assert.match(settings, /\["agents", "Agents & models", "Agent"\]/);
   assert.match(settings, /\["activity", "Activity"/);
   assert.match(profiles, /data-agent-field="\$\{field\}"/);
   for (const id of ["panel-roles", "panel-agent-memory"]) {

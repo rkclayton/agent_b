@@ -288,13 +288,21 @@ func (r *Registry) CreateScheduled(label, agentID string, unattended bool) (*Ses
 func (r *Registry) CreateRole(label, agentID, workspace, role string) (*Session, error) {
 	return r.create(label, agentID, workspace, nil, role, "")
 }
-func (r *Registry) CreateOperatorRole(label, agentID, workspace, role string) (*Session, error) {
-	return r.create(label, agentID, workspace, nil, role, "operator")
-}
-func (r *Registry) CreateOperatorChatInFolder(label, agentID, folder string) (*Session, error) {
+func (r *Registry) CreateOperatorRole(label, agentID, workspace, role string, model ...string) (*Session, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.createInChatFolderLocked(label, agentID, "", nil, "b", "operator", folder)
+	return r.createInChatFolderLocked(label, agentID, workspace, nil, role, "operator", "", firstModel(model))
+}
+func firstModel(models []string) string {
+	if len(models) > 0 {
+		return models[0]
+	}
+	return ""
+}
+func (r *Registry) CreateOperatorChatInFolder(label, agentID, folder string, model ...string) (*Session, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.createInChatFolderLocked(label, agentID, "", nil, "b", "operator", folder, firstModel(model))
 }
 func (r *Registry) CreateLike(sourceID string) (*Session, error) {
 	return r.createLike(sourceID, "")
@@ -315,7 +323,7 @@ func (r *Registry) createLike(sourceID, createdBy string) (*Session, error) {
 	agentID := snapshot.AgentID
 	agent, found := r.config().AgentByOwnerID(snapshot.OwnerID)
 	if found {
-		agentID = config.AgentID(agent.Name)
+		agentID = agent.StableID()
 	}
 	if !found {
 		agentID = r.config().DefaultAgentID()
@@ -323,7 +331,9 @@ func (r *Registry) createLike(sourceID, createdBy string) (*Session, error) {
 			agentID = snapshot.ConnectionID
 		}
 	}
-	return r.create("", agentID, "", enabled, "b", createdBy)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.createInChatFolderLocked("", agentID, "", enabled, "b", createdBy, "", snapshot.ConnectionID)
 }
 
 // Restore rehydrates a retained chat into a fresh operational tape. The
@@ -349,7 +359,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 	agentID := saved.AgentID
 	if agentID == "" && saved.ConnectionID != "" {
 		if legacy, found := r.config().ProfileForConnection(saved.ConnectionID); found {
-			agentID = config.AgentID(legacy.Name)
+			agentID = legacy.StableID()
 		}
 	}
 	agent, ok := r.resolveAgent(agentID)
@@ -398,19 +408,14 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 	var connectionFound bool
 	if connectionID == "" {
 		connectionID = agent.ConnectionFor(role)
-		connection, connectionFound = r.agentConnection(config.AgentID(agent.Name), role)
+		connection, connectionFound = r.agentConnection(agent.StableID(), role)
 		if connectionFound {
 			connectionID = connection.ID
 		}
 	} else {
 		connection, connectionFound = r.connections(connectionID)
 	}
-	if deletedAgent && !connectionFound {
-		if fallback, ok := r.agentConnection(r.config().DefaultAgentID(), role); ok {
-			connection, connectionFound, connectionID = fallback, true, fallback.ID
-			saved.Runnable, saved.NotRunnableReason = runnable(fallback, r.config().Context.Accounting)
-		}
-	}
+
 	connectionRunnable, connectionReason := restoredConnectionRunnable(connectionID, connectionFound, saved.Runnable, saved.NotRunnableReason)
 	workspace := firstNonempty(saved.WorkspaceDir, saved.Workspace)
 	workspaceMissing, runnable, notRunnableReason := saved.WorkspaceMissing, connectionRunnable, connectionReason
@@ -450,7 +455,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		connectionLabel = connection.Label
 	}
 	s := &Session{
-		ID: saved.ID, Label: saved.Label, OwnerID: saved.OwnerID, AgentID: config.AgentID(agent.Name), ConnectionID: connectionID,
+		ID: saved.ID, Label: saved.Label, OwnerID: saved.OwnerID, AgentID: agent.StableID(), ConnectionID: connectionID,
 		AgentName: saved.AgentName, BConnection: connectionLabel, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: saved.NetworkBoundary, NetworkBoundarySet: saved.NetworkBoundarySet, MediaCapabilities: saved.MediaCapabilities, MediaCapabilitiesSet: saved.MediaCapabilitiesSet,
 		Workspace: workspace, WorkspaceMissing: workspaceMissing, Scratch: saved.Scratch,
 		Run: run, ToolsEnabled: tools, ToolCalls: calls, LastSeen: map[string]time.Time{}, CreatedAt: createdAt,
@@ -515,23 +520,29 @@ func (r *Registry) create(label, agentID, workspace string, enabled map[string]b
 }
 
 func (r *Registry) createLocked(label, agentID, workspace string, enabled map[string]bool, role, createdBy string, unattended ...bool) (*Session, error) {
-	return r.createInChatFolderLocked(label, agentID, workspace, enabled, role, createdBy, "", unattended...)
+	return r.createInChatFolderLocked(label, agentID, workspace, enabled, role, createdBy, "", "", unattended...)
 }
 
-func (r *Registry) createInChatFolderLocked(label, agentID, workspace string, enabled map[string]bool, role, createdBy, chatFolder string, unattended ...bool) (*Session, error) {
+func (r *Registry) createInChatFolderLocked(label, agentID, workspace string, enabled map[string]bool, role, createdBy, chatFolder, selectedModel string, unattended ...bool) (*Session, error) {
 	agent, ok := r.resolveAgent(agentID)
 	if !ok {
 		return nil, fmt.Errorf("agent_id: unknown agent %s", agentID)
 	}
-	agentID = config.AgentID(agent.Name)
+	agentID = agent.StableID()
 	if role == "" {
 		role = "b"
 	}
 	if role != "b" {
 		return nil, fmt.Errorf("role must be b")
 	}
-	connectionID := agent.ConnectionFor(role)
-	connection, ok := r.config().AgentConnection(agentID, role)
+	connectionID := selectedModel
+	var connection *config.Connection
+	if connectionID != "" {
+		connection, ok = r.connections(connectionID)
+	} else {
+		connectionID = agent.ConnectionFor(role)
+		connection, ok = r.config().AgentConnection(agentID, role)
+	}
 	if !ok {
 		connection, ok = r.connections(connectionID)
 	}
@@ -602,14 +613,14 @@ func (r *Registry) createInChatFolderLocked(label, agentID, workspace string, en
 	}
 	memoryBlock, memoryPath := "", ""
 	if r.memory != nil {
-		memoryBlock, memoryPath, err = r.folderMemory(scratch, abs, agent.B)
+		memoryBlock, memoryPath, err = r.folderMemory(scratch, abs, connectionID)
 		if err != nil {
 			return nil, err
 		}
 	}
 	agentMemoryBlock, agentMemoryPath := "", ""
 	if r.agentMemory != nil {
-		agentMemoryBlock, agentMemoryPath, err = r.agentMemory(context.Background(), agent.OwnerID, agent.B)
+		agentMemoryBlock, agentMemoryPath, err = r.agentMemory(context.Background(), agent.OwnerID, connectionID)
 		if err != nil {
 			return nil, err
 		}
@@ -618,7 +629,7 @@ func (r *Registry) createInChatFolderLocked(label, agentID, workspace string, en
 	// It takes no id, because there is one machine.
 	machineMemoryBlock, machineMemoryPath := "", ""
 	if r.machineMemory != nil {
-		machineMemoryBlock, machineMemoryPath, err = r.machineMemory(context.Background(), agent.B)
+		machineMemoryBlock, machineMemoryPath, err = r.machineMemory(context.Background(), connectionID)
 		if err != nil {
 			return nil, err
 		}
@@ -1216,18 +1227,15 @@ func (r *Registry) RenameBy(id, label, by string) error {
 	return nil
 }
 func (r *Registry) SetConnection(id, connectionID string) error {
-	if _, ok := r.connections(connectionID); !ok {
-		return fmt.Errorf("connection_id: unknown connection %s", connectionID)
-	}
-	profile, ok := r.config().ProfileForConnection(connectionID)
-	if !ok {
-		return fmt.Errorf("connection_id: connection %s names an unknown agent profile", connectionID)
-	}
-	return r.SetAgent(id, config.AgentID(profile.Name))
+	return r.RebindConnection(id, connectionID)
 }
 
 func (r *Registry) SetAgent(id, agentID string) error {
-	return r.setAgentConnection(id, agentID, "", true)
+	item, ok := r.Get(id)
+	if !ok {
+		return fmt.Errorf("session not found")
+	}
+	return r.setAgentConnection(id, agentID, item.Snapshot().ConnectionID, true)
 }
 
 // AgentDefault is the PendingModel word for "use the agent's default".
@@ -1311,11 +1319,15 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string, selectAg
 	if !ok {
 		return fmt.Errorf("session not found")
 	}
+	snapshot := s.Snapshot()
 	agent, ok := r.resolveAgent(agentID)
-	if !ok {
+	deleted := !ok && !selectAgent && config.ValidAgentOwnerID(snapshot.OwnerID)
+	if deleted {
+		agent = &config.Agent{ID: snapshot.AgentID, Name: snapshot.AgentName, OwnerID: snapshot.OwnerID, Prompt: snapshot.PromptAddendum}
+	} else if !ok {
 		return fmt.Errorf("agent_id: unknown agent %s", agentID)
 	}
-	snapshot := s.Snapshot()
+
 	ownerID := snapshot.OwnerID
 	if selectAgent {
 		ownerID = agent.OwnerID
@@ -1328,13 +1340,13 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string, selectAg
 		connection, ok = r.connections(connectionID)
 	} else {
 		connectionID = agent.ConnectionFor(snapshot.Role)
-		connection, ok = r.agentConnection(config.AgentID(agent.Name), snapshot.Role)
+		connection, ok = r.agentConnection(agent.StableID(), snapshot.Role)
 	}
 	if !ok {
 		return fmt.Errorf("agent_id: %s connection %s was not found", snapshot.Role, connectionID)
 	}
 	connectionID = connection.ID
-	agentID = config.AgentID(agent.Name)
+	agentID = agent.StableID()
 	agentChanged := snapshot.AgentID != agentID
 	initialChoice := agentChanged && !snapshot.started()
 	runnable, reason := runnable(connection, r.config().Context.Accounting)
@@ -1360,8 +1372,8 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string, selectAg
 			return err
 		}
 	}
-	agentMemoryBlock, agentMemoryPath := "", ""
-	if r.agentMemory != nil {
+	agentMemoryBlock, agentMemoryPath := snapshot.AgentMemoryContent, snapshot.AgentMemoryPath
+	if !deleted && r.agentMemory != nil {
 		var err error
 		agentMemoryBlock, agentMemoryPath, err = r.agentMemory(context.Background(), ownerID, connectionID)
 		if err != nil {
@@ -1369,7 +1381,7 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string, selectAg
 		}
 	}
 	enabled := map[string]bool{}
-	if snapshot.AgentID == agentID && connectionID != snapshot.ConnectionID {
+	if deleted || snapshot.AgentID == agentID && connectionID != snapshot.ConnectionID {
 		for _, tool := range snapshot.Tools {
 			enabled[tool.Name] = tool.Enabled
 		}
@@ -1759,6 +1771,9 @@ func runnable(connection *config.Connection, accounting string) (bool, string) {
 // degradedFeatures lists what this connection cannot do, for the strip to say once
 // rather than for the run to refuse.
 func degradedFeatures(connection *config.Connection, accounting string) []string {
+	if connection.Context.Accounting != "" {
+		accounting = connection.Context.Accounting
+	}
 	c := connection.Capabilities
 	var notes []string
 	if connection.Context.NCtx == 0 {

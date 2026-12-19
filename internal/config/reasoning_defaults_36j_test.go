@@ -56,7 +56,8 @@ func TestASettingsFileWithPreserveOffIsUnchanged36j(t *testing.T) {
 	cfg.Connections[0].Model = "m"
 	cfg.Connections[0].Reasoning.Preserve = false
 	cfg.Connections[0].StoreActiveModel()
-	cfg.Agents[0].Thinking = false
+	cfg.Connections[0].Reasoning.Enabled = false
+	cfg.Connections[0].StoreActiveModel()
 	if err := cfg.Save(path); err != nil {
 		t.Fatal(err)
 	}
@@ -76,8 +77,8 @@ func TestASettingsFileWithPreserveOffIsUnchanged36j(t *testing.T) {
 	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
 		t.Fatal("loading rewrote the file")
 	}
-	if loaded.Connections[0].Reasoning.Preserve || loaded.Agents[0].Thinking {
-		t.Fatalf("loaded: preserve=%t thinking=%t", loaded.Connections[0].Reasoning.Preserve, loaded.Agents[0].Thinking)
+	if loaded.Connections[0].Reasoning.Preserve || loaded.Connections[0].Reasoning.Enabled {
+		t.Fatalf("loaded: preserve=%t thinking=%t", loaded.Connections[0].Reasoning.Preserve, loaded.Connections[0].Reasoning.Enabled)
 	}
 	if err := loaded.Save(path); err != nil {
 		t.Fatal(err)

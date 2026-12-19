@@ -826,14 +826,7 @@ TCP, TLS and WebSocket upgrade share a 15 s dial deadline, shortened by the call
 shortened by the caller's deadline; broker PINGs keep a held link alive. The device's caller owns reconnection after its closure event.
 Cancelling a receive context closes its socket immediately, so a locally ended session is recorded within two seconds without waiting for idle expiry.
 Other configuration remains additive under schema 15; omitted policy lists receive defaults while explicit empty lists clear them.
-Agent profiles store the connection used by fresh chats in
-`agents[].model_assignment.connection_id`. An empty ID prompts the operator to
-choose a model. Several agents can name the same connection. Older bindings
-are read from the agent's `b` and optional `model`, or from the first matching
-connection's `agent_profile` (empty means `agent_b`). An old per-agent model
-override is carried in `model_assignment.model`. Saved chats retain their
-own connection ID during this migration. Agents Overview edits the assignment
-and Models shows which agents use the connection.
+Agents carry a permanent `id`. The existing slug is retained on migration and new agents receive a generated ID. Chat snapshots carry both `agent_id` and `connection_id`; the two choices are independent. Legacy per-agent assignments, connection profiles, agent thinking flags and connection fallback are removed from persisted configuration. The model owns thinking. The chat model endpoint accepts a connection ID; the obsolete agent connection endpoint returns HTTP 410. Devices must use the supplied ID for the agent and the chat's connection for its model.
 `operator_context` always saves false and starts off, and delivery defaults to `both` at `%USERPROFILE%\Agent_b`.
 
 `GET` or `HEAD /api/files/<workspace-relative-path>?session=<id>` serves one regular file from the named session workspace with `Content-Disposition:

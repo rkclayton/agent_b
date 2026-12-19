@@ -110,9 +110,11 @@ type ProfileCatalog struct {
 }
 
 type Agent struct {
-	OwnerID           string                  `json:"owner_id,omitempty"`
-	Name              string                  `json:"name"`
-	Thinking          bool                    `json:"thinking"`
+	ID                string `json:"id,omitempty"`
+	OwnerID           string `json:"owner_id,omitempty"`
+	Name              string `json:"name"`
+	Thinking          bool   `json:"-"` // retained only while reading legacy records
+	legacyThinking    bool
 	Effort            string                  `json:"effort,omitempty"`
 	B                 string                  `json:"b,omitempty"` // legacy primary binding
 	ModelAssignment   *AgentModelAssignment   `json:"model_assignment,omitempty"`
@@ -135,16 +137,29 @@ func (a *Agent) UnmarshalJSON(data []byte) error {
 	var value struct {
 		plain
 		PromptAddendum string `json:"prompt_addendum"`
+		LegacyThinking *bool  `json:"thinking"`
 	}
 	value.plain.Thinking = true
 	if err := json.Unmarshal(data, &value); err != nil {
 		return err
 	}
 	*a = Agent(value.plain)
+	if value.LegacyThinking != nil {
+		a.Thinking = *value.LegacyThinking
+		a.legacyThinking = true
+	}
 	if a.Prompt == "" {
 		a.Prompt = value.PromptAddendum
 	}
 	return nil
+}
+
+// StableID preserves identity across a rename. Legacy records use their original slug.
+func (a Agent) StableID() string {
+	if a.ID != "" {
+		return a.ID
+	}
+	return AgentID(a.Name)
 }
 
 var agentIDCleaner = regexp.MustCompile(`[^a-z0-9]+`)

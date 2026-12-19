@@ -102,15 +102,6 @@ function serverCard(key, connections, context) {
   };
   const credentials = new Set((context.credentialList || []).filter(entry => entry.kind === "key").map(entry => entry.name));
   for (const value of values("credential")) if (value) credentials.add(value);
-  const memberIDs = new Set(connections.map(connection => connection.id));
-  const existingFallbacks = new Set(values("fallback"));
-  const targetOptions = connectionList()
-    .filter(connection => !memberIDs.has(connection.id))
-    .map(connection => [connection.id, connection.label || connection.model]);
-  // Keep an old route between siblings visible. Applying a new shared value
-  // must not create a self-fallback for any member.
-  const legacyFallback = connections.find(connection => existingFallbacks.has(connection.id));
-  if (legacyFallback && !varied("fallback")) targetOptions.push([legacyFallback.id, legacyFallback.label || legacyFallback.model]);
   const managed = store.model_states?.[first.id];
   const installed = first.id === "installed-local";
   const running = ["running", "loading"].includes(managed?.state);
@@ -126,7 +117,7 @@ function serverCard(key, connections, context) {
     : first.start_command_set ? input("stop_when_idle_minutes", "Stop when idle", "number", "60", "minutes · 0 = never", 'min="0" step="1"') : "";
   const commands = local && !installed ? input("start_command", "Start command", "text", first.start_command_set ? "stored" : "") +
     input("stop_command", "Stop command", "text", first.stop_command_set ? "stored" : "optional") : "";
-  const fieldErrors = connections.flatMap(connection => ["base_url", "credential", "api_key", "protocol", "request_timeout_s", "max_concurrent", "fallback", "start_command", "stop_command", "stop_when_idle_minutes"].map(field => errors.get(`connections.${connection.id}.${field}`))).filter(Boolean);
+  const fieldErrors = connections.flatMap(connection => ["base_url", "credential", "api_key", "protocol", "request_timeout_s", "max_concurrent", "start_command", "stop_command", "stop_when_idle_minutes"].map(field => errors.get(`connections.${connection.id}.${field}`))).filter(Boolean);
   const failure = errors.get(`servers.${key}`) || fieldErrors[0];
   const capacities = [...new Set(connections.map(serverCapacity))];
   const timings = capacities.length > 1 ? connections.map(connection => `${connection.model || connection.id}: ${serverCapacity(connection)}`).join(" · ") : capacities[0];
@@ -142,7 +133,6 @@ function serverCard(key, connections, context) {
         <div class="setting-row server-key-field"><label>Key</label><div>${selectControl("credential", "Stored credential", [["", "None"], ...[...credentials].map(name => [name, name])])}${secret(first, key, ids)}</div></div>
         ${input("max_concurrent", "Runs at once", "number", "auto", timings, 'min="0" step="1"')}
         ${input("request_timeout_s", "Timeout (s)", "number", "900", "", 'min="0" step="1"')}
-        ${select("fallback", "Fallback", [["", "None"], ...targetOptions])}
         ${commands}${idle}
       </div>
       ${failure ? errorMarkup(failure, `server:${key}:save`) : ""}
@@ -516,7 +506,46 @@ function modelRow(connection, context) {
 
 export function renderConnectionsPage(context) {
   useSettingsContext(context);
-  return servers(context);
+  const groups = [
+    ["Connection", ["Address", "Key", "Protocol", "Status", "Runs at once", "Timeout (s)"]],
+    ["Thinking & input", ["Thinking", "Keep thinking", "Thinking budget", "Reads images", "File handling"]],
+    ["Context", ["Usable context", "Reply room", "Compact at", "Compact when done", "Answer limit (s)", "Count tokens"]],
+    ["Sampling", ["Temperature", "Top P", "Top K", "Min P", "Presence penalty", "Repeat penalty"]],
+    ["Extras", ["Model instructions", "Document extractor", "Start command", "Stop command", "Stop when idle", "Check"]]
+  ];
+  const rows = context.connectionList().map(saved => {
+    const id = saved.id, p = `connections.${id}`;
+    const selected = drafts.has(`${p}.model`) ? String(drafts.get(`${p}.model`)) : saved.model;
+    const discovery = probeMessages.get(id);
+    const modelSettings = (saved.models || []).find(model=>model.model===selected) || discovery?.modelDefaults?.[selected];
+    const connection = modelSettings ? {...saved,...modelSettings,model:selected} : saved;
+    const cell = (html, group = "") => `<td ${group ? `data-model-group="${attr(group)}"`:""}>${html}</td>`;
+    const txt = (key, value) => context.text(`${p}.${key}`, "", value ?? "");
+    const num = (key,value,step="1",kind="number") => context.numberControl(`${p}.${key}`, value ?? "",step,false,kind);
+    const sel = (key,value,options) => context.selectSetting(`${p}.${key}`, "", options.map(option=>Array.isArray(option)?option:[option,option]), value);
+    const sw = (key,value,label) => context.toggle(`${p}.${key}`,label,value);
+    const reasoning = connection.reasoning || {}, ctx=connection.context || {}, caps=connection.capabilities || {};
+    const users = [...new Set(Object.values(store.sessions || {}).filter(chat=>!chat.closed && chat.connection_id===id).map(chat=>chat.agent_name || chat.agent_id))].join(", ");
+    const status = connectionHealth(store,id).word || "unknown";
+    const failure = errors.get(p) || errors.get(`servers.${connection.base_url}\u0000`) || "";
+    const testStatus = discovery?.walking ? `<span class="probe-wait" data-probe-wait="${attr(id)}"></span>` : discovery?.detail ? failedTestLine(discovery,id) : discovery?.message ? `<span class="settings-note">${html(discovery.message)}</span>` : "";
+    const contextReasonText = context.connectionReason?.(connection) || "";
+    const currentFindings = (caps.findings || []).filter(value=>!String(value).startsWith("probe detail:") && !String(value).startsWith("size limit:") && !(discovery?.message && String(value).startsWith("probe failed:")));
+    const modelStatus = `<span class="connection-state">${html(status)}</span>` + (failure ? errorMarkup(failure,`connection:${id}:refusal`,"connection-refusal alarm"):"") + testStatus + (contextReasonText ? `<span class="settings-note">${html(contextReasonText)}</span>` : "") + (discovery?.modelListError ? `<p class="settings-note alarm">model list not read — ${html(discovery.modelListError)}</p>` : "");
+    const serverContext = Number(store.connection_health?.[id]?.window || caps.n_ctx || 0);
+    const usable = Number(ctx.n_ctx || serverContext || 0);
+    const reserve = usable ? Math.min(32768, Math.floor(usable/8)) : 0;
+    const modelPicker = (discovery?.models || []).length || discovery?.modelListError ? sel("model",connection.model,[...new Set([connection.model,...(discovery.models||[])])]) : txt("model",connection.model);
+    const samples = ["temperature","top_p","top_k","min_p","presence_penalty","repeat_penalty"].map((key,index)=>cell(["thinking","nonthinking"].map(mode=>`<div class="sampling-value">${num(`sampling.${mode}.${key}`,connection.sampling?.[mode]?.[key],key==="top_k"?"1":"0.01","sampling")}</div>`).join(""),index===0?"Sampling":""));
+    return `<tr class="model-table-row ${failure ? "refused" : ""}" data-id="${attr(id)}">${cell(modelPicker)}${cell(html(users || "—"))}
+      ${cell(txt("base_url",connection.base_url),"Connection")}${cell(context.secret(connection,id,id))}${cell(sel("protocol",connection.protocol,["chat-completions","openai-responses","anthropic-messages"]))}${cell(modelStatus+(connection.measurement?renderMeasurement(connection.measurement):"")+currentFindings.map(value=>`<small>${html(value)}</small>`).join(""))}${cell(num("max_concurrent",connection.max_concurrent || "")+`<small>${html(connection.max_concurrent ? "" : caps.parallel_capacity ? "server "+caps.parallel_capacity : "auto")}</small>`)}${cell(num("request_timeout_s",connection.request_timeout_s))}
+      ${cell(sw("reasoning.enabled",reasoning.enabled,"Thinking"),"Thinking & input")}${cell(sw("reasoning.preserve",reasoning.preserve,"Keep thinking"))}${cell(num("reasoning.max_tokens",reasoning.max_tokens || ""))}${cell(sw("reads_images",connection.reads_images,"Reads images"))}${cell(sel("attachment_handling",connection.attachment_handling || "auto",["auto","native","extract"]))}
+      ${cell(num("context.n_ctx",ctx.n_ctx || "")+`<small>${serverContext ? "server "+serverContext.toLocaleString():"auto"}</small>`,"Context")}${cell(html(reserve ? reserve.toLocaleString()+" auto" : "auto"))}${cell(num("context.compact_at_pct",ctx.compact_at_pct || "",".01"))}${cell(num("context.compact_when_done_pct",ctx.compact_when_done_pct ?? "",".01"))}${cell(num("context.answer_ceiling_seconds",ctx.answer_ceiling_seconds || ""))}${cell(sel("context.accounting",ctx.accounting || "",[["","Installation default"],"auto","exact","estimated"]))}
+      ${samples.join("")}${cell(txt("system_prompt_override",connection.system_prompt_override),"Extras")}${cell(txt("extract_url",connection.extract_url))}${cell(txt("start_command",connection.start_command))}${cell(txt("stop_command",connection.stop_command))}${cell(num("stop_when_idle_minutes",connection.stop_when_idle_minutes ?? 0))}${cell(sel("probe_mode",connection.probe_mode || "full",["full","minimal","off"]))}
+      ${cell(`<button type="button" data-action="probe" data-id="${attr(id)}">Test</button><button type="button" data-action="detect-connection-models" data-id="${attr(id)}">Detect</button><button type="button" data-action="measure-connection" data-id="${attr(id)}">Eval</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button><button type="button" data-action="remove-connection" data-id="${attr(id)}" data-confirm="${attr(connection.model)}">×</button>`)}</tr>`;
+  }).join("");
+  const headers = ["Model","In use by",...groups.flatMap(group=>group[1]),""];
+  return `<header class="settings-table-title"><h3>Models</h3><button type="button" data-action="open-setup">Add model</button></header><div class="model-jumps">Jump to: ${groups.map(([label])=>`<button type="button" data-action="model-table-jump" data-id="${attr(label)}">${html(label)}</button>`).join("")}</div><div class="agent-model-table-wrap"><table class="agent-model-table model-table"><thead><tr>${headers.map(label=>`<th>${html(label)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 // the Evaluation Harness screen renders the per-arm table and the
@@ -563,7 +592,7 @@ import { actionTable } from "./settings-action-table.js";
 
 export const connectionActions = actionTable([
   "run-first-setup", "install-local-model", "new-model-save", "new-model-test", "new-model-detect", "new-model-cancel", "detect-connection-models", "check-model-window",
-  "connection-toggle", "show-key", "probe", "measure-connection",
+  "connection-toggle", "model-table-jump", "show-key", "probe", "measure-connection",
   "recommended-connection", "duplicate-connection",
   "remove-connection",
   "model-start", "model-stop", "model-remove",

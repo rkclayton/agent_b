@@ -176,7 +176,7 @@ func (s *Server) proposeAgentInstructions(ctx context.Context, chat *session.Ses
 		updated, masked := *agent, s.cfg.Masked()
 		s.mu.Unlock()
 		if connection, ok := s.Connection(chat.Snapshot().ConnectionID); ok {
-			chat.ApplyAgentConfig(config.AgentID(updated.Name), updated, *connection)
+			chat.ApplyAgentConfig(updated.StableID(), updated, *connection)
 			s.bus.Publish(events.New(events.SessionUpdated, chat.ID, run, map[string]any{"session_id": chat.ID}).WithSessionPrompt(text))
 		}
 		s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked}))
@@ -195,7 +195,7 @@ func (s *Server) agentSkillSettingsCopyLocked(agentID string) map[string]config.
 	}
 	settings := s.cfg.Skills
 	for _, agent := range s.cfg.Agents {
-		if config.AgentID(agent.Name) == agentID && agent.Skills != nil {
+		if agent.StableID() == agentID && agent.Skills != nil {
 			settings = agent.Skills
 		}
 	}
@@ -213,7 +213,7 @@ func (s *Server) agentSkillSettingsLocked(agentID string) map[string]config.Skil
 		agentID = s.cfg.DefaultAgentID()
 	}
 	for index := range s.cfg.Agents {
-		if config.AgentID(s.cfg.Agents[index].Name) == agentID {
+		if s.cfg.Agents[index].StableID() == agentID {
 			if s.cfg.Agents[index].Skills == nil {
 				s.cfg.Agents[index].Skills = maps.Clone(s.cfg.Skills)
 				if s.cfg.Agents[index].Skills == nil {
@@ -291,7 +291,7 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 			value.Enabled = true
 			settings[value.Name] = value
 			for index := range s.cfg.Agents {
-				if config.AgentID(s.cfg.Agents[index].Name) != request.AgentID {
+				if s.cfg.Agents[index].StableID() != request.AgentID {
 					if s.cfg.Agents[index].Skills == nil {
 						s.cfg.Agents[index].Skills = maps.Clone(s.cfg.Skills)
 					}
@@ -420,7 +420,7 @@ func (s *Server) setAgentSkillsMaster(w http.ResponseWriter, id string, enabled 
 		id = s.cfg.DefaultAgentID()
 	}
 	for index, agent := range s.cfg.Agents {
-		if config.AgentID(agent.Name) != id {
+		if agent.StableID() != id {
 			continue
 		}
 		if agent.SkillsDisabled != !enabled {
@@ -494,10 +494,10 @@ func (s *Server) disableSkillForOtherAgentsLocked(agentID, name string) {
 		agentID = s.cfg.DefaultAgentID()
 	}
 	for index := range s.cfg.Agents {
-		if config.AgentID(s.cfg.Agents[index].Name) == agentID {
+		if s.cfg.Agents[index].StableID() == agentID {
 			continue
 		}
-		settings := s.agentSkillSettingsLocked(config.AgentID(s.cfg.Agents[index].Name))
+		settings := s.agentSkillSettingsLocked(s.cfg.Agents[index].StableID())
 		value := settings[name]
 		value.Enabled = false
 		settings[name] = value

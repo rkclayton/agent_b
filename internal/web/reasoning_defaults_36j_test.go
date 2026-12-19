@@ -94,14 +94,14 @@ func TestAnInstalledModelKeepsReasoning36j(t *testing.T) {
 
 // Item 36j (f): an agent made by setup, by import or from Settings thinks; an existing one
 // that does not is left as it is.
-func TestANewAgentThinks36j(t *testing.T) {
+func TestANewAgentHasNoThinkingSetting3au(t *testing.T) {
 	server, _ := reasoningServer36j(t)
 	if response := postConfigPatch(t, server, `{"agents":[{"name":"agent_b","toolset":["read_file"],"thinking":false},{"name":"Fixture","b":"old","toolset":["read_file"],"thinking":false},{"name":"Imported","toolset":["read_file"]}]}`); response.Code != http.StatusOK {
 		t.Fatalf("import: %d %s", response.Code, response.Body)
 	}
-	for name, want := range map[string]bool{"fixture": false, "imported": true} {
-		if agent, ok := server.cfg.Agent(name); !ok || agent.Thinking != want {
-			t.Fatalf("%s: %+v", name, agent)
+	for _, agent := range server.cfg.Agents {
+		if agent.ModelAssignment != nil || agent.B != "" {
+			t.Fatalf("agent still paired: %+v", agent)
 		}
 	}
 	response := httptest.NewRecorder()
@@ -112,7 +112,7 @@ func TestANewAgentThinks36j(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("add: %d %s", response.Code, response.Body)
 	}
-	if agent, ok := server.cfg.Agent("added"); !ok || !agent.Thinking {
+	if agent := server.cfg.Agents[len(server.cfg.Agents)-1]; agent.Name != "Added" || agent.ID == "" || agent.ModelAssignment != nil {
 		t.Fatalf("added: %+v", agent)
 	}
 }

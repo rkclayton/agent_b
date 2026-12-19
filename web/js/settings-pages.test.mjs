@@ -17,7 +17,7 @@ import { renderWorkspacePage } from "./settings-workspace.js";
 
 const blank = () => "";
 const row = (label, control, extra = "") => `<div class="setting-row ${extra}"><label>${label}</label><div>${control}</div></div>`;
-const inputRow = (_path, label) => row(label, "<input>");
+const inputRow = (path, label,value="") => row(label, `<input data-path="${path}" value="${value}">`);
 
 function pageContext() {
   const expanded = new Set();
@@ -36,8 +36,8 @@ function pageContext() {
     hardeningBusy: false, hardeningMessage: "", hardeningAlarm: false,
     signingStatus: { loaded: false, supported: true, configured: false, can_manage: false, files: [] },
     signingBusy: false, signingMessage: "", signingAlarm: false,
-    connectionList: () => [], row, subhead: (label, hint = "") => `<div class="settings-subhead">${label}</div>${hint ? `<p class="settings-subhead-note">${hint}</p>` : ""}`, field: blank, text: inputRow, number: inputRow, numberControl: () => "<input>",
-    textarea: inputRow, secret: () => '<input data-server-field="api_key" type="password">', toggle: inputRow, choices: inputRow, selectSetting: inputRow, menuSetting: inputRow, approvalChoices: () => row("approval", "<button>boundary-only</button>"), copyRow: row,
+    connectionList: () => [], row, subhead: (label, hint = "") => `<div class="settings-subhead">${label}</div>${hint ? `<p class="settings-subhead-note">${hint}</p>` : ""}`, field: blank, text: inputRow, number: inputRow, numberControl: (path,value) => `<input data-path="${path}" value="${value}">`,
+    textarea: inputRow, secret: () => '<input data-server-field="api_key" type="password">', toggle: inputRow, choices: inputRow, selectSetting: (path,label,options,value)=>row(label,`<select data-path="${path}">${options.map(([id,text])=>`<option value="${id}"${id===value?" selected":""}>${text}</option>`).join("")}</select>`), menuSetting: inputRow, approvalChoices: () => row("approval", "<button>boundary-only</button>"), copyRow: row,
     fontFamilies: () => ["IBM Plex Sans", "Atkinson Hyperlegible", "OpenDyslexic"],
     currentValue: (_path, fallback) => fallback, pendingValue: (_key, saved) => saved, renderSkills: () => `<section aria-label="Skills"></section>`, issue: blank, connectionReason: blank,
     html: String, attr: String, errorMarkup: (message, _key, className = "field-error") => `<p class="${className}">${message}</p>`, selectedHardeningConnectionID: blank,
@@ -71,7 +71,9 @@ test("Connections offers the saved runs-at-once override and learned default 2v4
   context.expanded.add("local");
   context.number = (path, label, value, _step, _disabled, note) => `${path}|${label}|${value}|${note}`;
   const page = renderConnectionsPage(context);
-  assert.match(page, /data-server-ids="local" data-server-field="max_concurrent"[^>]*value="2"[^>]*>[^<]*<span class="control-note">2 · typed/);
+  assert.match(page, /data-path="connections.local.max_concurrent" value="2"/);
+  delete connection.max_concurrent;
+  assert.match(renderConnectionsPage(context),/server 4/);
 });
 
 test("button-owned text survives a Settings redraw", () => {
@@ -79,7 +81,7 @@ test("button-owned text survives a Settings redraw", () => {
   const profiles = fs.readFileSync(new URL("settings-profiles.js", import.meta.url), "utf8");
   assert.match(controller, /actionDrafts\.set\(event\.target\.id, event\.target\.value\)/);
   assert.match(controller, /for \(const \[id, value\] of actionDrafts\)/);
-  assert.match(profiles, /context.renderSkills/);
+  assert.match(profiles, /data-agent-field/);
 });
 
 test("Attachment ingest shows the editable disk limit with no sentence on it 30v", () => {
@@ -92,7 +94,7 @@ test("Attachment ingest shows the editable disk limit with no sentence on it 30v
 test("Profiles lists agent-layer memory with a named remove action", () => {
 	const context = pageContext();
 	context.store.config.agents = [{ name: "agent_b" }];
-	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", agentTab: "memory", agentData: new Map([["agent_b", { facts: [{ layer: "private", text: "ping output", reference: "fixture" }] }]]) });
+	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", memoryAgent: "agent_b", agentTab: "memory", agentData: new Map([["agent_b", { facts: [{ layer: "private", text: "ping output", reference: "fixture" }] }]]) });
 	assert.match(page, /Agent private/);
 	assert.match(page, /ping output/);
 	assert.match(page, /data-action="remove-agent-memory" data-agent-id="agent_b" data-id="fixture"/);
@@ -103,7 +105,7 @@ test("Memory moves note metadata into the headed table", () => {
 	assert.doesNotMatch(source, /data-action=["'`]keep-agent-memory/);
 	const context = pageContext();
 	context.store.config.agents = [{ name: "agent_b" }];
-	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", agentTab: "memory", agentData: new Map([["agent_b", { facts: [{ layer: "folder", scope: "repository", text: "repository gate fact", reference: "fixture" }] }]]) });
+	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", memoryAgent: "agent_b", agentTab: "memory", agentData: new Map([["agent_b", { facts: [{ layer: "folder", scope: "repository", text: "repository gate fact", reference: "fixture" }] }]]) });
 	assert.match(page, /<th>Scope<\/th>[\s\S]*<td>Folder · repository<\/td>[\s\S]*>repository gate fact\s*</);
 	assert.match(page, /data-action="remove-agent-memory"/);
 	assert.doesNotMatch(page, /data-action=["'`]keep-agent-memory/);
@@ -115,7 +117,7 @@ test("Profiles includes skills on each card", () => {
 	const page = renderProfilesPage({ ...context, selectedAgent: "agent_b", agentTab: "detail" });
 	assert.match(page, /aria-label="Skills"/);
 	assert.doesNotMatch(page, /Overview|Open Skills/);
-	assert.doesNotMatch(page, /skill-toggle|skill-import|Import from Hermes/);
+	assert.doesNotMatch(page, /Import from Hermes/);
 });
 
 test("Profiles and Security keep their existing controls inside narrow Settings panes 2v9", () => {
@@ -144,7 +146,7 @@ test("Settings navigation follows the design's order 30v", () => {
   const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
   const block = /const sectionLabels = \[([\s\S]*?)\];/.exec(controller)[1];
   const entries = [...block.matchAll(/\["([a-z]+)", "([^"]+)"(?:, "([^"]+)")?\]/g)].map(([, , name, group]) => group ? `${group}: ${name}` : name);
-  assert.deepEqual(entries, ["Agent: Models", "Agents", "Safety: Permissions", "Credentials", "App: Look & voice", "Notifications", "Devices", "Storage", "System: Activity", "About"]);
+  assert.deepEqual(entries, ["Agent: Agents & models", "Safety: Permissions", "Credentials", "App: Look & voice", "Notifications", "Devices", "Storage", "System: Activity", "About"]);
 });
 
 test("Delivery has no Settings page while file configuration remains supported", () => {
@@ -240,8 +242,8 @@ test("Connections summary row never renders decoder detail verbatim", () => {
 	// sentence lives once, in the editor, under the field it is about — a whole message
 	// here overflowed the row, and the operator saw three copies of one of them.
 	// Item 2px (e): the word is the server's health state, "checking" until it has one.
-	assert.match(page, /class="connection-state">checking/);
-	assert.doesNotMatch(page.slice(0, page.indexOf('<section class="connection-editor')), /Connection returned a web page/);
+	assert.match(page, /class="connection-state">(?:checking|unknown)/);
+	assert.equal((page.match(/Connection returned a web page/g)||[]).length,1);
 	// And the decoder's own words never reach the page at all, which is what this test
 	// was written for.
 	assert.doesNotMatch(page, /invalid character/);
@@ -345,20 +347,13 @@ test("stored connection keys reveal briefly and Duplicate stays on the row", () 
 	assert.doesNotMatch(connections, /This server runs one model/);
 });
 
-test("server fallback offers only other routes", () => {
+test("models do not offer automatic fallback 3au", () => {
   const context = pageContext();
-  const connections = [
-    { id: "first", server_group: "one", label: "First", model: "alpha" },
-    { id: "sibling", server_group: "one", label: "Sibling", model: "beta" },
-    { id: "spare", server_group: "two", label: "Spare", model: "gamma" },
-  ];
-  context.connectionList = () => connections;
-  const rendered = renderConnectionsPage(context);
-  const list = rendered.match(/data-server-ids="first,sibling" data-server-field="fallback"[^>]*>(.*?)<\/select>/)?.[1];
-  assert.ok(list);
-  assert.match(list, /value="" selected>None/);
-  assert.match(list, /value="spare" >Spare/);
-  assert.doesNotMatch(list, /value="(?:first|sibling)"/);
+  context.connectionList=()=>[{id:"first",model:"alpha",fallback:"second"},{id:"second",model:"beta"}];
+  const page=renderConnectionsPage(context);
+  assert.doesNotMatch(page,/data-(?:path|server-field)="[^"]*fallback/);
+  assert.match(page,/value="alpha"/);
+  assert.match(page,/value="beta"/);
 });
 
 // And the server refuses a masked value outright rather than silently dropping it.
@@ -440,7 +435,7 @@ test("the model picker immediately renders the selected model's own settings", (
   context.numberControl = (path, value) => `${path}|${value}`;
   const page = renderConnectionsPage(context);
   assert.doesNotMatch(page, /context\.reserve_output/);
-  assert.match(page, /value="96000"/);
+  assert.match(page, /connections\.local\.context\.n_ctx\|96000/);
   assert.match(page, /connections\.local\.sampling\.thinking\.temperature\|0\.6/);
   assert.match(page, /grade A/); // item 356: the selected model's own measurement, as its grade
 });
@@ -458,7 +453,7 @@ test("a refused removal is shown on the row itself, collapsed or not", () => {
 	const page = renderConnectionsPage(context);
 	assert.match(page, /class="connection-refusal alarm"/, "the refusal is not on the row");
 	assert.match(page, /close that chat first/, "the row does not say what to do");
-	assert.match(page, /connection-row [^"]*refused/, "the row is not marked as refused");
+	assert.match(page, /model-table-row [^"]*refused/, "the row is not marked as refused");
 });
 
 test("a row with nothing refused carries no refusal line", () => {
@@ -619,15 +614,16 @@ test("the connection form is whole before a Test and its models come from the se
   context.expanded.add(`server:${connection.base_url}\u0000`);
   context.store.connection_health = { acme: { lamp: "amber", word: "no model chosen" } };
   const typed = renderConnectionsPage(context);
-  for (const label of ["Name", "model", "context size", "reads images", "Eval", "Recommended", "Sampling", "Output reserve"]) {
+  for (const label of ["Model", "Usable context", "Reads images", "Eval", "Recommended", "Sampling", "Reply room"]) {
     assert.ok(typed.includes(label), `${label} is not on the form before a Test`);
   }
 	assert.doesNotMatch(typed, /credential ref/);
   assert.doesNotMatch(typed, /Test to list models/);
-  assert.match(typed, /class="lamp amber"/);
+  assert.match(typed, /class="connection-state"/);
   assert.match(typed, /class="connection-state">no model chosen/);
   const server = typed;
-  for (const field of ["base_url", "api_key", "protocol"]) assert.ok(server.includes(`data-server-field="${field}"`));
+  for (const field of ["base_url","protocol"]) assert.ok(server.includes(`data-path="connections.acme.${field}"`));
+  assert.match(server,/data-server-field="api_key"/);
   context.probeMessages.set("acme", { models: ["alpha", "beta", "gamma"] });
   const listed = renderConnectionsPage(context);
   for (const model of ["alpha", "beta", "gamma"]) assert.match(listed, new RegExp(`<option value="${model}"`));
@@ -646,12 +642,12 @@ test("Context reports the server value without replacing the saved value and hid
   context.store.connection_health = { acme: { lamp: "amber", word: "server allows only 32768 tokens", window: 32768 } };
   const saved = renderConnectionsPage(context);
   assert.match(saved, /value="65536"/);
-  assert.match(saved, /blank: what the server reports \(32768\)/);
+  assert.match(saved, /server 32,768/);
   assert.doesNotMatch(saved, /size limit: 400000/);
   assert.match(saved, /tools: yes/);
   connection.context.n_ctx = 0;
   const empty = renderConnectionsPage(context);
-  assert.match(empty, /blank: what the server reports \(32768\)/);
+  assert.match(empty, /server 32,768/);
 });
 
 test("Context exposes the one live compaction line 2tv", () => {
@@ -666,30 +662,16 @@ test("a grouped server refusal is shown on its server row 2y4", () => {
   context.connectionList = () => [connection];
   context.errors.set(`servers.${connection.base_url}\u0000`, "fixture server refusal");
   const rendered = renderConnectionsPage(context);
-  assert.match(rendered, /server-card[^]*fixture server refusal/);
-  assert.doesNotMatch(rendered.match(/model-row[^]*$/)?.[0] || "", /fixture server refusal/);
+  assert.match(rendered, /model-table-row[^]*fixture server refusal/);
 });
 
-test("connection editor keeps server controls and leaves thinking to agent profiles", () => {
+test("model table has the model controls and thinking switch 3au", () => {
   const context = pageContext();
-  const connection = { id: "acme", label: "acme", base_url: "http://acme:8080/", model: "alpha", api_key: "", reads_images: false, context: { n_ctx: 0, reserve_output: 8192 }, reasoning: { enabled: true, effort: "medium", valid_efforts: ["low", "medium", "high"], control: "auto", preserve: false }, sampling: { thinking: {}, nonthinking: {} }, capabilities: {} };
-  context.connectionList = () => [connection];
-  context.expanded.add("acme");
-  context.connectionReason = () => "context unknown — enter the size";
-  const rendered = renderConnectionsPage(context);
-  const editor = rendered.slice(rendered.indexOf('<section class="connection-editor model-editor"'));
-  const sampling = editor.match(/<section class="connection-sampling"[^>]*><h4>([^<]+)<\/h4>/);
-  assert.equal(sampling?.[1], "Sampling");
-  assert.match(sampling?.[0] || "", /connection-sampling/);
-  const visible = editor.slice(0, editor.indexOf('<section class="connection-sampling"'));
-  for (const word of ["Name", "model", "context size", "reads images", "Probe mode", "Reasoning control", "Reasoning cap", "Compact at (%)"]) {
-    assert.ok(visible.includes(word), word);
-  }
-  assert.match(visible, /context unknown — enter the size/);
-  assert.doesNotMatch(editor, /Advanced|data-server-field=|data-action="settings-section"|data-path="[^"]*reasoning.enabled"/);
-  for (const sentence of ["Model endpoints and their current probe state.", "This server runs one model", "The name this connection", "How much the model thinks"]) {
-    assert.ok(!editor.includes(sentence));
-  }
+  context.connectionList=()=>[{id:"acme",model:"alpha",reasoning:{enabled:true},context:{n_ctx:32768}}];
+  const rendered=renderConnectionsPage(context);
+  for(const label of ["Model","Address","Protocol","Thinking","Keep thinking","Thinking budget","Usable context","Compact at","Answer limit (s)","Temperature","Start command","Stop command","Check"]) assert.ok(rendered.includes(`<th>${label}</th>`),label);
+  assert.match(rendered,/connections\.acme\.reasoning\.enabled/);
+  assert.doesNotMatch(rendered,/data-server-field="fallback"/);
 });
 
 // Item 30x: Permissions lists every standing grant of the current profile with Revoke, and Revoke all.

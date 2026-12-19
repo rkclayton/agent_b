@@ -59,16 +59,12 @@ test("Settings navigation remains install-global while agent controls live on Ag
   assert.match(index, /id="flush-memory"/);
 });
 
-test("thinking is an agent-profile switch under Reasoning", () => {
-  assert.match(script, /field\("Thinking", thinkingControl/);
-  assert.match(script, /advanced\.append\(summary, field\("Thinking"/);
-  assert.match(script, /setAttribute\("role", "switch"\)/);
-  assert.match(script, /action === "thinking"[\s\S]{0,160}thinking: !agent\.thinking/);
-  assert.match(script, /profile-effort/);
-  assert.doesNotMatch(settings, /reasoning\.enabled/);
-  assert.match(settings, /reasoning\.control/);
+test("thinking belongs to the model and effort to the agent 3au", () => {
+  const profiles = fs.readFileSync(new URL("settings-profiles.js", import.meta.url), "utf8");
+  assert.match(settings, /reasoning\.enabled/);
   assert.match(settings, /reasoning\.max_tokens/);
-  assert.doesNotMatch(settings, /row\("effort"/);
+  assert.match(profiles, /data\("effort"\)/);
+  assert.doesNotMatch(profiles, /toggle\("thinking"/);
 });
 
 test("Agent profile controls gain wrapped height before narrow layouts can clip them", () => {

@@ -1313,7 +1313,9 @@
 .settings-content .allowed-directories input,
 .settings-content .storage-table input,
 .settings-content .setting-row textarea,
-.settings-content .setting-row select {
+.settings-content .setting-row select,
+.settings-content .agent-model-table .setting-input,
+.settings-content .agent-add-review .setting-input {
   width: 100%;
   min-width: 0;
   min-height: 30px;
@@ -3005,3 +3007,23 @@
   .server-card .model-context-facts { grid-template-columns: auto minmax(0, 1fr); }
 }
 .agent-owned-skill { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px); }
+.agent-model-table-wrap { max-width:100%; overflow:auto; border:1px solid var(--hairline); max-height:65vh; }
+.agent-model-table { border-collapse:separate; border-spacing:0; min-width:100%; width:max-content; }
+.agent-model-table th,.agent-model-table td { padding:8px 12px; border-bottom:1px solid var(--hairline); white-space:nowrap; }
+.agent-model-table th { position:sticky; top:0; z-index:2; background:var(--raised-fill); color:var(--mute); text-align:left; }
+.agent-model-table td:first-child,.agent-model-table th:first-child { position:sticky; left:0; z-index:1; background:var(--well); min-width:190px; }
+.agent-model-table th:first-child { z-index:3; background:var(--raised-fill); }
+.agent-model-table .setting-row { display:block; margin:0; }
+.agent-model-table .setting-row > label { display:none; }
+.settings-content .agent-model-table .setting-input { width:140px; min-width:0; }
+.settings-content .agent-model-table textarea.setting-input {width:260px; min-height:48px;}
+.agent-model-table .agent-table-tools,.agent-model-table .agent-table-skills {height:64px; overflow:auto;}
+.agent-model-table .agent-table-skills {max-height:64px;overflow:auto;}
+.model-jumps {display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;}
+.agent-add-review {display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;padding:16px;border:1px solid var(--hairline);}
+.agent-add-review header {grid-column:1/-1;}
+.agent-add-review label {display:grid;gap:4px;}
+.agent-add-review small {color:var(--mute);}
+
+.agent-model-table td.changed { outline:1px solid var(--trace); outline-offset:-2px; }
+.agent-model-table td small {color:var(--mute);display:block;}

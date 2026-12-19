@@ -3,8 +3,6 @@ package web
 import (
 	"net"
 	"net/http"
-
-	"harness/internal/config"
 )
 
 func (s *Server) promptInspection(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +40,7 @@ func (s *Server) promptInspection(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	options := make([]map[string]string, 0)
 	for _, profile := range s.ConfigSnapshot().Agents {
-		options = append(options, map[string]string{"id": config.AgentID(profile.Name), "name": profile.Name})
+		options = append(options, map[string]string{"id": profile.StableID(), "name": profile.Name})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"prompt": view, "agents": options})
 }

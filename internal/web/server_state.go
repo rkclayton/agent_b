@@ -503,11 +503,8 @@ func (s *Server) phoneAgents() []map[string]any {
 // that agent, in the toolset's own order, without the two it offers no
 // control for, and read_only where the toggles are disabled.
 func phoneAgent(cfg config.Config, agent config.Agent) map[string]any {
-	id := config.AgentID(agent.Name)
-	connectionID, model := "", ""
-	if connection, ok := cfg.AgentConnection(id, "b"); ok {
-		connectionID, model = connection.ID, connection.Model
-	}
+	id := agent.StableID()
+
 	enabled := map[string]bool{}
 	for _, tool := range agent.Toolset {
 		enabled[tool] = true
@@ -518,7 +515,7 @@ func phoneAgent(cfg config.Config, agent config.Agent) map[string]any {
 			tools = append(tools, map[string]any{"name": name, "enabled": enabled[name]})
 		}
 	}
-	row := map[string]any{"id": id, "name": agent.Name, "connection_id": connectionID, "model": model, "tools": tools}
+	row := map[string]any{"id": id, "name": agent.Name, "tools": tools}
 	if id == "agent_b" {
 		row["read_only"] = true
 	}

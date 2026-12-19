@@ -246,15 +246,6 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.mu.Lock()
-		// NAME THE ROLE. "assigned to an agent role" is true and
-		// useless; the operator's next move has to be readable off the message.
-		// the field is the ROW, so the refusal lands where the click was
-		// rather than on a page nobody aimed at.
-		if holder := agentRoleHolding(*s.cfg, tail); holder != "" {
-			s.mu.Unlock()
-			writeError(w, 409, "assigned to "+holder+" — change that assignment on Agents Overview, then remove this connection", "connections."+tail)
-			return
-		}
 		if len(s.cfg.Connections) == 1 {
 			s.mu.Unlock()
 			writeError(w, 409, "this is the only connection — add another one first, then remove this", "connections."+tail)
@@ -1058,7 +1049,7 @@ func preserveAgentOwners(current, next []config.Agent) error {
 	byName := make(map[string]string, len(current))
 	byOwner := make(map[string]string, len(current))
 	for _, agent := range current {
-		name := config.AgentID(agent.Name)
+		name := agent.StableID()
 		byName[name] = agent.OwnerID
 		if agent.OwnerID != "" {
 			byOwner[agent.OwnerID] = name
@@ -1067,19 +1058,24 @@ func preserveAgentOwners(current, next []config.Agent) error {
 	seen := make(map[string]bool, len(next))
 	for i := range next {
 		a := &next[i]
-		name := config.AgentID(a.Name)
+		name := a.StableID()
 		if prior, exists := byName[name]; exists {
 			if a.OwnerID != "" && a.OwnerID != prior {
 				return errors.New("the agent identity has changed; reload Settings")
 			}
 			a.OwnerID = prior
+			a.ID = name
 			seen[name] = true
 		} else if a.OwnerID != "" {
 			prior, exists := byOwner[a.OwnerID]
 			if !exists || prior == "agent_b" {
 				return errors.New("unknown or protected agent identity")
 			}
+			a.ID = prior
 			seen[prior] = true
+		} else if name != "agent_b" {
+			a.OwnerID = config.NewAgentOwnerID()
+			a.ID = "agent-" + strings.TrimPrefix(a.OwnerID, "owner_")
 		}
 	}
 	if len(seen) != len(current) {
@@ -1459,17 +1455,6 @@ func modelRefusalMessage(model, baseURL string, models []string) string {
 	default:
 		return (&probe.ModelNotListedError{Model: model, Models: models}).OperatorMessage()
 	}
-}
-
-// agentRoleHolding names each agent whose fresh chats use this connection.
-func agentRoleHolding(cfg config.Config, connectionID string) string {
-	var held []string
-	for _, agent := range cfg.Agents {
-		if connection, ok := cfg.AgentConnection(config.AgentID(agent.Name), "b"); ok && connection.ID == connectionID {
-			held = append(held, agent.Name+"'s B role")
-		}
-	}
-	return strings.Join(held, ", ")
 }
 
 // maskedKeySentinel is what a stored key is shown as. It must never travel back.

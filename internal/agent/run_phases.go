@@ -48,37 +48,34 @@ type runState struct {
 	lastNudgedTasks                           []events.TaskItem
 	attachmentsAsTextTurn                     int
 	accountingRepairTried, templateRetryTried bool
-	fallbackActive                            bool
-	fallbackID                                string
-	primaryLabel                              string
-	primaryWindow                             int
-	compacted, recheckSummary                 bool
-	compactionBefore                          int
-	recovery                                  runRecovery
-	processEvidence                           map[string]string
-	processTerminal                           map[string]bool
-	processOrder                              []string
-	showRecovery                              bool
-	guardLines                                []string
-	toldFailures                              map[string]string
-	projectHints                              map[string]bool
-	guards                                    *runGuards
-	currentReasoning                          map[string]bool
-	connection                                *config.Connection
-	windowSource                              string
-	requestedWindow                           int
-	contextStop                               func(int, string) (string, string, int)
-	client                                    *llm.Client
-	enabled                                   map[string]bool
-	request                                   llm.Request
-	budget                                    events.Budget
-	requestEvent                              events.Event
-	response                                  llm.Response
-	callErr                                   error
-	partial                                   string
-	answerBegan                               bool
-	callCtx                                   context.Context
-	answerStarted                             time.Time
+
+	compacted, recheckSummary bool
+	compactionBefore          int
+	recovery                  runRecovery
+	processEvidence           map[string]string
+	processTerminal           map[string]bool
+	processOrder              []string
+	showRecovery              bool
+	guardLines                []string
+	toldFailures              map[string]string
+	projectHints              map[string]bool
+	guards                    *runGuards
+	currentReasoning          map[string]bool
+	connection                *config.Connection
+	windowSource              string
+	requestedWindow           int
+	contextStop               func(int, string) (string, string, int)
+	client                    *llm.Client
+	enabled                   map[string]bool
+	request                   llm.Request
+	budget                    events.Budget
+	requestEvent              events.Event
+	response                  llm.Response
+	callErr                   error
+	partial                   string
+	answerBegan               bool
+	callCtx                   context.Context
+	answerStarted             time.Time
 	// item 34x: the first streamed token and the end of the call, so the time
 	// the model spent generating is known apart from waiting and prefill.
 	firstToken, answerEnded                         time.Time
@@ -348,9 +345,6 @@ func (x *runState) turnBoundary() runOutcome {
 	x.turn++
 	binding := x.s.Snapshot()
 	connectionID := binding.ConnectionID
-	if x.fallbackActive {
-		connectionID = x.fallbackID
-	}
 	x.connection, ok = r.connection(connectionID)
 	if !ok {
 		return x.stop("connection_not_runnable", "connection "+connectionID+" no longer exists", x.turn-1)
@@ -525,10 +519,6 @@ func (x *runState) buildRequest() runOutcome {
 			x.turn--
 			return runAgainOutcome
 		}
-		if x.beginFallback(x.budgetErr) {
-			x.turn--
-			return runAgainOutcome
-		}
 		if r.publishModelUnreachable(x.s, x.runID, x.connection, x.budgetErr) {
 			x.publishFinalBudget = false
 			return x.stop("model_unreachable", x.budgetErr.Error(), x.turn-1)
@@ -545,10 +535,6 @@ func (x *runState) fitWindow() runOutcome {
 			detail = strings.TrimRight(detail, ".") + ". Shorten the message or choose a model with more context."
 		}
 		return x.stop("context_exhausted", detail, x.turn-1)
-	}
-	if x.fallbackActive && used > x.budget.Ceiling {
-		detail := fmt.Sprintf("%s (%d tokens) did not answer; %s (%d tokens) cannot fit the %d-token request", x.primaryLabel, x.primaryWindow, x.connection.Label, x.connection.Context.NCtx, used)
-		return exhausted(detail)
 	}
 	noProgress := x.compactionBefore > 0 && used >= x.compactionBefore
 	if noProgress && x.request.MaxTokens <= 0 {
@@ -855,10 +841,6 @@ func (x *runState) callModelStep() runOutcome {
 			x.turn--
 			return runAgainOutcome
 		}
-		if x.beginFallback(x.callErr) {
-			x.turn--
-			return runAgainOutcome
-		}
 		if streamFailure.Transient() && (attemptCtx.Err() != nil || retryableModelCall(x.callErr)) {
 			cause := "Model stream interrupted"
 			if streamFailure.Kind == llm.StreamEmpty {
@@ -913,20 +895,6 @@ func (x *runState) callModelStep() runOutcome {
 	return runGoOnOutcome
 }
 
-func (x *runState) beginFallback(err error) bool {
-	if x.fallbackActive || x.connection.Fallback == "" || x.answerBegan || !fallbackEligible(err) {
-		return false
-	}
-	fallback, ok := x.r.connection(x.connection.Fallback)
-	if !ok || fallback.ID == x.connection.ID {
-		return false
-	}
-	x.primaryLabel, x.primaryWindow = x.connection.Label, x.connection.Context.NCtx
-	x.fallbackID, x.fallbackActive = fallback.ID, true
-	notice := fmt.Sprintf("%s did not answer — continuing on %s", x.connection.Label, fallback.Label)
-	x.r.bus.Publish(events.New(events.SessionUpdated, x.s.ID, x.runID, map[string]any{"session_id": x.s.ID, "notice": notice}))
-	return true
-}
 func (x *runState) readAnswer() runOutcome {
 	r := x.r
 	// item 343 check 5: the recovery record is sent to the model; when the model

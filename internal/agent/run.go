@@ -310,9 +310,6 @@ func (r *Runner) refreshAgent(s *session.Session) (*config.Connection, bool) {
 	if !ok && config.ValidAgentOwnerID(snapshot.OwnerID) {
 		connection, found := r.connection(snapshot.ConnectionID)
 		if !found {
-			connection, found = cfg.AgentConnection(cfg.DefaultAgentID(), role)
-		}
-		if !found {
 			return nil, false
 		}
 		notice, rebound := s.KeepDeletedAgent(*connection)
@@ -328,7 +325,7 @@ func (r *Runner) refreshAgent(s *session.Session) (*config.Connection, bool) {
 	}
 	changedProfile := false
 	if ok {
-		agentID = config.AgentID(agent.Name)
+		agentID = agent.StableID()
 	} else {
 		s.ClearInheritedAgentMemory()
 		agentID = cfg.DefaultAgentID()
@@ -364,7 +361,7 @@ func connectionWithProfileThinking(connection config.Connection, profile config.
 	if control == "auto" {
 		control = connection.Capabilities.ReasoningControl
 	}
-	connection.Reasoning.Enabled = profile.Thinking && control != "" && control != "none"
+	connection.Reasoning.Enabled = connection.Reasoning.Enabled && control != "" && control != "none"
 	if profile.Effort != "" && slices.Contains(connection.Reasoning.ValidEfforts, profile.Effort) {
 		connection.Reasoning.Effort = profile.Effort
 	}
@@ -1797,20 +1794,6 @@ func retryableModelCall(err error) bool {
 }
 
 var promptDoesNotFit = regexp.MustCompile(`(?i)context (length|size|window)|too many tokens|prompt is too long|exceeds the`)
-
-func fallbackEligible(err error) bool {
-	if err == nil || errors.Is(err, context.Canceled) {
-		return false
-	}
-	if llm.StreamFailureOf(err).Transient() {
-		return true
-	}
-	if llm.TransportKindOf(err) != "" {
-		return true
-	}
-	status, _ := serverRefusal(err)
-	return status >= 500 && status <= 599
-}
 
 // shortHash names a text without carrying it: eight hex characters.
 func shortHash(text string) string {

@@ -212,18 +212,6 @@ func (c Config) validateConnections() (map[string]bool, error) {
 			}
 		}
 	}
-	for i, p := range c.Connections {
-		if p.Fallback == "" {
-			continue
-		}
-		prefix := fmt.Sprintf("connections[%d].fallback", i)
-		if p.Fallback == p.ID {
-			return nil, fmt.Errorf("%s: must name another connection", prefix)
-		}
-		if !seen[p.Fallback] {
-			return nil, fmt.Errorf("%s: unknown connection %q", prefix, p.Fallback)
-		}
-	}
 	return seen, nil
 }
 
@@ -232,6 +220,7 @@ func (c Config) validateAgents(seen map[string]bool) error {
 		return fmt.Errorf("agents: at least one agent is required")
 	}
 	agentIDs := map[string]bool{}
+	agentNames := map[string]bool{}
 	knownTools := map[string]bool{}
 	for _, name := range FullToolset() {
 		knownTools[name] = true
@@ -245,7 +234,15 @@ func (c Config) validateAgents(seen map[string]bool) error {
 		if strings.EqualFold(name, "agent_a") {
 			return fmt.Errorf("%s.name: agent_a is reserved", prefix)
 		}
-		id := AgentID(name)
+		id := agent.StableID()
+		nameKey := strings.ToLower(name)
+		if agentNames[nameKey] {
+			return fmt.Errorf("%s.name: duplicate agent name %s", prefix, name)
+		}
+		agentNames[nameKey] = true
+		if id != "agent_b" && !slug.MatchString(id) {
+			return fmt.Errorf("%s.id: invalid identity", prefix)
+		}
 		if agentIDs[id] {
 			return fmt.Errorf("%s.name: duplicate agent id %s", prefix, id)
 		}
@@ -541,6 +538,9 @@ func oneOf(v string, values ...string) bool {
 // validateCompactLines refuses a compaction line outside 40 to 95 percent, and a soft line above the
 // hard one (item 36n). Blank is zero: the installation's value, or off.
 func validateCompactLines(prefix string, c Context) error {
+	if !oneOf(c.Accounting, "", "auto", "exact", "estimated") {
+		return fmt.Errorf("%s.context.accounting: invalid", prefix)
+	}
 	inRange := func(value float64) bool { return value >= MinCompactPct-1e-9 && value <= MaxCompactPct+1e-9 }
 	if c.CompactAtPct != 0 && !inRange(c.CompactAtPct) {
 		return fmt.Errorf("%s.context.compact_at_pct: Compact at must be from 40 to 95 percent", prefix)

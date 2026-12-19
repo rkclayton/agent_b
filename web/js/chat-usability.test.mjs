@@ -23,7 +23,7 @@ const serverSources = Object.fromEntries(await Promise.all(serverFiles.map(async
 test("every page request body stays inside its route contract", () => {
   const rows = [
     "sessions/:id/messages/drop-last|||app|server_sessions.go", "stop|session_id|session_id|app,chat|server_actions.go", "sessions/:id/result-label|label,run_id|label,run_id|app|server_sessions.go",
-    "agents|action,id,source_id,name,prompt,private|action,id,source_id,name,prompt,tools,private|app|agents.go", "agents/:id/connection|action,role,connection_id|action,role,connection_id|app|agent_connection.go",
+    "agents|action,id,source_id,name,prompt,private|action,id,source_id,name,prompt,tools,private|app|agents.go",
     "tools/:id|agent_id,enabled|agent_id,enabled|settings|server_actions.go", "stats/:id/clear|confirm|confirm|app|server_actions.go", "agents/:id/memory/flush|workspace,confirm|workspace,confirm|app|server_actions.go",
     "approve|session_id,call_id,decision|session_id,call_id,decision|app,chat|server_actions.go", "sessions/:id/rebind|||chat|server_sessions.go",
     "open-folder|session_id,path,scope|session_id,path,scope|chat,timeline|files.go", "open-file|session_id,path,scope|session_id,path,scope|chat|files.go", "service-account|action,connection_id,allow_local_network,local_subnets|action,connection_id,allow_local_network,local_subnets|chat,settings|service_account.go",
@@ -273,7 +273,7 @@ test("file-configured and profile-owned tools have no duplicate Settings control
 test("new chats use the composer folder selection without a modal", () => {
   assert.doesNotMatch(consoleHTML, /new-chat-workspace|New chat…/);
   assert.doesNotMatch(shell, /pick-folder|Folder path|Browse|Last plan|planRepoEditor|pending_bind/);
-	assert.match(shell, /\{ agent_id: configuredID \|\| agentID \}/);
+	assert.match(shell, /\{ agent_id: configuredID \|\| agentID, connection_id:/);
   assert.doesNotMatch(shell, /source_session_id/);
   assert.match(chat, /mountFolderChoices\(composer\)/);
 });
@@ -447,7 +447,7 @@ test("Chat preferences, permissions, model context and storage have their own pa
   assert.ok(chatsPage.indexOf('subhead("Chat text")') >= 0 && chatsPage.indexOf('subhead("Window")') > chatsPage.indexOf('subhead("Chat text")'));
   assert.doesNotMatch(chatsPage, /renderRunPage|renderContextPage|data-action="delete-all-chats"/);
   assert.match(settings, /permissions: \(\) => renderRunPage\(/);
-  assert.match(settings, /models: \(\) => \{[^]*?renderContextPage\(active, context\)/);
+  assert.match(settings, /agents: \(\) => \{[^]*?renderContextPage\(active, context\)/);
   assert.match(settings, /storage: \(\) => renderWorkspacePage\(settingsPageContext\(active\)\)/);
   assert.match(settings, /field\("approval\.mode", "Approval mode"/);
   assert.match(settings, /data-path="approval.mode" data-value=/);

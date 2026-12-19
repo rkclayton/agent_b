@@ -245,18 +245,18 @@ test("3ar page Save persists drafts and leaving discards only changed settings",
     await textSize.fill("17"); await expect(save).toBeEnabled();
     expect((await config()).chat.text_size).toBe(initial.chat.text_size);
     await textSize.fill(initialSize); await expect(save).toBeDisabled();
-    await textSize.fill("17"); await go("models");
+    await textSize.fill("17"); await go("agents");
     await expect(page.getByText("Your changes on Look & voice won't be saved.")).toBeVisible();
     await page.getByRole("button", { name: "Leave without saving" }).click();
     expect((await config()).chat.text_size).toBe(initial.chat.text_size);
     await go("appearance"); await textSize.fill("17"); await save.click();
     await expect.poll(async () => (await config()).chat.text_size).toBe(17);
     await expect(save).toBeDisabled();
-    await go("models");
-    const modelName = page.locator('[data-path="connections.ui.label"]');
-    await modelName.fill("Fixture renamed"); await expect(save).toBeEnabled();
-    expect((await config()).connections[0].label).toBe(initial.connections[0].label);
-    await save.click(); await expect.poll(async () => (await config()).connections[0].label).toBe("Fixture renamed");
+    await go("agents");
+    const modelName = page.locator('[data-path="connections.ui.request_timeout_s"]');
+    await modelName.fill("123"); await expect(save).toBeEnabled();
+    expect((await config()).connections[0].request_timeout_s).toBe(initial.connections[0].request_timeout_s);
+    await save.click(); await expect.poll(async () => (await config()).connections[0].request_timeout_s).toBe(123);
     await go("notifications");
     const desktop = page.locator('[data-path="notifications.desktop"]');
     const was = (await config()).notifications.desktop;
@@ -283,23 +283,46 @@ test("3ar page Save persists drafts and leaving discards only changed settings",
     expect((await config()).updates.auto_check).toBe(autoCheck);
     await save.click(); await expect.poll(async () => (await config()).updates.auto_check).toBe(!autoCheck);
     await go("agents");
-    await expect(page.locator(".agent-settings-card")).toHaveCount(2);
-    const thinking = page.locator('[data-action="agent-card-toggle"][data-id="ui"][data-field="thinking"]');
-    const thought = (await config()).agents.find(agent => agent.name === "UI").thinking;
+    await expect(page.locator("[data-agent-card]")).toHaveCount(2);
+    const thinking = page.locator('[data-path="connections.ui.reasoning.enabled"]');
+    const thought = (await config()).connections[0].reasoning.enabled;
     await thinking.click(); await expect(save).toBeEnabled();
-    expect((await config()).agents.find(agent => agent.name === "UI").thinking).toBe(thought);
-    await save.click(); await expect.poll(async () => (await config()).agents.find(agent => agent.name === "UI").thinking).toBe(!thought);
+    expect((await config()).connections[0].reasoning.enabled).toBe(thought);
+    await save.click(); await expect.poll(async () => (await config()).connections[0].reasoning.enabled).toBe(!thought);
     await f.stop(); f = await start({ ...options, reuseConfig: true });
     const reloaded = await config();
     expect(reloaded.chat.text_size).toBe(17);
-    expect(reloaded.connections[0].label).toBe("Fixture renamed");
+    expect(reloaded.connections[0].request_timeout_s).toBe(123);
     expect(reloaded.notifications.desktop).toBe(!was);
     expect(reloaded.approval.mode).toBe("all");
     expect(!!reloaded.credentials?.ask_before_use).toBe(!askBefore);
     expect(reloaded.operator_files.log_retention_days).toBe(31);
     expect(reloaded.updates.auto_check).toBe(!autoCheck);
-    expect(reloaded.agents.find(agent => agent.name === "UI").thinking).toBe(!thought);
+    expect(reloaded.connections[0].reasoning.enabled).toBe(!thought);
   } finally { await f.stop(); }
+});
+
+test("3au Detect fills the model review and Confirm saves one independent model",async()=>{
+  const f=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"data-3au"),agents:["Reviewer"],modelIDs:["ui-harness","second-model"]});
+  try {
+    const page=await f.context.newPage({viewport:{width:1280,height:860}});
+    await page.goto(f.base+"/chat#settings/agents");
+    await expect(page.locator(".agent-model-table")).toHaveCount(2);
+    await expect(page.locator("[data-action=settings-save]")).toHaveCount(1);
+    await page.getByRole("button",{name:"Add model",exact:true}).click();
+    await page.getByLabel("Address",{exact:true}).fill(`http://127.0.0.1:${f.modelPort}`);
+    await page.locator("[data-action=new-model-detect]").click();
+    await expect(page.locator("[data-new-field=context]")).toHaveValue("32768");
+    await expect(page.locator("[data-new-field=thinking]")).toHaveValue("true");
+    await page.locator("[data-new-field=request_timeout_s]").fill("123");
+    await page.getByRole("button",{name:"Confirm",exact:true}).click();
+    await expect(page.locator(".add-model-editor")).toHaveCount(0);
+    await expect(page.locator(".model-table tbody tr")).toHaveCount(2);
+    const saved=(await f.getState()).config.connections.at(-1);
+    expect(saved.request_timeout_s).toBe(123);
+    expect(saved.reasoning.enabled).toBe(true);
+    expect(saved.context.n_ctx).toBe(32768);
+  } finally {await f.stop();}
 });
 
 async function inspect38n(page, label, selector, focus = selector) {

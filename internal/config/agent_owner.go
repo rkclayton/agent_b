@@ -34,6 +34,7 @@ func EnsureAgentOwnerIDs(agents []Agent) (bool, error) {
 		used[id] = true
 	}
 	changed := false
+
 	for i := range agents {
 		if agents[i].OwnerID != "" {
 			continue
@@ -46,6 +47,25 @@ func EnsureAgentOwnerIDs(agents []Agent) (bool, error) {
 		agents[i].OwnerID = id
 		changed = true
 	}
+	ids := make(map[string]bool, len(agents))
+	for _, agent := range agents {
+		if agent.ID != "" {
+			ids[agent.ID] = true
+		}
+	}
+	for i := range agents {
+		if agents[i].ID != "" {
+			continue
+		}
+		id := AgentID(agents[i].Name)
+		if ids[id] {
+			id = "agent-" + agents[i].OwnerID[len(ownerIDPrefix):]
+		}
+		agents[i].ID = id
+		ids[id] = true
+		changed = true
+	}
+
 	return changed, nil
 }
 

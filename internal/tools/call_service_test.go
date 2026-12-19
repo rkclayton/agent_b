@@ -68,6 +68,30 @@ func TestCallServiceRegisteredMethodPathAndHeaderEnforcement(t *testing.T) {
 	}
 }
 
+func TestCallServiceRegisteredBasePath3b1(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/agent/v1/" {
+			t.Errorf("path=%s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	tool := NewCallService(map[string]config.Service{"fixture": testService(server.URL+"/agent/v1/", "none")})
+	for _, path := range []string{"", "/"} {
+		if _, err := tool.Call(context.Background(), &session.Session{}, map[string]any{"service": "fixture", "method": "GET", "path": path}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tool.Call(context.Background(), &session.Session{}, map[string]any{"service": "fixture", "method": "GET", "path": "../x"}); err == nil || !strings.Contains(err.Error(), "escape") {
+		t.Fatalf("escape=%v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("calls=%d", calls)
+	}
+}
+
 func TestCallServiceDeclaredHeadersAndStringHeldJSON3ay(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

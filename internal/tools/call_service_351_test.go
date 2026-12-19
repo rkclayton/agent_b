@@ -39,8 +39,8 @@ func TestCallServiceRootPathAndListOnHTTP351(t *testing.T) {
 			t.Fatalf("%v: requests %v, want one at /", args, got[before:])
 		}
 	}
-	if detail := call(map[string]any{"service": "prefixed", "method": "GET", "path": "/"}); detail.Err == nil {
-		t.Fatal("a bare / under a prefixed base left the prefix")
+	if detail := call(map[string]any{"service": "prefixed", "method": "GET", "path": "/"}); detail.Err != nil || got[len(got)-1] != "/api/v2" {
+		t.Fatalf("a bare / must reach the prefixed base: %v, requests %v", detail.Err, got)
 	}
 	before := len(got)
 	detail := call(map[string]any{"service": "alerts", "list": true})

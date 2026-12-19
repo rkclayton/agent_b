@@ -57,7 +57,7 @@ func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
 				}
 				if emptyFirst && turn == 2 {
 					body, _ := io.ReadAll(r.Body)
-					if !bytes.Contains(body, []byte("2 tasks still open")) || bytes.Contains(body, []byte("answer taken from the model")) {
+					if !bytes.Contains(body, []byte("2 tasks still open")) || !bytes.Contains(body, []byte("Carry on, mark them done, or stop if the person asked you to; use ask if you need an answer.")) || bytes.Contains(body, []byte("answer taken from the model")) {
 						t.Error("the next request must have the reminder without a promoted answer")
 					}
 				}

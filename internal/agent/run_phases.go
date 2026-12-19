@@ -1057,7 +1057,7 @@ func (x *runState) readAnswer() runOutcome {
 				return x.stop(x.contextStop(x.turn, "cancellation requested"))
 			}
 			x.taskNudges++
-			line := fmt.Sprintf("%d tasks still open: %s. Carry on, or mark them done; use ask if you need an answer.", len(open), strings.Join(open, ", "))
+			line := fmt.Sprintf("%d tasks still open: %s. Carry on, mark them done, or stop if the person asked you to; use ask if you need an answer.", len(open), strings.Join(open, ", "))
 			message, _ := r.makeMessage(x.ctx, x.connection, llm.RoleHarness, line, "task_nudge", x.turn)
 			if x.ctx.Err() != nil {
 				return x.stop(x.contextStop(x.turn, "cancellation requested"))

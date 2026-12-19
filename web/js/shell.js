@@ -29,7 +29,20 @@ function wireChatList(shell) { return shell; }
 function wireChatMenu(shell) { return shell; }
 function wireFolders(shell) { return shell; }
 function wireTabStrip(shell) { return shell; }
-function wireTopBar(shell) { return shell; }
+function wireTopBar(shell) {
+  const initialScale = window.devicePixelRatio || 1;
+  let resolution;
+  const sync = () => {
+    resolution?.removeEventListener("change",sync);
+    const scale = window.devicePixelRatio || 1;
+    document.documentElement.style.setProperty("--header-scale",String(initialScale/scale));
+    resolution=matchMedia(`(resolution: ${scale}dppx)`);
+    resolution.addEventListener("change",sync,{once:true});
+  };
+  sync();
+  window.addEventListener("resize",sync);
+  return shell;
+}
 function wireKeyboard(shell) { return shell; }
 
 function createShell(options = {}) {
@@ -197,9 +210,11 @@ function createShell(options = {}) {
   const resizePanel = (handle) => handle.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     const start = { ...panel }, x = event.clientX;
+    chatPanel.classList.add("resizing");
     handle.setPointerCapture?.(event.pointerId);
     const move = (next) => { panel = { ...panel, ...panelDrag(start, next.clientX - x, innerWidth) }; applyPanel(); };
     const finish = () => {
+      chatPanel.classList.remove("resizing");
       handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", finish); handle.removeEventListener("pointercancel", finish);
       savePanel();
     };
@@ -636,10 +651,12 @@ function createShell(options = {}) {
       };
       name.addEventListener("pointerenter", updateNameTitle);
       name.addEventListener("focus", updateNameTitle);
-      name.onclick = () => openIndexedChat(row._session.id, "", (error) => {
+      const openRow = () => openIndexedChat(row._session.id, "", (error) => {
         listError = { kind: "chat", id: row._session.id, message: error.message };
         renderChatPanel();
       });
+      name.onclick = openRow;
+      row.onclick = event => { if(!event.target.closest("button,input,textarea,form,.shell-menu")) openRow(); };
       const more = button("⋮", `${displayedName(session)} menu`, "chat-list-more");
       more.removeAttribute("title");
       more.setAttribute("aria-label", `${displayedName(session)} menu`);

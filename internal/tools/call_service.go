@@ -149,7 +149,7 @@ func (c *CallService) Schema() map[string]any {
 			"arguments":         map[string]any{"type": "object", "description": "Arguments for an MCP tool", "additionalProperties": true},
 			"schema":            map[string]any{"type": "boolean", "description": "Return the named MCP tool's input schema instead of calling it"},
 			"method":            map[string]any{"type": "string", "description": "HTTP method allowed by the service"},
-			"path":              map[string]any{"type": "string", "description": "Path relative to the service's base, for a service name or URL; where the base is a bare origin a leading / is the same path. A registered service also accepts a URL on its host."},
+			"path":              map[string]any{"type": "string", "description": "Relative path or registered service URL. Empty or / means the registered base itself."},
 			"query":             map[string]any{"type": "object", "description": "Query parameters", "additionalProperties": true},
 			"body":              map[string]any{"description": "JSON request body"},
 			"headers":           map[string]any{"type": "object", "description": c.headersDescription(), "additionalProperties": true},
@@ -636,10 +636,6 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 			detail.Metadata = map[string]any{"service_error": "refused by the allowed methods rule", "class": "denied"}
 			return detail
 		}
-		if requestedPath == "" && service.Kind != "mcp" {
-			detail.Err = fmt.Errorf("path is required for registered service %q", serviceName)
-			return detail
-		}
 		base, baseErr := parseServiceURL(service.BaseURL)
 		if baseErr != nil {
 			detail.Err = fmt.Errorf("configured service base_url is invalid")
@@ -657,7 +653,7 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 				return detail
 			}
 			target = requestedURL
-		} else if requestedPath == "" {
+		} else if requestedPath == "" || requestedPath == "/" {
 			target = base
 		} else {
 			target, detail.Err = resolveServiceTarget(service.BaseURL, requestedPath)

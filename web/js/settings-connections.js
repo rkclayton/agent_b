@@ -77,7 +77,7 @@ function servers(context) {
     groups.get(key).push(connection);
   }
   const cards = [...groups].map(([key, connections]) => serverCard(key, connections, context)).join("");
-  return cards || '<p class="settings-note inline">No models configured.</p><button type="button" data-action="run-first-setup">Run setup again</button>';
+  return cards || (store.loaded ? '<p class="settings-note inline">No models configured.</p><button type="button" data-action="run-first-setup">Run setup again</button>' : "");
 }
 
 function serverCard(key, connections, context) {
@@ -506,6 +506,7 @@ function modelRow(connection, context) {
 
 export function renderConnectionsPage(context) {
   useSettingsContext(context);
+  if (!store.loaded && !context.connectionList().length) return "";
   const groups = [
     ["Connection", ["Address", "Key", "Protocol", "Status", "Runs at once", "Timeout (s)"]],
     ["Thinking & input", ["Thinking", "Keep thinking", "Thinking budget", "Reads images", "File handling"]],

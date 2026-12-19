@@ -91,6 +91,15 @@ const shownKeys = new Set();
 const revealedKeys = new Map();
 const revealTimers = new Map();
 let open = false;
+let pendingSettings = null;
+const panelStyles = document.getElementById("panel-styles");
+function openWhenReady() {
+  if (pendingSettings === null || !store.loaded || !panelStyles?.sheet) return;
+  const section = pendingSettings;
+  pendingSettings = null;
+  openSettings(section);
+}
+panelStyles?.addEventListener("load", openWhenReady);
 let webhookDraft = "";
 const fieldBaselines = new Map();
 const pendingActions = new Map();
@@ -215,6 +224,7 @@ export function initSettings(entry = {}) {
   // Choosing a chat from the left list while Settings is open shows that chat.
   document.addEventListener("settings.close", (event) => {
 		if (open) void leaveSettingsForChat().finally(() => event.detail?.after?.());
+        else if (pendingSettings !== null) { pendingSettings = null; event.detail?.after?.(); }
 	});
   document.addEventListener("agent-detail-changed", (event) => {
     if (!open || activeSection !== "agents") return;
@@ -354,6 +364,7 @@ export function initSettings(entry = {}) {
     }
   });
   subscribe((_state, event) => {
+    openWhenReady();
     if (imageSkillsVisible() && (["config.changed", "selection.changed", "snapshot", "agent.tools"].includes(event.type) ||
       (event.type === "projection.patch" && (event.data?.operations || []).some(({ value }) =>
         value?.name === "image" && (value.result || typeof value.ok === "boolean"))))) {
@@ -493,6 +504,7 @@ sheet.addEventListener("input", (event) => {
 });
 
 export function openSettings(section = "") {
+  if (!open && (!store.loaded || !panelStyles?.sheet)) { pendingSettings = section; return; }
   if (open && section && section.split("/")[0] !== activeSection) { void showSettingsDestination("settings-section", section); return; }
   const started = performance.now();
   if (!open) {
@@ -538,6 +550,7 @@ export function openSettings(section = "") {
 }
 
 export function closeSettings(surface = "chat") {
+  pendingSettings = null;
   newModel = null;
   if (!open) return;
   discardConnectionDrafts([...drafts.keys()].filter((path) => path.startsWith("connections.") && (serverDraftPaths.has(path) || !path.endsWith(".stop_when_idle_minutes"))));
@@ -806,10 +819,7 @@ function placeConfirmPopover() {
 // copy would be a second, dead set of controls.
 function setSheetStyles(on) {
   // sheet beside app.css rather than linked by a document of its own.
-  for (const id of ["panel-styles"]) {
-    const styles = document.getElementById(id);
-    if (styles) styles.disabled = !on;
-  }
+  if (panelStyles) panelStyles.media = on ? "all" : "not all";
 }
 
 function returnAdoptedPanels() {

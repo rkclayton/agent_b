@@ -8,6 +8,7 @@ import (
 	"log"
 	"math"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -938,7 +939,16 @@ func (x *runState) readAnswer() runOutcome {
 	}
 	x.toolCalls = make([]events.ToolCall, 0, len(x.response.ToolCalls))
 	for _, call := range x.response.ToolCalls {
-		x.toolCalls = append(x.toolCalls, events.ToolCall{ID: call.ID, Name: call.Function.Name, Arguments: call.Function.Arguments})
+		arguments := call.Function.Arguments
+		if args, err := r.tools.DecodeModelArgs(call.Function.Name, arguments); err == nil {
+			original, _ := tools.DecodeArgs(arguments)
+			if !reflect.DeepEqual(args, original) {
+				if encoded, err := json.Marshal(args); err == nil {
+					arguments = string(encoded)
+				}
+			}
+		}
+		x.toolCalls = append(x.toolCalls, events.ToolCall{ID: call.ID, Name: call.Function.Name, Arguments: arguments})
 	}
 	x.points.afterReply(x.response.Content, len(x.toolCalls), x.shareOfUsable())
 	rawToolCalls := append([]events.ToolCall(nil), x.toolCalls...)
@@ -1329,7 +1339,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 		for index, call := range x.toolCalls {
 			keepStoppedBatch = keepStoppedBatch || call.Name == "delegate"
 			var args map[string]any
-			decoded, err := tools.DecodeArgs(call.Arguments)
+			decoded, err := r.tools.DecodeModelArgs(call.Name, call.Arguments)
 			if err == nil {
 				args = decoded
 			} else {

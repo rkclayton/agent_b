@@ -263,7 +263,7 @@ function connectors({ connectorEditor, connectorBusy, actionDrafts }) {
     <label>Kind<select id="connector-kind">${["mcp", "http"].map((kind) => option(kind, kind, selectedKind)).join("")}</select></label>
     ${field("url", "Address", service.base_url || "")}
     <label>Credential<select id="connector-auth">${[...authOptions].map(([value, label]) => option(value, label, selectedAuth)).join("")}</select></label>
-    ${selectedKind === "http" ? field("methods", "HTTP methods", (service.allowed_methods || []).join(", ")) : ""}
+    ${selectedKind === "http" ? field("methods", "HTTP methods", (service.allowed_methods || []).join(", ")) + field("headers", "Extra request headers", (service.allowed_headers || []).join(", ")) : ""}
     <div class="settings-actions"><button type="button" data-action="connector-save" ${disabled}>Save</button><button type="button" data-action="connector-cancel" ${disabled}>Cancel</button></div>
     ${feedback(form.error, true)}
   </div>`;

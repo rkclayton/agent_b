@@ -263,7 +263,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   timeout and window cap; its path may be relative to `base_url` or an absolute URL on the same host.
   A registered request or redirect to another host is refused with a credential-host mismatch before its credential is acquired or sent.
   HTTP service results include an authentication receipt with the state (`never_sent`, `no_match`, `withheld`, or `applied`), an attached flag, and the matched display name and scheme when known. A refused cross-origin redirect describes the request to the original origin. HTTP status alone does not determine the receipt.
-  Model headers are limited to `Accept`, `Content-Type`, `If-Match`, `If-None-Match`, and `Idempotency-Key`; `Authorization` is always tool-owned.
+  Model headers include `Accept`, `Content-Type`, `If-Match`, `If-None-Match`, `Idempotency-Key`, and the registered service's `allowed_headers`. Authorization and credential-provided headers stay tool-owned. A JSON object argument serialized as a string is decoded against the tool schema; a string holding a JSON body is sent as that JSON.
   Auth is `none`, `stored:<name>`, `entra:<name>` or `exec:<argv>`. An Entra connector obtains a bearer silently from the operator-created credential;
   missing or revoked sign-in returns one line pointing to Settings and never starts an interactive flow.
   A credential of any kind is attached only to a request whose origin — scheme, host and port — equals the one it is bound to; http, another port,
@@ -645,7 +645,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   except that a path inside the data or application root is kept rewritten as `<data>\…` or `<app>\…`, the account name is replaced wherever it appears,
   a Windows SID becomes `<sid>`, and log lines are not subject to telemetry's 200-character cut. Settings → About offers it as one download.
 - `GET /api/config`; `POST /api/config` deep-merges keys and server entries by immutable `id`, validates, saves, and publishes `config.changed`.
-- `POST /api/connectors` accepts `{operation,entry:{name,kind?,url?,auth?,allowed_methods?}}` from local Settings. Add, edit and remove use the connector writer and return masked configuration. Edits preserve the existing limits and imported operation list. The Settings route accepts stored credential names and supports keeping the current authentication on an edit.
+- `POST /api/connectors` accepts `{operation,entry:{name,kind?,url?,auth?,allowed_methods?,allowed_headers?}}` from local Settings. Add, edit and remove use the connector writer and return masked configuration. Edits preserve the existing limits and imported operation list. The Settings route accepts stored credential names and supports keeping the current authentication on an edit.
 - `GET /api/storage-usage` returns `{chat_bytes,log_bytes}` to the local Settings browser session. It reads file metadata on demand and excludes linked file targets. Attachments and browser-data sizes keep their existing endpoints.
   The masked API-key sentinel means unchanged. Validation errors are 400 `{error,field}`.
   The shared Console/Chat operator header control posts `shell.operator_context` alone without a confirmation dialog and renders only observed `shell.identity`
@@ -776,7 +776,7 @@ Enter to send, Shift+Enter for a newline, and Escape to clear the draft. Every i
   automatic native image routing requires the first value. It is additive under the current schema.
 
 Every parsed key appears in `harness.example.json`; connector entries are
-`services.<name>.{kind,base_url,auth,allowed_methods,timeout_s,max_body_kb,require_confirmation,openapi}`;
+`services.<name>.{kind,base_url,auth,allowed_methods,allowed_headers,timeout_s,max_body_kb,require_confirmation,openapi}`;
 root `hooks` entries are `{event:before_tool|after_tool|run_end,tool?:<name>|*,command,timeout_s?}` and run in order as the operator identity. Tool hooks receive one JSON stdin object with `event`, `chat_id`, `tool`, and `arguments`; `after_tool` adds `success`, and `run_end` instead adds `stop_reason`. The default timeout is 10 seconds and the ceiling is 60. Before-tool exit 2 refuses with the first 500 stderr characters; other failures allow and log. After-tool stdout is appended as marked model-visible text, cut at 2,000 characters. Run-end output is discarded. Only this machine configuration defines hooks; they do not replace tool approval.
 `openapi` is present only on a connector that imported a document and is `{source,snapshot,sha256,operations}`. `kind` is `http` or `mcp`.
 An MCP connector has either an HTTP(S) `base_url` for the MCP 2025-06-18 Streamable HTTP transport or the internal `command:<full command>` representation written from an approved proposal's `command`; command connectors use `auth: none`.

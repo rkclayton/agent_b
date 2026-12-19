@@ -126,7 +126,7 @@ func (*CallService) Description() string {
 	return "Call a registered service by name with a relative path or its MCP/OpenAPI operation, or pass an absolute HTTP(S) URL as service and omit path. For an unfamiliar system the user named, look up saved credential metadata first. When the user asks, draft a connector add/edit/remove for approval. Never propose a connector unsolicited or ask for a token when an auth helper exists."
 }
 
-const connectorDescription = "Connector proposal: operation add, edit, or remove; entry name (remove needs only name), kind mcp or http, url (or command for local MCP), auth none, stored:<name>, entra:<name>, google:<name>, or exec:<argv> ending in token or headers. Stored credentials require HTTPS. HTTP entries require allowed_methods; optional openapi {document, operations} and published MCP entra {tenant, client_id, scopes}."
+const connectorDescription = "Connector proposal: operation add, edit, or remove; entry name (remove needs only name), kind mcp or http, url (or command for local MCP), auth none, stored:<name>, entra:<name>, google:<name>, or exec:<argv> ending in token or headers. Stored credentials require HTTPS. HTTP entries require allowed_methods; optional allowed_headers (extra request header names), openapi {document, operations} and published MCP entra {tenant, client_id, scopes}."
 
 // Schema is built from the CONFIGURED CONNECTORS each time it is asked for.
 // a connector that has imported a document lists its enabled operations and their
@@ -152,7 +152,7 @@ func (c *CallService) Schema() map[string]any {
 			"path":              map[string]any{"type": "string", "description": "Path relative to the service's base, for a service name or URL; where the base is a bare origin a leading / is the same path. A registered service also accepts a URL on its host."},
 			"query":             map[string]any{"type": "object", "description": "Query parameters", "additionalProperties": true},
 			"body":              map[string]any{"description": "JSON request body"},
-			"headers":           map[string]any{"type": "object", "description": "Optional Accept, Content-Type, If-Match, If-None-Match, or Idempotency-Key values", "additionalProperties": map[string]any{"type": "string"}},
+			"headers":           map[string]any{"type": "object", "description": c.headersDescription(), "additionalProperties": true},
 			"offset":            map[string]any{"type": "integer", "description": "One-based response-body byte offset for a repeated request", "default": 1},
 			"limit":             map[string]any{"type": "integer", "description": "Maximum response-body bytes, capped by the configured service maximum"},
 			"reads":             readsSchema,
@@ -262,7 +262,7 @@ func ParseConnectorChange(args map[string]any) (ConnectorChange, bool, error) {
 	if !ok {
 		return ConnectorChange{}, true, fmt.Errorf("connector.entry must be an object")
 	}
-	if err := rejectUnknownConnectorKey("connector.entry", entry, "name", "kind", "url", "command", "auth", "allowed_methods", "openapi", "entra"); err != nil {
+	if err := rejectUnknownConnectorKey("connector.entry", entry, "name", "kind", "url", "command", "auth", "allowed_methods", "allowed_headers", "openapi", "entra"); err != nil {
 		return ConnectorChange{}, true, err
 	}
 	name, _ := entry["name"].(string)
@@ -341,6 +341,20 @@ func ParseConnectorChange(args map[string]any) (ConnectorChange, bool, error) {
 		}
 	}
 	change.Service.TimeoutS, change.Service.MaxBodyKB = 60, 64
+	if raw, present := entry["allowed_headers"]; present {
+		values, ok := raw.([]any)
+		if !ok {
+			return ConnectorChange{}, true, fmt.Errorf("connector.entry.allowed_headers must be an array of header names")
+		}
+		change.Service.AllowedHeaders = []string{}
+		for _, value := range values {
+			name, ok := value.(string)
+			if !ok {
+				return ConnectorChange{}, true, fmt.Errorf("connector.entry.allowed_headers must contain strings")
+			}
+			change.Service.AllowedHeaders = append(change.Service.AllowedHeaders, http.CanonicalHeaderKey(strings.TrimSpace(name)))
+		}
+	}
 	// the proposal may name an OpenAPI document and the operations to
 	// enable. NOTHING IS FETCHED HERE — parsing a proposal does no I/O; the approval path
 	// fetches the document once, shows it on the same card, and records the snapshot.
@@ -404,6 +418,7 @@ func (c *CallService) setServicesLocked(services map[string]config.Service) {
 	c.services = make(map[string]config.Service, len(services))
 	for name, service := range services {
 		service.AllowedMethods = append([]string(nil), service.AllowedMethods...)
+		service.AllowedHeaders = append([]string(nil), service.AllowedHeaders...)
 		c.services[name] = service
 	}
 }
@@ -691,9 +706,10 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 		detail.Err = fmt.Errorf("call_service refused the Agent_b listener %s", target.Host)
 		return detail
 	}
-	headers, err := parseServiceHeaders(args["headers"])
+	headers, err := parseServiceHeaders(args["headers"], service)
 	if err != nil {
 		detail.Err = err
+		detail.Metadata = map[string]any{"service_error": "request headers", "class": causeClass(err, FailureInvalidArgs)}
 		return detail
 	}
 	offset := number(args["offset"], 1)
@@ -710,15 +726,15 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 
 	var body io.Reader
 	if value, present := args["body"]; present {
+		if text, ok := value.(string); ok && json.Valid([]byte(text)) {
+			value = json.RawMessage(text)
+		}
 		encoded, encodeErr := json.Marshal(value)
 		if encodeErr != nil {
 			detail.Err = fmt.Errorf("encode body: %w", encodeErr)
 			return detail
 		}
 		body = bytes.NewReader(encoded)
-		if headers.Get("Content-Type") == "" {
-			headers.Set("Content-Type", "application/json")
-		}
 	}
 
 	authorization, token, operatorContext := "", "", false
@@ -769,12 +785,20 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 	}
 	request.Header = headers
 	for name, values := range credentialHeaders {
+		if _, present := request.Header[http.CanonicalHeaderKey(name)]; present {
+			detail.Err = failuref(FailureDenied, "header %q is configured by the service credential", name)
+			detail.Metadata = map[string]any{"service_error": "credential header collision", "class": FailureDenied}
+			return detail
+		}
 		for _, value := range values {
 			request.Header.Add(name, value)
 		}
 	}
 	if authorization != "" {
 		request.Header.Set("Authorization", authorization)
+	}
+	if body != nil && request.Header.Get("Content-Type") == "" {
+		request.Header.Set("Content-Type", "application/json")
 	}
 
 	started := c.now()
@@ -1639,23 +1663,55 @@ func serviceScalar(value any) (string, error) {
 	}
 }
 
-func parseServiceHeaders(raw any) (http.Header, error) {
+func allowedServiceHeaders(service config.Service) []string {
+	names := make([]string, 0, len(serviceRequestHeaders)+len(service.AllowedHeaders))
+	for name := range serviceRequestHeaders {
+		names = append(names, name)
+	}
+	for _, name := range service.AllowedHeaders {
+		canonical := http.CanonicalHeaderKey(name)
+		if !strings.EqualFold(canonical, "Authorization") && !strings.EqualFold(canonical, "Proxy-Authorization") && !slices.Contains(names, canonical) {
+			names = append(names, canonical)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+func (c *CallService) headersDescription() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	lines := []string{"String headers: " + strings.Join(allowedServiceHeaders(config.Service{}), ", ") + ". Credentials are service-owned."}
+	for name, service := range c.services {
+		if len(service.AllowedHeaders) != 0 {
+			lines = append(lines, name+": "+strings.Join(allowedServiceHeaders(service), ", "))
+		}
+	}
+	sort.Strings(lines[1:])
+	return strings.Join(lines, "\n")
+}
+
+func parseServiceHeaders(raw any, service config.Service) (http.Header, error) {
 	headers := http.Header{}
 	if raw == nil {
 		return headers, nil
 	}
 	values, ok := raw.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("headers must be an object")
+	if text, quoted := raw.(string); quoted {
+		ok = json.Unmarshal([]byte(text), &values) == nil && values != nil
 	}
+	if !ok {
+		return nil, failuref(FailureInvalidArgs, "headers must be an object or a string containing a valid JSON object")
+	}
+	allowed := allowedServiceHeaders(service)
 	for name, rawValue := range values {
 		canonical := http.CanonicalHeaderKey(strings.TrimSpace(name))
-		if !serviceRequestHeaders[canonical] {
-			return nil, fmt.Errorf("header %q is not allowed; Authorization is always configured by the service", name)
+		if !slices.Contains(allowed, canonical) {
+			return nil, failuref(FailureDenied, "header %q is not allowed; Authorization is always configured by the service; allowed headers: %s", name, strings.Join(allowed, ", "))
 		}
 		value, ok := rawValue.(string)
 		if !ok || strings.ContainsAny(value, "\r\n") {
-			return nil, fmt.Errorf("header %q must be a single-line string", name)
+			return nil, failuref(FailureInvalidArgs, "header %q must be a single-line string", name)
 		}
 		headers.Set(canonical, value)
 	}
@@ -1955,26 +2011,27 @@ func (c *CallService) operationsDescription() string {
 // proposal's fields, batch reads and exact counts are in the whole reference that comes with the
 // first use, and are accepted from the first call.
 func (*CallService) ShortDescription() string {
-	return "HTTP, imported operations or MCP. For a read use service, GET and path."
+	return "HTTP, OpenAPI or MCP. Read with service, GET, path."
 }
 
 func (c *CallService) ShortSchema() map[string]any {
 	full := c.Schema()["properties"].(map[string]any)
 	properties := map[string]any{
-		"service":   shortProperty(full["service"], "Saved service or URL."),
-		"operation": shortProperty(full["operation"], "Imported operation ID."),
+		"service":   shortProperty(full["service"], "Service or URL."),
+		"operation": shortProperty(full["operation"], "OpenAPI operation ID."),
 	}
 	for name, description := range map[string]string{
-		"method":            "Allowed HTTP verb.",
-		"path":              "Path relative to service.",
-		"query":             "URL query parameters.",
-		"body":              "JSON request body.",
-		"params":            "Named operation parameters.",
+		"method":            "HTTP verb.",
+		"path":              "Relative path.",
+		"query":             "URL query.",
+		"body":              "JSON body.",
+		"headers":           c.headersDescription(),
+		"params":            "Operation parameters.",
 		"list":              "List MCP tools.",
 		"tool":              "MCP tool name.",
 		"arguments":         "MCP tool inputs.",
-		"schema":            "Inspect MCP tool inputs.",
-		"connector":         "Propose a requested connector change for approval.",
+		"schema":            "Inspect MCP input.",
+		"connector":         "Connector proposal for approval.",
 		"credential_lookup": "Credential metadata; * lists all.",
 	} {
 		properties[name] = shortProperty(full[name], description)

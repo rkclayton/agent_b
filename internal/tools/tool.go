@@ -429,3 +429,62 @@ func DecodeArgs(raw string) (map[string]any, error) {
 	}
 	return out, nil
 }
+
+// DecodeModelArgs accepts JSON objects serialized as string-valued arguments.
+// The tool's declared schema determines which strings are decoded.
+func (r *Registry) DecodeModelArgs(name, raw string) (map[string]any, error) {
+	args, err := DecodeArgs(raw)
+	if err != nil || r.byName[name] == nil {
+		return args, err
+	}
+	_, err = decodeObjectArguments(args, r.byName[name].Schema(), "")
+	return args, err
+}
+
+func decodeObjectArguments(value any, schema map[string]any, path string) (any, error) {
+	if text, ok := value.(string); ok && schema["type"] == "object" {
+		var object map[string]any
+		if json.Unmarshal([]byte(text), &object) != nil || object == nil {
+			return nil, fmt.Errorf("%s must be an object or a string containing a valid JSON object", path)
+		}
+		if path == "aggregate" && object["mode"] != nil {
+			decoder := json.NewDecoder(strings.NewReader(text))
+			decoder.UseNumber()
+			if err := decoder.Decode(&object); err != nil {
+				return nil, err
+			}
+		}
+		value = object
+	}
+	properties, _ := schema["properties"].(map[string]any)
+	additional, _ := schema["additionalProperties"].(map[string]any)
+	items, _ := schema["items"].(map[string]any)
+	switch values := value.(type) {
+	case map[string]any:
+		for key, child := range values {
+			shape, _ := properties[key].(map[string]any)
+			if shape == nil {
+				shape = additional
+			}
+			if shape == nil {
+				continue
+			}
+			decoded, err := decodeObjectArguments(child, shape, strings.TrimPrefix(path+"."+key, "."))
+			if err != nil {
+				return nil, err
+			}
+			values[key] = decoded
+		}
+	case []any:
+		if items != nil {
+			for index, child := range values {
+				decoded, err := decodeObjectArguments(child, items, path)
+				if err != nil {
+					return nil, err
+				}
+				values[index] = decoded
+			}
+		}
+	}
+	return value, nil
+}

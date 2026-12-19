@@ -68,6 +68,52 @@ func TestCallServiceRegisteredMethodPathAndHeaderEnforcement(t *testing.T) {
 	}
 }
 
+func TestCallServiceDeclaredHeadersAndStringHeldJSON3ay(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.Header.Get("Accept") != "application/json" || r.Header.Get("If-Match") != "v1" || r.Header.Get("X-Retirement-Confirmation") != "confirm-fixture" {
+			t.Errorf("request omitted a declared header")
+		}
+		body, _ := io.ReadAll(r.Body)
+		if string(body) != `{}` {
+			t.Errorf("body=%s, want object", body)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	service := testService(server.URL, "none")
+	service.AllowedMethods = []string{"POST"}
+	service.AllowedHeaders = []string{"X-Retirement-Confirmation"}
+	tool := NewCallService(map[string]config.Service{"fixture": service})
+	registry := New(tool)
+	for _, raw := range []string{
+		`{"service":"fixture","method":"POST","path":"retire","headers":{"Accept":"application/json","If-Match":"v1","X-Retirement-Confirmation":"confirm-fixture"},"body":{}}`,
+		`{"service":"fixture","method":"POST","path":"retire","headers":"{\"Accept\":\"application/json\",\"If-Match\":\"v1\",\"X-Retirement-Confirmation\":\"confirm-fixture\"}","body":"{}"}`,
+	} {
+		args, err := registry.DecodeModelArgs("call_service", raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tool.Call(context.Background(), &session.Session{}, args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := map[string]any{"service": "fixture", "method": "POST", "path": "retire", "headers": map[string]any{"Authorization": "caller-secret"}}
+	if _, err := tool.Call(context.Background(), &session.Session{}, args); err == nil || !strings.Contains(err.Error(), "X-Retirement-Confirmation") {
+		t.Fatalf("expected refusal naming allowed headers: %v", err)
+	}
+	if _, err := registry.DecodeModelArgs("call_service", `{"headers":"not an object"}`); err == nil || !strings.Contains(err.Error(), "valid JSON object") {
+		t.Fatalf("invalid object: %v", err)
+	}
+	if requests != 2 {
+		t.Fatalf("requests=%d", requests)
+	}
+	if _, err := registry.DecodeModelArgs("call_service", `{"reads":"{\"query\":\"{\\\"foo\\\":\\\"bar\\\"}\"}"}`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCallServiceDirectURLHasNoCredentialAndRegisteredCredentialStaysOnItsHost(t *testing.T) {
 	t.Setenv("AGENTB_TEST_SERVICE_TOKEN", "registered-secret")
 	var directAuthorization, registeredAuthorization string
@@ -480,6 +526,13 @@ func TestCallServiceConnectorChangeAndExecHeaders(t *testing.T) {
 	if detail.Err != nil || !detail.OperatorContext || strings.Contains(detail.Content, "header-secret") {
 		t.Fatalf("detail=%+v", detail)
 	}
+	service.AllowedHeaders = []string{"X-Broker"}
+	headerTool = NewCallService(map[string]config.Service{"broker": service})
+	headerTool.SetHTTPClientForTest(server.Client())
+	detail = headerTool.CallDetailed(context.Background(), &session.Session{}, map[string]any{"service": "broker", "method": "POST", "path": "rpc", "headers": map[string]any{"X-Broker": "caller-value"}})
+	if detail.Err == nil || !strings.Contains(detail.Err.Error(), "configured by the service credential") {
+		t.Fatalf("collision: %+v", detail)
+	}
 }
 
 func TestConnectorChangeAcceptsPublishedEntraSetupOnlyForNewMCPConnector(t *testing.T) {
@@ -559,7 +612,8 @@ func TestCallServiceToolsBlockByteDelta(t *testing.T) {
 	// Item 376 adds the scoped credential lookup to the short form.
 	// Item 37h adds the saved JSON form and names typed queries in aggregate.
 	// Item 37u shortens the first-use service and operation guidance.
-	const wantDelta = 1461
+	// Item 3ay adds the service header map and its allowed names.
+	const wantDelta = 1549
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("call_service tools-block byte delta=%d, want %d", delta, wantDelta)
 	}

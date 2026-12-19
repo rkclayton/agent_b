@@ -1166,7 +1166,7 @@ func (s *Server) settingsConnector(w http.ResponseWriter, r *http.Request) {
 func rejectSettingsConnectorFields(entry map[string]any) error {
 	for field := range entry {
 		switch field {
-		case "name", "kind", "url", "auth", "allowed_methods":
+		case "name", "kind", "url", "auth", "allowed_methods", "allowed_headers":
 		default:
 			return fmt.Errorf("connector.entry.%s is not editable in Settings", field)
 		}
@@ -1186,6 +1186,9 @@ func (s *Server) applyConnector(change tools.ConnectorChange, settingsEdit, keep
 	next.Services = make(map[string]config.Service, len(s.cfg.Services)+1)
 	for name, service := range s.cfg.Services {
 		next.Services[name] = service
+	}
+	if previous, present := next.Services[change.Name]; change.Operation == "edit" && present && change.Service.AllowedHeaders == nil {
+		change.Service.AllowedHeaders = previous.AllowedHeaders
 	}
 	if previous, present := next.Services[change.Name]; settingsEdit && change.Operation == "edit" && present {
 		change.Service.TimeoutS = previous.TimeoutS

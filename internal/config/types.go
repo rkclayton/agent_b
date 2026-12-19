@@ -378,6 +378,7 @@ type Service struct {
 	BaseURL             string   `json:"base_url"`
 	Auth                string   `json:"auth"`
 	AllowedMethods      []string `json:"allowed_methods"`
+	AllowedHeaders      []string `json:"allowed_headers,omitempty"`
 	TimeoutS            int      `json:"timeout_s"`
 	MaxBodyKB           int      `json:"max_body_kb"`
 	RequireConfirmation bool     `json:"require_confirmation"`

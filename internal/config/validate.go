@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"golang.org/x/net/http/httpguts"
 )
 
 var slug = regexp.MustCompile(`^[a-z0-9-]+$`)
@@ -300,6 +302,11 @@ func ValidateService(name string, service Service) error {
 	for _, method := range service.AllowedMethods {
 		if !oneOf(strings.ToUpper(strings.TrimSpace(method)), "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE") {
 			return fmt.Errorf("%s.allowed_methods: method %q is invalid", prefix, method)
+		}
+	}
+	for _, name := range service.AllowedHeaders {
+		if !httpguts.ValidHeaderFieldName(name) || strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Proxy-Authorization") {
+			return fmt.Errorf("%s.allowed_headers: header %q is invalid or reserved for credentials", prefix, name)
 		}
 	}
 	if service.TimeoutS < 1 || service.TimeoutS > 300 {

@@ -36,6 +36,8 @@ func sanitizedToolArguments(name string, args map[string]any) map[string]any {
 				headers[key] = redactedToolValue
 			}
 		}
+	} else if _, present := copy["headers"]; present {
+		copy["headers"] = redactedToolValue
 	}
 	if connector, ok := copy["connector"].(map[string]any); ok {
 		if entry, ok := connector["entry"].(map[string]any); ok {
@@ -43,6 +45,8 @@ func sanitizedToolArguments(name string, args map[string]any) map[string]any {
 				entry["auth"] = "[redacted: use an environment variable or credential helper]"
 			}
 		}
+	} else if _, present := copy["connector"]; present {
+		copy["connector"] = redactedToolValue
 	}
 	return copy
 }
@@ -81,6 +85,9 @@ func redactToolCallHeaders(raw string, calls []events.ToolCall) string {
 		if call.Name == "shell" || call.Name == "process" {
 			if args, err := decodeToolArguments(call.Arguments); err == nil {
 				values, _ := args["environment"].(map[string]any)
+				if _, present := args["environment"]; present && values == nil {
+					return ""
+				}
 				for _, value := range values {
 					if text, ok := value.(string); ok && len(text) >= 4 {
 						raw = strings.ReplaceAll(raw, text, redactedToolValue)
@@ -96,13 +103,14 @@ func redactToolCallHeaders(raw string, calls []events.ToolCall) string {
 			return ""
 		}
 		headers, _ := args["headers"].(map[string]any)
-		for key, value := range headers {
-			if !sensitiveServiceHeader(key) {
-				continue
-			}
-			text, ok := value.(string)
-			if ok && text != "" {
-				raw = strings.ReplaceAll(raw, text, redactedToolValue)
+		if _, present := args["headers"]; present && headers == nil {
+			return ""
+		}
+		for key := range headers {
+			// A model can escape any character in the raw response. Keep only
+			// the canonical, redacted tool arguments for sensitive headers.
+			if sensitiveServiceHeader(key) {
+				return ""
 			}
 		}
 		if connector, ok := args["connector"].(map[string]any); ok {
@@ -111,13 +119,20 @@ func redactToolCallHeaders(raw string, calls []events.ToolCall) string {
 					raw = strings.ReplaceAll(raw, auth, redactedToolValue)
 				}
 			}
+		} else if _, present := args["connector"]; present {
+			return ""
 		}
 	}
 	return raw
 }
 
 func sensitiveServiceHeader(name string) bool {
-	return strings.EqualFold(strings.TrimSpace(name), "Authorization") || strings.EqualFold(strings.TrimSpace(name), "Proxy-Authorization")
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "accept", "content-type", "if-match", "if-none-match", "idempotency-key":
+		return false
+	default:
+		return true
+	}
 }
 
 func durableModelDeltaText(kind, value string) string {

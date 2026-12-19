@@ -1,11 +1,13 @@
 package agent
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 
 	"harness/internal/events"
+	"harness/internal/tools"
 )
 
 func TestCallServiceHeadersRedactedFromDurableEventsAndHistory(t *testing.T) {
@@ -62,6 +64,20 @@ func TestCallServiceRedactionDoesNotMutateExecutionArguments(t *testing.T) {
 	}
 	if redacted["headers"].(map[string]any)["Accept"] != "application/secret" || redacted["headers"].(map[string]any)["Authorization"] != redactedToolValue || redacted["body"].(map[string]any)["kept"] != "yes" {
 		t.Fatalf("redacted arguments=%#v", redacted)
+	}
+}
+
+func TestStringHeldServiceHeadersAreRedacted3ay(t *testing.T) {
+	registry := tools.New(tools.NewCallService(nil))
+	raw := `{"headers":"{\"X-Retirement-Confirmation\":\"fixture-private-value\"}"}`
+	args, err := registry.DecodeModelArgs("call_service", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ := json.Marshal(args)
+	calls := []events.ToolCall{{Name: "call_service", Arguments: string(encoded)}}
+	if strings.Contains(sanitizedToolCalls(calls)[0].Arguments, "fixture-private-value") || strings.Contains(redactToolCallHeaders(raw, calls), "fixture-private-value") {
+		t.Fatal("sensitive custom header leaked")
 	}
 }
 

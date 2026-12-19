@@ -2332,6 +2332,7 @@ async function runAction(event, button, action, id) {
       url: value("url").trim(),
       auth: value("auth"),
       allowed_methods: value("methods").split(/[,\s]+/).filter(Boolean),
+      allowed_headers: value("headers").split(/[,\s]+/).filter(Boolean),
     };
     connectorBusy = true;
     try {

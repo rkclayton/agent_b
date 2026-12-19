@@ -20,7 +20,8 @@ First add a Google credential for the exact origin `https://gmail.googleapis.com
   "kind": "http",
   "base_url": "https://gmail.googleapis.com",
   "auth": "google:<name>",
-  "allowed_methods": ["GET"]
+  "allowed_methods": ["GET"],
+  "allowed_headers": ["X-Confirmation"]
 }
 ```
 

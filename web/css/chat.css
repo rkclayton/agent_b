@@ -449,12 +449,11 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .chat-markdown-heading:first-child { margin-top: 0; }
 .chat-response-answer > :is(p, ul, ol, h1, h2, h3, h4) { max-inline-size: 78ch; }
 @media (min-width:601px) {
-  .chat-page { --chat-prose-width:90ch; }
-  .chat-response-answer > :is(p, ul, ol, h1, h2, h3, h4) { max-inline-size:var(--chat-prose-width); }
+  #chat-log > :is(.chat-entry,.chat-live-status) { width:min(100%,var(--chat-column-width),90ch); font-size:var(--ct); }
+  .chat-response-answer > :is(p, ul, ol, h1, h2, h3, h4) { max-inline-size:none; }
   .chat-user {
     font-size:var(--ct);
     padding-block:calc(var(--ct) / 4);
-    padding-inline-end:max(0px,calc(var(--chat-column-width) - var(--chat-prose-width)));
   }
 }
 .chat-response-answer li > :is(p, ul, ol) { margin-block: 0; }
@@ -483,6 +482,11 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 /* In the transcript the chat owns scrolling. The expanded dialog keeps its own well. */
 #chat-log .chat-finished-answer:has(.chat-markdown-table-wrap) { max-inline-size:none; }
 #chat-log .chat-markdown-table-wrap { width:max-content; min-width:100%; max-width:100cqi; justify-self:unsafe center; }
+@media (min-width:601px) {
+  #chat-log .chat-markdown-table-wrap { display:grid; grid-template-columns:22px minmax(0,max-content) 22px; justify-content:center; justify-self:start; position:relative; left:50%; transform:translateX(-50%); }
+  #chat-log .chat-markdown-table-scroll { grid-column:2; }
+  #chat-log .chat-table-controls { grid-column:3; }
+}
 #chat-log .chat-markdown-table-scroll { overflow:visible; max-block-size:none; overscroll-behavior:auto; }
 #chat-log .chat-markdown-table { max-inline-size:100%; }
 #chat-log .chat-markdown-table :is(th,td) { white-space:normal; overflow-wrap:anywhere; }

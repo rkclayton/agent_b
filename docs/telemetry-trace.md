@@ -28,9 +28,7 @@ path, a host, a chat title, or a name. Specifically:
 - A local model's id is its **file name** only, never its folder.
 - No id is longer than 8 characters. `run` and `report_id` are random and
   cannot be joined to a chat, a session or an install.
-  Since broker v0.25.15, the broker discards the install id and keeps with each
-  batch a token that is the same for one install within one UTC day, cannot be
-  joined across days and cannot be turned back into an id.
+  The broker never stores the install id. It counts installs with a one-way keyed hash, retaining the first and last UTC day seen, platform and current version to count new and current installs. It can recognise a returning install without identifying its user. An install is current if seen in the last seven days; a hash not seen for 90 days is deleted. Turning diagnostics off and on creates a new id.
 
 ## Where it is kept
 

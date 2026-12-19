@@ -244,21 +244,7 @@ func notificationFixtureURL() string {
 	return endpoint.String()
 }
 
-// retainedIDFloor is the highest numeric id suffix a restored chat holds in a
-// message id or a run id. Message and run ids come from counters that start at
-// 1 in every process; without this floor the first run after a restart reused
-// restoreProjections is the whole mechanism: read each chat's PROJECTED
-// STATE when the journal it came from has not changed, and project only the journals
-// that have.
-//
-// Measured on a copy of the user's own chats before this existed: projecting all
-// 33 journals, 218,150,298 bytes, took 6.244s; the snapshots they produce total
-// 6,723,596 bytes and decode in 45ms. His launches were spending 6,797 ms of 8,513 ms
-// there. A journal grows with every delta ever streamed; a projection is bounded by
-// what the chat shows, and that is the difference the cache turns into launch time.
-//
-// A miss is never an error: the chat is projected exactly as it always was. Nothing
-// under chats/ is read for anything but projection and nothing there is written.
+// Restore journals directly, with list records allowing idle chats to stay deferred.
 func restoreProjections(writers *events.Writers, paths []string, reportFailure ...func(string, error)) (map[string]projection.Snapshot, string, int, error) {
 	sessions, cacheDir, hits, err := readRetainedProjections(writers, paths, reportFailure...)
 	projection.PruneCachedSnapshots(cacheDir, paths)
@@ -268,13 +254,12 @@ func restoreProjections(writers *events.Writers, paths []string, reportFailure .
 func readRetainedProjections(writers *events.Writers, paths []string, reportFailure ...func(string, error)) (map[string]projection.Snapshot, string, int, error) {
 	cacheDir := writers.ProjectionCacheDir()
 	sessions := make(map[string]projection.Snapshot, len(paths))
-	cache := projection.NewCache()
 	hits := 0
 	for _, path := range paths {
 		if projection.UnchangedRestoreFailure(cacheDir, path) {
 			continue
 		}
-		snapshot, cached, err := readRetainedProjection(cacheDir, cache, path)
+		snapshot, err := readRetainedProjection(path)
 		if err != nil {
 			if len(reportFailure) > 0 {
 				reportFailure[0](path, err)
@@ -283,30 +268,20 @@ func readRetainedProjections(writers *events.Writers, paths []string, reportFail
 			return nil, cacheDir, hits, fmt.Errorf("load retained chats: %w", err)
 		}
 		sessions[snapshot.ID] = snapshot
-		if cached {
-			hits++
-		}
 	}
 	return sessions, cacheDir, hits, nil
 }
 
-func readRetainedProjection(cacheDir string, cache *projection.Cache, path string) (projection.Snapshot, bool, error) {
+func readRetainedProjection(path string) (projection.Snapshot, error) {
 	id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	if snapshot, ok := projection.LoadCachedSnapshot(cacheDir, path); ok && snapshot.ID != "" {
-		snapshot.ID = id
-		return snapshot, true, nil
-	}
-	snapshot, err := cache.ProjectFile(path, 0)
+	started := time.Now()
+	snapshot, count, err := projection.ProjectFileMeasured(path)
 	if err != nil {
-		return projection.Snapshot{}, false, err
+		return projection.Snapshot{}, err
 	}
 	snapshot.ID, snapshot.LogPath = id, path
-	if info, err := os.Stat(path); err == nil {
-		if err := projection.StoreCachedSnapshot(cacheDir, path, snapshot, info.Size()); err != nil {
-			log.Printf("projection cache not written for %s: %v", id, err)
-		}
-	}
-	return snapshot, false, nil
+	log.Printf("chat opened: id=%s journal_bytes=%d events=%d source=journal ms=%d", id, snapshot.Cursor.Offset, count, time.Since(started).Milliseconds())
+	return snapshot, nil
 }
 
 func logChatListCacheFailure(id string, err error) {
@@ -406,7 +381,7 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 			if projection.UnchangedRestoreFailure(writers.ProjectionCacheDir(), path) {
 				continue
 			}
-			view, _, err := readRetainedProjection(writers.ProjectionCacheDir(), projection.NewCache(), path)
+			view, err := readRetainedProjection(path)
 			if err != nil {
 				reportFailure(path, err)
 				continue
@@ -427,9 +402,7 @@ func restoreRetainedChats(writers *events.Writers, registry *session.Registry, b
 		eager = needsRestore
 	}
 	sessions, cacheDir, hits, err := readRetainedProjections(writers, eager, reportFailure)
-	if !lazy || len(eager) > 0 {
-		projection.PruneCachedSnapshots(cacheDir, paths)
-	}
+	projection.PruneCachedSnapshots(cacheDir, paths)
 	if err != nil {
 		return nil, floor, err
 	}

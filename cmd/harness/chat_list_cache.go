@@ -134,7 +134,7 @@ func registerDeferredChat(writers *events.Writers, registry *session.Registry, b
 	registry.ReserveChatIDs([]string{view.ID})
 	created, _ := time.Parse(time.RFC3339Nano, view.CreatedAt)
 	load := sync.OnceValues(func() (projection.Snapshot, error) {
-		value, _, err := readRetainedProjection(writers.ProjectionCacheDir(), projection.NewCache(), path)
+		value, err := readRetainedProjection(path)
 		// The transcript keeps history. The next run rebuilds context
 		// for the chat's selected folder only.
 		value.ProjectContent, value.MemoryContent, value.MemoryPath = "", "", ""

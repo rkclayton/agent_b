@@ -783,7 +783,7 @@ func TestReadFileUsesDurableByteBoundary(t *testing.T) {
 	}
 }
 
-func TestCacheIsKeyedByDurableOffsetAndDiscardable(t *testing.T) {
+func TestJournalReplaysAtDurableOffsetIndependently(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "main-a.jsonl")
 	created := events.Event{Seq: 1, TS: "2026-09-05T00:00:00Z", SessionID: "main", Type: events.SessionCreated, Data: map[string]any{
@@ -794,21 +794,19 @@ func TestCacheIsKeyedByDurableOffsetAndDiscardable(t *testing.T) {
 	if err := os.WriteFile(path, encoded, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cache := NewCache()
-	first, err := cache.ProjectFile(path, int64(len(encoded)))
+	first, err := ProjectFileState(path, int64(len(encoded)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	first.Label = "mutated caller copy"
-	cached, err := cache.ProjectFile(path, int64(len(encoded)))
+	cached, err := ProjectFileState(path, int64(len(encoded)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cached.Label != "main" {
 		t.Fatalf("caller mutation changed cached snapshot: %#v", cached)
 	}
-	cache.Clear()
-	second, err := cache.ProjectFile(path, int64(len(encoded)))
+	second, err := ProjectFileState(path, int64(len(encoded)))
 	if err != nil {
 		t.Fatal(err)
 	}

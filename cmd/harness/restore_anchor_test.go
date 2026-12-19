@@ -92,8 +92,14 @@ func startupStore2tm(t *testing.T, full bool) (string, []string) {
 		}
 		paths = append(paths, path)
 	}
-	if _, _, _, err := restoreProjections(writers, paths); err != nil {
+	sessions, _, _, err := restoreProjections(writers, paths)
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, snapshot := range sessions {
+		if err := writeRetainedList(writers, snapshot); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return root, paths
 }
@@ -128,12 +134,10 @@ func TestStartupProcess2tm(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writers.Close()
-	sessions, _, hits, err := restoreProjections(writers, paths)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sessions) != len(paths) || hits != len(paths) {
-		t.Fatalf("chats=%d hits=%d want=%d", len(sessions), hits, len(paths))
+	for _, path := range paths {
+		if _, ok := readRetainedList(writers, path); !ok {
+			t.Fatal("missing chat list row")
+		}
 	}
 }
 
@@ -287,9 +291,9 @@ func TestRestoreAnchorsOnTheJournalAndRemintsDuplicatesOnce(t *testing.T) {
 // was spending 6,797 ms of 8,513 ms projecting all of it — measured on a copy at
 // 6.244s, against 45ms to decode the 6.7 MB of state those journals project to.
 // This builds one journal at that shape — many turns, large tool bodies — restores
-// it twice, and requires the second restore to read the cache and to produce the
+// it twice, and requires the second restore to replay the journal and to produce the
 // same transcript, byte for byte, as the first.
-func TestASecondLaunchReadsTheProjectionInsteadOfTheJournal2m5(t *testing.T) {
+func TestASecondLaunchReplaysTheJournalWithoutProjectionFiles3at(t *testing.T) {
 	root, workspace := t.TempDir(), t.TempDir()
 	logs := filepath.Join(root, "logs")
 	cfg := config.Defaults(workspace)
@@ -349,19 +353,8 @@ func TestASecondLaunchReadsTheProjectionInsteadOfTheJournal2m5(t *testing.T) {
 	first, cacheDir := restore()
 	firstMessages := first.MessagesCopy()
 	entry := projection.CacheEntryPath(cacheDir, filepath.Join(root, "chats", first.ID+".jsonl"))
-	if _, err := os.Stat(entry); err != nil {
-		t.Fatalf("the first restore wrote no projection for %s: %v", first.ID, err)
-	}
-	journal, err := os.Stat(filepath.Join(root, "chats", first.ID+".jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cached, err := os.Stat(entry)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cached.Size() >= journal.Size() {
-		t.Fatalf("the projection (%d bytes) is not smaller than the journal (%d bytes), which is the whole reason to read it", cached.Size(), journal.Size())
+	if _, err := os.Stat(entry); !os.IsNotExist(err) {
+		t.Fatalf("projection file survived: %v", err)
 	}
 
 	// (c): nothing under chats/ was rewritten by any of this.
@@ -384,11 +377,11 @@ func TestASecondLaunchReadsTheProjectionInsteadOfTheJournal2m5(t *testing.T) {
 	}
 	secondMessages := second.MessagesCopy()
 	if len(secondMessages) != len(firstMessages) {
-		t.Fatalf("the cached restore produced %d messages, the projected one %d", len(secondMessages), len(firstMessages))
+		t.Fatalf("the second journal restore produced %d messages, the projected one %d", len(secondMessages), len(firstMessages))
 	}
 	for index := range firstMessages {
 		if firstMessages[index].ID != secondMessages[index].ID || firstMessages[index].Content != secondMessages[index].Content {
-			t.Fatalf("message %d differs between the projected and the cached restore", index)
+			t.Fatalf("message %d differs between the two journal restores", index)
 		}
 	}
 
@@ -419,7 +412,7 @@ func TestASecondLaunchReadsTheProjectionInsteadOfTheJournal2m5(t *testing.T) {
 // 30k check 5b: a chat whose stream the last process cut off (an update, a close mid-run)
 // keeps its stored projection; the next start reads it and projects only what was added,
 // instead of rebuilding the chat from byte 0.
-func TestACutOffStreamDoesNotRebuildItsChatFromTheStart30k(t *testing.T) {
+func TestACutOffStreamRebuildsItsChatFromTheJournal3at(t *testing.T) {
 	writers, err := events.NewWriters(filepath.Join(t.TempDir(), "logs"))
 	if err != nil {
 		t.Fatal(err)
@@ -463,10 +456,10 @@ func TestACutOffStreamDoesNotRebuildItsChatFromTheStart30k(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("30k restart after a cut-off stream: 1 chat, %d read from the projection cache, %d projected from the journal", hits, 1-hits)
-	if hits != 1 {
-		t.Fatal("the chat was rebuilt from the start of its journal")
+	if hits != 0 {
+		t.Fatal("the chat used a retired projection cache")
 	}
-	whole, err := projection.NewCache().ProjectFile(path, 0)
+	whole, err := projection.ProjectFileState(path, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

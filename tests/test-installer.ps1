@@ -933,7 +933,7 @@ try {
         throw 'Installed batch launcher must detach the native executable without a script host or an indefinite wait.'
     }
     $installedInstallerSource = Get-Content -Raw -LiteralPath (Join-Path $testApplication 'scripts\install-Agent_b.ps1')
-    $expectedRuntimeScripts = @(Get-Content -LiteralPath (Join-Path $repositoryRoot 'runtime-scripts.txt') | Where-Object { $_ } | ForEach-Object { Split-Path -Leaf $_ } | Sort-Object)
+    $expectedRuntimeScripts = @(@(Get-Content -LiteralPath (Join-Path $repositoryRoot 'runtime-scripts.txt') | Where-Object { $_ } | ForEach-Object { Split-Path -Leaf $_ }) + 'launch-installed.cat' | Sort-Object)
     $installedRuntimeScripts = @(Get-ChildItem -LiteralPath (Join-Path $testApplication 'scripts') -File | ForEach-Object Name | Sort-Object)
     if (($expectedRuntimeScripts -join "`n") -cne ($installedRuntimeScripts -join "`n")) {
         throw "Installed scripts do not exactly match runtime-scripts.txt. Expected: $($expectedRuntimeScripts -join ', '); installed: $($installedRuntimeScripts -join ', ')."

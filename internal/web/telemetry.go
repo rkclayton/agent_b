@@ -366,13 +366,19 @@ func (s *Server) pageHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		FreezeMS int            `json:"freeze_ms"`
-		Pages    map[string]int `json:"settings_pages"`
+		FreezeMS         int            `json:"freeze_ms"`
+		Pages            map[string]int `json:"settings_pages"`
+		FirstChatPaintMS *int           `json:"first_chat_paint_ms"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	s.app.NotePage(min(max(body.FreezeMS, 0), 600000), body.Pages)
+	if body.FirstChatPaintMS != nil && *body.FirstChatPaintMS >= 0 && *body.FirstChatPaintMS <= 600000 {
+		log.Printf("first chat paint: ms=%d", *body.FirstChatPaintMS)
+	}
+	if s.app != nil {
+		s.app.NotePage(min(max(body.FreezeMS, 0), 600000), body.Pages)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

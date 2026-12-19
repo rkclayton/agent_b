@@ -34,8 +34,7 @@ function indexChat(session) {
 }
 const operatorReconciler = createOperatorReconciler({
   readState: async () => {
-	const selected = store.selection.session_id;
-	const path = selected ? `/api/state?session=${encodeURIComponent(selected)}` : "/api/state";
+    const path = "/api/state?session=-";
 	const sample = navigationStateFetchStarted(path);
     try {
 	  const response = await fetch(path, { cache: "no-store" });

@@ -31,12 +31,12 @@ func TestProjectionPruneBoundsNormalizationMarkers2tm(t *testing.T) {
 		}
 	}
 	PruneCachedSnapshots(dir, []string{keptJournal})
-	for _, name := range []string{"kept.json", "kept.json.slim"} {
+	for _, name := range []string{"kept.json.slim"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatalf("pruned %s: %v", name, err)
 		}
 	}
-	for _, name := range []string{"gone.json", "gone.json.slim"} {
+	for _, name := range []string{"kept.json", "gone.json", "gone.json.slim"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
 			t.Fatalf("kept stale %s: %v", name, err)
 		}

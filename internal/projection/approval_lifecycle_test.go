@@ -182,7 +182,7 @@ func projectPin(t *testing.T, name string) Snapshot {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := NewCache().ProjectFile(path, info.Size())
+	snapshot, err := ProjectFileState(path, info.Size())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -210,6 +210,7 @@ subscribe((_state, event) => {
 });
 
 
+let firstChatPaintReported = false;
 function renderNow() {
   if (!mounted) return;
   if (frame) { cancelAnimationFrame(frame); frame = 0; }
@@ -311,6 +312,12 @@ function render() {
   else if (anchor === readingAnchor) readingAnchor = null;
   syncJumpAfterLayout();
   fillEarlier(session);
+  if (!firstChatPaintReported && Array.isArray(session?.chat)) {
+    firstChatPaintReported = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      void api("/api/page-health", { first_chat_paint_ms: Math.round(performance.now()) }).catch(() => {});
+    }));
+  }
   navigationSurfaceReady("chat", store);
 }
 

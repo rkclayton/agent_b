@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"harness/internal/config"
+	"log"
 	"maps"
 	"net/http"
 	"net/url"
@@ -588,6 +589,7 @@ func (s *Server) sse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) projectionSSE(w http.ResponseWriter, r *http.Request, flusher http.Flusher) {
+	started := time.Now()
 	raw, unsubscribeRaw := s.bus.Subscribe()
 	defer unsubscribeRaw()
 	sessions, patches, unsubscribeProjection, err := s.projector.SubscribeList(s.projector.Sources())
@@ -602,7 +604,8 @@ func (s *Server) projectionSSE(w http.ResponseWriter, r *http.Request, flusher h
 	for id, snapshot := range sessions {
 		activities[id] = snapshot.LastActivity
 	}
-	s.writeFrame(w, events.New(events.Snapshot, "", "", opening))
+	written := s.writeFrame(w, events.New(events.Snapshot, "", "", opening))
+	log.Printf("chat list fetched: ms=%d bytes=%d chats=%d", time.Since(started).Milliseconds(), written, len(sessions))
 	flusher.Flush()
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
@@ -672,15 +675,16 @@ func (s *Server) replaySSE(w http.ResponseWriter, r *http.Request, flusher http.
 		}
 	}
 }
-func (s *Server) writeFrame(w http.ResponseWriter, event events.Event) {
+func (s *Server) writeFrame(w http.ResponseWriter, event events.Event) int {
 	event.Body = nil
 	event.Raw = nil
 	data, _ := json.Marshal(event)
 	if event.Type == events.ProjectionPatch || event.Type == events.Snapshot {
-		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event.Type, data)
-		return
+		written, _ := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event.Type, data)
+		return written
 	}
-	fmt.Fprintf(w, "event: %s\ndata: %s\nid: %d\n\n", event.Type, data, event.Seq)
+	written, _ := fmt.Fprintf(w, "event: %s\ndata: %s\nid: %d\n\n", event.Type, data, event.Seq)
+	return written
 }
 
 func (s *Server) page(w http.ResponseWriter, r *http.Request) {

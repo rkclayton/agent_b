@@ -48,8 +48,7 @@ instructions, and policy card.
 
 The versioned durable projection is session-scoped only. Top-level snapshot state (`connections`, masked `config`, build identity,
 shell identity and credential status, serving facts, flow, and static tool inventory) remains assembled by its existing runtime owners;
-the global JSONL has no startup seed from which those fields could be reconstructed. A projection cache is keyed by projection schema, log generation,
-and durable byte offset, is never persisted, and is always discardable rather than authoritative.
+the global JSONL has no startup seed from which those fields could be reconstructed. A retained transcript is projected directly from its journal through the durable byte offset. The live projection is held in memory; no separate full projection is persisted or cached.
 A snapshot request projects through a captured complete-record boundary; later successful appends are applied once in memory.
 `projection.patch` is `{schema_version:1,session_id,previous_cursor,cursor,operations:[{op:replace|append|upsert|delete,path,value?}]}`.
 A cursor mismatch causes a full snapshot resync. The SSE subscription and captured cut are atomic,

@@ -117,11 +117,13 @@ func slimJournal(path, pending string, alter func([]Record), replace func(string
 func projectRecords(records []Record) (state Snapshot, err error) {
 	state = Empty(sessionID(records))
 	for _, record := range records {
-		state, err = NextState(state, record)
+		state.replaying = true
+		state, err = nextState(state, record, true)
 		if err != nil {
 			return Snapshot{}, err
 		}
 	}
+	state.replaying = false
 	return
 }
 
@@ -129,25 +131,32 @@ func projectRecords(records []Record) (state Snapshot, err error) {
 // a patch per record is quadratic in the length of the journal, and a caller
 // that wants only the final state should not pay for it.
 func ProjectFileState(path string, through int64) (Snapshot, error) {
-	state, _, err := projectFile(path, through, false)
+	state, _, _, err := projectFile(path, through, false)
 	return state, err
 }
 
 func ProjectFile(path string, through int64) (Snapshot, []Patch, error) {
-	return projectFile(path, through, true)
+	state, patches, _, err := projectFile(path, through, true)
+	return state, patches, err
 }
 
-func projectFile(path string, through int64, wantPatches bool) (Snapshot, []Patch, error) {
+// ProjectFileMeasured reports the number of durable events folded during replay.
+func ProjectFileMeasured(path string) (Snapshot, int, error) {
+	state, _, count, err := projectFile(path, 0, false)
+	return state, count, err
+}
+
+func projectFile(path string, through int64, wantPatches bool) (Snapshot, []Patch, int, error) {
 	records, offset, err := ReadFile(path, through)
 	if err != nil {
-		return Snapshot{}, nil, err
+		return Snapshot{}, nil, 0, err
 	}
 	state := Empty(sessionID(records))
 	if predecessor, ok := predecessorCursor(records); ok {
 		previousPath := filepath.Join(filepath.Dir(path), predecessor.Generation)
 		previous, previousErr := ProjectFileState(previousPath, predecessor.Offset)
 		if previousErr != nil {
-			return Snapshot{}, nil, fmt.Errorf("project predecessor %s at byte %d: %w", previousPath, predecessor.Offset, previousErr)
+			return Snapshot{}, nil, 0, fmt.Errorf("project predecessor %s at byte %d: %w", previousPath, predecessor.Offset, previousErr)
 		}
 		state = previous
 	}
@@ -160,10 +169,11 @@ func projectFile(path string, through int64, wantPatches bool) (Snapshot, []Patc
 		if wantPatches {
 			state, patch, err = Next(state, record)
 		} else {
-			state, err = NextState(state, record)
+			state.replaying = true
+			state, err = nextState(state, record, true)
 		}
 		if err != nil {
-			return Snapshot{}, nil, fmt.Errorf("project %s at byte %d: %w", path, record.Cursor.Offset, err)
+			return Snapshot{}, nil, 0, fmt.Errorf("project %s at byte %d: %w", path, record.Cursor.Offset, err)
 		}
 		if wantPatches {
 			patches = append(patches, patch)
@@ -172,7 +182,8 @@ func projectFile(path string, through int64, wantPatches bool) (Snapshot, []Patc
 	if len(records) == 0 {
 		state.Cursor = Cursor{Generation: filepath.Base(path), Offset: offset}
 	}
-	return state, patches, nil
+	state.replaying = false
+	return state, patches, len(records), nil
 }
 
 func predecessorCursor(records []Record) (Cursor, bool) {

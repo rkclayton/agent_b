@@ -139,9 +139,8 @@ func (a *harnessApp) restoreAtStartup() {
 			}
 		}
 		a.registry.ReserveChatIDs(cleanup.IDs)
-		cache := projection.NewCache()
 		for _, path := range uncached {
-			snapshot, _, err := readRetainedProjection(a.writers.ProjectionCacheDir(), cache, path)
+			snapshot, err := readRetainedProjection(path)
 			if err == nil {
 				floor = snapshotIDFloor(snapshot, floor)
 				if err := writeRetainedList(a.writers, snapshot); err != nil {
@@ -205,9 +204,8 @@ func retainedFolderProtection(writers *events.Writers, paths []string) func(stri
 	return func(folder string) (bool, error) {
 		if !loaded {
 			loaded = true
-			cache := projection.NewCache()
 			for _, journal := range paths {
-				view, _, err := readRetainedProjection(writers.ProjectionCacheDir(), cache, journal)
+				view, err := readRetainedProjection(journal)
 				if err != nil {
 					loadErr = err
 					break

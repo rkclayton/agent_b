@@ -28,7 +28,7 @@ func prepareProjection(previous Snapshot, record Record) (Snapshot, map[string]a
 		if decode(value, &kept) == nil {
 			next.Activity.Stream, next.Run.Partial = kept.Stream, kept.Partial
 			if kept.Chat.Key != "" && chatTurn(next.Chat, kept.Chat.RunID, kept.Chat.Turn) != nil {
-				next.Chat = cloneChat(next.Chat)
+				next.Chat = next.mutableChat()
 				*chatTurn(next.Chat, kept.Chat.RunID, kept.Chat.Turn) = kept.Chat
 			}
 		}
@@ -83,11 +83,11 @@ func finishProjection(next Snapshot, record Record, data map[string]any, live bo
 			entry.Text = next.ModelUnreachable.Host
 			next.Chat = upsertModelUnreachableNotice(next.Chat, entry)
 		} else {
-			next.Chat = appendChat(next.Chat, entry)
+			next.Chat = next.appendChat(entry)
 		}
 	}
 	if record.Event.Type == events.RunStopped {
-		next.Chat = cloneChat(next.Chat)
+		next.Chat = next.mutableChat()
 		for index := range next.Chat {
 			if next.Chat[index].Type == "agent" && next.Chat[index].RunID == record.Event.RunID {
 				next.Chat[index].Done = true
@@ -106,9 +106,9 @@ func finishProjection(next Snapshot, record Record, data map[string]any, live bo
 		}
 	}
 	if record.Event.Type == events.ModelResponse {
-		next.Timeline = discardStream(next.Timeline, record.Event.RunID, intValue(data["turn"]))
+		next.Timeline = discardStream(next.Timeline, record.Event.RunID, intValue(data["turn"]), next.replaying)
 	} else if record.Event.Type == events.RunStopped {
-		next.Timeline = discardRunStream(next.Timeline, record.Event.RunID)
+		next.Timeline = discardRunStream(next.Timeline, record.Event.RunID, next.replaying)
 	}
 	next.Cursor = record.Cursor
 	return next
@@ -287,7 +287,7 @@ func projectHelpers(next Snapshot, record Record, data map[string]any) Snapshot 
 func projectModelRequest(next Snapshot, record Record, data map[string]any) Snapshot {
 	at := eventMillis(record.Event)
 	next.Activity.Stream = &StreamTelemetry{Key: turnKey(record.Event, data), StartedAt: at, LastChunkAt: at}
-	next.Chat = appendChat(next.Chat, ChatEntry{Type: "agent", Key: "turn:" + turnKey(record.Event, data), RunID: record.Event.RunID, Turn: intValue(data["turn"]), AgentRole: "b"})
+	next.Chat = next.appendChat(ChatEntry{Type: "agent", Key: "turn:" + turnKey(record.Event, data), RunID: record.Event.RunID, Turn: intValue(data["turn"]), AgentRole: "b"})
 	return next
 }
 
@@ -320,7 +320,7 @@ func projectToolCallEvent(next Snapshot, record Record, data map[string]any) Sna
 		ms := max(0, intValue(value))
 		entry.ArgumentMS = &ms
 	}
-	next.Chat = appendChat(next.Chat, entry)
+	next.Chat = next.appendChat(entry)
 	return next
 }
 
@@ -398,6 +398,7 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 		return previous, err
 	}
 	next = wrapper.Session.snapshot(record.Cursor)
+	next.replaying = previous.replaying
 	if record.Event.SessionID != "" {
 		next.ID = record.Event.SessionID
 	}
@@ -522,7 +523,7 @@ func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Sn
 		if stringValue(data["notice_kind"]) == "agent_deleted" {
 			key = "agent-deleted:"
 		}
-		next.Chat = appendChat(next.Chat, ChatEntry{Type: "notice", Key: key + strconv.FormatInt(record.Event.Seq, 10), Text: notice})
+		next.Chat = next.appendChat(ChatEntry{Type: "notice", Key: key + strconv.FormatInt(record.Event.Seq, 10), Text: notice})
 	}
 	if boolValue(data["initial_agent_pending"]) {
 		next.InitialAgentPending = true
@@ -715,7 +716,7 @@ func projectModelResponse(next Snapshot, record Record, data map[string]any) Sna
 	// A response changes several fields on one entry. It is one event per
 	// turn, not the streamed-token path, and must not mutate a snapshot a
 	// reader may already hold.
-	next.Chat = cloneChat(next.Chat)
+	next.Chat = next.mutableChat()
 	entry := chatTurn(next.Chat, record.Event.RunID, intValue(data["turn"]))
 	if entry == nil {
 		next.Chat = append(next.Chat, ChatEntry{Type: "agent", Key: "turn:" + turnKey(record.Event, data), RunID: record.Event.RunID, Turn: intValue(data["turn"]), AgentRole: "b"})
@@ -784,7 +785,7 @@ func projectToolResult(next Snapshot, record Record, data map[string]any, live b
 	// Store owns its live snapshot. A tool result changes one already-indexable
 	// row, so copying every retained chat would make this event grow with history.
 	if !live {
-		next.Chat = cloneChat(next.Chat)
+		next.Chat = next.mutableChat()
 	}
 	if index := chatCallIndex(next.Chat, stringValue(data["call_id"])); index >= 0 {
 		entry := &next.Chat[index]
@@ -855,13 +856,13 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		next.OutsideSource = events.AttachedFileSource(attached[len(attached)-1].Path)
 	}
 	if wrapper.Message.Role == "assistant" && wrapper.Message.ScheduledReport != "" {
-		next.Messages = append(cloneMessages(next.Messages), wrapper.Message)
-		next.Chat = append(cloneChat(next.Chat), ChatEntry{Type: "agent", Key: wrapper.Message.ID, RunID: record.Event.RunID,
+		next.Messages = append(next.mutableMessages(), wrapper.Message)
+		next.Chat = append(next.mutableChat(), ChatEntry{Type: "agent", Key: wrapper.Message.ID, RunID: record.Event.RunID,
 			Turn: wrapper.Message.Turn, AgentRole: "b", Text: wrapper.Message.Content, RespondedAt: record.Event.TS, Done: true})
 		next.rememberLastSaid(next.Chat[len(next.Chat)-1])
 		return next, nil
 	}
-	next.Messages = cloneMessages(next.Messages)
+	next.Messages = next.mutableMessages()
 	if wrapper.Message.Category == "summary" {
 		at := min(1, len(next.Messages))
 		if wrapper.Message.Role == "harness" {
@@ -876,7 +877,7 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		// transcript row keeps the position at which the operator typed it.
 		return next, nil
 	}
-	next.Chat = cloneChat(next.Chat)
+	next.Chat = next.mutableChat()
 	if wrapper.Message.Role == "harness" && wrapper.Message.Category == "task_nudge" {
 		next.Chat = append(next.Chat, ChatEntry{Type: "notice", Key: "task-nudge:" + wrapper.Message.ID, RunID: record.Event.RunID,
 			Turn: wrapper.Message.Turn, Text: wrapper.Message.Content})
@@ -932,14 +933,14 @@ func projectMessageUpdated(next Snapshot, data map[string]any, body any) Snapsho
 		key := "message:" + stringValue(data["id"])
 		for index, entry := range next.Chat {
 			if entry.Type == "user" && entry.Key == key {
-				next.Chat = cloneChat(next.Chat)
+				next.Chat = next.mutableChat()
 				next.Chat[index].ScheduledTextAvailable = true
 				next.Chat[index].ScheduleName, _, _ = strings.Cut(entry.Text, "\n\n")
 				return next
 			}
 		}
 	}
-	next.Messages = cloneMessages(next.Messages)
+	next.Messages = next.mutableMessages()
 	patch := eventMap(data["patch"])
 	for index := range next.Messages {
 		if next.Messages[index].ID != stringValue(data["id"]) {
@@ -956,7 +957,7 @@ func projectMessageUpdated(next Snapshot, data map[string]any, body any) Snapsho
 		}
 		if value, ok := patch["tool_calls"]; ok {
 			next.Messages[index].ToolCalls = toolCalls(value)
-			next.Chat = cloneChat(next.Chat)
+			next.Chat = next.mutableChat()
 			if entry := chatTurnAny(next.Chat, next.Messages[index].Turn); entry != nil {
 				entry.ToolCallIDs = nil
 			}
@@ -969,7 +970,7 @@ func projectMessagesReminted(next Snapshot, data map[string]any) Snapshot {
 	// rule 7: restore gave later copies of a repeated id new ids.
 	// Each change names its position, so only that copy is renamed, and a
 	// replay applies it once and never needs it again.
-	next.Messages = cloneMessages(next.Messages)
+	next.Messages = next.mutableMessages()
 	changes, _ := data["reminted"].([]any)
 	for _, raw := range changes {
 		change := eventMap(raw)
@@ -983,7 +984,7 @@ func projectMessagesReminted(next Snapshot, data map[string]any) Snapshot {
 
 func projectMessageRemoved(next Snapshot, data map[string]any) Snapshot {
 	id := stringValue(data["id"])
-	next.Messages = cloneMessages(next.Messages)
+	next.Messages = next.mutableMessages()
 	removed := events.Message{}
 	kept := next.Messages[:0]
 	for _, message := range next.Messages {
@@ -997,7 +998,7 @@ func projectMessageRemoved(next Snapshot, data map[string]any) Snapshot {
 	if stringValue(data["reason"]) == "queued_delivery" {
 		return next
 	}
-	next.Chat = cloneChat(next.Chat)
+	next.Chat = next.mutableChat()
 	if removed.Category == "summary" || removed.Role == "user" {
 		next.Chat = removeChatKey(next.Chat, "message:"+removed.ID)
 	} else if removed.Role == "tool" {
@@ -1054,7 +1055,7 @@ func projectApprovalDecided(next Snapshot, record Record, data map[string]any) S
 	if decision != "superseded" && decision != "dismissed" {
 		next.Run.Status = "running"
 	}
-	next.Chat = cloneChat(next.Chat)
+	next.Chat = next.mutableChat()
 	for index := len(next.Chat) - 1; index >= 0; index-- {
 		if next.Chat[index].Type == "notice" && next.Chat[index].Event != nil && stringValue(eventMap(next.Chat[index].Event.Data)["call_id"]) == stringValue(data["call_id"]) {
 			next.Chat[index].Decision = stringValue(data["decision"])
@@ -1086,7 +1087,7 @@ func projectCompaction(next Snapshot, data map[string]any) Snapshot {
 		affected[id] = true
 	}
 	if len(affected) > 0 {
-		next.Chat = cloneChat(next.Chat)
+		next.Chat = next.mutableChat()
 		var retained []events.CompactionResult
 		for _, message := range next.Messages {
 			if !affected[message.ID] || message.Role != "tool" {
@@ -1108,7 +1109,7 @@ func projectCompaction(next Snapshot, data map[string]any) Snapshot {
 	}
 	var cuts []map[string]any
 	if decode(data["trimmed_calls"], &cuts) == nil && len(cuts) > 0 {
-		next.Chat = cloneChat(next.Chat)
+		next.Chat = next.mutableChat()
 		for _, cut := range cuts {
 			if entry := chatCall(next.Chat, stringValue(cut["call_id"])); entry != nil && entry.Result != nil {
 				entry.Result = cloneMap(entry.Result)
@@ -1119,7 +1120,7 @@ func projectCompaction(next Snapshot, data map[string]any) Snapshot {
 		}
 	}
 	if stringValue(data["kind"]) == "prune" {
-		next.Messages = cloneMessages(next.Messages)
+		next.Messages = next.mutableMessages()
 		for index, message := range next.Messages {
 			if affected[message.ID] {
 				next.Messages[index].Content = contextmgr.PruneStub(message)

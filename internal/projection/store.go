@@ -19,7 +19,6 @@ type deferredProjection struct {
 // folded once and emitted as versioned projection patches.
 type Store struct {
 	mu          sync.RWMutex
-	cache       *Cache
 	states      map[string]Snapshot
 	sources     map[string]events.LogCursor
 	initialized map[string]bool
@@ -31,7 +30,7 @@ type Store struct {
 
 func NewStore() *Store {
 	return &Store{
-		cache: NewCache(), states: map[string]Snapshot{}, sources: map[string]events.LogCursor{},
+		states: map[string]Snapshot{}, sources: map[string]events.LogCursor{},
 		initialized: map[string]bool{}, deferred: map[string]*deferredProjection{}, stale: map[string]string{}, subscribers: map[int]chan Patch{},
 	}
 }
@@ -411,7 +410,6 @@ func (s *Store) Delete(sessionID string) {
 	delete(s.initialized, sessionID)
 	delete(s.deferred, sessionID)
 	delete(s.stale, sessionID)
-	s.cache.Clear()
 	s.mu.Unlock()
 }
 
@@ -476,7 +474,7 @@ func (s *Store) snapshotLocked(sources map[string]events.LogCursor, list bool) (
 		source := s.sources[id]
 		state := s.states[id]
 		if !s.initialized[id] || state.Cursor.Generation != source.Generation || state.Cursor.Offset != source.Offset {
-			projected, err := s.cache.ProjectFile(source.Path, source.Offset)
+			projected, err := ProjectFileState(source.Path, source.Offset)
 			if err != nil {
 				return nil, fmt.Errorf("project session %s: %w", id, err)
 			}

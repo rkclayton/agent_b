@@ -51,7 +51,7 @@ func TestRetainedDisplayDoesNotOpenOperationalChats(t *testing.T) {
 				}
 				if size == 10 {
 					// Seed a warm cache, including the lightweight list row.
-					view, _, err := readRetainedProjection(writers.ProjectionCacheDir(), projection.NewCache(), path)
+					view, err := readRetainedProjection(path)
 					if err != nil {
 						t.Fatal(err)
 					}

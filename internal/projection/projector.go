@@ -170,6 +170,7 @@ type Snapshot struct {
 	LastSaid      string           `json:"-"`
 	PhoneLastSaid *string          `json:"last_said,omitempty"`
 	lastSaidKey   string
+	replaying     bool
 	taskCard      int
 	taskCallID    string
 
@@ -908,31 +909,60 @@ func sessionPrompt(event events.Event) (string, bool) {
 	return prompt, ok
 }
 
-func discardStream(values []events.Event, runID string, turn int) []events.Event {
-	out := make([]events.Event, 0, len(values))
+func discardStream(values []events.Event, runID string, turn int, owned bool) []events.Event {
+	var out []events.Event
+	if owned {
+		out = values[:0]
+	} else {
+		out = make([]events.Event, 0, len(values))
+	}
 	for _, event := range values {
 		if (event.Type == events.ModelDelta || event.Type == events.ModelProgress) && event.RunID == runID && intValue(eventMap(event.Data)["turn"]) == turn {
 			continue
 		}
 		out = append(out, event)
 	}
+	if owned {
+		clear(values[len(out):])
+	}
 	return out
 }
 
-func discardRunStream(values []events.Event, runID string) []events.Event {
-	out := make([]events.Event, 0, len(values))
+func discardRunStream(values []events.Event, runID string, owned bool) []events.Event {
+	var out []events.Event
+	if owned {
+		out = values[:0]
+	} else {
+		out = make([]events.Event, 0, len(values))
+	}
 	for _, event := range values {
 		if (event.Type == events.ModelDelta || event.Type == events.ModelProgress) && event.RunID == runID {
 			continue
 		}
 		out = append(out, event)
 	}
+	if owned {
+		clear(values[len(out):])
+	}
 	return out
 }
 
-func appendChat(values []ChatEntry, entry ChatEntry) []ChatEntry {
-	result := cloneChat(values)
-	return append(result, entry)
+func (s Snapshot) mutableChat() []ChatEntry {
+	if s.replaying {
+		return s.Chat
+	}
+	return cloneChat(s.Chat)
+}
+
+func (s Snapshot) appendChat(entry ChatEntry) []ChatEntry {
+	return append(s.mutableChat(), entry)
+}
+
+func (s Snapshot) mutableMessages() []events.Message {
+	if s.replaying {
+		return s.Messages
+	}
+	return cloneMessages(s.Messages)
 }
 func upsertModelUnreachableNotice(values []ChatEntry, entry ChatEntry) []ChatEntry {
 	result := cloneChat(values)

@@ -19,7 +19,7 @@ try {
   const sums = [];
   for (const [architecture, machine] of [["amd64", 62], ["arm64", 183]]) {
     const binary = path.join(staging, "agentb");
-    execFileSync(binaryBuilder, ["build", "-trimpath", "-o", binary, "./cmd/harness"], {
+    execFileSync(binaryBuilder, ["build", "-trimpath", "-ldflags=-s -w", "-o", binary, "./cmd/harness"], {
       cwd: root, windowsHide: true, stdio: "inherit",
       env: { ...process.env, GOOS: "linux", GOARCH: architecture, CGO_ENABLED: "0" },
     });

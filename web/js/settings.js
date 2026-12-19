@@ -316,6 +316,13 @@ export function initSettings(entry = {}) {
     }
   });
   sheet.addEventListener("input", (event) => {
+    if (event.target.dataset.agentTool) {
+      const menu=event.target.closest(".agent-capability-menu");
+      const boxes=[...menu.querySelectorAll("[data-agent-tool]")], selected=boxes.filter(box=>box.checked).map(box=>box.dataset.agentTool);
+      stageAgentField(event.target.dataset.agentId,"tools",selected);
+      menu.previousElementSibling.textContent=`${selected.length===boxes.length?"all ":""}${selected.length} ▾`;
+      return;
+    }
     if(newAgent && event.target.closest("[data-add-agent]") && event.target.name) {
       newAgent[event.target.name] = event.target.multiple ? [...event.target.selectedOptions].map(option=>option.value) : ["private","skills"].includes(event.target.name) ? event.target.value==="true" : event.target.value; return;
     }
@@ -616,6 +623,8 @@ function render(force = false) {
   const active = store.sessions[store.active];
   const priorView = renderedSettingsView;
   const tableScrolls = [...sheet.querySelectorAll(".agent-model-table-wrap")].map(node=>[node.scrollLeft,node.scrollTop]);
+  const openCapabilityAnchor = sheet.querySelector(".agent-capability-menu:not([hidden])")?.previousElementSibling;
+  const openCapability = openCapabilityAnchor?.dataset.id;
   if (priorView) settingsScroll.set(priorView, sheet.querySelector(".settings-content")?.scrollTop || 0);
   renderedSettingsView = activeSection === "agents"
     ? `agents/${visibleAgentTab()}/${visibleAgentTab() === "roster" ? "" : settingsAgentID()}`
@@ -672,6 +681,7 @@ function render(force = false) {
   // sheet is rewritten. Assigning innerHTML destroys whatever is inside, and
   // the panels are the only nodes here that cannot be rebuilt from a string.
   returnAdoptedPanels();
+  if(openCapabilityAnchor) settingMenus.get(openCapabilityAnchor)?.close();
   sheet.innerHTML = `
     <header class="settings-head">
       <div><strong>Settings</strong><span data-save-status role="status" class="${settingsSaveAlarm ? "alarm" : ""}">${html(settingsSaveMessage)}</span></div>
@@ -721,8 +731,9 @@ function render(force = false) {
   }
   for (const menu of sheet.querySelectorAll(".setting-menu")) {
     const anchor = menu.previousElementSibling;
-    const aligned = menu.classList.contains("model-action-menu") || menu.parentElement.classList.contains("voice-menu");
+    const aligned = menu.classList.contains("agent-capability-menu") || menu.classList.contains("model-action-menu") || menu.parentElement.classList.contains("voice-menu");
     settingMenus.set(anchor, registerMenu(menu, { anchor, align: aligned ? "end" : null, escapeFocus: () => anchor, onClose: () => anchor.setAttribute("aria-expanded", "false") }));
+    if(openCapability && anchor.dataset.id===openCapability){settingMenus.get(anchor).open();anchor.setAttribute("aria-expanded","true");}
   }
   if (activeSection === "appearance" && (!kokoro || kokoro.active && !kokoroLoading && !kokoroTimer)) void syncKokoro();
   if (activeSection === "appearance" && !fontsLoaded) void refreshFonts(false);
@@ -878,9 +889,13 @@ function refreshSaveStatus() {
   const discard = sheet.querySelector("[data-action=settings-discard]");
   if(discard) discard.disabled = pageSaving || settingsSaving || !pageChanged();
   const changed = new Set(dirtyPaths());
+  for (const input of sheet.querySelectorAll(".agent-model-table input:not([type=password]),.agent-model-table textarea,.agent-model-table select")) {
+    if(input.dataset.kind!=="secret") input.title=input.value;
+  }
   for (const cell of sheet.querySelectorAll(".agent-model-table td")) {
     const fields = [...cell.querySelectorAll("[data-path],[data-agent-field]")];
-    cell.classList.toggle("changed",fields.some(field=>changed.has(field.dataset.path) || pendingActions.has(`${field.dataset.agentId}:agent:${field.dataset.agentField}`)));
+    const skills=cell.querySelector("[data-agent-skills]");
+    cell.classList.toggle("changed",fields.some(field=>changed.has(field.dataset.path) || pendingActions.has(`${field.dataset.agentId}:agent:${field.dataset.agentField}`)) || !!skills && [...pendingActions.keys()].some(key=>key.startsWith(`${skills.dataset.agentSkills}:skill:`) || key.startsWith(`${skills.dataset.agentSkills}:capture-pause:`)));
   }
 }
 

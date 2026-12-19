@@ -102,7 +102,7 @@ test("Settings entries carry no graphic head and Repos is gone 30v", () => {
   assert.match(shell, /classList\.add\("menu-open"\)/);
   assert.doesNotMatch(shell, /shell-session-activity/);
   assert.match(chatCSS, /chat-list-row:hover \.chat-list-more/);
-  assert.match(chatCSS, /scrollbar-width:thin/);
+  assert.match(tokens, /scrollbar-width:thin/);
   assert.doesNotMatch(shell, /button\("New chat", "New chat"/);
 });
 

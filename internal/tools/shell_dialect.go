@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"harness/internal/config"
+	"harness/internal/hostplatform"
 )
 
 // the model writes `a && b`. Windows PowerShell 5.1 has no pipeline
@@ -85,6 +86,28 @@ func resolveShellHost(command []string) powerShellHost {
 }
 
 func shellHostFor(cfg config.Shell) powerShellHost { return resolveShellHost(cfg.Command) }
+
+func hostScriptDescription(shell *Shell) (string, string) {
+	if hostplatform.ScriptLanguage == "sh" {
+		return "POSIX sh", ""
+	}
+	dialect := "PowerShell"
+	if shell != nil {
+		if host := shellHostFor(shell.config()); host.Version != "" {
+			dialect += " " + host.Version
+		}
+	}
+	return dialect, " PowerShell script source is passed through as written (`&&` and `||` are not rewritten; use `if` for Windows PowerShell)."
+}
+
+func hostScriptInterpreter(cfg config.Shell) (powerShellHost, []string) {
+	if hostplatform.ScriptLanguage == "sh" {
+		return resolveShellHost(hostplatform.DefaultCommand()), []string{"-s"}
+	}
+	// Read PowerShell source in full before executing. Command input otherwise
+	// behaves as an interactive line stream on Windows PowerShell.
+	return shellHostFor(cfg), []string{"-NoProfile", "-NonInteractive", "-Command", powerShellUTF8Output + powerShellUTF8Stdin}
+}
 
 // chainSplit finds a top-level && or || : not inside single or double quotes,
 // a here-string, a comment, a subexpression or a script block, and not escaped

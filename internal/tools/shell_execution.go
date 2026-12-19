@@ -14,6 +14,7 @@ import (
 
 	"harness/internal/config"
 	"harness/internal/credential"
+	"harness/internal/hostplatform"
 	"harness/internal/session"
 )
 
@@ -65,12 +66,12 @@ func (s *Shell) Description() string {
 	cfg, operatorCommands := s.configWithOperatorCommands()
 	// the description names the dialect the command actually runs in.
 	syntax := shellHostFor(cfg).Dialect()
-	description := "Run one command for its immediate result. Use executable with arguments for a native program, command for shell syntax, and process for work you need to wait on. When changing folders use Set-Location (PowerShell syntax, not cmd.exe's `cd /d`). " + commandFolderDescription + " "
+	description := "Run one command for its immediate result. Use executable with arguments for a native program, command for shell syntax, and process for work you need to wait on. " + hostplatform.ShellFolderHint + commandFolderDescription + " "
 	if cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
 		description += "Shell has no public network (enforced outside the tool layer); use web_search or fetch_url for public network reads. "
 	}
 	description += "For reading, searching or listing files here or on an SSH host, use read_file, search or list_dir. Use run_script for multiline source. Use working_directory for an executable's one-time folder override. " + syntax
-	description += " Run `& $env:AGENTB_EXE browser` with no further arguments to read its page-rendering and driving verbs on demand."
+	description += hostplatform.BrowserHint
 	if cfg.ServiceAccount.Enabled && !cfg.OperatorContext && len(operatorCommands) > 0 {
 		description += " Git and other configured commands need one decision per run; expect one prompt, not one per call."
 	}

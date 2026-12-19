@@ -22,6 +22,7 @@ import (
 
 	"harness/internal/attachment"
 	"harness/internal/config"
+	"harness/internal/hostplatform"
 	"harness/internal/llm"
 	"harness/internal/session"
 )
@@ -42,6 +43,9 @@ func (i *Image) SetRasterizer(render func(context.Context, string, int, int) ([]
 func NewImage() *Image      { return &Image{} }
 func (*Image) Name() string { return "image" }
 func (*Image) Description() string {
+	if !hostplatform.Desktop {
+		return "Make or change pictures. Generate through a configured provider or apply edits to a raster image already in the chat. Use symbols:true to list diagram symbols for visualization."
+	}
 	return `Make or change pictures. In Automatic without an image provider, draw your own SVG and save it as SVG and PNG. Use symbols:true to list diagram icons. Example:
 <svg viewBox='0 0 120 80'>
 <ab-icon name='server' x='48' y='24'/>
@@ -65,6 +69,9 @@ func ImageEffect(decision config.ImageDecision, args map[string]any) string {
 	}
 	pictures, _ := args["pictures"].([]any)
 	if decision.Illustration && (!decision.HasProvider || isIllustrationEdit(pictures, args["svg"] != nil)) {
+		if !hostplatform.Desktop {
+			return "Edits an existing raster image locally and saves a PNG."
+		}
 		return "Renders an SVG illustration locally and saves the output."
 	}
 	if decision.HasProvider {
@@ -75,6 +82,9 @@ func ImageEffect(decision config.ImageDecision, args map[string]any) string {
 
 func ImageSchemaFor(decision config.ImageDecision, schema map[string]any) {
 	properties, _ := schema["properties"].(map[string]any)
+	if !hostplatform.Desktop {
+		delete(properties, "svg")
+	}
 	field := func(name, description string) {
 		if spec, ok := properties[name].(map[string]any); ok {
 			spec["description"] = description
@@ -85,8 +95,13 @@ func ImageSchemaFor(decision config.ImageDecision, schema map[string]any) {
 		if count, ok := properties["count"].(map[string]any); ok {
 			count["maximum"] = 1
 		}
-		field("pictures", "Workspace or attached images. Supply edits for raster images, or replacement svg for SVG.")
-		field("size", "PNG width x height when drawing SVG. Defaults to 960x640.")
+		if hostplatform.Desktop {
+			field("pictures", "Workspace or attached images. Supply edits for raster images, or replacement svg for SVG.")
+			field("size", "PNG width x height when drawing SVG. Defaults to 960x640.")
+		} else {
+			field("pictures", "Workspace or attached raster images. Use edits to crop, resize or mark up an image.")
+			delete(properties, "size")
+		}
 	} else if decision.HasProvider {
 		field("count", "One to four images per provider call, eight per run. Local SVG uses one.")
 		if !decision.Provider.Edit {

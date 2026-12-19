@@ -244,7 +244,7 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 	if s.runner != nil {
 		standingGrants = s.runner.Gate().StandingGrants()
 	}
-	return map[string]any{
+	state := map[string]any{
 		"sessions": sessions, "folders": folders, "connections": masked.Connections, "config": masked, "replay": replay,
 		"chat_root":                filepath.Join(s.profileRoot(), "chats"),
 		"profiles":                 s.profileState(),
@@ -287,6 +287,10 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 			"agent_skill":   (tools.AgentSkill{}).Description(),
 		}),
 	}
+	if s.headless {
+		state["headless"] = true
+	}
+	return state
 }
 
 // toolInventory is state.tools: the toolset's names in its own order, the

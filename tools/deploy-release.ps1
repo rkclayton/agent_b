@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$releaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'signed-upgrade-window', 'publish', 'public-installer-answer')
+$releaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'signed-upgrade-window', 'linux-archives', 'publish', 'public-installer-answer')
 $releaseClock = [Diagnostics.Stopwatch]::StartNew()
 $releaseStepStarted = 0L
 function Complete-ReleaseStep([string]$Name) {
@@ -182,8 +182,14 @@ try {
     }
 }
 Complete-ReleaseStep 'signed-upgrade-window'
+$linuxOutput = Join-Path $candidate 'linux'
+& node (Join-Path $repository 'tools\build-linux-release.mjs') $linuxOutput --privacy
+if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: Linux archives could not be built and verified.' }
+$linuxAssets = @('agentb-linux-amd64.tar.gz','agentb-linux-arm64.tar.gz','agentb-linux-SHA256SUMS' | ForEach-Object { Join-Path $linuxOutput $_ })
+Complete-ReleaseStep 'linux-archives'
 $createLine = "gh release create $Tag --repo $repositoryName --verify-tag --title `"Agent_b $Tag`" --notes-file `"$notesPath`""
-$uploadLine = "gh release upload $Tag `"$setupPath`" `"$releaseManifestPath`" --repo $repositoryName --clobber"
+$linuxUpload = ($linuxAssets | ForEach-Object { "`"$_`"" }) -join ' '
+$uploadLine = "gh release upload $Tag `"$setupPath`" `"$releaseManifestPath`" $linuxUpload --repo $repositoryName --clobber"
 & git -C $repository push origin $Tag
 if ($LASTEXITCODE -ne 0) { throw "DEPLOY REFUSED: release tag push exited $LASTEXITCODE." }
 & $gh.Source release create $Tag --repo $repositoryName --verify-tag --title "Agent_b $Tag" --notes-file $notesPath
@@ -192,7 +198,7 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "PUBLISH CARD: $uploadLine"
     throw "DEPLOY REFUSED: GitHub Release creation exited $LASTEXITCODE; authenticate gh and run the two carded lines."
 }
-& $gh.Source release upload $Tag $setupPath $releaseManifestPath --repo $repositoryName --clobber
+& $gh.Source release upload $Tag $setupPath $releaseManifestPath @linuxAssets --repo $repositoryName --clobber
 if ($LASTEXITCODE -ne 0) {
     Write-Host "PUBLISH CARD: $uploadLine"
     throw "DEPLOY REFUSED: GitHub Release asset upload exited $LASTEXITCODE; run the carded upload line."

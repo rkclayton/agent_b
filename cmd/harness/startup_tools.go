@@ -17,6 +17,7 @@ import (
 	"harness/internal/events"
 	googleidentity "harness/internal/google"
 	"harness/internal/hardening"
+	"harness/internal/hostplatform"
 	"harness/internal/serviceaccount"
 	"harness/internal/session"
 	"harness/internal/signing"
@@ -81,19 +82,21 @@ func (a *harnessApp) wireTools() {
 		defer cancelRevoke()
 		return hardeningManager.RevokeRepository(revokeContext, account, repository)
 	})
-	a.web.SetSigningManager(signing.New(filepath.Join(a.paths.Application, "scripts", "manage-signing.ps1")))
-	// inspecting the installed signatures runs PowerShell and used to
-	// hold the port closed for seconds — on a fresh root with no chats at all
-	// it was most of the 8.1 s before listen. It is not needed to serve a
-	// request: Settings reads the state when it is ready, the same treatment
-	// the probes get. Nothing waits on it, and a failure is still said.
-	go func() {
-		signingContext, cancelSigning := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancelSigning()
-		if err := a.web.RefreshSigningState(signingContext); err != nil {
-			log.Printf("inspect installed signatures: %v", err)
-		}
-	}()
+	if hostplatform.Desktop {
+		a.web.SetSigningManager(signing.New(filepath.Join(a.paths.Application, "scripts", "manage-signing.ps1")))
+		// inspecting the installed signatures runs PowerShell and used to
+		// hold the port closed for seconds — on a fresh root with no chats at all
+		// it was most of the 8.1 s before listen. It is not needed to serve a
+		// request: Settings reads the state when it is ready, the same treatment
+		// the probes get. Nothing waits on it, and a failure is still said.
+		go func() {
+			signingContext, cancelSigning := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancelSigning()
+			if err := a.web.RefreshSigningState(signingContext); err != nil {
+				log.Printf("inspect installed signatures: %v", err)
+			}
+		}()
+	}
 	// web_search follows fetch_url. It shares that tool's
 	// guarded uTLS transport, so the older tools retain their relative order.
 	rememberTool := tools.NewRemember(a.memoryManager, a.bus)
@@ -102,15 +105,17 @@ func (a *harnessApp) wireTools() {
 	recallTool.SetConfig(a.web.ConfigSnapshot)
 	recallTool.SetRegistry(a.registry)
 	fetchTool := tools.NewFetch(a.cfg.Tools.Fetch)
-	if !strings.HasSuffix(strings.ToLower(os.Args[0]), ".test.exe") {
-		if err := removeLegacyBrowserProfiles(a.paths.Data, filepath.Join(os.TempDir(), "agentb-browser")); err != nil {
-			log.Printf("browser migration: %v", err)
+	if hostplatform.Desktop {
+		if !strings.HasSuffix(strings.ToLower(os.Args[0]), ".test.exe") {
+			if err := removeLegacyBrowserProfiles(a.paths.Data, filepath.Join(os.TempDir(), "agentb-browser")); err != nil {
+				log.Printf("browser migration: %v", err)
+			}
 		}
+		a.browser = &keptBrowser{root: a.profileRoot}
+		a.web.SetBrowserData(a.browser.Data)
+		fetchTool.SetBrowser(a.browser.Fetch)
+		a.cleanup(a.browser.Close)
 	}
-	a.browser = &keptBrowser{root: a.profileRoot}
-	a.web.SetBrowserData(a.browser.Data)
-	fetchTool.SetBrowser(a.browser.Fetch)
-	a.cleanup(a.browser.Close)
 	delegateTool := tools.NewDelegate()
 	callServiceTool := tools.NewCallService(a.cfg.Services)
 	callServiceTool.SetShell(shellTool)
@@ -130,7 +135,9 @@ func (a *harnessApp) wireTools() {
 	imageTool := tools.NewImage()
 	imageTool.SetTiming(a.web.ConfigSnapshot, a.web.RecordImageSample)
 	imageTool.SetHealth(a.web.ImageHealth())
-	imageTool.SetRasterizer(renderPicturePNG)
+	if hostplatform.Desktop {
+		imageTool.SetRasterizer(renderPicturePNG)
+	}
 	processTool := tools.NewProcess(shellTool)
 	a.cleanup(func() { processTool.KillAll() })
 	toolRegistry := registeredToolCatalog(a.cfg, fileIdentity, coordinator, catalogBindings{

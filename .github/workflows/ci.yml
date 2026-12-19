@@ -116,6 +116,23 @@ jobs:
       - run: node tests/run-node-tests.mjs
       - run: go vet ./...
       - run: node tools/privacy-gate.mjs --general-only
+      - name: Build and verify the experimental Linux archives
+        run: |
+          node tools/build-linux-release.mjs "$RUNNER_TEMP/linux"
+          cd "$RUNNER_TEMP/linux"
+          sha256sum --check --strict agentb-linux-SHA256SUMS
+          mkdir native
+          tar -xzf agentb-linux-amd64.tar.gz -C native
+          chmod +x native/agentb
+          version=$(sed -n 's/.*Tag[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$GITHUB_WORKSPACE/internal/buildinfo/buildinfo.go")
+          native/agentb --version | jq -e --arg version "$version" '.tag == $version'
+          printf 'AGENTB_LINUX_TEST_BIN=%s\n' "$RUNNER_TEMP/linux/native/agentb" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-release-archives
+          path: |
+            ${{ runner.temp }}/linux/agentb-linux-*.tar.gz
+            ${{ runner.temp }}/linux/agentb-linux-SHA256SUMS
       - name: Run every package and report each package
         shell: bash
         run: |

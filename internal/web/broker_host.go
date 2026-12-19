@@ -154,11 +154,11 @@ func NewBrokerClient(address string, dataRoot ...string) (*BrokerClient, error) 
 	}
 	if len(dataRoot) == 1 {
 		client.pairingLog = filepath.Join(dataRoot[0], "logs", "pairing.log")
-		identityStore, err := credential.NewNamed(dataRoot[0], "broker-identity")
+		identityStore, err := credential.NewPairingStore(dataRoot[0], "broker-identity")
 		if err != nil {
 			return nil, err
 		}
-		pairingStore, err := credential.NewNamed(dataRoot[0], "broker-pairing")
+		pairingStore, err := credential.NewPairingStore(dataRoot[0], "broker-pairing")
 		if err != nil {
 			return nil, err
 		}

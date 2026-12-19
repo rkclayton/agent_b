@@ -14,6 +14,13 @@ Agent_b is a Windows-first coding agent for OpenAI-compatible models. It is one 
 
 The installed app is a singleton. Its own WebView2 window falls back to an Edge app window when the runtime or loader is unavailable. Reopening the shortcut focuses the healthy instance.
 
+
+### Linux (experimental)
+
+[amd64 archive](../../releases/latest/download/agentb-linux-amd64.tar.gz) · [arm64 archive](../../releases/latest/download/agentb-linux-arm64.tar.gz) · [SHA256 checksums](../../releases/latest/download/agentb-linux-SHA256SUMS)
+
+[Linux setup, SSH forwarding and phone pairing](docs/INSTALL-LINUX.md)
+
 ## Everything else
 
 [Rules](docs/RULES.md) — every way a run can end, a call can be refused, or a result can be changed.

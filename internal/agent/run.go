@@ -941,7 +941,7 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 			return tools.CallOutcome{FailureClass: ClassDenied, Content: scheduledPolicyDenial(ctx, s)}
 		}
 	}
-	if outcome, routed := r.routeByIdentity(ctx, s, runID, callID, name, args, cfg, shellStart, processStart); routed {
+	if outcome, routed := r.routeByIdentity(ctx, s, runID, callID, name, args, eventArgs, cfg, shellStart, processStart, skillMutation); routed {
 		if outcome.OperatorOverrideAvailable && tools.DirectCommandText(args) != "" {
 			return r.operatorOverride(ctx, s, runID, callID, name, path, args, cfg, shellStart, outcome)
 		}
@@ -1026,14 +1026,18 @@ func (r *Runner) withToolProgress(ctx context.Context, s *session.Session, runID
 
 // routeByIdentity sends a call that the service identity cannot or need not run to the identity
 // that runs it — the operator through a grant, or a refusal — and reports whether it did.
-func (r *Runner) routeByIdentity(ctx context.Context, s *session.Session, runID, callID, name string, args map[string]any, cfg config.Config, shellStart, processStart bool) (tools.CallOutcome, bool) {
+func (r *Runner) routeByIdentity(ctx context.Context, s *session.Session, runID, callID, name string, args, eventArgs map[string]any, cfg config.Config, shellStart, processStart, skillMutation bool) (tools.CallOutcome, bool) {
 	if cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext {
 		if err := r.tools.PreflightServiceIdentity(); err != nil {
 			if s.Role == "e" {
-				return r.tools.CallDetailed(ctx, s, name, args), true
+				// Helpers still use their normal policy and scoped registry checks.
+				return tools.CallOutcome{}, false
 			}
 			switch name {
 			case "read_file", "list_dir", "search", "search_text", "find_files":
+				if refused := r.approveTool(ctx, s, runID, callID, name, args, eventArgs, cfg, shellStart, processStart, skillMutation); refused != nil {
+					return *refused, true
+				}
 				outcome := r.callFileAsOperator(ctx, s, name, args)
 				outcome.Metadata = mergeResultMetadata(outcome.Metadata, map[string]any{
 					"execution_identity": string(tools.ExecutionUser), "execution_reason": "service_identity_unavailable",

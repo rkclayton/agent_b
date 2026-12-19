@@ -245,7 +245,7 @@ func (g *Gate) WaitPolicyDecision(ctx context.Context, s *session.Session, runID
 		return g.refuseUnattended(s, runID, callID, boundaryPolicy, name, args), nil
 	}
 	grant := standingGrant(s, name, args, "policy")
-	if g.standingPath == "" {
+	if g.standingPath == "" || args["skill_path"] != nil {
 		grant = StandingGrant{}
 	}
 	if grant.ID != "" && (g.hasStandingGrant(grant.ID) || g.hasLegacyStandingGrant(grant)) {

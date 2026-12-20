@@ -3,6 +3,7 @@ package tools
 import (
 	"encoding/json"
 	"regexp"
+	"strings"
 	"testing"
 
 	"harness/internal/config"
@@ -25,6 +26,9 @@ func TestNoOperatorWordInToolText34u(t *testing.T) {
 	}
 	word := regexp.MustCompile(`(?i)operator`)
 	for _, tool := range all {
+		if tool.Name() == "delegate" && !strings.HasPrefix(tool.Description(), "Start a helper for a side task whose result you need but whose contents you don't: mapping a large file, finding every use of something, summarising a log, a review or a test. It reads in its own context and returns a short answer, which keeps yours small. Once you hand files to a helper, use its answer instead of reading them yourself. On this chat's model it runs no faster than you; set model to a different server to work in parallel.") {
+			t.Fatal("delegate description lacks the helper context guidance")
+		}
 		schema, err := json.Marshal(tool.Schema())
 		if err != nil {
 			t.Fatal(err)

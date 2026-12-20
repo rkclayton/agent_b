@@ -36,9 +36,17 @@ import (
 	webserver "harness/internal/web"
 )
 
+func verifyRunnerSignature(path string) error {
+	signature, err := updater.InspectSignature(path)
+	if err != nil || signature.Status != "Valid" {
+		return errors.New("runner executable signature could not be verified")
+	}
+	return nil
+}
+
 func main() {
 	if len(os.Args) == 4 && os.Args[1] == "runner-update" {
-		if err := runner.Update(os.Args[2], os.Args[3]); err != nil {
+		if err := runner.Update(os.Args[2], os.Args[3], verifyRunnerSignature); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -50,7 +58,7 @@ func main() {
 		return
 	}
 	if len(os.Args) == 4 && os.Args[1] == "runner-install" {
-		if err := runner.Install(os.Args[2], os.Args[3]); err != nil {
+		if err := runner.Install(os.Args[2], os.Args[3], verifyRunnerSignature); err != nil {
 			log.Fatal(err)
 		}
 		return

@@ -16,7 +16,6 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/eventlog"
 	"golang.org/x/sys/windows/svc/mgr"
-	"harness/internal/updater"
 )
 
 func installRoot() (string, error) {
@@ -104,7 +103,7 @@ func waitService(service *mgr.Service, want svc.State) error {
 // Install is called only in the elevated installation entry point after the
 // user's Settings save. The executable is kept below Program Files, never in
 // the chat folder or an operator-writable profile.
-func Install(owner, account string) error {
+func Install(owner, account string, verify func(string) error) error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("runner installation requires elevation")
 	}
@@ -132,9 +131,8 @@ func Install(owner, account string) error {
 	if err != nil {
 		return err
 	}
-	signature, err := updater.InspectSignature(executable)
-	if err != nil || signature.Status != "Valid" {
-		return errors.New("runner executable signature could not be verified")
+	if err := verify(executable); err != nil {
+		return err
 	}
 	root, err := installRoot()
 	if err != nil {
@@ -271,7 +269,7 @@ func Remove() error {
 	return nil
 }
 
-func Update(owner, account string) error {
+func Update(owner, account string, verify func(string) error) error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("runner update requires elevation")
 	}
@@ -279,12 +277,11 @@ func Update(owner, account string) error {
 	if err != nil {
 		return err
 	}
-	signature, err := updater.InspectSignature(executable)
-	if err != nil || signature.Status != "Valid" {
-		return errors.New("runner executable signature could not be verified")
+	if err := verify(executable); err != nil {
+		return err
 	}
 	if err := Remove(); err != nil {
 		return err
 	}
-	return Install(owner, account)
+	return Install(owner, account, verify)
 }

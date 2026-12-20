@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources revision="1.0" schemaVersion="1.0">
+  <displayName>AgentB</displayName><description>AgentB permissions policy</description>
+  <resources>
+    <stringTable>
+      <string id="Windows">Windows</string><string id="AgentB">AgentB</string>
+      <string id="Ask">Ask</string><string id="Skip">Skip</string><string id="Contained">Contained</string>
+      <string id="DefaultPermissions">Default chat permissions</string>
+      <string id="DefaultPermissionsHelp">Sets the permissions mode used when a chat is created.</string>
+      <string id="AllowedPermissions">Allowed chat permissions</string>
+      <string id="AllowedPermissionsHelp">Comma-separated allowed modes. Enter ask, skip, contained, or a subset of those values.</string>
+      <string id="LockPermissions">Lock chat permissions</string>
+      <string id="LockPermissionsHelp">Prevents the chat permissions mode from being changed by the user.</string>
+      <string id="AllowRunAsUser">Allow Run as you</string>
+      <string id="AllowRunAsUserHelp">Allows Contained chats to request execution with the signed-in user's identity.</string>
+      <string id="RunnerAccount">Runner service account</string>
+      <string id="RunnerAccountHelp">Sets the group managed service account for the runner, for example DOMAIN\AgentB$.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="DefaultPermissions"><dropdownList refId="DefaultPermissions">Default mode</dropdownList></presentation>
+      <presentation id="AllowedPermissions"><textBox refId="AllowedPermissions"><label>Allowed modes</label><defaultValue>ask,skip,contained</defaultValue></textBox></presentation>
+      <presentation id="RunnerAccount"><textBox refId="RunnerAccount"><label>Service account</label></textBox></presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

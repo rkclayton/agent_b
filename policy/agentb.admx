@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitions revision="1.0" schemaVersion="1.0">
+  <policyNamespaces>
+    <target prefix="agentb" namespace="AgentB.Policies"/>
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0"/>
+  <supportedOn><definitions><definition name="Windows" displayName="$(string.Windows)"/></definitions></supportedOn>
+  <categories><category name="AgentB" displayName="$(string.AgentB)"/></categories>
+  <policies>
+    <policy name="DefaultPermissions" class="Both" displayName="$(string.DefaultPermissions)" explainText="$(string.DefaultPermissionsHelp)" key="SOFTWARE\Policies\AgentB" presentation="$(presentation.DefaultPermissions)">
+      <parentCategory ref="AgentB"/><supportedOn ref="Windows"/>
+      <elements><enum id="DefaultPermissions" valueName="DefaultPermissions" required="true">
+        <item displayName="$(string.Ask)"><value><string>ask</string></value></item>
+        <item displayName="$(string.Skip)"><value><string>skip</string></value></item>
+        <item displayName="$(string.Contained)"><value><string>contained</string></value></item>
+      </enum></elements>
+    </policy>
+    <policy name="AllowedPermissions" class="Both" displayName="$(string.AllowedPermissions)" explainText="$(string.AllowedPermissionsHelp)" key="SOFTWARE\Policies\AgentB" presentation="$(presentation.AllowedPermissions)">
+      <parentCategory ref="AgentB"/><supportedOn ref="Windows"/>
+      <elements><text id="AllowedPermissions" valueName="AllowedPermissions" required="true"/></elements>
+    </policy>
+    <policy name="LockPermissions" class="Both" displayName="$(string.LockPermissions)" explainText="$(string.LockPermissionsHelp)" key="SOFTWARE\Policies\AgentB" valueName="LockPermissions">
+      <parentCategory ref="AgentB"/><supportedOn ref="Windows"/>
+      <enabledValue><decimal value="1"/></enabledValue><disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="AllowRunAsUser" class="Both" displayName="$(string.AllowRunAsUser)" explainText="$(string.AllowRunAsUserHelp)" key="SOFTWARE\Policies\AgentB" valueName="AllowRunAsUser">
+      <parentCategory ref="AgentB"/><supportedOn ref="Windows"/>
+      <enabledValue><decimal value="1"/></enabledValue><disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="RunnerAccount" class="Machine" displayName="$(string.RunnerAccount)" explainText="$(string.RunnerAccountHelp)" key="SOFTWARE\Policies\AgentB" presentation="$(presentation.RunnerAccount)">
+      <parentCategory ref="AgentB"/><supportedOn ref="Windows"/>
+      <elements><text id="RunnerAccount" valueName="RunnerAccount" required="true"/></elements>
+    </policy>
+  </policies>
+</policyDefinitions>

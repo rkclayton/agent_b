@@ -6,6 +6,7 @@ toolchain go1.26.12
 
 require (
 	github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1
+	github.com/Microsoft/go-winio v0.6.0
 	github.com/Noooste/azuretls-client v1.13.2
 	github.com/Noooste/utls v1.3.20
 	github.com/flynn/noise v1.1.0
@@ -48,8 +49,10 @@ require (
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/refraction-networking/utls v1.8.2 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
+	golang.org/x/mod v0.42.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.14.0 // indirect
+	golang.org/x/tools v0.52.0 // indirect
 )
 
 require (

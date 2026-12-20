@@ -28,6 +28,7 @@ import (
 	"harness/internal/hostplatform"
 	"harness/internal/projection"
 	"harness/internal/recorder"
+	"harness/internal/runner"
 	"harness/internal/session"
 	"harness/internal/tools"
 	"harness/internal/updater"
@@ -35,6 +36,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 4 && os.Args[1] == "runner-service" {
+		if err := runner.ServiceMain(os.Args[2], os.Args[3]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if tools.SSHAskpassMain() {
 		return
 	}

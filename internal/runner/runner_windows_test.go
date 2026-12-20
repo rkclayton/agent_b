@@ -1,0 +1,157 @@
+//go:build windows
+
+package runner
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/Microsoft/go-winio"
+	"golang.org/x/sys/windows"
+)
+
+func TestAuthenticatedCommand(t *testing.T) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := user.User.Sid.String()
+	name := fmt.Sprintf(`\\.\pipe\AgentB.Runner.test.%d`, os.Getpid())
+	listener, err := listen(name, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	dir := t.TempDir()
+	go Serve(listener, owner, dir, nil)
+	handle, err := openPipe(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := winio.MakeOpenFile(syscall.Handle(handle))
+	if err != nil {
+		windows.CloseHandle(handle)
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if deadlines, ok := client.(interface{ SetReadDeadline(time.Time) error }); ok {
+		_ = deadlines.SetReadDeadline(time.Now().Add(5 * time.Second))
+	}
+	request := Request{Version: ProtocolVersion, Chat: "test", Tool: "shell", Executable: filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"), Arguments: []string{"/d", "/c", "echo runner-marker"}, Directory: dir}
+	if err := json.NewEncoder(client).Encode(request); err != nil {
+		t.Fatal(err)
+	}
+	decoder := json.NewDecoder(client)
+	var output bytes.Buffer
+	for {
+		var reply Reply
+		if err := decoder.Decode(&reply); err != nil {
+			t.Fatal(err)
+		}
+		if reply.Error != "" {
+			t.Fatal(reply.Error)
+		}
+		output.Write(reply.Output)
+		if reply.Done {
+			if reply.ExitCode != 0 || !bytes.Contains(output.Bytes(), []byte("runner-marker")) {
+				t.Fatalf("exit %d output %q", reply.ExitCode, output.String())
+			}
+			break
+		}
+	}
+}
+
+func TestInteractiveCommand(t *testing.T) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := user.User.Sid.String()
+	name := fmt.Sprintf(`\\.\pipe\AgentB.Runner.interactive.%d`, os.Getpid())
+	listener, err := listen(name, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	dir := t.TempDir()
+	go Serve(listener, owner, dir, nil)
+	handle, err := openPipe(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := winio.MakeOpenFile(syscall.Handle(handle))
+	if err != nil {
+		windows.CloseHandle(handle)
+		t.Fatal(err)
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	request := Request{Chat: "test", Tool: "process", Executable: filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), Arguments: []string{"-NoProfile", "-NonInteractive", "-Command", "-"}, Directory: dir, Interactive: true}
+	var output bytes.Buffer
+	p, err := startOnPipe(ctx, client, request, &output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.KillTree()
+	stop := context.AfterFunc(ctx, p.KillTree)
+	defer stop()
+	if err := p.WriteInput([]byte("$value = 73\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.WriteInput([]byte("Write-Output $value\r\nexit\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	exit, err := p.Wait()
+	if err != nil || exit != 0 || !bytes.Contains(output.Bytes(), []byte("73")) {
+		t.Fatalf("exit %d error %v output %q", exit, err, output.String())
+	}
+}
+
+func TestDisconnectStopsCommand(t *testing.T) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf(`\\.\pipe\AgentB.Runner.cancel.%d`, os.Getpid())
+	listener, err := listen(name, user.User.Sid.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	dir := t.TempDir()
+	go Serve(listener, user.User.Sid.String(), dir, nil)
+	handle, err := openPipe(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := winio.MakeOpenFile(syscall.Handle(handle))
+	if err != nil {
+		windows.CloseHandle(handle)
+		t.Fatal(err)
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	request := Request{Chat: "test", Tool: "shell", Executable: filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), Arguments: []string{"-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 45"}, Directory: dir}
+	p, err := startOnPipe(ctx, client, request, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.KillTree()
+	done := make(chan struct{})
+	go func() { p.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("disconnect did not return")
+	}
+}

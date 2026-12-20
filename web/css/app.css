@@ -2960,6 +2960,9 @@
   flex-wrap: wrap;
   min-inline-size: 0;
 }
+/* item 3bo: choices sit beside their label; Ask about keeps its three on one line */
+.settings-field-grid .choice-row { justify-content: flex-start; }
+.settings-field-grid > .setting-row:has([data-path="approval.mode"]) { grid-column: span 2; }
 .settings-field-grid .setting-row .settings-note,
 .settings-field-grid .setting-row .field-error { margin-inline-start: 0; }
 .settings-field-grid > .settings-note, .settings-field-grid > .field-error { grid-column: 1 / -1; }

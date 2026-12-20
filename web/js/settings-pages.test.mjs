@@ -527,7 +527,7 @@ test("Permissions lists what is always allowed with Revoke and Revoke all 30x", 
     { id: "folder:C:\\work\\fixture.txt", kind: "folder", subject: "C:\\work\\fixture.txt", path_type: "file" },
     { id: "host:api.example.com", kind: "host", subject: "api.example.com" }];
   const page = renderSecurityPage("permissions", null, context);
-  assert.match(page, /Remembered approvals/);
+  assert.match(page, /Always allowed/);
   assert.match(page, /<th>Since<\/th>/);
   for (const grant of context.standingGrants) {
     assert.ok(page.includes(grant.subject));
@@ -536,7 +536,7 @@ test("Permissions lists what is always allowed with Revoke and Revoke all 30x", 
   assert.equal((page.match(/data-action="revoke-standing-grant"/g) || []).length, 4);
   context.standingGrants = [];
   const empty = renderSecurityPage("permissions", null, context);
-  assert.match(empty, /No remembered approvals/);
+  assert.match(empty, /Nothing always allowed/);
   assert.doesNotMatch(empty, /revoke-all-standing-grants|revoke-standing-grant/);
 });
 

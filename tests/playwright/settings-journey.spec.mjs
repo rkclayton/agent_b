@@ -267,7 +267,6 @@ test("3ar page Save persists drafts and leaving discards only changed settings",
     await page.locator('[data-path="approval.mode"][data-value="all"]').click();
     await expect(save).toBeEnabled(); expect((await config()).approval.mode).toBe(approval);
     await save.click(); await expect.poll(async () => (await config()).approval.mode).toBe("all");
-    await go("credentials");
     const askBefore = !!(await config()).credentials?.ask_before_use;
     await page.locator('[data-path="credentials.ask_before_use"]').click();
     await expect(save).toBeEnabled(); expect(!!(await config()).credentials?.ask_before_use).toBe(askBefore);
@@ -1922,7 +1921,7 @@ test("30v Settings places each control once and saves from its owning page", asy
       expect(seen.lines, id).toBeLessThanOrEqual(1);
       for (const key of seen.keys) placed.set(key, [...(placed.get(key) || []), id]);
     }
-    const moved = { permissions: "approval.mode untrusted-operator-toggle trusted-folder-add", credentials: "credentials.ask_before_use credential-open-add", phone: "broker-pair",
+    const moved = { permissions: "approval.mode untrusted-operator-toggle trusted-folder-add credentials.ask_before_use", credentials: "credential-open-add", phone: "broker-pair",
       appearance: "chat.text_size chat.typeface chat.text_color background_color", storage: "delete-all-chats empty-operator-attachments operator_files.log_retention_days",
       advanced: "context.summary_pct context.accounting tools.read_file.default_limit tools.read_file.max_limit tools.list_dir.max_entries tools.grep.max_matches shell.max_output_lines_head shell.max_output_lines_tail tools.attachments.max_bytes tools.grep.max_line_chars memory.max_tokens" };
     for (const [id, keys] of Object.entries(moved)) for (const key of keys.split(" ")) expect(placed.get(key), key).toEqual([id]);
@@ -1932,7 +1931,7 @@ test("30v Settings places each control once and saves from its owning page", asy
       ["models", async () => { await openModelFixture(page, "ui"); await page.locator('[data-path="connections.ui.label"]').fill("UI renamed"); await page.locator('[data-action="edit-connection-save"]').click(); }, async (c) => c.connections.find((x) => x.id === "ui").label === "UI renamed"],
       ["agents", async () => { await openAgentSection("advanced"); await page.locator('[data-action="thinking"]').click(); }, async (c, before) => c.agents[0].thinking === !before.agents[0].thinking],
       ["permissions", async () => { await page.locator('[data-menu-path="approval.mode"]').click(); await page.locator('[data-path="approval.mode"][data-value="mutating"]').click(); }, async (c) => c.approval.mode === "mutating"],
-      ["credentials", async () => page.locator('[data-path="credentials.ask_before_use"]').click(), async (c) => c.credentials?.ask_before_use === true],
+      ["permissions", async () => page.locator('[data-path="credentials.ask_before_use"]').click(), async (c) => c.credentials?.ask_before_use === true],
       ["appearance", async () => { await page.locator('[data-path="chat.text_size"]').fill("15"); await page.locator('[data-path="chat.text_size"]').blur(); }, async (c) => c.chat.text_size === 15],
       ["storage", async () => { await page.locator('[data-path="operator_files.log_retention_days"]').fill("31"); await page.locator('[data-path="operator_files.log_retention_days"]').blur(); }, async (c) => c.operator_files.log_retention_days === 31],
       ["advanced", async () => { await page.locator('[data-path="tools.grep.max_line_chars"]').fill("201"); await page.locator('[data-path="tools.grep.max_line_chars"]').blur(); }, async (c) => c.tools.grep.max_line_chars === 201],
@@ -2291,7 +2290,7 @@ test("33e Command limits save in minutes and govern the next command", async () 
 // Item 30x: Permissions lists the stored grants of the current profile; Revoke asks once and
 // removes one from the store, Revoke all empties it. The grants are written to the profile's
 // store file as the prompt's "always" writes them; the Go test makes them through the prompt.
-test("Remembered approvals list exact target types and revoke one or all", async ({}, testInfo) => {
+test("Always allowed lists exact target types and revoke one or all", async ({}, testInfo) => {
   test.setTimeout(180_000);
   const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "data-30x") });
   const evidence = testInfo.outputPath("permission-captures"), store = join(f.dataRoot, "standing-grants.json");
@@ -2356,7 +2355,7 @@ test("Remembered approvals list exact target types and revoke one or all", async
     expect(await readFile(store, "utf8")).not.toContain("api.example.com");
     await page.locator('[data-action="revoke-all-standing-grants"]').click();
     await page.locator(".confirm-popover .confirm").click();
-    await expect(page.locator(".settings-content")).toContainText("No remembered approvals");
+    await expect(page.locator(".settings-content")).toContainText("Nothing always allowed");
     await expect(rows).toHaveCount(0);
     expect(Object.values(JSON.parse(await readFile(store, "utf8"))).every((profile) => !Object.keys(profile || {}).length)).toBe(true);
     await page.screenshot({ path: join(evidence, "permissions-empty-1280.png") });
@@ -3022,15 +3021,15 @@ test("3bb folder is chosen at creation and fixed once the chat exists", async ({
     await expect(page.getByRole("button",{name:"Move chat to folder…"})).toBeVisible();
     await expect(page.getByRole("button",{name:"New chat in this folder"})).toBeVisible();
     await expect(page.getByRole("button",{name:"Open folder in Explorer"})).toBeVisible();
-    await expect(page.getByRole("button",{name:"Copy folder path"})).toBeVisible();
+    await expect(page.getByRole("button",{name:"Copy folder path"})).toHaveCount(0);
     await page.screenshot({path:testInfo.outputPath("3bm-folder.png")});
     await page.keyboard.press("Escape");
     await expect(page.locator(".chat-folder-menu")).toBeHidden();
     const permissions=page.locator(".chat-permission-choice");
-    await expect(permissions).toHaveText("Permissions · ask");
+    await expect(permissions).toHaveText("Permissions · Ask");
     await page.screenshot({path:testInfo.outputPath("3bm-ask.png")});
     await permissions.click();
-    await expect(permissions).toHaveText("Permissions · skip");
+    await expect(permissions).toHaveText("Permissions · Skip");
     await expect(label).not.toContainText("skip");
     await expect(page.locator(".shell-app-robot")).toHaveClass(/permission-skip/);
     await expect(page.locator(".chat-list-title .permission-skip")).toBeVisible();
@@ -3044,7 +3043,7 @@ test("3bb folder is chosen at creation and fixed once the chat exists", async ({
     await page.setViewportSize({width:1280,height:860});
 
     await permissions.click();
-    await expect(permissions).toHaveText("Permissions · ask");
+    await expect(permissions).toHaveText("Permissions · Ask");
     await page.screenshot({path:testInfo.outputPath("existing-chat-folder.png")});
     await expect(page.locator("#chat-log")).toContainText("ui harness reply");
     const group=await page.request.post(harness.base+"/api/chats/tree",{data:{action:"category-create",name:"3bm-moved"},headers});
@@ -3076,6 +3075,14 @@ test("3bn Contained setting saves once and the chat shows corporate permissions"
   try{
     await page.goto(f.base+"/chat#settings/permissions");
     const toggle=page.getByRole("switch",{name:"Contained mode"});
+    // item 3bo: the page reads top to bottom in one order, in the fixed words
+    await expect(toggle).toBeVisible();
+    const order=["New chats start on","Contained mode","Ask about","Ask after reading web pages or files from outside","Ask before using a stored login","Folder access (includes subfolders)","Always allowed","Command limits"];
+    const text=await page.locator(".settings-group").first().innerText();
+    expect(order.map(label=>text.indexOf(label))).toEqual(order.map(label=>text.indexOf(label)).toSorted((a,b)=>a-b));
+    expect(order.every(label=>text.includes(label))).toBe(true);
+    expect(text).not.toMatch(/boundary|approval mode|remembered|operator/i);
+    await page.screenshot({path:testInfo.outputPath("3bo-permissions.png"),fullPage:true});
     await expect(toggle).toHaveAttribute("aria-checked","false");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked","true");
@@ -3093,10 +3100,10 @@ test("3bn Contained setting saves once and the chat shows corporate permissions"
     await page.locator("#chat-task").fill("Reply with a short greeting.");
     await page.locator("#chat-task").press("Enter");
     await expect(page.locator("#chat-log")).toContainText("ui harness reply");
-    await expect(page.locator(".chat-permission-choice")).toHaveText("Permissions · ask");
+    await expect(page.locator(".chat-permission-choice")).toHaveText("Permissions · Ask");
     await page.screenshot({path:testInfo.outputPath("3bn-ask.png")});
     await page.locator(".chat-permission-choice").click();
-    await expect(page.locator(".chat-permission-choice")).toHaveText("Permissions · skip");
+    await expect(page.locator(".chat-permission-choice")).toHaveText("Permissions · Skip");
     await page.screenshot({path:testInfo.outputPath("3bn-skip.png")});
     const state=await f.getState();
     const session=Object.values(state.sessions).find(item=>!item.closed);
@@ -3109,7 +3116,7 @@ test("3bn Contained setting saves once and the chat shows corporate permissions"
     });
     await page.goto(f.base+"/chat?session="+encodeURIComponent(session.id));
     const permission=page.locator(".chat-permission-choice");
-    await expect(permission).toHaveText("Permissions · contained");
+    await expect(permission).toHaveText("Permissions · Contained");
     await expect(permission.locator(".permission-contained")).toBeVisible();
     for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
       await page.setViewportSize({width,height});

@@ -809,7 +809,7 @@ func (g *Gate) saveStandingGrant(grant StandingGrant) error {
 		all[g.profile()] = grants
 	}
 	if _, exists := grants[grant.ID]; !exists && len(grants) >= 4096 {
-		return fmt.Errorf("remembered approvals full; revoke one or allow once")
+		return fmt.Errorf("Always allowed is full; revoke one or allow once")
 	}
 	if grant.Since == "" {
 		grant.Since = time.Now().UTC().Format(time.RFC3339)

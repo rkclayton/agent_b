@@ -22,6 +22,18 @@ export function approvalChoices(data = {}) {
     return [...choices, ["deny", "Deny"]];
 }
 
+// item 3bo: a card's title says what is asked, in the same words everywhere
+export function cardTitle(data = {}) {
+	if (data.kind === "cycle" || data.name === "run.cycle") return "Loop check";
+	const tool = String(data.name || "").split(".")[0];
+	if (data.boundary_escape || data.args?.outside_folder_card) return "Use folder outside this chat's folder";
+	if (data.kind === "credential" || data.args?.credential) return "Use stored login";
+	if (data.name === "delegate connection") return "Use another model";
+	if (tool === "shell" || tool === "run_script" || tool === "process") return "Run command";
+	if (tool === "call_service" && data.args?.connector) return "Change connector";
+	return `Use ${tool.replaceAll("_", " ") || "tool"}`;
+}
+
 // what a card says when a proposal binds a credential or moves a bound
 // connector. The name and the exact origin, in the operator's own words: he is approving
 // where his key goes, which is the only question that matters here.
@@ -80,7 +92,7 @@ export function approvalText(data = {}) {
 		return {title:"Run as you",request:"Run as you: "+command,reason:"",detail:""};
 	}
 	if (data.args?.instruction_edit) return { title: "Agent instructions", request: "Apply these instructions?", reason: "", detail: `Before\n${data.args.before || "—"}\n\nAfter\n${data.args.after}` };
-	if (data.kind === "credential") return { title: "", request: "Use a stored credential?", reason: "", detail: "" };
+	if (data.kind === "credential") return { title: "", request: "Use stored login?", reason: "", detail: "" };
 	if (data.name === "worktree.change" && data.args?.worktree_mutation) {
 		return { title: "Worktree change", request: "Replace this file from the index?", reason: data.args.reason,
 			command: data.args.command, folder: data.args.working_folder };
@@ -106,14 +118,14 @@ export function approvalText(data = {}) {
 	const human = data.human && typeof data.human === "object" ? data.human : null;
 	const imported = boundCredential(data) + importedOperations(data);
 	if (data.kind === "question") return { title: "Question", request: data.question || "Agent_b asked a question.", reason: "Waiting for your answer.", detail: "" };
-	if (data.name === "delegate connection") return { title: "Allow this", request: `Let this helper use ${data.args?.connection || "another connection"}?`, reason: "Approval holds for this connection for the rest of this chat.", detail: "" };
+	if (data.name === "delegate connection") return { title: cardTitle(data), request: `Let this helper use ${data.args?.connection || "another connection"}?`, reason: "Approval holds for this connection for the rest of this chat.", detail: "" };
 	if (data.args?.outside_folder_card) {
 		const value = data.args?.path ?? data.args?.command ?? data.args?.source ?? "", folders = data.args.outside_folders || [];
 		const named = folders.length > 1 ? `\n${folders.join("\n")}` : ` ${folders[0] || value}`;
 		return { title: "", request: `Allow access to${named}?`, reason: "", detail: value };
 	}
 	if (human?.happened && human?.harness_action) return {
-		title: data.kind === "cycle" || data.name === "run.cycle" ? "Loop check" : (data.boundary_escape ? "Folder access" : "Allow this"),
+		title: cardTitle(data),
 		request: human.happened.replace(/\bThe harness\b/gi,"AgentB"),
 		reason: /harness/i.test(human.harness_action) ? "Nothing has changed yet." : human.harness_action,
 		question: data.standing_grant ? `Affected ${data.standing_grant.kind}: ${data.standing_grant.subject}` : (human.question || ""),
@@ -127,7 +139,7 @@ export function approvalText(data = {}) {
 	const value = data.args?.path ?? data.args?.command ?? data.args?.pattern ?? "";
 	if (data.name === "call_service" && data.args?.connector) {
 		return {
-			title: "Allow this",
+			title: cardTitle(data),
 			request: `${data.args.connector.operation || "change"} connector configuration?`,
 			reason: data.args.validation_error || "Agent_b will validate, save, and hot-reload this entry.",
 			detail: imported + JSON.stringify(data.args.connector, null, 2),
@@ -140,13 +152,13 @@ export function approvalText(data = {}) {
 		detail: data.args?.tool || "",
 	};
 	if (boundary) return {
-		title: "Folder access",
+		title: cardTitle({ ...data, boundary_escape: true }),
 		request: `${data.name || "This operation"} needs access outside its folder.`,
 		reason: data.args?.reason || "The path is outside the chat folder.",
 		detail: value,
 	};
 	return {
-		title: "Allow this",
+		title: cardTitle(data),
 		request: `${String(data.name || "This request").replaceAll("_"," ")} needs your approval.`,
 		reason: "It will run only after your decision.",
 		detail: skillProposalDetail(data.args) || value,
@@ -318,9 +330,9 @@ export function approvalDecisionText(decision) {
 	return ({
 		session: "allowed for this chat",
 		once: "allowed once",
-		approve: "allowed",
+		approve: "always allowed",
 		run: "allowed for this run",
-		folder: "folder trusted",
+		folder: "always allowed",
 		folder_not_kept: "allowed once",
 		operator_mode: "Folder access enabled",
 		deny: "denied",
@@ -357,7 +369,7 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 	if (entry.decision) {
 		const decided = document.createElement("div");
 		decided.className = "approval-decided";
-		const subject = data.args?.untrusted_operator_confirmation ? "Command" : (wording.title || "Folder access");
+		const subject = data.args?.untrusted_operator_confirmation ? "Command" : (wording.title || cardTitle(data));
 		// item 36d: when Always could not keep the folder, the line says why and what to do
 		const note = entry.decision === "folder_not_kept" && entry.decision_note ? `; ${entry.decision_note}` : "";
 		decided.textContent = `${subject}: ${approvalDecisionText(entry.decision)}${note}`;

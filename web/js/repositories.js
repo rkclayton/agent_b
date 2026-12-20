@@ -115,10 +115,11 @@ export function mountFolderChoices(composer, actions = {}) {
     permissions.dataset.mode=mode;
     permissions.classList.toggle("chat-access-skip",mode==="skip");
     permissions.classList.toggle("chat-access-contained",mode==="contained");
+    const word=mode[0].toUpperCase()+mode.slice(1);
     const robot=createAgentRobot(document,{place:"chat"});
     updateAgentRobot(robot,{state:mode==="ask"?"idle":"running",skip:mode==="skip",contained:mode==="contained"});
-    permissions.replaceChildren(robot,element("b",(policy.locked?"🔒 ":"")+"Permissions · "+mode));
-    permissions.setAttribute("aria-label","Permissions · "+mode);
+    permissions.replaceChildren(robot,element("b",(policy.locked?"🔒 ":"")+"Permissions · "+word));
+    permissions.setAttribute("aria-label","Permissions · "+word);
   };
   permissions.onclick=async()=>{
     if(!current || permissions.disabled)return;
@@ -155,7 +156,6 @@ export function mountFolderChoices(composer, actions = {}) {
     move.dataset.menuReveal="";
     option("New chat in this folder","",()=>{controller.close();void actions.newChat?.(session.scratch?"":path);});
     option("Open folder in Explorer","",async()=>{controller.close();try{await api("/api/open-folder/chat",{session_id:session.id});}catch(error){status.textContent=error.message;}});
-    option("Copy folder path","",async()=>{controller.close();try{await navigator.clipboard.writeText(path);}catch(error){status.textContent=error.message;}});
     place(fixedFolder);
   };
   const refreshPermissions=async()=>{try{store.containedPermissions=await api("/api/config/permissions",undefined,"GET");renderPermissions(current);}catch{}};

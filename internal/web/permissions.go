@@ -61,5 +61,5 @@ func permissionState(policy permissionpolicy.Policy) map[string]any {
 			modes = append(modes, mode)
 		}
 	}
-	return map[string]any{"windows": runtime.GOOS == "windows", "enabled": containedEnabled(policy), "locked": policy.Locked, "modes": modes, "policy_contained": policy.Default == permissionpolicy.Contained || !policy.Permits(permissionpolicy.Contained)}
+	return map[string]any{"windows": runtime.GOOS == "windows", "enabled": containedEnabled(policy), "locked": policy.Locked, "modes": modes, "start": policy.Initial(), "policy_start": policy.Default != "", "policy_contained": policy.Default == permissionpolicy.Contained || !policy.Permits(permissionpolicy.Contained)}
 }

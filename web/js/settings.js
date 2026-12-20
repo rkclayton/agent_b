@@ -641,7 +641,7 @@ function render(force = false) {
     sessions: () => renderGeneralPage("sessions", active, settingsPageContext(active)),
     tools: () => renderGeneralPage("tools", active, settingsPageContext(active)),
     memory: () => renderGeneralPage("memory", active, settingsPageContext(active)),
-    permissions: () => renderRunPage(settingsPageContext(active)) + renderSecurityPage("permissions", active, settingsPageContext(active)),
+    permissions: () => renderSecurityPage("permissions", active, settingsPageContext(active)) + renderRunPage(settingsPageContext(active)),
     credentials: () => renderSecurityPage("credentials", active, settingsPageContext(active)),
     appearance: () => renderChatsPage({ ...settingsPageContext(active), kokoro, kokoroRequested }),
     notifications: () => renderNotificationsPage(settingsPageContext(active)),
@@ -1682,8 +1682,8 @@ function approvalChoices(selected) {
     ["mutating", "Confirm every file write, edit, and shell command."],
     ["all", "Confirm every tool call."],
   ];
-  const labels = { "boundary-only": "Outside folder", mutating: "File changes / commands", all: "Every tool" };
-  return field("approval.mode", "Approval mode", `<span class="choice-row">${modes.map(([value]) => `<button type="button" class="${value === displayed ? "selected" : ""}" data-action="config-choice" data-path="approval.mode" data-value="${value}">${labels[value]}</button>`).join("")}</span>`);
+  const labels = { "boundary-only": "Outside the chat's folder", mutating: "File changes and commands", all: "Every tool" };
+  return field("approval.mode", "Ask about", `<span class="choice-row">${modes.map(([value]) => `<button type="button" class="${value === displayed ? "selected" : ""}" data-action="config-choice" data-path="approval.mode" data-value="${value}">${labels[value]}</button>`).join("")}</span>`);
 }
 
 function copyRow(label, value) {

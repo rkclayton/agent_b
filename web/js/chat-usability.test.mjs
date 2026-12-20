@@ -429,10 +429,10 @@ test("Chat preferences, permissions, model context and storage have their own pa
   assert.doesNotMatch(chatsPage, /root path|show Plan|repeat limit|queue depth|max concurrent|reflection floor/i);
   assert.ok(chatsPage.indexOf('subhead("Chat text")') >= 0 && chatsPage.indexOf('subhead("Window")') > chatsPage.indexOf('subhead("Chat text")'));
   assert.doesNotMatch(chatsPage, /renderRunPage|renderContextPage|data-action="delete-all-chats"/);
-  assert.match(settings, /permissions: \(\) => renderRunPage\(/);
+  assert.match(settings, /permissions: \(\) => renderSecurityPage\("permissions"[^\n]*renderRunPage\(/);
   assert.match(settings, /agents: \(\) => \{[^]*?renderContextPage\(active, context\)/);
   assert.match(settings, /storage: \(\) => renderWorkspacePage\(settingsPageContext\(active\)\)/);
-  assert.match(settings, /field\("approval\.mode", "Approval mode"/);
+  assert.match(settings, /field\("approval\.mode", "Ask about"/);
   assert.match(settings, /data-path="approval.mode" data-value=/);
 });
 

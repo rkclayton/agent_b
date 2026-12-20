@@ -85,7 +85,7 @@ export function openEffectivePrompt(trigger, sessionID) {
       fact("Scope", view.scope);
       fact("Role", view.role);
       fact("Tool identity", view.identity);
-      fact("Approval mode", view.approval);
+      fact("Ask about", view.approval);
       if (view.kind === "last_assembled") fact("Assembled", new Date(view.assembled).toLocaleString());
       fact("Estimated tokens", view.estimated_tokens?.toLocaleString());
       if (view.measured_tokens > 0) fact("Measured tokens", view.measured_tokens.toLocaleString());

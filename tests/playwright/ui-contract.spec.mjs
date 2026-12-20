@@ -1592,7 +1592,7 @@ test("3bm skip permission lines remain visible during a run",async({browser},tes
   await f.emit([allowed("first","outside folder"),allowed("second","stored login Fixture"),fixtureThought],false,{permissions:"skip"});
   await expect(f.page.locator(".chat-auto-allowed")).toHaveText(["⚡ allowed for this chat: outside folder","⚡ allowed for this chat: stored login Fixture"]);
   await expect(f.page.locator(".chat-work-summary .permission-skip")).toBeVisible();
-  await expect(f.page.locator(".chat-permission-choice")).toHaveText("Permissions · skip");
+  await expect(f.page.locator(".chat-permission-choice")).toHaveText("Permissions · Skip");
   expect(auditLayoutSnapshot(await f.page.evaluate(collectLayoutSnapshot,"#chat-log"))).toEqual([]);
   await f.page.screenshot({path:testInfo.outputPath("3bm-working-skip.png")});
   await f.context.close();

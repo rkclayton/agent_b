@@ -1,6 +1,6 @@
-let store, approvalChoices, subhead, number;
+let store, subhead, number;
 function useSettingsContext(context) {
-  ({ store, approvalChoices, subhead, number } = context);
+  ({ store, subhead, number } = context);
 }
 
 function run() {
@@ -12,8 +12,7 @@ function run() {
     const minutes = Number((seconds / 60).toFixed(2));
     return number(`shell.${key}`, label, minutes, "any", false, "minutes", false, `minutes:${fallback}`);
   }).join("");
-  return subhead("Asking") + approvalChoices(store.config.approval?.mode)
-    + subhead("Command limits") + limits
+  return subhead("Command limits") + limits
     + '<p class="settings-note">A command that passes its limit is stopped and the chat says so.</p>';
 }
 

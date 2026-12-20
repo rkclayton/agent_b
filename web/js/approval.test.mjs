@@ -39,11 +39,11 @@ test("the outside-folder card is one line and three buttons", () => {
 
 test("approval wording stays direct and identifies the operation", () => {
 	const identity = approvalText({ name: "shell.operator_override", boundary_escape: true, args: { reason: "outside the chat folder", command: "git diff" } });
-	assert.equal(identity.title, "Folder access");
+	assert.equal(identity.title, "Use folder outside this chat's folder");
 	assert.match(identity.reason, /outside the chat folder/);
 	assert.equal(identity.detail, "git diff");
 	const policy = approvalText({ name: "write_file", boundary_escape: false, args: { path: "note.txt" } });
-	assert.equal(policy.title, "Allow this");
+	assert.equal(policy.title, "Use write file");
 	assert.equal(policy.detail, "note.txt");
 	const data = { name: "read_file.operator_override", boundary_escape: true, args: { path: "C:\\work" }, standing_grant: { kind: "folder", subject: "C:\\work" }, human: { happened: "Read the folder.", harness_action: "The harness paused.", question: "Allow?" } };
 	assert.deepEqual(approvalChoices(data)[2], ["approve", "Always: this path"]);
@@ -97,7 +97,7 @@ test("Always that could not keep the folder says allowed once and why 36d", () =
 	assert.match(card.textContent, /: allowed once; not kept as trusted \(Access is denied\); clear the settings file's read-only flag, then choose Always again$/);
 	assert.doesNotMatch(card.textContent, /folder trusted/);
 	// a kept folder reads as before
-	assert.match(createApprovalCard(document, { decision: "folder", event }, { replay: true, decide() {} }).textContent, /: folder trusted$/);
+	assert.match(createApprovalCard(document, { decision: "folder", event }, { replay: true, decide() {} }).textContent, /: always allowed$/);
 });
 
 test("every resolved approval is one decided line and never a pending card", () => {
@@ -249,7 +249,7 @@ test("an ordinary approval for a command takes the same shape and keeps its choi
 	assert.deepEqual(decided, [["a1", "approve"]]);
 	part(card, "approval-command-more").onclick();
 	assert.match(part(card, "command-rest").children[0].textContent, /Always covers folder: C:\/work\/build\nshell is restricted by your approval rules\./);
-	assert.equal(createApprovalCard(fakeDocument(), { event: { data }, decision: "once" }).textContent, "Allow this: allowed once");
+	assert.equal(createApprovalCard(fakeDocument(), { event: { data }, decision: "once" }).textContent, "Run command: allowed once");
 });
 
 test("a hostile purpose is one inert line cut at 160 characters", () => {

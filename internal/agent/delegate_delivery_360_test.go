@@ -108,9 +108,9 @@ func TestDelegateStopCountsBothOrNeither360(t *testing.T) {
 				t.Fatalf("stop counts %+v", points)
 			}
 			notice := events.HumanNoticeFor(events.RunStopped, map[string]any{"reason": "aborted_mid_tool", "helpers_kept": points.HelpersKept, "helpers_cancelled": points.HelpersCancelled})
-			want := "No helper finished"
+			want := "0 helper results kept, 2 cancelled"
 			if completed {
-				want = "kept 2 completed helper results"
+				want = "2 helper results kept, 0 cancelled"
 			}
 			if !strings.Contains(notice.HarnessAction, want) {
 				t.Fatal(notice)

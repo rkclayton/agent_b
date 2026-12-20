@@ -197,7 +197,7 @@ func (g *Gate) WaitCredential(ctx context.Context, s *session.Session, runID, ca
 		}
 	}
 	data["approval_choices"] = orderedApprovalChoices(data, grant, wait.allowed)
-	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, data))
+	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, events.WithHuman(events.ApprovalRequired, data)))
 	g.sequenceMu.Unlock()
 	defer cleanup()
 	decision, err := g.awaitDecision(ctx, s, runID, callID, wait)

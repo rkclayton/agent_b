@@ -2845,18 +2845,18 @@ if (realModel) {
   await browser.wait(`Array.from(document.querySelectorAll('.chat-work-status, #chat-status-line')).some(node => node.innerText.toLowerCase().includes('model unreachable · trying again'))`, "model retry status", 12000);
   await captureWithMasks(page, join(args.evidence, "captures", "model-retry-status.png"));
 	await page.locator("#chat-task").fill("typed meanwhile");
-  await browser.wait(`document.querySelector('#chat-status-line')?.innerText.toLowerCase().includes('model unreachable')`, "unreachable status");
+  await browser.wait(`document.querySelector('#chat-status-line')?.innerText.toLowerCase().includes("the model isn't answering")`, "unreachable status");
   await waitEvent(sessionID, (event) => event.type === "model.unreachable", "model.unreachable", 30000);
   await waitEvent(sessionID, (event) => event.type === "run.stopped" && event.data?.reason === "model_unreachable", "unreachable run stopped", 30000);
 	await browser.wait(`document.querySelector('#chat-task')?.value === 'acceptance: unreachable\\ntyped meanwhile'`, "unreceived message returned ahead of newer composer text");
   await captureWithMasks(page, join(args.evidence, "captures", "model-message-returned.png"));
-  await browser.wait(`[...document.querySelectorAll('#chat-log > .chat-notice-row')].some((row) => row.innerText.includes('model unreachable ·'))`, "flat unreachable notice");
+  await browser.wait(`[...document.querySelectorAll('#chat-log > .chat-notice-row')].some((row) => row.innerText.includes("The model isn't answering."))`, "flat unreachable notice");
   const unreachableRows = await page.evaluate(() => {
     const rows = [...document.querySelectorAll("#chat-log > .chat-entry")];
     const user = rows.findLastIndex((row) => row.classList.contains("chat-user") && row.innerText.includes("acceptance: unreachable"));
     return {
       user,
-      flat_notices: rows.filter((row) => row.classList.contains("chat-notice-row") && row.innerText.includes("model unreachable · your message is back in the box")).length,
+      flat_notices: rows.filter((row) => row.classList.contains("chat-notice-row") && row.innerText.includes("your message is back in the box")).length,
     };
   });
 	assert.equal(unreachableRows.user, -1, JSON.stringify(unreachableRows));
@@ -2877,8 +2877,8 @@ if (realModel) {
   // Item 2eo: while the model is unreachable the strip reads that alone, so the
   // queued message is observed on the tape, and the strip is checked for the rule.
   await waitEvent(sessionID, (event) => event.type === "message.queued" && event.data.position === 1 && event.data.text?.includes?.("acceptance: recovered") !== false, "recovery queued");
-  assert.equal(unreachableText.trim().toLowerCase(), "model unreachable", "an unreachable model is the whole strip line (item 2eo)");
-  assert.equal((await browserText("#chat-notice")).trim().toLowerCase(), "model unreachable", "queued behind an unreachable model, the strip still reads model unreachable alone");
+  assert.equal(unreachableText.trim().toLowerCase(), "the model isn't answering.", "an unreachable model is the whole strip line (item 2eo)");
+  assert.equal((await browserText("#chat-notice")).trim().toLowerCase(), "the model isn't answering.", "queued behind an unreachable model, the strip still reads model unreachable alone");
   const automaticRecoveryStarted = Date.now();
   await startFake(modelPort);
   await waitProjectedChatText(sessionID, "Recovered after Retry.", "automatic recovery", 20000);
@@ -2895,7 +2895,7 @@ if (realModel) {
   const downProbe = page.waitForResponse((response) => response.url().includes("/probe"));
   await page.locator("#chat-retry-model").click();
   await downProbe;
-  assert.equal((await browserText("#chat-notice")).trim().toLowerCase(), "model unreachable");
+  assert.equal((await browserText("#chat-notice")).trim().toLowerCase(), "the model isn't answering.");
   assert.doesNotMatch((await browserText("#chat-composer")).toLowerCase(), /unknown field|json:/);
   await captureWithMasks(page, join(args.evidence, "model-unreachable-retry-down.png"));
   await setTask("acceptance: recovered");

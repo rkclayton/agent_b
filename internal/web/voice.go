@@ -130,9 +130,9 @@ func spokenLine(pending *spokenApproval, lastReply, stopReason string, running b
 	if pending != nil {
 		what := strings.TrimSpace(pending.Summary)
 		if what == "" {
-			what = "run a tool"
+			what = "Agent_b asked for approval."
 		}
-		return "Agent_b needs your approval to " + what
+		return what
 	}
 	if reply := strings.TrimSpace(lastReply); reply != "" {
 		return reply
@@ -329,6 +329,11 @@ func lastAssistantReply(entries []projection.ChatEntry, runID string) string {
 		}
 		if !entry.Done {
 			continue
+		}
+		if entry.Event != nil {
+			if data, ok := entry.Event.Data.(map[string]any); ok {
+				return events.HumanNoticeFor(events.ApprovalRequired, data).Happened
+			}
 		}
 		if text := strings.TrimSpace(entry.Text); text != "" {
 			return text

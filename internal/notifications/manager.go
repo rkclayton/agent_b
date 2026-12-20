@@ -560,7 +560,7 @@ func (m *Manager) message(event events.Event) string {
 		parts = append(parts, notice.Question)
 	}
 	if len(notice.Actions) > 0 {
-		parts = append(parts, "Actions: "+strings.Join(notice.Actions, " / "))
+		parts = append(parts, "Choices: "+strings.Join(notice.Actions, " / "))
 	}
 	link := m.baseURL
 	if event.SessionID != "" {

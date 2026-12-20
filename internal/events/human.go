@@ -27,47 +27,48 @@ func WithHuman(eventType string, data map[string]any) map[string]any {
 func HumanNoticeFor(eventType string, data map[string]any) HumanNotice {
 	switch eventType {
 	case ApprovalRequired:
-		name := textValue(data["name"], "This action")
-		if args, ok := data["args"].(map[string]any); ok {
-			if name == "worktree.change" && args["worktree_mutation"] == true {
-				return HumanNotice{
-					Happened:      textValue(args["reason"], "This command changes the worktree."),
-					HarnessAction: "The review paused before changing the named file.",
-					Question:      "Run this exact command once?",
-					Actions:       []string{"Run once", "No"},
-				}
-			}
-			name = textValue(args["approval_action"], name)
-		}
+		name := textValue(data["name"], "This request")
+		args, _ := data["args"].(map[string]any)
 		if data["kind"] == "cycle" || name == "run.cycle" {
-			return HumanNotice{
-				Happened:      "The same action and result repeated without progress.",
-				HarnessAction: "The harness paused the run without starting another turn.",
-				Question:      "Continue this run?",
-				Actions:       []string{"Continue", "Stop"},
-			}
+			return HumanNotice{Happened: "Agent_b repeated the same step without getting anywhere.", HarnessAction: "Finished work is kept.", Actions: []string{"Continue", "Stop"}}
 		}
 		if data["kind"] == "question" {
-			return HumanNotice{Happened: textValue(data["question"], "Agent_b asked a question."), HarnessAction: "The harness paused the run until you answer."}
+			return HumanNotice{Happened: textValue(data["question"], "Agent_b asked a question.")}
 		}
-		happened := fmt.Sprintf("%s needs your approval before it can continue.", name)
-		// A card that crosses the folder or identity boundary says why
-		// (cold review: the reason was only in collapsed detail).
-		if args, ok := data["args"].(map[string]any); ok && data["boundary_escape"] == true {
-			if reason := textValue(args["reason"], ""); reason != "" {
-				happened = fmt.Sprintf("%s needs your approval before it can continue: %s.", name, strings.TrimSuffix(reason, "."))
+		if args["instruction_edit"] == true {
+			return HumanNotice{Happened: "Agent_b proposed a change to its instructions.", Actions: []string{"Apply", "Dismiss"}}
+		}
+		if data["kind"] == "credential" {
+			name = "Use a saved credential"
+		}
+		plain := map[string]string{"write_file": "Write a file", "edit_file": "Edit a file", "read_file": "Read a file", "list_dir": "Read a folder", "shell": "Run a command", "run_script": "Run a script", "process": "Manage a process", "call_service": "Call a service", "worktree.change": "Change a worktree", "delegate connection": "Use another model for a helper"}
+		base := strings.Split(name, ".")[0]
+		if label := plain[name]; label != "" {
+			name = label
+		} else if label := plain[base]; label != "" {
+			name = label
+		} else {
+			name = strings.ReplaceAll(name, "_", " ")
+		}
+		name = textValue(args["approval_action"], name)
+		happened := "Agent_b asked for approval: " + name + "."
+		if reason := textValue(args["reason"], ""); data["boundary_escape"] == true && reason != "" {
+			happened = "Agent_b asked for approval: " + name + ". " + strings.TrimSuffix(reason, ".") + "."
+		}
+		choices := []string{"Allow once", "For this chat", "Deny"}
+		if offered, ok := data["approval_choices"].([][]string); ok {
+			choices = nil
+			for _, choice := range offered {
+				if len(choice) == 2 {
+					choices = append(choices, choice[1])
+				}
 			}
 		}
-		return HumanNotice{
-			Happened:      happened,
-			HarnessAction: "The harness paused before running the action; declining leaves the affected resource unchanged.",
-			Question:      "Allow this action?",
-			Actions:       []string{"Yes, for this chat", "Just once", "No"},
-		}
+		return HumanNotice{Happened: happened, HarnessAction: "Nothing has changed yet.", Actions: choices}
 	case RunStopped, ScheduledFinished:
 		if name := textValue(data["scheduled_job"], ""); name != "" {
-			if textValue(data["reason"], "") != "done" {
-				return HumanNotice{Happened: fmt.Sprintf("Scheduled job %s failed.", name), HarnessAction: "The harness kept the failed run in the Scheduled chat folder."}
+			if data["reason"] != "done" {
+				return HumanNotice{Happened: fmt.Sprintf("Scheduled job %s failed.", name), HarnessAction: "The failed job is kept in the Scheduled chat folder."}
 			}
 			happened := fmt.Sprintf("Scheduled job %s finished.", name)
 			if answer := textValue(data["scheduled_answer"], ""); answer != "" {
@@ -75,31 +76,30 @@ func HumanNoticeFor(eventType string, data map[string]any) HumanNotice {
 			}
 			return HumanNotice{Happened: happened}
 		}
-		reason := strings.ReplaceAll(textValue(data["reason"], "an unknown reason"), "_", " ")
-		if reason == "done" && textValue(data["detail"], "") == "stopped before dispatch" {
-			return HumanNotice{Happened: "not sent"}
+		reason := textValue(data["reason"], "")
+		if reason == "done" && data["detail"] == "stopped before dispatch" {
+			return HumanNotice{Happened: "Not sent."}
 		}
 		if reason == "done" {
-			return HumanNotice{Happened: "The run finished.", HarnessAction: "The harness kept the completed work in this chat."}
+			return HumanNotice{Happened: "Agent_b finished.", HarnessAction: "Finished work is kept."}
 		}
-		if reason == "workspace not runnable" {
-			return HumanNotice{Happened: "The run did not start because this chat's folder cannot be used.", HarnessAction: "The harness sent nothing to the model; the stop line names the folder."}
+		detail := textValue(data["detail"], "")
+		line := map[string]string{"length": "The reply was cut off. It ran out of room.", "model_error": "The model returned an error.", "model_unreachable": "The model isn't answering.", "context_exhausted": "This chat is too long for the model, even after compacting.", "tasks_stuck": "Agent_b stopped making progress on its tasks.", "cycle": "Agent_b repeated the same step without getting anywhere.", "malformed_turn": "The model's reply couldn't be read.", "workspace_not_runnable": "This chat's folder can't be used.", "connection_not_runnable": "This chat's model isn't set up yet.", "reply_empty": "The model sent an empty reply.", "reply_empty_reasoning_shown": "The model sent no answer. Its thinking is shown.", "cron_timeout": "The scheduled job reached its time limit.", "cron_shutdown": "The scheduled job was interrupted by closing AgentB.", "wall_clock": "The run reached its time limit.", "model_stream_exhausted": "The model's reply ended before completion.", "skills_disabled": "Skills are switched off for this agent.", "app_closed": "AgentB was closed.", "app_ended": "AgentB ended the run.", "max_turns": "The run reached its step limit."}[reason]
+		if strings.HasPrefix(reason, "aborted_") {
+			line = "You stopped it."
 		}
-		action := "The harness kept completed work and did not start another action."
-		if kept, ok := data["helpers_kept"].(int); ok {
+		if line == "" {
+			line = "Agent_b stopped before finishing."
+		}
+		if detail != "" && (reason == "model_error" || reason == "workspace_not_runnable") {
+			line = strings.TrimSuffix(line, ".") + ": " + strings.TrimSuffix(detail, ".") + "."
+		}
+		kept := "Finished work is kept."
+		if count, ok := data["helpers_kept"].(int); ok {
 			cancelled, _ := data["helpers_cancelled"].(int)
-			if kept == 0 {
-				action = fmt.Sprintf("No helper finished. The harness cancelled %d.", cancelled)
-			} else {
-				action = fmt.Sprintf("The harness kept %d completed helper results and cancelled %d.", kept, cancelled)
-			}
+			kept = fmt.Sprintf("%d helper results kept, %d cancelled.", count, cancelled)
 		}
-		return HumanNotice{
-			Happened:      fmt.Sprintf("The run stopped because of %s.", reason),
-			HarnessAction: action,
-			Question:      "What should happen next?",
-			Actions:       []string{"Continue", "Stop"},
-		}
+		return HumanNotice{Happened: line, HarnessAction: kept, Actions: []string{"Continue", "Stop"}}
 	default:
 		return HumanNotice{}
 	}

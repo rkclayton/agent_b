@@ -47,7 +47,7 @@ test("approval wording stays direct and identifies the operation", () => {
 	assert.equal(policy.detail, "note.txt");
 	const data = { name: "read_file.operator_override", boundary_escape: true, args: { path: "C:\\work" }, standing_grant: { kind: "folder", subject: "C:\\work" }, human: { happened: "Read the folder.", harness_action: "The harness paused.", question: "Allow?" } };
 	assert.deepEqual(approvalChoices(data)[2], ["approve", "Always: this path"]);
-	assert.match(approvalText(data).reason, /If declined, the action will not run/);
+	assert.equal(approvalText(data).reason, "Nothing has changed yet.");
 });
 
 test("connector approval shows the proposed entry verbatim", () => {
@@ -63,13 +63,13 @@ test("pending cards consume the shared human sentence order", () => {
 		boundary_escape: false,
 		args: { path: "note.txt" },
 		human: {
-			happened: "write_file needs your approval before it can continue.",
-			harness_action: "The harness paused before running the action.",
+			happened: "Agent_b asked for approval: Write a file.",
+			harness_action: "Nothing has changed yet.",
 			question: "Allow this action?",
 		},
 	});
-	assert.equal(wording.request, "write_file needs your approval before it can continue.");
-	assert.equal(wording.reason, "The harness paused before running the action. If declined, the action will not run.");
+	assert.equal(wording.request, "Agent_b asked for approval: Write a file.");
+	assert.equal(wording.reason, "Nothing has changed yet.");
 	assert.equal(wording.question, "Allow this action?");
 	assert.equal(wording.detail, "note.txt");
 });

@@ -41,16 +41,16 @@ func TestTheSpokenLineComesFromWhatHappenedAndNothingElse(t *testing.T) {
 	}{
 		{
 			name:    "an approval that is waiting is the only thing worth saying",
-			pending: &spokenApproval{Summary: "run a shell command: git status"},
+			pending: &spokenApproval{Summary: "Agent_b asked for approval: Run a command."},
 			// Deliberately with a reply present: nothing else will happen until the
 			// approval is answered, so the approval wins.
 			lastReply: "I looked at the repository.",
-			want:      "Agent_b needs your approval to run a shell command: git status",
+			want:      "Agent_b asked for approval: Run a command.",
 		},
 		{
 			name:    "an approval with no summary still says what kind of thing it is",
 			pending: &spokenApproval{},
-			want:    "Agent_b needs your approval to run a tool",
+			want:    "Agent_b asked for approval.",
 		},
 		{
 			name:      "the reply is the answer",
@@ -61,7 +61,7 @@ func TestTheSpokenLineComesFromWhatHappenedAndNothingElse(t *testing.T) {
 			name: "a run that stopped says why",
 			// (c): the stop reason in the words the product already uses, not the identifier.
 			stopped: humanStopReason("max_turns"),
-			want:    "The run stopped because of max turns.",
+			want:    "The run reached its step limit.",
 		},
 		{
 			name:    "a run still going says so, without guessing at an outcome",
@@ -240,10 +240,10 @@ func TestASpokenReplyIsPlainAndBounded(t *testing.T) {
 
 // (c): the stop reason is the sentence the product already uses everywhere else.
 func TestTheStopReasonIsSpokenInTheProductsOwnWords(t *testing.T) {
-	if got := humanStopReason("connection_not_runnable"); !strings.Contains(got, "connection not runnable") || !strings.HasPrefix(got, "The run stopped because of") {
+	if got := humanStopReason("connection_not_runnable"); got != "This chat's model isn't set up yet." {
 		t.Errorf("reason = %q", got)
 	}
-	if got := humanStopReason("done"); got != "The run finished." {
+	if got := humanStopReason("done"); got != "Agent_b finished." {
 		t.Errorf("done = %q", got)
 	}
 	if got := humanStopReason(""); got != "" {

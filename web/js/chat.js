@@ -1154,7 +1154,14 @@ function modelWaitHover(session) {
 // item 388: under each finished turn, one line: how it ended, the run's time, when, and the answer's controls
 const stoppedByYou = new Set(["aborted_mid_run", "aborted_mid_tool", "aborted_mid_model", "user_stop", "cancellation_requested"]);
 const emptyReplyStops = new Set(["reply_empty", "reply_empty_reasoning_shown"]);
-const endedWords = { model_unreachable: "the model server stopped answering", model_error: "the model server returned an error", model_stream_exhausted: "the model's answer was cut off", length: "the answer reached its length limit", context_exhausted: "the conversation filled the model's window", wall_clock: "the time backstop was reached", cycle: "it repeated itself", malformed_turn: "the model's tool call was cut off", connection_not_runnable: "the connection cannot run", workspace_not_runnable: "the working folder cannot be used", reply_empty: "the model sent an empty reply", reply_empty_reasoning_shown: "the model sent an empty reply" };
+const stopWords = { length:"The reply was cut off. It ran out of room.", model_error:"The model returned an error.", model_unreachable:"The model isn't answering.", context_exhausted:"This chat is too long for the model, even after compacting.", tasks_stuck:"Agent_b stopped making progress on its tasks.", cycle:"Agent_b repeated the same step without getting anywhere.", malformed_turn:"The model's reply couldn't be read.", workspace_not_runnable:"This chat's folder can't be used.", connection_not_runnable:"This chat's model isn't set up yet.", model_stream_exhausted:"The model's reply ended before completion.", reply_empty:"The model sent an empty reply.", reply_empty_reasoning_shown:"The model sent no answer. Its thinking is shown.", wall_clock:"The run reached its time limit.", cron_timeout:"The scheduled job reached its time limit.", cron_shutdown:"The scheduled job was interrupted by closing AgentB.", skills_disabled:"Skills are switched off for this agent.", app_closed:"AgentB was closed.", app_ended:"AgentB ended the run.", done:"Agent_b finished." };
+function stopLine(data) {
+    const human = data.human?.happened;
+    if (human && !/The run stopped because|The run did not start because|The run finished/.test(human)) return data.reason === "model_error" ? human.split("\n")[0] : human;
+    const reason = data.reason || "";
+    const line = reason.startsWith("aborted_") ? "You stopped it." : stopWords[reason] || "Agent_b stopped before finishing.";
+    return data.detail && ["model_error","workspace_not_runnable"].includes(reason) ? `${line.replace(/\.$/,"")}: ${data.reason === "model_error" ? data.detail.split("\n")[0] : data.detail}` : line;
+}
 function runEndClock(ended) {
   const clock = { hour: "numeric", minute: "2-digit" };
   return ended.toDateString() === new Date().toDateString() ? ended.toLocaleTimeString([], clock) : ended.toLocaleString([], { month: "short", day: "numeric", ...clock });
@@ -1164,7 +1171,7 @@ function turnEndLine(view, entry, stepsMS, actions) {
   const parts = view.endParts ||= { state: document.createElement("span"), time: document.createElement("span"), at: document.createElement("time"), dots: [0, 1].map(() => Object.assign(document.createElement("span"), { className: "chat-turn-end-dot", textContent: "·" })) };
   const outcome = entry.outcome || {}, reason = outcome.reason || "done";
   const state = reason === "done" ? "" : stoppedByYou.has(reason) ? "stopped" : "ended";
-  setText(parts.state, !state ? "Done" : state === "stopped" ? "Stopped by you" : `Ended: ${endedWords[reason] || reason.replaceAll("_", " ")}`);
+  setText(parts.state, !state ? "Done" : state === "stopped" ? "Stopped by you" : stopLine({reason}));
   parts.state.className = `chat-turn-end-state ${emptyReplyStops.has(reason) ? "" : state}`.trim();
   setText(parts.time, formatEndedRunTime(outcome.time ? activeRunMS(outcome.time) : stepsMS));
   const ended = new Date(entry.endedAt || entry.items.findLast((item) => item?.responded_at)?.responded_at || "");
@@ -1918,7 +1925,7 @@ function updateWorkDisclosure(view, phrase, time, failed, tooltip = "") {
 function noticeDisclosure(content, entry) {
   const type = entry.event?.type;
   const data = entry.event?.data || {};
-  if (content.querySelector(".chat-unrun-call") || (type === "run.stopped" && (data.reason === "done" || data.reason === "model_stream_exhausted" || malformedReplyStop(data))) || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
+  if (content.querySelector(".chat-unrun-call") || type === "run.stopped" || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
   if (!type) {
     content.classList.add("chat-plain-notice");
     if (entry.key?.startsWith("task-nudge:")) content.classList.add("chat-task-nudge");
@@ -1956,16 +1963,20 @@ function answeredQuestion(entry) {
   return entry?.decision === "answered" && entry.event?.type === "approval.required" && entry.event.data?.kind === "question";
 }
 
-function modelAdviceCard(message, primary, secondary, action, resolved = () => {}) {
+const suppressedAdvice = new Set();
+try { for (const key of JSON.parse(localStorage.getItem("agentb.suppressedAdvice") || "[]").slice(-256)) suppressedAdvice.add(key); } catch {}
+function modelAdviceCard(message, primary, action, resolved = () => {}, key = "") {
+    if (key && suppressedAdvice.has(key)) return null;
     const card = document.createElement("section");
     card.className = "approval-card chat-approval command-card model-advice";
     const line = document.createElement("span"); line.className = "command-say"; line.textContent = message;
     const buttons = document.createElement("div"); buttons.className = "approval-actions command-actions";
     const yes = document.createElement("button"), no = document.createElement("button");
-    yes.textContent = primary; yes.className = "go"; no.textContent = secondary; no.className = "no";
+    yes.textContent = primary; yes.className = "go"; no.textContent = "Not now"; no.className = "quiet";
+    const never=document.createElement("button");never.textContent="Don't show again";never.className="no";never.onclick=()=>{if(key){if(suppressedAdvice.size>=256)suppressedAdvice.delete(suppressedAdvice.values().next().value);suppressedAdvice.add(key);try { localStorage.setItem("agentb.suppressedAdvice",JSON.stringify([...suppressedAdvice])); } catch {}} resolved();card.remove();};
     yes.onclick = async () => { yes.disabled = true; try { await action(); resolved(); card.remove(); } catch (error) { line.textContent = error.message; yes.disabled = false; } };
     no.onclick = () => { resolved(); card.remove(); };
-    if (primary) buttons.append(yes); buttons.append(no); card.append(line, buttons); return card;
+    if (primary) buttons.append(yes); buttons.append(no,never); card.append(line, buttons); return card;
 }
 
 const compactionAdvice = new Map();
@@ -1995,8 +2006,8 @@ function observeCompactionAdvice(session, entry) {
     const message=line+(suggestion ? ` More context is available.` : ` Try a smaller task or a model with more context.`);
     if (state.node) { state.node.querySelector(".command-say").textContent=message; return; }
     const resolved=()=>{state.node=null;state.times=[];};
-    state.node=modelAdviceCard(message,suggestion?`Set to ${suggestion.toLocaleString()}`:"","Dismiss",()=>api("/api/config",{connections:[{id,context:{n_ctx:suggestion}}]}),resolved);
-    state.node.classList.add("compaction-advice");
+    state.node=modelAdviceCard(message,suggestion?`Set to ${suggestion.toLocaleString()}`:"",()=>api("/api/config",{connections:[{id,context:{n_ctx:suggestion}}]}),resolved,`${session.id}:compaction`);
+    state.node?.classList.add("compaction-advice");
 }
 
 function renderCompactionAdvice(session) {
@@ -2006,21 +2017,22 @@ function renderCompactionAdvice(session) {
     if (next) pendingApproval.before(next);
 }
 
-function contextAdviceCard(data) {
+function contextAdviceCard(data,session) {
     const advice = data.model_advice;
     if (advice?.repeated_reasoning) {
         const elapsed = advice.thinking_ms >= 60000 ? `${Math.round(advice.thinking_ms / 60000)} min` : formatDuration(advice.thinking_ms);
         const line = `Thought for ${elapsed} without answering, repeating itself.`;
         if (!advice.presence_penalty) { const note=document.createElement("span");note.textContent=line;return note; }
         const mode=advice.thinking ? "thinking" : "nonthinking";
-        return modelAdviceCard(`${line} Set a repetition penalty of 1.5 for this model?`, "Set", "Leave it", ()=>api("/api/config",{connections:[{id:advice.connection_id,sampling:{[mode]:{presence_penalty:1.5,from:{presence_penalty:"user"}}}}]}));
+        return modelAdviceCard(`${line} Set a repetition penalty of 1.5 for this model?`, "Set penalty 1.5", ()=>api("/api/config",{connections:[{id:advice.connection_id,sampling:{[mode]:{presence_penalty:1.5,from:{presence_penalty:"user"}}}}]}),undefined,`${session.id}:repetition`);
     }
     if (!advice?.suggest_context) return null;
     const { connection_id, set_context, server_context, suggest_context } = advice;
-    return modelAdviceCard(`Set context ${set_context.toLocaleString()} · server limit about ${server_context.toLocaleString()}.`, `Set to ${suggest_context.toLocaleString()}`, "Leave it", () => api("/api/config", { connections:[{id:connection_id,context:{n_ctx:suggest_context}}] }));
+    return modelAdviceCard(`Set context ${set_context.toLocaleString()} · server limit about ${server_context.toLocaleString()}.`, `Set to ${suggest_context.toLocaleString()}`, () => api("/api/config", { connections:[{id:connection_id,context:{n_ctx:suggest_context}}] }),undefined,`${session.id}:context`);
 }
 
 function readyModelAdviceCard(session) {
+    if (suppressedAdvice.has(`${session.id}:model`)) return null;
     const models = store.connections?.length ? store.connections : store.config.connections || [];
     const ready = models.filter(model => model.id !== session.connection_id && store.connection_health?.[model.id]?.lamp === "ready");
     if (!ready.length) return null;
@@ -2028,10 +2040,10 @@ function readyModelAdviceCard(session) {
         .sort((a,b)=>Date.parse(b.last_activity || b.created_at || 0)-Date.parse(a.last_activity || a.created_at || 0));
     const model = ready.find(model => model.id === recent[0]?.connection_id) || ready[0];
     const name = model.model || model.label || model.id;
-    return modelAdviceCard(`This chat's model isn't answering. ${name} is ready.`, `Switch this chat to ${name}`, "Wait", async () => {
+    return modelAdviceCard(`This chat's model isn't answering. ${name} is ready.`, `Switch to ${name}`, async () => {
         const result = await api(`/api/sessions/${encodeURIComponent(session.id)}`, {model:model.id});
         if (result.session) reduce({type:"snapshot",data:{sessions:{...store.sessions,[session.id]:{...session,...result.session}}}});
-    });
+    },undefined,`${session.id}:model`);
 }
 
 function renderNotice(session, entry) {
@@ -2074,7 +2086,7 @@ function renderNotice(session, entry) {
 	setAttribute(view.row, "aria-label", agentAuthor(session, entryRole(entry)));
   const reason = entry.event?.data?.reason;
   if (!store.replay && ["length","model_unreachable"].includes(reason) && session.run?.status === "idle" && session.run.last_run_id === (entry.event.run_id || entry.run_id) && !view.advice) {
-    view.advice = reason === "length" ? contextAdviceCard(entry.event.data || {}) : readyModelAdviceCard(session);
+    view.advice = reason === "length" ? contextAdviceCard(entry.event.data || {},session) : readyModelAdviceCard(session);
     if (view.advice) view.row.append(view.advice);
   }
   if (view.advice) view.advice.hidden = session.run?.status !== "idle" || session.run.last_run_id !== (entry.event.run_id || entry.run_id);
@@ -2085,7 +2097,7 @@ function renderNotice(session, entry) {
     setProperty(view.continueStream, "hidden", !available);
   }
   setTranscriptCopyRecord(view.row, entry.event?.type === "run.stopped"
-    ? malformedReplyStop(entry.event.data) || reason === "model_stream_exhausted" || reason === "tasks_stuck" ? view.content.textContent : `stopped: ${String(reason || "").replaceAll("_", " ")}`
+    ? malformedReplyStop(entry.event.data) || reason === "model_stream_exhausted" || reason === "tasks_stuck" ? view.content.textContent : stopLine(entry.event.data || {})
     : `— harness —\n${view.content.innerText || view.content.textContent || entry.text || ""}`);
   return view.row;
 }
@@ -2114,43 +2126,21 @@ function noticeContent(session, entry, actionable) {
     button.onclick = () => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "security", credential: { kind: data.kind, origin: data.origin, name: data.name } } }));
     content.append(button);
   } else if (event.type === "run.stopped") {
-    const reason = (data.reason || "").replaceAll("_", " ");
-		if (data.reason === "done" && data.detail === "stopped before dispatch") {
-			content.textContent = "not sent";
-			return content;
-		} else if (data.reason === "length" && data.detail?.includes(". Reasoning path:")) {
-			const [line] = data.detail.split(". Reasoning path:");
-			content.textContent = line; content.title = data.detail;
-		} else if (data.reason === "model_unreachable") {
-			const returned=String(data.detail || "").includes("your message is back in the box"); const line=document.createElement("span"); line.textContent=returned ? "model unreachable · your message is back in the box" : `model unreachable · ${entry.text || session.model_unreachable?.host || "model"}`; if(data.detail) line.title=data.detail; content.append(line);
-		} else if (String(data.detail || "").includes("your message is back in the box")) {
-			// item 38g: a server error keeps its named line and the server's own sentence
-			const lines = String(data.detail).split("\n"), named = /answered HTTP \d+ after/.test(lines[0]);
-			const said = named ? (/chat stream HTTP \d+: ([\s\S]*?)\nyour message is back in the box/.exec(data.detail)?.[1] || "").replace(/\s+/g, " ").trim() : "";
-			content.textContent = [named ? lines[0] : reason, said, "your message is back in the box"].filter(Boolean).join(" · ");
-			if (named) content.title = data.detail;
-		} else if (data.reason === "aborted_mid_tool") {
-			content.textContent = "stopped mid-tool";
-			if (data.detail) content.title = data.detail;
-		} else if (malformedReplyStop(data)) {
-			content.textContent = data.detail || reason;
-		} else if (data.reason === "model_stream_exhausted") {
-			content.textContent = data.detail || "Model stream ended before completion.";
-		} else if (sizeRefusalNotice(event)) {
-			content.classList.add("chat-size-refusal");
-			content.textContent = data.detail;
-		} else if (emptyReplyStops.has(data.reason)) {
-			const ended = new Date(event.ts || "");
-			content.textContent = [`Ended: ${endedWords[data.reason]}`, data.time && formatEndedRunTime(activeRunMS(data.time)),
-				Number.isFinite(ended.getTime()) && runEndClock(ended)].filter(Boolean).join(" · ");
-		} else if (data.reason === "tasks_stuck") {
-			content.textContent = data.detail || reason;
-    } else if (data.reason !== "done") content.textContent = `stopped: ${reason}${data.detail ? ` · ${data.detail}` : ""}`;
-    if (data.reason !== "done" && !emptyReplyStops.has(data.reason)) content.classList.add("alarm");
+    if (data.reason === "done") { if(data.detail === "stopped before dispatch") content.textContent = "Not sent."; return content; }
+    const line = document.createElement("span"); line.textContent = stopLine(data); content.append(line);
+    if (emptyReplyStops.has(data.reason)) { const ended=new Date(event.ts || ""); line.textContent=[line.textContent,data.time && formatEndedRunTime(activeRunMS(data.time)),Number.isFinite(ended.getTime()) && runEndClock(ended)].filter(Boolean).join(" · "); }
+    if (data.reason !== "done") {
+        const kept = document.createElement("div");
+        kept.textContent = Number.isFinite(data.helpers_kept) ? `${data.helpers_kept} helper results kept, ${data.helpers_cancelled || 0} cancelled.` : "Finished work is kept.";
+        content.append(kept);
+        if (data.detail && !line.textContent.includes(data.detail)) { const detail=document.createElement("div"); const lines=data.detail.split("\n");detail.textContent=data.reason === "model_error" && line.textContent.includes(lines[0]) ? lines.slice(1).join("\n") : data.detail;if(detail.textContent)content.append(detail); }
+        if (sizeRefusalNotice(event)) content.classList.add("chat-size-refusal");
+        if (!emptyReplyStops.has(data.reason)) content.classList.add("alarm");
+    }
   } else if (event.type === "run.queued") content.textContent = data.behind ? `waiting for model · behind ${data.behind}` : `waiting for a slot (position ${data.position})`;
   else if (event.type === "run.aborted") {
     const pathCount = Array.isArray(data.possibly_written_paths) ? data.possibly_written_paths.length : 0;
-    content.textContent = `harness: ${String(data.reason || "aborted").replaceAll("_", " ")} at turn ${data.turn || 0}${pathCount ? ` · ${pathCount} possibly partial path${pathCount === 1 ? "" : "s"} unverified` : ""}`;
+    content.textContent = `You stopped it at step ${data.turn || 0}${pathCount ? ` · ${pathCount} possibly partial path${pathCount === 1 ? "" : "s"} unverified` : ""}`;
     if (data.stage === "call_model" && Array.isArray(data.partial_output?.tool_calls)) {
       for (const call of data.partial_output.tool_calls) {
         const line = document.createElement("div");
@@ -2164,8 +2154,8 @@ function noticeContent(session, entry, actionable) {
   else if (event.type === "message.queued") content.textContent = `queued (${data.position})`;
   else if (event.type === "model.retry") content.textContent = data.reason === "announced_action" ? "continued once"
     : data.reason === "attachment_as_text" ? "this model's server refused the " + (data.kind === "document" ? "document" : "image") + "; sent its text instead"
-    : data.reason === "truncated_tool_call" ? `harness: retrying truncated ${data.tool || "tool"} call (${data.attempt || 1}/${data.max_attempts || 1})`
-      : `harness: repaired malformed ${data.tool || "tool"} history and retried`;
+    : data.reason === "truncated_tool_call" ? `Agent_b retried the cut-off ${data.tool || "tool"} call (${data.attempt || 1}/${data.max_attempts || 1})`
+      : `Agent_b repaired malformed ${data.tool || "tool"} history and retried`;
   else if (event.type === "cycle.detected") content.textContent = data.line || "";
   else if (event.type === "command.checked") content.textContent = data.line || "checked against your request"; // item 34g
   else if (event.type === "compaction") {
@@ -2392,7 +2382,7 @@ function renderComposer(session) {
   const activity = liveActivityText(session, Date.now(), blocker?.role === "b" ? chatName(blocker) : "");
   // A reachable open request says what it is doing and how much it has done;
   // the old sticky "model busy" condition is never the whole status line.
-  const modelLine = unreachable ? "model unreachable" : "";
+  const modelLine = unreachable ? "The model isn't answering." : "";
   const busyLine = activeWorkRendered ? "" : activity || (busy ? "waiting for model" : "");
   const primary = modelLine || busyLine || (session && !session.runnable ? session.not_runnable_reason : activeWorkRendered ? "" : state);
   const message = localNotice || micNotice || (phoneOwned ? "from phone · read-only while the phone owns this chat" : modelLine && session?.runnable !== false ? modelLine : [primary, operatorUntil].filter(Boolean).join(" · "));

@@ -314,7 +314,7 @@ test("Chat rows use the full width and preserve spoken authors", () => {
 test("Model-unreachable transcript notices are flat and stay outside response counts", () => {
 	assert.match(chat, /hasVisibleChatContent\(entry\)\)\.filter\(entry =>/);
 	assert.match(chat, /entry\.event\?\.type === "run\.stopped" && entry\.run_id[\s\S]{0,480}grouped\.push\(entry\);\s*response = null/);
-	assert.match(chat, /entry\.text \|\| session\.model_unreachable\?\.host/);
+	assert.match(chat, /model_unreachable:"The model isn't answering\."/);
 	assert.doesNotMatch(chat, /data\.reason === "model_unreachable"[\s\S]{0,500}createElement\("details"\)/);
 	assert.match(chat, /retryModel\.onclick/);
 });
@@ -333,7 +333,7 @@ test("Reduced motion remains zero-duration", () => {
 
 test("A run stopped mid-tool is a flat transcript line, never folded into Steps (item 2fg)", () => {
 	assert.match(chat, /entry\.event\?\.type === "run\.stopped" && entry\.run_id[\s\S]{0,480}grouped\.push\(entry\);\s*response = null/);
-	assert.match(chat, /data\.reason === "aborted_mid_tool"[\s\S]{0,200}stopped mid-tool/);
+	assert.match(chat, /reason\.startsWith\("aborted_"\) \? "You stopped it\."/);
 });
 
 // Item 2gs (v1.2.1/W1): a journal id that appears twice gets two rows.

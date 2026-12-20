@@ -166,7 +166,7 @@ func TestAMissingFolderEndsDeclared2wn(t *testing.T) {
 	for event := range seen {
 		if data, ok := event.Data.(map[string]any); ok && event.Type == events.RunStopped {
 			human, _ := data["human"].(events.HumanNotice)
-			if data["reason"] != "workspace_not_runnable" || data["stop_reason_declared"] != nil || !strings.Contains(human.Happened, "folder cannot be used") {
+			if data["reason"] != "workspace_not_runnable" || data["stop_reason_declared"] != nil || !strings.Contains(human.Happened, "folder can't be used") {
 				t.Fatalf("run.stopped = %+v", data)
 			}
 			t.Logf("stopped %q, declared, %q · %v", data["reason"], human.Happened, data["detail"])

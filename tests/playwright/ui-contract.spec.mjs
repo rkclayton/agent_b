@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { decodePNG } from "../png.mjs";
+import { decodePNG, encodePNG } from "../png.mjs";
 import { auditLayoutSnapshot, collectLayoutSnapshot, chatScaleMatrix } from "../layout-gate.mjs";
 
 const webRoot = fileURLToPath(new URL("../../web/", import.meta.url));
@@ -962,7 +962,7 @@ test("323 holds the pause timer and shows only worked time", async ({ browser },
         type: "run.stopped", ts: endedAt, data: { reason: "reply_empty_reasoning_shown", time: { total_ms: 1_439_300 } },
       } }], true, { pending_approval: null, run: { status: "idle", last_run_id: "run" } });
       if (width === 304) await showChat();
-      const ended = /Ended: the model sent an empty reply\s*·\s*24 min\s*·\s*2:49\s*PM/i;
+      const ended = /The model sent (an empty reply|no answer\. Its thinking is shown)\.\s*·\s*24 min\s*·\s*2:49\s*PM/i;
       await expect(page.locator(".chat-turn-end")).toContainText(ended);
       await expect(page.locator(".chat-notice-row").last()).toContainText(ended);
       await expect(page.locator(".chat-notice-row").last()).not.toContainText(/failed|1439/i);
@@ -2315,7 +2315,7 @@ test("fresh context leaves every transcript entry visible and says how much and 
     await expect(log).toContainText("SECOND VISIBLE TURN");
     const line = "fresh context · 1000 → 100 tokens · window full · earlier turns searchable";
     const fallback = "fresh context · summary failed · 1100 → 120 tokens · earlier turns searchable";
-    const stopped = "stopped: context exhausted · newest result is 17000 tokens and does not fit the 16000-token window";
+    const stopped = "This chat is too long for the model, even after compacting.";
     const pruned = "compacted · 1200 → 400 tokens · 7 results, 800 tokens removed";
     const prunedFresh = "fresh context · 1300 → 150 tokens · 3 results, 500 tokens removed · window full · earlier turns searchable";
     await expect(log).toContainText(line);
@@ -3499,10 +3499,14 @@ test("3b5 server wall recommendation saves only on Set", async ({browser},testIn
     await expect(card).toContainText("126,000");await expect(card).toContainText("98,304");
     await fixture.page.screenshot({path:testInfo.outputPath("context-wall.png")});
     expect(auditLayoutSnapshot(await fixture.page.evaluate(collectLayoutSnapshot,".model-advice"))).toEqual([]);
-    await card.getByRole("button",{name:"Leave it"}).click();expect(writes).toEqual([]);
+    await card.getByRole("button",{name:"Not now"}).click();expect(writes).toEqual([]);
     await fixture.emit([stop("wall-next")],true,{run,connection_id:"fixture"});
     await card.getByRole("button",{name:"Set to 90,000"}).click();
     await expect.poll(()=>writes).toEqual([{connections:[{id:"fixture",context:{n_ctx:90000}}]}]);
+    await fixture.emit([stop("wall-third")],true,{run,connection_id:"fixture"});
+    await card.getByRole("button",{name:"Don't show again"}).click();
+    await fixture.emit([stop("wall-fourth")],true,{run,connection_id:"fixture"});
+    await expect(card).toHaveCount(0);expect(writes).toHaveLength(1);
   } finally {await fixture.context.close();}
 });
 
@@ -3520,10 +3524,10 @@ test("3b6 unreachable model offers a ready model and switches only this chat", a
     const card=fixture.page.locator(".model-advice");await expect(card).toContainText("Ready model is ready");
     await fixture.page.screenshot({path:testInfo.outputPath("model-switch.png")});
     expect(auditLayoutSnapshot(await fixture.page.evaluate(collectLayoutSnapshot,".model-advice"))).toEqual([]);
-    await card.getByRole("button",{name:"Wait",exact:true}).click();expect(writes).toEqual([]);
+    await card.getByRole("button",{name:"Not now",exact:true}).click();expect(writes).toEqual([]);
     await fixture.emit([stop("unreachable-next")],true,{run,connection_id:"dead"});
     await fixture.page.evaluate(async()=>{const {reduce}=await import("/static/js/bus.js");reduce({type:"connection.health",data:{connection_id:"ready",health:{lamp:"ready",word:"ready"}}});});
-    await card.getByRole("button",{name:"Switch this chat to Ready model"}).click();
+    await card.getByRole("button",{name:"Switch to Ready model"}).click();
     await expect.poll(()=>writes).toEqual([{model:"ready"}]);
     await expect(fixture.page.getByText("Model · Ready model",{exact:true})).toBeVisible();
   } finally {await fixture.context.close();}
@@ -3539,7 +3543,7 @@ test("3b7 repeated thinking offers penalty only when supported", async ({browser
     await expect(f.page.locator(".model-advice")).toContainText("repeating itself");
     await f.page.screenshot({path:testInfo.outputPath("repetition.png")});
     expect(auditLayoutSnapshot(await f.page.evaluate(collectLayoutSnapshot,".model-advice"))).toEqual([]);
-    await f.page.locator(".model-advice").getByRole("button",{name:"Set",exact:true}).click();
+    await f.page.locator(".model-advice").getByRole("button",{name:"Set penalty 1.5",exact:true}).click();
     await expect.poll(()=>writes).toEqual([{connections:[{id:"fixture",sampling:{thinking:{presence_penalty:1.5,from:{presence_penalty:"user"}}}}]}]);
     await f.emit([stop("unsupported",{connection_id:"fixture",repeated_reasoning:true,thinking_ms:600000})],true,{run,connection_id:"fixture"});
     await expect(f.page.getByText(/without answering, repeating itself/)).toBeVisible();
@@ -3560,6 +3564,30 @@ test("3b8 three compactions yield one quiet suggestion during a run", async ({br
     await card.getByRole("button",{name:"Set to 98,304"}).click();await expect.poll(()=>writes).toEqual([{connections:[{id:"fixture",context:{n_ctx:98304}}]}]);
     await expect(card).toHaveCount(0);
     await f.emit([compact(5),compact(6),compact(7)],false,{connection_id:"fixture"});await expect(card).toHaveCount(1);
-    await card.getByRole("button",{name:"Dismiss"}).click();await expect(card).toHaveCount(0);expect(writes).toHaveLength(1);
+    await card.getByRole("button",{name:"Not now"}).click();await expect(card).toHaveCount(0);expect(writes).toHaveLength(1);
+  } finally {await f.context.close();}
+});
+
+
+test("3b9 stop, approval and suggestion use the same plain wording",async({browser},testInfo)=>{
+  const f=await thinkingFixture(browser,1280); const page=f.page;
+  try {
+    const stop={type:"notice",key:"stop-plain",run_id:"run",event:{run_id:"run",type:"run.stopped",data:{reason:"length",human:{happened:"The reply was cut off. It ran out of room.",harness_action:"Finished work is kept.",actions:["Continue","Stop"]},model_advice:{connection_id:"fixture",set_context:126000,server_context:98304,suggest_context:90000}}}};
+    await f.emit([stop],true,{run:{status:"idle",last_run_id:"run"},connection_id:"fixture"});
+    const row=page.locator('[data-entry-key="stop-plain"]');
+    await expect(row).toContainText("The reply was cut off. It ran out of room.");
+    await expect(row).toContainText("Finished work is kept.");
+    const stopShot=decodePNG(await row.locator(".chat-content").screenshot());
+    const suggestion=page.locator(".model-advice");await expect(suggestion.locator("button")).toHaveText(["Set to 90,000","Not now","Don't show again"]);
+    const suggestionShot=decodePNG(await suggestion.screenshot());
+    const pending={type:"notice",key:"plain-approval",run_id:"run",event:{run_id:"run",type:"approval.required",data:{name:"shell",call_id:"plain",args:{command:"git status",purpose:"Check the changed files"},approval_choices:[["once","Allow once"],["session","For this chat"],["always","Always: this command"],["deny","Deny"]]}}};
+    await f.emit([pending],false,{pending_approval:pending,run:{status:"paused",run_id:"run"}});
+    const approval=page.locator("#chat-pending-approval .approval-card");await expect(approval.locator(".command-actions button")).toHaveText(["Allow once","For this chat","Always: this command","Deny"]);
+    const approvalShot=decodePNG(await approval.screenshot());
+    for(const part of [row, suggestion, approval]) if(await part.count()) expect((await part.textContent()).toLowerCase()).not.toContain("harness");
+    const shots=[stopShot,approvalShot,suggestionShot],gap=16,width=shots.reduce((n,x)=>n+x.width,0)+gap*2,height=Math.max(...shots.map(x=>x.height));
+    const rgba=new Uint8Array(width*height*4); for(let i=0;i<rgba.length;i+=4)rgba.set([8,10,13,255],i);
+    let left=0;for(const shot of shots){for(let y=0;y<shot.height;y++)rgba.set(shot.data.subarray(y*shot.width*4,(y+1)*shot.width*4),(y*width+left)*4);left+=shot.width+gap;}
+    await writeFile(testInfo.outputPath("shared-words.png"),encodePNG({width,height,data:rgba}));
   } finally {await f.context.close();}
 });

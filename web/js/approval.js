@@ -101,7 +101,7 @@ export function approvalText(data = {}) {
 	}
 	const human = data.human && typeof data.human === "object" ? data.human : null;
 	const imported = boundCredential(data) + importedOperations(data);
-	if (data.kind === "question") return { title: "Question", request: data.question || "Agent_b asked a question.", reason: "The run is waiting for your answer.", detail: "" };
+	if (data.kind === "question") return { title: "Question", request: data.question || "Agent_b asked a question.", reason: "Waiting for your answer.", detail: "" };
 	if (data.name === "delegate connection") return { title: "Allow this", request: `Let this helper use ${data.args?.connection || "another connection"}?`, reason: "Approval holds for this connection for the rest of this chat.", detail: "" };
 	if (data.args?.outside_folder_card) {
 		const value = data.args?.path ?? data.args?.command ?? data.args?.source ?? "", folders = data.args.outside_folders || [];
@@ -110,8 +110,8 @@ export function approvalText(data = {}) {
 	}
 	if (human?.happened && human?.harness_action) return {
 		title: data.kind === "cycle" || data.name === "run.cycle" ? "Loop check" : (data.boundary_escape ? "Run as you" : "Allow this"),
-		request: human.happened,
-		reason: `${human.harness_action} If declined, the action will not run.`,
+		request: human.happened.replace(/\bThe harness\b/gi,"AgentB"),
+		reason: /harness/i.test(human.harness_action) ? "Nothing has changed yet." : human.harness_action,
 		question: data.standing_grant ? `Affected ${data.standing_grant.kind}: ${data.standing_grant.subject}` : (human.question || ""),
 		detail: skillProposalDetail(data.args) || (imported
 			? imported + JSON.stringify(data.args.connector, null, 2)
@@ -143,7 +143,7 @@ export function approvalText(data = {}) {
 	};
 	return {
 		title: "Allow this",
-		request: `${data.name || "This operation"} is restricted by your approval rules.`,
+		request: `${String(data.name || "This request").replaceAll("_"," ")} needs your approval.`,
 		reason: "It will run only after your decision.",
 		detail: skillProposalDetail(data.args) || value,
 	};

@@ -524,8 +524,11 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 	if explicitAlways {
 		decision = "approve"
 	}
+	if decision == "operator_mode" {
+		return fmt.Errorf("this card does not offer %s", decision)
+	}
 	if !validApprovalDecision(decision) {
-		return fmt.Errorf("decision must be approve, once, run, session, folder , or deny")
+		return fmt.Errorf("decision must be approve, once, run, session, folder, operator_mode, or deny")
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -745,7 +748,7 @@ func (g *Gate) RevokeStandingGrant(id string) error {
 
 func validApprovalDecision(decision string) bool {
 	switch decision {
-	case "approve", "once", "run", "session", "folder", "deny", "continue", "stop":
+	case "approve", "once", "run", "session", "folder", "operator_mode", "deny", "continue", "stop":
 		return true
 	default:
 		return false

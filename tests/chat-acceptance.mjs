@@ -2612,6 +2612,9 @@ if (realModel) {
   await openSettings();
   await browser.wait(`document.querySelector('#settings-page') && !document.querySelector('#settings-page').hidden`, "Settings reopened after Storage");
   assert.equal(await clickText(".settings-nav button", "Permissions"), true);
+  await browser.wait(`document.querySelector('[data-action="untrusted-operator-toggle"]')`, "Permissions keeps outside content confirmation");
+  assert.equal(await page.locator('[data-action="operator-context"], [data-action="service-identity-toggle"]').count(), 0);
+  record("settings-retired-identity-absent");
   consoleErrors.length = 0;
   await page.goto(`http://127.0.0.1:${appPort}/chat?session=${sessionID}`);
   await browser.wait(`document.querySelector('#chat-task')`, "chat for the clean-surface check");

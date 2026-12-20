@@ -15,7 +15,7 @@ let credentialProvider = "entra";
 let credentialKind = "";
 let credentialEditName = "";
 let credentialScheme = "bearer";
-let store, drafts, errors, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountMessage, serviceAccountAlarm, serviceAccountSteps, hardeningStatus, hardeningBusy, hardeningMessage, hardeningAlarm, standingGrants, connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView;
+let store, drafts, errors, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountMessage, serviceAccountAlarm, serviceAccountSteps, hardeningStatus, hardeningBusy, hardeningMessage, hardeningAlarm, standingGrants, grantKindFilter, connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView;
 function useSettingsContext(context) {
   serviceAccountLog = context.serviceAccountLog || "";
   brokerStatus = context.brokerStatus || {};
@@ -31,7 +31,7 @@ function useSettingsContext(context) {
   credentialKind = context.credentialKind || "";
   credentialEditName = context.credentialEditName || "";
   credentialScheme = context.actionDrafts?.get("credential-scheme") || "bearer";
-  ({ store, drafts, errors, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountMessage, serviceAccountAlarm, serviceAccountSteps = [], hardeningStatus, hardeningBusy, hardeningMessage, hardeningAlarm, standingGrants = [], connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView } = context);
+  ({ store, drafts, errors, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountMessage, serviceAccountAlarm, serviceAccountSteps = [], hardeningStatus, hardeningBusy, hardeningMessage, hardeningAlarm, standingGrants = [], grantKindFilter = "all", connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView } = context);
 }
 
 function shell(page, context) {
@@ -427,12 +427,13 @@ export const securityActions = actionTable([
 
 // Item 30x: every "Always allow this exact scope" of the current profile, each revocable.
 function standingGrantRows() {
-	const rows = standingGrants.map((grant) => {
-		const kind = grant.kind === "folder" ? ({ file: "File", folder: "Folder" })[grant.path_type] || "Path" : grant.kind;
-		// item 34w: a grant covers the tool it was given on; older grants have none.
-		const tool = grant.tool ? ` · ${grant.tool}${grant.card === "boundary" ? " as you" : ""}` : "";
-		return `<tr><td>${html(kind + tool)}</td><td>${html(grant.subject)}</td><td><button type="button" data-action="revoke-standing-grant" data-id="${attr(grant.id)}" data-confirm="${attr(`${kind} ${grant.subject}`)}">Revoke</button></td></tr>`;
-	}).join("");
-	const all = rows ? `<button type="button" data-action="revoke-all-standing-grants" data-confirm="everything always allowed">Revoke all</button>` : "";
-	return `<div class="settings-subhead standing-grants-head">Remembered approvals (exact targets)${all}</div>${errors.get("standing_grants") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("standing_grants"))}</p>` : ""}${rows ? `<table class="standing-grants"><thead><tr><th>Kind</th><th>Target</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="settings-chip-empty">No remembered approvals</p>'}`;
+    const kinds = { command:"Command", folder:"Folder", host:"Host", repo:"Repo", key:"Key", connector:"Connector" };
+    const rows = standingGrants.map(grant => {
+        const kind = grant.path_type === "file" ? "File" : kinds[grant.kind] || grant.kind;
+        const since = grant.since ? new Date(grant.since).toLocaleDateString() : "—";
+        const scope = grant.tool ? `${grant.tool}${grant.card === "boundary" ? " as you" : ""}` : "";
+        return `<tr data-grant-kind="${attr(grant.kind)}"${grantKindFilter !== "all" && grantKindFilter !== grant.kind ? " hidden" : ""}><td>${html(kind)}</td><td title="${attr(scope)}">${html(grant.subject)}${scope ? ` <span class="standing-grant-scope">· ${html(scope)}</span>` : ""}</td><td>${html(since)}</td><td><button type="button" data-action="revoke-standing-grant" data-id="${attr(grant.id)}" data-confirm="${attr(`${kind} ${grant.subject}`)}" aria-label="Revoke ${attr(kind)}">×</button></td></tr>`;
+    }).join("");
+    const filters = [["all","All"], ...Object.entries(kinds)].map(([key,label]) => `<button type="button" data-action="grant-kind-filter" data-id="${key}" aria-pressed="${key === grantKindFilter}">${label}</button>`).join("");
+    return `<div class="settings-subhead standing-grants-head">Remembered approvals${rows ? `<button type="button" data-action="revoke-all-standing-grants" data-confirm="everything always allowed">Revoke all</button>` : ""}</div>${errors.get("standing_grants") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("standing_grants"))}</p>` : ""}${rows ? `<div class="standing-grant-filters">${filters}</div><table class="standing-grants"><thead><tr><th>Kind</th><th>Target</th><th>Since</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="settings-chip-empty">No remembered approvals</p>'}`;
 }

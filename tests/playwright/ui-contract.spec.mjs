@@ -15,9 +15,9 @@ const indexHTML = await readFile(new URL("../../web/index.html", import.meta.url
 test("credential approval uses the shared card with complete call text 2ye",async({page})=>{
  const folder='logs/evidence/rel-1.62.216/captures';await mkdir(folder,{recursive:true});
  await page.route('http://credential.test/**',route=>new URL(route.request().url()).pathname==='/'?route.fulfill({contentType:'text/html',body:`<style>${tokensCSS}${appCSS}${chatCSS}body{background:var(--well);color:var(--ink);padding:8px;overflow:auto}.approval-card{max-width:720px}</style><main id="fixture"></main><script type="module">import {createApprovalCard} from '/js/approval.js';fixture.append(createApprovalCard(document,{data:{kind:'credential',name:'credential',call_id:'call',args:{credential:'example-login',credential_kind:'login',destination:'someone@example.org:22',call:'ssh someone@example.org show version'}}},{decide:(id,decision)=>document.body.dataset.decision=decision}));</script>`}):route.fulfill({path:webRoot+new URL(route.request().url()).pathname.slice(1)}));
- await page.goto('http://credential.test/');await expect(page.locator('.approval-actions button')).toHaveText(['Yes, for this chat','Just once','No']);await expect(page.locator('.credential-approval-fields')).toContainText('ssh someone@example.org show version');
+ await page.goto('http://credential.test/');await expect(page.locator('.approval-actions button')).toHaveText(['Allow once','For this chat','Deny']);await page.locator('.approval-command-more').click();await expect(page.locator('.command-rest')).toContainText('ssh someone@example.org show version');
  for(const width of [304,1280,1920]){await page.setViewportSize({width,height:width===304?254:width===1280?860:1080});await page.screenshot({path:`${folder}/card-${width}.png`});expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'#fixture'))).toEqual([]);}
- await page.getByRole('button',{name:'Just once',exact:true}).click();await expect(page.locator('body')).toHaveAttribute('data-decision','once');
+ await page.getByRole('button',{name:'Allow once',exact:true}).click();await expect(page.locator('body')).toHaveAttribute('data-decision','once');
 });
 
 test("agent learning lists owned skills and offers Apply and Dismiss", async ({ page }, testInfo) => {
@@ -37,8 +37,9 @@ test("agent learning lists owned skills and offers Apply and Dismiss", async ({ 
   await expect(page.locator(".agent-owned-skill")).toContainText("fixture-skill");
   await expect(page.getByRole("button", { name: "Move to shared" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Delete" })).toBeVisible();
-  await expect(page.locator(".approval-card pre")).toContainText("Read the old sheet.");
-  await expect(page.locator(".approval-card pre")).toContainText("Read the current sheet.");
+  await page.locator(".approval-command-more").click();
+  await expect(page.locator(".approval-card pre").first()).toContainText("Read the old sheet.");
+  await expect(page.locator(".approval-card pre").first()).toContainText("Read the current sheet.");
   await expect(page.locator(".approval-actions button")).toHaveText(["Apply", "Dismiss"]);
   for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
     await page.setViewportSize({ width, height });
@@ -1213,7 +1214,7 @@ test("queued delivery, connector and live work captures 2zj", async ({ browser }
   await emit([queued], false, { pending_approval: pending });
   const card = page.locator("#chat-pending-approval .approval-card");
   await expect(card).toContainText("add connector configuration?");
-  await expect(card.locator(".approval-actions button")).toHaveText(["Yes, for this chat", "Just once", "No"]);
+  await expect(card.locator(".approval-actions button")).toHaveText(["Allow once", "For this chat", "Deny"]);
   await page.screenshot({ path: testInfo.outputPath("valid-connector.png") });
 
   const helper = { type: "tool", key: "helper", run_id: "run", name: "delegate", args: { task: "Inspect the fixture." }, result: { ok: true, ms: 200 } };

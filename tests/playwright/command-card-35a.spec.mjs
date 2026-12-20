@@ -52,6 +52,13 @@ export const STATES = [
   ["approval", card("a1", { name: "shell", boundary_escape: false, args: { command: "Remove-Item .\\build\\old.log", purpose: "Clear the old build log before rebuilding" }, standing_grant: { id: "g", kind: "folder", subject: "C:\\fixture\\build", tool: "shell" } })],
   ["approval-no-sentence", card("a2", { name: "shell", boundary_escape: false, args: { command: "Remove-Item .\\build\\old.log" } })],
   ["approval-long", card("a3", { name: "run_script", boundary_escape: false, args: { language: "python", source: script, purpose: "Validate the three written JSON files and count rows" } })],
+  ["credential", card("a4", {name:"credential",kind:"credential",args:{credential:"fleet-key",credential_kind:"api",destination:"https://example.test",call:"Read fleet list",purpose:"Read the fleet list"},standing_grant:{id:"key",kind:"key",subject:"fleet-key -> https://example.test"}})],
+  ["outside-folder", card("a5", {name:"read_file.operator_override",boundary_escape:true,args:{path:"C:/shared/notes.txt",outside_folder_card:true,outside_folders:["C:/shared"],purpose:"Read the server's deploy notes"}})],
+  ["service", card("a6", {name:"call_service",args:{method:"POST",service:"fixture",approval_host:"https://example.test",path:"/devices/retire",purpose:"Retire the device"},standing_grant:{id:"host",kind:"host",subject:"example.test"}})],
+  ["worktree", card("a7", {name:"worktree.change",args:{worktree_mutation:true,command:"git merge --ff-only topic",repo:"C:/work",purpose:"Merge the topic branch"},standing_grant:{id:"repo",kind:"repo",subject:"C:/work"}})],
+  ["instruction", card("a8", {name:"Edit agent instructions",args:{instruction_edit:true,before:"Check tests",after:"Check the todo list before ending"}})],
+  ["check-in", card("a9", {name:"run.cycle",kind:"cycle",args:{detail:"47 steps · 1 h 12 min",tool:"shell"}})],
+
 ];
 
 for (const width of [1280, 304]) {
@@ -107,10 +114,10 @@ test("keys on the command card behave as before 35a", async ({ browser }) => {
       order.push(await page.evaluate(() => document.activeElement?.textContent));
       await page.keyboard.press("Tab");
     }
-    expect(order).toEqual(["Run once", "Don't ask again in this chat", "No"]);
+    expect(order).toEqual(["Allow once", "For this chat", "Deny"]);
     await shown.locator(".approval-command-more").focus();
     await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Run once");
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Allow once");
     await buttons.nth(1).focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");

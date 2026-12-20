@@ -1434,7 +1434,7 @@ if (realModel) {
 		}
 		await page.setViewportSize({ width: 1280, height: 860 });
 		await captureWithMasks(page, join(args.evidence, "captures", "skill-replace-card.png"));
-		await clickPendingApproval("Just once", required.data.call_id);
+		await clickPendingApproval("Allow once", required.data.call_id);
 		await waitEvent(sessionID, (event) => event.seq > required.seq && event.type === "run.stopped" && event.data?.reason === "done", "replace skill run done");
 		assert.match(await readFile(join(stored, "SKILL.md"), "utf8"), /New acceptance skill/);
 		await assert.rejects(stat(join(stored, "old-only.txt")));
@@ -1448,7 +1448,7 @@ if (realModel) {
 		await draftCard.screenshot({ path: join(args.evidence, "captures", "skill-add-card-closed.png") });
 		await draftCard.locator("summary", { hasText: "Approval required" }).click();
 		await draftCard.screenshot({ path: join(args.evidence, "captures", "skill-add-card-open.png") });
-		await clickPendingApproval("Just once", added.data.call_id);
+		await clickPendingApproval("Allow once", added.data.call_id);
 		await waitEvent(sessionID, (event) => event.seq > added.seq && event.type === "run.stopped" && event.data?.reason === "done", "operator-folder skill added");
 		await page.reload();
 		await openSettings();

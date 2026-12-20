@@ -9,13 +9,13 @@ test("both approval kinds expose exactly chat, once, and no in order", () => {
     { name: "shell.operator_command", boundary_escape: true },
   ]) {
     assert.equal(shellGrantApproval(data), true);
-		assert.deepEqual(approvalChoices(data), [["session", "Yes, for this chat"], ["once", "Just once"], ["deny", "No"]]);
+		assert.deepEqual(approvalChoices(data), [["once", "Allow once"], ["session", "For this chat"], ["deny", "Deny"]]);
 	}
 });
 
 test("file escape and policy cards stay within the same three-button vocabulary", () => {
-	assert.deepEqual(approvalChoices({ name: "write_file.operator_override", boundary_escape: true }), [["session", "Yes, for this chat"], ["once", "Just once"], ["deny", "No"]]);
-	assert.deepEqual(approvalChoices({ name: "write_file", boundary_escape: false }), [["session", "Yes, for this chat"], ["once", "Just once"], ["deny", "No"]]);
+	assert.deepEqual(approvalChoices({ name: "write_file.operator_override", boundary_escape: true }), [["once", "Allow once"], ["session", "For this chat"], ["deny", "Deny"]]);
+	assert.deepEqual(approvalChoices({ name: "write_file", boundary_escape: false }), [["once", "Allow once"], ["session", "For this chat"], ["deny", "Deny"]]);
 });
 
 // Item 2q4 (a): one line naming the folder, and Always, Once, No; Always has the
@@ -25,13 +25,13 @@ test("the outside-folder card is one line and three buttons", () => {
 		path: "C:\\shared\\notes.txt", outside_folder_card: true,
 		outside_folders: ["C:\\shared"],
 	}, human: { happened: "identity wording", harness_action: "identity reason" } };
-	assert.deepEqual(approvalChoices(data), [["folder", "Always"], ["once", "Once"], ["deny", "No"]]);
+	assert.deepEqual(approvalChoices(data), [["once", "Allow once"], ["session", "For this chat"], ["folder", "Always: this folder"], ["deny", "Deny"]]);
 	const card = createApprovalCard(fakeDocument(), { event: { data } }, { decide: () => {} });
 	const text = card.children.filter((child) => child.tag !== "details" && child.tag !== "div");
-	assert.deepEqual(text.map((child) => child.textContent), ["Allow access to C:\\shared?"]);
-	assert.equal(card.children.find((child) => child.tag === "details").children[1].textContent,"C:\\shared\\notes.txt");
+	assert.deepEqual(text.map((child) => child.textContent), ["Agent_b wants to work outside its folder", "Allow access to C:\\shared?"]);
+	assert.equal(card.children.find((child) => child.className === "approval-command").children[0].textContent,"C:\\shared\\notes.txt");
 	const buttons = card.children.at(-1).children;
-	assert.deepEqual(buttons.map((button) => button.textContent), ["Always", "Once", "No"]);
+	assert.deepEqual(buttons.map((button) => button.textContent), ["Allow once", "For this chat", "Always: this folder", "Deny"]);
 	assert.equal(buttons[0].autofocus, true);
 	const two = approvalText({ ...data, args: { ...data.args, outside_folders: ["C:\\a", "D:\\b"] } });
 	assert.equal(two.request, "Allow access to\nC:\\a\nD:\\b?");
@@ -46,7 +46,7 @@ test("approval wording stays direct and identifies the operation", () => {
 	assert.equal(policy.title, "Allow this");
 	assert.equal(policy.detail, "note.txt");
 	const data = { name: "read_file.operator_override", boundary_escape: true, args: { path: "C:\\work" }, standing_grant: { kind: "folder", subject: "C:\\work" }, human: { happened: "Read the folder.", harness_action: "The harness paused.", question: "Allow?" } };
-	assert.deepEqual(approvalChoices(data)[0], ["approve", "Always allow this exact scope"]);
+	assert.deepEqual(approvalChoices(data)[2], ["approve", "Always: this path"]);
 	assert.match(approvalText(data).reason, /If declined, the action will not run/);
 });
 
@@ -180,7 +180,7 @@ test("the command confirmation reads as the design page: who, the agent's senten
 	assert.equal(card.children[2].children[0].textContent, "git status");
 	assert.equal(card.children[3].textContent, "Asking because this chat read a web page: example.test");
 	const buttons = card.children.at(-1).children;
-	assert.deepEqual(buttons.map((button) => button.textContent), ["Run once", "Don't ask again in this chat", "No"]);
+	assert.deepEqual(buttons.map((button) => button.textContent), ["Allow once", "For this chat", "Deny"]);
 	assert.deepEqual(buttons.map((button) => button.className), ["default go", "quiet", "no"]);
 	assert.equal(buttons[0].autofocus, true);
 	assert.notEqual(buttons[1].autofocus, true);
@@ -194,7 +194,7 @@ test("the command confirmation reads as the design page: who, the agent's senten
 test("the folder and the launch details are behind the one expander 35a", () => {
 	const { card } = commandCard({ purpose: "Check which files changed." });
 	const more = part(card, "approval-command-more"), rest = part(card, "command-rest");
-	assert.equal(more.textContent, "▸ where it runs");
+	assert.equal(more.textContent, "▸ Details");
 	assert.equal(rest.hidden, true);
 	more.onclick();
 	assert.equal(rest.hidden, false);
@@ -219,7 +219,7 @@ test("a long script shows three lines and expands in place 35a", () => {
 	const block = part(card, "approval-command");
 	assert.equal(block.children[0].textContent, preview);
 	const more = block.children[1];
-	assert.equal(more.textContent, "▸ all 6 lines · where it runs");
+	assert.equal(more.textContent, "▸ Details");
 	more.onclick();
 	assert.equal(block.children[0].textContent, source);
 	assert.equal(more.getAttribute("aria-expanded"), "true");
@@ -244,8 +244,8 @@ test("an ordinary approval for a command takes the same shape and keeps its choi
 	assert.equal(part(card, "command-why"), null);
 	const buttons = part(card, "command-actions").children;
 	assert.deepEqual(buttons.map((button) => button.textContent), approvalChoices(data).map(([, label]) => label));
-	assert.deepEqual(buttons.map((button) => button.textContent), ["Always allow this exact scope", "Yes, for this chat", "Just once", "No"]);
-	buttons[0].onclick();
+	assert.deepEqual(buttons.map((button) => button.textContent), ["Allow once", "For this chat", "Always: this path", "Deny"]);
+	buttons[2].onclick();
 	assert.deepEqual(decided, [["a1", "approve"]]);
 	part(card, "approval-command-more").onclick();
 	assert.match(part(card, "command-rest").children[0].textContent, /Always covers folder: C:\/work\/build\nshell is restricted by your approval rules\./);

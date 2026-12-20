@@ -2301,11 +2301,12 @@ test("Remembered approvals list exact target types and revoke one or all", async
   const pickerOnly = join(root, "picker-only"), accessOnly = join(root, "access-only"), dualUse = join(root, "dual-use");
   await Promise.all([sampleFolder, pickerOnly, accessOnly, dualUse].map((dir) => mkdir(dir, { recursive: true })));
   await writeFile(sampleFile, "fixture");
-  const grants = [["connector", "tickets", "connector"], ["folder", sampleFolder, "Folder"], ["folder", sampleFile, "File"],
-    ["folder", join(f.dataRoot, "missing"), "Path"], ["host", "api.example.com", "host"]]
+  const grants = [["connector", "tickets", "Connector"], ["folder", sampleFolder, "Folder"], ["folder", sampleFile, "File"],
+    ["folder", join(f.dataRoot, "missing"), "Folder"], ["host", "api.example.com", "Host"]]
     .map(([kind, subject, display]) => ({ id: `${kind}:${subject}`, kind, subject, display }));
   // item 34w: a grant made now names the tool and kind of card it covers
-  grants.push({ id: "boundary|write_file|host:files.example.com", kind: "host", subject: "files.example.com", tool: "write_file", card: "boundary", display: "host · write_file as you" });
+  grants.push({ id: "boundary|write_file|host:files.example.com", kind: "host", subject: "files.example.com", tool: "write_file", card: "boundary", display: "Host" });
+  grants.push({ id:"command:fixture", kind:"command", subject:"git status", display:"Command", since:"2026-12-19T00:00:00Z" }, { id:"key:fixture", kind:"key", subject:"fleet-key -> https://example.test", display:"Key", since:"2026-12-19T00:00:00Z" });
   await writeFile(store, JSON.stringify({ [(await f.getState()).profiles.active]: Object.fromEntries(grants.map((g) => [g.id, g])) }));
   const page = await f.context.newPage({ viewport: { width: 1280, height: 860 } });
   const rows = page.locator(".standing-grants tbody tr");
@@ -2326,7 +2327,11 @@ test("Remembered approvals list exact target types and revoke one or all", async
     await expect(folderRow(accessOnly).getByRole("button", { name: "Remove from chat picker" })).toHaveCount(0);
     await expect(folderRow(dualUse)).toHaveCount(1);
     await expect(folderRow(dualUse)).toContainText("Chat picker · Folder access");
-    await expect(rows).toHaveCount(6);
+    await expect(rows).toHaveCount(8);
+    await page.getByRole("button", {name:"Key",exact:true}).click();
+    await expect(page.locator(".standing-grants tbody tr:visible")).toHaveCount(1);
+    await page.getByRole("button", {name:"All",exact:true}).click();
+    await expect(page.locator(".standing-grants tbody tr:visible")).toHaveCount(8);
     for (const grant of grants) await expect(rows.filter({ hasText: grant.subject }).first().locator("td").first()).toHaveText(grant.display);
     for (const [width, height] of [[1280, 860], [390, 844]]) {
       await page.setViewportSize({ width, height });
@@ -2345,9 +2350,9 @@ test("Remembered approvals list exact target types and revoke one or all", async
     await expect(folderRow(dualUse)).toHaveCount(0);
     expect((await f.getState()).config.shell.trusted_folders.map(entry => entry.path)).toEqual([accessOnly]);
     await page.locator(`[data-action="revoke-standing-grant"][data-id="host:api.example.com"]`).click();
-    await expect(page.locator(".confirm-popover")).toContainText("host api.example.com");
+    await expect(page.locator(".confirm-popover")).toContainText("Host api.example.com");
     await page.locator(".confirm-popover .confirm").click();
-    await expect(rows).toHaveCount(5);
+    await expect(rows).toHaveCount(7);
     expect(await readFile(store, "utf8")).not.toContain("api.example.com");
     await page.locator('[data-action="revoke-all-standing-grants"]').click();
     await page.locator(".confirm-popover .confirm").click();

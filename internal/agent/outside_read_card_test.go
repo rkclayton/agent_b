@@ -135,9 +135,10 @@ func TestTheOutsideReadCardShowsTheScriptAndOnceIsOnce(t *testing.T) {
 	if args["source"] != source || !strings.Contains(human.Happened, "outside the folder") || !strings.Contains(human.Happened, outside) {
 		t.Fatalf("the card must carry the script and say why: args=%v human=%+v", args, human)
 	}
-	// item 34w: this card draws Always / Once / No; "for this chat" is not on it.
-	if err := runner.gate.Decide(s.ID, "first:operator", "session"); err == nil {
-		t.Fatal("the outside-folder card accepted a chat grant it does not offer")
+	// Item 3az offers the existing chat grant alongside once and folder trust.
+	choices := asked["approval_choices"].([][]string)
+	if len(choices) != 4 || choices[1][0] != "session" {
+		t.Fatalf("choices=%v", choices)
 	}
 	if err := runner.gate.Decide(s.ID, "first:operator", "once"); err != nil {
 		t.Fatal(err)

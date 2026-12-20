@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -49,7 +50,7 @@ func cardChoices(args map[string]any, grant StandingGrant) map[string]bool {
 	// the outside-folder card draws Always / Once / No only when it names a folder
 	// (approvalChoices); otherwise it draws the general choices.
 	if outside, _ := args["outside_folder_card"].(bool); outside && folders > 0 {
-		return map[string]bool{"folder": true, "once": true, "deny": true}
+		return map[string]bool{"folder": true, "session": true, "once": true, "deny": true}
 	}
 	// "approve" is "Always allow this exact scope" where the card offers a scope,
 	// and a plain yes for this call where it does not (the paired phone sends it
@@ -66,6 +67,7 @@ type StandingGrant struct {
 	Kind     string `json:"kind"`
 	Subject  string `json:"subject"`
 	PathType string `json:"path_type,omitempty"`
+	Since    string `json:"since,omitempty"`
 	// Tool and Card (item 34w): an "Always allow" is kept for the tool and the
 	// kind of card it was given on. A grant saved before them has neither and
 	// keeps matching as it always did.
@@ -170,18 +172,36 @@ func (g *Gate) WaitCredential(ctx context.Context, s *session.Session, runID, ca
 		return denied
 	}
 	grantKey := entry.Name + "\x00" + entry.Kind + "\x00" + entry.Origin + "\x00" + entry.StoredAt
+	grant := StandingGrant{}
+	if g.standingPath != "" && !s.ExternalContentSeen() && destination != "" {
+		grant = StandingGrant{ID: fmt.Sprintf("credential|%x", sha256.Sum256([]byte(grantKey+"\x00"+destination))), Kind: "key", Subject: entry.Name + " -> " + destination, Tool: "credential", Card: "policy"}
+		if g.hasStandingGrant(grant.ID) {
+			return nil
+		}
+	}
 	if s.CredentialApproved(grantKey, time.Now(), cfg.Hours()) {
 		return nil
 	}
 	g.sequenceMu.Lock()
-	wait, cleanup := g.beginWait(s, runID, callID, approvalCredential, StandingGrant{})
+	wait, cleanup := g.beginWait(s, runID, callID, approvalCredential, grant)
 	wait.name = "credential"
 	wait.allowed = map[string]bool{"session": true, "once": true, "deny": true, "approve": true}
-	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, map[string]any{"call_id": callID, "name": "credential", "kind": "credential", "args": args, "boundary_escape": false}))
+	data := map[string]any{"call_id": callID, "name": "credential", "kind": "credential", "args": args, "boundary_escape": false}
+	if grant.ID != "" {
+		data["standing_grant"] = grant
+	}
+	if s.ExternalContentSeen() {
+		data["outside_source"] = s.OutsideSource()
+		if data["outside_source"] == "" {
+			data["outside_source"] = "outside content"
+		}
+	}
+	data["approval_choices"] = orderedApprovalChoices(data, grant, wait.allowed)
+	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, data))
 	g.sequenceMu.Unlock()
 	defer cleanup()
 	decision, err := g.awaitDecision(ctx, s, runID, callID, wait)
-	if err != nil || (decision != "once" && decision != "session") {
+	if err != nil || (decision != "once" && decision != "session" && !(decision == "approve" && grant.ID != "")) {
 		return denied
 	}
 	if decision == "session" {
@@ -245,10 +265,10 @@ func (g *Gate) WaitPolicyDecision(ctx context.Context, s *session.Session, runID
 		return g.refuseUnattended(s, runID, callID, boundaryPolicy, name, args), nil
 	}
 	grant := standingGrant(s, name, args, "policy")
-	if g.standingPath == "" || args["skill_path"] != nil {
+	if g.standingPath == "" || args["skill_path"] != nil || s.ExternalContentSeen() {
 		grant = StandingGrant{}
 	}
-	if grant.ID != "" && (g.hasStandingGrant(grant.ID) || g.hasLegacyStandingGrant(grant)) {
+	if grant.ID != "" && g.matchesStandingGrant(s, name, args, grant) {
 		return "approve", nil
 	}
 	kind := approvalPolicyScopes
@@ -259,7 +279,8 @@ func (g *Gate) WaitPolicyDecision(ctx context.Context, s *session.Session, runID
 	wait, cleanup := g.beginWait(s, runID, callID, kind, grant)
 	wait.name = name
 	wait.allowed = cardChoices(args, grant)
-	g.publishApprovalRequired(s, runID, callID, name, args, false, grant)
+	delete(wait.allowed, "folder")
+	g.publishApprovalRequired(s, runID, callID, name, args, false, grant, wait.allowed)
 	g.sequenceMu.Unlock()
 	defer cleanup()
 	return g.awaitDecision(ctx, s, runID, callID, wait)
@@ -278,10 +299,10 @@ func (g *Gate) WaitBoundaryDecision(ctx context.Context, s *session.Session, run
 	}
 	grant := standingGrant(s, name, args, "boundary")
 	once, _ := args["untrusted_operator_confirmation"].(bool)
-	if g.standingPath == "" || once {
+	if g.standingPath == "" || once || s.ExternalContentSeen() {
 		grant = StandingGrant{}
 	}
-	if grant.ID != "" && (g.hasStandingGrant(grant.ID) || g.hasLegacyStandingGrant(grant)) {
+	if grant.ID != "" && g.matchesStandingGrant(s, name, args, grant) {
 		return "approve", nil
 	}
 	kind := approvalFileScopes
@@ -297,10 +318,13 @@ func (g *Gate) WaitBoundaryDecision(ctx context.Context, s *session.Session, run
 	if !once {
 		_, wait.folder = args["outside_folders"]
 		wait.allowed = cardChoices(args, grant)
+		if s.ExternalContentSeen() {
+			delete(wait.allowed, "folder")
+		}
 	} else {
 		wait.allowed = map[string]bool{"once": true, "session": true, "deny": true, "approve": true}
 	}
-	g.publishApprovalRequired(s, runID, callID, name, args, true, grant)
+	g.publishApprovalRequired(s, runID, callID, name, args, true, grant, wait.allowed)
 	g.sequenceMu.Unlock()
 	defer cleanup()
 	return g.awaitDecision(ctx, s, runID, callID, wait)
@@ -318,7 +342,7 @@ func (g *Gate) WaitCycleDecision(ctx context.Context, s *session.Session, runID,
 	wait.name = "run.cycle"
 	wait.allowed = map[string]bool{"continue": true, "stop": true}
 	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, events.WithHuman(events.ApprovalRequired, map[string]any{
-		"call_id": callID, "name": "run.cycle", "kind": "cycle", "args": args, "boundary_escape": false,
+		"call_id": callID, "name": "run.cycle", "kind": "cycle", "args": args, "boundary_escape": false, "approval_choices": [][]string{{"continue", "Continue"}, {"stop", "Stop"}},
 	})))
 	g.sequenceMu.Unlock()
 	defer cleanup()
@@ -360,7 +384,7 @@ func (g *Gate) beginWait(s *session.Session, runID, callID string, kind approval
 	return wait, cleanup
 }
 
-func (g *Gate) publishApprovalRequired(s *session.Session, runID, callID, name string, args map[string]any, boundary bool, grant StandingGrant) {
+func (g *Gate) publishApprovalRequired(s *session.Session, runID, callID, name string, args map[string]any, boundary bool, grant StandingGrant, allowed map[string]bool) {
 	data := map[string]any{
 		"call_id":         callID,
 		"name":            name,
@@ -370,7 +394,33 @@ func (g *Gate) publishApprovalRequired(s *session.Session, runID, callID, name s
 	if grant.ID != "" {
 		data["standing_grant"] = grant
 	}
+	if s.ExternalContentSeen() {
+		data["outside_source"] = s.OutsideSource()
+		if data["outside_source"] == "" {
+			data["outside_source"] = "outside content"
+		}
+	}
+	data["approval_choices"] = orderedApprovalChoices(data, grant, allowed)
 	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, events.WithHuman(events.ApprovalRequired, data)))
+}
+
+// orderedApprovalChoices supplies the same decisions to desktop and phone.
+func orderedApprovalChoices(data map[string]any, grant StandingGrant, allowed map[string]bool) [][]string {
+	args, _ := data["args"].(map[string]any)
+	if args["instruction_edit"] == true {
+		return [][]string{{"once", "Apply"}, {"deny", "Dismiss"}}
+	}
+	choices := [][]string{{"once", "Allow once"}}
+	if allowed["session"] {
+		choices = append(choices, []string{"session", "For this chat"})
+	}
+	if allowed["folder"] {
+		choices = append(choices, []string{"folder", "Always: this folder"})
+	} else if grant.ID != "" {
+		label := map[string]string{"command": "this command", "folder": "this path", "host": "this host", "repo": "this repo", "connector": "this connector", "key": "this key here"}[grant.Kind]
+		choices = append(choices, []string{"always", "Always: " + label})
+	}
+	return append(choices, []string{"deny", "Deny"})
 }
 
 func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, callID string, wait *approvalWait) (string, error) {
@@ -470,6 +520,10 @@ func (g *Gate) AnswerQuestion(sessionID, callID, answer string) error {
 }
 
 func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) error {
+	explicitAlways := decision == "always"
+	if explicitAlways {
+		decision = "approve"
+	}
 	if !validApprovalDecision(decision) {
 		return fmt.Errorf("decision must be approve, once, run, session, folder, operator_mode, or deny")
 	}
@@ -478,6 +532,9 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 	wait, ok := g.waiting[approvalKey(sessionID, callID)]
 	if !ok {
 		return fmt.Errorf("approval not found")
+	}
+	if explicitAlways && wait.grant.ID == "" {
+		return fmt.Errorf("this card does not offer Always")
 	}
 	if wait.scopeKind == approvalPhoto {
 		return fmt.Errorf("the linked phone answers this photo request")
@@ -494,7 +551,7 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 	if decision == "session" && wait.scopeKind == approvalNoScopes {
 		return fmt.Errorf("decision %s requires a scoped approval", decision)
 	}
-	if wait.scopeKind == approvalCredential && decision != "session" && decision != "once" && decision != "deny" {
+	if wait.scopeKind == approvalCredential && decision != "session" && decision != "once" && decision != "deny" && !(decision == "approve" && wait.grant.ID != "") {
 		return fmt.Errorf("credential decision must be session, once, or deny")
 	}
 	if decision == "operator_mode" && wait.scopeKind != approvalShellScopes {
@@ -547,9 +604,49 @@ func (g *Gate) hasLegacyStandingGrant(grant StandingGrant) bool {
 	return ok && saved.Tool == "" && saved.Card == ""
 }
 
+// A saved path or host approval from before exact command and service scopes
+// retains its original reach. New grants use the current scope.
+func (g *Gate) matchesStandingGrant(s *session.Session, name string, args map[string]any, grant StandingGrant) bool {
+	if g.hasStandingGrant(grant.ID) || g.hasLegacyStandingGrant(grant) {
+		return true
+	}
+	if grant.Kind != "command" && args["approval_host"] == nil {
+		return false
+	}
+	priorArgs := make(map[string]any, len(args))
+	for k, v := range args {
+		if k != "command" && k != "source" && k != "approval_host" {
+			priorArgs[k] = v
+		}
+	}
+	prior := standingGrant(s, name, priorArgs, grant.Card)
+	return prior.ID != "" && (g.hasStandingGrant(prior.ID) || g.hasLegacyStandingGrant(prior))
+}
+
 func standingGrant(s *session.Session, name string, args map[string]any, card string) StandingGrant {
 	kind, subject := "", ""
-	for _, candidate := range []struct{ key, kind string }{{"repo", "repo"}, {"path", "folder"}, {"host", "host"}, {"url", "host"}} {
+	if args["instruction_edit"] == true || args["skill_path"] != nil {
+		return StandingGrant{}
+	}
+	command, _ := args["command"].(string)
+	if command == "" {
+		command, _ = args["source"].(string)
+	}
+	if command != "" && (strings.HasPrefix(name, "shell") || strings.HasPrefix(name, "run_script") || strings.HasPrefix(name, "process")) {
+		if args["environment"] != nil {
+			return StandingGrant{}
+		}
+		workspace, _ := s.WorkspaceLocation()
+		scope := make(map[string]any, len(args))
+		for k, v := range args {
+			if k != "purpose" && k != "reason" {
+				scope[k] = v
+			}
+		}
+		raw, _ := json.Marshal(scope)
+		return StandingGrant{ID: fmt.Sprintf("%s|%s|command:%x", card, name, sha256.Sum256(append([]byte(workspace+"\x00"), raw...))), Kind: "command", Subject: command, Tool: name, Card: card}
+	}
+	for _, candidate := range []struct{ key, kind string }{{"repo", "repo"}, {"approval_host", "host"}, {"path", "folder"}, {"host", "host"}, {"url", "host"}} {
 		if value, ok := args[candidate.key].(string); ok && strings.TrimSpace(value) != "" {
 			kind, subject = candidate.kind, strings.TrimSpace(value)
 			break
@@ -618,6 +715,12 @@ func (g *Gate) saveStandingGrant(grant StandingGrant) error {
 	if grants == nil {
 		grants = map[string]StandingGrant{}
 		all[g.profile()] = grants
+	}
+	if _, exists := grants[grant.ID]; !exists && len(grants) >= 4096 {
+		return fmt.Errorf("remembered approvals full; revoke one or allow once")
+	}
+	if grant.Since == "" {
+		grant.Since = time.Now().UTC().Format(time.RFC3339)
 	}
 	grants[grant.ID] = grant
 	return g.writeGrantCatalog(all)

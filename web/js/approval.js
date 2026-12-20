@@ -8,17 +8,18 @@ export function shellGrantApproval(data = {}) {
 }
 
 export function approvalChoices(data = {}) {
-	if (data.args?.instruction_edit) return [["once", "Apply"], ["deny", "Dismiss"]];
-	if (data.name === "worktree.change" && data.args?.worktree_mutation) return [["once", "Run once"], ["deny", "No"]];
-	if (data.args?.untrusted_operator_confirmation) return [["once", "Run once"], ["session", "Don't ask again in this chat"], ["deny", "No"]];
-	if (data.kind === "credential") return [["session", "Yes, for this chat"], ["once", "Just once"], ["deny", "No"]];
-	if (data.kind === "cycle" || data.name === "run.cycle") return [["continue", "Continue"], ["stop", "Stop"]];
-	// the folder question is three buttons; Always trusts the folder
-	// and everything under it, as the folder choice always has.
-	if (data.args?.outside_folder_card && data.args.outside_folders?.length) return [["folder", "Always"], ["once", "Once"], ["deny", "No"]];
-	const folders = Array.isArray(data.args?.outside_folders) ? data.args.outside_folders : [];
-	const trust = folders.length ? [["folder", `Never ask for ${folders.join(", ")}`]] : [];
-	return [...(data.standing_grant ? [["approve", "Always allow this exact scope"]] : []), ["session", "Yes, for this chat"], ["once", "Just once"], ...trust, ["deny", "No"]];
+    if (Array.isArray(data.approval_choices)) return data.approval_choices;
+    if (data.args?.instruction_edit) return [["once", "Apply"], ["deny", "Dismiss"]];
+    if (data.kind === "cycle" || data.name === "run.cycle") return [["continue", "Continue"], ["stop", "Stop"]];
+    const choices = [["once", "Allow once"], ["session", "For this chat"]];
+    if (!data.args?.untrusted_operator_confirmation) {
+        if (data.args?.outside_folders?.length) choices.push(["folder", "Always: this folder"]);
+        else if (data.standing_grant) {
+            const thing = { command: "this command", folder: "this path", host: "this host", repo: "this repo", connector: "this connector", key: "this key here" }[data.standing_grant.kind] || "this target";
+            choices.push(["approve", `Always: ${thing}`]);
+        }
+    }
+    return [...choices, ["deny", "Deny"]];
 }
 
 // what a card says when a proposal binds a credential or moves a bound
@@ -188,34 +189,6 @@ export function commandPurpose(value) {
 
 export const COMMAND_PREVIEW_LINES = 3;
 
-function commandBlock(document, text) {
-	const wrap = document.createElement("div");
-	wrap.className = "approval-command";
-	const pre = document.createElement("pre");
-	const lines = text.split(/\r?\n/);
-	const clipped = lines.length > COMMAND_PREVIEW_LINES;
-	const preview = lines.slice(0, COMMAND_PREVIEW_LINES).join("\n");
-	pre.textContent = clipped ? preview : text;
-	wrap.append(pre);
-	if (clipped) {
-		const more = document.createElement("button");
-		more.type = "button";
-		more.className = "approval-command-more";
-		const hidden = lines.length - COMMAND_PREVIEW_LINES;
-		const closed = `+${hidden} ${hidden === 1 ? "line" : "lines"}`;
-		more.textContent = closed;
-		more.setAttribute("aria-expanded", "false");
-		more.onclick = () => {
-			const open = more.getAttribute("aria-expanded") !== "true";
-			pre.textContent = open ? text : preview;
-			more.textContent = open ? "Fewer lines" : closed;
-			more.setAttribute("aria-expanded", String(open));
-		};
-		wrap.append(more);
-	}
-	return wrap;
-}
-
 // item 35a: one shape for every card that asks before a command runs, top to bottom — who wants
 // it, the agent's sentence, the command in its box with ONE expander for the rest of it and where it
 // runs, the reason line only when outside content is why, and the choices as buttons.
@@ -253,7 +226,7 @@ function createCommandCard(document, data, parts, options) {
 		const more = document.createElement("button");
 		more.type = "button";
 		more.className = "approval-command-more";
-		const label = [clipped ? `all ${lines.length} lines` : "", parts.where.length ? "where it runs" : ""].filter(Boolean).join(" · ");
+		const label = "Details";
 		more.textContent = `▸ ${label}`;
 		more.setAttribute("aria-expanded", "false");
 		more.onclick = () => {
@@ -279,10 +252,11 @@ function createCommandCard(document, data, parts, options) {
 			const button = document.createElement("button");
 			button.type = "button";
 			button.textContent = label;
-			button.className = decision === "once" ? "default go" : decision === "deny" ? "no" : "quiet";
-			if (decision === "once") button.autofocus = true;
+			const primary = decision === "once" || decision === "continue";
+            button.className = primary ? "default go" : ["deny", "stop"].includes(decision) ? "no" : "quiet";
+            if (primary) button.autofocus = true;
 			// Enter never chooses to stop asking: only a deliberate click or Space does.
-			if (decision === "session") button.onkeydown = (event) => { if (event.key === "Enter") event.preventDefault(); };
+			if (["session", "approve", "always", "folder"].includes(decision)) button.onkeydown = (event) => { if (event.key === "Enter") event.preventDefault(); };
 			button.onclick = () => options.decide(data.call_id, decision);
 			actions.append(button);
 		}
@@ -303,65 +277,37 @@ function approvalParts(data) {
 	const { command, source, purpose, ...rest } = args;
 	const where = [];
 	if (args.working_folder) where.push(`Runs in ${args.working_folder}`);
-	const shown = Object.fromEntries(Object.entries(rest).filter(([key]) => key !== "working_folder"));
+	const shown = Object.fromEntries(Object.entries(rest).filter(([key]) => key !== "working_folder" && key !== "command_scope"));
 	if (Object.keys(shown).length) where.push(JSON.stringify(shown, null, 2));
 	if (data.standing_grant) where.push(`Always covers ${data.standing_grant.kind}: ${data.standing_grant.subject}`);
 	where.push(`${data.name} is restricted by your approval rules.`);
-	return { confirmation: false, who: commandWho(data.name, args.from_helper), purpose: commandPurpose(purpose), command: String(command ?? source ?? ""), where, why: "" };
+	return { confirmation: false, who: commandWho(data.name, args.from_helper), purpose: commandPurpose(purpose), command: String(command ?? source ?? ""), where, why: data.outside_source ? askingBecause(data.outside_source) : "" };
 }
 
-function createCommandConfirmation(document, data, wording, options) {
-	const content = document.createElement("section");
-	content.className = "approval-card chat-approval command-confirmation";
-	if (data.boundary_escape) content.classList.add("alarm");
-	const request = document.createElement("strong");
-	request.textContent = wording.request;
-	const reason = document.createElement("span");
-	reason.className = "approval-reason";
-	reason.textContent = wording.reason;
-	const body = document.createElement("div");
-	body.className = "approval-body";
-	body.append(reason, commandBlock(document, wording.command));
-	content.append(request, body);
-	const folder = document.createElement("span");
-	folder.className = "approval-folder";
-	folder.textContent = wording.folder;
-	body.append(folder);
-	if (wording.purpose) {
-		const purpose = document.createElement("span");
-		purpose.className = "approval-purpose";
-		purpose.textContent = `Agent says: ${wording.purpose}`;
-		body.append(purpose);
-	}
-	if (wording.detail) {
-		const technical = document.createElement("details");
-		technical.className = "approval-command-review";
-		const summary = document.createElement("summary");
-		summary.textContent = "Launch details";
-		const pre = document.createElement("pre");
-		pre.textContent = wording.detail;
-		technical.append(summary, pre);
-		body.append(technical);
-	}
-	if (!options.replay && options.decide) {
-		const actions = document.createElement("div");
-		actions.className = "approval-actions";
-		for (const [decision, label] of approvalChoices(data)) {
-			const button = document.createElement("button");
-			button.type = "button";
-			button.textContent = label;
-			if (decision === "once" && data.name !== "worktree.change") {
-				button.className = "default";
-				button.autofocus = true;
-			}
-			// Enter never chooses to stop asking: only a deliberate click or Space does.
-			if (decision === "session") button.onkeydown = (event) => { if (event.key === "Enter") event.preventDefault(); };
-			button.onclick = () => options.decide(data.call_id, decision);
-			actions.append(button);
-		}
-		content.append(actions);
-	}
-	return content;
+function permissionParts(data, wording) {
+    const args = data.args || {};
+    let who = "Agent_b wants your approval";
+    let detail = wording.detail || wording.command || "";
+    if (data.kind === "credential") {
+        who = "Agent_b wants to use a saved credential";
+        detail = `${args.credential || ""} -> ${args.destination || ""}`;
+    } else if (args.outside_folder_card) who = "Agent_b wants to work outside its folder";
+    else if (data.name === "call_service") {
+        who = "Agent_b wants to call a service";
+        if (!args.connector) detail = [args.method, args.approval_host || args.url || args.service, args.path].filter(Boolean).join(" ");
+    } else if (data.name === "worktree.change") who = "Agent_b wants to change a worktree";
+    else if (args.instruction_edit) {
+        who = "Agent_b suggests an instruction edit";
+        detail = `After\n${args.after || ""}\n\nBefore\n${args.before || "—"}`;
+    } else if (data.kind === "cycle" || data.name === "run.cycle") {
+        who = "Agent_b has been working for a while";
+        detail = args.detail || wording.detail;
+    }
+    const where = [wording.reason, wording.question, wording.folder, data.kind === "credential" && args.call].filter(Boolean);
+    if (data.name === "call_service" && !args.connector) where.push(JSON.stringify(args, null, 2));
+    if (args.outside_folders?.length) where.push(args.outside_folders.join("\n"));
+    if (data.standing_grant) where.push(`Always covers ${data.standing_grant.kind}: ${data.standing_grant.subject}`);
+    return { who, purpose: commandPurpose(args.purpose) || wording.request, command: String(detail), where, why: data.outside_source || args.outside_source ? askingBecause(data.outside_source || args.outside_source) : "" };
 }
 
 export function approvalDecisionText(decision) {
@@ -415,17 +361,16 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 	}
 	if (data.args?.untrusted_operator_confirmation) return createCommandCard(document, data, confirmationParts(data, wording), options);
 	if (commandApproval(data)) return createCommandCard(document, data, approvalParts(data), options);
-	if (data.name === "worktree.change" && data.args?.worktree_mutation) {
-		return createCommandConfirmation(document, data, wording, options);
-	}
+	if (data.kind !== "question") return createCommandCard(document, data, permissionParts(data, wording), options);
 	const content = document.createElement("section");
-	content.className = "approval-card chat-approval";
-	if (data.kind === "question") content.classList.add("question");
+	content.className = "approval-card chat-approval command-card question";
 	if (data.boundary_escape) content.classList.add("alarm");
 	const title = document.createElement("span");
-	title.textContent = wording.title;
+	title.className = "command-who";
+    title.textContent = "Agent_b asks a question";
 	const request = document.createElement("strong");
-	request.textContent = wording.request;
+	request.className = "command-say";
+    request.textContent = wording.request;
 	const reason = document.createElement("span");
 	reason.textContent = wording.reason;
 	// a card with no title or reason draws only its one line.
@@ -436,45 +381,21 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 		question.textContent = wording.question;
 		content.append(question);
 	}
-	if (data.kind === "credential") {
-	 const rows=document.createElement("dl");rows.className="credential-approval-fields";
-	 for(const [label,value] of [["credential",`${data.args?.credential || ""} · ${data.args?.credential_kind || ""}`],["goes to",data.args?.destination || ""],["for",data.args?.call || ""]]) { const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value;rows.append(dt,dd); } content.append(rows);
-	}
-	const technical = document.createElement("details");
-	if (data.args?.untrusted_operator_confirmation) technical.className = "approval-command-review";
-	if (data.args?.instruction_edit) technical.open = true;
-	const summary = document.createElement("summary");
-	summary.textContent = data.args?.instruction_edit ? "Before and after" : data.args?.untrusted_operator_confirmation ? "Command and working folder" : "Approval required";
-	const pre = document.createElement("pre");
-	pre.textContent = wording.detail;
-	technical.append(summary, pre);
-	if(data.kind !== "credential") content.append(technical);
 	if (!options.replay && options.decide) {
 		const actions = document.createElement("div");
-		actions.className = "approval-actions";
-		if (data.kind === "question") {
+		actions.className = "approval-actions command-actions";
+		{
 			for (const choice of data.choices || []) {
 				const button = document.createElement("button"); button.type = "button"; button.textContent = choice;
 				button.onclick = () => options.decide(data.call_id, "", choice); actions.append(button);
 			}
 			const answer = document.createElement("input"); answer.type = "text"; answer.maxLength = 4000; answer.placeholder = "Your answer";
-			const send = document.createElement("button"); send.type = "button"; send.textContent = "Send";
+			const send = document.createElement("button"); send.type = "button"; send.textContent = "Send"; send.className = "default go";
 			send.onclick = () => { if (answer.value.trim()) options.decide(data.call_id, "", answer.value.trim()); };
 			answer.onkeydown = (event) => { if (event.key === "Enter") send.click(); };
 			actions.append(answer, send); content.append(actions); return content;
 		}
-		for (const [decision, label] of approvalChoices(data)) {
-			const button = document.createElement("button");
-			button.type = "button";
-			button.textContent = label;
-			if (decision === "session" || decision === "continue" || decision === "folder") {
-				button.className = "default";
-				button.autofocus = true;
-			}
-			button.onclick = () => options.decide(data.call_id, decision);
-			actions.append(button);
-		}
-		content.append(actions);
+
 	}
 	return content;
 }

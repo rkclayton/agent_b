@@ -916,6 +916,13 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	}
 	if name == "call_service" {
 		eventArgs["approval_action"] = callServiceApprovalAction(args)
+		if service, ok := cfg.Services[fmt.Sprint(args["service"])]; ok && service.BaseURL != "" {
+			eventArgs["approval_host"] = service.BaseURL
+		} else if target, ok := args["service"].(string); ok {
+			if parsed, err := url.Parse(target); err == nil && parsed.Host != "" {
+				eventArgs["approval_host"] = parsed.Host
+			}
+		}
 	}
 	command, _ := args["command"].(string)
 	if name == "call_service" || (name == "shell" && tools.DirectSSHCommand(command)) {
@@ -1226,6 +1233,11 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 	}
 	if command != "" {
 		overrideArgs["command"] = command
+		raw, _ := json.Marshal(args)
+		overrideArgs["command_scope"] = fmt.Sprintf("%x", sha256.Sum256(raw))
+		if args["environment"] != nil {
+			overrideArgs["environment"] = "[redacted]"
+		}
 	}
 	if path != "" {
 		overrideArgs["path"] = path

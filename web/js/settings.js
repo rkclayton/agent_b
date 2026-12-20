@@ -181,6 +181,7 @@ let skillPreviewPath = "";
 let workspaceState = [];
 let registeredFolders = [];
 let rememberedApprovals = null;
+let grantKindFilter = "all";
 let permissionProfile = "";
 let permissionsRequest = 0;
 let operatorFileState = { attachment_files: 0, attachment_bytes: 0, instruction_found: [] };
@@ -865,7 +866,7 @@ function settingsPageContext(active) {
   const currentProfile = (store.profiles || store.config.profiles)?.active || "";
   const currentPermissions = permissionProfile === currentProfile;
   return {
-    active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], actionDrafts, skillPreview, shareableNotes, languageSetup,
+    active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], grantKindFilter, actionDrafts, skillPreview, shareableNotes, languageSetup,
     memoryFacts: memorySelectionKey === agentMemorySelection().key ? memoryFacts : null, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
     brokerStatus, brokerMessage, brokerAlarm, phoneAccess, phoneAccessOpen, phoneAccessError,
     credentialList, sshHosts, credentialQuery, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
@@ -1722,6 +1723,7 @@ async function click(event) {
   if (deferredSettingsRender) requestAnimationFrame(() => { if (open && deferredSettingsRender) render(); });
   const action = button.dataset.action;
   const id = button.dataset.id;
+  if (action === "grant-kind-filter") { grantKindFilter = id; render(); return; }
   if (action === "kokoro-download") return syncKokoro("POST");
   if (action === "kokoro-cancel" || action === "kokoro-remove") return syncKokoro("DELETE", action === "kokoro-cancel");
   if (action === "confirm-cancel") return void cancelConfirmation();

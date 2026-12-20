@@ -295,6 +295,8 @@ See the [photo request vectors](photo-requests-v1-vectors.json).
 
 `tool` carries the path segment as a `name` field for the same reason: the route set is closed.
 
+Approval cards may carry `data.approval_choices`, ordered pairs of decision and display label. Draw them in that order. `always` explicitly saves the offered `standing_grant`; legacy phone `approve` remains a one-call yes. `folder` trusts the folder named on the card. A standing grant of kind `command` is scoped to the exact command and invocation, `key` to the credential revision and destination. `since` is the UTC creation timestamp when available.
+
 For a question card, `approve` passes its nonempty `answer` through
 the existing answer handler. The `folder` approval decision is now
 available to a paired device. Revoking the pairing ends its authority.

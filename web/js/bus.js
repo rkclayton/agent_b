@@ -1,6 +1,5 @@
 import { requestFamily } from "./request-family.js";
 import { compareWithServer } from "./build-check.js";
-import { createOperatorReconciler } from "./operator-reconcile.js";
 import { navigationEventSourceConstructed, navigationEventSourceOpened, navigationSnapshotStarted, navigationStateFetchEnded, navigationStateFetchStarted } from "./navigation-telemetry.js";
 import { acquireBrowserSessionToken } from "./browser-session.js";
 import { speech } from "./response-actions.js";
@@ -13,8 +12,8 @@ export const store = {
   agent_connection_changes: {}, profiles: { active: "", names: [] },
   build: { tag: "", commit: "unknown", dirty: false, known: false, source: "unknown", display: "unknown" }, signature: {},
   update: { enabled: false, checking: false, available: false, installing: false },
-  mutation_token: browserMutationToken, shell_credential: { stored: false, stored_at: "" },
-  shell_identity: { fallback: false, operator_approval_required: false, operator_context: false, reason: "", since: "" }, replay: false,
+  mutation_token: browserMutationToken,
+  replay: false,
   // false until the first full snapshot is applied. Empty-state text
   // (no agent, an empty transcript, no activity) waits for it, so a reload or a
   // slow server never shows "nothing here" when there is something.
@@ -32,18 +31,6 @@ function indexChat(session) {
   if (session) chatIndexes.set(session, index);
   return index;
 }
-const operatorReconciler = createOperatorReconciler({
-  readState: async () => {
-    const path = "/api/state?session=-";
-	const sample = navigationStateFetchStarted(path);
-    try {
-	  const response = await fetch(path, { cache: "no-store" });
-      if (!response.ok) throw new Error(`state reconciliation failed: HTTP ${response.status}`);
-      return response.json();
-    } finally { navigationStateFetchEnded(sample); }
-  },
-  applyIdentity: (identity) => reduce({ type: "shell.identity", data: identity }),
-});
 export function subscribe(fn) { listeners.add(fn); fn(store, { type: "init" }); return () => listeners.delete(fn); }
 export function subscribeBeforePatch(fn) { beforePatchListeners.add(fn); return () => beforePatchListeners.delete(fn); }
 function notify(event) { for (const fn of listeners) fn(store, event); }
@@ -103,7 +90,6 @@ export function reduce(event) {
     // gains a closed session; only what the operator is LOOKING at changes.
     store.selection.session_id = mine && chosen.closed ? selected : store.active;
     persistSelection();
-    operatorReconciler.observed();
     speech.configureKokoro(
       (body, signal) => api("/api/speech/kokoro/speak", body, "POST", { signal, audio: true }),
       () => { void api("/api/speech/kokoro?action=warm").catch(() => {}); },
@@ -143,9 +129,6 @@ export function reduce(event) {
         if (!store.connections.some(connection => connection.id === id && (id === "installed-local" || connection.start_command_set))) delete store.model_states[id];
       }
       store.profiles = data.profiles || data.config.profiles || store.profiles;
-      if (typeof data.config.shell?.operator_context === "boolean") {
-        store.shell_identity = { ...(store.shell_identity || {}), operator_context: data.config.shell.operator_context };
-      }
       break;
     // the one state every connection lamp reads.
     case "connection.health": store.connection_health = { ...(store.connection_health || {}), [data.connection_id]: data.health }; break;
@@ -155,8 +138,6 @@ export function reduce(event) {
       if (data.status === "pending" && data.change?.agent_id) store.agent_connection_changes[data.change.agent_id] = data.change;
       else if (data.agent_id) delete store.agent_connection_changes[data.agent_id];
       break;
-    case "shell.identity": store.shell_identity = data; operatorReconciler.observed(); break;
-    case "shell.credential": store.shell_credential = data; break;
     case "update.changed": store.update = data; break;
     // item 36r: a close or an update asked while a run is in session; app-close.js asks him.
     case "app.close_asked": if (!store.replay && typeof window !== "undefined") window.dispatchEvent(new CustomEvent("agentb-app-close-asked", { detail: data })); break;
@@ -167,11 +148,6 @@ export function reduce(event) {
       if (data.operation === "activity" && data.last_activity && store.sessions[data.session_id]) {
         store.sessions[data.session_id].last_activity = data.last_activity;
       }
-      break;
-    case "operator.context":
-      store.shell_identity = { ...store.shell_identity, operator_context: !!data.enabled,
-        operator_context_expires_at: data.expires_at || "", reason: data.enabled ? data.reason || store.shell_identity.reason : "" };
-      operatorReconciler.observed();
       break;
     case "scheduled.jobs_changed":
       break;
@@ -526,7 +502,6 @@ source.onopen = () => {
   const connection = document.getElementById("connection");
   if (reconnected && connection) { connection.textContent = "reconnected"; connection.className = ""; setTimeout(() => { connection.textContent = ""; }, 3000); }
   reconnected = true;
-  void operatorReconciler.reconcile().catch(() => {});
 };
 source.onerror = () => { const connection = document.getElementById("connection"); if (connection) { connection.textContent = "connection lost — retrying"; connection.className = "alarm"; } };
 function applyServerEvent(event) {
@@ -549,9 +524,5 @@ function applyServerEvent(event) {
   }
 }
 source.onmessage = applyServerEvent;
-for (const type of ["snapshot", "projection.patch", "connection.probed", "connection.health", "config.changed", "agent.connection_change", "shell.identity", "shell.credential", "operator.context", "chat.list.patch", "scheduled.jobs_changed", "update.changed", "app.close_asked"])
+for (const type of ["snapshot", "projection.patch", "connection.probed", "connection.health", "config.changed", "agent.connection_change", "chat.list.patch", "scheduled.jobs_changed", "update.changed", "app.close_asked"])
   source.addEventListener(type, applyServerEvent);
-function reconcileVisibleClient() { if (!document.hidden) void operatorReconciler.reconcile().catch(() => {}); }
-document.addEventListener("visibilitychange", reconcileVisibleClient);
-window.addEventListener("focus", reconcileVisibleClient);
-window.addEventListener("pageshow", reconcileVisibleClient);

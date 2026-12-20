@@ -40,7 +40,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'signing-key-policy.ps1')
 . (Join-Path $PSScriptRoot 'install-root-policy.ps1')
-$displayVersion = '1.81.5'
+$displayVersion = '1.82.0'
 
 if (-not $TestMode -and -not $EmbeddedBundle) {
     Write-Output 'Agent_b installs come from the signed Agent_b-setup.exe on the release page.'
@@ -915,9 +915,6 @@ if ($writeConfig) {
 	[IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 100) + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
 }
 
-if ($config.shell.service_account -and [bool]$config.shell.service_account.enabled) {
-	Write-Host 'FIRST LAUNCH: service identity provisioning is deferred to the single in-app Windows approval'
-}
 if (-not $TestMode) {
 	$installedSignature = Get-AuthenticodeSignature -LiteralPath $installedBinary
 	if (-not $installedSignature.SignerCertificate) { throw 'Installed Agent_b.exe is not signed; release deployment must sign before installation.' }

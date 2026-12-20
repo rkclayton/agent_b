@@ -7,20 +7,13 @@ import (
 	"time"
 
 	"harness/internal/config"
-	"harness/internal/events"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
 
 type promptIdentity = tools.ExecutionIdentity
 
-const (
-	promptIdentityUser        = tools.ExecutionUser
-	promptIdentityOverride    = tools.ExecutionOverride
-	promptIdentityService     = tools.ExecutionService
-	promptIdentityUnavailable = tools.ExecutionUnavailable
-	promptIdentityUnchecked   = tools.ExecutionUnchecked
-)
+const promptIdentityUser = tools.ExecutionUser
 
 // EffectiveRequestFacts is the local capability information that shapes the
 // request. Dispatch still checks the live workspace, grants and identity.
@@ -47,20 +40,7 @@ type effectiveRequestCapabilities struct {
 	accounting config.GlobalContext
 }
 
-func (r *Runner) observeRequestIdentity(settings config.Shell, chat *session.Session, runID string) (observed, unavailable bool) {
-	if !settings.ServiceAccount.Enabled || settings.OperatorContext {
-		return false, false
-	}
-	if err := r.tools.PreflightServiceIdentity(); err != nil {
-		if r.identityInvitation.CompareAndSwap(false, true) {
-			r.bus.Publish(events.New(events.ServiceIdentityUnavailable, chat.ID, runID, serviceIdentityUnavailableData(err.Error())))
-		}
-		return true, true
-	}
-	return true, false
-}
-
-func (r *Runner) effectiveRequestCapabilities(ctx context.Context, chat *session.Session, connection *config.Connection, settings config.Config, scheduled, ownedState, observedIdentity, missingIdentity bool) effectiveRequestCapabilities {
+func (r *Runner) effectiveRequestCapabilities(ctx context.Context, chat *session.Session, connection *config.Connection, settings config.Config, scheduled, ownedState bool) effectiveRequestCapabilities {
 	workspace, _ := chat.WorkspaceLocation()
 	enabled := chat.EnabledTools()
 	if scheduled {
@@ -73,21 +53,13 @@ func (r *Runner) effectiveRequestCapabilities(ctx context.Context, chat *session
 	for _, name := range names {
 		enabled[name] = true
 	}
-	identity := tools.ExecutionPosture(settings.Shell, observedIdentity, missingIdentity)
+	identity := promptIdentityUser
 	facts := EffectiveRequestFacts{
 		At: r.prompt.calendarTime(), Workspace: workspace, Identity: identity,
 		Media:    session.MediaCapabilities(settings, connection, enabled),
 		Approval: settings.Approval.Mode, Scheduled: scheduled,
 		Unattended: r.gate.unattended(chat),
 		Helper:     chat.ParentSessionID != "",
-	}
-	switch identity {
-	case promptIdentityService:
-		facts.Network = "Network boundary: commands under the service identity use loopback, the configured model server and approved network ranges. Direct HTTP tools apply their own destination and credential checks."
-	case promptIdentityOverride:
-		facts.Network = "The temporary run-as-you override uses the user's operating-system access for shell and files. Other grants and credential checks still apply."
-	case promptIdentityUnavailable:
-		facts.Network = "The service identity is unavailable. Actions that depend on it need repaired setup or an authorized identity change."
 	}
 	schemas := r.tools.Schemas(enabled, connection.Context.NCtx)
 	decision := config.DecideImage(settings, enabled["image"], connection.ID)
@@ -117,7 +89,7 @@ func (r *Runner) effectiveRequestCapabilities(ctx context.Context, chat *session
 		references: references, image: decision, accounting: settings.Context,
 	}
 	if scheduled {
-		capabilities.guidance = r.scheduledGuidanceFor(ctx, chat, names, missingIdentity, settings)
+		capabilities.guidance = r.scheduledGuidanceFor(ctx, chat, names, settings)
 	} else {
 		capabilities.guidance = r.interactiveCapabilityGuidance(chat, capabilities)
 	}

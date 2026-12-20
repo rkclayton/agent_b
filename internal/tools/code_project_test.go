@@ -33,7 +33,7 @@ func TestCodeProjectsKeepCanonicalAuthorizedRootsSeparate(t *testing.T) {
 	cfg.Shell.TrustedFolders = []config.TrustedFolder{{Path: second, Source: "settings"}}
 	manager := NewLanguageDiagnostics(NewShell(cfg.Shell), cfg.Tools.Diagnostics)
 	defer manager.Close()
-	registry := New(NewFileIdentity(nil).Wrap(NewCode(manager)))
+	registry := New(NewFileBoundary().Wrap(NewCode(manager)))
 	registry.Configure(cfg)
 	item := testSession(first, "scope", "Scope")
 	item.ToolsEnabled["code"] = true
@@ -175,12 +175,8 @@ func TestLanguageServerResolutionUsesTheEffectivePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", root)
-	if got, err := lspExecutable(lspPosture{}, root, name); err != nil || got != file {
+	if got, err := lspExecutable(root, name); err != nil || got != file {
 		t.Fatalf("desktop executable: %q %v", got, err)
-	}
-	service := lspPosture{active: true, service: config.ShellServiceAccount{Account: "fixture"}}
-	if got, err := lspExecutable(service, root, name); err == nil || got != "" {
-		t.Fatalf("service inherited the desktop path: %q %v", got, err)
 	}
 	if _, _, err := (&LanguageSetup{}).installCommand("python"); err == nil || !strings.Contains(err.Error(), "Install Node.js") {
 		t.Fatalf("missing prerequisites: %v", err)

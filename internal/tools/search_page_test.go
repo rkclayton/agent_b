@@ -28,7 +28,7 @@ func TestSearchContinuationPreservesOrderAndScope(t *testing.T) {
 		}
 	}
 	item := &session.Session{ID: "fixture", Workspace: root}
-	identity := NewFileIdentity(nil)
+	identity := NewFileBoundary()
 	tool := NewSearch(identity.Wrap(NewGrep(cfg.Tools.Grep, cfg.Tools.ListDir)), identity.Wrap(NewGlob(cfg.Tools.FindFiles)))
 	args := map[string]any{"pattern": "^hit", "target": "content"}
 	var got []string

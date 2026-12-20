@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"os/exec"
 	"sort"
 	"strings"
 	"sync"
@@ -82,12 +81,6 @@ func (p *Process) CallAsOperator(ctx context.Context, s *session.Session, args m
 func (p *Process) CallAsOperatorDetailed(ctx context.Context, s *session.Session, args map[string]any) CallDetail {
 	return p.call(ctx, s, args, true)
 }
-func (p *Process) OperatorCommandWith(args map[string]any, additional []string) (OperatorCommand, bool) {
-	if ProcessAction(args) != "start" {
-		return OperatorCommand{}, false
-	}
-	return p.shell.OperatorCommandWith(args, additional)
-}
 
 func ProcessAction(args map[string]any) string {
 	action, valid := args["action"].(string)
@@ -141,35 +134,20 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 		if outside.card != "" {
 			return CallDetail{Content: "command was not started: " + outside.card, OperatorOverrideReason: outside.card, Metadata: outsideMetadata(outside.folders, true)}
 		}
-		if !operator && cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
-			if reason := p.shell.directOperatorReason(launch); reason != "" {
-				return CallDetail{Content: reason, OperatorOverrideReason: reason}
-			}
-		}
 		workspace = launch.directory
-		if operator || cfg.OperatorContext || !cfg.ServiceAccount.Enabled {
-			if err := confirmOperatorExecution(ctx, cfg, s, OperatorInvocation{
-				Tool: "process", Workspace: workspace, Executable: launch.resolved, Arguments: launch.arguments, Args: args,
-			}); err != nil {
-				return CallDetail{Err: declareCause(err, FailureDenied)}
-			}
+		if err := confirmOperatorExecution(ctx, cfg, s, OperatorInvocation{Tool: "process", Workspace: workspace, Executable: launch.resolved, Arguments: launch.arguments, Args: args}); err != nil {
+			return CallDetail{Err: declareCause(err, FailureDenied)}
 		}
 	} else {
 		if denied := deniedCommand(command, cfg.Deny); denied != "" {
 			return CallDetail{Err: fmt.Errorf("command blocked by deny list entry %q", denied)}
 		}
 		outside := outsideCommandDecision(command, s, cfg.TrustedFolders)
-		if !operator && outside.trusted && outside.card == "" && outside.missing == "" && cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
-			operator = true
-		}
-		if !operator && !cfg.ServiceAccount.Enabled && !cfg.OperatorContext && outside.card != "" {
+		if !operator && outside.card != "" {
 			return CallDetail{Content: "command was not started: " + outside.card, OperatorOverrideReason: outside.card, Metadata: outsideMetadata(outside.folders, true)}
 		}
-		if !operator && cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
-			if name := operatorOnlyInterpreter(command, exec.LookPath, operatorHome()); name != "" {
-				reason := name + " runs only as you; needs Run as you"
-				return CallDetail{Content: reason, OperatorOverrideReason: reason}
-			}
+		if err := confirmOperatorExecution(ctx, cfg, s, OperatorInvocation{Tool: "process", Workspace: workspace, Args: args}); err != nil {
+			return CallDetail{Err: declareCause(err, FailureDenied)}
 		}
 	}
 	p.mu.Lock()
@@ -218,7 +196,6 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 	output := newProcessWindow(processOutputLimit)
 	var executable string
 	var proc runningShellProcess
-	var service bool
 	var err error
 	if launch == nil {
 		host := shellHostFor(cfg)
@@ -230,13 +207,13 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 			executed = powerShellUTF8Output + observed
 		}
 		argv := append(append([]string(nil), cfg.Command[1:]...), executed)
-		proc, service, err = p.shell.startBackground(cfg, workspace, argv, output, operator)
+		proc, err = startHarnessBackgroundProcess(executable, argv, workspace, output)
 	} else {
 		executable = launch.resolved
 		output.childEnv = launch.environment
-		proc, service, err = p.shell.startBackgroundExecutable(cfg, executable, workspace, launch.arguments, output, operator)
+		proc, err = startHarnessBackgroundProcess(executable, launch.arguments, workspace, output)
 	}
-	scope := commandExecutionScope(workspace, executable, commandActor(cfg, operator, service))
+	scope := commandExecutionScope(workspace, executable, commandActor())
 	if launch == nil {
 		initial.RetryKey, initial.RetryTarget = retryOperation(command, workspace, scope)
 	} else {
@@ -244,10 +221,6 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 	}
 	initial.RetryScope = scope
 	if err != nil {
-		var required *operatorOverrideRequired
-		if errors.As(err, &required) {
-			return CallDetail{Content: "service-account process was not started: " + required.reason, OperatorOverrideReason: required.reason}
-		}
 		initial.State = "launch_failed"
 		initial.Diagnostic = retryDiagnostic(err.Error())
 		initial.ElapsedMS = time.Since(started).Milliseconds()
@@ -256,7 +229,7 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 	item := &managedProcess{id: id, sessionID: s.ID, runID: runID, command: command, purpose: initial.Purpose, operation: initial.Operation,
 		retryKey: initial.RetryKey, target: initial.RetryTarget, scope: scope, workspace: workspace,
 		state: "running", started: started, process: proc, output: output, done: make(chan struct{}),
-		executionIdentity: launchedIdentity(cfg, service)}
+		executionIdentity: ExecutionUser}
 	if launch != nil {
 		item.directVerificationTarget = launch.verificationTarget()
 	}
@@ -296,7 +269,7 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 		item.treeActive()
 		close(item.done)
 	}()
-	detail := CallDetail{Content: "started " + id, OperatorContext: operator || cfg.OperatorContext, Metadata: map[string]any{"command_outcome": initial}}
+	detail := CallDetail{Content: "started " + id, Metadata: map[string]any{"command_outcome": initial}}
 	identifyExecution(&detail, item.executionIdentity)
 	if launch != nil {
 		detail.Content += "\nWorking directory: " + workspace

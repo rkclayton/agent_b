@@ -21,7 +21,7 @@ Each session has its own log and global events use the Agent_b log. SSE sends to
 but session updates are `projection.patch` envelopes rather than raw domain events. A comment ping is sent every 15 seconds.
 
 On SSE connection, `snapshot` [prompt 3] contains `{sessions:{<id>:SessionSnapshot},connections:[Connection with masked
-key],config,agent_server_changes:{<agent_id>:{agent_id,from,to,requested_at}},replay,build:{tag,commit,dirty,known,source,display,executable_sha256},update:{enabled,checking,current_version,available,version?,notes?,checked_at?,error?,installing},signature,mutation_token,shell_credential:{stored,stored_at},shell_identity:{fallback,operator_approval_required,operator_context,operator_context_expires_at,reason,since},serving_facts,flow:{stages,edges},tools:[{name,description}]}`. The opening SSE snapshot is an incremental chat-list cut: it carries session metadata and current cursors but no retained transcript; records after that cut arrive only as patches. `GET /api/state?session=<id>` carries the same list and up to 50 of the named chat's newest projected entries, within 512 KiB. The desktop snapshot and history page keep tool row summaries. A deferred row carries body bytes when present and requests its full content with `GET /api/sessions/<id>/tool-result?key=<chat-entry-key>` when opened. `GET /api/sessions/<id>/history?before=<index>` returns at most 50 older chat entries with `start`, `before`, and `total`; omitting `before` returns the newest page. `agent_server_changes` contains only queued, not-yet-applied binding changes. `build` identifies the running binary; the shared headers render `tag`, the first seven commit characters, dirty state, and the adjacent signature state. Dirty builds append `+dirty` to the display value, and `executable_sha256` is the hash the signing helper must match before replacement. `update` is the latest passive release-check state; it never exposes asset URLs or starts an install. `signature` is the latest Settings verification result. `mutation_token` is a per-launch browser/CSRF secret required in `X-AgentB-Mutation-Token` on every non-read request; it is not persisted or logged. `replay` is true only for `-replay` connections. The credential status never contains the credential. A paired phone joins with the same bounded metadata snapshots; within one process, reconnect resumes from its last delivered cursor and sends only missed patches. The phone uses `chat.history` for the same 50-entry paging contract.
+key],config,agent_server_changes:{<agent_id>:{agent_id,from,to,requested_at}},replay,build:{tag,commit,dirty,known,source,display,executable_sha256},update:{enabled,checking,current_version,available,version?,notes?,checked_at?,error?,installing},signature,mutation_token,serving_facts,flow:{stages,edges},tools:[{name,description}]}`. The opening SSE snapshot is an incremental chat-list cut: it carries session metadata and current cursors but no retained transcript; records after that cut arrive only as patches. `GET /api/state?session=<id>` carries the same list and up to 50 of the named chat's newest projected entries, within 512 KiB. The desktop snapshot and history page keep tool row summaries. A deferred row carries body bytes when present and requests its full content with `GET /api/sessions/<id>/tool-result?key=<chat-entry-key>` when opened. `GET /api/sessions/<id>/history?before=<index>` returns at most 50 older chat entries with `start`, `before`, and `total`; omitting `before` returns the newest page. `agent_server_changes` contains only queued, not-yet-applied binding changes. `build` identifies the running binary; the shared headers render `tag`, the first seven commit characters, dirty state, and the adjacent signature state. Dirty builds append `+dirty` to the display value, and `executable_sha256` is the hash the signing helper must match before replacement. `update` is the latest passive release-check state; it never exposes asset URLs or starts an install. `signature` is the latest Settings verification result. `mutation_token` is a per-launch browser/CSRF secret required in `X-AgentB-Mutation-Token` on every non-read request; it is not persisted or logged. `replay` is true only for `-replay` connections. A paired phone joins with the same bounded metadata snapshots; within one process, reconnect resumes from its last delivered cursor and sends only missed patches. The phone uses `chat.history` for the same 50-entry paging contract.
 
 ## Shared records
 
@@ -47,7 +47,7 @@ The `project` budget category sits between `system` and `memory`. `session.creat
 instructions, and policy card.
 
 The versioned durable projection is session-scoped only. Top-level snapshot state (`connections`, masked `config`, build identity,
-shell identity and credential status, serving facts, flow, and static tool inventory) remains assembled by its existing runtime owners;
+serving facts, flow, and static tool inventory) remains assembled by its existing runtime owners;
 the global JSONL has no startup seed from which those fields could be reconstructed. A retained transcript is projected directly from its journal through the durable byte offset. The live projection is held in memory; no separate full projection is persisted or cached.
 A snapshot request projects through a captured complete-record boundary; later successful appends are applied once in memory.
 `projection.patch` is `{schema_version:1,session_id,previous_cursor,cursor,operations:[{op:replace|append|upsert|delete,path,value?}]}`.
@@ -158,7 +158,7 @@ B writes to the plans tree and D writes outside the bound plan are refused befor
 A D session's plan/repository resolver remains enforced in operator identity mode, so an identity grant never widens write authority.
 An unbound D session refuses absolute writes and binds a new plan on its first accepted relative write.
 
-Host protection pre-creates `<data-root>/plans`, grants the service account explicit recursive `Modify` there,
+The harness pre-creates `<data-root>/plans`,
 and grants traversal—not list/read/mutation—on the operator data root needed to reach it.
 Reapply and verify Host protections on an existing hardened installation before using D file writes.
 
@@ -221,7 +221,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   if (-not $?) { b }` — at the top level only, never inside quotes, parentheses or script blocks, and the description says so.
   A command that is not PowerShell is run and described exactly as configured.
   The capability probe's findings carry one host line naming which shell backs the tool. `run_script powershell` uses the same resolved interpreter;
-  script source is never rewritten. The service-context network restriction is enforced outside the tool layer;
+  script source is never rewritten. The tool uses the current user network access;
   network reads belong in `web_search` or `fetch_url`. The agent-written-file provenance rule is limited to Windows script hosts (`powershell`/`pwsh`, `cmd`,
   `wscript`, `cscript`, `mshta` and their host-executable suffixes); Python, Node, Go, .NET, and other interpreters are not blocked by that rule.
   Execution-policy bypass remains forbidden. `Set-AuthenticodeSignature`, `signtool`,
@@ -232,7 +232,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   The existing shell also exposes the executable's read-on-demand `browser` subcommand: `& $env:AGENTB_EXE browser` prints the verbs; `start`, `nav`, `eval`, `text`, `screenshot`, `click`, `fill`, `press`, `wait`, and `pick` drive headless Edge through its local DevTools protocol. This registers no tool and adds nothing to the system prompt. Drive results name the acted-on element, title, and address. A screenshot is written under the workspace's `screenshots/`, delivered as a file, and attached to the next model request only on a connection that reads images; the ordinary image bound applies.
 - `remember {note,destination?,name?,operation?,subject?,fact?,reference?,replaces?,project?}` saves a standing rule to memory or a named record outside the prompt. Legacy calls may supply scope. A stored record can be appended to or replaced, and every save reports memory usage. The generated directory at the end of the system message contains names and modification dates. Exact `recall {name,offset?}` returns record content, its untrusted mark, and a byte continuation for larger records. Query results include matching stored record names. Original folder, profile and agent visibility applies to migrated notes. Existing note references still update a visible fact or remove it with an empty note. The current text and up to eight dated revisions commit together. Fragment replacement still accepts an ungrouped note, and removal uses the same removed-notes record as Settings.
   The user memory file follows the operator across profiles. Profiles memory can move existing profile-local user notes. A private custom agent reads shared and private memory, with new writes going to its private file.
-  Neither tool accepts a path and neither is widened by operator mode.
+  Neither tool accepts a path.
 - `fetch_url {url?|urls?:[up to 5],offset?,limit?,mode?:feed|article|raw,via?:browser}` performs policy-checked HTTP(S) GETs to any address this PC reaches, except the Agent_b listener, with no model-supplied headers, cookies,
   or credentials and returns every page in its own untrusted UTF-8-safe byte-window envelope. `urls` runs concurrently. HTML defaults to `article`;
   `raw` returns the former whole-document text window. `feed` deterministically parses RSS/Atom items in document order; `article` selects identifiable HTML main content, drops boilerplate,
@@ -360,12 +360,6 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   `navigation.document_completed` records `{request_id,navigation_id,path,handler_exited_at,bytes_written,connection_identity}` when it returns.
   `connection_identity` is Go's observed remote TCP address. Direct document requests without a browser ID receive a server request ID and an empty
   `navigation_id`. Both events are instrumentation-only and projection-neutral.
-- `shell.identity` [17] `{fallback,operator_approval_required,operator_context,operator_context_expires_at,reason,since}` announces or clears a persistent
-  alternate-identity failure and reports process-global operator context. While enabled, `operator_context_expires_at` is the current idle deadline,
-  reset at ordinary tool-execution start and completion. New events set `fallback:false`;
-  failed service spawning requires an operator approval instead of executing automatically.
-  `shell.credential` [17] `{stored,stored_at}` reports write-only store status.
-  `operator.context` [19] `{enabled,reason,expires_at}` audits every transition and idle reset globally and in each live session.
 - `signing.applied` records `{thumbprint,signer,timestamp_url,timestamp,files,applied_at}` globally and in every live session after the signed restart consumes
   its one-time handoff record.
 - Notification-eligible `approval.required` and `run.stopped` events carry `data.human:{happened,harness_action,question?,actions?}`.
@@ -430,18 +424,17 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   this confirmation. Its `args.untrusted_operator_confirmation` flag identifies a one-time decision with the full command or script,
   arguments, and working folder. The restricted account continues using its existing grants.
   `shell.grant` / `shell.grant_lapsed` are
-  `{run_id,scope:run|session,rule:shell_policy|shell_boundary|operator_command|untrusted_confirmation,identity:service|operator,executable?,reason?}`
+  `{run_id,scope:run|session,rule:shell_policy|untrusted_confirmation,identity:operator,executable?,reason?}`
   (`untrusted_confirmation` appears only on a lapse: the chat's Revoke turning the command confirmation's "Don't ask again in this chat" back on);
   `file.grant` / `file.grant_lapsed` are `{run_id,scope:run|session,identity:operator,reason?}`.
   Run grants lapse at run end and session grants lapse on `session.closed`; neither scope is global, shell grants never cover file tools,
   and file grants never cover shell. `cycle.detected` [6] is `{call_id,name,args,prior_call_id}`;
   `workspace.conflict` [6] is `{path,session_id,other_session_id,other_label,age_s}`. `boundary_escape:false` marks normal approval policy;
-  `true` marks a mandatory dispatcher-only `<tool>.operator_override` or `shell.operator_command` decision. With the service identity disabled (item 2fi),
+  `true` marks a mandatory dispatcher-only `<tool>.operator_override` decision.
   a file tool's outside-folder refusal, and a `shell` command or `run_script` source naming a literal absolute path outside the chat's roots (its folder and the
   registered plan repositories; `.exe`/`.cmd`/`.bat` paths excepted),
   raise the same `<tool>.operator_override` decision (reason `path is outside the folder` or `names a path outside the folder: …`) instead of a bare refusal;
-  with the service identity enabled nothing changes. A file tool's target outside the folder that does not exist — a definite not-found in the identity the tool
-  runs as (the service account's, or the harness's with none; a denied stat counts as existing) — raises no decision (item 2fy):
+  A file tool's target outside the folder that does not exist — a definite not-found in the current user's context (a denied stat counts as existing) — raises no decision (item 2fy):
   the call fails with `no such file or directory: <path>; it is outside the folder …`,
   and a `write_file`/`edit_file` to such a path fails with `path is outside the folder and does not exist: <path>; a write outside the folder is refused …`.
   The shell's literal-path check classifies each outside path by its statement (item 2fz, v1.0.0): an argument of a directory change or listing (`cd`, `chdir`,
@@ -599,7 +592,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   With no configured connections, `/` and `/chat` temporarily redirect to setup until `POST /api/config/dismiss-setup` records the profile’s choice. `?setup=skip` skips the redirect for the current request.
   First-run setup also offers the initial telemetry choice.
   `GET /api/local-detection` runs the installed read-only Windows detector and reports system/recommendation memory, GPUs, CUDA/Vulkan availability,
-  known running local connections, and interpreter executable ACL reachability for the configured service account.
+  known running local connections, and interpreter executable availability.
   `GET /api/model-install` returns the server-pinned catalog filtered in the browser by those facts plus progress state;
   `POST /api/model-install {model_id,backend}` accepts IDs only,
   obtains system memory for CPU or the selected backend's GPU VRAM from a fresh server-side detection, and starts the verified local pipeline.
@@ -641,7 +634,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   `{schema:1,generated_at,about,sections:[{name,means,skipped?,value?}]}`.
   It probes nothing new — every section comes from the snapshot the server already assembles, from the same non-elevated read the matching Settings page makes,
   or from a log tail on disk — and it never elevates. A section that cannot be gathered carries `skipped` with the reason and no `value`;
-  the three sections that answer by running something (`local_detection`, `hardening`, `service_account`) start together and share one two-second bound,
+  the local detection section has one two-second bound,
   and one not answered inside it is skipped by name; a log larger than 8 MiB is skipped by name. Every string in it is redacted by `internal/telemetry`'s rules,
   except that a path inside the data or application root is kept rewritten as `<data>\…` or `<app>\…`, the account name is replaced wherever it appears,
   a Windows SID becomes `<sid>`, and log lines are not subject to telemetry's 200-character cut. Settings → About offers it as one download.
@@ -649,32 +642,8 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
 - `POST /api/connectors` accepts `{operation,entry:{name,kind?,url?,auth?,allowed_methods?,allowed_headers?}}` from local Settings. Add, edit and remove use the connector writer and return masked configuration. Edits preserve the existing limits and imported operation list. The Settings route accepts stored credential names and supports keeping the current authentication on an edit.
 - `GET /api/storage-usage` returns `{chat_bytes,log_bytes}` to the local Settings browser session. It reads file metadata on demand and excludes linked file targets. Attachments and browser-data sizes keep their existing endpoints.
   The masked API-key sentinel means unchanged. Validation errors are 400 `{error,field}`.
-  The shared Console/Chat operator header control posts `shell.operator_context` alone without a confirmation dialog and renders only observed `shell.identity`
-  / `operator.context` state. Every transition is a session-visible, replayable log entry;
-  enabled state uses an Alarm background while the persistent high-contrast header indicator remains active.
-  Every SSE open and foreground resume also reconciles that indicator from authoritative `GET /api/state`;
-  a newer operator event supersedes an older in-flight reconciliation response. `shell.operator_context` is runtime-only and is never persisted on;
-  changes to it or `shell.service_account` require a loopback request whose actual client process has the Agent_b operator's Windows SID and is not Agent_b or
-  its descendant. `shell.operator_context_idle_timeout_minutes` is changed only in the protected configuration file while Agent_b is stopped.
 - The registry is nineteen tools; `delegate` follows the twelve-tool 2ho order,
   `cronjob` follows `delegate`, `image` follows it, `todo` then `ask` follow, then `process` and `code`.
-- `POST /api/shell-credential {action:store,password}` writes a user-scoped DPAPI blob; `{action:test}` attempts a no-op service-account process;
-  `{action:clear}` removes it. Responses and events expose status only, never the password.
-- `GET /api/service-account` inspects the configured local account without elevation through the Windows account APIs. With `connection_id`, it also returns
-  `setup_unavailable` when that saved connection cannot be reached by the service identity. Setup accepts numeric IPv4 loopback, numeric addresses in
-   the RFC 6598 shared-address range, and IPv6 loopback; hostnames and every other range are refused before credential or machine mutation.
-  `POST /api/service-account {action:"provision",connection_id,allow_local_network?,local_subnets?}` stores a generated DPAPI credential,
-  verifies the signed running `Agent_b.exe`, launches that same executable's native helper through Windows UAC, applies and reads back the account, ACL,
-  and typed firewall objects, validates the credential through Windows, and enables the split. It never returns the password.
-  A canceled or unavailable UAC prompt makes no account change and restores the previous credential;
-  a failure after the elevated helper starts is reported as potentially partial. Turning the identity on or off while any chat is running is refused.
-  At startup, a stored enabled identity which is not ready is saved off and publishes one ordinary notice naming why; the next start has nothing to repeat.
-- `GET /api/hardening?connection_id=<id>` inspects complete-tree ACL and user-scoped outbound-firewall state, returns read-only `detected_local_subnets`,
-  the applied LAN-switch state, and the most recent `operation {action,state,message,started_at,finished_at}` so progress and errors survive a browser refresh.
-  `POST /api/hardening {action:apply|verify|remove,connection_id,allow_local_network?,local_subnets?}` orchestrates the policies; apply requires an enabled,
-  stored non-administrator service identity and no active runs. LAN prefixes must be canonical detected RFC1918 IPv4 subnets and are persisted only after apply,
-  status verification, and the real alternate-identity folder test succeed; direct `/api/config` writes to these keys are refused. Apply/remove use UAC.
-  Apply and verify return `ok:false` with the component summaries when drift remains.
 - `POST /api/host-window {action:minimize|maximize|close}` controls the native frameless window only while that host is present and returns 409 in browser mode.
   `GET /api/sign-in-start` → `{enabled}` reads Windows' own start-at-sign-in switch for Agent_b (the per-user `Run` value `Agent_b` and its `StartupApproved`
   state); `POST /api/sign-in-start {enabled}` writes that same entry — on starts the app through the hidden host with its window, off removes it (item 2o9).
@@ -828,7 +797,7 @@ shortened by the caller's deadline; broker PINGs keep a held link alive. The dev
 Cancelling a receive context closes its socket immediately, so a locally ended session is recorded within two seconds without waiting for idle expiry.
 Other configuration remains additive under schema 15; omitted policy lists receive defaults while explicit empty lists clear them.
 Agents carry a permanent `id`. The existing slug is retained on migration and new agents receive a generated ID. Chat snapshots carry both `agent_id` and `connection_id`; the two choices are independent. Legacy per-agent assignments, connection profiles, agent thinking flags and connection fallback are removed from persisted configuration. The model owns thinking. The chat model endpoint accepts a connection ID; the obsolete agent connection endpoint returns HTTP 410. Devices must use the supplied ID for the agent and the chat's connection for its model.
-`operator_context` always saves false and starts off, and delivery defaults to `both` at `%USERPROFILE%\Agent_b`.
+Delivery defaults to `both` at `%USERPROFILE%\Agent_b`.
 
 `GET` or `HEAD /api/files/<workspace-relative-path>?session=<id>` serves one regular file from the named session workspace with `Content-Disposition:
 attachment`. It calls the same `tools.Resolve` jail entry point as built-in file tools; jail failures, absent files, and directories are all 404,
@@ -911,7 +880,7 @@ is strictly append-only and shared across ownership transfers; only the current 
 and gaps/non-owner writes are 409. A take requires `after_seq` equal to the owner's durable sequence and an idle owner,
 durably changes ownership before its response, and makes the requester the only writer.
 The framing version stays 1 because an unknown route is never tunnelled and is answered 501, making additions compatible.
-The 2026-11-30 closed app-message routes also cover close, reopen, archive, unarchive, archived list, delete-all with confirmation, search, attachment upload, and a delivered item by recorded chat, run and index. The paired phone may answer questions and approve a pending folder card. Global Run as you remains local. Routes outside the app-message table stay refused; the additional exposure — a stolen paired phone can place its own mirrored chats and attachment bytes on disk
+The 2026-11-30 closed app-message routes also cover close, reopen, archive, unarchive, archived list, delete-all with confirmation, search, attachment upload, and a delivered item by recorded chat, run and index. The paired phone may answer questions and approve a pending folder card. Routes outside the app-message table stay refused; the additional exposure — a stolen paired phone can place its own mirrored chats and attachment bytes on disk
 and request ownership of an already mirrored chat — is stated in the app-message document.
 
 Item 2s6 supersedes the earlier `chat.create` restriction in this section:

@@ -11,28 +11,27 @@ const settingsViews = (await Promise.all(
 const shell = await readFile(new URL("../../web/js/shell.js", import.meta.url), "utf8");
 
 const settingsActions = [
-  "agent-add", "adopt-instructions", "apply-hardening", "broker-cancel",
+  "agent-add", "adopt-instructions", "broker-cancel",
   "broker-confirm", "broker-pair", "broker-revoke", "check-update",
-  "clear-notification", "clear-shell-credential", "close", "close-error-details",
+  "clear-notification", "close", "close-error-details",
   "close-session", "config-choice", "config-toggle", "connection-toggle", "copy",
   "create-profile", "credential-add", "credential-device-code", "credential-entra-add", "credential-login-add",
   "credential-remove", "credential-sign-in", "credential-sign-out", "delete-all-chats",
-  "disable-service-account", "duplicate-connection", "empty-operator-attachments",
+  "duplicate-connection", "empty-operator-attachments",
   "error-details", "export-diagnostics", "install-update",
   "local-network-toggle", "measure-connection", "detect-connection-models", "check-model-window",
-  "new-session", "open-setup", "operator-context", "probe",
+  "new-session", "open-setup", "probe",
   "profile-memory-note-toggle", "agent-tab", "recommended-connection",
-  "refresh-hardening", "refresh-service-account", "remove-agent-memory",
-  "remove-connection", "remove-hardening", "rename-profile", "reset-session",
+  "remove-agent-memory",
+  "remove-connection", "rename-profile", "reset-session",
   "revoke-all-standing-grants", "revoke-standing-grant", "save-notification",
-  "service-identity-toggle", "session-tool-toggle",
-  "setting-menu-toggle", "settings-section", "setup-service-account", "show-key",
+  "session-tool-toggle",
+  "setting-menu-toggle", "settings-section", "show-key",
   "sign-in-start", "skill-add-confirm", "skill-add-pick", "skill-import",
   "skill-remove", "skill-rescan", "skill-row-toggle", "skill-toggle", "tool-row-toggle", "tool-toggle",
-  "store-shell-credential", "switch-profile", "test-notification",
-  "test-shell-credential", "trusted-folder-add", "trusted-folder-delete",
-  "verify-hardening",
-];
+  "switch-profile", "test-notification",
+  "trusted-folder-add", "trusted-folder-delete",
+  ];
 
 test("Settings keeps every button action wired before its handlers move", () => {
   for (const action of settingsActions) {

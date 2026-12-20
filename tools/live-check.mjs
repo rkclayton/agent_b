@@ -162,7 +162,7 @@ function configFor(root, connection, serviceURL) {
     agents: [{ name: "Live check", b: connection.id, toolset: [...Object.keys(REQUESTS), "visualization"] }],
     run: { max_turns: 6, cycle_window: 8, max_concurrent: 1, queue_depth: 0 }, approval: { mode: "boundary-only" },
     memory: { enabled: true, dir: path.join(root, "memory"), max_tokens: 1500 },
-    shell: { command: ["powershell", "-NoProfile", "-NonInteractive", "-Command"], timeout_s: 30, max_timeout_s: 60, operator_context: false, service_account: { enabled: false, account: "agentb-svc", domain: "." }, deny: [] },
+    shell: { command: ["powershell", "-NoProfile", "-NonInteractive", "-Command"], timeout_s: 30, max_timeout_s: 60, deny: [] },
     tools: { web_search: { enabled: false } },
   };
 }

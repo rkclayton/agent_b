@@ -23,7 +23,6 @@ import (
 	"harness/internal/buildinfo"
 	"harness/internal/cli"
 	"harness/internal/config"
-	"harness/internal/credential"
 	"harness/internal/events"
 	"harness/internal/memory"
 	"harness/internal/session"
@@ -235,10 +234,10 @@ type engineHelpers struct {
 }
 
 func buildTools(cfg config.Config, bus *events.Bus, registry *session.Registry, workspace string, options cli.Options) (*tools.Registry, engineHelpers, error) {
-	credentials := credential.New(filepath.Dir(mustConfigPath()))
 	workspaces := session.NewWorkspaceRegistry()
 	coordinator := tools.NewFileCoordinator(workspaces, registry.Label, bus)
-	fileIdentity := tools.NewFileIdentity(credentials)
+	fileIdentity := tools.NewFileBoundary()
+	fileIdentity.Configure(cfg)
 	shellTool := tools.NewShell(cfg.Shell)
 	coordinator.SetSyntaxShell(shellTool)
 	// the memory layers are READ-ONLY unless --memory is given. A

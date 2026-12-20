@@ -240,8 +240,6 @@ func outsideCommandDecision(source string, s *session.Session, trusted []config.
 			if trustedPath(path, trusted) {
 				continue
 			}
-			// Not counted as trusted: with the service identity on, trusted
-			// paths run as the operator, and this exemption must not.
 			if trustedPath(path, ownFolders()) && !writes(statement) && !writes(rest) {
 				own++
 				continue

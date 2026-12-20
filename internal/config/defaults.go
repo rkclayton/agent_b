@@ -37,8 +37,8 @@ func Defaults(workspace string) Config {
 		Connections: []Connection{connection}, Agents: []Agent{{OwnerID: NewAgentOwnerID(), Name: "agent_b", Toolset: FullToolset(), Thinking: true}},
 		Services: map[string]Service{}, Hooks: []Hook{},
 		Run: RunConfig{MaxWallClockSeconds: DefaultMaxWallClockSeconds, CycleWindow: 5, MaxConcurrent: 4}, Cron: Cron{MaxRunMinutes: 20}, Approval: Approval{Mode: ApprovalModeBoundaryOnly}, Context: GlobalContext{SoftPct: .80, SummaryPct: .90, Accounting: "auto"}, Memory: Memory{Enabled: true, Dir: "memory", MaxTokens: DefaultMemoryMaxTokens}, Deliver: defaultDeliver(), OperatorFiles: OperatorFiles{LogRetentionDays: 30}, Notifications: defaultNotifications(), Updates: defaultUpdates(), Telemetry: defaultTelemetry(),
-		Tools:   Tools{ReadFile: ReadFileTool{DefaultLimit: 16 << 10, MaxLimit: 64 << 10}, Attachments: AttachmentTool{MaxBytes: 256 << 20, InlineMaxBytes: 2 << 20}, ListDir: ListDirTool{MaxEntries: 300, Ignore: []string{".git", "node_modules", "__pycache__", "vendor", "bin", "obj", "dist", ".venv"}}, Grep: GrepTool{MaxMatches: 50, MaxLineChars: 200}, Shell: ShellTool{OperatorCommands: []string{"git"}}, Fetch: FetchTool{TimeoutS: 20, MaxBytes: 2 << 20, MaxRedirects: 5, DefaultLimit: 32 << 10, MaxLimit: 256 << 10, AllowDomains: []string{}, DenyDomains: []string{}}, WebSearch: WebSearchTool{Enabled: true, Engines: []string{"duckduckgo_html", "duckduckgo_lite", "bing", "brave", "wikipedia", "github", "hacker_news", "arxiv", "stackexchange", "pkg_go_dev", "npm", "mdn", "microsoft_learn"}, PerEngineTimeoutS: 8, BenchDurationMinutes: 30, initialized: true}, FindFiles: FindFilesTool{SkipRoots: []string{"Windows", "$Recycle.Bin", "System Volume Information", `ProgramData\Microsoft\Windows Defender*`, `Program Files\Windows Defender*`}}, Diagnostics: map[string][]string{".go": {"gopls"}, ".ts": {"typescript-language-server", "--stdio"}, ".tsx": {"typescript-language-server", "--stdio"}, ".js": {"typescript-language-server", "--stdio"}, ".jsx": {"typescript-language-server", "--stdio"}, ".py": {"pyright-langserver", "--stdio"}, ".cs": {"OmniSharp", "-lsp"}, ".rs": {"rust-analyzer"}}},
-		Shell:   Shell{Command: hostplatform.DefaultCommand(), TimeoutS: defaultCommandTimeoutS, MaxTimeoutS: defaultCommandMaxTimeoutS, MaxOutputLinesHead: 60, MaxOutputLinesTail: 40, OperatorContextIdleTimeoutMinutes: 20, Deny: []string{"rm -rf /", "format ", "diskpart", "shutdown", "Remove-Item -Recurse -Force C:\\"}, ServiceAccount: ShellServiceAccount{Enabled: false, Account: "agentb-svc", Domain: ".", initialized: true}},
+		Tools:   Tools{ReadFile: ReadFileTool{DefaultLimit: 16 << 10, MaxLimit: 64 << 10}, Attachments: AttachmentTool{MaxBytes: 256 << 20, InlineMaxBytes: 2 << 20}, ListDir: ListDirTool{MaxEntries: 300, Ignore: []string{".git", "node_modules", "__pycache__", "vendor", "bin", "obj", "dist", ".venv"}}, Grep: GrepTool{MaxMatches: 50, MaxLineChars: 200}, Fetch: FetchTool{TimeoutS: 20, MaxBytes: 2 << 20, MaxRedirects: 5, DefaultLimit: 32 << 10, MaxLimit: 256 << 10, AllowDomains: []string{}, DenyDomains: []string{}}, WebSearch: WebSearchTool{Enabled: true, Engines: []string{"duckduckgo_html", "duckduckgo_lite", "bing", "brave", "wikipedia", "github", "hacker_news", "arxiv", "stackexchange", "pkg_go_dev", "npm", "mdn", "microsoft_learn"}, PerEngineTimeoutS: 8, BenchDurationMinutes: 30, initialized: true}, FindFiles: FindFilesTool{SkipRoots: []string{"Windows", "$Recycle.Bin", "System Volume Information", `ProgramData\Microsoft\Windows Defender*`, `Program Files\Windows Defender*`}}, Diagnostics: map[string][]string{".go": {"gopls"}, ".ts": {"typescript-language-server", "--stdio"}, ".tsx": {"typescript-language-server", "--stdio"}, ".js": {"typescript-language-server", "--stdio"}, ".jsx": {"typescript-language-server", "--stdio"}, ".py": {"pyright-langserver", "--stdio"}, ".cs": {"OmniSharp", "-lsp"}, ".rs": {"rust-analyzer"}}},
+		Shell:   Shell{Command: hostplatform.DefaultCommand(), TimeoutS: defaultCommandTimeoutS, MaxTimeoutS: defaultCommandMaxTimeoutS, MaxOutputLinesHead: 60, MaxOutputLinesTail: 40, Deny: []string{"rm -rf /", "format ", "diskpart", "shutdown", "Remove-Item -Recurse -Force C:\\"}},
 		Signing: Signing{TimestampURL: "http://timestamp.digicert.com"},
 	}
 }
@@ -168,9 +168,6 @@ func applyDefaults(c *Config) {
 	if c.Tools.Diagnostics == nil {
 		c.Tools.Diagnostics = d.Tools.Diagnostics
 	}
-	if c.Tools.Shell.OperatorCommands == nil {
-		c.Tools.Shell.OperatorCommands = append([]string(nil), d.Tools.Shell.OperatorCommands...)
-	}
 	if len(c.Shell.Command) == 0 {
 		askUntrustedOperator := c.Shell.AskUntrustedOperator
 		c.Shell = d.Shell
@@ -179,21 +176,8 @@ func applyDefaults(c *Config) {
 	if c.Signing.TimestampURL == "" {
 		c.Signing.TimestampURL = d.Signing.TimestampURL
 	}
-	if c.Shell.OperatorContextIdleTimeoutMinutes == 0 {
-		c.Shell.OperatorContextIdleTimeoutMinutes = d.Shell.OperatorContextIdleTimeoutMinutes
-	}
-	if !c.Shell.ServiceAccount.initialized {
-		c.Shell.ServiceAccount.Enabled = d.Shell.ServiceAccount.Enabled
-		c.Shell.ServiceAccount.initialized = true
-	}
 	if strings.TrimSpace(c.Broker.URL) == "" {
 		c.Broker.URL = broker.DefaultURL
-	}
-	if c.Shell.ServiceAccount.Account == "" {
-		c.Shell.ServiceAccount.Account = d.Shell.ServiceAccount.Account
-	}
-	if c.Shell.ServiceAccount.Domain == "" {
-		c.Shell.ServiceAccount.Domain = d.Shell.ServiceAccount.Domain
 	}
 	for i := range c.Connections {
 		p := &c.Connections[i]

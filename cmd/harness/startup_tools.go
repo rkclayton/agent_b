@@ -14,11 +14,8 @@ import (
 	"harness/internal/cron"
 	"harness/internal/delivery"
 	"harness/internal/entra"
-	"harness/internal/events"
 	googleidentity "harness/internal/google"
-	"harness/internal/hardening"
 	"harness/internal/hostplatform"
-	"harness/internal/serviceaccount"
 	"harness/internal/session"
 	"harness/internal/signing"
 	"harness/internal/tools"
@@ -33,55 +30,22 @@ func (a *harnessApp) wireTools() {
 	a.fileUndo = tools.NewFileUndoStore(a.profileRoot) // 2wp: the profile's, as after a switch
 	coordinator.SetUndoStore(a.fileUndo)
 	a.web.SetFileUndoStore(a.fileUndo)
-	// the store is pinned to the service account it holds the
-	// password for, so a machine-scoped blob's access list can name that account
-	// and the read-side check can insist on it.
-	credentialStore := credential.New(a.paths.Data).ForAccount(credential.ServiceAccount)
-	fileIdentity := tools.NewFileIdentity(credentialStore)
-	fileIdentity.Configure(*a.cfg)
+	// Retire the obsolete machine and user scoped credential blobs on startup.
+	for _, name := range []string{".agentb-shell-credential.dpapi", ".agentb-shell-credential-machine.dpapi"} {
+		if err := os.Remove(filepath.Join(a.paths.Data, name)); err != nil && !os.IsNotExist(err) {
+			log.Printf("retired credential cleanup failed: %T", err)
+		}
+	}
+	fileBoundary := tools.NewFileBoundary()
+	fileBoundary.Configure(*a.cfg)
 	shellTool := tools.NewShell(a.cfg.Shell)
 	coordinator.SetSyntaxShell(shellTool)
 	shellTool.SetFileCoordinator(coordinator)
 	shellTool.Configure(*a.cfg)
-	shellTool.SetCredentialStore(credentialStore)
 	diagnostics := tools.NewLanguageDiagnostics(shellTool, a.cfg.Tools.Diagnostics)
 	a.web.SetLanguageSetup(tools.NewLanguageSetup(diagnostics, a.paths.Application))
 	coordinator.SetDiagnostics(diagnostics)
 	a.cleanup(func() { diagnostics.Close() })
-	a.web.SetShellSecurity(credentialStore, shellTool)
-	a.web.SetServiceAccountManager(serviceaccount.NewNative())
-	if a.cfg.Shell.ServiceAccount.Enabled {
-		migrationContext, cancelMigration := context.WithTimeout(context.Background(), 30*time.Second)
-		migrationErr := a.web.ReconcileServiceIdentityAtStartup(migrationContext)
-		cancelMigration()
-		if migrationErr != nil {
-			log.Printf("disable unready service identity during update: %v", migrationErr)
-		}
-		*a.cfg = a.web.ConfigSnapshot()
-	}
-	fileIdentity.Configure(*a.cfg)
-	shellTool.SetIdentityReporter(func(status tools.ShellIdentityStatus) {
-		a.bus.Publish(events.New(events.ShellIdentity, "", "", status))
-	})
-	hardeningManager := hardening.NewNative()
-	a.web.SetHardeningManager(hardeningManager)
-	a.registry.SetRepositoryAccess(func(repository string) error {
-		account := a.web.ConfigSnapshot().Shell.ServiceAccount
-		if !account.Enabled {
-			return nil
-		}
-		grantContext, cancelGrant := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancelGrant()
-		return hardeningManager.GrantRepository(grantContext, account.Account, repository)
-	}, func(repository string) error {
-		account := a.web.ConfigSnapshot().Shell.ServiceAccount.Account
-		if account == "" {
-			return nil
-		}
-		revokeContext, cancelRevoke := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancelRevoke()
-		return hardeningManager.RevokeRepository(revokeContext, account, repository)
-	})
 	if hostplatform.Desktop {
 		a.web.SetSigningManager(signing.New(filepath.Join(a.paths.Application, "scripts", "manage-signing.ps1")))
 		// inspecting the installed signatures runs PowerShell and used to
@@ -140,7 +104,7 @@ func (a *harnessApp) wireTools() {
 	}
 	processTool := tools.NewProcess(shellTool)
 	a.cleanup(func() { processTool.KillAll() })
-	toolRegistry := registeredToolCatalog(a.cfg, fileIdentity, coordinator, catalogBindings{
+	toolRegistry := registeredToolCatalog(a.cfg, fileBoundary, coordinator, catalogBindings{
 		shell: shellTool, fetch: fetchTool, remember: rememberTool, recall: recallTool, delegate: delegateTool,
 		service: callServiceTool, image: imageTool, process: processTool, cron: a.cronManager, code: tools.NewCode(diagnostics), source: a.web.VisualizationSource,
 		repositories: a.registry.LookupRepository,
@@ -199,15 +163,15 @@ type catalogBindings struct {
 }
 
 // registeredToolCatalog fixes the order and wrappers used in every model request.
-func registeredToolCatalog(cfg *config.Config, fileIdentity *tools.FileIdentity, coordinator *tools.FileCoordinator, bound catalogBindings) *tools.Registry {
+func registeredToolCatalog(cfg *config.Config, fileBoundary *tools.FileBoundary, coordinator *tools.FileCoordinator, bound catalogBindings) *tools.Registry {
 	return tools.New(
-		fileIdentity.Wrap(tools.NewReadFile(cfg.Tools.ReadFile)),
-		fileIdentity.Wrap(tools.NewListDir(cfg.Tools.ListDir, bound.repositories)),
-		fileIdentity.Wrap(tools.NewWriteFile(coordinator)),
-		fileIdentity.Wrap(tools.NewEditFile(coordinator)),
+		fileBoundary.Wrap(tools.NewReadFile(cfg.Tools.ReadFile)),
+		fileBoundary.Wrap(tools.NewListDir(cfg.Tools.ListDir, bound.repositories)),
+		fileBoundary.Wrap(tools.NewWriteFile(coordinator)),
+		fileBoundary.Wrap(tools.NewEditFile(coordinator)),
 		tools.NewSearch(
-			fileIdentity.Wrap(tools.NewGrep(cfg.Tools.Grep, cfg.Tools.ListDir)),
-			fileIdentity.Wrap(tools.NewGlob(cfg.Tools.FindFiles)),
+			fileBoundary.Wrap(tools.NewGrep(cfg.Tools.Grep, cfg.Tools.ListDir)),
+			fileBoundary.Wrap(tools.NewGlob(cfg.Tools.FindFiles)),
 		),
 		bound.shell,
 		bound.remember,
@@ -222,7 +186,7 @@ func registeredToolCatalog(cfg *config.Config, fileIdentity *tools.FileIdentity,
 		tools.NewTodo(),
 		tools.NewAsk(),
 		bound.process,
-		fileIdentity.Wrap(bound.code),
+		fileBoundary.Wrap(bound.code),
 		tools.NewVisualization(bound.source),
 		tools.NewAskPhoto(),
 		tools.ScheduleState{},

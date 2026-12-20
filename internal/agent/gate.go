@@ -306,7 +306,7 @@ func (g *Gate) WaitBoundaryDecision(ctx context.Context, s *session.Session, run
 		return "approve", nil
 	}
 	kind := approvalFileScopes
-	if name == "shell.operator_override" || name == "shell.operator_command" {
+	if name == "shell.operator_override" {
 		kind = approvalShellScopes
 	}
 	if once {
@@ -525,7 +525,7 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 		decision = "approve"
 	}
 	if !validApprovalDecision(decision) {
-		return fmt.Errorf("decision must be approve, once, run, session, folder, operator_mode, or deny")
+		return fmt.Errorf("decision must be approve, once, run, session, folder , or deny")
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -553,9 +553,6 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 	}
 	if wait.scopeKind == approvalCredential && decision != "session" && decision != "once" && decision != "deny" && !(decision == "approve" && wait.grant.ID != "") {
 		return fmt.Errorf("credential decision must be session, once, or deny")
-	}
-	if decision == "operator_mode" && wait.scopeKind != approvalShellScopes {
-		return fmt.Errorf("decision %s is only valid for a shell approval", decision)
 	}
 	if decision == "folder" && !wait.folder {
 		return fmt.Errorf("decision folder requires an outside-folder approval")
@@ -748,7 +745,7 @@ func (g *Gate) RevokeStandingGrant(id string) error {
 
 func validApprovalDecision(decision string) bool {
 	switch decision {
-	case "approve", "once", "run", "session", "folder", "operator_mode", "deny", "continue", "stop":
+	case "approve", "once", "run", "session", "folder", "deny", "continue", "stop":
 		return true
 	default:
 		return false
@@ -756,5 +753,5 @@ func validApprovalDecision(decision string) bool {
 }
 
 func approvalGranted(decision string) bool {
-	return decision == "approve" || decision == "once" || decision == "run" || decision == "session" || decision == "folder" || decision == "operator_mode"
+	return decision == "approve" || decision == "once" || decision == "run" || decision == "session" || decision == "folder"
 }

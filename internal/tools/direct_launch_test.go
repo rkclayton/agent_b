@@ -142,7 +142,7 @@ func TestDirectShellAndProcessPreserveArgvFolderAndChildEnvironment(t *testing.T
 	}
 }
 
-func TestDirectLaunchPreservesFolderAndIdentityDecisions(t *testing.T) {
+func TestDirectLaunchPreservesFolderDecisions(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	program := copyDirectExecutable(t, root)
 	cfg := config.Defaults(root).Shell
@@ -163,24 +163,6 @@ func TestDirectLaunchPreservesFolderAndIdentityDecisions(t *testing.T) {
 		t.Fatalf("a one-time folder approval authorized a second launch: %+v", retried)
 	}
 
-	delete(args, "working_directory")
-	cfg.ServiceAccount.Enabled = true
-	shell = NewShell(cfg)
-	shell.SetCredentialStore(presentShellCredential{})
-	var invoked bool
-	shell.startService = func(executable string, arguments []string, workspace string, environment []string, _ config.ShellServiceAccount, _ []byte, _ *lockedBuffer) (runningShellProcess, error) {
-		invoked = true
-		if executable != canonicalExecutable(t, program) || len(arguments) != 3 || workspace != canonicalExecutable(t, root) ||
-			commandEnvironmentValue(environment, "LANG") != "C.UTF-8" {
-			t.Fatalf("scoped service invocation differed: program=%q argc=%d folder=%q", executable, len(arguments), workspace)
-		}
-		return completedShellProcess{}, nil
-	}
-	args["environment"] = map[string]any{"LANG": "C.UTF-8"}
-	service := shell.CallDetailed(context.Background(), chat, args)
-	if service.Err != nil || !invoked {
-		t.Fatalf("service launch = %+v, called=%v", service, invoked)
-	}
 }
 
 func TestDirectLaunchRejectsAmbiguousMissingAndUnsafeOptions(t *testing.T) {

@@ -109,7 +109,7 @@ export function approvalText(data = {}) {
 		return { title: "", request: `Allow access to${named}?`, reason: "", detail: value };
 	}
 	if (human?.happened && human?.harness_action) return {
-		title: data.kind === "cycle" || data.name === "run.cycle" ? "Loop check" : (data.boundary_escape ? "Run as you" : "Allow this"),
+		title: data.kind === "cycle" || data.name === "run.cycle" ? "Loop check" : (data.boundary_escape ? "Folder access" : "Allow this"),
 		request: human.happened.replace(/\bThe harness\b/gi,"AgentB"),
 		reason: /harness/i.test(human.harness_action) ? "Nothing has changed yet." : human.harness_action,
 		question: data.standing_grant ? `Affected ${data.standing_grant.kind}: ${data.standing_grant.subject}` : (human.question || ""),
@@ -136,9 +136,9 @@ export function approvalText(data = {}) {
 		detail: data.args?.tool || "",
 	};
 	if (boundary) return {
-		title: "Run as you",
-		request: `${data.name || "This operation"} needs your Windows identity.`,
-		reason: data.args?.reason || "The restricted account cannot complete it.",
+		title: "Folder access",
+		request: `${data.name || "This operation"} needs access outside its folder.`,
+		reason: data.args?.reason || "The path is outside the chat folder.",
 		detail: value,
 	};
 	return {
@@ -318,7 +318,7 @@ export function approvalDecisionText(decision) {
 		run: "allowed for this run",
 		folder: "folder trusted",
 		folder_not_kept: "allowed once",
-		operator_mode: "Run as you enabled",
+		operator_mode: "Folder access enabled",
 		deny: "denied",
 		superseded: "superseded",
 		dismissed: "dismissed",

@@ -22,7 +22,7 @@ func TestFailureClassAtToolBoundary(t *testing.T) {
 	cfg := config.Defaults(root)
 	cfg.Shell.Deny = []string{"blocked-command"}
 	shell := NewShell(cfg.Shell)
-	files := NewFileIdentity(nil)
+	files := NewFileBoundary()
 	registry := New(files.Wrap(edit), files.Wrap(read), shell, NewRunScript(shell))
 	writeFixture(t, root, "example.txt", []byte("current\n"))
 	writeFixture(t, root, "binary.bin", []byte{0})
@@ -80,29 +80,17 @@ func TestFailureClassStructuredCauses(t *testing.T) {
 func TestCommandProcessFailureClass(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
-	cfg.Shell.OperatorContext = false
-	cfg.Shell.ServiceAccount.Enabled = true
+
 	shell := NewShell(cfg.Shell)
-	shell.SetCredentialStore(presentShellCredential{})
 	chat := testSession(root, "a", "A")
 	chat.ToolsEnabled["shell"], chat.ToolsEnabled["run_script"] = true, true
 	registry := New(shell, NewRunScript(shell))
-	fake := func(output *lockedBuffer) (runningShellProcess, error) {
-		_, _ = output.Write([]byte("timeout: file not found"))
-		return exitedShellProcess{7}, nil
-	}
-	shell.startService = func(_ string, _ []string, _ string, _ []string, _ config.ShellServiceAccount, _ []byte, output *lockedBuffer) (runningShellProcess, error) {
-		return fake(output)
-	}
-	shell.startServiceInput = func(_ string, _ []string, _ string, _ []string, _ config.ShellServiceAccount, _ []byte, _ []byte, output *lockedBuffer) (runningShellProcess, error) {
-		return fake(output)
-	}
 	for _, tc := range []struct {
 		name string
 		args map[string]any
 	}{
-		{"shell", map[string]any{"command": "echo example"}},
-		{"run_script", map[string]any{"language": hostplatform.ScriptLanguage, "source": "echo example"}},
+		{"shell", map[string]any{"command": "echo example; exit 7"}},
+		{"run_script", map[string]any{"language": hostplatform.ScriptLanguage, "source": "echo example; exit 7"}},
 	} {
 		out := registry.CallDetailed(t.Context(), chat, tc.name, tc.args)
 		if out.OK || out.FailureClass != FailureExitNonzero || !strings.Contains(out.Content, "exit=7") {

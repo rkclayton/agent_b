@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"harness/internal/config"
 )
 
 type lspIdentityKey struct{}
@@ -20,31 +18,6 @@ type lspIdentityKey struct{}
 type lspIdentity struct {
 	mode string
 	root string
-}
-
-type lspPosture struct {
-	service config.ShellServiceAccount
-	active  bool
-}
-
-func (m *languageDiagnostics) posture(ctx context.Context) lspPosture {
-	cfg := m.shell.config()
-	identity, _ := ctx.Value(lspIdentityKey{}).(lspIdentity)
-	useService := cfg.ServiceAccount.Enabled && !cfg.OperatorContext
-	switch identity.mode {
-	case "operator", "trusted", "approved", "bound":
-		useService = false
-	case "service":
-		useService = true
-	}
-	return lspPosture{service: cfg.ServiceAccount, active: useService}
-}
-
-func (p lspPosture) key() string {
-	if p.active {
-		return "service:" + p.service.Domain + "\\" + p.service.Account
-	}
-	return "current-user"
 }
 
 func (m *languageDiagnostics) configured(extension string) []string {
@@ -78,12 +51,11 @@ func (m *languageDiagnostics) ignorePatterns() []string {
 
 func (m *languageDiagnostics) withServer(ctx context.Context, root, path string, use func(context.Context, *languageServer) lspQueryStatus) (string, lspQueryStatus) {
 	command := m.configured(filepath.Ext(path))
-	posture := m.posture(ctx)
-	executable, args, label, err := m.resolveCommand(posture, root, path, command)
+	executable, args, label, err := m.resolveCommand(root, path, command)
 	if err != nil {
 		return label, lspQueryMissing
 	}
-	key := strings.Join([]string{filepath.Clean(root), posture.key(), codeLanguage(filepath.Ext(path)), executable, strings.Join(args, "\x00")}, "\x00")
+	key := strings.Join([]string{filepath.Clean(root), codeLanguage(filepath.Ext(path)), executable, strings.Join(args, "\x00")}, "\x00")
 	server, ok := m.checkout(key, root, label)
 	if !ok {
 		return label, lspQueryBusy
@@ -111,7 +83,7 @@ func (m *languageDiagnostics) withServer(ctx context.Context, root, path string,
 	}
 	if !server.ready {
 		cold, cancel := context.WithTimeout(ctx, m.cold)
-		err := server.start(cold, m, posture, executable, args)
+		err := server.start(cold, m, executable, args)
 		if err == nil {
 			err = server.initialize(cold)
 		}
@@ -248,7 +220,7 @@ func (m *languageDiagnostics) Close() {
 	})
 }
 
-func (s *languageServer) start(ctx context.Context, m *languageDiagnostics, posture lspPosture, executable string, args []string) error {
+func (s *languageServer) start(ctx context.Context, m *languageDiagnostics, executable string, args []string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -259,30 +231,7 @@ func (s *languageServer) start(ctx context.Context, m *languageDiagnostics, post
 		return errors.New("language server closed")
 	default:
 	}
-	var process runningShellProcess
-	var err error
-	if !posture.active {
-		process, err = startHarnessBackgroundProcess(executable, args, s.root, s.output)
-	} else if m.shell.credential == nil {
-		err = errors.New("service-account credential is unavailable")
-	} else {
-		password, readErr := m.shell.credential.Read()
-		defer clearBytes(password)
-		if readErr != nil {
-			return readErr
-		}
-		environment := append(minimalShellEnvironment(posture.service, s.root), "GOTELEMETRY=off")
-		if strings.EqualFold(strings.TrimSuffix(s.label, filepath.Ext(s.label)), "gopls") {
-			if goexe, err := lspExecutable(posture, s.root, "go"); err == nil {
-				for index, setting := range environment {
-					if strings.HasPrefix(setting, "PATH=") {
-						environment[index] = setting + string(os.PathListSeparator) + filepath.Dir(goexe)
-					}
-				}
-			}
-		}
-		process, err = startServiceAccountBackgroundProcess(executable, args, s.root, environment, posture.service, password, s.output)
-	}
+	process, err := startHarnessBackgroundProcess(executable, args, s.root, s.output)
 	if err != nil {
 		return err
 	}
@@ -305,12 +254,12 @@ func (s *languageServer) stop() {
 	})
 }
 
-func (m *languageDiagnostics) resolveCommand(posture lspPosture, root, path string, command []string) (string, []string, string, error) {
+func (m *languageDiagnostics) resolveCommand(root, path string, command []string) (string, []string, string, error) {
 	if len(command) == 0 {
 		return "", nil, "", errors.New("no language server configured")
 	}
 	label := filepath.Base(command[0])
-	executable, err := lspExecutable(posture, root, command[0])
+	executable, err := lspExecutable(root, command[0])
 	if err == nil {
 		extension := strings.ToLower(filepath.Ext(executable))
 		if extension != ".cmd" && extension != ".bat" {
@@ -329,7 +278,7 @@ func (m *languageDiagnostics) resolveCommand(posture lspPosture, root, path stri
 		if recipe, ok := codeServerRecipes[codeLanguage(filepath.Ext(path))]; ok && strings.EqualFold(strings.TrimSuffix(label, filepath.Ext(label)), recipe.executable) && recipe.nodeEntry != "" {
 			shimDir := filepath.Dir(executable)
 			for _, modules := range []string{filepath.Join(shimDir, "node_modules"), filepath.Dir(shimDir)} {
-				if binary, args, ok := nodeLanguageCommand(posture, root, filepath.Join(modules, recipe.nodeEntry), command[1:]); ok {
+				if binary, args, ok := nodeLanguageCommand(root, filepath.Join(modules, recipe.nodeEntry), command[1:]); ok {
 					return binary, args, recipe.executable, nil
 				}
 			}
@@ -340,7 +289,7 @@ func (m *languageDiagnostics) resolveCommand(posture lspPosture, root, path stri
 	if recipe, ok := codeServerRecipes[language]; ok && m.managedRoot != "" && strings.EqualFold(command[0], recipe.executable) {
 		home := filepath.Join(m.managedRoot, language)
 		if recipe.nodeEntry != "" {
-			if binary, args, ok := nodeLanguageCommand(posture, root, filepath.Join(home, "node_modules", recipe.nodeEntry), command[1:]); ok {
+			if binary, args, ok := nodeLanguageCommand(root, filepath.Join(home, "node_modules", recipe.nodeEntry), command[1:]); ok {
 				return binary, args, recipe.executable, nil
 			}
 		} else {
@@ -348,7 +297,7 @@ func (m *languageDiagnostics) resolveCommand(posture lspPosture, root, path stri
 			if os.PathSeparator != '/' {
 				binary += ".exe"
 			}
-			if installed, installErr := lspExecutable(posture, root, binary); installErr == nil {
+			if installed, installErr := lspExecutable(root, binary); installErr == nil {
 				return installed, command[1:], label, nil
 			}
 		}
@@ -356,18 +305,18 @@ func (m *languageDiagnostics) resolveCommand(posture lspPosture, root, path stri
 	return "", nil, label, err
 }
 
-func nodeLanguageCommand(posture lspPosture, root, entry string, arguments []string) (string, []string, bool) {
-	if _, err := lspExecutable(posture, root, entry); err != nil {
+func nodeLanguageCommand(root, entry string, arguments []string) (string, []string, bool) {
+	if _, err := lspExecutable(root, entry); err != nil {
 		return "", nil, false
 	}
-	binary, err := lspExecutable(posture, root, "node")
+	binary, err := lspExecutable(root, "node")
 	if err != nil {
 		return "", nil, false
 	}
 	return binary, append([]string{entry}, arguments...), true
 }
 
-func lspExecutable(posture lspPosture, root, name string) (string, error) {
+func lspExecutable(root, name string) (string, error) {
 	if filepath.IsAbs(name) {
 		if info, err := os.Stat(name); err == nil && info.Mode().IsRegular() {
 			return name, nil
@@ -377,31 +326,5 @@ func lspExecutable(posture lspPosture, root, name string) (string, error) {
 	if filepath.Base(name) != name {
 		return "", errors.New("use an executable name or absolute path")
 	}
-	if !posture.active {
-		return exec.LookPath(name)
-	}
-	for _, setting := range minimalShellEnvironment(posture.service, root) {
-		if path, ok := strings.CutPrefix(setting, "PATH="); ok {
-			for _, dir := range filepath.SplitList(path) {
-				if resolved, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
-					return resolved, nil
-				}
-			}
-		}
-	}
-	if base := os.Getenv("ProgramFiles"); base != "" {
-		var known string
-		switch name {
-		case "node":
-			known = filepath.Join(base, "nodejs", "node.exe")
-		case "go":
-			known = filepath.Join(base, "Go", "bin", "go.exe")
-		}
-		if known != "" {
-			if info, err := os.Stat(known); err == nil && info.Mode().IsRegular() {
-				return known, nil
-			}
-		}
-	}
-	return "", errors.New("executable is missing from the service account path")
+	return exec.LookPath(name)
 }

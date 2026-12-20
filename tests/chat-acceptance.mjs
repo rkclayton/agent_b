@@ -668,7 +668,7 @@ let profileData = args.data;
 // so rather than drifting quietly.
 const gitCandidates = spawnSync("where.exe", ["git.exe"], { encoding: "utf8" }).stdout.split(/\r?\n/).filter(Boolean).map((line) => line.trim());
 const gitPath = gitCandidates.find((candidate) => candidate.toLowerCase().endsWith(String.raw`\cmd\git.exe`)) ?? gitCandidates[0];
-assert.ok(gitPath, "Git is required for the Run as you acceptance scenario");
+assert.ok(gitPath, "Git is required for the folder access acceptance scenario");
 console.log(`GIT PINNED: ${gitPath}${gitCandidates.length > 1 ? ` (of ${gitCandidates.length} on PATH)` : ""}`);
 const bound = join(args.workspace, "..", "acceptance-bound");
 operatorSkillDraftSource = join(args.data, "..", "exchange", "skills", "fixture-skill");
@@ -706,8 +706,8 @@ const config = {
   // workspace it made the hardening check refuse, and Settings logged a 500).
   deliver: { mode: "chips", exchange_folder: join(args.data, "..", "exchange") }, context: { soft_pct: .75, summary_pct: .85, accounting: "auto" }, memory: { enabled: false, dir: join(args.data, "memory"), max_tokens: 1500 },
 	operator_files: { log_retention_days: 30 },
-  tools: { read_file: { default_limit: 16384, max_limit: 65536 }, attachments: { max_bytes: 8388608 }, list_dir: { max_entries: 300, ignore: [".git"] }, grep: { max_matches: 50, max_line_chars: 200 }, shell: { operator_commands: [gitPath] }, fetch: { timeout_s: 20, max_bytes: 2097152, max_redirects: 5, default_limit: 16384, max_limit: 65536, allow_domains: [], deny_domains: [] }, find_files: { skip_roots: [] } },
-  shell: { command: ["powershell", "-NoProfile", "-NonInteractive", "-Command"], timeout_s: 60, max_timeout_s: 600, max_output_lines_head: 60, max_output_lines_tail: 40, operator_context: false, operator_context_idle_timeout_minutes: 20, service_account: { enabled: false, account: "agentb-svc", domain: "." }, deny: [] },
+  tools: { read_file: { default_limit: 16384, max_limit: 65536 }, attachments: { max_bytes: 8388608 }, list_dir: { max_entries: 300, ignore: [".git"] }, grep: { max_matches: 50, max_line_chars: 200 }, fetch: { timeout_s: 20, max_bytes: 2097152, max_redirects: 5, default_limit: 16384, max_limit: 65536, allow_domains: [], deny_domains: [] }, find_files: { skip_roots: [] } },
+  shell: { command: ["powershell", "-NoProfile", "-NonInteractive", "-Command"], timeout_s: 60, max_timeout_s: 600, max_output_lines_head: 60, max_output_lines_tail: 40, deny: [] },
   signing: { thumbprint: "", timestamp_url: "http://timestamp.digicert.com" }
 };
 if (skillOnly) config.skills = { "report-kit": { enabled: false, source: "acceptance fixture" } };
@@ -725,7 +725,6 @@ if (args["expected-dirty"]) assert.equal(runtimeState.build?.dirty, args["expect
 await mkdir(args.evidence, { recursive: true });
 await writeFile(join(args.evidence, "runtime-build.json"), JSON.stringify(runtimeState.build, null, 2));
 const loadedConfig = await json(`http://127.0.0.1:${appPort}/api/config`);
-assert.equal(loadedConfig.shell?.service_account?.enabled, false, "the general chat fixture explicitly opts out of the separately gated service identity");
 assert.equal(loadedConfig.connections?.[0]?.request_timeout_s, 3, "slow-accounting fixture needs a three-second request timeout");
 assert.equal(loadedConfig.connections?.[0]?.capabilities?.tokenize, true, "slow-accounting fixture needs exact tokenization");
 assert.equal(loadedConfig.context?.accounting, "auto", "slow-accounting fixture needs automatic exact accounting");
@@ -2613,13 +2612,6 @@ if (realModel) {
   await openSettings();
   await browser.wait(`document.querySelector('#settings-page') && !document.querySelector('#settings-page').hidden`, "Settings reopened after Storage");
   assert.equal(await clickText(".settings-nav button", "Permissions"), true);
-  await browser.wait(`document.querySelector('.settings-operator-status[data-action="operator-context"]')`, "Settings operator toggle");
-  const operatorBefore = await browser.evaluate(`document.querySelector('.settings-operator-status').getAttribute('aria-pressed')`);
-  await page.locator(".settings-operator-status").click();
-  await browser.wait(`document.querySelector('.settings-operator-status').getAttribute('aria-pressed')!==${JSON.stringify(operatorBefore)}`, "Settings operator toggled");
-  await page.locator(".settings-operator-status").click();
-  await browser.wait(`document.querySelector('.settings-operator-status').getAttribute('aria-pressed')===${JSON.stringify(operatorBefore)}`, "Settings operator restored");
-  record("settings-operator-mode-live-toggle");
   consoleErrors.length = 0;
   await page.goto(`http://127.0.0.1:${appPort}/chat?session=${sessionID}`);
   await browser.wait(`document.querySelector('#chat-task')`, "chat for the clean-surface check");
@@ -3081,7 +3073,7 @@ if (realModel) {
 	assert.equal(diagnostics.schema, 1, JSON.stringify(diagnostics));
 	assert.deepEqual(diagnostics.withoutMeans, [], "every section says what it means");
 	assert.equal(diagnostics.failure.includes("Export failed"), false, diagnostics.failure);
-	for (const wanted of ["build", "update", "local_detection", "hardening", "service_account"]) {
+	for (const wanted of ["build", "update", "local_detection"]) {
 		assert.equal(diagnostics.named.includes(wanted), true, `${wanted} missing from ${JSON.stringify(diagnostics.named)}`);
 	}
 	record("about-export-diagnostics-one-redacted-file");

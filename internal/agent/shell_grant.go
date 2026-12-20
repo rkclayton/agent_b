@@ -1,20 +1,15 @@
 package agent
 
 import (
-	"context"
-	"fmt"
 	"sort"
 	"strings"
 
 	"harness/internal/events"
 	"harness/internal/session"
-	"harness/internal/tools"
 )
 
 const (
 	shellGrantPolicy                = "shell_policy"
-	shellGrantBoundary              = "shell_boundary"
-	shellGrantOperatorCommand       = "operator_command"
 	shellGrantUntrustedConfirmation = "untrusted_confirmation"
 )
 
@@ -125,9 +120,6 @@ func (r *Runner) RevokeChatGrants(s *session.Session) {
 }
 
 func (r *Runner) lapseSessionGrants(sessionID, reason string) {
-	r.identityGrantMu.Lock()
-	delete(r.identityChatGrants, sessionID)
-	r.identityGrantMu.Unlock()
 	r.policyGrantMu.Lock()
 	delete(r.policyChatGrants, sessionID)
 	r.policyGrantMu.Unlock()
@@ -155,13 +147,6 @@ func (r *Runner) lapseSessionGrants(sessionID, reason string) {
 		}
 	}
 
-	r.fileGrantMu.Lock()
-	fileRunID := r.fileSessionGrants[sessionID]
-	delete(r.fileSessionGrants, sessionID)
-	r.fileGrantMu.Unlock()
-	if fileRunID != "" {
-		r.publishFileGrant(events.FileGrantLapsed, sessionID, fileRunID, "session", reason)
-	}
 }
 
 func shellGrantData(runID, scope string, grant shellRunGrant, reason string) map[string]any {
@@ -173,36 +158,6 @@ func shellGrantData(runID, scope string, grant shellRunGrant, reason string) map
 		data["reason"] = reason
 	}
 	return data
-}
-
-func (r *Runner) executeOperatorCommand(ctx context.Context, s *session.Session, runID, callID, name string, args map[string]any, command tools.OperatorCommand) tools.CallOutcome {
-	if r.hasIdentityChatGrant(s.ID, identityKind(name)) {
-		return r.callConfiguredCommandAsOperator(ctx, s, name, args)
-	}
-	if !r.hasShellGrant(s.ID, runID, shellGrantOperatorCommand, command.Executable) {
-		approvalArgs := map[string]any{
-			"command": args["command"], "identity": "Agent_b user (not Administrator)",
-			"reason": fmt.Sprintf("Run as you command rule: %s runs as you for this run", command.Name),
-			"rule":   shellGrantOperatorCommand, "executable": command.Executable,
-			"scope": "run this configured Run as you command",
-		}
-		decision, err := r.gate.WaitBoundaryDecision(ctx, s, runID, callID, name+".operator_command", approvalArgs)
-		if err != nil {
-			return tools.CallOutcome{FailureClass: ClassDenied, Content: "error: Run as you command canceled"}
-		}
-		if !approvalGranted(decision) {
-			return tools.CallOutcome{FailureClass: ClassDenied, Content: fmt.Sprintf("error: Run as you command rule: %s must run as the user; denied by user and not run as the service account", command.Name)}
-		}
-		if decision == "run" {
-			r.grantShellRun(s, runID, shellRunGrant{Rule: shellGrantOperatorCommand, Identity: "operator", Executable: command.Executable})
-		}
-		// item 34w: "for this chat" on a configured command covers that command,
-		// through its own grant; it grants no identity to anything else.
-		if decision == "session" {
-			r.grantShellSession(s, runID, shellRunGrant{Rule: shellGrantOperatorCommand, Identity: "operator", Executable: command.Executable})
-		}
-	}
-	return r.callConfiguredCommandAsOperator(ctx, s, name, args)
 }
 
 // policyChatKey is what a policy card's "Yes, for this chat" covers (item 34w,
@@ -227,39 +182,8 @@ func policyChatKey(name string, args map[string]any) string {
 	return name + "\x00" + strings.TrimSpace(service) + "\x00" + what
 }
 
-// identityKind groups tools for a Run-as-you chat grant (item 34w): the file
-// tools are one kind, the command tools another, and any other tool is its own.
-func identityKind(name string) string {
-	switch {
-	case fileGrantTool(name):
-		return "files"
-	case name == "shell" || name == "run_script" || name == "process":
-		return "commands"
-	default:
-		return name
-	}
-}
-
-func (r *Runner) hasIdentityChatGrant(sessionID, kind string) bool {
-	r.identityGrantMu.Lock()
-	defer r.identityGrantMu.Unlock()
-	return r.identityChatGrants[sessionID][kind] != ""
-}
-
-func (r *Runner) grantIdentityChat(sessionID, runID, kind string) {
-	r.identityGrantMu.Lock()
-	defer r.identityGrantMu.Unlock()
-	if r.identityChatGrants == nil {
-		r.identityChatGrants = map[string]map[string]string{}
-	}
-	if r.identityChatGrants[sessionID] == nil {
-		r.identityChatGrants[sessionID] = map[string]string{}
-	}
-	r.identityChatGrants[sessionID][kind] = runID
-}
-
 // outsideFolderChatGrant is "Yes, for this chat" on the outside-folder card
-// with no service identity: later outside-folder calls in the chat run without
+// later outside-folder calls in the chat run without
 // asking. It lapses with the chat's other grants.
 const outsideFolderChatGrant = "outside_folder"
 
@@ -279,41 +203,4 @@ func (r *Runner) grantPolicyChat(sessionID, name string) {
 		r.policyChatGrants[sessionID] = map[string]bool{}
 	}
 	r.policyChatGrants[sessionID][name] = true
-}
-
-func (r *Runner) callConfiguredCommandAsOperator(ctx context.Context, s *session.Session, name string, args map[string]any) tools.CallOutcome {
-	executionArgs := args
-	cfg := r.cfg()
-	if command, ok := args["command"].(string); ok && isPowerShellCommand(cfg.Shell.Command) {
-		executionArgs = make(map[string]any, len(args))
-		for key, value := range args {
-			executionArgs[key] = value
-		}
-		executionArgs["command"] = command + `; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }`
-	}
-	return r.callShellAsOperator(ctx, s, name, executionArgs)
-}
-
-func isPowerShellCommand(command []string) bool {
-	if len(command) == 0 {
-		return false
-	}
-	name := strings.ToLower(strings.ReplaceAll(command[0], `\`, "/"))
-	if slash := strings.LastIndex(name, "/"); slash >= 0 {
-		name = name[slash+1:]
-	}
-	return name == "powershell" || name == "powershell.exe" || name == "pwsh" || name == "pwsh.exe"
-}
-
-func (r *Runner) callShellAsOperator(ctx context.Context, s *session.Session, name string, args map[string]any) tools.CallOutcome {
-	if r.toolActivity != nil {
-		r.toolActivity("started")
-		defer r.toolActivity("completed")
-	}
-	outcome := r.tools.CallAsOperatorOutcome(ctx, s, name, args)
-	if outcome.OK && strings.TrimSpace(outcome.Content) == "" {
-		outcome.Content = "the tool completed with no output"
-	}
-	outcome.OperatorContext = true
-	return outcome
 }

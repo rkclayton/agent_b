@@ -214,8 +214,8 @@ func TestReferencePathsLeaveSelectedProjectInRecordedRequest(t *testing.T) {
 	}
 	item.ProjectBlock, item.ProjectFiles = instructions.Block, instructions.Files
 	settings := config.Defaults(selected)
-	settings.Shell.ServiceAccount.Enabled = false
-	identity := tools.NewFileIdentity(nil)
+
+	identity := tools.NewFileBoundary()
 	identity.Configure(settings)
 	read := identity.Wrap(tools.NewReadFile(settings.Tools.ReadFile))
 	result, err := read.Call(context.Background(), item, map[string]any{"path": reference})

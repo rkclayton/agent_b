@@ -29,7 +29,7 @@ func startStdioMCP(shell *Shell, command, workspace string, limit int) (*stdioMC
 	executed := shellCommandForHost(host, command)
 	argv := append(append([]string(nil), cfg.Command[1:]...), executed)
 	output := newProcessWindow(1 << 20)
-	process, _, err := shell.startBackground(cfg, workspace, argv, output, false)
+	process, err := startHarnessBackgroundProcess(host.Executable, argv, workspace, output)
 	if err != nil {
 		return nil, err
 	}

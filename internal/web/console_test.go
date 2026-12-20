@@ -114,7 +114,7 @@ func TestAgentHelpAnswersAfterOneFileRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat.Append(events.Message{ID: "fixture-user", Role: "user", Content: "How do I store a credential?", Category: "history"})
-	read := tools.NewFileIdentity(nil).Wrap(tools.NewReadFile(cfg.Tools.ReadFile))
+	read := tools.NewFileBoundary().Wrap(tools.NewReadFile(cfg.Tools.ReadFile))
 	runner := agent.NewRunner(server.bus, tools.New(read), prompt, server.Connection, server.ConfigSnapshot)
 	runner.SetSkillHost(server)
 	reason, detail, _ := runner.Run(context.Background(), chat, "fixture")

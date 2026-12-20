@@ -63,7 +63,7 @@ func TestCompoundStatusSurvivesPipesRedirectsAndOutputLoss37t(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			detail := waitShellProcess(t.Context(), proc, false, 30, cfg, output)
+			detail := waitShellProcess(t.Context(), proc, 30, cfg, output)
 			annotateCommandOutcome(&detail, chat, map[string]any{"intent": "verification"}, command, root, "", nil)
 			check(t, detail)
 		})

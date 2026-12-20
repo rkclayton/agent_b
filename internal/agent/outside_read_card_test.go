@@ -33,8 +33,8 @@ func TestOutsideReadIdentityChoiceWithNoServiceIdentity(t *testing.T) {
 	}
 	cfg := config.Defaults(workspace)
 	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
-	cfg.Shell.ServiceAccount.Enabled = false
-	identity := tools.NewFileIdentity(nil)
+
+	identity := tools.NewFileBoundary()
 	identity.Configure(cfg)
 	shell := tools.NewShell(cfg.Shell)
 	shell.Configure(cfg)
@@ -104,7 +104,7 @@ func TestTheOutsideReadCardShowsTheScriptAndOnceIsOnce(t *testing.T) {
 	}
 	cfg := config.Defaults(workspace)
 	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
-	cfg.Shell.ServiceAccount.Enabled = false
+
 	shell := tools.NewShell(cfg.Shell)
 	shell.Configure(cfg)
 	bus := events.NewBus()
@@ -146,9 +146,6 @@ func TestTheOutsideReadCardShowsTheScriptAndOnceIsOnce(t *testing.T) {
 	if content := <-done; !strings.Contains(content, "16-bit app support") {
 		t.Fatalf("approving did not read the file: %q", content)
 	}
-	if runner.hasIdentityChatGrant(s.ID, "files") || runner.hasIdentityChatGrant(s.ID, "commands") || runner.hasFileGrant(s.ID, "run") {
-		t.Fatal("a no-identity answer stored an identity grant")
-	}
 
 	// Once is once: the chat's next outside read asks again.
 	eventCh, unsubscribe = bus.Subscribe()
@@ -187,7 +184,7 @@ func TestACardAnsweredFolderRunsItsAction2q3(t *testing.T) {
 	}
 	cfg := config.Defaults(workspace)
 	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
-	cfg.Shell.ServiceAccount.Enabled = false
+
 	shell := tools.NewShell(cfg.Shell)
 	shell.Configure(cfg)
 	bus := events.NewBus()
@@ -228,7 +225,7 @@ func TestTheFolderCardAlwaysOnceNo2q4(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Defaults(workspace)
-	cfg.Approval.Mode, cfg.Shell.ServiceAccount.Enabled = config.ApprovalModeBoundaryOnly, false
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 	command := map[string]any{"command": `Select-String -Path "` + filepath.Join(logs, "*.log") + `" -Pattern "line"`}
 	ask := func(chat, callID, decision string) (string, bool) {
 		shell := tools.NewShell(cfg.Shell)
@@ -271,7 +268,7 @@ func TestMissingOutsidePathAsksThenRunsOrReturnsTheDecline2tc(t *testing.T) {
 	workspace := t.TempDir()
 	missing := filepath.Join(t.TempDir(), "absent", "fixture.txt")
 	cfg := config.Defaults(workspace)
-	cfg.Approval.Mode, cfg.Shell.ServiceAccount.Enabled = config.ApprovalModeBoundaryOnly, false
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 	shell := tools.NewShell(cfg.Shell)
 	shell.Configure(cfg)
 	bus := events.NewBus()

@@ -8,11 +8,11 @@ import (
 	"harness/internal/session"
 )
 
-func (r *Runner) scheduledGuidance(ctx context.Context, chat *session.Session, names []string, identityUnavailable bool) string {
-	return r.scheduledGuidanceFor(ctx, chat, names, identityUnavailable, r.cfg())
+func (r *Runner) scheduledGuidance(ctx context.Context, chat *session.Session, names []string) string {
+	return r.scheduledGuidanceFor(ctx, chat, names, r.cfg())
 }
 
-func (r *Runner) scheduledGuidanceFor(ctx context.Context, chat *session.Session, names []string, identityUnavailable bool, cfg config.Config) string {
+func (r *Runner) scheduledGuidanceFor(ctx context.Context, chat *session.Session, names []string, cfg config.Config) string {
 	var policy, notes []string
 	offered := make(map[string]bool, len(names))
 	for _, name := range names {
@@ -23,7 +23,7 @@ func (r *Runner) scheduledGuidanceFor(ctx context.Context, chat *session.Session
 		if r.hasPolicyChatGrant(chat.ID, policyChatKey(name, nil)) {
 			continue
 		}
-		if approvalRequired(cfg.Approval.Mode, name) || name == "run_script" && cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext {
+		if approvalRequired(cfg.Approval.Mode, name) {
 			policy = append(policy, name)
 		}
 	}
@@ -42,9 +42,7 @@ func (r *Runner) scheduledGuidanceFor(ctx context.Context, chat *session.Session
 		notes = append(notes, "Routine policy approvals are off.")
 	}
 	notes = append(notes, "Outside-folder access and changes to skill definitions can require approval independently of the routine policy.")
-	if identityUnavailable && cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext {
-		notes = append(notes, "The service identity is unavailable. Operations that require it cannot run until that setup is repaired.")
-	}
+
 	if offered["call_service"] {
 		notes = append(notes, "Connector changes and services marked Require confirmation need approval. Credential setup needs a response in Settings.")
 		if cfg.Approval.Mode == config.ApprovalModeMutating {
@@ -67,7 +65,7 @@ func (r *Runner) scheduledGuidanceFor(ctx context.Context, chat *session.Session
 	if len(names) > 0 {
 		notes = append(notes, "Calling an offered tool with only {\"reference_only\":true} returns its argument reference without running it.")
 	}
-	if offered["call_service"] && !(identityUnavailable && cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext) && !approvalRequired(cfg.Approval.Mode, "call_service") {
+	if offered["call_service"] && !approvalRequired(cfg.Approval.Mode, "call_service") {
 		notes = append(notes, "Saved JSON arithmetic uses call_service aggregate with mode inspect or compute. The structured_only option on JSON reads returns references and coverage without repeating the data.")
 	}
 	if offered["schedule_state"] {

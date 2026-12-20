@@ -552,9 +552,9 @@ application messages"), which makes the list of what it cannot reach a security 
 **The route table above is exhaustive.** Anything else is answered `501` and is not proxied,
 including, explicitly:
 
-- `POST /api/config`, `/api/service-account`, `/api/hardening`, `/api/shell-credential` — machine
+- `POST /api/config` — machine
   state and credentials. The OS boundary is not reachable from a paired phone.
-- `shell.operator_context` and `shell.service_account`, which `INTERFACES.md` already requires to
+- Security-sensitive machine settings, which `INTERFACES.md` requires to
   come from a loopback request whose client process carries the operator's Windows SID. A broker
   frame is not such a request and cannot become one.
 - `POST /api/update` — no install is startable from a device.
@@ -574,7 +574,7 @@ It can also mirror and take ownership of already mirrored chats. These actions
 were authorized by the operator on 2026-11-29 and 2026-11-30. Pairing revocation
 is immediate. The phone gates folder approvals and Delete all behind its app
 passcode until the phone locks. Its design also gates chat-scoped Run as me
-behind that passcode. The desktop currently has only a global Run as you
+behind that passcode. The desktop currently has only a folder access
 switch, which remains local. The phone passcode is enforced by the phone app.
 The PC enforces pairing, the closed route set and the existing request checks.
 

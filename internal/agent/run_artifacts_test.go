@@ -214,7 +214,7 @@ func TestRunScriptRasterReachesExistingDeliveryPath(t *testing.T) {
 	}
 	workspace, exchange := t.TempDir(), t.TempDir()
 	cfg := config.Defaults(workspace)
-	cfg.Shell.ServiceAccount.Enabled = false
+
 	cfg.Deliver.Mode = config.DeliverModeFolder
 	cfg.Deliver.ExchangeFolder = exchange
 	shell := tools.NewShell(cfg.Shell)

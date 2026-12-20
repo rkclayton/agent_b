@@ -57,7 +57,6 @@ function tools(active) {
     ${head("write_file")}${head("edit_file")}
     ${head("search")}
     ${head("shell")}
-	${text("tools.shell.operator_commands", "Run as you commands", (cfg.tools?.shell?.operator_commands || []).join(", "), "list")}
     ${text("shell.deny", "deny", (cfg.shell?.deny || []).join(", "), "list")}
     ${head("remember")}${head("recall")}${head("fetch_url")}${head("web_search")}${head("run_script")}${head("call_service")}${limits(active)}`;
 }

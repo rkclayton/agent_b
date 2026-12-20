@@ -62,6 +62,22 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 		return nil, false, false, err
 	}
 	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
+	var legacy struct {
+		Shell map[string]json.RawMessage `json:"shell"`
+		Tools map[string]json.RawMessage `json:"tools"`
+	}
+	if err := json.Unmarshal(data, &legacy); err != nil {
+		return nil, false, created, err
+	}
+	retired := false
+	for _, field := range []string{"operator_context", "operator_context_idle_timeout_minutes", "service_account", "allow_local_network", "confirmed_local_subnets", "allowed_model_ranges"} {
+		if _, ok := legacy.Shell[field]; ok {
+			retired = true
+		}
+	}
+	if _, ok := legacy.Tools["shell"]; ok {
+		retired = true
+	}
 	var metadata struct {
 		ConfigVersion      *int `json:"config_version"`
 		CommandLimitsSaved bool `json:"command_limits_saved"`
@@ -133,9 +149,6 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 			textSizeMigrated = true
 		}
 	}
-	// Operator context is a launch-scoped state, never a startup instruction.
-	cfg.Shell.OperatorContext = false
-	cfg.Shell.OperatorContextExpiresAt = ""
 	applyDefaults(&cfg)
 	ownersMigrated, err := EnsureAgentOwnerIDs(cfg.Agents)
 	if err != nil {
@@ -167,7 +180,7 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	if err := ResolveConnectionCredentials(&cfg, dataRoot); err != nil {
 		return nil, false, created, err
 	}
-	migrated := ownersMigrated || connectionKeyMigrated || schemaMigrated || profilesMigrated || skillsMigrated || textSizeMigrated || commandLimitsMigrated || memoryLimitMigrated
+	migrated := retired || ownersMigrated || connectionKeyMigrated || schemaMigrated || profilesMigrated || skillsMigrated || textSizeMigrated || commandLimitsMigrated || memoryLimitMigrated
 	if migrated {
 		if err := cfg.Save(path); err != nil {
 			return nil, false, created, err
@@ -257,8 +270,6 @@ func (c Config) Save(path string) error {
 			return fmt.Errorf("services.%s.auth: %w", name, err)
 		}
 	}
-	persisted.Shell.OperatorContext = false
-	persisted.Shell.OperatorContextExpiresAt = ""
 	// Only values that match the retired defaults need a marker on disk.
 	// Older builds can still open the same configuration after a rollback.
 	data, err := json.MarshalIndent(struct {

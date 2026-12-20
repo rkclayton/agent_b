@@ -619,7 +619,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(parts) == 3 && parts[1] == "grants" && parts[2] == "revoke" && r.Method == http.MethodPost {
 		if err := s.operatorOwnedRequest(r); err != nil {
-			writeError(w, http.StatusForbidden, "Run as you can be revoked only by the verified local process of the user", "session_id")
+			writeError(w, http.StatusForbidden, "Chat approvals can be revoked only by the verified local process of the user", "session_id")
 			return
 		}
 		chat, ok := s.registry.Get(id)

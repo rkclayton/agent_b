@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"harness/internal/telemetry"
@@ -204,13 +203,6 @@ func (r *redactor) tail(path string, lines int) diagnosticsSection {
 	return diagnosticsSection{Name: name, Means: "The most recent lines of this log, with paths outside the installation, account names and anything token-shaped replaced.", Value: kept}
 }
 
-// diagnosticsProbeBound is (d)'s STATED BOUND. Three of the sections (a) names are
-// not snapshot keys: local detection, host hardening and the service account each
-// answer by running PowerShell with -Inspect. They are read-only and they do not
-// elevate — elevation in the hardening manager is on the Apply path only, and the
-// replay guard rejects only non-GET — so the export may call them. What it may not do
-// is become the slow part of asking for help, so each gets this long and no longer,
-// and one that does not answer is NAMED with the reason rather than waited on.
 const diagnosticsProbeBound = 2 * time.Second
 
 // bounded runs one existing read-only call under the shared bound. Nothing here is a
@@ -285,8 +277,6 @@ func (s *Server) diagnosticsExport() map[string]any {
 		fromSnapshot("update", "What the last update check found and what the last install attempt did. An error here is the installer's own words."),
 		fromSnapshot("signature", "The most recent signature verification of the running files."),
 		fromSnapshot("serving_facts", "What the connected model server reported about itself when it was last tested."),
-		fromSnapshot("shell_identity", "Which account tool commands run as, and why, if it is not the separate one."),
-		fromSnapshot("shell_credential", "Whether a credential for the separate account is stored. Never the credential."),
 		fromSnapshot("connections", "Every configured connection and its last test result. Keys are masked before they reach this export."),
 		fromSnapshot("flow", "The stages a request passes through, as this build defines them."),
 		fromSnapshot("tools", "The tools this build offers."),
@@ -323,68 +313,14 @@ func (s *Server) diagnosticsExport() map[string]any {
 	}
 }
 
-// diagnosticsProbes are the three sections of (a) that live behind a read rather than
-// in the snapshot. A runtime that this installation does not have says so by name.
 func (s *Server) diagnosticsProbes(red *redactor) []diagnosticsSection {
 	ctx, cancel := context.WithTimeout(context.Background(), diagnosticsProbeBound)
 	defer cancel()
-
-	const (
-		localMeans   = "What this machine offers a local model: the graphics card, the compute runtimes and whether the interpreters are reachable by the account tools run as."
-		hardenMeans  = "Whether the file permissions and the outbound firewall rule that separate the tool account from yours are actually in place. This is inspected, never applied; nothing here changes the machine."
-		accountMeans = "Whether the separate low-privilege account tools run as exists and is usable. The account's name is replaced; its password is never held here or anywhere Agent_b can read it back."
-	)
-
-	// One closure per section, in the order the export declares them, so the file
-	// reads the same every time however fast each one answered. A runtime this
-	// installation does not have returns its own line rather than being left out.
-	prepared := []func() diagnosticsSection{
-		func() diagnosticsSection {
-			if s.detectLocal == nil {
-				return diagnosticsSection{Name: "local_detection", Means: localMeans, Skipped: "this build has no local detection"}
-			}
-			s.mu.RLock()
-			account := s.cfg.Shell.ServiceAccount.Account
-			s.mu.RUnlock()
-			return red.bounded(ctx, "local_detection", localMeans, func(ctx context.Context) (any, error) {
-				return s.detectLocal(ctx, account)
-			})
-		},
-		func() diagnosticsSection {
-			if s.hardeningManager() == nil {
-				return diagnosticsSection{Name: "hardening", Means: hardenMeans, Skipped: "this build has no hardening runtime"}
-			}
-			request, err := s.hardeningRequest("")
-			if err != nil {
-				return diagnosticsSection{Name: "hardening", Means: hardenMeans, Skipped: red.text(err.Error())}
-			}
-			return red.bounded(ctx, "hardening", hardenMeans, func(ctx context.Context) (any, error) {
-				return s.hardeningManager().Status(ctx, request)
-			})
-		},
-		func() diagnosticsSection {
-			if s.account == nil {
-				return diagnosticsSection{Name: "service_account", Means: accountMeans, Skipped: "this build has no service-account runtime"}
-			}
-			return red.bounded(ctx, "service_account", accountMeans, func(ctx context.Context) (any, error) {
-				return s.account.Status(ctx, managedServiceAccount)
-			})
-		},
+	const means = "Graphics card, compute runtimes and available interpreters."
+	if s.detectLocal == nil {
+		return []diagnosticsSection{{Name: "local_detection", Means: means, Skipped: "this build has no local detection"}}
 	}
-
-	// Run at once: the three are independent, and the bound is the whole wait rather
-	// than one section's share of it.
-	out := make([]diagnosticsSection, len(prepared))
-	var wait sync.WaitGroup
-	for index, prepare := range prepared {
-		wait.Add(1)
-		go func(index int, prepare func() diagnosticsSection) {
-			defer wait.Done()
-			out[index] = prepare()
-		}(index, prepare)
-	}
-	wait.Wait()
-	return out
+	return []diagnosticsSection{red.bounded(ctx, "local_detection", means, s.detectLocal)}
 }
 
 // crashRecordsUnder lists the crash records, newest first, bounded.

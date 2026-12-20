@@ -68,7 +68,7 @@ func TestCaptureFlowSingleRunAndPrivateStatus(t *testing.T) {
 			server.bus.SetDurableSink(f.writers.WriteRecord, server.projector.Apply, server.projector.MarkStale)
 			cfg := server.ConfigSnapshot()
 			cfg.Approval.Mode = config.ApprovalModeMutating
-			cfg.Shell.OperatorContext = true
+
 			reg := tools.New(tools.NewReadFile(cfg.Tools.ReadFile), tools.NewShell(cfg.Shell))
 			reg.Configure(cfg)
 			runner := agent.NewRunner(server.bus, reg, server.prompt, server.Connection, func() config.Config { return cfg })

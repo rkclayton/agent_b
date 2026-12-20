@@ -29,7 +29,7 @@ func newTrustRig(t *testing.T) *trustRig {
 	requireWindowsPathFixture(t)
 	rig := &trustRig{t: t, workspace: t.TempDir()}
 	rig.cfg = config.Defaults(rig.workspace)
-	rig.cfg.Approval.Mode, rig.cfg.Shell.ServiceAccount.Enabled = config.ApprovalModeBoundaryOnly, false
+	rig.cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 	rig.writer = func(folders []string) error {
 		for _, folder := range folders {
 			real, err := session.RealPath(folder)

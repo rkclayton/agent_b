@@ -1,6 +1,6 @@
 # Agent_b
 
-Agent_b is a Windows-first coding agent for OpenAI-compatible models. It is one Go process with a dependency-free browser UI, durable chats and registered repositories, governed tools, context accounting, and an optional low-privilege service identity.
+Agent_b is a Windows-first coding agent for OpenAI-compatible models. It is one Go process with a dependency-free browser UI, durable chats and registered repositories, governed tools, context accounting.
 
 ![Agent_b Chat](docs/images/chat.png)
 
@@ -10,7 +10,6 @@ Agent_b is a Windows-first coding agent for OpenAI-compatible models. It is one 
 
 1. Download the signed Agent_b-setup.exe from this repository's [latest release](../../releases/latest) and double-click it. The normal per-user install needs no UAC prompt or console window.
 2. Open Agent_b from Start. Setup can connect an existing OpenAI-compatible endpoint, install a pinned local llama.cpp model, or defer model setup.
-3. To use the Windows service-account boundary, approve **Set up service identity** once in Settings → Security. Until that succeeds, executing and mutating tools remain unavailable; you may instead disable the split deliberately.
 
 The installed app is a singleton. Its own WebView2 window falls back to an Edge app window when the runtime or loader is unavailable. Reopening the shortcut focuses the healthy instance.
 
@@ -61,6 +60,6 @@ npm ci
 npm run test:ui
 ```
 
-Node and Playwright are test-only dependencies. See the [hardening runbook](docs/HARDENING.md), [security model](SECURITY.md), [runtime contracts](INTERFACES.md), and [test gates](tests/README.md).
+Node and Playwright are test-only dependencies. See the [installation runbook](docs/INSTALL.md), [security model](SECURITY.md), [runtime contracts](INTERFACES.md), and [test gates](tests/README.md).
 
 PolyForm Noncommercial 1.0.0 — free to use, not for commercial use or resale. See [LICENSE](LICENSE), [NOTICE](NOTICE), and [third-party notices](docs/THIRD_PARTY_NOTICES.md).

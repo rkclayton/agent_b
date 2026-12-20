@@ -68,7 +68,7 @@ const (
 	FileGrant                  = "file.grant"
 	FileGrantLapsed            = "file.grant_lapsed"
 	SigningApplied             = "signing.applied"
-	OperatorContext            = "operator.context"
+	LegacyOperatorEvent        = "operator.context"
 	Error                      = "error"
 	UIError                    = "ui.error"
 	SubscriberDropped          = "subscriber.dropped"

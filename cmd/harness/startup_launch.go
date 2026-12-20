@@ -23,7 +23,6 @@ type launchFlags struct {
 	uninstall, uninstallWorker, purgeData                                      *bool
 	uninstallParent                                                            *int
 	uninstallRegistry, startMenuRoot, sendToRoot                               *string
-	serviceHelper, serviceResult                                               *string
 	installModel, installKey                                                   *string
 	passthrough                                                                []string
 }
@@ -64,8 +63,6 @@ func parseLaunchFlags() launchFlags {
 	f.startMenuRoot = flag.String("start-menu-root", "", "with --uninstall: exact Start-menu root used by the install")
 	f.sendToRoot = flag.String("send-to-root", "", "with --uninstall: exact SendTo root used by the install")
 	f.purgeData = flag.Bool("purge-data", false, "with --uninstall: remove user data")
-	f.serviceHelper = flag.String("service-helper", "", "elevated native service-identity request")
-	f.serviceResult = flag.String("service-result", "", "elevated native service-identity result")
 	arguments, err := installedFlagArgs(os.Args[1:])
 	if err != nil {
 		startupFatal(err)
@@ -79,6 +76,13 @@ func parseLaunchFlags() launchFlags {
 
 // runOneShotMode runs a mode that does its one job and ends the process; it reports whether it did.
 func runOneShotMode(f launchFlags) bool {
+	if processIsElevated() && (*f.uninstall || *f.uninstallWorker) && (*f.installedLaunch || *f.install || *f.version || *f.inspectInstallerPath != "") {
+		startupFatal(fmt.Errorf("uninstall cannot be combined with another startup mode"))
+	}
+	if processIsElevated() && !*f.uninstall && !*f.uninstallWorker && !allUsersInstallRequested(os.Args[0], os.Args[1:]) {
+		startupFatal(fmt.Errorf("elevated application launch refused"))
+	}
+
 	if *f.installedLaunch {
 		paths, err := resolveInstalledPaths(*f.configOverride, *f.applicationOverride, *f.dataOverride)
 		if err == nil {
@@ -112,12 +116,6 @@ func runOneShotMode(f launchFlags) bool {
 	}
 	if *f.uninstall || *f.uninstallWorker {
 		if err := runNativeUninstall(*f.applicationOverride, *f.dataOverride, *f.startMenuRoot, *f.sendToRoot, *f.uninstallRegistry, *f.purgeData, *f.installQuiet, *f.uninstallWorker, *f.uninstallParent); err != nil {
-			startupFatal(err)
-		}
-		return true
-	}
-	if *f.serviceHelper != "" {
-		if err := runServiceHelper(*f.serviceHelper, *f.serviceResult); err != nil {
 			startupFatal(err)
 		}
 		return true

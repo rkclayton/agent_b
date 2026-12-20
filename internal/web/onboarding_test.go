@@ -46,7 +46,7 @@ func TestFirstRunRoutesToSetupAndSkipRemainsAvailable(t *testing.T) {
 func TestLocalDetectionEndpointReturnsDetectorReport(t *testing.T) {
 	cfg := config.Defaults(t.TempDir())
 	server := newTestServer(t, &cfg, filepath.Join(t.TempDir(), "harness.json"), t.TempDir(), RuntimeRoots{Application: t.TempDir()}, events.NewBus())
-	server.detectLocal = func(context.Context, string) (any, error) {
+	server.detectLocal = func(context.Context) (any, error) {
 		return map[string]any{"supported": true, "recommendation_memory_bytes": 32 << 30}, nil
 	}
 	response := httptest.NewRecorder()

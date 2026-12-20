@@ -6,7 +6,7 @@ test("both approval kinds expose exactly chat, once, and no in order", () => {
   for (const data of [
     { name: "shell", boundary_escape: false },
     { name: "shell.operator_override", boundary_escape: true },
-    { name: "shell.operator_command", boundary_escape: true },
+    { name: "shell.operator_override", boundary_escape: true },
   ]) {
     assert.equal(shellGrantApproval(data), true);
 		assert.deepEqual(approvalChoices(data), [["once", "Allow once"], ["session", "For this chat"], ["deny", "Deny"]]);
@@ -38,9 +38,9 @@ test("the outside-folder card is one line and three buttons", () => {
 });
 
 test("approval wording stays direct and identifies the operation", () => {
-	const identity = approvalText({ name: "shell.operator_command", boundary_escape: true, args: { reason: "git runs as you", command: "git diff" } });
-	assert.equal(identity.title, "Run as you");
-	assert.match(identity.reason, /git runs as you/);
+	const identity = approvalText({ name: "shell.operator_override", boundary_escape: true, args: { reason: "outside the chat folder", command: "git diff" } });
+	assert.equal(identity.title, "Folder access");
+	assert.match(identity.reason, /outside the chat folder/);
 	assert.equal(identity.detail, "git diff");
 	const policy = approvalText({ name: "write_file", boundary_escape: false, args: { path: "note.txt" } });
 	assert.equal(policy.title, "Allow this");

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$ServiceAccount = 'agentb-svc')
+param()
 
 $ErrorActionPreference = 'Stop'
 
@@ -22,31 +22,6 @@ function Find-Executable([string]$Name, [string[]]$Candidates) {
         }
     }
     return @($found | Sort-Object -Unique)
-}
-
-$serviceSids = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-$serviceAccountFound = $false
-try {
-    $serviceSid = ([Security.Principal.NTAccount]::new($ServiceAccount)).Translate([Security.Principal.SecurityIdentifier]).Value
-    $null = $serviceSids.Add($serviceSid)
-    $serviceAccountFound = $true
-} catch { }
-foreach ($sid in @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545')) { $null = $serviceSids.Add($sid) }
-
-function Test-ServiceExecute([string]$Path) {
-    if (-not $serviceAccountFound) { return $false }
-    try {
-        $required = [Security.AccessControl.FileSystemRights]::ReadAndExecute
-        $allowed = [Security.AccessControl.FileSystemRights]0
-        $rules = (Get-Acl -LiteralPath $Path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
-        foreach ($rule in $rules) {
-            if (-not $serviceSids.Contains($rule.IdentityReference.Value)) { continue }
-            $covered = $rule.FileSystemRights -band $required
-            if ($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Deny -and $covered -ne 0) { return $false }
-            if ($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow) { $allowed = $allowed -bor $covered }
-        }
-        return (($allowed -band $required) -eq $required)
-    } catch { return $false }
 }
 
 $systemMemory = [uint64](Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
@@ -98,8 +73,7 @@ $interpreterSpecs = @(
 $interpreters = foreach ($spec in $interpreterSpecs) {
     $candidates = @($spec.candidates | Where-Object { $_ })
     foreach ($path in @(Find-Executable $spec.command $candidates)) {
-        $service = Test-ServiceExecute $path
-        [ordered]@{ name=$spec.name; path=$path; service_access=$service; availability=$(if ($service) { 'runs as service' } else { 'operator-only' }) }
+        [ordered]@{ name=$spec.name; path=$path; availability='available' }
     }
 }
 
@@ -115,8 +89,6 @@ $accelerators = [ordered]@{
 
 [ordered]@{
     supported=$true
-    service_account=$ServiceAccount
-    service_account_found=$serviceAccountFound
     system_memory_bytes=$systemMemory
     recommendation_memory_bytes=$recommendationMemory
     accelerators=$accelerators

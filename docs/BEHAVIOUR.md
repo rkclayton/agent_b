@@ -35,7 +35,6 @@
 | A task waits or times out | Run, approval, network retry, shell, connector and cleanup timers advance or end local work. Connector and model requests use their configured hosts. | The corresponding run, command or connection limits. |
 | The agent asks the linked phone for a photo | A sealed request waits up to two minutes. The phone can send the capture, decline or report that its upload is waiting for a direct route. | The chat's photo request row and normal Stop control. |
 | You open a chat search result | A local timer clears the matching message's temporary highlight. | The reading position stays on the matching message until you move it. |
-| Run as you is active | The idle timer expires locally. Qualifying use moves the expiry. Restart clears it. | Permissions shows the expiry. No separate setting is exposed for restart. |
 | The update check is on | A check runs at startup, hourly and on a stale window attach. It reads the configured release source. Update verifies the downloaded installer before launch. | About, Check for updates and Update. |
 | You close first-run setup | The app records the dismissal in the current profile so the next launch opens chat. | Close setup. |
 | You start Setup or an update | Setup stages and verifies files, applies the install, and can restore the previous copy after failure. A requested managed model install downloads its runtime and model from the configured publisher. | Setup progress, update outcome and local model installer. |
@@ -66,7 +65,6 @@
 | Working data reaches its retention limit | Removes eligible logs, expired exports and temporary files. The local chat folder watcher updates the index after changes. | Storage and log retention. |
 | Window placement or layout changes | Stores the dimensions of the native window and the browser's local chat layout preferences. | The displayed layout. |
 | An explicit close, crash, install or update is recorded | Appends local diagnostics, records install progress, and may update restart or intentional-quit markers. Native Close does not flip the Windows startup switch. | About, launcher log and install transcript. |
-| Run as you changes | Updates the expiring runtime state. It is reset when Agent_b starts. | Permissions. |
 
 ## Release tooling
 
@@ -123,7 +121,6 @@ timer internal/llm/comfyui.go 1
 timer internal/modelinstall/install.go 1
 timer internal/modelinstall/lifecycle.go 3
 timer internal/modelinstall/start_other.go 1
-timer internal/nativepolicy/native_windows.go 1
 timer internal/notifications/manager.go 1
 timer internal/operatorfiles/manager.go 1
 timer internal/recorder/app.go 2
@@ -145,7 +142,6 @@ timer internal/web/broker_host.go 3
 timer internal/web/broker_session.go 1
 timer internal/web/capture_watch.go 1
 timer internal/web/kokoro.go 1
-timer internal/web/operator_context.go 1
 timer internal/web/phone_access.go 1
 timer internal/web/reachability.go 1
 timer internal/web/server_core.go 1
@@ -175,10 +171,11 @@ write cmd/harness/install_log.go 4
 write cmd/harness/install_marker.go 4
 write cmd/harness/install_mode.go 10
 write cmd/harness/install_native.go 20
-write cmd/harness/install_native_windows.go 7
+write cmd/harness/install_native_windows.go 5
 write cmd/harness/lifetime.go 7
 write cmd/harness/main.go 8
 write cmd/harness/startup_launch.go 1
+write cmd/harness/startup_tools.go 1
 write internal/agent/delegate_write.go 12
 write internal/agent/gate.go 2
 write internal/agent/run_recovery.go 4
@@ -194,26 +191,23 @@ write internal/config/settings_file.go 4
 write internal/credential/named.go 3
 write internal/credential/pairing_linux.go 2
 write internal/credential/replace_other.go 1
-write internal/credential/store.go 7
+write internal/credential/store.go 4
 write internal/cron/settlement.go 2
 write internal/cron/state.go 4
 write internal/delivery/delivery.go 3
 write internal/events/jsonl.go 12
 write internal/events/retained.go 10
-write internal/hardening/manager_windows.go 1
 write internal/memory/memory.go 18
 write internal/memory/note_layers.go 2
 write internal/memory/records.go 9
 write internal/modelinstall/install.go 16
 write internal/modelinstall/lifecycle.go 5
-write internal/nativepolicy/native_windows.go 2
 write internal/operatorfiles/manager.go 12
 write internal/profiles/manager.go 9
 write internal/projection/file.go 5
 write internal/projection/persisted_cache.go 5
 write internal/projectorpins/pins.go 6
 write internal/projectorpins/sweep.go 1
-write internal/serviceaccount/manager_windows.go 3
 write internal/session/registry.go 4
 write internal/session/repositories.go 3
 write internal/session/session.go 1

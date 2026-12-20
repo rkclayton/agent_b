@@ -130,7 +130,7 @@ if ($PolicyLaunchOnly) {
                 Invoke-PolicyChild $shortcut.TargetPath $launchArgs $policy
                 $serving = Assert-PolicyReady $data $port
                 if (Test-Path -LiteralPath (Join-Path $data 'autostart-disabled')) { throw 'manual launch did not clear quit marker' }
-                if ($policy -ne 'RemoteSigned' -and (Get-Content -Raw -LiteralPath (Join-Path $data 'execution-policy.txt')) -notmatch 'service identity cannot be set up here') { throw 'existing policy notice missing' }
+                if ($policy -ne 'RemoteSigned' -and (Get-Content -Raw -LiteralPath (Join-Path $data 'execution-policy.txt')) -notmatch 'Windows policy on this machine disables PowerShell scripts') { throw 'existing policy notice missing' }
             } finally {
                 if ($serving -gt 0) { Stop-Process -Id $serving -Force -ErrorAction SilentlyContinue }
                 foreach ($left in @(Get-CimInstance Win32_Process -Filter "Name='Agent_b.exe'" -ErrorAction SilentlyContinue)) {
@@ -944,8 +944,8 @@ try {
     }
     $removedPolicyPattern = [string]::Join('|', @($removedPolicyScripts | ForEach-Object { [regex]::Escape($_) }))
     if ($installedInstallerSource -match $removedPolicyPattern -or
-        $installedInstallerSource -notmatch [regex]::Escape('if ($config.shell.service_account -and [bool]$config.shell.service_account.enabled)')) {
-		throw 'Installer still invokes retired PowerShell host policy or lost its conditional first-launch arm.'
+        $installedInstallerSource -match [regex]::Escape('service_account')) {
+		throw 'Installer still invokes retired PowerShell host policy or still references the retired setting.'
     }
     $sourceBatchLauncher = Get-Content -Raw -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'start-Agent_b.cmd')
     if ($sourceBatchLauncher -notmatch 'AGENTB_HIDDEN_REENTRY' -or
@@ -1447,9 +1447,11 @@ Write-MatrixProof 'PROOF the check catches it: a shortcut aimed straight at Agen
         if ($LASTEXITCODE -ne 0) { throw "The installed single-instance/window-control acceptance exited $LASTEXITCODE." }
     }
 
-    $credentialPath = Join-Path $testData '.agentb-shell-credential.dpapi'
+    $credentialPath = Join-Path $testData '.agentb-connection-credential-fixture.dpapi'
     [IO.File]::WriteAllBytes($credentialPath, [byte[]](1, 2, 3, 4))
     $credentialHash = (Get-FileHash -LiteralPath $credentialPath -Algorithm SHA256).Hash
+    $retiredBlobs = @('.agentb-shell-credential.dpapi','.agentb-shell-credential-machine.dpapi') | ForEach-Object { Join-Path $testData $_ }
+    foreach ($blob in $retiredBlobs) { [IO.File]::WriteAllBytes($blob,[byte[]](1,2,3,4)) }
 	$null = New-Item -ItemType Directory -Path $testWorkspace -Force
     $workspaceMarker = Join-Path $testWorkspace 'preserve-me.txt'
     Set-Content -LiteralPath $workspaceMarker -Value 'preserve'
@@ -1509,8 +1511,9 @@ Write-MatrixProof 'PROOF the check catches it: a shortcut aimed straight at Agen
     # Item 2jd: on a fresh install the workspace is the active profile's
     # scratch folder, inside the data root, and Security must load its status.
     $securityConnection = [string]@($beforeState.config.connections)[0].id
+    foreach ($blob in $retiredBlobs) { if (Test-Path -LiteralPath $blob) { throw "Retired credential was kept" } }
     try {
-        $security = Invoke-WebRequest -UseBasicParsing -Uri ("http://127.0.0.1:$testPort/api/hardening?connection_id=" + [Uri]::EscapeDataString($securityConnection)) -TimeoutSec 60
+        $security = Invoke-WebRequest -UseBasicParsing -Uri ("http://127.0.0.1:$testPort/api/config") -TimeoutSec 60
     } catch {
         throw ('Fresh install: Settings > Security did not load: ' + $_.Exception.Message + ' ' + $_.ErrorDetails.Message)
     }

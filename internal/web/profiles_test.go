@@ -788,7 +788,7 @@ func TestMachineFileKeepsItsOwnPerProfileSections2m0(t *testing.T) {
 	// A MACHINE write, through the boundary every machine-scoped route now uses.
 	// Nothing about it concerns typography.
 	next := cfg
-	next.Shell.AllowLocalNetwork = true
+	next.Shell.AskUntrustedOperator = new(bool)
 	if err := server.saveMachineConfig(next); err != nil {
 		t.Fatal(err)
 	}
@@ -799,7 +799,7 @@ func TestMachineFileKeepsItsOwnPerProfileSections2m0(t *testing.T) {
 	if onDisk.Chat.TextSize != nil && onDisk.Chat.TextSize != "" {
 		t.Errorf("a machine write carried the profile's text size into the machine file: %q", onDisk.Chat.TextSize)
 	}
-	if !onDisk.Shell.AllowLocalNetwork {
+	if onDisk.Shell.ConfirmUntrustedOperator() {
 		t.Error("the machine write did not land")
 	}
 

@@ -149,12 +149,12 @@ func (s *Search) run(parent context.Context, item *session.Session, args map[str
 	case detail := <-done:
 		if detail.OperatorOverrideReason == "" && ctx.Err() != nil {
 			partial := s.searchPageResult(page, searchStopReason(ctx.Err()))
-			partial.OperatorContext = detail.OperatorContext
+			partial.UserContext = detail.UserContext
 			return partial
 		}
 		if page.finished != "" && detail.Err == nil {
 			result := s.searchPageResult(page, page.finished)
-			result.OperatorContext = detail.OperatorContext
+			result.UserContext = detail.UserContext
 			return result
 		}
 		return detail

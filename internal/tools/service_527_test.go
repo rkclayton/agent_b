@@ -122,7 +122,7 @@ func TestCommandOutputStop527(t *testing.T) {
 	}
 	root := t.TempDir()
 	cfg := config.Defaults(root)
-	cfg.Shell.OperatorContext = true
+
 	shell := NewShell(cfg.Shell)
 	shell.Configure(cfg)
 	script := NewRunScript(shell)

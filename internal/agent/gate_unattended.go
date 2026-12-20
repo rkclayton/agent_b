@@ -9,10 +9,7 @@ import (
 
 // unattended means NOTHING ASKS.
 //
-// Two settings that are deliberately independent. WHO RUNS IT is the service
-// account or the operator ("Run as you"), and that is about identity. DOES IT
-// ASK is attended or unattended, and that is about interruption. Unattended
-// changes nothing about who runs anything and nothing about what the boundary
+// Unattended changes nothing about who runs anything or what the boundary
 // permits: a thing that was refused is still refused. What changes is that
 // nobody is asked about it at three in the morning - the attempt is recorded as
 // a boundary failure on the item, the run moves on, and the report lists every

@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"harness/internal/config"
 	"harness/internal/memory"
 )
 
@@ -93,16 +92,10 @@ func commandExecutionScope(workspace, executable, actor string) string {
 	return retryDigest(commandMachine(), filepath.Clean(workspace), executable, actor)
 }
 
-func commandActor(cfg config.Shell, operator, service bool) string {
-	if service {
-		return retryDigest("service", cfg.ServiceAccount.Domain, cfg.ServiceAccount.Account)
-	}
+func commandActor() string {
 	identity := ""
 	if account, err := user.Current(); err == nil {
 		identity = account.Uid
-	}
-	if operator || cfg.OperatorContext {
-		return retryDigest("operator", identity)
 	}
 	return retryDigest("process", identity)
 }

@@ -165,7 +165,7 @@ func TestBeforeToolHookRefusesOrAllowsShell2rn(t *testing.T) {
 			root := t.TempDir()
 			marker := filepath.Join(root, "ran.txt")
 			cfg := config.Defaults(root)
-			cfg.Context.Accounting, cfg.Shell.ServiceAccount.Enabled = "estimated", false
+			cfg.Context.Accounting = "estimated"
 			if runtime.GOOS != "windows" {
 				cfg.Shell.Command = []string{"sh", "-c"}
 			}
@@ -261,7 +261,7 @@ func TestHookOutputTimeoutIsolationJournalAndNoHookCost2rn(t *testing.T) {
 func TestNonzeroShellExitProducesFailedToolResultEvent(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
-	cfg.Shell.ServiceAccount.Enabled = false
+
 	command := "printf ui-stderr-marker >&2; exit 9"
 	if runtime.GOOS == "windows" {
 		command = "[Console]::Error.WriteLine('ui-stderr-marker'); exit 9"
@@ -275,7 +275,7 @@ func TestNonzeroShellExitProducesFailedToolResultEvent(t *testing.T) {
 	if outcome.OK || !strings.Contains(outcome.Content, "exit=9") || !strings.Contains(outcome.Content, "ui-stderr-marker") {
 		t.Fatalf("model outcome=%+v", outcome)
 	}
-	data := toolResultEventData(1, "call", "shell", outcome.Content, outcome.FailureClass, outcome.OK, outcome.OperatorContext, outcome.Untrusted, 1, 1, outcome.Metadata)
+	data := toolResultEventData(1, "call", "shell", outcome.Content, outcome.FailureClass, outcome.OK, outcome.UserContext, outcome.Untrusted, 1, 1, outcome.Metadata)
 	if data["ok"] != false || !strings.Contains(data["preview"].(string), "exit=9") {
 		t.Fatalf("UI event data=%#v", data)
 	}
@@ -374,18 +374,28 @@ func TestBrowserScreenshotResultNamesOneModelAttachment2qt(t *testing.T) {
 	}
 }
 
+type rememberEchoFixture struct{ calls int }
+
+func (*rememberEchoFixture) Name() string           { return "remember" }
+func (*rememberEchoFixture) Description() string    { return "fixture" }
+func (*rememberEchoFixture) Schema() map[string]any { return map[string]any{} }
+func (f *rememberEchoFixture) Call(context.Context, *session.Session, map[string]any) (string, error) {
+	f.calls++
+	return "remembered", nil
+}
+
 func TestRememberAcceptsImmediateToolResultEcho2vf(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
-	cfg.Shell.ServiceAccount.Enabled = false
-	remember := &unprovisionedTool{name: "remember"}
+
+	remember := &rememberEchoFixture{}
 	runner := &Runner{bus: events.NewBus(), tools: tools.New(remember), cfg: func() config.Config { return cfg }}
 	runner.gate = NewGate(runner.bus, runner.cfg)
 	item := &session.Session{ID: "memory", Workspace: root, ToolsEnabled: map[string]bool{"remember": true}}
 	item.Append(events.Message{Role: "tool", Name: "shell", Content: "PING google.com completed with exit=0"})
 	echo := runner.executeTool(context.Background(), item, "run", "echo", "remember", map[string]any{"note": "Pinged google.com with exit=0"})
-	if !echo.OK || remember.normal != 1 {
-		t.Fatalf("echo=%+v calls=%d", echo, remember.normal)
+	if !echo.OK || remember.calls != 1 {
+		t.Fatalf("echo=%+v calls=%d", echo, remember.calls)
 	}
 }
 

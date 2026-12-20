@@ -244,8 +244,8 @@ func TestManagedModelPublicPhoneDispatch(t *testing.T) {
 }
 
 func TestModelInstallMemoryUsesServerDetectionForBackend(t *testing.T) {
-	server := &Server{cfg: &config.Config{Shell: config.Shell{ServiceAccount: config.ShellServiceAccount{Account: "fixture"}}}}
-	server.detectLocal = func(context.Context, string) (any, error) {
+	server := &Server{cfg: &config.Config{}}
+	server.detectLocal = func(context.Context) (any, error) {
 		return map[string]any{
 			"system_memory_bytes": uint64(32 << 30),
 			"gpus": []any{

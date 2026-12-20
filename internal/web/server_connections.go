@@ -24,68 +24,6 @@ import (
 	"harness/internal/updater"
 )
 
-func (s *Server) shellCredential(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		method(w)
-		return
-	}
-	if !s.accountMu.TryLock() {
-		writeError(w, http.StatusConflict, "service-account setup or credential update is already in progress", "shell.service_account")
-		return
-	}
-	defer s.accountMu.Unlock()
-	if s.credential == nil || s.shell == nil {
-		writeError(w, http.StatusConflict, "shell credential runtime is unavailable", "shell.service_account")
-		return
-	}
-	var body struct {
-		Action   string `json:"action"`
-		Password string `json:"password"`
-	}
-	if !decode(w, r, &body) {
-		return
-	}
-	switch body.Action {
-	case "store":
-		if body.Password == "" {
-			writeError(w, http.StatusBadRequest, "password is required", "shell.service_account.password")
-			return
-		}
-		password := []byte(body.Password)
-		body.Password = ""
-		err := s.credential.Write(password)
-		for index := range password {
-			password[index] = 0
-		}
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error(), "shell.service_account.password")
-			return
-		}
-		status := s.credential.Status()
-		s.bus.Publish(events.New(events.ShellCredential, "", "", status))
-		writeJSON(w, http.StatusOK, status)
-	case "clear":
-		if err := s.credential.Clear(); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error(), "shell.service_account.password")
-			return
-		}
-		status := s.credential.Status()
-		s.bus.Publish(events.New(events.ShellCredential, "", "", status))
-		writeJSON(w, http.StatusOK, status)
-	case "test":
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
-		message, err := s.shell.TestServiceAccount(ctx)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, message, "shell.service_account")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": message, "credential": s.credential.Status(), "identity": s.shell.IdentityStatus()})
-	default:
-		writeError(w, http.StatusBadRequest, "action must be store, test, or clear", "action")
-	}
-}
-
 func servingFacts(path string) map[string]any {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -826,30 +764,7 @@ func (s *Server) saveSettingsRequest(w http.ResponseWriter, r *http.Request, sco
 		if !decode(w, r, &patch) {
 			return
 		}
-		// Turning a broken boundary off cannot depend on that boundary. The browser
-		// mutation token still protects this endpoint; only the exact off patch gets
-		// this path, so no other protected setting rides along with it.
-		if serviceIdentityDisableOnly(patch) {
-			if s.serviceIdentityChangeBlocked() {
-				writeError(w, http.StatusConflict, "service identity cannot change while a chat is running; stop or finish the chat first", "shell.service_account.enabled")
-				return
-			}
-			masked, err := s.disableConfiguredServiceAccount(managedServiceAccount)
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error(), "shell.service_account.enabled")
-				return
-			}
-			writeJSON(w, http.StatusOK, masked)
-			return
-		}
 		if !s.requireOperatorConfigRequest(w, r, patch) {
-			return
-		}
-		if field := directNetworkPolicyField(patch); field != "" {
-			writeError(w, http.StatusBadRequest, "apply the LAN policy through Settings > Security so Windows policy is verified before configuration is saved", field)
-			return
-		}
-		if s.applyOperatorContextPatch(w, r, patch) {
 			return
 		}
 		// NO VALUE CARRYING THE MASK SENTINEL REACHES THE CONFIGURATION.
@@ -1101,24 +1016,6 @@ func clearLegacyLearnedLimits(caps *config.Capabilities) {
 	caps.Findings = kept
 }
 
-func serviceIdentityDisableOnly(patch map[string]any) bool {
-	if len(patch) != 1 {
-		return false
-	}
-	shell, ok := patch["shell"].(map[string]any)
-	if !ok || len(shell) != 1 {
-		return false
-	}
-	service, ok := shell["service_account"].(map[string]any)
-	if !ok || len(service) != 1 {
-		return false
-	}
-	enabled, ok := service["enabled"].(bool)
-	return ok && !enabled
-}
-
-// settingsConnector uses the browser's authenticated mutation route and the
-// same validation and credential binding as an approved connector proposal.
 func (s *Server) settingsConnector(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		method(w)

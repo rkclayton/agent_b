@@ -40,7 +40,6 @@ var installModeFlags = map[string]bool{
 	"window": true, "installed-launch": true, "at-logon": true,
 	"uninstall": true, "uninstall-worker": true, "uninstall-parent": true, "purge-data": true,
 	"uninstall-registry-path": true, "start-menu-root": true, "send-to-root": true,
-	"service-helper": true, "service-result": true,
 }
 
 var setupArguments = map[string]bool{
@@ -139,7 +138,7 @@ func installedFlagArgs(arguments []string) ([]string, error) {
 // takesValue is true for this mode's flags that are followed by a value.
 func takesValue(name string) bool {
 	switch name {
-	case "model", "key", "install-source", "install-data", "reopen-session", "inspect-installer", "config", "app-root", "data-root", "replay", "startup-log", "uninstall-parent", "uninstall-registry-path", "start-menu-root", "send-to-root", "service-helper", "service-result":
+	case "model", "key", "install-source", "install-data", "reopen-session", "inspect-installer", "config", "app-root", "data-root", "replay", "startup-log", "uninstall-parent", "uninstall-registry-path", "start-menu-root", "send-to-root":
 		return true
 	}
 	return false

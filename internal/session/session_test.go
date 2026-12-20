@@ -75,19 +75,6 @@ func TestNotRunnableAlwaysHasAReason2qr(t *testing.T) {
 // to the connection that role runs on: a worker created on the c connection was
 // switched to b on its first turn, so the real Go ran on the wrong model.
 
-func TestNetworkBoundaryFollowsTheToolIdentity(t *testing.T) {
-	cfg := config.Defaults(t.TempDir())
-	cfg.Shell.ServiceAccount.Enabled = false
-	if got := NetworkBoundary(cfg); got != "" {
-		t.Fatalf("split-off boundary=%q", got)
-	}
-	cfg.Shell.ServiceAccount.Enabled = true
-	got := NetworkBoundary(cfg)
-	if !strings.HasPrefix(got, "Network boundary: service-context shell may reach loopback and the configured model server") {
-		t.Fatalf("split-on boundary=%q", got)
-	}
-}
-
 func TestNetworkBoundaryStaysStableUntilReopen(t *testing.T) {
 	item := &Session{NetworkBoundary: "Network boundary: captured", NetworkBoundarySet: true}
 	if !item.MarkNetworkBoundaryStale("") {

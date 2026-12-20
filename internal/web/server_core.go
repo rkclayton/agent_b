@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"html"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -27,7 +26,6 @@ import (
 	"harness/internal/cron"
 	"harness/internal/detection"
 	"harness/internal/events"
-	"harness/internal/hardening"
 	"harness/internal/llm"
 	"harness/internal/memory"
 	"harness/internal/modelinstall"
@@ -35,7 +33,6 @@ import (
 	"harness/internal/profiles"
 	"harness/internal/projection"
 	"harness/internal/recorder"
-	"harness/internal/serviceaccount"
 	"harness/internal/session"
 	"harness/internal/signing"
 	"harness/internal/skills"
@@ -59,33 +56,27 @@ type Server struct {
 	app      *recorder.App
 	stopApp  func()
 	// the broker client, or nothing when broker.url is empty.
-	brokerMu           sync.RWMutex
-	broker             BrokerHost
-	registry           *session.Registry
-	webDir             string
-	headless           bool
-	scheduler          *agent.Scheduler
-	schedules          *cron.Manager
-	runner             *agent.Runner
-	prompt             *agent.PromptRenderer
-	skillIndexes       [16]cachedSkillIndex
-	nextSkillIndex     int
-	replay             *projection.Replay
-	projector          *projection.Store
-	writers            *events.Writers
-	retainedResults    atomic.Pointer[events.RetainedResults]
-	credential         *credential.Store
-	notifications      notificationManager
-	notificationStore  *credential.Store
-	updater            *updater.Manager
-	setupFirstChat     atomic.Bool
-	shell              *tools.Shell
-	account            serviceaccount.Manager
-	protection         hostProtectionState
-	shellTest          func(context.Context) (string, error)
-	accountMu          sync.Mutex
-	credentialRejected bool
-	mutationToken      string
+	brokerMu          sync.RWMutex
+	broker            BrokerHost
+	registry          *session.Registry
+	webDir            string
+	headless          bool
+	scheduler         *agent.Scheduler
+	schedules         *cron.Manager
+	runner            *agent.Runner
+	prompt            *agent.PromptRenderer
+	skillIndexes      [16]cachedSkillIndex
+	nextSkillIndex    int
+	replay            *projection.Replay
+	projector         *projection.Store
+	writers           *events.Writers
+	retainedResults   atomic.Pointer[events.RetainedResults]
+	notifications     notificationManager
+	notificationStore *credential.Store
+	updater           *updater.Manager
+	setupFirstChat    atomic.Bool
+	protection        hostProtectionState
+	mutationToken     string
 	// submissions already answered, so a phone's retry does not start a
 	// second run.
 	submissions         *idempotentSubmissions
@@ -103,7 +94,7 @@ type Server struct {
 	stopCaptureWatch    func()
 	captureBatchMu      sync.Mutex
 	phonePhotos         phonePhotoState
-	detectLocal         func(context.Context, string) (any, error)
+	detectLocal         func(context.Context) (any, error)
 	workspaceState      *workspaceinfo.Manager
 	memoryState         *memory.Manager
 	speech              speechProbe
@@ -149,13 +140,9 @@ type RuntimeRoots struct {
 	Workspace   string
 }
 
-type operatorTimer interface {
-	Stop() bool
-}
+type operatorTimer interface{ Stop() bool }
 
 func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *events.Bus) *Server {
-	cfg.Shell.OperatorContext = false
-	cfg.Shell.OperatorContextExpiresAt = ""
 	if count := len(cfg.Shell.TrustedFolders); count > 0 {
 		if _, err := normalizeTrustedFolders(cfg, "settings", cfg.Shell.TrustedFolders); err == nil && len(cfg.Shell.TrustedFolders) < count {
 			_ = cfg.Save(path)
@@ -171,8 +158,8 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 		pageMeasurements:   newPageMeasurementState(),
 		pendingConnections: newPendingAgentConnectionState(),
 		attachmentState:    newAttachmentState(),
-		detectLocal: func(ctx context.Context, account string) (any, error) {
-			return detection.Local(ctx, filepath.Join(roots.Application, "scripts", "detect-local-capabilities.ps1"), account)
+		detectLocal: func(ctx context.Context) (any, error) {
+			return detection.Local(ctx, filepath.Join(roots.Application, "scripts", "detect-local-capabilities.ps1"))
 		},
 	}
 	server.recorder = recorder.New()
@@ -295,20 +282,13 @@ func (s *Server) projectionView() (*projection.Store, *events.Writers) {
 	defer s.mu.RUnlock()
 	return s.projector, s.writers
 }
-func (s *Server) SetShellSecurity(store *credential.Store, shell *tools.Shell) {
-	s.credential = store
-	s.shell = shell
-	s.shellTest = shell.TestServiceAccount
-}
 func (s *Server) SetNotifications(manager notificationManager, store *credential.Store) {
 	s.notifications, s.notificationStore = manager, store
 }
-func (s *Server) SetUpdater(manager *updater.Manager)                     { s.updater = manager }
-func (s *Server) SetHeadless()                                            { s.headless = true }
-func (s *Server) SetServiceAccountManager(manager serviceaccount.Manager) { s.account = manager }
-func (s *Server) SetHardeningManager(manager hardening.Manager)           { s.setHardeningManager(manager) }
-func (s *Server) SetSigningManager(manager signing.Manager)               { s.setSigningManager(manager) }
-func (s *Server) SetHostWindowAction(action func(string, string) bool)    { s.hostWindowAction = action }
+func (s *Server) SetUpdater(manager *updater.Manager)                  { s.updater = manager }
+func (s *Server) SetHeadless()                                         { s.headless = true }
+func (s *Server) SetSigningManager(manager signing.Manager)            { s.setSigningManager(manager) }
+func (s *Server) SetHostWindowAction(action func(string, string) bool) { s.hostWindowAction = action }
 func (s *Server) SetRuntime(scheduler *agent.Scheduler, runner *agent.Runner, prompt *agent.PromptRenderer) {
 	s.scheduler = scheduler
 	s.runner = runner
@@ -340,9 +320,6 @@ func (s *Server) SetRuntime(scheduler *agent.Scheduler, runner *agent.Runner, pr
 		runner.SetModelAnswered(func(connectionID string) {
 			s.realConnectionResult(connectionID, true)
 		})
-		runner.SetToolActivity(func(phase string) {
-			s.touchOperatorContext("idle window reset: tool execution " + phase)
-		})
 	}
 }
 
@@ -350,7 +327,6 @@ func (s *Server) ConfigSnapshot() config.Config {
 	s.mu.RLock()
 	result := *s.cfg
 	s.mu.RUnlock()
-	result.Shell.OperatorContext, result.Shell.OperatorContextExpiresAt = s.operatorContextSnapshot()
 	return result
 }
 
@@ -611,9 +587,6 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/images/readiness", s.replayGuard(s.imageReadiness))
 	mux.HandleFunc("/api/update", s.replayGuard(s.updateEndpoint))
 	mux.HandleFunc("/api/app-close", s.replayGuard(s.appCloseEndpoint))
-	mux.HandleFunc("/api/shell-credential", s.replayGuard(s.shellCredential))
-	mux.HandleFunc("/api/service-account", s.replayGuard(s.serviceAccount))
-	mux.HandleFunc("/api/hardening", s.replayGuard(s.hostHardening))
 	mux.HandleFunc("/api/message/export", s.exportAnswer)
 	mux.HandleFunc("/api/message/retry", s.replayGuard(s.retryAnswer))
 	mux.HandleFunc("/api/message", s.replayGuard(s.message))
@@ -642,73 +615,6 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/agents/", s.replayGuard(s.agentAction))
 	mux.HandleFunc("/api/agents", s.replayGuard(s.agentsEndpoint))
 	return mux
-}
-
-// hardeningRequest is what the protection scripts are given. NOTHING IN IT
-// COMES FROM A MODEL CONNECTION any more — the service identity's outbound rule is
-// loopback plus the operator's own approved ranges, so no host is resolved, nothing fails
-// because a connection is unreachable, and switching connections changes nothing. The
-// connectionID argument stays because callers pass one; it is no longer read.
-func (s *Server) hardeningRequest(connectionID string) (hardening.Request, error) {
-	s.mu.RLock()
-	cfg := *s.cfg
-	s.mu.RUnlock()
-	exchange, err := cfg.ResolvedExchangeFolder()
-	if err != nil {
-		return hardening.Request{}, err
-	}
-	return hardening.Request{
-		AccountName: cfg.Shell.ServiceAccount.Account, ApplicationDirectory: s.roots.Application,
-		DataDirectory: s.roots.Data, WorkspaceDirectory: s.roots.Workspace, ExchangeDirectory: exchange,
-		AllowLocalNetwork:  cfg.Shell.AllowLocalNetwork,
-		LocalSubnets:       append([]string(nil), cfg.Shell.ConfirmedLocalSubnets...),
-		AllowedModelRanges: append([]string(nil), cfg.Shell.AllowedModelRanges...),
-	}, nil
-}
-
-func (s *Server) serviceIdentityHardeningRequest(connectionID string) (hardening.Request, error) {
-	request, err := s.hardeningRequest("")
-	if err != nil {
-		return hardening.Request{}, err
-	}
-	s.mu.RLock()
-	cfg := *s.cfg
-	s.mu.RUnlock()
-	allowed := append([]string(nil), request.AllowedModelRanges...)
-	if connectionID != "" {
-		connection, ok := cfg.Connection(connectionID)
-		if !ok {
-			return hardening.Request{}, fmt.Errorf("connection %q was not found", connectionID)
-		}
-		parsed, parseErr := url.Parse(connection.BaseURL)
-		if parseErr != nil || parsed.Hostname() == "" {
-			return hardening.Request{}, fmt.Errorf("the selected connection has an invalid model address")
-		}
-		ip := net.ParseIP(parsed.Hostname())
-		if ip == nil {
-			return hardening.Request{}, fmt.Errorf("service identity setup requires a numeric address; the selected connection uses a hostname")
-		}
-		if ip4 := ip.To4(); ip4 != nil {
-			tailnet := ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127
-			if !ip4.IsLoopback() && !tailnet {
-				return hardening.Request{}, fmt.Errorf("the selected connection is outside loopback and the shared-address range, so the service identity cannot reach it")
-			}
-			if tailnet {
-				rangeText := ip4.String() + "/32"
-				found := false
-				for _, current := range allowed {
-					found = found || current == rangeText
-				}
-				if !found {
-					allowed = append(allowed, rangeText)
-				}
-			}
-		} else if !ip.IsLoopback() {
-			return hardening.Request{}, fmt.Errorf("the selected connection is outside IPv6 loopback, so the service identity cannot reach it")
-		}
-	}
-	request.AllowedModelRanges = allowed
-	return request, nil
 }
 
 func newMutationToken() string {
@@ -903,7 +809,7 @@ func method(w http.ResponseWriter) { writeError(w, 405, "method not allowed", "m
 //
 // Every caller here holds `*s.cfg`, which is the MERGE, so before this existed
 // each of them wrote whichever profile was active into the machine's defaults as
-// a side effect of changing a connection or the service identity. The audit at
+// a side effect of changing a machine setting. The audit
 // found nineteen such writers and only one that had any idea it
 // was doing it.
 //

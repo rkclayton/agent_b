@@ -45,7 +45,7 @@ func TestCaptureReadRequiresOrdinaryCommandApproval354(t *testing.T) {
 	s := f.server
 	cfg := s.ConfigSnapshot()
 	cfg.Approval.Mode = config.ApprovalModeOff
-	cfg.Shell.OperatorContext = true
+
 	if err := os.MkdirAll(filepath.Join(f.session.Workspace, "attachments"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestCaptureReadRequiresOrdinaryCommandApproval354(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.session.Workspace, path), text, 0600); err != nil {
 		t.Fatal(err)
 	}
-	reg := tools.New(tools.NewFileIdentity(nil).Wrap(tools.NewReadFile(cfg.Tools.ReadFile)), tools.NewShell(cfg.Shell))
+	reg := tools.New(tools.NewFileBoundary().Wrap(tools.NewReadFile(cfg.Tools.ReadFile)), tools.NewShell(cfg.Shell))
 	reg.Configure(cfg)
 	runner := agent.NewRunner(s.bus, reg, s.prompt, s.Connection, func() config.Config { return cfg })
 	f.session.Append(events.Message{ID: "fixture-user", Role: "user", Content: "pull the totals", Attachments: []events.Attachment{{Path: path, Bytes: int64(len(text))}}})

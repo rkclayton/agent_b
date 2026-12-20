@@ -120,16 +120,8 @@ func (r *Registry) addRepositoryLocked(folder string) (Repository, error) {
 	if len(values) >= repositoryLimit {
 		return Repository{}, fmt.Errorf("folder limit reached")
 	}
-	if r.repositoryGrant != nil {
-		if err := r.repositoryGrant(path); err != nil {
-			return Repository{}, err
-		}
-	}
 	value := Repository{Path: path, Name: filepath.Base(path)}
 	if err := writeRepositories(r.profileRoot, append([]Repository{value}, values...)); err != nil {
-		if r.repositoryRevoke != nil {
-			_ = r.repositoryRevoke(path)
-		}
 		return Repository{}, err
 	}
 	r.registeredFolders = nil
@@ -174,21 +166,8 @@ func (r *Registry) removeRepositoryLocked(folder string) error {
 		if !strings.EqualFold(clean, value.Path) && !strings.EqualFold(resolved, value.Path) {
 			continue
 		}
-		info, statErr := os.Stat(value.Path)
-		available := statErr == nil && info.IsDir()
-		if r.repositoryRevoke != nil && available {
-			if current, refusal := RepositoryRegistration(r.dataRoot, value.Path); refusal != "" || !strings.EqualFold(current, value.Path) {
-				return fmt.Errorf("the folder now points to a different location")
-			}
-			if err := r.repositoryRevoke(value.Path); err != nil {
-				return err
-			}
-		}
 		remaining := append(append([]Repository{}, values[:index]...), values[index+1:]...)
 		if err := writeRepositories(r.profileRoot, remaining); err != nil {
-			if r.repositoryGrant != nil && available {
-				_ = r.repositoryGrant(value.Path)
-			}
 			return err
 		}
 		r.registeredFolders = nil

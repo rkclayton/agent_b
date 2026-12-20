@@ -123,9 +123,6 @@ func TestAProfileCannotOverrideAMachineSetting2ly(t *testing.T) {
 	if next.Listen != "127.0.0.1:8790" {
 		t.Errorf("a profile moved the listener to %q", next.Listen)
 	}
-	if next.Shell.ServiceAccount.Enabled != machine.Shell.ServiceAccount.Enabled {
-		t.Error("a profile changed the service identity for the machine")
-	}
 }
 
 // (d): AN EXISTING INSTALL LOSES NOTHING. A configuration with no profile

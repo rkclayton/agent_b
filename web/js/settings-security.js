@@ -1,7 +1,5 @@
-import { operatorExpiryText } from "./operator-status.js";
 import { folderKey } from "./folder-path.js";
 
-let serviceAccountLog = "";
 let brokerStatus = {};
 let brokerMessage = "";
 let brokerAlarm = false;
@@ -15,9 +13,8 @@ let credentialProvider = "entra";
 let credentialKind = "";
 let credentialEditName = "";
 let credentialScheme = "bearer";
-let store, drafts, errors, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountMessage, serviceAccountAlarm, serviceAccountSteps, hardeningStatus, hardeningBusy, hardeningMessage, hardeningAlarm, standingGrants, grantKindFilter, connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView;
+let store, drafts, errors, standingGrants, grantKindFilter, connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr;
 function useSettingsContext(context) {
-  serviceAccountLog = context.serviceAccountLog || "";
   brokerStatus = context.brokerStatus || {};
   brokerMessage = context.brokerMessage || "";
   brokerAlarm = !!context.brokerAlarm;
@@ -31,92 +28,12 @@ function useSettingsContext(context) {
   credentialKind = context.credentialKind || "";
   credentialEditName = context.credentialEditName || "";
   credentialScheme = context.actionDrafts?.get("credential-scheme") || "bearer";
-  ({ store, drafts, errors, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountMessage, serviceAccountAlarm, serviceAccountSteps = [], hardeningStatus, hardeningBusy, hardeningMessage, hardeningAlarm, standingGrants = [], grantKindFilter = "all", connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView } = context);
+  ({store, drafts, errors, standingGrants = [], grantKindFilter = "all", connectionList, row, subhead, text, toggle, copyRow, connectionReason, html, attr} = context);
 }
 
 function shell(page, context) {
-	const service = store.config.shell?.service_account || {};
-	const credential = store.shell_credential || {};
-	const stored = credential.stored
-		? `stored ${credential.stored_at || "(time unavailable)"}`
-		: "not stored";
-	const accountState = !serviceAccountStatus.loaded
-		? "checking local account…"
-		: !serviceAccountStatus.supported
-			? "local account setup is available only on Windows"
-			: serviceAccountStatus.state === "ready"
-				? "agentb-svc · account and credential ready"
-				: serviceAccountStatus.state === "locked_out"
-					? "agentb-svc · account locked out · wait, then Repair"
-				: serviceAccountStatus.state === "missing_credential"
-					? "agentb-svc · account exists · credential missing"
-					: serviceAccountStatus.state === "invalid_credential"
-						? "agentb-svc · account exists · credential rejected"
-						: serviceAccountStatus.state === "credential_check_failed"
-							? "agentb-svc · credential check temporarily unavailable"
-						: serviceAccountStatus.state === "administrator"
-							? "agentb-svc · ADMINISTRATOR — refused"
-						: serviceAccountStatus.state === "disabled"
-							// the account EXISTS and the identity is off by
-							// choice. This state fell through to "account not created" —
-							// the operator read that beside a working account and pressed
-							// Repair, which is what the words told him to do.
-							? "agentb-svc · account exists · identity off"
-						: serviceAccountStatus.state === "missing"
-							? "agentb-svc · account not created"
-							: `agentb-svc · ${serviceAccountStatus.state || "state unknown"}`;
-	const setupLabel = serviceAccountBusy
-		? "Waiting for Windows UAC…"
-		: serviceAccountStatus.state === "locked_out"
-			? "Repair unavailable — account locked out"
-		: serviceAccountStatus.action || (serviceAccountStatus.exists ? "Repair" : "Set up");
-	const connection = connectionList().find((item) => item.id === selectedHardeningConnectionID());
-	const setupDisabled = serviceAccountBusy || !serviceAccountStatus.loaded || !serviceAccountStatus.supported || serviceAccountStatus.administrator || serviceAccountStatus.state === "locked_out" || !connection;
-	const protectionReady = hardeningStatus.acl?.applied && hardeningStatus.firewall?.applied;
-	const elevationState = !hardeningStatus.loaded
-		? "checking process elevation…"
-		: hardeningStatus.harness_elevated
-			? "already elevated · Windows will not show UAC"
-			: "standard user token · Windows may request UAC";
-	const protectionState = !hardeningStatus.loaded
-		? "checking host protections…"
-		: !hardeningStatus.supported
-			? "available only on Windows"
-			: protectionReady
-				? "ACL + outbound policy verified"
-				: `${hardeningStatus.acl?.summary || "ACL not applied"} · ${hardeningStatus.firewall?.summary || "firewall not applied"}`;
-	const driftLines = [...(hardeningStatus.acl?.items || []), ...(hardeningStatus.firewall?.items || [])]
-		.map((item) => `<li>${html(item.path || item.rule || "policy")} · expected ${html(item.expected || "applied")} · found ${html(item.found || "missing")}</li>`).join("");
-	const applyBlocker = drafts.size
-		? "Save pending settings before applying host protections."
-		: serviceAccountBusy
-			? "Wait for the service-account operation to finish."
-			: !service.enabled
-				? "Enable the service identity and save first."
-				: !credential.stored
-					? "Store the service-account credential first."
-					: !serviceAccountStatus.exists
-						? "Create the service account first."
-						: serviceAccountStatus.administrator
-							? "The service account is an Administrator and cannot be used."
-							: !connection
-								? "Test and select a runnable model connection first."
-								: "";
-	const canApply = !hardeningBusy && !applyBlocker;
-	const canInspect = !hardeningBusy && hardeningStatus.loaded && hardeningStatus.supported && serviceAccountStatus.exists;
-	const canTestIdentity = !serviceAccountBusy && credential.stored && protectionReady;
-	const protectionFeedback = applyBlocker
-		? `Apply unavailable: ${applyBlocker}${hardeningMessage ? ` Last result: ${hardeningMessage}` : ""}`
-		: hardeningMessage;
-	const operatorIdentity = {
-		...(store.shell_identity || {}),
-		operator_context: store.shell_identity?.operator_context ?? store.config.shell?.operator_context,
-	};
-	const operatorView = operatorStatusView(operatorIdentity);
-	const operatorExpiry = operatorExpiryText(operatorIdentity);
 	const askUntrustedOperator = context.currentValue("shell.ask_untrusted_operator", store.config.shell?.ask_untrusted_operator !== false);
-	const untrustedOperatorLabel = "Ask before running as me after reading untrusted content.";
-	const lanEnabled = !!store.config.shell?.allow_local_network;
+	const untrustedOperatorLabel = "Ask before commands after reading untrusted content.";
 	const trustedFolders = Array.isArray(store.config.shell?.trusted_folders) ? store.config.shell.trusted_folders : [];
   const folderEditor = (path, uses, added) => `<tr><td><input id="trusted-folder-path" aria-label="Allowed directory" value="${attr(path)}"></td><td>${uses}</td><td>${added}</td><td><button type="button" data-action="trusted-folder-save">Save</button><button type="button" data-action="trusted-folder-cancel">Cancel</button></td></tr>`;
   const folderRows = new Map((context.registeredFolders || []).map((entry) => [folderKey(entry.repo), { registered: entry }]));
@@ -138,25 +55,11 @@ function shell(page, context) {
     return `<tr><td><span id="trusted-folder-${index}" class="allowed-directory-path" title="${attr(path)}">${html(label)}${mapping}</span>${valid ? "" : '<span class="allowed-directory-invalid">not a path</span>'}</td><td>${uses}</td><td>${added}</td><td class="folder-access-actions">${editAccess}${removeRegistration}</td></tr>`;
   }).join("");
   const newFolder = context.trustedFolderEditor === "" ? folderEditor("", "Folder access", "—") : "";
-	const confirmedSubnets = new Set(store.config.shell?.confirmed_local_subnets || []);
-	const detectedSubnets = hardeningStatus.detected_local_subnets || [];
-	const subnetChoices = detectedSubnets.length
-		? detectedSubnets.map((subnet) => `<label class="settings-chip"><input type="checkbox" data-local-subnet value="${attr(subnet)}" ${confirmedSubnets.has(subnet) ? "checked" : ""} ${lanEnabled ? "" : "disabled"}> ${html(subnet)}</label>`).join("")
-		: '<span class="settings-chip-empty">none detected</span>';
-	// OFF IS NOT AN ERROR. The panel opened whenever the state was not
-	// ready, which includes the identity being off by choice — so a deliberate setting
-	// looked like a fault with a repair panel hanging open under it. It opens when
-	// something is actually wrong with an identity that is on, or being turned on.
-	const identityOn = context.pendingValue("service-identity", !!service.enabled);
-	const setupOpen = (identityOn || serviceAccountBusy) && serviceAccountStatus.state !== "ready";
-	const identityAlarm = (identityOn || serviceAccountBusy) && serviceAccountStatus.loaded && serviceAccountStatus.state !== "ready";
-	const serviceLogHref = serviceAccountLog ? encodeURI(`file:///${serviceAccountLog.replaceAll("\\", "/")}`) : "";
-	const serviceStepLines = serviceAccountSteps.map((line) => `<p class="account-status">${html(line)}</p>`).join("");
   // item 34g: experimental, off unless he turns it on
   const quickCheck = context.currentValue("shell.quick_check_untrusted", !!store.config.shell?.quick_check_untrusted);
   const quickCheckTip = "Makes one extra model call before each approval prompt that follows untrusted content, to check the command against what you asked for. Fewer prompts while on; more load on the model.";
   const parts = {
-	permissions: () => `${store.headless ? row("Tool isolation", "Commands run as the account that started Agent_b.") : row("run as me", `<button type="button" class="settings-operator-status" data-action="operator-context" aria-pressed="${operatorView.active}" aria-label="${attr(operatorView.label)}"><img src="${operatorView.src}" srcset="${operatorView.srcset}" width="24" height="24" alt=""><span>${operatorView.active ? "Stop running everything as me" : "Run everything as me for 20 minutes"}</span></button><div class="settings-run-as-you-caption">${operatorExpiry ? html(operatorExpiry) : "Runs the command as you, outside the service account's limits."}</div>`, "settings-run-as-you")}
+	permissions: () => `
 	${row(untrustedOperatorLabel, `<button type="button" role="switch" aria-label="${attr(untrustedOperatorLabel)}" aria-checked="${askUntrustedOperator}" class="switch ${askUntrustedOperator ? "on" : ""}" data-action="untrusted-operator-toggle"></button>`)}
 	${errors.get("shell.ask_untrusted_operator") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("shell.ask_untrusted_operator"))}</p>` : ""}
 	<div class="settings-table-title">${subhead("Folder access (includes subfolders)")}<button type="button" data-action="trusted-folder-add" ${context.trustedFolderEditor != null ? "disabled" : ""}>Add folder</button></div>
@@ -169,24 +72,7 @@ function shell(page, context) {
 	credentials: () => credentialRows(context.credentialQuery || "") + sshHostRows(context.sshHosts || []) + connectors(context),
 	advanced: () => `${subhead("Experimental")}
 	${row("quick check", `<button type="button" role="switch" aria-checked="${quickCheck}" aria-label="Quick check before confirmations" aria-describedby="quick-check-tip" class="switch ${quickCheck ? "on" : ""}" data-action="config-toggle" data-path="shell.quick_check_untrusted" data-value="${!quickCheck}"><span></span></button><span class="setting-tip" tabindex="0" role="note" id="quick-check-tip" aria-label="${attr(quickCheckTip)}" data-tip="${attr(quickCheckTip)}">ⓘ</span>`)}
-	${row("service identity", `<button type="button" role="switch" aria-checked="${identityOn}" aria-label="Service identity" class="switch ${identityOn ? "on" : ""}" data-action="service-identity-toggle" ${serviceAccountBusy ? "disabled" : ""}></button><span class="account-status">${serviceAccountBusy ? "Turning on — Windows will ask once" : identityOn ? "on" : "off"}</span>`)}
-	${feedback(serviceAccountMessage, serviceAccountAlarm)}
-	${serviceAccountStatus.execution_policy_message ? `<p class="settings-feedback alarm" role="status">${html(serviceAccountStatus.execution_policy_message)}</p>` : ""}
-	${serviceStepLines}
-	${serviceAccountMessage && serviceAccountLog ? `<p class="account-status"><a href="${attr(serviceLogHref)}">open log</a> · ${html(serviceAccountLog)}</p>` : ""}
-	<details class="settings-advanced"${setupOpen ? " open" : ""}>
-	  <summary>Set up service identity</summary>
-	  ${store.shell_identity?.notice ? `<p class="settings-feedback alarm" role="status">${html(store.shell_identity.notice)}</p>` : ""}
-	  ${row("account", `<span class="account-status"><span class="lamp ${serviceAccountStatus.state === "ready" ? "live" : identityAlarm ? "alarm" : ""}"></span>${html(accountState)}</span>`)}
-	  ${row("credential", `<span class="account-status">${html(stored)}</span>`)}
-	  <div class="settings-minor-head">Host protections</div>
-	  ${row("protections", `<span class="account-status"><span class="lamp ${protectionReady ? "live" : hardeningStatus.loaded ? "alarm" : ""}"></span>${html(protectionState)}</span>`)}
-	  ${driftLines ? `<ul class="settings-drift">${driftLines}</ul>` : ""}
-	  ${row("model route", `<select id="hardening-connection" aria-label="Model route for host protections">${hardeningConnections()}</select>`)}
-	  ${row("Allow my local network", `<button type="button" role="switch" aria-checked="${lanEnabled}" aria-label="Allow my local network" class="switch ${lanEnabled ? "on" : ""}" data-action="local-network-toggle"></button><span class="settings-subnets" data-local-subnets>${subnetChoices}</span>`)}
-	  ${row("actions", `<div class="settings-actions"><button type="button" data-action="setup-service-account" ${setupDisabled ? "disabled" : ""}>${setupLabel}</button></div>`)}
-	${feedback(hardeningMessage, hardeningAlarm)}
-	</details>`,
+`,
   };
   return parts[page]?.() || "";
 }
@@ -379,15 +265,6 @@ function feedback(message, alarm, fallback) {
 	return `<p class="settings-feedback ${alarm ? "alarm" : ""}" role="status" title="${attr(value)}">${html(value)}</p>`;
 }
 
-function hardeningConnections() {
-	const selected = selectedHardeningConnectionID();
-	const options = connectionList()
-		.filter((connection) => !connectionReason(connection))
-		.map((connection) => `<option value="${attr(connection.id)}" ${connection.id === selected ? "selected" : ""}>${html(connection.label)} · ${html(connection.base_url)}</option>`)
-		.join("");
-	return options || '<option value="">No ready connection</option>';
-}
-
 function sessionControls(active) {
   if (!active) return '<p class="settings-note">No active session.</p>';
   const resetKey = `reset:${active.id}`;
@@ -404,9 +281,6 @@ export function renderSecurityPage(page, active, context) {
   if (store.headless && page === "credentials") {
     return row("Stored credentials", "Unavailable on Linux because this vault uses Windows DPAPI.") + connectors(context);
   }
-  if (store.headless && page === "advanced") {
-    return row("Service identity", "Unavailable on Linux because it uses a Windows service account.");
-  }
   return page === "session" ? sessionControls(active) : shell(page, context);
 }
 import { actionTable } from "./settings-action-table.js";
@@ -414,15 +288,12 @@ import { actionTable } from "./settings-action-table.js";
 export const securityActions = actionTable([
   "browser-data-clear", "connector-add", "connector-edit", "connector-save", "connector-cancel", "connector-remove",
   "revoke-standing-grant", "revoke-all-standing-grants", "trusted-folder-add", "trusted-folder-change",
-  "trusted-folder-delete", "trusted-folder-save", "trusted-folder-cancel", "registered-folder-remove", "operator-context", "untrusted-operator-toggle", "local-network-toggle",
-  "open-setup", "session-tool-toggle", "store-shell-credential",
-  "test-shell-credential", "clear-shell-credential", "setup-service-account",
-  "service-identity-toggle", "disable-service-account", "refresh-service-account",
+  "trusted-folder-delete", "trusted-folder-save", "trusted-folder-cancel", "registered-folder-remove", "untrusted-operator-toggle",
+  "open-setup", "session-tool-toggle",
   "broker-pair", "broker-confirm", "broker-revoke", "broker-cancel",
   "phone-access-open", "phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder", "phone-add-route", "phone-remove-route",
   "credential-open-add", "credential-edit", "credential-cancel-add", "credential-add", "credential-login-add", "credential-entra-add", "credential-google-add", "credential-sign-in",
   "credential-device-code", "credential-sign-out", "credential-remove",
-  "apply-hardening", "verify-hardening", "refresh-hardening", "remove-hardening",
 ]);
 
 // Item 30x: every "Always allow this exact scope" of the current profile, each revocable.
@@ -431,7 +302,7 @@ function standingGrantRows() {
     const rows = standingGrants.map(grant => {
         const kind = grant.path_type === "file" ? "File" : kinds[grant.kind] || grant.kind;
         const since = grant.since ? new Date(grant.since).toLocaleDateString() : "—";
-        const scope = grant.tool ? `${grant.tool}${grant.card === "boundary" ? " as you" : ""}` : "";
+        const scope = grant.tool ? `${grant.tool}${grant.card === "boundary" ? " · outside folder" : ""}` : "";
         return `<tr data-grant-kind="${attr(grant.kind)}"${grantKindFilter !== "all" && grantKindFilter !== grant.kind ? " hidden" : ""}><td>${html(kind)}</td><td title="${attr(scope)}">${html(grant.subject)}${scope ? ` <span class="standing-grant-scope">· ${html(scope)}</span>` : ""}</td><td>${html(since)}</td><td><button type="button" data-action="revoke-standing-grant" data-id="${attr(grant.id)}" data-confirm="${attr(`${kind} ${grant.subject}`)}" aria-label="Revoke ${attr(kind)}">×</button></td></tr>`;
     }).join("");
     const filters = [["all","All"], ...Object.entries(kinds)].map(([key,label]) => `<button type="button" data-action="grant-kind-filter" data-id="${key}" aria-pressed="${key === grantKindFilter}">${label}</button>`).join("");

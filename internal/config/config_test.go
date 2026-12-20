@@ -729,12 +729,7 @@ func TestHarnessExampleShipsBoundaryOnlyIndependentlyOfDefaults(t *testing.T) {
 		} `json:"approval"`
 		Deliver Deliver   `json:"deliver"`
 		Run     RunConfig `json:"run"`
-		Shell   struct {
-			OperatorContextIdleTimeoutMinutes int                 `json:"operator_context_idle_timeout_minutes"`
-			ServiceAccount                    ShellServiceAccount `json:"service_account"`
-		} `json:"shell"`
-		Tools struct {
-			Shell ShellTool `json:"shell"`
+		Tools   struct {
 			Fetch struct {
 				DenyDomains []string `json:"deny_domains"`
 			} `json:"fetch"`
@@ -756,15 +751,6 @@ func TestHarnessExampleShipsBoundaryOnlyIndependentlyOfDefaults(t *testing.T) {
 	}
 	if document.Deliver.Mode != DeliverModeBoth || document.Deliver.ExchangeFolder != `%USERPROFILE%\Agent_b` {
 		t.Fatalf("template delivery=%+v", document.Deliver)
-	}
-	if document.Shell.OperatorContextIdleTimeoutMinutes != 20 {
-		t.Fatalf("template operator idle timeout=%d, want literal 20", document.Shell.OperatorContextIdleTimeoutMinutes)
-	}
-	if document.Shell.ServiceAccount.Enabled {
-		t.Fatal("fresh-install template enables the service identity")
-	}
-	if len(document.Tools.Shell.OperatorCommands) != 1 || document.Tools.Shell.OperatorCommands[0] != "git" {
-		t.Fatalf("template operator commands=%v, want [git]", document.Tools.Shell.OperatorCommands)
 	}
 	if len(document.Tools.Fetch.DenyDomains) != 0 || len(document.Tools.FindFiles.SkipRoots) != 5 {
 		t.Fatalf("template policy defaults: deny_domains=%v skip_roots=%v", document.Tools.Fetch.DenyDomains, document.Tools.FindFiles.SkipRoots)
@@ -827,43 +813,17 @@ func TestPolicyListsDefaultOnlyWhenOmitted(t *testing.T) {
 	omitted := Defaults(t.TempDir())
 	omitted.Tools.Fetch.DenyDomains = nil
 	omitted.Tools.FindFiles.SkipRoots = nil
-	omitted.Tools.Shell.OperatorCommands = nil
 	applyDefaults(&omitted)
-	if len(omitted.Tools.Fetch.DenyDomains) != 0 || len(omitted.Tools.FindFiles.SkipRoots) != 5 || len(omitted.Tools.Shell.OperatorCommands) != 1 || omitted.Tools.Shell.OperatorCommands[0] != "git" {
-		t.Fatalf("omitted defaults: deny=%v skip=%v operator=%v", omitted.Tools.Fetch.DenyDomains, omitted.Tools.FindFiles.SkipRoots, omitted.Tools.Shell.OperatorCommands)
+	if len(omitted.Tools.Fetch.DenyDomains) != 0 || len(omitted.Tools.FindFiles.SkipRoots) != 5 {
+		t.Fatalf("omitted defaults: deny=%v skip=%v", omitted.Tools.Fetch.DenyDomains, omitted.Tools.FindFiles.SkipRoots)
 	}
 
 	cleared := Defaults(t.TempDir())
 	cleared.Tools.Fetch.DenyDomains = []string{}
 	cleared.Tools.FindFiles.SkipRoots = []string{}
-	cleared.Tools.Shell.OperatorCommands = []string{}
 	applyDefaults(&cleared)
-	if cleared.Tools.Fetch.DenyDomains == nil || len(cleared.Tools.Fetch.DenyDomains) != 0 || cleared.Tools.FindFiles.SkipRoots == nil || len(cleared.Tools.FindFiles.SkipRoots) != 0 || cleared.Tools.Shell.OperatorCommands == nil || len(cleared.Tools.Shell.OperatorCommands) != 0 {
-		t.Fatalf("explicit clears were replaced: deny=%#v skip=%#v operator=%#v", cleared.Tools.Fetch.DenyDomains, cleared.Tools.FindFiles.SkipRoots, cleared.Tools.Shell.OperatorCommands)
-	}
-}
-
-func TestCurrentOperatorIdleTimeoutConfigIsUntouched(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "harness.json")
-	cfg := Defaults(t.TempDir())
-	cfg.Shell.OperatorContextIdleTimeoutMinutes = 11
-	if err := cfg.Save(path); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	loaded, migrated, _, err := Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if migrated || loaded.Shell.OperatorContextIdleTimeoutMinutes != 11 || !bytes.Equal(before, after) {
-		t.Fatalf("migrated=%t idle=%d changed=%t", migrated, loaded.Shell.OperatorContextIdleTimeoutMinutes, !bytes.Equal(before, after))
+	if cleared.Tools.Fetch.DenyDomains == nil || len(cleared.Tools.Fetch.DenyDomains) != 0 || cleared.Tools.FindFiles.SkipRoots == nil || len(cleared.Tools.FindFiles.SkipRoots) != 0 {
+		t.Fatalf("explicit clears were replaced: deny=%#v skip=%#v", cleared.Tools.Fetch.DenyDomains, cleared.Tools.FindFiles.SkipRoots)
 	}
 }
 
@@ -889,23 +849,6 @@ func TestReserveOutputUsesCanonicalDefault(t *testing.T) {
 	ApplyDefaults(&cfg)
 	if got := cfg.Connections[0].Context.ReserveOutput; got != DefaultReserveOutput {
 		t.Fatalf("reserve_output=%d, want canonical default %d", got, DefaultReserveOutput)
-	}
-}
-
-func TestServiceAccountSplitDefaultsOffWithLocalAccountDefaults2qo(t *testing.T) {
-	cfg := Config{Shell: Shell{Command: []string{"unused"}}}
-	ApplyDefaults(&cfg)
-	if cfg.Shell.ServiceAccount.Enabled {
-		t.Fatal("service-account split defaulted on")
-	}
-	if cfg.Shell.OperatorContext {
-		t.Fatal("operator context defaulted on")
-	}
-	if cfg.Shell.OperatorContextIdleTimeoutMinutes != 20 {
-		t.Fatalf("operator context idle timeout=%d, want 20", cfg.Shell.OperatorContextIdleTimeoutMinutes)
-	}
-	if cfg.Shell.ServiceAccount.Account != "agentb-svc" || cfg.Shell.ServiceAccount.Domain != "." {
-		t.Fatalf("service-account defaults = %+v", cfg.Shell.ServiceAccount)
 	}
 }
 
@@ -939,29 +882,6 @@ func TestFetchDefaultsAndAllowListValidation(t *testing.T) {
 	}
 	if saved, _ := os.ReadFile(path); bytes.Contains(saved, []byte("allow_internal_hosts")) {
 		t.Fatalf("removed allow_internal_hosts survived save: %s", saved)
-	}
-}
-
-func TestOperatorContextNeverPersistsOrRestartsEnabled(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "harness.json")
-	cfg := Defaults(t.TempDir())
-	cfg.Shell.OperatorContext = true
-	if err := cfg.Save(path); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(data, []byte(`"operator_context": true`)) {
-		t.Fatal("operator context was persisted on")
-	}
-	loaded, _, _, err := Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if loaded.Shell.OperatorContext {
-		t.Fatal("operator context restarted on")
 	}
 }
 
@@ -1482,5 +1402,55 @@ func TestCommandTimeLimitMigration33e(t *testing.T) {
 				t.Fatalf("explicit settings on restart = %d/%d, want 60/600", cfg.Shell.TimeoutS, cfg.Shell.MaxTimeoutS)
 			}
 		})
+	}
+}
+
+func TestRetiredIdentitySettingsAreDroppedOnce3ba(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "harness.json")
+	cfg := Defaults(root)
+	cfg.Shell.TimeoutS = 77
+	cfg.Shell.TrustedFolders = []TrustedFolder{{Path: root, Source: "settings"}}
+	if err := cfg.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old map[string]any
+	if err = json.Unmarshal(data, &old); err != nil {
+		t.Fatal(err)
+	}
+	shell := old["shell"].(map[string]any)
+	shell["service_account"] = map[string]any{"enabled": true}
+	shell["operator_context"] = true
+	shell["allowed_model_ranges"] = []string{"192.0.2.0/24"}
+	old["tools"].(map[string]any)["shell"] = map[string]any{"operator_commands": []string{"git"}}
+	data, err = json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, migrated, _, err := Load(path)
+	if err != nil || !migrated {
+		t.Fatalf("migration=%v err=%v", migrated, err)
+	}
+	if loaded.Shell.TimeoutS != 77 || len(loaded.Shell.TrustedFolders) != 1 {
+		t.Fatal("ordinary shell settings were lost")
+	}
+	data, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"service_account", "operator_context", "allowed_model_ranges", "operator_commands"} {
+		if bytes.Contains(data, []byte(key)) {
+			t.Errorf("retired field persisted: %s", key)
+		}
+	}
+	if _, migrated, _, err = Load(path); err != nil || migrated {
+		t.Fatalf("second migration=%v err=%v", migrated, err)
 	}
 }

@@ -8,5 +8,5 @@ import (
 )
 
 func requireOperatorHTTPClient(*http.Request) error {
-	return fmt.Errorf("Run as you client identity verification is supported only on Windows")
+	return fmt.Errorf("Local client identity verification is supported only on Windows")
 }

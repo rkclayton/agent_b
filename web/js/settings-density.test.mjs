@@ -43,27 +43,13 @@ test("no Settings section carries a paragraph a control could carry instead", ()
   }
 });
 
-test("subnet chips share the switch's row and never orphan", () => {
-  const security = source["settings-security.js"];
-  // The chips are inside the row's control cell, not a block after it.
-  assert.match(security, /data-action="local-network-toggle"><\/button><span class="settings-subnets"/);
-  assert.match(security, /class="settings-chip"/);
-  assert.doesNotMatch(security, /<div class="settings-subnets"/);
-  const styles = readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
-  const rule = styles.match(/\.settings-subnets \{([^}]+)\}/);
-  assert.ok(rule, "no .settings-subnets rule");
-  assert.match(rule[1], /display: inline-flex/);
-  assert.match(rule[1], /flex-wrap: wrap/);
-});
-
 test("every control that carried a paragraph still exists", () => {
   // The inventory is compared before/after by scripts/settings-density-evidence.mjs;
   // this pins the controls whose prose moved, so a later edit cannot drop one.
   const security = source["settings-security.js"];
   for (const control of [
-    'data-action="operator-context"',
-    'data-action="local-network-toggle"',
-    'data-local-subnet',
+    'data-action="untrusted-operator-toggle"',
+    'data-action="trusted-folder-add"',
   ]) {
     assert.ok(security.includes(control), `Security lost ${control}`);
   }

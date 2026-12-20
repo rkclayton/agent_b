@@ -269,13 +269,6 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var before func()
-	if body.Decision == "operator_mode" {
-		if pairedDeviceAuthenticated(r) || s.operatorOwnedRequest(r) != nil {
-			writeError(w, http.StatusForbidden, "Run as you can be enabled only by a local process owned by the Windows account that launched Agent_b", "decision")
-			return
-		}
-		before = func() { s.setOperatorContext(true, "enabled from shell approval card", 0) }
-	}
 	// item 351: a paired phone's "approve" is its plain yes (docs/app-message-v1.md). On a
 	// card that offers a saved scope the desktop's "approve" is "Always allow"; the phone
 	// draws no such button, so its yes grants what the desktop's "Just once" grants.

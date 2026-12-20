@@ -276,9 +276,6 @@ func (l *directLaunch) resolve(cfg config.Shell, operator bool) (string, error) 
 		return "", failuref(FailureInvalidArgs, "the specified path is not a native executable")
 	} else {
 		environment := os.Environ()
-		if cfg.ServiceAccount.Enabled && !cfg.OperatorContext && !operator {
-			environment = minimalShellEnvironment(cfg.ServiceAccount, l.directory)
-		}
 		paths := l.environment["PATH"]
 		if _, set := l.environment["PATH"]; !set {
 			paths = commandEnvironmentValue(environment, "PATH")
@@ -301,9 +298,6 @@ func (l *directLaunch) prepare(ctx context.Context, s *session.Session, cfg conf
 	if err != nil || outside.card != "" && !allowOutside {
 		return operator, outside, err
 	}
-	if outside.trusted && cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
-		operator = true
-	}
 	if err := directProgramPolicy(l.program, l.arguments, cfg.Deny); err != nil {
 		return operator, outsideDecision{}, err
 	}
@@ -317,9 +311,6 @@ func (l *directLaunch) prepare(ctx context.Context, s *session.Session, cfg conf
 	resolved := l.resolvedOutside(program, workspace, cfg)
 	if resolved.card != "" && !allowOutside {
 		return operator, resolved, nil
-	}
-	if resolved.trusted && cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
-		operator = true
 	}
 	l.resolved = program
 	l.directory, err = session.RealPath(l.directory)

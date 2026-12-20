@@ -607,7 +607,7 @@ func TestPairedChatParityUsesTheExistingHandlers(t *testing.T) {
 	checkCard("outside", "folder", "", "folder", func() (string, error) {
 		return runner.Gate().WaitBoundaryDecision(ctx, item, "r1", "outside", "shell.operator_override", map[string]any{"outside_folders": []string{"fixture"}})
 	})
-	send("approve", map[string]string{"session_id": item.ID, "call_id": "outside", "decision": "operator_mode"}, 403)
+	send("approve", map[string]string{"session_id": item.ID, "call_id": "outside", "decision": "operator_mode"}, 400)
 	item.SetRun(session.RunState{Status: "idle"})
 	id := map[string]string{"session_id": item.ID}
 	send("chat.close", id, 200)

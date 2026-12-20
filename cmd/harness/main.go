@@ -53,7 +53,7 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	if err := startupElevationError(processIsElevated() && !allUsersInstallRequested(os.Args[0], os.Args[1:])); err != nil {
+	if err := startupElevationError(processIsElevated() && !allUsersInstallRequested(os.Args[0], os.Args[1:]) && !uninstallRequested(os.Args[1:])); err != nil {
 		log.Fatal(err)
 	}
 	// where the two minutes go, measured on every start.
@@ -134,34 +134,6 @@ func attachHostWindowActions(server hostWindowActionSetter) {
 	server.SetHostWindowAction(requestHostWindowAction)
 }
 
-func serviceIdentityStartupNotice(service config.ShellServiceAccount, status credential.Status) string {
-	credentialState := "missing"
-	if status.Stored {
-		credentialState = "stored"
-	}
-	return fmt.Sprintf("service identity not set up: enabled=%t; account=%s; credential=%s", service.Enabled, service.Account, credentialState)
-}
-
-func publishServiceSetupInvitation(registry *session.Registry, bus *events.Bus) {
-	var newest *session.Session
-	for _, item := range registry.List() {
-		if item.IsClosed() || item.Role == "c" {
-			continue
-		}
-		if newest == nil || item.CreatedAt.After(newest.CreatedAt) || (item.CreatedAt.Equal(newest.CreatedAt) && item.ID > newest.ID) {
-			newest = item
-		}
-	}
-	if newest == nil {
-		return
-	}
-	bus.Publish(events.New(events.ServiceIdentityUnavailable, newest.ID, "", map[string]any{
-		"message": "Agent_b sets up its service identity now; Windows will ask once",
-		"action":  "provision",
-		"launch":  true,
-	}))
-}
-
 func allUsersInstallRequested(executable string, arguments []string) bool {
 	hasInstall, allUsers := setupExecutable(executable), false
 	for _, argument := range arguments {
@@ -173,6 +145,15 @@ func allUsersInstallRequested(executable string, arguments []string) bool {
 		}
 	}
 	return hasInstall && allUsers
+}
+
+func uninstallRequested(arguments []string) bool {
+	for _, argument := range arguments {
+		if argument == "--uninstall" || argument == "--uninstall-worker" {
+			return true
+		}
+	}
+	return false
 }
 
 func setupExecutable(path string) bool {

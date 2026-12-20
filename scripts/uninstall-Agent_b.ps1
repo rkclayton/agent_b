@@ -306,7 +306,16 @@ if ($purge) {
 }
 
 Write-Host "REMOVED: operator Start Menu shortcut and $(if ($AllUsers) { 'HKLM' } else { 'HKCU' }) Installed apps registration"
-Write-Host 'UNCHANGED: Windows service account, managed ACLs outside removed trees, and firewall policy; remove Host protections first when no longer needed.'
+if ((Test-IsAdministrator) -and -not $TestMode -and -not $WhatIfPreference) {
+    try {
+        $oldAccount = Get-LocalUser -Name 'agentb-svc' -ErrorAction SilentlyContinue
+        if ($oldAccount -and $oldAccount.Description -eq 'Dedicated low-privilege account for AgentB') {
+            Get-NetFirewallRule -DisplayName 'AgentB-Svc-*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop
+            Remove-LocalUser -SID $oldAccount.SID -ErrorAction Stop
+            Write-Host 'REMOVED: retired tool account and firewall rules'
+        }
+    } catch { Write-Host ('Retired account cleanup failed: ' + $_.Exception.GetType().Name) }
+}
 if (-not $Quiet) {
     $notice = if ($purge) { 'Agent_b and all its data were removed.' } else { "Agent_b was removed. Your chats and settings were kept in $dataRoot." }
     [void][Windows.Forms.MessageBox]::Show($notice, 'Agent_b removed')

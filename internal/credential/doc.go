@@ -1,3 +1,3 @@
-// Package credential stores the service-account password and model-connection keys
+// Package credential stores model-connection keys and stored credentials
 // under Windows DPAPI.
 package credential

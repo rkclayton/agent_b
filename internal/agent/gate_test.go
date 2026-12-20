@@ -154,7 +154,7 @@ func skillApprovalFixture2vh(t *testing.T) (*Runner, *session.Session, <-chan ev
 	}
 	cfg := config.Defaults(workspace)
 	cfg.Approval.Mode = config.ApprovalModeOff
-	cfg.Shell.ServiceAccount.Enabled = false
+
 	shell := toolpkg.NewShell(cfg.Shell)
 	shell.Configure(cfg)
 	bus := events.NewBus()

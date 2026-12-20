@@ -49,15 +49,11 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | User override unavailable | A tool has no implementation for running as the signed-in user. | `error: tool %s has no user-identity override` | always | not asked for; found 2026-12-17 |
 | You decline | You answer No on a call approval card. No is never remembered: the next call asks again. | `error: call denied by user` | each card | not asked for; found 2026-11-29 |
 | Agent instructions proposal | An agent proposes new instructions for itself. The card shows the old and proposed text. Apply saves that agent's instructions. Dismiss leaves them as they were. A proposal expires if the original instructions change before it is applied. | Apply · Dismiss | each instruction proposal, including in boundary-only mode | planner, item 3aj |
-| Choice the card does not offer | An answer names a choice the card does not show; it is refused and the card stays open. What each choice grants: Just once — this one call. For this chat — on a tool's card, later calls of that tool in this chat; on a service call, that service and method (or operation, or connector tool) only; on a Run as you card, later calls of the same kind of tool (file tools, or commands) run as you in this chat and no other kind; on a configured Run as you command, that command only; on a credential, that credential. Always — that exact command invocation, credential revision at its destination, or tool on that path, host, repository or connector, in every chat, for that kind of card only (a tool's card or a Run as you card), until you revoke it in Security; one saved before 2026-12-06 keeps covering every tool on its target. Always (outside the folder) — that folder and everything under it until you remove it. Chat answers end when the chat closes, when you press Revoke, or at restart. | `this card does not offer` | each card; Security → remembered approvals | planner, item 34w |
+| Choice the card does not offer | An answer names a choice the card does not show; it is refused and the card stays open. What each choice grants: Just once — this one call. For this chat — on a tool's card, later calls of that tool in this chat; on a service call, that service and method (or operation, or connector tool) only; on a folder access card, later outside-folder calls in this chat; on a credential, that credential. Always — that exact command invocation, credential revision at its destination, or tool on that path, host, repository or connector, in every chat, for that kind of card only (a tool's card or a folder access card), until you revoke it in Security; one saved before 2026-12-06 keeps covering every tool on its target. Always (outside the folder) — that folder and everything under it until you remove it. Chat answers end when the chat closes, when you press Revoke, or at restart. | `this card does not offer` | each card; Security → remembered approvals | planner, item 34w |
 | Helper connection declined | A helper would use another connection and you answer No. Only Yes, for this chat is remembered, until the chat closes, you press Revoke, or restart; Just once covers one helper and No is not remembered. | `was not approved` | the card, per chat | planner, item 34w |
-| Run as you declined | You deny a command that matches a Run as you rule. Yes, for this chat on it runs that command as you in this chat and nothing else. | `Run as you command rule` | Security → Run as you | not asked for; found 2026-11-29 |
 | Confirm running as you after untrusted content | Shell or script execution would run as you after the chat received untrusted content. The one-time review is on by default in Permissions. The card offers Run once, Don't ask again in this chat, or No; Don't ask again in this chat ends this review for that chat and its helpers and for no other chat, until you press Revoke on the chat or reset it. A reply from a service saved in your Settings is yours and does not count as untrusted content; web pages, search results, fetched addresses, attachments and saved tool results still do. | `your confirmation is required to run this after reading untrusted content` | Permissions; the card, per chat | planner, item 340, 359 |
 | Quick check before that confirmation (experimental) | Only when the Experimental quick check is on in About → Experimental: before that card, one separate model call sees only your own messages, the tool, the command and the folder, and answers matches, does not match or unsure. Only a clean match runs the command without the card; anything else, a timeout or an unreadable answer shows the card with "An independent check could not tie this command to your request." Each check leaves a quiet line in the turn. Off by default; "Don't ask again in this chat" silences both. | `could not tie this command` | About → Experimental → quick check | planner, item 34g |
 | Delegate changes declined | You decline the writing helper’s changes. | `helper changes were not applied` | delegate approval card | not asked for; found 2026-11-29 |
-| Service account denied | The service account is denied a path or command. An applicable Run as you override can be offered. | `service account was denied permission` | Security → service identity | not asked for; found 2026-11-29 |
-| Service identity unavailable | A call requires service identity and it has not been set up. | `error: service identity not set up` | Security → service identity | not asked for; found 2026-11-29 |
-| Identity override declined | You deny the offered Run as you override. Yes, for this chat on it covers later calls of the same kind of tool (file tools, or commands) as you in this chat, not every tool. | `override was offered and denied by the user` | override card | not asked for; found 2026-11-29 |
 | Unattended boundary | A scheduled or unattended run reaches a call that would ask you; it is denied without asking. | `[!] boundary: ` | always | not asked for; found 2026-11-29 |
 | Hook refuses | A `before_tool` hook exits 2; the call does not run. | `error: hook refused ` | hooks | not asked for; found 2026-11-29 |
 | **Your folders and files** |  |  |  |  |
@@ -80,7 +76,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Incomplete workbook | A Markdown table cannot be written whole. The workbook write ends before changing the file and identifies the table in the error. | `workbook write refused` | Excel writes | planner, item 35f |
 | **Commands** |  |  |  |  |
 | Deny list | A command, script or tool server names a denied command. | `blocked by deny list` | shell → deny | not asked for; found 2026-11-29 |
-| Interpreter | python or node runs only as you; an interpreter that is missing or a Store stub is not started. | `runs only as you; needs Run as you`, `is not installed on this host, or is not on PATH`, `a Microsoft Store alias stub cannot be used` | Security, Run as you | not asked for; found 2026-11-29 |
+| Interpreter | An interpreter that is missing or a Store stub is not started. | `is not installed on this host, or is not on PATH`, `a Microsoft Store alias stub cannot be used` | Permissions | not asked for; found 2026-11-29 |
 | Command limits | A command passes its time limit; a fifth process starts in one chat. | `timed out after %ds; partial output:`, `at most 4 processes may run in one chat` | Settings → Permissions → Command time limit (2 minutes by default), Longest a command may ask for (20 minutes by default) | planner, item 33e |
 | **The web** |  |  |  |  |
 | Unsupported content | `fetch_url` gets content that is neither text, HTML, JSON, XML nor PDF. | `binary or unsupported content type refused` | always | planner, item 30s |
@@ -127,7 +123,6 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | **App requests** |  |  |  |  |
 | Browser request authorization | A protected browser read or a write lacks the active browser session. A mutation or session bootstrap also requires the local token and, when an Origin is supplied, the matching origin. | 401 | Native application page | not asked for; found 2026-12-17 |
 | Replay is read only | A write reaches a read-only replay endpoint. | 409 replay mode | Replay window | not asked for; found 2026-12-17 |
-| Service identity selected endpoint | Host protections require a model endpoint reachable by the local service identity under its outbound network policy. | The selected connection is outside the service identity's permitted network range. | About → Experimental → Set up service identity | not asked for; found 2026-12-17 |
 | Approval interrupted | The approval wait ends before a choice can be applied. | Call canceled. | Pending approval card | not asked for; found 2026-12-17 |
 | **Paired chat requests** |  |  |  |  |
 | PC removal | Uninstall gives the installed client a short window to retire its broker identity before cleanup. Devices settings removes the selected pairing. A broker tombstone for a saved pairing clears its local copy and ends the link. | `PC removal:` | Uninstall and Devices | planner, item 3a5 |
@@ -194,20 +189,20 @@ Existing program outcomes have a structural inventory. A new deliberate refusal 
 
 <!-- inventory
 cmd/agentb 67 4b360826d3da59e185bfe1fad26afb2612e839aaf863c0a00b4e5aa7a2fc04c4
-cmd/harness 1635 70624ca1ae0ef8617208276e60713c395d9bcbbd8b3365df905dd74b3b3e1660
+cmd/harness 1616 8b802a4c1e0855df1207e6b4644f7614c5860d8a004a7ac5c53db3e449cabffa
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1816 c0d08e59b2dceff0d782d6f9715e7d770ab039ecfe710a501852afbbe8aa8a34
+internal/agent 1772 afec5fc8d69dbb0a058905e6989a479439173b7713638e37289c7108d7427a93
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1115 9bdc3be27749d2511bb4848162be6a053d40016f14efe69fda0707bad840c1f8
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/chatstore 332 dc240d06e81447724e098d9b0bcd916dd609be185142eebcc1b7d0c9ccd57c32
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
-internal/config 525 ff48616e1b3f53998c74d0afeccbd28cb80e106b9cd5f30cc10caef41e954d3f
+internal/config 515 3ab9d294637b827b52d99da65f612d9b22d26389d85b5b185b98e25d3103ca96
 internal/context 98 ce8fa9a5aaf5e5b69270cdd819dc8844d2f5372e722b0295162ac2998e50f064
-internal/credential 489 60a3e87069028980e2078a996c7a74ae2febf3af42d059aa8721f92cc733690a
+internal/credential 432 b7c42a72fa21ad174bd617cfdadd4bda80dcb55fe9a02b82cc5d99ba5b421e21
 internal/cron 304 216f34b96ca0c75161f10d879819aa9736947bb2cc48ea395e67ac4f0bcf2367
 internal/delivery 55 f89a66b1c416b3db429b988e238201c481183d637ddf5dd27b988035f7c236a5
 internal/detection 6 c2a82ae799fa47be818bed546f9e963f3fc79ee9e39d592406f5fc25e66d3a12
@@ -216,31 +211,28 @@ internal/entra 65 ec300f9b1e4bb7b90135ed56fb13a3d789b3c5aac41245d6dc1fee3cfca1eb
 internal/events 462 3c862ee0cf18ed5b5c0023708c2d7623ec64b6ed75f7bf72eae490f6cfc1cd78
 internal/frame 217 d949b801b8069467f0e1008bcbec812ed529b36f59ee90bba3ed21d0bb3876a0
 internal/google 74 9d834dac894db78e50af72bdf42966540ea184c7adc4d3b8ca55391b8b3b9a55
-internal/hardening 43 2ab07c4507984bfe2d3723c53bae0a3522ac7c3d9437253f130d14f9467599c6
 internal/hostplatform 2 98a52b3589b22a64c2d92a90f7c59a039b5c2126a2a97760e6b6781e8f55affb
 internal/llm 348 42e2326f2d94f4c15b7e4f2ca66bf03988617db048744d9e719c36da8135333f
 internal/mcp 54 a522edeaf928e9f40a849c2e46f7cbb1f4121604ab42ab97523ace42bd3a1e00
 internal/memory 576 48759ee87f3d04192daa1d3abfa80bf609a2ac82d8e777bc71e664dcd36ddebb
 internal/modelinstall 511 623a89077992bba2da9651fcf20038b6ececb0d69b393bffce38f429ed563216
-internal/nativepolicy 282 9d7197f6eadc466e943660ea8748faec3f9d58c95f14d2dbd077adb51fb65fd8
 internal/notifications 82 f1f30bf5ca259737a2e96c95890f9b05cc1289b15805d7110625e92666cc9386
 internal/ocr 101 99fe6e125fc5bd866ddd80611514fdffe579246f67f6ba302aef6bae4870b7de
 internal/operatorfiles 89 7abfd7dbe07ef102ace2268c8e444941ebe16418181543df72a84e1e80dfadcd
 internal/probe 167 d975cea86555908220cceef0a37611658ec0395011ee5a0fdedbe54d0932a105
 internal/profiles 140 e1fcd9138f8d87a85917ee2a855e742502d46c9940cbe2c822ba744c8874226e
-internal/projection 532 e88822c8d604d1555b12fdb8a4451ec960a60792d36380cd0a2b2055cc4ee4af
+internal/projection 532 6a77afc5d73536d0ba1b774d2e8793b6a210031e2d4d2dc2246fca5c25002e2e
 internal/projectorpins 147 2bcb3de2c55df558ec4c2fb752681b66f96f269db19d0c01d00effb3e02ac822
 internal/quietproc 11 c2346112392b5bec3dcaec831af3b8a2d19ceb3a41b3760dbbbedb6a7483de6f
 internal/recorder 111 5e7502633399f3ab70bd48786b51bfe6e60e2c38a766e37a04ca9e3dbfea6e3e
-internal/serviceaccount 24 729b54ebfd96a519d195397cbc8be0ba9f1e82ea666b02d271d4c31e67e90701
-internal/session 716 8bbcf6d36a43cecdddf5b1330ec96637e1be700622de44699dce4195ee9ec1d3
+internal/session 709 d8c6ceed54de98ab4fd331c0471d05cabfb98d9c6d521ea8eee05d1b1dd2a59a
 internal/signing 36 7fa2c46c790ae7c3a1503f57f19595ae386dd078b6ad9cba66eb25c59c1764f7
 internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe1062678b6
 internal/stats 93 0a8bc5a89d9850c7db69c150fe864abcacd9b7cf6da0d0e0ec8be22f4a5478ca
 internal/telemetry 86 c210384013d51ceb8b6f8663e5070108f27c20023c125c590845aaab7e5a7953
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 4472 5dd5f4c77a63bb7cb4836811d0320accede641043247c48d56dedf790a61967d
+internal/tools 4215 22d3e256c0dfe8babab7bf1b5ec43836adb8222de0100a56bde9a1bcbff6deaa
 internal/updater 275 e80a09873667eddfe1039029817acce66b96f67eaa7b9c5bbeb845cced214452
-internal/web 4660 d3e06bbab5129c0038086e65176261ad1d691eb5692f1b116b926f171e03a0bc
+internal/web 4396 30aea90a9846b87c285183cfb3dd85ff816721399af042276eea47de00b06743
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

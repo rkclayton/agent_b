@@ -288,7 +288,6 @@ type Tools struct {
 	Attachments AttachmentTool      `json:"attachments"`
 	ListDir     ListDirTool         `json:"list_dir"`
 	Grep        GrepTool            `json:"grep"`
-	Shell       ShellTool           `json:"shell"`
 	Fetch       FetchTool           `json:"fetch"`
 	WebSearch   WebSearchTool       `json:"web_search"`
 	FindFiles   FindFilesTool       `json:"find_files"`
@@ -313,9 +312,6 @@ func (a AttachmentTool) InlineDocumentLimit() int64 {
 	return 2 << 20
 }
 
-type ShellTool struct {
-	OperatorCommands []string `json:"operator_commands"`
-}
 type ReadFileTool struct {
 	DefaultLimit int `json:"default_limit"`
 	MaxLimit     int `json:"max_limit"`
@@ -367,21 +363,13 @@ type Shell struct {
 	// skips the card.
 	QuickCheckUntrusted bool `json:"quick_check_untrusted,omitempty"`
 
-	Command            []string `json:"command"`
-	TimeoutS           int      `json:"timeout_s"`
-	MaxTimeoutS        int      `json:"max_timeout_s"`
-	MaxOutputLinesHead int      `json:"max_output_lines_head"`
-	MaxOutputLinesTail int      `json:"max_output_lines_tail"`
-	// OperatorContext is exposed to the UI but Save always persists it as false.
-	OperatorContext                   bool                `json:"operator_context"`
-	OperatorContextExpiresAt          string              `json:"-"`
-	OperatorContextIdleTimeoutMinutes int                 `json:"operator_context_idle_timeout_minutes"`
-	ServiceAccount                    ShellServiceAccount `json:"service_account"`
-	AllowLocalNetwork                 bool                `json:"allow_local_network"`
-	ConfirmedLocalSubnets             []string            `json:"confirmed_local_subnets"`
-	AllowedModelRanges                []string            `json:"allowed_model_ranges"`
-	Deny                              []string            `json:"deny"`
-	TrustedFolders                    []TrustedFolder     `json:"trusted_folders"`
+	Command            []string        `json:"command"`
+	TimeoutS           int             `json:"timeout_s"`
+	MaxTimeoutS        int             `json:"max_timeout_s"`
+	MaxOutputLinesHead int             `json:"max_output_lines_head"`
+	MaxOutputLinesTail int             `json:"max_output_lines_tail"`
+	Deny               []string        `json:"deny"`
+	TrustedFolders     []TrustedFolder `json:"trusted_folders"`
 }
 
 func (s Shell) ConfirmUntrustedOperator() bool {
@@ -394,24 +382,6 @@ type TrustedFolder struct {
 	Source       string `json:"source"`
 	MappedPath   string `json:"mapped_path,omitempty"`
 	MappedTarget string `json:"mapped_target,omitempty"`
-}
-
-type ShellServiceAccount struct {
-	Enabled     bool   `json:"enabled"`
-	Account     string `json:"account"`
-	Domain      string `json:"domain"`
-	initialized bool
-}
-
-func (s *ShellServiceAccount) UnmarshalJSON(data []byte) error {
-	type plain ShellServiceAccount
-	var value plain
-	if err := json.Unmarshal(data, &value); err != nil {
-		return err
-	}
-	*s = ShellServiceAccount(value)
-	s.initialized = true
-	return nil
 }
 
 type Signing struct {

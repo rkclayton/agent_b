@@ -65,7 +65,7 @@ func dosDevicePath(path string) bool {
 // to an .exe that exists as a file is left alone; .cmd and .bat are text a
 // script can read and are not (cold review: "win.ini .exe" and
 // "id_rsa#.exe" rode that exemption). Paths built at runtime are not seen:
-// with no service identity this is the card's ergonomics, not a boundary.
+// The card governs recognized literal paths; the OS controls actual access.
 func outsideLiteralPaths(source string, s *session.Session) []string {
 	roots := []string{s.Workspace}
 	seen := map[string]bool{}

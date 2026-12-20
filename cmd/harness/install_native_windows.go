@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,7 +19,6 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"harness/internal/buildinfo"
-	"harness/internal/nativepolicy"
 	"harness/internal/quietproc"
 	"harness/internal/updater"
 )
@@ -89,7 +89,7 @@ func runNativePerUserInstall(source string, arguments []string, dataRoot string,
 	log.printf("execution policy: %s from %s", policy.Policy, policy.Scope)
 	policyPath := filepath.Join(data, "execution-policy.txt")
 	if policy.BlocksScripts {
-		message := fmt.Sprintf("Windows policy on this machine disables PowerShell scripts (%s, set by %s); the service identity cannot be set up here", policy.Policy, policy.Scope)
+		message := fmt.Sprintf("Windows policy on this machine disables PowerShell scripts (%s, set by %s)", policy.Policy, policy.Scope)
 		log.printf("%s", message)
 		if err := os.MkdirAll(data, 0o700); err != nil {
 			return false, err
@@ -534,6 +534,14 @@ func runNativeUninstall(application, data, startMenu, sendTo, uninstallRegistry 
 			windows.CloseHandle(handle)
 		}
 	}
+	if processIsElevated() && canonicalInstallRoot(application) {
+		script := "$ErrorActionPreference='Stop'; $account=Get-LocalUser -Name 'agentb-svc' -ErrorAction SilentlyContinue; if($account -and $account.Description -eq 'Dedicated low-privilege account for AgentB'){Get-NetFirewallRule -DisplayName 'AgentB-Svc-*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; Remove-LocalUser -SID $account.SID}"
+		command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", script)
+		quietproc.Quiet(command)
+		if cleanupErr := command.Run(); cleanupErr != nil {
+			log.Printf("retired account cleanup failed: %T", cleanupErr)
+		}
+	}
 	stage = "copy"
 	return uninstallPerUserNative(plan, purge, func() error {
 		stage = "register"
@@ -544,28 +552,4 @@ func runNativeUninstall(application, data, startMenu, sendTo, uninstallRegistry 
 		}
 		return err
 	})
-}
-
-func runServiceHelper(requestPath, resultPath string) error {
-	encoded, err := os.ReadFile(requestPath)
-	if err != nil {
-		return err
-	}
-	var request nativepolicy.HelperRequest
-	if err := json.Unmarshal(encoded, &request); err != nil {
-		return err
-	}
-	result := nativepolicy.ExecuteHelper(request)
-	encoded, _ = json.Marshal(result)
-	temporary := resultPath + ".writing"
-	if err := os.WriteFile(temporary, encoded, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(temporary, resultPath); err != nil {
-		return err
-	}
-	if !result.OK {
-		return fmt.Errorf("%s", result.Message)
-	}
-	return nil
 }

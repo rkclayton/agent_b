@@ -34,8 +34,7 @@ type codeEntry struct {
 
 func NewCode(diagnostics *languageDiagnostics) *Code { return &Code{diagnostics: diagnostics} }
 func (c *Code) Configure(cfg config.Config) {
-	posture := cfg.Shell.ServiceAccount
-	scope := []string{fmt.Sprint(cfg.Shell.OperatorContext, posture.Enabled), posture.Domain, posture.Account}
+	scope := []string{"current-user"}
 	for _, folder := range cfg.Shell.TrustedFolders {
 		scope = append(scope, folder.Path)
 	}

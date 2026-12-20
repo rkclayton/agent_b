@@ -57,10 +57,10 @@ func TestLaunchersAreHiddenByDefaultWithConsoleOptIn(t *testing.T) {
 			// repository no longer carries passes locally and fails in CI —
 			// which is exactly what it did.
 			//
-			// The discipline it guards is duplicated in docs/HARDENING.md, which
+			// The discipline it guards is duplicated in docs/INSTALL.md, which
 			// IS tracked and is checked below, so the rule is still gated. This
 			// skips the untracked copy rather than pretending to check it.
-			t.Logf("AGENTS.md is not in this checkout (untracked at rel-1.24.0); docs/HARDENING.md carries the same rule and is checked")
+			t.Logf("AGENTS.md is not in this checkout (untracked at rel-1.24.0); docs/INSTALL.md carries the same rule and is checked")
 			continue
 		}
 		if err != nil {
@@ -80,8 +80,8 @@ func TestAbsentBaselineRecoveryStaysOneShotAndEvidenceFirst(t *testing.T) {
 	root := filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
 	checks := map[string][]string{
 		// rel-1.16.0 replaced the single-start recovery in both documents: a worker
-		"AGENTS.md":                           {"record it", "Windows Error Reporting", "Then start it and continue", "never taking focus"},
-		filepath.Join("docs", "HARDENING.md"): {"Application Error / Windows Error Reporting", "detached from the worker's shell", "report its PID, version and digest"},
+		"AGENTS.md":                         {"record it", "Windows Error Reporting", "Then start it and continue", "never taking focus"},
+		filepath.Join("docs", "INSTALL.md"): {"Application Error / Windows Error Reporting", "detached from the worker's shell", "report its PID, version and digest"},
 	}
 	for relative, wanted := range checks {
 		body, err := os.ReadFile(filepath.Join(root, relative))
@@ -92,10 +92,10 @@ func TestAbsentBaselineRecoveryStaysOneShotAndEvidenceFirst(t *testing.T) {
 			// repository no longer carries passes locally and fails in CI —
 			// which is exactly what it did.
 			//
-			// The discipline it guards is duplicated in docs/HARDENING.md, which
+			// The discipline it guards is duplicated in docs/INSTALL.md, which
 			// IS tracked and is checked below, so the rule is still gated. This
 			// skips the untracked copy rather than pretending to check it.
-			t.Logf("AGENTS.md is not in this checkout (untracked at rel-1.24.0); docs/HARDENING.md carries the same rule and is checked")
+			t.Logf("AGENTS.md is not in this checkout (untracked at rel-1.24.0); docs/INSTALL.md carries the same rule and is checked")
 			continue
 		}
 		if err != nil {

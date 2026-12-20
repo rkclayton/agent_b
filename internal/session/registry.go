@@ -58,8 +58,6 @@ type Registry struct {
 	chatRoot          string
 	dataRoot          string
 	profileRoot       string
-	repositoryGrant   func(string) error
-	repositoryRevoke  func(string) error
 	registeredFolders map[string]bool
 }
 
@@ -274,10 +272,6 @@ func (r *Registry) captureIndexPath() string {
 	}
 	return filepath.Join(r.profileRoot, "captures", "index")
 }
-func (r *Registry) SetRepositoryAccess(grant, revoke func(string) error) {
-	r.repositoryGrant = grant
-	r.repositoryRevoke = revoke
-}
 func (r *Registry) Create(label, agentID, workspace string) (*Session, error) {
 	return r.create(label, agentID, workspace, nil, "b", "")
 }
@@ -456,7 +450,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 	}
 	s := &Session{
 		ID: saved.ID, Label: saved.Label, OwnerID: saved.OwnerID, AgentID: agent.StableID(), ConnectionID: connectionID,
-		AgentName: saved.AgentName, BConnection: connectionLabel, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: saved.NetworkBoundary, NetworkBoundarySet: saved.NetworkBoundarySet, MediaCapabilities: saved.MediaCapabilities, MediaCapabilitiesSet: saved.MediaCapabilitiesSet,
+		AgentName: saved.AgentName, BConnection: connectionLabel, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: "", NetworkBoundarySet: true, MediaCapabilities: saved.MediaCapabilities, MediaCapabilitiesSet: saved.MediaCapabilitiesSet,
 		Workspace: workspace, WorkspaceMissing: workspaceMissing, Scratch: saved.Scratch,
 		Run: run, ToolsEnabled: tools, ToolCalls: calls, LastSeen: map[string]time.Time{}, CreatedAt: createdAt,
 		Closed: saved.Closed, ReadOnlyHistory: readOnlyHistory, NamePinned: saved.NamePinned, TitleRetry: saved.TitleRetry, Origin: saved.Origin, Owner: saved.Owner, Messages: append([]events.Message(nil), saved.Messages...), Budget: saved.Budget,
@@ -479,7 +473,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		compactionModelCalls: saved.CompactionModelCalls, compactionPrompt: saved.CompactionPrompt, compactionCompletion: saved.CompactionCompletion,
 	}
 	if !s.NetworkBoundarySet {
-		s.NetworkBoundary = NetworkBoundary(r.config())
+		s.NetworkBoundary = ""
 		s.NetworkBoundarySet = true
 	}
 	if !s.MediaCapabilitiesSet {
@@ -635,7 +629,7 @@ func (r *Registry) createInChatFolderLocked(label, agentID, workspace string, en
 		}
 	}
 	settings := r.config()
-	session := &Session{loadFolderMemory: r.folderLoader(connectionID), ID: id, Label: label, OwnerID: agent.OwnerID, AgentID: agentID, ConnectionID: connectionID, AgentName: agent.Name, BConnection: connection.Label, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: NetworkBoundary(settings), NetworkBoundarySet: true, MediaCapabilities: MediaCapabilities(settings, connection, tools), MediaCapabilitiesSet: true, Workspace: abs, WorkspaceMissing: setup.Missing, Scratch: scratch, ProjectBlock: setup.Instructions.Block, ProjectFiles: setup.Instructions.Files, ProjectNotes: setup.Instructions.Notes, Run: RunState{Status: "idle"}, ToolsEnabled: tools, ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, CreatedAt: createdAt, LogPath: logPath, Runnable: runnable, NotRunnableReason: reason, DegradedNotes: degradedFeatures(connection, settings.Context.Accounting), MemoryBlock: memoryBlock, MemoryPath: memoryPath, AgentMemoryBlock: agentMemoryBlock, AgentMemoryPath: agentMemoryPath, MachineMemoryBlock: machineMemoryBlock, MachineMemoryPath: machineMemoryPath, MemoryMaxTokens: settings.Memory.MaxTokens, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}, toolResultDirectory: r.writers.ToolResultDirectory(id)}
+	session := &Session{loadFolderMemory: r.folderLoader(connectionID), ID: id, Label: label, OwnerID: agent.OwnerID, AgentID: agentID, ConnectionID: connectionID, AgentName: agent.Name, BConnection: connection.Label, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundarySet: true, MediaCapabilities: MediaCapabilities(settings, connection, tools), MediaCapabilitiesSet: true, Workspace: abs, WorkspaceMissing: setup.Missing, Scratch: scratch, ProjectBlock: setup.Instructions.Block, ProjectFiles: setup.Instructions.Files, ProjectNotes: setup.Instructions.Notes, Run: RunState{Status: "idle"}, ToolsEnabled: tools, ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, CreatedAt: createdAt, LogPath: logPath, Runnable: runnable, NotRunnableReason: reason, DegradedNotes: degradedFeatures(connection, settings.Context.Accounting), MemoryBlock: memoryBlock, MemoryPath: memoryPath, AgentMemoryBlock: agentMemoryBlock, AgentMemoryPath: agentMemoryPath, MachineMemoryBlock: machineMemoryBlock, MachineMemoryPath: machineMemoryPath, MemoryMaxTokens: settings.Memory.MaxTokens, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}, toolResultDirectory: r.writers.ToolResultDirectory(id)}
 	session.retainedResults = r.writers.RetainedResults()
 	session.AgentSkillsBase = r.agentSkillsBase
 	session.captureIndex = r.captureIndexPath()
@@ -660,20 +654,6 @@ func (r *Registry) createInChatFolderLocked(label, agentID, workspace string, en
 		r.bus.Publish(events.New(events.ProjectInstructions, id, "", map[string]any{"block": setup.Instructions.Block, "files": setup.Instructions.Files, "tokens": setup.Instructions.Tokens, "notes": setup.Instructions.Notes, "lazy": false}))
 	}
 	return session, nil
-}
-
-func NetworkBoundary(settings config.Config) string {
-	if !settings.Shell.ServiceAccount.Enabled {
-		return ""
-	}
-	reachable := "loopback and the configured model server"
-	if len(settings.Shell.AllowedModelRanges) > 0 {
-		reachable += ", plus the user-configured ranges " + strings.Join(settings.Shell.AllowedModelRanges, ", ")
-	}
-	if settings.Shell.AllowLocalNetwork && len(settings.Shell.ConfirmedLocalSubnets) > 0 {
-		reachable += ", plus the user-confirmed LAN subnets " + strings.Join(settings.Shell.ConfirmedLocalSubnets, ", ")
-	}
-	return "Network boundary: service-context shell may reach " + reachable + "; fetch_url may reach any address this PC reaches except this Agent_b listener; when another target is needed, offer Run as you for approval under the user's non-elevated identity."
 }
 
 func MediaCapabilities(settings config.Config, connection *config.Connection, enabled map[string]bool) string {
@@ -1637,7 +1617,7 @@ func (r *Registry) Reopen(id string) error {
 	}
 	s.Closed = false
 	s.mu.Unlock()
-	s.ReopenNetworkBoundary(NetworkBoundary(r.config()))
+	s.ReopenNetworkBoundary("")
 	r.bus.Publish(events.New(events.SessionReopened, id, "", map[string]any{"session_id": id}))
 	return nil
 }
@@ -1688,7 +1668,7 @@ func (r *Registry) BeginSubmission(id string, reopen bool) (*Session, error) {
 	s.mu.Unlock()
 	r.mu.Unlock()
 	if wasClosed {
-		s.ReopenNetworkBoundary(NetworkBoundary(r.config()))
+		s.ReopenNetworkBoundary("")
 		r.bus.Publish(events.New(events.SessionReopened, id, "", map[string]any{"session_id": id}))
 	}
 	return s, nil

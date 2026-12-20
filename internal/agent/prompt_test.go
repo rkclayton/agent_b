@@ -145,11 +145,9 @@ func TestMediaCapabilitiesAreSessionStable(t *testing.T) {
 	}
 }
 
-func TestSplitOffPromptContainsNoNetworkBoundaryLine(t *testing.T) {
-	cfg := config.Defaults(t.TempDir())
-	cfg.Shell.ServiceAccount.Enabled = false
+func TestPromptContainsNoRetiredNetworkBoundaryLine(t *testing.T) {
 	renderer := &PromptRenderer{text: "before\n{{network_boundary}}\nafter"}
-	item := &session.Session{NetworkBoundary: session.NetworkBoundary(cfg), NetworkBoundarySet: true}
+	item := &session.Session{NetworkBoundarySet: true}
 	value := renderer.RenderMemoryParts(&config.Connection{}, item, nil, "", "", "")
 	if strings.Contains(value, "Network boundary") || value != "before\n\nafter" {
 		t.Fatalf("split-off prompt=%q", value)

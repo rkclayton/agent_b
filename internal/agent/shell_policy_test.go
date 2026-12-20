@@ -8,7 +8,6 @@ import (
 
 	"harness/internal/config"
 	"harness/internal/events"
-	"harness/internal/hostplatform"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
@@ -17,7 +16,6 @@ type shellPolicyTool struct {
 	normalCalls   int
 	overrideCalls int
 	offerOverride bool
-	operatorMatch *tools.OperatorCommand
 	operatorArgs  map[string]any
 	normalArgs    map[string]any
 }
@@ -51,13 +49,6 @@ func (t *shellPolicyTool) CallAsOperator(_ context.Context, _ *session.Session, 
 	t.operatorArgs = args
 	return "exit=0\noperator-ok", nil
 }
-func (t *shellPolicyTool) OperatorCommand(map[string]any) (tools.OperatorCommand, bool) {
-	if t.operatorMatch == nil {
-		return tools.OperatorCommand{}, false
-	}
-	return *t.operatorMatch, true
-}
-
 func shellPolicyRunner(t *testing.T, cfg config.Config, tool *shellPolicyTool) (*Runner, *session.Session, *events.Bus) {
 	t.Helper()
 	bus := events.NewBus()
@@ -87,14 +78,14 @@ func nextApprovalEvent(t *testing.T, eventCh <-chan events.Event) events.Event {
 	}
 }
 
-func TestShellApprovalMatrixByServiceAccountPosture(t *testing.T) {
+func TestShellApprovalMatrix(t *testing.T) {
 	modes := []string{
 		config.ApprovalModeBoundaryOnly,
 		config.ApprovalModeOff,
 		config.ApprovalModeMutating,
 		config.ApprovalModeAll,
 	}
-	for _, serviceEnabled := range []bool{false, true} {
+	for _, serviceEnabled := range []bool{false} {
 		for _, mode := range modes {
 			name := "service-off/" + mode
 			if serviceEnabled {
@@ -103,7 +94,7 @@ func TestShellApprovalMatrixByServiceAccountPosture(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				cfg := config.Defaults(t.TempDir())
 				cfg.Approval.Mode = mode
-				cfg.Shell.ServiceAccount.Enabled = serviceEnabled
+
 				tool := &shellPolicyTool{}
 				runner, s, bus := shellPolicyRunner(t, cfg, tool)
 				eventCh, unsubscribe := bus.Subscribe()
@@ -118,7 +109,7 @@ func TestShellApprovalMatrixByServiceAccountPosture(t *testing.T) {
 					case event := <-eventCh:
 						t.Fatalf("unexpected approval event: %#v", event)
 					case outcome := <-done:
-						if !outcome.OK || outcome.OperatorContext || tool.normalCalls != 1 || tool.overrideCalls != 0 {
+						if !outcome.OK || outcome.UserContext || tool.normalCalls != 1 || tool.overrideCalls != 0 {
 							t.Fatalf("silent outcome=%+v normal=%d operator=%d", outcome, tool.normalCalls, tool.overrideCalls)
 						}
 					case <-time.After(2 * time.Second):
@@ -144,7 +135,7 @@ func TestShellApprovalMatrixByServiceAccountPosture(t *testing.T) {
 				}
 				select {
 				case outcome := <-done:
-					if !outcome.OK || outcome.OperatorContext || tool.normalCalls != 1 || tool.overrideCalls != 0 {
+					if !outcome.OK || outcome.UserContext || tool.normalCalls != 1 || tool.overrideCalls != 0 {
 						t.Fatalf("approved outcome=%+v normal=%d operator=%d", outcome, tool.normalCalls, tool.overrideCalls)
 					}
 				case <-time.After(2 * time.Second):
@@ -155,37 +146,10 @@ func TestShellApprovalMatrixByServiceAccountPosture(t *testing.T) {
 	}
 }
 
-func TestRunScriptRetainsSplitModeConfirmation(t *testing.T) {
-	cfg := config.Defaults(t.TempDir())
-	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
-	cfg.Shell.ServiceAccount.Enabled = true
-	bus := events.NewBus()
-	tool := &runScriptPolicyTool{}
-	runner := &Runner{bus: bus, tools: tools.New(tool), cfg: func() config.Config { return cfg }}
-	runner.gate = NewGate(bus, runner.cfg)
-	s := &session.Session{ID: "session", Workspace: t.TempDir(), Run: session.RunState{Status: "running"}, ToolsEnabled: map[string]bool{"run_script": true}}
-	eventCh, unsubscribe := bus.Subscribe()
-	defer unsubscribe()
-	done := make(chan tools.CallOutcome, 1)
-	go func() {
-		done <- runner.executeTool(context.Background(), s, "run", "call", "run_script", map[string]any{"source": "ok"})
-	}()
-	required := nextApprovalEvent(t, eventCh)
-	if data := required.Data.(map[string]any); data["name"] != "run_script" || data["boundary_escape"] != false || tool.calls != 0 {
-		t.Fatalf("required=%#v calls=%d", required, tool.calls)
-	}
-	if err := runner.gate.Decide(s.ID, "call", "once"); err != nil {
-		t.Fatal(err)
-	}
-	if outcome := <-done; !outcome.OK || tool.calls != 1 {
-		t.Fatalf("outcome=%+v calls=%d", outcome, tool.calls)
-	}
-}
-
 func TestRunScriptSessionGrantCoversLanguageAndSourceOnlyWithinChat(t *testing.T) {
 	cfg := config.Defaults(t.TempDir())
-	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
-	cfg.Shell.ServiceAccount.Enabled = true
+	cfg.Approval.Mode = config.ApprovalModeMutating
+
 	bus := events.NewBus()
 	tool := &runScriptPolicyTool{}
 	runner := &Runner{bus: bus, tools: tools.New(tool), cfg: func() config.Config { return cfg }}
@@ -232,8 +196,8 @@ func TestRunScriptSessionGrantCoversLanguageAndSourceOnlyWithinChat(t *testing.T
 
 func TestRunScriptOnceStillPromptsNextCallAndDenyStillRefuses(t *testing.T) {
 	cfg := config.Defaults(t.TempDir())
-	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
-	cfg.Shell.ServiceAccount.Enabled = true
+	cfg.Approval.Mode = config.ApprovalModeMutating
+
 	bus := events.NewBus()
 	tool := &runScriptPolicyTool{}
 	runner := &Runner{bus: bus, tools: tools.New(tool), cfg: func() config.Config { return cfg }}
@@ -268,7 +232,7 @@ func TestRunScriptOnceStillPromptsNextCallAndDenyStillRefuses(t *testing.T) {
 func TestShellSessionGrantCrossesRunsAndLapsesOnClose(t *testing.T) {
 	cfg := config.Defaults(t.TempDir())
 	cfg.Approval.Mode = config.ApprovalModeMutating
-	cfg.Shell.ServiceAccount.Enabled = true
+
 	tool := &shellPolicyTool{}
 	runner, s, bus := shellPolicyRunner(t, cfg, tool)
 	eventCh, unsubscribe := bus.Subscribe()
@@ -281,11 +245,11 @@ func TestShellSessionGrantCrossesRunsAndLapsesOnClose(t *testing.T) {
 	if err := runner.gate.Decide(s.ID, "call-1", "session"); err != nil {
 		t.Fatal(err)
 	}
-	if outcome := <-done; !outcome.OK || outcome.OperatorContext {
+	if outcome := <-done; !outcome.OK || outcome.UserContext {
 		t.Fatalf("first=%+v", outcome)
 	}
 	second := runner.executeTool(context.Background(), s, "run-2", "call-2", "shell", map[string]any{"command": "Write-Output second"})
-	if !second.OK || second.OperatorContext || tool.normalCalls != 2 {
+	if !second.OK || second.UserContext || tool.normalCalls != 2 {
 		t.Fatalf("second=%+v calls=%d", second, tool.normalCalls)
 	}
 	foundGrant := false
@@ -293,7 +257,7 @@ func TestShellSessionGrantCrossesRunsAndLapsesOnClose(t *testing.T) {
 		event := <-eventCh
 		data, _ := event.Data.(map[string]any)
 		if event.Type == events.ShellGrant {
-			foundGrant = data["run_id"] == "run-1" && data["scope"] == "session" && data["rule"] == shellGrantPolicy && data["identity"] == "service"
+			foundGrant = data["run_id"] == "run-1" && data["scope"] == "session" && data["rule"] == shellGrantPolicy && data["identity"] == "operator"
 		}
 	}
 	if !foundGrant {
@@ -302,7 +266,7 @@ func TestShellSessionGrantCrossesRunsAndLapsesOnClose(t *testing.T) {
 	runner.LapseSessionGrants(s.ID)
 	lapsed := <-eventCh
 	lapseData, _ := lapsed.Data.(map[string]any)
-	if lapsed.Type != events.ShellGrantLapsed || lapseData["run_id"] != "run-1" || lapseData["scope"] != "session" || lapseData["rule"] != shellGrantPolicy || lapseData["identity"] != "service" || lapseData["reason"] != "session closed" {
+	if lapsed.Type != events.ShellGrantLapsed || lapseData["run_id"] != "run-1" || lapseData["scope"] != "session" || lapseData["rule"] != shellGrantPolicy || lapseData["identity"] != "operator" || lapseData["reason"] != "session closed" {
 		t.Fatalf("shell lapse=%#v", lapsed)
 	}
 	done = make(chan tools.CallOutcome, 1)
@@ -316,10 +280,10 @@ func TestShellSessionGrantCrossesRunsAndLapsesOnClose(t *testing.T) {
 	<-done
 }
 
-func TestDeniedServiceShellPolicyExecutesNothing(t *testing.T) {
+func TestDeniedShellPolicyExecutesNothing(t *testing.T) {
 	cfg := config.Defaults(t.TempDir())
 	cfg.Approval.Mode = config.ApprovalModeMutating
-	cfg.Shell.ServiceAccount.Enabled = true
+
 	tool := &shellPolicyTool{}
 	runner, s, bus := shellPolicyRunner(t, cfg, tool)
 	eventCh, unsubscribe := bus.Subscribe()
@@ -338,7 +302,7 @@ func TestDeniedServiceShellPolicyExecutesNothing(t *testing.T) {
 	}
 	select {
 	case outcome := <-done:
-		if outcome.OK || !strings.Contains(outcome.Content, "denied by user") || outcome.OperatorContext {
+		if outcome.OK || !strings.Contains(outcome.Content, "denied by user") || outcome.UserContext {
 			t.Fatalf("denied outcome=%+v", outcome)
 		}
 	case <-time.After(2 * time.Second):
@@ -349,67 +313,10 @@ func TestDeniedServiceShellPolicyExecutesNothing(t *testing.T) {
 	}
 }
 
-func TestOrdinaryToolExecutionReportsStartAndCompletionActivity(t *testing.T) {
-	cfg := config.Defaults(t.TempDir())
-	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
-	tool := &shellPolicyTool{}
-	runner, s, _ := shellPolicyRunner(t, cfg, tool)
-	phases := []string{}
-	runner.SetToolActivity(func(phase string) { phases = append(phases, phase) })
-
-	outcome := runner.executeTool(context.Background(), s, "run", "call", "shell", map[string]any{"command": "Write-Output service-ok"})
-	if !outcome.OK || outcome.OperatorContext {
-		t.Fatalf("outcome=%+v", outcome)
-	}
-	if strings.Join(phases, ",") != "started,completed" {
-		t.Fatalf("activity phases=%#v", phases)
-	}
-}
-
-func TestApprovedServiceShellDenialStillRequiresOperatorEscape(t *testing.T) {
-	cfg := config.Defaults(t.TempDir())
-	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
-	cfg.Shell.ServiceAccount.Enabled = true
-	tool := &shellPolicyTool{offerOverride: true}
-	runner, s, bus := shellPolicyRunner(t, cfg, tool)
-	phases := []string{}
-	runner.SetToolActivity(func(phase string) { phases = append(phases, phase) })
-	eventCh, unsubscribe := bus.Subscribe()
-	defer unsubscribe()
-	done := make(chan tools.CallOutcome, 1)
-	go func() {
-		done <- runner.executeTool(context.Background(), s, "run", "call", "shell", map[string]any{"command": "Write-Output denied"})
-	}()
-
-	escape := nextApprovalEvent(t, eventCh).Data.(map[string]any)
-	if escape["boundary_escape"] != true || escape["call_id"] != "call:operator" || escape["name"] != "shell.operator_override" {
-		t.Fatalf("escape event=%#v", escape)
-	}
-	if tool.normalCalls != 1 || tool.overrideCalls != 0 {
-		t.Fatalf("before escape approval normal=%d operator=%d", tool.normalCalls, tool.overrideCalls)
-	}
-	if err := runner.gate.Decide(s.ID, "call:operator", "once"); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case outcome := <-done:
-		if !outcome.OK || !outcome.OperatorContext || tool.normalCalls != 1 || tool.overrideCalls != 1 {
-			t.Fatalf("escaped outcome=%+v normal=%d operator=%d", outcome, tool.normalCalls, tool.overrideCalls)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("operator escape did not complete")
-	}
-	if strings.Join(phases, ",") != "started,completed" {
-		t.Fatalf("one-shot operator escape changed activity phases=%#v", phases)
-	}
-}
-
-// Item 34w: no shell card sends "run"; "for this chat" covers later shell calls
-// in the chat and lapses with the chat's other grants.
 func TestShellPolicyChatGrantCoversLaterCallsAndLapsesOnClose(t *testing.T) {
 	cfg := config.Defaults(t.TempDir())
 	cfg.Approval.Mode = config.ApprovalModeMutating
-	cfg.Shell.ServiceAccount.Enabled = true
+
 	tool := &shellPolicyTool{}
 	runner, s, bus := shellPolicyRunner(t, cfg, tool)
 	eventCh, unsubscribe := bus.Subscribe()
@@ -426,11 +333,11 @@ func TestShellPolicyChatGrantCoversLaterCallsAndLapsesOnClose(t *testing.T) {
 	if err := runner.gate.Decide(s.ID, "call-1", "session"); err != nil {
 		t.Fatal(err)
 	}
-	if outcome := <-done; !outcome.OK || outcome.OperatorContext {
+	if outcome := <-done; !outcome.OK || outcome.UserContext {
 		t.Fatalf("first outcome=%+v", outcome)
 	}
 	second := runner.executeTool(context.Background(), s, "run-1", "call-2", "shell", map[string]any{"command": "Write-Output second"})
-	if !second.OK || second.OperatorContext || tool.normalCalls != 2 {
+	if !second.OK || second.UserContext || tool.normalCalls != 2 {
 		t.Fatalf("second outcome=%+v calls=%d", second, tool.normalCalls)
 	}
 	runner.LapseSessionGrants(s.ID)
@@ -454,110 +361,4 @@ func TestShellPolicyChatGrantCoversLaterCallsAndLapsesOnClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-done
-}
-
-func TestConfiguredOperatorCommandNeverUsesServiceIdentity(t *testing.T) {
-	cfg := config.Defaults(t.TempDir())
-	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
-	cfg.Shell.ServiceAccount.Enabled = true
-	command := tools.OperatorCommand{Name: "git", Executable: `C:\Program Files\Git\cmd\git.exe`}
-	tool := &shellPolicyTool{operatorMatch: &command}
-	runner, s, bus := shellPolicyRunner(t, cfg, tool)
-	eventCh, unsubscribe := bus.Subscribe()
-	defer unsubscribe()
-	done := make(chan tools.CallOutcome, 1)
-	go func() {
-		done <- runner.executeTool(context.Background(), s, "run", "git-1", "shell", map[string]any{"command": "git status"})
-	}()
-	required := nextApprovalEvent(t, eventCh)
-	data := required.Data.(map[string]any)
-	if data["name"] != "shell.operator_command" || data["boundary_escape"] != true {
-		t.Fatalf("required=%#v", required)
-	}
-	if tool.normalCalls != 0 || tool.overrideCalls != 0 {
-		t.Fatal("Run as you command ran before grant")
-	}
-	if err := runner.gate.Decide(s.ID, "git-1", "session"); err != nil {
-		t.Fatal(err)
-	}
-	if outcome := <-done; !outcome.OK || !outcome.OperatorContext {
-		t.Fatalf("first=%+v", outcome)
-	}
-	wantCommand := `git status; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }`
-	if !hostplatform.Desktop {
-		wantCommand = "git status"
-	}
-	if got := tool.operatorArgs["command"]; got != wantCommand {
-		t.Fatalf("Run as you command=%q", got)
-	}
-	// item 34w (audit row 2): "for this chat" on the configured command covers
-	// that command and grants no identity to anything else.
-	if runner.hasIdentityChatGrant(s.ID, "files") || runner.hasIdentityChatGrant(s.ID, "commands") {
-		t.Fatal("a configured command's chat answer granted Run as you to other tools")
-	}
-	second := runner.executeTool(context.Background(), s, "run", "git-2", "shell", map[string]any{"command": "git status --short"})
-	if !second.OK || !second.OperatorContext || tool.normalCalls != 0 || tool.overrideCalls != 2 {
-		t.Fatalf("second=%+v normal=%d operator=%d", second, tool.normalCalls, tool.overrideCalls)
-	}
-}
-
-func TestConfiguredOperatorCommandNativeExitWrapperIsPowerShellOnly(t *testing.T) {
-	if !isPowerShellCommand([]string{`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`}) || !isPowerShellCommand([]string{"pwsh"}) {
-		t.Fatal("PowerShell dialect was not recognized")
-	}
-	if isPowerShellCommand([]string{"bash", "-c"}) || isPowerShellCommand(nil) {
-		t.Fatal("non-PowerShell dialect received native exit wrapper")
-	}
-}
-
-func TestConfiguredOperatorCommandDenialNamesRuleAndDoesNotFallBack(t *testing.T) {
-	cfg := config.Defaults(t.TempDir())
-	cfg.Shell.ServiceAccount.Enabled = true
-	command := tools.OperatorCommand{Name: "git", Executable: `C:\Program Files\Git\cmd\git.exe`}
-	tool := &shellPolicyTool{operatorMatch: &command}
-	runner, s, bus := shellPolicyRunner(t, cfg, tool)
-	eventCh, unsubscribe := bus.Subscribe()
-	defer unsubscribe()
-	done := make(chan tools.CallOutcome, 1)
-	go func() {
-		done <- runner.executeTool(context.Background(), s, "run", "git", "shell", map[string]any{"command": "git status"})
-	}()
-	nextApprovalEvent(t, eventCh)
-	if err := runner.gate.Decide(s.ID, "git", "deny"); err != nil {
-		t.Fatal(err)
-	}
-	outcome := <-done
-	if outcome.OK || !strings.Contains(outcome.Content, "Run as you command rule: git must run as the user") || tool.normalCalls != 0 || tool.overrideCalls != 0 {
-		t.Fatalf("outcome=%+v normal=%d operator=%d", outcome, tool.normalCalls, tool.overrideCalls)
-	}
-}
-
-func TestShellBoundaryGrantRerunsAndCoversLaterShellCalls(t *testing.T) {
-	cfg := config.Defaults(t.TempDir())
-	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
-	cfg.Shell.ServiceAccount.Enabled = true
-	tool := &shellPolicyTool{offerOverride: true}
-	runner, s, bus := shellPolicyRunner(t, cfg, tool)
-	eventCh, unsubscribe := bus.Subscribe()
-	defer unsubscribe()
-	done := make(chan tools.CallOutcome, 1)
-	go func() {
-		done <- runner.executeTool(context.Background(), s, "run", "call", "shell", map[string]any{"command": "Get-Content outside.txt"})
-	}()
-	required := nextApprovalEvent(t, eventCh)
-	data := required.Data.(map[string]any)
-	if data["name"] != "shell.operator_override" || tool.normalCalls != 1 {
-		t.Fatalf("required=%#v normal=%d", required, tool.normalCalls)
-	}
-	if err := runner.gate.Decide(s.ID, "call:operator", "session"); err != nil {
-		t.Fatal(err)
-	}
-	if outcome := <-done; !outcome.OK || !outcome.OperatorContext {
-		t.Fatalf("first=%+v", outcome)
-	}
-	tool.offerOverride = false
-	second := runner.executeTool(context.Background(), s, "run", "later", "shell", map[string]any{"command": "Write-Output later"})
-	if !second.OK || !second.OperatorContext || tool.normalCalls != 1 || tool.overrideCalls != 2 {
-		t.Fatalf("second=%+v normal=%d operator=%d", second, tool.normalCalls, tool.overrideCalls)
-	}
 }

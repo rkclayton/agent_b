@@ -113,7 +113,6 @@ func (s *LanguageSetup) Rows(ctx context.Context, chat *session.Session) ([]Lang
 	}
 	// The displayed command is the exact per-file configuration, including
 	// a JavaScript-specific override in a mixed TypeScript/JavaScript folder.
-	posture := s.manager.posture(ctx)
 	files := s.discover(ctx, code, root)
 	rows := make([]LanguageSetupRow, 0, len(files))
 	for language, file := range files {
@@ -123,13 +122,9 @@ func (s *LanguageSetup) Rows(ctx context.Context, chat *session.Session) ([]Lang
 		}
 		extension := strings.ToLower(filepath.Ext(file))
 		command := s.manager.configured(extension)
-		identity := "you"
-		if posture.active {
-			identity = "service account"
-		}
-		row := LanguageSetupRow{Language: language, Extension: extension, Project: project, Command: command, State: "found", Identity: identity, file: file}
-		row.key = strings.Join([]string{project, posture.key(), language, strings.Join(command, "\x00")}, "\x00")
-		if err := s.resolveForStatus(posture, row); err != nil {
+		row := LanguageSetupRow{Language: language, Extension: extension, Project: project, Command: command, State: "found", Identity: "you", file: file}
+		row.key = strings.Join([]string{project, language, strings.Join(command, "\x00")}, "\x00")
+		if err := s.resolveForStatus(row); err != nil {
 			row.State = "missing"
 			if recipe, ok := codeServerRecipes[language]; ok && len(command) > 0 && command[0] == recipe.executable {
 				row.CanInstall = true
@@ -157,24 +152,8 @@ func (s *LanguageSetup) Rows(ctx context.Context, chat *session.Session) ([]Lang
 	return rows, nil
 }
 
-func (s *LanguageSetup) resolveForStatus(posture lspPosture, row LanguageSetupRow) error {
-	check := func() (string, error) {
-		_, _, _, err := s.manager.resolveCommand(posture, row.Project, row.file, row.Command)
-		return "", err
-	}
-	if !posture.active {
-		_, err := check()
-		return err
-	}
-	if s.manager.shell.credential == nil {
-		return errors.New("service account credential is unavailable")
-	}
-	password, err := s.manager.shell.credential.Read()
-	if err != nil {
-		return err
-	}
-	defer clearBytes(password)
-	_, err = runAsServiceFileIdentity(posture.service, password, check)
+func (s *LanguageSetup) resolveForStatus(row LanguageSetupRow) error {
+	_, _, _, err := s.manager.resolveCommand(row.Project, row.file, row.Command)
 	return err
 }
 
@@ -226,12 +205,11 @@ func (s *LanguageSetup) Start(ctx context.Context, chat *session.Session, langua
 	s.running[chosen.key] = true
 	s.jobs[chosen.key] = codeSetupWork{state: state, started: time.Now()}
 	s.mu.Unlock()
-	posture := s.manager.posture(ctx)
-	go s.run(chosen, posture, action)
+	go s.run(chosen, action)
 	return nil
 }
 
-func (s *LanguageSetup) run(row LanguageSetupRow, posture lspPosture, action string) {
+func (s *LanguageSetup) run(row LanguageSetupRow, action string) {
 	defer func() {
 		s.mu.Lock()
 		delete(s.running, row.key)
@@ -256,7 +234,7 @@ func (s *LanguageSetup) run(row LanguageSetupRow, posture lspPosture, action str
 		}
 		s.finish(row.key, "checking", "")
 	}
-	if err := s.verify(ctx, row, posture); err != nil {
+	if err := s.verify(ctx, row); err != nil {
 		s.finish(row.key, "verification_failed", err.Error())
 		return
 	}
@@ -327,12 +305,8 @@ func (s *LanguageSetup) install(ctx context.Context, language string) error {
 	return nil
 }
 
-func (s *LanguageSetup) verify(ctx context.Context, row LanguageSetupRow, posture lspPosture) error {
-	mode := "bound"
-	if posture.active {
-		mode = "service"
-	}
-	ctx = withLSPIdentity(ctx, mode, row.Project)
+func (s *LanguageSetup) verify(ctx context.Context, row LanguageSetupRow) error {
+	ctx = withLSPIdentity(ctx, "bound", row.Project)
 	_, status := s.manager.withServer(ctx, row.Project, row.file, func(_ context.Context, server *languageServer) lspQueryStatus {
 		if !server.supports("textDocument/definition") {
 			return lspQueryUnsupported

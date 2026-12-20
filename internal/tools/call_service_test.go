@@ -158,7 +158,7 @@ func TestCallServiceDirectURLHasNoCredentialAndRegisteredCredentialStaysOnItsHos
 	tool := NewCallService(map[string]config.Service{"registered": service})
 
 	direct := tool.CallDetailed(context.Background(), &session.Session{}, map[string]any{"service": server.URL + "/direct", "method": "PATCH"})
-	if direct.Err != nil || directAuthorization != "" || direct.OperatorContext {
+	if direct.Err != nil || directAuthorization != "" || direct.UserContext {
 		t.Fatalf("direct=%+v authorization=%q", direct, directAuthorization)
 	}
 	matching := tool.CallDetailed(context.Background(), &session.Session{}, map[string]any{"service": "registered", "method": "GET", "path": server.URL + "/registered"})
@@ -380,7 +380,7 @@ func TestCallServiceStaticBearerPrefixAndReflectedCredentialRedaction(t *testing
 	defer server.Close()
 	tool := NewCallService(map[string]config.Service{"svc": testService(server.URL, "static_bearer:AGENTB_TEST_SERVICE_TOKEN")})
 	detail := tool.CallDetailed(context.Background(), &session.Session{}, map[string]any{"service": "svc", "method": "GET", "path": "check"})
-	if detail.Err != nil || strings.Contains(detail.Content, "reflected-secret") || !strings.Contains(detail.Content, "[redacted]") || detail.OperatorContext {
+	if detail.Err != nil || strings.Contains(detail.Content, "reflected-secret") || !strings.Contains(detail.Content, "[redacted]") || detail.UserContext {
 		t.Fatalf("detail=%+v", detail)
 	}
 }
@@ -416,7 +416,7 @@ func TestCallServiceExecCredentialSuccessBearerAndCacheExpiry(t *testing.T) {
 		called := time.Now()
 		detail := tool.CallDetailed(context.Background(), &session.Session{}, args)
 		t.Logf("call after %v took %v", advance, time.Since(called))
-		if detail.Err != nil || !detail.OperatorContext {
+		if detail.Err != nil || !detail.UserContext {
 			t.Fatalf("detail=%+v", detail)
 		}
 	}
@@ -427,7 +427,7 @@ func TestCallServiceExecCredentialSuccessBearerAndCacheExpiry(t *testing.T) {
 
 	prefixed := NewCallService(map[string]config.Service{"svc": testService(server.URL, "exec:"+helperCredentialCommand("bearer"))})
 	prefixed.SetHTTPClientForTest(server.Client())
-	if detail := prefixed.CallDetailed(context.Background(), &session.Session{}, args); detail.Err != nil || !detail.OperatorContext {
+	if detail := prefixed.CallDetailed(context.Background(), &session.Session{}, args); detail.Err != nil || !detail.UserContext {
 		t.Fatalf("prefixed=%+v", detail)
 	}
 }
@@ -547,7 +547,7 @@ func TestCallServiceConnectorChangeAndExecHeaders(t *testing.T) {
 	headerTool := NewCallService(map[string]config.Service{"broker": service})
 	headerTool.SetHTTPClientForTest(server.Client())
 	detail := headerTool.CallDetailed(context.Background(), &session.Session{}, map[string]any{"service": "broker", "method": "POST", "path": "rpc", "body": map[string]any{"method": "tools/list"}})
-	if detail.Err != nil || !detail.OperatorContext || strings.Contains(detail.Content, "header-secret") {
+	if detail.Err != nil || !detail.UserContext || strings.Contains(detail.Content, "header-secret") {
 		t.Fatalf("detail=%+v", detail)
 	}
 	service.AllowedHeaders = []string{"X-Broker"}

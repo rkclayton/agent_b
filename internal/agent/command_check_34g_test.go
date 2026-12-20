@@ -50,7 +50,7 @@ func TestQuickCheckDecidesBeforeTheCard34g(t *testing.T) {
 			root := t.TempDir()
 			cfg := config.Defaults(root)
 			cfg.Approval.Mode = config.ApprovalModeOff
-			cfg.Shell.OperatorContext = true
+
 			cfg.Shell.QuickCheckUntrusted = test.on
 			connection := cfg.Connections[0]
 			connection.ID, connection.BaseURL, connection.Model = "main", model.URL, "fake"

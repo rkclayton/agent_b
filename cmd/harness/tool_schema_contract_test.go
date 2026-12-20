@@ -130,7 +130,7 @@ func TestEveryOfferedArgumentIsExplained35v(t *testing.T) {
 	cfg := config.Defaults(t.TempDir())
 	shell := tools.NewShell(cfg.Shell)
 	fetch := tools.NewFetch(cfg.Tools.Fetch)
-	registry := registeredToolCatalog(&cfg, tools.NewFileIdentity(nil), tools.NewFileCoordinator(nil, nil, nil), catalogBindings{
+	registry := registeredToolCatalog(&cfg, tools.NewFileBoundary(), tools.NewFileCoordinator(nil, nil, nil), catalogBindings{
 		shell: shell, fetch: fetch, remember: tools.NewRemember(nil, nil), recall: tools.NewRecall(nil, nil), delegate: tools.NewDelegate(),
 		service: tools.NewCallService(nil), image: tools.NewImage(), process: tools.NewProcess(shell), code: tools.NewCode(nil),
 	})

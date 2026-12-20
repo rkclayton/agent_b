@@ -40,7 +40,7 @@ type CallOutcome struct {
 	FailureClass              string
 	Content                   string
 	OK                        bool
-	OperatorContext           bool
+	UserContext               bool
 	OperatorOverrideAvailable bool
 	OperatorOverrideReason    string
 	Category                  string
@@ -57,7 +57,7 @@ type DetailedTool interface {
 type CallDetail struct {
 	Content                string
 	Err                    error
-	OperatorContext        bool
+	UserContext            bool
 	OperatorOverrideReason string
 	Category               string
 	Untrusted              bool
@@ -74,24 +74,12 @@ type detailedOperatorOverride interface {
 	CallAsOperatorDetailed(context.Context, *session.Session, map[string]any) CallDetail
 }
 
-type OperatorCommand struct {
-	Name       string
-	Executable string
-}
-
-type OperatorCommandTool interface {
-	OperatorCommand(map[string]any) (OperatorCommand, bool)
-}
-type RepoOperatorCommandTool interface {
-	OperatorCommandWith(map[string]any, []string) (OperatorCommand, bool)
-}
 type Registry struct {
 	ordered []Tool
 	byName  map[string]Tool
 }
 type configurable interface{ Configure(config.Config) }
 type enabledDescription interface{ DescriptionFor(map[string]bool) string }
-type serviceIdentityPreflighter interface{ PreflightServiceIdentity() error }
 type alwaysAvailable interface{ AlwaysAvailable() bool }
 type policyApprovalTool interface {
 	PolicyApprovalRequired(string, map[string]any) bool
@@ -122,24 +110,6 @@ func (r *Registry) Configure(cfg config.Config) {
 			item.Configure(cfg)
 		}
 	}
-}
-func (r *Registry) PreflightServiceIdentity() error {
-	var seen map[*FileIdentity]bool
-	for _, tool := range r.ordered {
-		if wrapped, ok := tool.(*identityFileTool); ok {
-			if seen[wrapped.identity] {
-				continue
-			}
-			if seen == nil {
-				seen = map[*FileIdentity]bool{}
-			}
-			seen[wrapped.identity] = true
-		}
-		if preflight, ok := tool.(serviceIdentityPreflighter); ok {
-			return preflight.PreflightServiceIdentity()
-		}
-	}
-	return nil
 }
 func (r *Registry) KillRunProcesses(sessionID, runID string) {
 	for _, tool := range r.ordered {
@@ -331,10 +301,10 @@ func (r *Registry) CallDetailed(ctx context.Context, s *session.Session, name st
 		}
 		untrusted, metadata = detail.Untrusted || untrusted, detail.Metadata
 		if err == nil && overrideReason != "" {
-			return CallOutcome{Content: result, FailureClass: FailureDenied, OperatorContext: detail.OperatorContext, OperatorOverrideAvailable: true, OperatorOverrideReason: overrideReason, Category: category, Untrusted: untrusted, Metadata: metadata}
+			return CallOutcome{Content: result, FailureClass: FailureDenied, UserContext: detail.UserContext, OperatorOverrideAvailable: true, OperatorOverrideReason: overrideReason, Category: category, Untrusted: untrusted, Metadata: metadata}
 		}
 		if err == nil {
-			return CallOutcome{Content: result, OK: true, OperatorContext: detail.OperatorContext, Category: category, Untrusted: untrusted, Metadata: metadata}
+			return CallOutcome{Content: result, OK: true, UserContext: detail.UserContext, Category: category, Untrusted: untrusted, Metadata: metadata}
 		}
 	} else {
 		result, err = tool.Call(ctx, s, args)
@@ -381,7 +351,7 @@ func (r *Registry) CallAsOperatorOutcome(ctx context.Context, s *session.Session
 	}
 	if detailed, ok := tool.(detailedOperatorOverride); ok {
 		detail := detailed.CallAsOperatorDetailed(ctx, s, args)
-		outcome := CallOutcome{OK: detail.Err == nil && detail.OperatorOverrideReason == "", OperatorContext: detail.OperatorContext,
+		outcome := CallOutcome{OK: detail.Err == nil && detail.OperatorOverrideReason == "", UserContext: detail.UserContext,
 			Content: detail.Content, Category: detail.Category, Untrusted: detail.Untrusted, Metadata: detail.Metadata}
 		if detail.Err != nil {
 			outcome.Content, outcome.FailureClass = "error: "+detail.Err.Error(), declaredClass(detail.Err)
@@ -399,20 +369,6 @@ func (r *Registry) CallAsOperatorOutcome(ctx context.Context, s *session.Session
 	return CallOutcome{Content: detail.Content, OK: true, Untrusted: detail.Untrusted, Metadata: detail.Metadata}
 }
 
-func (r *Registry) OperatorCommand(name string, args map[string]any) (OperatorCommand, bool) {
-	return r.OperatorCommandWith(name, args, nil)
-}
-func (r *Registry) OperatorCommandWith(name string, args map[string]any, additional []string) (OperatorCommand, bool) {
-	tool := r.byName[name]
-	if matcher, ok := tool.(RepoOperatorCommandTool); ok {
-		return matcher.OperatorCommandWith(args, additional)
-	}
-	matcher, ok := tool.(OperatorCommandTool)
-	if !ok {
-		return OperatorCommand{}, false
-	}
-	return matcher.OperatorCommand(args)
-}
 func DecodeArgs(raw string) (map[string]any, error) {
 	var out map[string]any
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {

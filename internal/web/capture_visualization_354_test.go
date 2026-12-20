@@ -23,7 +23,7 @@ func TestCaptureDerivedFileFeedsTableAndSummary354(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := map[string]any{"path": "totals.json", "visualization_only": true}
-	read := tools.NewFileIdentity(nil).Wrap(tools.NewReadFile(cfg.Tools.ReadFile))
+	read := tools.NewFileBoundary().Wrap(tools.NewReadFile(cfg.Tools.ReadFile))
 	value, err := read.Call(t.Context(), chat, args)
 	if err != nil {
 		t.Fatal(err)

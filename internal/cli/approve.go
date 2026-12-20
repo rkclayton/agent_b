@@ -107,8 +107,8 @@ func Card(data map[string]any) string {
 	return builder.String()
 }
 
-// isOperatorCard distinguishes the two kinds. "Run as you" is the one that
-// crosses the identity boundary; everything else is "Allow this".
+// isOperatorCard distinguishes the two kinds. Folder access is the one that
+// crosses the folder boundary; everything else is "Allow this".
 func isOperatorCard(name string, args map[string]any) bool {
 	if strings.Contains(name, "operator") {
 		return true

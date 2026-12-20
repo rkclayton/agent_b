@@ -1,5 +1,4 @@
 import { api, reduce, setActive, store, subscribe } from "./bus.js";
-import { operatorStatusView } from "./operator-status.js";
 import { navigationSurfaceReady, recordViewMount } from "./navigation-telemetry.js";
 import { notePage } from "./page-health.js";
 import { connectionActions, connectionFailureSentence, renderConnectionsPage, updateManagedModelRow, setImageReadiness, setImageTestLine, setImageTiming, setImageTimeoutDraft, setImageTesting } from "./settings-connections.js";
@@ -105,15 +104,8 @@ const fieldBaselines = new Map();
 const pendingActions = new Map();
 let pageSaving = false;
 let lastFocus = null;
-let shellCredentialMessage = "";
-let shellCredentialAlarm = false;
-let serviceAccountStatus = { loaded: false, supported: true, exists: false, administrator: false };
-let serviceAccountBusy = false;
-let serviceAccountMessage = "";
-let serviceAccountSteps = [];
 // the log path is SECONDARY TEXT under the one sentence, not a second
 // message and not a paragraph of its own.
-let serviceAccountLog = "";
 // the broker's own state, refreshed while the sheet is open.
 let brokerStatus = {};
 let phoneAccess = null;
@@ -146,11 +138,6 @@ let credentialKind = "";
 let credentialEditName = "";
 let brokerMessage = "";
 let brokerAlarm = false;
-let serviceAccountAlarm = false;
-let hardeningStatus = { loaded: false, supported: true, applied: false };
-let hardeningBusy = false;
-let hardeningMessage = "";
-let hardeningAlarm = false;
 let notificationStatus = { configured: false, host: "" };
 let notificationBusy = false;
 let notificationEditing = false;
@@ -172,7 +159,6 @@ const settingMenus = new WeakMap();
 // The view another document was on when it sent us here; "" when the sheet was
 // opened from inside this one, where it closes onto the chat beneath it.
 let openedFrom = "";
-let hardeningConnectionID = "";
 let agentTab = "auto";
 let renderedSettingsView = "";
 const settingsScroll = new Map();
@@ -433,9 +419,6 @@ export function initSettings(entry = {}) {
         "config.changed",
 		"notification.changed",
 		"update.changed",
-		"shell.identity",
-		"operator.context",
-		"shell.credential",
         "connection.probed",
         "connection.health",
       ].includes(event.type) || (event.type === "projection.patch" && (event.data?.operations || []).some((operation) =>
@@ -443,8 +426,6 @@ export function initSettings(entry = {}) {
     )
       render();
     if (open && event.type === "snapshot") {
-      refreshServiceAccountStatus();
-      refreshHardeningStatus();
 	  refreshNotificationStatus();
     }
   });
@@ -536,8 +517,6 @@ export function openSettings(section = "") {
   writeSettingsAddress();
   render(true);
   setChatInert(true);
-  refreshServiceAccountStatus();
-	refreshHardeningStatus();
 	refreshNotificationStatus(); refreshSignInStart();
   if (activeSection === "permissions") void refreshPermissionLists();
   if (agentMemoryVisible()) void refreshAgentMemory();
@@ -867,15 +846,14 @@ function settingsPageContext(active) {
   const currentPermissions = permissionProfile === currentProfile;
   return {
     active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor, connectorEditor, connectorBusy, workspaceState, registeredFolders: currentPermissions ? registeredFolders : [], operatorFileState, standingGrants: (currentPermissions && rememberedApprovals) || store.standing_grants || [], grantKindFilter, actionDrafts, skillPreview, shareableNotes, languageSetup,
-    memoryFacts: memorySelectionKey === agentMemorySelection().key ? memoryFacts : null, shellCredentialMessage, shellCredentialAlarm, serviceAccountStatus, serviceAccountBusy, serviceAccountLog, serviceAccountSteps,
+    memoryFacts: memorySelectionKey === agentMemorySelection().key ? memoryFacts : null,
     brokerStatus, brokerMessage, brokerAlarm, phoneAccess, phoneAccessOpen, phoneAccessError,
     credentialList, sshHosts, credentialQuery, credentialMessage, credentialAlarm, credentialErrorField, credentialDevice, credentialProvider, credentialKind, credentialEditName, browserDataBytes, storageUsage, storageDeleteResult,
-    serviceAccountMessage, serviceAccountAlarm, hardeningStatus, hardeningBusy, hardeningMessage,
-    hardeningAlarm, connectionList,
+    connectionList,
     notificationStatus, notificationBusy, notificationEditing, notificationMessage, notificationAlarm, signInStart,
     row, subhead, field, text, number, numberControl, textarea, secret, toggle, choices, selectSetting, approvalChoices, menuSetting, pendingValue,
     fontFamilies: () => fontFamilies,
-    copyRow, currentValue, issue, connectionReason, html, attr, selectedHardeningConnectionID, operatorStatusView, errorMarkup,
+    copyRow, currentValue, issue, connectionReason, html, attr, errorMarkup,
   };
 }
 
@@ -1711,7 +1689,6 @@ const removalActions = {
   "broker-revoke": "Unpair",
   "credential-remove": "Remove",
   "connector-remove": "Remove",
-  "remove-hardening": "Remove",
   "close-session": "Close",
   "reset-session": "Reset",
 };
@@ -2161,32 +2138,12 @@ async function runAction(event, button, action, id) {
     } catch (error) { errors.set("shell.trusted_folders", error.message); }
     return render();
   }
-  if (action === "operator-context") {
-    const enabled = !(store.config.shell?.operator_context ?? store.shell_identity?.operator_context);
-    try {
-      await api("/api/config", {shell:{operator_context:enabled}});
-      store.config.shell = { ...(store.config.shell || {}), operator_context: enabled };
-      store.shell_identity = { ...(store.shell_identity || {}), operator_context: enabled };
-      // The authoritative event can redraw the sheet before this request
-      // resolves, leaving `button` detached. Render from the observed store so
-      // the live control always reflects the successful request as well.
-      render();
-    }
-    catch (error) { errors.set("shell", error.message); render(); }
-    return;
-  }
   if (action === "untrusted-operator-toggle") {
     drafts.set("shell.ask_untrusted_operator", button.getAttribute("aria-checked") !== "true");
     draftKinds.set("shell.ask_untrusted_operator", "boolean");
     return render();
   }
-	if (action === "local-network-toggle") {
-		const enabled = button.getAttribute("aria-checked") !== "true";
-		button.setAttribute("aria-checked", String(enabled));
-		button.classList.toggle("on", enabled);
-		for (const input of sheet.querySelectorAll("[data-local-subnet]")) input.disabled = !enabled;
-		return;
-	}
+
   if(action==="run-first-setup"){location.href="/setup";return}
   if(action==="install-local-model"){ location.href="/setup?from=settings";return }
   if (action === "open-setup") {
@@ -2328,38 +2285,6 @@ async function runAction(event, button, action, id) {
     }
     return;
   }
-	if (action === "store-shell-credential") return storeShellCredential();
-	if (action === "test-shell-credential") return shellCredentialAction("test");
-	if (action === "clear-shell-credential") return shellCredentialAction("clear");
-	if (action === "setup-service-account") return setupServiceAccount();
-	if (action === "service-identity-toggle") {
-    const saved = !!store.config.shell?.service_account?.enabled;
-    const enabled = !pendingValue("service-identity", saved);
-    stageAction("service-identity", saved, enabled, async () => {
-      if (enabled) {
-        await setupServiceAccount();
-        if (serviceAccountAlarm) throw new Error(serviceAccountMessage);
-      } else {
-        const result = await api("/api/config", { shell: { service_account: { enabled: false } } });
-        reduce({ type: "config.changed", data: { config: result } });
-        await refreshServiceAccountStatus(true);
-      }
-    });
-    return render();
-  }
-	if (action === "disable-service-account") {
-		try {
-			const result = await api("/api/config", {shell:{service_account:{enabled:false}}});
-			reduce({ type: "config.changed", data: { config: result } });
-			serviceAccountMessage = "service identity turned off";
-			serviceAccountAlarm = false;
-		} catch (error) {
-			serviceAccountMessage = error.message;
-			serviceAccountAlarm = true;
-		}
-		return render();
-	}
-	if (action === "refresh-service-account") return refreshServiceAccountStatus();
 	// pairing a phone is three presses — Pair, compare, They match — and
 	// each one is an action rather than a setting, because none of them is a value.
 	if (action === "broker-pair" || action === "broker-confirm" || action === "broker-revoke" || action === "broker-cancel") {
@@ -2583,9 +2508,6 @@ async function runAction(event, button, action, id) {
 		}
 		return render();
 	}
-	if (action === "apply-hardening") return hardeningAction("apply");
-	if (action === "verify-hardening") return hardeningAction("verify");
-	if (action === "refresh-hardening") return refreshHardeningStatus();
 	if (action === "save-notification") return notificationAction("save");
 	if (action === "change-notification") {
 		notificationEditing = !notificationEditing;
@@ -2621,9 +2543,7 @@ async function runAction(event, button, action, id) {
 		}
 		return;
 	}
-	if (action === "remove-hardening") {
-		return hardeningAction("remove");
-	}
+
   if (action === "copy") {
     if (button.dataset.value) await navigator.clipboard?.writeText(button.dataset.value);
   }
@@ -2729,103 +2649,10 @@ async function refreshBrokerStatus() {
 	catch { brokerStatus = { state: "unknown" }; }
 }
 
-async function refreshServiceAccountStatus(preserveMessage = false) {
-	try {
-		const status = await api("/api/service-account", undefined, "GET");
-		serviceAccountStatus = { ...status, loaded: true };
-		if (!preserveMessage) {
-			serviceAccountMessage = "";
-			serviceAccountAlarm = false;
-		}
-	} catch (error) {
-		serviceAccountStatus = { loaded: true, supported: false, exists: false, administrator: false };
-		serviceAccountMessage = error.message;
-		serviceAccountAlarm = true;
-	}
-	if (open) render();
-}
-
 async function refreshSignInStart() {
 	try { signInStart = { loaded: true, busy: false, error: "", ...await api("/api/sign-in-start", undefined, "GET") }; }
 	catch (error) { signInStart = { ...signInStart, loaded: true, busy: false, error: error.message }; }
 	if (open && activeSection === "about") render();
-}
-
-function selectedHardeningConnectionID() {
-	const ready = connectionList().filter((connection) => !connectionReason(connection));
-	if (ready.some((connection) => connection.id === hardeningConnectionID)) return hardeningConnectionID;
-	const activeID = store.sessions[store.active]?.connection_id;
-	hardeningConnectionID = ready.some((connection) => connection.id === activeID) ? activeID : ready[0]?.id || "";
-	return hardeningConnectionID;
-}
-
-async function refreshHardeningStatus(preserveMessage = false) {
-	const connectionID = selectedHardeningConnectionID();
-	if (!connectionID) {
-		hardeningStatus = { loaded: true, supported: true, applied: false };
-		hardeningMessage = "select a model connection before applying host protections";
-		hardeningAlarm = true;
-		if (open) render();
-		return;
-	}
-	try {
-		const status = await api(`/api/hardening?connection_id=${encodeURIComponent(connectionID)}`, undefined, "GET");
-		hardeningStatus = { ...status, loaded: true };
-		const operation = status.operation || {};
-		hardeningBusy = operation.state === "running";
-		if (operation.message && (!preserveMessage || operation.state === "running")) {
-			hardeningMessage = operation.message;
-			hardeningAlarm = operation.state === "failed";
-		} else if (!preserveMessage) {
-			hardeningMessage = "";
-			hardeningAlarm = false;
-		}
-	} catch (error) {
-		hardeningStatus = { loaded: true, supported: true, applied: false };
-		hardeningMessage = error.message;
-		hardeningAlarm = true;
-	}
-	if (open) render();
-}
-
-async function hardeningAction(action) {
-	const connectionID = selectedHardeningConnectionID();
-	if (!connectionID) {
-		hardeningMessage = "Test and select a runnable model connection before changing host protections.";
-		hardeningAlarm = true;
-		return render();
-	}
-	hardeningBusy = true;
-	hardeningAlarm = false;
-	hardeningMessage = action === "verify"
-		? "Verifying ACL and outbound policy…"
-		: hardeningStatus.harness_elevated
-			? "Agent_b is already elevated; applying directly without a UAC prompt."
-			: "Windows elevation requested. Respond if a UAC prompt appears.";
-	render();
-	try {
-		const lanSwitch = sheet.querySelector('[data-action="local-network-toggle"]');
-		const allowLocalNetwork = action === "apply" ? lanSwitch?.getAttribute("aria-checked") === "true" : !!store.config.shell?.allow_local_network;
-		const localSubnets = action === "apply" && allowLocalNetwork
-			? [...sheet.querySelectorAll("[data-local-subnet]:checked")].map((input) => input.value)
-			: store.config.shell?.confirmed_local_subnets || [];
-		const result = await api("/api/hardening", { action, connection_id: connectionID, allow_local_network: allowLocalNetwork, local_subnets: localSubnets });
-		hardeningStatus = { ...(result.status || hardeningStatus), loaded: true };
-		if (action === "apply" && result.ok !== false) {
-			store.config.shell.allow_local_network = allowLocalNetwork;
-			store.config.shell.confirmed_local_subnets = allowLocalNetwork ? localSubnets : [];
-		}
-		if (result.operation) hardeningStatus.operation = result.operation;
-		hardeningMessage = result.operation?.message || result.message;
-		hardeningAlarm = result.ok === false || result.operation?.state === "failed" || (action === "apply" && !hardeningStatus.applied);
-	} catch (error) {
-		hardeningMessage = error.message;
-		hardeningAlarm = true;
-		await refreshHardeningStatus(true);
-	} finally {
-		hardeningBusy = hardeningStatus.operation?.state === "running";
-		if (open) render();
-	}
 }
 
 async function refreshNotificationStatus() {
@@ -2882,86 +2709,6 @@ async function checkUpdate() {
 		store.update = { ...(store.update || {}), checking: false, error: error.message };
 	}
 	if (open) render();
-}
-
-async function setupServiceAccount() {
-	const connectionID = selectedHardeningConnectionID();
-	if (!connectionID) {
-		serviceAccountMessage = "Test and select a runnable model connection first.";
-		serviceAccountAlarm = true;
-		return render();
-	}
-	serviceAccountBusy = true;
-	serviceAccountAlarm = false;
-	serviceAccountSteps = [];
-	serviceAccountMessage = "Agent_b sets up its service identity now; Windows will ask once";
-	render();
-	try {
-		const lanSwitch = sheet.querySelector('[data-action="local-network-toggle"]');
-		const allowLocalNetwork = lanSwitch?.getAttribute("aria-checked") === "true";
-		const localSubnets = allowLocalNetwork ? [...sheet.querySelectorAll("[data-local-subnet]:checked")].map((input) => input.value) : [];
-		const result = await api("/api/service-account", { action: "provision", connection_id: connectionID, allow_local_network: allowLocalNetwork, local_subnets: localSubnets });
-		serviceAccountStatus = { ...(result.account || serviceAccountStatus), loaded: true };
-		store.shell_credential = result.credential || store.shell_credential;
-		store.shell_identity = result.identity || store.shell_identity;
-		if (result.config) reduce({ type: "config.changed", data: { config: result.config } });
-		serviceAccountMessage = result.message;
-		serviceAccountLog = result.log || "";
-		serviceAccountSteps = result.steps || [];
-		serviceAccountAlarm = !result.ok;
-		await refreshHardeningStatus();
-	} catch (error) {
-		if (error.data?.credential) store.shell_credential = error.data.credential;
-		serviceAccountLog = error.data?.log || "";
-		serviceAccountSteps = error.data?.steps || [];
-		serviceAccountMessage = error.message;
-		serviceAccountAlarm = true;
-		await refreshServiceAccountStatus(true);
-	} finally {
-		serviceAccountBusy = false;
-		if (open) render();
-	}
-}
-
-async function storeShellCredential() {
-	const input = sheet.querySelector("#shell-service-password");
-	const password = input?.value || "";
-	if (input) input.value = "";
-	try {
-		const status = await api("/api/shell-credential", { action: "store", password });
-		store.shell_credential = status;
-		shellCredentialMessage = "credential stored";
-		shellCredentialAlarm = false;
-	} catch (error) {
-		shellCredentialMessage = error.message;
-		shellCredentialAlarm = true;
-	}
-	render();
-}
-
-async function shellCredentialAction(action) {
-	try {
-		const result = await api("/api/shell-credential", { action });
-		if (action === "clear") {
-			store.shell_credential = result;
-			shellCredentialMessage = "credential removed";
-		} else {
-			store.shell_credential = result.credential || store.shell_credential;
-			store.shell_identity = result.identity || store.shell_identity;
-			serviceAccountMessage = result.message;
-			serviceAccountAlarm = false;
-		}
-		shellCredentialAlarm = false;
-	} catch (error) {
-		if (action === "test") {
-			serviceAccountMessage = error.message;
-			serviceAccountAlarm = true;
-		} else {
-			shellCredentialMessage = error.message;
-			shellCredentialAlarm = true;
-		}
-	}
-	render();
 }
 
 async function blur(event) {
@@ -3065,14 +2812,7 @@ async function change(event) {
     render();
     return;
   }
-  if (event.target.matches("#hardening-connection")) {
-    hardeningConnectionID = event.target.value;
-    hardeningStatus = { loaded: false, supported: true, applied: false };
-    hardeningMessage = "";
-    render();
-    await refreshHardeningStatus();
-    return;
-  }
+
   // PICKING A MODEL FILLS THE REST. Until now Test filled the fields and
   // picking a different model from the list left them describing the one Test happened
   // to try. Nothing here is typed by the operator and nothing here saves.
@@ -3213,8 +2953,6 @@ async function saveSettings(pathPrefix, keepDrafts = false) {
     if (store.config === configBeforeSave) reduce({ type: "config.changed", data: { config: result } });
     settingsSaveMessage = "Saved";
     if (changedPaths.includes("operator_files.log_retention_days") && open && activeSection === "storage") void refreshStorageUsage();
-    if (changedPaths.some((path) => path === "shell.service_account.account" || path === "shell.service_account.domain"))
-      await refreshServiceAccountStatus();
   } catch (error) {
     // an exact field refusal belongs only under that field. The row is
     // expanded so the field is visible; group failures have their own section seat.

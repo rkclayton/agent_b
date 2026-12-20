@@ -14,34 +14,6 @@ import (
 	"harness/internal/tools"
 )
 
-func TestUnavailableIdentityStillAsksForRead3al(t *testing.T) {
-	for _, role := range []string{"c", "e"} {
-		t.Run(role, func(t *testing.T) {
-			cfg := config.Defaults(t.TempDir())
-			cfg.Shell.ServiceAccount.Enabled = true
-			cfg.Approval.Mode = config.ApprovalModeAll
-			read := &unprovisionedTool{name: "read_file"}
-			bus := events.NewBus()
-			seen, unsubscribe := bus.Subscribe()
-			defer unsubscribe()
-			r := &Runner{bus: bus, tools: tools.New(read), cfg: func() config.Config { return cfg }}
-			r.gate = NewGate(bus, r.cfg)
-			s := &session.Session{ID: "audit", Role: role, Workspace: t.TempDir(), ToolsEnabled: map[string]bool{"read_file": true}}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			done := make(chan tools.CallOutcome, 1)
-			go func() { done <- r.executeTool(ctx, s, "run", "read", "read_file", map[string]any{"path": "file"}) }()
-			nextApprovalEvent(t, seen)
-			if err := r.gate.Decide(s.ID, "read", "deny"); err != nil {
-				t.Fatal(err)
-			}
-			if got := <-done; got.OK || read.normal != 0 || read.override != 0 {
-				t.Fatalf("denied call executed: %+v", got)
-			}
-		})
-	}
-}
-
 func TestSkillMutationIgnoresSavedFileApproval3al(t *testing.T) {
 	cfg := config.Defaults(t.TempDir())
 	bus := events.NewBus()

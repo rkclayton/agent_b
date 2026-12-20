@@ -87,7 +87,7 @@ func TestSearchOperatorRetryDispatchesToSelectedTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Defaults(workspace)
-	identity := NewFileIdentity(nil)
+	identity := NewFileBoundary()
 	identity.Configure(cfg)
 	search := NewSearch(identity.Wrap(NewGrep(cfg.Tools.Grep, cfg.Tools.ListDir)), identity.Wrap(NewGlob(cfg.Tools.FindFiles)))
 	result, err := search.CallAsOperator(context.Background(), &session.Session{Workspace: workspace, LastSeen: map[string]time.Time{}}, map[string]any{"path": external, "pattern": "needle", "target": "content"})

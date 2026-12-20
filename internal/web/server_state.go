@@ -228,14 +228,6 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 	describedShell := tools.NewShell(masked.Shell)
 	describedShell.Configure(masked)
 	shellDescription := describedShell.Description()
-	credentialStatus := credential.Status{}
-	identityStatus := tools.ShellIdentityStatus{}
-	if s.credential != nil {
-		credentialStatus = s.credential.Status()
-	}
-	if s.shell != nil {
-		identityStatus = s.shell.IdentityStatus()
-	}
 	brokerState := any(map[string]any{"state": "not paired"})
 	if host := s.brokerHost(); host != nil {
 		brokerState = host.Status()
@@ -259,9 +251,8 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 		"connection_health":        s.connectionHealthState(),
 		"model_states":             s.modelStates(),
 		"signature":                s.signingState(),
-		"shell_credential":         credentialStatus, "shell_identity": identityStatus,
-		"serving_facts": servingFacts(filepath.Join(s.roots.Application, "SERVING.md")),
-		"flow":          map[string]any{"stages": events.Stages, "edges": [][2]string{{"assemble", "call_model"}, {"call_model", "parse"}, {"parse", "dispatch"}, {"dispatch", "execute"}, {"execute", "append"}, {"append", "assemble"}}},
+		"serving_facts":            servingFacts(filepath.Join(s.roots.Application, "SERVING.md")),
+		"flow":                     map[string]any{"stages": events.Stages, "edges": [][2]string{{"assemble", "call_model"}, {"call_model", "parse"}, {"parse", "dispatch"}, {"dispatch", "execute"}, {"execute", "append"}, {"append", "assemble"}}},
 		"tools": toolInventory(map[string]string{
 			"read_file":     "Read numbered local UTF-8 text by byte offset and limit. When more is true, pass returned next_offset as offset to advance. Unlike fetch_url, it reads the filesystem.",
 			"list_dir":      "List entries under local directory path to depth. Unlike search, it enumerates contents without a pattern.",
@@ -803,12 +794,9 @@ func (s *Server) localDetection(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotImplemented, "local detection is unavailable", "detection")
 		return
 	}
-	s.mu.RLock()
-	account := s.cfg.Shell.ServiceAccount.Account
-	s.mu.RUnlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	report, err := s.detectLocal(ctx, account)
+	report, err := s.detectLocal(ctx)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "detection")
 		return

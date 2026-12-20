@@ -4,7 +4,7 @@ The operator chooses the approval mode and identity independently. Registry disp
 
 | Execution path | Approval or grant | Test |
 | --- | --- | --- |
-| Normal chat, including Run as you mode | Off/boundary-only skips ordinary policy. Mutating asks for file mutations and command starts; All asks for every ordinary tool. Tool-specific policy and folder checks still apply. | `TestGateRequiredMatrix`, `TestShellApprovalMatrixByServiceAccountPosture` |
+| Normal chat | Off/boundary-only skips ordinary policy. Mutating asks for file mutations and command starts; All asks for every ordinary tool. Tool-specific policy and folder checks still apply. | `TestGateRequiredMatrix`, `TestShellApprovalMatrix` |
 | Service call | Method and operation policy for the target service; a chat grant covers only the service and method. | `TestCallServiceApprovalPolicy2rh`, `TestServiceCallChatGrantCoversItsServiceAndMethod34w` |
 | Process management | Start has the shell approval policy. Managing an existing run-owned process asks under All. | `TestProcessStartAsksExactlyWhenShellAsks` |
 | Helper's ordinary read | Normal policy plus the parent's tool availability and the helper's own tool list. | `TestHelperToolsComeFromWhatWouldDispatch2rt12`, `TestUnavailableIdentityStillAsksForRead3al` |
@@ -28,7 +28,7 @@ The operator chooses the approval mode and identity independently. Registry disp
 | Policy chat grant | Named tool/action; expires with the chat. | `TestPolicyChatGrantLapsesWithSession` |
 | Standing grant | Profile, exact tool, card kind, and named subject, including exact command invocation or credential revision/destination; outside-content cards do not offer Always. Older grants retain their original reach. Revocation removes it. | `TestAlwaysAllowIsKeptPerToolAndCard34w`, `TestAGrantSavedBeforeItNamedItsToolKeepsItsReach34w`, `TestRevokeTurnsTheCommandConfirmationBackOn34w` |
 | Credential | Ask-before-use setting; once, credential-specific session grant with idle expiry, or explicit Always for the credential revision and destination before retrieval. | `TestRunnerCredentialGateBeforeVaultRead2ye`, `TestCredentialApprovalScopes2ye` |
-| Operator Settings mutation | Verified operator HTTP client authorizes identity and command policy changes; these are direct operator actions. | `TestOperatorContextEnableRequiresOperatorOwnedHTTPClient`, `TestOperatorCommandPolicyConfigRequiresVerifiedOperator` |
+| Operator Settings mutation | Verified operator HTTP client authorizes credential consent and command confirmation changes; these are direct operator actions. | `TestCredentialConsentSettingsRequireOperator2ye`, `TestUntrustedOperatorConfirmationSettingRequiresVerifiedUser` |
 | Photo question | Linked phone response only; timeout reacquires the model slot. | `TestPhotoQuestionTimeoutReacquiresModelSlot` |
 | Question or cycle | Question answer is not an execution grant; cycle continuation applies only to that cycle. Unattended refuses cards. | `TestAskPausesForTypedOrChoiceAnswerAndNeverPausesUnattended2rj`, `TestCycleDecisionPausesAndAcceptsOnlyContinueOrStop` |
 

@@ -159,6 +159,7 @@ func TestKeptBrowserProfileUsesOrdinaryToolBoundary2yj(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Defaults(workspace)
+	cfg.Shell.TrustedFolders = []config.TrustedFolder{{Path: profile}}
 	item := &session.Session{ID: "fixture", Workspace: workspace, LastSeen: map[string]time.Time{}}
 	ctx := context.Background()
 	checks := []struct {
@@ -172,7 +173,7 @@ func TestKeptBrowserProfileUsesOrdinaryToolBoundary2yj(t *testing.T) {
 			t.Errorf("%s did not use the ordinary operator filesystem boundary", check.name)
 		}
 	}
-	cfg.Shell.OperatorContext = true
+
 	result, err := tools.NewShell(cfg.Shell).Call(ctx, item, map[string]any{"command": "Get-Content -LiteralPath '" + strings.ReplaceAll(cookie, "'", "''") + "'"})
 	if err != nil || !strings.Contains(result, "planted-cookie") {
 		t.Error("shell did not use the ordinary operator filesystem boundary")

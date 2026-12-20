@@ -34,7 +34,7 @@ func TestPowerShellTextRoundTripAndExplicitFileEncoding(t *testing.T) {
 			root := t.TempDir()
 			cfg := config.Defaults(root)
 			cfg.Shell.Command = []string{executable, "-NoProfile", "-NonInteractive", "-Command"}
-			cfg.Shell.OperatorContext = true
+
 			shell := NewShell(cfg.Shell)
 			item := &session.Session{ID: "encoding", Workspace: root}
 			result := shell.CallDetailed(t.Context(), item, map[string]any{"command": "'café 東京'"})
@@ -66,17 +66,9 @@ func TestPowerShellTextRoundTripAndExplicitFileEncoding(t *testing.T) {
 func TestRunScriptCapabilitySuiteUsesStdinAndExactPowerShellContract(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
-	cfg.Shell.ServiceAccount.Enabled = true
+
 	shell := NewShell(cfg.Shell)
 	shell.Configure(cfg)
-	shell.SetCredentialStore(presentShellCredential{})
-	var executable string
-	var argv []string
-	var input []byte
-	shell.startServiceInput = func(gotExecutable string, gotArgv []string, _ string, _ []string, _ config.ShellServiceAccount, _ []byte, gotInput []byte, _ *lockedBuffer) (runningShellProcess, error) {
-		executable, argv, input = gotExecutable, append([]string(nil), gotArgv...), append([]byte(nil), gotInput...)
-		return completedShellProcess{}, nil
-	}
 	tool := NewRunScript(shell)
 	source := "$values = 1..3\n$values | ForEach-Object { $_ * 2 }"
 	if !hostplatform.Desktop {
@@ -93,8 +85,9 @@ func TestRunScriptCapabilitySuiteUsesStdinAndExactPowerShellContract(t *testing.
 	if !hostplatform.Desktop {
 		wantArgv = []string{"-s"}
 	}
-	if executable != shellHostFor(cfg.Shell).Executable || !reflect.DeepEqual(argv, wantArgv) || string(input) != source {
-		t.Fatalf("process=%q argv=%v input=%q", executable, argv, input)
+	executable, argv := hostScriptInterpreter(cfg.Shell)
+	if executable.Executable != shellHostFor(cfg.Shell).Executable || !reflect.DeepEqual(argv, wantArgv) {
+		t.Fatalf("process=%v argv=%v", executable, argv)
 	}
 	for _, forbidden := range []string{"-File", "-EncodedCommand"} {
 		if strings.Contains(strings.Join(argv, " "), forbidden) {
@@ -109,7 +102,7 @@ func TestRunScriptPowerShellRunsWholeMultilineSource2pa(t *testing.T) {
 	}
 	root := t.TempDir()
 	cfg := config.Defaults(root)
-	cfg.Shell.OperatorContext = true
+
 	shell := NewShell(cfg.Shell)
 	shell.Configure(cfg)
 	tool := NewRunScript(shell)
@@ -146,36 +139,21 @@ func TestRunScriptPowerShellRunsWholeMultilineSource2pa(t *testing.T) {
 func TestRunScriptCapabilitySuiteSelectsInterpreterStdin(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
-	cfg.Shell.ServiceAccount.Enabled = true
+
 	shell := NewShell(cfg.Shell)
 	shell.Configure(cfg)
-	shell.SetCredentialStore(presentShellCredential{})
-	var calls []string
-	shell.startServiceInput = func(executable string, argv []string, _ string, _ []string, _ config.ShellServiceAccount, _ []byte, input []byte, _ *lockedBuffer) (runningShellProcess, error) {
-		calls = append(calls, executable+" "+strings.Join(argv, " ")+" :: "+string(input))
-		return completedShellProcess{}, nil
-	}
 	tool := NewRunScript(shell)
 	item := &session.Session{ID: "test", Workspace: root}
-	if !hostplatform.Desktop {
-		interpreters := t.TempDir()
-		for _, name := range []string{"python3", "node"} {
-			if err := os.WriteFile(filepath.Join(interpreters, name), []byte("#!/bin/sh\n"), 0700); err != nil {
-				t.Fatal(err)
-			}
-		}
-		t.Setenv("PATH", interpreters+string(os.PathListSeparator)+os.Getenv("PATH"))
-	}
 	for language, source := range map[string]string{"python": "print(6 * 7)", "node": "console.log(6 * 7)"} {
-		if detail := tool.CallDetailed(context.Background(), item, map[string]any{"language": language, "source": source}); detail.Err != nil {
+		if _, reason := usableInterpreter(language); reason != "" {
+			t.Log(reason)
+			continue
+		}
+		if detail := tool.CallDetailed(context.Background(), item, map[string]any{"language": language, "source": source}); detail.Err != nil || !strings.Contains(detail.Content, "42") {
 			t.Errorf("%s: %v", language, detail.Err)
 		}
 	}
-	for _, call := range calls {
-		if !strings.Contains(call, " - :: ") {
-			t.Fatalf("interpreter did not receive stdin marker: %q", call)
-		}
-	}
+
 }
 
 func TestRunScriptAcceptsSixHundredKiBSource2vf(t *testing.T) {
@@ -184,7 +162,7 @@ func TestRunScriptAcceptsSixHundredKiBSource2vf(t *testing.T) {
 	}
 	root := t.TempDir()
 	cfg := config.Defaults(root)
-	cfg.Shell.ServiceAccount.Enabled = false
+
 	shell := NewShell(cfg.Shell)
 	shell.Configure(cfg)
 	source := "Write-Output ok\n#" + strings.Repeat("x", 600<<10)

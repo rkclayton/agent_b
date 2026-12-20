@@ -2,7 +2,6 @@ package agent
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,18 +12,6 @@ import (
 	"harness/internal/session"
 	"harness/internal/tools"
 )
-
-type fixtureRuntimeIdentity struct {
-	unprovisionedTool
-	missing bool
-}
-
-func (t *fixtureRuntimeIdentity) PreflightServiceIdentity() error {
-	if t.missing {
-		return errors.New("fixture identity unavailable")
-	}
-	return nil
-}
 
 func TestAssembledRequestsUseCurrentExecutionIdentity37s(t *testing.T) {
 	requests := make(chan string, 8)
@@ -57,9 +44,8 @@ func TestAssembledRequestsUseCurrentExecutionIdentity37s(t *testing.T) {
 	connection.Context.NCtx = 32 * 1024
 	connection.Capabilities.Streaming, connection.Capabilities.ToolCalls = true, true
 	cfg.Connections[0] = connection
-	observed := &fixtureRuntimeIdentity{unprovisionedTool: unprovisionedTool{name: "read_file"}}
 	shell := tools.NewShell(cfg.Shell)
-	registry := tools.New(observed, shell)
+	registry := tools.New(tools.NewReadFile(cfg.Tools.ReadFile), shell)
 	runner := NewRunner(events.NewBus(), registry, &PromptRenderer{text: "system {{network_boundary}}"}, cfg.Connection, func() config.Config { return cfg })
 	chat := &session.Session{ID: "fixture", Workspace: root, Runnable: true, ConnectionID: connection.ID, Role: "b",
 		ToolsEnabled: map[string]bool{"read_file": true, "shell": true}, ToolCalls: map[string]int{}}
@@ -69,14 +55,11 @@ func TestAssembledRequestsUseCurrentExecutionIdentity37s(t *testing.T) {
 		want                                            tools.ExecutionIdentity
 	}{
 		{label: "ordinary", want: tools.ExecutionUser},
-		{label: "scheduled service", split: true, scheduled: true, want: tools.ExecutionService},
-		{label: "unavailable service", split: true, unavailable: true, want: tools.ExecutionUnavailable},
-		{label: "helper override", split: true, override: true, helper: true, want: tools.ExecutionOverride},
+		{label: "scheduled", scheduled: true, want: tools.ExecutionUser},
+		{label: "helper", helper: true, want: tools.ExecutionUser},
 		{label: "resumed process mode", want: tools.ExecutionUser},
 	} {
 		t.Run(check.label, func(t *testing.T) {
-			cfg.Shell.ServiceAccount.Enabled, cfg.Shell.OperatorContext = check.split, check.override
-			observed.missing = check.unavailable
 			shell.Configure(cfg)
 			ctx := t.Context()
 			if check.scheduled {

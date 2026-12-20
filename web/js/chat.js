@@ -10,7 +10,6 @@ import { answerDownloads } from "./answer-downloads.js";
 import { createVisualization } from "./visualization.js";
 import { setWaitProgress, waitElement } from "./wait.js";
 import { operatorLogEntry } from "./operator-log.js";
-import { operatorExpiryText } from "./operator-status.js";
 import { createThinkingRenderer } from "./reasoning.js";
 import { formatDuration, formatEndedRunTime } from "./duration.js";
 import { compactionFilesSummary } from "./compaction-row.js";
@@ -1943,7 +1942,7 @@ function noticeDisclosure(content, entry) {
     "memory.cleared": "Cleared memory",
     "run.aborted": "Run aborted",
     "model.retry": data.reason === "announced_action" ? "Continued once" : "Retried model response",
-    "operator.context": "Run as you",
+    "operator.context": "Folder access",
     "shell.grant": "Granted shell access",
     "shell.grant_lapsed": "Shell access ended",
     "file.grant": "Granted file access",
@@ -2212,15 +2211,13 @@ function noticeContent(session, entry, actionable) {
   }
 	else if (event.type === "shell.grant") {
 		const executable = data.executable ? ` · ${data.executable}` : "";
-		// the identity is an internal word; a person reads "as you" or "service account" (item 34u).
-		const identity = data.identity === "operator" ? "as you" : "service account";
-		content.textContent = `shell grant: ${shellGrantRuleWords(data.rule)} · ${identity} · for this ${data.scope === "session" ? "chat" : "run"}${executable}`;
+		content.textContent = `shell grant: ${shellGrantRuleWords(data.rule)} · for this ${data.scope === "session" ? "chat" : "run"}${executable}`;
 	}
   else if (event.type === "shell.grant_lapsed") {
     const executable = data.executable ? ` · ${data.executable}` : "";
 		content.textContent = `shell grant lapsed: ${shellGrantRuleWords(data.rule)}${executable}`;
 	}
-	else if (event.type === "file.grant") content.textContent = `file-tool grant: Run as you · for this ${data.scope === "session" ? "chat" : "run"}`;
+	else if (event.type === "file.grant") content.textContent = `file-tool grant: Folder access · for this ${data.scope === "session" ? "chat" : "run"}`;
 	else if (event.type === "file.grant_lapsed") content.textContent = `file-tool grant lapsed: ${data.scope === "session" ? "chat ended" : "run ended"}`;
 	else if (event.type === "memory.cleared") content.textContent = `Cleared ${data.scope || "chat"} memory`;
 	else if (event.type === "project.instructions_loaded") {
@@ -2234,48 +2231,6 @@ function noticeContent(session, entry, actionable) {
 		});
 		content.textContent = "Read instructions · " + labels.join(", ");
 		setAttribute(content, "title", files.join("\n"));
-	}
-	else if (event.type === "service.identity_unavailable") {
-		content.textContent = data.message || "Agent_b sets up its service identity now; Windows will ask once";
-		content.classList.add("alarm");
-		const actions = Array.isArray(data.actions) ? data.actions : [data.action];
-		if (actions.includes("provision") && !store.replay) {
-			const action = document.createElement("button");
-			action.type = "button";
-			action.textContent = "Set up now (one Windows prompt)";
-			action.onclick = async () => {
-				action.disabled = true;
-				try {
-					const result = await api("/api/service-account", {
-						action: "provision", connection_id: session.connection_id,
-						allow_local_network: !!store.config.shell?.allow_local_network,
-						local_subnets: store.config.shell?.confirmed_local_subnets || [],
-					});
-					content.textContent = result.message || "service identity set up";
-					content.classList.remove("alarm");
-				} catch (error) {
-					content.textContent = `service identity not set up: ${error.message}. Next: open Settings > Security and choose Set up service identity.`;
-				}
-			};
-			content.append(" ", action);
-		}
-		if (actions.includes("operator_mode") && !store.replay) {
-			const action = document.createElement("button");
-			action.type = "button";
-			action.textContent = "Run as you for 20 minutes";
-			action.onclick = async () => {
-				action.disabled = true;
-				try {
-					await api("/api/config", { shell: { operator_context: true } });
-					content.textContent = "Run as you enabled for 20 minutes";
-					content.classList.remove("alarm");
-				} catch (error) {
-					action.disabled = false;
-					content.prepend(`run-as-you was not enabled: ${error.message}. `);
-				}
-			};
-			content.append(" ", action);
-		}
 	}
 	else if (event.type === "approval.required") {
 		if (answeredQuestion(entry)) {
@@ -2376,8 +2331,6 @@ function renderComposer(session) {
   const state = photoPending ? "waiting for phone" : session?.pending_approval ? "waiting for you" : queuedBehind || session?.run?.status || "idle";
   const unreachable = session?.model_unreachable;
   const busy = session?.model_busy;
-  const expiry = operatorExpiryText(store.shell_identity);
-  const operatorUntil = store.shell_identity?.operator_context ? ["Run as you", expiry].filter(Boolean).join(" · ") : "";
   const blocker = store.sessions[session?.run?.waiting_behind_session_id];
   const activity = liveActivityText(session, Date.now(), blocker?.role === "b" ? chatName(blocker) : "");
   // A reachable open request says what it is doing and how much it has done;
@@ -2385,7 +2338,7 @@ function renderComposer(session) {
   const modelLine = unreachable ? "The model isn't answering." : "";
   const busyLine = activeWorkRendered ? "" : activity || (busy ? "waiting for model" : "");
   const primary = modelLine || busyLine || (session && !session.runnable ? session.not_runnable_reason : activeWorkRendered ? "" : state);
-  const message = localNotice || micNotice || (phoneOwned ? "from phone · read-only while the phone owns this chat" : modelLine && session?.runnable !== false ? modelLine : [primary, operatorUntil].filter(Boolean).join(" · "));
+  const message = localNotice || micNotice || (phoneOwned ? "from phone · read-only while the phone owns this chat" : modelLine && session?.runnable !== false ? modelLine : primary);
   // Live state, not decoration: the robot runs beside the live line for exactly
   // as long as the run is live, and is absent otherwise. Its eyes take the same
   // state colour the tab robot uses.

@@ -45,14 +45,6 @@ func TestPendingFolderSwitchKeepsTheCurrentApprovalAndWriteInTheirOriginalFolder
 	scheduler.registry.SetProfileRoot(t.TempDir())
 	prior, _ := item.WorkspaceLocation()
 	next := t.TempDir()
-	var grants atomic.Int32
-	scheduler.registry.SetRepositoryAccess(func(path string) error {
-		if !session.SamePath(path, next) {
-			return fmt.Errorf("unexpected grant path %s", path)
-		}
-		grants.Add(1)
-		return nil
-	}, nil)
 	stream, unsubscribe := scheduler.bus.Subscribe()
 	defer unsubscribe()
 	defer scheduler.Stop(item.ID, false)
@@ -89,18 +81,12 @@ func TestPendingFolderSwitchKeepsTheCurrentApprovalAndWriteInTheirOriginalFolder
 	if root, _ := item.WorkspaceLocation(); !session.SamePath(root, prior) {
 		t.Fatalf("approval's active folder changed to %s", root)
 	}
-	if grants.Load() != 0 {
-		t.Fatal("the pending selection granted access while the current approval was open")
-	}
 	if err := scheduler.runner.gate.Decide(item.ID, card, "once"); err != nil {
 		t.Fatal(err)
 	}
 	waitSchedulerIdle(t, scheduler, item.ID)
 	if root, _ := item.WorkspaceLocation(); !session.SamePath(root, next) {
 		t.Fatalf("next folder was not applied at completion: %s", root)
-	}
-	if grants.Load() != 1 {
-		t.Fatalf("folder grant count=%d", grants.Load())
 	}
 	second := start("Write the second marker here.")
 	card = waitForCard(second.RunID)

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -37,11 +36,6 @@ func RunOperatorHook(ctx context.Context, cfg config.Shell, command string, inpu
 		return -1, ctx.Err()
 	}
 }
-
-var (
-	ErrServiceCredentialRejected = errors.New("service-account credential rejected")
-	ErrServiceAccountLocked      = errors.New("service account locked out")
-)
 
 type runningShellProcess interface {
 	Wait() (int, error)
@@ -197,28 +191,4 @@ func (p *execShellProcess) WriteInput(value []byte) error {
 	}
 	_, err := p.input.Write(value)
 	return err
-}
-
-type serviceProcessStarter func(string, []string, string, []string, config.ShellServiceAccount, []byte, *lockedBuffer) (runningShellProcess, error)
-type serviceProcessInputStarter func(string, []string, string, []string, config.ShellServiceAccount, []byte, []byte, *lockedBuffer) (runningShellProcess, error)
-
-type serviceSpawnError struct {
-	kind string
-	err  error
-}
-
-func (e *serviceSpawnError) Error() string {
-	if e.err == nil {
-		return e.kind
-	}
-	return fmt.Sprintf("%s: %v", e.kind, e.err)
-}
-
-func (e *serviceSpawnError) Unwrap() error { return e.err }
-
-func serviceSpawnReason(err error) string {
-	if typed, ok := err.(*serviceSpawnError); ok {
-		return typed.Error()
-	}
-	return fmt.Sprintf("service-account process API error: %v", err)
 }

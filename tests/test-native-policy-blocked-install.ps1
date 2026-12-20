@@ -38,7 +38,7 @@ try {
     $log = Get-ChildItem -LiteralPath (Join-Path $data 'logs') -Filter 'installer-*.log' -File | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
     if (-not $log) { throw 'Native install wrote no transcript.' }
     $transcript = Get-Content -Raw -LiteralPath $log.FullName
-    $wording = 'Windows policy on this machine disables PowerShell scripts (Restricted, set by CurrentUser); the service identity cannot be set up here'
+    $wording = 'Windows policy on this machine disables PowerShell scripts (Restricted, set by CurrentUser)'
     if ($transcript -notmatch 'execution policy: Restricted from CurrentUser' -or $transcript -notmatch [regex]::Escape($wording)) { throw "Policy and scope are absent from the transcript.`n$transcript" }
     if ($transcript -match '(?i)powershell\.exe|install-Agent_b\.ps1') { throw "Native install invoked or named PowerShell.`n$transcript" }
     if ((Get-Content -Raw -LiteralPath (Join-Path $data 'execution-policy.txt')).Trim() -ne $wording) { throw 'Settings policy record does not contain the exact blocked-step wording.' }
@@ -53,18 +53,6 @@ try {
     $config.listen = "127.0.0.1:$port"
     [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 100) + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
     $process = Start-Process -FilePath $installed -ArgumentList @('-config', $configPath, '-app-root', $application, '-data-root', $data) -WorkingDirectory $data -WindowStyle Hidden -PassThru
-    $status = $null
-    $deadline = (Get-Date).AddSeconds(20)
-    while ((Get-Date) -lt $deadline) {
-        try { $status = Invoke-RestMethod -UseBasicParsing -Uri "http://127.0.0.1:$port/api/service-account" -TimeoutSec 2; break } catch { Start-Sleep -Milliseconds 200 }
-    }
-    if (-not $status -or $status.execution_policy_message -ne $wording) { throw 'The running app did not expose the policy wording in Settings status.' }
-    if ($EvidenceDirectory) {
-        $null = New-Item -ItemType Directory -Path $EvidenceDirectory -Force
-        & node (Join-Path $PSScriptRoot 'capture-policy-settings.mjs') "http://127.0.0.1:$port/chat?setup=skip#settings/advanced" (Join-Path $EvidenceDirectory 'policy-blocked-settings.png') $wording | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Headless Settings capture exited $LASTEXITCODE." }
-    }
-
     $savedPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try { & $installed --uninstall --quiet --purge-data --app-root $application --data-root $data --start-menu-root $startMenu --send-to-root $sendTo --uninstall-registry-path $registryPS } finally { $ErrorActionPreference = $savedPreference }

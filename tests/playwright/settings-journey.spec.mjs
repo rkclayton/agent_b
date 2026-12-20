@@ -1297,29 +1297,6 @@ test("the ready screen telemetry switch is shared with About and persists both c
 	await page.close();
 });
 
-test("service identity remains under Settings Experimental at three widths 2tf", async () => {
-	test.setTimeout(120_000);
-	const evidence = join(repo, "logs", "evidence", "rel-1.62.75", "captures");
-	await mkdir(evidence, { recursive: true });
-	const sizes = [{ width: 304, height: 720 }, { width: 1280, height: 860 }, { width: 1920, height: 1080 }];
-	const capture = async (page) => {
-		for (const size of sizes) {
-			await page.setViewportSize(size);
-			const layout = await page.locator(".settings-content").evaluate((section) => {
-				const box = section.getBoundingClientRect();
-				const controls = [...section.querySelectorAll("button")].map((node) => node.getBoundingClientRect());
-				return { pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, inside: box.left >= -1 && box.right <= innerWidth + 1 && controls.every((item) => item.left >= box.left - 1 && item.right <= box.right + 1), textWhole: [...section.querySelectorAll("h1,p")].every((node) => node.scrollWidth <= node.clientWidth + 1) };
-			});
-			expect(layout, `service identity ${size.width}`).toEqual({ pageOverflow: 0, inside: true, textWhole: true });
-			await page.screenshot({ path: join(evidence, `service-identity-settings-${size.width}.png`), fullPage: true });
-		}
-	};
-	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat`); await toggleSettings(page); await page.locator('.settings-nav [data-id="about"]').click(); await expect(page.locator(".settings-content")).toContainText("Experimental"); await expect(page.getByRole("switch", { name: "Service identity" })).toBeVisible(); await capture(page); await page.close();
-});
-
-// Item 2nc (c), carried into the journey: the confirmation belongs to its control, and
-// the sheet scrolls. A popover that opens at the top of a scrolled sheet points at
-// nothing, and the operator has to guess what he is confirming.
 test("the confirmation popover stays with its control on a scrolled sheet", async () => {
   test.setTimeout(120000);
   const page = await harness.context.newPage();
@@ -1892,22 +1869,16 @@ test("30v Settings places each control once and saves from its owning page", asy
   };
   try {
     await page.goto(`${f.base}/chat?setup=skip`); await toggleSettings(page);
-    expect(await page.locator(".settings-nav > *").evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()))).toEqual(["Agent", "Models", "Agents", "Safety", "Permissions", "Credentials", "App", "Look & voice", "Notifications", "Devices", "Storage", "System", "Activity", "About"]);
+    expect(await page.locator(".settings-nav > *").evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()))).toEqual(["Agent", "Agents & models", "Safety", "Permissions", "Credentials", "App", "Look & voice", "Notifications", "Devices", "Storage", "System", "Activity", "About"]);
     await go("permissions");
-    const control = page.locator('[data-action="operator-context"]');
-    const caption = control.locator("xpath=following-sibling::*[1]");
+    const control = page.locator('[data-action="untrusted-operator-toggle"]');
     for (const [width, height] of [[304, 720], [1280, 860], [1920, 1080]]) {
       await page.setViewportSize({ width, height });
-      await expect(caption).toHaveText("Runs the command as you, outside the service account's limits.");
-      await expect(caption).toBeVisible();
-      await caption.scrollIntoViewIfNeeded();
-      expect(await caption.evaluate(node => {
-        const controlBox = node.previousElementSibling.getBoundingClientRect(), box = node.getBoundingClientRect();
-        return !node.matches("button, input, [role=button], [tabindex]") && !node.title && box.top >= controlBox.bottom;
-      })).toBe(true);
+      await expect(control).toBeVisible();
+      await control.scrollIntoViewIfNeeded();
       expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
       await page.screenshot({ path: test.info().outputPath(`permissions-${width}.png`) });
-      await control.locator("xpath=ancestor::*[contains(@class, 'setting-row')][1]").screenshot({ path: test.info().outputPath(`run-as-you-${width}.png`) });
+      await control.locator("xpath=ancestor::*[contains(@class, 'setting-row')][1]").screenshot({ path: test.info().outputPath(`outside-confirmation-${width}.png`) });
     }
     await page.setViewportSize({ width: 1280, height: 860 });
     const placed = new Map();
@@ -1922,9 +1893,9 @@ test("30v Settings places each control once and saves from its owning page", asy
       expect(seen.lines, id).toBeLessThanOrEqual(1);
       for (const key of seen.keys) placed.set(key, [...(placed.get(key) || []), id]);
     }
-    const moved = { permissions: "approval.mode operator-context trusted-folder-add", credentials: "credentials.ask_before_use credential-open-add", phone: "broker-pair",
+    const moved = { permissions: "approval.mode untrusted-operator-toggle trusted-folder-add", credentials: "credentials.ask_before_use credential-open-add", phone: "broker-pair",
       appearance: "chat.text_size chat.typeface chat.text_color background_color", storage: "delete-all-chats empty-operator-attachments operator_files.log_retention_days",
-      advanced: "context.summary_pct context.accounting tools.read_file.default_limit tools.read_file.max_limit tools.list_dir.max_entries tools.grep.max_matches shell.max_output_lines_head shell.max_output_lines_tail tools.attachments.max_bytes tools.grep.max_line_chars memory.max_tokens service-identity-toggle hardening-connection local-network-toggle setup-service-account" };
+      advanced: "context.summary_pct context.accounting tools.read_file.default_limit tools.read_file.max_limit tools.list_dir.max_entries tools.grep.max_matches shell.max_output_lines_head shell.max_output_lines_tail tools.attachments.max_bytes tools.grep.max_line_chars memory.max_tokens" };
     for (const [id, keys] of Object.entries(moved)) for (const key of keys.split(" ")) expect(placed.get(key), key).toEqual([id]);
     expect([...placed].filter(([key, pages]) => pages.length > 1 && !["copy", "show-key", "settings-section"].includes(key))).toEqual([]);
 
@@ -2826,7 +2797,7 @@ test("39e Advanced Settings stays in the window and scrolls through resize", asy
     for (const [width, height] of [[304,254],[1280,860],[1920,1080]]) {
       await page.setViewportSize({ width, height });
       await measure(width, height);
-      expect(await content.evaluate(node => node.scrollTop)).toBe(50);
+      expect(await content.evaluate(node => node.scrollTop)).toBe(await content.evaluate(node => Math.min(50, node.scrollHeight - node.clientHeight)));
     }
     const wide = await panel.boundingBox();
     expect([wide.width, wide.height]).toEqual([1280, 900]);
@@ -2965,5 +2936,28 @@ test("399 Account sign-in, pending join and deletion keep the chat", async () =>
     await confirmation.getByRole("button",{name:"Delete account",exact:true}).click();
     await expect(page.getByRole("textbox",{name:"Email"})).toBeVisible();
     expect(actions).toEqual(["sign-in","verify","decision","remove","delete"]);
+  } finally { await page.close(); }
+});
+
+test("3ba retired identity controls are absent and folder approvals remain", async ({}, testInfo) => {
+  const page = await harness.context.newPage();
+  try {
+    for (const [width, height] of [[390, 720], [1280, 860], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      for (const section of ["permissions", "advanced"]) {
+        await page.goto(harness.base + "/chat?setup=skip#settings/" + section);
+        const content = page.locator("#settings-page .settings-content");
+        await expect(content).toBeVisible();
+        await expect(content.locator('[data-action="operator-context"], [data-action="service-identity-toggle"], [data-action="setup-service-account"]')).toHaveCount(0);
+        if (section === "permissions") {
+          await expect(content.locator('[data-action="untrusted-operator-toggle"]')).toBeVisible();
+          await expect(content.locator('[data-action="trusted-folder-add"]')).toBeVisible();
+        } else {
+          await expect(content.getByRole("switch", { name: "Quick check before confirmations" })).toBeVisible();
+        }
+        expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+        await page.screenshot({ path: testInfo.outputPath(section + "-" + width + ".png") });
+      }
+    }
   } finally { await page.close(); }
 });

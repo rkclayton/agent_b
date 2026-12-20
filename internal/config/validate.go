@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"harness/internal/credential"
 	"net"
-	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -129,21 +128,6 @@ func (c Config) validateBasics() error {
 	}
 	if c.BackgroundColor != "" && !allowed(c.BackgroundColor, BackgroundColors) {
 		return fmt.Errorf("background_color: %q is not offered", c.BackgroundColor)
-	}
-	if !c.Shell.AllowLocalNetwork && len(c.Shell.ConfirmedLocalSubnets) > 0 {
-		return fmt.Errorf("shell.confirmed_local_subnets: must be empty while allow_local_network is off")
-	}
-	for _, raw := range c.Shell.ConfirmedLocalSubnets {
-		prefix, err := netip.ParsePrefix(raw)
-		if err != nil || !prefix.Addr().Is4() || !prefix.Masked().Addr().IsPrivate() || prefix.Bits() < 8 || prefix.Bits() > 32 || prefix.String() != prefix.Masked().String() {
-			return fmt.Errorf("shell.confirmed_local_subnets: %q must be a canonical private IPv4 prefix", raw)
-		}
-	}
-	for _, raw := range c.Shell.AllowedModelRanges {
-		prefix, err := netip.ParsePrefix(raw)
-		if err != nil || !prefix.Addr().Is4() || prefix.Bits() < 8 || prefix.Bits() > 32 || prefix.String() != prefix.Masked().String() {
-			return fmt.Errorf("shell.allowed_model_ranges: %q must be a canonical IPv4 prefix between /8 and /32", raw)
-		}
 	}
 	return nil
 }
@@ -409,11 +393,6 @@ func (c Config) validateTools() error {
 			return fmt.Errorf("tools.find_files.skip_roots: entries cannot be empty")
 		}
 	}
-	for _, command := range c.Tools.Shell.OperatorCommands {
-		if strings.TrimSpace(command) == "" {
-			return fmt.Errorf("tools.shell.operator_commands: entries cannot be empty")
-		}
-	}
 	return nil
 }
 
@@ -426,15 +405,6 @@ func (c Config) validateShellAndOutput() error {
 	}
 	if c.Shell.MaxOutputLinesHead < 0 || c.Shell.MaxOutputLinesTail < 0 {
 		return fmt.Errorf("shell: output line limits cannot be negative")
-	}
-	if c.Shell.OperatorContextIdleTimeoutMinutes < 1 || c.Shell.OperatorContextIdleTimeoutMinutes > 1440 {
-		return fmt.Errorf("shell.operator_context_idle_timeout_minutes: must be between 1 and 1440")
-	}
-	if strings.TrimSpace(c.Shell.ServiceAccount.Account) == "" {
-		return fmt.Errorf("shell.service_account.account: required")
-	}
-	if strings.TrimSpace(c.Shell.ServiceAccount.Domain) == "" {
-		return fmt.Errorf("shell.service_account.domain: required")
 	}
 	if !oneOf(c.Deliver.Mode, DeliverModeChips, DeliverModeFolder, DeliverModeBoth) {
 		return fmt.Errorf("deliver.mode: must be chips, folder, or both")

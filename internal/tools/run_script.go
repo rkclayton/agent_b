@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"harness/internal/hostplatform"
@@ -53,7 +52,6 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 		return CallDetail{Err: failuref(FailureInternal, "run_script runtime is unavailable")}
 	}
 	cfg := t.shell.config()
-	defer func() { detail.OperatorContext = cfg.OperatorContext && !forceOperator }()
 	language, _ := args["language"].(string)
 	source, sourceOK := args["source"].(string)
 	if !sourceOK || strings.TrimSpace(source) == "" {
@@ -87,35 +85,22 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 	timeout := commandTimeout(args["timeout_s"], cfg)
 	output := newLockedBuffer(ctx)
 	outside := outsideCommandDecision(source, item, cfg.TrustedFolders)
-	if !forceOperator && outside.trusted && outside.card == "" && outside.missing == "" && cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
-		forceOperator = true
-	}
-	if !forceOperator && !cfg.ServiceAccount.Enabled && !cfg.OperatorContext {
-		if outside.card != "" {
-			return CallDetail{Content: "script was not started: " + outside.card, OperatorOverrideReason: outside.card, Metadata: outsideMetadata(outside.folders, true)}
-		}
+	if !forceOperator && outside.card != "" {
+		return CallDetail{Content: "script was not started: " + outside.card, OperatorOverrideReason: outside.card, Metadata: outsideMetadata(outside.folders, true)}
 	}
 	workspace, _ := item.WorkspaceLocation()
-	if forceOperator || cfg.OperatorContext || !cfg.ServiceAccount.Enabled {
-		if err := confirmOperatorExecution(ctx, cfg, item, OperatorInvocation{
-			Tool: "run_script", Workspace: workspace, Executable: executable, Arguments: argv, Args: args,
-		}); err != nil {
-			return CallDetail{Err: declareCause(err, FailureDenied)}
-		}
+	if err := confirmOperatorExecution(ctx, cfg, item, OperatorInvocation{Tool: "run_script", Workspace: workspace, Executable: executable, Arguments: argv, Args: args}); err != nil {
+		return CallDetail{Err: declareCause(err, FailureDenied)}
 	}
 	changes := beginCommandChanges(ctx, workspace, source, args)
 	executed, steps := prepareCommandSteps(source, powerShell.Version != "", true, true)
 	output.steps = steps
-	process, usedService, err := t.shell.startInput(cfg, executable, argv, []byte(executed), workspace, output, forceOperator)
+	process, err := startHarnessProcessWithInput(executable, argv, workspace, []byte(executed), output)
 	if err != nil {
-		var required *operatorOverrideRequired
-		if errors.As(err, &required) {
-			return CallDetail{Content: "service-account script was not started: " + required.reason, OperatorOverrideReason: required.reason, Metadata: outsideMetadata(outside.folders, false)}
-		}
 		return CallDetail{Err: declareCause(err, FailureInternal)}
 	}
-	detail = waitShellProcess(ctx, process, usedService, timeout, cfg, output)
-	annotateCommandOutcome(&detail, item, args, language+"\x00"+source, workspace, commandExecutionScope(workspace, executable, commandActor(cfg, forceOperator, usedService)), nil)
+	detail = waitShellProcess(ctx, process, timeout, cfg, output)
+	annotateCommandOutcome(&detail, item, args, language+"\x00"+source, workspace, commandExecutionScope(workspace, executable, commandActor()), nil)
 	changes.finish(ctx, detail)
 	return powerShellTextWriteNotice(powerShell, source, detail)
 }

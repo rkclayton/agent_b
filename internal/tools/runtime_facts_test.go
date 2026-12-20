@@ -32,7 +32,7 @@ func TestOrdinaryExecutionDistinguishesPathAndSkippedGoTest37s(t *testing.T) {
 		}
 	}
 	cfg := config.Defaults(root)
-	cfg.Shell.ServiceAccount.Enabled = false
+
 	cfg.Shell.TrustedFolders = []config.TrustedFolder{{Path: filepath.Dir(goPath)}}
 	shell := NewShell(cfg.Shell)
 	chat := &session.Session{ID: "fixture", Workspace: root, ToolsEnabled: map[string]bool{"shell": true}}

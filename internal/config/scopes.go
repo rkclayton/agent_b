@@ -52,7 +52,7 @@ var scopes = map[string]Scope{
 	"connections":    ScopeMachine, // endpoints and their probed capabilities
 	"services":       ScopeMachine,
 	"hooks":          ScopeMachine, // operator commands are machine authority
-	"shell":          ScopeMachine, // the service identity and its boundary
+	"shell":          ScopeMachine, // machine command and folder settings
 	"signing":        ScopeMachine,
 	"updates":        ScopeMachine, // which build this computer runs
 	"telemetry":      ScopeMachine, // the install id identifies an install
@@ -170,8 +170,7 @@ func ApplyOverlay(cfg *Config, overlay Overlay) error {
 	for key, value := range overlay {
 		if scope, known := ScopeOf(key); !known || scope != ScopeProfile {
 			// A machine-wide key in a profile's file is ignored rather than
-			// obeyed: a profile must not be able to move the listener or turn
-			// off the service identity for everyone.
+			// obeyed: a profile must not be able to move the listener or change machine security settings.
 			continue
 		}
 		whole[key] = value

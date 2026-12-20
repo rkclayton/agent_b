@@ -36,7 +36,7 @@ func TestCommandWaitFailureClasses(t *testing.T) {
 			cause := fmt.Errorf("synthetic wait: %w", tc.cause)
 			process := classTestProcess{done: make(chan struct{}), err: cause}
 			close(process.done)
-			detail := waitShellProcess(t.Context(), process, false, 60, config.Shell{}, newLockedBuffer(t.Context()))
+			detail := waitShellProcess(t.Context(), process, 60, config.Shell{}, newLockedBuffer(t.Context()))
 			if declaredClass(detail.Err) != tc.class || !errors.Is(detail.Err, tc.cause) {
 				t.Fatalf("wait error %v class %q", detail.Err, declaredClass(detail.Err))
 			}
@@ -46,7 +46,7 @@ func TestCommandWaitFailureClasses(t *testing.T) {
 		process := classTestProcess{done: make(chan struct{})}
 		output := newLockedBuffer(t.Context())
 		_, _ = output.Write([]byte(partial))
-	detail := waitShellProcess(t.Context(), process, false, 0, config.Defaults(t.TempDir()).Shell, output)
+		detail := waitShellProcess(t.Context(), process, 0, config.Defaults(t.TempDir()).Shell, output)
 		if declaredClass(detail.Err) != FailureTimeout || !strings.Contains(detail.Err.Error(), partial) {
 			t.Fatalf("timeout result %+v", detail)
 		}
@@ -57,7 +57,7 @@ func TestFileFailureClassSizeLimits(t *testing.T) {
 	root := t.TempDir()
 	edit, _, read, _ := testTools(root)
 	chat := testSession(root, "a", "A")
-	registry := New(NewFileIdentity(nil).Wrap(read), NewFileIdentity(nil).Wrap(edit))
+	registry := New(NewFileBoundary().Wrap(read), NewFileBoundary().Wrap(edit))
 
 	var data bytes.Buffer
 	archive := zip.NewWriter(&data)

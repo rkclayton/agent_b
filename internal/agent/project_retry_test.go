@@ -123,7 +123,7 @@ func TestRepeatedShellProofReportsEvidenceBeforeStopping(t *testing.T) {
 			if runtime.GOOS != "windows" {
 				cfg.Shell.Command = []string{"sh", "-c"}
 			}
-			cfg.Shell.ServiceAccount.Enabled = false
+
 			cfg.Context.Accounting = "estimated"
 			conn := cfg.Connections[0]
 			conn.ID, conn.BaseURL = "main", model.URL

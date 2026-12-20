@@ -126,16 +126,10 @@ type Runner struct {
 	prefixes           [32]promptPrefix
 	promptViews        promptInspectionStore
 	compact            *contextmgr.Compactor
-	toolActivity       func(string)
 	deliver            func(*session.Session, string, []delivery.Source) delivery.Result
 	shellGrantMu       sync.Mutex
 	shellGrants        map[string][]shellRunGrant
 	shellSessionGrants map[string][]shellSessionGrant
-	fileGrantMu        sync.Mutex
-	fileRunGrants      map[string]bool
-	fileSessionGrants  map[string]string
-	identityGrantMu    sync.Mutex
-	identityChatGrants map[string]map[string]string // chat → kind of tool → run that granted it
 	policyGrantMu      sync.Mutex
 	policyChatGrants   map[string]map[string]bool
 	flights            *flightBook
@@ -146,7 +140,6 @@ type Runner struct {
 	ids                atomic.Int64
 	reportedSlots      func(*config.Connection) (int, bool)
 	reportedWindow     func(*config.Connection) int
-	identityInvitation atomic.Bool
 	trustFolders       func([]string) error
 	skills             SkillHost
 	takeQueued         func(*session.Session, string)
@@ -367,8 +360,7 @@ func connectionWithProfileThinking(connection config.Connection, profile config.
 	}
 	return connection
 }
-func (r *Runner) Gate() *Gate                     { return r.gate }
-func (r *Runner) SetToolActivity(fn func(string)) { r.toolActivity = fn }
+func (r *Runner) Gate() *Gate { return r.gate }
 func (r *Runner) SetDeliverer(fn func(*session.Session, string, []delivery.Source) delivery.Result) {
 	r.deliver = fn
 }
@@ -668,14 +660,6 @@ func (r *Runner) AppendUser(s *session.Session, message events.Message) {
 	r.bus.Publish(events.New(events.MessageAppended, s.ID, "", data))
 }
 
-func serviceIdentityUnavailableData(reason string) map[string]any {
-	return map[string]any{
-		"message": "Service identity is not set up. Set it up now with one Windows prompt, or run as you for 20 minutes.",
-		"reason":  reason,
-		"actions": []string{"provision", "operator_mode"},
-	}
-}
-
 func (r *Runner) Run(ctx context.Context, s *session.Session, runID string) (reason string, detail string, turns int) {
 	return r.runWithRetries(ctx, s, runID, nil)
 }
@@ -948,12 +932,6 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 			return tools.CallOutcome{FailureClass: ClassDenied, Content: scheduledPolicyDenial(ctx, s)}
 		}
 	}
-	if outcome, routed := r.routeByIdentity(ctx, s, runID, callID, name, args, eventArgs, cfg, shellStart, processStart, skillMutation); routed {
-		if outcome.OperatorOverrideAvailable && tools.DirectCommandText(args) != "" {
-			return r.operatorOverride(ctx, s, runID, callID, name, path, args, cfg, shellStart, outcome)
-		}
-		return outcome
-	}
 	if name == "ask" {
 		return r.askTool(ctx, s, runID, callID, name, args)
 	}
@@ -1031,61 +1009,6 @@ func (r *Runner) withToolProgress(ctx context.Context, s *session.Session, runID
 	})
 }
 
-// routeByIdentity sends a call that the service identity cannot or need not run to the identity
-// that runs it — the operator through a grant, or a refusal — and reports whether it did.
-func (r *Runner) routeByIdentity(ctx context.Context, s *session.Session, runID, callID, name string, args, eventArgs map[string]any, cfg config.Config, shellStart, processStart, skillMutation bool) (tools.CallOutcome, bool) {
-	if cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext {
-		if err := r.tools.PreflightServiceIdentity(); err != nil {
-			if s.Role == "e" {
-				// Helpers still use their normal policy and scoped registry checks.
-				return tools.CallOutcome{}, false
-			}
-			switch name {
-			case "read_file", "list_dir", "search", "search_text", "find_files":
-				if refused := r.approveTool(ctx, s, runID, callID, name, args, eventArgs, cfg, shellStart, processStart, skillMutation); refused != nil {
-					return *refused, true
-				}
-				outcome := r.callFileAsOperator(ctx, s, name, args)
-				outcome.Metadata = mergeResultMetadata(outcome.Metadata, map[string]any{
-					"execution_identity": string(tools.ExecutionUser), "execution_reason": "service_identity_unavailable",
-				})
-				return outcome, true
-			case "write_file", "edit_file", "shell", "process", "run_script", "call_service":
-				if name == "process" && !processStart {
-					break
-				}
-				if s.Scratch && (name == "write_file" || name == "edit_file") {
-					break
-				}
-				return tools.CallOutcome{FailureClass: ClassDenied, Content: "error: service identity not set up",
-					Metadata: map[string]any{"execution_identity": string(tools.ExecutionUnavailable), "execution_reason": "service_identity_unavailable"}}, true
-			}
-		}
-	}
-	// item 34w: a Run-as-you "for this chat" covers the kind of tool its card was
-	// raised for — file tools, or commands — and no other kind.
-	if cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext && r.hasIdentityChatGrant(s.ID, identityKind(name)) {
-		if fileGrantTool(name) {
-			return r.callFileAsOperator(ctx, s, name, args), true
-		}
-		if shellStart || name == "run_script" {
-			return r.callShellAsOperator(ctx, s, name, args), true
-		}
-	}
-	if fileGrantTool(name) && cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext && r.hasFileGrant(s.ID, runID) {
-		return r.callFileAsOperator(ctx, s, name, args), true
-	}
-	if shellStart && cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext {
-		if r.hasShellGrant(s.ID, runID, shellGrantBoundary, "") {
-			return r.callShellAsOperator(ctx, s, name, args), true
-		}
-		if command, matched := r.tools.OperatorCommand(name, args); matched {
-			return r.executeOperatorCommand(ctx, s, runID, callID, name, args, command), true
-		}
-	}
-	return tools.CallOutcome{}, false
-}
-
 // askTool puts the model's question to the operator and returns the answer.
 func (r *Runner) askTool(ctx context.Context, s *session.Session, runID, callID, name string, args map[string]any) tools.CallOutcome {
 	question, choices, err := r.tools.Question(s, name, args)
@@ -1125,14 +1048,8 @@ func (r *Runner) approveTool(ctx context.Context, s *session.Session, runID, cal
 			return &tools.CallOutcome{Content: "error: " + err.Error()}
 		}
 		decision, gateErr = r.gate.WaitPolicyDecision(ctx, s, runID, callID, name, eventArgs)
-	} else if name == "run_script" && cfg.Shell.ServiceAccount.Enabled && !r.hasPolicyChatGrant(s.ID, name) {
-		decision, gateErr = r.gate.WaitPolicyDecision(ctx, s, runID, callID, name, eventArgs)
 	} else if shellStart && r.hasShellGrant(s.ID, runID, shellGrantPolicy, "") {
 		// The operator already approved shell calls for this run or chat.
-	} else if shellStart && cfg.Shell.ServiceAccount.Enabled && !cfg.Shell.OperatorContext && r.gate.requiredFor(s, "shell") {
-		if !r.hasShellGrant(s.ID, runID, shellGrantPolicy, "") {
-			decision, gateErr = r.gate.WaitPolicyDecision(ctx, s, runID, callID, name, eventArgs)
-		}
 	} else if name == "process" && !processStart && cfg.Approval.Mode != config.ApprovalModeAll {
 		// Managing a process already approved for this run is not a new execution.
 	} else if !r.hasPolicyChatGrant(s.ID, policyChatKey(name, args)) && r.tools.PolicyApprovalRequired(name, cfg.Approval.Mode, args) {
@@ -1150,10 +1067,10 @@ func (r *Runner) approveTool(ctx context.Context, s *session.Session, runID, cal
 		return &tools.CallOutcome{FailureClass: ClassDenied, Content: scheduledPolicyDenial(ctx, s)}
 	}
 	if shellStart && decision == "run" {
-		r.grantShellRun(s, runID, shellRunGrant{Rule: shellGrantPolicy, Identity: "service"})
+		r.grantShellRun(s, runID, shellRunGrant{Rule: shellGrantPolicy, Identity: "operator"})
 	}
 	if shellStart && decision == "session" {
-		r.grantShellSession(s, runID, shellRunGrant{Rule: shellGrantPolicy, Identity: "service"})
+		r.grantShellSession(s, runID, shellRunGrant{Rule: shellGrantPolicy, Identity: "operator"})
 	}
 	if decision == "session" && !connectorChange && !skillMutation {
 		r.grantPolicyChat(s.ID, policyChatKey(name, args))
@@ -1227,7 +1144,7 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 	}
 	overrideID := callID + ":operator"
 	overrideArgs := map[string]any{
-		"identity": "Agent_b user (not Administrator)",
+		"identity": "Current Windows user",
 		"reason":   outcome.OperatorOverrideReason,
 		"scope":    scope,
 	}
@@ -1258,10 +1175,6 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 			overrideArgs["language"] = language
 		}
 	}
-	// With no service identity, the outside-folder card: its "Yes,
-	// for this chat" holds for this chat's outside-folder calls in this posture.
-	// The identity grants below apply only with the service identity on, so
-	// storing them here left a grant that woke up if the posture changed.
 	overrideDecision := "deny"
 	var overrideErr error
 	reviewedWorkspace := ""
@@ -1289,18 +1202,18 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 		}
 	}
 	if overrideErr != nil {
-		outcome.OK, outcome.OperatorContext = false, false
+		outcome.OK, outcome.UserContext = false, false
 		outcome.FailureClass = ClassDenied
-		outcome.Metadata = withHarnessNote(outcome.Metadata, "user-identity override canceled")
-		outcome.Content = withModelNote(outcome.Content, "user-identity override canceled")
+		outcome.Metadata = withHarnessNote(outcome.Metadata, "outside-folder access canceled")
+		outcome.Content = withModelNote(outcome.Content, "outside-folder access canceled")
 		return outcome
 	}
 	if !approvalGranted(overrideDecision) {
-		log.Printf("%s operator-identity override denied: session=%s call=%s command=%q path=%q", name, s.ID, callID, command, path)
-		outcome.OK, outcome.OperatorContext = false, false
+		log.Printf("%s outside-folder access denied: session=%s call=%s command=%q path=%q", name, s.ID, callID, command, path)
+		outcome.OK, outcome.UserContext = false, false
 		outcome.FailureClass = ClassDenied
-		outcome.Metadata = withHarnessNote(outcome.Metadata, "user-identity override was offered and denied by the user")
-		outcome.Content = withModelNote(outcome.Content, "user-identity override was offered and denied by the user")
+		outcome.Metadata = withHarnessNote(outcome.Metadata, "outside-folder access was offered and denied by the user")
+		outcome.Content = withModelNote(outcome.Content, "outside-folder access was offered and denied by the user")
 		return outcome
 	}
 	if reuseReview {
@@ -1339,22 +1252,7 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 			overrideDecision = "once"
 		}
 	}
-	if shellStart && overrideDecision == "run" {
-		r.grantShellRun(s, runID, shellRunGrant{Rule: shellGrantBoundary, Identity: "operator"})
-	}
-	if shellStart && overrideDecision == "session" {
-		r.grantShellSession(s, runID, shellRunGrant{Rule: shellGrantBoundary, Identity: "operator"})
-	}
-	if fileGrantTool(name) && overrideDecision == "run" {
-		r.grantFileRun(s, runID)
-	}
-	if fileGrantTool(name) && overrideDecision == "session" {
-		r.grantFileSession(s, runID)
-	}
-	if overrideDecision == "session" {
-		r.grantIdentityChat(s.ID, runID, identityKind(name))
-	}
-	log.Printf("SECURITY: %s operator-identity override approved: session=%s call=%s command=%q path=%q", name, s.ID, callID, command, path)
+	log.Printf("SECURITY: %s outside-folder access approved: session=%s call=%s command=%q path=%q", name, s.ID, callID, command, path)
 	override := r.tools.CallAsOperatorOutcome(ctx, s, name, args)
 	overrideContent := override.Content
 	outcome.FailureClass = override.FailureClass
@@ -1362,8 +1260,8 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 		if strings.TrimSpace(overrideContent) == "" {
 			overrideContent = "the tool completed with no output"
 		}
-		outcome.Content, outcome.OK, outcome.OperatorContext = overrideContent, true, true
-		note := "user-identity override succeeded; exact " + subject + " rerun once"
+		outcome.Content, outcome.OK, outcome.UserContext = overrideContent, true, true
+		note := "outside-folder access succeeded; exact " + subject + " rerun once"
 		if outsideCard || strings.HasPrefix(outsideScope, "folder") {
 			scope := map[string]string{"approve": "just once", "once": "just once", "session": "for this chat", "folder": "folder trusted", "folder not kept": "just once; the folder was " + trustNote}[outsideScope]
 			note = "outside-folder access allowed (" + scope + ")"
@@ -1377,12 +1275,12 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 	// could not be made. Launch/identity failures do not have this shape and keep
 	// the harness note below.
 	if (shellStart || name == "run_script") && strings.HasPrefix(overrideContent, "error: command failed\nexit=") {
-		outcome.Content, outcome.OK, outcome.OperatorContext = overrideContent, false, true
+		outcome.Content, outcome.OK, outcome.UserContext = overrideContent, false, true
 		return outcome
 	}
-	outcome.Content, outcome.OK, outcome.OperatorContext = overrideContent, false, true
-	outcome.Metadata = withHarnessNote(outcome.Metadata, "user-identity override was attempted but failed")
-	outcome.Content = withModelNote(outcome.Content, "user-identity override was attempted but failed")
+	outcome.Content, outcome.OK, outcome.UserContext = overrideContent, false, true
+	outcome.Metadata = withHarnessNote(outcome.Metadata, "outside-folder access was attempted but failed")
+	outcome.Content = withModelNote(outcome.Content, "outside-folder access was attempted but failed")
 	return outcome
 }
 
@@ -1439,23 +1337,15 @@ func withHarnessNote(metadata map[string]any, note string) map[string]any {
 }
 
 func (r *Runner) callFileAsOperator(ctx context.Context, s *session.Session, name string, args map[string]any) tools.CallOutcome {
-	if r.toolActivity != nil {
-		r.toolActivity("started")
-		defer r.toolActivity("completed")
-	}
 	outcome := r.tools.CallAsOperatorOutcome(ctx, s, name, args)
 	if outcome.OK && strings.TrimSpace(outcome.Content) == "" {
 		outcome.Content = "the tool completed with no output"
 	}
-	outcome.OperatorContext = true
+	outcome.UserContext = true
 	return outcome
 }
 
 func (r *Runner) callDetailed(ctx context.Context, s *session.Session, name string, args map[string]any) (outcome tools.CallOutcome) {
-	if r.toolActivity != nil {
-		r.toolActivity("started")
-		defer r.toolActivity("completed")
-	}
 	return r.tools.CallDetailed(ctx, s, name, args)
 }
 

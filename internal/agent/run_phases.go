@@ -207,7 +207,6 @@ func (x *runState) start() runOutcome {
 		return x.stop("skills_disabled", config.SkillsDisabledMessage, 0)
 	}
 
-	x.s.MarkNetworkBoundaryStale(session.NetworkBoundary(r.cfg()))
 	workspaceOK, workspaceReason, workspaceChanged := x.s.EnsureWorkspace()
 	if workspaceChanged {
 		snapshot := x.s.Snapshot()
@@ -256,11 +255,7 @@ func (x *runState) start() runOutcome {
 	x.pinReady = true
 	r.beginFlight(x.s.ID, x.runID)
 	x.flightReady = true
-	if cfg := r.cfg(); cfg.Shell.OperatorContext {
-		log.Printf("tool identity: operator mode session=%s run=%s", x.s.ID, x.runID)
-	} else if !cfg.Shell.ServiceAccount.Enabled {
-		log.Printf("tool identity: process (service split disabled) session=%s run=%s", x.s.ID, x.runID)
-	}
+	log.Printf("tool identity: current user session=%s run=%s", x.s.ID, x.runID)
 	x.runCfg = r.cfg().Run
 	if x.runCfg.MaxWallClockSeconds <= 0 {
 		x.runCfg.MaxWallClockSeconds = config.DefaultMaxWallClockSeconds
@@ -382,8 +377,7 @@ func (x *runState) turnBoundary() runOutcome {
 	state.Turn = x.turn
 	x.s.SetRun(state)
 	x.s.RefreshImageCapability(settings, x.connection)
-	observedIdentity, missingIdentity := r.observeRequestIdentity(settings.Shell, x.s, x.runID)
-	x.capabilities = r.effectiveRequestCapabilities(x.ctx, x.s, x.connection, settings, x.scheduled, x.occurrence != nil, observedIdentity, missingIdentity)
+	x.capabilities = r.effectiveRequestCapabilities(x.ctx, x.s, x.connection, settings, x.scheduled, x.occurrence != nil)
 	x.enabled, x.toolNames = x.capabilities.enabled, x.capabilities.names
 	x.schemas, x.schemaReferences = x.capabilities.schemas, x.capabilities.references
 	x.points.offered(x.toolNames)
@@ -1130,7 +1124,7 @@ func (x *runState) runRawTool(item *runToolResult) {
 			r.setFlightTool(x.s.ID, x.runID, x.turn, item.durableCall, item.args)
 		}
 		outcome := r.executeTool(ctx, x.s, x.runID, item.call.ID, item.call.Name, item.args)
-		item.content, item.ok, item.operatorContext = outcome.Content, outcome.OK, outcome.OperatorContext
+		item.content, item.ok, item.operatorContext = outcome.Content, outcome.OK, outcome.UserContext
 		item.category, item.untrusted, item.metadata = outcome.Category, outcome.Untrusted, outcome.Metadata
 		item.attachments = outcome.Attachments
 		item.failureClass = outcome.FailureClass
@@ -1507,7 +1501,6 @@ func (x *runState) cleanupFinalBudget() {
 }
 func (x *runState) cleanupFileGrant() {
 	if x.fileReady {
-		x.r.lapseFileRunGrant(x.s, x.runID)
 	}
 }
 func (x *runState) cleanupShellGrants() {

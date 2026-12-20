@@ -21,7 +21,7 @@ func TestEffectiveRequestCapabilityMatrix37u(t *testing.T) {
 	chat := &session.Session{ID: "fixture-chat", Workspace: "workspace", ToolsEnabled: map[string]bool{
 		"image": true, "call_service": true, "visualization": true, "cronjob": true,
 	}}
-	ordinary := runner.effectiveRequestCapabilities(t.Context(), chat, &connection, cfg, false, false, false, false)
+	ordinary := runner.effectiveRequestCapabilities(t.Context(), chat, &connection, cfg, false, false)
 	media := "offline SVG"
 	if !hostplatform.Desktop {
 		media = "mark up raster images"
@@ -35,31 +35,20 @@ func TestEffectiveRequestCapabilityMatrix37u(t *testing.T) {
 		t.Fatal("the offline image offer describes a provider or multiple images")
 	}
 
-	cfg.Shell.ServiceAccount.Enabled = true
-	cfg.Shell.AllowedModelRanges = []string{"203.0.113.0/24"}
 	cfg.Approval.Mode = config.ApprovalModeOff
 	chat.Unattended = true
-	scheduled := runner.effectiveRequestCapabilities(t.Context(), chat, &connection, cfg, true, true, true, true)
-	if scheduled.Identity != promptIdentityUnavailable || !scheduled.Unattended ||
+	scheduled := runner.effectiveRequestCapabilities(t.Context(), chat, &connection, cfg, true, true)
+	if scheduled.Identity != promptIdentityUser || !scheduled.Unattended ||
 		!slices.Contains(scheduled.names, "schedule_state") || slices.Contains(scheduled.names, "cronjob") ||
 		!strings.Contains(scheduled.guidance, "Approvals are unavailable") || !strings.Contains(scheduled.guidance, "Routine policy approvals are off") {
 		t.Fatalf("unattended scope disagrees with its effective tools: %+v", scheduled.EffectiveRequestFacts)
 	}
-	if strings.Contains(scheduled.Network, "203.0.113.0") {
-		t.Fatal("the request included an unrelated approved range")
-	}
-	ready := runner.effectiveRequestCapabilities(t.Context(), chat, &connection, cfg, false, false, true, false)
-	if ready.Identity != promptIdentityService || !strings.Contains(ready.Network, "approved network ranges") || strings.Contains(ready.Network, "203.0.113.0") {
-		t.Fatalf("service scope came from a stale or excessive source: %+v", ready.EffectiveRequestFacts)
-	}
-
-	cfg.Shell.OperatorContext = true
 	cfg.Images.Provider = "comfyui"
 	cfg.Images.ComfyUI.URL = "http://127.0.0.1:1"
 	cfg.Images.ComfyUI.Workflow, cfg.Images.ComfyUI.PromptNode, cfg.Images.ComfyUI.OutputNode = "workflow-fixture", "input", "result"
 	chat.ParentSessionID, chat.ReadGrant = "fixture-parent", "https://service.example.test"
-	helper := runner.effectiveRequestCapabilities(t.Context(), chat, &connection, cfg, false, false, false, false)
-	if !helper.Helper || helper.Identity != promptIdentityOverride || !strings.Contains(helper.guidance, "one destination-bound read grant") {
+	helper := runner.effectiveRequestCapabilities(t.Context(), chat, &connection, cfg, false, false)
+	if !helper.Helper || helper.Identity != promptIdentityUser || !strings.Contains(helper.guidance, "one destination-bound read grant") {
 		t.Fatalf("helper role or identity missing: %+v", helper.EffectiveRequestFacts)
 	}
 	networkImage, _ := json.Marshal(helper.references["image"])
@@ -72,7 +61,7 @@ func TestEffectiveRequestCapabilityMatrix37u(t *testing.T) {
 		t.Fatalf("the helper obtained the unscoped tool reference: %s", grant)
 	}
 	chat.ToolsEnabled["image"] = false
-	next := runner.effectiveRequestCapabilities(t.Context(), chat, &connection, cfg, false, false, false, false)
+	next := runner.effectiveRequestCapabilities(t.Context(), chat, &connection, cfg, false, false)
 	if slices.Contains(next.names, "image") || next.references["image"] != nil || !strings.Contains(next.Media, "image tool is off") {
 		t.Fatal("a prior image offer survived a tool setting change")
 	}

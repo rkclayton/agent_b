@@ -773,7 +773,7 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 			credentialOrigin = credential.OriginOf(target)
 		}
 	}
-	detail.OperatorContext = operatorContext
+	detail.UserContext = operatorContext
 	request, err := http.NewRequestWithContext(ctx, method, target.String(), body)
 	if err != nil {
 		detail.Err = fmt.Errorf("build service request: %w", err)
@@ -1001,7 +1001,7 @@ func (c *CallService) callMCP(ctx context.Context, item *session.Session, name s
 			detail.Err = fmt.Errorf("MCP service %q: %w", name, err)
 			return detail
 		}
-		detail.OperatorContext = operator
+		detail.UserContext = operator
 		if headers == nil {
 			headers = make(http.Header)
 		}

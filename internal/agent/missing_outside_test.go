@@ -21,9 +21,9 @@ func TestAMissingOutsideReadRaisesNoCardAndNeitherDoTheTapes(t *testing.T) {
 	workspace := t.TempDir()
 	cfg := config.Defaults(workspace)
 	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
-	cfg.Shell.ServiceAccount.Enabled = false
+
 	cfg.Shell.TrustedFolders = append(cfg.Shell.TrustedFolders, config.TrustedFolder{Path: `C:\Go`, Source: "fixture"})
-	identity := tools.NewFileIdentity(nil)
+	identity := tools.NewFileBoundary()
 	identity.Configure(cfg)
 	shell := tools.NewShell(cfg.Shell)
 	shell.Configure(cfg)

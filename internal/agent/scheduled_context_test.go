@@ -20,7 +20,7 @@ func TestScheduledGuidanceTracksExecutionPolicy37i(t *testing.T) {
 	chat := &session.Session{ID: "fixture", Unattended: true}
 	ctx := session.WithScheduledRun(t.Context())
 	names := []string{"read_file", "shell", "run_script", "ask", "call_service"}
-	guidance := func(unavailable bool) string { return r.scheduledGuidance(ctx, chat, names, unavailable) }
+	guidance := func() string { return r.scheduledGuidance(ctx, chat, names) }
 	assertText := func(text, want string) {
 		t.Helper()
 		if !strings.Contains(text, want) {
@@ -28,37 +28,32 @@ func TestScheduledGuidanceTracksExecutionPolicy37i(t *testing.T) {
 		}
 	}
 
-	before := guidance(false)
+	before := guidance()
 	assertText(before, "Approvals are unavailable in unattended runs.")
 	assertText(before, "Routine policy approvals are off.")
 	assertText(before, "if this chat reads outside content")
 	assertText(before, "call_service aggregate")
 	chat.MarkOutsideContent("a web page")
-	assertText(guidance(false), "This chat has received outside content.")
+	assertText(guidance(), "This chat has received outside content.")
 
 	off := false
 	cfg.Shell.AskUntrustedOperator = &off
-	if strings.Contains(guidance(false), "received outside content") {
+	if strings.Contains(guidance(), "received outside content") {
 		t.Fatal("guidance ignored the explicit command confirmation setting")
 	}
 	cfg.Approval.Mode = config.ApprovalModeMutating
-	assertText(guidance(false), "normally asks before: shell, run_script.")
+	assertText(guidance(), "normally asks before: shell, run_script.")
 	cfg.Approval.Mode = config.ApprovalModeAll
-	all := guidance(false)
+	all := guidance()
 	assertText(all, "normally asks before: read_file, shell, run_script, call_service.")
 	if strings.Contains(all, "Saved JSON arithmetic uses") {
 		t.Fatal("guidance offered an approval-dependent alternative in approval mode all")
 	}
 	cfg.Approval.Mode = config.ApprovalModeOff
-	cfg.Shell.ServiceAccount.Enabled = true
-	unavailable := guidance(true)
-	assertText(unavailable, "The service identity is unavailable.")
-	if strings.Contains(unavailable, "Saved JSON arithmetic uses") {
-		t.Fatal("guidance offered a tool that requires an unavailable service identity")
-	}
+
 	assertText(scheduledPolicyDenial(ctx, chat), "run the step attended")
 	chat.Unattended = false
-	assertText(guidance(false), "can wait for approval in its chat")
+	assertText(guidance(), "can wait for approval in its chat")
 	if text := scheduledPolicyDenial(ctx, chat); text != "error: call denied by user" {
 		t.Fatalf("attended refusal wording changed: %s", text)
 	}

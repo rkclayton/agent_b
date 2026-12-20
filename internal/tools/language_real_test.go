@@ -52,7 +52,7 @@ func TestRealCodeServers(t *testing.T) {
 			cfg.Tools.Diagnostics = map[string][]string{fixture.ext: fixture.command}
 			manager := NewLanguageDiagnostics(NewShell(cfg.Shell), cfg.Tools.Diagnostics)
 			defer manager.Close()
-			identity := NewFileIdentity(nil)
+			identity := NewFileBoundary()
 			registry := New(identity.Wrap(NewCode(manager)))
 			registry.Configure(cfg)
 			chat := testSession(root, "code-real", "Fixture")

@@ -317,12 +317,9 @@ func (s *Server) modelInstallResources(parent context.Context, backend string) (
 	if s.detectLocal == nil {
 		return 0, 0, 0, errors.New("local detection is unavailable")
 	}
-	s.mu.RLock()
-	account := s.cfg.Shell.ServiceAccount.Account
-	s.mu.RUnlock()
 	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()
-	value, err := s.detectLocal(ctx, account)
+	value, err := s.detectLocal(ctx)
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("detect memory for model install: %w", err)
 	}

@@ -164,61 +164,6 @@ test("About exposes only build identity and exact clock values to screenshot mas
   assert.match(page, /checked <time class="settings-update-checked">never<\/time>/);
 });
 
-test("Security renders the LAN switch and detected confirmation list", () => {
-	const context = pageContext();
-	context.store.config.shell.allow_local_network = false;
-	context.hardeningStatus.detected_local_subnets = ["192.168.1.0/24"];
-	context.row = (label, value, _extra, hint) => `${label}:${value}${hint ? ` title=${hint}` : ""}`;
-	const page = securityPages(context);
-	assert.match(page, /Allow my local network/);
-	assert.match(page, /192\.168\.1\.0\/24/);
-	assert.doesNotMatch(page, /remain refused/i);
-	// The subnets ride the switch's own row rather than a block beneath it.
-});
-
-test("Security names each service identity state and offers only Set up or Repair", () => {
-	const cases = [
-		[{ state: "missing", exists: false, action: "Set up" }, /account not created[\s\S]*>Set up</],
-		[{ state: "missing_credential", exists: true, action: "Repair" }, /account exists · credential missing[\s\S]*>Repair</],
-		[{ state: "invalid_credential", exists: true, action: "Repair" }, /account exists · credential rejected[\s\S]*>Repair</],
-		[{ state: "ready", exists: true, action: "" }, /account and credential ready/],
-	];
-	for (const [status, expected] of cases) {
-		const context = pageContext();
-		context.serviceAccountStatus = { loaded: true, supported: true, administrator: false, ...status };
-		context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
-		context.selectedHardeningConnectionID = () => "local";
-		assert.match(securityPages(context), expected);
-	}
-});
-
-test("Security says when Windows policy blocks service identity setup", () => {
-	const context = pageContext();
-	context.serviceAccountStatus = {
-		loaded: true, supported: true, exists: false, state: "missing",
-		execution_policy_message: "Windows policy on this machine disables PowerShell scripts (AllSigned, set by MachinePolicy); the service identity cannot be set up here",
-	};
-	assert.match(securityPages(context), /Windows policy on this machine disables PowerShell scripts \(AllSigned, set by MachinePolicy\); the service identity cannot be set up here/);
-});
-
-test("Security restores the service identity toggle and names a locked Repair dead end", () => {
-	const context = pageContext();
-	context.toggle = (path, label, value) => `${path}:${label}:${value}`;
-	context.serviceAccountStatus = { loaded: true, supported: true, administrator: false, exists: true, state: "locked_out", action: "Repair" };
-	context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
-	context.selectedHardeningConnectionID = () => "local";
-	context.standingGrants = [{ id: "folder:C:\\work", kind: "folder", subject: "C:\\work" }];
-	const page = securityPages(context);
-	// Item 2np (a): the toggle is no longer a Save draft — it is the setup, and it acts
-	// at once. Saving it was refused by the server with a pointer to "its Security setup
-	// flow", which is the message the operator met when he simply turned it on.
-	assert.match(page, /data-action="service-identity-toggle"/);
-	assert.doesNotMatch(page, /shell\.service_account\.enabled:Service identity/);
-	assert.match(page, /account locked out · wait, then Repair/);
-	assert.match(page, /Repair unavailable — account locked out/);
-	assert.match(page, /data-action="setup-service-account" disabled/);
-});
-
 test("Phone shows Paired phone and keeps paired access collapsed until opened 2pl 36b", () => {
 	const context = pageContext();
 	context.brokerStatus = { state: "holding", paired_device: "Phone" };
@@ -495,88 +440,6 @@ test("the shared anchored confirmation follows the control while Settings scroll
 
 // (c) and (d): identity off with the account there is not an error, and the words say
 // what is true.
-test("identity off with the account present is not an error", () => {
-  const context = pageContext();
-  context.serviceAccountStatus = { loaded: true, supported: true, administrator: false, exists: true, state: "disabled" };
-  context.store.config.shell.service_account = { enabled: false, account: "agentb-svc" };
-  context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
-  context.selectedHardeningConnectionID = () => "local";
-  const page = securityPages(context);
-  assert.match(page, /account exists · identity off/, "the account row still says the account is not created");
-  assert.doesNotMatch(page, /account not created/);
-  // (d): nothing red, and the setup panel is closed.
-  assert.doesNotMatch(page, /lamp alarm/);
-  assert.doesNotMatch(page, /<details class="settings-advanced" open>/);
-});
-
-// (c): every state the server can return has its own words, and "account not created"
-// belongs to exactly one of them.
-test("every service identity state has its own words", () => {
-  const states = ["unsupported", "administrator", "locked_out", "missing", "missing_credential", "invalid_credential", "disabled", "credential_check_failed", "ready"];
-  const seen = new Map();
-  for (const state of states) {
-    const context = pageContext();
-    context.serviceAccountStatus = { loaded: true, supported: state !== "unsupported", administrator: state === "administrator", exists: state !== "missing", state };
-    context.store.config.shell.service_account = { enabled: state === "ready", account: "agentb-svc" };
-    context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
-    context.selectedHardeningConnectionID = () => "local";
-    const page = securityPages(context);
-    const line = /agentb-svc[^<]*/.exec(page)?.[0] ?? (state === "unsupported" ? "available only on Windows" : "");
-    assert.ok(line.trim(), `${state} renders no account line`);
-    assert.doesNotMatch(line, /undefined/, `${state} renders a placeholder`);
-    seen.set(state, line.trim());
-  }
-  const notCreated = [...seen].filter(([, line]) => /account not created/.test(line)).map(([state]) => state);
-  assert.deepEqual(notCreated, ["missing"], `"account not created" is shown for ${notCreated.join(", ")}`);
-  // No two states share a line: a word that covers two states cannot be acted on.
-  assert.equal(new Set(seen.values()).size, seen.size, `two states share their words: ${JSON.stringify([...seen])}`);
-});
-
-// (a) and (b): the toggle is the setup, and a failure is ONE sentence under it.
-test("the toggle is the setup and its failure is one sentence in one place", () => {
-  const context = pageContext();
-  context.serviceAccountStatus = { loaded: true, supported: true, administrator: false, exists: true, state: "disabled" };
-  context.store.config.shell.service_account = { enabled: false, account: "agentb-svc" };
-  context.serviceAccountMessage = "the account was provisioned but its protections were not applied: network policy NOT applied";
-  context.serviceAccountAlarm = true;
-  context.serviceAccountLog = "C:\\path\\service-identity.log";
-  context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
-  context.selectedHardeningConnectionID = () => "local";
-  const page = securityPages(context);
-  // It acts at once; it is not a Save draft with a path.
-  assert.match(page, /data-action="service-identity-toggle"/);
-  assert.doesNotMatch(page, /data-path="shell\.service_account\.enabled"/);
-  // Exactly one copy of the sentence, and the log path beside it as secondary text.
-  // Visible copies, not the tooltip the same element carries in its title attribute.
-  const copies = [...page.matchAll(/>[^<]*protections were not applied/g)].length;
-  assert.equal(copies, 1, `the failure is shown ${copies} times`);
-  assert.match(page, /service-identity\.log/);
-  // (e): nothing names a control this page does not render.
-  for (const missing of [/Reset password/, /Security setup flow/]) {
-    assert.doesNotMatch(page, missing, "the section names a control or a flow that is not here");
-  }
-});
-
-test("service identity shows truthful per-step outcomes and an openable log link", () => {
-  const context = pageContext();
-  context.serviceAccountStatus = { loaded: true, supported: true, administrator: false, exists: true, state: "disabled" };
-  context.store.config.shell.service_account = { enabled: false, account: "agentb-svc" };
-  context.serviceAccountMessage = "service identity not set up";
-  context.serviceAccountAlarm = true;
-  context.serviceAccountLog = "C:\\Temp\\service-identity.log";
-  context.serviceAccountSteps = [
-    "account — PASS",
-    "protections — PASS",
-    "network — FAILED exit 1: DRIFT RemoteAddress",
-  ];
-  context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
-  context.selectedHardeningConnectionID = () => "local";
-  const page = securityPages(context);
-  for (const line of context.serviceAccountSteps) assert.match(page, new RegExp(line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  assert.match(page, /<a[^>]+href="file:\/\/\/C:\/Temp\/service-identity\.log"[^>]*>open log<\/a>/i);
-  assert.doesNotMatch(page, /network[^<]*applied[^<]*exit 1/i);
-});
-
 test("a broker refusal shows its code and detail with the pairing log link", () => {
   const context = pageContext();
   context.brokerStatus = { state: "not paired", last_error: "refused by the broker — malformed: pairing_id", log_path: "C:\\Data\\logs\\pairing.log" };
@@ -588,24 +451,6 @@ test("a broker refusal shows its code and detail with the pairing log link", () 
 
 // (e), as a rule rather than one example: every failure sentence the setup path can
 // produce is checked against the controls the section actually renders.
-test("no service identity message names a control the section does not render", () => {
-  const context = pageContext();
-  context.serviceAccountStatus = { loaded: true, supported: true, administrator: false, exists: true, state: "disabled" };
-  context.store.config.shell.service_account = { enabled: false, account: "agentb-svc" };
-  context.connectionList = () => [{ id: "local", label: "Local", base_url: "http://127.0.0.1:8080" }];
-  context.selectedHardeningConnectionID = () => "local";
-  const rendered = securityPages(context);
-  const controls = new Set([...rendered.matchAll(/data-action="([a-z-]+)"/g)].map((match) => match[1]));
-  assert.ok(controls.has("service-identity-toggle") && controls.has("setup-service-account"), [...controls].join(", "));
-  // The words the server can send, read from the source rather than imagined.
-  const source = fs.readFileSync(new URL("../../internal/web/service_account.go", import.meta.url), "utf8");
-  const named = [...source.matchAll(/use ([A-Z][A-Za-z ]+?) (?:before|to)/g)].map((match) => match[1].trim());
-  assert.deepEqual(named, [], `a failure text names ${named.join(", ")}, which is not a control on this page`);
-});
-
-// Item 2px CHECKS 2, 3 and 5: Edit shows every field before any Test or chosen
-// model; the server's three models fill the picker; the lamp and word are the
-// health state, shown once in the row that is also the form's head.
 test("the connection form is whole before a Test and its models come from the server", () => {
   const context = pageContext();
   const connection = { id: "acme", label: "acme", base_url: "http://acme:8080/", model: "alpha", api_key: "", context: { n_ctx: 32768, reserve_output: 8192 }, reasoning: { enabled: false, control: "auto", preserve: false }, sampling: { thinking: {}, nonthinking: {} }, capabilities: {} };

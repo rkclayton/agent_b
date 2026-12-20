@@ -270,7 +270,7 @@ func (r *Runner) InspectPrompt(original *session.Session, agentID, mode string) 
 		return PromptInspection{}, errors.New("The selected agent has no available model.")
 	}
 	model := connectionWithProfileThinking(*connection, *profile)
-	capabilities := r.effectiveRequestCapabilities(context.Background(), chat, &model, settings, chat.Origin == "scheduled", false, false, false)
+	capabilities := r.effectiveRequestCapabilities(context.Background(), chat, &model, settings, chat.Origin == "scheduled", false)
 	disabled := settings.AgentSkillsDisabled(agentID)
 	skillIndex := ""
 	if catalog, ok := r.skills.(interface{ CachedSkillIndex(string) string }); ok && !disabled {

@@ -23,7 +23,7 @@ func TestOperatorConfirmationProtectsShellAndScriptAfterUntrustedInput(t *testin
 			root := t.TempDir()
 			cfg := config.Defaults(root)
 			cfg.Approval.Mode = config.ApprovalModeOff
-			cfg.Shell.OperatorContext = true
+
 			command := "Set-Content -LiteralPath 'review-marker.txt' -Value 'approved' -Encoding UTF8"
 			if runtime.GOOS != "windows" {
 				cfg.Shell.Command = []string{"sh", "-c"}
@@ -114,25 +114,6 @@ func TestOperatorConfirmationProtectsShellAndScriptAfterUntrustedInput(t *testin
 			}
 			checkAbsent()
 			chat.Unattended = false
-			cfg.Shell.OperatorContext = false
-			cfg.Shell.ServiceAccount.Enabled = true
-			shell.Configure(cfg)
-			runner.grantIdentityChat(chat.ID, "run", identityKind(name))
-			standingCtx, cancelStanding := context.WithTimeout(t.Context(), 10*time.Second)
-			doneStanding := make(chan tools.CallOutcome, 1)
-			go func() { doneStanding <- runner.executeTool(standingCtx, chat, "run", "standing", name, args) }()
-			standingCard := waitOperatorCard(t, standingCtx, eventCh)
-			standingID := standingCard.Data.(map[string]any)["call_id"].(string)
-			if err := runner.gate.Decide(chat.ID, standingID, "deny"); err != nil {
-				t.Fatal(err)
-			}
-			if outcome := <-doneStanding; outcome.OK {
-				t.Fatalf("the standing identity grant bypassed review: %+v", outcome)
-			}
-			cancelStanding()
-			checkAbsent()
-			cfg.Shell.ServiceAccount.Enabled = false
-			shell.Configure(cfg)
 			retryCtx, cancelRetry := context.WithTimeout(t.Context(), 10*time.Second)
 			doneRetry := make(chan tools.CallOutcome, 1)
 			go func() {
@@ -188,7 +169,7 @@ func TestOperatorConfirmationChatChoice(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
 	cfg.Approval.Mode = config.ApprovalModeOff
-	cfg.Shell.OperatorContext = true
+
 	command := "Set-Content -LiteralPath 'chat-marker.txt' -Value 'ran' -Encoding UTF8"
 	if runtime.GOOS != "windows" {
 		cfg.Shell.Command = []string{"sh", "-c"}
@@ -231,7 +212,7 @@ func TestOperatorConfirmationChatChoice(t *testing.T) {
 	if !chat.UntrustedConfirmOff() {
 		t.Fatal("chat choice was not recorded on the chat")
 	}
-	if runner.hasIdentityChatGrant(chat.ID, "commands") || runner.hasPolicyChatGrant(chat.ID, outsideFolderChatGrant) {
+	if runner.hasPolicyChatGrant(chat.ID, outsideFolderChatGrant) {
 		t.Fatal("chat choice granted more than this confirmation")
 	}
 	decided := false

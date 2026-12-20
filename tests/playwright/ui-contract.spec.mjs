@@ -275,11 +275,8 @@ test("33a shows scheduled text on demand and tracks operator expiry", async ({ b
   });
   const { page } = fixture;
   const entries = [{ type: "user", key: "message:scheduled-ask-r1", text: "Fixture job\n\nDaily fixture prompt.", scheduled_text_available: true }];
-  const first = "2026-01-01T16:40:00Z", extended = "2026-01-01T16:45:00Z";
-  const identity = expiry => ({ operator_context: !!expiry, operator_context_expires_at: expiry });
-  const expected = async expiry => `Turns off at ${await page.evaluate(value => new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), expiry)}, or when Agent_b restarts`;
   try {
-    await fixture.emit(entries, true, { origin: "scheduled" }, undefined, identity(first));
+    await fixture.emit(entries, true, { origin: "scheduled" });
     const caret = page.getByText("Sent to the model", { exact: true });
     await expect(caret).toBeVisible();
     expect(reads).toBe(0);
@@ -287,18 +284,6 @@ test("33a shows scheduled text on demand and tracks operator expiry", async ({ b
     await expect.poll(() => page.locator(".chat-scheduled-text pre").textContent()).toBe(sent);
     expect(reads).toBe(1);
     await page.screenshot({ path: testInfo.outputPath("scheduled-text.png") });
-    await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "permissions" } })));
-    const caption = page.locator(".settings-run-as-you-caption");
-    await expect(caption).toHaveText(await expected(first));
-    await fixture.emit(entries, true, { origin: "scheduled" }, undefined, identity(extended));
-    await expect(caption).toHaveText(await expected(extended));
-    for (const width of [304, 1280, 1920]) {
-      await page.setViewportSize({ width, height: width === 304 ? 480 : 900 });
-      expect(await caption.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-      await page.screenshot({ path: testInfo.outputPath(`operator-expiry-${width}.png`) });
-    }
-    await fixture.emit(entries, true, { origin: "scheduled" }, undefined, identity(""));
-    await expect(page.getByRole("button", { name: "Run as you off", exact: true }).first()).toHaveAttribute("aria-pressed", "false");
   } finally { await fixture.context.close(); }
 });
 

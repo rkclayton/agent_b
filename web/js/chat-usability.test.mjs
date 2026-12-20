@@ -17,7 +17,7 @@ const settings = (await Promise.all([
 ].map((name) => readFile(new URL(`./${name}`, import.meta.url), "utf8")))).join("\n");
 const consoleHTML = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const pageSources = { app, chat, shell, settings, repositories: await readFile(new URL("./repositories.js", import.meta.url), "utf8"), timeline: await readFile(new URL("./timeline.js", import.meta.url), "utf8") };
-const serverFiles = ["server_actions.go", "server_sessions.go", "server_connections.go", "agent_connection.go", "agents.go", "attachments.go", "chats.go", "chat_mirror.go", "credentials_endpoint.go", "files.go", "hardening.go", "measure.go", "notifications.go", "operator_files.go", "profiles.go", "service_account.go", "skills.go", "telemetry.go", "update.go", "broker_endpoint.go"];
+const serverFiles = ["server_actions.go", "server_sessions.go", "server_connections.go", "agent_connection.go", "agents.go", "attachments.go", "chats.go", "chat_mirror.go", "credentials_endpoint.go", "files.go", "measure.go", "notifications.go", "operator_files.go", "profiles.go", "skills.go", "telemetry.go", "update.go", "broker_endpoint.go"];
 const serverSources = Object.fromEntries(await Promise.all(serverFiles.map(async (name) => [name, await readFile(new URL(`../../internal/web/${name}`, import.meta.url), "utf8")])));
 
 test("every page request body stays inside its route contract", () => {
@@ -26,16 +26,16 @@ test("every page request body stays inside its route contract", () => {
     "agents|action,id,source_id,name,prompt,private|action,id,source_id,name,prompt,tools,private|app|agents.go",
     "tools/:id|agent_id,enabled|agent_id,enabled|settings|server_actions.go", "stats/:id/clear|confirm|confirm|app|server_actions.go", "agents/:id/memory/flush|workspace,confirm|workspace,confirm|app|server_actions.go",
     "approve|session_id,call_id,decision|session_id,call_id,decision|app,chat|server_actions.go", "sessions/:id/rebind|||chat|server_sessions.go",
-    "open-folder|session_id,path,scope|session_id,path,scope|chat,timeline|files.go", "open-file|session_id,path,scope|session_id,path,scope|chat|files.go", "service-account|action,connection_id,allow_local_network,local_subnets|action,connection_id,allow_local_network,local_subnets|chat,settings|service_account.go",
+    "open-folder|session_id,path,scope|session_id,path,scope|chat,timeline|files.go", "open-file|session_id,path,scope|session_id,path,scope|chat|files.go",
     "update|action,session_id|action,session_id|chat,settings|update.go", "message|session_id,text,attachments|session_id,text,attachments|chat|server_actions.go", "attachments/stop|upload_id|upload_id|chat|attachments.go", "speech/stop|||chat|server_actions.go",
     "connections/:id/probe||base_url,model,api_key,request_timeout_s|chat|server_connections.go", "connections/:id/probe|base_url,model,api_key,request_timeout_s|base_url,model,api_key,request_timeout_s|settings|server_connections.go", "connections/:id/models|base_url,api_key|base_url,api_key|settings|server_connections.go",
     "chat-mirror/take|chat_id|chat_id|chat|chat_mirror.go", "chats/delete-all|confirm|confirm|settings|chats.go", "connections/:id/key|||settings|server_connections.go",
-    "config|shell,connections|shell,connections|chat,settings|server_connections.go",
+    "config|shell,connections|shell,connections|settings|server_connections.go",
     "profiles|action,name,new_name|action,name,new_name|settings|profiles.go", "skills|action,name,enabled,path,include|action,name,enabled,path,include|settings|skills.go", "agent-memory/remove|agent_id,note,confirm,reference,session_id|agent_id,note,confirm,reference,session_id|settings|server_sessions.go",
     "standing-grants|id|id|settings|server_actions.go", "operator-files|action,confirm,dir,cleanup,confirm_cleanup|action,confirm,dir,cleanup,confirm_cleanup|settings|operator_files.go",
     "eval/measure|connection_id|connection_id|settings|measure.go", "connections/:id/recommended|||settings|server_connections.go", "broker|action|action|settings|broker_endpoint.go", "credentials|action,name,origin,header,secret,tenant,client_id,scopes|action,name,origin,header,secret,tenant,client_id,scopes|settings|credentials_endpoint.go",
-    "sign-in-start|enabled|enabled|settings|server_actions.go", "hardening|action,connection_id,allow_local_network,local_subnets|action,connection_id,allow_local_network,local_subnets|settings|hardening.go", "notifications|action,url|action,url|settings|notifications.go",
-    "shell-credential|action,password|action,password|settings|server_connections.go", "sessions/:id|label,agent_id,connection_id|label,agent_id,connection_id|shell,settings|server_sessions.go", "connections/:id/duplicate|id,label|id,label|settings|server_connections.go",
+    "sign-in-start|enabled|enabled|settings|server_actions.go", "notifications|action,url|action,url|settings|notifications.go",
+    "sessions/:id|label,agent_id,connection_id|label,agent_id,connection_id|shell,settings|server_sessions.go", "connections/:id/duplicate|id,label|id,label|settings|server_connections.go",
     "sessions|label,connection_id,agent_id,repository|label,connection_id,agent_id,source_session_id,role,repository|shell,settings,repositories|server_sessions.go", "sessions/:id/reopen|||shell,chat|server_sessions.go", "sessions/:id/reset|||settings|server_sessions.go",
     "host-window|action,title|action,title|shell|server_actions.go", "chats/tree|action,parent,name,path,id,folder,pinned|action,parent,name,path,id,folder,pinned|shell|chats.go", "header-state|state,reason_code|state,reason_code|shell|telemetry.go",
     "repositories|path|path|repositories|server_sessions.go",
@@ -225,27 +225,10 @@ test("the transcript status precedes queued messages and owns pending and unreac
 	assert.doesNotMatch(chat, /model busy · \$\{busy\.host/);
 	assert.match(chat, /session\.connection_id \|\| session\.b_connection/);
   assert.doesNotMatch(chat, /queued \(\$\{queued\}\)/);
-  assert.match(chat, /\["Run as you", expiry\]\.filter\(Boolean\)\.join\(" · "\)/);
   assert.match(chat, /!\["operator\.context", "message\.queued", "run\.queued"\]\.includes\(/);
   assert.match(chat, /log\.insertBefore\(statusLine, queued\)/);
   assert.match(css, /\.chat-live-status \{[^}]*max-width:calc\(100% - 8px\)[^}]*min-width:0/);
   assert.match(css, /\.chat-resize-handle \{ height:4px; min-height:4px; cursor:row-resize/);
-});
-
-test("Operator mode lives only in Settings Permissions as one row 30v", () => {
-  assert.match(settings, /Run everything as me for 20 minutes/);
-  assert.match(settings, /row\("run as me", /);
-  assert.match(settings, /data-action="operator-context"/);
-  assert.match(settings, /"shell\.identity",\s*"operator\.context",\s*"shell\.credential"/);
-  assert.match(settings, /const enabled = !\(store\.config\.shell\?\.operator_context \?\? store\.shell_identity\?\.operator_context\);[\s\S]*api\("\/api\/config", \{shell:\{operator_context:enabled\}\}\)/);
-  assert.match(settings, /const connectionList = \(\) => Array\.isArray\(store\.connections\) \? store\.connections : \[\]/);
-  assert.doesNotMatch(shell, /shell-operator-status/);
-});
-
-test("an unprovisioned refusal offers setup or the timed operator window", () => {
-  assert.match(chat, /Set up now \(one Windows prompt\)/);
-  assert.match(chat, /Run as you for 20 minutes/);
-  assert.match(chat, /api\("\/api\/config", \{ shell: \{ operator_context: true \} \}\)/);
 });
 
 test("Chat navigation owns Escape and Settings commits its active field on leaving", () => {

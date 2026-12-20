@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"harness/internal/config"
-	"harness/internal/hostplatform"
 	"harness/internal/session"
 )
 
@@ -28,7 +27,7 @@ func TestOutsideReadsInScriptsAndCommandsRaiseTheCardWithNoServiceIdentity(t *te
 	requireWindowsPathFixture(t)
 	root := t.TempDir()
 	cfg := config.Defaults(root)
-	cfg.Shell.ServiceAccount.Enabled = false
+
 	shell := NewShell(cfg.Shell)
 	shell.Configure(cfg)
 	item := &session.Session{ID: "walk", Workspace: root}
@@ -125,7 +124,7 @@ func TestSkillScriptsReadAndCopyOutWhileEveryRelativeWriteIsClassified2vh(t *tes
 	}
 	item := &session.Session{ID: "skill-run", Role: "b", Workspace: workspace, SkillsRoot: skillsRoot}
 	cfg := config.Defaults(workspace)
-	cfg.Shell.ServiceAccount.Enabled = false
+
 	shell := NewShell(cfg.Shell)
 	shell.Configure(cfg)
 	out := filepath.Join(workspace, "output")
@@ -153,31 +152,6 @@ func TestSkillScriptsReadAndCopyOutWhileEveryRelativeWriteIsClassified2vh(t *tes
 
 // With the service identity on, the OS decides; the literal-path card is not
 // raised (behaviour unchanged).
-func TestOutsidePathCardIsNotRaisedWithTheServiceIdentityOn(t *testing.T) {
-	root := t.TempDir()
-	cfg := config.Defaults(root)
-	cfg.Shell.ServiceAccount.Enabled = true
-	shell := NewShell(cfg.Shell)
-	shell.Configure(cfg)
-	shell.SetCredentialStore(presentShellCredential{})
-	started := false
-	shell.startServiceInput = func(string, []string, string, []string, config.ShellServiceAccount, []byte, []byte, *lockedBuffer) (runningShellProcess, error) {
-		started = true
-		return completedShellProcess{}, nil
-	}
-	source := `[System.IO.File]::ReadAllLines("C:\Windows\win.ini")`
-	if !hostplatform.Desktop {
-		source = "cat /etc/hosts"
-	}
-	detail := NewRunScript(shell).CallDetailed(context.Background(), &session.Session{ID: "svc", Workspace: root}, map[string]any{"language": hostplatform.ScriptLanguage, "source": source})
-	if detail.OperatorOverrideReason != "" || !started {
-		t.Fatalf("with the service identity on the script runs under that identity: %+v started=%t", detail, started)
-	}
-}
-
-// v0.69.0/W12 cold review: a climb written as an absolute path, a text file
-// dressed as an executable, a .bat file's text, and a fourth path behind three
-// all reach the card; a real executable's path still does not.
 func TestOutsidePathsSeeClimbsFakeExecutablesAndEveryPath(t *testing.T) {
 	requireWindowsPathFixture(t)
 	root := t.TempDir()

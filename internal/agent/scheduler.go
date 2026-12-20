@@ -998,6 +998,9 @@ func (s *Scheduler) publishRunStoppedLocked(sessionID, runID, reason, detail str
 	if s.runner != nil {
 		if points, ok := s.runner.stopping.take(sessionID, runID); ok {
 			data["stopping_points"] = points.record()
+			if reason == "length" && points.advice != nil {
+				data["model_advice"] = points.advice
+			}
 			data["tools_called"] = points.toolsCalledRecord() // item 36s (e)
 			if strings.HasPrefix(reason, "aborted_") && points.HelpersKept+points.HelpersCancelled > 0 {
 				data["helpers_kept"] = points.HelpersKept

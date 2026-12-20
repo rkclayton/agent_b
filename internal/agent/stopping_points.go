@@ -17,6 +17,7 @@ type stoppingPoints struct {
 	SharesPct              []int `json:"shares_pct"`            // the context's share of the usable window at each
 	HelpersKept            int   `json:"-"`
 	HelpersCancelled       int   `json:"-"`
+	advice                 map[string]any
 	lastWasEdit            bool
 	todoDone               int
 	// item 36s (e): each tool offered in the run and whether it was called at least once; tool

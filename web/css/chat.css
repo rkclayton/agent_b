@@ -1655,3 +1655,6 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 
 .chat-list-panel.resizing .chat-list-row .chat-list-more{visibility:hidden;}
 .chat-list-panel.resizing .chat-list-row{cursor:ew-resize;}
+
+.approval-card.command-card.model-advice { padding:8px 10px; }
+.approval-card.command-card.model-advice > .command-say { color:var(--ink); font:var(--ct)/var(--lead-tight) var(--chat-face,var(--sans)); }

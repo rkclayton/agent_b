@@ -995,6 +995,10 @@ func (x *runState) readAnswer() runOutcome {
 			// marked truncated, so the Continue action on the stop card has
 			// something to continue from instead of the run being thrown away.
 			detail := truncationDetail(x.connection, x.response, x.request.MaxTokens)
+			x.points.advice = lengthContextAdvice(x.connection, x.response, x.request.MaxTokens)
+			if x.points.advice == nil {
+				x.points.advice = repetitionAdvice(x.connection, x.response, x.request)
+			}
 			if x.occurrence == nil {
 				r.keepTruncatedAnswer(x.ctx, x.s, x.runID, x.connection, x.response, x.turn, x.currentReasoning)
 			}

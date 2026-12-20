@@ -1956,6 +1956,84 @@ function answeredQuestion(entry) {
   return entry?.decision === "answered" && entry.event?.type === "approval.required" && entry.event.data?.kind === "question";
 }
 
+function modelAdviceCard(message, primary, secondary, action, resolved = () => {}) {
+    const card = document.createElement("section");
+    card.className = "approval-card chat-approval command-card model-advice";
+    const line = document.createElement("span"); line.className = "command-say"; line.textContent = message;
+    const buttons = document.createElement("div"); buttons.className = "approval-actions command-actions";
+    const yes = document.createElement("button"), no = document.createElement("button");
+    yes.textContent = primary; yes.className = "go"; no.textContent = secondary; no.className = "no";
+    yes.onclick = async () => { yes.disabled = true; try { await action(); resolved(); card.remove(); } catch (error) { line.textContent = error.message; yes.disabled = false; } };
+    no.onclick = () => { resolved(); card.remove(); };
+    if (primary) buttons.append(yes); buttons.append(no); card.append(line, buttons); return card;
+}
+
+const compactionAdvice = new Map();
+let shownCompactionAdvice = null;
+function observeCompactionAdvice(session, entry) {
+    if (store.replay || !session?.id || entry.event?.type !== "compaction") return;
+    const time = Date.parse(entry.event.ts || "");
+    if (!Number.isFinite(time) || Date.now()-time > 600000) return;
+    let state = compactionAdvice.get(session.id);
+    if (!state) {
+        if (compactionAdvice.size >= 256) compactionAdvice.delete(compactionAdvice.keys().next().value);
+        state = {last:0,seq:0,times:[],node:null,connectionID:session.connection_id}; compactionAdvice.set(session.id,state);
+    }
+    if (state.connectionID !== session.connection_id) { state.node?.remove(); state.node=null; state.times=[]; state.connectionID=session.connection_id; }
+    if (time < state.last || time === state.last && (entry.event.seq || 0) <= state.seq) return;
+    state.last = time; state.seq=entry.event.seq || 0;
+    state.times = state.times.filter(previous=>time-previous<=600000).slice(-63); state.times.push(time);
+    if (state.times.length<3 && !state.node) return;
+    const id = session.connection_id;
+    const model = (store.connections?.length ? store.connections : store.config.connections || []).find(model=>model.id===id);
+    const set = Number(model?.context?.n_ctx || 0);
+    const health = store.connection_health?.[id];
+    const available = health?.window_current ? Number(health.window || 0) : Number(model?.capabilities?.n_ctx || 0);
+    const elapsed=Math.max(1,Math.round((time-state.times[0])/60000));
+    const suggestion=available>set && set>0 ? available : 0;
+    const line=`Compacted ${state.times.length} times in ${elapsed} min — this model is set to ${set.toLocaleString()}.`;
+    const message=line+(suggestion ? ` More context is available.` : ` Try a smaller task or a model with more context.`);
+    if (state.node) { state.node.querySelector(".command-say").textContent=message; return; }
+    const resolved=()=>{state.node=null;state.times=[];};
+    state.node=modelAdviceCard(message,suggestion?`Set to ${suggestion.toLocaleString()}`:"","Dismiss",()=>api("/api/config",{connections:[{id,context:{n_ctx:suggestion}}]}),resolved);
+    state.node.classList.add("compaction-advice");
+}
+
+function renderCompactionAdvice(session) {
+    const next = compactionAdvice.get(session?.id)?.node || null;
+    if (shownCompactionAdvice === next) return;
+    shownCompactionAdvice?.remove(); shownCompactionAdvice=next;
+    if (next) pendingApproval.before(next);
+}
+
+function contextAdviceCard(data) {
+    const advice = data.model_advice;
+    if (advice?.repeated_reasoning) {
+        const elapsed = advice.thinking_ms >= 60000 ? `${Math.round(advice.thinking_ms / 60000)} min` : formatDuration(advice.thinking_ms);
+        const line = `Thought for ${elapsed} without answering, repeating itself.`;
+        if (!advice.presence_penalty) { const note=document.createElement("span");note.textContent=line;return note; }
+        const mode=advice.thinking ? "thinking" : "nonthinking";
+        return modelAdviceCard(`${line} Set a repetition penalty of 1.5 for this model?`, "Set", "Leave it", ()=>api("/api/config",{connections:[{id:advice.connection_id,sampling:{[mode]:{presence_penalty:1.5,from:{presence_penalty:"user"}}}}]}));
+    }
+    if (!advice?.suggest_context) return null;
+    const { connection_id, set_context, server_context, suggest_context } = advice;
+    return modelAdviceCard(`Set context ${set_context.toLocaleString()} · server limit about ${server_context.toLocaleString()}.`, `Set to ${suggest_context.toLocaleString()}`, "Leave it", () => api("/api/config", { connections:[{id:connection_id,context:{n_ctx:suggest_context}}] }));
+}
+
+function readyModelAdviceCard(session) {
+    const models = store.connections?.length ? store.connections : store.config.connections || [];
+    const ready = models.filter(model => model.id !== session.connection_id && store.connection_health?.[model.id]?.lamp === "ready");
+    if (!ready.length) return null;
+    const recent = Object.values(store.sessions).filter(chat => ready.some(model => model.id === chat.connection_id))
+        .sort((a,b)=>Date.parse(b.last_activity || b.created_at || 0)-Date.parse(a.last_activity || a.created_at || 0));
+    const model = ready.find(model => model.id === recent[0]?.connection_id) || ready[0];
+    const name = model.model || model.label || model.id;
+    return modelAdviceCard(`This chat's model isn't answering. ${name} is ready.`, `Switch this chat to ${name}`, "Wait", async () => {
+        const result = await api(`/api/sessions/${encodeURIComponent(session.id)}`, {model:model.id});
+        if (result.session) reduce({type:"snapshot",data:{sessions:{...store.sessions,[session.id]:{...session,...result.session}}}});
+    });
+}
+
 function renderNotice(session, entry) {
   const viewKey = viewKeyFor(entry);
   const fingerprint = JSON.stringify(entry);
@@ -1995,6 +2073,11 @@ function renderNotice(session, entry) {
 	setAttribute(view.row, "data-entry-key", entry.key);
 	setAttribute(view.row, "aria-label", agentAuthor(session, entryRole(entry)));
   const reason = entry.event?.data?.reason;
+  if (!store.replay && ["length","model_unreachable"].includes(reason) && session.run?.status === "idle" && session.run.last_run_id === (entry.event.run_id || entry.run_id) && !view.advice) {
+    view.advice = reason === "length" ? contextAdviceCard(entry.event.data || {}) : readyModelAdviceCard(session);
+    if (view.advice) view.row.append(view.advice);
+  }
+  if (view.advice) view.advice.hidden = session.run?.status !== "idle" || session.run.last_run_id !== (entry.event.run_id || entry.run_id);
   if (view.continueStream) {
     const available = !store.replay && session.runnable && !session.read_only_history &&
       !(session.origin === "phone" && session.owner === "phone") &&
@@ -2008,6 +2091,7 @@ function renderNotice(session, entry) {
 }
 
 function noticeContent(session, entry, actionable) {
+  observeCompactionAdvice(session, entry);
   const event = entry.event;
   const content = document.createElement("div");
   content.className = "chat-content";
@@ -2274,6 +2358,7 @@ async function loadMicAvailability() {
 }
 
 function renderComposer(session) {
+  renderCompactionAdvice(session);
   const empty = showsChatWelcome(session);
   const newDraft = !session && store.loaded && !store.replay && !!store.config.agents?.length;
   const start = newDraft || (empty && session.runnable && !session.pending_approval && !isRunning(session));

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -273,5 +274,41 @@ func TestProfileEffortOverlaysOnlyWhenTheConnectionAcceptsIt2y1(t *testing.T) {
 	}
 	if !connectionWithProfileThinking(base, config.Agent{Thinking: false, Effort: "low"}).Reasoning.Enabled {
 		t.Fatal("agent overrode the selected model thinking setting")
+	}
+}
+
+func TestServerWallOffersOnlyMeasuredContext3b5(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"partial"},"finish_reason":"length"}],"usage":{"prompt_tokens":96000,"completion_tokens":2304,"total_tokens":98304}}`)
+	}))
+	defer server.Close()
+	connection := &config.Connection{ID: "fixture", BaseURL: server.URL, Model: "fixture", Context: config.Context{NCtx: 126000}}
+	response, err := llm.New(connection).Chat(context.Background(), llm.Request{Messages: []llm.Message{{Role: "user", Content: "answer"}}, MaxTokens: 10000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	advice := lengthContextAdvice(connection, response, 10000)
+	if advice["set_context"] != 126000 || advice["server_context"] != 98304 || advice["suggest_context"] != 90000 {
+		t.Fatalf("advice=%v", advice)
+	}
+	if connection.Context.NCtx != 126000 || lengthContextAdvice(connection, response, 2304) != nil {
+		t.Fatal("changed context or suggested for requested limit")
+	}
+}
+
+func TestRepeatedThinkingOffersPenaltyOnlyOnSupportedServer3b7(t *testing.T) {
+	response := llm.Response{Reasoning: strings.Repeat("Check the answer.\nRecheck the answer.\n", 12), FinishReason: "length", DurationMS: 600000, Usage: llm.Usage{CompletionTokens: 4096}}
+	request := llm.Request{MaxTokens: 4096, Thinking: true}
+	connection := &config.Connection{ID: "model", Capabilities: config.Capabilities{Server: "llama.cpp"}}
+	if advice := repetitionAdvice(connection, response, request); advice["presence_penalty"] != 1.5 || advice["thinking_ms"] != int64(600000) {
+		t.Fatalf("advice=%v", advice)
+	}
+	connection.Protocol = config.ProtocolAnthropicMessages
+	if advice := repetitionAdvice(connection, response, request); advice["repeated_reasoning"] != true || advice["presence_penalty"] != nil {
+		t.Fatalf("native advice=%v", advice)
+	}
+	response.Content = "answer"
+	if repetitionAdvice(connection, response, request) != nil {
+		t.Fatal("answered reply offered penalty")
 	}
 }

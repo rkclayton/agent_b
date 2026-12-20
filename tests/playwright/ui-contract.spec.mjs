@@ -3485,3 +3485,81 @@ test("a running script shows elapsed time between events 36z", async ({ browser 
     }
   } finally { await fixture.context.close(); }
 });
+
+
+test("3b5 server wall recommendation saves only on Set", async ({browser},testInfo)=>{
+  const writes=[];
+  const fixture=await thinkingFixture(browser,1280,(path,request)=>{if(path==="/api/config"&&request.method()==="POST") writes.push(JSON.parse(request.postData()));return {};});
+  try {
+    const data={reason:"length",detail:"reply cut off", model_advice:{connection_id:"fixture",set_context:126000,server_context:98304,suggest_context:90000}};
+    const stop=(key)=>({type:"notice",key,run_id:"run",event:{run_id:"run",type:"run.stopped",data}});
+    const run={status:"idle",last_run_id:"run"};
+    await fixture.emit([stop("wall")],true,{run,connection_id:"fixture"});
+    const card=fixture.page.locator(".model-advice");
+    await expect(card).toContainText("126,000");await expect(card).toContainText("98,304");
+    await fixture.page.screenshot({path:testInfo.outputPath("context-wall.png")});
+    expect(auditLayoutSnapshot(await fixture.page.evaluate(collectLayoutSnapshot,".model-advice"))).toEqual([]);
+    await card.getByRole("button",{name:"Leave it"}).click();expect(writes).toEqual([]);
+    await fixture.emit([stop("wall-next")],true,{run,connection_id:"fixture"});
+    await card.getByRole("button",{name:"Set to 90,000"}).click();
+    await expect.poll(()=>writes).toEqual([{connections:[{id:"fixture",context:{n_ctx:90000}}]}]);
+  } finally {await fixture.context.close();}
+});
+
+
+test("3b6 unreachable model offers a ready model and switches only this chat", async ({browser},testInfo)=>{
+  const writes=[];const fixture=await thinkingFixture(browser,1280,(path,request)=>{
+    if(path==="/api/sessions/thought"&&request.method()==="POST") {writes.push(JSON.parse(request.postData()));return {session:{connection_id:"ready"}};}return {};
+  });
+  try {
+    const models=[{id:"dead",model:"Offline"},{id:"ready",model:"Ready model"}];
+    const run={status:"idle",last_run_id:"run",last_stop_reason:"model_unreachable"};
+    const stop=key=>({type:"notice",key,run_id:"run",event:{run_id:"run",type:"run.stopped",data:{reason:"model_unreachable",detail:"not answering"}}});
+    await fixture.emit([stop("unreachable")],true,{run,connection_id:"dead"},{agents:[{name:"agent_b"}],connections:models});
+    await fixture.page.evaluate(async()=>{const {reduce}=await import("/static/js/bus.js");reduce({type:"connection.health",data:{connection_id:"ready",health:{lamp:"ready",word:"ready"}}});});
+    const card=fixture.page.locator(".model-advice");await expect(card).toContainText("Ready model is ready");
+    await fixture.page.screenshot({path:testInfo.outputPath("model-switch.png")});
+    expect(auditLayoutSnapshot(await fixture.page.evaluate(collectLayoutSnapshot,".model-advice"))).toEqual([]);
+    await card.getByRole("button",{name:"Wait",exact:true}).click();expect(writes).toEqual([]);
+    await fixture.emit([stop("unreachable-next")],true,{run,connection_id:"dead"});
+    await fixture.page.evaluate(async()=>{const {reduce}=await import("/static/js/bus.js");reduce({type:"connection.health",data:{connection_id:"ready",health:{lamp:"ready",word:"ready"}}});});
+    await card.getByRole("button",{name:"Switch this chat to Ready model"}).click();
+    await expect.poll(()=>writes).toEqual([{model:"ready"}]);
+    await expect(fixture.page.getByText("Model · Ready model",{exact:true})).toBeVisible();
+  } finally {await fixture.context.close();}
+});
+
+
+test("3b7 repeated thinking offers penalty only when supported", async ({browser},testInfo)=>{
+  const writes=[];const f=await thinkingFixture(browser,1280,(path,request)=>{if(path==="/api/config"&&request.method()==="POST")writes.push(JSON.parse(request.postData()));return {};});
+  try {
+    const run={status:"idle",last_run_id:"run"};const data={reason:"length",model_advice:{connection_id:"fixture",repeated_reasoning:true,thinking_ms:600000,thinking:true,presence_penalty:1.5}};
+    const stop=(key,model_advice)=>({type:"notice",key,run_id:"run",event:{run_id:"run",type:"run.stopped",data:{...data,model_advice}}});
+    await f.emit([stop("repeat",data.model_advice)],true,{run,connection_id:"fixture"});
+    await expect(f.page.locator(".model-advice")).toContainText("repeating itself");
+    await f.page.screenshot({path:testInfo.outputPath("repetition.png")});
+    expect(auditLayoutSnapshot(await f.page.evaluate(collectLayoutSnapshot,".model-advice"))).toEqual([]);
+    await f.page.locator(".model-advice").getByRole("button",{name:"Set",exact:true}).click();
+    await expect.poll(()=>writes).toEqual([{connections:[{id:"fixture",sampling:{thinking:{presence_penalty:1.5,from:{presence_penalty:"user"}}}}]}]);
+    await f.emit([stop("unsupported",{connection_id:"fixture",repeated_reasoning:true,thinking_ms:600000})],true,{run,connection_id:"fixture"});
+    await expect(f.page.getByText(/without answering, repeating itself/)).toBeVisible();
+    await expect(f.page.locator(".model-advice")).toHaveCount(0);
+  } finally {await f.context.close();}
+});
+
+
+test("3b8 three compactions yield one quiet suggestion during a run", async ({browser},testInfo)=>{
+  const writes=[];const f=await thinkingFixture(browser,1280,(path,request)=>{if(path==="/api/config"&&request.method()==="POST")writes.push(JSON.parse(request.postData()));return {};});
+  try {
+    const config={agents:[{name:"agent_b"}],connections:[{id:"fixture",model:"fixture",context:{n_ctx:65000},capabilities:{n_ctx:98304}}]};
+    const now=Date.now();const compact=n=>({type:"notice",key:`compact-${n}`,run_id:"run",event:{run_id:"run",seq:n,ts:new Date(now-600000+n*60000).toISOString(),type:"compaction",data:{before:60000,after:30000,kind:"prune"}}});
+    await f.emit([compact(1),compact(2),compact(3),compact(4)],false,{connection_id:"fixture"},config);
+    const card=f.page.locator(".compaction-advice");await expect(card).toHaveCount(1);await expect(card).toContainText("Compacted 4 times");
+    await f.page.screenshot({path:testInfo.outputPath("frequent-compaction.png")});
+    expect(auditLayoutSnapshot(await f.page.evaluate(collectLayoutSnapshot,".model-advice"))).toEqual([]);
+    await card.getByRole("button",{name:"Set to 98,304"}).click();await expect.poll(()=>writes).toEqual([{connections:[{id:"fixture",context:{n_ctx:98304}}]}]);
+    await expect(card).toHaveCount(0);
+    await f.emit([compact(5),compact(6),compact(7)],false,{connection_id:"fixture"});await expect(card).toHaveCount(1);
+    await card.getByRole("button",{name:"Dismiss"}).click();await expect(card).toHaveCount(0);expect(writes).toHaveLength(1);
+  } finally {await f.context.close();}
+});

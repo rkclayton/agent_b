@@ -1974,6 +1974,57 @@ func truncationDetail(connection *config.Connection, response llm.Response, limi
 	return fmt.Sprintf("the reply ran out of room at the %d-token output limit in this model’s context (%d tokens); what it wrote is kept above, marked truncated", limit, connection.Context.NCtx)
 }
 
+// A length finish well below the requested output is evidence of the server wall.
+func lengthContextAdvice(connection *config.Connection, response llm.Response, requested int) map[string]any {
+	used, output := response.Usage.PromptTokens, response.Usage.CompletionTokens
+	if used <= 0 || output <= 0 || requested <= 0 || output >= requested*9/10 {
+		return nil
+	}
+	wall := used + output
+	if reported := connection.Capabilities.NCtx; reported > 0 && reported < wall {
+		wall = reported
+	}
+	suggested := wall * 92 / 100 / 5000 * 5000
+	if wall >= connection.Context.NCtx || suggested <= 0 || suggested >= connection.Context.NCtx {
+		return nil
+	}
+	return map[string]any{"connection_id": connection.ID, "set_context": connection.Context.NCtx, "server_context": wall, "suggest_context": suggested}
+}
+
+// Repetition is measured once at the end, with a bounded set of distinct lines.
+func repeatedReasoning(response llm.Response, requested int) bool {
+	if strings.TrimSpace(response.Content) != "" || requested <= 0 || response.Usage.CompletionTokens < requested*9/10 {
+		return false
+	}
+	counts := map[string]int{}
+	total, largest := 0, 0
+	for line := range strings.Lines(llm.VisibleReasoning(response.Reasoning)) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		total++
+		counts[line]++
+		largest = max(largest, counts[line])
+		if len(counts) > 256 {
+			return false
+		}
+	}
+	return total >= 8 && (largest*2 >= total || len(counts) <= 4 && total >= len(counts)*3)
+}
+
+func repetitionAdvice(connection *config.Connection, response llm.Response, request llm.Request) map[string]any {
+	if !repeatedReasoning(response, request.MaxTokens) {
+		return nil
+	}
+	advice := map[string]any{"connection_id": connection.ID, "repeated_reasoning": true, "thinking_ms": response.DurationMS}
+	if connection.Protocol != config.ProtocolAnthropicMessages && connection.Protocol != config.ProtocolOpenAIResponses && (connection.Capabilities.Server == "llama.cpp" || connection.Capabilities.Server == "vllm") {
+		advice["presence_penalty"] = 1.5
+		advice["thinking"] = request.Thinking
+	}
+	return advice
+}
+
 // keepTruncatedAnswer appends what the model did produce, marked truncated, so
 // the stop card's existing Continue action has something to continue from.
 func (r *Runner) keepTruncatedAnswer(ctx context.Context, s *session.Session, runID string, connection *config.Connection, response llm.Response, turn int, currentReasoning map[string]bool) {

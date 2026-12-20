@@ -155,3 +155,5 @@ button:hover{background:rgba(232,238,244,.12)}button:active{background:rgba(232,
 ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--mute) 40%,transparent);}
 ::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--mute) 70%,transparent);}
 ::-webkit-scrollbar-button{display:none;}
+
+.agent-robot-shades{display:none;fill:var(--well);stroke:var(--trace);stroke-width:.7}.permission-skip .agent-robot-shades{display:block}.permission-skip .agent-robot-lamp{fill:var(--trace);animation:agent-robot-breathe 3s ease-in-out infinite alternate}.shell-app-robot.permission-skip.idle svg > :not(.shell-idle-mark){display:inline}.shell-app-robot.permission-skip.idle .shell-idle-mark{display:none}

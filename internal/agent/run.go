@@ -1179,7 +1179,7 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 	var overrideErr error
 	reviewedWorkspace := ""
 	reuseReview := false
-	if outsideCard && r.hasPolicyChatGrant(s.ID, outsideFolderChatGrant) {
+	if outsideCard && r.hasOutsideChatGrant(s.ID, outsideFolders) {
 		overrideDecision = "once"
 	} else {
 		if (name == "shell" || name == "run_script" || name == "process" && tools.DirectCommandText(args) != "") && cfg.Shell.ConfirmUntrustedOperator() && s.ExternalContentSeen() && !untrustedConfirmOff(ctx, s) {
@@ -1246,7 +1246,16 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 			}
 		}
 		if outsideCard && overrideDecision == "session" {
-			r.grantPolicyChat(s.ID, outsideFolderChatGrant)
+			if s.Permissions() == "skip" {
+				for _, folder := range outsideFolders {
+					if !r.grantPolicyChat(s.ID, outsideFolderChatGrant+"\x00"+folder) {
+						outsideScope = "folder not kept"
+						trustNote = "not kept (chat approval limit)"
+					}
+				}
+			} else {
+				r.grantPolicyChat(s.ID, outsideFolderChatGrant)
+			}
 		}
 		if outsideCard || strings.HasPrefix(outsideScope, "folder") {
 			overrideDecision = "once"

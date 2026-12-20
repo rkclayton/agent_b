@@ -458,6 +458,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		externalContentSeen: saved.ExternalContentSeen,
 		outsideSource:       saved.OutsideSource,
 		untrustedConfirmOff: saved.UntrustedConfirmOff,
+		permissions:         saved.Permissions,
 		modelOverride:       saved.ModelOverride,
 		pendingModel:        saved.PendingModel,
 		initialAgentPending: saved.InitialAgentPending && !saved.started(),

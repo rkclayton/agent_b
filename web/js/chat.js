@@ -57,7 +57,7 @@ const pendingApproval = document.getElementById("chat-pending-approval");
 const narrowWorkHead = matchMedia("(max-width: 360px)");
 narrowWorkHead.addEventListener("change", schedule);
 const composer = document.querySelector(".chat-composer");
-const folderChoices = mountFolderChoices(composer);
+const folderChoices = mountFolderChoices(composer,{newChat:folder=>shell?.newChat(folder),refreshChats:()=>shell?.refreshChats()});
 const pendingFiles = document.getElementById("chat-attachments");
 // send and stop are one control, so there is one element for both.
 const mic = document.getElementById("chat-mic");
@@ -768,7 +768,7 @@ function groupResponses(entries, activeID) {
       grouped.push(entry);
       continue;
     }
-		if (entry.type === "notice" && ["credential.needed", "project.instructions_loaded", "service.identity_unavailable", "run.stopped", "run.aborted"].includes(entry.event?.type)) {
+		if (entry.type === "notice" && (entry.event?.data?.auto_allowed || ["credential.needed", "project.instructions_loaded", "service.identity_unavailable", "run.stopped", "run.aborted"].includes(entry.event?.type))) {
 			grouped.push(entry);
 			response = null;
 			boundary = entry.key;
@@ -1324,7 +1324,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   // item 363: while working, the head's tooltip is one line that holds still; it repeated the live
   // words and changed with every tick, so it flashed in and out under a resting pointer
   const title = active ? [activity.started_at ? `Started ${new Date(activity.started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "", modelWaitHover(session)].filter(Boolean).join("\n") : [tokenDetail, runTimeHover(outcome), finishedWorkSentence(summary)].filter(Boolean).join("\n");
-  if (active) updateAgentRobot(work.robot, { state: session.run.status === "paused" ? "waiting" : "running", doing: liveActivityLook(session) });
+  if (active) updateAgentRobot(work.robot, { state: session.run.status === "paused" ? "waiting" : "running", doing: liveActivityLook(session),skip:session.permissions==="skip" });
   setProperty(work.robot, "hidden", !active);
   setText(work.summaryText, prefix);
   syncHelperRobots(work.helpers, active ? runningHelpers(activity) : []);
@@ -1926,7 +1926,7 @@ function updateWorkDisclosure(view, phrase, time, failed, tooltip = "") {
 function noticeDisclosure(content, entry) {
   const type = entry.event?.type;
   const data = entry.event?.data || {};
-  if (content.querySelector(".chat-unrun-call") || type === "run.stopped" || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
+  if (data.auto_allowed || content.querySelector(".chat-unrun-call") || type === "run.stopped" || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
   if (!type) {
     content.classList.add("chat-plain-notice");
     if (entry.key?.startsWith("task-nudge:")) content.classList.add("chat-task-nudge");
@@ -2114,6 +2114,7 @@ function noticeContent(session, entry, actionable) {
 		return content;
 	}
   const data = event.data && typeof event.data === "object" ? event.data : {};
+  if(data.auto_allowed) {content.classList.add("chat-auto-allowed");content.textContent="⚡ allowed for this chat: "+data.what;return content;}
   if (event.type === "credential.needed") {
     const button = document.createElement("button");
     button.type = "button";
@@ -2319,6 +2320,7 @@ function renderComposer(session) {
     speech.stop();
   }
   folderChoices.render(session);
+  document.body.classList.toggle("chat-permission-skip",session?.permissions==="skip");
 	document.body.classList.toggle("no-open-chats", !session && !newDraft);
 	document.body.classList.toggle("run-active", isRunning(session));
 	document.body.classList.toggle("read-only-chat", Boolean(session?.read_only_history));
@@ -2376,7 +2378,7 @@ function renderComposer(session) {
   if (running && !promptOnly) {
     updateAgentRobot(composerRobot, {
       state: session?.model_unreachable ? "offline" : session?.pending_approval || session?.run?.status === "paused" ? "waiting" : "running",
-      doing: liveActivityLook(session),
+      doing: liveActivityLook(session),skip:session?.permissions==="skip",
     });
   }
   setProperty(composerRobot, "hidden", !running || promptOnly);

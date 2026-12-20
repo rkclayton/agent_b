@@ -418,6 +418,8 @@ the `n` chats after the cursor in the list's order, each snapshot as the join se
 cursor or `null` after the last. Running and waiting chats are never in a page — the join and
 `state` already sent them. A cursor this desktop did not give is `400`.
 
+The optional session `permissions` value is `ask` or `skip` (absent means ask). The desktop's permission choice is stored per chat; the local projection patch path is `/permissions`. Until phone clients admit that path, the PC omits it from their patch operations while continuing the cursor. The phone mutation route requires its own admitted contract.
+
 `chat.open` accepts `have:{generation,offset}` when the phone holds that chat. It answers `200` with either `{session_id,snapshot}` (the newest page) or `{session_id,patches:[…],cursor}` (every change after `have`). Patches are used only for the current generation, a cursor not ahead, and a smaller encoding than the snapshot; otherwise it snapshots. From the answer cursor onward only the newest opened chat's content patches are live; `{session_id:""}` makes none live. Other chats still send list activity, run state, rename, move, delete and creation. A device that never sends `chat.open` keeps the join, resume and all-chat patch stream unchanged.
 
 ### Paired visualizations: the finished frame (item 38k)

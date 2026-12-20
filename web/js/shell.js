@@ -618,7 +618,7 @@ function createShell(options = {}) {
       const status = chatState(session);
       const schedule = scheduleSummary(session.id);
       const renaming = !!renameState && renameState.id === session.id && (renameState.place || "recent") === place;
-      const signature = JSON.stringify([session.id, place, standalone, chatRowText(session), displayedName(session), status, session.id === store.selection.session_id, (meta.categories || []).join(","), renaming]);
+      const signature = JSON.stringify([session.id, place, standalone, chatRowText(session), displayedName(session), status, session.permissions, session.id === store.selection.session_id, (meta.categories || []).join(","), renaming]);
       const openRun = run => {
         const entry = store.sessions[session.id]?.chat?.find(item => item.run_id === run);
         void openIndexedChat(session.id, entry?.key || "");
@@ -692,6 +692,7 @@ function createShell(options = {}) {
         row.append(renameEditor(session));
       } else {
         const title = node("div", "chat-list-title");
+        if(session.permissions==="skip"){const icon=createAgentRobot(document,{place:"chat"});updateAgentRobot(icon,{state:"running",skip:true});title.append(icon);}
         title.append(name);
         patchScheduleRobot(title, session.id, openRun);
         row.append(title);
@@ -976,7 +977,7 @@ function createShell(options = {}) {
     const pendingAgent = pendingSessionAgents.get(session?.id);
     if (pendingAgent && session?.agent_id === pendingAgent) pendingSessionAgents.delete(session.id);
     const robot = appRobotStatus(store.sessions, store.selection.session_id);
-    updateAgentRobot(appRobot, { state: robot.state, label: robot.label });
+    updateAgentRobot(appRobot, { state: robot.state, label: robot.label,skip:session?.permissions==="skip" });
     // the window's own title. The overlay could not be made
     // to activate - measured on Edge 153 under --app= and with no unattended
     // way to install the app - so the system strip stays, and the least it can

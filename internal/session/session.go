@@ -105,6 +105,7 @@ type Snapshot struct {
 	// "Don't ask again in this chat".
 	OutsideSource       string `json:"outside_source,omitempty"`
 	UntrustedConfirmOff bool   `json:"untrusted_confirm_off,omitempty"`
+	Permissions         string `json:"permissions,omitempty"`
 	// item 345: the chat's own model ("Model for this chat"). ModelOverride is set
 	// when the user chose a model for this chat; the agent's default then no
 	// longer moves it. PendingModel is a choice made during a run, applied when
@@ -155,6 +156,7 @@ type Session struct {
 	externalContentSeen bool
 	outsideSource       string
 	untrustedConfirmOff bool
+	permissions         string
 	modelOverride       bool
 	pendingModel        string
 	initialAgentPending bool
@@ -241,7 +243,7 @@ func (s *Session) Snapshot() Snapshot {
 // SnapshotUnlocked is for registry mutations that already hold the session lock.
 func (s *Session) SnapshotUnlocked() Snapshot {
 	tools := s.toolStateLocked()
-	return Snapshot{ExternalContentSeen: s.externalContentSeen, OutsideSource: s.outsideSource, UntrustedConfirmOff: s.untrustedConfirmOff, ModelOverride: s.modelOverride, PendingModel: s.pendingModel, InitialAgentPending: s.initialAgentPending, Tasks: append([]events.TaskItem(nil), s.tasks...), ID: s.ID, Label: s.Label, AgentID: s.AgentID, OwnerID: s.OwnerID, ConnectionID: s.ConnectionID, AgentName: s.AgentName, BConnection: s.BConnection, Role: s.Role, ReadOnlyHistory: s.ReadOnlyHistory, CreatedAt: s.CreatedAt.Format(time.RFC3339Nano), Closed: s.Closed, NamePinned: s.NamePinned, TitleRetry: s.TitleRetry, Origin: s.Origin, Owner: s.Owner, Workspace: s.Workspace, WorkspaceDir: s.Workspace, WorkspaceMissing: s.WorkspaceMissing, Scratch: s.Scratch, ProjectContent: s.ProjectBlock, ProjectFiles: append([]string(nil), s.ProjectFiles...), ProjectNotes: append([]string(nil), s.ProjectNotes...), ProjectRoots: append([]string(nil), s.ProjectRoots...), Run: s.Run, Tools: tools, Messages: append([]events.Message{}, s.Messages...), Budget: s.Budget, QueuedMessages: s.queuedMessages, QueuedMessageIDs: append([]string(nil), s.queuedMessageIDs...), Runnable: s.Runnable, NotRunnableReason: s.NotRunnableReason, DegradedNotes: append([]string(nil), s.DegradedNotes...), MemoryPath: s.MemoryPath, MemoryContent: s.MemoryBlock, AgentMemoryPath: s.AgentMemoryPath, AgentMemoryContent: s.AgentMemoryBlock, MemoryTokens: estimateMemoryTokens(s.MemoryBlock), AgentMemoryTokens: estimateMemoryTokens(s.AgentMemoryBlock), MemoryMaxTokens: s.MemoryMaxTokens, MemoryOverBudget: overBudget(s.MemoryBlock, s.MemoryMaxTokens), AgentMemoryOverBudget: overBudget(s.AgentMemoryBlock, s.MemoryMaxTokens), PromptAddendum: s.PromptAddendum, NetworkBoundary: s.NetworkBoundary, NetworkBoundarySet: s.NetworkBoundarySet, MediaCapabilities: s.MediaCapabilities, MediaCapabilitiesSet: s.MediaCapabilitiesSet, LogPath: s.LogPath, ModelTurns: s.modelTurns, CompactionCount: s.compactionCount, CompactionTokenDelta: s.compactionTokenDelta, CompactionModelCalls: s.compactionModelCalls, CompactionPrompt: s.compactionPrompt, CompactionCompletion: s.compactionCompletion}
+	return Snapshot{Permissions: s.permissions, ExternalContentSeen: s.externalContentSeen, OutsideSource: s.outsideSource, UntrustedConfirmOff: s.untrustedConfirmOff, ModelOverride: s.modelOverride, PendingModel: s.pendingModel, InitialAgentPending: s.initialAgentPending, Tasks: append([]events.TaskItem(nil), s.tasks...), ID: s.ID, Label: s.Label, AgentID: s.AgentID, OwnerID: s.OwnerID, ConnectionID: s.ConnectionID, AgentName: s.AgentName, BConnection: s.BConnection, Role: s.Role, ReadOnlyHistory: s.ReadOnlyHistory, CreatedAt: s.CreatedAt.Format(time.RFC3339Nano), Closed: s.Closed, NamePinned: s.NamePinned, TitleRetry: s.TitleRetry, Origin: s.Origin, Owner: s.Owner, Workspace: s.Workspace, WorkspaceDir: s.Workspace, WorkspaceMissing: s.WorkspaceMissing, Scratch: s.Scratch, ProjectContent: s.ProjectBlock, ProjectFiles: append([]string(nil), s.ProjectFiles...), ProjectNotes: append([]string(nil), s.ProjectNotes...), ProjectRoots: append([]string(nil), s.ProjectRoots...), Run: s.Run, Tools: tools, Messages: append([]events.Message{}, s.Messages...), Budget: s.Budget, QueuedMessages: s.queuedMessages, QueuedMessageIDs: append([]string(nil), s.queuedMessageIDs...), Runnable: s.Runnable, NotRunnableReason: s.NotRunnableReason, DegradedNotes: append([]string(nil), s.DegradedNotes...), MemoryPath: s.MemoryPath, MemoryContent: s.MemoryBlock, AgentMemoryPath: s.AgentMemoryPath, AgentMemoryContent: s.AgentMemoryBlock, MemoryTokens: estimateMemoryTokens(s.MemoryBlock), AgentMemoryTokens: estimateMemoryTokens(s.AgentMemoryBlock), MemoryMaxTokens: s.MemoryMaxTokens, MemoryOverBudget: overBudget(s.MemoryBlock, s.MemoryMaxTokens), AgentMemoryOverBudget: overBudget(s.AgentMemoryBlock, s.MemoryMaxTokens), PromptAddendum: s.PromptAddendum, NetworkBoundary: s.NetworkBoundary, NetworkBoundarySet: s.NetworkBoundarySet, MediaCapabilities: s.MediaCapabilities, MediaCapabilitiesSet: s.MediaCapabilitiesSet, LogPath: s.LogPath, ModelTurns: s.modelTurns, CompactionCount: s.compactionCount, CompactionTokenDelta: s.compactionTokenDelta, CompactionModelCalls: s.compactionModelCalls, CompactionPrompt: s.compactionPrompt, CompactionCompletion: s.compactionCompletion}
 }
 
 func (s *Session) toolStateLocked() []ToolState {
@@ -745,6 +747,20 @@ func (s *Session) ClearUntrustedConfirmOff() bool {
 	was := s.untrustedConfirmOff
 	s.untrustedConfirmOff = false
 	return was
+}
+
+func (s *Session) Permissions() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.permissions == "skip" {
+		return "skip"
+	}
+	return "ask"
+}
+func (s *Session) SetPermissions(mode string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.permissions = mode
 }
 
 func (s *Session) SetUntrustedConfirmOff() {

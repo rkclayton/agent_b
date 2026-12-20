@@ -722,12 +722,18 @@ func TestIdleRetainedChatsDeferOperationalRestore328(t *testing.T) {
 		return writers, bus, registry, projector
 	}
 	writers, bus, registry, projector := open()
+	var skipID string
 	for run := 1; run <= 4; run++ {
 		item, err := registry.Create(fmt.Sprintf("fixture %d", run), cfg.DefaultAgentID(), root)
 		if err != nil {
 			t.Fatal(err)
 		}
 		message := events.Message{ID: fmt.Sprintf("m-%d", 4000+run), Role: "user", Content: fmt.Sprintf("Retained ask %d", run)}
+		if run == 4 {
+			skipID = item.ID
+			item.SetPermissions("skip")
+			bus.Publish(events.New(events.SessionUpdated, item.ID, "", map[string]any{"permissions": "skip"}))
+		}
 		item.Append(message)
 		bus.Publish(events.New(events.MessageAppended, item.ID, "", map[string]any{"message": message}))
 	}
@@ -760,6 +766,9 @@ func TestIdleRetainedChatsDeferOperationalRestore328(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stop()
+	if list[skipID].Permissions != "skip" {
+		t.Fatal("cold list lost permissions")
+	}
 	if len(list) != 4 || len(registry.List()) != 1 {
 		t.Fatalf("listing projected %d chats and loaded %d", len(list), len(registry.List()))
 	}
@@ -819,8 +828,12 @@ func TestIdleRetainedChatsDeferOperationalRestore328(t *testing.T) {
 		if event.SessionID == remaining[1] && event.Type == events.RunStopped {
 			item, _ := registry.Get(remaining[1])
 			messages := item.MessagesCopy()
+
 			if len(messages) < 3 || messages[len(messages)-1].Content != "Phone reply." || len(registry.List()) != 2 {
 				t.Fatalf("phone submit did not append the reply to the selected history: %+v", messages)
+			}
+			if restoredSkip, ok := registry.Get(skipID); !ok || restoredSkip.Permissions() != "skip" {
+				t.Fatal("restored session lost permissions")
 			}
 			return
 		}

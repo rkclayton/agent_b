@@ -861,3 +861,17 @@ func (d *deletionPhone) wait(t *testing.T) {
 		t.Fatal("phone stream did not deliver its initial unit")
 	}
 }
+
+func TestChatPermissionsRequiresVerifiedLocalUser3bm(t *testing.T) {
+	server, registry, writers, _, _, _ := consoleServer(t)
+	defer writers.Close()
+	chat, err := registry.Create("permission test", "coder", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.operatorState.request = func(*http.Request) error { return fmt.Errorf("not the operator") }
+	response := postConsole(t, server, "/api/sessions/"+chat.ID+"/permissions", `{"permissions":"skip"}`)
+	if response.Code != http.StatusForbidden || chat.Permissions() != "ask" {
+		t.Fatalf("unverified permission change: %d", response.Code)
+	}
+}

@@ -187,13 +187,28 @@ func policyChatKey(name string, args map[string]any) string {
 // asking. It lapses with the chat's other grants.
 const outsideFolderChatGrant = "outside_folder"
 
+func (r *Runner) hasOutsideChatGrant(id string, folders []string) bool {
+	if r.hasPolicyChatGrant(id, outsideFolderChatGrant) {
+		return true
+	}
+	if len(folders) == 0 {
+		return false
+	}
+	for _, folder := range folders {
+		if !r.hasPolicyChatGrant(id, outsideFolderChatGrant+"\x00"+folder) {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *Runner) hasPolicyChatGrant(sessionID, name string) bool {
 	r.policyGrantMu.Lock()
 	defer r.policyGrantMu.Unlock()
 	return r.policyChatGrants[sessionID][name]
 }
 
-func (r *Runner) grantPolicyChat(sessionID, name string) {
+func (r *Runner) grantPolicyChat(sessionID, name string) bool {
 	r.policyGrantMu.Lock()
 	defer r.policyGrantMu.Unlock()
 	if r.policyChatGrants == nil {
@@ -202,5 +217,10 @@ func (r *Runner) grantPolicyChat(sessionID, name string) {
 	if r.policyChatGrants[sessionID] == nil {
 		r.policyChatGrants[sessionID] = map[string]bool{}
 	}
-	r.policyChatGrants[sessionID][name] = true
+	grants := r.policyChatGrants[sessionID]
+	if len(grants) >= 4096 && !grants[name] {
+		return false
+	}
+	grants[name] = true
+	return true
 }

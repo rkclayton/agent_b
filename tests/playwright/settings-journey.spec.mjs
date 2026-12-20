@@ -3006,7 +3006,7 @@ test("3bb folder is chosen at creation and fixed once the chat exists", async ({
     await page.reload();
     const registered = await page.request.post(harness.base + "/api/repositories", {data:{path:folder},headers});
     expect(registered.ok()).toBe(true);
-    const chooser = page.locator(".chat-folder-choices > button[aria-label^='Folder:']");
+    const chooser = page.locator(".chat-folder-draft");
     await expect(chooser).toBeVisible();
     await chooser.click();
     await page.getByRole("button", {name:/3bb-picked-folder/}).click();
@@ -3014,13 +3014,46 @@ test("3bb folder is chosen at creation and fixed once the chat exists", async ({
     await page.screenshot({path:testInfo.outputPath("new-chat-folder.png")});
     await page.locator("#chat-task").fill("Reply with a short greeting.");
     await page.locator("#chat-task").press("Enter");
-    const label = page.locator(".chat-folder-choices > span[aria-label^='Folder:']");
+    const label = page.locator(".chat-folder-fixed");
     await expect(label).toHaveAttribute("title", folder);
     await expect(label).toBeVisible();
-    await expect(chooser).toBeHidden();
     await label.click();
+    await expect(page.locator(".chat-folder-menu")).toBeVisible();
+    await expect(page.getByRole("button",{name:"Move chat to folder…"})).toBeVisible();
+    await expect(page.getByRole("button",{name:"New chat in this folder"})).toBeVisible();
+    await expect(page.getByRole("button",{name:"Open folder in Explorer"})).toBeVisible();
+    await expect(page.getByRole("button",{name:"Copy folder path"})).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath("3bm-folder.png")});
+    await page.keyboard.press("Escape");
     await expect(page.locator(".chat-folder-menu")).toBeHidden();
+    const permissions=page.locator(".chat-permission-choice");
+    await expect(permissions).toHaveText("Permissions · ask");
+    await page.screenshot({path:testInfo.outputPath("3bm-ask.png")});
+    await permissions.click();
+    await expect(permissions).toHaveText("Permissions · skip");
+    await expect(label).not.toContainText("skip");
+    await expect(page.locator(".shell-app-robot")).toHaveClass(/permission-skip/);
+    await expect(page.locator(".chat-list-title .permission-skip")).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath("3bm-skip.png")});
+    for(const width of [304,1280,1920]){
+      await page.setViewportSize({width,height:width===304?254:860});
+      if(width===304)await page.evaluate(()=>{document.body.classList.add("chat-list-hidden");document.body.classList.remove("chat-list-visible");document.querySelector(".chat-list-panel").hidden=true;document.querySelector(".chat-list-handle").hidden=false;});
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".chat-folder-choices"))).toEqual([]);
+      await page.screenshot({path:testInfo.outputPath(`3bm-skip-${width}.png`)});
+    }
+    await page.setViewportSize({width:1280,height:860});
+
+    await permissions.click();
+    await expect(permissions).toHaveText("Permissions · ask");
     await page.screenshot({path:testInfo.outputPath("existing-chat-folder.png")});
+    await expect(page.locator("#chat-log")).toContainText("ui harness reply");
+    const group=await page.request.post(harness.base+"/api/chats/tree",{data:{action:"category-create",name:"3bm-moved"},headers});
+    expect(group.ok()).toBe(true);
+    await label.click();
+    await page.getByRole("button",{name:"Move chat to folder…"}).click();
+    await page.getByRole("button",{name:"3bm-moved",exact:true}).click();
+    await expect.poll(async()=>{const tree=await page.request.get(harness.base+"/api/chats/tree");const value=await tree.json();const category=value.categories.find(item=>item.name==="3bm-moved");return value.chats.some(chat=>chat.categories?.includes(category?.id));}).toBe(true);
+    await expect(label).toHaveAttribute("title",folder);
     const state = await harness.getState();
     const session = Object.values(state.sessions).find(s => (s.workspace_dir || s.workspace)?.toLowerCase() === folder.toLowerCase());
     expect(session).toBeTruthy();

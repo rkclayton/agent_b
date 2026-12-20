@@ -441,6 +441,9 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 }
 
 func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Snapshot {
+	if mode := stringValue(data["permissions"]); mode == "ask" || mode == "skip" {
+		next.Permissions = mode
+	}
 	if value, ok := data["tools"]; ok {
 		var tools []Tool
 		if decode(value, &tools) == nil {
@@ -1054,6 +1057,21 @@ func projectApprovalDecided(next Snapshot, record Record, data map[string]any) S
 	}
 	if decision != "superseded" && decision != "dismissed" {
 		next.Run.Status = "running"
+	}
+	if data["auto_allowed"] == true {
+		if next.PendingApproval != nil && next.PendingApproval.Event != nil && stringValue(eventMap(next.PendingApproval.Event.Data)["call_id"]) == stringValue(data["call_id"]) {
+			next.Chat = next.mutableChat()
+			for index := len(next.Chat) - 1; index >= 0; index-- {
+				if next.Chat[index].Key == next.PendingApproval.Key {
+					next.Chat[index].Decision = decision
+					break
+				}
+			}
+			next.PendingApproval = nil
+		}
+		event := stripDiagnostic(record.Event)
+		next.Chat = next.appendChat(ChatEntry{Type: "notice", Key: "event:" + strconv.FormatInt(record.Event.Seq, 10), RunID: record.Event.RunID, Event: &event})
+		return next
 	}
 	next.Chat = next.mutableChat()
 	for index := len(next.Chat) - 1; index >= 0; index-- {

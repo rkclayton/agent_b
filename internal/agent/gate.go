@@ -29,6 +29,7 @@ type approvalWait struct {
 	grant     StandingGrant
 	folder    bool
 	name      string
+	what      string
 	photo     *photoWait
 	// allowed is the decision words this card's own choices send (item 34w);
 	// nil means the card kind checks its words itself.
@@ -84,9 +85,10 @@ func (g StandingGrant) legacyID() string {
 }
 
 type approvalSignal struct {
-	decision string
-	answer   string
-	logged   bool
+	decision  string
+	answer    string
+	logged    bool
+	automatic bool
 }
 type approvalScopeKind int
 
@@ -145,6 +147,54 @@ func (g *Gate) takeWaited(sessionID, callID string) time.Duration {
 	return d
 }
 
+func permissionSubject(name string, args map[string]any) string {
+	if credential, _ := args["credential"].(string); credential != "" {
+		return "stored login " + credential
+	}
+	if folders, _ := args["outside_folders"].([]string); len(folders) > 0 {
+		return strings.Join(folders, ", ")
+	}
+	if service, _ := args["service"].(string); service != "" {
+		return service
+	}
+	return name
+}
+
+func (g *Gate) autoPermission(s *session.Session, runID, callID, name string, args map[string]any, allowed map[string]bool) string {
+	if s.Permissions() != "skip" || g.unattended(s) {
+		return ""
+	}
+	decision := "session"
+	if !allowed[decision] {
+		decision = "once"
+	}
+	g.bus.Publish(events.New(events.ApprovalDecided, s.ID, runID, map[string]any{"call_id": callID, "decision": decision, "auto_allowed": true, "what": permissionSubject(name, args)}))
+	return decision
+}
+
+// SetPermissions serializes a user's choice with publishing a new permission card.
+func (g *Gate) SetPermissions(s *session.Session, mode string) {
+	g.sequenceMu.Lock()
+	defer g.sequenceMu.Unlock()
+	s.SetPermissions(mode)
+	g.bus.Publish(events.New(events.SessionUpdated, s.ID, "", map[string]any{"permissions": mode}))
+	if mode != "skip" || g.unattended(s) {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	wait := g.waiting[g.pendingBySession[s.ID]]
+	if wait == nil || wait.decided || !wait.allowed["session"] && !wait.allowed["once"] {
+		return
+	}
+	decision := "session"
+	if !wait.allowed[decision] {
+		decision = "once"
+	}
+	wait.decided = true
+	wait.decision <- approvalSignal{decision: decision, automatic: true}
+}
+
 func (g *Gate) WaitQuestion(ctx context.Context, s *session.Session, runID, callID, question string, choices []string) (string, error) {
 	args := map[string]any{"question": question, "choices": choices}
 	if g.unattended(s) {
@@ -183,8 +233,22 @@ func (g *Gate) WaitCredential(ctx context.Context, s *session.Session, runID, ca
 		return nil
 	}
 	g.sequenceMu.Lock()
+	if s.Permissions() == "skip" {
+		if ctx.Err() != nil {
+			g.sequenceMu.Unlock()
+			return denied
+		}
+		if err := s.ApproveCredential(grantKey); err != nil {
+			g.sequenceMu.Unlock()
+			return denied
+		}
+		g.autoPermission(s, runID, callID, "credential", args, map[string]bool{"session": true})
+		g.sequenceMu.Unlock()
+		return nil
+	}
 	wait, cleanup := g.beginWait(s, runID, callID, approvalCredential, grant)
 	wait.name = "credential"
+	wait.what = permissionSubject("credential", args)
 	wait.allowed = map[string]bool{"session": true, "once": true, "deny": true, "approve": true}
 	data := map[string]any{"call_id": callID, "name": "credential", "kind": "credential", "args": args, "boundary_escape": false}
 	if grant.ID != "" {
@@ -276,8 +340,17 @@ func (g *Gate) WaitPolicyDecision(ctx context.Context, s *session.Session, runID
 		kind = approvalShellScopes
 	}
 	g.sequenceMu.Lock()
+	if ctx.Err() != nil {
+		g.sequenceMu.Unlock()
+		return "dismissed", ctx.Err()
+	}
+	if decision := g.autoPermission(s, runID, callID, name, args, cardChoices(args, grant)); decision != "" {
+		g.sequenceMu.Unlock()
+		return decision, nil
+	}
 	wait, cleanup := g.beginWait(s, runID, callID, kind, grant)
 	wait.name = name
+	wait.what = permissionSubject(name, args)
 	wait.allowed = cardChoices(args, grant)
 	delete(wait.allowed, "folder")
 	g.publishApprovalRequired(s, runID, callID, name, args, false, grant, wait.allowed)
@@ -313,8 +386,17 @@ func (g *Gate) WaitBoundaryDecision(ctx context.Context, s *session.Session, run
 		kind = approvalOperatorOnce
 	}
 	g.sequenceMu.Lock()
+	if ctx.Err() != nil {
+		g.sequenceMu.Unlock()
+		return "dismissed", ctx.Err()
+	}
+	if decision := g.autoPermission(s, runID, callID, name, args, cardChoices(args, grant)); decision != "" {
+		g.sequenceMu.Unlock()
+		return decision, nil
+	}
 	wait, cleanup := g.beginWait(s, runID, callID, kind, grant)
 	wait.name = name
+	wait.what = permissionSubject(name, args)
 	if !once {
 		_, wait.folder = args["outside_folders"]
 		wait.allowed = cardChoices(args, grant)
@@ -456,7 +538,11 @@ func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, cal
 		if wait.scopeKind == approvalQuestion && signal.answer != "" {
 			decision = "answered"
 		}
-		g.publishDecision(wait, decision, signal.answer)
+		if signal.automatic {
+			g.bus.Publish(events.New(events.ApprovalDecided, wait.sessionID, wait.runID, map[string]any{"call_id": wait.callID, "decision": decision, "auto_allowed": true, "what": wait.what}))
+		} else {
+			g.publishDecision(wait, decision, signal.answer)
+		}
 	}
 	// Every path out of a wait takes the model slot back before the run goes
 	// on, the superseded one included (cold review).

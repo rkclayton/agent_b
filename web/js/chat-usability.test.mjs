@@ -258,7 +258,7 @@ test("new chats use the composer folder selection without a modal", () => {
   assert.doesNotMatch(shell, /pick-folder|Folder path|Browse|Last plan|planRepoEditor|pending_bind/);
 	assert.match(shell, /\{ agent_id: configuredID \|\| agentID, connection_id:/);
   assert.doesNotMatch(shell, /source_session_id/);
-  assert.match(chat, /mountFolderChoices\(composer\)/);
+  assert.match(chat, /mountFolderChoices\(composer,/);
 });
 
 test("Composer is five lines with no placeholder and expands upward", () => {

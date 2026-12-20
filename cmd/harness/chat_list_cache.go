@@ -98,7 +98,7 @@ func writeChatListRecord(writers *events.Writers, view projection.Snapshot, floo
 	view = projection.Snapshot{
 		SchemaVersion: view.SchemaVersion, Complete: view.Complete, ID: view.ID, Label: view.Label,
 		AgentID: view.AgentID, OwnerID: view.OwnerID, AgentName: view.AgentName, ConnectionID: view.ConnectionID, BConnection: view.BConnection,
-		Role: view.Role, ReadOnlyHistory: view.ReadOnlyHistory, CreatedAt: view.CreatedAt, LastActivity: view.LastActivity, Folder: view.Folder,
+		Permissions: view.Permissions, Role: view.Role, ReadOnlyHistory: view.ReadOnlyHistory, CreatedAt: view.CreatedAt, LastActivity: view.LastActivity, Folder: view.Folder,
 		Workspace: view.Workspace, WorkspaceDir: view.WorkspaceDir, WorkspaceMissing: view.WorkspaceMissing, Scratch: view.Scratch,
 		Run:    projection.Run{Status: view.Run.Status, LastStopReason: view.Run.LastStopReason},
 		Closed: view.Closed, NamePinned: view.NamePinned, TitleRetry: view.TitleRetry, Origin: view.Origin, Owner: view.Owner,

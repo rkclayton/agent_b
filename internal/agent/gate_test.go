@@ -973,3 +973,102 @@ func TestEarlierMailboxFilesAreLeftAloneAndHaveNoEffect30o(t *testing.T) {
 		t.Fatalf("an outbox rotation appeared: %v", matches)
 	}
 }
+
+func TestChatSkipPermissionToolsAndSwitch3bm(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows shell and vault proof")
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture-consent" {
+			t.Error("stored login missing")
+		}
+		fmt.Fprint(w, "ok")
+	}))
+	defer server.Close()
+	root, outside := t.TempDir(), t.TempDir()
+	path := filepath.Join(outside, "read.txt")
+	if err := os.WriteFile(path, []byte("outside fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Defaults(root)
+	cfg.Credentials.AskBeforeUse = true
+	cfg.Services = map[string]config.Service{"fixture": {BaseURL: server.URL, Auth: "stored:fixture-login", AllowedMethods: []string{"GET"}, TimeoutS: 10, MaxBodyKB: 16}}
+	vault := credential.NewVault(t.TempDir())
+	if err := vault.Put("fixture-login", server.URL, "", "fixture-consent"); err != nil {
+		t.Fatal(err)
+	}
+	call := toolpkg.NewCallService(cfg.Services)
+	call.SetVault(vault)
+	call.SetHTTPClientForTest(server.Client())
+	shell := toolpkg.NewShell(cfg.Shell)
+	shell.Configure(cfg)
+	bus := events.NewBus()
+	ch, unsub := bus.Subscribe()
+	defer unsub()
+	runner := NewRunner(bus, toolpkg.New(shell, call), nil, nil, func() config.Config { return cfg })
+	item := &session.Session{ID: "skip-chat", Workspace: root, Run: session.RunState{Status: "running"}, ToolsEnabled: map[string]bool{"shell": true, "call_service": true}, LastSeen: map[string]time.Time{}}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	runner.gate.SetPermissions(item, "skip")
+	if out := runner.executeTool(ctx, item, "run", "outside", "shell", map[string]any{"command": "Get-Content -LiteralPath '" + path + "'"}); !out.OK || !strings.Contains(out.Content, "outside fixture") {
+		t.Fatal(out)
+	}
+	args := map[string]any{"service": "fixture", "method": "GET", "path": "check"}
+	if out := runner.executeTool(ctx, item, "run", "login", "call_service", args); !out.OK {
+		t.Fatal(out)
+	}
+	count := 0
+	for drain := true; drain; {
+		select {
+		case event := <-ch:
+			if event.Type == events.ApprovalRequired {
+				t.Fatal("skip showed a permission card")
+			}
+			if data, ok := event.Data.(map[string]any); ok && event.Type == events.ApprovalDecided && data["auto_allowed"] == true {
+				count++
+			}
+		default:
+			drain = false
+		}
+	}
+	if count != 2 {
+		t.Fatalf("automatic permission lines=%d", count)
+	}
+	runner.gate.SetPermissions(item, "ask")
+	newPath := filepath.Join(t.TempDir(), "another.txt")
+	if err := os.WriteFile(newPath, []byte("another folder"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan toolpkg.CallOutcome, 1)
+	go func() {
+		done <- runner.executeTool(ctx, item, "run", "outside-again", "shell", map[string]any{"command": "Get-Content -LiteralPath '" + newPath + "'"})
+	}()
+	for {
+		select {
+		case event := <-ch:
+			if event.Type == events.ApprovalRequired {
+				runner.gate.SetPermissions(item, "skip")
+				if out := <-done; !out.OK {
+					t.Fatal(out)
+				}
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("new folder did not ask")
+		case out := <-done:
+			t.Fatalf("new folder answered without card: %+v", out)
+		}
+	}
+}
+
+func TestPermissionScopeBound3bm(t *testing.T) {
+	runner := NewRunner(events.NewBus(), nil, nil, nil, func() config.Config { return config.Defaults("") })
+	for i := 0; i < 4096; i++ {
+		if !runner.grantPolicyChat("chat", fmt.Sprintf("folder%d", i)) {
+			t.Fatal("bound reached early")
+		}
+	}
+	if runner.grantPolicyChat("chat", "overflow") || !runner.grantPolicyChat("chat", "folder0") || len(runner.policyChatGrants["chat"]) != 4096 {
+		t.Fatal("grant bound failed")
+	}
+}

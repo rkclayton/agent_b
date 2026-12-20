@@ -110,6 +110,10 @@ func phoneStatusSnapshot(view projection.Snapshot) projection.Snapshot {
 }
 
 func phoneStatusPatch(patch projection.Patch) projection.Patch {
+	// Existing phone reducers reject unknown paths. The phone orders admit this before enabling it on their link.
+	if slices.ContainsFunc(patch.Operations, func(op projection.Operation) bool { return op.Path == "/permissions" }) {
+		patch.Operations = slices.DeleteFunc(slices.Clone(patch.Operations), func(op projection.Operation) bool { return op.Path == "/permissions" })
+	}
 	copied := false
 	for i, op := range patch.Operations {
 		var safe json.RawMessage

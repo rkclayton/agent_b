@@ -285,3 +285,23 @@ func TestPauseKeepsAccumulatedWorkTime323(t *testing.T) {
 		})
 	}
 }
+
+func TestSkipPermissionProjection3bm(t *testing.T) {
+	state := Empty("chat")
+	for i, event := range []events.Event{
+		events.New(events.SessionUpdated, "chat", "", map[string]any{"permissions": "skip"}),
+		events.New(events.ApprovalDecided, "chat", "r1", map[string]any{"call_id": "direct", "decision": "session", "auto_allowed": true, "what": "folder"}),
+		events.New(events.ApprovalRequired, "chat", "r1", map[string]any{"call_id": "pending", "name": "credential"}),
+		events.New(events.ApprovalDecided, "chat", "r1", map[string]any{"call_id": "pending", "decision": "session", "auto_allowed": true, "what": "stored login"}),
+	} {
+		event.Seq = int64(i + 1)
+		var err error
+		state, _, err = Next(state, Record{Cursor: Cursor{Generation: "chat", Offset: int64(i + 1)}, Event: event})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state.Permissions != "skip" || state.PendingApproval != nil || len(state.Chat) != 3 || state.Chat[1].Decision != "session" {
+		t.Fatalf("unexpected projection: mode=%s, pending=%v, chat=%+v", state.Permissions, state.PendingApproval, state.Chat)
+	}
+}

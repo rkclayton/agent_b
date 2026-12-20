@@ -1586,6 +1586,18 @@ test("3bk actual chat displays one working line and a head per helper",async({br
   }
 });
 
+test("3bm skip permission lines remain visible during a run",async({browser},testInfo)=>{
+  const f=await thinkingFixture(browser);
+  const allowed=(call_id,what)=>({type:"notice",key:call_id,run_id:"run",event:{type:"approval.decided",data:{call_id,decision:"session",auto_allowed:true,what}}});
+  await f.emit([allowed("first","outside folder"),allowed("second","stored login Fixture"),fixtureThought],false,{permissions:"skip"});
+  await expect(f.page.locator(".chat-auto-allowed")).toHaveText(["⚡ allowed for this chat: outside folder","⚡ allowed for this chat: stored login Fixture"]);
+  await expect(f.page.locator(".chat-work-summary .permission-skip")).toBeVisible();
+  await expect(f.page.locator(".chat-permission-choice")).toHaveText("Permissions · skip");
+  expect(auditLayoutSnapshot(await f.page.evaluate(collectLayoutSnapshot,"#chat-log"))).toEqual([]);
+  await f.page.screenshot({path:testInfo.outputPath("3bm-working-skip.png")});
+  await f.context.close();
+});
+
 test("cutoff keeps the partial answer above its context line 2yf",async({browser})=>{
  const baseline=!!process.env.AGENTB_CUTOFF_BASELINE,folder=`logs/evidence/rel-1.62.217/${baseline?'before':'captures'}`;
  const record=baseline?JSON.parse(await readFile('logs/evidence/rel-1.62.217/baseline-cutoff.json','utf8')):{answer:'The first part of the story.\n\n[truncated]',detail:"the reply ran out of room in this model's context (32768 tokens) and was cut off; what it wrote is kept above, marked truncated. Reasoning path: reasoning was off, so neither a server reasoning budget nor the two-pass fallback applied"};await mkdir(folder,{recursive:true});

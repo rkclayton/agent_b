@@ -574,6 +574,30 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"session_id": id, "run_id": body.RunID, "label": body.Label})
 		return
 	}
+	if len(parts) == 2 && parts[1] == "permissions" && r.Method == http.MethodPost {
+		if pairedDeviceAuthenticated(r) || s.operatorOwnedRequest(r) != nil {
+			writeError(w, http.StatusForbidden, "Chat permissions require the verified local user", "session_id")
+			return
+		}
+		chat, ok := s.registry.Get(id)
+		if !ok || chat.ReadOnlyHistory || s.runner == nil {
+			writeError(w, http.StatusNotFound, "chat not found", "session_id")
+			return
+		}
+		var body struct {
+			Permissions string `json:"permissions"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		if body.Permissions != "ask" && body.Permissions != "skip" {
+			writeError(w, http.StatusBadRequest, "choose ask or skip", "permissions")
+			return
+		}
+		s.runner.Gate().SetPermissions(chat, body.Permissions)
+		writeJSON(w, http.StatusOK, map[string]string{"permissions": chat.Permissions()})
+		return
+	}
 	if len(parts) == 3 && parts[1] == "grants" && parts[2] == "revoke" && r.Method == http.MethodPost {
 		if err := s.operatorOwnedRequest(r); err != nil {
 			writeError(w, http.StatusForbidden, "Chat approvals can be revoked only by the verified local process of the user", "session_id")

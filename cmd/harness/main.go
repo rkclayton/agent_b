@@ -473,6 +473,7 @@ func restoreProjectedChat(registry *session.Registry, bus *events.Bus, snapshot 
 	}
 	saved.Tasks = projection.LastTaskItems(snapshot.Chat)
 	saved.ExternalContentSeen = snapshot.ExternalContentSeen
+	saved.Permissions = snapshot.Permissions
 	saved.OutsideSource, saved.UntrustedConfirmOff = snapshot.OutsideSource, snapshot.UntrustedConfirmOff
 	cutRunID := ""
 	if liveRunStatuses[saved.Run.Status] {

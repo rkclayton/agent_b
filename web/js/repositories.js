@@ -1,5 +1,6 @@
 import { api, store } from "./bus.js";
 import { folderKey } from "./folder-path.js";
+import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { registerMenu } from "./menu-behavior.js";
 
 export const listRegisteredFolders = async () => {
@@ -25,21 +26,23 @@ function folderIcon() {
   return icon;
 }
 
-export function mountFolderChoices(composer) {
-  const choices = composer.querySelector(".chat-folder-choices"), fixedFolder = element("span"), folder = element("button");
+export function mountFolderChoices(composer, actions = {}) {
+  const choices = composer.querySelector(".chat-folder-choices"), fixedFolder = element("button"), folder = element("button"), permissions=element("button");
   const status = element("span"), menu = element("div");
   let current, mountedKey, controller, active, selectionSerial = 0, draftPath = "";
   choices.className = "chat-folder-choices";
+  folder.className="chat-folder-draft";fixedFolder.className="chat-folder-fixed";
   status.className = "chat-folder-status";
   status.setAttribute("role", "status");
   menu.className = "shell-menu chat-folder-menu";
   menu.hidden = true;
-  choices.prepend(folder, fixedFolder);
+  choices.prepend(folder, fixedFolder,permissions);
+  permissions.className="chat-permission-choice";
   choices.append(status, menu);
   const displayFolder = (session, node) => {
     const path = session?.workspace_dir || session?.workspace || "";
     const name = folderName(session?.scratch ? "" : path);
-    node.replaceChildren(folderIcon(), element("b", name));
+    node.replaceChildren(folderIcon(),element("b",name),element("span"," ▾"));
     node.setAttribute("aria-label", `Folder: ${name}`);
     node.title = path || name;
   };
@@ -57,6 +60,7 @@ export function mountFolderChoices(composer) {
     if (active === anchor && !menu.hidden) { controller.close(); return false; }
     controller?.close();
     menu.replaceChildren();
+    menu.classList.toggle("chat-folder-actions",anchor===fixedFolder);
     controller = registerMenu(menu, { anchor, escapeFocus: () => anchor, onClose: () => anchor.setAttribute("aria-expanded", "false") });
     active = anchor;
     anchor.setAttribute("aria-expanded", "true");
@@ -100,6 +104,53 @@ export function mountFolderChoices(composer) {
       place(folder);
     } catch (error) { if (selection === selectionSerial) status.textContent = error.message; }
   };
+  const renderPermissions=session=>{
+    const mode=session?.permissions==="skip"?"skip":"ask";
+    permissions.hidden=!session || !!store.replay;
+    if(permissions.dataset.mode===mode)return;
+    permissions.dataset.mode=mode;
+    permissions.classList.toggle("chat-access-skip",mode==="skip");
+    const robot=createAgentRobot(document,{place:"chat"});
+    updateAgentRobot(robot,{state:mode==="skip"?"running":"idle",skip:mode==="skip"});
+    permissions.replaceChildren(robot,element("b","Permissions · "+mode));
+    permissions.setAttribute("aria-label","Permissions · "+mode);
+  };
+  permissions.onclick=async()=>{
+    if(!current || permissions.disabled)return;
+    const session=current, mode=session.permissions==="skip"?"ask":"skip";
+    permissions.disabled=true;
+    try {await api(`/api/sessions/${encodeURIComponent(session.id)}/permissions`,{permissions:mode});}
+    catch(error){status.textContent=error.message;}
+    finally{permissions.disabled=false;}
+  };
+  fixedFolder.onclick=()=>{
+    const session=current;
+    if(!session || store.replay || !open(fixedFolder))return;
+    const path=session.workspace_dir||session.workspace||"";
+    const move=option("Move chat to folder…","",async()=>{
+      try {
+        const tree=await api("/api/chats/tree",undefined,"GET");
+        if(current?.id!==session.id || menu.hidden)return;
+        menu.replaceChildren();
+        for(const target of tree.categories||[]) option(target.name,"",async()=>{
+          controller.close();
+          try {await api("/api/chats/tree",{action:"category-assign",id:session.id,to:target.id});await actions.refreshChats?.();}
+          catch(error){status.textContent=error.message;}
+        });
+        const add=option("New category…","",()=>{
+          const form=element("form"),input=element("input");input.setAttribute("aria-label","New category name");form.append(input);
+          form.onsubmit=async event=>{event.preventDefault();const name=input.value.trim();if(!name)return;controller.close();try{await api("/api/chats/tree",{action:"category-assign",id:session.id,name});await actions.refreshChats?.();}catch(error){status.textContent=error.message;}};
+          add.replaceWith(form);input.focus();
+        });add.dataset.menuReveal="";
+        place(fixedFolder);
+      }catch(error){status.textContent=error.message;}
+    });
+    move.dataset.menuReveal="";
+    option("New chat in this folder","",()=>{controller.close();void actions.newChat?.(session.scratch?"":path);});
+    option("Open folder in Explorer","",async()=>{controller.close();try{await api("/api/open-folder/chat",{session_id:session.id});}catch(error){status.textContent=error.message;}});
+    option("Copy folder path","",async()=>{controller.close();try{await navigator.clipboard.writeText(path);}catch(error){status.textContent=error.message;}});
+    place(fixedFolder);
+  };
   const render = (session) => {
     if (current?.id !== session?.id) {
       selectionSerial++;
@@ -108,12 +159,14 @@ export function mountFolderChoices(composer) {
     current = session;
     const canChoose = !store.replay && !session && store.loaded && Boolean(store.config.agents?.length);
     const key = JSON.stringify([session?.id, session?.workspace_dir, session?.workspace, session?.scratch, draftPath, canChoose]);
+    renderPermissions(session);
     if (mountedKey === key) return;
     mountedKey = key;
     controller?.close();
     choices.hidden = false;
     folder.hidden = !canChoose;
     fixedFolder.hidden = canChoose;
+    fixedFolder.disabled = !session || !!store.replay;
     displayFolder(session || { workspace: draftPath }, canChoose ? folder : fixedFolder);
     status.textContent = "";
     void notifyAccess(session);

@@ -130,7 +130,7 @@ Model control holds a Windows process handle after checking its executable's res
 under the install root; adoption additionally identifies the listener on the saved port. Stop waits on that same handle,
 so PID reuse cannot redirect termination. Removal validates every recorded file against the resolved root before deleting
 it, after process exit. The paired phone receives state and may request start or stop; no command or executable path is sent.
-Changing credential consent settings, language server commands or untrusted-content confirmation through HTTP requires the verified local client process to belong to the user who started Agent_b. Agent_b and its descendants are refused. The browser mutation token alone is insufficient.
+Changing a chat’s permission mode, credential consent settings, language server commands or untrusted-content confirmation through HTTP requires the verified local client process to belong to the user who started Agent_b. Agent_b and its descendants are refused. The browser mutation token alone is insufficient.
 
 Built-in file tools deliberately let Windows ACLs authorize ordinary paths and do not pre-resolve every ancestor for reach decisions.
 This permits ACL-authorized targets beneath traversable but metadata-inaccessible parents and OS-authorized symlink paths.
@@ -250,6 +250,7 @@ the shipped `boundary-only` default runs tools without generic pre-execution con
 `run_script`, `process` starts, and every `call_service` method except GET and HEAD, and `all` pauses every tool call. A service with
 `require_confirmation:true` always raises **Allow this** before its call in any mode; unattended and scheduled runs decline it without sending.
 Skill-folder mutations also always raise **Allow this** in every mode and each mutation needs its own decision.
+A verified local user can change a chat from Ask to Skip. Skip answers eligible permission cards for the chat (or once where that is the offered scope) and journals each automatic decision, without creating standing grants. Scheduled unattended refusals, user questions and cycle decisions retain their existing handling. The mode persists with the chat, begins at Ask for new chats, and cannot change OS reach, connector origin pins or the deny list.
 Folder access decisions apply to the named operation or the approved chat or trusted folder scope. Remembered approvals can be revoked in Permissions.
 
 Only machine configuration can define a hook; repository files, project instructions, skills, and chats cannot. A hook runs as the same non-elevated Windows user as Agent_b itself,  so it can reach everything that user can reach. Agent_b sends the named event data to the hook on stdin, but journals only the event, selected tool, exit code, duration, and timeout state—never that input or the hook's output. A hook's permission does not replace or bypass a tool approval.

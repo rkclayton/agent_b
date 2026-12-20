@@ -71,7 +71,7 @@ test("every live status has elapsed time and never invents zero tokens 2qf", () 
   const now = 66_000;
   assert.equal(liveActivityText(running({ started_at: 6_000, stage: "call_model", stage_state: "enter", progress: {}, stream: { started_at: 6_000 } }), now), "connecting · 1m 00s");
   assert.equal(liveActivityText(running({ started_at: 6_000, stage: "execute", stage_state: "enter", active_tool: "shell", tool_target: "dotnet test", tool_last_line: "Passed 41 tests" }), now), "running shell dotnet test · Passed 41 tests · 1m 00s");
-  assert.equal(liveActivityText(running({ started_at: 6_000, stage: "execute", stage_state: "enter", active_tool: "delegate", delegate: { status: "running", stage: "execute", tool: "read_file", target: "src/main.go", turn: 3 } }), now), "delegate — running read_file src/main.go · turn 3 · 1m 00s");
+  assert.equal(liveActivityText(running({ started_at: 6_000, stage: "execute", stage_state: "enter", active_tool: "delegate", delegate: { status: "running", stage: "execute", tool: "read_file", target: "src/main.go", turn: 3 } }), now), "waiting for helpers · 1m 00s");
   for (const activity of [
     { started_at: 1, stage: "assemble", stage_state: "enter" },
     { started_at: 1, stage: "call_model", stage_state: "enter", progress: {}, stream: {} },

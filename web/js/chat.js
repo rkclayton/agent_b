@@ -27,8 +27,8 @@ import { classifyResponseBlocks, concreteToolLabel, finishedWorkSentence, hasVis
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { artifactAction } from "./artifact-action.js";
 import { mountFolderChoices } from "./repositories.js";
-import { firstResponseElapsed, formatClock, liveActivityLook, liveActivityText, showsStreamCaret, settledTokens, streamingAnswerText } from "./chat-activity.js";
-import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
+import { firstResponseElapsed, formatClock, liveActivityLook, liveActivityText, runningHelpers, showsStreamCaret, settledTokens, streamingAnswerText } from "./chat-activity.js";
+import { createAgentRobot, syncHelperRobots, updateAgentRobot } from "./agent-robot.js";
 import { welcomeFor } from "./welcome-lines.js";
 import { installTranscriptCopy, responseTranscriptRecord, setTranscriptCopyRecord } from "./transcript-copy.js";
 
@@ -129,7 +129,7 @@ function partialNoteFor(sessionID) {
 const composerFileViews = new Map();
 const composerApprovalViews = new Map();
 let composerWait = null;
-let composerRobot = null;
+let composerRobot = null, composerHelpers = null;
 let composerText = null;
 let activeWorkRendered = false;
 const queuedDrafts = new Map();
@@ -1291,8 +1291,9 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
       setProperty(jumpButton, "hidden", follow);
     };
     const robot = createAgentRobot(document, { place: "chat" });
-    summaryToggle.prepend(caret, robot);
-    work = view.work = { root, head, summaryToggle, summaryText, liveTotals, robot, fileLabel, rows, controls, changes: new Map() };
+    const helpers = document.createElement("span"); helpers.className = "chat-helper-heads";
+    summaryToggle.prepend(caret, robot, helpers);
+    work = view.work = { root, head, summaryToggle, summaryText, liveTotals, robot, helpers, fileLabel, rows, controls, changes: new Map() };
   }
   work.runID = runID || "";
   toggleClass(work.root, "finished", !active);
@@ -1315,7 +1316,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   const usage = outcome?.usage;
   const tokens = settledTokens(usage);
   const liveTotals = active ? ` · ${items.length} ${items.length === 1 ? "step" : "steps"} · ${formatClock(elapsed)}` : "";
-  const lastAction = active && !session.pending_approval && liveActivityLook(session) === "thinking" ? lastActivityLabel(items, session.workspace_dir) : "";
+  const lastAction = active && !session.pending_approval && liveActivityLook(session) === "thinking" ? lastActivityLabel(items.filter(item => item.name !== "delegate"), session.workspace_dir) : "";
   const prefix = active
     ? [activeCommand ? `Running ${commandTarget}` : liveActivityText(session, now, blocker?.role === "b" ? chatName(blocker) : "", false), lastAction].filter(Boolean).join(" · ")
     : actions ? actions[0].toUpperCase() + actions.slice(1) : "Worked";
@@ -1326,7 +1327,8 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   if (active) updateAgentRobot(work.robot, { state: session.run.status === "paused" ? "waiting" : "running", doing: liveActivityLook(session) });
   setProperty(work.robot, "hidden", !active);
   setText(work.summaryText, prefix);
-  work.summaryText.classList.toggle("helper-lines", prefix.includes("\n")); // item 357
+  syncHelperRobots(work.helpers, active ? runningHelpers(activity) : []);
+  setAttribute(work.summaryText, "title", active ? prefix : "");
   setText(work.liveTotals, active ? liveTotals : tokens);
   setAttribute(work.summaryToggle, "title", title);
   setText(work.fileLabel, changed ? ` · ${changed} file${changed === 1 ? "" : "s"} changed` : "");
@@ -2360,6 +2362,7 @@ function renderComposer(session) {
   if (!composerWait) composerWait = waitElement(document, { line: "waiting for the model" });
   if (!composerRobot) {
     composerRobot = createAgentRobot(document, { place: "chat" });
+    composerHelpers = document.createElement("span"); composerHelpers.className = "chat-helper-heads";
   }
   if (promptOnly) {
     const line = unreachable ? "waiting for the model to come back" : activity;
@@ -2382,8 +2385,8 @@ function renderComposer(session) {
     composerText.className = "chat-notice-text";
   }
   setText(composerText, message);
-  composerText.classList.toggle("helper-lines", String(message || "").includes("\n")); // item 357
-  const title = modelLine && message === modelLine ? unreachable?.host || "" : "";
+  syncHelperRobots(composerHelpers, running && !promptOnly ? runningHelpers(session.activity) : []);
+  const title = modelLine && message === modelLine ? unreachable?.host || "" : message || "";
   setAttribute(composerText, "title", title);
   if (!mirrorTakeButton) {
     mirrorTakeButton = document.createElement("button"); mirrorTakeButton.type = "button"; mirrorTakeButton.textContent = "Continue here";
@@ -2391,7 +2394,7 @@ function renderComposer(session) {
   }
   setProperty(mirrorTakeButton, "hidden", !phoneOwned);
   setProperty(mirrorTakeButton, "disabled", !phoneOwned || store.replay);
-  reconcileChildren(notice, [composerWait, composerRobot, composerText, mirrorTakeButton]);
+  reconcileChildren(notice, [composerWait, composerRobot, composerHelpers, composerText, mirrorTakeButton]);
   setProperty(notice, "hidden", !message || message === "idle");
   setProperty(restoreWithdrawn, "hidden", !withdrawnDraft || !session || store.replay || session.read_only_history || phoneOwned);
   toggleClass(statusLine, "has-withdrawn-draft", !restoreWithdrawn.hidden);

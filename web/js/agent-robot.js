@@ -24,3 +24,23 @@ export function updateAgentRobot(robot, { state = "idle", doing = "", label } = 
     if (robot.getAttribute("aria-label") !== label) robot.setAttribute("aria-label", label);
   }
 }
+
+// Keep each head mounted while its helper works so the animation keeps its rhythm.
+export function syncHelperRobots(container, helpers) {
+  const existing = new Map([...container.children].map(robot => [robot.dataset.helper, robot]));
+  for (const [index, helper] of helpers.entries()) {
+    const key = helper.id || helper.ref || String(index);
+    let robot = existing.get(key);
+    if (!robot) {
+      robot = createAgentRobot(container.ownerDocument, { place: "helper" });
+      robot.dataset.helper = key;
+      container.append(robot);
+    }
+    existing.delete(key);
+    const task = (helper.task || helper.ref || "Helper").trim();
+    const short = task.split(/\s+/).slice(0, 7).join(" ").slice(0, 80);
+    updateAgentRobot(robot, {state:"running",label:short + (short.length < task.length ? "…" : "")});
+  }
+  for (const robot of existing.values()) robot.remove();
+  container.hidden = !helpers.length;
+}

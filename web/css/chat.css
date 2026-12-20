@@ -737,12 +737,17 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
   color: var(--mute);
   font: var(--ct)/var(--lead) var(--chat-face, var(--sans));
 }
+.chat-work-fold:not(.finished) .chat-work-summary { flex-wrap:nowrap; }
 .chat-work-fold:not(.finished) .chat-work-summary-toggle { align-self:flex-start; }
 .chat-work-summary-toggle { min-width:0; min-height:0; padding:0; overflow:hidden; color:inherit; background:transparent; font:inherit; text-overflow:ellipsis; white-space:nowrap; }
 .chat-work-fold:not(.finished) .chat-work-summary-toggle { display:flex; align-items:center; }
-.chat-work-summary-toggle > .chat-live-robot { flex:none; margin-inline-end:calc(var(--ct) / 2); }
+.chat-work-summary-toggle > .chat-live-robot { flex:none;width:20px;height:20px; }
+.chat-helper-heads { display:inline-flex;flex:none;align-items:center;gap:3px;margin-inline:3px; }
+.chat-helper-heads[hidden] { display:none; }
+.chat-helper-heads .chat-live-robot, .chat-live-status .chat-helper-heads .chat-live-robot { width:15px;height:15px; }
+.chat-work-fold:not(.finished) .chat-work-status { min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-inline-start:calc(var(--ct) / 2); }
 .chat-work-summary-toggle > .chat-live-robot[hidden] { display: none; }
-.chat-work-live-totals { color: var(--mute); white-space: nowrap; }
+.chat-work-live-totals { color: var(--mute); white-space: nowrap; flex:none;margin-inline-start:3px; }
 .chat-work-summary-toggle { white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .chat-narration-line {
   display: flex;
@@ -1601,9 +1606,6 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 
 .workspace-child-form { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); }
 .workspace-child-form .path { overflow-wrap: anywhere; }
-/* item 357: one line per running helper, stacked */
-.chat-work-status.helper-lines, .chat-notice-text.helper-lines { display:inline-block; white-space:pre-wrap; overflow-wrap:anywhere; vertical-align:top; }
-
 /* item 35a: the card that asks before a command runs, as the design page draws it */
 .approval-card.command-card { display: grid; gap: 8px; color: var(--ink); }
 .approval-card.command-card > .command-who { color: var(--mute); font: 500 calc(var(--ct) * 11 / 12)/var(--lead-tight) var(--mono); letter-spacing: .06em; text-transform: uppercase; }

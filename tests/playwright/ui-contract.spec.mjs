@@ -1561,6 +1561,31 @@ test("work rows stay flat and readable at the required scales 2zg", async ({ bro
   await fixture.context.close();
 });
 
+test("3bk actual chat displays one working line and a head per helper",async({browser},testInfo)=>{
+  const helpers=[{id:"a",status:"running",task:"Map the journal reader"},{id:"b",status:"running",task:"Check the model response"}];
+  for(const width of [304,1280,1920]) {
+    const fixture=await thinkingFixture(browser,width);
+    const status=fixture.page.locator(".chat-work-summary");
+    for(const count of [0,1,2,1,0]) {
+      await fixture.emit([fixtureThought],false,{activity:{started_at:Date.now()-5000,stage:"compact",stage_state:"enter",helpers:helpers.slice(0,count)}});
+      const heads=status.locator(".chat-helper-heads .agent-robot");
+      await expect(heads).toHaveCount(count);
+      await expect(status.locator(".chat-work-status")).toHaveText("compacting — fitting context to the model window");
+      await expect(status.locator(".chat-work-status")).toHaveCSS("white-space","nowrap");
+      if(count) await expect(heads.first()).toHaveAttribute("title",helpers[0].task);
+      expect(await status.evaluate(node=>{
+        const text=node.querySelector(".chat-work-status").getBoundingClientRect();
+        const total=node.querySelector(".chat-work-live-totals").getBoundingClientRect();
+        return total.right<=innerWidth+1 && text.right<=total.left+1 && Math.abs(total.top-text.top)<2;
+      })).toBe(true);
+      await fixture.page.screenshot({path:testInfo.outputPath(`helpers-${width}-${count}.png`)});
+    }
+    await fixture.emit([fixtureThought],false,{activity:{started_at:Date.now()-5000,active_tool:"delegate",helpers}});
+    await expect(status.locator(".chat-work-status")).toHaveText("waiting for helpers");
+    await fixture.context.close();
+  }
+});
+
 test("cutoff keeps the partial answer above its context line 2yf",async({browser})=>{
  const baseline=!!process.env.AGENTB_CUTOFF_BASELINE,folder=`logs/evidence/rel-1.62.217/${baseline?'before':'captures'}`;
  const record=baseline?JSON.parse(await readFile('logs/evidence/rel-1.62.217/baseline-cutoff.json','utf8')):{answer:'The first part of the story.\n\n[truncated]',detail:"the reply ran out of room in this model's context (32768 tokens) and was cut off; what it wrote is kept above, marked truncated. Reasoning path: reasoning was off, so neither a server reasoning budget nor the two-pass fallback applied"};await mkdir(folder,{recursive:true});

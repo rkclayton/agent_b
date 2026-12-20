@@ -27,11 +27,6 @@ export function pendingWords(data = {}) {
 }
 
 export function liveActivityText(session, now = Date.now(), waitingFor = "", showStageTime = true) {
-  const status = parentActivityText(session, now, waitingFor, showStageTime);
-  return status ? [status, helperLines(session?.activity, now)].filter(Boolean).join("\n") : "";
-}
-
-function parentActivityText(session, now, waitingFor, showStageTime) {
   const status = session?.run?.status;
   const activity = session?.activity || {};
   const elapsed = status === "paused"
@@ -50,13 +45,7 @@ function parentActivityText(session, now, waitingFor, showStageTime) {
   if (status === "queued") return withElapsed(session.run.waiting_behind ? `queued — behind ${session.run.waiting_behind}` : "queued — waiting for a model slot");
   if (status === "stopping") return withElapsed("stopping the run");
   if (status === "paused") return withElapsed(why);
-  if (activity.active_tool === "delegate" && activity.delegate?.status === "running" && !activity.helpers?.length) {
-    const child = activity.delegate;
-    const step = child.tool ? `running ${child.tool}${child.target ? ` ${child.target}` : ""}` : child.stage === "call_model" ? "thinking" : child.stage || "starting";
-    const own = (activity.helpers || []).find((helper) => helper.id === child.id);
-    const rate = own?.rate > 0 ? ` · ${own.rate} tok/s` : "";
-    return withElapsed(`delegate — ${step}${rate}${child.turn ? ` · turn ${child.turn}` : ""}`);
-  }
+  if (activity.active_tool === "delegate") return withElapsed("waiting for helpers");
   if (activity.active_tool) {
     if (activity.active_tool === "ask_photo") return withElapsed("requesting a photo");
     const target = activity.tool_target ? ` ${activity.tool_target}` : "";
@@ -90,15 +79,8 @@ function parentActivityText(session, now, waitingFor, showStageTime) {
   }
 }
 
-// Each helper keeps its own line and elapsed time below the parent's status.
-export function helperLines(activity = {}, now = Date.now()) {
-  const helpers = (activity.helpers || []).filter((helper) => helper.status === "running");
-  return helpers.map((helper, index) => {
-    const step = helper.tool ? `running ${helper.tool}` : helper.stage === "call_model" ? "thinking" : helper.stage || "starting";
-    const rate = helper.rate > 0 ? ` · ${helper.rate} tok/s` : "";
-    const name = [helper.ref || `helper ${index + 1}`, helper.task].filter(Boolean).join(" · ");
-    return `${name} — ${step}${rate} · ${formatElapsed(helper.started_at, now)}`;
-  }).join("\n");
+export function runningHelpers(activity = {}) {
+  return (activity?.helpers?.length ? activity.helpers : [activity?.delegate]).filter(helper => helper?.status === "running");
 }
 
 export function liveActivityLook(session) {

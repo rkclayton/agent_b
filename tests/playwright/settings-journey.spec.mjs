@@ -303,7 +303,7 @@ test("3ar page Save persists drafts and leaving discards only changed settings",
 });
 
 test("3au Detect fills the model review and Confirm saves one independent model",async()=>{
-  const f=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"data-3au"),agents:["Reviewer"],modelIDs:["ui-harness","second-model"]});
+  const f=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"data-3au"),agents:["Reviewer"],modelIDs:["ui-harness","second-model","third-model"]});
   try {
     const page=await f.context.newPage({viewport:{width:1280,height:860}});
     await page.goto(f.base+"/chat#settings/agents");
@@ -322,6 +322,35 @@ test("3au Detect fills the model review and Confirm saves one independent model"
     expect(saved.request_timeout_s).toBe(123);
     expect(saved.reasoning.enabled).toBe(true);
     expect(saved.context.n_ctx).toBe(32768);
+    await page.evaluate(async savedID=>{
+      const bus=await import("/static/js/bus.js");
+      const config=await bus.api("/api/config",{connections:[{id:"ui",credential:"fixture-shared",api_key:"fixture-only-key"},{id:savedID,credential:"fixture-shared"}]});
+      bus.reduce({type:"config.changed",data:{config}});
+    },saved.id);
+    await page.getByRole("button",{name:"Add model",exact:true}).click();
+    await page.getByRole("button",{name:"Existing addresses"}).click();
+    const addresses=page.locator(".new-model-address .setting-menu");
+    await expect(addresses.getByRole("button")).toHaveCount(1);
+    await expect(addresses).toContainText("ui-harness");
+    await expect(addresses).toContainText("second-model");
+    expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".settings-content"))).toEqual([]);
+    if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,"3bj-addresses.png"),fullPage:true});
+    await addresses.getByRole("button").click();
+    await expect(page.getByRole("heading",{name:"Add model — review"})).toBeVisible();
+    await expect(page.getByLabel("Address",{exact:true})).toHaveValue(`http://127.0.0.1:${f.modelPort}`);
+    await expect(page.getByLabel("Key",{exact:true})).toHaveValue("");
+    await expect(page.locator("[data-new-field=model] option").filter({hasText:"already added"})).toHaveCount(2);
+    await expect(page.locator("[data-new-field=model]")).toHaveValue("third-model");
+    if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,"3bj-review-top.png"),fullPage:true});
+    await inspect38n(page,"3bj-review",".settings-content","[data-new-field=model]");
+    await page.locator("[data-new-field=request_timeout_s]").fill("321");
+    await page.getByRole("button",{name:"Confirm",exact:true}).click();
+    await expect(page.locator(".add-model-editor")).toHaveCount(0);
+    const added=(await f.getState()).config.connections.find(c=>c.model==="third-model");
+    expect(added.credential).toBe("fixture-shared");
+    expect(added.request_timeout_s).toBe(321);
+    expect(added.api_key).not.toBe("fixture-only-key");
+
   } finally {await f.stop();}
 });
 

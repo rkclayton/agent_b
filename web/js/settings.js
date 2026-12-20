@@ -294,7 +294,7 @@ export function initSettings(entry = {}) {
   sheet.addEventListener("change",event=>{
     const key=event.target.dataset.newField;
     if(!newModel||!key)return;
-    if(key==="source") chooseNewServer(newModel,event.target.value);
+    if(key==="source") void chooseNewServer(newModel,event.target.value,true);
     if(key==="base_url"||key==="api_key") newModel.pending=suggestModels(newModel);
     if(key==="model" && event.target.matches("select") && !event.target.value) {
       newModel.detected=null;
@@ -323,7 +323,7 @@ export function initSettings(entry = {}) {
       newModel.test++;
       if(key==="model") newModel.error=newModel.listError||"";
       newModelStatus(newModel,"");
-      if(key==="base_url"||key==="api_key"){newModel.defaults=null;newModel.detected=null;updateNewModelControl(newModel);updateNewSampling(newModel);newModel.pending=null;newModel.revision++;newModel.listError=newModel.error=""}
+      if(key==="base_url"||key==="api_key"){newModel.source="";newModel.credential="";newModel.defaults=null;newModel.detected=null;updateNewModelControl(newModel);updateNewSampling(newModel);newModel.pending=null;newModel.revision++;newModel.listError=newModel.error=""}
       refreshSaveStatus();
       return;
     }
@@ -1427,6 +1427,20 @@ function addAgentForm() {
     <label>Skills <select name="skills" class="setting-input"><option value="true" ${newAgent.skills?"selected":""}>On</option><option value="false" ${!newAgent.skills?"selected":""}>Off</option></select></label>
     <label>Instructions <textarea name="prompt" rows="4" class="setting-input">${html(newAgent.prompt)}</textarea></label></section>`;
 }
+function newModelAddressControl(d) {
+  const addresses=new Map();
+  for(const connection of connectionList()) {
+    if(!connection.base_url) continue;
+    if(!addresses.has(connection.base_url)) addresses.set(connection.base_url,[]);
+    addresses.get(connection.base_url).push(connection);
+  }
+  return `<label class="new-model-address-field">Address<span class="new-model-address"><input aria-label="Address" class="setting-input" data-new-field="base_url" value="${attr(d.base_url||"")}">${addresses.size? `<button type="button" aria-label="Existing addresses" aria-expanded="false" data-action="setting-menu-toggle">▾</button><span class="setting-menu" hidden>${[...addresses].map(([address,models])=>`<button type="button" data-action="new-model-address" data-id="${attr(models[0].id)}"><strong>${html(address)}</strong><span>${html(models.map(model=>model.model).filter(Boolean).join(", "))}</span></button>`).join("")}</span>`:""}</span></label>`;
+}
+
+function addedModelNames(d) {
+  return new Set(connectionList().filter(connection=>connection.base_url===d.base_url).map(connection=>connection.model));
+}
+
 function addModelForm(d) {
   const field=(label,key,defaultValue="",type="text",source="default")=>`<label>${label}<input aria-label="${label}" class="setting-input" data-new-field="${key}" type="${type}" value="${type==="password"?"":attr(d[key] ?? defaultValue)}"><small>${html(d.edits?.has(key)?"set by you":source)}</small></label>`;
   const select=(label,key,value,options,source="default")=>`<label>${label}<select aria-label="${label}" class="setting-input" data-new-field="${key}">${options.map(option=>`<option ${String(d[key]??value)===option?"selected":""}>${attr(option)}</option>`).join("")}</select><small>${html(d.edits?.has(key)?"set by you":source)}</small></label>`;
@@ -1438,13 +1452,14 @@ function addModelForm(d) {
     ${Object.keys(samplingLimits).map(key=>field(key.replaceAll("_"," ")+" · thinking",key,modelDefaults.sampling?.thinking?.[key] ?? "","number","server")+field(key.replaceAll("_"," ")+" · plain","plain_"+key,modelDefaults.sampling?.nonthinking?.[key] ?? "","number","server")).join("")}
     ${field("Model instructions","system_prompt_override")}${field("Document extractor","extract_url")}${field("Start command","start_command")}${field("Stop command","stop_command")}${field("Stop when idle","stop_when_idle_minutes",0,"number")}${select("Check","probe_mode","full",["full","minimal","off"])}` : "";
   return `<section class="agent-add-review add-model-editor"><header class="settings-table-title"><h3>Add model — ${d.review?"review":"address"}</h3><button type="button" data-action="new-model-cancel">Cancel</button><button type="button" data-action="${d.review?"new-model-save":"new-model-detect"}">${d.review?"Confirm":"Detect"}</button></header>
-    ${field("Address","base_url")}${field("Key","api_key","","password")}${extra}
+    ${newModelAddressControl(d)}${field("Key","api_key","","password",d.source?"saved sign-in":"default")}${extra}
     <div role="status" class="settings-note" data-new-status>${html(d.status||"")}</div></section>`;
 }
 
 function newModelControl(d) {
   const field = 'class="setting-input" aria-label="Model" data-new-field="model"';
-  if (d.detected?.length) return `<select ${field}>${d.detected.map(name=>`<option value="${attr(name)}" ${d.model===name?"selected":""}>${html(name)}</option>`).join("")}<option value="">Type a model name</option></select>`;
+  const added=addedModelNames(d);
+  if (d.detected?.length) return `<select ${field}>${d.detected.map(name=>`<option value="${attr(name)}" ${d.model===name?"selected":""}>${html(name)}${added.has(name)?" · already added":""}</option>`).join("")}<option value="">Type a model name</option></select>`;
   return `<input ${field} value="${attr(d.model || "")}" list="suggested-models" autocomplete="off"><datalist id="suggested-models">${d.options || ""}</datalist>`;
 }
 
@@ -1493,7 +1508,8 @@ async function suggestModels(d, detect=false) {
     if(detect) {
       d.detected=names;
       d.protocol=reply.protocol || d.protocol || "chat-completions";
-      if(names.length) d.model=names[0];
+      const added=addedModelNames(d);
+      if(names.length) d.model=names.find(name=>!added.has(name)) || names[0];
       updateNewModelControl(d);
       newModelStatus(d,names.length?"":"No models listed.");
     }
@@ -1508,12 +1524,13 @@ async function suggestModels(d, detect=false) {
   }
 }
 
-function chooseNewServer(d,source) {
+async function chooseNewServer(d,source,detect=false) {
   d.test++;
   const saved=connectionList().find(c=>c.id===source);
-  Object.assign(d,{source,base_url:saved?.base_url||"",api_key:"",defaults:null,status:"",options:"",detected:null});
+  Object.assign(d,{source,credential:saved?.credential||"",base_url:saved?.base_url||"",api_key:"",model:"",review:false,defaults:null,status:"",options:"",detected:null});
   render();
-  d.pending=suggestModels(d);
+  d.pending=suggestModels(d,detect);
+  if(detect && await d.pending && newModel===d && d.detected?.length) {d.review=true;render();}
 }
 
 async function submitNewModel(d,test) {
@@ -1565,8 +1582,7 @@ async function submitNewModel(d,test) {
       return;
     }
     const size=context||defaults?.context?.n_ctx||0;
-    const config=d.source ? await api(path+"/duplicate",{id,label,model,context_size:size,sampling})
-      : await api("/api/config",{connections:[{id,label,...data,context:{n_ctx:size,compact_at_pct:Number(d.compact_at_pct||0),compact_when_done_pct:d.compact_when_done_pct==null?undefined:Number(d.compact_when_done_pct),answer_ceiling_seconds:Number(d.answer_ceiling_seconds||0),accounting:d.accounting||"auto"}}]});
+    const config=await api("/api/config",{connections:[{id,label,...data,credential:d.credential||undefined,context:{n_ctx:size,compact_at_pct:Number(d.compact_at_pct||0),compact_when_done_pct:d.compact_when_done_pct==null?undefined:Number(d.compact_when_done_pct),answer_ceiling_seconds:Number(d.answer_ceiling_seconds||0),accounting:d.accounting||"auto"}}]});
     d.saved=true;
     reduce({type:"config.changed",data:{config}});
     if(newModel===d){
@@ -2154,6 +2170,7 @@ async function runAction(event, button, action, id) {
     sheet.querySelector(".settings-content")?.scrollTo(0,0);
     return;
   }
+  if(newModel && action==="new-model-address") return chooseNewServer(newModel,id,true);
   if(action==="new-model-cancel"){newModel=null;return render()}
   if(newModel && action==="new-model-detect") { if(await suggestModels(newModel,true) && newModel.detected?.length) {newModel.review=true; render();} return; }
   if(newModel && (action==="new-model-test"||action==="new-model-save")) return submitNewModel(newModel,action==="new-model-test");

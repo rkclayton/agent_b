@@ -1617,6 +1617,11 @@
   border-bottom: 1px solid rgba(112, 125, 139, 0.28);
 }
 .add-model-editor {width:min(660px,100%); overflow-wrap:anywhere}
+.agent-add-review .new-model-address-field {align-content:start;}
+.new-model-address {display:flex;position:relative;min-width:0;align-self:start;}
+.settings-content .agent-add-review .new-model-address > input {flex:1;min-width:0;border-radius:2px 0 0 2px;}
+.new-model-address > button {flex:none;border-radius:0 2px 2px 0;}
+.new-model-address .setting-menu {max-width:100%;}
 .new-model-line {display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2)}
 .new-model-choice {display:inline-flex;min-width:0;max-width:100%}
 .new-model-choice .setting-input {min-width:0;max-width:100%}

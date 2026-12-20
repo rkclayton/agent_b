@@ -2961,3 +2961,43 @@ test("3ba retired identity controls are absent and folder approvals remain", asy
     }
   } finally { await page.close(); }
 });
+
+test("3bb folder is chosen at creation and fixed once the chat exists", async ({}, testInfo) => {
+  const page = await harness.context.newPage();
+  const folder = join(root, "3bb-picked-folder");
+  await mkdir(folder, {recursive:true});
+  const headers = {"X-AgentB-Mutation-Token": harness.mutationToken};
+  try {
+    await page.goto(harness.base + "/chat?setup=skip");
+    const initial = await harness.getState();
+    for (const item of Object.values(initial.sessions)) {
+      await page.request.post(harness.base + "/api/sessions/" + item.id + "/close", {data:{},headers});
+      expect((await page.request.delete(harness.base + "/api/sessions/" + item.id, {headers})).ok()).toBe(true);
+    }
+    await page.reload();
+    const registered = await page.request.post(harness.base + "/api/repositories", {data:{path:folder},headers});
+    expect(registered.ok()).toBe(true);
+    const chooser = page.locator(".chat-folder-choices > button[aria-label^='Folder:']");
+    await expect(chooser).toBeVisible();
+    await chooser.click();
+    await page.getByRole("button", {name:/3bb-picked-folder/}).click();
+    await expect(chooser).toHaveAttribute("title", folder);
+    await page.screenshot({path:testInfo.outputPath("new-chat-folder.png")});
+    await page.locator("#chat-task").fill("Reply with a short greeting.");
+    await page.locator("#chat-task").press("Enter");
+    const label = page.locator(".chat-folder-choices > span[aria-label^='Folder:']");
+    await expect(label).toHaveAttribute("title", folder);
+    await expect(label).toBeVisible();
+    await expect(chooser).toBeHidden();
+    await label.click();
+    await expect(page.locator(".chat-folder-menu")).toBeHidden();
+    await page.screenshot({path:testInfo.outputPath("existing-chat-folder.png")});
+    const state = await harness.getState();
+    const session = Object.values(state.sessions).find(s => (s.workspace_dir || s.workspace)?.toLowerCase() === folder.toLowerCase());
+    expect(session).toBeTruthy();
+    for (const method of ["GET","POST"]) {
+      const refused = await page.request.fetch(harness.base + "/api/sessions/" + session.id + "/folder",{method,headers,...(method==="POST"?{data:{path:""}}:{})});
+      expect(refused.status()).toBe(404);
+    }
+  } finally { await page.close(); }
+});

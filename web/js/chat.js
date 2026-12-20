@@ -2475,8 +2475,7 @@ async function submit() {
   if (attachmentsBusy) return;
   speech.stop(); // a new message stops any answer being spoken (item 343)
   if (micState.listening) stopDictation();
-  const creating = shell?.pendingNewChat();
-  await folderChoices.pending();
+  const creating = shell?.pendingNewChat(folderChoices.draftFolder());
   let session = creating ? await creating : await loadedSession();
   if (attachmentsBusy || creating && !session) return;
   const draft = { text: input.value, attachments: queuedAttachments };

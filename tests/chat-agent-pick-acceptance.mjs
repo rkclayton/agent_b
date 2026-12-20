@@ -54,7 +54,7 @@ after(async () => {
 });
 
 test("a chat with two early agent picks keeps its draft and shows the last pick once 35t", async () => {
-  const id = (await post("/api/sessions", { label: "Unstarted" })).body.session.id;
+  const id = (await post("/api/sessions", { label: "Unstarted", folder })).body.session.id;
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat?setup=skip&session=${encodeURIComponent(id)}`);
   const draft = page.locator("#chat-task");
@@ -64,7 +64,7 @@ test("a chat with two early agent picks keeps its draft and shows the last pick 
   assert.deepEqual(notices((await session(id)).chat), [], "agent picks are quiet before posting");
   assert.equal(await draft.inputValue(), text, "agent picks preserve the draft");
   const moved = await post(`/api/sessions/${id}/folder`, { path: folder });
-  assert.equal(moved.status, 200, "the folder applies now, not as a next run");
+  assert.equal(moved.status, 404, "the existing chat folder is immutable");
   assert.equal(moved.body.next_path, undefined);
   const { current, agent } = await firstRun(id, text, page);
   assert.deepEqual(notices(current.chat), ["Chat started with Review."]);
@@ -90,7 +90,7 @@ test("a started chat still says the agent changed 38e", async () => {
   assert.deepEqual(shown, ["Agent changed from UI to Research."]);
   const moved = await post(`/api/sessions/${id}/folder`, { path: folder });
   const { agent } = await firstRun(id, "second message after the change");
-  table.push(`(c) started idle chat | journal: session.updated with notice | chat: "${shown[0]}" | folder: ${moved.status}${moved.body.next_path ? " next_path" : ""} | runs with: ${agent}, picked folder | error: none`);
+  table.push(`(c) started idle chat | journal: session.updated with notice | chat: "${shown[0]}" | folder: ${moved.status}${moved.body.next_path ? " next_path" : ""} | runs with: ${agent}, original folder | error: none`);
 });
 
 test("W0 rows (d) and (e) 38e", { skip: !process.env.AGENTB_PICK_TABLE }, async () => {

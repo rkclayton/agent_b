@@ -198,16 +198,21 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 	if fresh.Code != http.StatusCreated || bytes.Contains(fresh.Body.Bytes(), []byte("transient ping output")) {
 		t.Fatalf("fresh session retained removed agent memory: %d %s", fresh.Code, fresh.Body.String())
 	}
-	path := "/api/sessions/" + response.Session.ID + "/folder"
-	refused := call(http.MethodPost, path, map[string]string{"path": data})
-	if refused.Code != http.StatusBadRequest || !strings.Contains(refused.Body.String(), "application data folder") {
-		t.Fatalf("protected folder: %d %s", refused.Code, refused.Body.String())
+	protected := call(http.MethodPost, "/api/sessions", map[string]any{"agent_id": "main", "repository": data})
+	if protected.Code != http.StatusBadRequest {
+		t.Fatalf("protected folder: %d %s", protected.Code, protected.Body.String())
 	}
-	boundResponse := call(http.MethodPost, path, map[string]string{"path": bound})
-	if boundResponse.Code != http.StatusOK {
-		t.Fatalf("select folder: %d %s", boundResponse.Code, boundResponse.Body.String())
+	newBound := call(http.MethodPost, "/api/sessions", map[string]any{"agent_id": "main", "folder": bound})
+	if newBound.Code != http.StatusCreated {
+		t.Fatalf("selected folder: %d %s", newBound.Code, newBound.Body.String())
 	}
-	item, found := registry.Get(response.Session.ID)
+	var createdBody struct {
+		Session session.Snapshot `json:"session"`
+	}
+	if err := json.Unmarshal(newBound.Body.Bytes(), &createdBody); err != nil {
+		t.Fatal(err)
+	}
+	item, found := registry.Get(createdBody.Session.ID)
 	if !found {
 		t.Fatal("bound chat disappeared")
 	}
@@ -215,13 +220,10 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 	if scratch || !session.SamePath(location, bound) {
 		t.Fatalf("workspace=%q scratch=%v", location, scratch)
 	}
-	if len(item.Snapshot().ProjectFiles) != 0 {
-		t.Fatal("folder selection loaded instructions before a run used them")
-	}
 	if _, err := registry.BeginSubmission(item.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, prepared, err := item.PrepareProject(); err != nil || !prepared {
+	if _, prepared, err := item.PrepareProject(); err != nil {
 		t.Fatalf("preparing the selected project: prepared=%t err=%v", prepared, err)
 	}
 	connection, _ := server.Connection("main")
@@ -238,18 +240,6 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 		t.Fatalf("the selected folder and instructions did not reach the prompt: %q", prompt)
 	}
 	item.EndSubmission()
-	item.Append(events.Message{ID: "fixture-message", Role: "user", Content: "Inspect the example."})
-	if result := call(http.MethodPost, path, map[string]string{"path": ""}); result.Code != http.StatusOK {
-		t.Fatalf("return to the chat's own folder: %d %s", result.Code, result.Body.String())
-	}
-	location, scratch = item.WorkspaceLocation()
-	messages := item.MessagesCopy()
-	if !scratch || session.SamePath(location, bound) || len(messages) != 1 || messages[0].ID != "fixture-message" || messages[0].Content != "Inspect the example." {
-		t.Fatalf("the folder change did not preserve the chat in its own workspace: %q", location)
-	}
-	if result := call(http.MethodPost, path, map[string]string{"path": bound}); result.Code != http.StatusOK {
-		t.Fatalf("select registered folder again: %d %s", result.Code, result.Body.String())
-	}
 	if result := call(http.MethodDelete, "/api/repositories", map[string]string{"path": bound}); result.Code != http.StatusOK {
 		t.Fatalf("remove folder: %d %s", result.Code, result.Body.String())
 	}

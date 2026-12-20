@@ -202,9 +202,7 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	phonePairing, _ := ctx.Value(phoneOutputKey{}).(string)
-	if err := s.registry.ApplyPendingFolder(sessionID); err != nil {
-		return SubmitResult{}, fmt.Errorf("could not change the chat folder: %w", err)
-	}
+
 	item, err := s.registry.BeginSubmission(sessionID, reopen)
 	if err != nil {
 		return SubmitResult{}, err
@@ -478,7 +476,6 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 	s.mu.Lock()
 	active := s.active[entry.s.ID]
 	if active == nil || (active.runID != "" && active.runID != entry.runID) {
-		s.registry.ApplyPendingFolder(entry.s.ID)
 		s.mu.Unlock()
 		return
 	}
@@ -493,10 +490,6 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 	state := session.RunState{Status: "idle", LastStopReason: reason, LastStopDetail: detail, LastRunID: entry.runID}
 	entry.s.SetRun(state)
 	s.publishRunStoppedLocked(entry.s.ID, entry.runID, reason, detail, turns, false, entry.source, active.modelRetries.Load())
-	folderErr := s.registry.ApplyPendingFolder(entry.s.ID)
-	if folderErr != nil {
-		s.returnPendingLocked(entry.s.ID)
-	}
 	connection := active.titleConnection
 	var titleUser, titleReply string
 	if reason == "done" && connection != "" && !s.namingChats[entry.s.ID] {
@@ -508,7 +501,7 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 			answeredConnection = entry.s.Snapshot().ConnectionID
 		}
 	}
-	if waiting := s.pending[entry.s.ID]; len(waiting) > 0 && !s.unreachable[entry.s.ID] && active.stopReason == "" && folderErr == nil {
+	if waiting := s.pending[entry.s.ID]; len(waiting) > 0 && !s.unreachable[entry.s.ID] && active.stopReason == "" {
 		runID, err := s.registry.AllocateRunID(s.ids.Load())
 		if err != nil {
 			log.Printf("reserve queued run ID: %v", err)
@@ -806,10 +799,7 @@ func (s *Scheduler) ReleaseModel(connectionID string) {
 		if !ready {
 			continue
 		}
-		if err := s.registry.ApplyPendingFolder(sessionID); err != nil {
-			s.returnPendingLocked(sessionID)
-			continue
-		}
+
 		delivered := s.deliverPendingLocked(sessionID)
 		next := delivered[0]
 		next.runID = runID
@@ -908,7 +898,6 @@ func (s *Scheduler) stopReason(sessionID string, all bool, requestedReason strin
 			}
 			entry.s.SetRun(session.RunState{Status: "idle", LastStopReason: reason, LastStopDetail: "stopped before dispatch", LastRunID: entry.runID})
 			s.publishRunStoppedLocked(entry.s.ID, entry.runID, reason, "stopped before dispatch", 0, false, entry.source)
-			s.registry.ApplyPendingFolder(entry.s.ID)
 			stopped = append(stopped, entry.s.ID)
 		} else {
 			kept = append(kept, entry)

@@ -109,7 +109,7 @@ queued, stopping, paused or waiting for an approval, whatever its age, and for t
 the newest `last_activity` (ties by id) — not every chat the PC keeps. `total` is how many chats the
 PC keeps; `next` is the opaque cursor `chat.list.page` takes for the rest, or `null` when the join
 sent them all. The first patch of a chat the join did not send is preceded by
-`{operation:"upsert",session:{…list row…}}`, so a phone that lacks the row inserts it. An upsert row carries `folder` and `last_activity` as a join row does, so a phone may replace or merge its row without loss. Later PC folder changes use one constant-size global event of type
+`{operation:"upsert",session:{…list row…}}`, so a phone that lacks the row inserts it. An upsert row carries `folder` and `last_activity` as a join row does, so a phone may replace or merge its row without loss. Chat-list grouping changes use one constant-size global event of type
 `chat.list.patch`: `{operation:"add",path}`, `{operation:"rename",path,value}`,
 `{operation:"delete",path}`, `{operation:"move",session_id,folder}`, or
 `{operation:"activity",session_id,last_activity}`. While `chat.open` mode is active, creation, rename, open/close and run-state changes also use `{operation:"upsert",session:{…list row…}}`. A rename's `value` is the
@@ -398,7 +398,7 @@ same ordinary PC chat as choosing that agent in the top strip. An unknown id ret
 `source_session_id`. With no `label`, the desktop
 names the chat as it names any unlabelled one.
 
-A folder is an existing slash-delimited path from the paired desktop's chat list, such as `Work/Later`. The empty string selects the active profile's Chats root. An omitted `chat.create` folder still uses that root. Creation sends the normal chat-list upsert with the chat's folder. `chat.move` requires the `folder` key, including for a move to root, and emits the existing chat-list `move` event. It keeps the chat ID, its schedule ownership and any separately selected working folder. Folder creation, renaming and deletion are desktop actions.
+A folder is an existing slash-delimited path from the paired desktop's chat list, such as `Work/Later`. The empty string selects the active profile's Chats root. An omitted `chat.create` folder still uses that root. Creation sends the normal chat-list upsert with the chat's folder. `chat.move` requires the `folder` key, including for a move to root, and emits the existing chat-list `move` event. It keeps the chat ID, its schedule ownership and any separately selected working folder. The working folder is fixed at chat creation. The chat-list folder is a grouping of chats. Folder creation, renaming and deletion are desktop actions.
 
 Both routes return `400 chat_folder_invalid` for an unacceptable destination. Requests that name a folder require the current pairing and profile. A different pairing or a phone-owned or read-only chat receives `403 chat_scope_required`. Moves return `400 invalid_chat_move` for a malformed request, `404 chat_not_found` for a missing chat, `409 chat_busy` for an active run or submission, or `409 chat_move_failed` if the filesystem operation fails. Refusals leave the chat list and folders in place. The folder request and refusal vectors are in `internal/appmessage/testdata/chat-folders-v1.json`.
 

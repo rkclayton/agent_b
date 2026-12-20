@@ -163,7 +163,6 @@ foreach ($route in @('app-update','setup','quiet') + @('rollback','sign-in' | Wh
         $config.listen = "127.0.0.1:$port"
         $config.workspace = $workspace
         $config.log_dir = Join-Path $data 'logs'
-        $config.shell.service_account.enabled = $false
         $config.updates.auto_check = $route -eq 'app-update'
         $config | Add-Member -NotePropertyName telemetry -NotePropertyValue ([pscustomobject]@{enabled=$false}) -Force
         [IO.File]::WriteAllText($configuration,($config | ConvertTo-Json -Depth 40),[Text.UTF8Encoding]::new($false))

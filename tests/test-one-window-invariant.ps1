@@ -75,7 +75,6 @@ function Invoke-OneWindowCase([string]$CaseExe, [string]$CaseRoot, [string]$Labe
     $config.listen = "127.0.0.1:$port"
     $config.workspace = $workspace
     $config.log_dir = (Join-Path $data 'logs')
-    $config.shell.service_account.enabled = $false
     $config.updates.auto_check = $false
     $configPath = Join-Path $data 'harness.json'
     [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 100), [Text.UTF8Encoding]::new($false))

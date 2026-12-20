@@ -195,8 +195,6 @@ type Session struct {
 	compactionCompletion    int
 	submitting              int
 	folderUsers             int
-	pendingFolder           *folderSelection
-	folderProblem           string
 	runPinID                string
 	credentialGrants        map[string]bool
 	credentialIdleSince     time.Time

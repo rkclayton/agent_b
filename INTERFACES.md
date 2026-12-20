@@ -619,7 +619,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   N=1 measurement for that connection under one five-minute deadline and stores findings plus its descriptive result without changing reasoning or context
   settings.
 - `POST /api/message` requires `session_id`; a spoken request names its chat or is refused with `field:"session_id"` before a run starts.
-- The local chat folder action is `POST /api/sessions/{id}/folder {path}`. An empty path selects the chat's own managed folder. A valid idle choice immediately changes the workspace of the same chat. A running or waiting chat returns HTTP 202 with `next_path` and keeps its current working folder until its worker ends. `GET /api/sessions/{id}/folder` reports that pending choice or a `problem` if it failed. Applying the change validates the canonical path again and records the committed folder in the retained journal. Existing attachment-path, ownership, read-only, and scheduled-chat restrictions apply. `DELETE /api/repositories {path}` removes a recent folder and withdraws its explicit service-account grant. The phone request table keeps these actions local.
+- The working folder is selected when creating a chat through `POST /api/sessions`. Existing chats keep their working folder. Removing a registered folder withdraws picker access and prevents further submissions from chats bound to it.
   It accepts an optional `Idempotency-Key` REQUEST HEADER, at most 200 characters;
   a repeat within ten minutes returns the first reply verbatim and starts no second run.
   `GET /api/runs/{run_id}/brief` returns `{run_id,session_id,chat,chat_url,status,state,pending_approval,last_reply,last_stop_reason,spoken}`.

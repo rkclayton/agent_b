@@ -488,49 +488,6 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"text": text})
 		return
 	}
-	if len(parts) == 2 && parts[1] == "folder" {
-		if s.registry == nil || pairedDeviceAuthenticated(r) {
-			http.NotFound(w, r)
-			return
-		}
-		if r.Method == http.MethodGet {
-			change, ok := s.registry.FolderChange(id)
-			if !ok {
-				writeError(w, http.StatusNotFound, "chat not found", "session_id")
-				return
-			}
-			writeJSON(w, http.StatusOK, change)
-			return
-		}
-		if r.Method != http.MethodPost {
-			method(w)
-			return
-		}
-		var body struct {
-			Path *string `json:"path"`
-		}
-		if !decode(w, r, &body) {
-			return
-		}
-		if body.Path == nil {
-			writeError(w, http.StatusBadRequest, "choose a folder", "folder")
-			return
-		}
-		value, change, err := s.registry.SetFolder(id, *body.Path)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error(), "folder")
-			return
-		}
-		status := http.StatusOK
-		if change.NextPath != nil {
-			status = http.StatusAccepted
-		}
-		writeJSON(w, status, struct {
-			Session session.Snapshot `json:"session"`
-			session.FolderChange
-		}{value, change})
-		return
-	}
 	if len(parts) == 2 && parts[1] == "tool-result" && r.Method == http.MethodGet {
 		entry, ok := s.retainedToolResult(id, r.URL.Query().Get("key"))
 		if !ok {
@@ -741,6 +698,10 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 			s.runner.LapseSessionGrants(id)
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"session_id": id})
+		return
+	}
+	if len(parts) != 1 {
+		http.NotFound(w, r)
 		return
 	}
 	switch r.Method {

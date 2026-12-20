@@ -213,8 +213,8 @@ try {
   await writeFile(join(changedRoot, name), drawing);
   const afterHeaders = { "X-AgentB-Mutation-Token": harness.mutationToken };
   assert.equal((await page.request.post(harness.base + "/api/repositories", { headers: afterHeaders, data: { path: changedRoot } })).status(), 200);
-  assert.equal((await page.request.post(harness.base + "/api/sessions/" + id + "/folder", { headers: afterHeaders, data: { path: changedRoot } })).status(), 200);
-  assert.equal((await page.request.get(reopenedReference.href)).status(), 404);
+  assert.equal((await page.request.post(harness.base + "/api/sessions/" + id + "/folder", { headers: afterHeaders, data: { path: changedRoot } })).status(), 404);
+  assert.equal((await page.request.get(reopenedReference.href)).status(), 200);
   assert.equal(unexpectedRequests, 0);
   console.log("SVG live and reopened preview, three widths, byte-for-byte download, fallback, code block, and chat isolation passed.");
 } finally {

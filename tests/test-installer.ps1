@@ -816,7 +816,6 @@ try {
     if ($freshTokenProof.elevated) { throw "Fresh install started elevated PID $($freshTokenProof.pid)." }
     $freshClient = New-AgentBBrowserClient "http://127.0.0.1:$testPort"
     $freshState = Get-AgentBBrowserState $freshClient
-    if ([bool]$freshState.config.shell.service_account.enabled) { throw 'A fresh install enabled service identity.' }
     # Item 2m6 (e): neither the stopped-copy install nor the explicit disposable
     # launch may open a window on the operator's desktop.
     if ($freshTranscript -match 'OPENED: Agent_b (?:host|browser) window') {

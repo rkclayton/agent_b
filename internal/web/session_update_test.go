@@ -17,7 +17,7 @@ import (
 	"harness/internal/session"
 )
 
-func TestFolderActionKeepsTheRetainedChatAndItsOriginalFiles(t *testing.T) {
+func TestExistingChatFolderRouteIsAbsent3bb(t *testing.T) {
 	server, registry, writers, _, _, _ := consoleServer(t)
 	defer writers.Close()
 	server.bus.SetSink(nil)
@@ -40,12 +40,12 @@ func TestFolderActionKeepsTheRetainedChatAndItsOriginalFiles(t *testing.T) {
 		t.Helper()
 		body, _ := json.Marshal(map[string]string{"path": path})
 		response := postConsole(t, server, "/api/sessions/"+item.ID+"/folder", string(body))
-		if response.Code != http.StatusOK {
+		if response.Code != http.StatusNotFound {
 			t.Fatalf("folder status=%d body=%s", response.Code, response.Body.String())
 		}
 	}
 	set(chosen)
-	if workspace, scratch := item.WorkspaceLocation(); !session.SamePath(workspace, chosen) || scratch {
+	if workspace, scratch := item.WorkspaceLocation(); !session.SamePath(workspace, original) || !scratch {
 		t.Fatalf("active folder=%q scratch=%t", workspace, scratch)
 	}
 	reopened := projection.NewStore()
@@ -53,7 +53,7 @@ func TestFolderActionKeepsTheRetainedChatAndItsOriginalFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	view, ok := reopened.CurrentChat(item.ID, true)
-	if !ok || !session.SamePath(view.WorkspaceDir, chosen) || len(view.Messages) != 1 || view.Messages[0].ID != "m1" {
+	if !ok || !session.SamePath(view.WorkspaceDir, original) || len(view.Messages) != 1 || view.Messages[0].ID != "m1" {
 		t.Fatalf("reopened view lost folder or history: %+v", view)
 	}
 	set("")

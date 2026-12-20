@@ -1063,7 +1063,7 @@ function createShell(options = {}) {
       if (surface && surface.kind !== "chat") setSurface(surface);
       render();
     },
-    pendingNewChat: () => creatingChat || (startupAgentID ? createChat() : null),
+    pendingNewChat: folder => creatingChat || (startupAgentID ? createChat("agent_b", null, folder) : null),
     newChat(folder) {
       if (!store.replay) return createChat("agent_b", null, folder);
       return Promise.resolve(null);

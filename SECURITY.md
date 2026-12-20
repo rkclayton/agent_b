@@ -26,7 +26,7 @@ use literal cells, including text beginning with a formula character. Visualizat
 source paths or make network requests. A saved range must match its recorded digest before use.
 Source strings render as text, and links require an absolute HTTP(S) URL without credentials.
 
-A folder change requested during a run waits for the worker to return. The pending choice leaves the current tool workspace, approval path in place. Before committing the new binding, the harness checks the canonical folder and honors any grant revoked during the wait. Existing chat files stay in their original locations.
+The working folder is fixed at chat creation. A new chat can select a different folder; ordinary outside-folder grants do not change the working folder.
 
 With **Ask before commands after reading untrusted content** enabled, an exposed chat needs a fresh one-time confirmation before either shell tool starts under the operator's identity. The prompt names the operation, arguments and working folder. A folder grant leaves that check enabled. The setting defaults on and an explicit opt-out persists. A reply from a service saved in his settings — typed there by him, or proposed by the agent and applied only through his approval card — does not expose the chat (operator ruling, 2026-12-07, item 359), so text an outsider wrote into such a service reaches a command with no card; web pages, search results, fetched addresses, attachments, saved tool results and calls that name an address rather than a saved service still expose it.
 The separately governed `shell` and `run_script` literal-path card remains:

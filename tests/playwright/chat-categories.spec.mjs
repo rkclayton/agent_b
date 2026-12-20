@@ -29,13 +29,9 @@ test("chats are organized by category and working folder without moving anything
     await page.setViewportSize({ width: 1280, height: 860 });
     await page.goto(`${harness.base}/chat?setup=skip`);
     const create = async (label, repository) => {
-      const response = await page.request.post(`${harness.base}/api/sessions`, { data: { label }, headers });
+      const response = await page.request.post(`${harness.base}/api/sessions`, { data: { label, folder: repository }, headers });
       expect(response.ok(), await response.text()).toBe(true);
       const body = await response.json(); const id = body.id || body.session?.id || body.session_id;
-      if (repository) {
-        const moved = await page.request.post(`${harness.base}/api/sessions/${encodeURIComponent(id)}/folder`, { data: { path: repository }, headers });
-        expect(moved.ok(), await moved.text()).toBe(true);
-      }
       return id;
     };
     const ids = {};

@@ -19,6 +19,7 @@ import (
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/memory"
+	"harness/internal/permissionpolicy"
 	workspaceinfo "harness/internal/workspace"
 )
 
@@ -630,6 +631,9 @@ func (r *Registry) createInChatFolderLocked(label, agentID, workspace string, en
 	}
 	settings := r.config()
 	session := &Session{loadFolderMemory: r.folderLoader(connectionID), ID: id, Label: label, OwnerID: agent.OwnerID, AgentID: agentID, ConnectionID: connectionID, AgentName: agent.Name, BConnection: connection.Label, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundarySet: true, MediaCapabilities: MediaCapabilities(settings, connection, tools), MediaCapabilitiesSet: true, Workspace: abs, WorkspaceMissing: setup.Missing, Scratch: scratch, ProjectBlock: setup.Instructions.Block, ProjectFiles: setup.Instructions.Files, ProjectNotes: setup.Instructions.Notes, Run: RunState{Status: "idle"}, ToolsEnabled: tools, ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, CreatedAt: createdAt, LogPath: logPath, Runnable: runnable, NotRunnableReason: reason, DegradedNotes: degradedFeatures(connection, settings.Context.Accounting), MemoryBlock: memoryBlock, MemoryPath: memoryPath, AgentMemoryBlock: agentMemoryBlock, AgentMemoryPath: agentMemoryPath, MachineMemoryBlock: machineMemoryBlock, MachineMemoryPath: machineMemoryPath, MemoryMaxTokens: settings.Memory.MaxTokens, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{}, toolResultDirectory: r.writers.ToolResultDirectory(id)}
+	if mode := permissionpolicy.Read().Initial(); mode != "ask" {
+		session.SetPermissions(mode)
+	}
 	session.retainedResults = r.writers.RetainedResults()
 	session.AgentSkillsBase = r.agentSkillsBase
 	session.captureIndex = r.captureIndexPath()

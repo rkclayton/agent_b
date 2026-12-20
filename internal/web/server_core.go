@@ -578,6 +578,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/fonts", s.replayGuard(s.fontsEndpoint))
 	mux.HandleFunc("/api/skills", s.replayGuard(s.skillsEndpoint))
 	mux.HandleFunc("/api/config", s.replayGuard(s.config))
+	mux.HandleFunc("/api/config/permissions", s.replayGuard(s.permissions))
 	mux.HandleFunc("/api/code/setup", s.replayGuard(s.codeSetup))
 	mux.HandleFunc("/api/connectors", s.replayGuard(s.settingsConnector))
 	mux.HandleFunc("/api/notifications", s.replayGuard(s.notificationSettings))

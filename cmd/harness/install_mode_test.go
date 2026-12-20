@@ -552,7 +552,7 @@ func TestInstallIdentityIsTheTokenSIDAndNeverANameLookup2or(t *testing.T) {
 
 func TestPerUserInstallIsNativeAndComplete2or(t *testing.T) {
 	source, application, data := t.TempDir(), t.TempDir(), t.TempDir()
-	for _, directory := range []string{"web", "prompts", "scripts", "docs"} {
+	for _, directory := range []string{"web", "prompts", "scripts", "docs", "policy"} {
 		if err := os.MkdirAll(filepath.Join(source, directory), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -582,7 +582,7 @@ func TestPerUserInstallIsNativeAndComplete2or(t *testing.T) {
 	if err := installPerUserNative(plan, platform); err != nil {
 		t.Fatal(err)
 	}
-	for _, relative := range []string{"web/web.txt", "prompts/prompts.txt", "scripts/scripts.txt", "docs/docs.txt", "Agent_b.exe", "agentb.exe", "WebView2Loader.dll"} {
+	for _, relative := range []string{"web/web.txt", "prompts/prompts.txt", "scripts/scripts.txt", "docs/docs.txt", "policy/policy.txt", "Agent_b.exe", "agentb.exe", "WebView2Loader.dll"} {
 		if _, err := os.Stat(filepath.Join(application, filepath.FromSlash(relative))); err != nil {
 			t.Fatalf("missing %s: %v", relative, err)
 		}

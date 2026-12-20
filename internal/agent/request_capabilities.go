@@ -54,6 +54,9 @@ func (r *Runner) effectiveRequestCapabilities(ctx context.Context, chat *session
 		enabled[name] = true
 	}
 	identity := promptIdentityUser
+	if chat.Permissions() == "contained" {
+		identity = tools.ExecutionIdentity("contained service")
+	}
 	facts := EffectiveRequestFacts{
 		At: r.prompt.calendarTime(), Workspace: workspace, Identity: identity,
 		Media:    session.MediaCapabilities(settings, connection, enabled),
@@ -62,6 +65,20 @@ func (r *Runner) effectiveRequestCapabilities(ctx context.Context, chat *session
 		Helper:     chat.ParentSessionID != "",
 	}
 	schemas := r.tools.Schemas(enabled, connection.Context.NCtx)
+	if chat.Permissions() == "contained" {
+		for _, schema := range schemas {
+			wrapper, _ := schema.(map[string]any)
+			function, _ := wrapper["function"].(map[string]any)
+			name, _ := function["name"].(string)
+			if containedTool(name) || name == "call_service" {
+				parameters, _ := function["parameters"].(map[string]any)
+				properties, _ := parameters["properties"].(map[string]any)
+				if properties != nil {
+					properties["run_as_user"] = map[string]any{"type": "boolean", "description": "Request the signed-in user identity for this call, with user approval. Otherwise the tool runs as the Contained service identity."}
+				}
+			}
+		}
+	}
 	decision := config.DecideImage(settings, enabled["image"], connection.ID)
 	if decision.Enabled {
 		for _, schema := range schemas {

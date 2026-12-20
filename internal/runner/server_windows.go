@@ -132,6 +132,10 @@ func serveCommand(conn net.Conn, owner, home string, log *eventlog.Log) {
 		fail(errors.New("runner protocol mismatch"))
 		return
 	}
+	if request.ToolSession != nil {
+		serveTools(conn, decoder.Buffered(), request, owner, log)
+		return
+	}
 	if request.Executable == "" {
 		_ = writer.send(Reply{Done: true})
 		return

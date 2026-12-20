@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 	"harness/internal/buildinfo"
 	"harness/internal/quietproc"
+	"harness/internal/runner"
 	"harness/internal/updater"
 )
 
@@ -504,6 +505,11 @@ func runNativeUninstall(application, data, startMenu, sendTo, uninstallRegistry 
 		}
 		log := openInstallLog(data, true)
 		defer log.close()
+		if canonicalInstallRoot(application) {
+			if err := runner.RequestRemoval(); err != nil {
+				return err
+			}
+		}
 		if _, err := stopNativeInstalledProcess(application, data, log); err != nil {
 			return err
 		}

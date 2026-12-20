@@ -441,7 +441,7 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 }
 
 func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Snapshot {
-	if mode := stringValue(data["permissions"]); mode == "ask" || mode == "skip" {
+	if mode := stringValue(data["permissions"]); mode == "ask" || mode == "skip" || mode == "contained" {
 		next.Permissions = mode
 	}
 	if value, ok := data["tools"]; ok {

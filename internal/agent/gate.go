@@ -20,17 +20,18 @@ import (
 )
 
 type approvalWait struct {
-	decision  chan approvalSignal
-	scopeKind approvalScopeKind
-	sessionID string
-	runID     string
-	callID    string
-	decided   bool
-	grant     StandingGrant
-	folder    bool
-	name      string
-	what      string
-	photo     *photoWait
+	decision         chan approvalSignal
+	scopeKind        approvalScopeKind
+	sessionID        string
+	runID            string
+	callID           string
+	decided          bool
+	explicitIdentity bool
+	grant            StandingGrant
+	folder           bool
+	name             string
+	what             string
+	photo            *photoWait
 	// allowed is the decision words this card's own choices send (item 34w);
 	// nil means the card kind checks its words itself.
 	allowed map[string]bool
@@ -39,6 +40,9 @@ type approvalWait struct {
 // cardChoices are the decision words a policy or Run-as-you card offers, the
 // same set web/js/approval.js approvalChoices draws for it.
 func cardChoices(args map[string]any, grant StandingGrant) map[string]bool {
+	if args["contained_run_as_user"] == true {
+		return map[string]bool{"once": true, "session": true, "deny": true}
+	}
 	if args["instruction_edit"] == true {
 		return map[string]bool{"once": true, "deny": true}
 	}
@@ -161,7 +165,7 @@ func permissionSubject(name string, args map[string]any) string {
 }
 
 func (g *Gate) autoPermission(s *session.Session, runID, callID, name string, args map[string]any, allowed map[string]bool) string {
-	if s.Permissions() != "skip" || g.unattended(s) {
+	if s.Permissions() != "skip" || g.unattended(s) || args["contained_run_as_user"] == true {
 		return ""
 	}
 	decision := "session"
@@ -184,7 +188,7 @@ func (g *Gate) SetPermissions(s *session.Session, mode string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	wait := g.waiting[g.pendingBySession[s.ID]]
-	if wait == nil || wait.decided || !wait.allowed["session"] && !wait.allowed["once"] {
+	if wait == nil || wait.decided || wait.explicitIdentity || !wait.allowed["session"] && !wait.allowed["once"] {
 		return
 	}
 	decision := "session"
@@ -349,6 +353,7 @@ func (g *Gate) WaitPolicyDecision(ctx context.Context, s *session.Session, runID
 		return decision, nil
 	}
 	wait, cleanup := g.beginWait(s, runID, callID, kind, grant)
+	wait.explicitIdentity = args["contained_run_as_user"] == true
 	wait.name = name
 	wait.what = permissionSubject(name, args)
 	wait.allowed = cardChoices(args, grant)
@@ -372,7 +377,7 @@ func (g *Gate) WaitBoundaryDecision(ctx context.Context, s *session.Session, run
 	}
 	grant := standingGrant(s, name, args, "boundary")
 	once, _ := args["untrusted_operator_confirmation"].(bool)
-	if g.standingPath == "" || once || s.ExternalContentSeen() {
+	if g.standingPath == "" || once || s.ExternalContentSeen() || args["contained_run_as_user"] == true {
 		grant = StandingGrant{}
 	}
 	if grant.ID != "" && g.matchesStandingGrant(s, name, args, grant) {
@@ -395,6 +400,7 @@ func (g *Gate) WaitBoundaryDecision(ctx context.Context, s *session.Session, run
 		return decision, nil
 	}
 	wait, cleanup := g.beginWait(s, runID, callID, kind, grant)
+	wait.explicitIdentity = args["contained_run_as_user"] == true
 	wait.name = name
 	wait.what = permissionSubject(name, args)
 	if !once {

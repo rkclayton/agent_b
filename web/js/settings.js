@@ -1094,8 +1094,9 @@ async function refreshPermissionLists() {
     registeredFolders = [];
     rememberedApprovals = null;
   }
-  const [folders, grants] = await Promise.allSettled([listRegisteredFolders(), api("/api/standing-grants", undefined, "GET")]);
+  const [folders, grants, mode] = await Promise.allSettled([listRegisteredFolders(), api("/api/standing-grants", undefined, "GET"),api("/api/config/permissions", undefined,"GET")]);
   if (request !== permissionsRequest || profile !== ((store.profiles || store.config.profiles)?.active || "")) return;
+  if(mode.status==="fulfilled")store.containedPermissions=mode.value;
   if (folders.status === "fulfilled") { registeredFolders = folders.value; errors.delete("registered_folders"); }
   else { registeredFolders = []; errors.set("registered_folders", folders.reason.message); }
   if (grants.status === "fulfilled") { rememberedApprovals = grants.value.standing_grants || []; errors.delete("standing_grants"); }
@@ -1798,6 +1799,16 @@ const settingsActions = {
 
 // The section tables select the original action body without changing it.
 async function runAction(event, button, action, id) {
+  if(action==="contained-toggle"){
+    const saved=!!store.containedPermissions?.enabled;
+    const enabled=!pendingValue("contained-mode",saved);
+    stageAction("contained-mode",saved,enabled,async()=>{
+      store.containedPermissions=await api("/api/config/permissions",{enabled});
+      document.dispatchEvent(new CustomEvent("permissions.changed"));
+    });
+    render();
+    return;
+  }
 	if (Object.hasOwn(accountActions, action)) return runAccountAction(action, button, sheet, renderActiveAccount);
 	if (action === "add-child-folder" || action === "cancel-child-folder" || action === "create-child-folder") {
 		const id = store.selection?.session_id || "";

@@ -75,6 +75,10 @@ function skillProposalDetail(args = {}) {
 }
 
 export function approvalText(data = {}) {
+	if (data.args?.contained_run_as_user) {
+		const command=data.args.command||data.args.source||data.args.path||data.name;
+		return {title:"Run as you",request:"Run as you: "+command,reason:"",detail:""};
+	}
 	if (data.args?.instruction_edit) return { title: "Agent instructions", request: "Apply these instructions?", reason: "", detail: `Before\n${data.args.before || "—"}\n\nAfter\n${data.args.after}` };
 	if (data.kind === "credential") return { title: "", request: "Use a stored credential?", reason: "", detail: "" };
 	if (data.name === "worktree.change" && data.args?.worktree_mutation) {

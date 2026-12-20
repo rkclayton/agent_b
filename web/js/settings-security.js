@@ -58,8 +58,11 @@ function shell(page, context) {
   // item 34g: experimental, off unless he turns it on
   const quickCheck = context.currentValue("shell.quick_check_untrusted", !!store.config.shell?.quick_check_untrusted);
   const quickCheckTip = "Makes one extra model call before each approval prompt that follows untrusted content, to check the command against what you asked for. Fewer prompts while on; more load on the model.";
+  const contained=store.containedPermissions||{};
+  const containedSelected=context.pendingValue("contained-mode",!!contained.enabled);
   const parts = {
 	permissions: () => `
+    ${contained.windows ? row("Contained mode", `<button type="button" role="switch" aria-label="Contained mode" aria-checked="${containedSelected}" class="switch ${containedSelected?"on":""}" data-action="contained-toggle" ${contained.policy_contained?"disabled":""}></button>${contained.unavailable?`<span class="control-note">${html(contained.unavailable)}</span>`:""}`) : ""}
 	${row(untrustedOperatorLabel, `<button type="button" role="switch" aria-label="${attr(untrustedOperatorLabel)}" aria-checked="${askUntrustedOperator}" class="switch ${askUntrustedOperator ? "on" : ""}" data-action="untrusted-operator-toggle"></button>`)}
 	${errors.get("shell.ask_untrusted_operator") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("shell.ask_untrusted_operator"))}</p>` : ""}
 	<div class="settings-table-title">${subhead("Folder access (includes subfolders)")}<button type="button" data-action="trusted-folder-add" ${context.trustedFolderEditor != null ? "disabled" : ""}>Add folder</button></div>
@@ -288,7 +291,7 @@ import { actionTable } from "./settings-action-table.js";
 export const securityActions = actionTable([
   "browser-data-clear", "connector-add", "connector-edit", "connector-save", "connector-cancel", "connector-remove",
   "revoke-standing-grant", "revoke-all-standing-grants", "trusted-folder-add", "trusted-folder-change",
-  "trusted-folder-delete", "trusted-folder-save", "trusted-folder-cancel", "registered-folder-remove", "untrusted-operator-toggle",
+  "trusted-folder-delete", "trusted-folder-save", "trusted-folder-cancel", "registered-folder-remove", "untrusted-operator-toggle", "contained-toggle",
   "open-setup", "session-tool-toggle",
   "broker-pair", "broker-confirm", "broker-revoke", "broker-cancel",
   "phone-access-open", "phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder", "phone-add-route", "phone-remove-route",

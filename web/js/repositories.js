@@ -105,23 +105,30 @@ export function mountFolderChoices(composer, actions = {}) {
     } catch (error) { if (selection === selectionSerial) status.textContent = error.message; }
   };
   const renderPermissions=session=>{
-    const mode=session?.permissions==="skip"?"skip":"ask";
+    const mode=session?.permissions||"ask";
+    const policy=store.containedPermissions||{};
+    const key=mode+"|"+!!policy.locked+"|"+(policy.unavailable||"");
+    permissions.disabled=!!policy.locked;
+    permissions.title=mode==="contained"?(policy.unavailable||"Contained service identity"):"";
     permissions.hidden=!session || !!store.replay;
     if(permissions.dataset.mode===mode)return;
     permissions.dataset.mode=mode;
     permissions.classList.toggle("chat-access-skip",mode==="skip");
+    permissions.classList.toggle("chat-access-contained",mode==="contained");
     const robot=createAgentRobot(document,{place:"chat"});
-    updateAgentRobot(robot,{state:mode==="skip"?"running":"idle",skip:mode==="skip"});
-    permissions.replaceChildren(robot,element("b","Permissions · "+mode));
+    updateAgentRobot(robot,{state:mode==="ask"?"idle":"running",skip:mode==="skip",contained:mode==="contained"});
+    permissions.replaceChildren(robot,element("b",(policy.locked?"🔒 ":"")+"Permissions · "+mode));
     permissions.setAttribute("aria-label","Permissions · "+mode);
   };
   permissions.onclick=async()=>{
     if(!current || permissions.disabled)return;
-    const session=current, mode=session.permissions==="skip"?"ask":"skip";
+    const session=current, modes=store.containedPermissions?.modes||["ask","skip"];
+    if(!modes.length)return;
+    const mode=modes[(modes.indexOf(session.permissions||"ask")+1)%modes.length];
     permissions.disabled=true;
     try {await api(`/api/sessions/${encodeURIComponent(session.id)}/permissions`,{permissions:mode});}
     catch(error){status.textContent=error.message;}
-    finally{permissions.disabled=false;}
+    finally{permissions.disabled=!!store.containedPermissions?.locked;}
   };
   fixedFolder.onclick=()=>{
     const session=current;
@@ -151,6 +158,9 @@ export function mountFolderChoices(composer, actions = {}) {
     option("Copy folder path","",async()=>{controller.close();try{await navigator.clipboard.writeText(path);}catch(error){status.textContent=error.message;}});
     place(fixedFolder);
   };
+  const refreshPermissions=async()=>{try{store.containedPermissions=await api("/api/config/permissions",undefined,"GET");renderPermissions(current);}catch{}};
+  document.addEventListener("permissions.changed",()=>{void refreshPermissions();});
+  void refreshPermissions();
   const render = (session) => {
     if (current?.id !== session?.id) {
       selectionSerial++;

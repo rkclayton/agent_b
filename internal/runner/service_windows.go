@@ -3,8 +3,11 @@
 package runner
 
 import (
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/eventlog"
+	"os"
+	"unsafe"
 )
 
 type serviceHandler struct {
@@ -46,5 +49,28 @@ func (handler serviceHandler) Execute(_ []string, requests <-chan svc.ChangeRequ
 }
 
 func ServiceMain(owner, home string) error {
+	// Hold this job until process exit so an abrupt SCM stop cannot leave
+	// descendants of any of the chat tool registries behind.
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return err
+	}
+	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
+		windows.CloseHandle(job)
+		return err
+	}
+	if err := windows.AssignProcessToJobObject(job, windows.CurrentProcess()); err != nil {
+		windows.CloseHandle(job)
+		return err
+	}
+	for _, name := range []string{"HOME", "USERPROFILE", "TEMP", "TMP"} {
+		if err := os.Setenv(name, home); err != nil {
+			return err
+		}
+	}
+	_ = os.Setenv("GIT_TERMINAL_PROMPT", "0")
+	_ = os.Setenv("GCM_INTERACTIVE", "false")
 	return svc.Run(ServiceName, serviceHandler{owner: owner, home: home})
 }

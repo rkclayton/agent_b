@@ -60,7 +60,7 @@ function Add-EmbeddedInstallBundle {
         $zip = [IO.Compression.ZipFile]::Open($zipPath, [IO.Compression.ZipArchiveMode]::Create)
         try {
             $files = @()
-            foreach ($directory in @('web', 'prompts', 'docs')) {
+            foreach ($directory in @('web', 'prompts', 'docs', 'policy')) {
                 $files += @(Get-ChildItem -LiteralPath (Join-Path $Root $directory) -File -Recurse)
             }
             $shipManifest = Join-Path $Root 'runtime-scripts.txt'
@@ -284,7 +284,7 @@ if ($UseExistingSignedBinary) {
         # capture exactly those signed bytes.
         $testPayloadRoot = Join-Path ([IO.Path]::GetTempPath()) ('Agent_b-signed-payload-' + [Guid]::NewGuid().ToString('N'))
         $null = New-Item -ItemType Directory -Path $testPayloadRoot
-        foreach ($directory in @('web', 'prompts', 'docs')) {
+        foreach ($directory in @('web', 'prompts', 'docs', 'policy')) {
             Copy-Item -LiteralPath (Join-Path $sourceRoot $directory) -Destination (Join-Path $testPayloadRoot $directory) -Recurse
         }
         foreach ($name in @('WebView2Loader.dll', 'agentb.exe', 'harness.example.json', 'SECURITY.md', 'LICENSE', 'NOTICE', 'runtime-scripts.txt')) {

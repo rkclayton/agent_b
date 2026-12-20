@@ -27,6 +27,8 @@ import (
 	"harness/internal/delivery"
 	"harness/internal/events"
 	"harness/internal/llm"
+	"harness/internal/permissionpolicy"
+	"harness/internal/runner"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
@@ -111,6 +113,8 @@ func cutHookText(value string, limit int) (string, bool) {
 }
 
 type Runner struct {
+	containedMu        sync.Mutex
+	contained          map[string]*runner.ToolClient
 	scheduler          *Scheduler
 	photoPairing       func() string
 	recordDirectory    func(string, string) (string, error)
@@ -457,6 +461,7 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 		ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{},
 		ReadGrant: plan.Grant,
 	}
+	child.SetPermissions(parent.Permissions())
 	for _, name := range plan.Tools {
 		child.ToolsEnabled[name] = true
 	}
@@ -855,7 +860,7 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 		ctx, observed = tools.WithFileChanges(ctx)
 		defer func() {
 			changes := observed()
-			if final.OK && (name == "write_file" || name == "edit_file") && changes == nil {
+			if final.OK && (name == "write_file" || name == "edit_file") && changes == nil && final.Metadata["file_changes"] == nil {
 				changes = []tools.FileChange{}
 			}
 			if final.OK && changes != nil {
@@ -884,6 +889,11 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 		}
 	}
 	cfg := r.cfg()
+	policy := permissionpolicy.Read()
+	mode := s.Permissions()
+	if !policy.Permits(mode) || policy.Locked && mode != policy.Initial() {
+		return tools.CallOutcome{FailureClass: ClassDenied, Content: "Chat permissions are set by policy. Choose the permitted mode."}
+	}
 	eventArgs := sanitizedToolArguments(name, args)
 	if name == "shell" || name == "run_script" || processStart && tools.DirectCommandText(args) != "" {
 		ctx = r.reviewOperatorInvocation(ctx, s, runID, callID)
@@ -937,6 +947,18 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	}
 	if name == "ask_photo" {
 		return r.askPhoto(ctx, s, runID, callID, args)
+	}
+	if mode == permissionpolicy.Contained && containedLocalService(name, args, cfg) {
+		if args["run_as_user"] == true {
+			return r.containedRunAsUser(ctx, s, runID, callID, name, args, policy)
+		}
+		return tools.CallOutcome{FailureClass: ClassDenied, Content: "This local connector requires an explicit Run as you request."}
+	}
+	if mode == permissionpolicy.Contained && containedTool(name) && !skillRead && !captureRead {
+		if args["run_as_user"] == true {
+			return r.containedRunAsUser(ctx, s, runID, callID, name, args, policy)
+		}
+		return r.containedCall(ctx, s, runID, callID, name, args, cfg)
 	}
 	if refused := r.approveTool(ctx, s, runID, callID, name, args, eventArgs, cfg, shellStart, processStart, skillMutation); refused != nil {
 		return *refused

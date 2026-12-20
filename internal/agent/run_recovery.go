@@ -532,6 +532,7 @@ func (x *runState) recordCommand(outcome tools.CommandOutcome, evidence string) 
 }
 
 func (x *runState) cleanupRunProcesses(reason string) {
+	x.r.closeContained(x.s.ID, x.runID)
 	state := "interrupted"
 	switch reason {
 	case "wall_clock":

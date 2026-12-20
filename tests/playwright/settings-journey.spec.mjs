@@ -3063,3 +3063,62 @@ test("3bb folder is chosen at creation and fixed once the chat exists", async ({
     }
   } finally { await page.close(); }
 });
+
+test("3bn Contained setting saves once and the chat shows corporate permissions", async ({},testInfo)=>{
+  const f=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"data-3bn")});
+  const page=await f.context.newPage({viewport:{width:1280,height:860}});
+  let enabled=false,saves=0,locked=false;
+  const policy=()=>({windows:true,enabled,locked,modes:enabled?["ask","skip","contained"]:["ask","skip"],policy_contained:locked,unavailable:""});
+  await page.route("**/api/config/permissions",async route=>{
+    if(route.request().method()==="POST"){enabled=route.request().postDataJSON().enabled;saves++;}
+    await route.fulfill({json:policy()});
+  });
+  try{
+    await page.goto(f.base+"/chat#settings/permissions");
+    const toggle=page.getByRole("switch",{name:"Contained mode"});
+    await expect(toggle).toHaveAttribute("aria-checked","false");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked","true");
+    expect(saves).toBe(0);
+    await page.locator('[data-action="settings-save"]').click();
+    await expect.poll(()=>saves).toBe(1);
+    await expect(toggle).toHaveAttribute("aria-checked","true");
+    for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
+      await page.setViewportSize({width,height});
+      await toggle.scrollIntoViewIfNeeded();
+      await page.screenshot({path:testInfo.outputPath(`3bn-settings-${width}.png`)});
+    }
+    await page.setViewportSize({width:1280,height:860});
+    await page.getByTitle("Close").click();
+    await page.locator("#chat-task").fill("Reply with a short greeting.");
+    await page.locator("#chat-task").press("Enter");
+    await expect(page.locator("#chat-log")).toContainText("ui harness reply");
+    await expect(page.locator(".chat-permission-choice")).toHaveText("Permissions · ask");
+    await page.screenshot({path:testInfo.outputPath("3bn-ask.png")});
+    await page.locator(".chat-permission-choice").click();
+    await expect(page.locator(".chat-permission-choice")).toHaveText("Permissions · skip");
+    await page.screenshot({path:testInfo.outputPath("3bn-skip.png")});
+    const state=await f.getState();
+    const session=Object.values(state.sessions).find(item=>!item.closed);
+    expect(session).toBeTruthy();
+    await page.route("**/api/state**",async route=>{
+      const response=await route.fetch();
+      const value=await response.json();
+      for(const item of Object.values(value.sessions||{}))item.permissions="contained";
+      await route.fulfill({response,json:value});
+    });
+    await page.goto(f.base+"/chat?session="+encodeURIComponent(session.id));
+    const permission=page.locator(".chat-permission-choice");
+    await expect(permission).toHaveText("Permissions · contained");
+    await expect(permission.locator(".permission-contained")).toBeVisible();
+    for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
+      await page.setViewportSize({width,height});
+      if(width===304)await page.evaluate(()=>{document.body.classList.add("chat-list-hidden");document.body.classList.remove("chat-list-visible");document.querySelector(".chat-list-panel").hidden=true;document.querySelector(".chat-list-handle").hidden=false;});
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".chat-folder-choices"))).toEqual([]);
+      await page.screenshot({path:testInfo.outputPath(`3bn-contained-${width}.png`)});
+    }
+    locked=true;
+    await page.evaluate(()=>document.dispatchEvent(new CustomEvent("permissions.changed")));
+    await expect(permission).toBeDisabled();
+  }finally{await page.close();await f.stop();}
+});

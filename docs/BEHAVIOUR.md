@@ -28,6 +28,7 @@
 | When | What happens and where | Setting or where to see it |
 | --- | --- | --- |
 | Agent_b starts | It opens the active local profile, restores chats and unfinished records, checks for an unclean exit, and opens its loopback server. | Profiles and launch diagnostics. No restore interval setting. |
+| A registered Windows installation starts or closes with Contained enabled | The dedicated runner service starts or stops. Pipe operations wait for a bounded startup transition and authenticate the service process. | Settings → Permissions. |
 | Windows signs in or you start Agent_b by hand | The Windows startup entry launches in the background. A native Close can leave a local marker that skips sign-in launch until a manual start or enabling Start when I sign in clears it. | About shows the Windows startup entry. It does not currently show the marker. |
 | A model health check runs | It refreshes availability and server capacity from the configured connection. Queued runs can start when slots open. | Runs at once and connection status. No health interval setting. |
 | A managed server starts, becomes idle or Agent_b closes | Agent_b checks readiness at its local server or configured host. It can stop a managed server it started and close its managed processes on shutdown. | Stop when idle and the connection's start and stop controls. |
@@ -50,6 +51,7 @@
 | Trigger | Local value or file | Setting or where to see it |
 | --- | --- | --- |
 | First launch or an older installation | Creates the missing configuration and supported defaults, or preserves an obsolete configuration and creates a replacement. | Startup notices and Settings. |
+| You save Contained mode on | An elevated installation copies the signed runner into Program Files, registers its service, service account, event source and restricted access control, and records the local enablement preference. A contained run grants its working and approved folders to the service SID and releases those grants when the run ends. It also keeps exact Git safe.directory entries for the approved folder during use, preserving entries already present. | Settings → Permissions; Windows Application event log. |
 | A supported migration runs | Updates older preference formats, agent model assignments, profile locations, credential references and supported tool names. Credentials stay in their protected local store. | Agents Overview and credential Settings. |
 | Test or Eval completes | Can save the chosen route and server findings. Health checks update live availability and slot counts without changing the saved connection. | Connections, Test and Eval. |
 | A managed model is installed | Saves its local model connection and the records that identify the files and process it owns. | Connections and the local model installer. |
@@ -125,6 +127,7 @@ timer internal/notifications/manager.go 1
 timer internal/operatorfiles/manager.go 1
 timer internal/recorder/app.go 2
 timer internal/recorder/recorder.go 1
+timer internal/runner/client_windows.go 1
 timer internal/telemetry/sender.go 1
 timer internal/tools/call_service.go 1
 timer internal/tools/language_diagnostics.go 1
@@ -208,6 +211,8 @@ write internal/projection/file.go 5
 write internal/projection/persisted_cache.go 5
 write internal/projectorpins/pins.go 6
 write internal/projectorpins/sweep.go 1
+write internal/runner/control_windows.go 1
+write internal/runner/install_windows.go 6
 write internal/session/registry.go 4
 write internal/session/repositories.go 3
 write internal/session/session.go 1

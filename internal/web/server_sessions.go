@@ -18,7 +18,9 @@ import (
 	"harness/internal/chatstore"
 	"harness/internal/events"
 	"harness/internal/memory"
+	"harness/internal/permissionpolicy"
 	"harness/internal/projection"
+	"harness/internal/runner"
 	"harness/internal/session"
 	workspaceinfo "harness/internal/workspace"
 )
@@ -590,9 +592,16 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &body) {
 			return
 		}
-		if body.Permissions != "ask" && body.Permissions != "skip" {
-			writeError(w, http.StatusBadRequest, "choose ask or skip", "permissions")
+		policy := permissionpolicy.Read()
+		if policy.Locked || !policy.Permits(body.Permissions) || body.Permissions == permissionpolicy.Contained && !containedEnabled(policy) {
+			writeError(w, http.StatusBadRequest, "Permissions mode is unavailable or locked by policy", "permissions")
 			return
+		}
+		if body.Permissions == permissionpolicy.Contained {
+			if err := runner.Check(r.Context()); err != nil {
+				writeError(w, http.StatusConflict, err.Error(), "permissions")
+				return
+			}
 		}
 		s.runner.Gate().SetPermissions(chat, body.Permissions)
 		writeJSON(w, http.StatusOK, map[string]string{"permissions": chat.Permissions()})

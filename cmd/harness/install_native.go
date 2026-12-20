@@ -100,7 +100,7 @@ func installPerUserNative(plan nativeInstallPlan, platform nativeInstallPlatform
 			return fmt.Errorf("application ACL: %w", err)
 		}
 	}
-	for _, directory := range []string{"web", "prompts", "scripts", "docs"} {
+	for _, directory := range []string{"web", "prompts", "scripts", "docs", "policy"} {
 		if err := replaceDirectory(filepath.Join(plan.Source, directory), filepath.Join(application, directory)); err != nil {
 			return fmt.Errorf("copy %s: %w", directory, err)
 		}

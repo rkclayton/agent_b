@@ -381,7 +381,7 @@ names a chat and the chat's agent is used. A toolset belongs to the agent, so ev
 changes. The built-in agent's Image permission can be changed. Its other tools are refused `400` `{"error":"agent_b tools are read-only","field":"agent_id"}`;
 an unknown agent or tool is `404` (`field` `agent_id` or `name`), and a closed chat is `409`.
 
-A device's `state` carries these keys and no others: `agents`, `connections`, `folders`, `next`, `sessions`, `total`.
+A device's `state` carries these keys and no others: `agents`, `connections`, `folders`, `next`, `permission_policy`, `sessions`, `total`.
 Its `sessions` is bounded as the join is (the chat `resync` names is kept besides); `total` and `next`
 are the join's.
 Everything else in the PC's own answer, its chat folder's path first, stays on the PC.

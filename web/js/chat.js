@@ -1324,7 +1324,7 @@ function renderTurnWork(session, view, key, runID, blocks, active, outcome, file
   // item 363: while working, the head's tooltip is one line that holds still; it repeated the live
   // words and changed with every tick, so it flashed in and out under a resting pointer
   const title = active ? [activity.started_at ? `Started ${new Date(activity.started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "", modelWaitHover(session)].filter(Boolean).join("\n") : [tokenDetail, runTimeHover(outcome), finishedWorkSentence(summary)].filter(Boolean).join("\n");
-  if (active) updateAgentRobot(work.robot, { state: session.run.status === "paused" ? "waiting" : "running", doing: liveActivityLook(session),skip:session.permissions==="skip" });
+  if (active) updateAgentRobot(work.robot, { state: session.run.status === "paused" ? "waiting" : "running", doing: liveActivityLook(session),skip:session.permissions==="skip",contained:session.permissions==="contained" });
   setProperty(work.robot, "hidden", !active);
   setText(work.summaryText, prefix);
   syncHelperRobots(work.helpers, active ? runningHelpers(activity) : []);
@@ -2321,6 +2321,7 @@ function renderComposer(session) {
   }
   folderChoices.render(session);
   document.body.classList.toggle("chat-permission-skip",session?.permissions==="skip");
+  document.body.classList.toggle("chat-permission-contained",session?.permissions==="contained");
 	document.body.classList.toggle("no-open-chats", !session && !newDraft);
 	document.body.classList.toggle("run-active", isRunning(session));
 	document.body.classList.toggle("read-only-chat", Boolean(session?.read_only_history));
@@ -2378,7 +2379,7 @@ function renderComposer(session) {
   if (running && !promptOnly) {
     updateAgentRobot(composerRobot, {
       state: session?.model_unreachable ? "offline" : session?.pending_approval || session?.run?.status === "paused" ? "waiting" : "running",
-      doing: liveActivityLook(session),skip:session?.permissions==="skip",
+      doing: liveActivityLook(session),skip:session?.permissions==="skip",contained:session?.permissions==="contained",
     });
   }
   setProperty(composerRobot, "hidden", !running || promptOnly);

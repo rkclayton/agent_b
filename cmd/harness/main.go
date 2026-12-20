@@ -26,6 +26,7 @@ import (
 	"harness/internal/credential"
 	"harness/internal/events"
 	"harness/internal/hostplatform"
+	"harness/internal/permissionpolicy"
 	"harness/internal/projection"
 	"harness/internal/recorder"
 	"harness/internal/runner"
@@ -36,6 +37,24 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 4 && os.Args[1] == "runner-update" {
+		if err := runner.Update(os.Args[2], os.Args[3]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "runner-remove" {
+		if err := runner.Remove(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) == 4 && os.Args[1] == "runner-install" {
+		if err := runner.Install(os.Args[2], os.Args[3]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) == 4 && os.Args[1] == "runner-service" {
 		if err := runner.ServiceMain(os.Args[2], os.Args[3]); err != nil {
 			log.Fatal(err)
@@ -77,6 +96,19 @@ func main() {
 		return
 	}
 	a.loadConfig()
+	policy := permissionpolicy.Read()
+	if runner.OwnsInstallation() && (runner.Enabled() || policy.Default == permissionpolicy.Contained) {
+		go func() {
+			if err := runner.EnsureStarted(context.Background(), policy.RunnerAccount); err != nil {
+				log.Printf("runner start failed: %T", err)
+			}
+		}()
+		defer func() {
+			if err := runner.StopService(); err != nil {
+				log.Printf("runner stop failed: %T", err)
+			}
+		}()
+	}
 	if a.serveReplay() {
 		return
 	}

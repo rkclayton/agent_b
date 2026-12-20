@@ -777,7 +777,7 @@ if (Test-Path -LiteralPath $preflightConfigPath -PathType Leaf) {
 
 $sourceBinary = Join-Path $sourceRoot 'Agent_b.exe'
 $installedBinary = Join-Path $applicationRoot 'Agent_b.exe'
-foreach ($directory in @('web', 'prompts', 'scripts', 'docs')) {
+foreach ($directory in @('web', 'prompts', 'scripts', 'docs', 'policy')) {
     $required = Join-Path $sourceRoot $directory
     if (-not (Test-Path -LiteralPath $required -PathType Container)) { throw "Required program directory is missing: $required" }
 }
@@ -845,7 +845,7 @@ $applicationCreated = -not (Test-Path -LiteralPath $applicationRoot -PathType Co
 $dataCreated = -not (Test-Path -LiteralPath $dataRoot -PathType Container)
 $null = New-Item -ItemType Directory -Path $applicationRoot -Force
 if ($applicationCreated) { Set-ApplicationDirectoryAcl -Path $applicationRoot -TokenUser $currentSid }
-foreach ($directory in @('web', 'prompts', 'scripts', 'docs')) {
+foreach ($directory in @('web', 'prompts', 'scripts', 'docs', 'policy')) {
     Copy-ProgramDirectory -Name $directory -Source $sourceRoot -Destination $applicationRoot -AllowedRemovalRoots @($applicationRoot)
 }
 Wait-FileUnlocked -Path $installedBinary

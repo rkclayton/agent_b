@@ -16,6 +16,7 @@ import (
 
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
+	"harness/internal/config"
 )
 
 func TestAuthenticatedCommand(t *testing.T) {
@@ -93,7 +94,9 @@ func TestInteractiveCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	// The transport test waits for PowerShell's normal startup on loaded CI
+	// machines. The command must still preserve and report the variable.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	request := Request{Chat: "test", Tool: "process", Executable: filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), Arguments: []string{"-NoProfile", "-NonInteractive", "-Command", "-"}, Directory: dir, Interactive: true}
 	var output bytes.Buffer
@@ -153,5 +156,66 @@ func TestDisconnectStopsCommand(t *testing.T) {
 	case <-done:
 	case <-ctx.Done():
 		t.Fatal("disconnect did not return")
+	}
+}
+
+func TestToolSession(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf(`\\.\pipe\AgentB.Runner.tools.%d`, os.Getpid())
+	listener, err := listen(name, user.User.Sid.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	dir := t.TempDir()
+	go Serve(listener, user.User.Sid.String(), dir, nil)
+	handle, err := openPipe(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipe, err := winio.MakeOpenFile(syscall.Handle(handle))
+	if err != nil {
+		windows.CloseHandle(handle)
+		t.Fatal(err)
+	}
+	defer pipe.Close()
+	cfg := config.Defaults(dir)
+	encoder, decoder := json.NewEncoder(pipe), json.NewDecoder(pipe)
+	if err := encoder.Encode(Request{Version: ProtocolVersion, Chat: "test", Directory: dir, ToolSession: &ToolSettings{Run: "r", Shell: cfg.Shell, Tools: cfg.Tools, Enabled: map[string]bool{"write_file": true, "read_file": true, "shell": true, "process": true}}}); err != nil {
+		t.Fatal(err)
+	}
+	var ack Reply
+	if err := decoder.Decode(&ack); err != nil || !ack.Started {
+		t.Fatalf("handshake: %v %+v", err, ack)
+	}
+	call := func(name string, args map[string]any) string {
+		t.Helper()
+		if err := encoder.Encode(ToolRequest{Name: name, Args: args}); err != nil {
+			t.Fatal(err)
+		}
+		var reply toolReply
+		for {
+			if err := decoder.Decode(&reply); err != nil {
+				t.Fatal(err)
+			}
+			if reply.Progress == "" {
+				break
+			}
+		}
+		if !reply.Outcome.OK {
+			t.Fatalf("%s: %+v", name, reply.Outcome)
+		}
+		return reply.Outcome.Content
+	}
+	call("write_file", map[string]any{"path": "marker.txt", "content": "contained test"})
+	if result := call("read_file", map[string]any{"path": "marker.txt"}); !bytes.Contains([]byte(result), []byte("contained test")) {
+		t.Fatalf("read: %s", result)
+	}
+	if result := call("shell", map[string]any{"command": "echo runner-marker"}); !bytes.Contains([]byte(result), []byte("runner-marker")) {
+		t.Fatalf("shell: %s", result)
 	}
 }

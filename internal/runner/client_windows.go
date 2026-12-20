@@ -135,7 +135,7 @@ func readReply(decoder *json.Decoder, output io.Writer) (Reply, error) {
 		return reply, err
 	}
 	if reply.Version != ProtocolVersion {
-		return reply, errors.New("runner protocol mismatch")
+		return reply, ErrProtocolMismatch
 	}
 	if reply.Error != "" {
 		return reply, errors.New(reply.Error)

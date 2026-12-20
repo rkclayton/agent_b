@@ -26,6 +26,13 @@ func WithOutputObserver(ctx context.Context, observer func(string)) context.Cont
 	return context.WithValue(ctx, outputObserverKey{}, observer)
 }
 
+// ForwardOutput delivers a remote runner line to the existing live observer.
+func ForwardOutput(ctx context.Context, line string) {
+	if observer := outputObserver(ctx); observer != nil {
+		observer(line)
+	}
+}
+
 func outputObserver(ctx context.Context) func(string) {
 	observer, _ := ctx.Value(outputObserverKey{}).(func(string))
 	return observer

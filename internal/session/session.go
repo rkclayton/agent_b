@@ -752,8 +752,8 @@ func (s *Session) ClearUntrustedConfirmOff() bool {
 func (s *Session) Permissions() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.permissions == "skip" {
-		return "skip"
+	if s.permissions == "skip" || s.permissions == "contained" {
+		return s.permissions
 	}
 	return "ask"
 }

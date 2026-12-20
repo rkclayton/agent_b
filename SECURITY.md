@@ -132,6 +132,8 @@ so PID reuse cannot redirect termination. Removal validates every recorded file 
 it, after process exit. The paired phone receives state and may request start or stop; no command or executable path is sent.
 Changing a chat’s permission mode, credential consent settings, language server commands or untrusted-content confirmation through HTTP requires the verified local client process to belong to the user who started Agent_b. Agent_b and its descendants are refused. The browser mutation token alone is insufficient.
 
+Contained runs use the Windows service identity `NT SERVICE\AgentB.Runner` or the managed service account configured by policy. The runner authenticates the requesting user on its local named pipe, and the desktop verifies the pipe's server process against the Service Control Manager. Folder access uses the service SID and the filesystem's ACLs. Contained calls never retry in the signed-in user's identity automatically. An explicit Run as you request needs approval and can be disabled by machine or user policy.
+
 Built-in file tools deliberately let Windows ACLs authorize ordinary paths and do not pre-resolve every ancestor for reach decisions.
 This permits ACL-authorized targets beneath traversable but metadata-inaccessible parents and OS-authorized symlink paths.
 

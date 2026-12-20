@@ -21,6 +21,7 @@ import (
 	"harness/internal/credential"
 	"harness/internal/events"
 	"harness/internal/modelinstall"
+	"harness/internal/permissionpolicy"
 	"harness/internal/projection"
 	"harness/internal/tools"
 )
@@ -237,7 +238,8 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 		standingGrants = s.runner.Gate().StandingGrants()
 	}
 	state := map[string]any{
-		"sessions": sessions, "folders": folders, "connections": masked.Connections, "config": masked, "replay": replay,
+		"permission_policy": permissionState(permissionpolicy.Read()),
+		"sessions":          sessions, "folders": folders, "connections": masked.Connections, "config": masked, "replay": replay,
 		"chat_root":                filepath.Join(s.profileRoot(), "chats"),
 		"profiles":                 s.profileState(),
 		"skills":                   s.skillState(),
@@ -298,12 +300,13 @@ func toolInventory(descriptions map[string]string) []map[string]string {
 // 2wx): what the phones read and nothing else. docs/app-message-v1.md quotes it and
 // a test holds them equal.
 var deviceStateKeys = []string{
-	"agents",      // the Android settings sheet
-	"connections", // the Android settings sheet
-	"folders",     // the iOS chat list
-	"next",        // the cursor chat.list.page takes, null when none is left (2wy)
-	"sessions",    // the iOS chat list: running, waiting and the newest deviceListPage
-	"total",       // how many chats the PC keeps (2wy)
+	"agents",            // the Android settings sheet
+	"connections",       // the Android settings sheet
+	"folders",           // the iOS chat list
+	"next",              // the cursor chat.list.page takes, null when none is left (2wy)
+	"permission_policy", // effective chat permissions available on this PC
+	"sessions",          // the iOS chat list: running, waiting and the newest deviceListPage
+	"total",             // how many chats the PC keeps (2wy)
 }
 
 // openProjectedChat projects only the requested chat when a restart has left

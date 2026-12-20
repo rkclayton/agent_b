@@ -514,10 +514,6 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 	if !found {
 		return s.appProblem(request.ID, http.StatusNotFound, "chat not found")
 	}
-	sessions := map[string]projection.Snapshot{sessionID: current}
-	s.decorateChatList(sessions)
-	bounded := s.firstScreenSessions(map[string]projection.Snapshot{sessionID: sessions[sessionID]}, sessionID)[sessionID]
-	bounded = phoneStatusSnapshot(bounded)
 	var have *projection.Cursor
 	if raw, present := fields["have"]; present && string(raw) != "null" {
 		have = &projection.Cursor{}
@@ -531,6 +527,19 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 			}
 		}
 	}
+	// A matching cursor already names the validated current journal boundary.
+	// Replaying the entire cold journal a second time cannot add any patches.
+	if have != nil && *have == current.Cursor {
+		answer["patches"], answer["cursor"] = []projection.Patch{}, current.Cursor
+		if live != nil {
+			live.prepare(epoch, current.Cursor)
+		}
+		return s.appResponse(request.ID, http.StatusOK, answer)
+	}
+	sessions := map[string]projection.Snapshot{sessionID: current}
+	s.decorateChatList(sessions)
+	bounded := s.firstScreenSessions(map[string]projection.Snapshot{sessionID: sessions[sessionID]}, sessionID)[sessionID]
+	bounded = phoneStatusSnapshot(bounded)
 	if have != nil && have.Generation == current.Cursor.Generation && have.Offset <= current.Cursor.Offset {
 		base, err := projection.ProjectFileState(source.Path, have.Offset)
 		if err == nil && base.Cursor == *have {

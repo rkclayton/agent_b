@@ -825,6 +825,25 @@ func TestChatOpenAnswersOnlyWhatThePhoneLacks2rf(t *testing.T) {
 	}
 }
 
+// A cold load has already checked the journal boundary. An equal phone cursor
+// needs no second read of that journal.
+func TestColdChatOpenMatchingCursor3bc(t *testing.T) {
+	server, _, writers, _, _, root := consoleServer(t)
+	defer writers.Close()
+	cursor := projection.Cursor{Generation: "cold.jsonl", Offset: 123}
+	server.projector.SeedChatList(projection.Snapshot{ID: "cold"}, func() (projection.Snapshot, error) {
+		return projection.Snapshot{ID: "cold", Cursor: cursor, LogPath: filepath.Join(root, "not-read-again.jsonl")}, nil
+	})
+	response := dispatch(t, server, `{"v":1,"kind":"request","id":"cold","route":"chat.open","body":{"session_id":"cold","have":{"generation":"cold.jsonl","offset":123}}}`)
+	var body struct {
+		Patches []projection.Patch `json:"patches"`
+		Cursor  projection.Cursor  `json:"cursor"`
+	}
+	if err := json.Unmarshal(response.Body, &body); err != nil || response.Status != http.StatusOK || body.Patches == nil || len(body.Patches) != 0 || body.Cursor != cursor {
+		t.Fatalf("matching cursor did not return empty patches: %d %s", response.Status, response.Body)
+	}
+}
+
 func TestPairedChatOpenKeepsInterleavedActivityInJournalOrder(t *testing.T) {
 	server := measuredServer(t, 2, 0)
 	ids := []string{"chat-0", "chat-1"}

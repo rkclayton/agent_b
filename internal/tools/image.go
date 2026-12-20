@@ -231,7 +231,7 @@ func (i *Image) call(ctx context.Context, item *session.Session, args map[string
 		if resolveErr != nil {
 			return "", resolveErr
 		}
-		if writeErr := os.WriteFile(path, picture.Data, 0o600); writeErr != nil {
+		if writeErr := atomicBytes(path, picture.Data, 0o600); writeErr != nil {
 			return "", writeErr
 		}
 		record := imageOutput(name, http.DetectContentType(picture.Data), picture.Data)

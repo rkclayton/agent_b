@@ -55,7 +55,7 @@ func (c *FileCoordinator) ApplyBatch(s *session.Session, changes []FileBatchChan
 		for i := last; i >= 0; i-- {
 			if before[i].existed {
 				_ = os.MkdirAll(filepath.Dir(changes[i].Path), 0o755)
-				_ = os.WriteFile(changes[i].Path, before[i].data, before[i].mode.Perm())
+				_ = atomicBytes(changes[i].Path, before[i].data, before[i].mode.Perm())
 			} else {
 				_ = os.Remove(changes[i].Path)
 			}
@@ -75,7 +75,7 @@ func (c *FileCoordinator) ApplyBatch(s *session.Session, changes []FileBatchChan
 				if mode == 0 {
 					mode = 0o644
 				}
-				err = os.WriteFile(change.Path, change.Data, mode)
+				err = atomicBytes(change.Path, change.Data, mode)
 			}
 		}
 		if err != nil {

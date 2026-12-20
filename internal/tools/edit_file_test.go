@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -584,5 +585,34 @@ func TestChatWritesPlanFileLikeAnyOtherFile30r(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(filepath.Join(root, "PLAN.md")); string(data) != "# done\n" {
 		t.Fatalf("PLAN.md=%q", data)
+	}
+}
+
+func TestApplyBatchRollsBackWhenSecondReplacementFails3be(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows open handle blocks atomic replacement")
+	}
+	root := t.TempDir()
+	coordinator := NewFileCoordinator(session.NewWorkspaceRegistry(), nil, events.NewBus())
+	changes := make([]FileBatchChange, 3)
+	for i := range changes {
+		changes[i] = FileBatchChange{Path: filepath.Join(root, fmt.Sprint(i)), Data: []byte("changed"), Mode: 0600}
+		if err := os.WriteFile(changes[i].Path, []byte(fmt.Sprintf("original %d", i)), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	blocked, err := os.Open(changes[1].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocked.Close()
+	if err := coordinator.ApplyBatch(testSession(root, "batch", "Batch"), changes); err == nil || !strings.Contains(err.Error(), "atomic replace") {
+		t.Fatalf("expected the second atomic replacement to fail, got %v", err)
+	}
+	for i, change := range changes {
+		data, err := os.ReadFile(change.Path)
+		if err != nil || string(data) != fmt.Sprintf("original %d", i) {
+			t.Fatalf("file %d changed: %q (%v)", i, data, err)
+		}
 	}
 }

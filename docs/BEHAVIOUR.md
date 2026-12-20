@@ -221,9 +221,8 @@ write internal/tools/edit_file.go 2
 write internal/tools/fetch.go 2
 write internal/tools/file_undo.go 5
 write internal/tools/illustration.go 2
-write internal/tools/image.go 1
 write internal/tools/language_setup.go 3
-write internal/tools/write_file.go 9
+write internal/tools/write_file.go 7
 write internal/updater/attempt.go 4
 write internal/updater/manager.go 10
 write internal/updater/progress.go 1

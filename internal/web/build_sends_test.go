@@ -214,7 +214,7 @@ func TestOnlyRunsCallTheModel30q(t *testing.T) {
 		}
 	})
 	server.mu.Lock()
-	server.cfg.Connections[0].BaseURL, server.cfg.Run.MaxWallClockSeconds = model.URL, 1
+	server.cfg.Connections[0].BaseURL = model.URL
 	server.mu.Unlock()
 	runs := []struct {
 		text string
@@ -222,7 +222,7 @@ func TestOnlyRunsCallTheModel30q(t *testing.T) {
 	}{
 		{"short one", 1}, {"short two", 1}, {"short three", 1},
 		{"tools 1 a", 2}, {"tools 1 b", 2}, {"tools 2 a", 3}, {"tools 2 b", 3}, {"tools 3", 4},
-		{"slow, ended by the wall clock", 1}, {"fail with a model error", 1},
+		{"slow, answered late", 1}, {"fail with a model error", 1},
 	}
 	own := int32(0)
 	for _, run := range runs {

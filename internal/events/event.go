@@ -172,7 +172,7 @@ const (
 )
 
 var Stages = []string{"assemble", "call_model", "parse", "dispatch", "execute", "append", "compact", "wait_user"}
-var StopReasons = []string{"done", "reply_empty_reasoning_shown", "reply_empty", "tasks_stuck", "aborted_mid_model", "aborted_mid_tool", "aborted_mid_run", "cron_timeout", "cron_shutdown", "wall_clock", "cycle", "context_exhausted", "length", "model_error", "model_stream_exhausted", "model_unreachable", "connection_not_runnable", "workspace_not_runnable", "skills_disabled", "malformed_turn", "app_closed", "app_ended"}
+var StopReasons = []string{"done", "reply_empty_reasoning_shown", "reply_empty", "tasks_stuck", "aborted_mid_model", "aborted_mid_tool", "aborted_mid_run", "cron_timeout", "cron_shutdown", "cycle", "context_exhausted", "length", "model_error", "model_stream_exhausted", "model_unreachable", "connection_not_runnable", "workspace_not_runnable", "skills_disabled", "malformed_turn", "app_closed", "app_ended"}
 
 // every stop reason a run can produce is one the product names.
 //
@@ -213,6 +213,7 @@ var HistoricalStopReasons = map[string]string{
 	"tool_errors":                  "the removed consecutive tool-error stop; failed calls now remain results for the model",
 	"mailbox_stop":                 "STOP read from the removed INBOX.md mailbox in the profile folder",
 	"context_ceiling":              "the removed pre-request ceiling stop; a request that cannot fit now ends as context_exhausted",
+	"wall_clock":                   "the removed six-hour run time limit; a run no longer ends for how long it has run",
 }
 
 // KnownStopReason is what a READER should ask: declared, or known to be

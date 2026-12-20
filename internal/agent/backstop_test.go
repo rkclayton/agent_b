@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -53,16 +54,29 @@ func TestCallsContinuePastTheOldToolBudget2vf(t *testing.T) {
 	}
 }
 
-func TestWallClockStopsBlockedModel(t *testing.T) {
-	runner, item, closeServer := backstopFixture(t, func(w http.ResponseWriter, _ *http.Request) {
-		time.Sleep(2 * time.Second)
-		writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "late"}, "finish_reason": "stop"}}})
-	}, func(cfg *config.Config) { cfg.Run.MaxWallClockSeconds = 1 })
-	defer closeServer()
+// Item 3bv: a run is never ended for how long it has been running. The prompt's clock is
+// moved seven hours forward between the first request and the second, and the model's
+// first reply takes longer than the old one-second floor; the run still ends done.
+func TestARunIsNeverEndedForItsLength3bv(t *testing.T) {
+	var requests int
 	started := time.Now()
+	var advanced atomic.Int64
+	clock := func() time.Time { return started.Add(time.Duration(advanced.Load())) }
+	runner, item, closeServer := backstopFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		if requests == 1 {
+			advanced.Store(int64(7 * time.Hour))
+			time.Sleep(1200 * time.Millisecond)
+			writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "c1", "type": "function", "function": map[string]any{"name": "write_file", "arguments": `{"path":"a","content":"a"}`}}}}, "finish_reason": "tool_calls"}}})
+			return
+		}
+		writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "still here"}, "finish_reason": "stop"}}})
+	}, func(*config.Config) {})
+	defer closeServer()
+	runner.prompt.now = clock
 	reason, detail, _ := runner.Run(context.Background(), item, "r1")
-	if reason != "wall_clock" || detail == "" || time.Since(started) > 3*time.Second {
-		t.Fatalf("reason=%q detail=%q elapsed=%s", reason, detail, time.Since(started))
+	if reason != "done" || requests != 2 || clock().Sub(started) < 6*time.Hour {
+		t.Fatalf("reason=%q detail=%q requests=%d clock advanced %s", reason, detail, requests, clock().Sub(started))
 	}
 }
 

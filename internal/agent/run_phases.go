@@ -36,9 +36,6 @@ type runState struct {
 	s                                         *session.Session
 	runID                                     string
 	runCfg                                    config.RunConfig
-	wallExceeded                              atomic.Bool
-	cancelWall                                context.CancelFunc
-	wallTimer                                 *time.Timer
 	produced                                  map[string]delivery.Source
 	deliveryAnswer                            string
 	publishFinalBudget                        bool
@@ -78,34 +75,34 @@ type runState struct {
 	answerStarted             time.Time
 	// item 34x: the first streamed token and the end of the call, so the time
 	// the model spent generating is known apart from waiting and prefill.
-	firstToken, answerEnded                         time.Time
-	outputTiming                                    modelOutputTiming
-	firstOutput                                     time.Time // item 35u: the first streamed delta of any kind but progress
-	capacityWaits                                   int       // item 345: waits behind another chat on a busy server
-	modelRetries                                    *atomic.Int32
-	speed                                           helperSpeed // item 357
-	toolCalls, durableToolCalls                     []events.ToolCall
-	toolArgumentMS                                  map[string]int
-	assistant                                       events.Message
-	results                                         []runToolResult
-	helpers                                         []*helperDelivery
-	helperWake                                      chan struct{}
-	helperNotes                                     []string
-	hooks                                           []config.Hook
-	toolNames                                       []string
-	capabilities                                    effectiveRequestCapabilities
-	schemas                                         []any
-	body                                            map[string]any
-	system                                          string
-	skillIndex                                      string
-	ownedSchedule                                   bool
-	occurrence                                      *cron.Occurrence
-	scheduled                                       bool
-	schemaReferences                                map[string]map[string]any
-	budgetErr                                       error
-	budgetBusy                                      bool
-	pinReady, flightReady, wallReady, deliveryReady bool
-	shellReady, fileReady, budgetReady              bool
+	firstToken, answerEnded              time.Time
+	outputTiming                         modelOutputTiming
+	firstOutput                          time.Time // item 35u: the first streamed delta of any kind but progress
+	capacityWaits                        int       // item 345: waits behind another chat on a busy server
+	modelRetries                         *atomic.Int32
+	speed                                helperSpeed // item 357
+	toolCalls, durableToolCalls          []events.ToolCall
+	toolArgumentMS                       map[string]int
+	assistant                            events.Message
+	results                              []runToolResult
+	helpers                              []*helperDelivery
+	helperWake                           chan struct{}
+	helperNotes                          []string
+	hooks                                []config.Hook
+	toolNames                            []string
+	capabilities                         effectiveRequestCapabilities
+	schemas                              []any
+	body                                 map[string]any
+	system                               string
+	skillIndex                           string
+	ownedSchedule                        bool
+	occurrence                           *cron.Occurrence
+	scheduled                            bool
+	schemaReferences                     map[string]map[string]any
+	budgetErr                            error
+	budgetBusy                           bool
+	pinReady, flightReady, deliveryReady bool
+	shellReady, fileReady, budgetReady   bool
 }
 
 type runToolResult struct {
@@ -137,7 +134,6 @@ func (r *Runner) runInPhases(ctx context.Context, s *session.Session, runID stri
 		}
 	}()
 	defer x.cleanupFlight()
-	defer x.cleanupWall()
 	defer func() { x.cleanupDelivery(&reason, &detail, turns) }()
 	defer x.cleanupShellGrants()
 	defer func() { x.cleanupRunProcesses(reason) }()
@@ -185,7 +181,7 @@ var runAgainOutcome = runOutcome{again: true}
 
 // runStopReasons are the reasons this package's x.stop calls name (item 2wm). The stop-reason
 // test reads them here and refuses an x.stop("…") whose reason is not in the table. Reasons
-// that arrive computed — wall_clock and the aborted_mid_ ones from contextStop, the reply_empty
+// that arrive computed — the aborted_mid_ ones from contextStop, the reply_empty
 // ones, announced_action_and_stopped — the test reads from their own returns.
 var runStopReasons = []string{"workspace_not_runnable", "connection_not_runnable", "skills_disabled", "done", "model_unreachable", "model_error", "model_stream_exhausted", "context_exhausted", "length", "malformed_turn", "cycle", "tasks_stuck"}
 
@@ -257,21 +253,7 @@ func (x *runState) start() runOutcome {
 	x.flightReady = true
 	log.Printf("tool identity: current user session=%s run=%s", x.s.ID, x.runID)
 	x.runCfg = r.cfg().Run
-	if x.runCfg.MaxWallClockSeconds <= 0 {
-		x.runCfg.MaxWallClockSeconds = config.DefaultMaxWallClockSeconds
-	}
-	var wallContext context.Context
-	wallContext, x.cancelWall = context.WithCancel(x.ctx)
-	x.wallTimer = time.AfterFunc(time.Duration(x.runCfg.MaxWallClockSeconds)*time.Second, func() {
-		x.wallExceeded.Store(true)
-		x.cancelWall()
-	})
-	x.wallReady = true
-	x.ctx = wallContext
 	x.contextStop = func(turn int, fallback string) (string, string, int) {
-		if x.wallExceeded.Load() {
-			return "wall_clock", fmt.Sprintf("guessed wall-clock backstop reached after %d seconds", x.runCfg.MaxWallClockSeconds), turn
-		}
 		x.deliverHelpers(true)
 		return r.stopped(x.s, x.runID, turn, fallback, x.points)
 	}
@@ -1528,12 +1510,6 @@ func (x *runState) cleanupDelivery(reason, detail *string, turns int) {
 			x.r.deliver(x.s, x.runID, deliveryCandidates(x.produced, x.deliveryAnswer))
 		}
 	})
-}
-func (x *runState) cleanupWall() {
-	if x.wallReady {
-		x.wallTimer.Stop()
-		x.cancelWall()
-	}
 }
 func (x *runState) cleanupFlight() {
 	if x.flightReady {

@@ -386,8 +386,7 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 	}
 	s.active[entry.s.ID] = active
 	entry.s.SetRun(session.RunState{Status: "running", RunID: entry.runID})
-	runCfg := s.cfg().Run
-	startData := map[string]any{"run_id": entry.runID, "user_message_id": entry.userMessageID, "work_clock": true, "backstops": map[string]any{"wall_clock_seconds": runCfg.MaxWallClockSeconds}}
+	startData := map[string]any{"run_id": entry.runID, "user_message_id": entry.userMessageID, "work_clock": true}
 	if entry.owned != nil {
 		startData["local_queue_ms"] = time.Since(entry.owned.queuedAt).Milliseconds()
 	}

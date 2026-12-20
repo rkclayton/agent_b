@@ -85,9 +85,6 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 		Shell              struct {
 			TimeoutS *int `json:"timeout_s"`
 		} `json:"shell"`
-		Run struct {
-			MaxWallClockSeconds *int `json:"max_wall_clock_seconds"`
-		} `json:"run"`
 		Approval struct {
 			Mode string `json:"mode"`
 		} `json:"approval"`
@@ -100,9 +97,6 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 			return nil, false, created, errors.New("the configuration template is below the supported schema")
 		}
 		return loadAfterSettingAside(path, examplePath, dataRoot, metadata.ConfigVersion, data)
-	}
-	if metadata.Run.MaxWallClockSeconds != nil && *metadata.Run.MaxWallClockSeconds == 0 {
-		return nil, false, created, fmt.Errorf("run.max_wall_clock_seconds: zero is not unlimited; omit it for the default %d or use a positive backstop", DefaultMaxWallClockSeconds)
 	}
 	if *metadata.ConfigVersion != MinimumConfigVersion && *metadata.ConfigVersion != CurrentConfigVersion {
 		return nil, false, created, fmt.Errorf("config_version: unsupported value %d (current %d)", *metadata.ConfigVersion, CurrentConfigVersion)

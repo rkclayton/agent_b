@@ -300,9 +300,6 @@ func ValidateService(name string, service Service) error {
 }
 
 func (c Config) validateRun() error {
-	if c.Run.MaxWallClockSeconds < 1 {
-		return fmt.Errorf("run.max_wall_clock_seconds: must be positive")
-	}
 	if c.Run.QueueDepth < 0 {
 		return fmt.Errorf("run.queue_depth: cannot be negative")
 	}

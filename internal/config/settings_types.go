@@ -182,17 +182,14 @@ const (
 )
 
 type RunConfig struct {
-	MaxWallClockSeconds int `json:"max_wall_clock_seconds"`
-	CycleWindow         int `json:"cycle_window"`
-	MaxConcurrent       int `json:"max_concurrent"`
-	QueueDepth          int `json:"queue_depth"`
+	CycleWindow   int `json:"cycle_window"`
+	MaxConcurrent int `json:"max_concurrent"`
+	QueueDepth    int `json:"queue_depth"`
 }
 
 type Cron struct {
 	MaxRunMinutes int `json:"max_run_minutes"`
 }
-
-const DefaultMaxWallClockSeconds = 6 * 60 * 60
 
 type Approval struct {
 	Mode string `json:"mode"`

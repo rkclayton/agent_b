@@ -108,7 +108,7 @@ timer internal/agent/capacity.go 1
 timer internal/agent/delegate_delivery.go 1
 timer internal/agent/photo.go 1
 timer internal/agent/run.go 1
-timer internal/agent/run_phases.go 2
+timer internal/agent/run_phases.go 1
 timer internal/agent/scheduler.go 1
 timer internal/broker/client.go 1
 timer internal/broker/client_direct.go 2

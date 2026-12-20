@@ -243,8 +243,7 @@ export function runProfileRows(counters = {}) {
   //
   // The widths come from the formatters above and from the run's own limits:
   //   runs        an integer count, five digits before anyone notices
-  //   duration    "21600.0 s" -- run.max_wall_clock_seconds is 21600 by default,
-  //               which is the longest run the product will allow
+  //   duration    "21600.0 s" -- six hours; a longer median pushes the column
   //   the triple  "100/100/100", three shares that each reach three digits
   //   rate        "100.0%"
   const pair = (label, read, seat) => [label, read(life), read(recent), seat];

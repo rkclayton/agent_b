@@ -32,7 +32,6 @@ Reviewed on 2026-12-17.
 | Connection unavailable | A scheduled or queued run has no runnable connection. | `connection_not_runnable` | connection | not asked for; found 2026-12-17 |
 | Schedule timeout | A scheduled run reaches its configured duration. | `cron_timeout` | Settings → schedules → run time | not asked for; found 2026-12-17 |
 | Application closed | The application closes during a scheduled run. | `cron_shutdown` | Application shutdown | planner, item 2za |
-| Wall-clock limit | A run reaches its configured wall-clock duration. | `wall_clock` | run time limit | not asked for; found 2026-12-17 |
 
 An update never restarts the app under a run: while one is in session the update row says it waits for the run to end, and Update asks as closing does. You, 2026-12-09, item 36r.
 
@@ -196,14 +195,14 @@ cmd/harness 1635 b0ebee97566efb5870677fffa6b8dbd753ea965eaabbaad5bc9e6e453741211
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1826 419805c0834b3cf0f365a3b42a873bbaac2707b258ac5aacb5b4e343da1172bd
+internal/agent 1824 5d7bbb8ba56813fdc09b7f21af9884934811e6722c78d93fdf9f82a37c986ab1
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1115 9bdc3be27749d2511bb4848162be6a053d40016f14efe69fda0707bad840c1f8
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/chatstore 332 dc240d06e81447724e098d9b0bcd916dd609be185142eebcc1b7d0c9ccd57c32
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
-internal/config 515 3ab9d294637b827b52d99da65f612d9b22d26389d85b5b185b98e25d3103ca96
+internal/config 513 f5be3ddd17bce609e8a2613da68faa506bb2338657b57623706f3a95d7a971de
 internal/context 98 ce8fa9a5aaf5e5b69270cdd819dc8844d2f5372e722b0295162ac2998e50f064
 internal/credential 432 b7c42a72fa21ad174bd617cfdadd4bda80dcb55fe9a02b82cc5d99ba5b421e21
 internal/cron 304 216f34b96ca0c75161f10d879819aa9736947bb2cc48ea395e67ac4f0bcf2367

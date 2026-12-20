@@ -477,21 +477,37 @@ func TestMaskedConnectionsGroupServersWithoutExposingInlineKeys2y4(t *testing.T)
 	}
 }
 
-func TestLoadRejectsExplicitZeroIndependentBackstops(t *testing.T) {
-	for _, field := range []string{"max_wall_clock_seconds"} {
-		t.Run(field, func(t *testing.T) {
+// Item 3bv: the removed run time limit. A configuration that still holds it, at any value
+// the old loader saw (zero included), loads; the value is ignored and not written back.
+func TestALegacyWallClockSettingLoadsAndIsDropped3bv(t *testing.T) {
+	for _, value := range []string{"0", "1", "21600"} {
+		t.Run(value, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "harness.json")
 			template, err := os.ReadFile("../../harness.example.json")
 			if err != nil {
 				t.Fatal(err)
 			}
-			document := strings.Replace(string(template), `"`+field+`": 21600`, `"`+field+`": 0`, 1)
+			document := strings.Replace(string(template), `"run": {`, `"run": { "max_wall_clock_seconds": `+value+`,`, 1)
+			if document == string(template) {
+				t.Fatal("the template has no run object to put the legacy key in")
+			}
 			if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, _, err := Load(path); err == nil || !strings.Contains(err.Error(), field) || !strings.Contains(err.Error(), "zero is not unlimited") {
-				t.Fatalf("error=%v", err)
+			cfg, _, _, err := Load(path)
+			if err != nil {
+				t.Fatalf("a legacy max_wall_clock_seconds %s refused the load: %v", value, err)
+			}
+			if err := cfg.Save(path); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(saved), "max_wall_clock_seconds") {
+				t.Fatal("the legacy key was written back")
 			}
 		})
 	}

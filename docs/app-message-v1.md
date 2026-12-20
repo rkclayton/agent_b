@@ -552,6 +552,7 @@ application messages"), which makes the list of what it cannot reach a security 
 **The route table above is exhaustive.** Anything else is answered `501` and is not proxied,
 including, explicitly:
 
+- The retired endpoints `/api/service-account`, `/api/hardening`, `/api/shell-credential` and the retired `shell.operator_context` field are refused by the device route table.
 - `POST /api/config` — machine
   state and credentials. The OS boundary is not reachable from a paired phone.
 - Security-sensitive machine settings, which `INTERFACES.md` requires to

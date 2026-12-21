@@ -585,7 +585,7 @@ test("Setup checks a typed model while Connections keeps its independent picker 
   expect(await hash(join(harness.dataRoot, "harness.json"))).toBe(before);
   const chat = await harness.context.newPage();
   await chat.goto(`${harness.base}/chat`);
-  await expect(chat.locator(".shell-session-title")).toHaveText("Agent · UI");
+  await expect(chat.locator(".shell-session-title .chat-agent-choice-name")).toHaveText("UI"); // item 3bz
   await chat.screenshot({ path: join(repo, "test-results", "2qr-model-selector.png") });
   await chat.close();
   await setup.close();

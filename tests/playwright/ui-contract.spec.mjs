@@ -3494,7 +3494,7 @@ test("3b6 unreachable model offers a ready model and switches only this chat", a
     await fixture.page.evaluate(async()=>{const {reduce}=await import("/static/js/bus.js");reduce({type:"connection.health",data:{connection_id:"ready",health:{lamp:"ready",word:"ready"}}});});
     await card.getByRole("button",{name:"Switch to Ready model"}).click();
     await expect.poll(()=>writes).toEqual([{model:"ready"}]);
-    await expect(fixture.page.getByText("Model · Ready model",{exact:true})).toBeVisible();
+    await expect(fixture.page.locator("#chat-agent-choice .chat-agent-model")).toHaveText("Ready model"); // item 3bz: the model sits beside the agent
   } finally {await fixture.context.close();}
 });
 

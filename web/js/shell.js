@@ -238,52 +238,19 @@ function createShell(options = {}) {
   const right = node("div", "shell-right");
   const sessionHeading = document.getElementById("chat-agent-choice") || button("", "Switch agent", "shell-session-title");
   const agentLabel = node("b", "chat-agent-choice-name");
-  sessionHeading.append("Agent · ", agentLabel);
-  const modelHeading = button("", "Switch model", "shell-session-title");
-  modelHeading.id = "chat-model-choice";
-  sessionHeading.after(modelHeading);
-  const modelMenu = node("div", "shell-menu shell-connection-menu");
-  modelMenu.hidden = true;
-  document.body.append(modelMenu);
-  menuControllers.set(modelMenu, registerMenu(modelMenu, {anchor:modelHeading,onClose:()=>modelHeading.setAttribute("aria-expanded","false")}));
-  modelHeading.setAttribute("aria-haspopup","menu");
-  modelHeading.setAttribute("aria-expanded","false");
+  // item 3bz: one item, the agent with its model beside it; its one menu picks either
+  const modelLabel = node("span", "chat-agent-model");
+  sessionHeading.append(agentLabel, modelLabel, " ▾");
   let chosenModel = "";
-  modelHeading.onclick = () => {
-    if (!modelMenu.hidden) return menuControllers.get(modelMenu).close();
-    const session = store.sessions[store.selection.session_id];
-    modelMenu.replaceChildren();
-    for (const connection of connectionsList()) {
-      const choice = modelChoice(connection);
-      const name = choice.name && choice.name !== "model" ? choice.name : "Choose a model";
-      const row = button(name, choice.fullName || "Choose a model", "shell-connection-choice");
-      const state = node("span", "shell-agent-route");
-      state.textContent = connectionState(connection);
-      row.append(state);
-      row.setAttribute("aria-pressed",String((session?.connection_id || chosenModel)===connection.id));
-      row.onclick = async () => {
-        try {
-          if (session) {
-            const result = await api(`/api/sessions/${encodeURIComponent(session.id)}`, {model:connection.id});
-            if (result.session) reduce({type:"snapshot",data:{sessions:{...store.sessions,[session.id]:{...session,...result.session}}}});
-            else if(result.status==="pending") reduce({type:"snapshot",data:{sessions:{...store.sessions,[session.id]:{...session,pending_model:connection.id}}}});
-          }
-          chosenModel = connection.id;
-          menuControllers.get(modelMenu).close();
-          render();
-        } catch(error) {report(error.message);}
-      };
-      modelMenu.append(row);
-    }
-    revealMenu(modelMenu,modelHeading);
-    modelHeading.setAttribute("aria-expanded","true");
-  };
+  // set while the menu asks which model a new chat of an agent with no model starts on
+  let newChatAsk = null;
 	let headerTelemetry = "";
   const connectionMenu = node("div", "shell-menu shell-connection-menu");
   connectionMenu.hidden = true;
   sessionHeading.setAttribute("aria-haspopup", "menu");
   sessionHeading.setAttribute("aria-expanded", "false");
   menuControllers.set(connectionMenu, registerMenu(connectionMenu, { anchor: sessionHeading, onClose: () => {
+    newChatAsk = null;
     sessionHeading.setAttribute("aria-expanded", "false");
     if (connectionMenu.contains(document.activeElement)) sessionHeading.focus({ preventScroll: true });
   } }));
@@ -384,10 +351,6 @@ function createShell(options = {}) {
     }
   }
 
-  function connectionState(connection) {
-    return connectionHealth(store, connection.id).word || "unknown";
-  }
-
   function agentConnection(agent) {
     const connections = store.connections?.length ? store.connections : store.config.connections || [];
     return assignedConnection(agent, connections);
@@ -397,20 +360,35 @@ function createShell(options = {}) {
   let startupAgentID = "";
   let choosingAgent = Promise.resolve();
   let creatingChat = null;
+  // the default model of the agent, and the models it is offered on, default first (item 3bz)
+  function agentModels(agent) {
+    const ids = new Set(connectionsList().map(connection => connection.id));
+    const preferred = agentConnection(agent)?.id || "";
+    const offered = [preferred, ...(agent?.models || [])].filter((id, index, all) => id && ids.has(id) && all.indexOf(id) === index);
+    return { preferred, offered };
+  }
+
   function renderConnectionMenu() {
     const session = store.sessions[store.selection.session_id];
     connectionMenu.replaceChildren();
-    const user = node("span", "shell-menu-empty");
-    user.textContent = `User · ${store.profiles?.active || store.config.profiles?.active || "unknown"}`;
-    connectionMenu.append(user);
+    const heading = (label) => { const value = node("span", "shell-menu-empty"); value.textContent = label; connectionMenu.append(value); };
+    const row = (name, detail, title, selected) => {
+      const value = button("", title, `shell-connection-choice${selected ? " selected" : ""}`);
+      const label = node("span", "shell-agent-name"); label.textContent = name;
+      const model = node("span", "shell-connection-model"); model.textContent = detail;
+      value.append(label, model);
+      value.setAttribute("aria-pressed", String(selected));
+      value.disabled = store.replay || session?.owner === "phone" || session?.read_only_history;
+      connectionMenu.append(value);
+      return value;
+    };
+    const currentID = session?.agent_id || store.selection.agent_id;
+    heading("Agent");
     for (const agent of store.config.agents || []) {
       const id = agentKey(agent);
-      const selected = (session?.agent_id || store.selection.agent_id) === id;
-      const pending = pendingSessionAgents.get(session?.id) === id;
-      const row = button(agent.name, `Use ${agent.name}`, `shell-connection-choice${selected ? " selected" : ""}${pending ? " pending" : ""}`);
-      row.setAttribute("aria-pressed", String(selected));
-      row.disabled = store.replay || session?.owner === "phone" || session?.read_only_history;
-      row.onclick = () => {
+      const value = row(agent.name, modelChoice(agentConnection(agent)).name || "no model", `Use ${agent.name}`, currentID === id);
+      if (pendingSessionAgents.get(session?.id) === id) value.classList.add("pending");
+      value.onclick = () => {
         choosingAgent = choosingAgent.then(async () => {
           const current = store.sessions[store.selection.session_id];
           if (current) {
@@ -424,12 +402,44 @@ function createShell(options = {}) {
             }
           } else {
             if (!store.loaded) startupAgentID = id;
+            chosenModel = "";
             setSelection(id, "");
           }
           menuControllers.get(connectionMenu).close();
         }).catch((error) => report(error.message));
       };
-      connectionMenu.append(row);
+    }
+    const agent = newChatAsk?.agent || configuredAgent(session);
+    const { preferred, offered } = agentModels(agent);
+    // an agent with no model is offered every model, so a chat can still be given one
+    const models = preferred ? offered : connectionsList().map(connection => connection.id);
+    if (models.length < 2 && preferred) return;
+    heading("Model for this chat");
+    const using = newChatAsk ? "" : session ? (session.pending_model || session.connection_id) : chosenModel || preferred;
+    for (const id of models) {
+      const choice = modelChoice(connectionsList().find(value => value.id === id));
+      const name = choice.name && choice.name !== "model" ? choice.name : "Choose a model";
+      const value = row(name, `${id === preferred ? "★" : ""}${id === using ? " ✓" : ""}`.trim(), choice.fullName || "Choose a model", id === using);
+      value.dataset.model = id;
+      value.onclick = async () => {
+        try {
+          const current = store.sessions[store.selection.session_id];
+          if (newChatAsk) {
+            const ask = newChatAsk;
+            chosenModel = id;
+            menuControllers.get(connectionMenu).close();
+            return void createChat(ask.agentID, ask.configured, ask.folder);
+          }
+          if (current) {
+            const choice = id === preferred ? "agent-default" : id;
+            const result = await api(`/api/sessions/${encodeURIComponent(current.id)}`, { model: choice });
+            if (result.session) reduce({ type: "snapshot", data: { sessions: { ...store.sessions, [current.id]: { ...current, ...result.session } } } });
+            else if (result.status === "pending") reduce({ type: "snapshot", data: { sessions: { ...store.sessions, [current.id]: { ...current, pending_model: id } } } });
+          } else chosenModel = id;
+          menuControllers.get(connectionMenu).close();
+          render();
+        } catch (error) { report(error.message); }
+      };
     }
   }
 
@@ -961,7 +971,17 @@ function createShell(options = {}) {
     if (!configured && !startupAgentID && source?.role === "b" && isUnstartedChat(source) && (!folder || folderKey(chatFolder(source).path) === folderKey(folder))) return source;
     try {
       const configuredID = configured ? agentKey(configured) : startupAgentID || pendingSessionAgents.get(source?.id) || agentKey(configuredAgent(source));
-      const body = { agent_id: configuredID || agentID, connection_id: source?.connection_id || chosenModel || connectionsList()[0]?.id };
+      const agentRecord = configured || (store.config.agents || []).find(value => agentKey(value) === (configuredID || agentID));
+      // item 3bz: a new chat starts on the default of its agent; an agent with no model asks for one
+      const connectionID = chosenModel || agentModels(agentRecord).preferred;
+      if (!connectionID) {
+        newChatAsk = { agent: agentRecord, agentID, configured, folder };
+        renderConnectionMenu();
+        revealMenu(connectionMenu, sessionHeading);
+        sessionHeading.setAttribute("aria-expanded", "true");
+        return null;
+      }
+      const body = { agent_id: configuredID || agentID, connection_id: connectionID };
       if (folder) body.folder = folder;
       const result = await api("/api/sessions", body);
       if (folder) {
@@ -970,6 +990,7 @@ function createShell(options = {}) {
       }
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
       startupAgentID = "";
+      chosenModel = "";
       setSelection(agentID, result.session.id);
       render();
       return store.sessions[result.session.id] || result.session;
@@ -998,7 +1019,7 @@ function createShell(options = {}) {
     }
     fitTitleOnce(`${title}\n${panel.hidden}`);
     const nextAgent = !session ? configuredAgent(null) : null;
-    const nextConnection = nextAgent ? connectionsList().find(connection=>connection.id===chosenModel) || connectionsList()[0] : null;
+    const nextConnection = nextAgent ? connectionsList().find(connection=>connection.id===(chosenModel || agentModels(nextAgent).preferred)) : null;
     const visibleConnection = session?.connection_id || nextConnection?.id || "";
     if (visibleConnection !== lampConnection) { lampConnection = visibleConnection; scheduleLamp(); }
     const health = connectionHealth(store, visibleConnection);
@@ -1020,9 +1041,9 @@ function createShell(options = {}) {
     setProperty(agentLabel, "textContent", heading);
     const selectedModel = connectionsList().find(connection=>connection.id===visibleConnection);
     const pendingModel = connectionsList().find(connection=>connection.id===session?.pending_model);
-    setProperty(modelHeading,"textContent",`Model · ${modelChoice(selectedModel).name || "Choose model"}${pendingModel ? " → "+modelChoice(pendingModel).name : ""}`);
-    setProperty(modelHeading,"disabled",!!store.replay || session?.owner==="phone" || !!session?.read_only_history);
-    setAttr(sessionHeading, "aria-label", `Agent · ${heading}`);
+    const modelText = `${modelChoice(selectedModel).name || "no model"}${pendingModel ? " → "+modelChoice(pendingModel).name : ""}`;
+    setProperty(modelLabel, "textContent", modelText);
+    setAttr(sessionHeading, "aria-label", `Agent · ${heading} · ${modelText}`);
     setProperty(sessionHeading, "title", notRunnableReason || (nextConnection ? `${heading} · ${nextModel}` : heading));
     setProperty(sessionHeading, "disabled", !!store.replay || session?.owner === "phone" || !!session?.read_only_history);
     if (renderPanel) renderChatPanel();

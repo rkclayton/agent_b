@@ -1,4 +1,4 @@
-import { agentKey } from "./panel-lifetime.js";
+import { agentKey, modelChoice } from "./panel-lifetime.js";
 
 let html, attr, store, errors;
 
@@ -23,7 +23,7 @@ export function renderProfilesPage(context) {
     const skillCount = Object.entries(Object.fromEntries([...(store.skills || []).map(skill=>[skill.name,skill]),...Object.entries(agent.skills || {})])).filter(([name,skill])=>context.pendingValue(`${id}:skill:${name}`,skill.enabled!==false)).length;
     const skillMenu = `<button type="button" data-action="setting-menu-toggle" data-id="${attr(id)}-skills" data-agent-skills="${attr(id)}" data-agent-field="skills_disabled" data-agent-id="${attr(id)}" aria-label="Skills" aria-expanded="false">${value("skills_disabled",agent.skills_disabled)?"off":`on · ${skillCount}`} ▾</button><div class="setting-menu shell-menu agent-capability-menu" hidden><div>Disable skills ${toggle("skills_disabled","Disable skills",agent.skills_disabled)}</div>${skills}</div>`;
     return `<tr data-agent-card="${attr(id)}"><td><input aria-label="Name" class="setting-input" ${data("name")} value="${attr(value("name",agent.name))}" ${disabled ? "disabled" : ""}></td>
-      <td><select aria-label="Effort" class="setting-input" ${data("effort")}>${["","low","medium","high"].map(item=>`<option value="${item}" ${item===value("effort",agent.effort||"")?"selected":""}>${item||"Model default"}</option>`).join("")}</select></td>
+      <td>${defaultModel(agent, id, value, data)}</td>
       <td>${toolMenu}</td><td>${skillMenu}</td>
       <td>${toggle("private","Private",agent.private)}</td>
       <td><span>${Array.isArray(cardData.facts)?cardData.facts.length:"…"} notes</span><button type="button" data-action="agent-table-memory" data-id="${attr(id)}">View</button></td>
@@ -32,7 +32,15 @@ export function renderProfilesPage(context) {
   }).join("");
   const selected = context.memoryAgent;
   const cardData = context.agentData?.get(selected);
-  return `<header class="settings-table-title"><h3>Agents</h3><button type="button" data-action="agent-add">Add agent</button></header><div class="agent-model-table-wrap"><table class="agent-model-table"><thead><tr>${["Agent","Effort","Tools","Skills","Private","Memory","Instructions",""].map(label=>`<th>${label}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>${selected ? renderAgentMemory({...context,selectedAgent:selected,memoryFacts:cardData?.facts,shareableNotes:cardData?.notes || []}) : ""}`;
+  return `<header class="settings-table-title"><h3>Agents</h3><button type="button" data-action="agent-add">Add agent</button></header><div class="agent-model-table-wrap"><table class="agent-model-table"><thead><tr>${["Agent","Default model","Tools","Skills","Private","Memory","Instructions",""].map(label=>`<th>${label}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>${selected ? renderAgentMemory({...context,selectedAgent:selected,memoryFacts:cardData?.facts,shareableNotes:cardData?.notes || []}) : ""}`;
+}
+
+// item 3bz: every model is listed; picking one makes it the default of the agent
+function defaultModel(agent, id, value, data) {
+  const connections = Array.isArray(store.connections) ? store.connections : store.config?.connections || [];
+  const chosen = value("default_model", agent.model_assignment?.connection_id || "");
+  const none = connections.some(connection => connection.id === chosen) ? "" : `<option value="" selected>no model</option>`;
+  return `<select aria-label="Default model" class="setting-input" ${data("default_model")} ${store.replay ? "disabled" : ""}>${none}${connections.map(connection => `<option value="${attr(connection.id)}" ${connection.id === chosen ? "selected" : ""}>${html(modelChoice(connection).name || connection.id)}</option>`).join("")}</select>`;
 }
 
 function renderAgentMemory(context) {

@@ -36,7 +36,7 @@ test("32q title bar fade keeps the etching and caption contrast", async ({ page 
   });
   await page.goto("http://titlebar.test/chat?setup=skip&session=fixture");
   await expect(page.locator(".shell-window-title")).toHaveText("Agent_b - Chat");
-  await expect(page.locator(".shell-session-title")).toHaveText("Agent · Fixture");
+  await expect(page.locator(".shell-session-title .chat-agent-choice-name")).toHaveText("Fixture"); // item 3bz
   await page.evaluate(() => document.fonts.ready);
   const evidence = process.env.AGENTB_TITLEBAR_PROOF;
   const dir = "logs/evidence/rel-1.62.310";

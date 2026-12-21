@@ -3,6 +3,7 @@ package web
 import (
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"harness/internal/config"
@@ -23,6 +24,9 @@ type agentRequest struct {
 	Thinking       *bool     `json:"thinking"`
 	Effort         *string   `json:"effort"`
 	SkillsDisabled *bool     `json:"skills_disabled"`
+	// item 3bz: the agent's default model ("" is no model) and the models it is offered on
+	DefaultModel *string   `json:"default_model"`
+	Models       *[]string `json:"models"`
 }
 
 func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +120,10 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 				next.Effort = *body.Effort
 			}
 		}
-		next.B, next.Model, next.ModelAssignment = "", "", nil
+		next.B, next.Model, next.ModelAssignment, next.Models = "", "", nil, nil
+		if body.DefaultModel != nil {
+			next.SetAgentDefault(*body.DefaultModel)
+		}
 		s.cfg.Agents = append(s.cfg.Agents, next)
 		changedID = next.StableID()
 	case "update":
@@ -159,6 +166,14 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 		if body.Effort != nil {
 			next.Effort = strings.TrimSpace(*body.Effort)
 		}
+		if body.Models != nil {
+			next.Models = append([]string(nil), (*body.Models)...)
+		}
+		if body.DefaultModel != nil {
+			next.SetAgentDefault(*body.DefaultModel)
+		} else if next.ModelAssignment != nil && next.ModelAssignment.ConnectionID != "" && !slices.Contains(next.Models, next.ModelAssignment.ConnectionID) {
+			next.Models = append([]string{next.ModelAssignment.ConnectionID}, next.Models...)
+		}
 		s.cfg.Agents[index] = next
 		changedID = next.StableID()
 		if body.ID != changedID {
@@ -199,6 +214,13 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "action must be add, duplicate, update or delete", "action")
 		return
 	}
+	if body.DefaultModel != nil && *body.DefaultModel != "" && !s.hasConnectionLocked(*body.DefaultModel) {
+		s.cfg.Agents = before
+		s.mu.Unlock()
+		writeError(w, 400, "No model by that name", "default_model")
+		return
+	}
+	s.cfg.NormalizeAgentModels()
 	if err := s.cfg.Validate(); err != nil {
 		s.cfg.Agents = before
 		s.cfg.Connections = connectionsBefore
@@ -290,4 +312,9 @@ func (s *Server) applyPendingChatModels() {
 			_ = s.registry.ApplyPendingModel(snapshot.ID)
 		}
 	}
+}
+
+func (s *Server) hasConnectionLocked(id string) bool {
+	_, found := s.cfg.Connection(id)
+	return found
 }

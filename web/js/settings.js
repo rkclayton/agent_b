@@ -16,7 +16,7 @@ import { renderSkillsPage, skillActions } from "./settings-skills.js";
 import { renderSecurityPage, securityActions } from "./settings-security.js";
 import { renderWorkspacePage, workspaceActions, setChildFolder } from "./settings-workspace.js";
 import { setWaitProgress, waitElement } from "./wait.js";
-import { agentKey, assignedConnection } from "./panel-lifetime.js";
+import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 import { chooseSettingsAgent, editAgent, mountPanels, settingsAgentID, unmountPanels } from "./app.js";
 import { listRegisteredFolders } from "./repositories.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
@@ -312,6 +312,13 @@ export function initSettings(entry = {}) {
     }
     if(newAgent && event.target.closest("[data-add-agent]") && event.target.name) {
       newAgent[event.target.name] = event.target.multiple ? [...event.target.selectedOptions].map(option=>option.value) : ["private","skills"].includes(event.target.name) ? event.target.value==="true" : event.target.value; return;
+    }
+    if (event.target.dataset.agentOffer) {
+      // item 3bz: a tick in "In use by" of a model offers that agent the model
+      const agent = (store.config.agents || []).find(item => agentKey(item) === event.target.dataset.agentId);
+      const offered = pendingValue(`${event.target.dataset.agentId}:agent:models`, agent?.models || []).filter(id => id !== event.target.dataset.agentOffer);
+      stageAgentField(event.target.dataset.agentId, "models", event.target.checked ? [...offered, event.target.dataset.agentOffer] : offered);
+      return;
     }
     if (event.target.dataset.agentField) { stageAgentField(event.target.dataset.agentId, event.target.dataset.agentField, event.target.multiple ? [...event.target.selectedOptions].map(option=>option.value) : event.target.value); return; }
     if (event.target.id === "discord-webhook-url") { webhookDraft = event.target.value; refreshSaveStatus(); return; }
@@ -931,7 +938,7 @@ function stageAction(key, saved, value, run) {
 function stageAgentField(id, field, value) {
   const agent = (store.config.agents || []).find(item => agentKey(item) === id);
   if (!agent) return;
-  const saved = field === "tools" ? agent.toolset || [] : agent[field] ?? (typeof value === "boolean" ? false : "");
+  const saved = field === "tools" ? agent.toolset || [] : field === "models" ? agent.models || [] : field === "default_model" ? agent.model_assignment?.connection_id || "" : agent[field] ?? (typeof value === "boolean" ? false : "");
   const run = () => field === "b" ? api(`/api/agents/${encodeURIComponent(id)}/connection`, { action: "set", role: "b", connection_id: value }) : api("/api/agents", { action: "update", id, [field]: value });
   stageAction(`${id}:agent:${field}`, saved, value, run);
 }
@@ -1430,14 +1437,9 @@ const samplingLimits = {
 };
 
 function addAgentForm() {
-  const tools = store.config.agents?.[0]?.toolset || [];
   return `<section class="agent-add-review" data-add-agent><header class="settings-table-title"><h3>Add agent</h3><button type="button" data-action="agent-add-cancel">Cancel</button><button type="button" data-action="agent-add-confirm">Confirm</button></header>
     <label>Name <input name="name" class="setting-input" value="${attr(newAgent.name)}"></label>
-    <label>Effort <select name="effort" class="setting-input">${["","low","medium","high"].map(value=>`<option value="${value}" ${newAgent.effort===value?"selected":""}>${value||"Model default"}</option>`).join("")}</select></label>
-    <label>Private <select name="private" class="setting-input"><option value="false" ${!newAgent.private?"selected":""}>No</option><option value="true" ${newAgent.private?"selected":""}>Yes</option></select></label>
-    <label>Tools <select name="tools" multiple class="setting-input">${tools.map(name=>`<option ${newAgent.tools.includes(name)?"selected":""}>${html(name)}</option>`).join("")}</select></label>
-    <label>Skills <select name="skills" class="setting-input"><option value="true" ${newAgent.skills?"selected":""}>On</option><option value="false" ${!newAgent.skills?"selected":""}>Off</option></select></label>
-    <label>Instructions <textarea name="prompt" rows="4" class="setting-input">${html(newAgent.prompt)}</textarea></label></section>`;
+    <label>Default model <select name="default_model" class="setting-input">${connectionList().map(connection=>`<option value="${attr(connection.id)}" ${newAgent.default_model===connection.id?"selected":""}>${html(modelChoice(connection).name || connection.id)}</option>`).join("")}</select></label></section>`;
 }
 function newModelAddressControl(d) {
   const addresses=new Map();
@@ -1732,7 +1734,11 @@ async function click(event) {
   if (action === "kokoro-download") return syncKokoro("POST");
   if (action === "kokoro-cancel" || action === "kokoro-remove") return syncKokoro("DELETE", action === "kokoro-cancel");
   if (action === "confirm-cancel") return void cancelConfirmation();
-  if (action === "confirm-proceed") return void proceedWithConfirmation();
+  if (action === "confirm-proceed" || action === "confirm-remove-anyway") {
+    // item 3bz: the agents whose default this model was move to the model he picked, or to none
+    removeReplacement = action === "confirm-remove-anyway" ? "" : sheet.querySelector(".confirm-popover [data-remove-replacement]")?.value || "";
+    return void proceedWithConfirmation();
+  }
   if (confirmPending) {
     const same = confirmPending.action === action && confirmPending.id === (id || "");
     cancelConfirmation(false);
@@ -1745,7 +1751,8 @@ async function click(event) {
   const question = action === "delete-all-chats"
     ? `Delete all ${chatCount} chat${chatCount === 1 ? "" : "s"}? Project files and memory notes stay.`
     : `${label} ${removalQuestion(button)}?`;
-  confirmPending = { action, id: id || "", label, question };
+  const defaults = action === "remove-connection" ? (store.config.agents || []).filter(agent => agent.model_assignment?.connection_id === id).map(agent => agent.name) : [];
+  confirmPending = { action, id: id || "", label, question: defaults.length ? `${question} It is the default model of ${defaults.join(", ")}.` : question, defaults };
   render();
 }
 
@@ -1775,10 +1782,12 @@ function proceedWithConfirmation() {
 // page, no dialog that takes over the view.
 function confirmPopover() {
   if (!confirmPending) return "";
-  const { question, label } = confirmPending;
+  const { question, label, defaults = [], id } = confirmPending;
+  const others = defaults.length ? connectionList().filter(connection => connection.id !== id) : [];
+  const move = others.length ? `<label>Move them to <select class="setting-input" data-remove-replacement aria-label="Move them to">${others.map(connection => `<option value="${attr(connection.id)}">${html(modelChoice(connection).name || connection.id)}</option>`).join("")}</select></label>` : "";
   return `<div class="confirm-popover" role="dialog" aria-modal="false" aria-label="Confirm">
-      <p>${html(question)}</p>
-      <div class="confirm-actions"><button type="button" data-action="confirm-cancel">Cancel</button><button type="button" class="confirm" data-action="confirm-proceed">${html(label)}</button></div>
+      <p>${html(question)}</p>${move}
+      <div class="confirm-actions"><button type="button" data-action="confirm-cancel">Cancel</button>${defaults.length ? `<button type="button" data-action="confirm-remove-anyway">Remove anyway</button>` : ""}<button type="button" class="confirm" data-action="confirm-proceed">${html(defaults.length && others.length ? `${label} and move them` : label)}</button></div>
     </div>`;
 }
 
@@ -1916,14 +1925,14 @@ async function runAction(event, button, action, id) {
     catch (error) { errors.set("browser-data", error.message); }
     render(); return;
   }
-  if (action === "agent-add") { newAgent = {name:"",effort:"",private:false,tools:store.config.agents?.[0]?.toolset || [],skills:true,prompt:""}; newAgentBaseline=JSON.stringify(newAgent); return render(); }
+  if (action === "agent-add") { newAgent = {name:"",default_model:connectionList()[0]?.id || ""}; newAgentBaseline=JSON.stringify(newAgent); return render(); }
   if (action === "agent-add-cancel") { newAgent = null; return render(); }
   if (action === "agent-add-confirm") {
     const form = sheet.querySelector("[data-add-agent]");
     const name = form.querySelector("[name=name]").value.trim();
     if (!name) return;
     try {
-      await api("/api/agents", {action:"add", name, effort:form.querySelector("[name=effort]").value, private:form.querySelector("[name=private]").value==="true", prompt:form.querySelector("[name=prompt]").value, tools:[...form.querySelector("[name=tools]").selectedOptions].map(option=>option.value), skills_disabled:form.querySelector("[name=skills]").value!=="true"});
+      await api("/api/agents", {action:"add", name, default_model:form.querySelector("[name=default_model]").value});
       newAgent = null; agentDataKey = "";
       reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")});
     } catch(error) { errors.set("profiles",error.message); }
@@ -3053,9 +3062,12 @@ function uniqueID(base) {
   return id;
 }
 
+let removeReplacement = "";
 async function removeConnection(id) {
+  const replacement = removeReplacement;
+  removeReplacement = "";
   try {
-    await api(`/api/connections/${encodeURIComponent(id)}`, undefined, "DELETE");
+    await api(`/api/connections/${encodeURIComponent(id)}${replacement ? `?replacement=${encodeURIComponent(replacement)}` : ""}`, undefined, "DELETE");
     expanded.delete(id);
     advancedConnections.delete(id);
     windowErrors.delete(id);

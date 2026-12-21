@@ -110,14 +110,16 @@ type ProfileCatalog struct {
 }
 
 type Agent struct {
-	ID                string `json:"id,omitempty"`
-	OwnerID           string `json:"owner_id,omitempty"`
-	Name              string `json:"name"`
-	Thinking          bool   `json:"-"` // retained only while reading legacy records
-	legacyThinking    bool
-	Effort            string                  `json:"effort,omitempty"`
-	B                 string                  `json:"b,omitempty"` // legacy primary binding
-	ModelAssignment   *AgentModelAssignment   `json:"model_assignment,omitempty"`
+	ID              string `json:"id,omitempty"`
+	OwnerID         string `json:"owner_id,omitempty"`
+	Name            string `json:"name"`
+	Thinking        bool   `json:"-"` // retained only while reading legacy records
+	legacyThinking  bool
+	Effort          string                `json:"effort,omitempty"`
+	B               string                `json:"b,omitempty"` // legacy primary binding
+	ModelAssignment *AgentModelAssignment `json:"model_assignment,omitempty"`
+	// Models are the models this agent is offered on (item 3bz); its default is always first.
+	Models            []string                `json:"models,omitempty"`
 	Toolset           []string                `json:"toolset"`
 	ToolsetCustomized bool                    `json:"toolset_customized,omitempty"`
 	Model             string                  `json:"model,omitempty"` // legacy model override

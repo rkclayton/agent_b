@@ -99,9 +99,10 @@ func TestANewAgentHasNoThinkingSetting3au(t *testing.T) {
 	if response := postConfigPatch(t, server, `{"agents":[{"name":"agent_b","toolset":["read_file"],"thinking":false},{"name":"Fixture","b":"old","toolset":["read_file"],"thinking":false},{"name":"Imported","toolset":["read_file"]}]}`); response.Code != http.StatusOK {
 		t.Fatalf("import: %d %s", response.Code, response.Body)
 	}
+	// item 3bz: a legacy binding becomes the agent's default model; the legacy field is gone
 	for _, agent := range server.cfg.Agents {
-		if agent.ModelAssignment != nil || agent.B != "" {
-			t.Fatalf("agent still paired: %+v", agent)
+		if agent.ModelAssignment == nil || agent.B != "" {
+			t.Fatalf("agent's binding is not its default: %+v", agent)
 		}
 	}
 	response := httptest.NewRecorder()
@@ -112,7 +113,7 @@ func TestANewAgentHasNoThinkingSetting3au(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("add: %d %s", response.Code, response.Body)
 	}
-	if agent := server.cfg.Agents[len(server.cfg.Agents)-1]; agent.Name != "Added" || agent.ID == "" || agent.ModelAssignment != nil {
+	if agent := server.cfg.Agents[len(server.cfg.Agents)-1]; agent.Name != "Added" || agent.ID == "" || agent.ModelAssignment == nil { // item 3bz: every agent has a default
 		t.Fatalf("added: %+v", agent)
 	}
 }

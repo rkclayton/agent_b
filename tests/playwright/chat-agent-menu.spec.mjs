@@ -1,7 +1,8 @@
 // Item 358, by real clicks: the chat's menu is one list of agents — a row is the agent's
 // name, its model and its state — with no model section, no Agent settings button, no
 // address and nothing twice; a chat that already carries its own model (item 345) keeps
-// running on it and its row shows that model.
+// running on it and the bar shows that model. Item 3bz: a model part appears only for an
+// agent ticked on more than one model (agent-default-model-3bz.spec.mjs).
 import { expect, test } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp } from "node:fs/promises";
@@ -97,7 +98,9 @@ test("the chat's menu is one list of agents 358", async () => {
     await page.reload();
     await open();
     await contract(false);
-    await expect(menu.locator(".shell-connection-choice.selected")).toContainText("second-model");
+    // item 3bz: an agent row shows the agent's default; the chat's own model is beside the agent in the bar
+    await expect(menu.locator(".shell-connection-choice.selected")).toContainText("ui-harness");
+    await expect(page.locator("#chat-agent-choice .chat-agent-model")).toHaveText("second-model");
     await capture("own-model");
     await send("still its own model after a reload");
     expect(modelFor("still its own model after a reload")).toBe("second-model");

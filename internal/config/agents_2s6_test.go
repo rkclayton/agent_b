@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -88,9 +89,15 @@ func TestAgentsBecomeProfilesAndConnectionsKeepBehavior2t8(t *testing.T) {
 	if len(loaded.Agents) != 5 || loaded.Agents[1].Prompt != "writer prompt" || !loaded.Agents[1].Private || loaded.Agents[1].B != "" || loaded.Agents[1].Model != "" {
 		t.Fatalf("profiles changed: %+v", loaded.Agents)
 	}
-	for _, agent := range loaded.Agents {
-		if agent.ModelAssignment != nil || agent.B != "" || agent.Model != "" {
-			t.Fatalf("legacy assignment survived: %+v", agent)
+	// item 3bz: each agent's binding becomes its default and its only offered model; the
+	// legacy fields are gone, and a binding to a missing model reads "no model"
+	for index, want := range []string{"alpha", "beta", "alpha", "current", ""} {
+		agent := loaded.Agents[index]
+		if agent.B != "" || agent.Model != "" || agent.ModelAssignment == nil || agent.ModelAssignment.ConnectionID != want {
+			t.Fatalf("agent %d: legacy binding not carried as its default %q: %+v", index, want, agent)
+		}
+		if offered := []string{want}; want == "" && len(agent.Models) != 0 || want != "" && !slices.Equal(agent.Models, offered) {
+			t.Fatalf("agent %d offered on %v, want only its default", index, agent.Models)
 		}
 	}
 	for _, connection := range loaded.Connections {

@@ -63,7 +63,9 @@ test("thinking belongs to the model and effort to the agent 3au", () => {
   const profiles = fs.readFileSync(new URL("settings-profiles.js", import.meta.url), "utf8");
   assert.match(settings, /reasoning\.enabled/);
   assert.match(settings, /reasoning\.max_tokens/);
-  assert.match(profiles, /data\("effort"\)/);
+  // item 3bz: the Effort column left the Agents table (the chat's thinking level is item 3by); the default model is there
+  assert.doesNotMatch(profiles, /data\("effort"\)/);
+  assert.match(profiles, /data\("default_model"\)/);
   assert.doesNotMatch(profiles, /toggle\("thinking"/);
 });
 

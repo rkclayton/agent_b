@@ -1390,7 +1390,7 @@ if (realModel) {
   assert.equal(session?.scratch, true);
   assert.ok(session?.workspace_dir.startsWith(join(profileData, "chats")), "new chat must live under chats");
   await browser.wait(`document.querySelector('#chat-agent-choice .chat-agent-choice-name')?.innerText === 'agent_b'`, "agent name beside the composer");
-  assert.equal(await page.locator("#chat-agent-choice").getAttribute("aria-label"), "Agent · agent_b");
+  assert.match(await page.locator("#chat-agent-choice").getAttribute("aria-label"), /^Agent · agent_b · /); // item 3bz: the model beside it
   record("new-chat");
 
   const fixtureSessionID = sessionID;

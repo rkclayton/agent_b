@@ -326,9 +326,14 @@ func (r *Registry) createLike(sourceID, createdBy string) (*Session, error) {
 			agentID = snapshot.ConnectionID
 		}
 	}
+	// item 3bz: a new chat starts on its agent's default; an agent with no model keeps the source's
+	connectionID := ""
+	if _, ok := r.config().AgentConnection(agentID, "b"); !ok {
+		connectionID = snapshot.ConnectionID
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.createInChatFolderLocked("", agentID, "", enabled, "b", createdBy, "", snapshot.ConnectionID)
+	return r.createInChatFolderLocked("", agentID, "", enabled, "b", createdBy, "", connectionID)
 }
 
 // Restore rehydrates a retained chat into a fresh operational tape. The
@@ -1022,12 +1027,25 @@ func (r *Registry) SetConnection(id, connectionID string) error {
 	return r.RebindConnection(id, connectionID)
 }
 
+// SetAgent puts the chat on the agent and its default model (item 3bz); an agent with no
+// model keeps the chat's current one.
 func (r *Registry) SetAgent(id, agentID string) error {
 	item, ok := r.Get(id)
 	if !ok {
 		return fmt.Errorf("session not found")
 	}
-	return r.setAgentConnection(id, agentID, item.Snapshot().ConnectionID, true)
+	connectionID := ""
+	if _, found := r.config().AgentConnection(agentID, "b"); !found {
+		connectionID = item.Snapshot().ConnectionID
+	}
+	if err := r.setAgentConnection(id, agentID, connectionID, true); err != nil {
+		return err
+	}
+	item.mu.Lock()
+	item.modelOverride = connectionID != ""
+	item.mu.Unlock()
+	r.publishModelChoice(item)
+	return nil
 }
 
 // AgentDefault is the PendingModel word for "use the agent's default".

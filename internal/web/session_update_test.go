@@ -102,7 +102,8 @@ func TestIndependentAgentAndModelChoices3au(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Session.ConnectionID != "first" || !body.Session.Runnable {
+	// item 3bz: picking an agent puts the chat on that agent's default model
+	if body.Session.ConnectionID != "second" || !body.Session.Runnable {
 		t.Fatalf("unexpected session: %+v", body.Session)
 	}
 	if got := item.Snapshot(); got.AgentID != "second" || got.PromptAddendum != "second prompt" || !item.ToolEnabled("list_dir") || item.ToolEnabled("read_file") {
@@ -144,7 +145,7 @@ func TestIndependentAgentAndModelChoices3au(t *testing.T) {
 
 	item.SetRun(session.RunState{Status: "idle"})
 	server.applyPendingSessionAgents()
-	if snapshot := item.Snapshot(); snapshot.AgentID != "first" || snapshot.ConnectionID != "second" {
+	if snapshot := item.Snapshot(); snapshot.AgentID != "first" || snapshot.ConnectionID != "first" {
 		t.Fatalf("idle legacy connection update=%+v", snapshot)
 	}
 	response = postSessionUpdate(t, server, `{"model":"first"}`)

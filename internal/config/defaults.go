@@ -396,9 +396,18 @@ func (c Config) agentModelAssignment(agent Agent) AgentModelAssignment {
 	return AgentModelAssignment{ConnectionID: id, Model: strings.TrimSpace(agent.Model)}
 }
 
-// NormalizeAgentModels removes retired bindings. Retained chats have their own routes.
+// NormalizeAgentModels removes retired bindings and gives every agent a default model
+// (item 3bz): one without a default takes the model it resolved to before and is offered
+// on it. A default whose model is gone reads "no model" until one is picked. Retained
+// chats have their own routes.
 func (c *Config) NormalizeAgentModels() bool {
 	changed := false
+	for i := range c.Agents {
+		if c.Agents[i].ModelAssignment == nil && len(c.Connections) > 0 {
+			assignment := c.agentModelAssignment(c.Agents[i])
+			c.Agents[i].ModelAssignment, changed = &assignment, true
+		}
+	}
 	for i := range c.Connections {
 		if c.Connections[i].Fallback != "" || c.Connections[i].AgentProfile != "" {
 			c.Connections[i].Fallback, c.Connections[i].AgentProfile = "", ""
@@ -407,12 +416,39 @@ func (c *Config) NormalizeAgentModels() bool {
 	}
 	for i := range c.Agents {
 		agent := &c.Agents[i]
-		if agent.B != "" || agent.Model != "" || agent.ModelAssignment != nil || agent.legacyThinking {
-			agent.B, agent.Model, agent.ModelAssignment, agent.legacyThinking = "", "", nil, false
+		if agent.B != "" || agent.Model != "" || agent.legacyThinking {
+			agent.B, agent.Model, agent.legacyThinking = "", "", false
 			changed = true
+		}
+		if agent.ModelAssignment == nil || len(c.Connections) == 0 {
+			continue
+		}
+		models := []string{}
+		if id := agent.ModelAssignment.ConnectionID; id != "" {
+			if _, ok := c.Connection(id); ok {
+				models = append(models, id)
+			} else {
+				agent.ModelAssignment, changed = &AgentModelAssignment{}, true
+			}
+		}
+		for _, id := range agent.Models {
+			if _, ok := c.Connection(id); ok && !slices.Contains(models, id) {
+				models = append(models, id)
+			}
+		}
+		if !slices.Equal(models, agent.Models) && (len(models) > 0 || len(agent.Models) > 0) {
+			agent.Models, changed = models, true
 		}
 	}
 	return changed
+}
+
+// SetAgentDefault makes connectionID the agent's default and offers it there; "" is "no model".
+func (a *Agent) SetAgentDefault(connectionID string) {
+	a.AssignModel(connectionID)
+	if connectionID != "" && !slices.Contains(a.Models, connectionID) {
+		a.Models = append([]string{connectionID}, a.Models...)
+	}
 }
 
 // ConnectionForProfile returns the first connection that names the profile.

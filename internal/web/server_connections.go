@@ -222,7 +222,26 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		s.cfg.Connections = kept
-		err := s.saveMachineConfig(*s.cfg)
+		// item 3bz: an agent whose default this was moves to the replacement he picked, or
+		// reads "no model" (Remove anyway); it is offered on this model no longer.
+		replacement, agentsChanged := r.URL.Query().Get("replacement"), false
+		for index := range s.cfg.Agents {
+			agent := &s.cfg.Agents[index]
+			if agent.ModelAssignment != nil && agent.ModelAssignment.ConnectionID == tail {
+				agent.ModelAssignment, agentsChanged = &config.AgentModelAssignment{}, true
+				if replacement != "" && s.hasConnectionLocked(replacement) {
+					agent.SetAgentDefault(replacement)
+				}
+			}
+			if slices.Contains(agent.Models, tail) {
+				agent.Models, agentsChanged = slices.DeleteFunc(slices.Clone(agent.Models), func(id string) bool { return id == tail }), true
+			}
+		}
+		save := s.saveMachineConfig
+		if agentsChanged {
+			save = s.saveProfileConfig
+		}
+		err := save(*s.cfg)
 		masked := s.cfg.Masked()
 		s.mu.Unlock()
 		if err != nil {

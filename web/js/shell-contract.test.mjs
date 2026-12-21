@@ -117,9 +117,9 @@ test("the composer carries the per-chat agent switcher", () => {
 	// item 36f: the microphone sits directly before the agent switcher
 	assert.match(pages[0][1], /class="chat-folder-choices"[^>]*><button id="chat-mic"[^>]*>[\s\S]*?<\/button><button id="chat-agent-choice"/);
 	assert.match(shell, /for \(const agent of store\.config\.agents \|\| \[\]\)/);
-	assert.match(shell, /button\(agent.name,/);
-	assert.match(shell, /modelHeading\.onclick/);
-	assert.match(shell, /connectionState\(connection\)/);
+	// item 3bz: one menu, the agents and then this chat's models
+	assert.match(shell, /row\(agent\.name,/);
+	assert.match(shell, /heading\("Model for this chat"\)/);
 	assert.match(shell, /api\(`\/api\/sessions\/\$\{encodeURIComponent\(current\.id\)\}`, \{ agent_id: id \}\)/);
 	assert.match(shell, /next run/);
   assert.doesNotMatch(shell, /api\(`\/api\/agents\/\$\{encodeURIComponent\(agentID\)\}\/connection`/);

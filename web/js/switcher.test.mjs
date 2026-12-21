@@ -10,18 +10,20 @@ const tokens = fs.readFileSync(new URL("../css/tokens.css", import.meta.url), "u
 
 // Item 358: one list of agents; a row is the agent's name, its model and its state, and
 // never its server or address; no model section and no Agent settings button.
-test("agent and model menus are separate 3au", () => {
+// item 3bz (operator 2026-12-20 "lets recombine them"): one item, one menu — the agents, each
+// with its default model, then the models this chat's agent is offered on
+test("one agent item with one menu: agents, then this chat's models 3bz", () => {
   const menu = shell.slice(shell.indexOf("function renderConnectionMenu"),shell.indexOf("function connectionsList"));
-  assert.match(menu,/for \(const agent of store\.config\.agents/);
-  assert.doesNotMatch(menu,/model_assignment|modelChoice/);
-  assert.match(shell,/modelHeading\.onclick/);
-  assert.match(shell,/model:connection\.id/);
+  assert.match(menu,/heading\("Agent"\)[\s\S]*for \(const agent of store\.config\.agents[\s\S]*heading\("Model for this chat"\)/);
+  assert.match(menu,/\{ model: choice \}/);
+  assert.match(menu,/"agent-default"/);
+  assert.doesNotMatch(shell,/chat-model-choice|modelHeading/);
 });
 
 test("a path is shown by its basename, with the whole string on hover", () => {
   const model = "C:/fixture/example.gguf";
   assert.deepEqual(modelChoice({model,label:"Fixture"}),{name:"example.gguf",server:"Fixture",fullName:model});
-  assert.match(shell,/button\(name, choice\.fullName/);
+  assert.match(shell,/row\(name, .*choice\.fullName/);
 });
 
 test("an untested connection says so rather than naming a model that does not exist", () => {

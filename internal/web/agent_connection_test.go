@@ -45,12 +45,16 @@ func TestVisualizationToggleAndAgentEditKeepChatModel3au(t *testing.T) {
 		handler(recorder, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
 		return recorder
 	}
+	// item 3bz: an agent has a default model now; editing the agent changes neither it nor the chat's route
+	preferred, _ := server.ConfigSnapshot().AgentConnection("coder", "b")
 	verify := func(cfg config.Config) {
 		t.Helper()
 		agent, found := cfg.Agent("coder")
-		if !found || agent.ModelAssignment != nil || fixture.session.Snapshot().ConnectionID != fixture.oldID {
-			t.Fatal("agent acquired a model or the chat changed route")
+		current, _ := cfg.AgentConnection("coder", "b")
+		if !found || preferred == nil || current == nil || current.ID != preferred.ID || fixture.session.Snapshot().ConnectionID != fixture.oldID {
+			t.Fatal("the agent's default changed or the chat changed route")
 		}
+		_ = agent
 	}
 	verify(server.ConfigSnapshot())
 	if response := post("/api/agents", `{"action":"update","id":"coder","effort":"low"}`, server.agentsEndpoint); response.Code != 200 {

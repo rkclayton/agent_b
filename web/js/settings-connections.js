@@ -1,4 +1,4 @@
-import { assignedConnection, modelChoice } from "./panel-lifetime.js";
+import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 
 // drawn to the sheet's weight and metrics — 13px, currentColor, no
 // new colour and no new stroke width. Three of the four are icon-only, so every one
@@ -292,6 +292,18 @@ function usedBy(connectionID) {
   return agents.map(agent => html(agent.name)).join(", ") || "Unused";
 }
 
+// item 3bz: a tick per agent offers it this model; the agents whose default it is are starred
+// and keep their tick until their default changes
+function inUseBy(connectionID, context) {
+  const rows = (store.config?.agents || []).map(agent => {
+    const key = agentKey(agent);
+    const preferred = context.pendingValue(`${key}:agent:default_model`, agent.model_assignment?.connection_id || "") === connectionID;
+    return { agent, key, preferred, offered: preferred || context.pendingValue(`${key}:agent:models`, agent.models || []).includes(connectionID) };
+  });
+  const summary = rows.filter(row => row.offered).map(row => `${html(row.agent.name)}${row.preferred ? " ★" : ""}`).join(" · ") || "nobody";
+  return `<button type="button" data-action="setting-menu-toggle" data-id="${attr(connectionID)}-users" aria-label="In use by" aria-expanded="false">${summary} ▾</button><div class="setting-menu shell-menu agent-capability-menu" hidden>${rows.map(row => `<label><input type="checkbox" data-agent-offer="${attr(connectionID)}" data-agent-id="${attr(row.key)}" ${row.offered ? "checked" : ""} ${row.preferred || store.replay ? "disabled" : ""}>${html(row.agent.name)}${row.preferred ? " ★ default" : ""}</label>`).join("")}</div>`;
+}
+
 function connectionFields(connection, reason, discovery) {
   const id = connection.id;
   const p = `connections.${id}`;
@@ -524,7 +536,6 @@ export function renderConnectionsPage(context) {
     const sel = (key,value,options) => context.selectSetting(`${p}.${key}`, "", options.map(option=>Array.isArray(option)?option:[option,option]), value);
     const sw = (key,value,label) => context.toggle(`${p}.${key}`,label,value);
     const reasoning = connection.reasoning || {}, ctx=connection.context || {}, caps=connection.capabilities || {};
-    const users = [...new Set(Object.values(store.sessions || {}).filter(chat=>!chat.closed && chat.connection_id===id).map(chat=>chat.agent_name || chat.agent_id))].join(", ");
     const status = connectionHealth(store,id).word || "unknown";
     const failure = errors.get(p) || errors.get(`servers.${connection.base_url}\u0000`) || "";
     const testStatus = discovery?.walking ? `<span class="probe-wait" data-probe-wait="${attr(id)}"></span>` : discovery?.detail ? failedTestLine(discovery,id) : discovery?.message ? `<span class="settings-note">${html(discovery.message)}</span>` : "";
@@ -536,7 +547,7 @@ export function renderConnectionsPage(context) {
     const reserve = usable ? Math.min(32768, Math.floor(usable/8)) : 0;
     const modelPicker = (discovery?.models || []).length || discovery?.modelListError ? sel("model",connection.model,[...new Set([connection.model,...(discovery.models||[])])]) : txt("model",connection.model);
     const samples = ["temperature","top_p","top_k","min_p","presence_penalty","repeat_penalty"].map((key,index)=>cell(["thinking","nonthinking"].map(mode=>`<div class="sampling-value">${num(`sampling.${mode}.${key}`,connection.sampling?.[mode]?.[key],key==="top_k"?"1":"0.01","sampling")}</div>`).join(""),index===0?"Sampling":""));
-    return `<tr class="model-table-row ${failure ? "refused" : ""}" data-id="${attr(id)}">${cell(modelPicker)}${cell(html(users || "—"))}
+    return `<tr class="model-table-row ${failure ? "refused" : ""}" data-id="${attr(id)}">${cell(modelPicker)}${cell(inUseBy(id, context))}
       ${cell(txt("base_url",connection.base_url),"Connection")}${cell(context.secret(connection,id,id))}${cell(sel("protocol",connection.protocol,["chat-completions","openai-responses","anthropic-messages"]))}${cell(modelStatus+(connection.measurement?renderMeasurement(connection.measurement):"")+currentFindings.map(value=>`<small>${html(value)}</small>`).join(""))}${cell(num("max_concurrent",connection.max_concurrent || "")+`<small>${html(connection.max_concurrent ? "" : caps.parallel_capacity ? "server "+caps.parallel_capacity : "auto")}</small>`)}${cell(num("request_timeout_s",connection.request_timeout_s))}
       ${cell(sw("reasoning.enabled",reasoning.enabled,"Thinking"),"Thinking & input")}${cell(sw("reasoning.preserve",reasoning.preserve,"Keep thinking"))}${cell(num("reasoning.max_tokens",reasoning.max_tokens || ""))}${cell(sw("reads_images",connection.reads_images,"Reads images"))}${cell(sel("attachment_handling",connection.attachment_handling || "auto",["auto","native","extract"]))}
       ${cell(num("context.n_ctx",ctx.n_ctx || "")+`<small>${serverContext ? "server "+serverContext.toLocaleString():"auto"}</small>`,"Context")}${cell(html(reserve ? reserve.toLocaleString()+" auto" : "auto"))}${cell(num("context.compact_at_pct",ctx.compact_at_pct || "",".01"))}${cell(num("context.compact_when_done_pct",ctx.compact_when_done_pct ?? "",".01"))}${cell(num("context.answer_ceiling_seconds",ctx.answer_ceiling_seconds || ""))}${cell(sel("context.accounting",ctx.accounting || "",[["","Installation default"],"auto","exact","estimated"]))}

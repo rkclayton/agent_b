@@ -596,15 +596,15 @@ test("no-chat composer selects and starts on the chosen profile 2y3", async ({ b
     return route.fulfill({ path: webRoot + url.pathname.replace(/^\/static\//, "") });
   });
   await page.goto("http://localhost:59999/chat?setup=skip", { waitUntil: "domcontentloaded" });
-  await expect(page.locator("#chat-agent-choice")).toHaveText("Agent · agent_b");
+  await expect(page.locator("#chat-agent-choice .chat-agent-choice-name")).toHaveText("agent_b"); // item 3bz: one item, agent and model
   await expect(page.locator("#chat-agent-choice")).toHaveAttribute("title", "agent_b · alpha-model");
   await page.locator(".shell-session-title").click();
   const choices = page.locator(".shell-connection-choice");
   await expect(choices.first()).toHaveClass(/selected/);
   await choices.nth(1).click();
-  await expect(page.locator("#chat-agent-choice")).toHaveText("Agent · Reviewer");
+  await expect(page.locator("#chat-agent-choice .chat-agent-choice-name")).toHaveText("Reviewer");
   await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(page.locator("#chat-agent-choice")).toHaveText("Agent · Reviewer");
+  await expect(page.locator("#chat-agent-choice .chat-agent-choice-name")).toHaveText("Reviewer");
   for (const [name, width, height] of [["narrow", 304, 700], ["medium", 1280, 800], ["wide", 1920, 1080]]) {
     await page.setViewportSize({ width, height });
     if (width === 304) await page.evaluate(() => {

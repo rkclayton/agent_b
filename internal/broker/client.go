@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"harness/internal/direct"
 	"log"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -685,8 +686,10 @@ func (c *Client) authenticate(ctx context.Context, transport Transport) error {
 		return err
 	}
 	hello, err := Encode(FrameHello, helloPayload{
-		Role:         "agent",
-		Client:       "windows/" + buildinfo.Current().Tag,
+		Role: "agent",
+		// The broker records the client as <os>/<version> and accepts any
+		// platform word; naming the real one is what lets it tell machines apart.
+		Client:       runtime.GOOS + "/" + buildinfo.Current().Tag,
 		ConnectionID: hexID(connectionID),
 		KeyID:        hexID(c.identity.KeyID()),
 		Ed25519:      base64.RawURLEncoding.EncodeToString(c.identity.SigningPublic()),

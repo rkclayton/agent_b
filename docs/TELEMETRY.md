@@ -43,7 +43,7 @@ One batch is one JSON object:
 | `install_id` | a random v4 UUID created when telemetry is first enabled, and **regenerated whenever the switch goes off then on again**. The broker never stores the id. A one-way keyed hash with first and last UTC day, platform and current version counts new and current installs (seen in the last seven days). It recognises returning installs without identifying the user. Hashes unseen for 90 days are deleted; a new id cannot be joined to the old. |
 | `sent_at` | when the batch left, RFC 3339 UTC |
 | `agent_version` | the release tag |
-| `os` | `windows` |
+| `os` | the sending platform, from the receiver's fixed set (`windows`, `ios`, `macos`, `android`, `linux`); this client sends the platform it was built for |
 
 ## The events
 

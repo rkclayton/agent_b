@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 
 	"sort"
 	"sync"
@@ -335,13 +336,25 @@ func (s *Sender) send(pending []Event) {
 	}
 }
 
+// wireOS maps the build platform onto the receiver's closed os vocabulary.
+// A platform outside that set is refused by the receiver, which is the loud
+// failure to want here over a quiet wrong one.
+func wireOS() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "macos"
+	default:
+		return runtime.GOOS
+	}
+}
+
 func (s *Sender) batch(events []Event) Batch {
 	return Batch{
 		Schema:       SchemaVersion,
 		InstallID:    s.options.InstallID,
 		SentAt:       s.options.Now().UTC().Format(time.RFC3339),
 		AgentVersion: s.options.AgentVersion,
-		OS:           "windows",
+		OS:           wireOS(),
 		Events:       events,
 	}
 }

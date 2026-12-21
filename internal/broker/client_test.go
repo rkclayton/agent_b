@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -266,7 +267,7 @@ func (b *scriptedBroker) authenticateHello(t *testing.T) helloPayload {
 	if err := DecodeInto(hello.Payload, &fields); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := fields["client"], "windows/"+buildinfo.Current().Tag; got != want {
+	if got, want := fields["client"], runtime.GOOS+"/"+buildinfo.Current().Tag; got != want {
 		t.Fatalf("HELLO client = %v, want %q", got, want)
 	}
 	if greeting.Role != "agent" {

@@ -4,6 +4,7 @@ import test from "node:test";
 
 import { approvalChoices, approvalDecisionText, approvalText } from "./approval.js";
 import { renderSecurityPage } from "./settings-security.js";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 // Item 3bo: one vocabulary for permissions. Every user-facing string on the Permissions
 // page, the cards and the bottom-bar Permissions item is listed here and checked against
@@ -22,7 +23,7 @@ function visibleStrings(markup) {
 
 function permissionsPage({ start = "ask", policy = false } = {}) {
   const row = (label, control) => `<div class="setting-row"><label>${label}</label><div>${control}</div></div>`;
-  const askAbout = source("./settings.js").match(/const labels = (\{ "boundary-only": [^}]+\});\s*return field\("approval\.mode", "([^"]+)"/);
+  const askAbout = splitSource("settings.js").match(/const labels = (\{ "boundary-only": [^}]+\});\s*return field\("approval\.mode", "([^"]+)"/);
   assert.ok(askAbout, "settings.js names the Ask about choices");
   const labels = Function(`return ${askAbout[1]}`)();
   return renderSecurityPage("permissions", null, {

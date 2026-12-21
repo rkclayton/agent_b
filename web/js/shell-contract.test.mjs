@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { registerMenu } from "./menu-behavior.js";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 const shell = await readFile(new URL("./shell.js", import.meta.url), "utf8");
-const chat = await readFile(new URL("./chat.js", import.meta.url), "utf8");
+const chat = splitSource("chat.js");
 const consoleApp = await readFile(new URL("./app.js", import.meta.url), "utf8");
-const settings = await readFile(new URL("./settings.js", import.meta.url), "utf8");
+const settings = splitSource("settings.js");
 const tokens = await readFile(new URL("../css/tokens.css", import.meta.url), "utf8");
 const appCSS = await readFile(new URL("../css/app.css", import.meta.url), "utf8");
 const chatCSS = await readFile(new URL("../css/chat.css", import.meta.url), "utf8");

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { splitSource } from "../../tests/split-sources.mjs";
 
-const chat = await readFile(new URL("./chat.js", import.meta.url), "utf8");
+const chat = splitSource("chat.js");
 const deliverables = await readFile(new URL("./deliverables.js", import.meta.url), "utf8");
 const app = await readFile(new URL("./app.js", import.meta.url), "utf8");
 const css = await readFile(new URL("../css/chat.css", import.meta.url), "utf8");
@@ -14,7 +15,7 @@ const tokens = await readFile(new URL("../css/tokens.css", import.meta.url), "ut
 const settings = (await Promise.all([
   "settings.js", "settings-chats.js", "settings-connections.js", "settings-general.js", "settings-context.js", "settings-run.js",
   "settings-about.js", "settings-workspace.js", "settings-security.js", "settings-skills.js",
-].map((name) => readFile(new URL(`./${name}`, import.meta.url), "utf8")))).join("\n");
+].map((name) => splitSource(name)))).join("\n");
 const consoleHTML = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const pageSources = { app, chat, shell, settings, repositories: await readFile(new URL("./repositories.js", import.meta.url), "utf8"), timeline: await readFile(new URL("./timeline.js", import.meta.url), "utf8") };
 const serverFiles = ["server_actions.go", "server_sessions.go", "server_connections.go", "agent_connection.go", "agents.go", "attachments.go", "chats.go", "chat_mirror.go", "credentials_endpoint.go", "files.go", "measure.go", "notifications.go", "operator_files.go", "profiles.go", "skills.go", "telemetry.go", "update.go", "broker_endpoint.go"];
@@ -222,7 +223,7 @@ test("the transcript status precedes queued messages and owns pending and unreac
   assert.match(html, /id="chat-log"[\s\S]*id="chat-status-line"[\s\S]*id="chat-notice"[\s\S]*id="chat-retry-model"/);
   assert.doesNotMatch(html + chat, /chat-run-as-you/);
   assert.match(chat, /const busyLine = activeWorkRendered \? "" : activity \|\| \(busy \? "waiting for model" : ""\)/);
-	for (const path of ["chat.js", "chat-activity.js"]) assert.doesNotMatch(await readFile(new URL(path, import.meta.url), "utf8"), /first token/i);
+	for (const path of ["chat.js", "chat-activity.js"]) assert.doesNotMatch(splitSource(path), /first token/i);
   assert.doesNotMatch(chat, /0 tokens processing/);
 	assert.doesNotMatch(chat, /model busy · \$\{busy\.host/);
 	assert.match(chat, /session\.connection_id \|\| session\.b_connection/);
@@ -330,7 +331,7 @@ test("A run stopped mid-tool is a flat transcript line, never folded into Steps 
 // MOVES a node it already holds. Eighteen entries became twelve rows in the
 // order they were last moved to.
 test("a repeated entry key is drawn as its own row, not moved", async () => {
-  const chat = await readFile(new URL("./chat.js", import.meta.url), "utf8");
+  const chat = splitSource("chat.js");
   // The per-pass key, and both caches using it rather than the raw key.
   assert.match(chat, /function viewKeyFor\(entry\) \{/);
   assert.match(chat, /if \(!usedEntryViews\.has\(entry\.key\)\) return entry\.key;/);

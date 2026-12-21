@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { splitSource } from "../../tests/split-sources.mjs";
 
-const source = fs.readFileSync(new URL("./chat.js", import.meta.url), "utf8");
+const source = splitSource("chat.js");
 
 test("a phone-owned mirror is marked read-only with one Continue here control", () => {
   assert.match(source, /session\?\.origin === "phone" && session\?\.owner === "phone"/);

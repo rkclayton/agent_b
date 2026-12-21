@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { approvalText } from "./approval.js";
 import { readFileSync } from "node:fs";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 // Item 2nv (e): binding a credential, and moving a bound connector, each say so on the
 // card the harness already draws — the name and the exact origin, and nothing else new.
@@ -63,7 +64,7 @@ test("Settings carries a Credentials section whose key field is masked", () => {
 
 test("Settings exposes explicit Microsoft sign-in, account and device-code controls with overrides under Advanced", () => {
 	const security = readFileSync(new URL("./settings-security.js", import.meta.url), "utf8");
-	const controller = readFileSync(new URL("./settings.js", import.meta.url), "utf8");
+	const controller = splitSource("settings.js");
 	for (const action of ["credential-entra-add", "credential-sign-in", "credential-device-code", "credential-sign-out"]) {
 		assert.match(security + controller, new RegExp(`data-action=["']${action}|action === ["']${action}`));
 	}

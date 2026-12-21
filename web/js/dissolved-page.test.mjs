@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 const root = new URL("../", import.meta.url);
 const js = new URL("./", import.meta.url);
@@ -78,7 +79,7 @@ test("the page, its route and its tab-menu entry are gone", async () => {
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
   const shell = await readFile(new URL("./shell.js", js), "utf8");
   const workspace = await readFile(new URL("./workspace.js", js), "utf8");
-  const settings = await readFile(new URL("./settings.js", js), "utf8");
+  const settings = splitSource("settings.js");
   const profiles = await readFile(new URL("./settings-profiles.js", js), "utf8");
 
   assert.doesNotMatch(html, /id="panel-surface"/);

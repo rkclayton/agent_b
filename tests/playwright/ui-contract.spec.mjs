@@ -3,13 +3,14 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { decodePNG, encodePNG } from "../png.mjs";
 import { auditLayoutSnapshot, collectLayoutSnapshot, chatScaleMatrix } from "../layout-gate.mjs";
+import { splitSource } from "../split-sources.mjs";
 
 const webRoot = fileURLToPath(new URL("../../web/", import.meta.url));
 
 const appCSS = await readFile(new URL("../../web/css/app.css", import.meta.url), "utf8");
 const tokensCSS = await readFile(new URL("../../web/css/tokens.css", import.meta.url), "utf8");
 const chatCSS = await readFile(new URL("../../web/css/chat.css", import.meta.url), "utf8");
-const chatJS = await readFile(new URL("../../web/js/chat.js", import.meta.url), "utf8");
+const chatJS = splitSource("chat.js");
 const indexHTML = await readFile(new URL("../../web/index.html", import.meta.url), "utf8");
 
 test("credential approval uses the shared card with complete call text 2ye",async({page})=>{

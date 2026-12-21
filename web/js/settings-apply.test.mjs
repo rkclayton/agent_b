@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 // Windows checks these files out with CRLF, so a boundary written with \n is not
 // found there and a slice reads far more of the file than it means to.
-const settings = readFileSync(new URL("./settings.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const settings = splitSource("settings.js").replace(/\r\n/g, "\n");
 
 // Item 2l6 (d) keeps Save local to its setting; item 2sy restores one X as the
 // window's close control and adds nothing else to the header.

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 globalThis.document = { hidden: false, getElementById: () => null, addEventListener: () => {} };
 globalThis.window = { addEventListener: () => {} };
@@ -345,6 +346,6 @@ test("a refused decision on an approval card the run no longer holds settles wit
 		const error = await api("/api/approve", { call_id: "c1" }).catch(ignoreStatus(404)).then(() => null, (failure) => failure);
 		assert.deepEqual([error.family, error.status], ["approve", 500]);
 	} finally { globalThis.fetch = previous; }
-	const chat = await readFile(new URL("./chat.js", import.meta.url), "utf8");
+	const chat = splitSource("chat.js");
 	assert.equal(chat.match(/api\("\/api\/approve", [^\n]*?\)\.catch\(ignoreStatus\(404\)\)/g)?.length, 2);
 });

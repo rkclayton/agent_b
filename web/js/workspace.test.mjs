@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const workspace = await readFile(new URL("./workspace.js", import.meta.url), "utf8");
 const bus = await readFile(new URL("./bus.js", import.meta.url), "utf8");
-const chat = await readFile(new URL("./chat.js", import.meta.url), "utf8");
+const chat = splitSource("chat.js");
 const panels = await readFile(new URL("./app.js", import.meta.url), "utf8");
-const settings = await readFile(new URL("./settings.js", import.meta.url), "utf8");
+const settings = splitSource("settings.js");
 const server = await readFile(new URL("../../internal/web/server_state.go", import.meta.url), "utf8");
 
 // Item 2gk: one surface is served from this document now. The six groups that

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 globalThis.document = { hidden: false, getElementById: () => null, addEventListener: () => {} };
 globalThis.window = { addEventListener: () => {} };
@@ -20,7 +21,7 @@ test("the store is not loaded until the first snapshot is applied", () => {
 });
 
 test("chat and console empty states are gated on the first snapshot or the ledger", async () => {
-  const chat = await readFile(new URL("./chat.js", import.meta.url), "utf8");
+  const chat = splitSource("chat.js");
   const gate = chat.indexOf("if (!store.loaded) {");
   assert.ok(gate > 0 && gate < chat.indexOf("No agent connected") && gate < chat.indexOf("Send a task to start the loop."), "chat empty states must follow the loaded gate");
   const retainedHistoryGate = chat.indexOf("Number(session.history_total || 0) > 0 && !(session.chat || []).length");

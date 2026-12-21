@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 // Item 2ly (c): a settings page that follows the profile says so, and the
 // classification it says it from lives in Go. Two lists in two languages agree
@@ -14,7 +15,7 @@ import test from "node:test";
 // would have passed.
 const read = (relative) => fs.readFileSync(new URL(relative, import.meta.url), "utf8");
 
-const settingsSource = read("./settings.js");
+const settingsSource = splitSource("settings.js");
 const scopesSource = read("../../internal/config/scopes.go");
 
 // Two sections edit a per-profile key WITHOUT naming it in a settings path, so

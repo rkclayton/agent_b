@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { splitSource } from "../../tests/split-sources.mjs";
 
-const settings = await readFile(new URL("./settings.js", import.meta.url), "utf8");
+const settings = splitSource("settings.js");
 const security = await readFile(new URL("./settings-security.js", import.meta.url), "utf8");
 const about = await readFile(new URL("./settings-about.js", import.meta.url), "utf8");
 

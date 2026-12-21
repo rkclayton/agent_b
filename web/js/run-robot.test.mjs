@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { splitSource } from "../../tests/split-sources.mjs";
 
-const chat = readFileSync(new URL("./chat.js", import.meta.url), "utf8");
+const chat = splitSource("chat.js");
 const shell = readFileSync(new URL("./shell.js", import.meta.url), "utf8");
 const robot = readFileSync(new URL("./agent-robot.js", import.meta.url), "utf8");
 const chatStyles = readFileSync(new URL("../css/chat.css", import.meta.url), "utf8");

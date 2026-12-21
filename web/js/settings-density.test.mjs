@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 const modules = [
   "settings.js", "settings-security.js", "settings-connections.js", "settings-run.js",
   "settings-general.js", "settings-about.js", "settings-workspace.js",
   "settings-context.js", "settings-chats.js", "settings-notifications.js",
-].map((name) => [name, readFileSync(new URL(`./${name}`, import.meta.url), "utf8")]);
+].map((name) => [name, splitSource(name)]);
 
 const source = Object.fromEntries(modules);
 

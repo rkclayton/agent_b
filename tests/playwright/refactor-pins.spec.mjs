@@ -1,7 +1,8 @@
 import { readdir, readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { splitSource } from "../split-sources.mjs";
 
-const settings = await readFile(new URL("../../web/js/settings.js", import.meta.url), "utf8");
+const settings = splitSource("settings.js");
 const settingsDirectory = new URL("../../web/js/", import.meta.url);
 const settingsViews = (await Promise.all(
   (await readdir(settingsDirectory))

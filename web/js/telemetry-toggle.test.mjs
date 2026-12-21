@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 const about = readFileSync(new URL("./settings-about.js", import.meta.url), "utf8");
 
@@ -16,7 +17,7 @@ test("About shows one anonymous diagnostics toggle without the destination 32u",
 test("nothing in the page reads sent batches", () => {
   const modules = ["settings.js", "settings-about.js", "settings-security.js", "settings-general.js", "bus.js", "shell.js"];
   for (const name of modules) {
-    const source = readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
+    const source = splitSource(name);
     assert.doesNotMatch(source, /telemetry_sent/, `${name} still reads telemetry_sent`);
   }
 });

@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { renderAboutPage } from "./settings-about.js";
+import { splitSource } from "../../tests/split-sources.mjs";
 
-const chat = readFileSync(new URL("./chat.js", import.meta.url), "utf8");
-const settings = readFileSync(new URL("./settings.js", import.meta.url), "utf8");
+const chat = splitSource("chat.js");
+const settings = splitSource("settings.js");
 const htmlSource = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 
 test("chat has no update notice, update controls, dismissal state, or update-event notice", () => {

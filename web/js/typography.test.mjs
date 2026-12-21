@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import { BACKGROUND_COLORS, applyBackground } from "./settings-chats.js";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 test("background choices share the exact Graphite surface offsets 2z5",()=>{
   assert.deepEqual(BACKGROUND_COLORS.map(row=>row[1]),["Graphite","Black","Midnight","Deep sea","Forest","Wine","Umber"]);
@@ -15,7 +16,7 @@ test("background choices share the exact Graphite surface offsets 2z5",()=>{
 const read = (relative) => fs.readFileSync(new URL(relative, import.meta.url), "utf8");
 const tokens = read("../css/tokens.css");
 const chatCSS = read("../css/chat.css");
-const chatJS = read("./chat.js");
+const chatJS = splitSource("chat.js");
 
 test("the window etching strength is 15 percent lighter 39r", () => {
   const match = /--etch-fade:\s*([0-9.]+)/.exec(tokens);

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { changeCountLine, changedFiles, diffPreview, partialComparison, partialNoteMemory, renderFileChanges } from "./file-changes.js";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 const node = (tag) => ({ tag, children: [], textContent: "", className: "", append(...children) { this.children.push(...children); }, addEventListener() {} });
 const document = { createElement: node, createTextNode: (text) => ({ text }) };
@@ -20,7 +21,7 @@ test("a command that changed no file shows nothing under it, in a large folder o
   assert.deepEqual(changedFiles(undefined), []);
   assert.deepEqual(lines(renderFileChanges(document, [partial], true, () => {}, "")), []);
   // the chat skips such a result before drawing anything for it
-  const chat = await readFile(new URL("./chat.js", import.meta.url), "utf8");
+  const chat = splitSource("chat.js");
   assert.match(chat, /if \(changedFiles\(changes\)\.length === 0\) continue;/);
 });
 

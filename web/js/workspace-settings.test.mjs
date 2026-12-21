@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 const settings = (await Promise.all([
   "settings.js", "settings-chats.js", "settings-connections.js", "settings-general.js", "settings-context.js", "settings-run.js",
   "settings-about.js", "settings-workspace.js", "settings-security.js",
-].map((name) => readFile(new URL(`./${name}`, import.meta.url), "utf8")))).join("\n");
+].map((name) => splitSource(name)))).join("\n");
 const security = await readFile(new URL("./settings-security.js", import.meta.url), "utf8");
 
 test("Settings has no Workspace tab and Storage retains ordinary folder information", () => {

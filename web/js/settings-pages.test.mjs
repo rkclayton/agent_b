@@ -14,6 +14,7 @@ import { renderSecurityPage } from "./settings-security.js";
 // The Security page became Permissions, Credentials, Phone and Advanced (item 30v).
 const securityPages = (context) => ["permissions", "credentials", "phone", "advanced"].map((page) => renderSecurityPage(page, null, context)).join("");
 import { renderWorkspacePage } from "./settings-workspace.js";
+import { splitSource } from "../../tests/split-sources.mjs";
 
 const blank = () => "";
 const row = (label, control, extra = "") => `<div class="setting-row ${extra}"><label>${label}</label><div>${control}</div></div>`;
@@ -77,7 +78,7 @@ test("Connections offers the saved runs-at-once override and learned default 2v4
 });
 
 test("button-owned text survives a Settings redraw", () => {
-  const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
+  const controller = splitSource("settings.js");
   const profiles = fs.readFileSync(new URL("settings-profiles.js", import.meta.url), "utf8");
   assert.match(controller, /actionDrafts\.set\(event\.target\.id, event\.target\.value\)/);
   assert.match(controller, /for \(const \[id, value\] of actionDrafts\)/);
@@ -143,14 +144,14 @@ test("all rendered Settings rows have one direct label and one control cell", ()
 });
 
 test("Settings navigation follows the design's order 30v", () => {
-  const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
+  const controller = splitSource("settings.js");
   const block = /const sectionLabels = \[([\s\S]*?)\];/.exec(controller)[1];
   const entries = [...block.matchAll(/\["([a-z]+)", "([^"]+)"(?:, "([^"]+)")?\]/g)].map(([, , name, group]) => group ? `${group}: ${name}` : name);
   assert.deepEqual(entries, ["Agent: Agents & models", "Safety: Permissions", "Credentials", "App: Look & voice", "Notifications", "Devices", "Storage", "System: Activity", "About"]);
 });
 
 test("Delivery has no Settings page while file configuration remains supported", () => {
-  const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
+  const controller = splitSource("settings.js");
   assert.doesNotMatch(controller, /settings-delivery|\["delivery", "Delivery"\]|renderDeliveryPage/);
   assert.deepEqual(pageContext().store.config.deliver, {});
 });
@@ -195,7 +196,7 @@ test("Connections summary row never renders decoder detail verbatim", () => {
 });
 
 test("Connections Test consumes only its one-line result and the picker lists independently", () => {
-  const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
+  const controller = splitSource("settings.js");
   const connections = fs.readFileSync(new URL("settings-connections.js", import.meta.url), "utf8");
   assert.match(controller, /const discovered = await api\(`\/api\/connections\/\$\{encodeURIComponent\(id\)\}\/probe`, \{/);
   assert.match(controller, /base_url: current\(`/);
@@ -238,7 +239,7 @@ test("a failed Test is one sentence and one details link, never a field error", 
 });
 
 test("field errors are exact-path only and long Settings errors use the in-window panel", () => {
-  const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
+  const controller = splitSource("settings.js");
   assert.match(controller, /function issue\(path\) \{\s*return errors\.get\(path\) \|\| "";/);
   assert.match(controller, /class="settings-error-panel"[^>]*role="dialog"[^>]*aria-modal="false"/);
   assert.match(controller, /data-action="error-details"/);
@@ -264,7 +265,7 @@ test("600-character errors stay one sentence on every Settings page that paints 
     assert.match(page, /First sentence\. <button[^>]+>details<\/button>/, name);
     assert.doesNotMatch(page, /diagnostic words diagnostic words/, name);
   }
-  const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
+  const controller = splitSource("settings.js");
   for (const group of ["profiles", "shell", "shell.trusted_folders", "connections", "config"]) assert.match(controller, new RegExp(`(?:\\[|\\\")${group.replaceAll(".", "\\.")}`), group);
   assert.match(controller, /chat_root/); // Chats uses the exact field helper.
 });
@@ -272,7 +273,7 @@ test("600-character errors stay one sentence on every Settings page that paints 
 // A stored key's mask belongs in the input's hint. Explicit Show can request a
 // timed reveal. The server renderer uses a stub of that control in this suite.
 test("the API key field never carries the stored-key mask as its value", () => {
-	const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
+	const controller = splitSource("settings.js");
 	const secret = controller.slice(controller.indexOf("function secret("), controller.indexOf("function toggle("));
 	assert.doesNotMatch(secret, /value="\$\{attr\(current\(path/, "the field still renders the stored value");
 	assert.match(secret, /drafts\.get\(path\) \?\? \(shown \? revealedKeys\.get\(id\) \|\| "" : ""\)/);
@@ -281,7 +282,7 @@ test("the API key field never carries the stored-key mask as its value", () => {
 });
 
 test("stored connection keys reveal briefly and Duplicate stays on the row", () => {
-	const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
+	const controller = splitSource("settings.js");
 	const connections = fs.readFileSync(new URL("settings-connections.js", import.meta.url), "utf8");
 	assert.match(controller, /\/api\/connections\/\$\{encodeURIComponent\(id\)\}\/key/);
 	assert.match(controller, /setTimeout\([^]*30000/);
@@ -331,7 +332,7 @@ test("a running endpoint walk leaves a seat for the one waiting element, not a s
 });
 
 test("the controller mounts the one waiting element into that seat, determinate", () => {
-	const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
+	const controller = splitSource("settings.js");
 	assert.match(controller, /import \{ setWaitProgress, waitElement \} from "\.\/wait\.js"/);
 	// (2nn (c)) the seat is in the control now, and the walk's reports move the bar
 	// in place rather than re-rendering the sheet out from under the operator.
@@ -346,7 +347,7 @@ test("the controller mounts the one waiting element into that seat, determinate"
 // 2s5: picking a model uses that model's catalog defaults and never overwrites
 // either a named connection or settings already stored for that model.
 test("picking a model keeps saved values and uses only its own catalog defaults", () => {
-	const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
+	const controller = splitSource("settings.js");
 	const filler = controller.slice(controller.indexOf("function fillFromPickedModel"), controller.indexOf("function applyProposedValues"));
 	assert.match(filler, /!drafts\.has\(prefix \+ "label"\)/, "a label edited this session is not protected");
 	assert.match(filler, /!connection\.label \|\| connection\.label === connection\.id/, "a label the operator chose is not protected");
@@ -411,7 +412,7 @@ test("a row with nothing refused carries no refusal line", () => {
 // (a) again, from the controller: the row is expanded when the refusal lands, and a
 // later success clears it so a refusal cannot outlive what it described.
 test("a refused removal expands its row, and a successful one clears the refusal", () => {
-	const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
+	const controller = splitSource("settings.js");
 	const remover = controller.slice(controller.indexOf("async function removeConnection"), controller.indexOf("async function newSession"));
 	assert.match(remover, /expanded\.add\(id\)/, "the row is not expanded when the refusal lands");
 	assert.match(remover, /errors\.delete\(`connections\.\$\{id\}`\)/, "a successful removal leaves the old refusal on screen");
@@ -419,7 +420,7 @@ test("a refused removal expands its row, and a successful one clears the refusal
 });
 
 test("the shared anchored confirmation follows the control while Settings scrolls", () => {
-	const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
+	const controller = splitSource("settings.js");
 	const anchor = controller.slice(controller.indexOf("function placeConfirmPopover"), controller.indexOf("function returnAdoptedPanels"));
   assert.match(anchor, /registerMenu\(popover, \{ anchor: control, align: control\.closest\("\.model-name-cell"\) \? "start" : "end"/);
   const menus = fs.readFileSync(new URL("menu-behavior.js", import.meta.url), "utf8");

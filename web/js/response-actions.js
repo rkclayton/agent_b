@@ -8,9 +8,9 @@ const icons = {
 };
 
 // item 3c6: what speech says for an address, a path or an identifier; the chat text is unchanged
-const linkPattern = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi;
+const linkPattern = /(?<![\w/])(?:https?:\/\/|www\.)[^\s<>"]+/gi;
 const pathPattern = /(?:\b[a-z]:\\|~[\\/]|\.{1,2}[\\/]|(?<![\w.])[\\/](?=[\w.@-]+[\\/]))[^\s"'<>]*|\b[\w.@~-]+(?:[\\/][\w.@~-]+){2,}/gi;
-const idPattern = /\b(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{8,}\b/gi;
+const idPattern = /(?<![\w-])(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{8,}\b/gi;
 const trailing = value => value.match(/[.,;:!?)\]]*$/)[0];
 export function spokenSite(address) {
   const bare = address.slice(0, address.length - trailing(address).length);

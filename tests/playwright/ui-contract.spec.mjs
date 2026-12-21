@@ -904,6 +904,41 @@ test("323 holds the pause timer and shows only worked time", async ({ browser },
   }
 });
 
+test("a pasted answer fits the question card before it is sent 3c4", async ({ browser }) => {
+  const fixture = await thinkingFixture(browser);
+  const { page } = fixture;
+  try {
+    await fixture.emit([], false, { run: { status: "running", run_id: "run" }, pending_approval: { type: "notice", key: "ask-card", run_id: "run", event: { type: "approval.required", data: { call_id: "ask-1", name: "ask", kind: "question", question: "Which result should be kept?", choices: ["First", "Second", "Both"] } } } });
+    const typed = page.locator('.approval-actions textarea[placeholder="Your answer"]');
+    await expect(typed).toBeVisible();
+    // item 3c4: a pasted five-line answer is all in view before it is sent, and is sent with its lines
+    const pasted = Array.from({ length: 5 }, (_, line) => `Line ${line + 1}: ` + "fixture answer text ".repeat(4).trim()).join("\n");
+    const sent = [];
+    await page.route("**/api/approve", (route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ status: 200, contentType: "application/json", body: "{}" }); });
+    await typed.evaluate((node, text) => { const data = new DataTransfer(); data.setData("text/plain", text); node.focus(); node.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })); document.execCommand("insertText", false, text); }, pasted);
+    await expect(typed).toHaveValue(pasted);
+    expect(await typed.evaluate((node) => node.scrollHeight <= node.clientHeight + 1 && node.getBoundingClientRect().width >= node.closest(".approval-actions").getBoundingClientRect().width - 1)).toBe(true);
+    await page.screenshot({ path: "logs/evidence/rel-1.62.624/pasted-before-send-1280.png", fullPage: true });
+    for (const [width, height] of [[304, 640], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate((show) => { const panel = document.querySelector(".chat-list-panel"), handle = document.querySelector(".chat-list-handle"); document.body.classList.toggle("chat-list-visible", show); document.body.classList.toggle("chat-list-hidden", !show); panel.hidden = !show; handle.hidden = show; }, width > 360);
+      // past about eight lines the field scrolls; five lines that wrap at 304 may reach it
+      if (width > 360) expect(await typed.evaluate((node) => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+      await page.screenshot({ path: `logs/evidence/rel-1.62.624/pasted-before-send-${width}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await typed.press("Shift+Enter");
+    await expect(typed).toHaveValue(pasted + "\n");
+    await page.locator(".approval-actions button", { hasText: "Send" }).click();
+    await expect.poll(() => sent.at(-1)?.answer).toBe(pasted);
+    await typed.fill("Second");
+    await typed.press("Enter");
+    await expect.poll(() => sent.at(-1)?.answer).toBe("Second");
+  } finally {
+    await fixture.context.close();
+  }
+});
+
 test("an answered question shows the answer in plain view 302 3c2", async ({ browser }, testInfo) => {
   const question = (key, decision, answer) => ({ type: "notice", key, run_id: "run", ...(decision ? { decision, answer } : {}), event: { type: "approval.required", data: { kind: "question", call_id: key, question: key === "pick" ? "Which fixture?" : "Name the fixture", choices: key === "pick" ? ["Alpha", "Beta"] : [] } } });
   const ask = (key, content) => ({ type: "tool", key: `tool-${key}`, callID: key, run_id: "run", name: "ask", args: { question: "Which fixture?" }, content, result: { ok: true, ms: 20 } });
@@ -2522,7 +2557,7 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   const askPage = await open("running", "ask-2rj.test", askState);
   await expect(askPage.page.getByText("Which result should be kept?")).toBeVisible();
   await expect(askPage.page.locator(".approval-actions button")).toHaveText(["First", "Second", "Both", "Send"]);
-  await expect(askPage.page.locator('.approval-actions input[placeholder="Your answer"]')).toBeVisible();
+  await expect(askPage.page.locator('.approval-actions textarea[placeholder="Your answer"]')).toBeVisible();
   await askPage.page.screenshot({ path: "logs/evidence/rel-1.62.35/captures/ask-1280x860.png", fullPage: true });
   await askPage.context.close();
 

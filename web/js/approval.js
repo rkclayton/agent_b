@@ -405,10 +405,11 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 				const button = document.createElement("button"); button.type = "button"; button.textContent = choice;
 				button.onclick = () => options.decide(data.call_id, "", choice); actions.append(button);
 			}
-			const answer = document.createElement("input"); answer.type = "text"; answer.maxLength = 4000; answer.placeholder = "Your answer";
+			// item 3c4: a field on its own line that grows with a pasted answer and keeps its lines
+			const answer = document.createElement("textarea"); answer.rows = 1; answer.maxLength = 4000; answer.placeholder = "Your answer"; answer.className = "approval-answer";
 			const send = document.createElement("button"); send.type = "button"; send.textContent = "Send"; send.className = "default go";
 			send.onclick = () => { if (answer.value.trim()) options.decide(data.call_id, "", answer.value.trim()); };
-			answer.onkeydown = (event) => { if (event.key === "Enter") send.click(); };
+			answer.onkeydown = (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send.click(); } };
 			actions.append(answer, send); content.append(actions); return content;
 		}
 

@@ -383,7 +383,7 @@ func TestTheHelperIsBoundedAndItsOutputIsBoundToTheOrigin2nv(t *testing.T) {
 		t.Fatal("a hanging helper was waited on")
 	}
 	// And the helper starts without a window: the quiet-start helper is applied.
-	source, err := os.ReadFile(filepath.Join("call_service.go"))
+	source, err := os.ReadFile(filepath.Join("call_service_auth.go"))
 	if err != nil {
 		t.Fatal(err)
 	}

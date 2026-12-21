@@ -252,7 +252,9 @@ func (s *Server) sendPhoneFile(req appRequestUnit, t *phoneAccessTransfer, grant
 		return s.appProblem(req.ID, http.StatusBadRequest, "phone_transfer_invalid")
 	}
 	if asked.Transfer == "" && asked.Offset == 0 {
-		if t.file != nil {
+		// item 3bx: a new send replaces this phone's unfinished one (a phone that lost its
+		// transfer was refused here for five minutes); one waiting on a name choice is kept
+		if t.file != nil && t.collision {
 			return s.appProblem(req.ID, http.StatusConflict, "phone_transfer_invalid")
 		}
 		t.clear()
@@ -265,8 +267,11 @@ func (s *Server) sendPhoneFile(req appRequestUnit, t *phoneAccessTransfer, grant
 			return s.appProblem(req.ID, http.StatusInternalServerError, "phone_transfer_invalid")
 		}
 		t.folder, t.path, t.name, t.bytes = grant.id, path, asked.Name, asked.Bytes
-	} else if t.file == nil || t.collision || t.folder != grant.id || t.path != path || t.id != asked.Transfer || t.name != asked.Name || t.bytes != asked.Bytes || t.offset != asked.Offset {
+	} else if t.file == nil || t.collision || t.folder != grant.id || t.path != path || t.id != asked.Transfer || t.name != asked.Name || t.bytes != asked.Bytes {
 		return s.appProblem(req.ID, http.StatusConflict, "phone_transfer_invalid")
+	} else if t.offset != asked.Offset {
+		// item 3bx: the PC holds this transfer at next; the phone resumes there
+		return s.appResponse(req.ID, http.StatusConflict, map[string]any{"error": "phone_transfer_invalid", "next": t.offset, "transfer": t.id})
 	}
 	if _, err = t.file.WriteAt(chunk, t.offset); err != nil {
 		t.clear()

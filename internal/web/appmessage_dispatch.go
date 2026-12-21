@@ -683,9 +683,11 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 		if err != nil {
 			return s.appProblem(request.ID, 400, "invalid attachment encoding")
 		}
-		t := &s.phoneUpload
-		t.mu.Lock()
-		defer t.mu.Unlock()
+		// item 3bx: each upload has its own spool, so captures a phone held while the PC was
+		// away and sends together no longer cancel each other
+		spool := &s.phoneUploads
+		spool.mu.Lock()
+		defer spool.mu.Unlock()
 		key := phoneTransferKey{device: deviceID, chat: asked.SessionID, name: asked.Name, size: *asked.Bytes, transfer: asked.Transfer}
 		if isCapture {
 			key.exchange = s.profileRoot()
@@ -694,20 +696,33 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 			key.flow = asked.Flow
 			key.photo = asked.Photo
 		}
+		var t *phoneTransfer
 		if *asked.Offset == 0 {
-			if t.file != nil && t.key.device != deviceID {
+			if spool.live(deviceID) >= phoneUploadsPerPairing {
 				return s.appProblem(request.ID, 409, "file transfer busy")
 			}
 			key.transfer = request.ID
+			t = &phoneTransfer{}
+			t.mu.Lock()
+			defer t.mu.Unlock()
 			if err := t.begin(key); err != nil {
 				return s.appProblem(request.ID, 500, "could not stage file")
 			}
+			spool.add(key.transfer, t)
+		} else if t = spool.open[asked.Transfer]; t != nil {
+			t.mu.Lock()
+			defer t.mu.Unlock()
 		}
-		if t.file == nil || t.key != key || t.offset != *asked.Offset {
+		if t == nil || t.file == nil || t.key != key {
 			return s.appProblem(request.ID, 409, "file chunk out of sequence")
+		}
+		if t.offset != *asked.Offset {
+			// item 3bx: say where the PC is, so the phone resumes rather than restarting
+			return s.appResponse(request.ID, 409, map[string]any{"error": "file chunk out of sequence", "next": t.offset, "transfer": key.transfer})
 		}
 		if _, err := t.file.Write(chunk); err != nil {
 			t.clear()
+			delete(spool.open, key.transfer)
 			return s.appProblem(request.ID, 500, "could not stage file")
 		}
 		t.offset += size
@@ -715,7 +730,7 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 			t.touch()
 			return s.appResponse(request.ID, 202, map[string]any{"next": t.offset, "transfer": key.transfer})
 		}
-		defer t.clear()
+		defer func() { t.clear(); delete(spool.open, key.transfer) }()
 		if isCapture {
 			if asked.Photo != "" {
 				return s.receivePhonePhoto(deviceID, request, asked.SessionID, asked.Photo, asked.CaptureID, io.NewSectionReader(t.file, 0, t.offset), t.offset)
@@ -800,6 +815,47 @@ func (t *phoneTransfer) clear() {
 		t.file = nil
 	}
 	t.offset = 0
+}
+
+// phoneUploadsPerPairing is how many uploads one pairing may have open at once; each idles
+// out after appRequestLifetime (item 3bx; it was one for every phone together).
+const phoneUploadsPerPairing = 4
+
+type phoneUploadSpool struct {
+	mu   sync.Mutex
+	open map[string]*phoneTransfer // by transfer id
+}
+
+// live counts device's open uploads and forgets those that idled out. Called with mu held.
+func (s *phoneUploadSpool) live(device string) int {
+	count := 0
+	for id, t := range s.open {
+		t.mu.Lock()
+		gone, mine := t.file == nil, t.key.device == device
+		t.mu.Unlock()
+		if gone {
+			delete(s.open, id)
+		} else if mine {
+			count++
+		}
+	}
+	return count
+}
+
+func (s *phoneUploadSpool) add(id string, t *phoneTransfer) {
+	if s.open == nil {
+		s.open = map[string]*phoneTransfer{}
+	}
+	s.open[id] = t
+}
+
+func (s *phoneUploadSpool) close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, t := range s.open {
+		t.close()
+		delete(s.open, id)
+	}
 }
 
 func (t *phoneTransfer) close() {

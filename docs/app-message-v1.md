@@ -251,7 +251,7 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `phone.setting.set` | save one PC-approved setting | `{setting,value}` returns that setting after the existing PC save and validation. |
 | `phone.folder.list` | page one approved folder | `{folder,path?,cursor?}` returns `entries:[{name,kind,bytes,modified}]` and optional `next`. Send `next` to continue the same relative folder. |
 | `phone.file.pull` | read one approved file on the direct route | `{folder,path,offset?,transfer?}` returns `name,bytes,sha256,offset,next,transfer,content`. Repeat the approved folder and relative path and send the last `next` and `transfer` after reconnect. |
-| `phone.file.send` | send one file to an approved destination on the direct route | `{folder,path?,name,bytes,offset,content,transfer?,choice?,new_name?}` returns a cursor, a completed receipt, or a collision. On a collision, send `choice:"rename"` with a new name, or `choice:"cancel"`, using the same transfer. |
+| `phone.file.send` | send one file to an approved destination on the direct route | `{folder,path?,name,bytes,offset,content,transfer?,choice?,new_name?}` returns a cursor, a completed receipt, or a collision. On a collision, send `choice:"rename"` with a new name, or `choice:"cancel"`, using the same transfer. A new send (no `transfer`, `offset:0`) replaces this phone's unfinished send unless that one waits on a collision choice. A 409 `phone_transfer_invalid` that carries `next` and `transfer` resumes at `next` (item 3bx). |
 | `capture.routes` | PC-defined capture routes for this pairing | `{}` returns `routes:[{id,name,kind,formats}]`. See [capture batch v1](capture-batch-v1.md). |
 | `capture.batch.deliver` | deliver one reviewed capture batch | `{route,format,batch,confirm_resubmit?}` returns `{outcome,receipt}`; refusals `capture_batch_invalid`, `capture_route_unavailable`, `capture_batch_changed`, `capture_batch_confirm`, `capture_batch_not_saved`. |
 | `capture.batch.status` | one delivery's receipt | `{batch_id,revision,route,format}` returns the receipt or 404. |
@@ -329,8 +329,11 @@ For a chunked upload, send the total `bytes`, an initial `offset: 0`, and a chun
 `content`. Keep the total within the saved desktop attachment limit. Each 202
 response carries `next` and `transfer`. Send both back as `offset` and `transfer`
 with the same chat, name and total and a fresh request ID for each chunk. The last
-response is the ordinary attachment receipt. A 409 means the transfer must restart.
-The desktop holds one temporary file in each direction for up to five minutes idle.
+response is the ordinary attachment receipt. A 409 that carries `next` and `transfer`
+means the desktop holds that transfer at `next`: continue from there (item 3bx). A 409
+without them means the transfer must restart. The desktop holds up to four uploads at
+once for each pairing, each for up to five minutes idle; another is refused with 409
+`file transfer busy` until one finishes or idles out. Downloads keep one temporary file.
 An older desktop can refuse these extra fields with 400. A sender checks its file
 size before sending any content and never retries an oversize file as an inline upload.
 

@@ -87,7 +87,7 @@ type Server struct {
 	openFolder          func(string) error
 	openFile            func(string) error
 	attachmentState     attachmentState
-	phoneUpload         phoneTransfer
+	phoneUploads        phoneUploadSpool
 	phoneDownload       phoneTransfer
 	phoneAccess         phoneAccessState
 	captureJobs         captureJobs
@@ -206,7 +206,7 @@ func (s *Server) Close() {
 		s.stopCaptureWatch()
 	}
 	s.captureJobs.close()
-	s.phoneUpload.close()
+	s.phoneUploads.close()
 	s.phoneDownload.close()
 	s.phoneAccess.setPeer("")
 	if s.modelInstaller != nil {

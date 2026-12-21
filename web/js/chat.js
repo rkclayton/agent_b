@@ -805,6 +805,13 @@ function groupResponses(entries, activeID) {
       grouped.push(entry);
       continue;
     }
+    // item 3c2: what he answered stands in the chat in plain view, not inside the turn's steps
+    if (answeredQuestion(entry)) {
+      grouped.push(entry);
+      response = null;
+      boundary = entry.key;
+      continue;
+    }
     if (entry.run_id) response = forRun(entry.run_id, role, true);
     else if (response && entryRole(response) !== role) { boundary = entry.key || `${role}:${grouped.length}`; response = null; }
     if (!response) {
@@ -1020,8 +1027,7 @@ function renderResponse(session, entry) {
 		setText(view.label, author); reconcileChildren(view.content, [view.label, view.rows]);
 	} else reconcileChildren(view.content, [view.rows]);
   const active = !entry.continued && isRunning(session) && !!entry.run_id && entry.run_id === session.run.run_id;
-  const answered = new Set(entry.items.filter((item) => item?.type === "tool" && item.name === "ask" && item.callID && item.result?.ok).map((item) => item.callID));
-  const workItems = entry.items.map(item => item?.event?.type === "files.delivered" || answeredQuestion(item) && answered.has(item.event.data.call_id) ? { type: "work-boundary" } : item);
+  const workItems = entry.items.map(item => item?.event?.type === "files.delivered" ? { type: "work-boundary" } : item);
   const blocks = responseBlocks(workItems, { keepWorkBoundaries: true });
   const stream = session?.activity?.stream;
   if (active && !stream?.done && stream?.tool_calls?.length) {
@@ -2254,7 +2260,8 @@ function noticeContent(session, entry, actionable) {
 			const row = createWorkDisclosure();
 			// item 351: the answer is journaled with the decision and shown after reopen
 			const asked = entry.answer ? `${data.question || ""}\n${entry.answer}` : data.question || "";
-			updateWorkDisclosure(row, "Asked you · answered", "", false, asked);
+			updateWorkDisclosure(row, `You answered: ${entry.answer || "answered"}`, "", false, asked);
+			row.root.classList.add("chat-answered");
 			setText(row.detail, asked);
 			return row.root;
 		}

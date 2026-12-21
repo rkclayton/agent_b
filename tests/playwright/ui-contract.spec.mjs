@@ -904,23 +904,38 @@ test("323 holds the pause timer and shows only worked time", async ({ browser },
   }
 });
 
-test("answered questions are one work row 302", async ({ browser }, testInfo) => {
-  const fixture = await thinkingFixture(browser);
-  const { page } = fixture;
+test("an answered question shows the answer in plain view 302 3c2", async ({ browser }, testInfo) => {
+  const question = (key, decision, answer) => ({ type: "notice", key, run_id: "run", ...(decision ? { decision, answer } : {}), event: { type: "approval.required", data: { kind: "question", call_id: key, question: key === "pick" ? "Which fixture?" : "Name the fixture", choices: key === "pick" ? ["Alpha", "Beta"] : [] } } });
+  const ask = (key, content) => ({ type: "tool", key: `tool-${key}`, callID: key, run_id: "run", name: "ask", args: { question: "Which fixture?" }, content, result: { ok: true, ms: 20 } });
+  const typed = "A typed fixture answer that is long enough to be cut at one line in the narrowest chat window";
+  const answered = [question("pick", "answered", "Beta"), ask("pick", "Beta"), question("name", "answered", typed), ask("name", typed), { type: "agent", key: "reply", run_id: "run", text: "Done.", done: true }];
+  const live = await thinkingFixture(browser);
   try {
-    await fixture.emit([
-      { type: "notice", key: "question", run_id: "run", decision: "answered", event: { type: "approval.required", data: { kind: "question", call_id: "ask", question: "Which fixture?", choices: ["Alpha", "Beta"] } } },
-      { type: "tool", key: "ask", callID: "ask", run_id: "run", name: "ask", args: { question: "Which fixture?", choices: ["Alpha", "Beta"] }, content: "Beta", result: { ok: true, ms: 20 } },
-      { type: "agent", key: "reply", run_id: "run", text: "Done.", done: true },
-    ], true);
-    await page.locator(".chat-work-summary-toggle").click();
-    const work = page.locator(".chat-work-rows");
-    await expect(work.locator(".approval-decided")).toHaveCount(0);
-    await expect(work.locator(".chat-work-row")).toHaveCount(1);
-    await expect(work.locator(".chat-work-phrase")).toHaveText("Asked you · Beta");
-    await page.screenshot({ path: testInfo.outputPath("answered-question.png") });
+    await live.emit([question("pick")], false, { run: { status: "running", run_id: "run" } });
+    await expect(live.page.locator(".chat-answered")).toHaveCount(0);
+    await live.emit(answered.slice(0, 2), false, { run: { status: "running", run_id: "run" } });
+    await expect(live.page.locator(".chat-answered .chat-work-phrase")).toHaveText("You answered: Beta");
+    await live.page.screenshot({ path: testInfo.outputPath("answered-choice-live.png") });
   } finally {
-    await fixture.context.close();
+    await live.context.close();
+  }
+  for (const width of [304, 1280, 1920]) {
+    const reopened = await thinkingFixture(browser, width);
+    const { page } = reopened;
+    try {
+      await reopened.emit(answered, true);
+      const lines = page.locator(".chat-answered .chat-work-phrase");
+      await expect(lines).toHaveText(["You answered: Beta", `You answered: ${typed}`]);
+      await expect(lines.nth(1)).toBeVisible();
+      expect(await lines.nth(1).evaluate(node => getComputedStyle(node).textOverflow)).toBe("ellipsis");
+      await page.locator(".chat-answered summary").nth(1).click();
+      await expect(page.locator(".chat-answered .chat-work-detail").nth(1)).toHaveText(`Name the fixture\n${typed}`);
+      const failures = await page.evaluate(collectLayoutSnapshot, "body").then(auditLayoutSnapshot);
+      expect(failures.filter(({ element }) => element.includes("chat-answered"))).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`answered-reopened-${width}.png`) });
+    } finally {
+      await reopened.context.close();
+    }
   }
 });
 

@@ -20,6 +20,7 @@ import (
 
 	"harness/internal/agent"
 	"harness/internal/capture"
+	"harness/internal/capturing"
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/projection"
@@ -122,7 +123,7 @@ func TestCaptureFlowSingleRunAndPrivateStatus(t *testing.T) {
 				unit := device.waitFor(t, want+" capture status", func(unit map[string]any) bool {
 					event, _ := unit["data"].(map[string]any)
 					data, _ := event["data"].(map[string]any)
-					return event["type"] == captureJobEvent && data["id"] == id && data["status"] == want
+					return event["type"] == capturing.JobEvent && data["id"] == id && data["status"] == want
 				})
 				return unit["data"].(map[string]any)["data"].(map[string]any)
 			}
@@ -149,7 +150,7 @@ func TestCaptureFlowSingleRunAndPrivateStatus(t *testing.T) {
 			var wantStatus, wantLine string
 			if decline {
 				waiting := status("waiting_for_user")
-				job, err := readCaptureJob(filepath.Join(server.captureRoot(), id))
+				job, err := capturing.ReadJob(filepath.Join(server.captureRoot(), id))
 				if err != nil || job.View.Status != "waiting_for_user" || calls.Load() != 2 {
 					t.Fatal("capture did not wait for an actual answer")
 				}
@@ -221,24 +222,24 @@ func captureTextFixture(t *testing.T, id, name, text string) map[string]any {
 }
 
 func TestCaptureJobBounds(t *testing.T) {
-	var jobs captureJobs
-	for i := range captureJobsLimit {
-		if _, got := jobs.claim(fmt.Sprint(i)); !got {
+	var jobs capturing.Jobs
+	for i := range capturing.JobsLimit {
+		if _, got := jobs.Claim(fmt.Sprint(i)); !got {
 			t.Fatalf("job %d was refused inside the capacity", i)
 		}
 	}
-	if _, got := jobs.claim("overflow"); got {
+	if _, got := jobs.Claim("overflow"); got {
 		t.Fatal("capture job monitor capacity was exceeded")
 	}
-	for i := range captureJobsLimit {
-		jobs.release(fmt.Sprint(i))
+	for i := range capturing.JobsLimit {
+		jobs.Release(fmt.Sprint(i))
 	}
-	jobs.close()
-	if _, got := jobs.claim("closed"); got {
+	jobs.Close()
+	if _, got := jobs.Claim("closed"); got {
 		t.Fatal("a closed server accepted a job")
 	}
 	want := strings.Repeat("界", 120)
-	if got := captureResultLine("\n" + strings.Repeat("界", 160) + "\nSecond line"); got != want {
+	if got := capturing.ResultLine("\n" + strings.Repeat("界", 160) + "\nSecond line"); got != want {
 		t.Fatal("the capture result exceeded its one-line Unicode bound")
 	}
 }
@@ -287,13 +288,13 @@ func TestFolderCaptureWaitsForChangesAndArchivesOnce395(t *testing.T) {
 		t.Fatalf("paired flow shape: %s", response)
 	}
 	now := time.Now().Add(10 * time.Second)
-	cursors := map[string]*captureFolderCursor{}
+	cursors := capturing.Cursors{}
 	defer func() {
 		for _, cursor := range cursors {
 			cursor.Close()
 		}
 	}()
-	advance := func() { now = now.Add(captureSettle); server.scanCaptureFolders(t.Context(), now, cursors) }
+	advance := func() { now = now.Add(capturing.Settle); server.captures.Scan(t.Context(), now, cursors) }
 	pause := func(value bool) {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -354,7 +355,7 @@ func TestFolderCaptureWaitsForChangesAndArchivesOnce395(t *testing.T) {
 			captured = dir.Name()
 		}
 	}
-	job, err := readCaptureJob(filepath.Join(server.captureRoot(), captured))
+	job, err := capturing.ReadJob(filepath.Join(server.captureRoot(), captured))
 	if err != nil || job.Source != "folder" || job.View.Status != "done" || job.View.Result != "Filed fixture receipt." || job.Chat == "" {
 		t.Fatalf("folder job = %+v, %v", job, err)
 	}
@@ -385,14 +386,14 @@ func TestCaptureRecoveryKeepsTerminalStatus395(t *testing.T) {
 	if err := os.Mkdir(folder, 0700); err != nil {
 		t.Fatal(err)
 	}
-	done := captureJob{View: captureJobView{ID: id, Status: "done", Result: "Fixture kept"}}
-	if err := writeCaptureJob(folder, done); err != nil {
+	done := capturing.Job{View: capturing.JobView{ID: id, Status: "done", Result: "Fixture kept"}}
+	if err := capturing.WriteJob(folder, done); err != nil {
 		t.Fatal(err)
 	}
 	stale := done
 	stale.View.Status = "running"
 	server := &Server{}
-	server.recoverCaptureJob(folder, &stale)
+	server.captures.Recover(folder, &stale)
 	if stale.View.Status != "done" || stale.View.Result != done.View.Result {
 		t.Fatal("recovery overwrote a completed job")
 	}

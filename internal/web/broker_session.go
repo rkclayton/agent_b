@@ -17,6 +17,7 @@ import (
 
 	"harness/internal/agent"
 	"harness/internal/broker"
+	"harness/internal/capturing"
 	"harness/internal/chats"
 	"harness/internal/events"
 	"harness/internal/phoneaccess"
@@ -924,10 +925,10 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				}
 				continue
 			}
-			if event.Type == captureJobEvent {
-				notice, valid := event.Data.(captureJobNotice)
-				if valid && live != nil && live.device != "" && live.device == notice.pairing {
-					event.Data = notice.view
+			if event.Type == capturing.JobEvent {
+				notice, valid := event.Data.(capturing.Notice)
+				if valid && live != nil && live.device != "" && live.device == notice.Pairing {
+					event.Data = notice.View
 					send(map[string]any{"v": 1, "kind": "event", "data": event})
 				}
 				continue

@@ -1,4 +1,4 @@
-package web
+package capturing
 
 import (
 	"bytes"
@@ -21,26 +21,31 @@ import (
 	"harness/internal/skills"
 )
 
-const captureSettle = 2 * time.Second
+// Settle is how long a watched file must stay unchanged before it is taken.
+const Settle = 2 * time.Second
 
-type captureFolderCursor struct {
+// Cursors are where the folder watch has read each watched folder to, by stage.
+type Cursors map[string]*folderCursor
+
+type folderCursor struct {
 	*os.File
 	candidate os.FileInfo
 	observed  time.Time
 }
 
-func (s *Server) StartCaptureWatch() {
-	if s.stopCaptureWatch != nil {
+// StartWatch takes settled files from every capture flow's watched folder, once.
+func (c *Captures) StartWatch() {
+	if c.stopWatch != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	s.stopCaptureWatch = func() { cancel(); <-done }
+	c.stopWatch = func() { cancel(); <-done }
 	go func() {
 		defer close(done)
-		ticker := time.NewTicker(captureSettle)
+		ticker := time.NewTicker(Settle)
 		defer ticker.Stop()
-		cursors := make(map[string]*captureFolderCursor)
+		cursors := make(Cursors)
 		defer func() {
 			for _, cursor := range cursors {
 				cursor.Close()
@@ -51,19 +56,24 @@ func (s *Server) StartCaptureWatch() {
 			case <-ctx.Done():
 				return
 			case now := <-ticker.C:
-				if s.agentChangeMu.TryLock() {
-					s.scanCaptureFolders(ctx, now, cursors)
-					s.agentChangeMu.Unlock()
+				if lock := c.deps().Lock; lock.TryLock() {
+					c.Scan(ctx, now, cursors)
+					lock.Unlock()
 				}
 			}
 		}
 	}()
 }
 
-func (s *Server) scanCaptureFolders(ctx context.Context, now time.Time, cursors map[string]*captureFolderCursor) {
-	root := s.captureRoot()
+// Scan takes at most one settled file from each watched folder.
+func (c *Captures) Scan(ctx context.Context, now time.Time, cursors Cursors) {
+	root := c.Root()
 	current := make(map[string]bool)
-	for _, skill := range s.captureOffers() {
+	offers := c.deps().Offers
+	if offers == nil {
+		return
+	}
+	for _, skill := range offers() {
 		if ctx.Err() != nil {
 			return
 		}
@@ -74,7 +84,7 @@ func (s *Server) scanCaptureFolders(ctx context.Context, now time.Time, cursors 
 		hash := sha256.Sum256([]byte(root + "\x00" + skill.Name))
 		stage := filepath.Join(flow.Folder, fmt.Sprintf(".agentb-capture-%x", hash[:8]))
 		current[stage] = !skill.CapturePaused
-		if s.processStagedCapture(root, stage, skill, now) || skill.CapturePaused {
+		if c.processStaged(root, stage, skill, now) || skill.CapturePaused {
 			continue
 		}
 		cursor := cursors[stage]
@@ -83,7 +93,7 @@ func (s *Server) scanCaptureFolders(ctx context.Context, now time.Time, cursors 
 			if err != nil {
 				continue
 			}
-			cursor = &captureFolderCursor{File: folder}
+			cursor = &folderCursor{File: folder}
 			cursors[stage] = cursor
 		}
 		from, err := cursor.settled(flow, now)
@@ -103,7 +113,7 @@ func (s *Server) scanCaptureFolders(ctx context.Context, now time.Time, cursors 
 			_ = os.Remove(claimed)
 			continue
 		}
-		s.processStagedCapture(root, stage, skill, now)
+		c.processStaged(root, stage, skill, now)
 	}
 	for key, cursor := range cursors {
 		if !current[key] {
@@ -113,13 +123,13 @@ func (s *Server) scanCaptureFolders(ctx context.Context, now time.Time, cursors 
 	}
 }
 
-func (cursor *captureFolderCursor) settled(flow *skills.CaptureFlow, now time.Time) (string, error) {
+func (cursor *folderCursor) settled(flow *skills.CaptureFlow, now time.Time) (string, error) {
 	if previous := cursor.candidate; previous != nil {
 		name := filepath.Join(flow.Folder, previous.Name())
 		info, err := os.Lstat(name)
 		if err == nil && info.Mode().IsRegular() && os.SameFile(previous, info) &&
 			info.ModTime().Equal(previous.ModTime()) && info.Size() == previous.Size() &&
-			now.Sub(cursor.observed) >= captureSettle && now.Sub(info.ModTime()) >= captureSettle {
+			now.Sub(cursor.observed) >= Settle && now.Sub(info.ModTime()) >= Settle {
 			cursor.candidate = nil
 			return name, nil
 		}
@@ -131,7 +141,7 @@ func (cursor *captureFolderCursor) settled(flow *skills.CaptureFlow, now time.Ti
 			return "", err
 		}
 		entry := entries[0]
-		kind, _ := captureFolderKind(entry.Name())
+		kind, _ := folderKind(entry.Name())
 		if kind == "" || !capture.ValidName(entry.Name()) || !entry.Type().IsRegular() || len(flow.Kinds) > 0 && !slices.Contains(flow.Kinds, kind) {
 			continue
 		}
@@ -158,7 +168,7 @@ func readCaptureStage(path string, limit int) ([]os.DirEntry, error) {
 
 // Resume a claimed file by capture ID. The job receipt takes precedence over
 // staging, so a crash between submitting a job and archiving cannot rerun it.
-func (s *Server) processStagedCapture(root, stage string, skill skills.Skill, now time.Time) bool {
+func (c *Captures) processStaged(root, stage string, skill skills.Skill, now time.Time) bool {
 	stageInfo, err := os.Lstat(stage)
 	if os.IsNotExist(err) {
 		return false
@@ -189,12 +199,12 @@ func (s *Server) processStagedCapture(root, stage string, skill skills.Skill, no
 		}
 		source := filepath.Join(claimed, files[0].Name())
 		storage := filepath.Join(root, id)
-		job, err := readCaptureJob(storage)
+		job, err := ReadJob(storage)
 		if err == nil {
-			if !job.terminal() && !s.captureJobs.contains(storage) {
-				s.recoverCaptureJob(storage, &job)
+			if !job.Terminal() && !c.Jobs.Contains(storage) {
+				c.Recover(storage, &job)
 			}
-			if job.terminal() {
+			if job.Terminal() {
 				archiveCaptureFile(skill.Capture.Folder, source, id, job.View.Status)
 			}
 			return true
@@ -202,7 +212,7 @@ func (s *Server) processStagedCapture(root, stage string, skill skills.Skill, no
 		if !os.IsNotExist(err) || skill.CapturePaused {
 			return true
 		}
-		if info, err := files[0].Info(); err != nil || now.Sub(info.ModTime()) < captureSettle {
+		if info, err := files[0].Info(); err != nil || now.Sub(info.ModTime()) < Settle {
 			return true
 		}
 		route := capture.Destination{Flow: skill.Capture.Name}
@@ -213,8 +223,8 @@ func (s *Server) processStagedCapture(root, stage string, skill skills.Skill, no
 			}
 			return true
 		}
-		if indexCapture(root, record) == nil {
-			s.startCaptureJob("", appRequestUnit{ID: id}, root, record, route)
+		if Index(root, record) == nil {
+			c.StartJob("", record, route)
 		}
 		return true
 	}
@@ -258,7 +268,7 @@ func sameCaptureFile(source, target string) bool {
 	return e1 == nil && e2 == nil && os.SameFile(first, second)
 }
 
-func captureFolderKind(name string) (string, string) {
+func folderKind(name string) (string, string) {
 	media := strings.Split(mime.TypeByExtension(strings.ToLower(filepath.Ext(name))), ";")[0]
 	switch {
 	case strings.HasPrefix(media, "image/"):
@@ -282,7 +292,7 @@ func storeWatchedCapture(root, id, path string, route capture.Destination) (capt
 		return capture.Record{}, err
 	}
 	name := filepath.Base(path)
-	kind, media := captureFolderKind(name)
+	kind, media := folderKind(name)
 	if kind == "" || !info.Mode().IsRegular() || info.Size() > phoneaccess.TransferLimit {
 		return capture.Record{}, capture.ErrInvalid
 	}

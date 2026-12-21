@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"harness/internal/capture"
+	"harness/internal/capturing"
 	"harness/internal/phoneaccess"
 )
 
@@ -158,7 +159,7 @@ func (s *Server) knownCaptureDigest(id string) (string, error) {
 	root := s.captureRoot()
 	raw, err := os.ReadFile(filepath.Join(root, id, "digest"))
 	if os.IsNotExist(err) {
-		return captureReceipt(root, id)
+		return capturing.Receipt(root, id)
 	}
 	return string(raw), err
 }
@@ -174,8 +175,8 @@ func (s *Server) attachWaitingPhoto(device string, req appRequestUnit, chatID, p
 		return s.appProblem(req.ID, 409, "photo request closed")
 	}
 	workspace, _ := chat.WorkspaceLocation()
-	owner := captureCopyOwner(chat.ID, chat.CreatedAt.UTC().Format(time.RFC3339Nano))
-	files, err := chatCaptureCopies(workspace, folder, record, owner)
+	owner := capturing.CopyOwner(chat.ID, chat.CreatedAt.UTC().Format(time.RFC3339Nano))
+	files, err := capturing.ChatCopies(workspace, folder, record, owner)
 	if err != nil {
 		return s.appProblem(req.ID, 500, "photo could not be attached")
 	}

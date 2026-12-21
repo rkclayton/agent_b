@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"harness/internal/capturing"
 )
 
 func batchVector(t *testing.T, index int) map[string]any {
@@ -62,7 +64,7 @@ func TestReviewedBatchToAFolderRouteWithReceipts379(t *testing.T) {
 	if again := f.request("capture.batch.deliver", map[string]any{"route": route, "format": "csv", "batch": batch}, 200); again["outcome"] != "duplicate" {
 		t.Fatalf("replay %v", again)
 	}
-	receipts := captureBatchFolder(f.server.profileRoot(), "fixture-phone", batch["batch_id"].(string))
+	receipts := capturing.BatchFolder(f.server.profileRoot(), "fixture-phone", batch["batch_id"].(string))
 	os.RemoveAll(receipts)
 	if lost := f.request("capture.batch.deliver", map[string]any{"route": route, "format": "csv", "batch": batch}, 200); lost["receipt"].(map[string]any)["file"].(map[string]any)["name"] != name {
 		t.Fatalf("a lost acknowledgement wrote another file: %v", lost)
@@ -99,7 +101,7 @@ func TestReviewedBatchToAFolderRouteWithReceipts379(t *testing.T) {
 	}
 	// another phone sees and reaches nothing; a removed route or a removed folder ends delivery
 	f.server.phone.Access.SetPeer("other-phone")
-	if got := f.server.captureRoutesFor("other-phone"); len(got) != 0 {
+	if got := f.server.captures.RoutesFor("other-phone"); len(got) != 0 {
 		t.Fatalf("another pairing sees %v", got)
 	}
 	f.server.phone.Access.SetPeer("fixture-phone")

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"harness/internal/agent"
+	"harness/internal/capturing"
 	"harness/internal/chats"
 	"harness/internal/config"
 	"harness/internal/connections"
@@ -91,9 +92,7 @@ type Server struct {
 	openFile            func(string) error
 	attachmentState     attachmentState
 	phone               phoneaccess.Phone
-	captureJobs         captureJobs
-	stopCaptureWatch    func()
-	captureBatchMu      sync.Mutex
+	captures            capturing.Captures
 	detectLocal         func(context.Context) (any, error)
 	workspaceState      *workspaceinfo.Manager
 	memoryState         *memory.Manager
@@ -158,6 +157,7 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 		},
 	}
 	server.chats.Use(server.chatDeps)
+	server.captures.Use(server.captureDeps)
 	server.phone.Access.Use(func() phoneaccess.Deps {
 		return phoneaccess.Deps{
 			Profile: server.profileRoot(), Protected: []string{server.profileRoot(), server.roots.Data, server.roots.Application},
@@ -171,7 +171,7 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 				}
 				return out.status, out.body
 			},
-			ChangeRoutes: server.changeCaptureRoutes, RoutesFor: func(peer string) any { return server.captureRoutesFor(peer) },
+			ChangeRoutes: server.captures.ChangeRoutes, RoutesFor: func(peer string) any { return server.captures.RoutesFor(peer) },
 		}
 	})
 	server.checks.Deps = func() connections.Deps {
@@ -217,10 +217,7 @@ func (s *Server) Close() {
 			<-done
 		}
 	}
-	if s.stopCaptureWatch != nil {
-		s.stopCaptureWatch()
-	}
-	s.captureJobs.close()
+	s.captures.Close()
 	s.phone.Close()
 	if s.modelInstaller != nil {
 		s.modelInstaller.Close()
@@ -260,7 +257,7 @@ func (s *Server) SetRegistry(registry *session.Registry) {
 	}
 	s.registry = registry
 	s.chats.Reset(filepath.Join(s.profileRoot(), "chats"), registry)
-	s.restoreCaptureIndex(s.captureRoot())
+	s.captures.RestoreIndex()
 }
 func (s *Server) SetProfiles(manager *profiles.Manager) { s.profiles = manager }
 func (s *Server) SetProfileChanged(change func(string) error) {

@@ -118,6 +118,7 @@ timer internal/broker/device.go 2
 timer internal/broker/device_direct.go 2
 timer internal/broker/dial.go 2
 timer internal/broker/route.go 1
+timer internal/capturing/watch.go 1
 timer internal/chatstore/watch.go 1
 timer internal/connections/reachability.go 1
 timer internal/cron/cron.go 1
@@ -147,7 +148,6 @@ timer internal/updater/manager.go 2
 timer internal/web/account.go 1
 timer internal/web/broker_host.go 3
 timer internal/web/broker_session.go 1
-timer internal/web/capture_watch.go 1
 timer internal/web/kokoro.go 1
 timer internal/web/server_core.go 1
 timer internal/web/server_state.go 4
@@ -188,6 +188,11 @@ write internal/agent/tool_window.go 2
 write internal/attachment/attachment.go 1
 write internal/capture/pc.go 2
 write internal/capture/store.go 6
+write internal/capturing/index.go 2
+write internal/capturing/jobs.go 2
+write internal/capturing/routes.go 3
+write internal/capturing/store.go 6
+write internal/capturing/watch.go 9
 write internal/chats/lifecycle.go 4
 write internal/chatstore/categories.go 2
 write internal/chatstore/store.go 23
@@ -239,11 +244,6 @@ write internal/web/agent_removal.go 2
 write internal/web/artifact_preview.go 3
 write internal/web/attachments.go 6
 write internal/web/broker_host.go 4
-write internal/web/capture_batches.go 3
-write internal/web/capture_index.go 2
-write internal/web/capture_job.go 2
-write internal/web/capture_watch.go 9
-write internal/web/captures.go 6
 write internal/web/chat_mirror.go 2
 write internal/web/folder_windows.go 2
 write internal/web/kokoro.go 8

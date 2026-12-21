@@ -1,4 +1,4 @@
-package web
+package capturing
 
 import (
 	"encoding/json"
@@ -12,7 +12,8 @@ import (
 	"harness/internal/capture"
 )
 
-func indexCapture(root string, record capture.Record) error {
+// Index writes record's text where the agent's search finds it.
+func Index(root string, record capture.Record) error {
 	index := filepath.Join(root, "index")
 	if err := os.MkdirAll(index, 0700); err != nil {
 		return err
@@ -44,10 +45,11 @@ func indexCapture(root string, record capture.Record) error {
 	}
 	text.WriteString("Captured: " + record.CapturedAt.Format(time.RFC3339) + "\n\n")
 	text.WriteString(record.Text)
-	return writeCaptureMetadata(path, []byte(capture.FrameText(text.String())))
+	return WriteMetadata(path, []byte(capture.FrameText(text.String())))
 }
 
-func removeCaptureIndex(root, id string) error {
+// RemoveIndex removes capture id's text from the index.
+func RemoveIndex(root, id string) error {
 	err := os.Remove(filepath.Join(root, "index", id+".txt"))
 	if os.IsNotExist(err) {
 		return nil
@@ -55,14 +57,17 @@ func removeCaptureIndex(root, id string) error {
 	return err
 }
 
-func (s *Server) restoreCaptureIndex(root string) {
+// RestoreIndex writes back, in the background, the index entry of every capture in the inbox.
+func (c *Captures) RestoreIndex() {
+	root := c.Root()
 	key := filepath.Join(root, "index")
-	stop, ok := s.captureJobs.claim(key)
+	stop, ok := c.Jobs.Claim(key)
 	if !ok {
 		return
 	}
+	lock := c.deps().Lock
 	go func() {
-		defer s.captureJobs.release(key)
+		defer c.Jobs.Release(key)
 		dir, err := os.Open(root)
 		if err != nil {
 			return
@@ -80,11 +85,11 @@ func (s *Server) restoreCaptureIndex(root string) {
 				if !entry.IsDir() || !capture.ValidID(id) {
 					continue
 				}
-				s.agentChangeMu.Lock()
-				if err := restoreCaptureIndexEntry(root, id); err != nil {
+				lock.Lock()
+				if err := restoreIndexEntry(root, id); err != nil {
 					log.Print("capture text index entry could not be restored")
 				}
-				s.agentChangeMu.Unlock()
+				lock.Unlock()
 			}
 			if err != nil {
 				return
@@ -93,7 +98,7 @@ func (s *Server) restoreCaptureIndex(root string) {
 	}()
 }
 
-func restoreCaptureIndexEntry(root, id string) error {
+func restoreIndexEntry(root, id string) error {
 	folder := filepath.Join(root, id)
 	if _, err := os.Stat(filepath.Join(folder, "inbox")); err != nil {
 		if os.IsNotExist(err) {
@@ -115,5 +120,5 @@ func restoreCaptureIndexEntry(root, id string) error {
 	if record.ID != id {
 		return errors.New("capture index id does not match")
 	}
-	return indexCapture(root, record)
+	return Index(root, record)
 }

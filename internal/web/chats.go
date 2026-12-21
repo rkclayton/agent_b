@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"harness/internal/capturing"
 	"harness/internal/chats"
 	"harness/internal/projection"
 	"harness/internal/session"
@@ -24,7 +25,7 @@ func (s *Server) chatDeps() chats.Deps {
 			return s.cfg.DefaultAgentID()
 		},
 		RemoveCaptures: func(workspace string, item *session.Session) error {
-			return removeCaptureCopies(workspace, captureCopyOwner(item.ID, item.CreatedAt.UTC().Format(time.RFC3339Nano)))
+			return capturing.RemoveCopies(workspace, capturing.CopyOwner(item.ID, item.CreatedAt.UTC().Format(time.RFC3339Nano)))
 		},
 	}
 }

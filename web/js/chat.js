@@ -258,8 +258,16 @@ export async function showSearchMessage(sessionID, entryKey) {
   }
 }
 
+// item 3bp: behind Settings the chat is covered; patches only mark it, and it renders once
+// when Settings closes (measured: 2.0-2.5 s of a 10 s Settings walk went to this render)
+let renderedCovered = false;
+const covered = () => document.body.classList.contains("settings-open");
+new MutationObserver(() => { if (renderedCovered && !covered()) { renderedCovered = false; schedule(); } })
+  .observe(document.body, { attributes: true, attributeFilter: ["class"] });
+
 function schedule() {
   if (!mounted) return;
+  if (covered()) { renderedCovered = true; return; }
   if (frame || renderTimer) return;
   const delay = Math.max(0, renderIntervalMS - (performance.now() - lastRender));
   renderTimer = setTimeout(() => {

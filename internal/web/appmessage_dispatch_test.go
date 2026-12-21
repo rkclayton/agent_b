@@ -1515,11 +1515,13 @@ type recordingDevice struct {
 
 func (d *recordingDevice) Deliver(plaintext []byte) error {
 	var unit map[string]any
+	// arrival is stamped before the lock: a test reading the units under it must not count as latency
+	arrived := time.Now()
 	if err := json.Unmarshal(plaintext, &unit); err != nil {
 		return err
 	}
 	d.mu.Lock()
-	d.units, d.at = append(d.units, unit), append(d.at, time.Now())
+	d.units, d.at = append(d.units, unit), append(d.at, arrived)
 	d.mu.Unlock()
 	return nil
 }
@@ -1897,7 +1899,19 @@ func streamStandInReplyToDevice(t *testing.T, tokens int, every time.Duration, m
 		}
 		time.Sleep(every)
 	}
-	device.waitFor(t, "the whole text", func(map[string]any) bool { return deviceText(device.units) == pc.String() })
+	// the text is assembled once per poll, not once per unit: the per-unit form held the device's lock
+	// for 54-170 ms a poll and the last frame waited up to 109 ms behind it (item 3bp W0)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		device.mu.Lock()
+		whole := deviceText(device.units) == pc.String()
+		device.mu.Unlock()
+		if whole {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the device never received the whole text")
+		}
+	}
 	unsubscribe()
 	<-pcDone
 	server.bus.Publish(events.New(events.ModelResponse, chat.ID, "r1", map[string]any{"turn": 1, "content": pc.String()}))

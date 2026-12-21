@@ -348,6 +348,12 @@ function createShell(options = {}) {
     const padding = Math.max((panel.hidden ? listActions : menubar).getBoundingClientRect().right - bar.left, bar.right - right.getBoundingClientRect().left);
     windowTitle.style.maxWidth = `${Math.max(0, bar.width - 2 * (padding + 8))}px`;
   };
+  let fittedTitle = "", titleFrame = 0;
+  const fitTitleOnce = (key) => {
+    if (key === fittedTitle || titleFrame) return;
+    fittedTitle = key;
+    titleFrame = requestAnimationFrame(() => { titleFrame = 0; fitWindowTitle(); });
+  };
   const titleObserver = new ResizeObserver(fitWindowTitle);
   for (const part of [root, menubar, right]) titleObserver.observe(part);
   // Escape dismisses the open menu and the arrow keys move through
@@ -990,7 +996,7 @@ function createShell(options = {}) {
       nativeWindowTitle = title;
       void api("/api/host-window", { action: "title", title }).catch(() => {});
     }
-    requestAnimationFrame(fitWindowTitle);
+    fitTitleOnce(`${title}\n${panel.hidden}`);
     const nextAgent = !session ? configuredAgent(null) : null;
     const nextConnection = nextAgent ? connectionsList().find(connection=>connection.id===chosenModel) || connectionsList()[0] : null;
     const visibleConnection = session?.connection_id || nextConnection?.id || "";

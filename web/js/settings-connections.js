@@ -151,8 +151,9 @@ export let imageTestLine = "";
 export function setImageTestLine(value) { imageTestLine = value; }
 let imageTiming = null, imageTimeoutDraft = "", imageTesting = false;
 export let imageReadiness = null;
-export function setImageReadiness(value) { imageReadiness = value; }
-export function setImageTiming(value) { imageTiming = value; }
+// item 3bp: each says whether the value changed, so an unchanged answer does not rebuild Settings
+export function setImageReadiness(value) { const changed = JSON.stringify(value) !== JSON.stringify(imageReadiness); imageReadiness = value; return changed; }
+export function setImageTiming(value) { const changed = JSON.stringify(value) !== JSON.stringify(imageTiming); imageTiming = value; return changed; }
 export function setImageTimeoutDraft(value) { imageTimeoutDraft = value; }
 export function setImageTesting(value) { imageTesting = value; }
 

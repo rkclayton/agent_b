@@ -422,13 +422,26 @@ export function initSettings(entry = {}) {
         "connection.probed",
         "connection.health",
       ].includes(event.type) || (event.type === "projection.patch" && (event.data?.operations || []).some((operation) =>
-        ["/label", "/agent_id", "/connection_id", "/agent_name", "/b_connection", "/role", "/runnable", "/not_runnable_reason", "/tools", "/memory_path", "/memory_content", "/agent_memory_path", "/agent_memory_content", "/budget", "/closed"].includes(operation.path))))
+        operation.path === "/budget" ? budgetShownChanged(event.session_id || event.data?.session_id) :
+        ["/label", "/agent_id", "/connection_id", "/agent_name", "/b_connection", "/role", "/runnable", "/not_runnable_reason", "/tools", "/memory_path", "/memory_content", "/agent_memory_path", "/agent_memory_content", "/closed"].includes(operation.path))))
     )
       render();
     if (open && event.type === "snapshot") {
 	  refreshNotificationStatus();
     }
   });
+}
+
+// item 3bp: Settings shows the window, reply room and tool tokens of the active chat; a budget
+// patch from another chat, or one that changes none of them, does not rebuild the sheet
+let shownBudget = "";
+function budgetShownChanged(sessionID) {
+  if (sessionID !== store.active) return false;
+  const budget = store.sessions[sessionID]?.budget || {};
+  const view = [budget.ceiling, budget.reserve, budget.n_ctx, budget.categories?.tools].join();
+  if (view === shownBudget) return false;
+  shownBudget = view;
+  return true;
 }
 
 let aboutRefresh;
@@ -474,8 +487,7 @@ async function refreshImageReadiness() {
     setImageTestLine("");
     imageTestScope = "";
   }
-  setImageReadiness(readiness);
-  if (imageSkillsVisible()) render();
+  if (setImageReadiness(readiness) && imageSkillsVisible()) render();
 }
 
 async function refreshImageTiming() {
@@ -484,8 +496,7 @@ async function refreshImageTiming() {
   let timing = null;
   try { timing = await api("/api/images/timing" + imageScopeQuery(), undefined, "GET"); } catch {}
   if (request !== imageTimingRequest) return;
-  setImageTiming(timing);
-  if (imageTimingVisible()) render();
+  if (setImageTiming(timing) && imageTimingVisible()) render();
 }
 
 sheet.addEventListener("input", (event) => {
@@ -520,9 +531,9 @@ export function openSettings(section = "") {
 	refreshNotificationStatus(); refreshSignInStart();
   if (activeSection === "permissions") void refreshPermissionLists();
   if (agentMemoryVisible()) void refreshAgentMemory();
-  void refreshBrokerStatus().then(() => { if (open) render(); });
+  void refreshBrokerStatus().then(() => { if (open && activeSection === "devices") render(); });
   watchBrokerPairing();
-  void refreshCredentials().then(() => { if (open) render(); });
+  void refreshCredentials().then(() => { if (open && ["agents", "credentials"].includes(activeSection)) render(); });
   if (activeSection === "storage") void refreshStorage();
   if (activeSection === "about") refreshAbout();
   if (activeSection === "devices") void refreshAccount(renderActiveAccount);

@@ -19,6 +19,8 @@ const consoleHTML = await readFile(new URL("../index.html", import.meta.url), "u
 const pageSources = { app, chat, shell, settings, repositories: await readFile(new URL("./repositories.js", import.meta.url), "utf8"), timeline: await readFile(new URL("./timeline.js", import.meta.url), "utf8") };
 const serverFiles = ["server_actions.go", "server_sessions.go", "server_connections.go", "agent_connection.go", "agents.go", "attachments.go", "chats.go", "chat_mirror.go", "credentials_endpoint.go", "files.go", "measure.go", "notifications.go", "operator_files.go", "profiles.go", "skills.go", "telemetry.go", "update.go", "broker_endpoint.go"];
 const serverSources = Object.fromEntries(await Promise.all(serverFiles.map(async (name) => [name, await readFile(new URL(`../../internal/web/${name}`, import.meta.url), "utf8")])));
+// a route whose fields moved out of internal/web with its area (item 3bg) is read where they live now
+for (const name of ["lifecycle.go", "tree.go", "state.go"]) serverSources[`chats/${name}`] = await readFile(new URL(`../../internal/chats/${name}`, import.meta.url), "utf8");
 
 test("every page request body stays inside its route contract", () => {
   const rows = [
@@ -29,22 +31,22 @@ test("every page request body stays inside its route contract", () => {
     "open-folder|session_id,path,scope|session_id,path,scope|chat,timeline|files.go", "open-file|session_id,path,scope|session_id,path,scope|chat|files.go",
     "update|action,session_id|action,session_id|chat,settings|update.go", "message|session_id,text,attachments|session_id,text,attachments|chat|server_actions.go", "attachments/stop|upload_id|upload_id|chat|attachments.go", "speech/stop|||chat|server_actions.go",
     "connections/:id/probe||base_url,model,api_key,request_timeout_s|chat|server_connections.go", "connections/:id/probe|base_url,model,api_key,request_timeout_s|base_url,model,api_key,request_timeout_s|settings|server_connections.go", "connections/:id/models|base_url,api_key|base_url,api_key|settings|server_connections.go",
-    "chat-mirror/take|chat_id|chat_id|chat|chat_mirror.go", "chats/delete-all|confirm|confirm|settings|chats.go", "connections/:id/key|||settings|server_connections.go",
+    "chat-mirror/take|chat_id|chat_id|chat|chat_mirror.go", "chats/delete-all|confirm|confirm|settings|chats/lifecycle.go", "connections/:id/key|||settings|server_connections.go",
     "config|shell,connections|shell,connections|settings|server_connections.go",
     "profiles|action,name,new_name|action,name,new_name|settings|profiles.go", "skills|action,name,enabled,path,include|action,name,enabled,path,include|settings|skills.go", "agent-memory/remove|agent_id,note,confirm,reference,session_id|agent_id,note,confirm,reference,session_id|settings|server_sessions.go",
     "standing-grants|id|id|settings|server_actions.go", "operator-files|action,confirm,dir,cleanup,confirm_cleanup|action,confirm,dir,cleanup,confirm_cleanup|settings|operator_files.go",
     "eval/measure|connection_id|connection_id|settings|measure.go", "connections/:id/recommended|||settings|server_connections.go", "broker|action|action|settings|broker_endpoint.go", "credentials|action,name,origin,header,secret,tenant,client_id,scopes|action,name,origin,header,secret,tenant,client_id,scopes|settings|credentials_endpoint.go",
     "sign-in-start|enabled|enabled|settings|server_actions.go", "notifications|action,url|action,url|settings|notifications.go",
     "sessions/:id|label,agent_id,connection_id|label,agent_id,connection_id|shell,settings|server_sessions.go", "connections/:id/duplicate|id,label|id,label|settings|server_connections.go",
-    "sessions|label,connection_id,agent_id,repository|label,connection_id,agent_id,source_session_id,role,repository|shell,settings,repositories|server_sessions.go", "sessions/:id/reopen|||shell,chat|server_sessions.go", "sessions/:id/reset|||settings|server_sessions.go",
-    "host-window|action,title|action,title|shell|server_actions.go", "chats/tree|action,parent,name,path,id,folder,pinned|action,parent,name,path,id,folder,pinned|shell|chats.go", "header-state|state,reason_code|state,reason_code|shell|telemetry.go",
+    "sessions|label,connection_id,agent_id,repository|label,connection_id,agent_id,source_session_id,role,repository|shell,settings,repositories|server_sessions.go+chats/lifecycle.go", "sessions/:id/reopen|||shell,chat|server_sessions.go", "sessions/:id/reset|||settings|server_sessions.go",
+    "host-window|action,title|action,title|shell|server_actions.go", "chats/tree|action,parent,name,path,id,folder,pinned|action,parent,name,path,id,folder,pinned|shell|chats.go+chats/tree.go", "header-state|state,reason_code|state,reason_code|shell|telemetry.go",
     "repositories|path|path|repositories|server_sessions.go",
   ].map((row) => row.split("|"));
   for (const [route, sentCSV, acceptedCSV, pagesCSV, serverFile] of rows) {
     const sent = sentCSV ? sentCSV.split(",") : [], accepted = new Set(acceptedCSV ? acceptedCSV.split(",") : []);
     assert.deepEqual(sent.filter((field) => !accepted.has(field)), [], route);
     const pageText = pagesCSV.split(",").map((name) => pageSources[name]).join("\n").replaceAll("_", "").toLowerCase();
-    const serverText = serverSources[serverFile].replaceAll("_", "").toLowerCase();
+    const serverText = serverFile.split("+").map((name) => serverSources[name]).join("\n").replaceAll("_", "").toLowerCase();
     for (const field of sent) assert.ok(pageText.includes(field.replaceAll("_", "")), `${route} page ${field}`);
     for (const field of accepted) assert.ok(serverText.includes(field.replaceAll("_", "")), `${route} server ${field}`);
   }

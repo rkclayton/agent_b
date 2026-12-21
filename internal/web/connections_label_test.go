@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"harness/internal/config"
+	"harness/internal/connections"
 )
 
 // Item 2mh (a): TEST NAMES THE CONNECTION WHEN THE OPERATOR HAS NOT.
@@ -30,7 +31,7 @@ func TestTestProposesALabelFromTheDiscoveredModel2mh(t *testing.T) {
 		{"and nothing at all when the server offers several", config.Connection{ID: "server-2", Label: "server-2"}, []string{"one", "two"}, ""},
 	} {
 		t.Run(one.name, func(t *testing.T) {
-			if got := proposedLabelFor(&one.tested, one.models); got != one.want {
+			if got := connections.ProposedLabel(&one.tested, one.models); got != one.want {
 				t.Fatalf("proposed label %q, want %q", got, one.want)
 			}
 		})

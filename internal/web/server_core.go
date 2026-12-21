@@ -23,6 +23,7 @@ import (
 	"harness/internal/agent"
 	"harness/internal/chats"
 	"harness/internal/config"
+	"harness/internal/connections"
 	"harness/internal/credential"
 	"harness/internal/cron"
 	"harness/internal/detection"
@@ -112,7 +113,7 @@ type Server struct {
 	profiles            *profiles.Manager
 	profileChanged      func(string) error
 	fontState           fontState
-	connectionChecks    connectionCheckState
+	checks              connections.Checks
 	imageHealth         tools.ImageHealth
 	pendingConnections  pendingAgentConnectionState
 	tryAgentIdle        func(string) bool
@@ -140,7 +141,7 @@ type RuntimeRoots struct {
 	Workspace   string
 }
 
-type operatorTimer interface{ Stop() bool }
+type operatorTimer = connections.Timer
 
 func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *events.Bus) *Server {
 	if count := len(cfg.Shell.TrustedFolders); count > 0 {
@@ -154,7 +155,7 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 		operatorState:      newOperatorState(),
 		openFolder:         openContainingFolder,
 		openFile:           openWithDefaultApplication,
-		connectionChecks:   newConnectionCheckState(),
+		checks:             connections.NewChecks(),
 		pageMeasurements:   newPageMeasurementState(),
 		pendingConnections: newPendingAgentConnectionState(),
 		attachmentState:    newAttachmentState(),
@@ -163,6 +164,9 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 		},
 	}
 	server.chats.Use(server.chatDeps)
+	server.checks.Deps = func() connections.Deps {
+		return connections.Deps{Connection: server.Connection, Bus: server.bus, Scheduler: server.scheduler}
+	}
 	server.recorder = recorder.New()
 	server.recorder.SetSink(server.queueRunTelemetry)
 	// the app around the runs, an hour at a time.
@@ -305,19 +309,19 @@ func (s *Server) SetRuntime(scheduler *agent.Scheduler, runner *agent.Runner, pr
 		runner.SetPhotoPairing(s.photoPairing)
 		runner.SetSkillHost(s)
 		runner.SetManagedModel(s.acquireModel)
-		runner.SetReportedSlots(s.reportedSlots)
-		runner.SetReportedWindow(s.reportedWindow)
+		runner.SetReportedSlots(s.checks.ReportedSlots)
+		runner.SetReportedWindow(s.checks.ReportedWindow)
 		runner.SetModelUnreachable(func(sessionID, connectionID string) {
 			if scheduler != nil {
 				scheduler.HoldModel(sessionID)
 			}
-			s.scheduleReachabilityProbe(connectionID)
-			s.realConnectionResult(connectionID, false)
+			s.checks.ScheduleReachability(connectionID)
+			s.checks.RealResult(connectionID, false)
 		})
 		// a real answer is the best check there is; it clears red
 		// and keeps an amber that is about the model or the window.
 		runner.SetModelAnswered(func(connectionID string) {
-			s.realConnectionResult(connectionID, true)
+			s.checks.RealResult(connectionID, true)
 		})
 	}
 }

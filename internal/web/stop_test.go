@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"harness/internal/config"
+	"harness/internal/connections"
 	"harness/internal/events"
 )
 
@@ -13,8 +14,8 @@ func TestStopAllCancelsEveryInFlightProbe(t *testing.T) {
 	server := newTestServer(t, &cfg, "", "", RuntimeRoots{}, events.NewBus())
 	firstContext, firstCancel := context.WithCancel(context.Background())
 	secondContext, secondCancel := context.WithCancel(context.Background())
-	server.connectionChecks.probeCancels["first"] = &probeRun{cancel: firstCancel}
-	server.connectionChecks.probeCancels["second"] = &probeRun{cancel: secondCancel}
+	server.checks.ProbeCancels["first"] = &connections.ProbeRun{Cancel: firstCancel}
+	server.checks.ProbeCancels["second"] = &connections.ProbeRun{Cancel: secondCancel}
 	server.cancelProbes("", true)
 	for name, ctx := range map[string]context.Context{"first": firstContext, "second": secondContext} {
 		select {
@@ -28,11 +29,11 @@ func TestStopAllCancelsEveryInFlightProbe(t *testing.T) {
 func TestFinishingOldProbeCannotDropNewProbeCancellation(t *testing.T) {
 	cfg := config.Defaults(t.TempDir())
 	server := newTestServer(t, &cfg, "", "", RuntimeRoots{}, events.NewBus())
-	old := &probeRun{cancel: func() {}}
-	current := &probeRun{cancel: func() {}}
-	server.connectionChecks.probeCancels["local"] = current
-	server.clearProbe("local", old)
-	if server.connectionChecks.probeCancels["local"] != current {
+	old := &connections.ProbeRun{Cancel: func() {}}
+	current := &connections.ProbeRun{Cancel: func() {}}
+	server.checks.ProbeCancels["local"] = current
+	server.checks.ClearProbe("local", old)
+	if server.checks.ProbeCancels["local"] != current {
 		t.Fatal("old probe completion removed the current probe")
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"harness/internal/config"
+	"harness/internal/connections"
 	"harness/internal/events"
 	"harness/internal/llm"
 	"harness/internal/probe"
@@ -118,7 +119,7 @@ func (s *Server) runEvaluation(ctx context.Context, connectionID string, connect
 		return
 	}
 	caps.Findings = findings
-	if ceiling, by := usableContextCeiling(caps); ceiling > 0 {
+	if ceiling, by := connections.UsableContextCeiling(caps); ceiling > 0 {
 		findings = append(findings, fmt.Sprintf("usable ceiling: %d tokens set by %s", ceiling, by))
 		if connection.Context.NCtx > ceiling {
 			findings = append(findings, fmt.Sprintf("saved context %d is %d above measured ceiling; saved value is kept", connection.Context.NCtx, connection.Context.NCtx-ceiling))
@@ -160,7 +161,7 @@ func (s *Server) runMeasurement(ctx context.Context, connectionID string, connec
 	}
 	window := 0
 	if ctx.Err() == nil {
-		window = serverContextWindow(ctx, &connection)
+		window = connections.ServerContextWindow(ctx, &connection)
 		detail = append(detail, fmt.Sprintf("context window reported by the server: %d", window))
 	}
 	result := &config.Measurement{

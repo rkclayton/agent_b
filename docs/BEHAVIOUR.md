@@ -90,15 +90,15 @@ model internal/agent/one_rule_compaction.go 1
 model internal/agent/run.go 3
 model internal/agent/run_phases.go 1
 model internal/agent/summary_merge.go 1
+model internal/connections/health.go 6
 model internal/llm/client.go 10
 model internal/llm/comfyui.go 4
 model internal/llm/native_protocol.go 1
 model internal/probe/discover.go 1
 model internal/probe/probe.go 17
 model internal/tools/image_timing.go 1
-model internal/web/connection_health.go 3
 model internal/web/measure.go 2
-model internal/web/server_connections.go 7
+model internal/web/server_connections.go 4
 model internal/web/skill_author.go 1
 timer cmd/harness/browser_command.go 3
 timer cmd/harness/cron.go 1
@@ -119,6 +119,7 @@ timer internal/broker/device_direct.go 2
 timer internal/broker/dial.go 2
 timer internal/broker/route.go 1
 timer internal/chatstore/watch.go 1
+timer internal/connections/reachability.go 1
 timer internal/cron/cron.go 1
 timer internal/direct/route.go 1
 timer internal/llm/comfyui.go 1
@@ -148,7 +149,6 @@ timer internal/web/broker_session.go 1
 timer internal/web/capture_watch.go 1
 timer internal/web/kokoro.go 1
 timer internal/web/phone_access.go 1
-timer internal/web/reachability.go 1
 timer internal/web/server_core.go 1
 timer internal/web/server_state.go 4
 timer internal/web/telemetry.go 1

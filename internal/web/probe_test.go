@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"harness/internal/config"
+	"harness/internal/connections"
 	"harness/internal/events"
 	"harness/internal/probe"
 )
@@ -226,7 +227,7 @@ func TestDiscoveryNamesRequiredBaseURLWithoutSaving(t *testing.T) {
 func TestModelListedRecognizesLlamaIdentity(t *testing.T) {
 	path := `acme\models\Friendly.gguf`
 	for _, configured := range []string{"Friendly.gguf", "Friendly", path} {
-		if !modelListed(configured, []string{path}) {
+		if !connections.ModelListed(configured, []string{path}) {
 			t.Fatalf("%q did not match %q", configured, path)
 		}
 	}
@@ -234,7 +235,7 @@ func TestModelListedRecognizesLlamaIdentity(t *testing.T) {
 
 func TestFailedProbePreservesPreviousTimestamp(t *testing.T) {
 	connection := &config.Connection{Capabilities: config.Capabilities{ProbedAt: "2026-09-04T12:00:00Z", Server: "llama.cpp"}}
-	caps, findings := failedProbeCapabilities(connection, fmt.Errorf("connection refused"))
+	caps, findings := connections.FailedProbeCapabilities(connection, fmt.Errorf("connection refused"))
 	if caps.ProbedAt != connection.Capabilities.ProbedAt || caps.Server != "llama.cpp" {
 		t.Fatalf("failed probe capabilities=%+v", caps)
 	}
@@ -430,7 +431,7 @@ func TestProbeNonJSONFailuresUseFriendlyRowsAndDiagnosticFindings(t *testing.T) 
 			if err == nil {
 				t.Fatal("probe unexpectedly passed")
 			}
-			_, findings := failedProbeCapabilities(&connection, err)
+			_, findings := connections.FailedProbeCapabilities(&connection, err)
 			if len(findings) != 2 || findings[0] != "probe failed: "+test.want {
 				t.Fatalf("findings=%v", findings)
 			}

@@ -10,11 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"harness/internal/config"
+	"harness/internal/connections"
 	"harness/internal/credential"
 	"harness/internal/events"
 	"harness/internal/llm"
@@ -39,6 +39,23 @@ func servingFacts(path string) map[string]any {
 	}
 	return out
 }
+
+// Activity and configuration events have no network cost. Visible clients
+// request availability for the rows they display.
+func (s *Server) StartConnectionHealth(ctx context.Context) {
+	changes := s.bus.Listen(ctx, "connection health")
+	go func() {
+		for event := range changes {
+			switch event.Type {
+			case events.ConfigChanged:
+				s.checks.Retain(s.ConfigSnapshot().Connections)
+			case events.RunStopped:
+				go s.applyPendingChatModels()
+			}
+		}
+	}()
+}
+
 func (s *Server) connections(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		method(w)
@@ -58,12 +75,12 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "connection not found", "connections")
 			return
 		}
-		remaining, err := s.visibleAvailability(r.Context(), c)
+		remaining, err := s.checks.Visible(r.Context(), c)
 		if err != nil {
 			writeError(w, http.StatusRequestTimeout, "availability check interrupted", "connections")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"next_ms": remaining.Milliseconds(), "health": s.connectionChecks.currentHealth(id)})
+		writeJSON(w, http.StatusOK, map[string]any{"next_ms": remaining.Milliseconds(), "health": s.checks.Current(id)})
 		return
 	}
 	if r.Method == http.MethodPost && strings.HasSuffix(tail, "/check-window") {
@@ -73,7 +90,7 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "connection not found", "connections."+id)
 			return
 		}
-		writeJSON(w, http.StatusOK, s.checkConnectionHealth(r.Context(), *connection))
+		writeJSON(w, http.StatusOK, s.checks.Check(r.Context(), *connection))
 		return
 	}
 	if r.Method == http.MethodPost && strings.HasSuffix(tail, "/duplicate") {
@@ -408,13 +425,13 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		writeConnectionTestFailure(w, id, "chosen model", "choose a listed model and try again", tested.APIKey)
 		return
 	}
-	listed := modelListed(updated.Model, discovered.Models)
+	listed := connections.ModelListed(updated.Model, discovered.Models)
 	if !listed {
 		// the refusal names the field, the value and what is
 		// wanted, and a server that answered with an empty list says THAT rather
 		// than blaming the model -- the operator acme case, where Ollama answered
 		// 200 with no models pulled.
-		modelErr := modelRefusalMessage(updated.Model, discovered.BaseURL, discovered.Models)
+		modelErr := connections.ModelRefusal(updated.Model, discovered.BaseURL, discovered.Models)
 		writeConnectionTestFailure(w, id, "chosen model", modelErr, tested.APIKey)
 		return
 	}
@@ -441,7 +458,7 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 	}
 	duration := max(int(time.Since(started).Milliseconds()), 1)
 	if ok {
-		s.releaseReachableConnection(id)
+		s.checks.ReleaseReachable(id)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "passed", "connection_id": id, "duration_ms": duration, "message": fmt.Sprintf("Test passed in %d ms", duration)})
 }
@@ -587,7 +604,7 @@ func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, i
 	if body.CheckWindow && len(catalog) > 0 {
 		if props, err := client.Props(ctx); err == nil {
 			kind = "llama.cpp"
-			window = availableSlotWindow(props)
+			window = connections.AvailableSlotWindow(props)
 			if len(catalog) == 1 {
 				params = props.DefaultGenerationSettings.Params
 			}
@@ -652,14 +669,14 @@ func (s *Server) recommendConnection(w http.ResponseWriter, r *http.Request, id 
 	if connection.Measurement != nil && connection.Measurement.ContextWindow > 0 {
 		window = connection.Measurement.ContextWindow
 	} else {
-		window = serverContextWindow(r.Context(), connection)
+		window = connections.ServerContextWindow(r.Context(), connection)
 	}
 	// item 356: the measured runs at once is recommended where it differs from what he typed
 	if connection.Measurement != nil && connection.Measurement.RunsAtOnce > 0 && connection.MaxConcurrent > 0 && connection.MaxConcurrent != connection.Measurement.RunsAtOnce {
 		values["max_concurrent"], sources["max_concurrent"] = connection.Measurement.RunsAtOnce, "Eval"
 	}
 	if window > 0 {
-		if ceiling, source := usableContextCeiling(connection.Capabilities); ceiling > 0 && source == "Eval size limit" {
+		if ceiling, source := connections.UsableContextCeiling(connection.Capabilities); ceiling > 0 && source == "Eval size limit" {
 			window = ceiling
 			sources["context.n_ctx"] = "Eval"
 		} else {
@@ -668,98 +685,6 @@ func (s *Server) recommendConnection(w http.ResponseWriter, r *http.Request, id 
 		values["context.n_ctx"] = window
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"values": values, "sources": sources, "message": "Recommended values are unsaved"})
-}
-
-// serverContextWindow is the window the server reports for the connection's model, 0 when it
-// reports none; it never invents one.
-func serverContextWindow(ctx context.Context, connection *config.Connection) int {
-	check, cancel := context.WithTimeout(ctx, time.Duration(max(3, min(connection.RequestTimeoutS, 8)))*time.Second)
-	defer cancel()
-	if entries, err := llm.New(connection).ModelCatalog(check); err == nil {
-		for _, entry := range entries {
-			if entry.ContextLength > 0 && (strings.EqualFold(strings.TrimSpace(entry.ID), strings.TrimSpace(connection.Model)) || len(entries) == 1) {
-				return entry.ContextLength
-			}
-		}
-	}
-	if props, err := llm.New(connection).Props(check); err == nil {
-		return props.DefaultGenerationSettings.NCtx
-	}
-	return 0
-}
-
-func usableContextCeiling(caps config.Capabilities) (int, string) {
-	window := caps.NCtx
-	for _, finding := range caps.Findings {
-		var ceiling int
-		if strings.HasPrefix(finding, "usable ceiling:") && strings.HasSuffix(finding, "tokens set by Eval size limit") {
-			if _, err := fmt.Sscanf(finding, "usable ceiling: %d tokens set by Eval size limit", &ceiling); err == nil && ceiling > 0 && (window == 0 || ceiling < window) {
-				return ceiling, "Eval size limit"
-			}
-		}
-	}
-	if caps.ObservedByteLimit > 0 && hasFindingPrefix(caps.Findings, "usable ceiling:") {
-		byteWindow := caps.ObservedByteLimit / 4
-		if window == 0 || byteWindow < window {
-			return byteWindow, "Eval size limit"
-		}
-	}
-	if window > 0 {
-		return window, "published window"
-	}
-	return 0, ""
-}
-
-func hasFindingPrefix(findings []string, prefix string) bool {
-	for _, finding := range findings {
-		if strings.HasPrefix(finding, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
-func modelListed(configured string, listed []string) bool {
-	configured = strings.TrimSpace(configured)
-	if configured == "" {
-		return false
-	}
-	if len(listed) == 1 {
-		return true
-	}
-	wantBase := strings.TrimSuffix(strings.ToLower(filepath.Base(strings.ReplaceAll(configured, "\\", "/"))), filepath.Ext(configured))
-	for _, candidate := range listed {
-		if strings.EqualFold(strings.TrimSpace(candidate), configured) {
-			return true
-		}
-		base := filepath.Base(strings.ReplaceAll(strings.TrimSpace(candidate), "\\", "/"))
-		stem := strings.TrimSuffix(strings.ToLower(base), filepath.Ext(base))
-		if strings.EqualFold(base, filepath.Base(strings.ReplaceAll(configured, "\\", "/"))) || stem == wantBase {
-			return true
-		}
-	}
-	return false
-}
-func (s *Server) clearProbe(connectionID string, current *probeRun) bool {
-	return s.connectionChecks.clearProbe(connectionID, current)
-}
-
-func failedProbeCapabilities(connection *config.Connection, err error) (config.Capabilities, []string) {
-	caps := connection.Capabilities
-	message := err.Error()
-	detail := ""
-	if friendly, ok := err.(interface {
-		OperatorMessage() string
-		Diagnostic() string
-	}); ok {
-		message, detail = friendly.OperatorMessage(), friendly.Diagnostic()
-	}
-	findings := []string{"probe failed: " + message}
-	if detail != "" {
-		findings = append(findings, "probe detail: "+detail)
-	}
-	caps.Findings = findings
-	return caps, findings
 }
 
 // contextBackground implements the small Context surface while avoiding probe cancellation after the request returns.
@@ -1008,7 +933,7 @@ func preserveAgentOwners(current, next []config.Agent) error {
 }
 
 func clearLegacyLearnedLimits(caps *config.Capabilities) {
-	evalEvidence := hasFindingPrefix(caps.Findings, "usable ceiling:")
+	evalEvidence := connections.HasFindingPrefix(caps.Findings, "usable ceiling:")
 	caps.ObservedMessageLimit = 0
 	if evalEvidence {
 		return
@@ -1246,119 +1171,6 @@ func configField(err error, cfg config.Config) string {
 		return field
 	}
 	return "connections." + cfg.Connections[index].ID + field[end+1:]
-}
-
-// proposedConnectionValues is what the one action learned, offered as SOFT values
-// the operator sees in the fields and can change before saving. and
-// the window is read from what the server publishes -- vLLM's max_model_len
-// on /v1/models, which the probe already fetches -- and where nothing publishes
-// it the field says the value is unverified instead of presenting a guess as a
-// measurement. Nothing here is written to configuration.
-// proposedLabelFor answers the name a connection would have if it were
-// named after what it serves. It is empty when the operator has named the connection
-// himself, and when there is no model to name it after.
-func proposedLabelFor(tested *config.Connection, models []string) string {
-	if tested == nil {
-		return ""
-	}
-	label := strings.TrimSpace(tested.Label)
-	if label != "" && !strings.EqualFold(label, strings.TrimSpace(tested.ID)) {
-		return ""
-	}
-	model := strings.TrimSpace(tested.Model)
-	if model == "" || strings.EqualFold(model, "model") {
-		model = strings.TrimSpace(onlyModel(models))
-	}
-	if model == "" || strings.EqualFold(model, "model") {
-		return ""
-	}
-	// A llama.cpp model is a full GGUF path; the switcher already reduces one to its
-	// basename ) and the label uses the same reduction rather than a
-	// second one.
-	model = strings.TrimSuffix(model, ".gguf")
-	if index := strings.LastIndexAny(model, `/\`); index >= 0 {
-		model = model[index+1:]
-	}
-	return strings.TrimSpace(model)
-}
-
-func (s *Server) proposedConnectionValues(ctx context.Context, tested *config.Connection, models []string) map[string]any {
-	proposed := map[string]any{"model_selected": onlyModel(models), "context_source": "unverified"}
-	// The catalog read is enrichment, not the answer: it is bounded to a few
-	// seconds regardless of the connection request timeout, which defaults to 900,
-	// so a server that does not serve this route cannot delay the one action.
-	catalogCtx, cancel := context.WithTimeout(ctx, min(time.Duration(max(3, tested.RequestTimeoutS))*time.Second, 8*time.Second))
-	defer cancel()
-	published := 0
-	if entries, err := llm.New(tested).ModelCatalog(catalogCtx); err == nil {
-		for _, entry := range entries {
-			if entry.ContextLength <= 0 {
-				continue
-			}
-			if strings.TrimSpace(tested.Model) == "" || strings.EqualFold(strings.TrimSpace(entry.ID), strings.TrimSpace(tested.Model)) || len(entries) == 1 {
-				published = entry.ContextLength
-				break
-			}
-		}
-	}
-	window := published
-	if window == 0 {
-		window = tested.Capabilities.NCtx
-		if window > 0 {
-			proposed["context_source"] = "probed"
-		}
-	} else {
-		proposed["context_source"] = "published"
-	}
-	if window > 0 {
-		proposed["n_ctx"] = window
-		proposed["reasoning_max_tokens"] = config.DefaultReasoningTokenCap
-	}
-	if efforts := tested.Capabilities.ValidEfforts; len(efforts) > 0 {
-		proposed["valid_efforts"] = efforts
-		if !slices.Contains(efforts, tested.Reasoning.Effort) {
-			proposed["effort"] = efforts[len(efforts)/2]
-		}
-	}
-	proposed["reasoning_enabled"] = tested.Capabilities.ReasoningControl != "" && tested.Capabilities.ReasoningControl != "none"
-	// TEST NAMES THE CONNECTION WHEN THE OPERATOR HAS NOT. A connection
-	// is born labelled with its own generated id — "server-2" identifies nothing, at
-	// any width — and the one thing Test learns that would identify it is the model.
-	// It arrives as a PROPOSED value through 2l1's path, which the operator can
-	// accept or overwrite; a label he has touched is never replaced, whatever it
-	// says, and that rule is enforced here and again in the browser.
-	if label := proposedLabelFor(tested, models); label != "" {
-		proposed["label"] = label
-	}
-	return proposed
-}
-
-// onlyModel is the first clause: a server offering exactly one model
-// has that model selected. Anything else is left to the picker, which keeps the
-// previous choice when it is still offered and otherwise stays empty.
-func onlyModel(models []string) string {
-	if len(models) == 1 {
-		return strings.TrimSpace(models[0])
-	}
-	return ""
-}
-
-// modelRefusalMessage names the field, the value and what is wanted.
-// a server that answered with an EMPTY list says that, rather than
-// blaming the model name -- the operator acme case, where Ollama answered 200
-// with no model pulled, and the old wording accused his model of not being served.
-func modelRefusalMessage(model, baseURL string, models []string) string {
-	model = strings.TrimSpace(model)
-	switch {
-	case len(models) == 0 && model == "":
-		return "model is empty, and " + baseURL + " answered but listed no models at all. Pull or load a model on that server, or type the model name by hand."
-	case len(models) == 0:
-		return baseURL + " answered but listed no models at all, so " + strconv.Quote(model) + " cannot be confirmed. Pull or load a model on that server, or keep this name if the server accepts it."
-	case model == "":
-		return "model is empty — choose one of the " + strconv.Itoa(len(models)) + " models this server listed."
-	default:
-		return (&probe.ModelNotListedError{Model: model, Models: models}).OperatorMessage()
-	}
 }
 
 // maskedKeySentinel is what a stored key is shown as. It must never travel back.

@@ -18,13 +18,13 @@ func TestVisibleAvailabilityFreshness528(t *testing.T) {
 	other.ID = "other"
 	s.cfg.Connections = []config.Connection{c, other}
 	now := time.Unix(100, 0)
-	s.connectionChecks.now = func() time.Time { return now }
+	s.checks.Now = func() time.Time { return now }
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	s.StartConnectionHealth(ctx)
 	check := func(want int, remaining time.Duration) {
 		t.Helper()
-		got, err := s.visibleAvailability(ctx, &c)
+		got, err := s.checks.Visible(ctx, &c)
 		if err != nil || got != remaining {
 			t.Fatalf("remaining=%v err=%v", got, err)
 		}
@@ -41,7 +41,7 @@ func TestVisibleAvailabilityFreshness528(t *testing.T) {
 	}
 	check(1, time.Minute)
 	now = now.Add(59 * time.Second)
-	s.realConnectionResult(c.ID, true)
+	s.checks.RealResult(c.ID, true)
 	now = now.Add(time.Second)
 	check(1, 59*time.Second)
 	now = now.Add(59 * time.Second)
@@ -49,13 +49,13 @@ func TestVisibleAvailabilityFreshness528(t *testing.T) {
 	f.mode.Store("down")
 	now = now.Add(time.Minute)
 	check(3, time.Minute)
-	if s.connectionChecks.currentHealth(c.ID).Lamp != "alarm" {
+	if s.checks.Current(c.ID).Lamp != "alarm" {
 		t.Fatal("lost failure")
 	}
 	now = now.Add(time.Minute)
 	f.mode.Store("up")
 	check(4, time.Minute)
-	if s.connectionChecks.currentHealth(c.ID).Lamp != "ready" {
+	if s.checks.Current(c.ID).Lamp != "ready" {
 		t.Fatal("selector did not recover")
 	}
 }
@@ -69,18 +69,18 @@ func TestOlderAvailabilityProbeCannotOverwriteAnswer528(t *testing.T) {
 	c.BaseURL = f.URL
 	s.cfg.Connections = []config.Connection{c}
 	done := make(chan error, 2)
-	check := func() { _, err := s.visibleAvailability(t.Context(), &c); done <- err }
+	check := func() { _, err := s.checks.Visible(t.Context(), &c); done <- err }
 	go check()
 	<-entered
 	go check()
-	s.realConnectionResult(c.ID, true)
+	s.checks.RealResult(c.ID, true)
 	close(allow)
 	for range 2 {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
 	}
-	if h := s.connectionChecks.currentHealth(c.ID); h.Lamp != "ready" {
+	if h := s.checks.Current(c.ID); h.Lamp != "ready" {
 		t.Fatalf("late probe changed lamp: %+v", h)
 	}
 }

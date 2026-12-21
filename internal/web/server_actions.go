@@ -222,11 +222,11 @@ func (s *Server) hostWindow(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) cancelProbes(sessionID string, all bool) {
 	if all {
-		s.connectionChecks.cancelAllProbes()
+		s.checks.CancelAllProbes()
 		return
 	}
 	if item, ok := s.registry.Get(sessionID); ok {
-		s.connectionChecks.cancelProbe(item.ConnectionID)
+		s.checks.CancelProbe(item.ConnectionID)
 	}
 }
 

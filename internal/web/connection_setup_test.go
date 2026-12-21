@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"harness/internal/config"
+	"harness/internal/connections"
 	"harness/internal/llm"
 )
 
@@ -36,15 +37,15 @@ func TestNoConnectionIsSeededWithAModelNamedModel2l1(t *testing.T) {
 }
 
 func TestUsableContextCeilingUsesTheSmallerMeasuredLimit2sv(t *testing.T) {
-	ceiling, source := usableContextCeiling(config.Capabilities{NCtx: 200000, ObservedByteLimit: 400000, Findings: []string{"usable ceiling: 100000 tokens set by Eval size limit"}})
+	ceiling, source := connections.UsableContextCeiling(config.Capabilities{NCtx: 200000, ObservedByteLimit: 400000, Findings: []string{"usable ceiling: 100000 tokens set by Eval size limit"}})
 	if ceiling != 100000 || source != "Eval size limit" {
 		t.Fatalf("ceiling=%d source=%q", ceiling, source)
 	}
-	ceiling, source = usableContextCeiling(config.Capabilities{NCtx: 200000, Findings: []string{"usable ceiling: 100000 tokens set by Eval size limit"}})
+	ceiling, source = connections.UsableContextCeiling(config.Capabilities{NCtx: 200000, Findings: []string{"usable ceiling: 100000 tokens set by Eval size limit"}})
 	if ceiling != 100000 || source != "Eval size limit" {
 		t.Fatalf("saved Eval finding lost: %d %q", ceiling, source)
 	}
-	ceiling, source = usableContextCeiling(config.Capabilities{NCtx: 200000})
+	ceiling, source = connections.UsableContextCeiling(config.Capabilities{NCtx: 200000})
 	if ceiling != 200000 || source != "published window" {
 		t.Fatalf("ceiling=%d source=%q", ceiling, source)
 	}
@@ -85,7 +86,7 @@ func TestThePublishedContextLengthIsRead2l1(t *testing.T) {
 	if len(entries) != 1 || entries[0].ContextLength != 262144 {
 		t.Fatalf("the published window was not read: %+v", entries)
 	}
-	proposed := (&Server{}).proposedConnectionValues(context.Background(), connection, []string{"qwen3.8-flash-next"})
+	proposed := connections.ProposedValues(context.Background(), connection, []string{"qwen3.8-flash-next"})
 	if proposed["context_source"] != "published" {
 		t.Fatalf("the window was not reported as published: %v", proposed)
 	}
@@ -105,7 +106,7 @@ func TestAnUnpublishedWindowIsReportedUnverified2l1(t *testing.T) {
 		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"m"}]}`))
 	}))
 	defer server.Close()
-	proposed := (&Server{}).proposedConnectionValues(context.Background(), &config.Connection{ID: "c", BaseURL: server.URL, Model: "m", RequestTimeoutS: 5}, []string{"m"})
+	proposed := connections.ProposedValues(context.Background(), &config.Connection{ID: "c", BaseURL: server.URL, Model: "m", RequestTimeoutS: 5}, []string{"m"})
 	if proposed["context_source"] != "unverified" {
 		t.Fatalf("an unpublished window was not reported unverified: %v", proposed)
 	}
@@ -117,13 +118,13 @@ func TestAnUnpublishedWindowIsReportedUnverified2l1(t *testing.T) {
 // (a3). A server offering exactly one model has it selected; several are left to
 // the picker, which keeps the previous choice.
 func TestOneModelIsSelectedAndSeveralAreNot2l1(t *testing.T) {
-	if got := onlyModel([]string{"only-one"}); got != "only-one" {
+	if got := connections.OnlyModel([]string{"only-one"}); got != "only-one" {
 		t.Fatalf("a single model was not selected: %q", got)
 	}
-	if got := onlyModel([]string{"a", "b"}); got != "" {
+	if got := connections.OnlyModel([]string{"a", "b"}); got != "" {
 		t.Fatalf("a choice was made for a multi-model server: %q", got)
 	}
-	if got := onlyModel(nil); got != "" {
+	if got := connections.OnlyModel(nil); got != "" {
 		t.Fatalf("a model was invented for a server that listed none: %q", got)
 	}
 }
@@ -133,17 +134,17 @@ func TestOneModelIsSelectedAndSeveralAreNot2l1(t *testing.T) {
 // `{"object":"list","data":null}`, because no model is pulled there. The refusal
 // must say that, not accuse his model of not being served.
 func TestAServerThatListsNoModelsSaysSo2l1(t *testing.T) {
-	message := modelRefusalMessage("", "http://acme:11434", nil)
+	message := connections.ModelRefusal("", "http://acme:11434", nil)
 	for _, want := range []string{"model is empty", "listed no models at all", "Pull or load a model"} {
 		if !strings.Contains(message, want) {
 			t.Fatalf("the empty-list refusal does not say %q: %s", want, message)
 		}
 	}
-	named := modelRefusalMessage("model", "http://acme:11434", nil)
+	named := connections.ModelRefusal("model", "http://acme:11434", nil)
 	if !strings.Contains(named, "listed no models at all") {
 		t.Fatalf("a named model against an empty list still blames the model: %s", named)
 	}
-	chosen := modelRefusalMessage("", "http://server", []string{"a", "b", "c"})
+	chosen := connections.ModelRefusal("", "http://server", []string{"a", "b", "c"})
 	for _, want := range []string{"model is empty", "3 models"} {
 		if !strings.Contains(chosen, want) {
 			t.Fatalf("the choose-one refusal does not say %q: %s", want, chosen)

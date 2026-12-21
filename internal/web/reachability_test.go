@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"harness/internal/config"
+	"harness/internal/connections"
 )
 
 type reachabilityTestTimer struct{ stopped bool }
@@ -24,30 +25,30 @@ func (timer *reachabilityTestTimer) Stop() bool {
 }
 
 func TestReachabilityProbeBackoffIsBoundedAndStopsOnSuccess(t *testing.T) {
-	server := &Server{connectionChecks: newConnectionCheckState()}
+	server := &Server{checks: connections.NewChecks()}
 	var delays []time.Duration
 	var timers []*reachabilityTestTimer
-	server.connectionChecks.reachabilityAfter = func(delay time.Duration, _ func()) operatorTimer {
+	server.checks.After = func(delay time.Duration, _ func()) operatorTimer {
 		timer := &reachabilityTestTimer{}
 		delays = append(delays, delay)
 		timers = append(timers, timer)
 		return timer
 	}
 
-	server.scheduleReachabilityProbe("local")
-	server.scheduleReachabilityProbe("local")
+	server.checks.ScheduleReachability("local")
+	server.checks.ScheduleReachability("local")
 	if len(delays) != 1 || delays[0] != time.Second {
 		t.Fatalf("initial delays=%v", delays)
 	}
-	for index := 0; index < len(reachabilityBackoff)+2; index++ {
-		server.cancelScheduledReachabilityProbe("local")
-		server.completeReachabilityProbe("local", false)
+	for index := 0; index < len(connections.ReachabilityBackoff)+2; index++ {
+		server.checks.CancelScheduledReachability("local")
+		server.checks.CompleteReachability("local", false)
 	}
 	if got := delays[len(delays)-1]; got != 30*time.Second {
 		t.Fatalf("backoff did not cap at 30s: %v", delays)
 	}
-	server.completeReachabilityProbe("local", true)
-	if _, ok := server.connectionChecks.reachability["local"]; ok {
+	server.checks.CompleteReachability("local", true)
+	if _, ok := server.checks.Reachability["local"]; ok {
 		t.Fatal("successful probe left retry state active")
 	}
 	if !timers[len(timers)-1].stopped {
@@ -62,25 +63,25 @@ func TestReachabilityRetryUsesOnlyTheCompletionFreeHealthCheck2qw(t *testing.T) 
 	connection.BaseURL, connection.Model = fixture.server.URL, "beta"
 	server.cfg.Connections = []config.Connection{connection}
 	var callback func()
-	server.connectionChecks.reachabilityAfter = func(_ time.Duration, fn func()) operatorTimer {
+	server.checks.After = func(_ time.Duration, fn func()) operatorTimer {
 		callback = fn
 		return &reachabilityTestTimer{}
 	}
 
 	fixture.mode.Store("down")
-	server.scheduleReachabilityProbe("local")
+	server.checks.ScheduleReachability("local")
 	callback()
-	if server.connectionHealthState()["local"].Lamp != "alarm" || callback == nil {
-		t.Fatalf("failed health retry did not remain scheduled: health=%+v", server.connectionHealthState()["local"])
+	if server.checks.Snapshot()["local"].Lamp != "alarm" || callback == nil {
+		t.Fatalf("failed health retry did not remain scheduled: health=%+v", server.checks.Snapshot()["local"])
 	}
 	fixture.mode.Store("up")
 	callback()
-	if server.connectionHealthState()["local"].Lamp != "ready" {
-		t.Fatalf("successful health retry did not recover: health=%+v", server.connectionHealthState()["local"])
+	if server.checks.Snapshot()["local"].Lamp != "ready" {
+		t.Fatalf("successful health retry did not recover: health=%+v", server.checks.Snapshot()["local"])
 	}
-	server.connectionChecks.reachabilityMu.Lock()
-	_, scheduled := server.connectionChecks.reachability["local"]
-	server.connectionChecks.reachabilityMu.Unlock()
+	server.checks.ReachabilityMu.Lock()
+	_, scheduled := server.checks.Reachability["local"]
+	server.checks.ReachabilityMu.Unlock()
 	if scheduled {
 		t.Fatal("successful health retry left a retry scheduled")
 	}
@@ -135,10 +136,10 @@ func TestModelWindowCheckKeepsRequestedAndVerifiesAfterReload(t *testing.T) {
 	connection.BaseURL, connection.Model, connection.Context.NCtx = fixture.server.URL, "beta", 90000
 	connection.Capabilities.NCtx = 18192
 	server.cfg.Connections = []config.Connection{connection}
-	check := func() connectionHealth {
+	check := func() connections.Health {
 		response := httptest.NewRecorder()
 		server.connection(response, httptest.NewRequest(http.MethodPost, "/api/connections/fixture/check-window", nil))
-		var health connectionHealth
+		var health connections.Health
 		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &health) != nil {
 			t.Fatalf("health check: %d %s", response.Code, response.Body.String())
 		}
@@ -157,14 +158,14 @@ func TestModelWindowCheckKeepsRequestedAndVerifiesAfterReload(t *testing.T) {
 	fixture.window.Store(100000)
 	fixture.mode.Store("up")
 	reloaded := check()
-	if reloaded.Window != 100000 || reloaded.Effective != 90000 || !reloaded.WindowCurrent || server.reportedWindow(&connection) != 100000 {
+	if reloaded.Window != 100000 || reloaded.Effective != 90000 || !reloaded.WindowCurrent || server.checks.ReportedWindow(&connection) != 100000 {
 		t.Fatalf("reloaded server verification: %+v", reloaded)
 	}
 	if saved := server.ConfigSnapshot().Connections[0]; saved.Context.NCtx != 90000 || saved.Capabilities.NCtx != 18192 {
 		t.Fatalf("window check edited settings or probe evidence: %+v", saved.Context)
 	}
 	connection.Model = "gamma"
-	if server.reportedWindow(&connection) != 0 {
+	if server.checks.ReportedWindow(&connection) != 0 {
 		t.Fatal("a window verified for another model was reused")
 	}
 }
@@ -191,8 +192,8 @@ func TestConnectionHealthIsTheServersStateNow2px(t *testing.T) {
 		fixture.mode.Store(row.mode)
 		checked := connection
 		checked.Model, checked.Context.NCtx = row.model, row.nctx
-		server.checkConnectionHealth(context.Background(), checked)
-		health := server.connectionHealthState()["acme"]
+		server.checks.Check(context.Background(), checked)
+		health := server.checks.Snapshot()["acme"]
 		t.Logf("2px health %-17s lamp=%-5s word=%q", row.name, health.Lamp, health.Word)
 		if health.Lamp != row.lamp || health.Word != row.word {
 			t.Errorf("%s: %+v, want %s %q", row.name, health, row.lamp, row.word)
@@ -202,16 +203,16 @@ func TestConnectionHealthIsTheServersStateNow2px(t *testing.T) {
 	fixture.mode.Store("up")
 	server.cfg.Connections = []config.Connection{connection}
 	now := time.Unix(100, 0)
-	server.connectionChecks.now = func() time.Time { return now }
+	server.checks.Now = func() time.Time { return now }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	server.StartConnectionHealth(ctx)
 	refresh := func(want string) {
 		t.Helper()
-		if _, err := server.visibleAvailability(ctx, &connection); err != nil {
+		if _, err := server.checks.Visible(ctx, &connection); err != nil {
 			t.Fatal(err)
 		}
-		if got := server.connectionChecks.currentHealth(connection.ID).Lamp; got != want {
+		if got := server.checks.Current(connection.ID).Lamp; got != want {
 			t.Fatalf("lamp=%s want=%s", got, want)
 		}
 	}
@@ -239,13 +240,13 @@ func TestHealthCheckLeavesAnEmptyContextEmpty2sx(t *testing.T) {
 	connection := runnableTestConnection("local")
 	connection.BaseURL, connection.Model, connection.Context.NCtx = fixture.server.URL, "beta", 0
 	server.cfg.Connections = []config.Connection{connection}
-	server.checkConnectionHealth(context.Background(), connection)
+	server.checks.Check(context.Background(), connection)
 	if got := server.ConfigSnapshot().Connections[0].Context.NCtx; got != 0 {
 		t.Fatalf("health check wrote the server window into saved context: %d", got)
 	}
 	server.cfg.Connections[0].Context.NCtx = 65536
 	for index := 0; index < 10; index++ {
-		server.checkConnectionHealth(context.Background(), server.ConfigSnapshot().Connections[0])
+		server.checks.Check(context.Background(), server.ConfigSnapshot().Connections[0])
 	}
 	if got := server.ConfigSnapshot().Connections[0].Context.NCtx; got != 65536 {
 		t.Fatalf("typed context replaced after ten checks: %d", got)
@@ -259,7 +260,7 @@ func TestHealthCheckLeavesAnEmptyContextEmpty2sx(t *testing.T) {
 	}
 	unknown := newHealthFixture(t, 0)
 	server.cfg.Connections[0].BaseURL, server.cfg.Connections[0].Context.NCtx = unknown.server.URL, 0
-	server.checkConnectionHealth(context.Background(), server.ConfigSnapshot().Connections[0])
+	server.checks.Check(context.Background(), server.ConfigSnapshot().Connections[0])
 	if got := server.ConfigSnapshot().Connections[0].Context.NCtx; got != 0 {
 		t.Fatalf("server publishing no window filled context with %d", got)
 	}

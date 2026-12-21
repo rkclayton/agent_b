@@ -252,7 +252,7 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 		"build":                    buildinfo.Current(),
 		"update":                   s.currentUpdateState(),
 		"broker":                   brokerState,
-		"connection_health":        s.connectionHealthState(),
+		"connection_health":        s.checks.Snapshot(),
 		"model_states":             s.modelStates(),
 		"signature":                s.signingState(),
 		"serving_facts":            servingFacts(filepath.Join(s.roots.Application, "SERVING.md")),

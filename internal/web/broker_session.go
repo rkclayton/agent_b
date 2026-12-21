@@ -18,6 +18,7 @@ import (
 
 	"harness/internal/agent"
 	"harness/internal/broker"
+	"harness/internal/chats"
 	"harness/internal/events"
 	"harness/internal/projection"
 )
@@ -203,7 +204,7 @@ func deviceChatPage(sessions map[string]projection.Snapshot, keep, before string
 			}
 			continue
 		}
-		at, _ := time.Parse(time.RFC3339Nano, cmp.Or(latestChatActivity(value), value.CreatedAt))
+		at, _ := time.Parse(time.RFC3339Nano, cmp.Or(chats.LatestActivity(value), value.CreatedAt))
 		rows = append(rows, deviceListRow{id, at})
 	}
 	slices.SortFunc(rows, deviceListOrder)
@@ -308,15 +309,15 @@ func (l *deviceListed) follow(event events.Event) {
 // deviceListRow is current with the folder and last activity its list row carries.
 func (s *Server) deviceListRow(listed *deviceListed, current projection.Snapshot) projection.Snapshot {
 	row := listed.place(current.ID, func() (row [2]string) {
-		if store := s.chatState.storeSnapshot(); store != nil {
+		if store := s.chats.Store(); store != nil {
 			if entry, found, _ := store.Find(current.ID); found {
-				decorated := s.decorateChatRow(current, entry)
+				decorated := s.chats.DecorateRow(current, entry)
 				row = [2]string{decorated.Folder, decorated.LastActivity}
 			}
 		}
 		return row
 	})
-	current.Folder, current.LastActivity = row[0], cmp.Or(latestChatActivity(current), row[1])
+	current.Folder, current.LastActivity = row[0], cmp.Or(chats.LatestActivity(current), row[1])
 	return s.decorateSchedule(current)
 }
 
@@ -853,8 +854,8 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		}
 		defer unsubscribe()
 		folders := s.decorateChatList(sessions)
-		listed.setArchived(s.archivedChatIDs())
-		s.omitArchivedChats(sessions)
+		listed.setArchived(s.chats.ArchivedIDs())
+		s.chats.OmitArchived(sessions)
 		page, next, _ := deviceChatPage(sessions, "", "", deviceListPage)
 		listed.set(page)
 		listed.know(sessions)
@@ -949,7 +950,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				}
 			}
 			if found {
-				activity := latestTurnActivityPatch(current, patch)
+				activity := chats.LatestTurnActivityPatch(current, patch)
 				if activity != "" && activity != activities[patch.SessionID] {
 					send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", map[string]any{"operation": "activity", "session_id": patch.SessionID, "last_activity": activity})})
 					activities[patch.SessionID] = activity

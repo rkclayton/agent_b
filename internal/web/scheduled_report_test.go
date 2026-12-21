@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"harness/internal/chats"
 	"harness/internal/cron"
 	"harness/internal/events"
 	"harness/internal/projection"
@@ -21,7 +22,7 @@ func TestPhoneProjectsOneCommittedScheduleReport37j(t *testing.T) {
 	server.bus.SetDurableSink(fixture.writers.WriteRecord, store.Apply, store.MarkStale)
 	manager := cron.New(t.TempDir(), nil, nil)
 	server.SetSchedules(manager)
-	owner := scheduleOwner(item)
+	owner := chats.ScheduleOwner(item)
 	reply, err := manager.Apply(t.Context(), cron.Args{Action: "create", Schedule: "daily at 12:00", Prompt: "fixture", Owner: &owner})
 	if err != nil {
 		t.Fatal(err)

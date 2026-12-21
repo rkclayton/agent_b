@@ -470,7 +470,7 @@ func TestArchivedChatIsOmittedFromPhoneListWithoutChangingRowShape2xt(t *testing
 	}
 	rows := server.projector.CurrentSnapshot()
 	server.decorateChatList(rows)
-	server.omitArchivedChats(rows)
+	server.chats.OmitArchived(rows)
 	before, _ := json.Marshal(server.firstScreenSessions(rows, "-"))
 	response := httptest.NewRecorder()
 	server.chatTree(response, httptest.NewRequest(http.MethodPost, "/api/chats/tree", strings.NewReader(`{"action":"archive","id":"`+archived.ID+`"}`)))
@@ -479,7 +479,7 @@ func TestArchivedChatIsOmittedFromPhoneListWithoutChangingRowShape2xt(t *testing
 	}
 	rows = server.projector.CurrentSnapshot()
 	server.decorateChatList(rows)
-	server.omitArchivedChats(rows)
+	server.chats.OmitArchived(rows)
 	after, _ := json.Marshal(server.firstScreenSessions(rows, "-"))
 	if bytes.Contains(after, []byte(archived.ID)) || !bytes.Contains(after, []byte(kept.ID)) {
 		t.Fatalf("archived phone list = %s", after)
@@ -619,7 +619,7 @@ func TestPairedChatParityUsesTheExistingHandlers(t *testing.T) {
 		t.Error("the phone did not reopen the chat")
 	}
 	send("chat.archive", id, 200)
-	if !server.archivedChatIDs()[item.ID] {
+	if !server.chats.ArchivedIDs()[item.ID] {
 		t.Error("the phone did not archive the chat")
 	}
 	archived := send("chat.archived", map[string]any{}, 200)
@@ -627,7 +627,7 @@ func TestPairedChatParityUsesTheExistingHandlers(t *testing.T) {
 		t.Errorf("archived answer = %s", archived.Body)
 	}
 	send("chat.unarchive", id, 200)
-	if server.archivedChatIDs()[item.ID] {
+	if server.chats.ArchivedIDs()[item.ID] {
 		t.Error("the phone did not restore the archive")
 	}
 	server.bus.Publish(events.New(events.MessageAppended, item.ID, "r1", map[string]any{"message": events.Message{ID: "m1", Role: "user", Content: "fixture search"}}))
@@ -2203,7 +2203,7 @@ func TestADevicesChatListArrivesRecentFirstAndPages2wy(t *testing.T) {
 	}
 	// 2wz: its row carries the folder and activity a join row carries.
 	chatStore := chatstore.New(t.TempDir())
-	server.chatState.store = chatStore
+	server.chats.SetStore(chatStore)
 	if _, err := chatStore.AddFolder("", "work"); err != nil {
 		t.Fatal(err)
 	}

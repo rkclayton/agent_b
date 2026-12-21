@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"harness/internal/capture"
+	"harness/internal/chats"
 	"harness/internal/permissionpolicy"
 	"harness/internal/projection"
 	"harness/internal/skills"
@@ -363,13 +364,13 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 		}
 		switch request.Route {
 		case "chat.close":
-			return s.closeChat(asked.SessionID)
+			return chatAnswer(s.chats.Close(asked.SessionID))
 		case "chat.reopen":
-			return s.reopenChat(asked.SessionID)
+			return chatAnswer(s.chats.Reopen(asked.SessionID))
 		case "chat.archive":
-			return s.chatTreeAction(c, chatTreeInput{Action: "archive", ID: asked.SessionID})
+			return chatAnswer(s.chats.Act(c.ctx, chats.TreeInput{Action: "archive", ID: asked.SessionID}, c.paired))
 		}
-		return s.chatTreeAction(c, chatTreeInput{Action: "restore", ID: asked.SessionID})
+		return chatAnswer(s.chats.Act(c.ctx, chats.TreeInput{Action: "restore", ID: asked.SessionID}, c.paired))
 	case "chat.move":
 		var asked struct {
 			SessionID string  `json:"session_id"`
@@ -384,21 +385,21 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 		if s.replay != nil {
 			return replayReply()
 		}
-		return s.chatTreeAction(c, chatTreeInput{Action: "move", ID: asked.SessionID, Folder: *asked.Folder})
+		return chatAnswer(s.chats.Act(c.ctx, chats.TreeInput{Action: "move", ID: asked.SessionID, Folder: *asked.Folder}, c.paired))
 	case "chat.archived":
 		if !decodePhoneFields(body, &struct{}{}) {
 			return problem(http.StatusBadRequest, "an archived list request carries an empty object")
 		}
-		return s.phoneArchivedChats()
+		return chatAnswer(s.chats.Archived())
 	case "chat.delete.all":
-		var asked deleteAllInput
+		var asked chats.DeleteAllInput
 		if !decodePhoneFields(body, &asked) || !asked.Confirm {
 			return problem(http.StatusBadRequest, "Delete all requires an explicit confirmation")
 		}
 		if s.replay != nil {
 			return replayReply()
 		}
-		return s.deleteEveryChat(c, asked)
+		return chatAnswer(s.chats.DeleteAll(c.ctx, asked, c.paired))
 	case "chat.search":
 		var asked struct {
 			Query string `json:"query"`
@@ -406,7 +407,7 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 		if !decodePhoneFields(body, &asked) {
 			return problem(http.StatusBadRequest, "chat search requires only query")
 		}
-		return s.searchChats(c, asked.Query)
+		return chatAnswer(s.chats.Search(asked.Query, c.paired))
 	case "notification.target":
 		// item 344: a tapped phone asks which response its last alert for a chat
 		// was for; the push itself stays {kind, chat_id, notice}.
@@ -454,7 +455,7 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 			}
 		}
 		if request.Route == "chat.create" {
-			return phoneOp(s, c, body, s.createChat)
+			return phoneOp(s, c, body, chatOp(s.chats.Create))
 		}
 		start := request.Route == "model.start"
 		return phoneOp(s, c, body, func(_ caller, in modelControlInput) reply { return s.startOrStopModel(start, in) })
@@ -490,7 +491,7 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 		if request.Route == "chat.rename" {
 			return s.changeChat(c, sessionID, chatChange{Label: &label})
 		}
-		return s.removeChat(sessionID)
+		return chatAnswer(s.chats.Remove(sessionID))
 	case "chat.history":
 		var history struct {
 			SessionID string `json:"session_id"`
@@ -637,7 +638,7 @@ func (s *Server) dispatchChatListPage(request appRequestUnit, live *phoneStreamS
 	if s.projector != nil {
 		sessions = s.projector.CurrentList("-")
 		s.decorateChatList(sessions)
-		s.omitArchivedChats(sessions)
+		s.chats.OmitArchived(sessions)
 	}
 	page, next, ok := deviceChatPage(sessions, "", asked.Before, asked.N)
 	if !ok {

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"harness/internal/agent"
+	"harness/internal/chats"
 	"harness/internal/config"
 	"harness/internal/credential"
 	"harness/internal/cron"
@@ -118,9 +119,8 @@ type Server struct {
 	hostWindowAction    func(string, string) bool
 	appQuit             func()
 	startedAt           string
-	chatState           chatState
+	chats               chats.Chats
 	agentChangeMu       sync.Mutex
-	chatDeleteMu        sync.Mutex
 	fileUndo            *tools.FileUndoStore
 	languageSetup       *tools.LanguageSetup
 	// session-less events a device was not sent, by type (item 2wt).
@@ -162,6 +162,7 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 			return detection.Local(ctx, filepath.Join(roots.Application, "scripts", "detect-local-capabilities.ps1"))
 		},
 	}
+	server.chats.Use(server.chatDeps)
 	server.recorder = recorder.New()
 	server.recorder.SetSink(server.queueRunTelemetry)
 	// the app around the runs, an hour at a time.
@@ -219,9 +220,7 @@ func (s *Server) Close() {
 	if s.statsState != nil {
 		s.statsState.Close()
 	}
-	s.chatState.watchMu.Lock()
-	s.chatState.stopLocked()
-	s.chatState.watchMu.Unlock()
+	s.chats.Stop()
 	s.telemetry.mu.Lock()
 	s.stopTelemetryLocked()
 	s.telemetry.mu.Unlock()
@@ -248,7 +247,7 @@ func (s *Server) SetRegistry(registry *session.Registry) {
 		log.Printf("included skills are unavailable: %v", err)
 	}
 	s.registry = registry
-	s.chatState.reset(filepath.Join(s.profileRoot(), "chats"), registry)
+	s.chats.Reset(filepath.Join(s.profileRoot(), "chats"), registry)
 	s.restoreCaptureIndex(s.captureRoot())
 }
 func (s *Server) SetProfiles(manager *profiles.Manager) { s.profiles = manager }

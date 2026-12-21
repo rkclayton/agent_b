@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"harness/internal/chats"
 	"harness/internal/cron"
 	"harness/internal/events"
 	"harness/internal/session"
@@ -159,7 +160,7 @@ func TestPairedChatFoldersFollowTheDesktopTree37x(t *testing.T) {
 						t.Fatal("legacy root chat missing")
 					}
 					path, _ := item.WorkspaceLocation()
-					if server.relativeChatPath(filepath.Dir(path)) != folder {
+					if server.chats.RelativePath(filepath.Dir(path)) != folder {
 						t.Fatal("legacy creation moved away from the root")
 					}
 					return
@@ -172,7 +173,7 @@ func TestPairedChatFoldersFollowTheDesktopTree37x(t *testing.T) {
 				if !found {
 					t.Fatal("new chat missing from registry")
 				}
-				owner = scheduleOwner(created)
+				owner = chats.ScheduleOwner(created)
 				if _, err := manager.Apply(t.Context(), cron.Args{Action: "create", Schedule: "daily at 12:00", Prompt: "fixture", Owner: &owner}); err != nil {
 					t.Fatal(err)
 				}
@@ -184,10 +185,10 @@ func TestPairedChatFoldersFollowTheDesktopTree37x(t *testing.T) {
 				t.Fatalf("move response or desktop folder differs: %s", response.Body)
 			}
 			workspace, scratch := created.WorkspaceLocation()
-			if !scratch || server.relativeChatPath(filepath.Dir(workspace)) != folder {
+			if !scratch || server.chats.RelativePath(filepath.Dir(workspace)) != folder {
 				t.Fatalf("managed workspace did not follow the chat to %q", folder)
 			}
-			if jobs := manager.Views(); len(jobs) != 1 || jobs[0].Owner == nil || *jobs[0].Owner != storedOwner || scheduleOwner(created) != owner {
+			if jobs := manager.Views(); len(jobs) != 1 || jobs[0].Owner == nil || *jobs[0].Owner != storedOwner || chats.ScheduleOwner(created) != owner {
 				t.Fatal("moving a chat changed its schedule owner")
 			}
 			waitListEvent(t, "move", id, folder)

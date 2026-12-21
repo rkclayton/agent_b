@@ -142,7 +142,7 @@ func (s *Server) submitMessage(c caller, key string, body messageInput) reply {
 		}
 		return errorReply(status, err.Error(), "session_id")
 	}
-	if store := s.chatState.storeSnapshot(); store != nil {
+	if store := s.chats.Store(); store != nil {
 		_ = store.SetArchived(body.SessionID, false)
 	}
 	s.submissions.remember(key, submittedSession, 202, result)

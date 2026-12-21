@@ -198,7 +198,7 @@ func (s *Server) removeListedChat(agentID string, row removalChat) error {
 				return err
 			}
 		}
-		_, warnings, err := s.deleteChat(item)
+		_, warnings, err := s.chats.Delete(item)
 		if err != nil {
 			return err
 		}

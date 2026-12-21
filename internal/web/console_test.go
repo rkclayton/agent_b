@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"harness/internal/agent"
+	"harness/internal/chats"
 	"harness/internal/chatstore"
 	"harness/internal/config"
 	"harness/internal/events"
@@ -250,7 +251,7 @@ func TestChatSearchLocatesTheFirstIdenticalMessageInAnOlderPage(t *testing.T) {
 	appendMessage("later", events.Message{ID: "later-answer", Role: "assistant", Turn: 1, Content: phrase})
 	search := httptest.NewRecorder()
 	server.chatSearch(search, httptest.NewRequest(http.MethodGet, "/api/chats/search?q=identical", nil))
-	var answer struct{ Matches []chatSearchMatch }
+	var answer struct{ Matches []chats.Match }
 	if err := json.Unmarshal(search.Body.Bytes(), &answer); err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +295,7 @@ func TestChatMessageSearchFindsOnlyUserAndAssistantMessages2xu(t *testing.T) {
 		}
 		server.bus.Publish(events.New(events.MessageAppended, chat.ID, "run", map[string]any{"message": events.Message{ID: fmt.Sprintf("message-%d", index), Role: fixture.role, Content: fixture.content}}))
 		if index == 1 {
-			if err := server.chatState.storeSnapshot().SetArchived(chat.ID, true); err != nil {
+			if err := server.chats.Store().SetArchived(chat.ID, true); err != nil {
 				t.Fatal(err)
 			}
 		}

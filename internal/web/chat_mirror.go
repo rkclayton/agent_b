@@ -167,7 +167,7 @@ func writeMirrorMetadata(folder string, metadata chatstore.Metadata) error {
 }
 
 func (s *Server) mirrorMetadata(id string) (chatstore.Metadata, string, error) {
-	store := s.chatState.storeSnapshot()
+	store := s.chats.Store()
 	if store == nil {
 		return chatstore.Metadata{}, "", errors.New("chat storage unavailable")
 	}

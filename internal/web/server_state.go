@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"harness/internal/chats"
 	"harness/internal/config"
 	"log"
 	"maps"
@@ -208,7 +209,7 @@ func (s *Server) desktopFirstScreenSessions(sessions map[string]projection.Snaps
 			value.AgentMemoryContent = ""
 			value.Tools = nil
 		}
-		value.LastActivity = latestChatActivity(value)
+		value.LastActivity = chats.LatestActivity(value)
 		sessions[id] = value
 	}
 	return s.firstScreenSessions(sessions, selected)
@@ -481,7 +482,7 @@ func (s *Server) stateReply(c caller, selected string) reply {
 		total = len(sessions)
 		if phone {
 			s.decorateChatList(sessions)
-			s.omitArchivedChats(sessions)
+			s.chats.OmitArchived(sessions)
 			total = len(sessions)
 			sessions, next, _ = deviceChatPage(sessions, selected, "", deviceListPage)
 			snapshot = s.snapshotWithSessions(s.firstScreenDeviceSessions(sessions, selected), false)
@@ -672,7 +673,7 @@ func (s *Server) projectionSSE(w http.ResponseWriter, r *http.Request, flusher h
 			}
 			s.writeFrame(w, events.New(events.ProjectionPatch, patch.SessionID, "", patch))
 			if current, found := s.projector.CurrentChat(patch.SessionID, false); found {
-				activity := latestTurnActivityPatch(current, patch)
+				activity := chats.LatestTurnActivityPatch(current, patch)
 				if activity != "" && activity != activities[patch.SessionID] {
 					s.writeFrame(w, events.New(events.ChatListPatch, "", "", map[string]any{"operation": "activity", "session_id": patch.SessionID, "last_activity": activity}))
 					activities[patch.SessionID] = activity

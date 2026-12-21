@@ -188,6 +188,7 @@ write internal/agent/tool_window.go 2
 write internal/attachment/attachment.go 1
 write internal/capture/pc.go 2
 write internal/capture/store.go 6
+write internal/chats/lifecycle.go 4
 write internal/chatstore/categories.go 2
 write internal/chatstore/store.go 23
 write internal/chatstore/watch.go 1
@@ -251,7 +252,6 @@ write internal/web/phone_temp_other.go 2
 write internal/web/server_actions.go 1
 write internal/web/server_connections.go 2
 write internal/web/server_core.go 1
-write internal/web/server_sessions.go 4
 write internal/web/server_state.go 1
 write internal/web/skills.go 5
 write internal/workspace/manager.go 3

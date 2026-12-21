@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"harness/internal/chats"
 	"harness/internal/cron"
 	"harness/internal/events"
 	"harness/internal/projection"
@@ -17,15 +18,10 @@ func (s *Server) SetSchedules(manager *cron.Manager) {
 	})
 }
 
-func scheduleOwner(item *session.Session) cron.ChatRef {
-	return cron.ChatRef{ID: item.ID, CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339Nano)}
-}
-
 func (s *Server) WithScheduleOwner(owner cron.ChatRef, action func(*session.Session)) {
-	s.chatDeleteMu.Lock()
-	defer s.chatDeleteMu.Unlock()
+	defer s.chats.LockDeletion()()
 	item, found := s.registry.Get(owner.ID)
-	if found && scheduleOwner(item).CreatedAt == owner.CreatedAt && s.schedules.OwnsCurrentProfile(owner) {
+	if found && chats.ScheduleOwner(item).CreatedAt == owner.CreatedAt && s.schedules.OwnsCurrentProfile(owner) {
 		action(item)
 	}
 }
@@ -50,10 +46,9 @@ func (s *Server) PublishOwnedScheduleReport(job cron.Job, result cron.Result) er
 }
 
 func (s *Server) NotifyOwnedSchedule(owner cron.ChatRef, name string, result cron.Result) {
-	s.chatDeleteMu.Lock()
-	defer s.chatDeleteMu.Unlock()
+	defer s.chats.LockDeletion()()
 	item, found := s.registry.Get(owner.ID)
-	if !found || scheduleOwner(item).CreatedAt != owner.CreatedAt || !s.schedules.OwnsCurrentProfile(owner) {
+	if !found || chats.ScheduleOwner(item).CreatedAt != owner.CreatedAt || !s.schedules.OwnsCurrentProfile(owner) {
 		return
 	}
 	reason := "done"
@@ -151,7 +146,7 @@ func (s *Server) scheduleRequest(w http.ResponseWriter, r *http.Request) {
 		for _, job := range s.schedules.Views() {
 			if job.ID == body.ID && job.Owner == nil && job.RetainedChat != nil {
 				if item, ok := s.registry.Get(job.RetainedChat.ID); ok {
-					_, err = s.schedules.AttachLegacy(body.ID, scheduleOwner(item))
+					_, err = s.schedules.AttachLegacy(body.ID, chats.ScheduleOwner(item))
 					if err == nil {
 						writeJSON(w, http.StatusOK, map[string]any{"jobs": s.scheduleViews()})
 						return

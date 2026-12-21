@@ -51,7 +51,7 @@ func (s *Server) alertTarget(chatID string) reply {
 }
 
 func (s *Server) ChatNoticeStates() (map[string]notifications.ChatNoticeState, error) {
-	stored, err := s.chatState.storeSnapshot().NoticeStates()
+	stored, err := s.chats.Store().NoticeStates()
 	states := make(map[string]notifications.ChatNoticeState, len(stored))
 	for id, state := range stored {
 		states[id] = notifications.ChatNoticeState{Notify: state.Notify, LastUserMessage: state.LastUserMessage}
@@ -60,7 +60,7 @@ func (s *Server) ChatNoticeStates() (map[string]notifications.ChatNoticeState, e
 }
 
 func (s *Server) SetChatNotice(id, mode string, when time.Time) error {
-	return s.chatState.storeSnapshot().SetNotice(id, mode, when)
+	return s.chats.Store().SetNotice(id, mode, when)
 }
 
 func (s *Server) notificationSettings(w http.ResponseWriter, r *http.Request) {

@@ -1,4 +1,4 @@
-package web
+package chats
 
 import (
 	"errors"
@@ -6,9 +6,9 @@ import (
 	"harness/internal/chatstore"
 )
 
-// chatWorkspaceKey is a chat's working folder identity for categories (item
+// workspaceKey is a chat's working folder identity for categories (item
 // 346): "" for a chat in its own folder, which takes chat-level actions only.
-func (s *Server) chatWorkspaceKey(id string) string {
+func (s *Chats) workspaceKey(id string) string {
 	for _, item := range s.registry.ListEntries() {
 		if item.ID == id {
 			if item.Scratch {
@@ -20,9 +20,9 @@ func (s *Server) chatWorkspaceKey(id string) string {
 	return ""
 }
 
-// chatCategories migrates legacy pins and chat-list folders once, then
+// categories migrates legacy pins and chat-list folders once, then
 // resolves each live chat's memberships from its working folder and its own.
-func (s *Server) chatCategories(store *chatstore.Store, entries []chatstore.Entry) (chatstore.CategoryView, map[string]string) {
+func (s *Chats) categories(store *chatstore.Store, entries []chatstore.Entry) (chatstore.CategoryView, map[string]string) {
 	categories := store.Categories()
 	_ = categories.MigrateLegacy(entries, store.Root())
 	existing := make(map[string]bool, len(entries))
@@ -46,9 +46,9 @@ func (s *Server) chatCategories(store *chatstore.Store, entries []chatstore.Entr
 	return view, keys
 }
 
-// chatCategoryAction changes organizational metadata only: no chat, file or
+// categoryAction changes organizational metadata only: no chat, file or
 // working folder moves, and no chat's activity changes.
-func (s *Server) chatCategoryAction(store *chatstore.Store, action, category, name, chat, workspace, from, to string) (map[string]any, error) {
+func (s *Chats) categoryAction(store *chatstore.Store, action, category, name, chat, workspace, from, to string) (map[string]any, error) {
 	categories := store.Categories()
 	switch action {
 	case "category-create":
@@ -64,7 +64,7 @@ func (s *Server) chatCategoryAction(store *chatstore.Store, action, category, na
 	}
 	assignment := chatstore.Assignment{Workspace: workspace, From: from, To: to, NewName: name}
 	if chat != "" {
-		assignment.Workspace, assignment.Chat, assignment.ChatWorkspace = "", chat, s.chatWorkspaceKey(chat)
+		assignment.Workspace, assignment.Chat, assignment.ChatWorkspace = "", chat, s.workspaceKey(chat)
 	}
 	id, err := categories.Assign(assignment)
 	return map[string]any{"operation": action, "category": id, "session_id": chat}, err

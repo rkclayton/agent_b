@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"harness/internal/chats"
 	"harness/internal/events"
 	"harness/internal/projection"
 )
@@ -41,10 +42,10 @@ func TestLatestChatActivityCountsOnlyTurns2rv(t *testing.T) {
 		{Type: events.MessageAppended, TS: "2026-10-07T13:00:00Z", Data: map[string]any{"message": events.Message{Role: "assistant"}}},
 		{Type: events.RunStopped, TS: "2026-10-07T14:00:00Z"},
 	}}
-	if got := latestChatActivity(snapshot); got != "2026-10-07T13:00:00Z" {
+	if got := chats.LatestActivity(snapshot); got != "2026-10-07T13:00:00Z" {
 		t.Fatalf("activity=%s", got)
 	}
-	if got := latestChatActivity(projection.Snapshot{CreatedAt: snapshot.CreatedAt}); got != "" {
+	if got := chats.LatestActivity(projection.Snapshot{CreatedAt: snapshot.CreatedAt}); got != "" {
 		t.Fatalf("empty chat activity=%s", got)
 	}
 }

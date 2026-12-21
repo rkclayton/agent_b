@@ -401,7 +401,7 @@ func (s *Server) resourceProbe() map[string]any {
 		out["data_bytes"], _ = walk(root)
 		out["chats_bytes"], _ = walk(filepath.Join(root, "chats"))
 	}
-	out["chats"] = s.chatState.count()
+	out["chats"] = s.chats.Count()
 	if ram := totalRAM(); ram > 0 {
 		out["ram_bytes"] = ram
 	}

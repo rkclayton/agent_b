@@ -196,7 +196,7 @@ func TestPairedCaptureInboxAndChat354(t *testing.T) {
 	if err := f.registry.Close(f.session.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := server.deleteChat(f.session); err != nil {
+	if _, _, err := server.chats.Delete(f.session); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range copies {

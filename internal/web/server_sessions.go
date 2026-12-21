@@ -2,18 +2,14 @@ package web
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"harness/internal/chatstore"
@@ -22,7 +18,6 @@ import (
 	"harness/internal/permissionpolicy"
 	"harness/internal/projection"
 	"harness/internal/runner"
-	"harness/internal/session"
 	workspaceinfo "harness/internal/workspace"
 )
 
@@ -42,94 +37,10 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, values)
 	case http.MethodPost:
-		pageOp(w, r, s.createChat)
+		pageOp(w, r, chatOp(s.chats.Create))
 	default:
 		method(w)
 	}
-}
-
-type createChatInput struct {
-	Label           string `json:"label"`
-	AgentID         string `json:"agent_id"`
-	ConnectionID    string `json:"connection_id"`
-	SourceSessionID string `json:"source_session_id"`
-	Role            string `json:"role"`
-	Repository      string `json:"repository"`
-	Folder          string `json:"folder"`
-}
-
-func (s *Server) createChat(c caller, body createChatInput) reply {
-	if body.SourceSessionID != "" {
-		if body.Label != "" || body.AgentID != "" || body.ConnectionID != "" || body.Role != "" || body.Repository != "" || body.Folder != "" {
-			return errorReply(400, "source_session_id cannot be combined with overrides", "session")
-		}
-		item, err := s.registry.CreateOperatorLike(body.SourceSessionID)
-		if err != nil {
-			if !strings.Contains(err.Error(), "source session not found") {
-				return errorReply(400, err.Error(), "session")
-			}
-			s.mu.RLock()
-			agentID := s.cfg.DefaultAgentID()
-			s.mu.RUnlock()
-			item, err = s.registry.CreateOperatorRole("", agentID, "", "b")
-			if err != nil {
-				return errorReply(400, err.Error(), "session")
-			}
-		}
-		if s.runner != nil {
-			s.runner.PublishBudget(c.ctx, item)
-		}
-		return jsonReply(201, map[string]any{"session": item.Snapshot()})
-	}
-	if body.ConnectionID != "" {
-		if runnable, reason := s.registry.ConnectionRunnable(body.ConnectionID); !runnable {
-			return errorReply(http.StatusBadRequest, reason, "connection_id")
-		}
-	}
-
-	if body.AgentID == "" {
-		s.mu.RLock()
-		body.AgentID = s.cfg.DefaultAgentID()
-		s.mu.RUnlock()
-	}
-	role := body.Role
-	if role == "" {
-		role = "b"
-	}
-	if runnable, reason := s.registry.AgentRoleRunnable(body.AgentID, role); body.ConnectionID == "" && !runnable {
-		return errorReply(400, reason, "agent_id")
-	}
-	var item *session.Session
-	var err error
-	if body.Folder != "" {
-		if c.paired {
-			defer s.chatState.lockForMutation()()
-			item, err = s.registry.CreateOperatorChatInFolder(body.Label, body.AgentID, body.Folder, body.ConnectionID)
-			if errors.Is(err, chatstore.ErrChatFolder) {
-				return errorReply(http.StatusBadRequest, "chat_folder_invalid", "folder")
-			}
-			if err == nil {
-				path, _ := item.WorkspaceLocation()
-				s.chatState.refreshMutation(item.ID, path)
-			}
-		} else if body.Repository != "" || !filepath.IsAbs(body.Folder) {
-			return errorReply(http.StatusBadRequest, "choose a local folder for this new chat", "folder")
-		} else {
-			item, err = s.registry.CreateWithPickedFolder(body.Label, body.AgentID, body.Folder, body.ConnectionID)
-		}
-	} else if body.Repository != "" {
-		item, err = s.registry.CreateInRepository(body.Label, body.AgentID, body.Repository, body.ConnectionID)
-	} else {
-		item, err = s.registry.CreateOperatorRole(body.Label, body.AgentID, "", role, body.ConnectionID)
-	}
-	if err != nil {
-		return errorReply(400, err.Error(), "session")
-	}
-
-	if s.runner != nil {
-		s.runner.PublishBudget(c.ctx, item)
-	}
-	return jsonReply(201, map[string]any{"session": item.Snapshot()})
 }
 
 // setChatPermissions is one chat's permissions change, for the PC's toggle and a phone's
@@ -233,7 +144,7 @@ func (s *Server) childFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.URL.Query().Get("session")
-	store := s.chatState.storeSnapshot()
+	store := s.chats.Store()
 	if store == nil {
 		writeError(w, 503, "Chat folders are unavailable", "folder")
 		return
@@ -658,7 +569,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(parts) == 2 && parts[1] == "reopen" && r.Method == http.MethodPost {
-		writeReply(w, s.reopenChat(id))
+		writeReply(w, chatAnswer(s.chats.Reopen(id)))
 		return
 	}
 	if len(parts) == 2 && parts[1] == "report" {
@@ -706,7 +617,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	// the existing inverse above. Permanent deletion remains DELETE below and
 	// refuses an open chat.
 	if len(parts) == 2 && parts[1] == "close" && r.Method == http.MethodPost {
-		writeReply(w, s.closeChat(id))
+		writeReply(w, chatAnswer(s.chats.Close(id)))
 		return
 	}
 	if len(parts) != 1 {
@@ -717,7 +628,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		pageOp(w, r, func(c caller, body chatChange) reply { return s.changeChat(c, id, body) })
 	case http.MethodDelete:
-		writeReply(w, s.removeChat(id))
+		writeReply(w, chatAnswer(s.chats.Remove(id)))
 	default:
 		method(w)
 	}
@@ -765,31 +676,6 @@ func (s *Server) chatHistory(c caller, id, entryKey, rawBefore string) reply {
 		"session_id": id, "start": start, "before": before, "total": len(value.Chat),
 		"chat": chat,
 	})
-}
-
-func (s *Server) reopenChat(id string) reply {
-	if err := s.registry.Reopen(id); err != nil {
-		status := http.StatusConflict
-		if strings.Contains(err.Error(), "not found") {
-			status = http.StatusNotFound
-		}
-		return errorReply(status, err.Error(), "session")
-	}
-	return jsonReply(http.StatusOK, map[string]string{"session_id": id})
-}
-
-func (s *Server) closeChat(id string) reply {
-	if err := s.registry.Close(id); err != nil {
-		status := http.StatusConflict
-		if strings.Contains(err.Error(), "not found") {
-			status = http.StatusNotFound
-		}
-		return errorReply(status, err.Error(), "session")
-	}
-	if s.runner != nil {
-		s.runner.LapseSessionGrants(id)
-	}
-	return jsonReply(http.StatusOK, map[string]string{"session_id": id})
 }
 
 type chatChange struct {
@@ -874,9 +760,9 @@ func (s *Server) changeChat(c caller, id string, body chatChange) reply {
 			return errorReply(status, err.Error(), "session")
 		}
 		if stored && item.Snapshot().Scratch {
-			if _, err := s.renameStoredChat(id, *body.Label); err != nil {
+			if _, err := s.chats.Rename(id, *body.Label); err != nil {
 				log.Printf("chat rename: label changed; stored folder kept its name: %v", err)
-			} else if entries, err := s.chatState.storeSnapshot().Scan(); err == nil {
+			} else if entries, err := s.chats.Store().Scan(); err == nil {
 				s.registry.ReconcileChatHomes(entries)
 			}
 		}
@@ -891,205 +777,8 @@ func (s *Server) changeChat(c caller, id string, body chatChange) reply {
 	return jsonReply(200, map[string]any{"session": item.Snapshot()})
 }
 
-func (s *Server) removeChat(id string) reply {
-	item, ok := s.registry.Get(id)
-	if !ok {
-		return errorReply(http.StatusNotFound, "session not found", "session")
-	}
-	// DELETE ON AN OPEN OR RUNNING CHAT IS ONE ACT. "if its live chat
-	// you close the chat then delete it": a running run is stopped, the chat is
-	// closed, and then it is deleted.
-	if s.schedules != nil && s.scheduler != nil {
-		s.scheduler.CancelOwnedSchedules(id)
-	}
-	if item.IsRunning() && s.scheduler != nil {
-		s.scheduler.Stop(id, false)
-	}
-	if !item.Snapshot().Closed {
-		if err := s.registry.Close(id); err != nil {
-			return errorReply(http.StatusConflict, err.Error(), "session")
-		}
-	}
-	// as 2py changed it: the journal, the scratch folder, its
-	// attachments, its history entry and its tab go, and no copy is written;
-	// what the chat produced elsewhere - memory notes and files written
-	// into a repository - is not the chat and stays.
-	inventory, warnings, err := s.deleteChat(item)
-	if err != nil {
-		return errorReply(http.StatusConflict, err.Error(), "session")
-	}
-	return jsonReply(200, map[string]any{"session_id": id, "inventory": inventory, "message": chatDeletionMessage(1, warnings)})
-}
-
-func (s *Server) deleteChat(item *session.Session) (events.SessionInventory, []string, error) {
-	s.chatDeleteMu.Lock()
-	defer s.chatDeleteMu.Unlock()
-	id := item.ID
-	workspace, scratch := item.WorkspaceLocation()
-	captureWorkspace := workspace
-	root := filepath.Join(s.profileRoot(), "chats")
-	if !scratch {
-		if entry, found, _ := chatstore.New(root).Find(id); found {
-			workspace, scratch = entry.Path, true
-		}
-	}
-	var finishFolder func() error
-	var folderErr error
-	if scratch && withinRoot(root, workspace) && !s.sharedChatFolder(workspace, id) {
-		finishFolder, folderErr = chatstore.New(root).PrepareFolderDeletion(workspace, id, item.CreatedAt)
-	}
-	if s.runner != nil {
-		s.runner.LapseSessionGrants(id)
-	}
-	// DELETE DELETES. No export is written; what was said is gone, and
-	// every client — the paired phone included — is told so it drops its copy.
-	var inventory events.SessionInventory
-	remove := func() error {
-		var err error
-		inventory, err = s.registry.Delete(id)
-		return err
-	}
-	var err error
-	if s.schedules == nil {
-		err = remove()
-	} else {
-		err = s.schedules.DeleteOwner(scheduleOwner(item), remove)
-	}
-	if err != nil {
-		return inventory, nil, err
-	}
-	if s.projector != nil {
-		s.projector.Delete(id)
-	}
-	s.bus.Publish(events.New(events.ChatDeleted, "", "", map[string]any{"session_id": id}))
-	var warnings []string
-	if finishFolder == nil || captureWorkspace != workspace {
-		if err := removeCaptureCopies(captureWorkspace, captureCopyOwner(id, item.CreatedAt.UTC().Format(time.RFC3339Nano))); err != nil {
-			warnings = append(warnings, "capture copies could not be removed")
-		}
-	}
-	if s.fileUndo != nil {
-		if err := s.fileUndo.DeleteChat(id); err != nil {
-			log.Printf("chat undo cleanup failed: %v", err)
-			warnings = append(warnings, "undo data could not be removed")
-		}
-	}
-	if finishFolder != nil {
-		folderErr = finishFolder()
-	}
-	if folderErr != nil {
-		name, _ := filepath.Rel(root, workspace)
-		reason := "could not be removed"
-		if runtime.GOOS == "windows" && (errors.Is(folderErr, syscall.Errno(32)) || errors.Is(folderErr, syscall.Errno(33))) {
-			reason = "in use by another program"
-		} else if os.IsPermission(folderErr) {
-			reason = "permission denied"
-		}
-		log.Printf("chat folder cleanup failed: %v", folderErr)
-		warnings = append(warnings, fmt.Sprintf("Folder %q left on disk: %s", filepath.ToSlash(name), reason))
-	}
-	return inventory, warnings, nil
-}
-
-func (s *Server) sharedChatFolder(workspace, id string) bool {
-	root, _ := filepath.EvalSymlinks(workspace)
-	for _, entry := range s.registry.ListEntries() {
-		if entry.ID == id {
-			continue
-		}
-		if withinRoot(workspace, entry.Workspace) {
-			return true
-		}
-		if other, err := filepath.EvalSymlinks(entry.Workspace); err == nil && root != "" && withinRoot(root, other) {
-			return true
-		}
-	}
-	return false
-}
-
-func chatDeletionMessage(count int, warnings []string) string {
-	unit := "chats"
-	if count == 1 {
-		unit = "chat"
-	}
-	return strings.Join(append([]string{fmt.Sprintf("Deleted %d %s", count, unit)}, warnings...), " · ")
-}
-
-func (s *Server) DeleteChatHeadless(id string) error {
-	item, ok := s.registry.Get(id)
-	if !ok {
-		return nil
-	}
-	if !item.IsClosed() {
-		if err := s.registry.Close(id); err != nil {
-			return err
-		}
-	}
-	if _, _, err := s.deleteChat(item); err != nil {
-		return err
-	}
-	return nil
-}
+func (s *Server) DeleteChatHeadless(id string) error { return s.chats.DeleteHeadless(id) }
 
 // RetireScheduledChat preserves the finished run's workspace under the job chat
 // before removing its separate journal and list entry.
-func (s *Server) RetireScheduledChat(runID, jobID string) error {
-	run, runFound := s.registry.Get(runID)
-	job, jobFound := s.registry.Get(jobID)
-	if !runFound || !jobFound || run == job || run.Origin != "scheduled" || job.Origin != "scheduled" || run.IsRunning() {
-		return fmt.Errorf("scheduled chat workspace unavailable")
-	}
-	from, fromScratch := run.WorkspaceLocation()
-	to, toScratch := job.WorkspaceLocation()
-	root, rootErr := filepath.EvalSymlinks(filepath.Join(s.profileRoot(), "chats"))
-	source, fromErr := filepath.EvalSymlinks(from)
-	destination, toErr := filepath.EvalSymlinks(to)
-	if err := errors.Join(rootErr, fromErr, toErr); err != nil {
-		return err
-	}
-	if !fromScratch || !toScratch || source == root || destination == root ||
-		!withinRoot(root, source) || !withinRoot(root, destination) ||
-		withinRoot(source, destination) || withinRoot(destination, source) {
-		return fmt.Errorf("scheduled workspaces must be separate scratch folders")
-	}
-	runMetadata, runErr := chatstore.ReadMetadata(source)
-	jobMetadata, jobErr := chatstore.ReadMetadata(destination)
-	if err := errors.Join(runErr, jobErr); err != nil {
-		return err
-	}
-	if runMetadata.ID != runID || jobMetadata.ID != jobID {
-		return fmt.Errorf("scheduled workspace identity changed")
-	}
-	files, err := os.Open(source)
-	if err != nil {
-		return err
-	}
-	names, readErr := files.Readdirnames(2)
-	closeErr := files.Close()
-	if readErr != nil && readErr != io.EOF {
-		return readErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	if len(names) == 1 && names[0] == chatstore.MetadataFile {
-		return s.DeleteChatHeadless(runID)
-	}
-	folder, err := os.MkdirTemp(destination, "run-")
-	if err != nil {
-		return err
-	}
-	moved := filepath.Join(folder, "workspace")
-	if err := os.Rename(source, moved); err != nil {
-		_ = os.Remove(folder)
-		return err
-	}
-	if err := s.DeleteChatHeadless(runID); err != nil {
-		return errors.Join(err, os.Rename(moved, source))
-	}
-	// The folder is now run output inside the job workspace.
-	if err := os.Remove(filepath.Join(moved, chatstore.MetadataFile)); err != nil && !os.IsNotExist(err) {
-		log.Printf("scheduled workspace metadata cleanup: %v", err)
-	}
-	return nil
-}
+func (s *Server) RetireScheduledChat(runID, jobID string) error { return s.chats.Retire(runID, jobID) }

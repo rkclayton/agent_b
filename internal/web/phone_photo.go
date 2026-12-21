@@ -186,8 +186,7 @@ func (s *Server) knownCaptureDigest(id string) (string, error) {
 }
 
 func (s *Server) attachWaitingPhoto(device string, req appRequestUnit, chatID, photoID, folder string, record capture.Record) []byte {
-	s.chatDeleteMu.Lock()
-	defer s.chatDeleteMu.Unlock()
+	defer s.chats.LockDeletion()()
 	chat, found := s.registry.Get(chatID)
 	if !found {
 		return s.appProblem(req.ID, 404, "photo request unavailable")

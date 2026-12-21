@@ -237,8 +237,7 @@ func (s *Server) sendCapture(device string, req appRequestUnit, r capture.Record
 }
 
 func (s *Server) sendCaptureFrom(device string, req appRequestUnit, r capture.Record, chat, instruction, folder, identity string) ([]byte, bool) {
-	s.chatDeleteMu.Lock()
-	defer s.chatDeleteMu.Unlock()
+	defer s.chats.LockDeletion()()
 	if s.registry == nil || s.scheduler == nil {
 		return s.appProblem(req.ID, 503, "chat runtime unavailable"), false
 	}

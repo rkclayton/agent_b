@@ -3038,6 +3038,9 @@
 .agent-model-table td:first-child,.agent-model-table th:first-child { position:sticky; left:0; z-index:1; background:var(--well); }
 .agent-model-table th:first-child { z-index:3; background:var(--raised-fill); }
 .agent-model-table .setting-row { display:block; margin:0; }
+.agent-model-table .model-name-cell { display:flex; align-items:center; gap:var(--s1); }
+.agent-model-table .model-name-cell > * { flex:none; }
+.agent-model-table .model-name-cell > button { order:-1; }
 .agent-model-table .setting-row > label { display:none; }
 .settings-content .agent-model-table .setting-input {width:auto;field-sizing:content;min-width:6ch;max-width:40ch;text-overflow:ellipsis;}
 .settings-content .agent-model-table input[data-path$=".base_url"]{max-width:56ch;}

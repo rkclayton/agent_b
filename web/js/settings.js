@@ -820,7 +820,7 @@ function placeConfirmPopover() {
   const action = sheet.querySelector(selector);
   const control = action?.closest(".model-action-menu")?.previousElementSibling || action;
   if (!control) return;
-  registerMenu(popover, { anchor: control, align: "end", escapeFocus: () => control, onClose: () => { cancelConfirmation(false); popover.remove(); } });
+  registerMenu(popover, { anchor: control, align: control.closest(".model-name-cell") ? "start" : "end", escapeFocus: () => control, onClose: () => { cancelConfirmation(false); popover.remove(); } });
 }
 
 // the two panels are MOVED between their source holder and the open

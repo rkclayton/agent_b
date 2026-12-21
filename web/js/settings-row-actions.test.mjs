@@ -85,6 +85,6 @@ test("confirmation is one small anchored popover that cancels cleanly", () => {
   assert.match(settings, /data-action="confirm-cancel"/);
   assert.match(settings, /data-action="confirm-proceed"/);
   assert.match(settings, /if \(event\.key === "Escape" && open && confirmPending\) \{ cancelConfirmation\(\); return; \}/);
-	assert.match(settings, /registerMenu\(popover, \{ anchor: control, align: "end", .*onClose: \(\) => \{ cancelConfirmation\(false\); popover\.remove\(\); \} \}\)/, "the shared anchored menu closes without consuming the outside click");
+	assert.match(settings, /registerMenu\(popover, \{ anchor: control, align: control\.closest\("\.model-name-cell"\) \? "start" : "end", .*onClose: \(\) => \{ cancelConfirmation\(false\); popover\.remove\(\); \} \}\)/, "the shared anchored menu closes without consuming the outside click");
 	assert.match(settings, /function cancelConfirmation\(redraw = true\) \{[\s\S]{0,160}confirmPending = null;/, "cancel does not leave things as they were");
 });

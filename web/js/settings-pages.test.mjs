@@ -421,7 +421,7 @@ test("a refused removal expands its row, and a successful one clears the refusal
 test("the shared anchored confirmation follows the control while Settings scrolls", () => {
 	const controller = fs.readFileSync(new URL("settings.js", import.meta.url), "utf8");
 	const anchor = controller.slice(controller.indexOf("function placeConfirmPopover"), controller.indexOf("function returnAdoptedPanels"));
-  assert.match(anchor, /registerMenu\(popover, \{ anchor: control, align: "end"/);
+  assert.match(anchor, /registerMenu\(popover, \{ anchor: control, align: control\.closest\("\.model-name-cell"\) \? "start" : "end"/);
   const menus = fs.readFileSync(new URL("menu-behavior.js", import.meta.url), "utf8");
   assert.match(menus, /root\.addEventListener\("scroll", place, true\)/);
   assert.match(menus, /getBoundingClientRect\(\)/);

@@ -410,7 +410,10 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 			const send = document.createElement("button"); send.type = "button"; send.textContent = "Send"; send.className = "default go";
 			send.onclick = () => { if (answer.value.trim()) options.decide(data.call_id, "", answer.value.trim()); };
 			answer.onkeydown = (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send.click(); } };
-			actions.append(answer, send); content.append(actions); return content;
+			// item 3c8: the x closes the question unanswered and the agent goes on
+			const skip = document.createElement("button"); skip.type = "button"; skip.className = "approval-skip"; skip.textContent = "×"; skip.title = "Skip this question"; skip.setAttribute("aria-label", "Skip this question");
+			skip.onclick = () => options.decide(data.call_id, "deny");
+			actions.append(answer, send); content.append(skip, actions); return content;
 		}
 
 	}

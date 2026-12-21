@@ -595,6 +595,35 @@ func TestAskPausesForTypedOrChoiceAnswerAndNeverPausesUnattended2rj(t *testing.T
 	}
 }
 
+// item 3c8: the x on a question closes it unanswered; the agent reads a fixed line and its run goes on.
+func TestASkippedQuestionTellsTheAgentAndTheRunGoesOn3c8(t *testing.T) {
+	bus := events.NewBus()
+	stream, stop := bus.Subscribe()
+	defer stop()
+	cfg := config.Defaults(t.TempDir())
+	runner := NewRunner(bus, toolpkg.New(toolpkg.NewAsk()), nil, nil, func() config.Config { return cfg })
+	s := &session.Session{ID: "skipped", Role: "b", ToolsEnabled: map[string]bool{"ask": true}, Run: session.RunState{Status: "running"}}
+	done := make(chan toolpkg.CallOutcome, 1)
+	go func() {
+		done <- runner.executeTool(context.Background(), s, "run", "ask-1", "ask", map[string]any{"question": "Pick one", "choices": []any{"First", "Second"}})
+	}()
+	if event := <-stream; event.Type != events.ApprovalRequired {
+		t.Fatalf("question event=%+v", event)
+	}
+	if err := runner.Gate().Decide(s.ID, "ask-1", "deny"); err != nil {
+		t.Fatal(err)
+	}
+	if decided := <-stream; decided.Type != events.ApprovalDecided || decided.Data.(map[string]any)["decision"] != "deny" {
+		t.Fatalf("decision event=%+v", decided)
+	}
+	if outcome := <-done; !outcome.OK || outcome.Content != "The person closed the question without answering." {
+		t.Fatalf("outcome=%+v", outcome)
+	}
+	if status := s.Snapshot().Run.Status; status != "running" {
+		t.Fatalf("run status=%s", status)
+	}
+}
+
 func TestNewApprovalSupersedesExistingSessionDecision(t *testing.T) {
 	bus := events.NewBus()
 	eventCh, unsubscribe := bus.Subscribe()

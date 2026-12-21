@@ -1974,8 +1974,9 @@ function noticeDisclosure(content, entry) {
   return view.root;
 }
 
+// item 3c8: a question closed with the x is decided "deny" and folds up like an answered one
 function answeredQuestion(entry) {
-  return entry?.decision === "answered" && entry.event?.type === "approval.required" && entry.event.data?.kind === "question";
+  return (entry?.decision === "answered" || entry?.decision === "deny") && entry.event?.type === "approval.required" && entry.event.data?.kind === "question";
 }
 
 const suppressedAdvice = new Set();
@@ -2259,8 +2260,9 @@ function noticeContent(session, entry, actionable) {
 		if (answeredQuestion(entry)) {
 			const row = createWorkDisclosure();
 			// item 351: the answer is journaled with the decision and shown after reopen
-			const asked = entry.answer ? `${data.question || ""}\n${entry.answer}` : data.question || "";
-			updateWorkDisclosure(row, `You answered: ${entry.answer || "answered"}`, "", false, asked);
+			const skipped = entry.decision === "deny";
+			const asked = skipped ? [data.question || "", ...(data.choices || [])].join("\n") : entry.answer ? `${data.question || ""}\n${entry.answer}` : data.question || "";
+			updateWorkDisclosure(row, skipped ? "You skipped this question" : `You answered: ${entry.answer || "answered"}`, "", false, asked);
 			row.root.classList.add("chat-answered");
 			setText(row.detail, asked);
 			return row.root;

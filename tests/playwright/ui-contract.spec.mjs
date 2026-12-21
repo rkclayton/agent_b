@@ -974,6 +974,40 @@ test("an answered question shows the answer in plain view 302 3c2", async ({ bro
   }
 });
 
+test("the x on a question skips it and it folds into the chat 3c8", async ({ browser }) => {
+  const folder = "logs/evidence/rel-1.62.628"; await mkdir(folder, { recursive: true });
+  const card = { type: "notice", key: "ask-card", run_id: "run", event: { type: "approval.required", data: { call_id: "ask-1", name: "ask", kind: "question", question: "Which result should be kept?", choices: ["First", "Second", "Both"] } } };
+  const skippedLine = "The person closed the question without answering.";
+  const after = [{ ...card, decision: "deny" }, { type: "tool", key: "tool-ask-1", callID: "ask-1", run_id: "run", name: "ask", args: { question: "Which result should be kept?" }, content: skippedLine, result: { ok: true, ms: 20 } }, { ...fixtureThought, key: "next-step", reasoning: "Going on without an answer." }];
+  for (const width of [304, 1280, 1920]) {
+    const fixture = await thinkingFixture(browser, width);
+    const { page } = fixture;
+    try {
+      await fixture.emit([], false, { run: { status: "running", run_id: "run" }, pending_approval: card });
+      const x = page.getByRole("button", { name: "Skip this question" });
+      await expect(x).toBeVisible();
+      // the x sits in the card's upper right corner, inside the card
+      expect(await x.evaluate(node => { const box = node.getBoundingClientRect(), outer = node.closest(".approval-card").getBoundingClientRect(); return box.right <= outer.right && outer.right - box.right < 12 && box.top - outer.top < 12; })).toBe(true);
+      await page.screenshot({ path: `${folder}/question-with-x-${width}.png` });
+      const sent = [];
+      await page.route("**/api/approve", (route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ status: 200, contentType: "application/json", body: "{}" }); });
+      await x.click();
+      await expect.poll(() => sent).toEqual([{ session_id: "thought", call_id: "ask-1", decision: "deny" }]);
+      await fixture.emit(after, false, { run: { status: "running", run_id: "run" }, pending_approval: null });
+      const row = page.locator(".chat-answered");
+      await expect(row.locator(".chat-work-phrase")).toHaveText("You skipped this question");
+      await row.locator("summary").click();
+      await expect(row.locator(".chat-work-detail")).toHaveText("Which result should be kept?\nFirst\nSecond\nBoth");
+      await page.screenshot({ path: `${folder}/skipped-open-${width}.png` });
+      await fixture.emit(after, true, { run: { status: "idle" }, pending_approval: null });
+      await expect(page.locator(".chat-answered .chat-work-phrase")).toHaveText("You skipped this question");
+      await page.screenshot({ path: `${folder}/skipped-reopened-${width}.png` });
+    } finally {
+      await fixture.context.close();
+    }
+  }
+});
+
 test("finished work keeps same-target calls and thoughts in journal order 303", async ({ browser }, testInfo) => {
   test.setTimeout(90000);
   const fetch = (index) => ({ type: "tool", key: `fetch-${index}`, run_id: "run", name: "fetch_url", args: { url: `https://example.test/page-${index}` }, content: `Result ${index}`, result: { ok: true, ms: 1750 } });

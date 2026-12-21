@@ -145,7 +145,11 @@ test("a question card offers choices and a typed answer", () => {
 	const input = actions.children[3], send = actions.children[4];
 	input.value = "typed answer";
 	send.onclick();
-	assert.deepEqual(decided, [["ask-1", "", "Two"], ["ask-1", "", "typed answer"]]);
+	// item 3c8: the x before the actions closes the question unanswered
+	const skip = card.children.at(-2);
+	assert.equal(skip.attributes["aria-label"], "Skip this question");
+	skip.onclick();
+	assert.deepEqual(decided, [["ask-1", "", "Two"], ["ask-1", "", "typed answer"], ["ask-1", "deny"]]);
 });
 
 // Item 34f: the command confirmation after outside content.

@@ -235,7 +235,10 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .chat-workspace { color: var(--muted); font-size: var(--ct); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 42vw; }
 .chat-workspace.missing { color: var(--alarm); }
 .approval-card { display: grid; gap: 2px; }
-.approval-card.question { color:var(--ink); }
+.approval-card.question { color:var(--ink); position:relative; }
+.approval-card.question > .command-who { padding-inline-end:24px; }
+.approval-card.question > .approval-skip { position:absolute; top:var(--s1); right:var(--s1); width:20px; min-height:20px; height:20px; padding:0; border:0; background:none; color:var(--mute); font-size:calc(var(--ct) * 4 / 3); line-height:1; }
+.approval-card.question > .approval-skip:hover { color:var(--ink); }
 .approval-card > span:first-child { color: var(--alarm); font: var(--ct)/var(--lead-tight) var(--mono); }
 .approval-card.question > span:first-child { color: var(--trace); }
 .approval-card.question > span:nth-of-type(2) { color:var(--mute); }

@@ -568,6 +568,10 @@ func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, cal
 	if wait.scopeKind == approvalQuestion && signal.answer != "" {
 		return signal.answer, nil
 	}
+	// item 3c8: the x on a question closes it unanswered; the run goes on with this line
+	if wait.scopeKind == approvalQuestion && signal.decision == "deny" {
+		return "The person closed the question without answering.", nil
+	}
 	return signal.decision, nil
 }
 

@@ -1,11 +1,11 @@
 {
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "build": {
-    "tag": "v1.80.1",
-    "commit": "4c7cb10198274810d6cc295e9f6ee21fb05f4dd9",
-    "dirty": false
+    "tag": "v1.84.0",
+    "commit": "b51d7a9502d9ee4fa13e45f7c409d2b5496055c4",
+    "dirty": true
   },
-  "source_hash": "dd27d05b63f0cec61ab158cf7f016ee4ceed4aa4403cd9bd0d8d1601a1a87aa6",
+  "source_hash": "972c9ee9d6fabf5accd3b02d9880272139a951f964590b74e74dc9df4c2288fb",
   "runs": [
     {
       "connection": "stand-in model",

@@ -46,8 +46,46 @@ test("the quick check ships off and its tooltip opens on focus, whole", async ({
     }
     await page.setViewportSize({ width: 1280, height: 860 });
     await page.getByRole("switch", { name: "Quick check before confirmations" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click(); // one Save per page (2026-12-18)
     await expect.poll(async () => (await harness.getState()).config.shell.quick_check_untrusted).toBe(true);
     expect(await page.locator("#quick-check-tip").getAttribute("aria-label")).toBe(tip);
+  } finally {
+    await harness.stop();
+  }
+});
+
+// Item 3c0: the experimental "Merge summaries after" row ships off (0), saves with the page's
+// Save, and fits at the three window sizes.
+test("3c0 merge summaries after is an Experimental number, off by default, saved by Save", async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const root = await mkdtemp(join(tmpdir(), "agentb-3c0-"));
+  const exe = join(root, "Agent_b.exe");
+  await run(join(repo, ".tools", "go", "bin", "go.exe"), ["build", "-o", exe, "./cmd/harness"], { cwd: repo, windowsHide: true });
+  const harness = await start({ exe, appRoot: repo, data: join(root, "data") });
+  try {
+    const page = await harness.context.newPage();
+    const { auditLayoutSnapshot, collectLayoutSnapshot } = await import("../layout-gate.mjs");
+    for (const [name, width, height] of [["wide", 1920, 1080], ["standard", 1280, 860], ["smallest", 304, 254]]) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`${harness.base}/chat?setup=skip#settings/advanced`);
+      const box = page.getByRole("spinbutton", { name: "Merge summaries after" });
+      await expect(box).toHaveValue("0");
+      await expect(page.locator(".settings-content")).toContainText("May help a long chat stay coherent through repeated compaction.");
+      await box.scrollIntoViewIfNeeded();
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`merge-summaries-${name}.png`) });
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+    const box = page.getByRole("spinbutton", { name: "Merge summaries after" });
+    await box.fill("10");
+    expect((await harness.getState()).config.context.merge_summaries_after || 0).toBe(0); // nothing saves on its own
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(async () => (await harness.getState()).config.context.merge_summaries_after).toBe(10);
+    await page.reload();
+    await expect(page.getByRole("spinbutton", { name: "Merge summaries after" })).toHaveValue("10");
+    await page.getByRole("spinbutton", { name: "Merge summaries after" }).fill("0");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(async () => (await harness.getState()).config.context.merge_summaries_after || 0).toBe(0);
   } finally {
     await harness.stop();
   }

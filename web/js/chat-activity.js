@@ -73,7 +73,8 @@ export function liveActivityText(session, now = Date.now(), waitingFor = "", sho
     case "dispatch": return withElapsed("dispatching tool call");
     case "execute": return withElapsed("running tool — target unknown");
     case "append": return withElapsed("recording tool result");
-    case "compact": return withElapsed(activity.compaction_reason === "server_size_limit" ? "trimming for server size limit" : "compacting — fitting context to the model window");
+    case "compact": return withElapsed(activity.compaction_reason === "merge_summaries" ? "Reviewing this chat's summaries" // item 3c0
+      : activity.compaction_reason === "server_size_limit" ? "trimming for server size limit" : "compacting — fitting context to the model window");
     case "wait_user": return withElapsed("waiting for you");
     default: return withElapsed("waiting — state unknown");
   }

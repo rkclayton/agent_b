@@ -117,7 +117,11 @@ then every message in order; the `compaction` event says `kind:prune` with `prun
 target, every older result is stubbed and the summary runs over the stubbed older messages, and that crossing says `kind:prune+fresh`. The chat's own model receives exactly the older messages as last sent plus the fixed
 four-heading instruction and may write a hand-off up to 3% of that room, never fewer than 500 tokens. The next context is one harness-role hand-off followed
 by the kept messages in order. If that call errors, refuses, or returns empty, the replacement still happens with a fixed line naming why and pointing to
-`recall`. If it still cannot fit, only the newest turn and user messages remain; a final stop names the fixed prompt, task message, or newest result
+`recall`. Item 3c0, experimental: with `context.merge_summaries_after` above 0 (0 or absent is off and nothing here changes), the summaries already carried
+are not sent again; each is kept as written, newest first after the new hand-off. When that many are carried, the chat's model is sent them oldest first with
+a fixed merge instruction and the `recall` tool (when the chat offers it, and while the merge conversation is under the line), and its one hand-off replaces
+them; `compaction` says `kind:merge` with `merged`, `recalls`, `duration_ms` and `outcome` `merged` or `kept` (a failed or empty merge keeps them and the run
+goes on), and the stage is `compact` with `reason:merge_summaries`. If it still cannot fit, only the newest turn and user messages remain; a final stop names the fixed prompt, task message, or newest result
 and its token size. A token, byte, message-count, or unnamed-window refusal invokes that same action once and retries once; a second refusal stops with the
 server's sentence. `soft_pct` remains accepted and inert. Restore-time stubbing, plan-chat settled spans, the journal, the meter, and ingest-time sizing of
 one tool result are outside this rule and unchanged.
@@ -141,7 +145,7 @@ A canceled request (a Stop) is never classified as unreachable,
 and the closing budget measurement after a stop runs on its own bounded context once the run has returned (item 2fg).
 
 A generation request carries model-visible tools or a structured-output schema, never both. The current transport has no structured-output field:
-agent-loop and reliability-probe requests may carry tools, while compaction and all other probe requests carry neither.
+agent-loop and reliability-probe requests may carry tools, and a summary merge carries `recall` only (item 3c0), while compaction and all other probe requests carry neither.
 
 Capability probing runs only as the first part of Eval and uses `GET /props` (falling back to `GET /v1/models`), `POST /tokenize`, `POST /apply-template`,
 and bounded chat-completion checks. Save, Test, health checks and background work never start or retry it.

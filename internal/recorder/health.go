@@ -113,6 +113,11 @@ func (h *health) observe(eventType string, data map[string]any, at time.Time) {
 			}
 		}
 	case events.Compaction:
+		if word(data["kind"]) == "merge" {
+			// item 3c0: a merge of carried summaries is not an ordinary compaction; its own
+			// fields wait for the broker (telemetry wanted)
+			break
+		}
 		h.compactions++
 		h.compacted = true
 		before := number(data["before"])

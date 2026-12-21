@@ -20,6 +20,11 @@ type OneRuleInput struct {
 	RefusalAttempt      int
 	Summarize           func([]events.Message, int) (string, error)
 	Source              *events.CompactionSummaryData
+	// KeepSummaries is item 3c0 (operator 2026-12-20: "we cant do a copy of a copy of a
+	// copy"): the summaries already carried are kept as written, behind the new one (newest
+	// first, where a restored chat puts a summary), and none is sent to be summarised again.
+	// False is the rule as it was.
+	KeepSummaries bool
 }
 
 type OneRuleResult struct {
@@ -89,23 +94,28 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 			older, kept = splitOneRule(messages, keep)
 		}
 	}
+	var carried []events.Message
+	if in.KeepSummaries {
+		carried, older = CarriedSummaries(older)
+	}
 	request := append(append([]events.Message(nil), older...), events.Message{Role: "user", Content: HandOffInstruction})
 	result.HandOffRequestTokens = tokenSum(request[:len(request)-1]) + estimateTokens(HandOffInstruction)
 	maxSummary := max(500, int(.03*float64(max(0, in.Window-in.Fixed))))
 	text, reason := oneRuleSummary(ctx, request, maxSummary, in.Summarize)
 	handoff := events.Message{ID: handoffID, Role: "harness", Category: "summary", Content: text, Tokens: estimateTokens(text), Estimated: true}
 	result.HandOffTokens = handoff.Tokens
-	result.KeptIDs = messageIDs(kept)
-	result.AfterChangeable = handoff.Tokens + tokenSum(kept)
-	s.ReplaceRunMessages(append([]events.Message{handoff}, kept...))
+	front := append([]events.Message{handoff}, carried...)
+	result.KeptIDs = append(messageIDs(carried), messageIDs(kept)...)
+	result.AfterChangeable = tokenSum(front) + tokenSum(kept)
+	s.ReplaceRunMessages(append(front, kept...))
 	s.RecordCompaction(result.AfterChangeable - result.BeforeChangeable)
 	result.Changed, result.Retry = true, in.RefusalSentence != ""
 	if result.AfterChangeable > in.Window-in.Fixed {
 		priorAfter := result.AfterChangeable
 		kept = newestOneRule(messages, in.Pin)
-		result.AfterChangeable = handoff.Tokens + tokenSum(kept)
-		result.KeptIDs = messageIDs(kept)
-		s.ReplaceRunMessages(append([]events.Message{handoff}, kept...))
+		result.AfterChangeable = tokenSum(front) + tokenSum(kept)
+		result.KeptIDs = append(messageIDs(carried), messageIDs(kept)...)
+		s.ReplaceRunMessages(append(front, kept...))
 		s.RecordCompactionDelta(result.AfterChangeable - priorAfter)
 		result.Stop = oneRuleTooBig(kept, in.Fixed, in.Window, result.AfterChangeable)
 	}
@@ -213,6 +223,24 @@ func newestOneRule(messages []events.Message, pin string) []events.Message {
 }
 
 const fallbackHandOff = "The record can be searched with recall."
+
+// IsSummary is a hand-off a compaction wrote.
+func IsSummary(message events.Message) bool {
+	return message.Role == "harness" && message.Category == "summary"
+}
+
+// CarriedSummaries splits the summaries out of messages, each in its order: newest first
+// (item 3c0).
+func CarriedSummaries(messages []events.Message) (summaries, rest []events.Message) {
+	for _, message := range messages {
+		if IsSummary(message) {
+			summaries = append(summaries, message)
+		} else {
+			rest = append(rest, message)
+		}
+	}
+	return
+}
 
 func oneRuleSummary(ctx context.Context, request []events.Message, limit int, summarize func([]events.Message, int) (string, error)) (string, string) {
 	if summarize == nil {

@@ -152,6 +152,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Server size refusal | The server refuses a request for its byte size, message count or context window. The run ends without changing limits, compacting or retrying for that refusal. | The server's own sentence, verbatim, followed by the estimated prompt size and requested reply size. | connection context | planner, item 2ys, 2zx |
 | Results pruned at the line | At the compaction line, older tool results are at least half of the changeable context. Outside the kept newest work (a quarter of the room), results are removed in order — repeats of a later call and reads since rewritten or read whole, then command output, fetched pages, other reads oldest first, the task's own files last — until the context is at 60% of the line and more than half of it is gone; each becomes one line naming what it was. If the order can free less than a tenth of the room, or cannot reach that target, the summary runs. | `[%s result removed at compaction, %d tokens; recall reads it]`, `[%s %s removed at compaction, %d tokens; recall reads it]` | connection context | planner, item 36m |
 | Compaction when a run ends | A run ends as done and the chat's context is past the model's "Compact when a run ends, from" line (65% of the usable context unless set; blank is off; never above "Compact at"). The chat compacts then, by the same rule as at the line, before the next message is taken. A stopped, failed or waiting run does not. | `run_end` (the chat row reads "run ended past the run-end line") | Settings → Models → server card → model → Compact when a run ends, from | you 2026-12-09 “can we time it to aim for when a turn ends”, item 36n |
+| Summaries merged | Experimental, off unless set. With "Merge summaries after" above 0, a compaction keeps the earlier summaries as written and never summarises them again; once that many are carried, the chat's model merges them into one, reading back into the chat with recall where they leave a gap. A failed merge keeps them and the run goes on. | "Reviewing this chat's summaries" while it runs; the chat row "<n> summaries merged into one · <k> recalls" or "<n> summaries kept · merge failed" | Settings → About → Experimental → Merge summaries after | you 2026-12-20 “take the last 10 summaries, read them all and make it 1 summary, read back in chat to fill gaps as needed. use recall tool”, item 3c0 |
 | Older results on restore | A retained result predates the latest user message anchored by a run. The restored context holds a stub while the journal retains the original. | `[elided: %s %s, %d tokens]` | retained-chat restore | not asked for; found 2026-11-29 |
 | Answer cut off | Output that reached its limit or ceiling is kept and marked. When thinking consumes the full output limit before an answer, the stop detail names that limit. | `[truncated]` | connection context | not asked for; found 2026-11-29 |
 | Chat authorship | Recall names the author of each message. Internal notes stay separate from your words and the agent’s replies. Recovery refers to message IDs without repeating your words. A partial read alone does not keep an old task open. | Recall author | always | you 2026-12-15 “agent b put a harness note in a chat, thought it was from me and answered it”, item 38s |
@@ -196,15 +197,15 @@ cmd/harness 1635 b0ebee97566efb5870677fffa6b8dbd753ea965eaabbaad5bc9e6e453741211
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1827 24c594968db6cc4182a13a9fcde4392a51f55fa527997022841f03aade4279fe
+internal/agent 1846 e2138d420d45c472a68035e9194bf447e28e64e86a856997c3b6d17c213f0fb9
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1115 c3c2899393ea7f09290211f28b51dcc84ce2fc1ad455acd1c5e4ff6c4a3f7886
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/chatstore 332 dc240d06e81447724e098d9b0bcd916dd609be185142eebcc1b7d0c9ccd57c32
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
-internal/config 517 a02d1381bae6d44c099ffee059f7f25fb7516acead88ca7241b7bc6bba8b271b
-internal/context 98 ce8fa9a5aaf5e5b69270cdd819dc8844d2f5372e722b0295162ac2998e50f064
+internal/config 518 5ffe12dd43e03cea63ac3e7cc20917f0cbd4330ac7c7239fdc0b2bbbca85988c
+internal/context 100 630c467c5b73748f6683de731158a2fe506c91696a7c10de1069de13932710ad
 internal/credential 432 b7c42a72fa21ad174bd617cfdadd4bda80dcb55fe9a02b82cc5d99ba5b421e21
 internal/cron 304 216f34b96ca0c75161f10d879819aa9736947bb2cc48ea395e67ac4f0bcf2367
 internal/delivery 55 f89a66b1c416b3db429b988e238201c481183d637ddf5dd27b988035f7c236a5
@@ -229,7 +230,7 @@ internal/permissionpolicy 16 e428529c4d97ff1d3c88d702bd1e6a9fa3467304aeb8568839a
 internal/runner 446 18e6005b5bd844103db86216a991eb71608e00d15e46769e22561a0058dbf3b6
 internal/projectorpins 147 2bcb3de2c55df558ec4c2fb752681b66f96f269db19d0c01d00effb3e02ac822
 internal/quietproc 11 c2346112392b5bec3dcaec831af3b8a2d19ceb3a41b3760dbbbedb6a7483de6f
-internal/recorder 111 5e7502633399f3ab70bd48786b51bfe6e60e2c38a766e37a04ca9e3dbfea6e3e
+internal/recorder 112 a5df3694aa1c0e4e7170fb23564e228adfbc265ab86fee8fdf61de1edf3b8e58
 internal/session 668 11115a7eca757c627a801ef32b19d1fa09f2b5879eaa667dcecadd709513ca77
 internal/signing 36 7fa2c46c790ae7c3a1503f57f19595ae386dd078b6ad9cba66eb25c59c1764f7
 internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe1062678b6

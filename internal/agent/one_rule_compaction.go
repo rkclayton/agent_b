@@ -60,6 +60,7 @@ func (x *runState) compactAt(line float64, trigger string, used int) contextmgr.
 		Used: used, Window: window, Fixed: fixed,
 		SummaryPct: line, Pin: x.s.RunPin(),
 		HandOffID: x.r.id("m"), Source: &source,
+		KeepSummaries: x.mergeSummariesAfter() > 0,
 	}
 	input.Summarize = func(records []events.Message, maxTokens int) (string, error) {
 		x.recheckSummary = true
@@ -102,6 +103,7 @@ func (x *runState) compactAt(line float64, trigger string, used int) contextmgr.
 		x.saveRecovery()
 		x.journalRecovery()
 	}
+	x.maybeMergeSummaries(result, line)
 	return result
 }
 

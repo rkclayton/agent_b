@@ -20,6 +20,7 @@ import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 import { chooseSettingsAgent, editAgent, mountPanels, settingsAgentID, unmountPanels } from "./app.js";
 import { listRegisteredFolders } from "./repositories.js";
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
+import { renderMergeSummariesRow } from "./settings-experimental.js";
 
 const sheet = document.getElementById("settings-page");
 let kokoro, kokoroRequested = false, kokoroTimer, kokoroLoading = false;
@@ -670,7 +671,7 @@ function render(force = false) {
     storage: () => renderWorkspacePage(settingsPageContext(active)),
     about: () => {
       const context = settingsPageContext(active);
-      return renderAboutPage(context) + renderEffectivePromptEntry() + renderSecurityPage("advanced", active, context);
+      return renderAboutPage(context) + renderEffectivePromptEntry() + renderSecurityPage("advanced", active, context) + renderMergeSummariesRow(context);
     },
     session: () => renderSecurityPage("session", active, settingsPageContext(active)),
   };
@@ -1063,7 +1064,7 @@ function controlKey(node) {
 // in sectionLabels and so cannot be the active section at all -- and left Agents
 // and Notifications, which an operator reaches from the nav, saying nothing. The
 // test was written second and found it.
-export const perProfileSections = new Set(["agents", "appearance", "notifications"]);
+export const perProfileSections = new Set(["agents", "appearance", "notifications", "about"]); // about: item 3c0 merge_summaries_after is under context
 
 // separate d connection is configured at all. It decides what the section SHOWS.
 // probePhaseLine turns one discovery attempt into the phase the operator is waiting

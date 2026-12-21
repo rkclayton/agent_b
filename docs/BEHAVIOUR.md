@@ -9,6 +9,7 @@
 | A request needs exact token accounting | The request messages and tool definitions go to the model server's template renderer. It may also receive the rendered text or individual text for token counts and a short calibration sample. | Accounting mode controls whether estimates can be used. Chat shows the count and its source. |
 | Add a model | Discovery reads published generation values from the server. Ollama supplies these through /api/show for the selected model. | Settings shows each source. Save waits up to 1.2 seconds for a pending model list. |
 | Compaction needs a summary | Selected earlier messages and a hand-off instruction go to the run's model server. The summary uses the connection’s non-thinking sampling settings. | Chat shows the compaction. The context threshold controls when it begins. |
+| Summaries are merged (experimental, item 3c0) | The chat's carried summaries and a merge instruction go to the run's model server, with the recall tool; the results of the recalls it asks for go too. | Chat shows the merge. Settings → About → Experimental → Merge summaries after; 0 is off. |
 | You choose Test, Eval or connect in Setup | The server receives model-list and metadata checks and short synthetic test messages. Eval can send sample tools, documents or images to check support. Its measurement uses sample task briefs. | Test, Eval and Setup. Probe mode controls Eval coverage. |
 | You choose Check again in Models | The app reads the configured server's model list and slot metadata. Its observed window updates the live budget while the requested size stays saved. | Models shows the last verified window, when it was checked, and the resulting input and output budgets. |
 | A saved job runs | The saved job text and its selected skill instructions go to the assigned model server. | Schedules. Open Sent to the model under a completed job's message. |
@@ -88,6 +89,7 @@ model internal/agent/command_check.go 1
 model internal/agent/one_rule_compaction.go 1
 model internal/agent/run.go 3
 model internal/agent/run_phases.go 1
+model internal/agent/summary_merge.go 1
 model internal/llm/client.go 10
 model internal/llm/comfyui.go 4
 model internal/llm/native_protocol.go 1

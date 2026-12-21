@@ -1149,7 +1149,7 @@ func projectCompaction(next Snapshot, data map[string]any) Snapshot {
 			}
 		}
 	}
-	if kind := stringValue(data["kind"]); kind == "summarize" || kind == "fresh" || kind == "prune+fresh" {
+	if kind := stringValue(data["kind"]); kind == "summarize" || kind == "fresh" || kind == "prune+fresh" || kind == "merge" {
 		removed := map[string]bool{}
 		for _, id := range stringValues(data["affected_ids"]) {
 			removed[id] = true

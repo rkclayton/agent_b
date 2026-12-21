@@ -2171,7 +2171,13 @@ function noticeContent(session, entry, actionable) {
   else if (event.type === "compaction") {
     const counts = `${data.before || 0} → ${data.after || 0} tokens`;
     const pruned = data.pruned_results ? ` · ${data.pruned_results} results, ${data.pruned_tokens || 0} tokens removed` : "";
-    if (data.trigger === "byte_limit_trim") content.textContent = `trimmed ${data.trimmed_results || 0} old result(s) · removed ${formatBytes(data.bytes_removed || 0)} · server size limit`;
+    if (data.kind === "merge") { // item 3c0: the carried summaries merged into one, or kept when the merge failed
+      const recalls = `${data.recalls || 0} ${data.recalls === 1 ? "recall" : "recalls"}`;
+      content.textContent = data.outcome === "merged"
+        ? `${data.merged} summaries merged into one · ${recalls} · ${counts}`
+        : `${data.merged} summaries kept · ${{ empty: "empty merge", error: "merge failed" }[data.fallback_reason] || "merge failed"}`;
+    }
+    else if (data.trigger === "byte_limit_trim") content.textContent = `trimmed ${data.trimmed_results || 0} old result(s) · removed ${formatBytes(data.bytes_removed || 0)} · server size limit`;
     else if (data.kind === "prune") {
       content.textContent = `compacted · ${counts}${pruned}`;
       const files = compactionFilesSummary(data); // item 36m: opened, the files with no read left

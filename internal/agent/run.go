@@ -364,6 +364,7 @@ func connectionWithProfileThinking(connection config.Connection, profile config.
 	}
 	return connection
 }
+
 // connectionWithChatThinking applies the chat's own thinking level (item 3by) to one step's copy of
 // the connection. A level the model does not offer is ignored. On a server that takes a thinking
 // budget, low, medium and high send a quarter, half and all of the model's ceiling.
@@ -1399,9 +1400,18 @@ func (r *Runner) callDetailed(ctx context.Context, s *session.Session, name stri
 }
 
 func (r *Runner) stage(s *session.Session, runID string, turn int, name string, fn func()) {
+	r.stageReason(s, runID, turn, name, "", fn)
+}
+
+// stageReason is stage with the reason the status line names (item 3c0: "merge_summaries").
+func (r *Runner) stageReason(s *session.Session, runID string, turn int, name, reason string, fn func()) {
 	start := time.Now()
 	r.setFlightStage(s.ID, runID, turn, name)
-	r.bus.Publish(events.New(events.Stage, s.ID, runID, map[string]any{"stage": name, "state": "enter", "turn": turn, "ms": 0}))
+	enter := map[string]any{"stage": name, "state": "enter", "turn": turn, "ms": 0}
+	if reason != "" {
+		enter["reason"] = reason
+	}
+	r.bus.Publish(events.New(events.Stage, s.ID, runID, enter))
 	if s.ParentSessionID != "" {
 		r.bus.PublishTransient(events.New(events.DelegatedUsage, s.ParentSessionID, runID, map[string]any{"child_id": s.ID, "ref": helperReference(s), "status": "running", "stage": name, "turn": turn, "live": true}))
 	}

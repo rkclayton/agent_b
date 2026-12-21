@@ -202,9 +202,16 @@ export function runEndClock(ended) {
   const clock = { hour: "numeric", minute: "2-digit" };
   return ended.toDateString() === new Date().toDateString() ? ended.toLocaleTimeString([], clock) : ended.toLocaleString([], { month: "short", day: "numeric", ...clock });
 }
+// item 3ca: a token count as the grey line says it: 640, 8.5K, 200K, 1.2M
+export function shortTokens(value) {
+  const count = Math.max(0, Number(value) || 0);
+  const [scaled, unit] = count >= 999_500 ? [count / 1e6, "M"] : count >= 1000 ? [count / 1000, "K"] : [count, ""];
+  return (unit && scaled < 100 ? Math.round(scaled * 10) / 10 : Math.round(scaled)) + unit;
+}
+
 function turnEndLine(view, entry, stepsMS, actions) {
   const line = view.endLine ||= Object.assign(document.createElement("div"), { className: "chat-turn-end" });
-  const parts = view.endParts ||= { state: document.createElement("span"), time: document.createElement("span"), at: document.createElement("time"), dots: [0, 1].map(() => Object.assign(document.createElement("span"), { className: "chat-turn-end-dot", textContent: "·" })) };
+  const parts = view.endParts ||= { state: document.createElement("span"), time: document.createElement("span"), at: document.createElement("time"), tokens: document.createElement("span"), dots: [0, 1, 2].map(() => Object.assign(document.createElement("span"), { className: "chat-turn-end-dot", textContent: "·" })) };
   const outcome = entry.outcome || {}, reason = outcome.reason || "done";
   const state = reason === "done" ? "" : stoppedByYou.has(reason) ? "stopped" : "ended";
   setText(parts.state, !state ? "Done" : state === "stopped" ? "Stopped by you" : stopLine({reason}));
@@ -217,7 +224,13 @@ function turnEndLine(view, entry, stepsMS, actions) {
     setAttribute(parts.at, "datetime", ended.toISOString());
     setAttribute(parts.at, "title", ended.toLocaleString([], { dateStyle: "full", timeStyle: "medium" }));
   }
-  reconcileChildren(line, [parts.state, parts.dots[0], parts.time, known && parts.dots[1], known && parts.at, actions].filter(Boolean));
+  // item 3ca: what the turn wrote ends the line; a server that reported no usage shows nothing
+  const usage = outcome.usage, written = Number(usage?.written) || 0;
+  if (written) {
+    setText(parts.tokens, `${shortTokens(written)} tokens`);
+    setAttribute(parts.tokens, "title", `wrote ${shortTokens(written)} · read ${shortTokens(usage.sent)}${Number(usage.cached) ? ` (${shortTokens(usage.cached)} from cache)` : ""}`);
+  }
+  reconcileChildren(line, [parts.state, parts.dots[0], parts.time, known && parts.dots[1], known && parts.at, written && parts.dots[2], written && parts.tokens, actions].filter(Boolean));
   return line;
 }
 

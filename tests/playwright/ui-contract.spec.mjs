@@ -975,6 +975,37 @@ test("an answered question shows the answer in plain view 302 3c2", async ({ bro
   }
 });
 
+test("the turn-end line ends with the tokens the turn wrote 3ca", async ({ browser }) => {
+  const folder = "logs/evidence/rel-1.62.630"; await mkdir(folder, { recursive: true });
+  const turn = (run, text, usage) => [
+    { type: "user", key: `ask-${run}`, run_id: run, text: `Question ${run}` },
+    { type: "agent", key: `reply-${run}`, run_id: run, text, done: true },
+    { type: "notice", key: `stop-${run}`, run_id: run, event: { type: "run.stopped", data: { reason: "done", time: { total_ms: 192000, model_ms: 190000 }, ...(usage ? { usage } : {}) } } },
+  ];
+  const turns = [...turn("long", "A long answer.", { sent: 412345, cached: 380000, written: 8549, cache_unknown: 0 }), ...turn("short", "Short.", { sent: 1200, cached: 0, written: 640, cache_unknown: 1 }), ...turn("bare", "No usage.", null)];
+  for (const width of [304, 1280, 1920]) {
+    const fixture = await thinkingFixture(browser, width);
+    const { page } = fixture;
+    try {
+      for (const done of [false, true]) {
+        await fixture.emit(turns, done, { run: { status: "idle", last_run_id: "bare" } });
+        const lines = page.locator(".chat-turn-end");
+        await expect(lines).toHaveCount(3);
+        await expect(lines.nth(0)).toContainText(/Done\s*·\s*3 min.*·\s*8\.5K tokens$/);
+        await expect(lines.nth(0).getByText("8.5K tokens")).toHaveAttribute("title", "wrote 8.5K · read 412K (380K from cache)");
+        await expect(lines.nth(1)).toContainText(/·\s*640 tokens$/);
+        await expect(lines.nth(1).getByText("640 tokens")).toHaveAttribute("title", "wrote 640 · read 1.2K");
+        await expect(lines.nth(2)).not.toContainText("tokens");
+        const failures = await page.evaluate(collectLayoutSnapshot, "body").then(auditLayoutSnapshot);
+        expect(failures.filter(({ element }) => element.includes("chat-turn-end"))).toEqual([]);
+      }
+      await page.screenshot({ path: `${folder}/turn-end-tokens-${width}.png` });
+    } finally {
+      await fixture.context.close();
+    }
+  }
+});
+
 test("the x on a question skips it and it folds into the chat 3c8", async ({ browser }) => {
   const folder = "logs/evidence/rel-1.62.628"; await mkdir(folder, { recursive: true });
   const card = { type: "notice", key: "ask-card", run_id: "run", event: { type: "approval.required", data: { call_id: "ask-1", name: "ask", kind: "question", question: "Which result should be kept?", choices: ["First", "Second", "Both"] } } };

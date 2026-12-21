@@ -284,40 +284,6 @@ test("stored credential consent switch and idle hours persist 2ye", async () => 
  await toggle.click();await expect(page.locator('[data-path="credentials.idle_hours"]')).toHaveCount(0);await page.close();
 });
 
-test("stored login uses the existing Credentials row 2yd", async () => {
-  test.setTimeout(120_000);
-  const page=await harness.context.newPage({viewport:{width:1280,height:860}});
-  await page.route('**/api/broker/status',route=>route.fulfill({json:{state:'not paired',log_path:'C:\\Data\\logs\\pairing.log'}}));
-  await page.goto(`${harness.base}/chat`);await openSettings(page);await page.locator('.settings-nav [data-id="credentials"]').click();
-  const openLogin = async () => {
-    await page.locator('[data-action="credential-open-add"]').click();
-    await page.locator('#credential-kind').selectOption("login");
-  };
-  await openLogin();
-  await expect(page.locator('#credential-login-password')).toHaveAttribute('type','password');
-  await page.locator('#credential-login-name').fill('example-login');
-  await page.locator('#credential-login-origins').fill('someone@example.org:22');
-  await page.locator('#credential-login-password').fill('planted-login-secret');
-  let sent;
-  await page.route('**/api/credentials', route => {
-    if (route.request().method() !== "POST") return route.continue();
-    sent = route.request().postDataJSON();
-    return route.fulfill({json:{credentials:[{name:'example-login',kind:'login',origin:'someone@example.org:22',stored_at:'2026-11-16'}]}});
-  });
-  await page.locator('[data-action="credential-login-add"]').click();
-  expect(sent).toMatchObject({action:'add_login',name:'example-login',origins:['someone@example.org:22'],secret:'planted-login-secret'});
-  const row = page.getByRole("row").filter({hasText:"example-login"});
-  await expect(row).toContainText('someone@example.org:22');
-  await expect(page.locator('#credential-login-password')).toHaveCount(0);
-  await openLogin();
-  await expect(page.locator('#credential-login-password')).toHaveValue('');
-  const folder='logs/evidence/rel-1.62.215/captures';await mkdir(folder,{recursive:true});
-  // A live Settings refresh can detach a retained screenshot node; capture the viewport,
-  // Resolve and measure in one browser task so no detached node can report zero width.
-  for(const width of [304,1280,1920]){await page.setViewportSize({width,height:width===304?254:width===1920?1080:860});await row.scrollIntoViewIfNeeded();await page.screenshot({path:`${folder}/stored-${width}.png`});await page.evaluate(()=>document.querySelector('#credential-login-name').scrollIntoView({block:"center"}));await page.screenshot({path:`${folder}/login-${width}.png`});await page.screenshot({path:`${folder}/row-context-${width}.png`});expect(await page.evaluate(()=>document.querySelector('#credential-login-name').getBoundingClientRect().width)).toBeGreaterThanOrEqual(100);await page.evaluate(()=>document.querySelector('#credential-login-password').scrollIntoView({block:"center"}));await page.screenshot({path:`${folder}/password-${width}.png`});const findings=auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'.settings-content'));await writeFile(`${folder}/layout-${width}.json`,JSON.stringify(findings));expect(findings).toEqual([]);}
-  await page.close();
-});
-
 test("the Profiles editor has no persistent PowerShell row 30d", async () => {
   const captures = join(repo, "logs", "evidence", "rel-1.62.271", "profiles");
   await mkdir(captures, { recursive: true });

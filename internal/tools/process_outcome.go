@@ -230,11 +230,6 @@ func (b *lockedBuffer) readProcess(offset int64, tail, live bool) processRead {
 			}
 		}
 	}
-	for _, secret := range b.loginSecrets {
-		if secret != "" {
-			out = []byte(strings.ReplaceAll(string(out), secret, "[redacted]"))
-		}
-	}
 	read.text = sanitizeProcessOutput(string(out))
 	return read
 }

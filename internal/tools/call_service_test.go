@@ -1118,7 +1118,6 @@ func TestAStoredKeyCannotBeObtained30c(t *testing.T) {
 	})
 	rows["read the store's files"] = seen(stored)
 	shell := NewShell(processTestShell())
-	shell.SetLoginVault(vault)
 	out := shell.CallDetailed(ctx, &session.Session{Workspace: root}, map[string]any{"command": "Get-ChildItem env: | ForEach-Object { $_.Name + '=' + $_.Value }"})
 	rows["read the shell's environment"] = seen(out.Content)
 	// Covering a value a listed service sends back encoded would take a new scan; the

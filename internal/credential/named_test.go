@@ -2,6 +2,7 @@ package credential
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -11,57 +12,6 @@ import (
 	"testing"
 	"time"
 )
-
-func TestLoginBound2yd(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("DPAPI")
-	}
-	v := NewVault(t.TempDir())
-	for i := 0; i < 256; i++ {
-		if e := v.PutLogin(fmt.Sprintf("login-%d", i), "someone", "example.org", fmt.Sprint(i+1), "fixture-secret"); e != nil {
-			t.Fatal(e)
-		}
-	}
-	if e := v.PutLogin("overflow", "someone-else", "example.org", "22", "fixture-secret"); e == nil {
-		t.Fatal("unbounded logins")
-	}
-	v.LoginName("someone", "example.org", 256)
-	start := time.Now()
-	for i := 0; i < 10000; i++ {
-		name, e := v.LoginName("someone", "example.org", 256)
-		if e != nil || name != "login-255" {
-			t.Fatal(name, e)
-		}
-	}
-	t.Logf("full bound=256; 10000 indexed binding lookups=%s", time.Since(start))
-	const wakeIndex = 42
-	type subscription struct {
-		changed <-chan struct{}
-		cancel  func()
-	}
-	var waits [256]subscription
-	for i := range waits {
-		waits[i].changed, waits[i].cancel = v.Changes("login", "", fmt.Sprintf("someone@example.org:%d", i+1))
-	}
-	start = time.Now()
-	v.NotifyChanged("login-42")
-	t.Logf("one credential completion with 256 waiting addresses=%s", time.Since(start))
-	for i, wait := range waits {
-		woke := false
-		select {
-		case <-wait.changed:
-			woke = true
-		default:
-		}
-		if woke != (i == wakeIndex) {
-			t.Errorf("waiter %d woke=%t", i, woke)
-		}
-		wait.cancel()
-	}
-	if len(v.waiting) != 0 {
-		t.Fatal("credential subscriptions were retained after cancellation")
-	}
-}
 
 func TestSSHHostsFromIncludesAndCurrentConfig39p(t *testing.T) {
 	root := t.TempDir()
@@ -105,9 +55,6 @@ func TestOldCredentialRecordsAndSignInCachesArePreserved2zi(t *testing.T) {
 	if err := v.Put("fixture-key", "https://api.example.test", "", "fixture-key-value"); err != nil {
 		t.Fatal(err)
 	}
-	if err := v.PutLogin("fixture-login", "someone", "example.org", "22", "fixture-password"); err != nil {
-		t.Fatal(err)
-	}
 	if err := v.PutEntra("fixture-entra", "https://identity.example.test", "fixture-tenant", "fixture-client", []string{"fixture.read"}); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +69,7 @@ func TestOldCredentialRecordsAndSignInCachesArePreserved2zi(t *testing.T) {
 		}
 	}
 	entries, err := v.List()
-	if err != nil || len(entries) != 4 {
+	if err != nil || len(entries) != 3 {
 		t.Fatalf("entries=%d err=%v", len(entries), err)
 	}
 	legacy := make(map[string]Entry)
@@ -144,14 +91,8 @@ func TestOldCredentialRecordsAndSignInCachesArePreserved2zi(t *testing.T) {
 			t.Fatalf("retrieved entry=%+v err=%v", entry, err)
 		}
 	}
-	if err := v.PutLoginOrigins("fixture-login", []string{"someone@example.org:22", "someone@second.example.org:2222"}, "fixture-password"); err != nil {
+	if err := v.Put("fixture-second-key", "https://second.example.test", "", "fixture-key-value"); err != nil {
 		t.Fatal(err)
-	}
-	if _, err := v.LoginPassword("fixture-login", "someone", "second.example.org", 2222); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := v.LoginPassword("fixture-login", "someone", "third.example.org", 22); err == nil {
-		t.Fatal("unlisted login address was accepted")
 	}
 	for _, cache := range []*Store{ms, google} {
 		data, err := cache.Read()
@@ -165,48 +106,48 @@ func TestOldCredentialRecordsAndSignInCachesArePreserved2zi(t *testing.T) {
 	}
 }
 
-func TestStoredLogin2yd(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("DPAPI")
-	}
-	v := NewVault(t.TempDir())
-	if err := v.PutLogin("example-login", "someone", "example.org", "", "planted-login-secret"); err != nil {
-		t.Fatal(err)
-	}
-	entries, err := v.List()
-	if err != nil || len(entries) != 1 || entries[0].Kind != "login" || entries[0].Origin != "someone@example.org:22" {
-		t.Fatalf("listing: %v %v", entries, err)
-	}
-	data, _ := json.Marshal(entries)
-	if strings.Contains(string(data), "planted-login-secret") {
-		t.Fatal("secret in listing")
-	}
-	name, err := v.LoginName("someone", "example.org", 22)
-	if err != nil || name != "example-login" {
-		t.Fatal(name, err)
-	}
-	for _, values := range [][3]string{{"someone-else", "example.org", "22"}, {"someone", "other.example", "22"}, {"someone", "example.org", "23"}} {
-		port := 22
-		if values[2] == "23" {
-			port = 23
-		}
-		if n, _ := v.LoginName(values[0], values[1], port); n != "" {
-			t.Fatal("mismatched login")
-		}
-	}
-	if err = v.Delete("example-login"); err != nil {
-		t.Fatal(err)
-	}
-	if n, _ := v.LoginName("someone", "example.org", 22); n != "" {
-		t.Fatal("deleted login")
-	}
-}
-
 // Item 2nv (a): STORAGE and DESTINATION ENFORCEMENT are two parts with a narrow seam, and
 // these are their cases. Storage keeps a secret the way the rest of this package already
 // does — a per-name blob under the data root, user scope — and adds only the record of
 // what it is bound to. Enforcement never touches storage at all: it is given an origin and
 // a URL and answers.
+
+// item 3c5: a saved SSH password login left by an earlier version is deleted, record and
+// secret, and nothing else is touched.
+func TestSavedSSHLoginsArePurged3c5(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows protects the fixture records")
+	}
+	v := NewVault(t.TempDir())
+	if err := v.Put("fixture-key", "https://api.example.test", "", "fixture-key-value"); err != nil {
+		t.Fatal(err)
+	}
+	store, err := v.store("fixture-login")
+	if err != nil || store.Write([]byte("fixture-password")) != nil {
+		t.Fatal(err)
+	}
+	records, err := v.readRecords()
+	if err != nil {
+		t.Fatal(err)
+	}
+	records["fixture-login"] = Entry{Name: "fixture-login", Kind: "login", Origin: "someone@example.org:22"}
+	if err := v.writeRecords(records); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := v.PurgeLogins(); removed != 1 || err != nil {
+		t.Fatalf("removed=%d err=%v", removed, err)
+	}
+	entries, err := v.List()
+	if err != nil || len(entries) != 1 || entries[0].Name != "fixture-key" {
+		t.Fatalf("entries=%+v err=%v", entries, err)
+	}
+	if _, err := store.Read(); !errors.Is(err, ErrNotStored) {
+		t.Fatalf("the login secret was kept: %v", err)
+	}
+	if removed, err := v.PurgeLogins(); removed != 0 || err != nil {
+		t.Fatalf("second start removed=%d err=%v", removed, err)
+	}
+}
 
 func TestAnOriginIsSchemeHostAndPort2nv(t *testing.T) {
 	for raw, want := range map[string]string{

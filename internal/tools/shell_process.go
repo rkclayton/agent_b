@@ -61,7 +61,7 @@ func gitNoninteractiveEnv(environment []string) []string {
 
 func startHarnessProcessWithInput(executable string, argv []string, workspace string, input []byte, output *lockedBuffer) (runningShellProcess, error) {
 	cmd := exec.Command(executable, argv...)
-	cmd.Env = gitNoninteractiveEnv(childCommandEnvironment(append(os.Environ(), output.loginEnv...), output.childEnv))
+	cmd.Env = gitNoninteractiveEnv(childCommandEnvironment(os.Environ(), output.childEnv))
 	cmd.Dir = workspace
 	setupProcess(cmd)
 	if input != nil {

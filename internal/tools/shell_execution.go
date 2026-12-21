@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"harness/internal/config"
-	"harness/internal/credential"
 	"harness/internal/hostplatform"
 	"harness/internal/session"
 )
@@ -46,7 +45,6 @@ type Shell struct {
 	cfg             config.Shell
 	workspace       string
 	fileCoordinator *FileCoordinator
-	loginVault      *credential.Vault
 }
 
 func NewShell(cfg config.Shell) *Shell { return &Shell{cfg: cfg} }
@@ -68,8 +66,6 @@ func (s *Shell) Schema() map[string]any {
 	properties := map[string]any{
 		"command":   map[string]any{"description": "Command text to execute in the working folder.", "type": "string"},
 		"timeout_s": map[string]any{"description": "Execution time limit in seconds; omit for the configured command timeout.", "type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS},
-		"ssh_login": map[string]any{"type": "object", "description": "Saved password login for a direct SSH connection. Its approved destination must match.",
-			"properties": map[string]any{"system": map[string]string{"type": "string", "description": "System the user named"}, "name": map[string]string{"type": "string", "description": "Saved password credential name from lookup"}}, "required": []string{"system", "name"}},
 		"deliverables": deliverablesSchema(), "purpose": purposeSchema(), "intent": commandIntentSchema()}
 	addDirectLaunchSchema(properties)
 	return map[string]any{"type": "object", "properties": properties}
@@ -134,22 +130,6 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 	if denied := deniedCommand(command, cfg.Deny); denied != "" {
 		return CallDetail{Err: failuref(FailureDenied, "command blocked by deny list entry %q", denied)}
 	}
-	s.mu.RLock()
-	loginVault := s.loginVault
-	s.mu.RUnlock()
-	if selection, present := args["ssh_login"]; present {
-		if item == nil || item.Role != "b" || item.ReadGrant != "" {
-			return CallDetail{Err: failuref(FailureDenied, "named SSH login requires the active desktop chat")}
-		}
-		name, rejected := selectedPasswordLogin(ctx, loginVault, command, selection)
-		if rejected != nil {
-			return CallDetail{Err: declareCause(rejected.Err, FailureInvalidArgs), Metadata: rejected.Metadata}
-		}
-		if newLoginCall == nil {
-			return CallDetail{Err: failuref(FailureNotFound, "saved SSH password login is unavailable on this platform")}
-		}
-		ctx = context.WithValue(ctx, selectedSSHLoginKey{}, name)
-	}
 	timeout := commandTimeout(args["timeout_s"], cfg)
 	// PowerShell 7 when the host has it, else 5.1 with the model's
 	// top-level chain operators rewritten, so `a && b` works either way.
@@ -175,40 +155,17 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 	if err := confirmOperatorExecution(ctx, cfg, item, OperatorInvocation{Tool: "shell", Workspace: workspace, Executable: host.Executable, Arguments: argv, Args: args}); err != nil {
 		return CallDetail{Err: declareCause(err, FailureDenied)}
 	}
-	var login loginCall
-	if loginVault != nil && newLoginCall != nil {
-		var loginErr error
-		loginCtx := ctx
-		if DirectSSHCommand(command) {
-			loginCtx = context.WithValue(ctx, directSSHKey{}, true)
-		}
-		login, loginErr = newLoginCall(loginCtx, loginVault, output)
-		if loginErr != nil {
-			return CallDetail{Err: declareCause(loginErr, FailureInternal)}
-		}
-		if login != nil {
-			output.loginEnv = login.Environment()
-			defer func() { login.Close(); detail = login.Result(detail) }()
-		}
-	}
 	changes := beginCommandChanges(ctx, workspace, command, args)
-	if login == nil {
-		var observed string
-		observed, output.steps = prepareCommandSteps(command, host.Version != "", observesPowerShellCommand(cfg.Command), false)
-		if observed != command {
-			argv[len(argv)-1] = powerShellUTF8Output + observed
-		}
+	var observed string
+	observed, output.steps = prepareCommandSteps(command, host.Version != "", observesPowerShellCommand(cfg.Command), false)
+	if observed != command {
+		argv[len(argv)-1] = powerShellUTF8Output + observed
 	}
 	process, err = startHarnessProcess(host.Executable, argv, workspace, output)
 	if err != nil {
 		detail = CallDetail{Err: declareCause(err, FailureInternal), Metadata: mergeCommandOutcome(nil, CommandOutcome{State: "launch_failed"})}
 		annotateCommandOutcome(&detail, item, args, command, workspace, commandExecutionScope(workspace, host.Executable, commandActor()), nil)
 		return CallDetail{Err: detail.Err, Metadata: detail.Metadata}
-	}
-	if login != nil {
-		if p, ok := process.(interface{ PID() int }); ok {
-			login.Arm(p.PID())
-		}
 	}
 	detail = waitShellProcess(ctx, process, timeout, cfg, output)
 	annotateCommandOutcome(&detail, item, args, command, workspace, commandExecutionScope(workspace, host.Executable, commandActor()), nil)
@@ -450,9 +407,7 @@ func cleanConsoleOutput(value string) string {
 type lockedBuffer struct {
 	limitReached    chan struct{}
 	inheritedOutput bool // written before Wait returns
-	loginEnv        []string
 	childEnv        map[string]string
-	loginSecrets    []string
 	mu              sync.Mutex
 	b               bytes.Buffer
 	ring            []byte
@@ -512,11 +467,6 @@ func (b *lockedBuffer) Write(p []byte) (int, error) {
 	}
 	b.total += int64(len(p))
 	observer := b.observer
-	// No live output after a login is released: a remote server may reflect it,
-	// including across writes. The final bounded output is scrubbed before use.
-	if len(b.loginSecrets) > 0 {
-		observer = nil
-	}
 	line := ""
 	if observer != nil {
 		chunk := strings.ReplaceAll(strings.ToValidUTF8(string(p), "�"), "\r", "")
@@ -545,30 +495,17 @@ func (b *lockedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if len(b.ring) == 0 {
-		value := b.b.String()
-		for _, secret := range b.loginSecrets {
-			value = strings.ReplaceAll(value, secret, "[redacted]")
-		}
-		return value
+		return b.b.String()
 	}
 	value := string(b.ringBytes())
 	if b.capture {
 		head := b.b.String()
 		if omitted := b.total - int64(b.b.Len()+b.size); omitted > 0 {
-			if len(b.loginSecrets) > 0 {
-				return ""
-			}
 			// Keep a truncation marker on its own line so reported line
 			// windows can never join fragments into an apparent whole line.
 			value = fmt.Sprintf("\n[output capture limit %d bytes; %d bytes retained, %d omitted]\n", 2*shellCaptureHalfBytes, b.b.Len()+b.size, omitted) + value
 		}
 		value = head + value
-	}
-	for _, secret := range b.loginSecrets {
-		value = strings.ReplaceAll(value, secret, "[redacted]")
-	}
-	if !b.capture && len(b.loginEnv) > 0 && b.total > int64(b.size) {
-		value = fmt.Sprintf("[... %d output bytes omitted at the 1 MiB capture bound ...]\n", b.total-int64(b.size)) + value
 	}
 	return value
 }
@@ -614,13 +551,9 @@ func shellOutput(value string, cfg config.Shell, buffer *lockedBuffer) string {
 	}
 	buffer.mu.Lock()
 	omitted := buffer.total - int64(buffer.b.Len()+buffer.size)
-	login := len(buffer.loginSecrets) > 0
 	buffer.mu.Unlock()
 	if buffer.capture && omitted > 0 {
 		detail := fmt.Sprintf("output capture limit %d bytes; %d bytes omitted", 2*shellCaptureHalfBytes, omitted)
-		if login {
-			detail += "; captured output withheld after sign-in"
-		}
 		result = strings.TrimSpace("[" + detail + "]\n" + result)
 	}
 	return result

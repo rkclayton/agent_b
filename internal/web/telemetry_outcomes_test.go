@@ -106,7 +106,7 @@ func TestRunOutcomesFollowTheDocument380(t *testing.T) {
 		{"sign_in", true, http.StatusOK, "microsoft", "completed", "none"},
 		{"sign_in", false, http.StatusBadRequest, "google", "failed", "refused"},
 		{"key", false, http.StatusBadRequest, "none", "failed", "invalid_input"},
-		{"login", false, http.StatusInternalServerError, "none", "failed", "storage"},
+		{"key", false, http.StatusInternalServerError, "none", "failed", "storage"},
 	} {
 		record := credentialSetupRecord(c.kind, c.microsoft, c.status, 7*time.Second)
 		if record["provider"] != c.provider || record["outcome"] != c.outcome || record["failure_class"] != c.class || record["elapsed_seconds"] != int64(7) {

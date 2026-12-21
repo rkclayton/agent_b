@@ -90,7 +90,12 @@ func (a *harnessApp) wireTools() {
 	vault := credential.NewVault(a.paths.Data)
 	callServiceTool.SetVault(vault)
 	callServiceTool.SetResultSource(a.web.VisualizationSource) // item 348: ids from a retained result
-	shellTool.SetLoginVault(vault)
+	// item 3c5: saved SSH passwords are no longer kept; one left by an earlier version goes now
+	if removed, err := vault.PurgeLogins(); err != nil {
+		log.Printf("saved SSH passwords could not be removed: %v", err)
+	} else if removed > 0 {
+		log.Printf("removed %d saved SSH password logins; AgentB no longer stores SSH passwords", removed)
+	}
 	entraManager := entra.New(vault)
 	callServiceTool.SetTokenProvider("entra", entraManager)
 	googleManager := googleidentity.New(vault)

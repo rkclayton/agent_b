@@ -290,7 +290,6 @@ type GoogleDefinition struct {
 type Vault struct {
 	root             string
 	mu               sync.Mutex
-	logins           map[string]Entry
 	secretReads      atomic.Uint64
 	entries          map[string]Entry
 	waiting          map[chan struct{}]credentialDestination
@@ -311,9 +310,6 @@ type credentialDestination struct{ kind, name, origin string }
 // Changes subscribes before the call checks readiness. Releasing the
 // subscription removes it even when the tool finishes without waiting.
 func (v *Vault) Changes(kind, name, origin string) (<-chan struct{}, func()) {
-	if kind == "login" {
-		origin = normalizeStoredLoginAddress(origin)
-	}
 	changed := make(chan struct{})
 	v.mu.Lock()
 	v.waiting[changed] = credentialDestination{kind, name, origin}
@@ -360,9 +356,6 @@ func (v *Vault) MatchHTTPS(origin string) (Entry, bool) {
 		}
 		v.byOrigin = make(map[string]Entry)
 		for _, entry := range records {
-			if entry.Kind == "login" {
-				continue
-			}
 			for _, address := range entry.Destinations() {
 				if _, repeated := v.byOrigin[address]; repeated {
 					v.byOrigin[address] = Entry{}
@@ -468,19 +461,12 @@ func (v *Vault) readRecords() (map[string]Entry, error) {
 		if entry.Kind == "sign-in" && (entry.Provider == "entra" || entry.Provider == "google") {
 			entry.Kind = entry.Provider
 		}
-		if entry.Kind == "login" {
-			entry.Origin = normalizeStoredLoginAddress(entry.Origin)
-			for index, address := range entry.Origins {
-				entry.Origins[index] = normalizeStoredLoginAddress(address)
-			}
-		}
 		records[name] = entry
 	}
 	return records, nil
 }
 
 func (v *Vault) writeRecords(records map[string]Entry) error {
-	v.logins = nil
 	v.entries = nil
 	v.byOrigin = nil
 	v.defaultMicrosoft = Entry{}
@@ -525,161 +511,6 @@ func (v *Vault) lookup(name string) (Entry, error) {
 		return Entry{}, fmt.Errorf("no credential named %q is stored", name)
 	}
 	return entry, nil
-}
-
-// Login metadata is indexed once; password requests read one DPAPI record.
-func (v *Vault) loginIndex() error {
-	if v.logins != nil {
-		return nil
-	}
-	records, err := v.readRecords()
-	if err != nil {
-		return err
-	}
-	v.logins = make(map[string]Entry)
-	for _, entry := range records {
-		if entry.Kind == "login" {
-			for _, origin := range entry.Destinations() {
-				v.logins[origin] = entry
-			}
-		}
-	}
-	return nil
-}
-
-func loginOrigin(user, host, port string) (string, error) {
-	if port == "" {
-		port = "22"
-	}
-	n, err := strconv.Atoi(port)
-	if err != nil || n < 1 || n > 65535 || user == "" || host == "" || strings.ContainsAny(user, "@\r\n\x00 /\\") || strings.ContainsAny(host, "@\r\n\x00 /\\") {
-		return "", errors.New("a login needs a user, host and port from 1 to 65535")
-	}
-	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
-		host = "[" + host + "]"
-	}
-	return user + "@" + strings.ToLower(host) + ":" + strconv.Itoa(n), nil
-}
-
-func normalizeStoredLoginAddress(raw string) string {
-	user, target, hasUser := strings.Cut(raw, "@")
-	portAt := strings.LastIndex(target, ":")
-	if hasUser && portAt > 0 {
-		if normalized, err := loginOrigin(user, target[:portAt], target[portAt+1:]); err == nil {
-			return normalized
-		}
-	}
-	return raw
-}
-
-func (v *Vault) PutLogin(name, user, host, port, password string) error {
-	origin, err := loginOrigin(user, host, port)
-	if err != nil {
-		return err
-	}
-	return v.PutLoginOrigins(name, []string{origin}, password)
-}
-
-func (v *Vault) PutLoginOrigins(name string, values []string, password string) error {
-	origins, err := normalizeCredentialOrigins(values, func(raw string) (string, error) {
-		parsed, err := url.Parse("ssh://" + strings.TrimPrefix(strings.TrimSpace(raw), "ssh://"))
-		if err != nil || parsed.User == nil || parsed.User.String() != parsed.User.Username() || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
-			return "", errors.New("enter a login address as user@host or user@host:port")
-		}
-		host := parsed.Hostname()
-		if strings.Contains(host, ":") {
-			host = "[" + host + "]"
-		}
-		return loginOrigin(parsed.User.Username(), host, parsed.Port())
-	})
-	if err != nil {
-		return &FieldError{"origin", err}
-	}
-	if password == "" || len(password) > 16384 || strings.ContainsAny(password, "\x00\r\n") {
-		return &FieldError{"secret", errors.New("a login needs a single-line password")}
-	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if err = v.loginIndex(); err != nil {
-		return err
-	}
-	store, err := v.store(name)
-	if err != nil {
-		return err
-	}
-	records, err := v.readRecords()
-	if err != nil {
-		return err
-	}
-	if old, ok := records[name]; ok && old.Kind != "login" {
-		return &FieldError{"name", errors.New("that name belongs to another credential kind")}
-	}
-	if err := checkDestinationBindings(records, name, origins); err != nil {
-		return err
-	}
-	existingOrigins := 0
-	if old, ok := records[name]; ok {
-		existingOrigins = len(old.Destinations())
-	}
-	if len(v.logins)-existingOrigins+len(origins) > 256 {
-		return errors.New("the 256 stored login addresses are full")
-	}
-	if err = store.Write([]byte(password)); err != nil {
-		return err
-	}
-	check, err := store.Read()
-	if err != nil {
-		return err
-	}
-	if string(check) != password {
-		return errors.New("the login did not read back as stored")
-	}
-	records[name] = Entry{Name: name, Kind: "login", Origin: origins[0], Origins: origins, StoredAt: time.Now().UTC().Format(time.RFC3339)}
-	return v.writeRecords(records)
-}
-
-func (v *Vault) LoginName(user, host string, port int) (string, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if err := v.loginIndex(); err != nil {
-		return "", err
-	}
-	origin, err := loginOrigin(user, host, strconv.Itoa(port))
-	if err != nil {
-		return "", err
-	}
-	return v.logins[origin].Name, nil
-}
-
-// HasLogins uses the metadata index without reading any password.
-func (v *Vault) HasLogins() (bool, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if err := v.loginIndex(); err != nil {
-		return false, err
-	}
-	return len(v.logins) != 0, nil
-}
-
-func (v *Vault) LoginPassword(name, user, host string, port int) ([]byte, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if err := v.loginIndex(); err != nil {
-		return nil, err
-	}
-	origin, err := loginOrigin(user, host, strconv.Itoa(port))
-	if err != nil {
-		return nil, err
-	}
-	if entry, ok := v.logins[origin]; !ok || entry.Name != name {
-		return nil, errors.New("login binding changed")
-	}
-	store, err := v.store(name)
-	if err != nil {
-		return nil, err
-	}
-	v.secretReads.Add(1)
-	return store.Read()
 }
 
 // List is what Settings shows: every credential by name, kind, origin and date.
@@ -1198,6 +1029,34 @@ func (v *Vault) Rebind(name, origin, header string) error {
 	entry.Header = strings.TrimSpace(header)
 	records[name] = entry
 	return v.writeRecords(records)
+}
+
+// PurgeLogins deletes every saved SSH password login, record and secret (item 3c5: AgentB no
+// longer stores or supplies SSH passwords), and says how many it removed.
+func (v *Vault) PurgeLogins() (int, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	records, err := v.readRecords()
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for name, entry := range records {
+		if entry.Kind != "login" {
+			continue
+		}
+		if store, err := v.store(name); err == nil {
+			if err := store.Clear(); err != nil && !errors.Is(err, ErrNotStored) {
+				return removed, err
+			}
+		}
+		delete(records, name)
+		removed++
+	}
+	if removed == 0 {
+		return 0, nil
+	}
+	return removed, v.writeRecords(records)
 }
 
 // Delete removes the record and the secret. Immediate, as (c) says.

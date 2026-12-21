@@ -201,11 +201,11 @@ export function initSettings(entry = {}) {
     const needed = event.detail?.credential;
     if (!needed) return openSettings(event.detail?.section);
     credentialEditName = "";
-    credentialKind = ["key", "login"].includes(needed.kind) ? needed.kind : "sign-in";
+    credentialKind = needed.kind === "key" ? "key" : "sign-in";
     credentialProvider = needed.kind === "google" ? "google" : "entra";
-    const prefix = credentialKind === "key" ? "credential" : credentialKind === "login" ? "credential-login" : `credential-${credentialProvider}`;
+    const prefix = credentialKind === "key" ? "credential" : `credential-${credentialProvider}`;
     if (needed.name) actionDrafts.set(`${prefix}-name`, needed.name);
-    actionDrafts.set(`${prefix}-${credentialKind === "login" ? "origins" : "origin"}`, needed.origin || "");
+    actionDrafts.set(`${prefix}-origin`, needed.origin || "");
     openSettings("credentials");
     requestAnimationFrame(() => sheet.querySelector("#credential-settings")?.scrollIntoView({ block: "start" }));
   });
@@ -2432,13 +2432,13 @@ async function runAction(event, button, action, id) {
 		const entry = action === "credential-edit" ? credentialList.find((value) => value.name === id) : null;
 		if (action === "credential-edit" && !entry) return;
 		credentialEditName = entry?.name || "";
-		credentialKind = action === "credential-cancel-add" ? "" : entry?.kind === "key" || entry?.kind === "login" ? entry.kind : entry ? "sign-in" : "choose";
+		credentialKind = action === "credential-cancel-add" ? "" : entry?.kind === "key" ? entry.kind : entry ? "sign-in" : "choose";
 		if (entry) {
 			credentialProvider = entry.kind === "google" ? "google" : "entra";
-			const prefix = credentialKind === "key" ? "credential" : credentialKind === "login" ? "credential-login" : `credential-${credentialProvider}`;
+			const prefix = credentialKind === "key" ? "credential" : `credential-${credentialProvider}`;
 			const origins = entry.origins?.length ? entry.origins.join("\n") : entry.origin || "";
 			actionDrafts.set(`${prefix}-name`, entry.name);
-			actionDrafts.set(`${prefix}-${credentialKind === "login" ? "origins" : "origin"}`, origins);
+			actionDrafts.set(`${prefix}-origin`, origins);
 			if (credentialKind === "key") actionDrafts.set("credential-scheme", entry.scheme || (entry.header ? "header" : "bearer"));
             if (credentialKind === "key" && entry.header) actionDrafts.set("credential-header", entry.header);
 		}
@@ -2466,19 +2466,6 @@ async function runAction(event, button, action, id) {
 		} catch (error) {
 			showCredentialInputError(error);
 		}
-		return render();
-	}
-	if (action === "credential-login-add") {
-		const field = id => sheet.querySelector(`#credential-login-${id}`)?.value || "";
-		credentialMessage = ""; credentialAlarm = false;
-		try {
-			credentialList = (await api("/api/credentials", {action:"add_login",name:field("name").trim(),origins:field("origins").trim().split(/\s+/).filter(Boolean),secret:field("password")})).credentials || [];
-			for (const id of ["name","origins","password"]) {const input=sheet.querySelector(`#credential-login-${id}`);if(input) input.value="";actionDrafts.delete(`credential-login-${id}`);}
-			credentialMessage="stored";
-			credentialKind="";
-			credentialEditName = "";
-			credentialErrorField = "";
-		} catch(error) {showCredentialInputError(error);}
 		return render();
 	}
 	if (action === "credential-entra-add") {

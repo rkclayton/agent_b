@@ -917,7 +917,7 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	if name == "shell" || name == "run_script" || processStart && tools.DirectCommandText(args) != "" {
 		ctx = r.reviewOperatorInvocation(ctx, s, runID, callID)
 	}
-	if cfg.Credentials.AskBeforeUse || name == "shell" && args["ssh_login"] != nil {
+	if cfg.Credentials.AskBeforeUse {
 		text, _ := json.Marshal(eventArgs)
 		callText := name + " " + string(text)
 		if command, ok := args["command"].(string); ok {

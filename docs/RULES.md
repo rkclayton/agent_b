@@ -98,11 +98,6 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Undeclared service input | The call names an operation or passes a parameter the approved document does not offer. | `the document declares no operation named`, `takes no parameter` | Settings → connectors | not asked for; found 2026-11-29 |
 | Stored credential consent | Ask before use is on and a model tool would acquire or reuse a stored key, signed-in account or login without a current approval. No answer or No reads no secret; unattended jobs use their existing refusal. An explicit Always keeps the credential revision at the exact destination until revoked, except when outside content has been read. Chat grants expire after the saved idle hours (0 never), close or restart. Up to 4096 grants per chat are retained; at capacity the error offers Just once and preserves all existing grants. | Use a stored credential?; credential name not approved | Security, Credentials: ask before use / ask again after idle | planner, item 2ye |
 | Credential setup | A call needs a key, login or sign-in that cannot be used. You can complete setup in Settings. | Credential needed | Security, Credentials | planner, item 2zh, 2zi |
-| Stored SSH password once | The verified SSH child repeats its password prompt after receiving a stored login. | stored login for user@host `was refused` | stored login | planner, item 2yd |
-| Only the matching SSH password prompt | A prompt is for another user/host/port, a host key, a key passphrase or anything else. No password is sent; only this call's verified SSH child is ended so Windows SSH cannot send an empty password instead. No command option is refused. | no stored login for user@host for a password mismatch; otherwise the SSH failure | stored login | planner, item 2yd |
-| Explicit password login selection | The run selects a stored password for a non-SSH command, supplies no login name, or selects a login unavailable for that system. | Select a saved password login for a direct SSH connection or select an available login. | Stored login | not asked for; found 2026-12-17 |
-| Password login approval unavailable | The run selects a stored login with no active credential approval path or no vault. | The credential approval path is unavailable. | Stored login | not asked for; found 2026-12-17 |
-| SSH password options conflict | A selected stored password cannot be used with the command's authentication options. | SSH options disable password login. Allow password authentication or use an authorized key. | Stored login | not asked for; found 2026-12-17 |
 | Credential lookup scope | Lookup must be its own call in the main desktop chat. Delegated, scheduled, phone and restricted read runs cannot enumerate the vault. | credential lookup is available in the main chat | Tool credential lookup | planner, item 3aq |
 | **The model's context** |  |  |  |  |
 | Busy model server | Another chat's run holds the same model server and the server refuses this chat's request as busy (503 naming a slot or busy, or 529). The turn waits until that run ends, up to 10 minutes, at most 3 times in one call, and is sent again; Stop ends the wait. A refusal it cannot wait out ends the run with the sentence. | `The model server refused the request because it was busy.` | the connection's runs at once | planner, item 345 |
@@ -193,11 +188,11 @@ Existing program outcomes have a structural inventory. A new deliberate refusal 
 
 <!-- inventory
 cmd/agentb 67 4b360826d3da59e185bfe1fad26afb2612e839aaf863c0a00b4e5aa7a2fc04c4
-cmd/harness 1635 b0ebee97566efb5870677fffa6b8dbd753ea965eaabbaad5bc9e6e4537412111
+cmd/harness 1635 726f14407436088be069b4d75f17c0eb43d6d42d8572cfa366ed2c6fddcff5d8
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1847 62a0bcb0d2f29193a3f0f040101b70801692d0470440dde3c91d346109bea44f
+internal/agent 1847 524ed70e86750b4264bfa1c7d62e2535098208467985078af0efe915a7e1085d
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1115 c3c2899393ea7f09290211f28b51dcc84ce2fc1ad455acd1c5e4ff6c4a3f7886
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -209,7 +204,7 @@ internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
 internal/config 518 5ffe12dd43e03cea63ac3e7cc20917f0cbd4330ac7c7239fdc0b2bbbca85988c
 internal/connections 84 982e5080c6427f1de988fa8bd3c231e348a1d190419f72502dcf3bd055307d6b
 internal/context 100 630c467c5b73748f6683de731158a2fe506c91696a7c10de1069de13932710ad
-internal/credential 432 b7c42a72fa21ad174bd617cfdadd4bda80dcb55fe9a02b82cc5d99ba5b421e21
+internal/credential 391 e0ed17bd49e63484d9f628d691e29637695c9873908aa238c25371b53018ef4c
 internal/cron 304 216f34b96ca0c75161f10d879819aa9736947bb2cc48ea395e67ac4f0bcf2367
 internal/delivery 55 f89a66b1c416b3db429b988e238201c481183d637ddf5dd27b988035f7c236a5
 internal/detection 6 c2a82ae799fa47be818bed546f9e963f3fc79ee9e39d592406f5fc25e66d3a12
@@ -241,8 +236,8 @@ internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe10626
 internal/stats 93 0a8bc5a89d9850c7db69c150fe864abcacd9b7cf6da0d0e0ec8be22f4a5478ca
 internal/telemetry 90 20d6cdce356e528b09b0dd4db429c6943077e2abe20cb6c0992bc59e529cb167
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 4215 3704ea9096389c48e59f54a415f72891ffabf8361329cae01c39f47162b79916
+internal/tools 4097 22431a88c82386b89d6b9012f89c03f0c1ee107e30313879b32dd2ccc9ba1128
 internal/updater 275 e80a09873667eddfe1039029817acce66b96f67eaa7b9c5bbeb845cced214452
-internal/web 3548 93eea23e4b8edbfb521e02de4f09f330890e32d5c4533051eeff024000951f89
+internal/web 3545 3a8acf2f0827389d56e506b2f9e86b23564444d768962cdde40585367b2ae7d9
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

@@ -87,7 +87,7 @@ func TestRunnerCredentialGateBeforeVaultRead2ye(t *testing.T) {
 }
 
 func TestCredentialApprovalScopes2ye(t *testing.T) {
-	for _, kind := range []string{"key", "entra", "google", "login"} {
+	for _, kind := range []string{"key", "entra", "google"} {
 		t.Run(kind, func(t *testing.T) {
 			cfg := config.Defaults(t.TempDir())
 			cfg.Credentials.AskBeforeUse = true

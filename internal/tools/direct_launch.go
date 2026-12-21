@@ -69,9 +69,6 @@ func parseDirectLaunch(args map[string]any) (*directLaunch, error) {
 	if _, command := args["command"]; command {
 		return nil, failuref(FailureInvalidArgs, "executable and command are mutually exclusive; keep executable with arguments or keep command")
 	}
-	if _, login := args["ssh_login"]; login {
-		return nil, failuref(FailureInvalidArgs, "ssh_login requires the existing shell command mode")
-	}
 	program, ok := executable.(string)
 	if !ok || strings.TrimSpace(program) == "" || len(program) > 2048 || strings.ContainsAny(program, "\x00\r\n") {
 		return nil, failuref(FailureInvalidArgs, "executable must be a program name or path")

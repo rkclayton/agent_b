@@ -97,7 +97,7 @@ function credentialRows(query) {
   const matches = term ? entries.filter(entry => entry.name.toLowerCase().includes(term)) : entries;
   const listed = matches.length ? `<table class="credential-table"><thead><tr><th>Name</th><th>Use</th><th>Destination</th><th>State</th><th>Actions</th></tr></thead><tbody>${matches.map((entry) => {
     const signIn = entry.kind === "entra" || entry.kind === "google";
-    const kind = signIn ? "Sign-in" : entry.kind === "login" ? "SSH password" : "Web API key";
+    const kind = signIn ? "Sign-in" : "Web API key";
     const provider = entry.kind === "google" ? "Google" : "Microsoft";
     const origins = entry.microsoft ? "Graph · Azure · Exchange Online" : (entry.origins || [entry.origin]).join(" · ");
     const state = signIn ? entry.account ? "Signed in" : "Sign-in needed" : "Stored";
@@ -143,7 +143,6 @@ function connectors({ connectorEditor, connectorBusy, actionDrafts }) {
   let selectedAuth = service.auth || "none";
   const authOptions = new Map([["none", "None"]]);
   for (const entry of credentialList) {
-    if (entry.kind === "login") continue;
     const kind = entry.kind === "key" ? "stored" : entry.kind;
     authOptions.set(`${kind}:${entry.name}`, entry.name);
   }
@@ -180,8 +179,6 @@ function credentialForm() {
         ? input("credential-secret", "Username", "secret", "password") + input("credential-password", "Password", "password", "password", "", true)
         : input("credential-secret", "Key", "secret", "password", "", true)) +
       (credentialScheme === "header" ? input("credential-header", "Header", "header") : "") + save("credential-add");
-  } else if (credentialKind === "login") {
-    fields = input("credential-login-name", "Name", "name") + addresses("credential-login-origins", "user@host:22") + input("credential-login-password", "Password", "secret", "password", "", true) + save("credential-login-add");
   } else if (credentialKind === "sign-in") {
     const provider = `<label>Provider<select id="credential-provider" ${credentialEditName ? "disabled" : ""}><option value="entra"${credentialProvider === "entra" ? " selected" : ""}>Microsoft</option><option value="google"${credentialProvider === "google" ? " selected" : ""}>Google</option></select></label>`;
     fields = credentialProvider === "entra" ? provider +
@@ -190,7 +187,7 @@ function credentialForm() {
       : provider + input("credential-google-name", "Name", "name") + input("credential-google-origin", "Address", "origin") +
       input("credential-google-client-id", "Client ID", "client_id") + input("credential-google-client-secret", "Client secret", "secret", "password") + input("credential-google-scopes", "Scopes", "scopes", "text", "", true) + save("credential-google-add");
   }
-  return `<div class="credential-form"><label>Use<select id="credential-kind" ${credentialEditName ? "disabled" : ""}>${option("choose", "Choose…")}${option("sign-in", "Account sign-in")}${option("key", "Web API key")}${option("login", "SSH password")}</select></label>${fields || '<button type="button" data-action="credential-cancel-add">Cancel</button>'}</div>`;
+  return `<div class="credential-form"><label>Use<select id="credential-kind" ${credentialEditName ? "disabled" : ""}>${option("choose", "Choose…")}${option("sign-in", "Account sign-in")}${option("key", "Web API key")}</select></label>${fields || '<button type="button" data-action="credential-cancel-add">Cancel</button>'}</div>`;
 }
 
 // PAIRING AND STATUS WHERE THE OPERATOR LOOKS. Away from home the
@@ -300,7 +297,7 @@ export const securityActions = actionTable([
   "open-setup", "session-tool-toggle",
   "broker-pair", "broker-confirm", "broker-revoke", "broker-cancel",
   "phone-access-open", "phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder", "phone-add-route", "phone-remove-route",
-  "credential-open-add", "credential-edit", "credential-cancel-add", "credential-add", "credential-login-add", "credential-entra-add", "credential-google-add", "credential-sign-in",
+  "credential-open-add", "credential-edit", "credential-cancel-add", "credential-add", "credential-entra-add", "credential-google-add", "credential-sign-in",
   "credential-device-code", "credential-sign-out", "credential-remove",
 ]);
 

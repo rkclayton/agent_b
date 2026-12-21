@@ -37,7 +37,7 @@ func TestCredentialLookupFindsMetadataWithoutRequestWords(t *testing.T) {
 	if err := vault.Put("Example API", "https://example.org", "", plantedSecret); err != nil {
 		t.Fatal(err)
 	}
-	if err := vault.PutLogin("Example SSH", "someone", "example.org", "22", plantedSecret); err != nil {
+	if err := vault.Put("Example Mail", "https://mail.example.org", "", plantedSecret); err != nil {
 		t.Fatal(err)
 	}
 	if err := vault.Put("Other API", "https://other.example.org", "", plantedSecret); err != nil {
@@ -60,7 +60,7 @@ func TestCredentialLookupFindsMetadataWithoutRequestWords(t *testing.T) {
 		More    bool
 	}
 	if detail.Err != nil || !detail.Untrusted || json.Unmarshal([]byte(detail.Content), &result) != nil || result.More || len(result.Matches) != 2 ||
-		result.Matches[0].Name != "Example API" || result.Matches[0].Scheme != "bearer" || result.Matches[1].Name != "Example SSH" || result.Matches[1].Scheme != "password" {
+		result.Matches[0].Name != "Example API" || result.Matches[0].Scheme != "bearer" || result.Matches[1].Name != "Example Mail" || result.Matches[1].Scheme != "bearer" {
 		t.Fatalf("unexpected lookup result: %+v", detail)
 	}
 	for _, schema := range []map[string]any{tool.Schema(), tool.ShortSchema()} {
@@ -71,7 +71,7 @@ func TestCredentialLookupFindsMetadataWithoutRequestWords(t *testing.T) {
 	}
 	for _, query := range []string{"", "*"} {
 		all := tool.CallDetailed(ctx, chat, map[string]any{"credential_lookup": query})
-		if all.Err != nil || !strings.Contains(all.Content, "Other API") || !strings.Contains(all.Content, "Example SSH") || strings.Contains(all.Content, plantedSecret) {
+		if all.Err != nil || !strings.Contains(all.Content, "Other API") || !strings.Contains(all.Content, "Example Mail") || strings.Contains(all.Content, plantedSecret) {
 			t.Fatalf("enumeration failed: %+v", all)
 		}
 	}

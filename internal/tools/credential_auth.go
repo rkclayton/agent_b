@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"harness/internal/credential"
@@ -22,10 +21,6 @@ type credentialApprovalKey struct{}
 type credentialSetupKey struct{}
 type credentialSetupRetriedKey struct{}
 type credentialWatchKey struct{}
-type directSSHKey struct{}
-type selectedSSHLoginKey struct{}
-
-var passwordIncompatibleSSHOption = regexp.MustCompile(`(?i)(?:^|\s)-o\s*['"]?(?:batchmode\s*=\s*yes|passwordauthentication\s*=\s*no|preferredauthentications\s*=\s*publickey)(?:['"\s]|$)`)
 
 // DirectSSHCommand identifies the ordinary SSH shell entry point.
 func DirectSSHCommand(command string) bool {
@@ -38,38 +33,6 @@ func DirectSSHCommand(command string) bool {
 	}
 	binary := strings.ToLower(filepath.Base(strings.Trim(words[0], "\"'")))
 	return binary == "ssh" || binary == "ssh.exe"
-}
-
-func selectedPasswordLogin(ctx context.Context, vault *credential.Vault, command string, raw any) (string, *CallDetail) {
-	selection, _ := raw.(map[string]any)
-	system, _ := selection["system"].(string)
-	name, _ := selection["name"].(string)
-	if !DirectSSHCommand(command) || name == "" {
-		// rules: Explicit password login selection
-		return "", &CallDetail{Err: errors.New("select a saved password login for a direct SSH connection")}
-	}
-	if _, approvedPath := ctx.Value(credentialApprovalKey{}).(func(context.Context, credential.Entry, string) error); !approvedPath || vault == nil {
-		// rules: Password login approval unavailable
-		return "", &CallDetail{Err: errors.New("the credential approval path is unavailable")}
-	}
-	entries, _, err := vault.FindBySystem(system)
-	if err != nil {
-		return "", &CallDetail{Err: errors.New("could not read saved credential metadata")}
-	}
-	for _, entry := range entries {
-		if entry.Kind == "login" && entry.Name == name {
-			if passwordIncompatibleSSHOption.MatchString(command) {
-				// rules: SSH password options conflict
-				return "", &CallDetail{
-					Err:      errors.New("SSH options disable password login. Allow password authentication or use an authorized key."),
-					Metadata: map[string]any{"ssh_authentication": map[string]string{"state": "local_conflict", "reason": "password_disabled"}},
-				}
-			}
-			return name, nil
-		}
-	}
-	// rules: Explicit password login selection
-	return "", &CallDetail{Err: errors.New("the selected password login is unavailable for the requested system")}
 }
 
 func (c *CallService) lookupCredential(ctx context.Context, item *session.Session, args map[string]any) CallDetail {
@@ -114,8 +77,6 @@ func (c *CallService) lookupCredential(ctx context.Context, item *session.Sessio
 	for _, entry := range entries {
 		use, scheme := "Web API", entry.Scheme
 		switch entry.Kind {
-		case "login":
-			use, scheme = "SSH", "password"
 		case "entra", "google":
 			use, scheme = "Account sign-in", entry.Kind
 		case "key":
@@ -240,18 +201,6 @@ func approveStoredCredential(ctx context.Context, vault *credential.Vault, name,
 func WithLoginSource(ctx context.Context, source string) context.Context {
 	return context.WithValue(ctx, loginSourceKey{}, source)
 }
-
-type loginCall interface {
-	Environment() []string
-	Arm(int)
-	Close()
-	Result(CallDetail) CallDetail
-}
-
-var newLoginCall func(context.Context, *credential.Vault, *lockedBuffer) (loginCall, error)
-var SSHAskpassMain = func() bool { return false }
-
-func (s *Shell) SetLoginVault(v *credential.Vault) { s.mu.Lock(); s.loginVault = v; s.mu.Unlock() }
 
 type TokenProvider = identity.TokenProvider
 

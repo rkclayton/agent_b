@@ -113,7 +113,7 @@ func credentialEntry(entries []credential.Entry, name string) (credential.Entry,
 	return credential.Entry{}, false
 }
 
-var credentialSetupKinds = map[string]string{"add_login": "login", "save_key": "key", "add": "key", "sign_in": "sign_in"}
+var credentialSetupKinds = map[string]string{"save_key": "key", "add": "key", "sign_in": "sign_in"}
 
 type setupStatus struct {
 	http.ResponseWriter
@@ -232,18 +232,6 @@ func (s *Server) credentialsEndpoint(w http.ResponseWriter, r *http.Request) {
 			defer func() { s.recordCredentialSetup(vault, name, kind, recorder.status, time.Since(started)) }()
 		}
 		switch strings.TrimSpace(body.Action) {
-		case "add_login":
-			var err error
-			if len(body.Origins) > 0 {
-				err = vault.PutLoginOrigins(name, body.Origins, body.Secret)
-			} else {
-				err = vault.PutLogin(name, body.User, body.Host, body.Port, body.Secret)
-			}
-			if err != nil {
-				writeCredentialInputError(w, err)
-				return
-			}
-			vault.NotifyChanged(name)
 		case "save_key":
 			previous := strings.TrimSpace(body.Previous)
 			s.mu.Lock()

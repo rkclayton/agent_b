@@ -1406,11 +1406,10 @@ test("33j routine single and bulk deletion keep the flyout and reading position 
   }
 });
 
-test("credential needed opens the prefilled operator form and the table shows three kinds 2zh 2zi", async ({ browser }, testInfo) => {
+test("credential needed opens the prefilled operator form and the table shows each kind 2zh 2zi 3c5", async ({ browser }, testInfo) => {
   test.setTimeout(45000);
   const credentials = [
     { name: "fixture-key", kind: "key", origin: "https://api.example.test:443", origins: ["https://api.example.test:443", "https://second.example.test:443"] },
-    { name: "fixture-login", kind: "login", origin: "someone@example.org:22" },
     { name: "fixture-google", kind: "google", origin: "https://mail.example.test:443", account: "someone@example.org" },
   ];
   const requests = [];
@@ -1430,8 +1429,8 @@ test("credential needed opens the prefilled operator form and the table shows th
   await expect(section.locator("#credential-kind")).toHaveValue("sign-in");
   await expect(section.locator("#credential-entra-origin")).toHaveValue(origin);
   await expect(section.locator("#credential-entra-name")).toHaveValue("microsoft");
-  await expect(section.locator("tbody tr")).toHaveCount(3);
-  await expect(section.locator("tbody tr td:nth-child(2)")).toHaveText(["Web API key", "SSH password", "Sign-in · Google"]);
+  await expect(section.locator("tbody tr")).toHaveCount(2);
+  await expect(section.locator("tbody tr td:nth-child(2)")).toHaveText(["Web API key", "Sign-in · Google"]);
   const search = section.getByRole("searchbox", { name: "Find by name" });
   await search.fill("GoOgLe");
   await search.press("Enter");
@@ -1439,7 +1438,7 @@ test("credential needed opens the prefilled operator form and the table shows th
   await expect(section.locator("tbody tr")).toHaveAttribute("data-credential-name", "fixture-google");
   await search.fill("");
   await search.press("Enter");
-  await expect(section.locator("tbody tr")).toHaveCount(3);
+  await expect(section.locator("tbody tr")).toHaveCount(2);
   await section.screenshot({ path: testInfo.outputPath("signin.png") });
   await section.locator("summary").click();
   await expect(section.locator("#credential-client-id")).toBeVisible();
@@ -1447,7 +1446,8 @@ test("credential needed opens the prefilled operator form and the table shows th
   await section.locator('[data-action="credential-entra-add"]').click();
   await expect.poll(() => requests).toEqual([{ action: "sign_in", name: "microsoft", origin, tenant: "", client_id: "", scopes: "" }]);
   await section.locator('[data-action="credential-open-add"]').click();
-  for (const kind of ["key", "login"]) {
+  await expect(section.locator("#credential-kind option")).toHaveText(["Choose…", "Account sign-in", "Web API key"]);
+  for (const kind of ["key"]) {
     await section.locator("#credential-kind").selectOption(kind);
     await expect(section.locator('input[type="password"]')).toHaveCount(1);
     await section.screenshot({ path: testInfo.outputPath(`${kind}.png`) });

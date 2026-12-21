@@ -149,3 +149,58 @@ func TestAStaleParentIDIsNotAncestry351(t *testing.T) {
 		t.Fatal("an unreadable time dropped a link")
 	}
 }
+
+// Item 3c1: the app window's browser is started by Agent_b, so its requests came from a
+// descendant and every click on Permissions in the window was refused. A process under the
+// window's browser is the person at the window; any other descendant is still refused.
+func TestTheWindowsBrowserIsThePersonAndOtherChildrenAreNot3c1(t *testing.T) {
+	result := make(chan error, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		result <- requireOperatorHTTPClient(request)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	defer SetWindowBrowserProcess(0)
+	for _, window := range []bool{false, true} {
+		command := exec.Command(os.Args[0], "-test.run=^TestOperatorClientHelper3c1$")
+		command.Env = append(os.Environ(), "AGENTB_OPERATOR_CLIENT_URL="+server.URL)
+		stdin, err := command.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := command.Start(); err != nil {
+			t.Fatal(err)
+		}
+		SetWindowBrowserProcess(0)
+		if window {
+			SetWindowBrowserProcess(uint32(command.Process.Pid))
+		}
+		_ = stdin.Close() // the child asks once the window's id is recorded
+		var got error
+		select {
+		case got = <-result:
+		case <-time.After(10 * time.Second):
+			t.Fatal("timed out waiting for the child's request")
+		}
+		_ = command.Wait()
+		if window && got != nil {
+			t.Fatalf("a request from the window's browser was refused: %v", got)
+		}
+		if !window && (got == nil || !strings.Contains(got.Error(), "descendants")) {
+			t.Fatalf("a command the agent ran was not refused: %v", got)
+		}
+	}
+}
+
+func TestOperatorClientHelper3c1(t *testing.T) {
+	address := os.Getenv("AGENTB_OPERATOR_CLIENT_URL")
+	if address == "" {
+		return
+	}
+	_, _ = io.ReadAll(os.Stdin)
+	response, err := http.Get(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+}

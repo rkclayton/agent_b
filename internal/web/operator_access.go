@@ -3,7 +3,15 @@ package web
 import (
 	"log"
 	"net/http"
+	"sync/atomic"
 )
+
+// windowBrowser is the process id of the app window's own browser (item 3c1): a request
+// from it, or from a process it started, is the person at the window, not the agent.
+var windowBrowser atomic.Uint32
+
+// SetWindowBrowserProcess records the app window's browser process id, 0 when it closes.
+func SetWindowBrowserProcess(pid uint32) { windowBrowser.Store(pid) }
 
 type operatorState struct{ request func(*http.Request) error }
 

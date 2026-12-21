@@ -38,6 +38,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	webserver "harness/internal/web"
 )
 
 //go:embed Agent_b.ico
@@ -906,6 +908,10 @@ func (w *hostWindow) attach() error {
 		return fmt.Errorf("get_CoreWebView2 failed (0x%X)", uint32(result))
 	}
 	w.webview = webview
+	var browser uint32
+	if comCall(webview, 37, uintptr(unsafe.Pointer(&browser))) == 0 { // get_BrowserProcessId
+		webserver.SetWindowBrowserProcess(browser)
+	}
 	w.installAnswerPrinter()
 
 	// Non-client region support is what makes `app-region: drag` in
@@ -955,6 +961,7 @@ func (w *hostWindow) finish(err error) {
 
 func (w *hostWindow) dispose() {
 	desktopNotificationDismissed(desktopNoticeID)
+	webserver.SetWindowBrowserProcess(0)
 	if w.controller != nil {
 		comCall(w.controller, 24) // Close
 		comRelease(w.controller)

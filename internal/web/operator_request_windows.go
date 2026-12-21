@@ -60,6 +60,12 @@ func requireOperatorHTTPClient(r *http.Request) error {
 	if err != nil {
 		return fmt.Errorf("inspect HTTP client process ancestry: %w", err)
 	}
+	if window := windowBrowser.Load(); descendant && window != 0 {
+		if descendant, err = processDescendsFrom(pid, window); err != nil {
+			return fmt.Errorf("inspect HTTP client process ancestry: %w", err)
+		}
+		descendant = !descendant
+	}
 	if descendant {
 		return fmt.Errorf("HTTP client process %d is Agent_b or one of its descendants", pid)
 	}

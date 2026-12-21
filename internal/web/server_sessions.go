@@ -608,7 +608,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(parts) == 2 && parts[1] == "permissions" && r.Method == http.MethodPost {
 		if pairedDeviceAuthenticated(r) || s.operatorOwnedRequest(r) != nil {
-			writeError(w, http.StatusForbidden, "Chat permissions require the verified local user", "session_id")
+			writeError(w, http.StatusForbidden, "The agent cannot change its own chat's permissions", "session_id")
 			return
 		}
 		chat, ok := s.registry.Get(id)

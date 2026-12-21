@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
+	"runtime"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -65,7 +66,7 @@ func TestSentRecordsMatchDocumentVectorsOnWire35m(t *testing.T) {
 		if err := json.Unmarshal(captured, &batch); err != nil {
 			t.Fatal(err)
 		}
-		if batch.Schema != 1 || batch.ID != id || batch.Version != "v1.0.0" || batch.OS != "windows" || batch.SentAt.IsZero() || len(batch.Events) != 1 {
+		if batch.Schema != 1 || batch.ID != id || batch.Version != "v1.0.0" || batch.OS != platformWord() || batch.SentAt.IsZero() || len(batch.Events) != 1 {
 			t.Fatal("unexpected envelope")
 		}
 		if !reflect.DeepEqual(batch.Events[0], want) {
@@ -129,4 +130,12 @@ func TestSentRecordsMatchDocumentVectorsOnWire35m(t *testing.T) {
 			check(t, want, maps.Clone(want))
 		})
 	}
+}
+
+// platformWord is the receiver's word for the platform the test runs on.
+func platformWord() string {
+	if runtime.GOOS == "darwin" {
+		return "macos"
+	}
+	return runtime.GOOS
 }

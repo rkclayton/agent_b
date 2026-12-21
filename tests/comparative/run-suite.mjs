@@ -264,7 +264,7 @@ try {
     approval: { mode: "boundary-only" }, deliver: { mode: "chips", exchange_folder: path.join(disposableRoot, "exchange") },
     operator_files: { log_retention_days: 30 },
     context: { soft_pct: 0.75, summary_pct: 0.85, accounting: "auto" }, memory: { enabled: false, dir: path.join(dataRoot, "memory"), max_tokens: 1500 },
-    tools: sourceConfig.tools, shell: { ...sourceConfig.shell, service_account: { ...sourceConfig.shell?.service_account, enabled: false }, operator_context: false },
+    tools: sourceConfig.tools, shell: { ...sourceConfig.shell, operator_context: false },
     signing: { thumbprint: "", timestamp_url: "http://timestamp.digicert.com" },
   };
   const credentialName = String(sourceConnection.credential || "").trim();

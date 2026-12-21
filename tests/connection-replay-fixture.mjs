@@ -81,7 +81,7 @@ async function seedRole(root, role, journals, port, mutate) {
     memory: { ...config.memory, dir: join(dataRoot, "memory") }, updates: { auto_check: false },
     telemetry: { enabled: false },
     agents: [{ name: "Acceptance", b: "acceptance", c: "acceptance", d: "acceptance", toolset: ["read_file", "list_dir", "write_file", "edit_file", "search", "shell", "remember", "recall", "fetch_url", "web_search", "run_script", "call_service"] }],
-    shell: { ...config.shell, service_account: { ...config.shell.service_account, enabled: false } },
+    shell: { ...config.shell },
   });
   await writeFile(join(dataRoot, "harness.json"), `${JSON.stringify(config, null, 2)}\n`);
   return { dataRoot, chats, origin: `http://127.0.0.1:${port}` };

@@ -82,7 +82,7 @@ function configFor({ appPort, modelPort, data, workspace, agents = [], connectio
     context: { soft_pct: .75, summary_pct: .95, accounting: "estimated" },
     memory: { enabled: memoryEnabled, dir: join(data, "memory"), max_tokens: 1500 },
     tools: { read_file: { default_limit: 16384, max_limit: 65536 }, attachments: { max_bytes: 8388608 }, list_dir: { max_entries: 300, ignore: [".git"] }, grep: { max_matches: 50, max_line_chars: 200 }, shell: { operator_commands: [] }, fetch: { timeout_s: 20, max_bytes: 2097152, max_redirects: 5, default_limit: 16384, max_limit: 65536, allow_domains: [], deny_domains: [] }, find_files: { skip_roots: [] } },
-    shell: { command: ["powershell", "-NoProfile", "-NonInteractive", "-Command"], timeout_s: 60, max_timeout_s: 600, max_output_lines_head: 60, max_output_lines_tail: 40, operator_context: false, operator_context_idle_timeout_minutes: 20, service_account: { enabled: false, account: "agentb-svc", domain: "." }, deny: [] },
+    shell: { command: ["powershell", "-NoProfile", "-NonInteractive", "-Command"], timeout_s: 60, max_timeout_s: 600, max_output_lines_head: 60, max_output_lines_tail: 40, operator_context: false, operator_context_idle_timeout_minutes: 20, deny: [] },
     signing: { thumbprint: "", timestamp_url: "http://timestamp.digicert.com" },
     broker: { url: brokerURL },
   };

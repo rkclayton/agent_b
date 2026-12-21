@@ -470,6 +470,12 @@ func (s *FileUndoStore) UndoFile(sessionID, runID, id string) (FileUndoResult, e
 }
 
 func digestBytes(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
+// AtomicWrite writes data beside path and swaps it in, so a stop or crash mid-write leaves
+// the old file or the new one, never half of either.
+func AtomicWrite(path string, data []byte, mode os.FileMode) error {
+	return atomicBytes(path, data, mode)
+}
+
 func atomicBytes(path string, data []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err

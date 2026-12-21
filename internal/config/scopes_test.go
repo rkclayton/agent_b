@@ -107,21 +107,24 @@ func TestAProfileInheritsRatherThanCopies2ly(t *testing.T) {
 }
 
 // A machine-wide key that turns up in a profile's file is IGNORED, not obeyed.
-// A profile must not be able to move the listener or switch off the service
-// identity for everybody who uses the computer.
+// A profile must not be able to move the listener or change the shell settings
+// for everybody who uses the computer.
 func TestAProfileCannotOverrideAMachineSetting2ly(t *testing.T) {
 	machine := Defaults(t.TempDir())
 	machine.Listen = "127.0.0.1:8790"
 	next := machine
 	hostile := Overlay{
 		"listen": json.RawMessage(`"0.0.0.0:80"`),
-		"shell":  json.RawMessage(`{"service_account":{"enabled":false}}`),
+		"shell":  json.RawMessage(`{"timeout_s":1}`),
 	}
 	if err := ApplyOverlay(&next, hostile); err != nil {
 		t.Fatal(err)
 	}
 	if next.Listen != "127.0.0.1:8790" {
 		t.Errorf("a profile moved the listener to %q", next.Listen)
+	}
+	if next.Shell.TimeoutS != machine.Shell.TimeoutS {
+		t.Errorf("a profile changed the machine's shell timeout to %d", next.Shell.TimeoutS)
 	}
 }
 
@@ -182,11 +185,11 @@ func TestAPatchIsSplitByScope2ly(t *testing.T) {
 		"run.queue_depth":               6,
 		"memory.max_tokens":             900,
 		"listen":                        "127.0.0.1:8790",
-		"shell.service_account.enabled": true,
+		"shell.timeout_s":               90,
 		"updates.auto_check":            false,
 	})
 	wantProfile := []string{"chat.typeface", "memory.max_tokens", "run.queue_depth"}
-	wantMachine := []string{"listen", "shell.service_account.enabled", "updates.auto_check"}
+	wantMachine := []string{"listen", "shell.timeout_s", "updates.auto_check"}
 	if got := sortedKeys(profile); !reflect.DeepEqual(got, wantProfile) {
 		t.Errorf("profile half: %v, want %v", got, wantProfile)
 	}

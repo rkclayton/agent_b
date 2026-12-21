@@ -9,7 +9,6 @@ const root = resolve(directory), data = join(root, 'fixture'), index = [], unrea
 await mkdir(join(data, 'profiles', 'fixture'), { recursive: true });
 const config = JSON.parse(await readFile('harness.example.json', 'utf8'));
 Object.assign(config, { profiles: { active: 'fixture', names: ['fixture'] }, telemetry: { enabled: false }, updates: { auto_check: false }, workspace: 'scratch', log_dir: 'logs', connections: [{ id: 'ui', label: 'Local PC', model: 'model-alpha', base_url: 'http://127.0.0.1:1', context: { n_ctx: 32768 }, probe_mode: 'off' }], agents: [{ name: 'UI', b: 'ui' }, { name: 'Custom', b: 'ui' }] });
-config.shell.service_account.enabled = false;
 config.deliver.exchange_folder = join(data, 'exchange');
 await writeFile(join(data, 'harness.json'), JSON.stringify(config));
 await writeFile(join(data, 'profiles', 'fixture', 'profile.json'), JSON.stringify({ name: 'fixture', agents: config.agents, deliver: config.deliver, notifications: config.notifications }));

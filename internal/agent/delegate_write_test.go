@@ -17,6 +17,28 @@ import (
 	"harness/internal/tools"
 )
 
+// item 3br: a kept helper file is swapped in whole, and nothing half-written is left beside it.
+func TestKeptHelperFilesAreReplacedWhole3br(t *testing.T) {
+	root, scratch := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "kept.txt"), []byte("new text"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(scratch, "kept.txt"), []byte("old text that is longer"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	after := map[string]helperFile{"kept.txt": {}}
+	if err := keepHelperChanges(root, scratch, []string{"kept.txt", "gone.txt"}, after); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(scratch, "kept.txt")); string(data) != "new text" {
+		t.Fatalf("kept file reads %q", data)
+	}
+	entries, _ := os.ReadDir(scratch)
+	if len(entries) != 2 {
+		t.Fatalf("scratch holds %d entries, want the kept file and the deletion note", len(entries))
+	}
+}
+
 func TestWritingHelpersApplyWholeOrKeepCollision2rt(t *testing.T) {
 	real, scratch := t.TempDir(), t.TempDir()
 	for name, value := range map[string]string{"a.txt": "a0", "b.txt": "b0", "same.txt": "s0"} {

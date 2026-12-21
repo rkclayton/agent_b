@@ -221,7 +221,7 @@ func (r *Runner) finishHelperCopy(ctx context.Context, parent *session.Session, 
 			} else if mkdirErr := os.MkdirAll(filepath.Dir(change.Path), 0o755); mkdirErr != nil {
 				err = mkdirErr
 			} else {
-				err = os.WriteFile(change.Path, change.Data, change.Mode.Perm())
+				err = tools.AtomicWrite(change.Path, change.Data, change.Mode.Perm())
 			}
 			if err != nil && !os.IsNotExist(err) {
 				break
@@ -304,7 +304,7 @@ func keepHelperChanges(root, scratch string, changed []string, after map[string]
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return err
 			}
-			if err := os.WriteFile(target, []byte("deleted by helper\n"), 0o600); err != nil {
+			if err := tools.AtomicWrite(target, []byte("deleted by helper\n"), 0o600); err != nil {
 				return err
 			}
 			continue
@@ -316,7 +316,7 @@ func keepHelperChanges(root, scratch string, changed []string, after map[string]
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, data, 0o600); err != nil {
+		if err := tools.AtomicWrite(target, data, 0o600); err != nil {
 			return err
 		}
 	}

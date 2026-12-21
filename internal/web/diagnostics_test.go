@@ -227,7 +227,7 @@ func TestADiagnosticsReadOverTheBoundIsNamedNotWaitedOn(t *testing.T) {
 	// The bound is SHARED, so once it is spent the next read is skipped by name too
 	// rather than starting a fresh two seconds of its own.
 	spentRelease := make(chan struct{})
-	spent := red.bounded(shared, "service_account", "what it means", func(ctx context.Context) (any, error) {
+	spent := red.bounded(shared, "updates", "what it means", func(ctx context.Context) (any, error) {
 		<-spentRelease
 		return "instant", nil
 	})
@@ -250,7 +250,7 @@ func TestADiagnosticsReadOverTheBoundIsNamedNotWaitedOn(t *testing.T) {
 	}
 
 	// And one that answers is carried through the redactor, not raw.
-	fine := red.bounded(fresh, "service_account", "what it means", func(ctx context.Context) (any, error) {
+	fine := red.bounded(fresh, "updates", "what it means", func(ctx context.Context) (any, error) {
 		return map[string]any{"account": `acme`}, nil
 	})
 	if strings.Contains(fmt.Sprint(fine.Value), "someoneelse") {

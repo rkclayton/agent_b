@@ -185,7 +185,7 @@ write cmd/harness/lifetime.go 7
 write cmd/harness/main.go 8
 write cmd/harness/startup_launch.go 1
 write cmd/harness/startup_tools.go 1
-write internal/agent/delegate_write.go 12
+write internal/agent/delegate_write.go 9
 write internal/agent/gate.go 2
 write internal/agent/run_recovery.go 4
 write internal/agent/tool_window.go 2

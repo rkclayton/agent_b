@@ -43,6 +43,7 @@ type runState struct {
 	answeredThisRun                           bool
 	taskNudges                                int
 	lastNudgedTasks                           []events.TaskItem
+	startTasks                                []events.TaskItem // item 3c9: the list as the run found it; carried-over tasks are not reminded
 	attachmentsAsTextTurn                     int
 	accountingRepairTried, templateRetryTried bool
 
@@ -123,7 +124,7 @@ type runToolResult struct {
 }
 
 func (r *Runner) runInPhases(ctx context.Context, s *session.Session, runID string, modelRetries *atomic.Int32) (reason string, detail string, turns int) {
-	x := &runState{r: r, ctx: ctx, s: s, runID: runID, publishFinalBudget: true, modelRetries: modelRetries, hooks: append([]config.Hook(nil), r.cfg().Hooks...)}
+	x := &runState{r: r, ctx: ctx, s: s, runID: runID, startTasks: s.TaskItems(), publishFinalBudget: true, modelRetries: modelRetries, hooks: append([]config.Hook(nil), r.cfg().Hooks...)}
 	defer func() {
 		r.runHooks(context.Background(), s, runID, x.hooks, hookInput{event: "run_end", stopReason: reason})
 	}()
@@ -982,7 +983,14 @@ func (x *runState) readAnswer() runOutcome {
 			return x.stop("length", detail, x.turn)
 		}
 		finalContent := x.response.Content
-		tasks := x.s.TaskItems()
+		carried := slices.Clone(x.startTasks)
+		tasks := slices.DeleteFunc(x.s.TaskItems(), func(task events.TaskItem) bool {
+			at := slices.Index(carried, task)
+			if at >= 0 {
+				carried = slices.Delete(carried, at, at+1)
+			}
+			return at >= 0
+		})
 		open := make([]string, 0, len(tasks))
 		for _, task := range tasks {
 			if task.Status != "done" {

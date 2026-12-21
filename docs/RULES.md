@@ -21,7 +21,7 @@ Reviewed on 2026-12-17.
 | Cycle detected | One tool's loop key gives the same result again: three times tells the model once; six ends the run as `cycle` when Ask about is Outside the chat's folder, or asks you otherwise. A different key starts a new streak. The same call with identical arguments and an identical result for the whole repeat window also ends it. | `cycle` | always; repeat window: cycle_window | not asked for; found 2026-12-17 |
 | Finished normally | The model completes the task. | `done` | always | not asked for; found 2026-12-17 |
 | Length reached | The model response reaches its output length, or one answer passes its answer ceiling. If the limit cuts a tool call off, the run ends at that reply. | `length` · The model's tool call was cut off | connection context | not asked for; found 2026-12-17 |
-| Work until done | A reply without a tool call leaves tasks open, including an empty reply. The run continues with a reminder. It stops after two consecutive reminders with the same list, or after three without a tool call. | `tasks_stuck` · The stop names the limit reached | always | you 2026-12-17 “of course i want him to work until done”, item 3af and item 3an |
+| Work until done | A reply without a tool call leaves tasks from this run open, including an empty reply. The run continues with a reminder. It stops after two consecutive reminders with the same list of tasks from this run, or after three without a tool call. Tasks left from an earlier run are not reminded. | `tasks_stuck` · The stop names the limit reached | always | you 2026-12-17 “of course i want him to work until done”, item 3af and item 3an; you 2026-12-21 “oh wow yes .. thats a problem”, item 3c9 |
 | Malformed turn | The model declares a tool call but sends none, or returns calls with no offered name. The run ends at that reply. | `malformed_turn` · The model started a tool call and sent none / The model named a tool that is not offered | always | not asked for; found 2026-12-17 |
 | Model error | The model server returns an ordinary model error. | `model_error` | connection | not asked for; found 2026-12-17 |
 | Stream recovery exhausted | The model stream is empty or interrupted and the inference reaches its attempt or time limit. Continue uses the retained chat and completed tool results. | `model_stream_exhausted` | connection timeout | planner, item 37q |
@@ -197,7 +197,7 @@ cmd/harness 1635 b0ebee97566efb5870677fffa6b8dbd753ea965eaabbaad5bc9e6e453741211
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1846 e2138d420d45c472a68035e9194bf447e28e64e86a856997c3b6d17c213f0fb9
+internal/agent 1847 62a0bcb0d2f29193a3f0f040101b70801692d0470440dde3c91d346109bea44f
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1115 c3c2899393ea7f09290211f28b51dcc84ce2fc1ad455acd1c5e4ff6c4a3f7886
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866

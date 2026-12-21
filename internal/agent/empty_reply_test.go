@@ -46,6 +46,12 @@ func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
 			var requests atomic.Int32
 			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				turn := requests.Add(1)
+				// item 3c9: the run itself makes its tasks; a list it found is not reminded
+				if turn == 1 && emptyFirst {
+					chat.SetTaskItems([]events.TaskItem{{Text: "First task", Status: "pending"}, {Text: "Second task", Status: "pending"}})
+				} else if turn == 1 && tc.name != "empty" {
+					chat.SetTaskItems([]events.TaskItem{{Text: "First task", Status: "done"}, {Text: "Second task", Status: "pending"}})
+				}
 				if emptyFirst && turn == 1 {
 					delta := map[string]any{}
 					if tc.name == "open tasks after reasoning only" {
@@ -84,11 +90,6 @@ func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
 			cfg.Approval.Mode = config.ApprovalModeOff
 			runner.tools = tools.New(tools.NewTodo())
 			chat.ToolsEnabled["todo"] = true
-			if emptyFirst {
-				chat.SetTaskItems([]events.TaskItem{{Text: "First task", Status: "pending"}, {Text: "Second task", Status: "pending"}})
-			} else if tc.name != "empty" {
-				chat.SetTaskItems([]events.TaskItem{{Text: "First task", Status: "done"}, {Text: "Second task", Status: "pending"}})
-			}
 			chat.Append(events.Message{ID: "start", Role: "user", Content: "go", Category: "history"})
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -106,6 +107,34 @@ func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
 				t.Fatalf("stop=%s detail=%q requests=%d reminders=%d", reason, detail, requests.Load(), nudges)
 			}
 		})
+	}
+}
+
+// A question asked with tasks left from an earlier run is answered and the run ends: the
+// reminder covers only tasks this run made or changed (item 3c9, chat s18's 11:28 turn).
+func TestCarriedOverTasksAreNotReminded3c9(t *testing.T) {
+	var requests atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		streamReply(t, w, "Two issues: the retire call answers 412, and the listing pages twice.")
+	}))
+	defer model.Close()
+	runner, chat, _, cfg := fallbackConnectionFixture(t, model.URL, "", "", 32768)
+	cfg.Approval.Mode = config.ApprovalModeOff
+	runner.tools = tools.New(tools.NewTodo())
+	chat.ToolsEnabled["todo"] = true
+	chat.SetTaskItems([]events.TaskItem{{Text: "Retire the remaining devices", Status: "in_progress"}, {Text: "Investigate two devices", Status: "pending"}})
+	chat.Append(events.Message{ID: "ask", Role: "user", Content: "tell me what issues you encountered", Category: "history"})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	reason, _, _ := runner.Run(ctx, chat, "run")
+	for _, message := range chat.MessagesCopy() {
+		if message.Category == "task_nudge" || len(message.ToolCalls) > 0 {
+			t.Fatalf("carried-over tasks led the run on: %+v", message)
+		}
+	}
+	if reason != "done" || requests.Load() != 1 || len(chat.TaskItems()) != 2 {
+		t.Fatalf("stop=%s requests=%d tasks=%d", reason, requests.Load(), len(chat.TaskItems()))
 	}
 }
 

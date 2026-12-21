@@ -174,7 +174,7 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 }
 
 func (s *Shell) callDirect(ctx context.Context, item *session.Session, args map[string]any, cfg config.Shell, launch *directLaunch, operator bool) (detail CallDetail) {
-	operator, outside, err := launch.prepare(ctx, item, cfg, args, operator)
+	_, outside, err := launch.prepare(ctx, item, cfg, args, operator)
 	if err != nil {
 		return CallDetail{Err: declareCause(err, FailureInvalidArgs)}
 	}

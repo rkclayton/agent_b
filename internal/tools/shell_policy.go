@@ -59,10 +59,6 @@ func shellPolicyTokens(command string) []string {
 	return tokens
 }
 
-func cleanShellScriptToken(value string) string {
-	return strings.Trim(value, "'\"`(){}[],;")
-}
-
 func shellWords(segment string) []string {
 	var words []string
 	var word strings.Builder

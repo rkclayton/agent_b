@@ -14,27 +14,6 @@ import (
 	"harness/internal/tools"
 )
 
-type countedIdentityTool struct {
-	tool          tools.Tool
-	normalCalls   int
-	overrideCalls int
-}
-
-func (t *countedIdentityTool) Name() string           { return t.tool.Name() }
-func (t *countedIdentityTool) Description() string    { return t.tool.Description() }
-func (t *countedIdentityTool) Schema() map[string]any { return t.tool.Schema() }
-func (t *countedIdentityTool) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
-	return t.tool.Call(ctx, s, args)
-}
-func (t *countedIdentityTool) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) tools.CallDetail {
-	t.normalCalls++
-	return t.tool.(tools.DetailedTool).CallDetailed(ctx, s, args)
-}
-func (t *countedIdentityTool) CallAsOperator(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
-	t.overrideCalls++
-	return t.tool.(tools.OperatorOverrideTool).CallAsOperator(ctx, s, args)
-}
-
 type overrideTestTool struct {
 	name          string
 	normalCalls   int

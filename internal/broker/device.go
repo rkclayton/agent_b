@@ -173,15 +173,6 @@ func deviceSend(t Transport, kind byte, payload any) error {
 	return t.Send(frame)
 }
 
-// Pair is BeginPair and ConfirmPair with no comparison between them.
-func (d *DeviceClient) Pair(ctx context.Context, dial Dialer, code string) (string, error) {
-	fingerprint, err := d.BeginPair(ctx, dial, code, nil)
-	if err == nil {
-		err = d.ConfirmPair(ctx)
-	}
-	return fingerprint, err
-}
-
 // BeginPair sends the agent's code as the device's PAIR_BEGIN and returns the fingerprint
 // the person compares with the one the agent shows; nothing is paired until ConfirmPair.
 // agentSigning, when set, is the key a scanned pairing link carried, and a PC whose key

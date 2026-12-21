@@ -31,7 +31,6 @@ type installOptions struct {
 	allUsers           bool
 	reopenSession      string
 	reopenWindow       bool
-	passThough         []string
 }
 
 func installOperatorSID(tokenUser func() (string, error), _ func() (string, error)) (string, error) {

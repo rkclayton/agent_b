@@ -124,7 +124,6 @@ type Attempt struct {
 	seq       uint64
 	stage     string
 	class     string
-	remoteSeq uint64
 	pending   []string
 	described bool
 	finished  bool

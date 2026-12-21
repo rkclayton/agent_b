@@ -38,9 +38,6 @@ type scriptedBroker struct {
 	closed   chan struct{}
 	closeErr error
 
-	// what the test wants to observe
-	acked    []string
-	received []string
 	sessions []string
 
 	// staleOffline sends a PEER connected=false for an older device connection

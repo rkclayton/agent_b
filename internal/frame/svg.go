@@ -532,11 +532,9 @@ func diagramSVG(names []string, edges []edge, depth []int, columns map[int][]int
 		}
 		if e.label != "" {
 			if down {
-				lx := mx + 6
+				lx := x0 + 6
 				if depth[e.to]-depth[e.from] != 1 {
 					lx = (x0+x1)/2 + (mx-(x0+x1)/2)/2 + 6 // beside the bend's outermost point
-				} else {
-					lx = x0 + 6
 				}
 				fmt.Fprintf(&texts, `<text x="%s" y="%s" text-anchor="start">%s</text>`, num(lx), num(my+4), esc(short(e.label, 18)))
 			} else if steps := depth[e.to] - depth[e.from]; steps > 1 {

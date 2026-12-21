@@ -20,10 +20,6 @@ import (
 	"harness/internal/credential"
 )
 
-type persistenceTransport struct {
-	sent chan []byte
-}
-
 func TestPhoneNotificationStateFollowsPairingAndAcceptedPush2rz(t *testing.T) {
 	client := &BrokerClient{}
 	unpaired := client.NotificationState()
@@ -34,18 +30,6 @@ func TestPhoneNotificationStateFollowsPairingAndAcceptedPush2rz(t *testing.T) {
 		t.Fatalf("states: %q, %q, %q", unpaired, paired, ready)
 	}
 }
-
-func (p *persistenceTransport) Send(frame []byte) error {
-	p.sent <- append([]byte(nil), frame...)
-	return nil
-}
-
-func (*persistenceTransport) Receive(ctx context.Context) ([]byte, error) {
-	<-ctx.Done()
-	return nil, ctx.Err()
-}
-
-func (*persistenceTransport) Close(int, string) error { return nil }
 
 func persistedTestPairing() broker.Pairing {
 	return broker.Pairing{

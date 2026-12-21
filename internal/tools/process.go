@@ -127,7 +127,7 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 	if launch != nil {
 		var outside outsideDecision
 		var err error
-		operator, outside, err = launch.prepare(ctx, s, cfg, args, operator)
+		_, outside, err = launch.prepare(ctx, s, cfg, args, operator)
 		if err != nil {
 			return CallDetail{Err: err}
 		}

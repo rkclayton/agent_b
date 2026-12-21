@@ -27,9 +27,6 @@ const (
 
 func showInstallFailure(title, message string) { showInstallBox(title, message, messageBoxIconError) }
 
-// showInstallNotice is the same box with the information icon, for an outcome he should know.
-func showInstallNotice(title, message string) { showInstallBox(title, message, 0x00000040) }
-
 func showInstallBox(title, message string, icon uintptr) {
 	user32 := syscall.NewLazyDLL("user32.dll")
 	messageBox := user32.NewProc("MessageBoxW")

@@ -16,9 +16,6 @@ import (
 	"fmt"
 )
 
-// appUnitMax is the broker's payload ceiling, including JSON encoding.
-const appUnitMax = 8 << 20
-
 // appCanonical encodes a unit as the document requires: compact JSON with object
 // keys sorted by code point, numbers carried exactly.
 func appCanonical(value any) ([]byte, error) {

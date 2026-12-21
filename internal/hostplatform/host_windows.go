@@ -4,6 +4,8 @@ import (
 	"os/exec"
 	"strconv"
 	"syscall"
+
+	"harness/internal/quietproc"
 )
 
 const (
@@ -23,7 +25,5 @@ func PrepareCommand(cmd *exec.Cmd) {
 }
 
 func KillCommandGroup(pid int) {
-	kill := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid))
-	kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	_ = kill.Run()
+	_ = quietproc.Quiet(exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid))).Run()
 }

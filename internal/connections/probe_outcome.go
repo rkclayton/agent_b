@@ -23,11 +23,6 @@ import (
 // So an inconclusive probe keeps the previous finding, marks it `unverified
 // since <time>`, and tries again on a backoff.
 
-// probeBackoff is the retry ladder for an inconclusive probe: soon, then less
-// soon, then give it a rest. A server that is busy now is often free in a
-// minute, and hammering it is the one thing that cannot help.
-var probeBackoff = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute}
-
 // probeOutcome is which of the three a probe reached.
 type probeOutcome int
 

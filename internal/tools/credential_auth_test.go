@@ -101,8 +101,8 @@ func TestCachedMCPCredentialStillAsks2ye(t *testing.T) {
 }
 
 type credentialProvider2ye struct {
-	vault        *credential.Vault
-	name, origin string
+	vault  *credential.Vault
+	origin string
 }
 
 func (p credentialProvider2ye) Origin(name string) (string, error) {

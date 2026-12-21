@@ -12,17 +12,6 @@ func (s *Shell) SetFileCoordinator(coordinator *FileCoordinator) {
 }
 
 func (s *Shell) config() config.Shell { s.mu.RLock(); defer s.mu.RUnlock(); return s.cfg }
-func (s *Shell) configWithWorkspace() (config.Shell, string) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.cfg, s.workspace
-}
-
-func clearBytes(value []byte) {
-	for i := range value {
-		value[i] = 0
-	}
-}
 
 func (s *Shell) Configure(value config.Config) {
 	workspace := value.Workspace

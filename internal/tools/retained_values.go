@@ -121,16 +121,6 @@ func workbookChartXML(sheet workbookSheet) string {
 	return out.String()
 }
 
-func excelAcceptsNumber(value string) bool {
-	number, err := strconv.ParseFloat(value, 64)
-	if err != nil || math.Abs(number) > 9.99999999999999e307 || number != 0 && math.Abs(number) < 2.2250738585072014e-308 {
-		return false
-	}
-	mantissa := strings.SplitN(strings.ToLower(value), "e", 2)[0]
-	significant := strings.Trim(strings.NewReplacer(".", "", "-", "", "+", "").Replace(mantissa), "0")
-	return len(significant) <= 15
-}
-
 func shortProperty(value any, description string) map[string]any {
 	property := maps.Clone(value.(map[string]any))
 	property["description"] = description

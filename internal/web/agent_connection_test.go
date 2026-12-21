@@ -311,16 +311,6 @@ func newAgentConnectionFixture(t *testing.T, oldURL, newURL string, previous ...
 	return agentConnectionFixture{writers: writers, server: server, scheduler: scheduler, registry: registry, session: item, oldID: oldConnection.ID, newID: newConnection.ID}
 }
 
-func postAgentConnection(t *testing.T, server *Server, agentID, body string) *httptest.ResponseRecorder {
-	t.Helper()
-	request := httptest.NewRequest(http.MethodPost, "/api/agents/"+agentID+"/connection", strings.NewReader(body))
-	request.Header.Set("Content-Type", "application/json")
-	authorizeMutation(request, server)
-	response := httptest.NewRecorder()
-	server.Handler().ServeHTTP(response, request)
-	return response
-}
-
 func writeModelDone(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n"))

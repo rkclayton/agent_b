@@ -298,7 +298,7 @@ func (r *Runner) refreshAgent(s *session.Session) (*config.Connection, bool) {
 		return r.connection(snapshot.ConnectionID)
 	}
 	cfg := r.cfg()
-	agentID := snapshot.AgentID
+	var agentID string
 	agent, ok := cfg.AgentByOwnerID(snapshot.OwnerID)
 	role := snapshot.Role
 	if role == "" {

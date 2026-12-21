@@ -138,20 +138,6 @@ func TestDenyListMatchesCommandPositions2ss(t *testing.T) {
 	}
 }
 
-type presentShellCredential struct{}
-
-func (presentShellCredential) Read() ([]byte, error) { return []byte{1, 2, 3}, nil }
-
-type completedShellProcess struct{}
-
-func (completedShellProcess) Wait() (int, error) { return 0, nil }
-func (completedShellProcess) KillTree()          {}
-
-type exitedShellProcess struct{ code int }
-
-func (p exitedShellProcess) Wait() (int, error) { return p.code, nil }
-func (exitedShellProcess) KillTree()            {}
-
 func TestShellDescriptionNamesConfiguredDialect(t *testing.T) {
 	shell := NewShell(config.Shell{Command: []string{`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`}})
 	// Item 2gb (v1.0.1): a configured Windows PowerShell resolves to PowerShell 7
@@ -279,10 +265,6 @@ func TestShellStreamsLatestOutputLine2qf(t *testing.T) {
 			t.Fatalf("line %d delivery gap=%s", index+1, gap)
 		}
 	}
-}
-
-func quotePowerShellTest(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
 }
 
 func TestShellFileRoutingCompoundAllowed(t *testing.T) {

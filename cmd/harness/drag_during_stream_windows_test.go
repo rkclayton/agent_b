@@ -35,7 +35,7 @@ import (
 // DefWindowProc's MODAL MOVE LOOP from WM_NCLBUTTONDOWN on the caption, and that
 // loop reads real mouse input. Synthesising that means injecting global input into
 // the operator's live session and stealing focus from whatever he is doing — which
-// is the same family as the lock and disconnect proofs CLAUDE.md reserves to him,
+// is the same family as the lock and disconnect proofs his instructions reserve to him,
 // so this posts the message sequence a drag generates DIRECTLY TO THE WINDOW
 // instead: the caption hit test, the entry and exit of a move, the WM_MOVING and
 // WM_MOVE and WM_SIZE traffic, and real SetWindowPos moves. Everything the app's

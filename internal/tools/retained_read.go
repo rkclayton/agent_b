@@ -174,7 +174,7 @@ func retainedWindowFor(id, text string, args map[string]any, cfg config.ReadFile
 func (w retainedWindow) render(keep int) (string, ResultReceipt) {
 	result := w.receipt
 	body := w.body[:min(keep, len(w.body))]
-	units := len(body)
+	var units int
 	if result.Unit == "lines" {
 		if len(body) < len(w.body) {
 			body = body[:strings.LastIndexByte(body, '\n')+1]

@@ -374,11 +374,6 @@ func probeContentPart(ctx context.Context, client *llm.Client, part map[string]a
 	return err == nil
 }
 
-// Vision is the probe's image check on its own, for Test.
-func Vision(ctx context.Context, client *llm.Client) (string, bool, string) {
-	return probeVision(ctx, client)
-}
-
 // probeVision also returns what it sent and what came back, so Test shows why.
 func probeVision(ctx context.Context, client *llm.Client) (string, bool, string) {
 	chosen, err := cryptorand.Int(cryptorand.Reader, big.NewInt(10))

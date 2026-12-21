@@ -522,22 +522,19 @@ func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, cal
 		g.released(s.ID, runID)
 	}
 	var signal approvalSignal
-	for {
-		select {
-		case <-ctx.Done():
-			g.mu.Lock()
-			if wait.decided {
-				g.mu.Unlock()
-				signal = <-wait.decision
-			} else {
-				wait.decided = true
-				g.mu.Unlock()
-				g.publishDecision(wait, "dismissed", "")
-				return "dismissed", ctx.Err()
-			}
-		case signal = <-wait.decision:
+	select {
+	case <-ctx.Done():
+		g.mu.Lock()
+		if wait.decided {
+			g.mu.Unlock()
+			signal = <-wait.decision
+		} else {
+			wait.decided = true
+			g.mu.Unlock()
+			g.publishDecision(wait, "dismissed", "")
+			return "dismissed", ctx.Err()
 		}
-		break
+	case signal = <-wait.decision:
 	}
 	if !signal.logged {
 		decision := signal.decision

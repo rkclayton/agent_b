@@ -22,15 +22,14 @@ import (
 )
 
 type grantFixture struct {
-	runner        *Runner
-	parent        *session.Session
-	bus           *events.Bus
-	helperCalls   atomic.Int32
-	serviceHits   atomic.Int32
-	serviceKey    atomic.Value
-	helperBodies  []string
-	bodiesMu      sync.Mutex
-	toolResultFor func() string
+	runner       *Runner
+	parent       *session.Session
+	bus          *events.Bus
+	helperCalls  atomic.Int32
+	serviceHits  atomic.Int32
+	serviceKey   atomic.Value
+	helperBodies []string
+	bodiesMu     sync.Mutex
 }
 
 // newGrantFixture: a helper model that reads the notes service once through

@@ -954,6 +954,14 @@ func (s *Session) SetTitleRetry(retry bool) {
 	s.TitleRetry = retry
 }
 
+// BoundaryFacts reads the network and media facts under the chat's lock: an agent or
+// model change may set them while a stopped run still publishes its last budget.
+func (s *Session) BoundaryFacts() (network, media string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.NetworkBoundary, s.MediaCapabilities
+}
+
 func (s *Session) WorkspaceLocation() (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

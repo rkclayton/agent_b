@@ -115,7 +115,7 @@ func (r *PromptRenderer) renderRequestParts(facts EffectiveRequestFacts, live bo
 		}
 	}
 	workspace, _ := s.WorkspaceLocation()
-	network, media := s.NetworkBoundary, s.MediaCapabilities
+	network, media := s.BoundaryFacts()
 	if live {
 		workspace, network, media = facts.Workspace, facts.Network, facts.Media
 	}
